@@ -159,6 +159,65 @@ public sealed class LootSettings
 
 A page you draw yourself has [`UiItemPicker`](modding/ui-kit.md) for choosing one item.
 
+## Settings that need another one (`[ShowWhen]`)
+Since 1.0.0 the Settings form can hide a setting or a whole section until the player picks an option.
+
+```csharp
+public enum FountainMotion { Still, Fountain, Cascade }
+
+public sealed class FountainSettings
+{
+    public FountainMotion Motion { get; set; } = FountainMotion.Still;
+
+    [ShowWhen(nameof(Motion), FountainMotion.Fountain, FountainMotion.Cascade)]
+    public float Height { get; set; } = 3;   // Hidden while Motion is Still
+
+    public bool OwnLook { get; set; }
+
+    [ShowWhen(nameof(OwnLook))] public string Look { get; set; } = "";
+    [ShowWhen(nameof(OwnLook), Greyed = true)] public int Seed { get; set; } = 1;
+}
+
+public sealed class WaterSettings
+{
+    public bool Fountains { get; set; } = true;
+    [ShowWhen(nameof(Fountains))] public FountainSettings Garden { get; set; } = new();   // everything in the section
+    [Collapsed] public FountainSettings Harbour { get; set; } = new();                     // starts closed
+}
+```
+- **Which setting:** a member of the same class, by its C# name (`nameof`): a bool, an enum, a number, a text or a duration (its
+  value written as text, `"5m"`). A class used for several sections works in each of them.
+- **Which values** match? Any one of those listed. With no values, a switch must be on. Values are compared as the
+  other setting's type, so `3` fits a `float`. Use named enum values.
+- **Where it shows:** right under the setting it needs, a little indented, also when the class declares it elsewhere. That setting
+  gets a small arrow before its name: down while something shows under it, right while nothing does. Picking the option opens and
+  closes it; the pointer can turn the arrow too, to put those rows away and get them back, until the setting changes. While
+  the picked option uses none of them, the arrow is only a hint that others do. Errors, pending restarts, `Greyed = true` rows
+  and the row a search or a jump goes to always show. A section with `[ShowWhen]` keeps its caption and its place. Only the page's order changes, never the file's.
+- **It chains:** a setting that needs one that is not used itself is not used either.
+- **`Greyed = true`** keeps the setting visible while it is unused. The player can read its value and what it needs
+  ("Only with Own look: On"), but cannot edit it there. A search also shows hidden matches this way, for example
+  "Only with Motion: Fountain / Cascade". A hidden row with an error stays visible with the error until it clears.
+- **Reset to defaults** and **Undo** cover hidden and greyed settings too.
+- It follows the value the player sees, while they still drag a slider too.
+- **Display only.** The file, its comments, the saved value, what your mod reads, the sync, the locks and the checks are the same as
+  without it, so your mod still decides what the value does.
+- A tag that is wrong (no such member, the setting itself, a list or a section, a value the other setting cannot have, settings
+  that need each other in a circle) is ignored with one warning in the mod's log; the setting shows as without it.
+- `ConfigEntry.ShowWhen` lists an entry's conditions, those of the sections around it first, and `ConfigFile.IsUsed(path)` says
+  whether they hold now: for a page you draw yourself.
+
+## Sections that open and close (`[Collapsed]`)
+Since 1.0.0 the caption of each section in the Settings form opens and closes it, with the pointer, the keys and the controller, when the
+form has more than one section. Every section starts open. `[Collapsed]` on a section member or on the section's class makes it start
+closed; it counts for the sections inside it too.
+- What the player opened and closed stays that way until the game closes. It is not saved.
+- A closed section flags errors and changes that need a restart. Its modified mark counts only settings visible when it opens.
+  A section with no visible settings has no caption.
+- A search opens the sections it finds something in while it runs, and going to a setting opens its section.
+- The launcher's config editor and Kilnwarden's do the same, with both attributes. A launcher or a Kiln older than 1.0.0 ignores what
+  the schemas say of them: every setting shows as always.
+
 ## Settings in the player's language
 Since 1.0.0 the Settings form shows a mod's settings in the language of Kiln's menu when the mod's
 [locale files](modding/lifecycle.md#mod-texts-locales) have texts for them. The class and its `Config.Register` stay as they are:
@@ -179,6 +238,7 @@ Since 1.0.0 the Settings form shows a mod's settings in the language of Kiln's m
 | `config.<path>.description` | what it does | its `[Comment]` |
 | `config.<path>.options.<Option>` | an enum's option, by its name in the code | the name in words ("Take all") |
 | `config.<section>.name` | the caption over a section's settings | the section's key in words |
+| `config.*.<setting>.name`, `.description`, `.options.<Option>` | the same setting in every section | its own text above, then as there |
 | `config.<file>/name` | the caption of one config of a mod that has several | the file's name in words |
 
 - **Which text:** the language of Kiln's menu (`KilnLanguage.Current`), then its main variety, then English, as for `Mod.Text`; then
@@ -191,6 +251,12 @@ Since 1.0.0 the Settings form shows a mod's settings in the language of Kiln's m
 - **Several configs:** `config.<path>` counts for each config of the mod that has the path. Where two share a path and mean
   different things, put the file before it: `config.server/enabled.name`, `config.menus-client/enabled.name` (the file's name in
   `kiln/config` without the mod's id and `.json`). In each language that one is asked first.
+- **The same setting in several sections:** `*` stands for the section (its whole path, one part or more), so a class used for five
+  sections needs its texts once: `"*.enabled": { "name": "Eingeschaltet" }` under `config`. With a file before it:
+  `config.server/*.enabled.name`. It never names a setting outside every section. In one language the setting's own text comes
+  first, and one for the file before one for any file: `server/red.enabled`, `red.enabled`, `server/*.enabled`, `*.enabled`. Only
+  then the next language is asked, so a German text with a star comes before an English one without. In nested sections the
+  longer end wins: `*.colour.tint` before `*.tint`.
 - A setting called `name` inside a section that has a caption: write its keys with dots
   (`"config.shop.name.name": "Name of the shop"`), because in the nested form the caption has that place.
 - An option with an `[ItemIcon]` item keeps the item's name in the player's language.
@@ -352,9 +418,12 @@ written anew.
 `Config.Register` also writes `<configDir>/.schema/<id>.json`: the config's schema without values (format
 `schema/config-schema.schema.json`, contracts.md 5.5), so the launcher can edit the file while the game is not
 running. It holds `format`, `source: "kiln"`, `file` (`<id>.json`), `valueFormat: "jsonc"`, `id`, `mod`,
-`modVersion`, `kind`, `kiln`, `sections[]` (path, comment, synced, personal), `entries[]` (path, type, comment, default,
-requiresRestart, synced, min, max, step, softMin, softMax, options, personal), `written` and `schemaHash` (sha256 of the rest). Written atomically, and only when the schema changed:
+`modVersion`, `kind`, `kiln`, `sections[]` (path, comment, synced, personal, collapsed, showWhen), `entries[]` (path, type, comment, default,
+requiresRestart, synced, min, max, step, softMin, softMax, options, personal, serverReads, showWhen), `written` and `schemaHash` (sha256 of the rest). Written atomically, and only when the schema changed:
 a reload of the same mod version with the same class keeps the file; a changed class or mod version rewrites it.
+`showWhen` gives the other setting's full `path` and its allowed `values` as written in the file. Only `Greyed = true`
+adds `greyed: true`. An entry carries its own `showWhen` when set. Conditions on enclosing sections also apply.
+A section that starts closed has `collapsed: true`.
 `ConfigFile.SchemaSnapshot()` / `SnapshotPath` give the same in code.
 
 ## Reloading edits
@@ -412,7 +481,7 @@ Kiln reads it, to tell its own earlier comments from an admin's after a mod upda
 ## Registry (for the dashboard / an in-game menu)
 - `Config.All`, `Config.Find(id)`, `Config.Schema()` (JSON array), `Config.Directory`.
 - `ConfigFile`: `Id`, `ModId`, `Kind`, `FilePath`, `Entries` (path, type, comment, default, value, file value, min,
-  max, options, requiresRestart, synced, fromServer, personal), `Get(path)`, `TrySet(path, value, out error)` / `Set` (validates, refuses
+  max, options, requiresRestart, synced, fromServer, personal, showWhen), `Get(path)`, `IsUsed(path)`, `TrySet(path, value, out error)` / `Set` (validates, refuses
   out-of-range, writes the file, raises the change; values may be CLR values, `JsonElement`/`JsonNode` or text such as
   "12", "on", "Hard", "5m", "[1, 2]"), `Save()` (after changing `Value` in code), `Reload()`, `Schema()`/`SchemaJson()`,
   `ValuesJson()`, `SyncedValuesJson()`, `PendingRestart`, `Warnings`, `LastError`, `LastWriteError`, `LoadedAt`.

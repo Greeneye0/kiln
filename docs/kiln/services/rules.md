@@ -467,7 +467,7 @@ mode's state (and an admin's **Turn on** / **Turn off**) beside them, each page 
 hints of the device you use at the foot. It lays itself out in the room it has (Kiln keeps a screen inside the display), at
 any Kiln size and text size; lists and the inspector scroll on their own. On a controller LB / RB change the page, LT / RT
 the category, the d-pad reaches everything and the inspector follows the focus.
-- **Items**: the server's item catalogue (every item of the world, mods' items included, without the game's debug, test
+- **Items**: the server's item catalogue (every item of the world, all of a mod's items whatever their internal names say, without the game's own debug, test
   and retired entries, internal non-items such as colour swatch icons, ability descriptors, quest reward icons and empty
   stubs, nor since 0.2.0-dev.33.4 its unfinished *Fake Stair Passage*,
   [below](#a-placed-object-that-will-not-go-the-red-x-fake-stair-passage-report-of-2026-12-08)) as tiles with the item's icon, name and stack size (gear: its levels), in pages of 100 with

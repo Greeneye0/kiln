@@ -16,11 +16,11 @@ import { ConfigLocksLive } from "./ConfigLocksLive";
 const CONFIG_PATH = /^[A-Za-z0-9_]{1,64}(\.[A-Za-z0-9_]{1,64}){0,8}$/;
 
 /** The live schema (Config.Schema()) as the SchemaForm's snapshot type. */
-function toSnapshot(c: ConfigFile): SchemaSnapshot {
+export function toSnapshot(c: ConfigFile): SchemaSnapshot {
   return {
     format: 1, source: "kiln", file: c.file, valueFormat: "jsonc", id: c.id, mod: c.mod, modVersion: null, kind: c.kind, written: c.loadedAt ?? null, kiln: null,
-    sections: c.sections.map((s) => ({ path: s.path, comment: s.comment ?? null, synced: !!s.synced })),
-    entries: c.entries.map((e) => ({ path: e.path, type: e.type, comment: e.comment ?? null, default: e.default as Json, requiresRestart: !!e.requiresRestart, synced: !!e.synced, min: e.min, max: e.max, step: e.step, softMin: e.softMin, softMax: e.softMax, options: e.options, serverReads: e.serverReads || undefined })),
+    sections: c.sections.map((s) => ({ path: s.path, comment: s.comment ?? null, synced: !!s.synced, collapsed: s.collapsed, showWhen: s.showWhen })),
+    entries: c.entries.map((e) => ({ path: e.path, type: e.type, comment: e.comment ?? null, default: e.default as Json, requiresRestart: !!e.requiresRestart, synced: !!e.synced, min: e.min, max: e.max, step: e.step, softMin: e.softMin, softMax: e.softMax, options: e.options, serverReads: e.serverReads || undefined, showWhen: e.showWhen })),
   };
 }
 

@@ -434,6 +434,8 @@ internal static unsafe partial class VisualsRuntime
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"overlay sync unavailable ({ex.Message})"); }
                 try { InvisibleOutlines.Open(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"local outline sync unavailable ({ex.Message})"); }
+                try { CharacterEditorOpenNet.OpenChannel(); }
+                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"opening the barber screen from the server is unavailable ({ex.Message})"); }
                 try { HeldTints.Open(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"held item tint sync unavailable ({ex.Message})"); }
                 try { PlayerModels.Open(); }
@@ -522,6 +524,7 @@ internal static unsafe partial class VisualsRuntime
         ResetGlows();
         VisualsOverlayRuntime.Reset();
         InvisibleOutlines.StopServer();
+        CharacterEditorOpenNet.Reset();
         HeldTints.Stop();
         ResetModelColors();
     }
@@ -1579,6 +1582,7 @@ internal static unsafe partial class VisualsRuntime
         OnGlowServerStopping();
         VisualsOverlayRuntime.OnServerStopping();
         InvisibleOutlines.StopServer();
+        CharacterEditorOpenNet.OnServerStopping();
         PlayerModels.StopServer();
         HeldTints.Stop();
         OnModelColorsServerStopping();
@@ -1588,6 +1592,7 @@ internal static unsafe partial class VisualsRuntime
 
     private static void OnNetPeerLeft(NetPeerLeftEvent e)
     {
+        CharacterEditorOpenNet.OnPeerLeft(e.Peer);
         if (!e.Peer.IsServer && !e.Peer.Player.IsNone)
         {
             PurgeEntity(e.Peer.Player);
@@ -1602,6 +1607,7 @@ internal static unsafe partial class VisualsRuntime
 
     internal static void OnClientDisconnected()
     {
+        CharacterEditorOpening.OnClientDisconnected();
         lock (StateLock) ResetAttachmentClientLocked();
         ClearClientSyncedOverrides();
         ClearAllClientLocalPreviews();

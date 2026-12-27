@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
-// Pure host-testable core of kiln.character_editor v1 (no Windows or game memory):
+// Pure host-testable core of kiln.character_editor v2 (no Windows or game memory):
 //  - Owner-scoped mod tab & row store with deterministic ordering and automatic overflow paging past 6 inline slots
 //  - Safe TabBarList builder (never overflows the game's 10-slot stack array)
 //  - Native row widget renderer over injectable UiOps (Label, Swatches, Tiles, Slider, Toggle, Button)
 //  - Creator & Barber lifecycle state machine with frame-liveness close detection & auto preview clear
+//  - The one waiting request to open the barber screen (v2)
 //  - Layered 3D draft preview compositor (CharacterEditor.SetPreview over Visuals.SetLocalPreview)
 //  - Pending draft edit queue and RGBA8 image store with epoch re-supply tracking
 #pragma once
 
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -206,10 +209,21 @@ float snap_slider(float raw, float min_v, float max_v, float step) noexcept;
 float step_slider(float cur, int delta, float min_v, float max_v, float step) noexcept;
 std::string format_slider_value(float v, float step);
 
+// What the game shows in the running UI frame, for a waiting open() request (HudScreenType values by name; -1: not known).
+struct OpenView {
+    bool readable = false;  // the current UiApp's screens and the names are known
+    bool in_play = false;   // a world is played
+    int64_t hud = 0;        // the HUD screen shown
+    int64_t in_game = -1;   // InGame: the plain HUD
+    int64_t no_ui = -1;     // NoUi: the player hid the HUD
+};
+
 // Core state machine (thread-safe via internal mutex).
 class Core {
 public:
-    Core();
+    using Clock = std::chrono::steady_clock;
+    using Now = Clock::time_point (*)();
+    explicit Core(Now now = Clock::now);
 
     // ---- API methods (any thread) ----
     KilnResult set_tab(KilnOwner owner, const KilnCharEditorTab* tab);
@@ -235,6 +249,17 @@ public:
     KilnResult poll_events(KilnCharEditorEvent* out, uint32_t cap, uint32_t* count);
     void fill_status(uint32_t avail_flags, std::string_view reason, KilnCharEditorStatus* out);
     void fill_state(uint32_t avail_flags, KilnCharEditorState* out);
+
+    // ---- Opening the barber screen (one request at a time) ----
+    KilnResult request_open(KilnOwner owner, uint64_t* out_id, uint32_t session);
+    KilnResult cancel_open(KilnOwner owner, uint64_t id);
+    // A request waits (one relaxed read: the only cost per frame when nobody asks).
+    bool open_waiting() const noexcept { return open_waiting_.load(std::memory_order_relaxed); }
+    // UI thread, after reading *UiApp. A nonzero id commits exactly one call before releasing the lock.
+    uint64_t open_step(const OpenView& view, uint32_t session);
+    void check_open_world(uint32_t session);
+    void open_rejected(uint64_t id);  // the game's command list was full
+    void disable_open();  // close admission even to requests racing a hook fault or shutdown
 
     // ---- Fast-path queries (UI / render threads) ----
     bool has_tabs_for_mode(uint32_t mode);
@@ -295,6 +320,17 @@ private:
     };
 
     void push_event_locked(const KilnCharEditorEvent& ev);
+    void end_open_locked(uint32_t why);
+    void push_barber_opened_locked();  // OPENED, with who asked for it, and that request's result
+    struct OpenRequest {
+        uint64_t id = 0;  // 0 = none
+        KilnOwner owner = 0;
+        uint32_t session = 0;
+        bool asked = false;
+        Clock::time_point started{};
+        uint32_t frames = 0;  // UI frames since it was made, then since the game was asked
+        uint32_t obstacle = KILN_CHAR_EDITOR_OPEN_NOT_IN_WORLD;  // what it waits for: its refusal when the wait ends
+    };
     void clear_editor_previews_locked(bool also_creator_visuals);
     // Pointers into tabs_: valid only while mu_ is held (per-frame callers copy what they keep, never every tab).
     std::vector<const TabDef*> sorted_tabs_for_mode_locked(uint32_t mode) const;
@@ -328,6 +364,14 @@ private:
     uint64_t frames_ = 0;
     uint64_t last_frame_seen_ = 0;
     bool barber_applied_ = false;
+
+    const Now now_;
+    OpenRequest open_{};
+    bool open_disabled_ = false;
+    std::atomic<bool> open_waiting_{false};
+    uint64_t next_open_id_ = 1;
+    KilnOwner opener_ = 0;  // who opened the barber screen that shows (0: the game's own way)
+    uint64_t opener_id_ = 0;
 
     // Pending draft edit
     bool has_pending_draft_ = false;

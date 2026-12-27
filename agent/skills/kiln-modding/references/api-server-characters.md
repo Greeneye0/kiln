@@ -11,6 +11,10 @@ The player must have saved that character at least once. A newly made character 
 With `persist`, a profile sets the starting state once. A returning player loads the character
 that the server saved for that world. With `everyJoin`, the profile runs again each time.
 
+A server that already has players needs a profile with all ten parts on `keep`; with the default `fresh` they start at
+level 1 there. The guide has it ready as `keep-everything`, with what `keep` can't bring over: what mods stored on this
+server before (mod quest progress, world-only values, extra storage, data on single items) starts empty.
+
 Use the creating event for a decision that the player and role overrides in the config cannot express.
 For example, an event server can give participants a separate starting profile. Populate the set
 with the server's account keys. The player roster may still be loading at this point.

@@ -345,6 +345,286 @@ void test_stale_tab_index() {
     assert(core.clamp_tab_index(KILN_CHAR_EDITOR_MODE_CREATOR, 8) == 8);
 }
 
+// ---- Opening the barber screen: Core with a game that shows screens as the real one does ----
+constexpr int64_t kInGame = 1, kChat = 43, kBarber = 46, kNoUi = 51;
+
+struct FakeGame {
+    static inline thread_local Core::Clock::time_point now{};
+    Core core{[] { return now; }};
+    int frame_ms = 40;
+    int64_t hud = kInGame;
+    bool in_play = true, readable = true, obeys = true;
+    int64_t asked_for = 0;  // toggleHudScreen's queue: applied after the frame
+    int asks = 0;
+    uint64_t frame_no = 1000;
+    std::vector<KilnCharEditorEvent> events;
+
+    void frame() {
+        now += std::chrono::milliseconds(frame_ms);
+        ++frame_no;
+        const uint8_t look[44]{1};
+        if (in_play && hud == kBarber) core.on_barber_page(look, frame_no);
+        if (core.open_waiting() && core.open_step({readable, in_play, in_play ? hud : 0, kInGame, kNoUi}, 1)) {
+            ++asks;
+            if (obeys) asked_for = kBarber;
+        }
+        core.on_ui_frame_tick(frame_no);
+        if (asked_for) hud = asked_for, asked_for = 0;
+        KilnCharEditorEvent evs[8]{};
+        uint32_t n = 0;
+        while (core.poll_events(evs, 8, &n) == KILN_OK && n) events.insert(events.end(), evs, evs + n);
+    }
+    void frames(int n) {
+        while (n-- > 0) frame();
+    }
+    // The one result of request `id`; -1 while none came.
+    int result(uint64_t id) const {
+        int r = -1;
+        for (const auto& e : events)
+            if (e.kind == KILN_CHAR_EDITOR_EV_OPEN_RESULT && e.tab_id == id) {
+                assert(r == -1);
+                r = static_cast<int>(e.tab_index);
+            }
+        return r;
+    }
+    const KilnCharEditorEvent* last(uint32_t kind) const {
+        const KilnCharEditorEvent* f = nullptr;
+        for (const auto& e : events)
+            if (e.kind == kind) f = &e;
+        return f;
+    }
+};
+
+uint64_t ask(FakeGame& g, KilnOwner owner) {
+    uint64_t id = 0;
+    assert(g.core.request_open(owner, &id, 1) == KILN_OK && id);
+    return id;
+}
+
+void test_open_shows_and_names_the_opener() {
+    FakeGame g;
+    g.frames(3);
+    assert(!g.core.open_waiting() && g.asks == 0);
+    const uint64_t id = ask(g, 9);
+    g.frames(3);
+    assert(g.asks == 1 && g.result(id) == KILN_CHAR_EDITOR_OPEN_SHOWN && !g.core.open_waiting());
+    assert(g.events.size() == 2 && g.events[0].kind == KILN_CHAR_EDITOR_EV_OPENED);  // OPENED first, then the result
+    assert(g.events[0].owner == 9 && g.events[0].tab_id == id);
+    // The player's Apply closes it: FINISHED names the opener too, and the next barber visit does not.
+    const uint8_t look[44]{2};
+    g.core.on_barber_apply(look);
+    g.hud = kInGame;
+    g.frames(5);
+    const auto* fin = g.last(KILN_CHAR_EDITOR_EV_FINISHED);
+    assert(fin && fin->applied == 1 && fin->owner == 9 && fin->tab_id == id);
+    g.hud = kBarber;
+    g.frames(2);
+    const auto* own = g.last(KILN_CHAR_EDITOR_EV_OPENED);
+    assert(own->owner == 0 && own->tab_id == 0);
+    g.hud = kInGame;
+    g.frames(5);
+    const auto* left = g.last(KILN_CHAR_EDITOR_EV_CANCELLED);
+    assert(left && left->owner == 0 && left->applied == 0);
+}
+
+void test_open_waits_for_the_plain_hud() {
+    FakeGame g;
+    g.hud = kChat;  // a chat command: the chat closes a moment later
+    const uint64_t id = ask(g, 9);
+    g.frames(4);
+    assert(g.asks == 0 && g.result(id) == -1);
+    g.hud = kInGame;
+    g.frames(3);
+    assert(g.asks == 1 && g.result(id) == KILN_CHAR_EDITOR_OPEN_SHOWN);
+    // Asked again in the frame the player left it: never mistaken for the screen that just closed.
+    g.hud = kInGame;
+    const uint64_t again = ask(g, 8);
+    g.frames(10);
+    assert(g.asks == 2 && g.result(again) == KILN_CHAR_EDITOR_OPEN_SHOWN);
+    assert(g.last(KILN_CHAR_EDITOR_EV_OPENED)->owner == 8 && g.last(KILN_CHAR_EDITOR_EV_CANCELLED)->owner == 9);
+}
+
+void test_open_refusals() {
+    const auto refused = [](void (*set)(FakeGame&), int want, int asks) {
+        FakeGame g;
+        set(g);
+        const uint64_t id = ask(g, 9);
+        g.frames(static_cast<int>(KILN_CHAR_EDITOR_OPEN_FRAMES) * 2 + 3);
+        assert(g.result(id) == want && g.asks == asks && !g.core.open_waiting());
+        assert(!g.last(KILN_CHAR_EDITOR_EV_OPENED));
+    };
+    refused([](FakeGame& g) { g.in_play = false; }, KILN_CHAR_EDITOR_OPEN_NOT_IN_WORLD, 0);
+    refused([](FakeGame& g) { g.hud = 9; }, KILN_CHAR_EDITOR_OPEN_OTHER_SCREEN, 0);
+    refused([](FakeGame& g) { g.hud = kNoUi; }, KILN_CHAR_EDITOR_OPEN_HUD_HIDDEN, 0);
+    refused([](FakeGame& g) { g.readable = false; }, KILN_CHAR_EDITOR_OPEN_UNAVAILABLE, 0);
+    refused([](FakeGame& g) { g.obeys = false; }, KILN_CHAR_EDITOR_OPEN_NOT_SEEN, 1);
+
+    // One request at a time; the second is answered at once and the first goes on.
+    FakeGame g;
+    const uint64_t first = ask(g, 9), second = ask(g, 8);
+    g.frames(3);
+    assert(g.result(second) == KILN_CHAR_EDITOR_OPEN_BUSY && g.result(first) == KILN_CHAR_EDITOR_OPEN_SHOWN);
+    // The barber screen is up already.
+    const uint64_t third = ask(g, 8);
+    g.frames(static_cast<int>(KILN_CHAR_EDITOR_OPEN_FRAMES) + 2);
+    assert(g.result(third) == KILN_CHAR_EDITOR_OPEN_OTHER_SCREEN && g.asks == 1);
+}
+
+void test_open_cancel_unload_and_world_end() {
+    {   // taken back before the game was asked
+        FakeGame g;
+        g.hud = kChat;
+        const uint64_t id = ask(g, 9);
+        g.frame();
+        assert(g.core.cancel_open(8, id) == KILN_ERR_NOT_FOUND);
+        assert(g.core.cancel_open(9, id) == KILN_OK && !g.core.open_waiting());
+        g.hud = kInGame;
+        g.frames(40);
+        assert(g.asks == 0 && g.result(id) == -1 && g.hud == kInGame);
+    }
+    {   // too late: the game was asked, the result comes
+        FakeGame g;
+        const uint64_t id = ask(g, 9);
+        g.frame();
+        assert(g.core.cancel_open(9, id) == KILN_ERR_NOT_FOUND);
+        g.frames(2);
+        assert(g.result(id) == KILN_CHAR_EDITOR_OPEN_SHOWN);
+    }
+    {   // the mod unloads: a waiting request goes, a shown screen stays the game's and still ends
+        FakeGame g;
+        g.hud = kChat;
+        ask(g, 9);
+        g.core.mark_owner_revoked(9);
+        assert(!g.core.open_waiting());
+        uint64_t id = 0;
+        assert(g.core.request_open(9, &id, 1) == KILN_ERR_REVOKED);
+        g.hud = kInGame;
+        const uint64_t other = ask(g, 8);
+        g.frames(3);
+        g.core.mark_owner_revoked(8);
+        g.frames(3);
+        assert(g.result(other) == KILN_CHAR_EDITOR_OPEN_SHOWN && g.core.current_mode() == KILN_CHAR_EDITOR_MODE_BARBER);
+        g.hud = kInGame;
+        g.frames(5);
+        assert(g.core.current_mode() == KILN_CHAR_EDITOR_MODE_NONE && g.last(KILN_CHAR_EDITOR_EV_CANCELLED));
+    }
+    {   // the world closes between the call and the screen, then while the screen shows
+        FakeGame g;
+        const uint64_t id = ask(g, 9);
+        g.frame();
+        g.in_play = false;
+        g.frame();
+        assert(g.result(id) == KILN_CHAR_EDITOR_OPEN_NOT_IN_WORLD && !g.core.open_waiting());
+        g.in_play = true;
+        g.hud = kInGame;
+        const uint64_t next = ask(g, 9);
+        g.frames(3);
+        assert(g.result(next) == KILN_CHAR_EDITOR_OPEN_SHOWN);
+        g.in_play = false;
+        g.frames(5);
+        assert(g.core.current_mode() == KILN_CHAR_EDITOR_MODE_NONE);
+        assert(g.last(KILN_CHAR_EDITOR_EV_CANCELLED)->tab_id == next);
+    }
+    {   // a fault or a refused hook ends the waiting one
+        FakeGame g;
+        const uint64_t id = ask(g, 9);
+        g.core.disable_open();
+        uint64_t later = 0;
+        assert(g.core.request_open(9, &later, 1) == KILN_ERR_UNAVAILABLE);
+        g.frame();
+        assert(g.result(id) == KILN_CHAR_EDITOR_OPEN_UNAVAILABLE && g.asks == 0);
+    }
+    uint64_t id = 0;
+    Core core;
+    assert(core.request_open(0, &id, 1) == KILN_ERR_INVALID_ARGUMENT && core.request_open(9, nullptr, 1) == KILN_ERR_INVALID_ARGUMENT);
+}
+
+void test_open_handoff() {
+    FakeGame g;
+    const uint64_t id = ask(g, 9);
+    const OpenView view{true, true, kInGame, kInGame, kNoUi};
+    assert(g.core.open_step(view, 1) == id);
+    // Between handing the call to the UI and returning from the game, cancellation must already be too late.
+    assert(g.core.cancel_open(9, id) == KILN_ERR_NOT_FOUND);
+    g.core.mark_owner_revoked(9);
+    assert(!g.core.open_step(view, 1));  // nested tap
+    g.core.on_barber_page(nullptr, g.frame_no);  // even a synchronous page belongs to this request
+    g.frame();
+    assert(g.result(id) == KILN_CHAR_EDITOR_OPEN_SHOWN);
+    assert(g.last(KILN_CHAR_EDITOR_EV_OPENED)->owner == 9);
+}
+
+void test_open_owner_retired_before_cancel() {
+    FakeGame g;
+    const auto id = ask(g, 9);
+    g.core.mark_owner_revoked(9);
+    assert(g.core.cancel_open(9, id) == KILN_ERR_NOT_FOUND);  // managed unload came second
+    g.frame();
+    assert(g.asks == 0 && g.result(id) == KILN_CHAR_EDITOR_OPEN_MOD_UNLOADED);
+}
+
+void test_open_event_pressure() {
+    FakeGame g;
+    const uint64_t id = ask(g, 9);
+    std::vector<uint64_t> busy;
+    for (size_t i = 0; i < kMaxEvents + 32; ++i) {
+        uint64_t extra = 0;
+        const auto rc = g.core.request_open(8, &extra, 1);
+        if (rc == KILN_OK) busy.push_back(extra);
+        else assert(rc == KILN_ERR_BUFFER_TOO_SMALL);
+    }
+    g.frame();
+    for (auto extra : busy) assert(g.result(extra) == KILN_CHAR_EDITOR_OPEN_BUSY);
+    g.core.on_barber_page(nullptr, g.frame_no);
+    g.core.on_ui_frame_tick(g.frame_no + 5);
+    // Right through the next visit, ordinary tab traffic must not displace the first result or its lifecycle.
+    for (size_t i = 0; i < kMaxEvents + 32; ++i)
+        g.core.on_customization_page(KILN_CHAR_EDITOR_MODE_BARBER, nullptr, "", 1 + i % 2, g.frame_no + 6);
+    g.frame();
+    assert(g.result(id) == KILN_CHAR_EDITOR_OPEN_SHOWN);
+    assert(g.last(KILN_CHAR_EDITOR_EV_CANCELLED) && g.last(KILN_CHAR_EDITOR_EV_CANCELLED)->tab_id == id);
+    assert(g.last(KILN_CHAR_EDITOR_EV_OPENED)->tab_id == 0);
+}
+
+void test_open_fast_frames() {
+    FakeGame g;
+    g.frame_ms = 4;  // 250 fps, both waits used to end after 124 ms
+    g.hud = kChat;
+    const uint64_t id = ask(g, 9);
+    g.frames(249);
+    assert(g.result(id) == -1 && g.asks == 0);
+    g.hud = kInGame;
+    g.obeys = false;
+    g.frame();  // 1000 ms since the request, time for the second wait to start
+    g.frames(249);
+    assert(g.result(id) == -1 && g.asks == 1);
+    g.frame();
+    assert(g.result(id) == KILN_CHAR_EDITOR_OPEN_NOT_SEEN);
+    // A visit after the answer is untagged. A new request waiting for this visit to end cannot claim it.
+    g.hud = kBarber;
+    const auto next = ask(g, 8);
+    g.frame();
+    assert(g.last(KILN_CHAR_EDITOR_EV_OPENED)->tab_id == 0 && g.result(next) == -1);
+    g.frames(249);
+    assert(g.result(next) == KILN_CHAR_EDITOR_OPEN_OTHER_SCREEN && g.asks == 1);
+}
+
+void test_open_slow_frames() {
+    FakeGame g;
+    g.frame_ms = 100;
+    g.hud = kChat;
+    const auto id = ask(g, 9);
+    g.frames(29);
+    assert(g.result(id) == -1);
+    g.hud = kInGame;
+    g.obeys = false;
+    g.frame();
+    g.frames(29);
+    assert(g.result(id) == -1 && g.asks == 1);
+    g.frame();
+    assert(g.result(id) == KILN_CHAR_EDITOR_OPEN_NOT_SEEN);
+}
+
 void test_concurrent_stress() {
     Core core;
     std::atomic<bool> stop{false};
@@ -363,6 +643,9 @@ void test_concurrent_stress() {
             p.skin_rgba = static_cast<uint32_t>(i);
             core.set_preview(50, KILN_CHAR_EDITOR_PREVIEW_LAYER_EDITOR, &p);
             if (i % 10 == 0) core.remove_tab(50, 1);
+            uint64_t open_id = 0;
+            core.request_open(50, &open_id, 1);
+            if (i % 3 == 0) core.cancel_open(50, open_id);
         }
         stop.store(true, std::memory_order_release);
     });
@@ -376,6 +659,8 @@ void test_concurrent_stress() {
             core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, ui);
             core.compose_preview_before(setup, out_s, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
             core.apply_preview_after(recs.data(), pl);
+            if (core.open_waiting()) core.open_step({true, true, kInGame, kInGame, kNoUi}, 1);
+            core.on_ui_frame_tick(1);
             KilnCharEditorEvent evs[8]{};
             uint32_t n = 0;
             core.poll_events(evs, 8, &n);
@@ -394,6 +679,15 @@ int main() {
     test_all_row_widgets_and_actions();
     test_lifecycle_and_preview_auto_clear();
     test_owner_retirement_and_images();
+    test_open_shows_and_names_the_opener();
+    test_open_waits_for_the_plain_hud();
+    test_open_refusals();
+    test_open_cancel_unload_and_world_end();
+    test_open_handoff();
+    test_open_owner_retired_before_cancel();
+    test_open_event_pressure();
+    test_open_fast_frames();
+    test_open_slow_frames();
     test_concurrent_stress();
     std::printf("character_editor_core_test: ALL PASSED\n");
     return 0;

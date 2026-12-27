@@ -223,7 +223,10 @@
     "open_browser": "在浏览器中打开",
     "copy": "复制",
     "copied": "已复制。",
-    "copy_failed": "无法复制链接。"
+    "copy_failed": "无法复制链接。",
+    "paused": "游戏已暂停，此窗口需要等待。请关闭此菜单和暂停菜单，然后在游戏进行时按 {key} 打开它。",
+    "paused_sent": "游戏已暂停：你按下的操作会在游戏继续后发送一次。",
+    "no_answer": "服务器尚未回应。收到回应后，此窗口会自动继续。"
   },
   "serverpage": {
     "title": "服务器",
@@ -2368,7 +2371,8 @@
     "form_none": "这里没有与“{term}”匹配的设置。清除搜索即可查看全部。",
     "marker": {
       "restart": "需重启",
-      "modified": "已修改"
+      "modified": "已修改",
+      "error": "无效的值"
     },
     "empty": {
       "title": "没有匹配的设置",
@@ -2380,6 +2384,9 @@
     "general": "常规",
     "now": "当前",
     "applies_next": "下次启动游戏时生效",
+    "needs": {
+      "line": "仅限{setting}：{value}"
+    },
     "actions": "{mod} 的操作",
     "actions_failed": "这里出了问题。原因见此模组的日志。",
     "form_failed": "无法显示这些设置：Kiln 绘制时出错（原因见 kiln.log）。返回后重新打开即可再试一次；其他模组的设置照常可用。",

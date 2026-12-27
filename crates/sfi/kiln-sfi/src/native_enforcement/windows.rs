@@ -195,13 +195,33 @@ pub(super) fn file_id(file: &File) -> Result<FileId, String> {
 }
 pub(super) fn hold_directories(path: &Path) -> Result<Vec<File>, String> {
     let mut held = Vec::new();
-    for directory in path.ancestors().skip(1) {
-        let mut file = OpenOptions::new()
+    for (depth, directory) in path.ancestors().skip(1).enumerate() {
+        let mut file = match OpenOptions::new()
             .read(true)
             .share_mode(3)
             .custom_flags(0x02200000)
             .open(directory)
-            .map_err(|e| e.to_string())?;
+        {
+            Ok(file) => file,
+            // On NTFS the image folder is already held, so a plain ancestor cannot be
+            // renamed. Denied listing does not imply denied deletion. A junction still
+            // needs the full read handle below, even if its attributes are readable.
+            Err(e) if depth > 0 && e.raw_os_error() == Some(5) && !sfi_core::same_folder::under_wine() => {
+                match OpenOptions::new()
+                    .access_mode(0x80)
+                    .share_mode(3)
+                    .custom_flags(0x02200000)
+                    .open(directory)
+                {
+                    Ok(file) => file,
+                    Err(e) if e.raw_os_error() == Some(5)
+                        && std::fs::symlink_metadata(directory)
+                            .is_ok_and(|m| m.is_dir() && m.file_attributes() & 0x400 == 0) => continue,
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+            Err(e) => return Err(e.to_string()),
+        };
         // GetFinalPathName/canonicalize has resolved links. Remaining reparse anchors
         // include Wine's DOS drives and Unix mount boundaries, not just user symlinks.
         // Hold those anchors without write OR delete sharing so they cannot be retargeted
@@ -224,6 +244,69 @@ pub(super) fn hold_directories(path: &Path) -> Result<Vec<File>, String> {
         held.push(file);
     }
     Ok(held)
+}
+
+#[cfg(test)]
+mod ancestor_acl_tests {
+    use super::*;
+    mod acl {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/ancestor_acl.rs"));
+    }
+
+    #[test]
+    fn hold_directories_tolerates_unlistable_ancestors_above_image_folder() {
+        if sfi_core::same_folder::under_wine() {
+            eprintln!("skipped: Wine does not enforce NTFS ACLs");
+            return;
+        }
+        let mut fixture = acl::Fixture::new("hold");
+        let account = fixture.account.clone();
+        let user = fixture.base.join("user");
+        let steam = user.join("steam");
+        let mod_dir = steam.join("game").join("mods").join("sample");
+        let dll = mod_dir.join("mod.dll");
+        std::fs::create_dir_all(&mod_dir).unwrap();
+        std::fs::write(&dll, b"MZ").unwrap();
+
+        let probe = |p: &Path, access| OpenOptions::new().access_mode(access).share_mode(3).custom_flags(0x02200000).open(p);
+        fixture.acl(&steam, &["/inheritance:d"]);
+        fixture.acl(&user, &["/inheritance:r", "/grant:r", &format!("{account}:(S,X,RA,REA,RC,WDAC)"), "/deny", &format!("{account}:(RD)")]);
+        assert_eq!(probe(&user, 0x80000000).unwrap_err().raw_os_error(), Some(5));
+        probe(&user, 0x80).unwrap();
+        let canon = std::fs::canonicalize(&dll).unwrap();
+        assert!(hold_directories(&canon).is_ok(), "deny-RD ancestor above image folder must not fail hold_directories");
+
+        // Also with no FILE_READ_ATTRIBUTES on the ancestor (only WDAC)
+        fixture.acl(&user, &["/reset"]);
+        fixture.deny_attributes(&user);
+        assert_eq!(probe(&user, 0x80).unwrap_err().raw_os_error(), Some(5));
+        assert!(hold_directories(&canon).is_ok(), "no-RA ancestor above image folder must not fail hold_directories");
+
+        // Denied immediate parent (the image's own folder) must still fail
+        let denied_dir = steam.join("game").join("mods").join("denied");
+        let denied_dll = denied_dir.join("mod.dll");
+        std::fs::create_dir_all(&denied_dir).unwrap();
+        std::fs::write(&denied_dll, b"MZ").unwrap();
+        fixture.acl(&denied_dll, &["/inheritance:d"]);
+        fixture.acl(&denied_dir, &["/inheritance:r", "/grant:r", &format!("{account}:(S,X,RA,REA,RC,WDAC)"), "/deny", &format!("{account}:(RD)")]);
+        assert_eq!(probe(&denied_dir, 0x80000000).unwrap_err().raw_os_error(), Some(5));
+        let denied_canon = std::fs::canonicalize(&denied_dll).unwrap();
+        assert!(hold_directories(&denied_canon).is_err(), "denied image parent folder must still fail");
+
+        // A reparse anchor left in a path still needs the strong second open.
+        let link = fixture.base.join("linked");
+        fixture.junction(&link, &steam);
+        let through_link = link.join("game/mods/sample/mod.dll");
+        assert!(hold_directories(&through_link).is_ok());
+        fixture.acl(&link, &["/deny", &format!("{account}:(RD)")]);
+        assert_eq!(probe(&link, 0x80000000).unwrap_err().raw_os_error(), Some(5));
+        probe(&link, 0x80).unwrap();
+        assert!(hold_directories(&through_link).is_err(), "denied reparse anchor");
+        fixture.acl(&link, &["/reset"]);
+        fixture.deny_attributes(&link);
+        assert_eq!(probe(&link, 0x80).unwrap_err().raw_os_error(), Some(5));
+        assert!(hold_directories(&through_link).is_err(), "unreadable reparse anchor");
+    }
 }
 struct ImageView {
     view: *mut c_void,

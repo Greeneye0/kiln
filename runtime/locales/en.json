@@ -183,6 +183,9 @@
     "open_again": "Open again",
     "never_password": "Never type your Steam, Discord or game password here.",
     "sending": "Sending...",
+    "paused": "The game is paused, so this window has to wait. Close this menu and the pause menu, then press {key} to open it from the running game.",
+    "paused_sent": "The game is paused: what you pressed is sent once when the game goes on.",
+    "no_answer": "The server has not answered yet. This window goes on by itself when it does.",
     "confirm_yes": "Yes",
     "confirm_no": "No",
     "not_sent": "Not sent: {why}",
@@ -920,7 +923,8 @@
     "form_none": "No setting here matches \"{term}\". Clear the search to see them all.",
     "marker": {
       "restart": "Needs restart",
-      "modified": "Modified"
+      "modified": "Modified",
+      "error": "Invalid value"
     },
     "empty": {
       "title": "No matching settings",
@@ -932,6 +936,9 @@
     "general": "General",
     "now": "Now",
     "applies_next": "Applies at the next launch",
+    "needs": {
+      "line": "Only with {setting}: {value}"
+    },
     "actions": "{mod} actions",
     "actions_failed": "Something went wrong here. The mod's log says what.",
     "form_failed": "These settings could not be shown: something went wrong in Kiln while drawing them (kiln.log says what). Go back and open them again to try once more; every other mod's settings work as before.",

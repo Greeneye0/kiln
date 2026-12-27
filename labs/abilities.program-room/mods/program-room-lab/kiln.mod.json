@@ -1,0 +1,10 @@
+{
+  "id": "program-room-lab",
+  "name": "Program Room Lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "ProgramRoomLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab-only probe for abilities.program-room: more Impact programs than the game's list has places, and a buff whose own program comes last."
+}

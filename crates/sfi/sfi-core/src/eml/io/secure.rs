@@ -664,10 +664,35 @@ mod platform {
         let volume = PathBuf::from(OsString::from_wide(&volume[..end]));
         Ok(fs::canonicalize(path)? == fs::canonicalize(volume)?)
     }
-    // Denying FILE_SHARE_DELETE pins every ancestor against rename/reparse replacement.
+    // Keep directory handles for the operation. Attribute access alone does not
+    // prevent a junction from being renamed, so never skip reparse verification.
     pub struct Directory {
         path: PathBuf,
         _guards: Vec<File>,
+    }
+    fn verify_directory(f: File, path: &Path, contained: bool) -> io::Result<File> {
+        let meta = f.metadata()?;
+        if meta.file_attributes() & REPARSE_POINT != 0 {
+            // Wine represents drive roots and Unix mount points as reparses.
+            // Only a volume boundary may remain in the selected path.
+            let boundary = if wine().is_some() {
+                wine_volume_boundary(&f, path)?
+            } else {
+                path.canonicalize()? == path && fs::metadata(path)?.is_dir()
+            };
+            if !boundary {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+        } else if !meta.is_dir() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if contained && wine_link(path)? {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "export path is a link Wine follows",
+            ));
+        }
+        Ok(f)
     }
     /// `contained`: `path` is the export root or lies under it, so no link may be followed
     /// there. The root's own ancestors may be links (a Steam library, a Wine drive).
@@ -708,24 +733,11 @@ mod platform {
                     e
                 }
             })?;
-        let meta = f.metadata()?;
         if directory {
-            if meta.file_attributes() & REPARSE_POINT != 0 {
-                // Wine represents drive roots and Unix mount points as reparses.
-                // A volume boundary is not a redirector. Its no-follow handle
-                // denies write/delete, pinning the reparse itself during target use.
-                let boundary = if wine().is_some() {
-                    wine_volume_boundary(&f, path)?
-                } else {
-                    path.canonicalize()? == path && fs::metadata(path)?.is_dir()
-                };
-                if !boundary {
-                    return Err(io::ErrorKind::PermissionDenied.into());
-                }
-            } else if !meta.is_dir() {
-                return Err(io::ErrorKind::PermissionDenied.into());
-            }
-        } else if meta.file_attributes() & REPARSE_POINT != 0 || !meta.is_file() {
+            return verify_directory(f, path, contained);
+        }
+        let meta = f.metadata()?;
+        if meta.file_attributes() & REPARSE_POINT != 0 || !meta.is_file() {
             // Device/reparse handles can bypass the selected filesystem root.
             return Err(io::ErrorKind::PermissionDenied.into());
         }
@@ -757,6 +769,31 @@ mod platform {
             Err(e) => Err(e),
         }
     }
+    /// On NTFS an open descendant holds a plain ancestor in place. If an ancestor
+    /// denies even FILE_READ_ATTRIBUTES, require its by-name attributes to confirm
+    /// it is still a plain folder before proceeding to the next component.
+    fn open_ancestor(path: &Path, create: bool) -> io::Result<Option<File>> {
+        if wine().is_some() {
+            return open_directory(path, create, false).map(Some);
+        }
+        match OpenOptions::new()
+            .access_mode(0x80)
+            .share_mode(1)
+            .custom_flags(REPARSE | BACKUP)
+            .open(path)
+        {
+            Ok(file) => verify_directory(file, path, false).map(Some),
+            Err(e) if e.raw_os_error() == Some(5) => {
+                const DIRECTORY: u32 = 0x10;
+                match attributes(path)? {
+                    Some(a) if a & (DIRECTORY | REPARSE_POINT) == DIRECTORY => Ok(None),
+                    _ => Err(e),
+                }
+            }
+            Err(_) if create => open_directory(path, true, false).map(Some),
+            Err(e) => Err(e),
+        }
+    }
     impl Directory {
         pub fn path(&self) -> PathBuf {
             self.path.clone()
@@ -775,10 +812,15 @@ mod platform {
                     continue;
                 }
                 if result.path.is_absolute() {
-                    let inside = contained && i + 1 == last;
-                    result
-                        ._guards
-                        .push(open_directory(&result.path, create, inside)?);
+                    if i + 1 < last {
+                        if let Some(guard) = open_ancestor(&result.path, create)? {
+                            result._guards.push(guard);
+                        }
+                    } else {
+                        result
+                            ._guards
+                            .push(open_directory(&result.path, create, contained)?);
+                    }
                 }
             }
             Ok(result)
@@ -857,6 +899,50 @@ mod platform {
                 .join("leaf");
             let error = unix_name(export, &missing).unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+        }
+
+        mod acl {
+            include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/ancestor_acl.rs"));
+        }
+
+        #[test]
+        fn export_root_tolerates_inaccessible_ancestor_above_root() {
+            if wine().is_some() {
+                eprintln!("skipped: Wine does not enforce NTFS ACLs");
+                return;
+            }
+            let mut fixture = acl::Fixture::new("secure");
+            let user = fixture.base.join("user");
+            let steam = user.join("steam");
+            let export = steam.join("game").join("exports");
+            fs::create_dir_all(&export).unwrap();
+            fixture.acl(&steam, &["/inheritance:d"]);
+            fixture.deny_attributes(&user);
+            let probe = |p: &Path| OpenOptions::new().access_mode(0x80).share_mode(1).custom_flags(REPARSE | BACKUP).open(p);
+            assert_eq!(probe(&user).unwrap_err().raw_os_error(), Some(5));
+            let selected = select_root(&export).unwrap();
+            let opened = Root::open(&selected, true);
+            assert!(opened.is_ok(), "no-RA ancestor above export root must not fail Root::open: {:?}", opened.err());
+            let opened = opened.unwrap();
+            let dest = opened.resolve(Path::new("out.txt")).unwrap();
+            opened.write(&dest, b"ok").unwrap();
+            assert_eq!(fs::read(export.join("out.txt")).unwrap(), b"ok");
+            // Denied export root itself must still be refused
+            let denied = steam.join("game").join("denied_exports");
+            fs::create_dir_all(&denied).unwrap();
+            fixture.deny_attributes(&denied);
+            assert_eq!(probe(&denied).unwrap_err().raw_os_error(), Some(5));
+            assert!(Root::open(&denied, false).is_err(), "denied export root itself must still fail");
+
+            // An export root chosen before a junction appeared must still reject it.
+            let link = fixture.base.join("linked");
+            let selected = select_root(&link.join("game/exports")).unwrap();
+            fixture.junction(&link, &steam);
+            assert!(Root::open(&selected, false).is_err());
+            fixture.deny_attributes(&link);
+            assert_eq!(probe(&link).unwrap_err().raw_os_error(), Some(5));
+            assert!(Root::open(&selected, false).is_err(), "denied junction must still fail");
+            assert!(Root::open(&selected, true).is_err(), "creation must still reject denied junction");
         }
     }
 }

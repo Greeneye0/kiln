@@ -6,7 +6,7 @@ namespace DocSnippets.docs_services_character_editor_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 35 "docs/kiln/services/character-editor.md"
+#line 38 "docs/kiln/services/character-editor.md"
 [Subscribe]
 void OnEditorOpened(CharacterEditorOpenedEvent e)
 {
@@ -26,9 +26,45 @@ namespace DocSnippets.docs_services_character_editor_2
 {
     public sealed partial class Snippet : Mod
     {
+#line 68 "docs/kiln/services/character-editor.md"
+[Command("mirrors", Description = "makes the mirrors around you work as a barber")]
+void Mirrors(CommandContext c)
+{
+    if (!Capabilities.Is("spawn.entities") || !World.TryGetPosition(c.Source.Player, out var here)) return;
+    foreach (var mirror in Spawn.FindByName("Furniture_Castle_Mirror", here, radius: 30))
+        Offers.TryAdd(mirror, "Change your looks", 0, a => _ = OpenFor(a.Player), out _);
+}
+
+async Task OpenFor(EntityId player)
+{
+    var result = await CharacterEditor.Open(player);
+    if (!result.Opened) Log.Info($"{player}: {result.Reason}");
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_character_editor_3
+{
+    public sealed partial class Snippet : Mod
+    {
         public async Task Run()
         {
-#line 64 "docs/kiln/services/character-editor.md"
+#line 88 "docs/kiln/services/character-editor.md"
+var mine = await CharacterEditor.Open();
+if (!mine.Opened) Log.Info(mine.Reason ?? "");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_character_editor_4
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 141 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.NativeTabsAvailable)
 {
     var icon = EditorImage.FromSolid(24, 24, Color.Orange);
@@ -58,13 +94,13 @@ if (CharacterEditor.NativeTabsAvailable)
     }
 }
 
-namespace DocSnippets.docs_services_character_editor_3
+namespace DocSnippets.docs_services_character_editor_5
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 106 "docs/kiln/services/character-editor.md"
+#line 183 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.PreviewAvailable)
 {
     CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Cyan)));

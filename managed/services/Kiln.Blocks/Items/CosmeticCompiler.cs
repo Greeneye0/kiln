@@ -100,7 +100,7 @@ internal static partial class Compiler
         var dir = BlocksBridge.ModDirectory(owner);
         if (dir.Length == 0) return;
         if (!File.Exists(Path.Combine(dir, file)))
-            throw new BlockError(ctx.Block, path, $"\"{file}\" is not in the mod's folder. The build copies a mod's folders to where it runs: a folder of models has to be one of them (KilnModFolders, or a None item with CopyToOutputDirectory)");
+            throw new BlockError(ctx.Block, path, $"\"{file}\" is not in the mod's folder. {BlockFiles.NotPacked}");
         if (!BlocksBridge.IsClient) return;
         var side = Path.Combine(dir, "assets", "cooked", WornStem(file) + ".model.json");
         if (!File.Exists(side))
@@ -255,7 +255,7 @@ internal static partial class Compiler
         {
             if (!IsGltf(look.Lods![i])) throw new BlockError(ctx.Block, $"{path}.lods[{i}]", $"\"{look.Lods[i]}\": a .glb or .gltf file in the mod's folder");
             var dir = BlocksBridge.ModDirectory(owner);
-            if (dir.Length > 0 && !File.Exists(Path.Combine(dir, look.Lods[i]))) throw new BlockError(ctx.Block, $"{path}.lods[{i}]", $"\"{look.Lods[i]}\" is not in the mod's folder");
+            if (dir.Length > 0 && !File.Exists(Path.Combine(dir, look.Lods[i]))) throw new BlockError(ctx.Block, $"{path}.lods[{i}]", $"\"{look.Lods[i]}\" is not in the mod's folder. {BlockFiles.NotPacked}");
         }
         if (look.HidesRegions is { Count: > 0 }) ctx.Warn($"{path}.hidesRegions", "counts only on a body part, hair or a beard: armor and cosmetics don't hide regions of the body");
         var variants = WornVariants(ctx, d.Low, look, owner, slot, path);

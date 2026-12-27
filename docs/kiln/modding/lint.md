@@ -452,7 +452,8 @@ English for it, so a gap is a warning. Three findings share the code:
 
 A regional file (`pt-BR.json`) beside its main language's (`pt.json`) only has to hold what differs, so keys of `pt.json` count as its own. Files in
 `en-*` are not compared. Nested objects count as dotted keys (`{ "shop": { "buy": "" } }` is `shop.buy`).
-Keys under `config.` ([settings in the player's language](../config.md#settings-in-the-players-language)) do not trigger the stray-key hint when omitted from `en.json`, and a `locales/` folder holding only `config.` keys does not warn about a missing `en.json`; `config.` keys listed in `en.json` are still checked for missing translations.
+Keys under `config.` ([settings in the player's language](../config.md#settings-in-the-players-language)) do not trigger the stray-key hint when omitted from `en.json`, and a `locales/` folder holding only `config.` keys does not warn about a missing `en.json`; `config.` keys listed in `en.json` are still checked for missing translations. A text for a setting in every section
+(`config.*.enabled.name`) counts for the sections' own keys (`config.red.enabled.name`), and the other way round.
 ```text
 locales/de.json:1:1: warning KL212: de.json has no text for 5 key(s) that en.json has: shop.sell, shop.close, count, tip, extra; a player in this language reads English for them
 locales/de.json:5:3: hint KL212: "shop.sel": en.json has no such key (a typo, or the English text is missing); did you mean "shop.sell"?
@@ -1027,7 +1028,8 @@ Error. A file the mod names is not there.
 ```text
 assets/assets.json:3:40: error KL501: icons/missing.png: no such file (/home/me/MyMod/assets/icons/missing.png)
 ```
-Fix: add the file or correct the path. Paths are relative to the folder the format says (`assets/` in `assets.json`).
+Fix: add the file or correct the path. Paths are relative to the folder the format says (`assets/` in `assets.json`, the mod's folder in
+`blocks/*.json`). For a path from the mod's folder the message names a file with nearly that path, when there is one (since 0.2.0-dev.33.40).
 
 ### KL502 cook-output-missing
 Info. A file the mod's cook recipe makes is not there yet. Normal in a source folder.

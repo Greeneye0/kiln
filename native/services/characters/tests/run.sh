@@ -33,6 +33,9 @@ ASAN_OPTIONS=detect_leaks=0 "$out/transport"
 # Character editor C11 ABI & host core tests (ASan/UBSan + TSan).
 gcc -std=c11 -Wall -Wextra -Werror -I"$here/../../../core/abi" "$here/character_editor_abi_test.c" -o "$out/char_editor_abi"
 "$out/char_editor_abi"
+g++ "${flags[@]}" -isystem "$here/../../../core/tests/stubs" -I"$here/../../../core/abi" "$here/character_editor_open_test.cpp" "$here/../character_editor_core.cpp" -o "$out/char_editor_open"
+"$out/char_editor_open"
+"$out/char_editor_open" shutdown
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/character_editor_core_test.cpp" "$here/../character_editor_core.cpp" -o "$out/char_editor_core"
 ASAN_OPTIONS=detect_leaks=0 "$out/char_editor_core"
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=thread -fno-sanitize-recover=all -I"$here/../../../core/abi" "$here/character_editor_core_test.cpp" "$here/../character_editor_core.cpp" -o "$out/char_editor_core_tsan"

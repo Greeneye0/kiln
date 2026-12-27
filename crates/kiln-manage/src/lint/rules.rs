@@ -803,7 +803,17 @@ fn locale_flatten(members: &[super::json::Member], prefix: &str, keys: &mut Vec<
 
 /// KL212 over one mod: the files of `locales/` (`<language>.json`, a mod's texts for `Mod.Text`) against the English one. A player whose language lacks a key
 /// reads English for it, so a gap is a warning: a translation can be late, but it should be known. A key only a translation has is a hint (a typo, or the English
-/// file forgot it). A regional file (`pt-BR.json`) that sits beside its main language's (`pt.json`) only has to hold what differs: its gaps are the main file's too.
+/// file forgot it). A settings text for every section (`config.*.enabled.name`) is a text for the sections' own keys too, and the other way round. A regional file (`pt-BR.json`) that sits beside its main language's (`pt.json`) only has to hold what differs: its gaps are the main file's too.
+/// A settings text's key with `*` for its section (`config.*.enabled.name`, `config.server/*.enabled.name`) stands for `key` in any section: the same file
+/// part (none: any file) and the same end after a dot.
+fn star_covers(star: &str, key: &str) -> bool {
+    let (Some(star), Some(key)) = (star.strip_prefix("config."), key.strip_prefix("config.")) else { return false };
+    let split = |k: &'_ str| -> (Option<String>, String) { k.split_once('/').map_or((None, k.to_string()), |(f, p)| (Some(f.to_string()), p.to_string())) };
+    let ((star_file, star_path), (file, path)) = (split(star), split(key));
+    let Some(tail) = star_path.strip_prefix('*').filter(|t| t.starts_with('.')) else { return false };
+    (star_file.is_none() || star_file == file) && path.len() > tail.len() && path.ends_with(tail)
+}
+
 fn locale_keys(out: &mut Out, texts: &mut HashMap<String, Vec<u8>>, m: &LMod) {
     if super::isolated() {
         return;
@@ -863,7 +873,7 @@ fn locale_keys(out: &mut Out, texts: &mut HashMap<String, Vec<u8>>, m: &LMod) {
         {
             have.extend(main.keys.iter().map(|(k, _)| k.as_str()));
         }
-        let missing: Vec<&str> = eng_list.iter().copied().filter(|k| !have.contains(k)).collect();
+        let missing: Vec<&str> = eng_list.iter().copied().filter(|k| !have.contains(k) && !(k.starts_with("config.") && have.iter().any(|h| star_covers(h, k) || star_covers(k, h)))).collect();
         if !missing.is_empty() {
             let shown: Vec<&str> = missing.iter().copied().take(5).collect();
             let more = if missing.len() > 5 { format!(" and {} more", missing.len() - 5) } else { String::new() };
@@ -1318,6 +1328,17 @@ fn block_icon_path(dir: &Path, value: &str) -> Result<PathBuf, String> {
     Ok(actual)
 }
 
+/// " (did you mean \"textures/steel.png\"?)": the mod's file of the same type with nearly that path, or that name in another folder.
+fn near_file(root: &Path, value: &str) -> String {
+    let want = value.replace('\\', "/");
+    let Some(ext) = Path::new(&want).extension().and_then(|x| x.to_str()) else { return String::new() };
+    let have: Vec<String> = super::find_files(root, ext).iter().filter_map(|p| Some(p.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/"))).collect();
+    let name = |p: &str| p.rsplit('/').next().unwrap_or(p).to_ascii_lowercase();
+    let refs: Vec<&str> = have.iter().map(String::as_str).collect();
+    let hit = refs.iter().find(|p| name(p) == name(&want)).copied().or_else(|| super::suggest::best(&want, &refs));
+    hit.map(|h| format!(" (did you mean \"{h}\"?)")).unwrap_or_default()
+}
+
 fn files(out: &mut Out, m: Option<&LMod>, f: &LFile) {
     if super::isolated() {
         return;
@@ -1347,7 +1368,9 @@ fn files(out: &mut Out, m: Option<&LMod>, f: &LFile) {
             let d = if made {
                 Diagnostic::new(&f.display, codes::COOK_OUTPUT_MISSING, *span, &format!("{value} is made by the cook and is not there yet: run the mod's cook recipe (tools/modelcook, tools/impact, or the launcher at install)"))
             } else {
-                Diagnostic::new(&f.display, codes::FILE_MISSING, *span, &format!("{value}: no such file ({})", display(&p)))
+                // a picture of a block: the paths start at the mod's folder, whatever folder the block's own file is in
+                let more = if base == "mod" { format!(": paths start at the mod's folder; put the file there or correct the name{}", near_file(&dir, value)) } else { String::new() };
+                Diagnostic::new(&f.display, codes::FILE_MISSING, *span, &format!("{value}: no such file ({}){more}", display(&p)))
             };
             out.push(d.pointer(pointer));
             continue;
@@ -3385,7 +3408,8 @@ fn block_relations(out: &mut Out, file: &str, n: &Node, kind: &str, ptr: &str) {
                 check("hitAt", number("hitAt").unwrap_or(0.5) >= length, format!("hitAt must be at least 0 and less than length {length}"));
             }
         }
-        "colliders" if n.str_of("shape").unwrap_or("capsule") == "capsule" => {
+        // a body's colliders only: a ball or capsule for cloth and bone lines says its "type" and has no height
+        "colliders" if n.get("type").is_none() && n.str_of("shape").unwrap_or("capsule") == "capsule" => {
             check("height", number("height").unwrap_or(2.0) < 2.0 * number("radius").unwrap_or(0.5), "a capsule must be at least as high as it is wide (height >= 2 * radius)".into());
         }
         "hitShapes" => {

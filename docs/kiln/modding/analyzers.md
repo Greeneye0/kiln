@@ -52,6 +52,8 @@ Other KILN codes:
   Since 0.2.0-dev.33.34 `kiln pack` looks at the files of the package: **KILN047** (error) is a file a cook made from the game's
   own models (a `.region`, a bone set's `.skeleton`; keep `assets/cooked/**` in `KilnPackExclude`), and **KILN048** (warning) a
   glTF that still holds `reference_body`, the game's body that `kiln skeleton player` puts in (delete it from the file).
+  Since 0.2.0-dev.33.40 **KILN049** (warning) is a material's PNG that is nowhere in the project, and **KILN050** (warning) an effect's
+  ([packages.md](packages.md#which-files-are-packed)).
 - **KILN190** to **KILN193**, **KILN198** are the game-id generator's notes (catalogs.md).
 - **KILN170** to **KILN174** are the `[ImpactNative]` generator's (Kiln.ImpactNatives, [impact.md](impact.md), since
   0.2.0-dev.29): see [below](#kiln170). **KILN036** (error) and **KILN037** (warning) come from its build task, which

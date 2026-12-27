@@ -224,6 +224,22 @@ fn a_sites_file_says_its_mode_and_lists_host_names() {
 
 // ------------------------------------------------------------------------------------------------- the download
 
+/// The repository got another owner: GitHub sends the link to the new address first. That is all of the three redirects.
+#[test]
+fn a_latest_link_of_a_repository_that_moved_still_works() {
+    let d = data("github-moved");
+    let latest = "https://github.com/before/night-owl/releases/latest/download/night-owl.kiln";
+    let asset = "https://release-assets.githubusercontent.com/github-production-release-asset/1/abc";
+    let t = FakeTransport::new();
+    t.reply(Method::Get, latest, Reply::redirect(301, "https://github.com/me/night-owl/releases/latest/download/night-owl.kiln"));
+    t.reply(Method::Get, "https://github.com/me/night-owl/releases/latest/download/night-owl.kiln", Reply::redirect(302, GH));
+    t.reply(Method::Get, GH, Reply::redirect(302, asset));
+    t.reply(Method::Get, asset, Reply::bytes(200, &night_owl()));
+    let f = fetch(&d.1, &parse(&link(latest)).unwrap(), &Sites::default(), &t, AGENT, &mut NoProgress).unwrap();
+    assert_eq!((f.package.id.as_str(), f.hops.len()), ("night-owl", 4));
+    assert!(t.unused().is_empty() && t.unexpected().is_empty());
+}
+
 #[test]
 fn a_github_latest_link_follows_its_two_redirects_and_stages_the_package() {
     for sites in [Sites::default(), listed(&[])] {

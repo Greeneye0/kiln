@@ -226,7 +226,10 @@
     "open_browser": "Ouvrir dans le navigateur",
     "copy": "Copier",
     "copied": "Copié.",
-    "copy_failed": "Impossible de copier le lien."
+    "copy_failed": "Impossible de copier le lien.",
+    "paused": "Le jeu est en pause, cette fenêtre doit donc attendre. Fermez ce menu et le menu pause, puis appuyez sur {key} pour l'ouvrir pendant que le jeu tourne.",
+    "paused_sent": "Le jeu est en pause : votre action est envoyée une seule fois quand le jeu reprend.",
+    "no_answer": "Le serveur n'a pas encore répondu. Cette fenêtre continue d'elle-même dès qu'il répond."
   },
   "serverpage": {
     "title": "Serveur",
@@ -2399,7 +2402,8 @@
     "form_none": "Aucun réglage ici ne correspond à « {term} ». Effacez la recherche pour tous les voir.",
     "marker": {
       "restart": "À relancer",
-      "modified": "Modifié"
+      "modified": "Modifié",
+      "error": "Valeur non valide"
     },
     "empty": {
       "title": "Aucun réglage correspondant",
@@ -2411,6 +2415,9 @@
     "general": "Général",
     "now": "Actuellement",
     "applies_next": "S'applique au prochain lancement",
+    "needs": {
+      "line": "Seulement avec {setting} : {value}"
+    },
     "actions": "Actions de {mod}",
     "actions_failed": "Un problème est survenu ici. Le journal du mod dit lequel.",
     "form_failed": "Impossible d'afficher ces réglages : un problème est survenu dans Kiln pendant leur affichage (kiln.log dit lequel). Revenez en arrière et rouvrez-les pour réessayer ; les réglages des autres mods fonctionnent comme avant.",

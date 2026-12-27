@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT
- * kiln.character_editor v1 (client only, 0.2.0-dev.33.18, experimental KILNX037):
- * Mod hooks, 3D draft preview, and native tabs/controls inside the game's own character creator and barber.
+ * kiln.character_editor v2 (client only, 0.2.0-dev.33.18, experimental KILNX037; v2, 1.0: open, cancel_open):
+ * Mod hooks, 3D draft preview, and native tabs/controls inside the game's own character creator and barber, and opening
+ * the barber screen without the barber.
  * Published by kiln-characters.dll on the client; unavailable on dedicated servers.
  *
  * Layout & ABI rules:
@@ -8,7 +9,7 @@
  *  - All strings and arrays passed to set_tab / supply_image are copied before returning.
  *  - Owner retirement removes all tabs, previews, and uploaded images belonging to that owner.
  *  - Threads: status, state, set_tab, remove_tab, clear_owner, set_preview, set_draft, supply_image, release_image,
- *    poll_events are safe from any thread. No caller callbacks run on the game's UI or render threads.
+ *    poll_events, open, cancel_open are safe from any thread. No caller callbacks run on the game's UI or render threads.
  */
 #ifndef KILN_CHARACTER_EDITOR_H
 #define KILN_CHARACTER_EDITOR_H
@@ -20,10 +21,11 @@ extern "C" {
 #endif
 
 #define KILN_CHARACTER_EDITOR_SERVICE "kiln.character_editor"
-#define KILN_CHARACTER_EDITOR_VERSION 1u
+#define KILN_CHARACTER_EDITOR_VERSION 2u /* v2 (1.0) appends open and cancel_open: check header.size */
 
 #define KILN_CHAR_EDITOR_SETUP_BYTES 44u
 #define KILN_CHAR_EDITOR_NAME_CAP 128u
+#define KILN_CHAR_EDITOR_OPEN_FRAMES 30u /* minimum UI frames before either wait times out */
 #define KILN_CHAR_EDITOR_MAX_MOD_TABS 6u /* free inline slots 10..15 in CustomizationPage's 16-slot stack array */
 
 /* Active screen mode */
@@ -104,6 +106,7 @@ enum {
     KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS = 1u << 1,
     KILN_CHAR_EDITOR_AVAIL_PREVIEW = 1u << 2,
     KILN_CHAR_EDITOR_AVAIL_IMAGES = 1u << 3, /* the native image pool exists: made when the first image is supplied */
+    KILN_CHAR_EDITOR_AVAIL_OPEN = 16u, /* v2: open() can ask the game for the barber screen */
 };
 
 /* Event kinds polled via poll_events */
@@ -114,6 +117,19 @@ enum {
     KILN_CHAR_EDITOR_EV_CANCELLED = 3u,
     KILN_CHAR_EDITOR_EV_ROW_ACTION = 4u,
     KILN_CHAR_EDITOR_EV_TAB_CHANGED = 5u,
+    KILN_CHAR_EDITOR_EV_OPEN_RESULT = 6u, /* v2: the end of an open() request: owner, tab_id = its id, tab_index = OPEN_* */
+};
+
+/* What became of an open() request (v2) */
+enum {
+    KILN_CHAR_EDITOR_OPEN_SHOWN = 0u,          /* the game draws the barber screen */
+    KILN_CHAR_EDITOR_OPEN_NOT_IN_WORLD = 1u,   /* no world is played (main menu, loading), or it ended meanwhile */
+    KILN_CHAR_EDITOR_OPEN_HUD_HIDDEN = 2u,     /* the game shows no HUD (the player hid it) */
+    KILN_CHAR_EDITOR_OPEN_OTHER_SCREEN = 3u,   /* another of the game's screens stayed up, or the barber screen is up */
+    KILN_CHAR_EDITOR_OPEN_NOT_SEEN = 4u,       /* the game was asked and did not draw the screen in time */
+    KILN_CHAR_EDITOR_OPEN_BUSY = 5u,           /* another request is waiting */
+    KILN_CHAR_EDITOR_OPEN_UNAVAILABLE = 6u,    /* this build or a refused or faulted hook: off for the session */
+    KILN_CHAR_EDITOR_OPEN_MOD_UNLOADED = 64u, /* owner cleared or retired before the game was asked */
 };
 
 typedef struct KilnCharEditorStatus {
@@ -200,8 +216,9 @@ typedef struct KilnCharEditorEvent {
     uint32_t kind;                                 /* KILN_CHAR_EDITOR_EV_* */
     uint32_t mode;                                 /* KILN_CHAR_EDITOR_MODE_* */
     uint32_t applied;                              /* FINISHED: 1 applied/created, 0 cancelled */
-    KilnOwner owner;                               /* ROW_ACTION / TAB_CHANGED: tab owner */
-    uint64_t tab_id;                               /* ROW_ACTION / TAB_CHANGED: mod tab id */
+    KilnOwner owner;                               /* ROW_ACTION / TAB_CHANGED: tab owner; v2: OPENED / FINISHED / CANCELLED of a barber
+                                                    screen open() opened, and OPEN_RESULT: who asked (else 0) */
+    uint64_t tab_id;                               /* ROW_ACTION / TAB_CHANGED: mod tab id; v2: with an opener in owner, its open() id */
     uint64_t row_id;                               /* ROW_ACTION: mod row id */
     uint32_t tab_index;                            /* TAB_CHANGED: 0..15 */
     int32_t item_index;                            /* ROW_ACTION (swatch/tile): clicked index */
@@ -228,7 +245,18 @@ typedef struct KilnCharacterEditorApi {
                                         const uint8_t* rgba8, uint32_t stride);
     KilnResult(KILN_CALL* release_image)(KilnOwner owner, uint64_t key);
     KilnResult(KILN_CALL* poll_events)(KilnCharEditorEvent* out, uint32_t cap, uint32_t* count);
-} KilnCharacterEditorApi; /* 88 bytes */
+    /* v2 (1.0). open: asks the game for its barber screen (HudScreenType CharacterCustomization) with the call the
+     * barber's dialogue makes, in the next UI frame that shows the plain HUD. Kiln waits for the plain HUD, then for
+     * the barber page. Each wait times out only after at least 30 UI frames and one second. KILN_OK:
+     * *out_id is the request; its one OPEN_RESULT event says how it ended, after the OPENED event when it opened.
+     * KILN_ERR_UNAVAILABLE: AVAIL_OPEN is off. KILN_ERR_REVOKED: the owner is unloading.
+     * KILN_ERR_BUFFER_TOO_SMALL: the event queue cannot hold another result. No request was accepted.
+     * cancel_open: takes back a request the game was not asked yet: no result event comes. KILN_ERR_NOT_FOUND: too late,
+     * its result comes or came. If clear_owner or retirement took it back first, the result is OPEN_MOD_UNLOADED.
+     * A screen that shows stays the game's. */
+    KilnResult(KILN_CALL* open)(KilnOwner owner, uint64_t* out_id);
+    KilnResult(KILN_CALL* cancel_open)(KilnOwner owner, uint64_t id);
+} KilnCharacterEditorApi; /* 104 bytes (v1: 88) */
 
 #ifdef __cplusplus
 }
@@ -239,7 +267,7 @@ static_assert(sizeof(KilnCharEditorRow) == 88, "KilnCharEditorRow layout");
 static_assert(sizeof(KilnCharEditorTab) == 72, "KilnCharEditorTab layout");
 static_assert(sizeof(KilnCharEditorPreview) == 80, "KilnCharEditorPreview layout");
 static_assert(sizeof(KilnCharEditorEvent) == 256, "KilnCharEditorEvent layout");
-static_assert(sizeof(KilnCharacterEditorApi) == 88, "KilnCharacterEditorApi v1 layout");
+static_assert(sizeof(KilnCharacterEditorApi) == 104, "KilnCharacterEditorApi v2 layout");
 #else
 _Static_assert(sizeof(KilnCharEditorStatus) == 184, "KilnCharEditorStatus layout");
 _Static_assert(sizeof(KilnCharEditorState) == 232, "KilnCharEditorState layout");
@@ -248,7 +276,7 @@ _Static_assert(sizeof(KilnCharEditorRow) == 88, "KilnCharEditorRow layout");
 _Static_assert(sizeof(KilnCharEditorTab) == 72, "KilnCharEditorTab layout");
 _Static_assert(sizeof(KilnCharEditorPreview) == 80, "KilnCharEditorPreview layout");
 _Static_assert(sizeof(KilnCharEditorEvent) == 256, "KilnCharEditorEvent layout");
-_Static_assert(sizeof(KilnCharacterEditorApi) == 88, "KilnCharacterEditorApi v1 layout");
+_Static_assert(sizeof(KilnCharacterEditorApi) == 104, "KilnCharacterEditorApi v2 layout");
 #endif
 
 #endif /* KILN_CHARACTER_EDITOR_H */

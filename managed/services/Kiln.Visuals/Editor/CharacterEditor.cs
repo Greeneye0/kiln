@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // CharacterEditor (0.2.0-dev.33.18, experimental KILNX037): client-side hooks, 3D draft preview, and native tabs/controls
-// inside the game's character creator and in-game barber. Wraps kiln.character_editor v1.
+// inside the game's character creator and in-game barber. Wraps kiln.character_editor v2.
+// Opening the barber screen (1.0): CharacterEditorOpen.cs, CharacterEditorOpenNet.cs.
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -21,6 +22,9 @@ namespace Kiln;
 /// <para>Tabs registered with <see cref="SetTab"/> appear alongside the game's built-in tabs using the game's own UI
 /// widgets and are cleaned up automatically when the owning mod unloads. When no mod registers a tab, the game's UI is
 /// untouched.</para>
+/// <para>Since 1.0 a mod can open the game's barber screen for a player, with no barber near: a client's mod with
+/// <see cref="Open(CancellationToken)"/>, a server's mod with <see cref="Open(EntityId, CancellationToken)"/>. The screen, its
+/// rules and every way out of it stay the game's own.</para>
 /// </remarks>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public static class CharacterEditor
@@ -33,6 +37,9 @@ public static class CharacterEditor
 
     /// <summary>Capability name for 3D draft preview overrides inside the creator and barber.</summary>
     public const string PreviewCapability = "ui.character_editor.preview";
+
+    /// <summary>Capability name for opening the game's barber screen from a mod. Since 1.0.</summary>
+    public const string OpenCapability = "ui.character_editor.open";
 
     /// <summary>True on a game client when character editor lifecycle hooks are active.</summary>
     [AnyThread, CapabilityGuard(Capability)]
@@ -67,6 +74,67 @@ public static class CharacterEditor
     /// editor is open, or null when closed.</summary>
     [AnyThread]
     public static CharacterLook? CurrentLook => CharacterEditorRuntime.CurrentLook();
+
+    /// <summary>The id of the mod that opened the barber screen that is open on this client, or null: the player opened it at
+    /// the barber, or none is open. The same as <see cref="CharacterEditorOpenedEvent.OpenedBy"/>. Since 1.0.</summary>
+    [AnyThread]
+    public static string? CurrentOpener => CharacterEditorOpening.CurrentOpener();
+
+    /// <summary>True on a game client when <see cref="Open(CancellationToken)"/> can ask the game for its barber screen;
+    /// <see cref="OpenUnavailableReason"/> says why not. It does not say that the screen would open now. Since 1.0.</summary>
+    [AnyThread]
+    public static bool CanOpen => CharacterEditorOpening.CanOpen(out _);
+
+    /// <summary>Why <see cref="CanOpen"/> is false, in words; empty when it is true. Since 1.0.</summary>
+    [AnyThread]
+    public static string OpenUnavailableReason => CharacterEditorOpening.CanOpen(out var why) ? "" : why;
+
+    /// <summary>Opens the game's barber screen for the player at this game, with no barber near. It is the screen the barber's
+    /// dialogue opens: the same styles, unlocks and mod hairstyles, the same ways out, and closing it without a choice changes
+    /// nothing. The game uses its own preview camera. Since 1.0.</summary>
+    /// <remarks>
+    /// <para>Kiln waits for the plain HUD, then for the barber page. Each wait times out only after at least 30 UI frames
+    /// and one second. The task returns as soon as the page appears or the request is refused.</para>
+    /// <para>Call from any client thread. Kiln allows requests in a fight, on a mount and in the air. Check
+    /// <see cref="Player.IsInCombat"/> first to restrict combat use. Kiln refuses a player it sees is dead.</para>
+    /// <para><see cref="CharacterEditorOpenedEvent"/>, <see cref="CharacterEditorTabChangedEvent"/> and
+    /// <see cref="CharacterEditorFinishedEvent"/> carry the mod's id in <c>OpenedBy</c>. Unloading the mod cancels its
+    /// pending task and withdraws any request the game has yet to receive. The player can close an open screen as usual.</para>
+    /// </remarks>
+    /// <param name="cancellationToken">Takes the request back, unless the game was asked already: then its answer comes.</param>
+    /// <returns>Whether the screen opened, and if not why.</returns>
+    /// <exception cref="InvalidOperationException">This is a dedicated server, or the caller is no mod.</exception>
+    [ClientOnly, AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static Task<CharacterEditorOpenResult> Open(CancellationToken cancellationToken = default) =>
+        CharacterEditorOpening.Open(Assembly.GetCallingAssembly(), cancellationToken);
+
+    /// <summary>On the server tick thread, checks whether the player's game can be asked to open the barber screen.
+    /// <see cref="Open(EntityId, CancellationToken)"/> gives the result of asking. Since 1.0.</summary>
+    /// <param name="player">The player.</param>
+    [ServerOnly, TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static bool CanOpenFor(EntityId player) =>
+        ModContext.TryReader("CharacterEditor.CanOpenFor", Assembly.GetCallingAssembly(), out _) &&
+        CharacterEditorOpenNet.CanOpenFor(player);
+
+    /// <summary>On the server: opens the game's barber screen on <paramref name="player"/>'s game, with no barber near, for
+    /// example from a mirror or a chat command. The player's game does what <see cref="Open(CancellationToken)"/> does there and
+    /// answers. Since 1.0.</summary>
+    /// <remarks>Call on the server tick thread. A player without Kiln 1.0 is sent nothing
+    /// (<see cref="CharacterEditorOpenRefusal.NoKiln"/>). The player's events name the mod in <c>OpenedBy</c>.
+    /// A remote client reports its own result and can misreport it. Never use that reply to authorize a change.
+    /// The server checks the player's choice as at the barber. A hosting player's game is asked in process.</remarks>
+    /// <param name="player">The player who gets the screen.</param>
+    /// <param name="cancellationToken">After sending to another client, cancellation or unloading ends only the wait.
+    /// The screen can still open. A hosting player's own request follows <see cref="Open(CancellationToken)"/>.</param>
+    /// <returns>Whether the screen opened, and if not why.</returns>
+    /// <exception cref="ArgumentException"><paramref name="player"/> is not a player.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, on a joined client, or the caller is no mod.</exception>
+    [ServerOnly, TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static Task<CharacterEditorOpenResult> Open(EntityId player, CancellationToken cancellationToken = default) =>
+        CharacterEditorOpenNet.Open(player, Assembly.GetCallingAssembly(), cancellationToken);
 
     /// <summary>Registers or updates a native customization tab owned by the calling mod. Disposing the returned handle
     /// removes the tab; tabs are also removed automatically when the mod unloads.</summary>

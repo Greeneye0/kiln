@@ -226,7 +226,10 @@
     "open_browser": "Im Browser öffnen",
     "copy": "Kopieren",
     "copied": "Kopiert.",
-    "copy_failed": "Der Link konnte nicht kopiert werden."
+    "copy_failed": "Der Link konnte nicht kopiert werden.",
+    "paused": "Das Spiel ist pausiert, deshalb muss dieses Fenster warten. Schließe dieses Menü und das Pausenmenü und drücke dann {key}, um es im laufenden Spiel zu öffnen.",
+    "paused_sent": "Das Spiel ist pausiert: Deine Eingabe wird einmal gesendet, sobald das Spiel weiterläuft.",
+    "no_answer": "Der Server hat noch nicht geantwortet. Sobald er antwortet, geht es hier von selbst weiter."
   },
   "serverpage": {
     "title": "Server",
@@ -2399,7 +2402,8 @@
     "form_none": "Keine Einstellung hier passt zu „{term}“. Leere die Suche, um alle zu sehen.",
     "marker": {
       "restart": "Neustart nötig",
-      "modified": "Geändert"
+      "modified": "Geändert",
+      "error": "Ungültiger Wert"
     },
     "empty": {
       "title": "Keine passenden Einstellungen",
@@ -2411,6 +2415,9 @@
     "general": "Allgemein",
     "now": "Jetzt",
     "applies_next": "Gilt ab dem nächsten Start",
+    "needs": {
+      "line": "Nur bei {setting}: {value}"
+    },
     "actions": "Aktionen von {mod}",
     "actions_failed": "Hier ist etwas schiefgegangen. Das Protokoll der Mod sagt, was.",
     "form_failed": "Diese Einstellungen konnten nicht angezeigt werden: Beim Zeichnen ist in Kiln etwas schiefgegangen (kiln.log sagt, was). Geh zurück und öffne sie erneut, um es noch einmal zu versuchen; die Einstellungen aller anderen Mods funktionieren wie bisher.",
