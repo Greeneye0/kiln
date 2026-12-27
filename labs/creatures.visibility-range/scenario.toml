@@ -127,7 +127,7 @@ id     = "ten far creatures with a range cost a step less than half a millisecon
 expect = "costs_little()"
 
 [[fact]]
-id     = "a range on a kind of which none lives costs a step less than a quarter of a millisecond"
+id     = "a range on a kind of which none lives adds less than a quarter of a millisecond to the pass over the players, where Kiln looks at every entity"
 expect = "look_costs_little()"
 
 [[fact]]

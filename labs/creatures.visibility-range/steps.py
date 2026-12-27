@@ -244,15 +244,16 @@ def costs_little(record):
 
 
 def look_costs_little(record):
-    """A range on a kind of which none lives: Kiln's look at every entity, and nothing else. The ten stand near the players in both cases."""
+    """A range on a kind of which none lives: Kiln's look at every entity, and nothing else. The ten stand near the players in both cases.
+    The look runs inside the pass over the players, so that is judged; a whole step differs by more than the limit from one window to the next."""
     j = seen.Facts()
     rounds = _windows(j, record)
     if rounds is None:
         return j
     tests = statistics.median(r["empty"]["tests_per_step"] for r in rounds)
     more = {key: [r["empty"][key] - r["near"][key] for r in rounds] for key in ("list", "step", "cpu_per_step")}
-    j.fact(f"the game asks its distance test {tests:.0f} times a step; with the look a step takes more: {_between(more['step'])}; of all threads' work: "
-           f"{_between(more['cpu_per_step'])}; of the pass over the players: {_between(more['list'])}", statistics.median(more["step"]) < LOOK_MS)
+    j.fact(f"the game asks its distance test {tests:.0f} times a step; with the look the pass over the players takes more: {_between(more['list'])}; "
+           f"the whole step: {_between(more['step'])}; of all threads' work: {_between(more['cpu_per_step'])}", statistics.median(more["list"]) < LOOK_MS)
     return j
 
 
