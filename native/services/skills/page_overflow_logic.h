@@ -31,11 +31,9 @@
 //               the hover sound and the selection as for that node.
 //   DrawLink    draws every link through two scratch slots at the top of `entries`.
 //   BestNode    answers from all nodes (the HUD badge) through the last slot of `entries`.
-// Another DLL may draw a tree of its own on the page: ShroudLink's client addon does for a mod's tree, from its own hook
-// on skills/TreePageUpdate, under Kiln's when it loads first (its signatures and Kiln's symbols name the same
-// functions). So Update calls what is under it on every frame, on a served block with no links (the game's Update starts
-// at the link count and does nothing then), and a block that lists a node that is not the records' own is left to the
-// game's functions until the game's Init fills it again.
+// Another DLL may put its own tree into the page from a hook on skills/TreePageUpdate. Update calls the chain
+// every frame. On a served block it passes zero links (the game's Update then returns immediately). A block with
+// another DLL's records goes to the game's functions until Init restores the game tree.
 // After DrawNodes, until the next Update, the block holds a few slots again: r13's node, the picked, selected, hovered
 // and nearest nodes (one copy each), with active / selected / hovered / nearest pointing at them, so the hover, learn
 // and tooltip code (and anything else of the game's between two frames) sees the page as the game would, and every index
@@ -607,8 +605,7 @@ inline bool holds_foreign_tree(Mem& m, uintptr_t state, uintptr_t ui_records, co
 }
 
 // Right after the game's Init a served block lists the first nodes of the records only. What runs under Kiln's Update
-// hook may learn the skills' icons from it (ShroudLink's client addon lends them to a mod tree's nodes), so for that
-// call the block lists the skills first, then the others. False: a read or a write failed.
+// hook may borrow the skills' icons, so for that call the block lists the skills first, then the others.
 inline bool list_skills_first(Mem& m, uintptr_t state, const Sidecar& sc, const PageLayout& L) {
     int64_t n = 0;
     for (const bool skills : {true, false}) {
@@ -1024,6 +1021,9 @@ public:
 
     void on_init(uintptr_t state, uintptr_t ui_records) {
         const auto generation = generation_.load();
+        // Init rebuilds the arrays but keeps the indices. An old tab's active index would target a different
+        // skill in the game's learn/unlearn code. The other hook can call Init above us or during Update.
+        if (state && serving() && inline_[state].foreign) empty_page(state);
         ops_.init(state, ui_records);  // always: the block is the game's own until Kiln knows the tree does not fit
         if (!state) return;
         {
@@ -1371,9 +1371,18 @@ private:
                             holds_foreign_tree(m_, state, records, L_, nullptr, &foreign);
         if (interrupted(state, generation)) return;
         if (!listed) return fail_update(state, "reading the page's nodes");
+        const bool returning = std::exchange(inline_[state].foreign, foreign);
         if (foreign) return drop(state);
         const auto after = find(state);
-        if (!after) return filter_inline(state, generation);
+        if (!after) {
+            // The page projected the other tab before Update. Init just replaced those entries.
+            if (returning) {
+                const bool projected = project_inline(m_, state, L_);
+                if (interrupted(state, generation)) return;
+                if (!projected) return fail_update(state, "projecting the restored page");
+            }
+            return filter_inline(state, generation);
+        }
         after->last_update = tick_;
         const bool updated = update_sidecar(m_, state, *after, L_, policy_);
         if (interrupted(state, generation)) return;
@@ -1402,6 +1411,7 @@ private:
     // UI thread only
     // Init on the HUD block must not replace the open page's record history.
     struct InlinePage {
+        bool foreign = false;
         RecordsSig fit;
         uint64_t last_update = 0;
     };

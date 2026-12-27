@@ -1772,7 +1772,7 @@ void test_bridge_policy() {
 
 // ---- 4. another DLL's tree in the page ----
 
-// ShroudLink's client addon 0.9.0 as it acts on the page (its public source, mod/client/src/skilltree.rs frame_hook):
+// A client addon's behaviour on the page (public source, mod/client/src/skilltree.rs frame_hook, 0.9.0):
 // its hook on skills/TreePageUpdate. While a mod's tab is open it puts that tree's lists into the block, with nodes in
 // its own memory; when the tab closes it rebuilds the game's lists with the page's builder; it learns the looks of the
 // game's nodes (the icons its mods' trees borrow) from what the block lists, until it has seen a skill, and again each
@@ -1883,7 +1883,7 @@ bool knows_every_skill(const Addon& a, const Tree& t) {
 }
 
 void test_foreign_tree() {
-    std::puts("== another DLL's tree in the page (ShroudLink's client addon) over a tree past the page's caps");
+    std::puts("== another DLL's tree in the page over a tree past the page's caps");
     if (g_vanilla_only) return;
     const PageLayout l = client_layout();
     const Tree t = tree_skills();
@@ -1923,11 +1923,57 @@ void test_foreign_tree() {
                 const Frame back = k.frame();
                 v.frame();
                 CHECK(back.nodes.size() == 264 && drawn_where_projected(k, back) && k.pager->served() == 1);
+                CHECK(!back.r13 && !back.active && !back.selected && !back.tip);
                 CHECK(k.frame().nodes.size() == 264 && k.faults.empty());
                 v.frame();
                 ak.tab = av.tab = true;
             }
         }
+    }
+    for (bool under : {true, false}) {  // The game tree shrinks while the other tab is open in respec mode.
+        World k(t, &l);
+        Addon a(k);
+        (under ? k.hook_under : k.hook_over) = [&](uintptr_t s) { a.frame(s); };
+        k.in.respec = true;
+        k.in.view_half = 1e9f;
+        a.tab = true;
+        k.in.mouse = Addon::id(2);
+        k.in.click = true;
+        k.frame();
+        CHECK(k.frame().active == Addon::id(2));
+        for (size_t i = 200; i < t.nodes.size(); ++i) k.remove_node(t.nodes[i].id);
+        a.tab = false;
+        k.in.mouse = 0;
+        const auto back = k.frame();
+        CHECK(!back.r13 && !back.selected && !back.active && !back.int3);
+        CHECK(back.nodes.size() == 200 && drawn_where_projected(k, back) && !k.pager->served());
+        k.page_new = true;
+        for (size_t i = 200; i < t.nodes.size(); ++i) k.write_node(t.nodes[i]);
+        CHECK(k.frame().nodes.size() == 264 && !k.pager->faulted());
+    }
+    {  // One 400-node page, including the first frame and reopening. Only the icon list needs all 256 slots.
+        World k(make_tree(400, 6, 100, 274), &l);
+        k.in.view_half = 1e9f;
+        std::vector<uint16_t> seen;
+        k.hook_under = [&](uintptr_t s) {
+            CHECK(!get<uint16_t>(s + G::LCOUNT));
+            seen.push_back(get<uint16_t>(s + G::NCOUNT));
+        };
+        for (int i = 0; i < 5; ++i) {
+            k.page_new = i == 0 || i == 4;
+            k.in.mouse = k.tree.nodes[390 + i].id;
+            CHECK(k.frame().nodes.size() == 400);
+        }
+        CHECK(seen.size() == 5 && seen.front() == 256 && seen.back() == 256 &&
+              seen[1] <= 5 && seen[2] <= 5 && seen[3] <= 5);
+    }
+    for (bool links : {false, true}) {  // A failed write midway through setup must not expose a partial list.
+        World k(t, &l), v(t, nullptr);
+        k.in.view_half = v.in.view_half = 1e9f;
+        k.mem.bad_write = links ? k.page + G::LCOUNT : World::entry(k.page, 100);
+        const Frame f = k.frame(), vanilla = v.frame();
+        CHECK(k.pager->faulted() && !k.pager->served());
+        CHECK(f.nodes == vanilla.nodes && f.links == vanilla.links && drawn_where_projected(k, f));
     }
     {  // A world ends during the ownership check after the other hook filled the block.
         World k(t, &l);
