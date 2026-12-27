@@ -380,12 +380,12 @@ public sealed partial class KilnHarness
     }
 
     /// <summary>Drives fake game floating damage-number frames against <see cref="Ui.DamageNumbers"/> offline.
-    /// Since 0.2.0-dev.32.29.</summary>
+    /// Since 0.2.0-dev.32.30.</summary>
     public HarnessUiDamageNumbers UiDamageNumbers => new(this);
 }
 
 /// <summary>One simulated floating damage number fed into <see cref="HarnessUiDamageNumbers.Frame"/>.
-/// Since 0.2.0-dev.32.29.</summary>
+/// Since 0.2.0-dev.32.30.</summary>
 public sealed record FakeDamageNumber
 {
     /// <summary>The game's hit-number identifier (unique per hit), or 0 when <see cref="IsResourceChange"/> is true.</summary>
@@ -467,7 +467,7 @@ public sealed record FakeDrawnDamageLabel(
     Color? Color);
 
 /// <summary>Outcome recorded for one floating number drawn by <see cref="HarnessUiDamageNumbers.Frame"/>.
-/// Since 0.2.0-dev.32.29.</summary>
+/// Since 0.2.0-dev.32.30.</summary>
 /// <param name="Id">Stable per-number identifier.</param>
 /// <param name="Text">Displayed text (custom text if edited by a handler, otherwise original text).</param>
 /// <param name="Color">Replacement colour, or <c>null</c> to use the game's colour.</param>
@@ -500,7 +500,7 @@ public sealed record FakeDrawnDamageNumber(
 }
 
 /// <summary>Offline driver for <see cref="Ui.DamageNumbers"/> on <see cref="KilnHarness"/>; no game client required.
-/// Since 0.2.0-dev.32.29.</summary>
+/// Since 0.2.0-dev.32.30.</summary>
 public sealed class HarnessUiDamageNumbers(KilnHarness harness)
 {
     /// <summary>Simulates one <c>doAllDamagePoints</c> frame over <paramref name="numbers"/>, running

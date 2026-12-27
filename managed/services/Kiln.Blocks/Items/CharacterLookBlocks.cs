@@ -17,7 +17,7 @@ namespace Kiln;
 
 /// <summary>A look a preset or a hairstyle names: one of the game's ("Preset 07", "Hair Colour 12", "Pony Bun",
 /// "VC_Hair_04_01_pixie") or a mod's block (a handle, its block name, or <c>"other-mod:name"</c>). In JSON a string.
-/// Since 0.2.0-dev.33.</summary>
+/// Since 0.2.0-dev.33.18.</summary>
 /// <param name="Value">The name as written.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 [JsonConverter(typeof(LookRefConverter))]
