@@ -23,6 +23,7 @@ int passed = 0, failed = 0;
 constexpr int64_t kWorldStorage = 0x100;
 alignas(16) uint8_t world_mem[0x400] = {};   // the server's world
 alignas(16) uint8_t client_mem[0x400] = {};  // a player's own copy
+alignas(16) uint8_t prediction_mem[0x400] = {};
 std::map<uint32_t, containers::Guid16> placed;      // entity -> template
 std::map<uint32_t, uint32_t> first_page;            // entity -> its first page
 std::map<uint32_t, int32_t> stock;                  // basestock's placed values
@@ -39,7 +40,10 @@ void* given_storage = nullptr;
 void* template_answer = nullptr;
 KilnApi fake_api{};
 uint32_t KILN_CALL side() { return KILN_SIDE_CLIENT; }
-uintptr_t KILN_CALL world(uint32_t kind) { return kind == KILN_WORLD_CLIENT ? reinterpret_cast<uintptr_t>(client_mem) : 0; }
+uintptr_t KILN_CALL fake_world(uint32_t kind) {
+    if (kind == KILN_WORLD_PREDICTION) return reinterpret_cast<uintptr_t>(prediction_mem);
+    return kind == KILN_WORLD_CLIENT ? reinterpret_cast<uintptr_t>(client_mem) : 0;
+}
 KilnResult KILN_CALL wrap_call(KilnOwner, KilnStr, const KilnHookOrder*, void*, void** original, KilnHandle* out) {
     ++wraps;
     if (wrap_fails) return KILN_ERR_UNAVAILABLE;
@@ -437,6 +441,10 @@ void a_players_own_copy_of_the_world() {
     p.run();
     q.run();
     CHECK(!p.reached && commits == 0 && q.spawned && stock.empty());
+    given_storage = prediction_mem + kWorldStorage;
+    Press local(500, 77, 2);
+    local.run();
+    CHECK(local.spawned && !commits);
     CHECK(rows().size() == 0);
 }
 void a_closing_server_world_is_not_client_prediction() {
@@ -537,7 +545,7 @@ int main() {
     using namespace kitems;
     fake_api.size = sizeof fake_api;
     fake_api.side = &side;
-    fake_api.world = &world;
+    fake_api.world = &fake_world;
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     gf_test_shim::bind();
     the_request_has_to_be_an_offer();

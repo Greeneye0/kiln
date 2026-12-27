@@ -173,6 +173,13 @@ void on_request(Actions::ModifyEvent& ev) {
         items_log(KILN_LOG_WARN, "containers: a storage upgrade could not be read and was refused");
         return;
     }
+    const uintptr_t world = items_server_world();
+    const uintptr_t source = r.storage - static_cast<uintptr_t>(E.world_storage);
+    if (!source || (source != world && source != items_api()->world(KILN_WORLD_CLIENT) &&
+                    source != items_api()->world(KILN_WORLD_PREDICTION))) {
+        ev.mayEdit = 0;  // a closing server world is not a player's copy
+        return;
+    }
     Guid16 guid;
     if (!containers::template_of(r.storage, r.container, &guid)) {
         ev.mayEdit = 0;  // the game already found this entity, but we could not check its offers
@@ -182,8 +189,7 @@ void on_request(Actions::ModifyEvent& ev) {
     const auto it = table->find(guid);
     if (it == table->end()) return;  // the game's own chests
     const Ask ask = asked(it->second, r.recipe, r.target);
-    const uintptr_t world = items_server_world();
-    if (!world || r.storage != world + static_cast<uintptr_t>(E.world_storage)) {
+    if (source != world) {
         // a player's own copy of the world: only the server pays, and only the game's own upgrade may be shown ahead of it
         if (ask != Ask::Bigger) ev.mayEdit = 0;
         return;
@@ -226,6 +232,10 @@ void on_paid(Paid::ModifyEvent& ev) {
     Pending p = t_pending;
     t_pending = {};
     if (p.frame != ev.frameBase || !ev.paid) return unpaid(p.row);
+    if (items_server_world() != p.world || (p.row.incarnation && stations_incarnation(p.row.container) != p.row.incarnation)) {
+        ev.paid = 0;  // let the game undo the price, with no replacement or notice in another world
+        return unpaid(p.row);
+    }
     if (p.ask == Ask::Bigger) return note(p.row);
     ev.paid = 0;  // no new container. The next call is InventoryRollback on this frame's transaction.
     p.payment = static_cast<uint8_t*>(ev.frameBase) + F.tx;
@@ -238,8 +248,9 @@ void on_rollback(gf::items::inventoryRollback::BeforeEvent& ev) {
     t_pending = {};
     auto* tx = static_cast<uint8_t*>(ev.tx);
     int32_t before = -1;
-    if (items_server_world() != p.world || (p.row.incarnation && stations_incarnation(p.row.container) != p.row.incarnation) ||
-        rolls_back(tx) || basestock_set_placed_stock(p.row.container, 1, &before) != KILN_OK || before == 1) {
+    if (items_server_world() != p.world || (p.row.incarnation && stations_incarnation(p.row.container) != p.row.incarnation))
+        return unpaid(p.row);
+    if (rolls_back(tx) || basestock_set_placed_stock(p.row.container, 1, &before) != KILN_OK || before == 1) {
         p.row.what = What::Refused;
         p.row.why = before == 1 ? Refuse::AlreadyStock : Refuse::StockOff;
         unpaid(p.row);
