@@ -5,7 +5,7 @@
 
 A look can also be a block of the "looks" section that one of those names. Each file is cooked once, as a rigid model with no skeleton, its glTF materials made into
 material blocks ("materials": "gltf"). A model's GUID follows from <mod>:model:<its path without the extension>, as a worn look's does (cook/worn.py), and
-Kiln.Blocks works out the same from the block (World/PropCompiler.cs). A prop written in code is not visible here: its file needs a model step in assets/cook.json.
+Kiln.Blocks works out the same from the block (World/PropCompiler.cs). So is each model of a container's looks by contents ("looks": [ { "model": ... } ], World/ContainerCompiler.cs). A prop written in code is not visible here: its file needs a model step in assets/cook.json.
 """
 import os
 from pathlib import Path
@@ -37,10 +37,13 @@ def files_from_blocks(mod_dir, *, blocks=None):
                 visual = block.get("visual")
                 if isinstance(visual, str):
                     visual = looks.get(visual)
-                model = visual.get("model") if isinstance(visual, dict) else None
-                if _gltf(model) and W._in_mod(mod_dir, model) and model not in seen:
-                    seen.add(model)
-                    out.append(model)
+                models = [visual.get("model")] if isinstance(visual, dict) else []
+                if section == "containers" and isinstance(block.get("looks"), list):
+                    models += [look.get("model") for look in block["looks"] if isinstance(look, dict)]
+                for model in models:
+                    if _gltf(model) and W._in_mod(mod_dir, model) and model not in seen:
+                        seen.add(model)
+                        out.append(model)
         for block in (doc.get("npcs") if isinstance(doc.get("npcs"), dict) else {}).values():
             if not isinstance(block, dict):
                 continue

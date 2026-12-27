@@ -3346,7 +3346,24 @@
         "accepts": {
           "$ref": "#/$defs/itemSelector",
           "description": "The items players may put in, by hand or with one of the game's buttons. What is inside stays and can always be taken out. Default: every item."
+        },
+        "looks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/containerLook" },
+          "description": "What it looks like by what is in it, to every player: the first look whose conditions are met; when none is met, its own look. Only the picture changes."
         }
+      },
+      "additionalProperties": false
+    },
+    "containerLook": {
+      "type": "object",
+      "required": ["model"],
+      "description": "A model, and when it shows. Every condition written must be met; a look without one always fits, so it goes last.",
+      "properties": {
+        "model": { "type": "string", "minLength": 1, "description": "A .glb or .gltf in the mod's folder, \"item:<name>\" for an item's model, \"prop:<template name>\" for a placed piece's, or a model's GUID. A model of your own needs \"clients\": \"mod\"." },
+        "fullAtLeast": { "type": "number", "minimum": 0, "maximum": 1, "description": "At least this share of its slots holds something: 0.5 is half of them, 1 all." },
+        "fullAtMost": { "type": "number", "minimum": 0, "maximum": 1, "description": "At most this share of its slots holds something: 0 is empty." },
+        "holds": { "$ref": "#/$defs/itemSelector", "description": "It holds at least one of these items." }
       },
       "additionalProperties": false
     },

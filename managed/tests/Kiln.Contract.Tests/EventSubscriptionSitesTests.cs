@@ -62,6 +62,7 @@ public sealed class EventSubscriptionSitesTests(ITestOutputHelper output)
         ["Kiln.Blocks ContainerRuntime"] = Tick,
         ["Kiln.Blocks EffectActions"] = Tick,
         ["Kiln.Blocks InteractRuntime"] = Tick,
+        ["Kiln.Blocks LookGame"] = Tick,
         ["Kiln.Blocks LootRuntime"] = Tick,
         ["Kiln.Blocks PlayerTriggers"] = Tick,
         ["Kiln.Blocks ScreenBlocks"] = Tick,

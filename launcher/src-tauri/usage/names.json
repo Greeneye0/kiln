@@ -2896,6 +2896,7 @@
 "Kiln.ConfigSyncedEvent",
 "Kiln.ContainerActionEvent",
 "Kiln.ContainerContentsEvent",
+"Kiln.ContainerRefusedEvent",
 "Kiln.ContainerTransferEvent",
 "Kiln.ContentChangedEvent",
 "Kiln.ContentReadyEvent",

@@ -539,3 +539,23 @@ static Kiln.ContainerSettings.operator ==(Kiln.ContainerSettings? left, Kiln.Con
 static Kiln.Containers.FiltersAvailable.get -> bool
 static Kiln.Containers.Of(Kiln.EntityId container) -> Kiln.ContainerSettings?
 static Kiln.Containers.SetAccepts(Kiln.EntityId container, Kiln.ItemSelector? accepts) -> Kiln.ContainerChange!
+Kiln.BlockHandle<T>.PlacedTemplate.get -> System.Guid
+Kiln.ContainerBlock.Looks.get -> System.Collections.Generic.IReadOnlyList<Kiln.ContainerLook!>?
+Kiln.ContainerBlock.Looks.init -> void
+Kiln.ContainerLook
+Kiln.ContainerLook.ContainerLook() -> void
+Kiln.ContainerLook.Equals(Kiln.ContainerLook? other) -> bool
+Kiln.ContainerLook.FullAtLeast.get -> double?
+Kiln.ContainerLook.FullAtLeast.init -> void
+Kiln.ContainerLook.FullAtMost.get -> double?
+Kiln.ContainerLook.FullAtMost.init -> void
+Kiln.ContainerLook.Holds.get -> Kiln.ItemSelector?
+Kiln.ContainerLook.Holds.init -> void
+Kiln.ContainerLook.Model.get -> string!
+Kiln.ContainerLook.Model.init -> void
+Kiln.ContainerLook.<Clone>$() -> Kiln.ContainerLook!
+override Kiln.ContainerLook.Equals(object? obj) -> bool
+override Kiln.ContainerLook.GetHashCode() -> int
+override Kiln.ContainerLook.ToString() -> string!
+static Kiln.ContainerLook.operator !=(Kiln.ContainerLook? left, Kiln.ContainerLook? right) -> bool
+static Kiln.ContainerLook.operator ==(Kiln.ContainerLook? left, Kiln.ContainerLook? right) -> bool

@@ -48,6 +48,11 @@ public class BlockHandle<T> : BlockHandle where T : class, IBlock
     /// <summary>The block as defined.</summary>
     public T Block { get; }
 
+    /// <summary>The template of the thing the block places, for a prop, a station, a container, a door, a bed and a seat: what
+    /// <see cref="Spawn.Find"/> and <see cref="Items.OnContentsChanged"/> take. (<see cref="BlockHandle.Guid"/> is the item in the
+    /// player's hand.) <see cref="Guid.Empty"/> for a block that places nothing. Since 1.0.0.</summary>
+    public Guid PlacedTemplate => Block is PropBlock p ? BlockIds.Derive(Mod, "template", $"{p.Was ?? Name}.{(p is StationBlock ? "station" : "prop")}") : Guid.Empty;
+
     internal override Type BlockType => Block.GetType();
 }
 

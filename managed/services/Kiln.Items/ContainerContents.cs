@@ -129,7 +129,7 @@ public static partial class Items
     /// <summary>Calls <paramref name="handler"/> when the contents of a container of one kind change: the event of
     /// <see cref="ContainerContentsEvent"/>, only for containers with this template. Dispose the result to stop; it stops by
     /// itself when the mod unloads. Since 1.0.0.</summary>
-    /// <param name="template">The kind: the template of a container block (its <c>Guid</c>) or of one of the game's
+    /// <param name="template">The kind: the template of a container block (its handle's <c>PlacedTemplate</c>; <c>Guid</c> is the item) or of one of the game's
     /// pieces.</param>
     /// <param name="handler">Runs on the tick thread.</param>
     /// <exception cref="ArgumentException"><paramref name="template"/> is empty.</exception>

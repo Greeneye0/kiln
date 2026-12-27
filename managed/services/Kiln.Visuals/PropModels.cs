@@ -142,11 +142,9 @@ public static class PropModels
     public static void Set(EntityId piece, GameModelRef model)
     {
         const string api = "PropModels.Set";
-        var caller = Assembly.GetCallingAssembly();
+        if (!ModContext.TryCaller(api, Assembly.GetCallingAssembly(), out var mod)) return;  // a mod that unloaded chooses nothing
         Services.RequireTickThread(api);
-        var mod = ModContext.CurrentMod ?? ModAttribution.Calling(api, caller) ??
-                  throw new InvalidOperationException($"{api}: call it from mod code (a choice belongs to a mod)");
-        if (!mod.Alive) return;  // a late call of an unloaded mod: nothing
+        if (mod is null) throw new InvalidOperationException($"{api}: call it from mod code (a choice belongs to a mod)");
         PropModelLayers.Set(mod, piece, model);
     }
 

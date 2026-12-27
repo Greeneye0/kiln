@@ -650,12 +650,12 @@ all, the deposit of a base, crafting that takes from chests, a villager, the loo
 
 ```csharp
 // a shelf of my mod tells its players what they put in and took out
-var shelf = Blocks.Define("bookshelf", new ContainerBlock { DisplayName = "Bookshelf", Slots = 16 });
-Items.OnContentsChanged(shelf.Guid, e =>
+var shelf = Blocks.Define("bookshelf", new ContainerBlock { Name = "Bookshelf", Slots = 16 });
+Items.OnContentsChanged(shelf.PlacedTemplate, e =>
 {
-    var full = Items.Read(e.Container) is { } now ? now.UsedSlots * 100 / Math.Max(1, now.Slots.Count) : 0;
-    Log.Info($"{e.Container}: {string.Join(", ", e.Came)} in, {string.Join(", ", e.Went)} out, {full} % full");
+    Log.Info($"{e.Container}: {string.Join(", ", e.Came)} in, {string.Join(", ", e.Went)} out");
     if (!e.Player.IsNone) Log.Info($"by {e.Player}");
+    if (Capabilities.Is("kiln.items") && Items.Read(e.Container) is { } now) Log.Info($"{now.UsedSlots} of {now.AvailableSlots} slots are in use");
 });
 ```
 
@@ -664,7 +664,7 @@ Items.OnContentsChanged(shelf.Guid, e =>
 | You want to know | Use |
 |---|---|
 | what a container holds changed, whoever did it | `ContainerContentsEvent` (this one) |
-| the same for one kind of container only | `Items.OnContentsChanged(template, handler)`: the template is a block's `Guid` or one of the game's pieces |
+| the same for one kind of container only | `Items.OnContentsChanged(template, handler)`: the template is a block's `PlacedTemplate` (its `Guid` is the item) or one of the game's pieces |
 | the same for one container only | `Events.On<ContainerContentsEvent>(handler, EventFilter.ForEntity(chest))` |
 | that something is about to be moved, to stop it | `ContainerTransferEvent` (Kiln.Gameplay): before, cancelable, a player's moves |
 | what one quick stack or move all did, with both sides | `InventoryTransferEvent` |

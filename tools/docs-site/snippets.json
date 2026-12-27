@@ -250,10 +250,12 @@
       "50": { "wrap": "members" }
     } },
     "docs/kiln/services/items.md": { "cover": "listed", "fences": {
-      "23": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId wood"] },
-      "24": { "wrap": "method", "stubs": ["EntityId player", "EntityId station", "ItemId wood"] },
-      "25": { "wrap": "method", "stubs": ["EntityId station"] }
+      "8": { "wrap": "method", "method": "public override void OnLoad()" },
+      "24": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId wood"] },
+      "25": { "wrap": "method", "stubs": ["EntityId player", "EntityId station", "ItemId wood"] },
+      "26": { "wrap": "method", "stubs": ["EntityId station"] }
     } },
+    "docs/kiln/modding/world-blocks.md": { "cover": "listed", "fences": { "8": { "wrap": "method", "method": "public override void OnLoad()" } } },
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "method": "public override void OnLoad()" },
       "3": { "wrap": "method", "stubs": ["EntityId player", "ItemId freshMeat", "ItemId spoiledMeat"] },
