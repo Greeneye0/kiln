@@ -3,7 +3,8 @@
 // follow-up: it showed the file in Dolphin) a "Show in folder" button beside it does that.
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SettingsFileOpen } from "../src/components/EngineSettings";
+import { SettingsFileOpen, settingsGroups } from "../src/components/EngineSettings";
+import { SchemaForm } from "../src/ui/SchemaForm";
 import type { EngineSettings } from "../src/api/commands";
 
 const st = (more: Partial<EngineSettings> = {}): EngineSettings => ({
@@ -15,6 +16,22 @@ const sf = (more: Partial<EngineSettings> = {}): EngineSettings => ({
   schema: { type: "object", properties: {} }, values: {}, note: null, ...more,
 });
 const render = (s: EngineSettings) => renderToStaticMarkup(<SettingsFileOpen s={s} />);
+
+test("ShroudForge keeps an enabledWhen chain greyed even across settings groups", () => {
+  const settings = sf({
+    schema: { type: "object", properties: {
+      on: { type: "boolean" },
+      water: { type: "boolean", "x-kiln-enabled-when": { setting: "on", equals: true } },
+      detail: { type: "boolean", "x-kiln-group": "Water", "x-kiln-enabled-when": { setting: "water", equals: true } },
+    } },
+    values: { on: false, water: true, detail: true },
+  });
+  const group = settingsGroups(settings).find((g) => g.title === "Water")!;
+  const html = renderToStaticMarkup(<SchemaForm schema={group.schema} conditionEntries={group.controllers} values={settings.values} onChange={() => {}} />);
+  expect(html).toContain("Only with On: On");
+  expect(html).toContain("disabled");
+  expect(html).not.toContain('id="sf-water"');
+});
 
 test("shroudtopia.json: an Open button once it exists, else a plain line", () => {
   const open = render(st({ openFile: "/data/profiles/p1/config/shroudtopia/shroudtopia.json" }));

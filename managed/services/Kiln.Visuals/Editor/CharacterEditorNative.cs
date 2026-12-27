@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// P/Invoke & function-pointer bindings for native kiln.character_editor v1 (native/core/abi/services/kiln_character_editor.h).
+// P/Invoke & function-pointer bindings for native kiln.character_editor v2 (native/core/abi/services/kiln_character_editor.h).
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -44,6 +44,7 @@ internal static unsafe class CharacterEditorNative
     public const uint AvailNativeTabs = 1u << 1;
     public const uint AvailPreview = 1u << 2;
     public const uint AvailImages = 1u << 3;
+    public const uint AvailOpen = 1u << 4;  // v2
 
     public const uint EvNone = 0;
     public const uint EvOpened = 1;
@@ -51,6 +52,16 @@ internal static unsafe class CharacterEditorNative
     public const uint EvCancelled = 3;
     public const uint EvRowAction = 4;
     public const uint EvTabChanged = 5;
+    public const uint EvOpenResult = 6;  // v2: Owner, TabId = the request's id, TabIndex = Open*
+
+    // How an Open request ended (v2). CharacterEditorOpenRefusal has the same numbers.
+    public const uint OpenShown = 0;
+    public const uint OpenNotInWorld = 1;
+    public const uint OpenHudHidden = 2;
+    public const uint OpenOtherScreen = 3;
+    public const uint OpenNotSeen = 4;
+    public const uint OpenBusy = 5;
+    public const uint OpenUnavailable = 6;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct ServiceHeader
@@ -193,6 +204,21 @@ internal static unsafe class CharacterEditorNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, uint, uint, byte*, uint, int> SupplyImage;
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> ReleaseImage;
         public delegate* unmanaged[Cdecl]<EventStruct*, uint, uint*, int> PollEvents;
+        // v2 (1.0): read only through OpenTable, which checks that Header.Size covers them
+        public delegate* unmanaged[Cdecl]<ulong, ulong*, int> Open;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, int> CancelOpen;
+    }
+
+    internal static readonly int V1Size = (int)Marshal.OffsetOf<Table>(nameof(Table.Open));
+
+    /// <summary>The table with its v2 members, or null with an older kiln-core.</summary>
+    internal static Table* OpenTable
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(Table) && t->Open != null && t->CancelOpen != null ? t : null;
+        }
     }
 
     private static nint _cached;
@@ -206,7 +232,7 @@ internal static unsafe class CharacterEditorNative
             var p = Volatile.Read(ref _cached);
             if (p != 0 && ReferenceEquals(Volatile.Read(ref _cachedBackend), backend)) return (Table*)p;
             var found = backend.Service(ServiceName, ServiceVersion);
-            if (found != 0 && ((Table*)found)->Header.Size >= (uint)sizeof(Table))
+            if (found != 0 && ((Table*)found)->Header.Size >= (uint)V1Size)
             {
                 Volatile.Write(ref _cachedBackend, backend);
                 Volatile.Write(ref _cached, found);

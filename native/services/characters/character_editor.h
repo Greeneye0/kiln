@@ -4,4 +4,5 @@
 
 namespace kiln::chareditor {
 void initialize(const KilnApi* api, KilnOwner owner);
+void shutdown();
 }

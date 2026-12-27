@@ -101,7 +101,7 @@
   "declared": {
     "symbols": 3373,
     "constants": 3255,
-    "features": 644
+    "features": 645
   },
   "features": {
     "abilities.attributes": true,
@@ -610,6 +610,7 @@
     "ui.backpack_scroll": true,
     "ui.character_editor": true,
     "ui.character_editor.native": true,
+    "ui.character_editor.open": true,
     "ui.character_editor.preview": true,
     "ui.character_preview_backend": true,
     "ui.character_preview_subject_inputs": true,
@@ -7599,6 +7600,7 @@
       },
       "features": {
         "ui.character_editor.native": "static",
+        "ui.character_editor.open": "static",
         "ui.character_editor.preview": "static"
       }
     },

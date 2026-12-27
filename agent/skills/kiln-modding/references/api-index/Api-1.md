@@ -211,6 +211,8 @@ enum: Server, Client
 
 ## ClientOnlyAttribute — Works on a game client only.
 
+## CollapsedAttribute `1.0.0` — The settings of this section start closed in Kiln's settings form: only the section's caption shows until the player opens it.
+
 ## Color `0.2.56` — An RGBA colour.
 - `Color()`
 - `Color(byte R, byte G, byte B, byte A = 255)`
@@ -257,6 +259,13 @@ enum: Server, Client
 ## ConfigChangeSource — What changed a config.
 enum: File, Api, Server, World
 
+## ConfigCondition `1.0.0` — What a setting needs to be used (`ShowWhenAttribute`): another setting of the same config and the values it may have.
+- `ConfigCondition(string Path, IReadOnlyList<object> Values, bool Greyed)`
+- `Greyed { get; init; } -> bool` — Keep the setting visible and grey it out while it is unused.
+- `Holds(object? value) -> bool` — Whether `value` is one of `ConfigCondition.Values`.
+- `Path { get; init; } -> string` — The other setting's key path in the config ("fountain.motion").
+- `Values { get; init; } -> IReadOnlyList<object>` — The values it needs, any one of them, of the type its `ConfigEntry.Value` has.
+
 ## ConfigEntry — One entry of a config, as of now.
 - `ConfigEntry(string Path, string Type, string? Comment, object? Default, object? Value, object? FileValue, double? Min, double? Max, IReadOnlyList<string> Options, bool RequiresRestart, bool Synced)`
 - `Comment { get; init; } -> string?` — The text of the entry's `CommentAttribute`; null when it has none.
@@ -273,6 +282,7 @@ enum: File, Api, Server, World
 - `PreviewFor(string option) -> ConfigPreview?` `1.0.0` — The preview declared on enum `option` (matched by option name, case-insensitive), or `ConfigEntry.Preview` when the...
 - `RequiresRestart { get; init; } -> bool` — The entry has `RequiresRestartAttribute`.
 - `ServerReads { get; init; } -> bool` `0.2.74` — The entry is marked `[Personal(ServerReads = true)]`: a player's game sends its value to the server it joins, whose...
+- `ShowWhen { get; init; } -> IReadOnlyList<ConfigCondition>` `1.0.0` — What the entry needs to be used (`ShowWhenAttribute`): the conditions of the sections around it, the outermost...
 - `SoftMax { get; init; } -> bool` `0.2.26` — The high end of the entry's `RangeAttribute` is soft (`RangeAttribute.SoftMax`): `ConfigEntry.Max` is where a slider...
 - `SoftMin { get; init; } -> bool` `0.2.26` — The low end of the entry's `RangeAttribute` is soft (`RangeAttribute.SoftMin`): `ConfigEntry.Min` is where a slider...
 - `Step { get; init; } -> double?` `0.2.17` — The slider step of the entry's `RangeAttribute` (`[Range(min, max, step)]`): editors move a slider from...
@@ -288,6 +298,7 @@ enum: File, Api, Server, World
 - `Get(string path) -> object?` — The running value at `path`. unknown path
 - `Id { get; } -> string` — The file name without ".json": "\<modid>", "\<modid>-server", "\<modid>-\<name>".
 - `IsFromServer(string path) -> bool` — Whether `path`'s running value is the server's (see `ConfigFile.ServerValues`).
+- `IsUsed(string path, Func<string, object?>? valueOf = null) -> bool` `1.0.0` — Whether the entry at `path` is used now (`ShowWhenAttribute`): every condition in its `ConfigEntry.ShowWhen` holds...
 - `Kind { get; } -> ConfigKind` — The kind of config: where it applies and which file it is.
 - `LastError { get; } -> string?` — Why the last read of the file was refused (bad JSON), or null.
 - `LastWriteError { get; } -> string?` `0.2.3` — Why the last write of the file failed ("cannot write", the file and the reason: a read-only folder, a full disk), or...
@@ -538,10 +549,3 @@ enum: Default, Allow, Deny
 - `static Register(object target) -> IReadOnlyList<EventSubscription>` — Subscribes every `SubscribeAttribute` method of `target` (instance and static methods of its type; pass a `Type` for...
 - `static Subscriptions { get; } -> IReadOnlyList<EventSubscription>` — All active subscriptions (diagnostics).
 - `static Unregister(object target) -> int` — Removes every subscription `Events.Register` made for `target`.
-
-## Events.Diagnostics — Handler timings and counters.
-- `static HandlerCalls { get; } -> long` — Handler calls, since the start.
-- `static Handlers { get; } -> IReadOnlyList<EventHandlerInfo>` — Every active handler with its timing, slowest total first.
-- `static Posts { get; } -> long` — Posts that had at least one handler, since the start.
-- `static Queued { get; } -> int` — Events waiting in `Events.Enqueue`'s queue.
-- `static ResetStats() -> void` — Zeroes every handler's timing (not the fault counts).

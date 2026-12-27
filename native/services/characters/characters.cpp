@@ -241,6 +241,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     client_players::initialize(api, owner);
     ranged::initialize(api, owner);
     info->on_ready = &ranged::ready;
+    info->on_unload = [](void*) { kiln::chareditor::shutdown(); };
     if (api->side() == KILN_SIDE_CLIENT)
         api->register_service(owner, KilnStr{KILN_CLIENT_READS_CHARACTERS_SERVICE, sizeof(KILN_CLIENT_READS_CHARACTERS_SERVICE) - 1},
                               &kClientReads);

@@ -63,6 +63,28 @@ public sealed class WorldRuleSettings
     [Comment("Keep fires lit in this world.")] public bool EternalFire { get; set; } = true;
 }
 
+public sealed class StarTint
+{
+    public int Tint { get; set; }
+    public bool Enabled { get; set; }
+}
+
+public sealed class StarFountain
+{
+    public bool Enabled { get; set; } = true;
+    public StarMood Mode { get; set; }
+    public StarTint Colour { get; set; } = new();
+}
+
+public enum StarMood { Calm, Wild }
+
+public sealed class StarSettings
+{
+    public bool Enabled { get; set; }
+    public StarFountain Red { get; set; } = new();
+    public StarFountain Blue { get; set; } = new();
+}
+
 [Collection(UiSerial.Name)]
 public sealed class SettingsWordsTests : IDisposable
 {
@@ -485,6 +507,63 @@ public sealed class SettingsWordsTests : IDisposable
         var refused = Field("radius").Error;
         Assert.NotNull(refused);
         Assert.StartsWith("Maximaler Radius", refused, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_star_text_counts_in_every_section_and_the_exact_one_wins_within_a_language()
+    {
+        Locale("en.json", """
+            { "config": {
+                "*.enabled": { "name": "Switched on", "description": "Whether it runs." },
+                "client/*.enabled": { "name": "Switched on here" },
+                "client/red.enabled": { "name": "Red here" },
+                "red.enabled": { "name": "Red on" },
+                "*.mode": { "name": "Mode", "options": { "Wild": "Very wild" } },
+                "blue.mode": { "name": "Blue mode" },
+                "*.colour": { "name": "Colour" },
+                "*.tint": { "name": "Tint" },
+                "*.colour.tint": { "name": "Colour tint" }
+            } }
+            """);
+        Register<StarSettings>();
+        KilnText.Configure("en");
+        Assert.Equal("Red here", Field("red.enabled").Label);          // file and exact
+        Assert.Equal("Switched on here", Field("blue.enabled").Label);  // file and star before the plain star
+        Assert.Equal("Whether it runs.", Field("blue.enabled").Description);
+        Assert.Equal("Blue mode", Field("blue.mode").Label);
+        Assert.Equal("Mode", Field("red.mode").Label);
+        Assert.Equal(["Calm", "Very wild"], Field("blue.mode").Choices.Select(c => c.Label));
+        Assert.Equal("Colour tint", Field("red.colour.tint").Label);    // the longest tail
+        Assert.Equal("Red · Colour", Field("red.colour.tint").Section);
+        Assert.Equal("Enabled", Field("enabled").Label);                // outside every section: no star
+    }
+
+    [Fact]
+    public void A_star_text_in_the_players_language_is_before_an_exact_english_one()
+    {
+        Locale("en.json", """{ "config": { "red.enabled": { "name": "Red on" } } }""");
+        Locale("de.json", """{ "config": { "*.enabled": { "name": "Eingeschaltet" } } }""");
+        Register<StarSettings>();
+        KilnText.Configure("de");
+        Assert.Equal("Eingeschaltet", Field("red.enabled").Label);
+    }
+
+    [Fact]
+    public void A_star_text_that_matches_no_section_is_named_and_a_used_one_is_not()
+    {
+        Locale("en.json", """
+            { "config": {
+                "*.enabled": { "name": "Switched on" }, "client/*.tint": { "name": "Tint" }, "*.mode": { "options": { "Wild": "Very wild" } },
+                "*.colour": { "name": "Colour" }, "*.enabld": { "name": "Typo" }, "server/*.enabled": { "name": "No such file" }
+            } }
+            """);
+        Register<StarSettings>();
+        KilnText.Configure("en");
+        _ = Owner();
+        var hint = Assert.Single(_backend.Logs, l => l.Contains("match no setting", StringComparison.Ordinal));
+        Assert.Contains("2 key(s)", hint, StringComparison.Ordinal);
+        Assert.Contains("config.*.enabld.name", hint, StringComparison.Ordinal);
+        Assert.Contains("config.server/*.enabled.name", hint, StringComparison.Ordinal);
     }
 }
 

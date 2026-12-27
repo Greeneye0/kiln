@@ -556,8 +556,10 @@
     } },
     "docs/kiln/services/character-editor.md": { "cover": "all", "fences": {
       "1": { "wrap": "members" },
-      "2": { "wrap": "method" },
-      "3": { "wrap": "method" }
+      "2": { "wrap": "members" },
+      "3": { "wrap": "method" },
+      "4": { "wrap": "method" },
+      "5": { "wrap": "method" }
     } },
     "docs/kiln/modding/prop-geometry-and-attachments.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },

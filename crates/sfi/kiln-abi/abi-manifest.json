@@ -2332,8 +2332,10 @@
         "KilnCharacterEditorApi": {
           "align": 8,
           "fields": {
+            "cancel_open": 96,
             "clear_owner": 40,
             "header": 0,
+            "open": 88,
             "poll_events": 80,
             "release_image": 72,
             "remove_tab": 32,
@@ -2344,10 +2346,10 @@
             "status": 8,
             "supply_image": 64
           },
-          "size": 88
+          "size": 104
         }
       },
-      "sha256": "469c2c99c7e6cba7724df17605351b14b14f331447f9744e45fbb5417e0c3afb"
+      "sha256": "bc02a52ad1b442cdb1fb1c020879ff49ca67e1440469ffb60968adf75f46bfe2"
     },
     "native/core/abi/services/kiln_chat.h": {
       "function_macros": [],
@@ -19637,7 +19639,7 @@
     "src/services/kiln_camera.rs": "786609e578f3439536af91e5e1d2548bc0ac77b6808ac457576e2b8b3dd061a5",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "287e690bf7fd1429189b2243533fed1a9db02a0be69c85da483d6ee6e4eed1df",
-    "src/services/kiln_character_editor.rs": "ffb9eaa7888393d1b7c673a3fd6672be24f461efc9abda483a835df16af117cf",
+    "src/services/kiln_character_editor.rs": "2dc77eb4bec9dce422798f5785d5a286ea7367b69f1ee5dc9c838a96ffc33f36",
     "src/services/kiln_chat.rs": "cb485d3d078969e186e55fb98e7ec6e824bc42da858336b2fcb8fdf39cc8f628",
     "src/services/kiln_chat_commands.rs": "4fa5c0d0b69170bb3e55122c9dea45807e61a420414acd154df5a676dde4c155",
     "src/services/kiln_client.rs": "76d3a26b8c1dce6a03621ce0d2f10392113fda59a2ac83a5d837939641e73b13",

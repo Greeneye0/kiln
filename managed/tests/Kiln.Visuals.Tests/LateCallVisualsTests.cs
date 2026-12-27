@@ -44,7 +44,7 @@ public sealed class LateCallVisualsTests : IDisposable
     private static CharacterLook Look() => CharacterCatalog.Presets.First(p => p.Offered).Look;
 
     private string State() => string.Join(" ", _host.EntryCount, _host.BroadcastMessages.Count, _editor.Tabs.Count,
-        _editor.Previews.Count, _editor.DraftWrites.Count, _editor.Images.Count, _glow.NativeGlows.Count,
+        _editor.Previews.Count, _editor.DraftWrites.Count, _editor.Images.Count, _editor.Opens.Count, _glow.NativeGlows.Count,
         _glow.BroadcastMessages.Count, _colors.Drawn.Count, _colors.Broadcasts.Count, Visuals.ModelColorsOf(Player));
 
     /// <summary>Every member that changes something, as a mod's code calls it.</summary>
@@ -72,6 +72,8 @@ public sealed class LateCallVisualsTests : IDisposable
         CharacterEditor.SetPreview(VisualOverride.Clear(VisualSlot.Hair));
         CharacterEditor.ClearPreview();
         CharacterEditor.SetDraft(Look());
+        _ = CharacterEditor.Open();
+        _ = CharacterEditor.Open(Player);
     }
 
     [Fact]
@@ -102,6 +104,8 @@ public sealed class LateCallVisualsTests : IDisposable
             ("SetPreview slot clear", () => CharacterEditor.SetPreview(VisualOverride.Clear(VisualSlot.Hair))),
             ("ClearPreview", () => CharacterEditor.ClearPreview()),
             ("SetDraft", () => CharacterEditor.SetDraft(Look())),
+            ("Open", () => Assert.Equal(CharacterEditorOpenRefusal.ModUnloaded, CharacterEditor.Open().Result.Refusal)),
+            ("Open player", () => Assert.Equal(CharacterEditorOpenRefusal.ModUnloaded, CharacterEditor.Open(Player).Result.Refusal)),
         };
         var failures = new List<string>();
         ulong owner = 7100;

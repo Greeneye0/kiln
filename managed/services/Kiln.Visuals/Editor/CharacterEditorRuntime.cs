@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Managed runtime for CharacterEditor (KILNX037, 0.2.0-dev.33.18): wraps native kiln.character_editor v1, dispatches
+// Managed runtime for CharacterEditor (KILNX037, 0.2.0-dev.33.18): wraps native kiln.character_editor v2, dispatches
 // creator/barber lifecycle and native tab row callbacks on UI frames (including main menu), manages custom RGBA image
 // uploads, bridges Visuals.SetLocalPreview on body slots into layer 0, splits non-vanilla SetDraft looks via
 // AppearanceRuntime.Split, and writes newly created characters' look overlays to the client CharacterSidecar.
@@ -16,6 +16,7 @@ internal interface ICharacterEditorHost
     bool HooksAvailable { get; }
     bool NativeTabsAvailable { get; }
     bool PreviewAvailable { get; }
+    bool OpenAvailable { get; }
     uint ClientWorldSession { get; }
     bool IsDedicatedServer { get; }
     bool IsHosting { get; }
@@ -32,6 +33,9 @@ internal interface ICharacterEditorHost
     int SupplyImage(ulong owner, ulong imageKey, int width, int height, ReadOnlySpan<byte> rgba8);
     int ReleaseImage(ulong owner, ulong imageKey);
     int PollEvents(Span<CharacterEditorNative.EventStruct> buffer, out int count);
+    int Open(ulong owner, out ulong id);
+    int CancelOpen(ulong owner, ulong id);
+    bool IsDead(EntityId player);
 
     void SaveNewCharacterOverlay(Guid characterId, LookOverlayValue overlay);
     bool? ApplyBarberOverlay(EntityId player, LookOverlayValue overlay, CharacterLook finalGameLook, bool retry, long opening);
@@ -64,6 +68,7 @@ internal static unsafe class CharacterEditorRuntime
         public bool HooksAvailable => ReadAvailBit(CharacterEditorNative.AvailHooks);
         public bool NativeTabsAvailable => ReadAvailBit(CharacterEditorNative.AvailNativeTabs);
         public bool PreviewAvailable => ReadAvailBit(CharacterEditorNative.AvailPreview);
+        public bool OpenAvailable => CharacterEditorNative.OpenTable != null && ReadAvailBit(CharacterEditorNative.AvailOpen);
         public uint ClientWorldSession => Client.Available ? Client.ClientWorldSession : 0u;
 
         public bool IsDedicatedServer => Client.Available && !Client.IsClient;
@@ -308,6 +313,22 @@ internal static unsafe class CharacterEditorRuntime
             }
         }
 
+        public int Open(ulong owner, out ulong id)
+        {
+            id = 0;
+            var t = CharacterEditorNative.OpenTable;
+            if (t == null) return ErrUnavailable;
+            fixed (ulong* p = &id) return t->Open(owner, p);
+        }
+
+        public int CancelOpen(ulong owner, ulong id)
+        {
+            var t = CharacterEditorNative.OpenTable;
+            return t == null ? ErrUnavailable : t->CancelOpen(owner, id);
+        }
+
+        public bool IsDead(EntityId player) => !player.IsNone && PlayerStates.Is(player, PlayerStateId.Dead);
+
         public void SaveNewCharacterOverlay(Guid characterId, LookOverlayValue overlay)
         {
             if (characterId == Guid.Empty || overlay.IsEmpty) return;
@@ -377,7 +398,8 @@ internal static unsafe class CharacterEditorRuntime
         }
     }
 
-    private static readonly object Gate = new();
+    // Also CharacterEditorOpening's: a request's id and its events are matched under this one lock.
+    internal static readonly object Gate = new();
     private static ICharacterEditorHost _host = LiveCharacterEditorHost.Instance;
     private static bool _started;
     private static int _startGeneration = -1;
@@ -443,6 +465,7 @@ internal static unsafe class CharacterEditorRuntime
 
     // Test seams (matched to VisualsRuntime).
     internal static Func<ulong>? CallerOwnerOverride;
+    internal static ICharacterEditorHost Host => _host;
 
     internal static void ResetForTests(ICharacterEditorHost? host = null)
     {
@@ -474,6 +497,7 @@ internal static unsafe class CharacterEditorRuntime
             _openedDraft = default;
             _pendingBarberDraft = null;
             CallerOwnerOverride = null;
+            CharacterEditorOpening.ResetForTests();
             CharacterEditorNative.ResetCache();
         }
     }
@@ -1116,7 +1140,8 @@ internal static unsafe class CharacterEditorRuntime
         _host.SetPreview(draftOwner, CharacterEditorNative.PreviewLayerVisuals, in p);
     }
 
-    private static ulong GetDraftOverlayOwner()
+    /// <summary>Kiln's own native owner: the staged draft's preview, and screens a server's mod opens.</summary>
+    internal static ulong GetDraftOverlayOwner()
     {
         var o = Volatile.Read(ref _draftOverlayOwner);
         if (o != 0) return o;
@@ -1169,6 +1194,7 @@ internal static unsafe class CharacterEditorRuntime
                 var name = mode == CharacterEditorMode.Creation ? ReadEventName(in ev) : "";
                 var look = DecodeEventSetup(in ev);
                 List<ulong>? staleVisuals = null;
+                var openedBy = mode == CharacterEditorMode.Barber ? CharacterEditorOpening.OnOpened(ev.TabId) : null;
                 lock (Gate)
                 {
                     if (mode == CharacterEditorMode.Creation)
@@ -1196,7 +1222,7 @@ internal static unsafe class CharacterEditorRuntime
                 }
                 SyncDraftOverlayPreview(null);
                 if (Events.HasSubscribers<CharacterEditorOpenedEvent>())
-                    Events.Post(new CharacterEditorOpenedEvent(mode, key, name, look));
+                    Events.Post(new CharacterEditorOpenedEvent(mode, key, name, look, openedBy));
                 break;
             }
             case CharacterEditorNative.EvFinished:
@@ -1206,6 +1232,8 @@ internal static unsafe class CharacterEditorRuntime
                 var key = mode == CharacterEditorMode.Creation ? ReadCharacterKey(in ev) : CharacterKey.None;
                 var name = mode == CharacterEditorMode.Creation ? ReadEventName(in ev) : "";
                 var gameLook = DecodeEventSetup(in ev);
+
+                var openedBy = mode == CharacterEditorMode.Barber ? CharacterEditorOpening.OnClosed(ev.TabId) : null;
 
                 LookOverlayValue? effectiveOverlay = null;
                 lock (Gate)
@@ -1241,9 +1269,12 @@ internal static unsafe class CharacterEditorRuntime
                     _host.SaveNewCharacterOverlay(key.Id, effectiveOverlay);
 
                 if (Events.HasSubscribers<CharacterEditorFinishedEvent>())
-                    Events.Post(new CharacterEditorFinishedEvent(mode, applied, key, name, finalLook));
+                    Events.Post(new CharacterEditorFinishedEvent(mode, applied, key, name, finalLook, openedBy));
                 break;
             }
+            case CharacterEditorNative.EvOpenResult:
+                CharacterEditorOpening.OnResult(ev.TabId, ev.TabIndex);
+                break;
             case CharacterEditorNative.EvTabChanged:
             {
                 string? tabId = null;
@@ -1256,7 +1287,8 @@ internal static unsafe class CharacterEditorRuntime
                     }
                 }
                 if (Events.HasSubscribers<CharacterEditorTabChangedEvent>())
-                    Events.Post(new CharacterEditorTabChangedEvent(mode, (int)ev.TabIndex, tabId));
+                    Events.Post(new CharacterEditorTabChangedEvent(mode, (int)ev.TabIndex, tabId,
+                        mode == CharacterEditorMode.Barber ? CharacterEditorOpening.EventOpener() : null));
                 break;
             }
             case CharacterEditorNative.EvRowAction:
@@ -1314,7 +1346,7 @@ internal static unsafe class CharacterEditorRuntime
     // ---- Mod retirement ----
 
     /// <summary>As Kiln.Visuals' own tracker: false for a mod that is already gone, which is never watched.</summary>
-    private static bool WatchMod(ModContext? mod)
+    internal static bool WatchMod(ModContext? mod)
     {
         if (mod is null) return true;
         lock (Gate)
@@ -1327,7 +1359,7 @@ internal static unsafe class CharacterEditorRuntime
     }
 
     /// <summary>A late call since 1.0 (see Kiln.Visuals): asked after 33.23's checks, it does nothing, logged once.</summary>
-    private static bool Unloaded(string api, ModContext? mod) => mod is not null && ModContext.LateCall(api, mod);
+    internal static bool Unloaded(string api, ModContext? mod) => mod is not null && ModContext.LateCall(api, mod);
 
     internal static void OnModUnloaded(ModContext mod)
     {
@@ -1339,6 +1371,7 @@ internal static unsafe class CharacterEditorRuntime
     internal static void OnOwnerUnloaded(ulong owner)
     {
         if (owner == 0) return;
+        CharacterEditorOpening.OnOwnerUnloaded(owner);
         lock (Gate)
         {
             foreach (var key in Tabs.Keys.ToArray())
@@ -1642,13 +1675,13 @@ internal static unsafe class CharacterEditorRuntime
         return span.IndexOfAnyExcept((byte)0) >= 0 ? CharacterLook.DecodeComponent(span) : new CharacterLook();
     }
 
-    private static void RequireClientSide(string api)
+    internal static void RequireClientSide(string api)
     {
         if (_host.IsDedicatedServer)
             throw new InvalidOperationException($"{api} is client-only and cannot be called on a dedicated server");
     }
 
-    private static ulong RequireOwner(string api, Assembly? callerAssembly, out ModContext? mod)
+    internal static ulong RequireOwner(string api, Assembly? callerAssembly, out ModContext? mod)
     {
         if (CallerOwnerOverride is { } getOwner)
         {

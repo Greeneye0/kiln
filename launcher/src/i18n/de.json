@@ -7649,7 +7649,12 @@
       "removeItem": "{item} entfernen",
       "addItem": "{type} hinzufügen",
       "more": "Mehr",
-      "less": "Weniger"
+      "less": "Weniger",
+      "needs": "Nur bei {setting}: {value}",
+      "on": "An",
+      "off": "Aus",
+      "changed": "Geändert",
+      "invalid": "Ungültiger Wert"
     },
     "taskProgress": {
       "titleFailed": "{title} fehlgeschlagen",

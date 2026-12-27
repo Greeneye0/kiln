@@ -7464,7 +7464,12 @@
       "removeItem": "移除 {item}",
       "addItem": "添加 {type}",
       "more": "展开说明",
-      "less": "收起说明"
+      "less": "收起说明",
+      "needs": "仅限{setting}：{value}",
+      "on": "开",
+      "off": "关",
+      "changed": "已修改",
+      "invalid": "无效的值"
     },
     "taskProgress": {
       "titleFailed": "{title}失败",

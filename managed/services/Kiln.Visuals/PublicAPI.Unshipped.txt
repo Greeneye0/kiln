@@ -167,3 +167,44 @@ static Kiln.PropModelStates.DisplayName(Kiln.PropModelState state) -> string!
 static Kiln.PropModels.Available.get -> bool
 static Kiln.PropModels.Set(Kiln.EntityId piece, Kiln.GameModelRef model) -> void
 static Kiln.PropModels.TryGet(Kiln.EntityId piece, out Kiln.PropModelInfo info) -> bool
+[KILNX037]Kiln.CharacterEditorFinishedEvent.OpenedBy.get -> string?
+[KILNX037]Kiln.CharacterEditorOpenedEvent.OpenedBy.get -> string?
+[KILNX037]Kiln.CharacterEditorOpenRefusal
+[KILNX037]Kiln.CharacterEditorOpenRefusal.AnotherScreen = 3 -> Kiln.CharacterEditorOpenRefusal
+[KILNX037]Kiln.CharacterEditorOpenRefusal.Busy = 5 -> Kiln.CharacterEditorOpenRefusal
+[KILNX037]Kiln.CharacterEditorOpenRefusal.Dead = 7 -> Kiln.CharacterEditorOpenRefusal
+[KILNX037]Kiln.CharacterEditorOpenRefusal.HudHidden = 2 -> Kiln.CharacterEditorOpenRefusal
+[KILNX037]Kiln.CharacterEditorOpenRefusal.ModUnloaded = 64 -> Kiln.CharacterEditorOpenRefusal
+[KILNX037]Kiln.CharacterEditorOpenRefusal.NoAnswer = 9 -> Kiln.CharacterEditorOpenRefusal
+[KILNX037]Kiln.CharacterEditorOpenRefusal.NoKiln = 8 -> Kiln.CharacterEditorOpenRefusal
+[KILNX037]Kiln.CharacterEditorOpenRefusal.None = 0 -> Kiln.CharacterEditorOpenRefusal
+[KILNX037]Kiln.CharacterEditorOpenRefusal.NotInWorld = 1 -> Kiln.CharacterEditorOpenRefusal
+[KILNX037]Kiln.CharacterEditorOpenRefusal.NotSeen = 4 -> Kiln.CharacterEditorOpenRefusal
+[KILNX037]Kiln.CharacterEditorOpenRefusal.Unavailable = 6 -> Kiln.CharacterEditorOpenRefusal
+[KILNX037]Kiln.CharacterEditorOpenResult
+[KILNX037]Kiln.CharacterEditorOpenResult.CharacterEditorOpenResult(Kiln.EntityId Player, Kiln.CharacterEditorOpenRefusal Refusal, string! Message) -> void
+[KILNX037]Kiln.CharacterEditorOpenResult.Deconstruct(out Kiln.EntityId Player, out Kiln.CharacterEditorOpenRefusal Refusal, out string! Message) -> void
+[KILNX037]Kiln.CharacterEditorOpenResult.Equals(Kiln.CharacterEditorOpenResult? other) -> bool
+[KILNX037]Kiln.CharacterEditorOpenResult.Message.get -> string!
+[KILNX037]Kiln.CharacterEditorOpenResult.Message.init -> void
+[KILNX037]Kiln.CharacterEditorOpenResult.Ok.get -> bool
+[KILNX037]Kiln.CharacterEditorOpenResult.Opened.get -> bool
+[KILNX037]Kiln.CharacterEditorOpenResult.Player.get -> Kiln.EntityId
+[KILNX037]Kiln.CharacterEditorOpenResult.Player.init -> void
+[KILNX037]Kiln.CharacterEditorOpenResult.Reason.get -> string?
+[KILNX037]Kiln.CharacterEditorOpenResult.Refusal.get -> Kiln.CharacterEditorOpenRefusal
+[KILNX037]Kiln.CharacterEditorOpenResult.Refusal.init -> void
+[KILNX037]Kiln.CharacterEditorTabChangedEvent.OpenedBy.get -> string?
+[KILNX037]const Kiln.CharacterEditor.OpenCapability = "ui.character_editor.open" -> string!
+[KILNX037]override Kiln.CharacterEditorOpenResult.Equals(object? obj) -> bool
+[KILNX037]override Kiln.CharacterEditorOpenResult.GetHashCode() -> int
+[KILNX037]override Kiln.CharacterEditorOpenResult.ToString() -> string!
+[KILNX037]static Kiln.CharacterEditor.CanOpen.get -> bool
+[KILNX037]static Kiln.CharacterEditor.CanOpenFor(Kiln.EntityId player) -> bool
+[KILNX037]static Kiln.CharacterEditor.CurrentOpener.get -> string?
+[KILNX037]static Kiln.CharacterEditor.Open(Kiln.EntityId player, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.CharacterEditorOpenResult!>!
+[KILNX037]static Kiln.CharacterEditor.Open(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.CharacterEditorOpenResult!>!
+[KILNX037]static Kiln.CharacterEditor.OpenUnavailableReason.get -> string!
+[KILNX037]static Kiln.CharacterEditorOpenResult.operator !=(Kiln.CharacterEditorOpenResult? left, Kiln.CharacterEditorOpenResult? right) -> bool
+[KILNX037]static Kiln.CharacterEditorOpenResult.operator ==(Kiln.CharacterEditorOpenResult? left, Kiln.CharacterEditorOpenResult? right) -> bool
+[KILNX037]Kiln.CharacterEditorOpenResult.<Clone>$() -> Kiln.CharacterEditorOpenResult!
