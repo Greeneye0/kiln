@@ -308,6 +308,39 @@ public sealed class PermissionsTests : KilnTest
     }
 
     [Fact]
+    public void A_failed_read_before_an_edit_leaves_the_unread_file_intact()
+    {
+        PermissionStore.PollerOffForTests = true;
+        Rules("""{ "players": {} }""");
+        PermissionStore.Load("file");
+        const string handEdit = """{ "players": { "76561190000000011": { "nodes": ["t.run"] } } }""";
+        Rules(handEdit);
+        PermissionStore.ReadTextOf = _ => throw new IOException("busy");
+        Permissions.SetPlayerNode(Gus, "t.jump", true);
+        Assert.Equal(handEdit, File.ReadAllText(Permissions.FilePath));
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.jump"));
+        Assert.Contains(Backend.Lines, l => l.Contains("cannot read"));
+        Assert.Contains(Backend.Lines, l => l.Contains("in memory only"));
+        PermissionStore.ReadTextOf = File.ReadAllText;
+        Assert.True(PermissionStore.PollStamps());
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Steve), "t.run"));
+    }
+
+    [Fact]
+    public void A_same_size_hand_edit_with_the_original_timestamp_is_kept()
+    {
+        PermissionStore.PollerOffForTests = true;
+        Rules("""{ "players": { "76561190000000011": { "nodes": ["t.run"] } } }""");
+        var stamp = File.GetLastWriteTimeUtc(Permissions.FilePath);
+        PermissionStore.Load("file");
+        Rules("""{ "players": { "76561190000000011": { "nodes": ["t.fly"] } } }""");
+        File.SetLastWriteTimeUtc(Permissions.FilePath, stamp);
+        Permissions.SetPlayerNode(Gus, "t.jump", true);
+        Assert.Contains("t.fly", File.ReadAllText(Permissions.FilePath));
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Steve), "t.fly"));
+    }
+
+    [Fact]
     public void A_disk_that_does_not_answer_holds_only_the_poller()
     {
         OffTickPoller.InlineForTests = false;

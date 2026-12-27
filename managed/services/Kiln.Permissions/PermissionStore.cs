@@ -124,13 +124,13 @@ internal static class PermissionStore
             _stamp = StampOf(FilePath);
             if (!File.Exists(FilePath))
             {
+                _readFailing = false;
                 if (first || _lastText is not null)
                 {
                     model = PermissionModel.Default();
                     model.ServerGroups = serverGroups;
-                    Write(model);
+                    if (Write(model)) Backend.Current.Log(0, LogLevel.Info, $"permissions: wrote the default {FilePath}");
                     fileChanged = !first;
-                    Backend.Current.Log(0, LogLevel.Info, $"permissions: wrote the default {FilePath}");
                 }
             }
             else
@@ -184,18 +184,19 @@ internal static class PermissionStore
     public static void Edit(Action<PermissionModel> edit, string what)
     {
         Game.AssertTickThread();
-        // a hand edit the poller has not read yet is read first: the edit is made to it, never written over it
-        bool unread;
-        lock (Lock) unread = _loaded && StampOf(FilePath) != _stamp;
-        if (unread) Load("file");
+        // Re-read on an explicit edit. A hand edit can have the same size and timestamp as the previous file.
+        Load("file");
+        bool written;
         lock (Lock)
         {
             var m = Model.Clone();
             edit(m);
-            Write(m, CurrentText());
+            // A failed read leaves the last good rules live. Never overwrite a file we could not read.
+            written = !_readFailing && _stamp == StampOf(FilePath) && Write(m, _lastText);
             _model = m;
         }
-        Backend.Current.Log(0, LogLevel.Info, $"permissions: {what} (written to {FilePath})");
+        if (written) Backend.Current.Log(0, LogLevel.Info, $"permissions: {what} (written to {FilePath})");
+        else Backend.Current.Log(0, LogLevel.Warn, $"permissions: {what} (in memory only, may be lost on reload of {FilePath})");
         PostChanged("api");
     }
 
@@ -429,23 +430,8 @@ internal static class PermissionStore
         return sb.ToString();
     }
 
-    // The text an edit replaces: the file as it is (an admin may have saved since the last look), else the last good one.
-    private static string? CurrentText()
-    {
-        if (_lastText is not null && _stamp == StampOf(FilePath)) return _lastText;
-        try
-        {
-            if (ReadTextOf(FilePath) is { } text && ConfigComments.Readable(text)) return text;
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            // gone, held by an editor or half saved
-        }
-        return _lastText;
-    }
-
     // `source`: the text the new one replaces, whose comments of an admin's stay at their keys (null: none).
-    private static void Write(PermissionModel m, string? source = null)
+    private static bool Write(PermissionModel m, string? source = null)
     {
         var text = ConfigComments.Keep(Format(m), source, null, out var problem);
         if (problem is not null && !_commentsLost)
@@ -460,10 +446,12 @@ internal static class PermissionStore
             File.Move(FilePath + ".tmp", FilePath, overwrite: true);
             _lastText = text;
             _stamp = StampOf(FilePath);
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Backend.Current.Log(0, LogLevel.Error, $"permissions: cannot write {FilePath}: {e.Message}");
+            return false;
         }
     }
 }
