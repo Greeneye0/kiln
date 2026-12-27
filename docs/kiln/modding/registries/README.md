@@ -102,6 +102,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `limits` | numbers the game's code holds: the most Flame Altars, the gifting distance (restart) | fields | [limits.md](limits.md) |
 | `lootRules` | the world-wide rarity weights of random loot (one entry, `game:loot`) | fields | [lootRules.md](lootRules.md) |
 | `randomLoot` | every random loot table: its level rules and its own rarity weights | fields | [randomLoot.md](randomLoot.md) |
+| `knowledge` | skill-point rewards of the character knowledge flags (Shroud Roots, Elixir Wells and others) | fields | [knowledge.md](knowledge.md) |
 | `assets` | the Gate's asset registry (KILNX032, round 3): references to the game's and the mods' models, textures, materials, sounds, VFX, animations, Impact programs, icons and blobs, each with its layers (every mod or Kiln service that serves bytes for it) and the served one; listed in registry.json's `assets` member | `override` through Kiln.Gate (`AssetRegistry.Override`), or the older Kiln.Assets calls and assets.json; no data-pack `registry` section | [assets.md](assets.md) |
 | `<mod>:<name>`, `kiln:<name>` | a registry a mod declares (`registries/<name>.json`, `Registries.Declare`), and Kiln's own data (rarity rolls, loot tables, station menus, player rules, mod values) | as its declaration says | [declared.md](declared.md) |
 
@@ -1553,3 +1554,7 @@ itself (an item's durability in its tooltip, a player's level) or through the Ga
 and owners of keys in its interest set). `serverOnly`: the value acts on the server only and no client is sent it (an item's
 power scale, which the game's tooltip does not show; a player's Kiln rules set through the Gate, whose client prediction
 comes from Kiln.Rules' own messages). `localOnly`: a client-owned kind that stays on that client. `unknown` needs a reason.
+
+The pages of the instance registries with a player, item, holder, world, creature or pet key: [playerState](playerState.md),
+[itemState](itemState.md), [inventoryState](inventoryState.md), [worldState](worldState.md),
+[creatureState](creatureState.md), [petState](petState.md).
