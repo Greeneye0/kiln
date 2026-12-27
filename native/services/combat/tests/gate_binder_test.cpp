@@ -197,7 +197,10 @@ int main() {
     pin.cadence = KILN_GATE_CADENCE_INLINE;
     KilnHandle handle = 0;
     uint64_t pin_ticket = 0;
+    // A direct key can be submitted before the world snapshot catches up to the players snapshot.
+    g_entities.erase(16);
     check(gate.hold(mod, &pin, &handle, &pin_ticket) == KILN_OK && handle, "pin by field and bare player id");
+    g_entities[16] = 7;
     gate.turn(KILN_WORLD_SERVER, 1);
     check(sentinel == 1 && player_event, "the inline pin armed and the binder watches player leaves");
     KilnPlayerEvent left{};

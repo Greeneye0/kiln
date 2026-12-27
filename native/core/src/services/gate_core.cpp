@@ -2480,10 +2480,11 @@ struct Gate::Impl {
                        : KILN_ERR_INVALID_ARGUMENT;
         }
         // A field handle with GateKey.Of(EntityId) bypasses text resolution. Give its player hold the
-        // same login as e:<id>. Run the binder outside kmu (its fault path takes that lock).
+        // same login as e:<id>. The explicit .0 asks only for the session, even if the entity snapshot
+        // is not ready. Run the binder outside kmu (its fault path takes that lock).
         if (player_kind) {
             KilnGateKey resolved{};
-            if (key_of(*player_kind, "e:" + std::to_string(key.a), &resolved, &why) == KILN_OK && resolved.b)
+            if (key_of(*player_kind, "e:" + std::to_string(key.a) + ".0", &resolved, &why) == KILN_OK && resolved.b)
                 key = resolved;
         }
         const OwnerSnap o = snap(owner);
@@ -3536,7 +3537,8 @@ struct Gate::Impl {
             case Op::Foreign:
                 // Inline player holds have no periodic check. The binder reports the leave after
                 // removing its sentinel, when the old key no longer names a player.
-                if (c.inline_armed && key.kind == KILN_GATE_KEY_ENTITY && entitystamp::place_of(key.b) == entitystamp::kPlayers)
+                if (c.inline_armed && key.kind == KILN_GATE_KEY_ENTITY && entitystamp::place_of(key.b) == entitystamp::kPlayers &&
+                    b.reg() == "creatureState" && b.nm() == "invulnerable")
                     holds_changed = true;
                 foreign_cell(W, c, e);
                 break;
@@ -3590,7 +3592,8 @@ struct Gate::Impl {
                         finish(W.kind, std::exchange(h->ticket, 0), away ? KILN_GATE_PENDING : KILN_GATE_DROPPED, nullptr, nullptr,
                                away ? "gate:away: " + ref() + " is not here now; the hold applies when it is back" : why);
                 }
-            if (!away && key.kind == KILN_GATE_KEY_ENTITY && entitystamp::place_of(key.b) == entitystamp::kPlayers) {
+            if (!away && key.kind == KILN_GATE_KEY_ENTITY && entitystamp::place_of(key.b) == entitystamp::kPlayers &&
+                b.reg() == "creatureState" && b.nm() == "invulnerable") {
                 c.inline_armed = false;
                 if (!c.holds.empty()) check_cell(W, c, b, W.step);
             }

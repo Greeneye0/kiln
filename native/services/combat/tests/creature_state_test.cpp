@@ -576,6 +576,8 @@ void test_entity_ref_keys() {
     check(f.b->key_of(16, &k) && k.b == bs, "a player key made for a hold carries the current session");
     check(f.g->resolve(ks("creatureState[e:16].invulnerable"), &fd, &k) == KILN_OK && k.b == bs,
           "a resolved player pin names the player currently in the slot");
+    check(f.g->resolve(ks("creatureState[e:16.0].invulnerable"), &fd, &k) == KILN_OK && k.b == bs,
+          "the explicit zero-generation spelling also resolves to the current login");
     const std::string wref = "creatureState[e:5000." + std::to_string(ws) + "].health";
     check(f.g->resolve(ks(wref), &fd, &k) == KILN_OK && k.a == 5000 && k.b == ws,
           "e:<id>.<serial> (GateKey.Of(EntityRef)'s text) resolves with the serial whole");
