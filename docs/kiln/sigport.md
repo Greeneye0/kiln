@@ -650,8 +650,8 @@ contract-specific reasoning and labs. Neither a study percentage nor a hand appr
 A port can only start when the new exe is on disk. `tools/steam-watch/steam_watch.py` (Python 3, standard library only)
 asks Steam every 2.5 minutes, through a systemd `--user` timer, for the public branch build ids of the dedicated server
 (app 2278520) and the game client (app 1203620). It logs in anonymously (Kiln has no Steam account) with a private
-HOME, `sfi/out/steamhome`, and never reads or writes the owner's Steam folders. Paths here are relative to
-`/mnt/Dongus/kiln-wave` (`--root`).
+HOME, `sfi/out/steamhome`, and never reads or writes the user's own Steam folders. Paths here are relative to the
+folder given with `--root`.
 
 - **New build:** one tab-separated line goes to the append-only `inbox/game-builds.log`, and KilnBot posts in #claude
   with no pings. A line holds the time, the event, the side, the build and a text. Events: `new-build`, `fetched`,

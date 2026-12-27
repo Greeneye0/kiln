@@ -65,17 +65,11 @@ wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f   # headless: n
 A new lab listens on this machine only (`127.0.0.1`): a client on this machine joins it by `127.0.0.1` and the lab's
 query port (Join > Dedicated server > Search by IPv4), not by the machine's network address or the server list. For a
 client on another machine, make it with `KILN_LAB_IP=0.0.0.0`. `lab.sh new` and `lab.sh status` say the address.
-When the game updates, update lab2 so that every new lab gets the new build. `tools/lab-update-base` (in the wave
-tools, `/mnt/Dongus/kiln-wave/tools/lab-update-base`) does it all:
-```sh
-/mnt/Dongus/kiln-wave/tools/lab-update-base --check   # the base's build and Steam's current one (kiln-steam-watch), changes nothing
-/mnt/Dongus/kiln-wave/tools/lab-update-base           # keep the old exe, update a reflinked copy, validate, swap it in
-```
-It keeps the old exe first (the next `sigport port` needs it: `~/.local/state/kiln/exe-cache/<sha>.exe` and its `.kfc`),
-updates a reflinked copy of lab2 with SteamCMD (anonymous, the steam watcher's private HOME, under its lock), and only then
-swaps it in; the old base stays as `lab2.old-<date>-<build>` (rollback: move it back to `lab2`). It never touches the owner's
-Steam install, running labs or any process. [kilnctl's cache cleanup](sigport.md#exe-cache) leaves these pairs and
-manual copies alone. It only removes older server copies with a matching receipt of its own. By hand, the same steps:
+When the game updates, update lab2 so that every new lab gets the new build. Keep the old exe first (the next
+`sigport port` needs it: `~/.local/state/kiln/exe-cache/<sha>.exe` and its `.kfc`), update a reflinked copy of lab2 with
+SteamCMD (anonymous), and only then swap it in; the old base stays as `lab2.old-<date>` (rollback: move it back to
+`lab2`). [kilnctl's cache cleanup](sigport.md#exe-cache) leaves these pairs and manual copies alone. It only removes
+older server copies with a matching receipt of its own. The steps:
 ```sh
 sha=$(sha256sum ~/srv/enshrouded/lab2/enshrouded_server.exe | cut -d' ' -f1)
 cp -n --reflink=auto ~/srv/enshrouded/lab2/enshrouded_server.exe ~/.local/state/kiln/exe-cache/$sha.exe
@@ -86,16 +80,15 @@ steamcmd +@sSteamCmdForcePlatformType windows +force_install_dir ~/srv/enshroude
 mv ~/srv/enshrouded/lab2 ~/srv/enshrouded/lab2.old-$(date +%Y%m%d) && mv ~/srv/enshrouded/lab2.new ~/srv/enshrouded/lab2
 ```
 **When `app_update` fails with `state is 0x6`** (content_log: `Depot 2278521, Manifest ...: 'Access Denied'`): Steam no
-longer serves the installed build's depot manifest anonymously, so a delta update from it can't start. Seed the copy with
-the current build's app manifest from the steam watcher's install, then validate again:
+longer serves the installed build's depot manifest anonymously, so a delta update from it can't start. Put the current
+build's app manifest into the copy (from another up-to-date install of the server), then validate again:
 ```sh
-cp /mnt/Dongus/kiln-wave/sfi/out/steam/server-<build>/steamapps/appmanifest_2278520.acf ~/srv/enshrouded/lab2.new/steamapps/
+cp <up-to-date install>/steamapps/appmanifest_2278520.acf ~/srv/enshrouded/lab2.new/steamapps/
 steamcmd +@sSteamCmdForcePlatformType windows +force_install_dir ~/srv/enshrouded/lab2.new +login anonymous \
   +app_info_update 1 +app_update 2278520 validate +quit
 ```
-(`tools/lab-update-base` falls back to this on its own; it needs the watcher to have fetched the new build, which it does.)
 Then check that Kiln has the new exe's records (`sigdb/builds/server/<sha>.json`; missing ones are a release/port task)
-and prove one lab: `lab.sh new`, deploy, `tools/labstart`, and look for `sigdb: N/N symbols` in its kiln.log. (The deploy of a
+and prove one lab: `lab.sh new`, deploy, start it, and look for `sigdb: N/N symbols` in its kiln.log. (The deploy of a
 fresh worktree fetches the private .NET runtime into `.cache/dotnet-win-x64` itself, before it builds: it needs the network
 once; `tools/package/fetch-dotnet.sh --check` says whether it is there. `lab.sh new` and `start` name a missing lab base, Wine
 prefix or GE-Proton before they make or start anything. The lab's Kiln reports `<current release>.local`, for example
