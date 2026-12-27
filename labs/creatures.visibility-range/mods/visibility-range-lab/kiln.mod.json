@@ -1,0 +1,11 @@
+{
+  "id": "visibility-range-lab",
+  "name": "visibility range lab (lab only)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "VisibilityRangeLab.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only: sets creatures.visibilityRange, puts creatures at measured distances from a bot and writes down which of them the server counts as relevant to it. It judges nothing."
+}

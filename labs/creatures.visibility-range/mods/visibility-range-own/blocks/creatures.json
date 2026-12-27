@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "comment": "Two creatures on a body of the game. They differ in visibilityRange only.",
+  "creatures": {
+    "far-walker": { "name": "Far Walker", "body": "vukah", "stats": { "level": 1 }, "visibilityRange": 300 },
+    "near-walker": { "name": "Near Walker", "body": "vukah", "stats": { "level": 1 } }
+  }
+}
