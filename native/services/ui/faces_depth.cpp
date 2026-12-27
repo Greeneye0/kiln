@@ -212,7 +212,7 @@ bool read_color(const uint8_t* inputs, uint8_t (&handle)[16], kui::rtex::WorldSo
     return true;
 }
 
-// The depth texture of this frame's inputs: its view and the frame's sizes and planes. False: skipped, `why` says so.
+// The depth texture of this frame's inputs: its view, sizes, planes and sub-pixel render jitter. False: skipped, `why` says so.
 bool read_frame(const uint8_t* inputs, uint8_t (&handle)[16], VkImageView* view, kfaces::DepthFrame* df, const char** why) {
     std::memcpy(handle, inputs + L.in_depth, sizeof handle);
     uint32_t render[2] = {};
@@ -220,11 +220,20 @@ bool read_frame(const uint8_t* inputs, uint8_t (&handle)[16], VkImageView* view,
     std::memcpy(render, inputs + L.in_render, sizeof render);
     std::memcpy(&plane_a, inputs + L.in_near, sizeof plane_a);
     std::memcpy(&plane_b, inputs + L.in_far, sizeof plane_b);
+    // The client writes an optional pair. Only tag 1 denotes a value. A missing pair may contain stale floats.
+    // The tag itself is not pinned by DlssFlushCall, so ignore an unfamiliar tag or an overlapping layout.
+    constexpr int64_t end = kfaces::kInJitterBytes;
+    float jx = 0, jy = 0;
+    if (L.in_depth >= end && L.in_render >= end && L.in_near >= end && L.in_far >= end &&
+        (L.in_color < 0 || L.in_color >= end) && inputs[end - 1] == 1) {
+        std::memcpy(&jx, inputs, sizeof jx);
+        std::memcpy(&jy, inputs + sizeof jx, sizeof jy);
+    }
     uint64_t v = 0;
     uint32_t w = 0, h = 0;
     uint8_t format = 0;
     if (!read_texture(handle, &v, &w, &h, &format)) return *why = "the depth texture could not be read", false;
-    if (!kfaces::depth_frame(render[0], render[1], plane_a, plane_b, w, h, format, df))
+    if (!kfaces::depth_frame(render[0], render[1], plane_a, plane_b, w, h, format, df, jx, jy))
         return *why = "this frame's depth is not one Kiln reads (its format, size or planes)", false;
     *view = reinterpret_cast<VkImageView>(v);
     return true;

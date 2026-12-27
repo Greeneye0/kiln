@@ -24,7 +24,7 @@ struct Buffer {
     std::weak_ptr<const kfaces::FaceData> data;
     uint64_t last = 0;
 };
-struct Push { float values[24]{}; };
+struct Push { float values[25]{}; };
 struct FrameDraw { VkPipeline pipe; VkBuffer buffer; uint32_t count; VkDescriptorSet set; Push push; };
 using Retired = faces_output::Retired;
 struct Gpu : faces_output::Gpu {
