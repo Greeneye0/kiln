@@ -34,6 +34,7 @@ kind = "check"
 src = ["tools/pipe/shards.py", "tools/pipe/formats.py"]
 deps = ["two:a/*"]
 cores = 2
+ram_gb = 0.3
 split = "class"
 shards = 2
 '''
@@ -49,7 +50,7 @@ class Parts(Several):
         self.ended(self.start("one", "run", "all", "--cores", "2", "--ram-gb", "2"), "one")
         self.assertEqual(["Long", "Tiny"], sorted(self.made()["t/P@1of2"]["tests"]["units"]))
         self.helper("two")
-        self.home_run("all", "--ram-gb", "0.4")   # room for one of the two here, whatever they were seen to take
+        self.home_run("all", "--ram-gb", "0.5")   # room for one of the two here, whatever they were seen to take
         self.assertEqual({"one", "two"}, {self.where()[f"t/P@{i}of2"] for i in (1, 2)}, self.said("one"))
         self.assertEqual(["Tiny"], [*self.made()["t/P@1of2"]["tests"]["units"]])
         self.assertEqual(3, self.made()["t/P"]["tests"]["run"])
