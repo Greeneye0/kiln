@@ -2349,7 +2349,7 @@
           "size": 104
         }
       },
-      "sha256": "3c9b9f00301a13e04d9e083dc3e60c4e965b6d0f0f4ced17c9bc4c1ea92fc281"
+      "sha256": "bc02a52ad1b442cdb1fb1c020879ff49ca67e1440469ffb60968adf75f46bfe2"
     },
     "native/core/abi/services/kiln_chat.h": {
       "function_macros": [],
@@ -19623,7 +19623,7 @@
     "src/services/kiln_camera.rs": "786609e578f3439536af91e5e1d2548bc0ac77b6808ac457576e2b8b3dd061a5",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "287e690bf7fd1429189b2243533fed1a9db02a0be69c85da483d6ee6e4eed1df",
-    "src/services/kiln_character_editor.rs": "6deb3c5097151d315d6ce03a02a075952406290b0aa599501c0019b98d617473",
+    "src/services/kiln_character_editor.rs": "2dc77eb4bec9dce422798f5785d5a286ea7367b69f1ee5dc9c838a96ffc33f36",
     "src/services/kiln_chat.rs": "cb485d3d078969e186e55fb98e7ec6e824bc42da858336b2fcb8fdf39cc8f628",
     "src/services/kiln_chat_commands.rs": "4fa5c0d0b69170bb3e55122c9dea45807e61a420414acd154df5a676dde4c155",
     "src/services/kiln_client.rs": "76d3a26b8c1dce6a03621ce0d2f10392113fda59a2ac83a5d837939641e73b13",
