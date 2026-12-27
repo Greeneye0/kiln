@@ -178,7 +178,12 @@ internal static class JournalItems
             // Placement can precede the world transform. While Build still sees the new prop,
             // wait for its first identity before handing it any stacks.
             serial = io.Serial(container);
-            if (serial == 0 && !io.IsCurrent(container, 0)) return seen || Build.Prop(container) is null;
+            if (serial == 0)
+            {
+                // Even when no identity service can answer, the placed prop itself must still exist.
+                if (Build.Prop(container) is null) return true;
+                if (!io.IsCurrent(container, 0)) return seen;
+            }
             seen = true;
             return false;
         }
@@ -323,7 +328,10 @@ internal sealed class GameJournalItems : IJournalItems
     public bool IsCurrent(EntityId entity, ulong serial)
     {
         try { return new EntityRef(entity, serial).IsAlive; }
-        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { return true; }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException)
+        {
+            return serial == 0 && Build.Prop(entity) is not null;
+        }
     }
 
     // The template's InventorySetup (the component the game keeps an inventory's setup in), as kiln.gamedata has it.

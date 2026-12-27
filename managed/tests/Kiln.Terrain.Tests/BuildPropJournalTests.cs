@@ -703,21 +703,22 @@ public sealed class BuildPropJournalTests
     // set up: the items wait polled the bare id until its end, which an endless timeout never reaches, and gave the
     // stacks to whatever later had the id with an inventory. It ends there now, the items named as not put back.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task An_undo_whose_chest_goes_before_its_inventory_is_set_up_gives_its_items_to_no_other(bool reused)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task An_undo_whose_chest_goes_before_its_inventory_is_set_up_gives_its_items_to_no_other(bool reused, bool stamped)
     {
         using var kiln = Start();
         var (items, template) = Containers();
         items.RealTicks = true;
-        var actor = reused ? 95061u : 95060u;
+        var actor = !stamped ? 95064u : reused ? 95061u : 95060u;
         var owner = $"player:{actor}";
         var x = Chest(kiln, items, template);
         items.Put(x, 0, Wood, 20);
         Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(actor))));
         items.ReadyAfter = int.MaxValue;
         var other = new HashSet<EntityId>();
-        items.SerialOf = e => Build.Prop(e) is null ? 0 : other.Contains(e) ? 8u : 7u;
+        if (stamped) items.SerialOf = e => Build.Prop(e) is null ? 0 : other.Contains(e) ? 8u : 7u;
 
         var undo = kiln.Run(() => Build.Undo(owner, TimeSpan.MaxValue));
         kiln.StepUntil(() => FakeBuildTable.LastPlaced != x && Build.Prop(FakeBuildTable.LastPlaced) is not null, 20);
