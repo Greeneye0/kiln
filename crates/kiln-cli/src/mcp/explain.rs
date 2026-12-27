@@ -163,9 +163,20 @@ pub fn explain(text: &str) -> Explained {
             Some("another program that hooks the game's graphics (ReShade, an overlay, another loader's window) does this: start without it"));
     }
     if !st.clr_started && !st.clr_errors.is_empty() {
+        // Use the latest boot's actual error, even if an older loader logged advice before it.
+        let assembly = st.clr_errors.iter().find(|e| e.eq_ignore_ascii_case("clr: loading Kiln.Host.Entry.Init failed (0x8007013d)"));
+        let fix = if assembly.is_some() {
+            "Under Wine or Proton, a dbghelp.dll in the game folder may lack a function .NET needs. If present, update Kiln and check the clr lines in kiln.log."
+        } else {
+            "Check the clr and hostfxr lines in kiln.log and repair the Kiln runtime."
+        };
         add(&mut f, "clr-failed", "problem",
-            format!("Kiln's .NET host failed to start ({}); C# mods did not load and any kiln/state/mods.json from an earlier run is stale", quote(&st.clr_errors[0], &r)),
-            Some("if running OptiScaler as dbghelp.dll under Wine/Proton (0x8007013d), rename dbghelp.dll to dxgi.dll; otherwise repair the Kiln runtime and inspect [kiln] clr: / [hostfxr] lines before boot complete"));
+            format!("Kiln's .NET host failed to start ({}). C# mods did not load and any kiln/state/mods.json from an earlier run is stale", quote(assembly.unwrap_or(&st.clr_errors[0]), &r)),
+            Some(fix));
+        if assembly.is_some() && st.clr_errors.iter().any(|e| e.starts_with("clr: OptiScaler is loaded as dbghelp.dll under Wine/Proton")) {
+            add(&mut f, "optiscaler-dbghelp-wine", "problem",
+                "Wine or Proton loaded dbghelp.dll from the game folder and .NET failed to start (0x8007013d).".into(), Some(fix));
+        }
     }
     if let Some(words) = &st.world_writes_off {
         add(&mut f, "world-writes-off", "problem",
@@ -207,12 +218,8 @@ pub fn explain(text: &str) -> Explained {
             continue;
         };
         let m = p.message.as_str();
-        if m.contains("OptiScaler is loaded as dbghelp.dll") || m.contains("OptiScaler is installed as dbghelp.dll") {
-            if !f.iter().any(|x| x.id == "optiscaler-dbghelp-wine") {
-                add(&mut f, "optiscaler-dbghelp-wine", "problem",
-                    "OptiScaler is loaded as dbghelp.dll under Wine/Proton, which breaks Kiln's .NET host startup (error 0x8007013d) so C# mods do not load".into(),
-                    Some("rename dbghelp.dll to dxgi.dll in the game folder and change WINEDLLOVERRIDES from dbghelp=n,b to dxgi=n,b"));
-            }
+        // Older logs include rename advice. Do not repeat it or infer a failed start from installation alone.
+        if m.starts_with("clr: OptiScaler is loaded as dbghelp.dll") || m.starts_with("ui: OptiScaler is installed as dbghelp.dll") {
             continue;
         }
         if m.contains("both default to Insert (VK_INSERT)") {
@@ -506,6 +513,23 @@ mod tests {
     }
 
     #[test]
+    fn dbghelp_advice_requires_a_matching_failure_in_the_current_boot() {
+        let old = "[E 10:00:00.100] [kiln] clr: OptiScaler is loaded as dbghelp.dll under Wine/Proton (0x8007013d)\n";
+        let start = "[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\n";
+        let note = "[I 11:00:00.100] [service:kiln-ui.dll] ui: OptiScaler is installed as dbghelp.dll under Wine/Proton\n";
+        let failed = "[E 11:00:00.200] [kiln] clr: loading Kiln.Host.Entry.Init failed (0x8007013d)\n";
+        let up = "[I 11:00:00.300] [kiln] clr: .NET up in 42 ms, Kiln.Host initialised in 15 ms\n";
+        for text in [format!("{start}{note}"), format!("{old}{start}{failed}{up}"), format!("{old}{start}{failed}")] {
+            assert!(!explain(&text).findings.iter().any(|x| x.id == "optiscaler-dbghelp-wine"), "{text}");
+        }
+        let unrelated = explain(&format!("{start}{note}{}", failed.replace("0x8007013d", "0x8007007e")));
+        assert!(!unrelated.findings.iter().any(|x| x.fix.as_deref().unwrap_or("").contains("dbghelp.dll")));
+        let e = explain(&format!("{start}{failed}"));
+        let fix = e.findings.iter().find(|x| x.id == "clr-failed").unwrap().fix.as_deref().unwrap();
+        assert!(fix.contains("dbghelp.dll") && fix.contains("update Kiln") && !fix.contains("move") && !fix.contains("rename"), "{fix}");
+    }
+
+    #[test]
     fn explains_3230_runtime_and_optiscaler_diagnostics() {
         let log = "\
 [I 10:00:00.000] [kiln] Kiln 0.2.0-dev.32.30 starting (pid 77)
@@ -528,10 +552,11 @@ mod tests {
         assert_eq!(ids.iter().filter(|&&id| id == "optiscaler-dbghelp-wine").count(), 1, "{ids:?}");
         let dbghelp = e.findings.iter().find(|f| f.id == "optiscaler-dbghelp-wine").unwrap();
         assert_eq!(dbghelp.level, "problem");
-        assert!(dbghelp.fix.as_deref().unwrap().contains("dxgi.dll"), "{dbghelp:?}");
+        assert!(dbghelp.fix.as_deref().unwrap().contains("update Kiln"), "{dbghelp:?}");
         let clr = e.findings.iter().find(|f| f.id == "clr-failed").unwrap();
         assert_eq!(clr.level, "problem");
         assert!(clr.text.contains("0x8007013d") && clr.text.contains("mods.json"), "{clr:?}");
+        assert!(!clr.text.contains("rename") && !clr.text.contains("OptiScaler"), "{clr:?}");
         let nat = e.findings.iter().find(|f| f.id == "native-unsupported").unwrap();
         assert_eq!(nat.level, "info");
         assert!(nat.text.contains("acme-native"), "{nat:?}");

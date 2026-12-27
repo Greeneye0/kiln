@@ -1092,6 +1092,23 @@ pub(crate) fn dll_file_version(bytes: &[u8]) -> Option<String> {
     (ms != 0 || ls != 0).then(|| format!("{}.{}.{}", ms >> 16, ms & 0xFFFF, ls >> 16))
 }
 
+/// A text of a DLL's version resource ("CompanyName", "FileDescription"), when it has one: printable ASCII only and at most
+/// 80 characters, since it is somebody's file and goes into a line.
+pub(crate) fn dll_version_text(bytes: &[u8], key: &str) -> Option<String> {
+    let wide = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(|u| u.to_le_bytes()).collect() };
+    let info = wide("VS_VERSION_INFO\0");
+    // the resource itself: the key can be a text of the program's own too. An entry's texts start on 4 bytes from there,
+    // 6 bytes (its three numbers) before the first key.
+    let from = bytes.windows(info.len()).position(|w| w == info.as_slice())?.checked_sub(6)?;
+    let resource = &bytes[from..bytes.len().min(from + 64 * 1024)];
+    let key = wide(&format!("{key}\0"));
+    let at = resource.windows(key.len()).position(|w| w == key.as_slice())? + key.len();
+    let text: String = resource.get(at.next_multiple_of(4)..)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .take_while(|u| *u != 0).take(80).map(|u| if (0x20..0x7F).contains(&u) { u as u8 as char } else { '?' }).collect();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
 /// XHL-Core's DLL, by the markers engine_mods::xhl_host recognises it with on the game's load paths.
 pub(crate) fn is_xhl_core(bytes: &[u8]) -> bool {
     crate::pe::is_pe64_dll(bytes) && crate::pe::parse(bytes).is_ok_and(|p| p.exports.iter().any(|s| s == crate::pe::DINPUT8_EXPORT))

@@ -3010,8 +3010,9 @@ builds come from; not yet seen on a PC with OptiScaler):
 
 With `OverlayMenu=false` and no frame generation OptiScaler makes none of the device, present or window patches, so
 Kiln's overlay works as it does without OptiScaler. Its upscaling still works; set it up in OptiScaler.ini instead of
-its menu. Under Wine/Proton, avoid naming OptiScaler `dbghelp.dll` (it blocks Kiln's .NET host with `0x8007013d` —
-prefer `dxgi.dll` with `WINEDLLOVERRIDES="dxgi=n,b"`). When forcing `ui.overlay="on"` while OptiScaler's menu is active
+its menu. Under Wine or Proton, a `dbghelp.dll` in the game folder can lack functions needed to start .NET.
+Kiln should supply those missing functions. If C# mods still fail to load with `0x8007013d`, update Kiln and check
+the `clr` lines in `kiln.log`. When forcing `ui.overlay="on"` while OptiScaler's menu is active
 and both default to `Insert`, rebind one menu key (for example `ShortcutKey=0x24` for Home in OptiScaler.ini, or Kiln's
 Keys tab) or turn one overlay off.
 
