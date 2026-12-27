@@ -360,6 +360,9 @@
     "native/services/content/newcontent.cpp#on_uitex_override": [
       "void on_uitex_override"
     ],
+    "native/services/content/newcontent.cpp#on_workshops_after": [
+      "void on_workshops_after"
+    ],
     "native/services/content/newcontent.cpp#read_pool": [
       "textnames::PoolRead read_pool"
     ],

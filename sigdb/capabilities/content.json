@@ -720,6 +720,45 @@
       ],
       "confidence": "checked"
     },
+    "content.workshop_list": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "content.new"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/WorkshopAll",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp#nc_boot"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the client UI's list of the game data's workshop records answered with mods' own workshops behind the game's",
+          "via": [
+            "content/WorkshopAll"
+          ],
+          "at": "native/services/content/newcontent.cpp#on_workshops_after"
+        }
+      ],
+      "api": [
+        "NewContent"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp#nc_boot",
+        "native/services/content/newcontent.cpp#on_workshops_after",
+        "native/services/content/tests/workshop_list_sigdb_test.py"
+      ],
+      "confidence": "guess",
+      "note": "the picture of a mod's own workshop in a recipe's requirements. Resolves offline on every client build from 26404966 (static; native/services/content/tests/workshop_list_sigdb_test.py). Not seen in a running game"
+    },
     "content.recipe_ui_refresh": {
       "kind": "sigdb-feature",
       "sides": [

@@ -8,7 +8,7 @@ it comes off when the mod unloads or reloads, and it is applied again at the nex
 
 | Layer | Where |
 |---|---|
-| Symbols | `sigdb/symbols/server.d/content.json` (features `content.reflection`, `content.items`, `content.recipes`, `content.loot`, `content.drops`, `content.stack_guard`, `content.new`); client overlay `client.d/content.json` (`content.loca`, `content.ui_texture`, `content.recipe_ui`, `content.recipe_ui_refresh`, `content.shown_self`, `content.shown_self_tooltip`, `content.shown_self_presentation`) |
+| Symbols | `sigdb/symbols/server.d/content.json` (features `content.reflection`, `content.items`, `content.recipes`, `content.loot`, `content.drops`, `content.stack_guard`, `content.new`); client overlay `client.d/content.json` (`content.loca`, `content.ui_texture`, `content.recipe_ui`, `content.recipe_ui_refresh`, `content.workshop_list`, `content.shown_self`, `content.shown_self_tooltip`, `content.shown_self_presentation`) |
 | C table | `native/core/abi/services/kiln_content.h` (`kiln.content` v4: v2 `export_changes`, v3 `define` / `definitions`, v4 `set_ref` / `undefine_owner` / `info`; appended to v4: `icon_alias`, `txn_begin` / `txn_end` (0.2.0-dev.28), `text` / `text_info` (0.2.0-dev.29.18, [the game's own texts](#the-games-own-texts)), `text_language` / `item_name` (0.2.0-dev.32.17, [languages and item names from any thread](#languages-and-item-names-from-any-thread-c-since-020-dev3217))) |
 | Native | `native/services/content/` → `kiln/services/kiln-content.dll` |
 | Managed | `managed/services/Kiln.Content/` → `kiln/host/Kiln.Content.dll` (namespace `Kiln`, class `Content`) |
@@ -779,7 +779,7 @@ public override void OnLoad()   // register early: the registries take them when
   a menu without that tab lists it where the rules below put it, with a warning on the definition), `TrackCrafted` (`"trackCrafted"`, since
   0.2.0-dev.30.5: keep the game's "crafted once" completion query, on the recipe's own id, instead of clearing it; the player knowledge object of
   that id comes from a Kiln.Blocks `KnowledgeBlock`, and since 0.2.0-dev.32.3 from Kiln itself for every registered recipe, see "New marks" below), `StationItem` (`"stationItem"`, with a `"workshop:<guid>"` only: the item that
-  places its station; a player's game names the workshop after it, as the title over the station's recipe list),
+  places its station; a player's game names the workshop after it, as the title over the station's recipe list, and shows that item's picture beside the name in a recipe's requirements, the picture since 0.2.0-dev.33.41),
   `Inputs` (1..32: item names, including new items, or
   `RecipeIngredient.OfCategory(id, n)`), `Outputs` (1..32 items), `Duration`, `DisplayName` (a recipe name; most
   recipes show their result's), `Fields` (other `RecipeInfo` paths), `Unlock`:
