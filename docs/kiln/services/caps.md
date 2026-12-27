@@ -455,7 +455,7 @@ The seven `ui.values.*` / `ui.slots.inspect` / `ui.gemforge.inspect` rows below 
 | `queries.voxel_ray` | sigdb | sigdb; kiln.queries lowers it (faulted) | — | The game's voxel ray: `Queries.RaycastVoxels`. Off for the process after a fault in the ray or a voxel grid that does not match the build's layout |
 | `queries.ground` | managed | Kiln.Queries; kiln.queries lowers it on ray failure | — | `Queries.GroundBelow`; needs `queries.voxel_ray` |
 | `queries.line_of_sight` | managed | Kiln.Queries; kiln.queries lowers it on ray failure | — | `Queries.VoxelLineOfSight`; needs `queries.voxel_ray`, `kiln.world` and `world.entities` |
-| `queries.path` | sigdb | sigdb; kiln.queries lowers it (faulted, program refused) | — | The game's path search: `Queries.RequestPath`, `FindPath`, `CancelPath`; upcoming native `path_submit_ex/path_poll_ex` add profiles, jumps/doors/swim and used-plan/door results under the same exact schema gate |
+| `queries.path` | sigdb | sigdb; kiln.queries lowers it (faulted, program refused) | — | The game's path search: `Queries.RequestPath`, `FindPath`, `CancelPath`; native `path_submit_ex/path_poll_ex` (since 0.2.0-dev.32.23) add profiles, jumps/doors/swim and used-plan/door results under the same exact schema gate |
 | `queries.reachability` | managed | Kiln.Queries | — | `Queries.CanReach`; needs `queries.path` |
 | `queries.overlap_origins` | managed | Kiln.Queries | — | `Queries.EntitiesInSphere`, `EntitiesInBox`: entity origins from `kiln.world`; needs `world.entities` and `world.find` |
 | `queries.doors` | managed | Kiln.Queries | — | `Doors.State` and `VoxelSightOptions.SeeDoors` (0.2.0-dev.32.12): the game's doors through `kiln.world`; needs `world.entities`, `world.find` and `ServerToggleState.state` in `kiln.types` |
