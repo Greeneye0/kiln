@@ -702,6 +702,10 @@ build each instance runs now; older copies are removed. The port's old exe defau
 record (deployed `kiln/sigdb/builds/server/` or the source tree's `sigdb/builds/server/`).
 
 ### `kilnctl update <name>`
+Only a previously running server restarts, and `--no-start` skips that step. A backup failure triggers the
+same restart. After a SteamCMD failure the [installation check](kilnctl.md#updates-and-kiln) must show the
+old files unchanged. If the check fails or the updated exe cannot be read, run the update again before starting.
+
 stop → backup → cache the exe (if verified) → steamcmd → `sigdb_check` → if Kiln is deployed and the new sha has no
 verified record: **port → gate → mark → registry proof** → summary → start. Marking requires all three:
 1. the port is complete, **or** it has a contained partial-port plan (since 0.2.0-dev.32.16): every unproven

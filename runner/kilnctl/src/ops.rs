@@ -711,7 +711,7 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
         println!("== stop");
         stop(inst, None)?;
     }
-    // a step that fails from here on starts the server it stopped again, on the build it still has, and says so
+    // Only before SteamCMD writes, or after proving the installed build is unchanged.
     let failed = |what: &str, e: anyhow::Error| -> anyhow::Error {
         if (was_running || via_systemd) && !a.no_start {
             println!("== start again: {what} failed");
@@ -758,9 +758,20 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
         println!("exe cache {}", p.display());
     }
     println!("== steamcmd");
-    steam::app_update(&inst.dir).map_err(|e| failed("steamcmd's update", e))?;
+    let before = installed_files(&inst.dir);
+    let incomplete = |what: &str, e: anyhow::Error| {
+        let saved = backup.as_ref().map(|p| format!(" Backup: {}.", p.display())).unwrap_or_default();
+        anyhow::anyhow!("{what} failed: {e:#}\nThe game files changed or could not be checked. The update may be incomplete. \
+                         The server stays stopped.{saved} Run `kilnctl update {}` again before starting it.", inst.name)
+    };
+    if let Err(e) = steam::app_update(&inst.dir) {
+        if before.is_some() && before == installed_files(&inst.dir) && old_sha.is_some() && old_sha == util::sha256(&inst.exe()).ok() {
+            return Err(failed("steamcmd's update", e));
+        }
+        return Err(incomplete("steamcmd's update", e));
+    }
     let new_build = steam::buildid(&inst.dir);
-    let new_sha = util::sha256(&inst.exe()).map_err(|e| failed("reading the updated server exe", e))?;
+    let new_sha = util::sha256(&inst.exe()).map_err(|e| incomplete("reading the updated server exe", e))?;
     println!("== Kiln on the new build");
     let report = kiln::sigdb_check(inst, &inst.exe());
     let mut verified = kiln::verified(inst, &new_sha);
@@ -802,12 +813,28 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
     Ok(())
 }
 
-/// A step of `update` failed after it stopped a running server: `restart` starts it again on the build it still has. The
-/// error says what failed and whether the server runs again (the old build) or stays stopped.
+/// SteamCMD can replace the archive or a DLL before the exe. Compare every top-level file, including
+/// additions and removals. FileKey includes inode and change time even when Steam restores the mtime.
+fn installed_files(dir: &Path) -> Option<std::collections::BTreeMap<std::ffi::OsString, kiln_manage::filecache::FileKey>> {
+    let mut files = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(dir).ok()? {
+        let entry = entry.ok()?;
+        let kind = entry.file_type().ok()?;
+        if kind.is_dir() { continue; }
+        if !kind.is_file() { return None; }
+        let file = std::fs::File::open(entry.path()).ok()?;
+        let key = kiln_manage::filecache::FileKey::from_metadata(&file.metadata().ok()?)?;
+        files.insert(entry.file_name(), key);
+    }
+    (files.contains_key(std::ffi::OsStr::new(server::EXE)) && files.contains_key(std::ffi::OsStr::new("enshrouded_server.kfc")))
+        .then_some(files)
+}
+
+/// Keep the original failure first. A start timeout can leave the server running.
 fn after_failure(what: &str, err: anyhow::Error, restart: impl FnOnce() -> Result<()>) -> anyhow::Error {
     match restart() {
         Ok(()) => err.context(format!("{what} failed; the server was started again and runs the build it had before")),
-        Err(e) => err.context(format!("{what} failed, and starting the server again failed too ({e:#}): the server is stopped")),
+        Err(e) => anyhow::anyhow!("{what} failed: {err:#}\nStarting the server again failed too: {e:#}"),
     }
 }
 
@@ -1210,7 +1237,7 @@ mod update_failure_tests {
         assert!(said.contains("steamcmd exited 8"), "{said}");
         let e = after_failure("the backup", anyhow::anyhow!("disk full"), || bail!("the port is taken"));
         let said = format!("{e:#}");
-        assert!(said.contains("the backup failed, and starting the server again failed too (the port is taken): the server is stopped"), "{said}");
+        assert!(said.contains("the backup failed: disk full\nStarting the server again failed too: the port is taken"), "{said}");
         assert!(said.contains("disk full"), "{said}");
     }
 }
