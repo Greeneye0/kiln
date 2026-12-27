@@ -156,28 +156,28 @@ test("a setting's arrow says what shows under it, by the pointer and by the keys
   const all = ["fountain.enabled", "fountain.motion", "fountain.height", "fountain.spread", "fountain.self_glow", "fountain.view_distance"];
   const left = (name: string) => page.locator(".k-sform-label label", { hasText: new RegExp(`^${name}$`) }).first().evaluate((el) => el.getBoundingClientRect().left);
   await expect(keys).toHaveText(still);
-  await expect(arrow).toHaveAttribute("aria-expanded", "false");
-  const [name, box] = [await left("Motion"), await arrow.boundingBox()];
+  // Still uses none of them: the arrow is a hint and opens nothing
+  const hint = page.locator('[data-setting="fountain.motion"] .k-sform-arrow');
+  await expect(arrow).toHaveCount(0);
+  await hint.click();
+  await expect(keys).toHaveText(still);
+  const [name, box] = [await left("Motion"), await hint.boundingBox()];
   expect(await left("Enabled")).toBe(name);
 
-  await arrow.click();
+  await page.locator("#sf-fountain-motion").selectOption("Fountain");
   await expect(keys).toHaveText(all);
   await expect(arrow).toHaveAttribute("aria-expanded", "true");
-  await expect(arrow).toBeFocused();
-  await expect(page.getByText("Only with Motion: Fountain / Cascade")).toHaveCount(2);
-  await expect(page.getByRole("slider", { name: "fountain.height" })).toBeDisabled();
+  const height = page.getByRole("slider", { name: "fountain.height" });
+  await expect(height).toBeEnabled();
   expect(await left("Motion")).toBe(name);
   expect(await arrow.boundingBox()).toEqual(box);
   expect(await left("Height")).toBe(name + 18);
+  await arrow.focus();
   await page.keyboard.press("Enter");
   await expect(keys).toHaveText(still);
+  await expect(arrow).toBeFocused();
   await page.keyboard.press("Space");
   await expect(keys).toHaveText(all);
-
-  // the option picked: by itself again, and the rows can be changed
-  await page.locator("#sf-fountain-motion").selectOption("Fountain");
-  const height = page.getByRole("slider", { name: "fountain.height" });
-  await expect(height).toBeEnabled();
   await height.focus();
   await arrow.click();
   await expect(keys).toHaveText(still);

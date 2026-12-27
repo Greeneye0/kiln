@@ -81,7 +81,6 @@ internal static unsafe class ShellScenes
         ["settings-needs"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.height", search: "Height")),
         ["settings-hidden-still"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.motion")),
         ["settings-hidden-picked"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.glow", picked: true)),
-        ["settings-hidden-peek"] = new(1920, 1080, r => PlatesSettings.PeekScene(r)),
         ["settings-hidden-search"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.height", search: "Height")),
         ["settings-sections"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.motion")),
         ["settings-section-focus"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.motion", "harbour")) { Input = "xbox" },
