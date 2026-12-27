@@ -195,13 +195,32 @@ pub(super) fn file_id(file: &File) -> Result<FileId, String> {
 }
 pub(super) fn hold_directories(path: &Path) -> Result<Vec<File>, String> {
     let mut held = Vec::new();
-    for directory in path.ancestors().skip(1) {
-        let mut file = OpenOptions::new()
+    for (depth, directory) in path.ancestors().skip(1).enumerate() {
+        let mut file = match OpenOptions::new()
             .read(true)
             .share_mode(3)
             .custom_flags(0x02200000)
             .open(directory)
-            .map_err(|e| e.to_string())?;
+        {
+            Ok(file) => file,
+            // Ancestors above the native image's own folder (depth > 0) may deny listing
+            // (GENERIC_READ, error 5) or attributes under Windows bypass traverse. Fall back to
+            // FILE_READ_ATTRIBUTES and skip pinning if that is denied too: on NTFS the open DLL
+            // and its parent directory handle already prevent renaming real ancestors above them.
+            Err(e) if depth > 0 && e.raw_os_error() == Some(5) => {
+                match OpenOptions::new()
+                    .access_mode(0x80)
+                    .share_mode(3)
+                    .custom_flags(0x02200000)
+                    .open(directory)
+                {
+                    Ok(file) => file,
+                    Err(e) if e.raw_os_error() == Some(5) => continue,
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+            Err(e) => return Err(e.to_string()),
+        };
         // GetFinalPathName/canonicalize has resolved links. Remaining reparse anchors
         // include Wine's DOS drives and Unix mount boundaries, not just user symlinks.
         // Hold those anchors without write OR delete sharing so they cannot be retargeted
@@ -214,16 +233,136 @@ pub(super) fn hold_directories(path: &Path) -> Result<Vec<File>, String> {
             & 0x400
             != 0
         {
-            file = OpenOptions::new()
+            file = match OpenOptions::new()
                 .read(true)
                 .share_mode(1)
                 .custom_flags(0x02200000)
                 .open(directory)
-                .map_err(|e| e.to_string())?;
+            {
+                Ok(file) => file,
+                Err(e) if depth > 0 && e.raw_os_error() == Some(5) => {
+                    match OpenOptions::new()
+                        .access_mode(0x80)
+                        .share_mode(1)
+                        .custom_flags(0x02200000)
+                        .open(directory)
+                    {
+                        Ok(file) => file,
+                        Err(e) if e.raw_os_error() == Some(5) => continue,
+                        Err(e) => return Err(e.to_string()),
+                    }
+                }
+                Err(e) => return Err(e.to_string()),
+            };
         }
         held.push(file);
     }
     Ok(held)
+}
+
+#[cfg(test)]
+mod ancestor_acl_tests {
+    use super::*;
+    use std::process::Command;
+
+    #[repr(C)]
+    struct Luid { low: u32, high: i32 }
+    #[repr(C)]
+    struct LuidAndAttributes { luid: Luid, attributes: u32 }
+    #[repr(C)]
+    struct TokenPrivileges { count: u32, privs: [LuidAndAttributes; 1] }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentThread() -> *mut c_void;
+        fn CloseHandle(h: *mut c_void) -> i32;
+    }
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn ImpersonateSelf(level: i32) -> i32;
+        fn RevertToSelf() -> i32;
+        fn OpenThreadToken(thread: *mut c_void, access: u32, open_as_self: i32, token: *mut *mut c_void) -> i32;
+        fn LookupPrivilegeValueW(sys: *const u16, name: *const u16, luid: *mut Luid) -> i32;
+        fn AdjustTokenPrivileges(token: *mut c_void, disable_all: i32, new_state: *const TokenPrivileges, len: u32, prev: *mut c_void, ret_len: *mut u32) -> i32;
+    }
+
+    struct ThreadGuard;
+    impl Drop for ThreadGuard {
+        fn drop(&mut self) { unsafe { RevertToSelf(); } }
+    }
+
+    fn disable_backup_privs_on_thread() -> Option<ThreadGuard> {
+        unsafe {
+            if ImpersonateSelf(2) == 0 { return None; }
+            let guard = ThreadGuard;
+            let mut tok = std::ptr::null_mut();
+            if OpenThreadToken(GetCurrentThread(), 0x20 | 0x8, 1, &mut tok) != 0 {
+                for name in ["SeBackupPrivilege\0", "SeRestorePrivilege\0"] {
+                    let w: Vec<u16> = name.encode_utf16().collect();
+                    let mut luid = Luid { low: 0, high: 0 };
+                    if LookupPrivilegeValueW(std::ptr::null(), w.as_ptr(), &mut luid) != 0 {
+                        let tp = TokenPrivileges { count: 1, privs: [LuidAndAttributes { luid, attributes: 0 }] };
+                        AdjustTokenPrivileges(tok, 0, &tp, size_of::<TokenPrivileges>() as u32, std::ptr::null_mut(), std::ptr::null_mut());
+                    }
+                }
+                CloseHandle(tok);
+            }
+            Some(guard)
+        }
+    }
+
+    #[test]
+    fn hold_directories_tolerates_unlistable_ancestors_above_image_folder() {
+        let Some(_priv_guard) = disable_backup_privs_on_thread() else { return };
+        let Ok(out) = Command::new("whoami").output() else { return };
+        let account = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if account.is_empty() { return; }
+
+        struct Cleanup(PathBuf, String);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = Command::new("icacls").arg(&self.0).args(["/grant", &format!("{}:(OI)(CI)F", self.1), "/T", "/C", "/Q"]).output();
+                let _ = Command::new("icacls").arg(&self.0).args(["/reset", "/T", "/C", "/Q"]).output();
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let temp_root = if Path::new("C:\\kiln-runner\\jobs").is_dir() { PathBuf::from("C:\\kiln-runner\\jobs") } else { std::env::temp_dir() };
+        let base = temp_root.join(format!("sfi-hold-anc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let _clean = Cleanup(base.clone(), account.clone());
+        let user = base.join("user");
+        let steam = user.join("steam");
+        let mod_dir = steam.join("game").join("mods").join("sample");
+        let dll = mod_dir.join("mod.dll");
+        std::fs::create_dir_all(&mod_dir).unwrap();
+        std::fs::write(&dll, b"MZ").unwrap();
+
+        let _ = Command::new("icacls").arg(&steam).args(["/inheritance:d", "/Q"]).output();
+        let _ = Command::new("icacls").arg(&user).args(["/inheritance:r", "/grant:r", &format!("{account}:(S,X,RA,REA,RC,WDAC)"), "/deny", &format!("{account}:(RD)"), "/Q"]).output();
+        if OpenOptions::new().read(true).share_mode(3).custom_flags(0x02200000).open(&user).is_ok() {
+            eprintln!("skipped: OS did not enforce deny-RD ACL (Wine)");
+            return;
+        }
+        let canon = std::fs::canonicalize(&dll).unwrap();
+        assert!(hold_directories(&canon).is_ok(), "deny-RD ancestor above image folder must not fail hold_directories");
+
+        // Also with no FILE_READ_ATTRIBUTES on the ancestor (only WDAC)
+        let _ = Command::new("icacls").arg(&user).args(["/reset", "/Q"]).output();
+        let _ = Command::new("icacls").arg(&user).args(["/inheritance:r", "/grant:r", &format!("{account}:(WDAC)"), "/Q"]).output();
+        assert!(OpenOptions::new().access_mode(0x80).share_mode(3).custom_flags(0x02200000).open(&user).is_err());
+        assert!(hold_directories(&canon).is_ok(), "no-RA ancestor above image folder must not fail hold_directories");
+
+        // Denied immediate parent (the image's own folder) must still fail
+        let denied_dir = steam.join("game").join("mods").join("denied");
+        let denied_dll = denied_dir.join("mod.dll");
+        std::fs::create_dir_all(&denied_dir).unwrap();
+        std::fs::write(&denied_dll, b"MZ").unwrap();
+        let _ = Command::new("icacls").arg(&denied_dll).args(["/inheritance:d", "/Q"]).output();
+        let _ = Command::new("icacls").arg(&denied_dir).args(["/inheritance:r", "/grant:r", &format!("{account}:(S,X,RA,REA,RC,WDAC)"), "/deny", &format!("{account}:(RD)"), "/Q"]).output();
+        let denied_canon = std::fs::canonicalize(&denied_dll).unwrap();
+        assert!(hold_directories(&denied_canon).is_err(), "denied image parent folder must still fail");
+    }
 }
 struct ImageView {
     view: *mut c_void,
