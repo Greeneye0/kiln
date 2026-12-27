@@ -9832,6 +9832,13 @@
           "kind": "new"
         },
         {
+          "title": "What mods save with your character",
+          "text": "It should no longer get lost when another program, such as a virus scanner or a cloud sync, holds the character's file for a moment. By matenm.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Body parts that load slowly",
           "text": "Parts from mods whose model loads slowly, or fails once, are tried again and should then show up.",
           "area": "content",
