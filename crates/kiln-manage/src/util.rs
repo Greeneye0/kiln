@@ -216,10 +216,17 @@ pub fn is_executable(p: &Path) -> bool {
     p.is_file()
 }
 
-/// Looks a command up on `$PATH`.
+/// The folders of a `PATH` value that a program may be taken from: the absolute ones. A relative entry (`.`, an empty
+/// one, `bin`) names a folder under the current one, which is often a downloaded mod's or archive's folder: a program
+/// there must never run in place of the system's.
+pub fn path_dirs(path: &std::ffi::OsStr) -> impl Iterator<Item = PathBuf> + '_ {
+    std::env::split_paths(path).filter(|d| d.is_absolute())
+}
+
+/// Looks a command up on `$PATH` (its absolute folders: [`path_dirs`]).
 pub fn which(cmd: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).map(|d| d.join(cmd)).find(|p| is_executable(p))
+    path_dirs(&path).map(|d| d.join(cmd)).find(|p| is_executable(p))
 }
 
 /// sha256 of a file (hash::sha256_file without the size).
@@ -364,6 +371,9 @@ pub(crate) fn test_junction(link: &Path, target: &Path) {
 }
 
 /// Replaces `path` atomically (contracts.md 1): `<name>.tmp` in the same folder, flushed, renamed over the target.
+/// Writers of one file in this process take turns ([`same_file_turn`]): the temporary file has one name, and a second
+/// writer's `File::create` truncated the first's while it wrote, so half a file could be renamed into place and the
+/// first's rename then failed.
 pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     use std::io::Write;
     let dir = path.parent().ok_or_else(|| Error::invalid(format!("{}: no parent folder", path.display())))?;
@@ -372,6 +382,7 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     let mut tmp_name = name.to_os_string();
     tmp_name.push(".tmp");
     let tmp = dir.join(tmp_name);
+    let _turn = same_file_turn(path);
     {
         let mut f = std::fs::File::create(&tmp).map_err(io_at(&tmp, "writing"))?;
         f.write_all(data).map_err(io_at(&tmp, "writing"))?;
@@ -380,6 +391,17 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     rename_replace(&tmp, path).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
+}
+
+/// One of 64 locks, picked by the folded file name alone. Different spellings
+/// of the parent (links, dot components or Windows separators) share a turn.
+/// Only a single write is inside it, taking no other turn and calling no user code.
+fn same_file_turn(path: &Path) -> std::sync::MutexGuard<'static, ()> {
+    use std::hash::{Hash, Hasher};
+    static TURNS: [std::sync::Mutex<()>; 64] = [const { std::sync::Mutex::new(()) }; 64];
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    path.file_name().unwrap_or_default().to_string_lossy().to_lowercase().hash(&mut h);
+    TURNS[(h.finish() % 64) as usize].lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// [`write_atomic`] into a folder that is not Kiln's alone: a mod folder in the game (the player's own, or Kiln's copy
@@ -577,6 +599,7 @@ pub fn write_atomic_durable(path: &Path, data: &[u8]) -> Result<()> {
     let mut tmp_name = name.to_os_string();
     tmp_name.push(".tmp");
     let tmp = dir.join(tmp_name);
+    let _turn = same_file_turn(path);
     let written = std::fs::File::create(&tmp).map_err(io_at(&tmp, "writing")).and_then(|mut f| {
         f.write_all(data).map_err(io_at(&tmp, "writing"))?;
         f.sync_all().map_err(io_at(&tmp, "flushing"))
@@ -586,10 +609,22 @@ pub fn write_atomic_durable(path: &Path, data: &[u8]) -> Result<()> {
     })
 }
 
-/// Durable replacement using an unpredictable, exclusively created temporary file.
+/// Durable replacement using an unpredictable, exclusively created temporary file. On Windows a reader that has the file
+/// open for a moment (another thread's read of the same record, an antivirus) makes the rename over it fail with access
+/// denied. Worker threads try again for up to [`DURABLE_RETRY`]. A GUI thread returns the error immediately.
 pub fn write_atomic_durable_exclusive(path: &Path, data: &[u8]) -> Result<()> {
-    write_atomic_durable_exclusive_retry(path, data, Duration::ZERO)
+    // Snapshot recovery can run while the launcher is setting up its
+    // window. Keep its original one-attempt behavior on a GUI thread.
+    #[cfg(windows)]
+    // SAFETY: a zero argument only queries this thread, without converting it.
+    if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsGUIThread(0) } != 0 {
+        return write_atomic_durable_exclusive_retry(path, data, Duration::ZERO);
+    }
+    write_atomic_durable_exclusive_retry(path, data, DURABLE_RETRY)
 }
+
+/// How long [`write_atomic_durable_exclusive`] waits for a reader of the file it replaces (Windows).
+pub(crate) const DURABLE_RETRY: Duration = Duration::from_secs(2);
 
 /// Durable replacement using an unpredictable, exclusively created temporary file, retrying transient
 /// Windows rename contention (access denied / sharing violation) for up to `retry`.
@@ -871,6 +906,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn path_dirs_are_the_absolute_ones_only() {
+        let abs = std::env::temp_dir();
+        let joined = std::env::join_paths([PathBuf::from("."), PathBuf::from(""), PathBuf::from("bin"), abs.clone(), PathBuf::from("..")]).unwrap();
+        assert_eq!(path_dirs(&joined).collect::<Vec<_>>(), [abs]);
+    }
+
+    #[test]
     fn windows_rename_paths_support_long_drive_and_unc_names() {
         for (root, expected) in [(r"C:\game\", r"\\?\C:\game\"), (r"\\server\share\game\", r"\\?\UNC\server\share\game\")] {
             let path = format!("{root}{}\\mod.dll", "subfolder\\".repeat(35));
@@ -1012,5 +1054,101 @@ mod tests {
         assert!(!d.join("a/b.json.tmp").exists());
         assert!(read_json::<serde_json::Value>(&d.join("none.json")).unwrap().is_none());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn review_durable_and_plain_writers_share_a_turn_across_spellings() {
+        let d = std::env::temp_dir().join(format!("km-two-writers-{}", uuid_v4().unwrap()));
+        std::fs::create_dir_all(&d).unwrap();
+        let a = d.join("record.json");
+        let b = d.join(".").join("record.json");
+        let one = vec![1; 128 * 1024];
+        let two = vec![2; 128 * 1024];
+        std::thread::scope(|s| {
+            s.spawn(|| for _ in 0..50 { write_atomic_durable(&a, &one).unwrap(); });
+            s.spawn(|| for _ in 0..50 { write_atomic(&b, &two).unwrap(); });
+        });
+        let result = std::fs::read(&a).unwrap();
+        assert!(result == one || result == two);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Two writers of one file at once in one process (two threads): they take turns, so neither truncates the other's
+    /// temporary file, nothing half-written is renamed into place, and no write fails.
+    #[test]
+    fn writers_of_one_file_at_once_never_mix_or_fail() {
+        let d = std::env::temp_dir().join(format!("km-util-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let f = d.join("kiln-pack.json");
+        let payload = |w: u8| vec![b'a' + w; 256 * 1024];
+        std::thread::scope(|s| {
+            for w in 0..4u8 {
+                let (f, data) = (&f, payload(w));
+                s.spawn(move || {
+                    for _ in 0..50 {
+                        write_atomic(f, &data).unwrap();
+                    }
+                });
+            }
+        });
+        let end = std::fs::read(&f).unwrap();
+        assert!((0..4).any(|w| end == payload(w)), "a whole write of one writer");
+        let left: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name()).filter(|n| n != "kiln-pack.json").collect();
+        assert!(left.is_empty(), "no temporary file left: {left:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The launcher's startup snapshot can run on the Windows event thread.
+    /// A reader there must leave the record intact without a retry sleep.
+    #[cfg(windows)]
+    #[test]
+    fn a_durable_write_does_not_wait_on_the_windows_event_thread() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+        use windows_sys::Win32::UI::WindowsAndMessaging::IsGUIThread;
+        let dir = std::env::temp_dir().join(format!("km-gui-reader-{}", uuid_v4().unwrap()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("record.json");
+        std::fs::write(&path, b"original").unwrap();
+        let reader = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&path).unwrap();
+        let (result, elapsed) = std::thread::scope(|scope| scope.spawn(|| {
+            // SAFETY: convert this short-lived test thread only. No pointers are passed.
+            unsafe { IsGUIThread(1); }
+            // SAFETY: query only, on the calling thread.
+            assert_ne!(unsafe { IsGUIThread(0) }, 0);
+            let start = std::time::Instant::now();
+            (write_atomic_durable_exclusive(&path, b"new"), start.elapsed())
+        }).join().unwrap());
+        drop(reader);
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(elapsed < DURABLE_RETRY, "event thread waited {elapsed:?}");
+    }
+
+    /// A durable replacement while a reader has the file open for a moment (the launcher's Library page, another thread's
+    /// read of the same import record): Windows refuses to rename over an open file ("Access is denied"), and the write
+    /// failed at once; it waits for the reader now, as the other replaces of new files do.
+    #[cfg(windows)]
+    #[test]
+    fn a_durable_write_waits_for_a_reader_of_the_file() {
+        let dir = std::env::temp_dir().join(format!("km-durable-reader-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("record.json");
+        std::fs::write(&path, b"{\"old\": true}").unwrap();
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+        let reader = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&path).unwrap();
+        let held = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(reader);
+        });
+        let written = write_atomic_durable_exclusive(&path, b"{\"new\": true}");
+        held.join().unwrap();
+        assert!(written.is_ok(), "{:?}", written.err().map(|e| e.message));
+        assert_eq!(std::fs::read(&path).unwrap(), b"{\"new\": true}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

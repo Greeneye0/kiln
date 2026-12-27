@@ -88,7 +88,7 @@ pub fn reset_world(instance: &ServerInstance, progress: &mut dyn Progress) -> Re
     }
     progress.report(Some(0.05), &format!("backing up the world first ({} save files, {} files of Kiln's world records)",
                                          entries("savegame"), files.iter().filter(|(l, _)| l != "savegame").map(|(_, f)| f.len()).sum::<usize>()));
-    let backup = super::backup::tarball(instance, &save, true, progress)?;
+    let backup = super::backup::tarball(instance, &save, true, false, progress)?;
     let file = backups.join(&backup.name);
     check_backup(&file, &server, &save, &files)?;
     progress.report(Some(0.7), &format!("backup {} checked: it holds the whole world", backup.name));
@@ -165,17 +165,28 @@ fn running(instance: &ServerInstance) -> Result<()> {
     }
 }
 
-/// Unlike a status read, a reset (and a restore, backup.rs) must never guess a save folder when an existing config
-/// cannot be read.
+/// Unlike a status read, a reset must never guess a save folder when an existing config cannot be read. It reads the
+/// whole file: a config being written or with a bad port stops it.
 pub(super) fn save_dir(instance: &ServerInstance) -> Result<PathBuf> {
+    config_save_folder(instance, |text| super::game::parse_config(text).map(|c| c.save_dir))
+}
+
+/// The save folder of a restore (backup.rs): saveDirectory alone, as the game finds its world, and never a guess when an
+/// existing config cannot be read.
+pub(super) fn world_save_dir(instance: &ServerInstance) -> Result<PathBuf> {
+    config_save_folder(instance, super::game::config_save_dir)
+}
+
+fn config_save_folder(instance: &ServerInstance, rel_of: impl Fn(&str) -> Result<String>) -> Result<PathBuf> {
     let server = instance.local_dir()?;
-    let config = server.join(super::game::CONFIG);
+    let config = super::game::child(server, super::game::CONFIG)?;
     match std::fs::symlink_metadata(&config) {
         Ok(_) => {
-            let cfg = super::game::read_config(&config)?;
-            Ok(super::game::host_path(server, instance.prefix.as_deref().unwrap_or(Path::new("")), &cfg.save_dir))
+            let text = std::fs::read_to_string(&config).map_err(crate::util::io_at(&config, "reading"))?;
+            let rel = rel_of(&text).map_err(|e| Error::new(e.code, format!("{}: {}", config.display(), e.message)))?;
+            super::game::save_path(server, instance.prefix.as_deref(), &rel)
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(server.join("savegame")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => super::game::child(server, "savegame"),
         Err(e) => Err(crate::util::io_at(&config, "reading")(e)),
     }
 }
@@ -189,7 +200,7 @@ fn real(p: &Path) -> PathBuf {
 pub(crate) fn check_save_dir(server: &Path, save: &Path, backups: &Path) -> Result<()> {
     let (srv, sv, bk) = (real(server), real(save), real(backups));
     let refuse = |why: &str| Err(Error::invalid(format!(
-        "the savegame folder {} {why}, so the world is not reset there (never a server folder): set saveDirectory in \
+        "the savegame folder {} {why} (never a server folder): set saveDirectory in \
          enshrouded_server.json to a folder of its own", save.display())));
     if srv == sv {
         return refuse("is the server folder");

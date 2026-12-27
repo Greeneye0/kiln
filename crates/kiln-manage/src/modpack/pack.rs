@@ -1144,11 +1144,11 @@ pub(crate) fn capture(config_dir: &Path, spec: &OverrideSpec, notes: &mut Vec<St
                 let mut top = String::new();
                 let mut sections: BTreeMap<String, String> = BTreeMap::new();
                 for k in &spec.keys {
-                    let key: Key = match k.split_once('.') {
-                        Some((s, key)) if all.contains_key(&vec![s.to_string(), key.to_string()]) => vec![s.to_string(), key.to_string()],
-                        _ => vec![k.clone()],
-                    };
-                    let Some(Some(v)) = all.get(&key) else { return Err(Error::not_found(format!("{}: no key {k}", spec.path))) };
+                    let mut matches = all.iter().filter(|(path, _)| crate::jsonc::eq_ci(&merge::key_text(path), k));
+                    let Some((key, Some(v))) = matches.next() else { return Err(Error::not_found(format!("{}: no key {k}", spec.path))) };
+                    if matches.next().is_some() {
+                        return Err(Error::invalid(format!("{}: more than one INI setting is named {k}", spec.path)));
+                    }
                     let line = format!("{} = {}\n", key.last().expect("key"), crate::config::ini::text_of(v));
                     if key.len() == 2 { sections.entry(key[0].clone()).or_default().push_str(&line) } else { top.push_str(&line) }
                 }
@@ -2965,7 +2965,8 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
         let mine = |k: &[String]| merge::value_at(mode, live.as_deref(), k);
         let empty = Vec::new();
         let kiln_wrote = written.as_ref().map(|w| w.get(&mine_path).unwrap_or(&empty));
-        let wrote_at = |k: &[String]| kiln_wrote.and_then(|l| l.iter().find(|(x, _)| x.as_slice() == k).map(|(_, v)| v.clone()));
+        let wrote_at = |k: &[String]| kiln_wrote.and_then(|l| l.iter().rev()
+            .find(|(x, _)| x.len() == k.len() && x.iter().zip(k).all(|(a, b)| crate::jsonc::eq_ci(a, b))).map(|(_, v)| v.clone()));
         let written_fn: Option<&dyn Fn(&[String]) -> Option<Option<Value>>> = if kiln_wrote.is_some() { Some(&wrote_at) } else { None };
         let m = merge::three_way_since(b.as_ref().map(|x| &x.1), t.as_ref().map(|x| &x.1), &mine, written_fn);
         let (mut start, mut carry) = (None, Vec::new());
@@ -3188,6 +3189,10 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
             optional.insert(m.id.clone(), on);
         }
         optional.retain(|id, _| r.index.mods.iter().any(|m| &m.id == id && m.dep == Dep::Optional));
+        // "Manage it myself" as it is now: a choice made while this update downloaded and checked the pack stays
+        // (set_managed writes the instance under the same lock)
+        let _held = crate::quick::hold(dirs)?;
+        let managed = instance(dirs, &profile.id)?.map_or_else(|| inst.managed.clone(), |now| now.managed);
         let new_inst = Instance {
             version: r.index.version.clone(),
             name: r.index.name.clone(),
@@ -3197,6 +3202,7 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
             optional,
             updated: Some(crate::util::now_rfc3339()),
             previous: Some(inst.version.clone()),
+            managed,
             ..inst.clone()
         };
         crate::util::write_json_atomic(&pd.join(INSTANCE_FILE), &new_inst)?;
@@ -3251,6 +3257,13 @@ fn snapshot_undo(dirs: &DataDirs, pid: &str, dest: &Path) -> Result<()> {
 fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: bool) -> Result<Profile> {
     let pd = pack_dir(dirs, pid);
     let mut p = crate::profile::get(dirs, pid)?;
+    // Validate the copy and the live record before touching any part of the profile.
+    let record = pd.join(INSTANCE_FILE);
+    let mut previous: Value = crate::util::read_json(&snap.join(INSTANCE_FILE))?
+        .ok_or_else(|| Error::not_found(format!("{}: no instance copy", snap.display())))?;
+    let _: Instance = serde_json::from_value(previous.clone())?;
+    let fields = previous.as_object_mut().ok_or_else(|| Error::invalid("expected an instance record"))?;
+    crate::util::read_json::<Instance>(&record)?;
     if mods {
         let before: Profile = crate::util::read_json(&snap.join(crate::profile::META))?
             .ok_or_else(|| Error::not_found(format!("{}: no profile copy", snap.display())))?;
@@ -3289,17 +3302,17 @@ fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: boo
     let _ = std::fs::remove_dir_all(&tmp);
     crate::util::copy_tree(&snap.join("base"), &tmp)?;
     swap_in(&tmp, &pd.join("base"))?;
-    let record = pd.join(INSTANCE_FILE);
-    // which mods the player manages is their choice of now, not of the version they go back to
-    let managed = crate::util::read_json::<Instance>(&record).ok().flatten().map(|i| i.managed);
-    crate::util::write_atomic(&record, &std::fs::read(snap.join(INSTANCE_FILE)).map_err(crate::util::io_at(snap, "reading"))?)?;
-    if let Some(managed) = managed
-        && let Some(mut i) = crate::util::read_json::<Instance>(&record)?
-        && i.managed != managed
-    {
-        i.managed = managed;
-        crate::util::write_json_atomic(&record, &i)?;
+    // Re-read the player's choice under set_managed's lock. Publish only the
+    // final record so an interrupted undo cannot reinstate an old choice.
+    let _held = crate::quick::hold(dirs)?;
+    if let Some(live) = crate::util::read_json::<Instance>(&record)? {
+        if live.managed.is_empty() {
+            fields.remove("managed");
+        } else {
+            fields.insert("managed".into(), serde_json::to_value(&live.managed)?);
+        }
     }
+    crate::util::write_json_atomic(&record, &previous)?;
     Ok(p)
 }
 
@@ -3353,7 +3366,7 @@ pub fn queue(dirs: &DataDirs, pid: &str, q: &Queued) -> Result<()> {
     instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;
     let before = queued_of(dirs, pid);
     crate::util::write_json_atomic(&pack_dir(dirs, pid).join(QUEUED_FILE), q)?;
-    // (the same version again is put together under the same name: that file is the new one's)
+    // A caller can queue the very same source again. Keep it in that case.
     let path = |q: &Queued| match &q.source {
         ModpackSource::Path { path, .. } => Some(path.clone()),
         ModpackSource::Url { .. } => None,
@@ -4022,6 +4035,17 @@ pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInst
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_capture_dotted_ini_section() {
+        let dir = std::env::temp_dir().join(format!("km-capture-{}", crate::util::uuid_v4().unwrap()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.ini"), "[A.B]\nX=1\nY=2\n").unwrap();
+        let spec = OverrideSpec { path: "config.ini".into(), side: PartSide::Both, keys: vec!["A.B.X".into()] };
+        let (_, text) = capture(&dir, &spec, &mut Vec::new()).unwrap();
+        assert_eq!(String::from_utf8(text).unwrap().trim(), "[A.B]\nX = 1");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn every_build_of_a_release_takes_the_packs_made_in_its_tree() {

@@ -22,9 +22,22 @@ pub struct ServerConfig {
     pub slot_count: Option<i64>,
 }
 
+/// enshrouded_server.json's text as JSON: a UTF-8 byte order mark (Notepad's) and comments or trailing commas (what
+/// Kiln's own settings editor reads and keeps, server/settings.rs) are read like the rest of it.
+fn config_value(text: &str) -> Result<serde_json::Value> {
+    let root = crate::jsonc::parse_tree(text.trim_start_matches('\u{feff}'))
+        .map_err(|e| Error::new(ErrorCode::Parse, format!("invalid JSON: {e}")))?;
+    let mut keys = root.members().iter().filter(|m| m.key.eq_ignore_ascii_case("saveDirectory"));
+    if let Some(m) = keys.next()
+        && (m.key != "saveDirectory" || keys.next().is_some() || m.value.as_str().is_some_and(|s| s.trim().is_empty()))
+    {
+        return Err(bad("expected one saveDirectory with a folder name"));
+    }
+    Ok(root.to_value())
+}
+
 pub fn parse_config(text: &str) -> Result<ServerConfig> {
-    let v: serde_json::Value =
-        serde_json::from_str(text).map_err(|e| Error::new(ErrorCode::Parse, format!("invalid JSON: {e}")))?;
+    let v = config_value(text)?;
     let o = v.as_object().ok_or_else(|| bad("not a JSON object"))?;
     let port = o.get("queryPort").ok_or_else(|| bad("queryPort missing"))?;
     let port = port.as_u64().and_then(|p| u16::try_from(p).ok()).filter(|&p| p > 0);
@@ -45,9 +58,87 @@ pub fn parse_config(text: &str) -> Result<ServerConfig> {
     })
 }
 
+/// saveDirectory of enshrouded_server.json's text (`./savegame` when it is not set). Nothing else in the file is
+/// required: where a world is never depends on queryPort or a name.
+pub fn config_save_dir(text: &str) -> Result<String> {
+    let v = config_value(text)?;
+    let o = v.as_object().ok_or_else(|| bad("not a JSON object"))?;
+    match o.get("saveDirectory") {
+        None => Ok("./savegame".into()),
+        Some(serde_json::Value::String(s)) => Ok(s.clone()),
+        Some(_) => Err(bad("saveDirectory is not a string")),
+    }
+}
+
 pub fn read_config(path: &Path) -> Result<ServerConfig> {
     let text = std::fs::read_to_string(path).map_err(crate::util::io_at(path, "reading"))?;
     parse_config(&text).map_err(|e| Error::new(e.code, format!("{}: {}", path.display(), e.message)))
+}
+
+/// Resolve the spelling the Windows server sees, without inventing a drive or
+/// treating a Windows drive-relative name as a Unix subfolder.
+pub(super) fn save_path(dir: &Path, prefix: Option<&Path>, name: &str) -> Result<PathBuf> {
+    let invalid = || bad(format!("check saveDirectory in {CONFIG}: cannot locate {name:?}"));
+    let s = name.replace('\\', "/");
+    if s.trim().is_empty() || s.contains('\0') || (s.contains(':') && !crate::winpath::is_absolute_game_path(name)) {
+        return Err(invalid());
+    }
+    if cfg!(windows) {
+        if s.starts_with('/') && !s.starts_with("//") {
+            return Err(invalid());
+        }
+        return Ok(crate::util::clean(&dir.join(name)));
+    }
+    if s.starts_with("//") || name.starts_with('\\') {
+        return Err(invalid());
+    }
+    let (mut base, rest) = if crate::winpath::is_absolute_game_path(name) {
+        let letter = s.as_bytes()[0] as char;
+        let drive = crate::winpath::drive_target(prefix, letter).filter(|p| p.is_absolute() && p.is_dir()).ok_or_else(invalid)?;
+        (drive, &s[3..])
+    } else if s.starts_with('/') {
+        (PathBuf::from("/"), s.as_str())
+    } else {
+        (dir.to_path_buf(), s.as_str())
+    };
+    let root = crate::winpath::is_absolute_game_path(name).then(|| base.clone());
+    for part in rest.split('/').filter(|p| !p.is_empty() && *p != ".") {
+        if part == ".." {
+            if root.as_ref() != Some(&base) {
+                base.pop();
+            }
+        } else {
+            base = child(&base, part)?;
+        }
+    }
+    Ok(base)
+}
+
+/// Wine prefers an exact name, then a case-insensitive match. Never pick
+/// arbitrarily between two matches, or make a second directory beside one.
+pub(super) fn child(parent: &Path, name: &str) -> Result<PathBuf> {
+    let path = parent.join(name);
+    if cfg!(windows) {
+        return Ok(path);
+    }
+    match path.symlink_metadata() {
+        Ok(_) => return Ok(path),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(crate::util::io_at(&path, "checking")(e)),
+    }
+    let entries = match parent.read_dir() {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(path),
+        Err(e) => return Err(crate::util::io_at(parent, "reading")(e)),
+    };
+    let mut found = None;
+    for e in entries {
+        let e = e.map_err(crate::util::io_at(parent, "reading"))?;
+        if e.file_name().to_str().is_some_and(|n| crate::jsonc::eq_ci(n, name)) && found.replace(e.path()).is_some() {
+            return Err(bad(format!("more than one name matches {} in {CONFIG}", path.display())));
+        }
+    }
+    Ok(found.unwrap_or(path))
 }
 
 /// A folder from enshrouded_server.json (Windows view, relative to the server folder) as a host path. On Windows the
@@ -231,6 +322,20 @@ pub fn newest_file(dir: &Path) -> Option<(PathBuf, SystemTime, u64)> {
 mod tests {
     use super::host_path;
     use std::path::Path;
+
+    /// Notepad saves with a byte order mark, and Kiln's settings editor keeps comments: both are the same config.
+    #[test]
+    fn a_config_with_a_byte_order_mark_or_comments_reads_like_the_rest() {
+        let text = "\u{feff}{\n  // the world\n  \"name\": \"S\",\n  \"saveDirectory\": \"D:/Worlds\",\n  \"logDirectory\": \"./logs\",\n  \"queryPort\": 15637,\n}\n";
+        let c = super::parse_config(text).unwrap();
+        assert_eq!((c.save_dir.as_str(), c.query_port), ("D:/Worlds", 15637));
+        assert_eq!(super::config_save_dir(text).unwrap(), "D:/Worlds");
+        // the save folder needs nothing else
+        assert_eq!(super::config_save_dir("{\"saveDirectory\": \"./w\"}").unwrap(), "./w");
+        assert_eq!(super::config_save_dir("{}").unwrap(), "./savegame");
+        assert!(super::config_save_dir("{\"saveDirectory\": 5}").is_err());
+        assert!(super::config_save_dir("not json").is_err());
+    }
 
     #[cfg(windows)]
     #[test]

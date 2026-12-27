@@ -391,6 +391,28 @@ fn paths_one_name_on_windows_are_refused() {
     assert!(bundle::validate(&m(&["kiln/a.dll", "kiln/a.dll.bak", "kiln/a/b.dll", "kiln/ab.dll"])).is_ok());
 }
 
+/// A bundle's version becomes a file name (`kiln-runtime-<version>.zip`, in `<data>/runtime/` on an import): a version
+/// that is not a plain version name (a folder, `..`, a character Windows refuses in a name) is refused with the manifest,
+/// so an imported zip can never be copied out of the runtime folder or over another file.
+#[test]
+fn a_bundle_version_that_is_no_plain_name_is_refused() {
+    let m = |version: &str| -> kiln_manage::bundle::RuntimeManifest {
+        serde_json::from_value(serde_json::json!({
+            "format": 1, "version": version, "kiln": "0.2.0-dev", "abi": 2,
+            "components": { "core": { "sides": ["client"] } },
+            "files": [{ "path": "kiln/ok.dll", "size": 1, "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb", "component": "core" }]
+        })).unwrap()
+    };
+    for ok in ["0.2.0-dev+20261104.0f1ffa6", "1.0.0", "0.2.0-dev.33.34+20261225.069f5e5", "1.0.0-rc.1"] {
+        assert!(bundle::validate(&m(ok)).is_ok(), "{ok:?}");
+    }
+    for bad in ["", "x/../../../evil", "..\\..\\evil", "1.0.0/x", "1.0.0\\x", "..", "1.0.0:x", "1.0.0 x", "1.0.0*", "1.0.0\u{0}", &"9".repeat(200)] {
+        let e = bundle::validate(&m(bad)).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Schema, "{bad:?}");
+        assert!(e.message.contains("version"), "{bad:?}: {}", e.message);
+    }
+}
+
 #[test]
 fn repair_comments_emf_chain_entries_and_keeps_the_players_files() {
     let t = tmp("emf-repair");
@@ -914,17 +936,26 @@ fn one_install_at_a_time_per_game_folder() {
     let b1 = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
     let inst = client(&game);
     let lock = game.join("kiln/.install.lock");
-    // a live process holds it (this test's own): refused, nothing installed, the lock stays theirs
-    put(&game, "kiln/.install.lock", format!("{} {}", std::process::id(), kiln_manage::util::now_unix()).as_bytes());
+    let open = || std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&lock).unwrap();
+    // another one holds the OS lock on it (here this test, through its own handle): refused, nothing installed
+    std::fs::create_dir_all(game.join("kiln")).unwrap();
+    let held = open();
+    held.lock().unwrap();
     let e = install::install(&dirs, &inst, &b1, &InstallOptions::default(), &mut NoProgress).unwrap_err();
     assert_eq!(e.code, ErrorCode::Conflict, "{e:?}");
-    assert!(install::read_receipt(&game).unwrap().is_none() && lock.exists());
-    // its process is gone: the lock is stale, taken over and removed at the end
-    put(&game, "kiln/.install.lock", format!("{} {}", u32::MAX - 1, kiln_manage::util::now_unix()).as_bytes());
+    assert!(install::read_receipt(&game).unwrap().is_none());
+    drop(held);
+    // A marker left by a dead OS-lock holder never blocks us, even after pid reuse.
+    put(&game, "kiln/.install.lock", format!("{} {} os", std::process::id(), kiln_manage::util::now_unix()).as_bytes());
     install::install(&dirs, &inst, &b1, &InstallOptions::default(), &mut NoProgress).unwrap();
-    assert!(!lock.exists(), "released after the install");
+    // let go after the install: the file stays (unlinking a held lock would let two hold it) and anybody may lock it
+    let after = open();
+    assert!(after.try_lock().is_ok(), "released after the install");
+    drop(after);
+    // and empty: an older Kiln (0.2.0-dev.33.37 and before) reads a live pid in it as an install that runs, for an hour
+    assert_eq!(std::fs::read(&lock).unwrap(), b"", "no pid left in it");
     install::uninstall(&dirs, &inst, &mut NoProgress).unwrap();
-    assert!(!lock.exists(), "released after the uninstall");
+    assert!(!lock.exists(), "removed as the uninstall's last step, after letting go of it");
 }
 
 /// "Switch from ShroudForge" with EML's dbghelp.dll and Shroudtopia's winmm.dll next to it: only ShroudForge's
@@ -1244,6 +1275,37 @@ fn a_cancel_whose_undo_fails_is_a_half_installed_kiln_and_not_a_cancel() {
             assert!(!g.join("kiln/kiln-core.dll").exists());
         }
     }
+}
+
+/// An upgrade that is undone whole leaves no staging folder behind: the folders it made under `previous/` to move the
+/// old files aside are empty again, and an empty folder is no original to keep (it kept the new runtime's copy for good).
+#[test]
+fn an_upgrade_undone_whole_leaves_no_staging_folder() {
+    use kiln_manage::task::Progress;
+    struct Cancel { now: bool }
+    impl Progress for Cancel {
+        fn report(&mut self, _: Option<f32>, message: &str) {
+            if message == "installed kiln/kiln-core.dll" {
+                self.now = true;
+            }
+        }
+        fn canceled(&self) -> bool {
+            self.now
+        }
+    }
+    let t = tmp("upgrade-undone");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let a = bundle::create(&stage(&t.0, "a", false), &t.0.join("out-a"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let b = bundle::create(&stage(&t.0, "b", false), &t.0.join("out-b"), &opts(1_793_793_700, "bbbbbbb")).unwrap();
+    let g = t.0.join("game");
+    put(&g, "enshrouded.exe", b"MZ");
+    install::install(&dirs, &client(&g), &a, &InstallOptions::default(), &mut NoProgress).unwrap();
+    let e = install::install(&dirs, &client(&g), &b, &InstallOptions::default(), &mut Cancel { now: false }).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Canceled, "{e}");
+    assert_eq!(std::fs::read(g.join("kiln/kiln-core.dll")).unwrap(), b"core a", "the old file is back");
+    let left: Vec<String> = std::fs::read_dir(g.join("kiln")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".staging-")).collect();
+    assert!(left.is_empty(), "{left:?}");
 }
 
 /// Stops an install at its new kiln/kiln-core.dll: `Cancel` cancels there and, with `block`, holds that file the way an
