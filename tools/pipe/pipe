@@ -356,7 +356,7 @@ def cmd_plan(a):
         door = Door(a.post, store) if a.post else None
         p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh, anew=a.anew, shared=door and door.shared,
                        times=door and door.times(steps, machine.cls), later={s.name for s in steps} - {s.name for s in now},
-                       seen=sizes_of(store, steps, machine, door), again_checks=a.again_checks, doubted=quarantined(l.tree))
+                       seen=sizes_of(store, steps, machine, door), again_checks=a.again_checks, doubted=quarantined(l.tree, steps))
         seconds = forecasts(p, machine, a.machines)
         if a.json:
             print(told(p, l.tree, seconds))
@@ -375,11 +375,13 @@ def sizes_of(store, steps, machine, door):
     return plans.sizes(store, steps, machine.cls, door and door.usage(steps, machine.cls))
 
 
-def quarantined(tree):
-    """The steps that have a row in the quarantine file: a green of theirs is never taken."""
+def quarantined(tree, steps):
+    """The steps whose green is never taken: those with a row in the quarantine file, and while it has rows those that read it, since what
+    they say then changes with the day (a row that has ended is a finding)."""
     if quarantine.FILE not in tree.files:
         return frozenset()
-    return frozenset(r.step for r in quarantine.parse(tree.read(quarantine.FILE).decode("utf-8", "replace")))
+    rows = {r.step for r in quarantine.parse(tree.read(quarantine.FILE).decode("utf-8", "replace"))}
+    return frozenset(rows | {s.name for s in steps if rows and quarantine.FILE in s.src})
 
 
 def forecasts(p, machine, machines):
@@ -420,7 +422,7 @@ def cmd_check(a):
             door = Door(a.post, store) if a.post else None
             p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh, anew=a.anew, shared=door and door.shared,
                            times=door and door.times(steps, machine.cls), seen=sizes_of(store, steps, machine, door),
-                           again_checks=a.again_checks, doubted=quarantined(l.tree))
+                           again_checks=a.again_checks, doubted=quarantined(l.tree, steps))
             print(told(p, l.tree, forecasts(p, machine, a.machines), base=list(asked.base), notes=asked.notes) if a.json else
                   report.checks(p, asked, l.graph, machine, l.tree))
             damage(store)
@@ -489,7 +491,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     fresh = fresh or proof
     usage = door and door.usage(steps, machine.cls)
     seen = plans.sizes(store, steps, machine.cls, usage)
-    doubted = quarantined(l.tree)
+    doubted = quarantined(l.tree, steps)
     looks = plans.make(l.graph, target, can, l.tree, l.folders, store, machine, fresh, anew=anew, shared=door and door.shared,
                        times=door and door.times(steps, machine.cls), seen=seen, again_checks=again_checks, doubted=doubted)
     est = {r.step.name: r.est_s for r in looks.rows}

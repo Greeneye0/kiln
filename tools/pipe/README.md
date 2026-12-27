@@ -316,7 +316,7 @@ machine's name). The answer is believed (`execute.doubt`) only if
 - this machine gives the same 12 digits,
 - it was a clean pass: the first try, nothing "left out", and not green after a red with the same inputs,
 - it was really run at most 14 days ago (a taken answer is kept by nobody, so it is never the start of the next one's days),
-- the step has no row in the quarantine file,
+- the step has no row in the quarantine file, and does not read that file while it has rows,
 - and the run did not draw it: 3 of a hundred that could be taken run all the same, picked by a hash of the run's and the step's name.
 
 Outside the image nothing stops a test from reading a file that no step names. So a check that runs for real where its last result of the

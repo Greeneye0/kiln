@@ -141,6 +141,11 @@ class Taken(SmallBuild):
             ''')
         self.assertTrue(self.again())
         self.assertTrue(self.again())
+        # one that reads the file says something else on another day, so it runs too, whatever it is called
+        self.one(SCRIPT.replace("HOME", self.home), PURE + 'src = ["pipeline/checks/quarantine.toml"]\n', name="y")
+        for _ in range(2):
+            self.pipe("run", "y", want=0)
+            self.assertIn("y", [e["step"] for e in events(self) if e["ev"] == "start"])
 
     def test_some_run_all_the_same_and_fewer_tests_are_seen(self):
         self.check()
