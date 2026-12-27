@@ -482,6 +482,39 @@ void test_validation() {
         r.shake.amplitude_metres = 0.1f, r.shake.falloff_ms = 10001;
         CHECK(!valid(r));
     }
+    {
+        auto local = lens_request();
+        local.parts |= KILN_CAMERA_CUT_ABOVE | KILN_CAMERA_DETAIL_CENTRE;
+        CHECK(valid(local)); // height zero and world origin are both real coordinates
+        CHECK(required_caps(local) == (KILN_CAMERA_CAP_LOCAL_FOV | 8192u | 16384u));
+        local.parts |= KILN_CAMERA_DETAIL_RADIUS;
+        CHECK(!valid(local));
+        local.detail_radius = 2500;
+        CHECK(valid(local));
+        local.detail_centre[2] = NAN;
+        CHECK(!valid(local));
+        local.detail_centre[2] = -170.25;
+        local.cut_above = INFINITY;
+        CHECK(!valid(local));
+        local.cut_above = -12;
+        local.player_entity = 1;
+        local.endpoint = KILN_CAMERA_REMOTE_VISUAL;
+        CHECK(!valid(local));
+        local.endpoint = KILN_CAMERA_LOCAL_VISUAL;
+        local.parts &= ~KILN_CAMERA_DETAIL_CENTRE;
+        CHECK(!valid(local));
+        local.parts |= KILN_CAMERA_DETAIL_CENTRE;
+        local.size = 448;
+        CHECK(!valid(local));
+        local.parts = KILN_CAMERA_CLIP;
+        local.lens_source = KILN_CAMERA_LENS_NONE;
+        local.fov_y_degrees = 0;
+        local.near_plane = .1f;
+        local.far_plane = 500;
+        CHECK(valid(local));
+        --local.size;
+        CHECK(!valid(local));
+    }
     // the rows a request needs
     CHECK(required_caps(mode_request(1)) == KILN_CAMERA_CAP_SERVER_MODE);
     CHECK(required_caps(lens_request()) == KILN_CAMERA_CAP_LOCAL_FOV);  // a lens needs no pose row

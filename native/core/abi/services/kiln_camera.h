@@ -46,7 +46,8 @@ typedef uint64_t KilnCameraLease; /* 0 = none. Never reused in a process */
 /* KilnCameraRequest.endpoint */
 enum { KILN_CAMERA_SERVER_MODE = 1, KILN_CAMERA_LOCAL_VISUAL = 2, KILN_CAMERA_REMOTE_VISUAL = 3 };
 /* KilnCameraRequest.parts. MODE stands alone; PATH and PROFILE exclude each other; LENS and SHAKE combine freely. */
-enum { KILN_CAMERA_MODE = 1, KILN_CAMERA_PATH = 2, KILN_CAMERA_PROFILE = 4, KILN_CAMERA_SHAKE = 8, KILN_CAMERA_LENS = 16, KILN_CAMERA_CLIP = 32 };
+enum { KILN_CAMERA_MODE = 1, KILN_CAMERA_PATH = 2, KILN_CAMERA_PROFILE = 4, KILN_CAMERA_SHAKE = 8, KILN_CAMERA_LENS = 16, KILN_CAMERA_CLIP = 32,
+       KILN_CAMERA_CUT_ABOVE = 64, KILN_CAMERA_DETAIL_CENTRE = 128, KILN_CAMERA_DETAIL_RADIUS = 256 };
 /* KilnCameraRequest.input_policy. MODE needs STOCK_MODE (AIM_TOO there is refused KILN_CAMERA_REASON_INPUT_POLICY: the
  * stock mode moves the game's own aim already). A visual request takes VISUAL_ONLY (the input camera stays the game's)
  * or AIM_TOO (since 1.0: the position and rotation a confirmed frame showed become the local player's input camera,
@@ -138,6 +139,8 @@ enum { KILN_CAMERA_MAY_HAVE_APPLIED = 1, KILN_CAMERA_ALREADY_ENDED = 2 };
 #define KILN_CAMERA_CAP_LOCAL_CLOSER      (UINT64_C(1) << 9) /* COLLISION_CLOSER (since 0.2.0-dev.33.28) */
 #define KILN_CAMERA_CAP_LOCAL_MOTION      (UINT64_C(1) << 10) /* KilnCameraRequest.motion (since 0.2.0-dev.33.28) */
 #define KILN_CAMERA_CAP_LOCAL_KICK        (UINT64_C(1) << 11) /* kick() (since 0.2.0-dev.33.28) */
+#define KILN_CAMERA_CAP_LOCAL_CUT        (UINT64_C(1) << 13) /* local horizontal cut (since 1.0) */
+#define KILN_CAMERA_CAP_LOCAL_DETAIL     (UINT64_C(1) << 14) /* brick and terrain focus together (since 1.0) */
 #define KILN_CAMERA_CAP_LOCAL_TILT        (UINT64_C(1) << 12) /* KilnCameraRequest.tilt and the rows' tremble (since 0.2.0-dev.33.28) */
 
 #define KILN_CAMERA_MAX_KEYS 256u
@@ -246,6 +249,10 @@ typedef struct KilnCameraRequest {
     /* Since 1.0. CLIP requires LOCAL_VISUAL and finite 0 < near_plane < far_plane, metres.
      * Applies for every frame of this lease, independently of the field of view. */
     float near_plane, far_plane;
+    /* Since 1.0, LOCAL_VISUAL only. CUT_ABOVE replaces the near plane above this world Y.
+     * DETAIL_CENTRE moves both terrain foci. DETAIL_RADIUS requires a centre and positive metres. */
+    float cut_above, detail_radius;
+    double detail_centre[3];
 } KilnCameraRequest;
 
 typedef struct KilnCameraResult {
@@ -289,6 +296,7 @@ enum { KILN_CAMERA_LEASE_UPDATE_PENDING = 1 };
  * state PENDING: accepted, its apply not decided yet (`done` still waits); ACTIVE: applied, in force; ENDING: end() was
  * called and the camera is being let go (a blend out). */
 #define KILN_CAMERA_LEASE_INFO_V1_BYTES 496u
+#define KILN_CAMERA_LEASE_INFO_CLIP_BYTES 504u
 typedef struct KilnCameraLeaseInfo {
     uint32_t size;             /* set to sizeof(KilnCameraLeaseInfo) before the call; left as it is */
     uint32_t state;            /* KILN_CAMERA_LEASE_* */
