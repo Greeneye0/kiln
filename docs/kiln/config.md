@@ -191,9 +191,9 @@ public sealed class WaterSettings
   other setting's type, so `3` fits a `float`. Use named enum values.
 - **Where it shows:** right under the setting it needs, a little indented, also when the class declares it elsewhere. That setting
   gets a small arrow before its name: down while something shows under it, right while nothing does. Picking the option opens and
-  closes it; the pointer can turn the arrow too, to put the rows away or to look at them before picking (greyed, with what they
-  need), until the setting changes. Errors, pending restarts, `Greyed = true` rows and the row a search or a jump goes to always
-  show. A section with `[ShowWhen]` keeps its caption and its place. Only the page's order changes, never the file's.
+  closes it; the pointer can turn the arrow too, to put those rows away and get them back, until the setting changes. While
+  the picked option uses none of them, the arrow is only a hint that others do. Errors, pending restarts, `Greyed = true` rows
+  and the row a search or a jump goes to always show. A section with `[ShowWhen]` keeps its caption and its place. Only the page's order changes, never the file's.
 - **It chains:** a setting that needs one that is not used itself is not used either.
 - **`Greyed = true`** keeps the setting visible while it is unused. The player can read its value and what it needs
   ("Only with Own look: On"), but cannot edit it there. A search also shows hidden matches this way, for example

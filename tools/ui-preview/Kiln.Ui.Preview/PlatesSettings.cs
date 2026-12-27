@@ -261,21 +261,6 @@ internal static unsafe class PlatesSettings
         }
     }
 
-    /// <summary>The same form with Motion on Still and a click of the pointer on its arrow: what it controls, greyed.</summary>
-    internal static void PeekScene(PlateRun r)
-    {
-        SectionsScene(r, "garden.motion");
-        foreach (var held in (int[])[0, 1, 0])
-        {
-            Plates.Mouse(393, 437, held);
-            r.Frame();
-        }
-        Plates.Mouse(-1000, -1000, 0);
-        r.Settle(4);
-        if (KilnShell.Provided(ShellSection.Settings) is PageSettings page && !page.Rows.Any(x => x.Key == "water-shows/garden.height" && x.Depth == 1))
-            throw new InvalidOperationException("the click did not open Motion's arrow");
-    }
-
     // ---- settings that hold items (the shell scenes settings-items*; mod API 1.0) ----
 
     public sealed class LootSettings

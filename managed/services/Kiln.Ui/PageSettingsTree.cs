@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The Settings page's form: a setting that others need ([ShowWhen]) has a small arrow before its name, and those others are
-// drawn right under it, indented. The arrow says what shows under it now (down: something, right: nothing), follows the values
-// by itself, and the pointer can turn it. Only what is drawn: SettingsOwner.Fields keep the config's order.
+// drawn right under it, indented. The arrow says what shows under it now (down: something, right: nothing) and follows the
+// values by itself. The pointer can put away what the picked option uses and get it back, never open what it does not use.
+// Only what is drawn: SettingsOwner.Fields keep the config's order.
 namespace Kiln;
 
 internal sealed partial class PageSettings
@@ -28,7 +29,7 @@ internal sealed partial class PageSettings
     }
 
     /// <summary>A drawn row's place: its indent and its arrow (null: none; true: down). A click on it puts away what is under it
-    /// (<paramref name="Closes"/>) or shows it (<paramref name="Opens"/>); neither: all of that always shows.
+    /// (<paramref name="Closes"/>) or gets it back (<paramref name="Opens"/>); neither: it always shows, or is not used now.
     /// <paramref name="Applies"/>: by the values something under it shows.</summary>
     private readonly record struct RowPlace(int Depth, bool? Arrow, bool Closes, bool Opens, bool Applies);
 
@@ -121,7 +122,7 @@ internal sealed partial class PageSettings
         }
         for (var i = 0; i < nodes.Length; i++)
             if (_states[i] is { Drawn: true } s)
-                _places.Add(new RowPlace(s.Depth, nodes[i].Controls && !searching ? s.Below : null, s.Closable, s.Openable, s.Applies));
+                _places.Add(new RowPlace(s.Depth, nodes[i].Controls && !searching ? s.Below : null, s.Closable, s.Openable && s.Applies, s.Applies));
         var same = _visible.Count == _drawn.Count;
         for (var i = 0; same && i < _drawn.Count; i++) same = ReferenceEquals(_visible[i], _drawn[i]);
         return same ? _visible : _visible = _drawn.ToArray();
@@ -195,7 +196,8 @@ internal sealed partial class PageSettings
         return null;
     }
 
-    // a jump to a setting (a focus target, the match the player went to, the setting a form is opened on) opens the arrows over it
+    // a jump to a setting (a focus target, the match the player went to, the setting a form is opened on) opens the arrows over
+    // it, the only thing that shows a setting that is not used under one
     private void ShowRow(SettingsOwner owner, TreeNode[] nodes, string? key)
     {
         if (key is null) return;
@@ -237,10 +239,9 @@ internal sealed partial class PageSettings
     private void TurnArrow(ShellPageContext ctx, SettingsOwner owner, SettingField f, RowPlace place)
     {
         _editor.Flush(_target, ctx.NowMs);  // a value being typed under it applies, as when its box loses the focus
-        var open = !place.Closes;
-        if (open == place.Applies) _arrows.Remove((owner.Id, f.Key));  // as it is by itself
-        else _arrows[(owner.Id, f.Key)] = (open, _editor.Shown(owner.Id, f));
+        if (place.Closes && place.Applies) _arrows[(owner.Id, f.Key)] = (false, _editor.Shown(owner.Id, f));
+        else _arrows.Remove((owner.Id, f.Key));  // as it is by itself: open where the values use something under it
         _arrowTurned = true;
-        UiGameLook.PlaySound(open ? UiSound.Open : UiSound.Close);
+        UiGameLook.PlaySound(place.Closes ? UiSound.Close : UiSound.Open);
     }
 }
