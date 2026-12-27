@@ -194,6 +194,32 @@ public sealed class BoneSyncTests : IDisposable
     }
 
     [Fact]
+    public void A_character_that_missed_one_check_and_stopped_carries_no_miss_to_the_next_one_with_its_id()
+    {
+        // a character missed one look (not there: the first of two misses), then its clips ended another way: its miss stayed
+        // for the next character given the id, which went at its first miss, its clips ended for nothing
+        var walk = BoneEntries.Clip("m", "walk");
+        _host.Characters.Add(P.Value);
+        Assert.True(BoneRuntime.StartClip(P, walk, null));
+        _host.NowMs += 2000;
+        BoneRuntime.ServerTick();
+        _host.Characters.Remove(P.Value);   // one miss
+        _host.NowMs += 2000;
+        BoneRuntime.ServerTick();
+        Assert.True(BoneRuntime.StopClip(P, walk, 0));
+        _host.NowMs += 2000;
+        BoneRuntime.ServerTick();            // its list went: no more looks at it
+        Assert.Equal(0, BoneRuntime.MissCount);
+    }
+
+    [Fact]
+    public void Lines_said_once_per_character_do_not_pile_up_for_the_life_of_the_game()
+    {
+        for (var i = 0; i < 3 * BoneRuntime.ToldLimit; i++) BoneRuntime.Once($"own:refused:{i}", LogLevel.Info, "x");
+        Assert.True(BoneRuntime.ToldCount <= BoneRuntime.ToldLimit, $"{BoneRuntime.ToldCount} kept");
+    }
+
+    [Fact]
     public void A_dedicated_server_sends_lists_and_draws_nothing()
     {
         _host.IsClient = false;

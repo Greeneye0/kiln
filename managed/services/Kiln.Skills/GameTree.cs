@@ -756,7 +756,7 @@ public static unsafe partial class GameTree
             var text = new SkillsNative.NativeText { Ptr = p, Len = (nuint)bytes.Length };
             report = SkillsNative.Text((b, c, l) => t->Define(owner, text, (byte*)b, c, (nuint*)l), out rc);
         }
-        if (mod is not null && Watched.Add(mod)) Undefine(mod, t);
+        if (mod is not null && Watch(mod)) Undefine(mod, t);
         var list = new List<GameNodeInfo>();
         if (JsonNode.Parse(report) is JsonObject r && r["nodes"] is JsonArray a)
             foreach (var n in a)
@@ -773,13 +773,30 @@ public static unsafe partial class GameTree
 
     private static readonly HashSet<ModContext> Watched = new();
 
+    /// <summary>True the first time for <paramref name="mod"/>: its unload is to be watched. Define and Edit run on any thread,
+    /// and an unload changes the set too: under its lock.</summary>
+    internal static bool Watch(ModContext mod)
+    {
+        lock (Watched) return Watched.Add(mod);
+    }
+
+    internal static void Unwatch(ModContext mod)
+    {
+        lock (Watched) Watched.Remove(mod);
+    }
+
+    internal static int WatchedCount
+    {
+        get { lock (Watched) return Watched.Count; }
+    }
+
     // Takes the mod's definitions and edits back when it unloads; at once when it went gone after its call's late check
     // (a cleanup a gone mod's Retiring would store and never run).
     private static void Undefine(ModContext mod, SkillsNative.Table* t)
     {
         void Cleanup()
         {
-            Watched.Remove(mod);
+            Unwatch(mod);
             t->UndefineOwner(OwnerOf(mod));
         }
         if (!SkillsInternals.TryOnRetiring(mod, Cleanup)) Cleanup();

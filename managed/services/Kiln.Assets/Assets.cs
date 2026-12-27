@@ -384,18 +384,25 @@ public static unsafe partial class Assets
 
     /// <summary>The bytes the game gets for `key` now (an override if any, else the game's own), or null if absent.</summary>
     [RequiresCapability(Caps.Resources)]
-    public static byte[]? ReadResource(AssetKey key)
+    public static byte[]? ReadResource(AssetKey key) => ReadResource(Require(), key);
+
+    internal static byte[]? ReadResource(AssetsNative.Table* t, AssetKey key)
     {
-        var t = Require();
         var k = MakeKey(key);
         nuint n = 0;
         int rc = t->ResourceRead(&k, null, 0, &n);
         if (rc == AssetsNative.NotFound) return null;
-        var buf = new byte[n];
-        fixed (byte* p = buf) rc = t->ResourceRead(&k, p, n, &n);
-        if (rc == AssetsNative.NotFound) return null;
-        Check(rc, "ReadResource", Caps.Resources);
-        return buf;
+        // Another mod can override the key between its size and its read (any thread): larger bytes answer BufferTooSmall
+        // with their size and are asked for again, smaller ones are cut to what was read.
+        for (var tries = 0; ; tries++)
+        {
+            var buf = new byte[n];
+            fixed (byte* p = buf) rc = t->ResourceRead(&k, p, n, &n);
+            if (rc == AssetsNative.NotFound) return null;
+            if (rc == AssetsNative.BufferTooSmall && tries < 4) continue;
+            Check(rc, "ReadResource", Caps.Resources);
+            return n >= (nuint)buf.Length ? buf : buf[..(int)n];
+        }
     }
 
     /// <summary>The resource as a reflected struct: read any field by path, change one copy-on-write (see
@@ -410,15 +417,25 @@ public static unsafe partial class Assets
 
     /// <summary>Every key of a type (the game's plus new ones).</summary>
     [RequiresCapability(Caps.Resources)]
-    public static AssetKey[] ListResources(uint type)
+    public static AssetKey[] ListResources(uint type) => ListResources(Require(), type);
+
+    internal static AssetKey[] ListResources(AssetsNative.Table* t, uint type)
     {
-        var t = Require();
         nuint n = 0;
         t->ResourceList(type, null, 0, &n);
-        var raw = new AssetsNative.Key[n];
-        fixed (AssetsNative.Key* p = raw) Check(t->ResourceList(type, p, n, &n), "ListResources", Caps.Resources);
-        var outv = new AssetKey[n];
-        for (nuint i = 0; i < n; i++)
+        AssetsNative.Key[] raw;
+        for (var tries = 0; ; tries++)
+        {
+            // a resource of the type registered between the count and the list: asked for again with the new count
+            raw = new AssetsNative.Key[n];
+            int rc;
+            fixed (AssetsNative.Key* p = raw) rc = t->ResourceList(type, p, n, &n);
+            if (rc == AssetsNative.BufferTooSmall && tries < 4) continue;
+            Check(rc, "ListResources", Caps.Resources);
+            break;
+        }
+        var outv = new AssetKey[Math.Min((int)n, raw.Length)];
+        for (var i = 0; i < outv.Length; i++)
         {
             var b = new byte[16];
             fixed (byte* src = raw[i].Guid) Marshal.Copy((nint)src, b, 0, 16);
@@ -573,10 +590,26 @@ public static unsafe partial class Assets
     {
         var t = T;
         if (t == null) return "{\"available\":false}";
+        ReadStatus(t, out var text);
+        return text;
+    }
+
+    /// <summary>kiln.assets' status text and the last answer's code. The status holds live counters and words, so it can
+    /// grow between asking its length and reading it: native then answers BufferTooSmall with the new length and writes only
+    /// what fits. It is asked again a few times; the text is never decoded past what the buffer holds.</summary>
+    internal static int ReadStatus(AssetsNative.Table* t, out string text)
+    {
         nuint n = 0;
         t->Status(null, 0, &n);
-        var buf = new byte[n + 1];
-        fixed (byte* p = buf) { t->Status(p, (nuint)buf.Length, &n); return System.Text.Encoding.UTF8.GetString(p, (int)n); }
+        for (var tries = 0; ; tries++)
+        {
+            var buf = new byte[(int)n + 1];
+            int rc;
+            fixed (byte* p = buf) rc = t->Status(p, (nuint)buf.Length, &n);
+            if (rc == AssetsNative.BufferTooSmall && tries < 4) continue;  // n is the new length
+            text = System.Text.Encoding.UTF8.GetString(buf, 0, (int)Math.Min(n, (nuint)buf.Length - 1));
+            return rc;
+        }
     }
 
     // The table with the asset registry (0.2.0-dev.32 round 3), or null on an older kiln.assets; as TEx, no lookup of its own.

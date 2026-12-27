@@ -426,6 +426,9 @@ internal interface IStructureWorld
     /// <summary>The running world's id (null when not known).</summary>
     string? WorldId { get; }
 
+    /// <summary>The server session (a new one each time a server world starts in this process).</summary>
+    long Session => 0;
+
     /// <summary>The mod is loaded and alive.</summary>
     bool ModLoaded(string mod);
 
@@ -450,24 +453,36 @@ internal sealed class StructureRunner(StructureBook book, IStructureWorld world)
     private readonly Dictionary<string, (StructureRule Rule, TaskCompletionSource<StructureResult> Done)> _running =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _failures = new(StringComparer.OrdinalIgnoreCase);
-    private string? _world;
+    private (string World, long Session)? _world;
+
+    private void CheckWorld()
+    {
+        var now = (World: world.WorldId ?? "", world.Session);
+        if (_world == now) return;
+        var previous = _world;
+        _world = now;
+        _tried.Clear();
+        _failures.Clear();
+        // A first save can supply a world id without ending the session. Only a new session cuts off a paste.
+        if (previous?.Session == now.Session || _running.Count == 0) return;
+        var ended = _running.Values.ToArray();
+        _running.Clear();
+        foreach (var (rule, done) in ended)
+            done.TrySetResult(StructureResult.Failed(rule, StructureRefusal.WorldNotRunning,
+                $"the world ended while {rule.Id} was being placed"));
+    }
 
     /// <summary>The service tick's part.</summary>
     public void Tick()
     {
+        var ready = world.Ready;
+        if (ready) CheckWorld();
         // a placement whose mod unloaded meanwhile never finishes: the mod's scheduler drops its continuations
         foreach (var (id, run) in _running.ToList())
             if (!world.ModLoaded(run.Rule.Mod))
                 Finish(id, run.Done, StructureResult.Failed(run.Rule, StructureRefusal.ModNotLoaded,
                     $"{run.Rule.Mod} was unloaded while {run.Rule.Id} was placed"), automatic: false);
-        if (!world.Ready || !world.On) return;
-        var w = world.WorldId ?? "";
-        if (w != _world)
-        {
-            _world = w;
-            _tried.Clear();
-            _failures.Clear();
-        }
+        if (!ready || !world.On) return;
         foreach (var rule in book.All())
         {
             if (rule.Placement != StructurePlacement.Once || rule.At is not { } at) continue;
@@ -504,6 +519,7 @@ internal sealed class StructureRunner(StructureBook book, IStructureWorld world)
     /// <summary>Every structure, with its record in this world and why its last placement failed.</summary>
     public IReadOnlyList<PackStructure> List()
     {
+        if (world.Ready) CheckWorld();
         var list = new List<PackStructure>();
         foreach (var r in book.All())
         {
@@ -519,6 +535,7 @@ internal sealed class StructureRunner(StructureBook book, IStructureWorld world)
         if (!world.Ready)
             return Task.FromResult(StructureResult.Failed(rule, StructureRefusal.WorldNotRunning,
                 "no server world runs here yet (or its saved data is not read yet)"));
+        CheckWorld();
         if (!world.ModLoaded(rule.Mod))
             return Task.FromResult(StructureResult.Failed(rule, StructureRefusal.ModNotLoaded, $"{rule.Mod} is not loaded"));
         if ((fallback ? rule.At ?? options?.At : options?.At ?? rule.At) is not { } at)
@@ -553,7 +570,7 @@ internal sealed class StructureRunner(StructureBook book, IStructureWorld world)
     private void Finish(string id, TaskCompletionSource<StructureResult> done, StructureResult r, bool automatic)
     {
         if (_running.TryGetValue(id, out var run) && ReferenceEquals(run.Done, done)) _running.Remove(id);
-        else if (done.Task.IsCompleted) return;  // finished already (its mod unloaded meanwhile)
+        else return;  // a late answer after the mod unloaded or the world ended
         if (r.Ok) _failures.Remove(id);
         else
         {

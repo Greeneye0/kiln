@@ -49,6 +49,8 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
             OnWorldExists?.Invoke();
             return Alive.Contains(entity.Value);
         }
+        public Dictionary<uint, uint> Generations { get; } = [];
+        public uint Generation(EntityId entity) => Alive.Contains(entity.Value) ? Generations.GetValueOrDefault(entity.Value) : 0;
 
         public bool TryStatus(out bool available, out CapabilityReason reason, out string detail)
         {
@@ -534,6 +536,33 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
             GC.WaitForPendingFinalizers();
         }
         Assert.False(weak.IsAlive);
+    }
+
+    [Fact]
+    public void An_overlay_for_the_new_entity_before_the_poll_survives_it()
+    {
+        As(Mod("blood", 50));
+        var npc = new EntityId(30);
+        _host.Generations[npc.Value] = 5;
+        Set(npc, Blood);
+        _host.Generations[npc.Value]++;
+        Set(npc, Blood);
+        for (var i = 0; i < 30; i++) VisualsOverlayRuntime.ServerPump();
+        Assert.Single(Visuals.OverlaysOf(npc));
+    }
+
+    [Fact]
+    public void An_entity_that_gets_a_gone_ones_id_before_the_poll_has_none_of_its_layers()
+    {
+        As(Mod("blood", 50));
+        var npc = new EntityId(30);
+        _host.Generations[npc.Value] = 5;
+        Set(npc, Blood);
+        for (var i = 0; i < 30; i++) VisualsOverlayRuntime.ServerPump();
+        Assert.NotEmpty(Visuals.OverlaysOf(npc));  // the same one: kept
+        _host.Generations[npc.Value] = 6;  // it went and another one has the id
+        for (var i = 0; i < 30; i++) VisualsOverlayRuntime.ServerPump();
+        Assert.Empty(Visuals.OverlaysOf(npc));
     }
 
     [Fact]

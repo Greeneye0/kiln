@@ -40,6 +40,7 @@ internal static class VisualsOverlayRuntime
     {
         public readonly List<ServerLayer> Layers = [];  // bottom to top
         public bool SeenAlive;
+        public uint Generation;  // the entity's incarnation when first seen alive; 0: not known
     }
 
     private sealed class StyleUse
@@ -360,11 +361,22 @@ internal static class VisualsOverlayRuntime
     private static void SetLocked(EntityId entity, ModContext mod, OverlayLayer layer, in OverlayStyle style, Changes changes)
     {
         var now = _host.Now;
-        if (!Server.TryGetValue(entity.Value, out var state))
+        if (Server.TryGetValue(entity.Value, out var state) && state.Generation != 0 && _host.WorldAvailable)
         {
+            var current = _host.Generation(entity);
+            if (current != 0 && current != state.Generation)
+            {
+                PurgeLocked(entity.Value, changes);
+                state = null;
+            }
+        }
+        if (state is null)
+        {
+            var alive = _host.WorldAvailable && _host.WorldExists(entity);
             Server[entity.Value] = state = new ServerEntity
             {
-                SeenAlive = _host.WorldAvailable && _host.WorldExists(entity),
+                SeenAlive = alive,
+                Generation = alive ? _host.Generation(entity) : 0,
             };
         }
         var at = IndexLocked(state, mod.Info.Id, layer.Key);
@@ -906,7 +918,18 @@ internal static class VisualsOverlayRuntime
                 {
                     foreach (var (entity, state) in Server.ToList())
                     {
-                        if (_host.WorldExists(new EntityId(entity))) state.SeenAlive = true;
+                        if (_host.WorldExists(new EntityId(entity)))
+                        {
+                            // the id has another incarnation: the entity went and another got the id since the last look
+                            var generation = _host.Generation(new EntityId(entity));
+                            if (state.SeenAlive && state.Generation != 0 && generation != 0 && generation != state.Generation)
+                            {
+                                PurgeLocked(entity, changes);
+                                continue;
+                            }
+                            state.SeenAlive = true;
+                            if (state.Generation == 0) state.Generation = generation;
+                        }
                         else if (state.SeenAlive) PurgeLocked(entity, changes);
                     }
                 }

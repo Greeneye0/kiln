@@ -412,6 +412,12 @@ internal static unsafe class MapFogCalls
     private static readonly Dictionary<long, (ModContext? Mod, TaskCompletionSource<MapFogRevealResult> Tcs)> Reveals = new();
     private static readonly HashSet<ModContext> Watched = new();
     private static readonly Dictionary<(ulong Owner, int Kind), object> Newest = new();  // each owner's newest handle
+
+    /// <summary>Tests: the newest handles held.</summary>
+    internal static int HeldCount
+    {
+        get { lock (Lock) return Newest.Count; }
+    }
     private static long _next;
     private static ulong _owner;
 
@@ -579,6 +585,9 @@ internal static unsafe class MapFogCalls
             Watched.Remove(mod);
             foreach (var (k, p) in Reveals.ToArray())
                 if (ReferenceEquals(p.Mod, mod)) { Reveals.Remove(k); gone.Add(p.Tcs); }
+            // its range and zoom: kiln.map drops them with the owner, and their handles go here
+            if (mod.Owner != 0)
+                foreach (var k in Newest.Keys.Where(k => k.Owner == mod.Owner).ToList()) Newest.Remove(k);
         }
         foreach (var t in gone) t.TrySetCanceled();
     }
@@ -654,10 +663,11 @@ internal static unsafe class MapFogCalls
         if (info is null || (info.Flags & flag) == 0)
             throw new KilnUnavailableException(cap, info?.Reason is { Length: > 0 } r ? r : why);
         if (late) return null;
-        if (mod is { Alive: false })
+        // the mod's unload takes its newest handle back (Retire), as a reveal's
+        if (mod is { Alive: false } || !Watch(mod))
         {
             if (ModContext.RunsHere(mod)) throw new KilnUnavailableException(cap, "the mod is unloading");
-            ModContext.LateCall(api, mod);
+            ModContext.LateCall(api, mod!);
             return null;
         }
         return OwnerOf(mod);

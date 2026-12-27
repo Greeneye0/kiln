@@ -734,6 +734,12 @@ internal static class AppearanceRuntime
         }
     }
     private static readonly Dictionary<uint, SetupWrite> Writing = new();
+
+    /// <summary>Tests: the setup writes kept.</summary>
+    internal static int WritingCount
+    {
+        get { lock (Gate) return Writing.Count; }
+    }
     /// <summary>Characters whose CharacterLookChanging is being raised, by entity.</summary>
     private static readonly Dictionary<uint, Decision> Deciding = new();
     private static uint _session;
@@ -869,6 +875,18 @@ internal static class AppearanceRuntime
                 if (w.Succeeded) { w.Previous = null; break; }
             var submitted = new SetupWrite(before, (byte[])bytes.Clone(), done, previous);
             Writing[entity.Value] = submitted;
+            // Only a player's pump consumes completed writes. A villager needs the pending bytes
+            // just until the write lands. A later write or another world may already own this id.
+            if (!SeenPlayers.ContainsKey(entity.Value) && _host.IdentityOf(entity) == default && !_host.Players.Contains(entity))
+            {
+                if (done.IsCompleted) Writing.Remove(entity.Value);
+                else _ = done.ContinueWith(_ =>
+                {
+                    lock (Gate)
+                        if (Writing.GetValueOrDefault(entity.Value) == submitted && !SeenPlayers.ContainsKey(entity.Value))
+                            Writing.Remove(entity.Value);
+                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
             return submitted;
         }
     }

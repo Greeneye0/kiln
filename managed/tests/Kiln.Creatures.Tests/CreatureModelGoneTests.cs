@@ -23,6 +23,8 @@ public sealed class CreatureModelGoneTests : IDisposable
         public int MaxMessageBytes => CreatureModelWire.MaxMessageBytes;
         public long NowMs { get; set; }
         public Guid? There { get; set; } = Horse;
+        public ulong SerialNow { get; set; }
+        public ulong Serial(EntityId entity) => There is null ? 0 : SerialNow;
         public void Broadcast(ushort message, byte[] body) { }
         public void Send(object peer, ushort message, byte[] body) { }
         public int NativeModels(IReadOnlyList<CreatureModelRow> rows, uint flags) => VisualsNative.Ok;
@@ -72,5 +74,47 @@ public sealed class CreatureModelGoneTests : IDisposable
         _game.There = Horse;
         Assert.True(CreatureModelLayers.Set(11, E, Armour));  // not "nothing changed": the games are told again
         Assert.Equal(Armour.ModelId, CreatureModelSync.Held[E.Value].Model);
+    }
+
+    [Fact]
+    public void Setting_the_same_model_on_a_new_creature_before_the_sweep_keeps_it()
+    {
+        _game.SerialNow = 100;
+        CreatureModelLayers.Identity = _ => (Horse, _game.SerialNow);
+        Assert.True(CreatureModelLayers.Set(11, E, Armour));
+        _game.SerialNow = 200;
+        Assert.True(CreatureModelLayers.Set(11, E, Armour));
+        for (var i = 0; i < 2; i++)
+        {
+            _game.NowMs += 1500;
+            CreatureModelSync.ServerTick();
+        }
+        Assert.Equal(Armour.ModelId, CreatureModelSync.Held[E.Value].Model);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_creature_of_the_same_kind_that_gets_the_id_is_not_drawn_in_the_last_ones_model(bool delayedStamp)
+    {
+        // the template alone said "still there": a horse that got a dead horse's id was drawn in its armour on every client
+        _game.SerialNow = delayedStamp ? 0u : 100u;
+        CreatureModelLayers.Identity = _ => (Horse, _game.SerialNow);
+        Assert.True(CreatureModelLayers.Set(11, E, Armour));
+        _game.SerialNow = 100;
+        for (var i = 0; i < 2; i++)
+        {
+            _game.NowMs += 1500;
+            CreatureModelSync.ServerTick();
+        }
+        Assert.True(CreatureModelSync.Held.ContainsKey(E.Value));  // the same horse keeps it
+
+        _game.SerialNow = 200;  // that horse died and another one has its id
+        for (var i = 0; i < 2; i++)
+        {
+            _game.NowMs += 1500;
+            CreatureModelSync.ServerTick();
+        }
+        Assert.Empty(CreatureModelSync.Held);
     }
 }

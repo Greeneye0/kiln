@@ -86,7 +86,8 @@ public static partial class Build
     /// <summary>Pastes <paramref name="schematic"/> at <paramref name="at"/> unless the calling mod already placed
     /// <paramref name="key"/> in this world. Waits for the world to run and the tiles to load.</summary>
     /// <remarks>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) places
-    /// nothing and records nothing. Since 1.0.</remarks>
+    /// nothing and records nothing. A second call for a busy key waits up to five minutes, or returns an error
+    /// immediately inside another edit to avoid waiting for itself. Since 1.0.</remarks>
     [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     [RequiresCapability("kiln.build")]
     public static Task<PlaceOnceResult> PlaceOnce(string key, Schematic schematic, WorldPosition at, PasteOptions? options = null)
@@ -114,7 +115,8 @@ public static partial class Build
     /// mod already placed <paramref name="key"/> in this world.</summary>
     /// <remarks>An edit that takes several ticks and is cut off by a reload or a server stop leaves no record, so the next load
     /// runs it again; such an edit should look at what is already there. A late call (the calling mod has unloaded) runs no
-    /// edit and records nothing (since 1.0).</remarks>
+    /// edit and records nothing (since 1.0). A second call for a key being placed waits up to five minutes for its turn.
+    /// Inside another edit, asking for a busy key returns an error immediately to avoid waiting for itself.</remarks>
     [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     [RequiresCapability("kiln.build")]
     public static Task<PlaceOnceResult> PlaceOnce(string key, Func<Task<bool>> edit)
@@ -135,32 +137,127 @@ public static partial class Build
         return true;
     }
 
-    private static async Task<PlaceOnceResult> PlaceOnceCore(string key, Func<Task<(bool Ok, PasteResult? Paste, PlaceOnceRecord Record)>> run,
+    // The caller's scheduler can drop a continuation on unload, so the public task and the key must
+    // also be released by the two lifetime callbacks. Nothing inside the lock calls a mod or wakes a waiter.
+    private static readonly Dictionary<(ModContext Mod, long Session, string Key), Task> Placing = new();
+    private static readonly AsyncLocal<Task?> CurrentEdit = new();
+
+    private static Task<PlaceOnceResult> PlaceOnceCore(string key, Func<Task<(bool Ok, PasteResult? Paste, PlaceOnceRecord Record)>> run,
         ModContext? caller)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("PlaceOnce needs a mod context (call it from mod code)");
-        // the world must run (save loaded, so WorldData holds this world's records)
-        var until = DateTime.UtcNow + TimeSpan.FromMinutes(5);
-        while (!(Spawn.Available ? Spawn.WorldRunning : Grid is not null))
+        var done = new TaskCompletionSource<PlaceOnceResult>();
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var session = Lifecycle.ServerSession;
+        var fromMenu = Lifecycle.Phase == ServerPhase.Idle;
+        var mod = ModContext.CurrentMod;
+        EventSubscription? stop = null;
+        var slot = (mod!, session, key);
+
+        void Release()
         {
-            if (ModContext.LateCall("Build.PlaceOnce", caller)) return PlaceOnceUnloaded;  // the retired instance never ticks again
-            if (DateTime.UtcNow > until) return new PlaceOnceResult(false, false, null, null, "the world did not start running");
-            await mod.Scheduler.NextTick();
+            stop?.Dispose();
+            if (mod is not null) mod.Retiring -= Retire;
+            lock (Placing)
+                if (Placing.TryGetValue(slot, out var owner) && owner == released.Task) Placing.Remove(slot);
+            released.TrySetResult();
         }
-        var book = WorldData.Get<PlaceOnceBook>(PlaceOnceKey);
-        if (book.Records.TryGetValue(key, out var have)) return new PlaceOnceResult(false, true, have, null);
-        // The retired instance: its record would be refused once a reload runs, and the next call would place it again.
-        if (ModContext.LateCall("Build.PlaceOnce", caller)) return PlaceOnceUnloaded;
-        var (ok, paste, record) = await run();
-        if (!ok) return new PlaceOnceResult(false, false, null, paste, paste is null ? "the edit reported failure" : $"paste: {paste.Cells.Refusal}, {paste.PropsFailed} prop(s) failed");
-        record.Key = key;
-        record.PlacedAt = DateTimeOffset.UtcNow;
-        record.KilnVersion = Game.KilnVersion;
-        book = WorldData.Get<PlaceOnceBook>(PlaceOnceKey);
-        book.Records[key] = record;
-        WorldData.Set(PlaceOnceKey, book);
-        mod.Log.Info($"build: placed '{key}' once in world {Saves.WorldId} ({record.Cells} cells, {record.Props} props)");
-        return new PlaceOnceResult(true, false, record, paste);
+        void Retire()
+        {
+            Release();
+            done.TrySetResult(PlaceOnceUnloaded);
+        }
+        void End()
+        {
+            Release();
+            done.TrySetResult(new(false, false, null, null, "the server world ended"));
+        }
+
+        async Task Place()
+        {
+            try
+            {
+                ArgumentException.ThrowIfNullOrWhiteSpace(key);
+                if (mod is null) throw new InvalidOperationException("PlaceOnce needs a mod context (call it from mod code)");
+                if (ModContext.LateCall("Build.PlaceOnce", caller) || !mod.TryOnRetiring(Retire)) { Retire(); return; }
+                stop = Events.On<ServerStoppingEvent>(_ => End(), EventPriority.Lowest);
+                if (released.Task.IsCompleted) return;
+                var until = DateTime.UtcNow + TimeSpan.FromMinutes(5);
+                while (Lifecycle.Phase == ServerPhase.Idle || !(Spawn.Available ? Spawn.WorldRunning : Grid is not null))
+                {
+                    if (done.Task.IsCompleted) return;
+                    if (Lifecycle.Phase == ServerPhase.Stopping) { End(); return; }
+                    if (DateTime.UtcNow > until)
+                    {
+                        done.TrySetResult(new(false, false, null, null, "the world did not start running"));
+                        return;
+                    }
+                    await mod.Scheduler.NextTick();
+                }
+                // A client mod can ask from the menu before its first hosted session exists.
+                // Bind the key once, before acquiring it. A call already in a world never switches.
+                if (fromMenu)
+                {
+                    session = Lifecycle.ServerSession;
+                    lock (Placing) slot = (mod, session, key);
+                }
+                var waitingSince = Environment.TickCount64;
+                while (true)
+                {
+                    if (done.Task.IsCompleted) return;
+                    if (session != Lifecycle.ServerSession || Lifecycle.Phase == ServerPhase.Stopping) { End(); return; }
+                    Task? running;
+                    lock (Placing)
+                    {
+                        if (released.Task.IsCompleted) return;
+                        if (!Placing.TryGetValue(slot, out running)) { Placing.Add(slot, released.Task); break; }
+                    }
+                    // An edit may place another key, but waiting for an unfinished edit from inside one
+                    // can close a cycle, even through a different key or after an await.
+                    if (CurrentEdit.Value is { IsCompleted: false })
+                    {
+                        done.TrySetResult(new(false, false, null, null, "an edit cannot wait for another placement in progress"));
+                        return;
+                    }
+                    var left = Math.Max(0, 300_000 - (Environment.TickCount64 - waitingSince));
+                    try { await running.WaitAsync(TimeSpan.FromMilliseconds(left)); }
+                    catch (TimeoutException)
+                    {
+                        done.TrySetResult(new(false, false, null, null, "the earlier placement is still running"));
+                        return;
+                    }
+                }
+                if (ModContext.LateCall("Build.PlaceOnce", caller)) { Retire(); return; }
+                var book = WorldData.Get<PlaceOnceBook>(PlaceOnceKey);
+                if (book.Records.TryGetValue(key, out var have))
+                {
+                    done.TrySetResult(new(false, true, have, null));
+                    return;
+                }
+                CurrentEdit.Value = released.Task;
+                var (ok, paste, record) = await run();
+                if (done.Task.IsCompleted) return;
+                if (session != Lifecycle.ServerSession || Lifecycle.Phase == ServerPhase.Stopping) { End(); return; }
+                if (ModContext.LateCall("Build.PlaceOnce", caller)) { Retire(); return; }
+                if (!ok)
+                {
+                    done.TrySetResult(new(false, false, null, paste, paste is null ? "the edit reported failure" : $"paste: {paste.Cells.Refusal}, {paste.PropsFailed} prop(s) failed"));
+                    return;
+                }
+                record.Key = key;
+                record.PlacedAt = DateTimeOffset.UtcNow;
+                record.KilnVersion = Game.KilnVersion;
+                book = WorldData.Get<PlaceOnceBook>(PlaceOnceKey);
+                book.Records[key] = record;
+                WorldData.Set(PlaceOnceKey, book);
+                mod.Log.Info($"build: placed '{key}' once in world {Saves.WorldId} ({record.Cells} cells, {record.Props} props)");
+                done.TrySetResult(new(true, false, record, paste));
+            }
+            catch (OperationCanceledException e) { done.TrySetCanceled(e.CancellationToken); }
+            catch (Exception e) { done.TrySetException(e); }
+            finally { Release(); }
+        }
+
+        _ = Place();
+        return done.Task;
     }
 }

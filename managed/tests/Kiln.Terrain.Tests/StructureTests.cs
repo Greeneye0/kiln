@@ -192,6 +192,7 @@ public sealed class StructureTests : IDisposable
         public bool Ready { get; set; }
         public bool On { get; set; } = true;
         public string? WorldId { get; set; } = "world-a";
+        public long Session { get; set; } = 1;
         public HashSet<string> Loaded { get; } = ["pack-mod", "other"];
         public Dictionary<(string World, string Id), PlaceOnceRecord> Records { get; } = new();
         public List<(string Id, WorldPosition At, int Rotation, EntityId Actor)> Pastes { get; } = [];
@@ -258,6 +259,39 @@ public sealed class StructureTests : IDisposable
         world.WorldId = "world-b";
         runner.Tick();
         Assert.Equal(2, world.Pastes.Count);
+    }
+
+    // A world loaded again in the same process, and the next of two new worlds that have no id until their first save, are
+    // other server sessions: the runner kept what it had tried by world id alone, so a "once" structure that failed was
+    // never tried again (List kept the old failure) and the second unsaved world got no "once" structures at all.
+    [Fact]
+    public void An_unfinished_placement_cannot_block_or_finish_in_the_next_session()
+    {
+        var (_, world, runner) = Runner();
+        world.Ready = true;
+        var old = world.Hold = new TaskCompletionSource<StructureResult>();
+        runner.Tick();
+        world.Hold = null;
+        world.Session++;
+        runner.Tick();
+        Assert.Single(world.Pastes);
+        old.SetCanceled();
+        Assert.Null(runner.List().Single(s => s.Id == "pack-mod:tower").LastFailure);
+    }
+
+    [Fact]
+    public void A_once_structure_that_failed_is_tried_again_when_the_world_loads_again()
+    {
+        var (_, world, runner) = Runner();
+        world.Ready = true;
+        world.Refuse = "the tiles did not load in time";
+        runner.Tick();
+        world.Refuse = null;
+        runner.Tick();
+        Assert.Empty(world.Pastes);  // tried once in this session
+        world.Session++;
+        runner.Tick();
+        Assert.Single(world.Pastes);
     }
 
     [Fact]

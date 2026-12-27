@@ -48,6 +48,8 @@ internal interface IVisualsHost
     uint ServerWorldSession { get; }
     bool WorldAvailable { get; }
     bool WorldExists(EntityId entity);
+    /// <summary>The entity's incarnation in the server's world (kiln.world); 0 when it isn't there or this game can't say.</summary>
+    uint Generation(EntityId entity) => 0;
 
     int MaxWireMessageBytes { get; }
     ulong CreateSyncOwner();
@@ -100,6 +102,7 @@ internal static unsafe partial class VisualsRuntime
         public readonly EffectiveSlot[] Slots = new EffectiveSlot[VisualsNative.SlotCount];
         public uint Mask;                 // bit per VisualSlot (13 slots since 0.2.0-dev.33.17, 26 since 0.2.0-dev.33.18)
         public bool SeenAlive;
+        public uint Generation;           // the entity's incarnation when first seen alive; 0: not known
     }
 
     private sealed class ChangedHandler(Action<EntityId, VisualSlot> fn, ModContext? mod)
@@ -201,6 +204,8 @@ internal static unsafe partial class VisualsRuntime
         public uint ServerWorldSession => !Client.Available ? 1u : Client.IsClient && !Client.IsHosting ? 0u : Client.ServerWorldSession;
         public bool WorldAvailable => World.Available;
         public bool WorldExists(EntityId entity) => World.Available && World.Exists(entity);
+        public uint Generation(EntityId entity) =>
+            LiveModelColorsHost.Instance.Look(entity, out var generation) == ModelColorsLook.Alive ? generation : 0;
 
         public int MaxWireMessageBytes => _channel is { } ch ? Math.Min(ch.MaxMessageBytes, VisualsWire.MaxMessageBytes) : VisualsWire.MaxMessageBytes;
 
@@ -583,6 +588,19 @@ internal static unsafe partial class VisualsRuntime
         ClearSlotCore(owner, null, entity, slot, api);
     }
 
+    // A mod can dress a replacement before the next despawn poll. Clear the old owners first,
+    // before the native write, so the purge cannot erase the new entry.
+    private static bool PurgeReplacedOverride(EntityId entity)
+    {
+        uint previous;
+        lock (StateLock) previous = ServerEntities.GetValueOrDefault(entity.Value)?.Generation ?? 0;
+        if (previous == 0 || !_host.WorldAvailable) return false;
+        var current = _host.Generation(entity);
+        if (current == 0 || current == previous) return false;
+        PurgeEntity(entity);
+        return true;
+    }
+
     private static void SetCore(ulong owner, ModContext? mod, EntityId entity, VisualOverride entry, string api, uint extraFlags)
     {
         var nativeEntry = VisualsNative.ToNative(entity, entry, localPreview: false, api, out var colors);
@@ -597,6 +615,7 @@ internal static unsafe partial class VisualsRuntime
         RequireSlotCapability(entry.Slot, nativeEntry.Mode);
         if (NeedsColors(in nativeEntry)) RequireColors();
         if (Unloaded(api, mod)) return;
+        if (PurgeReplacedOverride(entity) && Unloaded(api, mod)) return;
 
         var rc = _host.NativeSet(owner, in nativeEntry, in colors);
         CheckNativeResult(rc, entry.Slot, api);
@@ -654,6 +673,7 @@ internal static unsafe partial class VisualsRuntime
         needs.Require();
         if (needsColors) RequireColors();
         if (Unloaded(api, mod)) return;
+        if (hasAnyNonClear && PurgeReplacedOverride(entity) && Unloaded(api, mod)) return;
 
         if (hasAnyNonClear || _host.NativeAvailable)
         {
@@ -1517,7 +1537,17 @@ internal static unsafe partial class VisualsRuntime
                 {
                     if (_host.WorldExists(new EntityId(entityId)))
                     {
+                        // something has the id: the entity the overrides were set on, unless its incarnation is another
+                        // (one spawned since the last look would get them, and every client with it)
+                        var generation = _host.Generation(new EntityId(entityId));
+                        if (es.SeenAlive && es.Generation != 0 && generation != 0 && generation != es.Generation)
+                        {
+                            despawned ??= [];
+                            despawned.Add(entityId);
+                            continue;
+                        }
                         es.SeenAlive = true;
+                        if (es.Generation == 0) es.Generation = generation;
                     }
                     else if (es.SeenAlive)
                     {
@@ -1906,9 +1936,11 @@ internal static unsafe partial class VisualsRuntime
         {
             if (!ServerEntities.TryGetValue(entityId, out var es))
             {
+                var alive = _host.WorldAvailable && _host.WorldExists(new EntityId(entityId));
                 es = new EntitySlots
                 {
-                    SeenAlive = _host.WorldAvailable && _host.WorldExists(new EntityId(entityId)),
+                    SeenAlive = alive,
+                    Generation = alive ? _host.Generation(new EntityId(entityId)) : 0,
                 };
                 ServerEntities[entityId] = es;
             }

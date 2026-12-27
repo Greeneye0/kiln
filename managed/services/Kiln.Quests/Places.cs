@@ -57,6 +57,8 @@ internal static class QuestPlaces
     /// <summary>A new world runs: nothing of the last one holds (entity ids, searches, waiting steps).</summary>
     public static void WorldStarted()
     {
+        QuestObjectives.WorldStarted();
+        Died.Clear();
         Encounters.Clear();
         Waiting.Clear();
         Parked.Clear();
@@ -493,7 +495,7 @@ internal static class QuestPlaces
         public required QuestHolder Holder;
         public int Spawn = -1;           // an encounter's spawn index; -1: a waiting step, or an encounter that cannot resume
         public WorldPosition Site;
-        public List<EntityId> Alive = [];
+        public List<EntityRef> Alive = [];
         public string Tag = "", Template = "";
         public int Attempts;
         public bool GaveUp;
@@ -580,12 +582,14 @@ internal static class QuestPlaces
     private static void RemoveCreatures(ParkedStep p, string why)
     {
         if (p.Alive.Count == 0) return;
-        RemovedForTests?.AddRange(p.Alive);
         var left = 0;
-        foreach (var id in p.Alive)
+        foreach (var saved in p.Alive)
         {
+            var id = saved.Id;
             try
             {
+                if (QuestObjectives.Replaced(saved)) continue;
+                RemovedForTests?.Add(id);
                 if (Spawn.Exists(id) && !Died.Contains(id.Value) && Spawn.Destroy(id)) left++;
             }
             catch (Exception x) when (x is NotSupportedException or InvalidOperationException or SpawnException)
@@ -630,7 +634,7 @@ internal static class QuestPlaces
         {
             Key = $"{h.Key}|{q.FullId}.{step.Id}#{index}", Quest = q, Step = step, Spec = step.Spawns[index], Holder = h, Record = rec, Tag = "test",
         };
-        e.Alive.AddRange(alive);
+        e.Alive.AddRange(alive.Select(QuestObjectives.Capture));
         Encounters.Add(e);
     }
 
@@ -645,7 +649,7 @@ internal static class QuestPlaces
         public required QuestRecord Record;
         public required string Tag;
         public WorldPosition Site;
-        public readonly List<EntityId> Alive = [];
+        public readonly List<EntityRef> Alive = [];
         public int Attempts;
         public long NextCheck, StableSince;
         public bool Busy, GaveUp;
@@ -655,6 +659,11 @@ internal static class QuestPlaces
     private static readonly List<Encounter> Encounters = [];
     private static readonly HashSet<uint> Died = [];
     private static bool _deathsHooked;
+
+    /// <summary>Tests: a creature death noted, and whether one is noted for an id.</summary>
+    internal static void NoteDeathForTests(EntityId id) => Died.Add(id.Value);
+
+    internal static bool KnownDead(EntityId id) => Died.Contains(id.Value);
     private static readonly List<(EntityId Entity, string What, long At)> Checks = [];
 
     /// <summary>What a creature's death means to an encounter: it is gone, and the game did not remove it.</summary>
@@ -725,18 +734,21 @@ internal static class QuestPlaces
                 }
                 var at = ground ?? e.Site;
                 if (SpawnsInto(e) is null) break;  // the encounter ended while the ground was read: it spawns no more
+                var session = Lifecycle.ServerSession;
                 var spawning = SpawnForTests is { } fake ? fake(e.Spec.Template) : Spawn.Entity(e.Spec.Template, new WorldPosition(at.X, at.Y + 0.2, at.Z),
                     (float)(a * 57.3 % 360), new SpawnOptions { Tag = e.Tag, Flags = SpawnFlags.Transient, Level = e.Spec.Level });
                 var id = await spawning.OnTick();
+                if (session != Lifecycle.ServerSession) break;
                 if (SpawnsInto(e) is not { } into)
                 {
-                    // it ended while the creature spawned (its step or quest is over, the world changed): nothing would hold
+                    // it ended while the creature spawned (its step or quest is over): nothing would hold
                     // or remove it, so it goes now
                     if (Spawn.Exists(id) && Spawn.Destroy(id))
                         QuestsInternals.Info($"{e.Holder.Key} {e.Quest.FullId} step {e.Step.Id}: {e.Spec.Template} {id} spawned after its encounter ended: removed");
                     break;
                 }
-                into.Add(id);
+                into.Add(QuestObjectives.Capture(id));
+                Died.Remove(id.Value);  // a death noted under this id was another creature's: this one is new
                 QuestsInternals.Info($"{e.Holder.Key} {e.Quest.FullId} step {e.Step.Id}: spawned {e.Spec.Template} as {id} at ({at.X:F1}, {at.Y:F1}, {at.Z:F1}){(retry ? $", attempt {e.Attempts + 1}" : "")}");
             }
             e.NextCheck = Environment.TickCount64 + VerifyAfterMs;
@@ -775,7 +787,7 @@ internal static class QuestPlaces
     /// quest was removed (<see cref="Removed"/>), its parked step, or the encounter of the next definition that took that over,
     /// following each takeover (a hot reload again while the Fill runs parks that encounter in its turn). Null: the encounter
     /// ended (its step or quest is over, a parked step's creatures were removed, the world changed).</summary>
-    private static List<EntityId>? SpawnsInto(Encounter e)
+    private static List<EntityRef>? SpawnsInto(Encounter e)
     {
         for (var at = e; ; )
         {
@@ -790,8 +802,8 @@ internal static class QuestPlaces
     {
         Encounters.Remove(e);
         var left = 0;
-        foreach (var id in e.Alive)
-            if (Spawn.Exists(id) && !Died.Contains(id.Value) && Spawn.Destroy(id)) left++;
+        foreach (var saved in e.Alive)
+            if (!QuestObjectives.Replaced(saved) && Spawn.Exists(saved.Id) && !Died.Contains(saved.Id.Value) && Spawn.Destroy(saved.Id)) left++;
         if (left > 0) QuestsInternals.Info($"{e.Holder.Key} {e.Quest.FullId} step {e.Step.Id}: {why}: {left} {e.Spec.Template} removed");
     }
 
@@ -807,16 +819,17 @@ internal static class QuestPlaces
         if (!e.Holder.IsWorld && !SyntheticInput.IsSynthetic(e.Holder) && e.Holder.Entity.IsNone) return;  // offline: what is owed comes when they do
         var removed = new List<EntityId>();
         var died = 0;
-        foreach (var id in e.Alive.ToArray())
+        foreach (var saved in e.Alive.ToArray())
         {
+            var id = saved.Id;
             if (Died.Contains(id.Value))
             {
-                e.Alive.Remove(id);
+                e.Alive.Remove(saved);
                 died++;
             }
-            else if (!Spawn.Exists(id))
+            else if (!Spawn.Exists(id) || QuestObjectives.Replaced(saved))
             {
-                e.Alive.Remove(id);
+                e.Alive.Remove(saved);
                 removed.Add(id);
             }
         }
@@ -918,7 +931,8 @@ internal static class QuestPlaces
 
     /// <summary>For tools and tests: the entities a step's spawn holds now.</summary>
     public static IReadOnlyList<EntityId> AliveOf(string fullQuest, string step, string holderKey) =>
-        Encounters.Where(e => e.Quest.FullId == fullQuest && e.Step.Id == step && e.Holder.Key == holderKey).SelectMany(e => e.Alive).ToArray();
+        Encounters.Where(e => e.Quest.FullId == fullQuest && e.Step.Id == step && e.Holder.Key == holderKey)
+            .SelectMany(e => e.Alive).Select(saved => saved.Id).ToArray();
 
     /// <summary>For tools and tests: a step's encounter gave up.</summary>
     public static bool GaveUp(string fullQuest, string step, string holderKey) =>

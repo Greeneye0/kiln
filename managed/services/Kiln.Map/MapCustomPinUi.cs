@@ -255,20 +255,36 @@ internal static class MapCustomPinUi
         }
     }
 
-    private static UiImage? EnsureImage(MapCustomPinStore.KindEntry entry)
+    /// <summary>Tests: loads an icon instead of kiln.ui.</summary>
+    internal static Func<byte[], UiImage?>? LoadOverride;
+
+    internal static UiImage? EnsureImage(MapCustomPinStore.KindEntry entry)
     {
         if (entry.LoadedImage is { Handle: not 0 } img) return img;
-        if (entry.ImageFailed || entry.PngBytes is null || !Ui.Available) return null;
+        if (entry.ImageFailed || entry.PngBytes is null || (LoadOverride is null && !Ui.Available)) return null;
         using var kiln = MapRuntime.AsKiln();
         using var noModFlow = ModAttribution.WithoutModFlow();
-        var loaded = Ui.LoadImage(entry.PngBytes);
+        var loaded = LoadOverride is { } load ? load(entry.PngBytes) : Ui.LoadImage(entry.PngBytes);
         if (loaded is null)
         {
             entry.ImageFailed = true;
             MapCalls.Log(LogLevel.Warn, $"custom pins: icon PNG for '{entry.Info.FullId}' could not be loaded; falling back to game icon");
             MapCustomPinStore.MarkMarkersDirty();
         }
-        else entry.LoadedImage = loaded;
+        else
+        {
+            // the kind went while it loaded (its removal sets Live before it frees the image, under the entry's lock): free it
+            lock (entry)
+            {
+                if (entry.Live)
+                {
+                    entry.LoadedImage = loaded;
+                    return loaded;
+                }
+            }
+            try { loaded.Dispose(); } catch { /* overlay already down */ }
+            return null;
+        }
         return loaded;
     }
 

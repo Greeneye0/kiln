@@ -86,6 +86,18 @@ internal static class VfxRelay
     internal static Func<List<Viewer>> Viewers = ServerViewers;
     internal static Func<Viewer, PlayMsg, bool> SendPlay = static (v, m) => _channel is { } ch && ch.SendTo((NetPeer)v.Peer, m);
     internal static Func<EntityId, WorldPosition?> EntityAt = PositionOf;
+    /// <summary>An entity's serial (EntityRef); 0 when it can't be told.</summary>
+    internal static Func<EntityId, ulong> SerialOf = static e =>
+    {
+        try
+        {
+            return !e.IsNone && Game.IsTickThread && EntityRef.Of(e) is { IsNone: false } r ? r.Serial : 0;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    };
 
     /// <summary>Kiln.Blocks: the VFX block <paramref name="vfx"/> draws ground decals and runs <paramref name="length"/> (null: it has
     /// none).</summary>
@@ -134,6 +146,26 @@ internal static class VfxRelay
     private static NetChannel? _channel;
     private static uint _nextToken;
     private static readonly Dictionary<uint, VfxHandle> HostLocal = new();   // server token -> the host's own VFX
+
+    /// <summary>Tests: the host's own copies noted, and the count past which the ended ones are forgotten.</summary>
+    internal static int HostLocalCount
+    {
+        get { lock (Lock) return HostLocal.Count; }
+    }
+
+    internal const int HostLocalPruneAt = 1024;
+    private static int _hostPruneAt = HostLocalPruneAt;   // under Lock: HostLocal.Count that makes a note clean up
+
+    // Under Lock: notes the host's own copy of a relayed effect. A one-shot's copy is forgotten only by a stop: past the
+    // bound, the copies that ended go (a stop or a set of one does nothing then anyway); what still plays is kept, and the
+    // bound moves to twice that.
+    private static void NoteHostLocalLocked(uint token, VfxHandle local)
+    {
+        HostLocal[token] = local;
+        if (HostLocal.Count <= _hostPruneAt) return;
+        foreach (var k in HostLocal.Where(kv => !Vfx.IsPlaying(kv.Value)).Select(kv => kv.Key).ToList()) HostLocal.Remove(k);
+        _hostPruneAt = Math.Max(HostLocalPruneAt, 2 * HostLocal.Count);
+    }
     private static readonly Dictionary<uint, VfxHandle> Received = new();    // client: server token -> local VFX
     private static int _pruneReceived = 1024;                                  // client: past this many, what ended is dropped
     private static readonly Dictionary<uint, ModContext?> Loops = new();     // server: tokens with no end of their own, by owner
@@ -165,6 +197,8 @@ internal static class VfxRelay
         public Quaternion? Rotation;  // PlayAt's, then the last move's that gave one
         public float Scale;
         public EntityId Entity;
+        public ulong EntitySerial;  // the entity's when it began (EntityRef); 0: can't be told
+        public bool Replaced;
         public Slot Slot;
         public Offset Offset;
         public long LifetimeNs;
@@ -403,7 +437,7 @@ internal static class VfxRelay
         {
             var local = PlayHere(kind, vfx, at, rotation, scale, entity, slot, offset, lifetimeNs, parameters, check);
             if (!local.IsNone)
-                lock (Lock) HostLocal[token] = local;
+                lock (Lock) NoteHostLocalLocked(token, local);
         }
         VfxLog.Debug($"relay {KindName(kind)} {vfx} -> {n} Kiln client(s){(Client.IsHosting ? " + the host" : "")} (token {token & ~VfxCore.RemoteBit})");
         return new VfxHandle(token);
@@ -538,6 +572,7 @@ internal static class VfxRelay
             var s = new Sent_(owner, ends, ++_seq, Lifecycle.ServerSession)
             {
                 Kind = kind, At = at, Rotation = rotation, Scale = scale, Entity = entity, Slot = slot, Offset = offset, LifetimeNs = lifetimeNs,
+                EntitySerial = kind == KindOn ? SerialOf(entity) : 0,
                 Vfx = vfx, Started = Now, Age0 = age, Speed0 = speed, Kiln = VfxLayouts.IsKilns(vfx),
             };
             if (decals && kind != KindFor)
@@ -627,9 +662,10 @@ internal static class VfxRelay
         lock (Lock)
             foreach (var r in running) r.Audience.Keep(connected);
         if (viewers.Count == 0) return;
-        // where each is now: an effect on an entity is where the entity is, and goes with it
+        // where each is now: an effect on an entity is where the entity is, and goes with it (another entity that got its id
+        // is not it: the place alone can't tell)
         var places = running.OrderBy(r => r.Sent.Seq)
-            .Select(r => (r.Token, r.Sent, r.Audience, At: r.Sent.Kind == KindOn ? EntityAt(r.Sent.Entity) : r.Sent.At,
+            .Select(r => (r.Token, r.Sent, r.Audience, At: r.Sent.Kind == KindOn ? (SameEntity(r.Sent) ? EntityAt(r.Sent.Entity) : null) : r.Sent.At,
                 Speed: r.Sent.Kind == KindOn ? Speed(r.Sent.Entity) : 0)).ToList();
         lock (Lock)
             foreach (var r in places)
@@ -656,6 +692,16 @@ internal static class VfxRelay
         }
     }
 
+    private static bool SameEntity(Sent_ s)
+    {
+        if (s.Replaced) return false;
+        var now = SerialOf(s.Entity);
+        if (s.EntitySerial == 0) s.EntitySerial = now;
+        // Once a different bearer is known, a later unreadable serial cannot put the old decal back.
+        s.Replaced = now != 0 && now != s.EntitySerial;
+        return !s.Replaced;
+    }
+
     // The host's own copy of an effect on an entity. One on the ground plays from the start, wherever the host's player is.
     private static void HostAgain(PlayMsg m)
     {
@@ -672,7 +718,7 @@ internal static class VfxRelay
         {
             var h = PlayAgain(m, had);
             if (!h.IsNone)
-                lock (Lock) HostLocal[m.Token] = h;
+                lock (Lock) NoteHostLocalLocked(m.Token, h);
         }, "a decal effect on the host");
     }
 
@@ -793,6 +839,8 @@ internal static class VfxRelay
         {
             Tokens.Clear();
             Running.Clear();
+            HostLocal.Clear();
+            _hostPruneAt = HostLocalPruneAt;
         }
     }
 

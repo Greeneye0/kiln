@@ -551,4 +551,33 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         MapCustomPinStore.Step();
         Assert.Equal(1, keyReads);
     }
+
+    [Fact]
+    public void An_icon_loaded_for_a_kind_removed_meanwhile_is_freed_not_kept()
+    {
+        // the map draws on the render thread from a snapshot of the kinds: a kind its mod removed (or that unloaded) while its
+        // icon loaded got the new image after the removal freed the old one, and nothing freed that one
+        var entry = new MapCustomPinStore.KindEntry
+        {
+            Owner = null,
+            Info = new MapCustomPinKind("m", "k", "K", new MarkerIcon(1), 0xffffffff, false, false, true),
+            PngBytes = [1, 2, 3],
+        };
+        var loaded = new UiImage { Handle = 77 };
+        MapCustomPinUi.LoadOverride = _ =>
+        {
+            entry.Live = false;  // the removal ran while the image loaded
+            return loaded;
+        };
+        try
+        {
+            Assert.Null(MapCustomPinUi.EnsureImage(entry));
+            Assert.Null(entry.LoadedImage);
+            Assert.Equal(0ul, loaded.Handle);  // freed
+        }
+        finally
+        {
+            MapCustomPinUi.LoadOverride = null;
+        }
+    }
 }

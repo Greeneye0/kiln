@@ -69,6 +69,7 @@ public static partial class Skills
     {
         public required TalentEffect Effect;
         public EntityId Impact;
+        public ulong ImpactSerial;  // 0: not known (the id alone counts, as before)
         public long NextRefresh;
         public TalentContext? Context;
     }
@@ -76,16 +77,46 @@ public static partial class Skills
     internal sealed class ActiveNode
     {
         public int Level;
+        public Entry? Source;
+        public ulong HolderSerial;
         public readonly List<ActiveEffect> Effects = new();
+
+        public bool Matches(Entry tree, ulong serial)
+        {
+            if (Source is not null && Source != tree) return false;
+            if (HolderSerial == 0) HolderSerial = serial;
+            return serial == 0 || HolderSerial == serial;
+        }
     }
 
     internal static readonly object Gate = new();
     internal static readonly Dictionary<string, Entry> Registry = new(StringComparer.Ordinal);
     private static readonly Dictionary<(uint Entity, string Tree, string Node), ActiveNode> Active = new();
-    private static readonly Dictionary<(string Tree, uint Entity), TalentTreeState> Ephemeral = new();
+    // holders kiln.players does not know, for the session, with the entity's serial then (0: not known): another entity
+    // given the id is not that holder
+    private static readonly Dictionary<(string Tree, uint Entity), (TalentTreeState State, ulong Serial)> Ephemeral = new();
     private static readonly Dictionary<uint, ulong> SteamOf = new();
     private static readonly HashSet<(string Tree, uint Entity)> BudgetPending = new();
     private static bool _started;
+    private static long _world = -1;
+
+    /// <summary>The talent effects running are the world's: at the first look in another server world of this process (a host
+    /// back in the menu, then another world) the last world's are forgotten, with nothing of that world left to touch. Kept,
+    /// the host's entity id counted as already applied there and an old effect id another entity had was destroyed later.
+    /// True when it forgot them. Under <see cref="Gate"/> or on the tick thread.</summary>
+    internal static bool NewWorld(long session)
+    {
+        if (session == _world) return false;
+        var first = _world < 0;
+        _world = session;
+        if (first) return false;
+        Active.Clear();
+        Ephemeral.Clear();
+        ForgetInGameHolders();
+        SteamOf.Clear();
+        BudgetPending.Clear();
+        return true;
+    }
 
     /// <summary>Always true: Kiln talent trees run in managed code and need no native service. For the nodes in the
     /// game's own tree see <see cref="GameTree.Available"/>.</summary>
@@ -116,13 +147,17 @@ public static partial class Skills
         Validate(tree);
         if (!SkillsInternals.TryCaller("Skills.Register", out var mod)) return tree;
         tree.Directory ??= mod is null ? null : ModFiles.ContentDirectory(mod.Info.Directory);
-        Entry e;
+        var e = new Entry { Tree = tree, Owner = mod };
+        Entry? old;
         lock (Gate)
         {
-            if (Registry.TryGetValue(tree.Id, out var old)) Unregister(old, "replaced");
-            e = new Entry { Tree = tree, Owner = mod };
+            Registry.TryGetValue(tree.Id, out old);
             Registry[tree.Id] = e;
         }
+        // Closing a screen and removing effects can both call mod code, even another registration.
+        if (old is not null) Detach(old, "replaced");
+        lock (Gate)
+            if (Registry.GetValueOrDefault(tree.Id) != e) return tree;
         Start();
         // a mod that went gone after the late check above never runs its Retiring: take the tree back at once
         if (mod is not null && !SkillsInternals.TryOnRetiring(mod, () => Unregister(e, "its mod unloaded")))
@@ -131,6 +166,9 @@ public static partial class Skills
             return tree;
         }
         TalentUi.Attach(e);
+        bool replaced;
+        lock (Gate) replaced = Registry.GetValueOrDefault(tree.Id) != e;
+        if (replaced) { TalentUi.Detach(e); return tree; }
         SkillsInternals.Info($"tree {tree.Id} registered ({tree.Nodes.Count} nodes, points {tree.Points}, owner {mod?.Info.Id ?? "kiln"})");
         return tree;
     }
@@ -217,12 +255,22 @@ public static partial class Skills
     private static void Unregister(Entry e, string why)
     {
         lock (Gate)
-            if (Registry.TryGetValue(e.Tree.Id, out var cur) && cur == e)
-                Registry.Remove(e.Tree.Id);
+        {
+            if (Registry.GetValueOrDefault(e.Tree.Id) != e) return;
+            Registry.Remove(e.Tree.Id);
+        }
+        Detach(e, why);
+    }
+
+    private static void Detach(Entry e, string why)
+    {
         TalentUi.Detach(e);
         if (Game.IsTickThread)
+        {
+            NewWorld(Lifecycle.ServerSession);
             foreach (var key in Active.Keys.Where(k => k.Tree == e.Tree.Id).ToArray())
-                RemoveNode(e, key);
+                if (Active.GetValueOrDefault(key)?.Source is not { } source || source == e) RemoveNode(e, key);
+        }
         SkillsInternals.Info($"tree {e.Tree.Id} unregistered ({why})");
     }
 
@@ -311,6 +359,7 @@ public static partial class Skills
 
     private static TalentHolder HolderOf(EntityId player, out bool known)
     {
+        if (Game.IsTickThread) NewWorld(Lifecycle.ServerSession);
         var p = Players.Available ? Players.Find(player) : null;
         known = p is not null;
         if (p is null) return new TalentHolder(SteamOf.GetValueOrDefault(player.Value), player);
@@ -422,11 +471,27 @@ public static partial class Skills
 
     internal static TalentTreeState StateOf(Entry e, TalentHolder h)
     {
+        NewWorld(Lifecycle.ServerSession);
         if (h.SteamId == 0 && h.Character.IsNone)
         {
-            // no character and no Steam id (a lab entity, a player kiln.players does not know): session only
-            if (!Ephemeral.TryGetValue((e.Tree.Id, h.Entity.Value), out var s)) Ephemeral[(e.Tree.Id, h.Entity.Value)] = s = new TalentTreeState();
-            return s;
+            // no character and no Steam id (a lab entity, a player kiln.players does not know): session only, while the id
+            // is that entity's
+            var key = (e.Tree.Id, h.Entity.Value);
+            var serial = SerialOf(h.Entity);
+            if (!Ephemeral.TryGetValue(key, out var en))
+                Ephemeral[key] = en = (new TalentTreeState(), serial);
+            else if (serial != 0 && en.Serial != serial)
+            {
+                if (en.Serial == 0) Ephemeral[key] = (en.State, serial);
+                else
+                {
+                    Ephemeral[key] = en = (new TalentTreeState(), serial);
+                    BudgetPending.Remove(key);
+                    foreach (var k in Active.Keys.Where(k => k.Tree == e.Tree.Id && k.Entity == h.Entity.Value).ToArray())
+                        RemoveNode(e, k);
+                }
+            }
+            return en.State;
         }
         return DataOf<TalentTreeState>(h, "talents:" + e.Tree.Id);
     }
@@ -745,14 +810,16 @@ public static partial class Skills
     internal static void ApplyLevel(Entry e, TalentHolder h, TalentNode n, int level)
     {
         if (h.Entity.IsNone) return;  // offline: applied at the next join
+        if (TalentNet.ServerSide) NewWorld(Lifecycle.ServerSession);
         var key = (h.Entity.Value, e.Tree.Id, n.Id);
+        var serial = level > 0 && n.Effects.Count > 0 ? SerialOf(h.Entity) : 0;
         if (Active.TryGetValue(key, out var cur))
         {
-            if (cur.Level == level) return;
+            if (cur.Level == level && cur.Matches(e, serial)) return;
             RemoveNode(e, key);
         }
         if (level <= 0 || n.Effects.Count == 0) return;
-        var a = new ActiveNode { Level = level };
+        var a = new ActiveNode { Level = level, Source = e, HolderSerial = serial };
         foreach (var eff in n.Effects)
         {
             var ae = new ActiveEffect { Effect = eff };
@@ -769,7 +836,36 @@ public static partial class Skills
         Active[key] = a;
     }
 
+    private static bool ImpactAlive(ActiveEffect ae)
+    {
+        if (ae.ImpactSerial == 0)
+        {
+            if (!World.Exists(ae.Impact)) return false;
+            ae.ImpactSerial = SerialOf(ae.Impact);
+            return true;
+        }
+        try { return new EntityRef(ae.Impact, ae.ImpactSerial).IsAlive; }
+        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { return World.Exists(ae.Impact); }
+    }
+
+    /// <summary>Tests: an entity's serial.</summary>
+    internal static Func<EntityId, ulong>? SerialOverride;
+
+    private static ulong SerialOf(EntityId e)
+    {
+        if (e.IsNone) return 0;
+        if (SerialOverride is { } fake) return fake(e);
+        try { return EntityRef.Of(e).Serial; }
+        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { return 0; }
+    }
+
     private static void Start(Entry e, TalentHolder h, TalentNode n, int level, ActiveEffect ae)
+    {
+        StartEffect(e, h, n, level, ae);
+        ae.ImpactSerial = SerialOf(ae.Impact);
+    }
+
+    private static void StartEffect(Entry e, TalentHolder h, TalentNode n, int level, ActiveEffect ae)
     {
         var pos = World.Position(h.Entity);
         switch (ae.Effect)
@@ -830,11 +926,17 @@ public static partial class Skills
     private static void RemoveNode(Entry e, (uint Entity, string Tree, string Node) key)
     {
         if (!Active.Remove(key, out var a)) return;
+        e = a.Source ?? e;
         foreach (var ae in a.Effects)
         {
             try
             {
-                if (!ae.Impact.IsNone) Spawn.Destroy(ae.Impact);
+                // only the effect's own entity: its id may be another's by now (the effect went with its area)
+                if (!ae.Impact.IsNone)
+                {
+                    if (ae.ImpactSerial != 0) Spawn.DestroyIfAlive(new EntityRef(ae.Impact, ae.ImpactSerial));
+                    else Spawn.Destroy(ae.Impact);
+                }
                 if (ae.Effect is CallbackEffect { RemoveFn: { } rm } && ae.Context is { } c) SkillsInternals.RunAs(e.Owner, () => rm(c));
             }
             catch (Exception ex)
@@ -849,6 +951,7 @@ public static partial class Skills
     internal static void Maintain(Entry e)
     {
         if (!Players.Available || !TalentNet.ServerSide) return;
+        NewWorld(Lifecycle.ServerSession);
         var now = Environment.TickCount64;
         // players that left: their effect entities go (DespawnLink takes most with the player anyway)
         var present = Players.All.Where(p => p.InGame).Select(p => p.Entity.Value).ToHashSet();
@@ -857,6 +960,7 @@ public static partial class Skills
             RemoveNode(e, key);
             SteamOf.Remove(key.Entity);
         }
+        MaintainEphemeral(e, World.Exists);
         BudgetPending.RemoveWhere(k => k.Tree == e.Tree.Id && !present.Contains(k.Entity));
         ForgetAbsentInGameHolders(present);
         foreach (var p in Players.All)
@@ -874,11 +978,12 @@ public static partial class Skills
                 continue;
             }
             if (BudgetPending.Contains((e.Tree.Id, p.Entity.Value))) CheckBudget(e, h, s);
+            ulong? serial = null;
             foreach (var n in e.Tree.Nodes)
             {
                 var lv = s.Levels.GetValueOrDefault(n.Id);
                 var key = (p.Entity.Value, e.Tree.Id, n.Id);
-                if (!Active.TryGetValue(key, out var a) || a.Level != lv)
+                if (!Active.TryGetValue(key, out var a) || a.Level != lv || !a.Matches(e, serial ??= SerialOf(p.Entity)))
                 {
                     if (lv > 0 || a is not null) ApplyLevel(e, h, n, lv);
                     continue;
@@ -890,7 +995,7 @@ public static partial class Skills
                         _ = Abilities.ApplyBuff(p.Entity, g, TimeSpan.FromSeconds(b.Refresh + 5), p.Entity);
                         ae.NextRefresh = now + (long)(b.Refresh * 1000);
                     }
-                    else if (!ae.Impact.IsNone && !World.Exists(ae.Impact))
+                    else if (!ae.Impact.IsNone && !ImpactAlive(ae))
                     {
                         try
                         {
@@ -907,11 +1012,33 @@ public static partial class Skills
         }
     }
 
+    internal static void MaintainEphemeral(Entry e, Func<EntityId, bool> exists)
+    {
+        foreach (var (key, en) in Ephemeral.Where(kv => kv.Key.Tree == e.Tree.Id).ToArray())
+        {
+            var id = new EntityId(key.Entity);
+            // A missing transform may just mean the area unloaded. Keep the state until a
+            // different holder is known or this world ends.
+            if (!exists(id)) continue;
+            var serial = SerialOf(id);
+            if (serial == 0 || serial == en.Serial) continue;
+            if (en.Serial == 0)
+            {
+                Ephemeral[key] = (en.State, serial);
+                continue;
+            }
+            Ephemeral.Remove(key);
+            BudgetPending.Remove(key);
+            foreach (var k in Active.Keys.Where(k => k.Tree == e.Tree.Id && k.Entity == key.Entity).ToArray()) RemoveNode(e, k);
+        }
+    }
+
     /// <summary>The effects running for a player now (diagnostics): tree/node -> level and effect entities.</summary>
     [TickThreadOnly]
     public static IReadOnlyList<(string Tree, string Node, int Level, IReadOnlyList<EntityId> Entities)> ActiveEffects(EntityId player)
     {
         Game.AssertTickThread();
+        NewWorld(Lifecycle.ServerSession);
         return Active.Where(kv => kv.Key.Entity == player.Value)
             .Select(kv => (kv.Key.Tree, kv.Key.Node, kv.Value.Level,
                 (IReadOnlyList<EntityId>)kv.Value.Effects.Where(x => !x.Impact.IsNone).Select(x => x.Impact).ToArray()))

@@ -422,6 +422,25 @@ public sealed unsafe class VfxDecalRelayTests : FakeTableTest
         Assert.Empty(SentAt(1100));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_effect_on_an_entity_is_not_sent_again_for_another_entity_that_got_its_id(bool delayedStamp)
+    {
+        // the bearer went and another entity got its id: the clients and the host played the effect on that one
+        ulong serial = delayedStamp ? 0u : 7u;
+        Swap(typeof(VfxRelay), nameof(VfxRelay.SerialOf), (Func<EntityId, ulong>)(e => e == Bearer ? serial : 0));
+        _entities[Bearer] = Here;
+        Join(12);
+        var on = Ring(Bearer);
+        serial = 7;
+        Assert.Single(SentAt(1001));  // the same bearer: sent again, to follow it
+        serial = 8;                   // another one has the id now, in the same place
+        Assert.Empty(SentAt(1006));
+        Assert.Empty(SentAt(1011));
+        Assert.Equal(VfxState.Playing, Vfx.State(on));  // its mod still has to stop it
+    }
+
     [Fact]
     public void What_a_player_lacks_goes_before_what_is_sent_again()
     {
@@ -502,6 +521,27 @@ public sealed unsafe class VfxDecalRelayTests : FakeTableTest
         // an effect without decals is sent once: a mod's own `age` changes nothing for it
         VfxRelay.Deliver(Msg(82, Spark.Guid, 2));
         Assert.Equal(kinds, Played[^1].Flags & kinds);
+    }
+
+    [Fact]
+    public void A_hosts_own_copies_of_effects_that_ended_are_not_kept()
+    {
+        // each relayed effect a hosting client plays itself was noted by token and forgotten only by a stop: every spark of a
+        // long session stayed
+        KilnVfx();
+        var field = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var c = Alloc<ClientTableMirror>();
+        c->Header = new ServiceHeader { Size = (uint)sizeof(ClientTableMirror), Version = 1 };
+        c->State = &FakeClientState;
+        c->OnClientThread = &FakeOnClientThread;
+        Swap(typeof(Client), "_table", Pointer.Box(c, field.FieldType));
+        _session = ClientState.Hosting;
+        for (var i = 0; i < 3000; i++)
+        {
+            Vfx.PlayAt(Spark, Here);
+            Live[(uint)_plays] = (VfxState.Stopped, false);  // it ended
+        }
+        Assert.True(VfxRelay.HostLocalCount <= VfxRelay.HostLocalPruneAt, $"{VfxRelay.HostLocalCount} kept");
     }
 
     [Fact]

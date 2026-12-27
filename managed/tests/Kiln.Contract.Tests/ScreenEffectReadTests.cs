@@ -257,6 +257,21 @@ public sealed unsafe class ScreenEffectReadTests : FakeTableTest
     }
 
     [Fact]
+    public void A_hosted_world_that_ends_takes_the_hosts_copy_of_an_effect_until_stopped_along()
+    {
+        // a fade to black of a mod that stays loaded stayed over the main menu and the next world, holding one of the few
+        // effects kiln.screen draws at once; the joiners' copies already go when they leave the server (the relay's sweep)
+        ClientIn(ClientState.Hosting);
+        Screen();
+        var h = ScreenRelay.Play(new ScreenEffect { Fill = "#000000", FadeOut = 1 }, ScreenRelay.ToAll, EntityId.None, default, 0);
+        Assert.True(Live.ContainsKey(HostHandle));
+        ScreenRelay.OnServerStopping();
+        Assert.False(Live.ContainsKey(HostHandle));
+        Assert.False(ScreenRelay.IsPlaying(h.Value));
+        Assert.Null(ScreenEffects.StrengthOf(h));
+    }
+
+    [Fact]
     public void A_relayed_set_or_stop_that_throws_off_the_tick_thread_changes_nothing_the_reads_see()
     {
         ClientIn(ClientState.Hosting);

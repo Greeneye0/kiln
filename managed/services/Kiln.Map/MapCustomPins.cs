@@ -478,10 +478,17 @@ internal static class MapCustomPinStore
         SyncAllMarkers();
     }
 
+    // after the entry's Live went false: an icon the render thread loads meanwhile is freed there (MapCustomPinUi.EnsureImage)
     private static void DisposeImage(KindEntry? entry)
     {
-        if (entry?.LoadedImage is not { } img) return;
-        entry.LoadedImage = null;
+        if (entry is null) return;
+        UiImage? img;
+        lock (entry)
+        {
+            img = entry.LoadedImage;
+            entry.LoadedImage = null;
+        }
+        if (img is null) return;
         try { img.Dispose(); } catch { /* overlay already down */ }
     }
 

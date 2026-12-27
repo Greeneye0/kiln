@@ -218,6 +218,41 @@ public sealed class CropEventTests : IDisposable
     }
 
     [Fact]
+    public void A_new_crop_between_passes_is_reported_once_as_new_even_when_the_last_root_was_a_crop()
+    {
+        _game.Crop(10, stage: 11, level: 2);
+        _game.Serials[E(10)] = 1;
+        using var kiln = Started();
+        var seen = Watch(kiln);
+        kiln.Step(2);
+        Assert.Single(seen);
+        _game.Name(10, 12, 1);
+        _game.Serials[E(10)]++;
+        kiln.Step(CropWatch.PassEvery + 1);
+        Assert.Equal([CropStageCause.Appeared, CropStageCause.Appeared], seen.Select(e => e.Cause));
+    }
+
+    [Fact]
+    public void A_crop_planted_under_a_flame_altars_id_between_two_passes_is_a_crop()
+    {
+        // the altar (a root without Growth) went and a crop got its id before the next pass: kept by the id, it stayed
+        // "no crop" and never told of a stage
+        _game.Altar(30, 31);
+        _game.Serials[E(30)] = 5;
+        using var kiln = Started();
+        var seen = Watch(kiln);
+        kiln.Step(CropWatch.PassEvery + 1);
+        Assert.Empty(seen);
+        _game.Upgrades.Remove(E(30));
+        _game.Links.Remove(E(31));
+        _game.Alive.Remove(E(31));
+        _game.Crop(30, stage: 32, level: 1);  // the same id, another entity
+        _game.Serials[E(30)] = 6;
+        kiln.Step(CropWatch.PassEvery + 1);
+        Assert.Equal((E(30), E(32), CropStageCause.Appeared), (Assert.Single(seen).Crop, seen[0].Stage, seen[0].Cause));
+    }
+
+    [Fact]
     public void A_new_server_world_reports_its_crops_anew_even_under_ids_seen_in_the_last_one()
     {
         _game.Crop(10, stage: 11, level: 3);

@@ -164,6 +164,32 @@ public sealed class MapFogTests : MapTestBase
     }
 
     [Fact]
+    public void AnUnloadedModsRangeZoomAndMarkerRulesAreNotKept()
+    {
+        // only a reveal watched the mod's unload: a mod that set a range, zoom steps or marker rules and never disposed them
+        // left its newest handle behind at each hot reload, for the life of the game
+        var caps = new Dictionary<string, bool> { ["markers.game_rows"] = true, ["markers.game_rules"] = true, ["markers.game_hidden"] = false };
+        MapGameMarkerCalls.CapOverride = n => (caps[n], caps[n] ? "" : $"{n} is off");
+        MapGameMarkerCalls.SetOverride = (_, _) => MapNative.Ok;
+        var previous = ModContext.CurrentMod;
+        var m = HostAccess.CreateContext(new ModInfo("keeps-a", "Keeps A", "1.0.0", Path.GetTempPath()), 903, Path.GetTempPath());
+        try
+        {
+            ModContext.CurrentMod = m;
+            MapFog.ScaleDiscoveryRange(2);
+            Map.SetZoomSteps(2f, 8f);
+            MapGameMarkers.SetRules(MapGameMarkerRule.Hide(new MarkerIcon(10)));
+            Assert.Equal((2, 1), (MapFogCalls.HeldCount, MapGameMarkerCalls.HeldCount));
+            m.Retire();
+            Assert.Equal((0, 0), (MapFogCalls.HeldCount, MapGameMarkerCalls.HeldCount));
+        }
+        finally
+        {
+            ModContext.CurrentMod = previous;
+        }
+    }
+
+    [Fact]
     public void ZoomStepsReadBackTheCallingModsNewestList()
     {
         Assert.Null(Map.ZoomSteps);  // nothing set
