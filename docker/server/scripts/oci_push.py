@@ -1117,6 +1117,8 @@ class RegistryClient:
     def _upload_blob_chunked(self, blob: BlobItem) -> None:
         start_url = f"{self.base_url}/v2/{self.repo}/blobs/uploads/"
         session_attempts = max(2, self.retries + 1)
+        part = self.chunk_size
+        refused = ""
 
         for session_idx in range(session_attempts):
             _, start_headers, _ = self._request(
@@ -1128,13 +1130,13 @@ class RegistryClient:
             upload_url = self._resolve_upload_url(start_url, location)
 
             offset = 0
-            chunk_count = max(1, (blob.size + self.chunk_size - 1) // self.chunk_size) if blob.size > 0 else 0
+            chunk_count = max(1, (blob.size + part - 1) // part) if blob.size > 0 else 0
             chunk_idx = 0
             restart_session = False
 
             while offset < blob.size:
                 chunk_idx += 1
-                chunk = self._read_blob_slice(blob, offset, self.chunk_size)
+                chunk = self._read_blob_slice(blob, offset, part)
                 if not chunk:
                     raise OciPushError(f"unexpected EOF reading {blob.digest} at offset {offset}")
                 end = offset + len(chunk) - 1
@@ -1217,6 +1219,15 @@ class RegistryClient:
                         break
 
                     detail = _summarize_error_body(body)
+                    if status == 403 and not _registry_said_it(body):
+                        # A filter in front of the registry (Cloudflare) takes the bytes of this part for an attack. The same part is
+                        # refused every time; cut in other places, the same blob goes through.
+                        refused = f"; HTTP 403 for range {offset}-{end}, not from the registry itself{detail}"
+                        part = _smaller_part(part, offset)
+                        self._log(f"  range {offset}-{end} was refused in front of the registry: again in parts of {format_bytes(part)}")
+                        restart_session = True
+                        break
+
                     self._abort_upload(upload_url)
                     raise OciPushError(
                         f"PATCH {upload_url} range {offset}-{end} returned HTTP {status}{detail}"
@@ -1234,7 +1245,7 @@ class RegistryClient:
                     self._log(f"  restarting chunked upload session for {blob.digest[:19]}...")
                     time.sleep(self.retry_delay * (2**session_idx))
                     continue
-                raise OciPushError(f"chunked upload of {blob.digest} failed after {session_attempts} sessions")
+                raise OciPushError(f"chunked upload of {blob.digest} failed after {session_attempts} sessions{refused}")
 
             final_url = _append_query_param(upload_url, "digest", blob.digest)
             try:
@@ -1329,6 +1340,23 @@ def _header_ci(headers: dict[str, str], name: str) -> str | None:
         if k.lower() == target:
             return v
     return None
+
+
+def _registry_said_it(body: bytes) -> bool:
+    """A registry answers an error with {"errors": [...]}. Anything else comes from something in front of it."""
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        return False
+    return isinstance(doc, dict) and isinstance(doc.get("errors"), list)
+
+
+def _smaller_part(part: int, refused_at: int) -> int:
+    """The next part size after a filter refused the part that began at `refused_at`: no part begins there again."""
+    part -= max(1, part // 8)
+    while refused_at and part > 1 and refused_at % part == 0:
+        part -= max(1, part // 8)
+    return max(1, part)
 
 
 def _summarize_error_body(body: bytes) -> str:

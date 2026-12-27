@@ -243,6 +243,8 @@ class MockRegistryState:
         self.requests: list[dict[str, Any]] = []
         self.patch_ranges: list[tuple[str, str, int]] = []
         self.inject_patch_failures: list[dict[str, Any]] = []
+        self.filtered: bytes | None = None  # a part that begins with these bytes is refused before the registry sees it
+        self.denied = False  # the registry itself refuses every part
 
     def check_auth(self, headers: http.client.HTTPMessage) -> bool:
         if self.auth_mode == "none":
@@ -397,6 +399,12 @@ class MockRegistryServer:
                             return
                         start_s, end_s = cr.split("-", 1)
                         start, end = int(start_s), int(end_s)
+                        if state.filtered is not None and body.startswith(state.filtered):
+                            self._send(403, b"<!DOCTYPE html><title>Attention Required! | Cloudflare</title>")
+                            return
+                        if state.denied:
+                            self._send(403, b'{"errors":[{"code":"DENIED","message":"requested access to the resource is denied"}]}')
+                            return
 
                         with state.lock:
                             inj = state.inject_patch_failures.pop(0) if state.inject_patch_failures else None
@@ -780,6 +788,55 @@ class OciPushTests(unittest.TestCase):
             self.assertEqual(len(deletes), 1)
             posts = [r for r in state2.requests if r["method"] == "POST" and r["query"] == ""]
             self.assertEqual(len(posts), 2)
+
+    def _push_one_layer(self, state: MockRegistryState, blob_data: bytes) -> None:
+        with tempfile.TemporaryDirectory() as td, MockRegistryServer(state) as srv:
+            tar_path = Path(td) / "one.tar"
+            make_oci_layout_tar(tar_path, layer_blobs=[blob_data], with_nested_index=False, with_attestation=False)
+            oci_push.push_image(
+                [oci_push.parse_target_ref("kiln/server:one", registry_override=srv.base_url)],
+                oci_tar=tar_path,
+                username=state.expected_user,
+                password=state.expected_password,
+                chunk_size=4096,
+                retries=2,
+                retry_delay=0.01,
+                quiet=True,
+            )
+
+    def test_a_part_refused_in_front_of_the_registry_goes_through_cut_in_other_places(self) -> None:
+        blob_data = bytes(range(256)) * 48  # 12 KiB: parts of 4096 begin at 0, 4096 and 8192
+        blob_data = blob_data[:8192] + b"like an attack" + blob_data[8206:]
+        state = MockRegistryState(auth_mode="bearer")
+        state.filtered = b"like an attack"
+        self._push_one_layer(state, blob_data)
+        self.assertEqual(state.blobs[_sha256_digest(blob_data)], blob_data)
+        sessions = list(dict.fromkeys(uid for uid, _, _ in state.patch_ranges))
+        self.assertEqual(len(sessions), 2)
+        self.assertEqual({n for uid, _, n in state.patch_ranges if uid == sessions[0]}, {4096})
+        self.assertEqual([r for uid, r, _ in state.patch_ranges if uid == sessions[1]][:2], ["0-3583", "3584-7167"])
+        self.assertEqual(state.uploads, {}, "the refused session is not left behind")
+
+    def test_a_part_that_is_refused_wherever_it_is_cut_ends_with_that_word(self) -> None:
+        state = MockRegistryState(auth_mode="bearer")
+        state.filtered = b"at the very start"
+        with self.assertRaisesRegex(oci_push.OciPushError, r"failed after 3 sessions; HTTP 403 for range 0-\d+, not from the registry itself: .*Cloudflare"):
+            self._push_one_layer(state, b"at the very start" + b"x" * 9000)
+
+    def test_the_registrys_own_403_is_final(self) -> None:
+        state = MockRegistryState(auth_mode="bearer")
+        state.denied = True
+        with self.assertRaisesRegex(oci_push.OciPushError, "returned HTTP 403: .*DENIED"):
+            self._push_one_layer(state, b"y" * 9000)
+        self.assertEqual(len([r for r in state.requests if r["method"] == "POST" and r["query"] == ""]), 1)
+
+    def test_the_next_part_size_never_begins_where_it_was_refused(self) -> None:
+        mib = 1024 * 1024
+        self.assertEqual(oci_push._smaller_part(16 * mib, 256 * mib), 14 * mib)  # what got 33.37's image through
+        for part in (16 * mib, 4096, 9, 2, 1):
+            for at in (0, part, 7 * part, 49 * part):
+                size = oci_push._smaller_part(part, at)
+                self.assertTrue(1 <= size <= part and (not at or size == 1 or at % size), (part, at, size))
 
     def test_dry_run_makes_zero_registry_writes_and_cli_password_stdin(self) -> None:
         with tempfile.TemporaryDirectory() as td:
