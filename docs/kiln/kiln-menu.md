@@ -336,6 +336,9 @@ the mod sync (content and synced settings), and the server's warnings and mods. 
 the windows the server offers you (pick one to open it), and two switches, **Server windows** (every server) and **On
 this server**. A server can never open one by itself.
 
+In a world you play offline, the game's pause menu stops the world, and a server window cannot load while it does: the
+window says so. Close the pause menu and open Kiln's menu with its key (**Insert** unless you changed it) instead.
+
 ### Commands (in a world)
 
 Since Kiln 0.2.0-dev.32.4, while you are in a world, **Commands** follows Server: the chat commands the server

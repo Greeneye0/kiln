@@ -1,3 +1,7 @@
 # What these tests read of the repository, besides their own build folder (pipeline/checks/managed.toml).
 schema = 1
-reads = ["tests/fixtures/player-storage/*.json"]
+reads = [
+    "docs/kiln/services/server-characters.md",
+    "schema/character-profile.schema.json",
+    "tests/fixtures/player-storage/*.json",
+]

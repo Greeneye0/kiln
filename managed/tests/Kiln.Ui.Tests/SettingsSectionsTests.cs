@@ -75,7 +75,7 @@ public sealed unsafe partial class SettingsRestoreAndHistoryTests
     }
 
     [Fact]
-    public void Revealing_rows_above_the_active_switch_keeps_its_place()
+    public void A_setting_declared_before_the_one_it_needs_opens_under_it_and_the_switch_stays_in_its_place()
     {
         var (page, ctx, config, _, mod) = OpenLamps<MovingConfig>();
         try
@@ -92,7 +92,8 @@ public sealed unsafe partial class SettingsRestoreAndHistoryTests
             config.Set("enabled", true);
             LampFrame(page, ctx);
             Frames(page, ctx);
-            Assert.Equal(before + PageSettings.FieldRow, _bodyScrollY, 1);
+            Assert.Equal(before, _bodyScrollY, 1);
+            Assert.True(Changeable("detail"));
             Assert.Equal(LampMod + "/enabled", page.Inspected);
         }
         finally { CloseLamps(mod); }

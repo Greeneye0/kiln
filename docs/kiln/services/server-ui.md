@@ -272,7 +272,28 @@ value or a Sensitive link is never logged, never put in a reply and never sent b
 
 Feature detection: `ServerUi.Available`, `ServerUi.CanShow(player)`.
 
+### While the game is paused
+
+The pause menu of a world hosted offline stops both worlds ([client.md](../client.md#mods-and-sides)). A window's messages
+are sent on the client world's step and handled on the server world's, so nothing is sent or answered until the player goes
+on. `Page` and `Submit` are never run from the menu's own thread to make up for it: they may touch the stopped world.
+Until 0.2.0-dev.33.40 a window opened there (pause menu > **Mods** > **Server**) showed its title and nothing else. Now:
+
+- The window says that the game is paused and which key opens it from the running game (the player's own Kiln menu key).
+  Left open, it fills by itself at the first steps after the pause.
+- However often it was opened during the pause, one `Open` goes out, and none for a window that was closed again.
+- A button pressed during the pause is sent once when the game goes on, also when the player has closed the window
+  meanwhile: its `Close` goes after the `Reply` (10 s at most), because a closed window's waiting submits are dropped. The same holds
+  for any button whose window is closed before the button's message went out.
+- A page or a button's answer that takes longer than 2 s says that the server has not answered yet, on every server
+  (before, a window whose page did not come stayed empty). The window still asks again as above.
+
+"Paused" is the game that hosts its world not having stepped for a second, with no Kiln or mod code holding the step. It
+only picks the words. A mod has nothing to do for any of this.
+
 ## Not seen in a real game yet
+
+The words of a paused or unanswered window (0.2.0-dev.33.40) have been checked in tests only.
 
 The window drawn in the Kiln menu, the masked field and Open in browser under Proton and Windows have been checked on test
 doubles and a lab server's scripted peer only.

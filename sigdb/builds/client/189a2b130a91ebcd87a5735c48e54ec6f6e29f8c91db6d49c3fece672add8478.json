@@ -99,15 +99,16 @@
     }
   },
   "declared": {
-    "symbols": 3373,
-    "constants": 3255,
-    "features": 645
+    "symbols": 3379,
+    "constants": 3256,
+    "features": 646
   },
   "features": {
     "abilities.attributes": true,
     "abilities.ecs_pin": true,
     "abilities.instances": true,
     "abilities.natives": true,
+    "abilities.program_map_layout": true,
     "abilities.programs": true,
     "abilities.sequences": true,
     "abilities.special_full": true,
@@ -768,6 +769,8 @@
     "abilities/GetProgram": "0x126b9a0",
     "abilities/InstanceLookup": "0x126bd10",
     "abilities/ParallelAffinity": "0x9b54aa",
+    "abilities/ProgramMapCreate": "0x1272320",
+    "abilities/ProgramMapDestroy": "0x1267dc0",
     "abilities/RegisterNative": "0x126f5a0",
     "abilities/RunImpact": "0x1274940",
     "abilities/SpawnFromImpact": "0x3f09f0",
@@ -2928,6 +2931,7 @@
     "abilities/programs.count": "0xbc",
     "abilities/programs.keys": "0x90",
     "abilities/programs.values": "0xa8",
+    "abilities/progreg.map": "0x68",
     "abilities/sa.max_slot": "0x34",
     "abilities/sa.old_slot": "0x38",
     "abilities/system.registry": "0x8",
@@ -6220,11 +6224,17 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@abilities/CreateInstance.fields": "static",
+        "@abilities/ProgramMapCreate.arrays": "static",
+        "@abilities/ProgramMapCreate.entry": "static",
+        "@abilities/ProgramMapDestroy.body": "static",
+        "@abilities/ProgramRegistryLoad.create": "static",
         "@abilities/RunImpact.fields": "static",
         "abilities/CreateInstance": "static",
         "abilities/GetProgram": "static",
         "abilities/InstanceLookup": "static",
         "abilities/ParallelAffinity": "static",
+        "abilities/ProgramMapCreate": "static",
+        "abilities/ProgramMapDestroy": "static",
         "abilities/RegisterNative": "static",
         "abilities/RunImpact": "static",
         "abilities/TriggerSequence": "static"
@@ -6246,6 +6256,7 @@
         "abilities/programs.count": "static",
         "abilities/programs.keys": "static",
         "abilities/programs.values": "static",
+        "abilities/progreg.map": "static",
         "abilities/system.registry": "static"
       },
       "features": {
@@ -6253,6 +6264,7 @@
         "abilities.ecs_pin": "static",
         "abilities.instances": "static",
         "abilities.natives": "static",
+        "abilities.program_map_layout": "static",
         "abilities.programs": "static",
         "abilities.sequences": "static"
       }

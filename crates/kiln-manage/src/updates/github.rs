@@ -8,6 +8,9 @@
 //!   `kiln-release.json` (at most 256 KiB), with at most one redirect to GitHub's two asset hosts. No other asset is
 //!   ever requested: a check never downloads a mod.
 //!
+//! A repository that got another name or owner is answered with a redirect to its number (`/repositories/<number>/…`),
+//! which is followed once, on this host only; the release's asset is then asked for by that number.
+//!
 //! No credential is sent, and none can be: every host of this provider's policy is a plain host, so the HTTP layer
 //! refuses a credential header before anything leaves ([`crate::net::Client::send`]). The User-Agent names Kiln and
 //! its version only.
@@ -86,6 +89,15 @@ pub struct GithubProvider<'a> {
     /// Lists being read right now, by repository: a second check that wants the same list waits for the first one's
     /// answer instead of asking again.
     in_flight: Mutex<HashMap<String, Arc<Slot>>>,
+    /// Repositories that have moved (lower case): GitHub's own address of them, `repositories/<number>`.
+    moved: Mutex<HashMap<String, String>>,
+}
+
+/// Where a repository has moved to, from GitHub's redirect: `repositories/<number>` on the same host, with the very `rest` of
+/// the address that was asked for. Nothing else is one.
+fn moved_to(r: &Response, rest: &str) -> Option<String> {
+    let number = r.header("location").filter(|_| r.is_redirect())?.strip_prefix("https://api.github.com/repositories/")?.strip_suffix(rest)?;
+    (!number.is_empty() && number.len() <= 20 && number.bytes().all(|b| b.is_ascii_digit())).then(|| format!("repositories/{number}"))
 }
 
 /// A header value that may be sent back as it came: short, visible ASCII.
@@ -129,11 +141,16 @@ struct Run<'r> {
 impl<'a> GithubProvider<'a> {
     /// `transport`: the real one in the launcher and the CLI, the fake in tests. `user_agent`: [`user_agent`].
     pub fn new(dirs: &'a DataDirs, transport: &'a dyn Transport, user_agent: &str) -> GithubProvider<'a> {
-        GithubProvider { dirs, client: Client::new(policy(), transport, user_agent), in_flight: Mutex::default() }
+        GithubProvider { dirs, client: Client::new(policy(), transport, user_agent), in_flight: Mutex::default(), moved: Mutex::default() }
     }
 
     fn get(&self, url: String) -> Request {
         Request::get(url).header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", API_VERSION)
+    }
+
+    /// A repository's address on [`API_HOST`]: by its name, or by its number once an answer said that it has moved.
+    fn address(&self, repository: &str) -> String {
+        self.moved.lock().unwrap().get(&repository.to_ascii_lowercase()).cloned().unwrap_or_else(|| format!("repos/{repository}"))
     }
 
     /// Reads a repository's release list: up to [`MAX_PAGES`] pages, serially. `conditional`: the validators of the
@@ -150,21 +167,29 @@ impl<'a> GithubProvider<'a> {
             if run.cache.limit_left(API_HOST, now) > 0 {
                 return Ok(Listing::Failed { reason: UnknownReason::RateLimited, until: run.cache.limits.get(API_HOST).map(|l| l.until) });
             }
-            let mut req = self.get(format!("https://{API_HOST}/repos/{repository}/releases?per_page={PER_PAGE}&page={page}")).max_response(MAX_PAGE_BYTES);
-            if page == 1
-                && let Some((e, m)) = &conditional
-            {
-                if let Some(e) = e {
-                    req = req.header("If-None-Match", e);
+            let rest = format!("/releases?per_page={PER_PAGE}&page={page}");
+            let ask = || {
+                let mut req = self.get(format!("https://{API_HOST}/{}{rest}", self.address(repository)));
+                if page == 1
+                    && let Some((e, m)) = &conditional
+                {
+                    if let Some(e) = e {
+                        req = req.header("If-None-Match", e);
+                    }
+                    if let Some(m) = m {
+                        req = req.header("If-Modified-Since", m);
+                    }
                 }
-                if let Some(m) = m {
-                    req = req.header("If-Modified-Since", m);
-                }
+                self.client.send(req.max_response(MAX_PAGE_BYTES).return_redirect())
+            };
+            let mut r = ask();
+            if let Some(to) = r.as_ref().ok().and_then(|r| moved_to(r, &rest)) {
+                self.moved.lock().unwrap().insert(repository.to_ascii_lowercase(), to);
+                r = ask();
             }
-            let r = match self.client.send(req) {
-                Ok(r) => r,
-                // no answer, an answer over its bound, a redirect: nothing usable either way
-                Err(_) => return Ok(Listing::Failed { reason: UnknownReason::Network, until: None }),
+            // no answer, an answer over its bound, a redirect elsewhere or a second one: nothing usable either way
+            let Some(r) = r.ok().filter(|r| !r.is_redirect()) else {
+                return Ok(Listing::Failed { reason: UnknownReason::Network, until: None });
             };
             if let Some(until) = limit_of(&r, now) {
                 run.cache.limit(API_HOST, now, until);
@@ -267,7 +292,7 @@ impl<'a> GithubProvider<'a> {
             return Fetched::Refused;
         }
         let now = run.opts.now;
-        let req = Request::get(format!("https://{API_HOST}/repos/{repository}/releases/assets/{asset_id}"))
+        let req = Request::get(format!("https://{API_HOST}/{}/releases/assets/{asset_id}", self.address(repository)))
             .header("Accept", "application/octet-stream")
             .header("X-GitHub-Api-Version", API_VERSION)
             .max_response(crate::release_binding::MAX_BYTES as u64)

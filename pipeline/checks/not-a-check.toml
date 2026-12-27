@@ -57,6 +57,7 @@ schema = 1
 "native/services/*/tests/wine.sh" = "needs Wine and the built test programs"
 "native/services/net/tests/steam_lease_run.sh" = "needs Wine and the built test programs"
 "native/services/items/tests/windows_runtime_test.sh" = "needs Windows itself, with its SDK"
+"native/plugins/compat/tests/test-checked-path-win.sh" = "needs Windows itself: Wine does not enforce NTFS folder ACLs"
 
 # Another program or another repository.
 "native/services/screen/tests/test_gpu.py" = "needs a graphics chip"

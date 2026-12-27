@@ -159,7 +159,7 @@
       "col": 63,
       "file": "blocks/items.json",
       "line": 37,
-      "message": "icons/x.png: no such file (<case>/icons/x.png)",
+      "message": "icons/x.png: no such file (<case>/icons/x.png): paths start at the mod's folder; put the file there or correct the name",
       "severity": "error"
     },
     {
