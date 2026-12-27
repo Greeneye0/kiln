@@ -3498,23 +3498,14 @@ void buffs_sync() {
     sync_buff_capture_locked();
 }
 
-bool buff_will_save_locked(uint32_t id) {
-    if (!id) return false;
+std::unordered_set<uint32_t> saved_buff_clones_locked() {
     std::lock_guard lock(g_mu);
-    for (const Def& d : g_defs) {
-        if (d.section == KILN_GD_BUFFS && fnv1a(d.guid, 16) == id) return buff_clone_will_save_locked(d);
-    }
-    const GRegistry& B = greg(KILN_GD_BUFFS);
-    const GEntry* e = B.get(id);
-    const TField* fs = B.type ? B.type->field("isSaved") : nullptr;
-    if (!e || !e->addr || !fs) return false;
-    uint8_t cur = 0;
-    return rdv(e->addr + fs->offset, cur) && buff_capture::game_buff_will_save(cur != 0);
-}
-
-uint64_t buff_capture_generation() {
-    std::lock_guard lock(g_mu);
-    return BM.capture_generation;
+    // The slot policy can hear of a store flush before the next periodic sync. Share capture's one pass.
+    sync_buff_capture_locked();
+    std::unordered_set<uint32_t> ids;
+    ids.reserve(BM.capture_slots.size());
+    for (uint32_t slot : BM.capture_slots) ids.insert(BM.ids[slot]);
+    return ids;
 }
 
 void buff_guid_note(const uint8_t g[16]) {

@@ -51,6 +51,7 @@ inline long long _InterlockedExchange64(volatile long long* p, long long v) {
     return old;
 }
 #include "../gamedata_clones.cpp"
+#include "../gamedata_buff_slots.cpp"
 
 namespace fake {
 using namespace kc::gd;
@@ -437,6 +438,11 @@ gjson find_listing(const char* name) {
     return gjson();
 }
 
+bool policy_saves(uint32_t id) {
+    const auto snap = bs::build_policy_snapshot(make_bs_layout(), {});
+    return snap->valid && snap->by_id.at(id).is_saved;
+}
+
 void test_end_to_end_clones_and_store() {
     make_game();
     const auto bs_lay = make_bs_layout();
@@ -450,7 +456,7 @@ void test_end_to_end_clones_and_store() {
                         std::string(R"({"guid":")") + g_inh + R"(","name":"InhSaved","base":"0x11000002","fields":{}})",
                         false, "pack.json", &rep) == KILN_OK,
           "define inherited-only clone of saved base");
-    check(!buff_will_save_locked(id_inh), "inherited-only clone: buff_will_save_locked is false");
+    check(!policy_saves(id_inh), "inherited-only clone: policy_saves is false");
     check(bc::global_swap().header() == 0, "0 explicitly-saved clones -> capture header stays 0 (original table kept)");
     check(BM.capture_cache.empty(), "0 explicitly-saved clones -> zero capture headers allocated");
     check(find_listing("InhSaved").value("willSave", true) == false, "definitions JSON willSave=false for inherited clone");
@@ -468,7 +474,7 @@ void test_end_to_end_clones_and_store() {
                         std::string(R"({"guid":")") + g_buf + R"(","name":"ExpBuff","base":"0x11000002","fields":{"isSaved":true}})",
                         false, "pack.json", &rep) == KILN_OK,
           "define explicit Buff clone on already-saved base");
-    check(buff_will_save_locked(id_deb) && buff_will_save_locked(id_buf), "both explicit clones report willSave=true");
+    check(policy_saves(id_deb) && policy_saves(id_buf), "both explicit clones report willSave=true");
     check(find_listing("ExpDebuff").value("willSave", false) == true, "definitions JSON willSave=true for ExpDebuff");
 
     uintptr_t hdr = bc::global_swap().header();
@@ -495,8 +501,8 @@ void test_end_to_end_clones_and_store() {
     uint8_t child_inh_byte = 0;
     rdv(e_child_inh->addr + fake::kSavedOff, child_inh_byte);
     check(child_inh_byte == 1, "real apply_fields wrote inherited isSaved=1 byte onto ChildInh via g_defs_owner");
-    check(!buff_will_save_locked(id_child_inh), "FROM-1PO #2 (real apply_fields): ChildInh does NOT save");
-    check(buff_will_save_locked(id_child_exp), "FROM-1PO #3 (real apply_fields): ChildExp DOES save");
+    check(!policy_saves(id_child_inh), "FROM-1PO #2 (real apply_fields): ChildInh does NOT save");
+    check(policy_saves(id_child_exp), "FROM-1PO #3 (real apply_fields): ChildExp DOES save");
     hdr = bc::global_swap().header();
     check(!bs::capture_type_is_saved(hdr, id_child_inh, bs_lay, mem), "CaptureOne skips ChildInh");
     check(bs::capture_type_is_saved(hdr, id_child_exp, bs_lay, mem), "CaptureOne saves ChildExp");
@@ -508,7 +514,7 @@ void test_end_to_end_clones_and_store() {
                         std::string(R"({"guid":")") + g_reg + R"(","name":"RegClone","base":"0x11000002","fields":{}})",
                         false, "registry", &rep) == KILN_OK,
           "define registry clone with empty fields");
-    check(!buff_will_save_locked(id_reg), "RegClone without registry layer does not save");
+    check(!policy_saves(id_reg), "RegClone without registry layer does not save");
     const GEntry* e_reg = greg(KILN_GD_BUFFS).get(id_reg);
     const uint8_t one = 1;
     const auto defs_before = store_buff_revision(false), values_before = store_value_revision();
@@ -518,7 +524,7 @@ void test_end_to_end_clones_and_store() {
     buffs_sync();
     check(store_buff_revision(false) == defs_before + 1 && store_value_revision() == values_before,
           "adding an equal-valued layer changes buff policy only");
-    check(buff_will_save_locked(id_reg), "FROM-1PO #1 (real store): RegClone with registry layer saves");
+    check(policy_saves(id_reg), "FROM-1PO #1 (real store): RegClone with registry layer saves");
     check(find_listing("RegClone").value("willSave", false) == true, "clones_json cache refreshed when live layer flipped willSave=true");
     hdr = bc::global_swap().header();
     check(bs::capture_type_is_saved(hdr, id_reg, bs_lay, mem), "CaptureOne saves RegClone");
@@ -529,7 +535,7 @@ void test_end_to_end_clones_and_store() {
     buffs_sync();
     check(store_buff_revision(false) == defs_before + 2 && store_value_revision() == values_before,
           "removing an equal-valued layer changes buff policy only");
-    check(!buff_will_save_locked(id_reg), "FROM-1PO #4 (real store): withdrawing registry layer returns RegClone to unsaved");
+    check(!policy_saves(id_reg), "FROM-1PO #4 (real store): withdrawing registry layer returns RegClone to unsaved");
     check(find_listing("RegClone").value("willSave", true) == false, "clones_json cache refreshed when live layer withdrawn");
     hdr = bc::global_swap().header();
     check(!bs::capture_type_is_saved(hdr, id_reg, bs_lay, mem), "CaptureOne stops saving RegClone after withdrawal");
@@ -544,8 +550,8 @@ void test_end_to_end_clones_and_store() {
     store_flush(&rep);
     buffs_sync();
     check(BM.capture_cache.size() == headers_before_game_edit, "game buff edits allocate ZERO new capture headers");
-    check(buff_will_save_locked(kGameUnsavedId), "game buff edited false->true reports willSave=true");
-    check(!buff_will_save_locked(kGameSavedId), "game buff edited true->false reports willSave=false");
+    check(policy_saves(kGameUnsavedId), "game buff edited false->true reports willSave=true");
+    check(!policy_saves(kGameSavedId), "game buff edited true->false reports willSave=false");
     check(bs::capture_type_is_saved(bc::global_swap().header(), kGameUnsavedId, bs_lay, mem), "CaptureOne saves game buff edited to true");
     check(!bs::capture_type_is_saved(bc::global_swap().header(), kGameSavedId, bs_lay, mem), "CaptureOne skips game buff edited to false");
 
@@ -565,13 +571,13 @@ void test_end_to_end_clones_and_store() {
               ph_rec[fake::kSameGemOff] == 0 && ph_rec[fake::kHideDurOff] == 1 && ph_rec[fake::kDespawnOff] == 1 &&
               ph_color == 0,
           "placeholder buff dress() clears isSaved/showAsTag/sameGem/color and sets hideInUi/hideDurationInUi/despawnOnDeath");
-    check(!buff_will_save_locked(id_ph), "placeholder buff never saves");
+    check(!policy_saves(id_ph), "placeholder buff never saves");
     check(!bs::capture_type_is_saved(bc::global_swap().header(), id_ph, bs_lay, mem), "CaptureOne skips placeholder buff");
 
     // 7. Orphaned pack clone (clones_packs_end) drops out of capture table.
     clones_packs_begin();
     clones_packs_end();  // none of owner 10 ("pack mod_a") were seen -> ExpDebuff/ExpBuff/ChildExp become orphaned
-    check(!buff_will_save_locked(id_deb) && !buff_will_save_locked(id_buf) && !buff_will_save_locked(id_child_exp),
+    check(!policy_saves(id_deb) && !policy_saves(id_buf) && !policy_saves(id_child_exp),
           "orphaned pack clones stop saving after clones_packs_end");
     check(bc::global_swap().header() == 0, "when all saveable clones become orphaned, capture header reverts to 0");
 
@@ -629,6 +635,20 @@ void test_sync_work() {
     enable();
     for (unsigned i = 0; i < 100; ++i) buffs_sync();
     check(fake::slot_visits == 0, "same layer and 100 idle syncs leave active capture alone");
+
+    fake::slot_visits = fake::guid_hashes = 0;
+    const auto snap = bs::build_policy_snapshot(make_bs_layout(), {});
+    std::printf("one policy rebuild: %zu GUID hashes, %zu slot visits\n", fake::guid_hashes, fake::slot_visits);
+    check(fake::guid_hashes <= 1000 && fake::slot_visits <= 1000, "policy visits each definition at most once");
+    check(snap->valid && snap->by_id.size() == 1000 + kGameBuffs && snap->by_id.at(entry.id).is_saved &&
+          snap->by_id.at(kGameSavedId).is_saved && !snap->by_id.at(kGameUnsavedId).is_saved &&
+          !snap->by_id.at(BM.ids[kGameBuffs]).is_saved, "policy distinguishes stock, explicit and inherited records");
+    fake::slot_visits = fake::guid_hashes = 0;
+    store_drop(30, entry.addr + fake::kSavedOff);
+    store_flush(&rep);
+    check(!bs::build_policy_snapshot(make_bs_layout(), {})->by_id.at(entry.id).is_saved,
+          "policy sees equal-valued layer withdrawal before the next periodic sync");
+    check(fake::guid_hashes <= 1000 && fake::slot_visits <= 1000, "cold policy rebuild walks definitions once");
 }
 
 }  // namespace
