@@ -16,8 +16,8 @@ export CARGO_HOME=$PIPE_CACHE/cargo/home CARGO_TERM_COLOR=never
 # place of those that the first is testing. So each takes the first folder that nobody has: the usual one is warm, the next only when
 # two run at once. A workspace of its own has folders of its own, since each would compile the other's crates again.
 if [[ -z ${KILN_CARGO_HELD:-} ]]; then
-  of=
-  [[ "$*" =~ --manifest-path[\ =]([^\ ]+)/Cargo\.toml ]] && of=-${BASH_REMATCH[1]//\//-}
+  at= of=
+  [[ "$*" =~ --manifest-path[\ =]([^\ ]+)/Cargo\.toml ]] && at=${BASH_REMATCH[1]} of=-${BASH_REMATCH[1]//\//-}
   mkdir -p "$CARGO_HOME"
   for n in "" -2 -3 -4 -5 -6 -7 -8; do
     export CARGO_TARGET_DIR=$PIPE_CACHE/cargo/target$of$n
@@ -25,6 +25,15 @@ if [[ -z ${KILN_CARGO_HELD:-} ]]; then
     if [[ $n == -8 ]]; then flock "$held"; else flock -n "$held" || { exec {held}>&-; continue; }; fi
     break
   done
+  # Every step has its tree at the same path, and cargo knows a crate of the tree by its path and by the times of its files. Those are
+  # from when the run began: where another run has built here since, cargo takes that one's crates for this tree's. So what is there of
+  # the crates that the lock file has without a source goes first. The packages stay: .fingerprint/NAME-HASH up to cargo 1.99, build/NAME since 1.100.
+  shopt -s nullglob
+  for name in $(cat Cargo.lock ${at:+"$at/Cargo.lock"} 2>/dev/null | awk -v RS= '$1 == "[[package]]" && !/\nsource = / { gsub(/"/, "", $4); print $4 }' | sort -u); do
+    old=("$CARGO_TARGET_DIR"/{,*/}*/{.fingerprint/"$name"-????????????????,build/"$name"})
+    ((! ${#old[@]})) || rm -rf "${old[@]}"
+  done
+  shopt -u nullglob
   export KILN_CARGO_HELD=1
 fi
 mkdir -p "$CARGO_TARGET_DIR"

@@ -3,6 +3,7 @@
 import os
 import subprocess
 import tempfile
+import time
 import tomllib
 import unittest
 
@@ -10,9 +11,9 @@ RUN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KILN = os.path.dirname(os.path.dirname(RUN))
 
 
-def run(script, *args, **env):
+def run(script, *args, at=None, **env):
     clean = {k: v for k, v in os.environ.items() if not k.startswith(("CARGO_", "RUSTC_", "KILN_CARGO"))}
-    return subprocess.run([os.path.join(RUN, script), *args], env={**clean, **env}, text=True, capture_output=True, check=True).stdout
+    return subprocess.run([os.path.join(RUN, script), *args], cwd=at, env={**clean, **env}, text=True, capture_output=True, check=True).stdout
 
 
 class CargoEnv(unittest.TestCase):
@@ -44,6 +45,57 @@ class CargoEnv(unittest.TestCase):
                 first.wait()
                 first.stdout.close()
             self.assertEqual("target", folder())
+
+    def test_a_step_gets_no_crate_of_another_runs_tree(self):
+        """Two runs of two commits: both trees were written before either was built, and each step has its own at the same path."""
+        files = {"Cargo.toml": '[workspace]\nresolver = "2"\nmembers = ["one", "two"]\n',
+                 "Cargo.lock": 'version = 4\n\n[[package]]\nname = "one-lib"\nversion = "0.1.0"\n\n'
+                               '[[package]]\nname = "two"\nversion = "0.1.0"\ndependencies = [\n "one-lib",\n]\n',
+                 "one/Cargo.toml": '[package]\nname = "one-lib"\nversion = "0.1.0"\nedition = "2021"\n',
+                 "one/build.rs": 'fn main() { println!("cargo::rerun-if-changed=build.rs"); println!("cargo::rustc-env=BUILT=TREE"); }\n',
+                 "one/src/lib.rs": 'pub fn said() -> String { format!("lib=TREE build={}", env!("BUILT")) }\n',
+                 "two/Cargo.toml": '[package]\nname = "two"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\none-lib = { path = "../one" }\n',
+                 "two/src/lib.rs": '#[test] fn t() { println!("SAID test=TREE {}", one_lib::said()); }\n'}
+        with tempfile.TemporaryDirectory() as d:
+            then = time.time() - 60
+            for tree in "AB":
+                for name, text in files.items():
+                    path = os.path.join(d, tree, name)
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    with open(path, "w", encoding="ascii") as f:
+                        f.write(text.replace("TREE", tree))
+                    os.utime(path, (then, then))
+            for tree in "ABA":
+                os.rename(f"{d}/{tree}", f"{d}/src")
+                said = run("cargo.sh", "cargo", "test", "--locked", "--offline", "--workspace", "--", "--nocapture", at=f"{d}/src", PIPE_CACHE=f"{d}/cache")
+                os.rename(f"{d}/src", f"{d}/{tree}")
+                self.assertIn(f"SAID test={tree} lib={tree} build={tree}\n", said)
+
+    def test_only_the_trees_own_crates_are_forgotten(self):
+        lock = '[[package]]\nname = "{}"\nversion = "1.0.0"\n'
+        theirs = lock.format("serde") + 'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+        hashed = "0123456789abcdef"
+        for args, folder, ours, stays in (((), "target", ["kiln-a", "kiln-b"], ["serde", "kiln-c"]),
+                                          (("--manifest-path=gpl/c/Cargo.toml",), "target-gpl-c", ["kiln-a", "kiln-b", "kiln-c"], ["serde"])):
+            with tempfile.TemporaryDirectory() as d:
+                os.makedirs(f"{d}/src/gpl/c")
+                for path, text in (("Cargo.lock", "\n".join(["version = 4\n", lock.format("kiln-a"), theirs, lock.format("kiln-b")])),
+                                   ("gpl/c/Cargo.lock", "\n".join(["version = 4\n", theirs, lock.format("kiln-c")]))):
+                    with open(f"{d}/src/{path}", "w", encoding="ascii") as f:
+                        f.write(text)
+                paths = {n: [f"{at}/{x}" for at in ("debug", "release", "x86_64-pc-windows-gnu/debug") for x in (f".fingerprint/{n}-{hashed}", f"build/{n}/{hashed}")]
+                         for n in ours + stays}
+                for p in sum(paths.values(), []):
+                    os.makedirs(f"{d}/cache/cargo/{folder}/{p}")
+                run("cargo.sh", "true", *args, at=f"{d}/src", PIPE_CACHE=f"{d}/cache")
+                left = {n for n, ps in paths.items() for p in ps if os.path.exists(f"{d}/cache/cargo/{folder}/{p}")}
+                self.assertEqual(set(stays), left, folder)
+                self.assertTrue(all(os.path.exists(f"{d}/cache/cargo/{folder}/{p}") for n in stays for p in paths[n]))
+                # a script that has a folder calls it again for each of its commands: what the first of them built stays
+                again = f"{d}/cache/cargo/{folder}/debug/build/kiln-a/{hashed}"
+                os.makedirs(again)
+                run("cargo.sh", "true", *args, at=f"{d}/src", PIPE_CACHE=f"{d}/cache", KILN_CARGO_HELD="1", CARGO_TARGET_DIR=f"{d}/cache/cargo/{folder}")
+                self.assertTrue(os.path.exists(again))
 
     def test_parallel_rustc_in_a_check_allows_no_unstable_source_features(self):
         with tempfile.TemporaryDirectory() as d:
