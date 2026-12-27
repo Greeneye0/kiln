@@ -123,6 +123,14 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/drops_test.cpp" -o "$out/drops-test"
 "$out/drops-test"
+# Exercise the actual watch, scan, claim, listener changes and cancellation in Pre.
+sed -n '/^void watch_corpse(/,/^void resolve_attributes_if_due(/{ /^void resolve_attributes_if_due(/!p; }
+        /^KilnResult t_drop_claim(.* {$/,/^}/p' "$here/../combat.cpp" > "$out/drop_watch_under_test.h"
+sed -n '/^    \/\/ DROPS:/,/^    \/\/ Deliver\./p' "$here/../combat.cpp" > "$out/drop_pre_under_test.h"
+sed -n '/^    \/\/ A handler that wants drops/,/^    \/\/ Falls: the decision/p' "$here/../combat.cpp" > "$out/drop_decide_under_test.h"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -I"$here/../../../core/abi" -I"$out" \
+    "$here/drop_watch_test.cpp" -o "$out/drop-watch-test"
+"$out/drop-watch-test"
 # the reflected layouts (since 0.2.0-dev.32.16): the transform view, damage requests' transforms, HitEventFlags bits by name
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
     -I"$here/../../../core/abi" "$here/reflected_test.cpp" -o "$out/reflected-test"

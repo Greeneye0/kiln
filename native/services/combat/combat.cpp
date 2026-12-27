@@ -2071,9 +2071,9 @@ void on_pre_impl(const KilnTickInfo* tick) {
     const bool want_drops = (interest & KILN_COMBAT_MASK(KILN_COMBAT_DROPS)) != 0;
     {
         std::lock_guard lock(g_mu);
-        if (!want_drops) {
-            g_corpses.clear();
-        } else if (!g_corpses.empty()) {
+        // Interest controls new watches and delivery. Existing watches keep their baseline, sightings and
+        // consumed reports across listener gaps, including a hot reload, until the normal 30 s expiry.
+        if (!g_corpses.empty()) {
             bool baseline = false;
             for (auto& [e, c] : g_corpses) baseline |= c.baseline;
             scan_now = baseline || tick->step % 12 == 0;
@@ -2081,10 +2081,10 @@ void on_pre_impl(const KilnTickInfo* tick) {
             drain_now = tick->step % 12 == 0;
         }
     }
-    if (!want_drops) {
-        if (g_loot_tracker.is_synced()) g_loot_tracker.clear();
-    } else if (scan_now) {
+    if (scan_now) {
         scan_corpses(w, interest, events);
+    } else if (drain_now && !want_drops) {
+        if (g_loot_tracker.is_synced()) g_loot_tracker.clear();
     } else if (drain_now && g_loot_tracker.is_synced()) {
         LootPorts ports{w};
         g_loot_tracker.drain_idle(ports);
