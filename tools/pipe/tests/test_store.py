@@ -154,6 +154,22 @@ class TheStore(MadeUp):
         formats.write_atomic(f"{self.store}/cap", b"0")
         self.assertTrue(self.s.trim() >= 0 and self.s.get(new))
 
+    def test_trim_on_a_drive_that_gets_full(self):
+        """What the last hours of a long night did not use goes too, as far as the cap; what was used just now stays."""
+        now, blobs = time.time(), [self.s.put_bytes(bytes([i]) * 1000) for i in range(4)]
+        formats.write_atomic(f"{self.store}/cap", b"0.0000015")  # 1,500 bytes
+        for sha, hours in zip(blobs, (20, 5, 3, 1)):
+            os.utime(self.blob(sha), (now - hours * 3600, 1000))
+        with mock.patch("store.free_bytes", return_value=61e9):
+            self.assertEqual(0, self.s.trim(), "there is room: a day")
+        with mock.patch("store.free_bytes", return_value=59e9):
+            self.assertEqual(3000, self.s.trim())
+        self.assertEqual([None] * 3, [self.s.get(x) for x in blobs[:3]])
+        self.assertTrue(self.s.get(blobs[3]))
+        formats.write_atomic(f"{self.store}/cap", b"0")
+        with mock.patch("store.free_bytes", return_value=0):
+            self.assertEqual(0, self.s.trim(), "used in the last two hours")
+
     def cache(self, name, image, days, mb):
         path = self.s.cache(name, image)
         os.makedirs(f"{path}/closed")

@@ -1,4 +1,5 @@
-# The build image and the seal (pipeline/image/README.md). `docker` here means: Docker, and the image on this machine. A step has an empty
+# The build image and the seal (pipeline/image/README.md). `docker` here means: Docker, and the image on this machine: the engine brings it
+# to a check that names pipeline/image/** (tools/pipe/execute.py, _runner). A step has an empty
 # home folder, so each of these reads the whole image once (about 10 s) and does not rely on what the machine has noted about it.
 schema = 1
 

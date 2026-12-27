@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: MIT
 # The priority kit's script tests (KILN_OUT=<build output> tools/priority-kit/tests/run.sh):
 #   1. test_kit.py: analyze.py's numbers, collect.py, kit.sh and cpu-load.sh, on made-up data;
-#   2. the PowerShell scripts with PowerShell's own parser (pwsh when it is installed, else the PowerShell SDK through
-#      tests/psparse, which needs dotnet and restores the SDK from NuGet once);
+#   2. the PowerShell scripts with PowerShell's own parser: the PowerShell SDK through tests/psparse, which needs dotnet
+#      and restores the SDK from NuGet once, or pwsh where there is no dotnet. In this order: the pipeline's step names
+#      dotnet, and a pwsh that a machine happens to have must not decide what is tested;
 #   3. the same scripts run once: cpu-load.ps1 for a 3-second schedule, then kit.ps1 install / world / raise / status /
 #      uninstall and collect.ps1 against a fake game folder. Under the SDK on Linux that is PowerShell 7 with no
 #      registry and no CIM: what Windows alone has is not run here.
@@ -15,7 +16,13 @@ rm -rf "$out"
 mkdir -p "$out"
 python3 -I "$here/test_kit.py" 2>&1 | tail -3
 
-if command -v pwsh >/dev/null; then
+if command -v dotnet >/dev/null; then
+  dotnet build "$here/psparse/psparse.csproj" -c Release -o "$out/psparse" --artifacts-path "$out/psparse-obj" -v q -nologo >"$out/psparse-build.log" 2>&1 ||
+    { tail -20 "$out/psparse-build.log"; exit 1; }
+  ps_parse() { dotnet "$out/psparse/psparse.dll" parse "$@"; }
+  ps_run() { dotnet "$out/psparse/psparse.dll" run "$@"; }
+  echo "powershell: PowerShell SDK $(sed -n 's/.*"Microsoft.PowerShell.SDK\/\([0-9.]*\)".*/\1/p' "$out/psparse-obj/obj/psparse/project.assets.json" 2>/dev/null | head -1) through tests/psparse"
+elif command -v pwsh >/dev/null; then
   ps_parse() {
     pwsh -NoProfile -Command '$bad = 0; foreach ($f in $args) { $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); $e | ForEach-Object { "{0}:{1}: {2}" -f $f, $_.Extent.StartLineNumber, $_.Message; $bad++ }; "{0}: {1} parse errors" -f (Split-Path -Leaf $f), @($e).Count }; exit [int]($bad -gt 0)' "$@"
   }
@@ -26,12 +33,6 @@ if command -v pwsh >/dev/null; then
     pwsh -NoProfile -ExecutionPolicy Bypass -File "$script" "${a[@]}"
   }
   echo "powershell: pwsh $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')"
-elif command -v dotnet >/dev/null; then
-  dotnet build "$here/psparse/psparse.csproj" -c Release -o "$out/psparse" --artifacts-path "$out/psparse-obj" -v q -nologo >"$out/psparse-build.log" 2>&1 ||
-    { tail -20 "$out/psparse-build.log"; exit 1; }
-  ps_parse() { dotnet "$out/psparse/psparse.dll" parse "$@"; }
-  ps_run() { dotnet "$out/psparse/psparse.dll" run "$@"; }
-  echo "powershell: no pwsh; PowerShell SDK $(sed -n 's/.*"Microsoft.PowerShell.SDK\/\([0-9.]*\)".*/\1/p' "$out/psparse-obj/obj/psparse/project.assets.json" 2>/dev/null | head -1) through tests/psparse"
 else
   echo "powershell: neither pwsh nor dotnet here: the PowerShell scripts were not checked" >&2
   exit 1
