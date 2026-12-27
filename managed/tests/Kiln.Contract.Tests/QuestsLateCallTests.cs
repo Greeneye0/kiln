@@ -357,6 +357,62 @@ public sealed class QuestsLateCallTests : ContractTest
     // definition's encounter, missing it, spawned another. 33.23 kept that encounter going, so the creature was its. It goes to
     // the encounter that took the step over now, and that encounter checks its creatures once the spawn is done.
     [Fact]
+    public void A_new_world_has_neither_the_last_worlds_deaths_nor_its_counted_kills()
+    {
+        var id = new EntityId(92611);
+        QuestObjectives.SerialOverride = _ => 0;
+        try
+        {
+            Assert.True(QuestObjectives.FirstEnd(id, destroy: false));
+            QuestPlaces.NoteDeathForTests(id);
+            QuestPlaces.WorldStarted();
+            Assert.True(QuestObjectives.FirstEnd(id, destroy: false));
+            Assert.False(QuestPlaces.KnownDead(id));
+        }
+        finally
+        {
+            QuestObjectives.SerialOverride = null;
+            QuestPlaces.WorldStarted();
+        }
+    }
+
+    [Fact]
+    public void A_parked_encounter_never_removes_the_next_creature_in_the_slot()
+    {
+        var first = NewMod("park-reuse", 936);
+        var quest = Hunt("park-reuse-hunt");
+        DefineAs(first, quest);
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        var old = new EntityId(93601);
+        var removed = new List<EntityId>();
+        QuestPlaces.RemovedForTests = removed;
+        ulong serial = 7;
+        QuestObjectives.SerialOverride = _ => serial;
+        try
+        {
+            QuestPlaces.AddEncounterForTests(quest, quest.Steps[0], 0, QuestHolder.World, record, old);
+            first.Retire();
+            serial++;
+            var second = NewMod("park-reuse", 937);
+            var again = Hunt("park-reuse-hunt");
+            DefineAs(second, again);
+            QuestPlaces.AddEncounterForTests(again, again.Steps[0], 0, QuestHolder.World, record, new EntityId(93602));
+            second.Retire();
+            Assert.DoesNotContain(old, removed);
+        }
+        finally
+        {
+            QuestObjectives.SerialOverride = null;
+            QuestPlaces.RemovedForTests = null;
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+            QuestPlaces.SweepParked();
+        }
+    }
+
+    [Fact]
     public void A_creature_an_encounter_spawns_under_the_id_of_one_that_died_is_not_taken_as_dead()
     {
         // every creature death was kept by id (up to 4096): the encounter's next creature given a dead one's id counted as

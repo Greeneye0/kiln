@@ -34,7 +34,7 @@ internal static class QuestObjectives
         return true;
     }
 
-    private static ulong SerialOf(EntityId e)
+    internal static ulong SerialOf(EntityId e)
     {
         if (SerialOverride is { } fake) return fake(e);
         try
@@ -47,7 +47,19 @@ internal static class QuestObjectives
         }
     }
     private static readonly Dictionary<string, (WorldPosition At, long Until)> MarkerCache = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly List<(EntityId Entity, string Template, string? Tag, long Until)> RecentSpawns = new();
+    private static readonly List<(EntityRef Entity, string Template, string? Tag, long Until)> RecentSpawns = new();
+
+    internal static void WorldStarted()
+    {
+        Counted.Clear();
+        RecentSpawns.Clear();
+        MarkerCache.Clear();
+    }
+
+    internal static EntityRef Capture(EntityId id) => new(id, SerialOf(id));
+
+    internal static bool Replaced(EntityRef saved) =>
+        saved.HasSerial && SerialOf(saved.Id) is var current && current != 0 && current != saved.Serial;
 
     private static bool Has(QuestObjectiveKind k) => (_kinds & (1 << (int)k)) != 0;
 
@@ -182,11 +194,12 @@ internal static class QuestObjectives
     // ---------------------------------------------------------------------------------------------- the sources ----
     private static void OnSpawned(EntitySpawnedEvent e)
     {
-        if (e.TemplateName is null && e.Tag is null) return;
+        Counted.Remove(e.Entity.Value);
         // a dead entity may be gone by the time its death is reported: remember what Kiln spawned for a while
         var now = Environment.TickCount64;
-        RecentSpawns.RemoveAll(s => s.Until < now);
-        if (RecentSpawns.Count < 4096) RecentSpawns.Add((e.Entity, e.TemplateName ?? "", e.Tag, now + 600_000));
+        RecentSpawns.RemoveAll(s => s.Entity.Id == e.Entity || s.Until < now);
+        if (e.TemplateName is null && e.Tag is null) return;
+        if (RecentSpawns.Count < 4096) RecentSpawns.Add((Capture(e.Entity), e.TemplateName ?? "", e.Tag, now + 600_000));
     }
 
     private static void OnDeath(EntityDeathEvent e)
@@ -203,14 +216,14 @@ internal static class QuestObjectives
     private static void OnDestroyed(EntityDestroyedEvent e)
     {
         if (e.Reason != "destroy" || !FirstEnd(e.Entity, destroy: true)) return;
-        var known = RecentSpawns.FindLast(s => s.Entity == e.Entity);
+        var known = RecentSpawns.FindLast(s => s.Entity.Id == e.Entity && !Replaced(s.Entity));
         OnKill(null, e.TemplateName ?? (known.Template is { Length: > 0 } t ? t : null), known.Tag, e.Position, true);
     }
 
     private static (string? Template, string? Tag) Identify(EntityId victim)
     {
         string? template = null, tag = null;
-        var known = RecentSpawns.FindLast(s => s.Entity == victim);
+        var known = RecentSpawns.FindLast(s => s.Entity.Id == victim && !Replaced(s.Entity));
         if (known.Template is { Length: > 0 }) template = known.Template;
         tag = known.Tag;
         if (!Spawn.Available) return (template, tag);
