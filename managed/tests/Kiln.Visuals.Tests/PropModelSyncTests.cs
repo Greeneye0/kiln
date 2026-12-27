@@ -33,16 +33,31 @@ public sealed class PropModelSyncTests : IDisposable
         public readonly List<PropModelChangedEvent> Events = [];
         public readonly List<string> Lines = [];
         public int TemplateReads;
+        public int StateReads;
+        public ulong CurrentSerial;
+        public Action? DuringNative, Changed;
+        public bool Busy;
+        public ulong Serial(EntityId entity) => CurrentSerial;
+        public bool TrySend(object peer, ushort message, byte[] body)
+        {
+            if (Busy) return false;
+            Send(peer, message, body);
+            return true;
+        }
 
         public void Broadcast(ushort message, byte[] body) => Sent.Add((message, body));
         public void Send(object peer, ushort message, byte[] body) => ToOne.Add((message, body));
         public int NativeModels(IReadOnlyList<CreatureModelRow> rows, uint flags)
         {
             Native.Add(([.. rows], flags));
+            DuringNative?.Invoke();
             return VisualsNative.Ok;
         }
-        public int NativeState(uint entity, out CreatureModelDrawn state) =>
-            States.TryGetValue(entity, out state) ? VisualsNative.Ok : VisualsNative.ErrNotFound;
+        public int NativeState(uint entity, out CreatureModelDrawn state)
+        {
+            StateReads++;
+            return States.TryGetValue(entity, out state) ? VisualsNative.Ok : VisualsNative.ErrNotFound;
+        }
         public Guid? ModelOf(GameModelRef model) => null;
         public Guid? Template(EntityId entity)
         {
@@ -52,7 +67,11 @@ public sealed class PropModelSyncTests : IDisposable
         public bool InClientWorld(EntityId entity) => !Gone.Contains(entity.Value);
         public string? NativeWhy(uint entity) => null;
         public void Raise(CreatureModelChangedEvent ev) => throw new InvalidOperationException("a creature's event for a piece");
-        public void Raise(PropModelChangedEvent ev) => Events.Add(ev);
+        public void Raise(PropModelChangedEvent ev)
+        {
+            Events.Add(ev);
+            Changed?.Invoke();
+        }
         public void Log(LogLevel level, string text) => Lines.Add($"{level} {text}");
     }
 
@@ -105,16 +124,108 @@ public sealed class PropModelSyncTests : IDisposable
     {
         for (var e = 1u; e <= 2000; e++) Choose(e, Full);
         Sync.SendSnapshot(new object());
-        Assert.Equal(2, _game.ToOne.Count);  // 1771 rows fit one frame
+        Assert.Single(_game.ToOne);
+        for (int i = 0; i < 20; i++) Sync.ServerTick();
+        Assert.All(_game.ToOne, f => Assert.InRange(f.Body.Length, 1, 16384));
         var frames = _game.ToOne.ToArray();
 
         var client = new Game { IsServer = false, IsClient = true };
         Sync.Reset(client);
         foreach (var (message, body) in frames) Assert.True(Sync.OnFrame(true, message, body));
         Assert.Equal(2000, Sync.ClientRows.Count);
+        Assert.Empty(client.Native);
+        Sync.ClientTick();
+        Assert.Single(client.Native);
         Assert.Equal(2000, client.Native[^1].Rows.Length);
         Assert.Equal(Replace, client.Native[^1].Flags);
         Assert.False(Sync.OnFrame(false, frames[0].Message, frames[0].Body));  // a player can't tell the server
+    }
+
+    [Fact]
+    public void A_full_world_joins_in_steps_with_live_rows_and_no_second_reset()
+    {
+        for (var e = 1u; e <= PropModelSync.MaxRows; e++) Choose(e, Full);
+        _game.Busy = true;
+        Sync.SendSnapshot(new object());
+        Assert.Empty(_game.ToOne);
+        _game.Busy = false;
+        Sync.ServerTick();
+        Assert.Single(_game.ToOne);
+        Choose(8100, Half);
+        Choose(8101, Guid.Empty);
+        for (var i = 0; i < 24; i++)
+        {
+            var count = _game.ToOne.Count;
+            Sync.ServerTick();
+            Assert.InRange(_game.ToOne.Count - count, 0, 1);
+        }
+        Assert.Equal(CreatureModelWire.MsgSnapshot, _game.ToOne[0].Message);
+        Assert.All(_game.ToOne.Skip(1), f => Assert.Equal(CreatureModelWire.MsgSet, f.Message));
+        Assert.All(_game.ToOne.Concat(_game.Sent), f => Assert.InRange(f.Body.Length, 1, 16384));
+        var joined = _game.ToOne.SelectMany(Rows).ToDictionary(r => r.Entity);
+        Assert.Equal(PropModelSync.MaxRows - 1, joined.Count);
+        Assert.Equal(Half, joined[8100].Model);
+        Assert.False(joined.ContainsKey(8101));
+        Sync.SendSnapshot(new object());
+        var sent = _game.ToOne.Count;
+        Sync.ServerStopping();
+        Sync.ServerTick();
+        Assert.Equal(sent, _game.ToOne.Count);
+    }
+
+    [Fact]
+    public void Stopping_after_the_last_clear_drops_the_hosts_native_table()
+    {
+        _game.IsClient = true;
+        Choose(1, Full);
+        Sync.ClientTick();
+        Choose(1, Guid.Empty);
+        Sync.ServerStopping();
+        Assert.Equal(Replace | VisualsNative.CreatureModelsDrop, _game.Native[^1].Flags);
+        Assert.Empty(_game.Native[^1].Rows);
+        Assert.Equal(CreatureModelWire.MsgClear, _game.Sent[^1].Message);
+    }
+
+    [Fact]
+    public void A_choice_during_native_update_and_a_choice_from_the_changed_event_are_not_lost()
+    {
+        _game.IsClient = true;
+        Choose(1, Full);
+        _game.DuringNative = () => Choose(2, Half);
+        Sync.ClientTick();
+        _game.DuringNative = null;
+        _game.States[1] = new(CreatureModelState.Chosen, 0, 2, ShelfModel, Full);
+        _game.Changed = () => Choose(1, Half);
+        Sync.ClientTick();
+        Assert.Equal(2, _game.Native[^1].Rows.Length);
+        _game.Changed = null;
+        _game.States[1] = new(CreatureModelState.Chosen, 0, 3, ShelfModel, Half);
+        Sync.ClientTick();
+        Assert.Equal([GameModelRef.Model(Full), GameModelRef.Model(Half)], _game.Events.Select(e => e.Now));
+    }
+
+    [Fact]
+    public void A_refusal_before_the_first_body_does_not_poll_forever()
+    {
+        _game.IsClient = true;
+        Choose(1, Full);
+        _game.States[1] = new(CreatureModelState.Refused, 6, 0, ShelfModel, ShelfModel);
+        for (int i = 0; i < 10; i++) Sync.ClientTick();
+        Assert.Equal(1, _game.StateReads);
+        Assert.Empty(_game.Events);
+    }
+
+    [Fact]
+    public void The_server_does_not_report_the_last_pieces_model_for_a_reused_id()
+    {
+        var piece = new EntityId(1);
+        Assert.Null(Sync.Publish(piece, Shelf, Full, null, 11));
+        _game.CurrentSerial = 12;
+        _game.States[1] = new(CreatureModelState.Own, 0, 0, ShelfModel, ShelfModel);
+        Assert.False(Sync.TryGet(piece, out _));
+        _game.NowMs = 1000;
+        Sync.ServerTick();
+        Assert.Empty(Sync.Held);
     }
 
     [Fact]
