@@ -55,6 +55,7 @@ public sealed partial class HarnessVisuals
 
     private EntityId Put(EntityId player, VisualSlot slot, ItemId item, bool own)
     {
+        if (player.IsNone) throw new ArgumentException("nobody wears it: a fake player has an entity from the step after Join on", nameof(player));
         if (item.IsNone) throw new ArgumentException("no item: use TakeOff or CloseWing", nameof(item));
         TakeOff(player, slot);
         var at = _harness.Players.All.FirstOrDefault(p => p.Entity == player)?.Position;

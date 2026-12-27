@@ -52,6 +52,8 @@ public sealed class SeenGearFakeTests
         var seen = new List<SeenGearChangedEvent>();
         kiln.As(loaded, () => Events.On<SeenGearChangedEvent>(seen.Add));
         var player = kiln.Players.Join("Tester");
+        Assert.Throws<ArgumentException>(() => kiln.Visuals.Wear(player.Entity, VisualSlot.Head, new ItemId(70)));  // not in game yet
+        kiln.Step();
         kiln.Visuals.Wear(player.Entity, VisualSlot.Head, new ItemId(70));
         kiln.Step(8);
         Assert.Equal(70u, Assert.Single(seen).Now.Item.Value);

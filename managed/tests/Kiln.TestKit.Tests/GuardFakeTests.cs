@@ -30,6 +30,7 @@ public sealed class GuardFakeTests
             Events.On<EntityDamagedEvent>(seen.Hits.Add);
         });
         var ada = kiln.Players.Join("Ada", position: new WorldPosition(1, 2, 3));
+        kiln.Step();  // from here on the player has an entity
         var wolf = kiln.Entities.Create(new WorldPosition(4, 0, 0));
         kiln.Combat.SetHealth(ada.Entity, 150, 150);
         kiln.Combat.SetHealth(wolf, 100, 100);
@@ -115,6 +116,7 @@ public sealed class GuardFakeTests
         var hits = new List<EntityDamagedEvent>();  // only the damage: nobody asks for blocks
         kiln.As(bystander, () => Events.On<EntityDamagedEvent>(hits.Add));
         var ada = kiln.Players.Join("Ada");
+        kiln.Step();
         var wolf = kiln.Entities.Create(default);
         kiln.Combat.SetHealth(ada.Entity, 150, 150);
         kiln.Step(2);
