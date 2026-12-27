@@ -109,6 +109,7 @@ public static class CreatureVariants
 {
     internal sealed class Entry
     {
+        public readonly object Registration = new();
         public required CreatureVariant Variant;
         public required Creatures.OwnerKey Owner;
         public string Source = "";
@@ -129,13 +130,13 @@ public static class CreatureVariants
 
     private static readonly Dictionary<string, Entry> ById = new(StringComparer.OrdinalIgnoreCase);
     private static readonly List<Rule> Rules = [];
-    // entity -> the creature (id and serial) and its variant id: the game hands ids out again, so a variant is the id's only
-    // while the same creature has it; the gone ones are dropped as the map grows
-    private static readonly Dictionary<EntityId, (EntityRef Creature, string Id)> Applied = [];
-    // the DespawnOnUnload creatures of each mod, with their serials: the game hands ids out again, so the unload destroys
-    // only those still alive, and the ones that went are dropped as the list grows
-    private static readonly Dictionary<ModContext, List<EntityRef>> Despawn = [];
-    private const int DespawnPruneAt = 64;
+    // Absence can mean an unloaded area. Forget on destruction, replacement or a new world.
+    // Keep the marker of the registration, without keeping its mod alive across a reload.
+    private static readonly Dictionary<EntityId, (EntityRef Creature, string Id, object Registration)> Applied = [];
+    private static readonly Dictionary<ModContext, Dictionary<EntityId, EntityRef>> Despawn = [];
+    private static readonly Dictionary<EntityId, ModContext> SpawnedBy = [];
+    private static long _session;
+    private static EventSubscription? _destroyed;
     private static readonly HashSet<ModContext> Persisting = [];
     private static readonly Random Rng = new();
     private static EventSubscription? _natural;
@@ -154,7 +155,8 @@ public static class CreatureVariants
 
     /// <summary>The variant applied to an entity in this session, or null.</summary>
     public static CreatureVariant? Of(EntityId entity) =>
-        Applied.TryGetValue(entity, out var a) && Alive(a.Creature) && ById.TryGetValue(a.Id, out var e) ? e.Variant : null;
+        _session == Lifecycle.ServerSession && Applied.TryGetValue(entity, out var a) &&
+        ById.TryGetValue(a.Id, out var e) && e.Registration == a.Registration && Alive(a.Creature) ? e.Variant : null;
 
     /// <summary>Registers a variant for the calling mod (removed when it unloads, or when the result is disposed).
     /// Tick thread or OnLoad.</summary>
@@ -349,9 +351,50 @@ public static class CreatureVariants
         var key = new Creatures.OwnerKey(mod.Owner, mod, mod.Info.Id);
         RemoveOwned(key, null);
         Persisting.Remove(mod);
+        CheckWorld();
         if (Despawn.Remove(mod, out var list))
-            foreach (var e in list)
-                try { Spawn.DestroyIfAlive(e); } catch { /* not on the tick thread or already gone */ }
+            foreach (var (id, body) in list)
+            {
+                if (!SpawnedBy.TryGetValue(id, out var owner) || owner != mod) continue;
+                SpawnedBy.Remove(id);
+                DestroyOwn(body);
+            }
+    }
+
+    private static void DestroyOwn(EntityRef body)
+    {
+        // IsAlive alone permits an id-only match when an incarnation is temporarily unavailable.
+        try { if (body.HasSerial && EntityRef.Of(body.Id) == body) Spawn.Destroy(body.Id); }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or SpawnException or ArgumentException)
+        {
+            Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Creatures: could not remove {body.Id} on unload. {e.Message}");
+        }
+    }
+
+    private static void CheckWorld()
+    {
+        if (_session == Lifecycle.ServerSession) return;
+        _session = Lifecycle.ServerSession;
+        Applied.Clear();
+        SpawnedBy.Clear();
+        Despawn.Clear();
+    }
+
+    private static void TrackWorld()
+    {
+        CheckWorld();
+        if (_destroyed != null) return;
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try
+        {
+            _destroyed = Events.OnBeforeMods<EntityDestroyedEvent>(static e =>
+            {
+                Applied.Remove(e.Entity);
+                ForgetDespawn(e.Entity);
+            });
+        }
+        finally { ModContext.CurrentMod = outer; }
     }
 
     // A DespawnOnUnload spawn has landed (tick thread, as the unload). A mod that only spawns calls nothing else that
@@ -359,16 +402,17 @@ public static class CreatureVariants
     // cleanup, so its creature goes at once (false: destroyed).
     internal static bool TrackDespawn(ModContext mod, EntityId e)
     {
+        TrackWorld();
+        var body = RefOf(e);
         if (mod.Gone || !Creatures.Watch(mod))
         {
-            try { Spawn.Destroy(e); } catch { /* already gone */ }
+            DestroyOwn(body);
             return false;
         }
+        ForgetDespawn(e);
         if (!Despawn.TryGetValue(mod, out var l)) Despawn[mod] = l = [];
-        // at each doubling past DespawnPruneAt the ones that went are dropped: amortized, and a long run stays small
-        if (l.Count >= DespawnPruneAt && (l.Count & (l.Count - 1)) == 0)
-            l.RemoveAll(r => !Alive(r));
-        l.Add(RefOf(e));
+        l[e] = body;
+        SpawnedBy[e] = mod;
         return true;
     }
 
@@ -388,7 +432,7 @@ public static class CreatureVariants
     // the creature is somebody else's now (a pet's body, Kiln.Pets): the unload of the mod that spawned it leaves it
     internal static void ForgetDespawn(EntityId e)
     {
-        foreach (var list in Despawn.Values) list.RemoveAll(r => r.Id == e);
+        if (SpawnedBy.Remove(e, out var mod) && Despawn.TryGetValue(mod, out var list)) list.Remove(e);
     }
 
     // noLeash: why its spawn could not make room for a leash
@@ -427,9 +471,8 @@ public static class CreatureVariants
             if (noLeash != null) throw new NotSupportedException(noLeash);
             c.SetLeash(m);
         });
-        if (Applied.Count >= DespawnPruneAt && (Applied.Count & (Applied.Count - 1)) == 0)
-            foreach (var gone in Applied.Where(kv => !Alive(kv.Value.Creature)).Select(kv => kv.Key).ToList()) Applied.Remove(gone);
-        Applied[entity] = (RefOf(entity), v.Id);
+        TrackWorld();
+        Applied[entity] = (RefOf(entity), v.Id, e.Registration);
         CreatureModelLayers.SetVariant(entity, v.Id);
         if (v.Persist && e.Owner.Mod is { } mod) Persist(mod, entity, v.Id);
         if (errors.Count > 0)
@@ -551,7 +594,7 @@ public static class CreatureVariants
             if (++n % 50 != 0 || !Persisting.Contains(mod) || !EntityData.Available) return;
             foreach (var e in EntityData.Entities)
             {
-                if ((Applied.TryGetValue(e, out var a) && Alive(a.Creature)) || !EntityData.TryGet<VariantMark>(e, PersistKey, out var m)) continue;
+                if (Of(e) != null || !EntityData.TryGet<VariantMark>(e, PersistKey, out var m)) continue;
                 if (ById.TryGetValue(m.Id, out var entry) && entry.Owner.Mod == mod) ApplyTo(e, entry, natural: false);
             }
         };
