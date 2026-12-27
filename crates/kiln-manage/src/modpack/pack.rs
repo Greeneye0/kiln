@@ -3044,6 +3044,15 @@ fn snapshot_undo(dirs: &DataDirs, pid: &str, dest: &Path) -> Result<()> {
 fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: bool) -> Result<Profile> {
     let pd = pack_dir(dirs, pid);
     let mut p = crate::profile::get(dirs, pid)?;
+    // Validate the copy and the live record before touching any part of the profile.
+    let record = pd.join(INSTANCE_FILE);
+    let previous: Value = crate::util::read_json(&snap.join(INSTANCE_FILE))?
+        .ok_or_else(|| Error::not_found(format!("{}: no instance copy", snap.display())))?;
+    let _: Instance = serde_json::from_value(previous.clone())?;
+    if !previous.is_object() {
+        return Err(Error::invalid("expected an instance record"));
+    }
+    crate::util::read_json::<Instance>(&record)?;
     if mods {
         let before: Profile = crate::util::read_json(&snap.join(crate::profile::META))?
             .ok_or_else(|| Error::not_found(format!("{}: no profile copy", snap.display())))?;
@@ -3082,7 +3091,8 @@ fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: boo
     let _ = std::fs::remove_dir_all(&tmp);
     crate::util::copy_tree(&snap.join("base"), &tmp)?;
     swap_in(&tmp, &pd.join("base"))?;
-    crate::util::write_atomic(&pd.join(INSTANCE_FILE), &std::fs::read(snap.join(INSTANCE_FILE)).map_err(crate::util::io_at(snap, "reading"))?)?;
+    let _held = crate::quick::hold(dirs)?;
+    crate::util::write_json_atomic(&record, &previous)?;
     Ok(p)
 }
 
