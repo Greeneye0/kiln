@@ -151,6 +151,10 @@ Cast flow (server): unknown ability → cast lock ("busy casting") → cooldown 
 `CanCast` → `AbilityCastEvent` (cancelable; `Cost` writable; `Reason`) → cost check ("not enough mana (12/40)") → pay
 → cooldown + lock start → `CastSequence` → `AbilityCastedEvent` → `OnCast` (exceptions go to the mod's log).
 
+Since 0.2.0-dev.33.38 the server keeps cooldowns and cast locks for the player's account across reconnects, using the
+Steam ID when the game account is unknown. Without either ID they last only for that login. Another player taking the
+slot starts with their own timers.
+
 The cast lock does not stop the caster from moving. A `CastSequence` holds the character still only if the game's
 sequence itself does. In a game client, `GameInput.OnSample` can release `Dodge` and `Jump` for the cast, and
 `WasPressed(GameAction.Jump)` can cancel it ([client-game-input.md](client-game-input.md)). Kiln has no way yet to stop

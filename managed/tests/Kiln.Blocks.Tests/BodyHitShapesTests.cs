@@ -136,6 +136,18 @@ public sealed class BodyHitShapesTests : IDisposable
         Assert.False((bool)headTpl["fields"]!["ColliderResourceComponent.colliders[0].dataArray[1].colliderModeSetup.divingDeath"]!);
         Assert.Contains("ServerToggleState", headTpl["addComponents"]!.AsArray().Select(x => x!.GetValue<string>()));
 
+        // No part's place is sent to the players, whatever its kind; the creature's own is, and nothing on a part needs it there
+        var parts = templates.Skip(1).Select(n => n!.AsObject()).ToList();
+        Assert.Equal(low.Json["hitShapes"]!.AsArray().Count, parts.Count);
+        Assert.All(parts, t =>
+        {
+            Assert.True((bool)t["fields"]!["omitTransformReplication"]!);
+            Assert.Equal(["RenderTransform"], t["removeComponents"]!.AsArray().Select(x => (string)x!));
+            Assert.Equal(["ServerToggleState"], t["addComponents"]!.AsArray().Select(x => (string)x!));
+            Assert.Equal(["CollisionFeedbackMaterialComponent"], t["copyComponents"]!.AsObject().Select(x => x.Key));
+        });
+        Assert.False(parentTpl["fields"]!.AsObject().ContainsKey("omitTransformReplication"));
+
         // Verify capsule X-axis alignment: center (0.2, 0, 0), halfLength 0.75 along +X -> bottom sphere at (-0.55, 0, 0), length 1.5
         var summary = low.Json["hitShapes"]!.AsArray();
         var neckIdx = summary.Select((n, idx) => (n!.AsObject(), idx)).Single(x => (string?)x.Item1["name"] == "neck").idx;

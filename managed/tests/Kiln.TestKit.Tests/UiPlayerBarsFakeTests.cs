@@ -12,6 +12,30 @@ public sealed class UiPlayerBarsFakeTests
     private sealed class FocusMod : Mod;
     private sealed class OtherMod : Mod;
 
+    [Fact]
+    public void Leaving_a_slot_clears_every_shield_source_for_that_player_only()
+    {
+        using var h = new KilnHarness();
+        var ada = h.Players.Join("Ada", 76561190000000991);
+        var bob = h.Players.Join("Bob", 76561190000000992);
+        h.Step(2);
+        try
+        {
+            h.Run(() =>
+            {
+                Ui.ShieldBars.Set(ada.Entity, 7);
+                Ui.ShieldBars.Set(bob.Entity, 9);
+                ShieldBarsRuntime.SetSource(ShieldBarsRuntime.StatusSource(123), null, ada.Entity.Value, 4, 1);
+            });
+            Assert.Equal(11, Ui.ShieldBars.Get(ada.Entity));
+            Assert.True(ada.Leave());
+            h.Step(2);
+            Assert.Equal(0, Ui.ShieldBars.Get(ada.Entity));
+            Assert.Equal(9, Ui.ShieldBars.Get(bob.Entity));
+        }
+        finally { ShieldBarsRuntime.ResetForTests(); }
+    }
+
     private static FakePlayerBar Bar(PlayerBar bar, float y, int value, int max, float gameTicks = 0) => new()
     {
         Bar = bar,

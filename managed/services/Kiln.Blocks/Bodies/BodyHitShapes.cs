@@ -124,7 +124,8 @@ public sealed class LiveHitShape
         Active = active;
     }
 
-    /// <summary>The spawned child collider entity carrying this hit shape group.</summary>
+    /// <summary>The spawned child collider entity carrying this hit shape group. It is on its joint while the part is
+    /// <see cref="Active"/>; while the part is off it can lie up to 16 m away from it.</summary>
     public EntityId PartEntity { get; }
     /// <summary>Skeleton joint index driving this part.</summary>
     public int JointIndex { get; }
@@ -177,6 +178,8 @@ internal static class BodyHitShapes
     private static readonly string[] DisabledColliderModes = ["death", "divingDeath"];
 
     private static readonly IReadOnlyList<string> AddToggle = ["ServerToggleState"];
+    // Only a drawn thing needs it. Without its place sent, a part would keep the one it was made at on the players' side.
+    private static readonly IReadOnlyList<string> DropRender = ["RenderTransform"];
     private static readonly IReadOnlyDictionary<string, string> FeedbackCopy =
         new Dictionary<string, string>(StringComparer.Ordinal) { ["CollisionFeedbackMaterialComponent"] = FeedbackMaterialTemplate };
 
@@ -310,7 +313,7 @@ internal static class BodyHitShapes
                 ctx.Warn($"body.hitShapes[{i}].enabled", "false on a shape without a name: a shape is switched by its name, so nothing can ever switch this one on. Give it a name");
         }
         if (groups.Count > WarnAboveParts)
-            ctx.Warn("body.hitShapes", $"{groups.Count} parts are more than {WarnAboveParts}: Kiln builds them as asked, but each part is an entity of its own that moves every step and is sent to every player near the creature. Shapes with the same joint, kind, name, damageFactor and enabled share one part (docs/kiln/modding/limits.md)");
+            ctx.Warn("body.hitShapes", $"{groups.Count} parts are more than {WarnAboveParts}: Kiln builds them as asked, but each part is an entity of its own that the server moves with its joint. Shapes with the same joint, kind, name, damageFactor and enabled share one part (docs/kiln/modding/limits.md)");
         return (resolved, groups);
     }
 
@@ -345,6 +348,8 @@ internal static class BodyHitShapes
                 // kiln_hit_shapes writes the initial joint pose and parent scale, then toggles 0 -> 1 so Jolt
                 // builds once at the exact initial scale and pose with no 1-step flash.
                 ["ServerToggleState.state"] = false,
+                // The server alone decides what is hit, and a part shows nothing: its place is not sent, as with the game's own weak spots.
+                ["omitTransformReplication"] = true,
                 [$"{Root}.joltObjects[0].hash.value"] = PhysicsHash(g),
             };
             var grow = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
@@ -399,7 +404,7 @@ internal static class BodyHitShapes
             }
 
             low.Clone("templates", g.TemplateGuid, g.TemplateName, BaseColliderTemplate, fields,
-                addComponents: AddToggle, copyComponents: FeedbackCopy, growArraysRaw: grow);
+                addComponents: AddToggle, removeComponents: DropRender, copyComponents: FeedbackCopy, growArraysRaw: grow);
 
             summary.Add(new JsonObject
             {

@@ -262,11 +262,11 @@ internal static class AbilityRegistry
 
     private static readonly ConcurrentDictionary<string, Entry> All = new(StringComparer.OrdinalIgnoreCase);
     // Cooldowns outlive registrations. A reloaded definition can spell the same id differently.
-    private static readonly Dictionary<(uint, string), long> Cooldowns = new(
-        EqualityComparer<(uint Caster, string Id)>.Create(
+    private static readonly Dictionary<(ActorKey, string), long> Cooldowns = new(
+        EqualityComparer<(ActorKey Caster, string Id)>.Create(
             static (a, b) => a.Caster == b.Caster && StringComparer.OrdinalIgnoreCase.Equals(a.Id, b.Id),
             static key => HashCode.Combine(key.Caster, key.Id is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Id))));
-    private static readonly Dictionary<uint, long> Locks = new();
+    private static readonly Dictionary<ActorKey, long> Locks = new();
     private static readonly List<(long Due, TaskCompletionSource Tcs)> Timers = new();
     private static NetChannel? _channel;
     private static IDisposable? _castCommand;
@@ -434,8 +434,9 @@ internal static class AbilityRegistry
         if (caster.IsNone) return CastResult.Refused("no caster");
         if (d.PlayersOnly && origin != CastOrigin.Server && !caster.IsPlayer) return CastResult.Refused("players only");
         var now = Environment.TickCount64;
-        if (Locks.TryGetValue(caster.Value, out var lockUntil) && lockUntil > now) return CastResult.Refused("busy casting");
-        if (Cooldowns.TryGetValue((caster.Value, d.Id), out var cdUntil) && cdUntil > now)
+        var actor = ActorKey.Of(caster);
+        if (Locks.TryGetValue(actor, out var lockUntil) && lockUntil > now) return CastResult.Refused("busy casting");
+        if (Cooldowns.TryGetValue((actor, d.Id), out var cdUntil) && cdUntil > now)
         {
             var left = TimeSpan.FromMilliseconds(cdUntil - now);
             return CastResult.Refused($"cooldown {left.TotalSeconds:F1} s", left);
@@ -512,8 +513,8 @@ internal static class AbilityRegistry
         if (cost.Mana > 0) Abilities.Attributes.Add(caster, AbilityResource.Mana, -cost.Mana);
         if (cost.Stamina > 0) Abilities.Attributes.Add(caster, AbilityResource.Stamina, -cost.Stamina);
         if (cost.Special > 0) Abilities.Attributes.Add(caster, AbilityResource.SpecialAbility, -cost.Special);
-        if (d.Cooldown > TimeSpan.Zero) Cooldowns[(caster.Value, d.Id)] = now + (long)d.Cooldown.TotalMilliseconds;
-        if (d.CastTime > TimeSpan.Zero) Locks[caster.Value] = now + (long)d.CastTime.TotalMilliseconds;
+        if (d.Cooldown > TimeSpan.Zero) Cooldowns[(actor, d.Id)] = now + (long)d.Cooldown.TotalMilliseconds;
+        if (d.CastTime > TimeSpan.Zero) Locks[actor] = now + (long)d.CastTime.TotalMilliseconds;
         if (d.CastSequence is { } seq)
         {
             try
@@ -550,12 +551,12 @@ internal static class AbilityRegistry
 
     public static TimeSpan CooldownLeft(EntityId caster, string id)
     {
-        if (!Cooldowns.TryGetValue((caster.Value, id), out var until)) return TimeSpan.Zero;
+        if (!Cooldowns.TryGetValue((ActorKey.Of(caster), id), out var until)) return TimeSpan.Zero;
         var left = until - Environment.TickCount64;
         return left > 0 ? TimeSpan.FromMilliseconds(left) : TimeSpan.Zero;
     }
 
-    public static void ResetCooldown(EntityId caster, string id) => Cooldowns.Remove((caster.Value, id));
+    public static void ResetCooldown(EntityId caster, string id) => Cooldowns.Remove((ActorKey.Of(caster), id));
 
     private static T RunAs<T>(ModContext? mod, Func<T> f)
     {

@@ -105,5 +105,6 @@ native/services/visuals/bone_layer.cpp	fn_cast 1, raw_hook 1, symbol_lookup 3
 native/services/visuals/creature_model.cpp	symbol_lookup 1
 native/services/visuals/own_pose.cpp	symbol_lookup 1
 native/services/world/area.cpp	symbol_lookup 2
+native/services/world/relevance_range.cpp	fn_cast 2, raw_hook 1
 native/services/world/teleport.cpp	symbol_lookup 1
 native/services/world/wraps.cpp	fn_cast 1

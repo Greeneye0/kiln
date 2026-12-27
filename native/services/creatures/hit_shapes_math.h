@@ -25,6 +25,8 @@ namespace kcr::hit_shapes {
 
 constexpr double kFixedScale = 4294967296.0;  // 2^32 (32.32 fixed-point world metres)
 constexpr uint32_t kMaxSkeletonJoints = 65535;  // kiln-game-value: not a game value: uint16_t joint index format bound
+constexpr uint32_t kTransformBytes = 52;  // kiln-game-value: not a game value: what read/write_world_transform_bytes copy, checked against the component's size at run time
+constexpr double kOffPartLeashMetresSq = 256.0;  // kiln-game-value: not a game value: how far (16 m) a part that is off may lie from its creature's joint before it is moved again
 constexpr double kTeleportSnapMetresSq = 64.0;  // kiln-game-value: not a game value: Kiln teleport snap threshold (> 8 m in one step)
 
 // Whether the program that moves the shapes can run: kiln.world took it (`accepted`), and by what program_info answered it
@@ -224,6 +226,30 @@ inline bool parent_teleported(const int64_t prev_pos[3], const int64_t cur_pos[3
     const double dz = static_cast<double>(cur_pos[2] - prev_pos[2]) / kFixedScale;
     const double d2 = dx * dx + dy * dy + dz * dz;
     return !std::isfinite(d2) || d2 > kTeleportSnapMetresSq;
+}
+
+// Whether a part's transform is written in this step. Each write marks the part as changed, and the game then looks at it again for
+// every player near; so a write that says nothing new is left out.
+// - settles: a spawn, a switch to on, a teleport or a scale rebuild: always written.
+// - now: the part's transform as the world has it in this step, not the one written last, because the game may have moved the part
+//   since. Null when it could not be read: written.
+// - off: the part has no collider, so nobody meets it where it lies. It is moved only when its creature got away from it: the game
+//   removes what is left behind in an area that it unloads, and the part could then never be switched on again.
+inline bool must_write_transform(const uint8_t* now, const WorldTransformRaw& next, bool off, bool settles) {
+    if (settles || !now) return true;
+    if (off) {
+        WorldTransformRaw at{};
+        if (!read_world_transform_bytes(now, kTransformBytes, &at)) return true;
+        double d2 = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            const double d = (static_cast<double>(next.pos[i]) - static_cast<double>(at.pos[i])) / kFixedScale;
+            d2 += d * d;
+        }
+        return !(d2 <= kOffPartLeashMetresSq);
+    }
+    uint8_t want[kTransformBytes];
+    write_world_transform_bytes(want, sizeof want, next);
+    return std::memcmp(now, want, sizeof want) != 0;
 }
 
 inline bool scale_changed(float built_scale, float live_scale) {

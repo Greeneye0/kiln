@@ -57,7 +57,8 @@ public static partial class Ui
 
         /// <summary>Shows a shield of <paramref name="amount"/> health points on <paramref name="entity"/>'s health bars,
         /// in <paramref name="color"/> (null: <see cref="DefaultColor"/>); 0 or less takes your mod's off. Replaces your
-        /// mod's earlier value for the entity. Display only. On a server it goes to every Kiln client. Any thread.</summary>
+        /// mod's earlier value for the entity. Display only. On a server it goes to every Kiln client. A player's
+        /// shield stays through death and is cleared on the server when the player leaves (since 0.2.0-dev.33.38). Any thread.</summary>
         /// <exception cref="ArgumentException"><paramref name="entity"/> is <see cref="EntityId.None"/>.</exception>
         [AnyThread]
         public static void Set(EntityId entity, int amount, Color? color = null)
@@ -135,6 +136,7 @@ internal static unsafe class ShieldBarsRuntime
     private static bool _dirtyServer, _dirtyClient, _started, _shownStale;
     private static NetChannel? _channel;
     private static IDisposable? _tick;
+    private static EventSubscription? _left;
 
     // ---- seams (tests) ----
     internal static Func<bool> IsServer = static () => Client.IsDedicatedServer || Client.IsHosting;
@@ -205,6 +207,23 @@ internal static unsafe class ShieldBarsRuntime
                 return;
             }
             // Retirement can run between the public call's first alive check and this write.
+            if (new EntityId(entity).IsPlayer && _left is not { Active: true })
+            {
+                // Only start the player event pump when somebody actually sets a player shield.
+                // The listener serves every source, even after the first mod unloads.
+                var outer = ModContext.CurrentMod;
+                var flow = ModAttribution.Enter(null);
+                ModContext.CurrentMod = null;
+                try
+                {
+                    _left = Events.OnBeforeMods<PlayerLeftEvent>(static e => RemoveEntity(e.Player.Entity.Value));
+                }
+                finally
+                {
+                    ModContext.CurrentMod = outer;
+                    ModAttribution.Restore(flow);
+                }
+            }
             UiModCalls.RequireAlive(owner);
             if (!Sources.TryGetValue(source, out var map)) Sources[source] = map = new Dictionary<uint, Entry>();
             if (map.TryGetValue(entity, out var e))
@@ -228,7 +247,7 @@ internal static unsafe class ShieldBarsRuntime
             if (Sources.Remove(source)) Changed();
     }
 
-    /// <summary>Every shield of <paramref name="entity"/>'s sources goes (it died, left, is gone).</summary>
+    /// <summary>The player left. Clear all local sources before the slot is used again. Death keeps them.</summary>
     internal static void RemoveEntity(uint entity)
     {
         lock (Lock)
@@ -619,6 +638,8 @@ internal static unsafe class ShieldBarsRuntime
             _channel = null;
             _tick?.Dispose();
             _tick = null;
+            _left?.Dispose();
+            _left = null;
         }
     }
 }

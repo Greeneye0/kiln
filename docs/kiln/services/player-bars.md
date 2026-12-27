@@ -146,6 +146,7 @@ and creatures. The segment shrinks as the shield absorbs damage.
   sets its colour.
 - **Your own shield logic.** `Ui.ShieldBars.Set(entity, amount, color)` shows a value; `amount` 0 (or `Clear`) takes it off.
   It only changes what the bar shows. Values are kept per mod and entity and go when your mod unloads or changes worlds.
+  A shield stays through death. Since 0.2.0-dev.33.38 the server clears a player's shields when they leave.
 - **Who sees what.** On a server (dedicated or host) every value goes to every Kiln client on the Kiln channel
   `kiln:shields` (changes at most every 3rd step, everything to a client once it is ready); only the server sends, so no
   client sets another's shield. On a joined client, `Set` shows on that client only. A vanilla client sees none.

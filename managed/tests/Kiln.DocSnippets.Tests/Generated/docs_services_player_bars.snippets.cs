@@ -101,7 +101,7 @@ namespace DocSnippets.docs_services_player_bars_6
 {
     public sealed partial class Snippet : Mod
     {
-#line 156 "docs/kiln/services/player-bars.md"
+#line 157 "docs/kiln/services/player-bars.md"
 // a ward the mod keeps itself, shown in gold on whoever has it
 void ShowWard(EntityId who, int wardLeft) =>
     Ui.ShieldBars.Set(who, wardLeft, new Color(255, 200, 90));
@@ -120,7 +120,7 @@ namespace DocSnippets.docs_services_player_bars_7
         public void Run()
         {
 #pragma warning disable KILN121
-#line 298 "docs/kiln/services/player-bars.md"
+#line 299 "docs/kiln/services/player-bars.md"
 using var h = new KilnHarness();
 h.Step();
 h.Run(() => Ui.PlayerBars.SetTickSpacing(PlayerBar.Focus, 25));

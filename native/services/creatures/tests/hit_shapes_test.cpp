@@ -535,9 +535,74 @@ void test_pose_filter_and_part_recycle_prune() {
           "stale rebuild after clear() cannot resurrect entries");
 }
 
+void test_must_write_transform() {
+    const auto metres = [](double m) { return static_cast<int64_t>(m * kFixedScale); };
+    const auto bytes_of = [](const WorldTransformRaw& tf) {
+        std::array<uint8_t, kTransformBytes> out{};
+        write_world_transform_bytes(out.data(), kTransformBytes, tf);
+        return out;
+    };
+    constexpr bool on = false, off = true, settles = true;
+
+    WorldTransformRaw parent{};
+    parent.pos[0] = metres(3845.25);
+    parent.pos[1] = metres(766.0);
+    parent.pos[2] = metres(-1480.5);
+    const float joint_pos[3] = {0.3f, 1.2f, -0.1f};
+    const float joint_rot[4] = {0.0f, 0.38268343f, 0.0f, 0.92387953f};
+    WorldTransformRaw first{};
+    compose_child_transform(parent, joint_pos, joint_rot, &first);
+    const auto now = bytes_of(first);
+
+    WorldTransformRaw again{};
+    compose_child_transform(parent, joint_pos, joint_rot, &again);
+    check(!must_write_transform(now.data(), again, on, false), "a part whose place is the same is not written");
+    check(must_write_transform(now.data(), again, on, settles), "spawn, switch to on and teleport are written, also to the same place");
+    check(must_write_transform(nullptr, again, on, false), "a part whose place cannot be read is written");
+    check(must_write_transform(nullptr, again, off, false), "a part that is off and cannot be read is written");
+
+    WorldTransformRaw moved = first;
+    moved.pos[2] += 1;
+    check(must_write_transform(now.data(), moved, on, false), "the smallest step of a place is written");
+    moved = first;
+    moved.rot[0] = std::nextafter(moved.rot[0], 1.0f);
+    check(must_write_transform(now.data(), moved, on, false), "the smallest turn is written");
+    const float other_pos[3] = {0.3f, 1.25f, -0.1f};
+    compose_child_transform(parent, other_pos, joint_rot, &moved);
+    check(must_write_transform(now.data(), moved, on, false), "a changed offset on the joint is written");
+    WorldTransformRaw bigger = parent;
+    bigger.scale[0] = bigger.scale[1] = bigger.scale[2] = 1.5f;
+    const float at_joint[3] = {0.0f, 0.0f, 0.0f};
+    WorldTransformRaw small{}, big{};
+    compose_child_transform(parent, at_joint, joint_rot, &small);
+    compose_child_transform(bigger, at_joint, joint_rot, &big);
+    check(must_write_transform(bytes_of(small).data(), big, on, false), "another size at the same place is written");
+
+    // The game moved the part after the last write: what Kiln wants is what it wrote before, and the world has something else.
+    WorldTransformRaw by_the_game = first;
+    by_the_game.pos[1] -= metres(0.5);
+    check(must_write_transform(bytes_of(by_the_game).data(), first, on, false), "a part that the game moved is put back");
+
+    WorldTransformRaw away = first;
+    away.pos[0] += metres(15.9);
+    check(!must_write_transform(now.data(), away, off, false), "a part that is off is not written while its creature is near");
+    away.pos[0] = first.pos[0] + metres(12.0);
+    away.pos[2] = first.pos[2] + metres(12.0);
+    check(must_write_transform(now.data(), away, off, false), "a part that is off is not left behind");
+    away.pos[0] = INT64_MAX;
+    away.pos[2] = INT64_MIN;
+    check(must_write_transform(now.data(), away, off, false), "a place at the end of the numbers is far away");
+    auto broken = now;
+    const float nan = std::nanf("");
+    std::memcpy(broken.data() + 24, &nan, sizeof nan);
+    check(must_write_transform(broken.data(), first, on, false) && must_write_transform(broken.data(), first, off, false),
+          "a transform that is no number is replaced");
+}
+
 }  // namespace
 
 int main() {
+    test_must_write_transform();
     test_extract_joint_pose();
     test_compose_child_transform();
     test_program_can_run();
