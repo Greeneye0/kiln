@@ -264,22 +264,31 @@ void KILN_CALL hit_shapes_program_each(KilnProgramCtx* ctx, uint64_t* iter, Kiln
             hs::WorldTransformRaw child_tf{};
             hs::compose_child_transform(parent_tf, jp.pos, jp.rot, &child_tf);
 
-            uint32_t cur_sz = 0;
-            if (auto* cur_dst = static_cast<uint8_t*>(g_world->write_other(ctx, iter[slot_cur_tf], part.entity, &cur_sz))) {
-                hs::write_world_transform_bytes(cur_dst, cur_sz, child_tf);
-            } else {
-                part.active = false;
-                continue;  // child entity gone or not yet spawned
-            }
-
             const bool first_sync = (part.built_scale == 0.0f);
             float next_built = part.built_scale;
             const bool want_active = hs::next_toggle_state(part.enabled, part.active, live_scale, &next_built);
             const bool activating = (!part.active && want_active);
+            // A part that is off has no collider that could sweep, so a teleport is nothing special for it.
+            const bool settles = first_sync || activating || (part.enabled && (part.snap_last || teleported));
+
+            void* now_ptr = nullptr;
+            uint32_t now_sz = 0;
+            uint8_t now[hs::kTransformBytes]{};
+            const bool known = !settles && seh_component(w, g_hash_cur_tf, part.entity, &now_ptr, &now_sz) && now_ptr &&
+                               now_sz >= sizeof now && seh_read(now_ptr, now, sizeof now);
+            if (hs::must_write_transform(known ? now : nullptr, child_tf, !part.enabled, settles)) {
+                uint32_t cur_sz = 0;
+                if (auto* cur_dst = static_cast<uint8_t*>(g_world->write_other(ctx, iter[slot_cur_tf], part.entity, &cur_sz))) {
+                    hs::write_world_transform_bytes(cur_dst, cur_sz, child_tf);
+                } else {
+                    part.active = false;
+                    continue;  // child entity gone or not yet spawned
+                }
+            }
 
             // Snap LastTransform on the SAME step as spawn, re-enable/activation, or parent teleport so Jolt
             // sweeps never streak across stale positions.
-            if (part.snap_last || teleported || activating) {
+            if (settles) {
                 uint32_t last_sz = 0;
                 if (auto* last_dst = static_cast<uint8_t*>(g_world->write_other(ctx, iter[slot_last_tf], part.entity, &last_sz))) {
                     hs::write_world_transform_bytes(last_dst, last_sz, child_tf);
