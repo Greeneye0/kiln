@@ -52,6 +52,7 @@ struct RuntimeState {
 
     std::atomic<bool> policy_dirty{true};
     uint64_t last_clone_changes = UINT64_MAX;
+    uint64_t policy_retry = 0;
 
     std::mutex status_mu;
     uint32_t reason = KILN_BUFF_ROOM_REASON_NOT_READY;
@@ -822,14 +823,17 @@ void refresh_policy_if_needed() {
     RuntimeState& s = rt();
     if (!s.manager) return;
     const uint64_t ch = clones_export_changes();
-    if (!s.policy_dirty.exchange(false, std::memory_order_acq_rel) && ch == s.last_clone_changes) return;
+    const auto now = s.manager->step();
+    if (!s.policy_dirty.exchange(false, std::memory_order_acq_rel) && ch == s.last_clone_changes &&
+        (!s.policy_retry || now < s.policy_retry)) return;
     s.last_clone_changes = ch;
     const auto snap = build_policy_snapshot(s.layout);
     s.manager->set_policy(snap);
-    if (!snap->valid) {
-        LOGW("gamedata: Buff room policy snapshot incomplete (%s); holding expansion until data is ready",
-             snap->why.c_str());
+    if (!snap->valid && !s.policy_retry) {
+        LOGW("gamedata: Buff room policy snapshot incomplete (%s); %s, retrying",
+             snap->why.c_str(), s.manager->active() ? "keeping the live policy" : "holding expansion");
     }
+    s.policy_retry = snap->valid ? 0 : now + 300;
 }
 
 // ---- Bridge callbacks (world lifecycle + Pre + content changes) ---------------------------------------------------
@@ -837,6 +841,7 @@ void on_world_ready_impl(uintptr_t world, uint32_t kind) {
     RuntimeState& s = rt();
     if (!s.manager || kind != KILN_WORLD_SERVER || !world) return;
     const uintptr_t storage = world + static_cast<uintptr_t>(s.layout.world_storage);
+    s.policy_retry = 0;
     s.manager->begin_world(world, storage);
     s.manager->set_player_records(0, static_cast<size_t>(s.record_stride), 0);
     s.policy_dirty.store(true, std::memory_order_release);

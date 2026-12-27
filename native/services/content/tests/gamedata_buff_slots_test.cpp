@@ -687,6 +687,9 @@ void test_window_policy_and_spill_at_16() {
         // Second pass must be an exact no-op with dirty == false!
         const bool dirty2 = h.run_cleanup(1, gc);
         check(!dirty2, "second cleanup pass is a no-op with dirty=false");
+        h.mgr.set_policy(make_policy(defs, ik, pk, false));
+        check(h.mgr.service_contains(1, 2001) == 1 && h.mgr.active(),
+              "incomplete registry refresh cannot orphan a live bank");
         // Stock cleanup clears the first qword and one byte. Padding is not part of occupancy.
         for (unsigned tick = 0; tick < 120; ++tick) {
             auto& vacancy = gc.c.buffs[order == 0 ? 15 : 0];

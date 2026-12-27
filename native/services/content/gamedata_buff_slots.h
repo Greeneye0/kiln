@@ -557,6 +557,14 @@ class Manager {
     }
 
     void set_policy(std::shared_ptr<const PolicySnapshot> snap) {
+        // At Pre, keep the last good placement policy until a retry succeeds. Switching
+        // readers and cleanup to stock here would strand already running bank entities.
+        if (!snap || !snap->valid) {
+            for (uint32_t i = 0; i < kMaxOwners; ++i) {
+                std::lock_guard lock(slots_[i].op_mu);
+                if (slots_[i].in_use && slots_[i].bank_active) return;
+            }
+        }
         std::lock_guard lock(pol_mu_);
         policy_ = std::move(snap);
     }
