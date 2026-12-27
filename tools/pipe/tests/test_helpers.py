@@ -46,6 +46,7 @@ ram_gb = 0.25
         self.home_run(KILN_LAB_GAME="/another")
         self.assertEqual({"slow1": "one", "slow2": "one", "lab1": "two", "lab2": "two"}, {s: m for s, m in self.where().items() if s[:-1] in ("slow", "lab")})
         self.ended(h, "two")
+        self.door.another_run()
         self.home_run(KILN_LAB_GAME="/another")   # nobody helps
         self.assertEqual({"one"}, {self.where()[s] for s in ("lab1", "lab2")})
         with open(f"{self.home}/games", encoding="ascii") as f:
