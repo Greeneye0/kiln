@@ -32,6 +32,7 @@
 #include "faces.h"
 #include "gpu_frames.h"
 #include "frame_stages.h"
+#include "terrain_region.h"
 #include "mesh_draw.h"
 #include "scene_surface.h"
 #include "mesh_glow.h"
@@ -574,6 +575,7 @@ const KilnRenderApi kTable = {
     &kui::stages::watch, &kui::stages::read,
     &kui::mesh::submit, &kui::mesh::read, &kui::mesh::material,
     &kui::rtex::texture_photo,
+    &kui::region::request, &kui::region::read,
 };
 // kiln-game-value: not a game value: the size of Kiln's own kiln.render C ABI table (kiln_render.h)
 static_assert(sizeof(kTable) == 560 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
@@ -744,6 +746,7 @@ KilnResult styled_text(ImDrawList* d, uint32_t id, float x, float y, const char*
 const void* render_table() { return &kTable; }
 
 void render_owner_retired(KilnOwner owner) {
+    region::retire(owner);
     stages::retire(owner);
     {
         std::lock_guard lk(g_mu);

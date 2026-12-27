@@ -74,6 +74,11 @@ KilnResult KILN_CALL status(KilnRenderFacesStatus*) { return KILN_ERR_UNAVAILABL
 namespace gpu_frames {
 KilnResult KILN_CALL query(KilnRenderGpuFrames*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace gpu_frames
+namespace region {
+KilnResult KILN_CALL request(KilnOwner, KilnHandle, const KilnTerrainRequest*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnTerrainSnapshot*, uint8_t*, size_t) { return KILN_ERR_NOT_FOUND; }
+void retire(KilnOwner) {}
+}
 namespace mesh {
 KilnResult KILN_CALL submit(KilnOwner, KilnHandle, const KilnRenderMesh*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderMeshState*) { return KILN_ERR_NOT_FOUND; }
@@ -201,7 +206,8 @@ int main() {
            kTable.texture_reads == &kui::rtex::reads && kTable.surface_probe == &kui::scene::probe &&
            kTable.surface_probe_read == &kui::scene::probe_read && kTable.stages_watch == &kui::stages::watch &&
            kTable.stages_read == &kui::stages::read && kTable.mesh_draw == &kui::mesh::submit && kTable.mesh_read == &kui::mesh::read &&
-           kTable.mesh_material == &kui::mesh::material && kTable.texture_photo == &kui::rtex::texture_photo);
+           kTable.mesh_material == &kui::mesh::material && kTable.texture_photo == &kui::rtex::texture_photo &&
+           kTable.terrain_watch == &kui::region::request && kTable.terrain_read == &kui::region::read);
     const float quad[8] = {0, 0, 10, 0, 12, 10, -2, 10}, quad_uv[8] = {0, 0, 1, 0, 1, 1, 0, 1};
     kui::image_ready = true;
     t_image_quad(1, quad, quad_uv, ~0u);  // out of callback: no-op
