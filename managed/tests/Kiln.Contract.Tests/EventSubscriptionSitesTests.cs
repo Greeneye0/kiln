@@ -35,6 +35,11 @@ public sealed class EventSubscriptionSitesTests(ITestOutputHelper output)
         ["Kiln.Ui EmfCanvases RenderFrameEvent"] = "its own Draw, through the seam its tests replace",
         ["Kiln.Abilities LiveGemBackend ImpactSignalEvent"] = "the registry's own signal handler, through its backend seam",
         ["Kiln.Terrain BuildTerrainBackend WorldSavedEvent"] = "Kiln.Terrain's own follow-up to the next save",
+        ["Kiln.Terrain BuildTerrainBackend ServerStartingEvent"] = "the end of that wait, when the world closed without a save",
+        ["Kiln.Build Build ServerStoppingEvent"] = "PlaceOnce's own end of a call whose world stops, disposed with the call",
+        ["Kiln.Blocks WornViewer PlayerEquipmentChangedEvent"] = "the viewer's own; the delegates it holds are WornVfx's",
+        ["Kiln.Blocks WornViewer PlayerStateChangedEvent"] = "the viewer's own; the delegates it holds are WornVfx's",
+        ["Kiln.Blocks WornViewer ServerStoppingEvent"] = "the viewer's own; the delegates it holds are WornVfx's",
     };
 
     private const string Tick = "only Kiln's service tick gets there, which runs with no mod (ServiceTick.Run)",
@@ -62,6 +67,8 @@ public sealed class EventSubscriptionSitesTests(ITestOutputHelper output)
         ["Kiln.Blocks StationGuard"] = Tick + ", or the pump of the players' held actions, which that tick runs",
         ["Kiln.Blocks StationsCore"] = Tick,
         ["Kiln.Blocks StatusControls"] = Tick,
+        ["Kiln.Blocks WornViewer"] = Tick,
+        ["Kiln.Build Build"] = "PlaceOnce's, the mod's on purpose: it ends a waiting call of that mod and goes with the call or the mod",
         ["Kiln.Chat NativeCommands"] = Start,
         ["Kiln.Combat Combat"] = "the native event batch, which runs with no mod",
         ["Kiln.Content Content"] = Tick,
