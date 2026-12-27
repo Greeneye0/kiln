@@ -312,6 +312,13 @@ public static unsafe partial class PlayerStates
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        internal struct SpellEquipmentApi
+        {
+            public ServiceHeader Header;
+            public delegate* unmanaged[Cdecl]<uint, uint, Equipment*, int> Read;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct Equipment
         {
             public uint Size, Count;
@@ -422,6 +429,8 @@ public static unsafe partial class PlayerStates
     }
 
     private static Native.Table* _table;
+    private static Native.SpellEquipmentApi* _spellEquipment;
+    private static bool _lookedSpellEquipment;
     private static bool _looked;
 
     /// <summary>Forgets a remembered miss, so the next use looks for the table again (ServiceCaps.WhenFound: the refresh
@@ -444,6 +453,7 @@ public static unsafe partial class PlayerStates
                 sizeof(Native.Buff) != 40 || sizeof(Native.Status) != 200 || sizeof(Native.SourceInfo) != 216 || sizeof(Native.HeldAction) != 184 ||
                 sizeof(Native.AimData) != 64 || sizeof(Native.AttrField) != 80 || sizeof(Native.InputSessionData) != 32 || sizeof(Native.InputSampleData) != 64)
                 return null;  // layout drift between this assembly and the header: refuse rather than misread
+            _lookedSpellEquipment = false;
             _table = (Native.Table*)Services.Get<BaseTable>("kiln.playerstate", 1);
             return _table;
         }
@@ -815,6 +825,52 @@ public static unsafe partial class PlayerStates
         Native.Equipment q = default;
         q.Size = (uint)sizeof(Native.Equipment);
         return t->GetEquipment(player.Value, &q) == Native.Ok ? new PlayerEquipment(in q) : null;
+    }
+
+    /// <summary>Zero-allocation read of a player's spell slot, ranged weapon slot and held item (Kiln.Abilities' aim
+    /// cache and GroundCursor.Holds). Sets <paramref name="unavailable"/> when equipment reads are off on this build or
+    /// cannot be queried on this thread; returns false with <paramref name="unavailable"/> == false when the player has
+    /// no equipment record right now.</summary>
+    internal static bool TryGetSpellEquipment(EntityId player, out uint spell, out uint ranged, out uint held, out bool unavailable)
+    {
+        spell = ranged = held = 0;
+        var t = T;
+        if (t == null || t->GetEquipment == null)
+        {
+            unavailable = true;
+            return false;
+        }
+        if (player.IsNone)
+        {
+            unavailable = false;
+            return false;
+        }
+        Native.Equipment q = default;
+        q.Size = (uint)sizeof(Native.Equipment);
+        const int SpellIndex = (int)PlayerEquipSlot.Spell;
+        const int RangedIndex = (int)PlayerEquipSlot.RangedWeapon;
+        const uint Mask = (1u << SpellIndex) | (1u << RangedIndex);
+        if (!_lookedSpellEquipment)
+        {
+            var fast = (Native.SpellEquipmentApi*)Backend.Current.Service("kiln.internal.spell_equipment", 1);
+            _spellEquipment = fast != null && fast->Header.Size >= sizeof(Native.SpellEquipmentApi) &&
+                fast->Header.Version == 1 && fast->Read != null ? fast : null;
+            _lookedSpellEquipment = true;
+        }
+        var rc = _spellEquipment != null ? _spellEquipment->Read(player.Value, Mask, &q) : t->GetEquipment(player.Value, &q);
+        if (rc != Native.Ok)
+        {
+            unavailable = rc == Native.Unavailable || rc == Native.WrongThread;
+            return false;
+        }
+        // A partial layout is unknown equipment. Keep the broad aim fallback on that build.
+        var count = Math.Min(q.Count, (uint)Native.Slots);
+        unavailable = count <= SpellIndex || count <= RangedIndex;
+        if (unavailable) return false;
+        spell = q.Items[SpellIndex];
+        ranged = q.Items[RangedIndex];
+        held = q.HeldItem;
+        return true;
     }
 
     private static string SlotName(uint slot) => slot switch

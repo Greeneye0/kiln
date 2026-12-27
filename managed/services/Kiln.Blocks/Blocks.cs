@@ -442,6 +442,9 @@ internal sealed class ModBlocks(string id, ulong owner)
 {
     public string Id { get; } = id;
     public ulong Owner { get; set; } = owner;
+    // A token per load. The aim cache must not retain this ledger or delete a newer load's requests.
+    private object? _aimOwner;
+    internal object AimOwner => _aimOwner ??= new object();
     public readonly ConcurrentDictionary<string, BlockHandle> Handles = new();
     public readonly ConcurrentDictionary<string, JsonObject> Lowered = new();
     public readonly ConcurrentDictionary<Guid, (string Key, byte[] Blob, string Listing)> Programs = new();
@@ -525,6 +528,11 @@ internal sealed class ModBlocks(string id, ulong owner)
     {
         var owner = Owner;
         var dataOwner = DataOwner;
+        if (_aimOwner is { } aimOwner)
+        {
+            _aimOwner = null;
+            AimCache.ForgetSpells(aimOwner);
+        }
         BlockRuntime.ForgetWeapons(this);
         QuestCompiler.Forget(this);
         Handles.Clear();

@@ -22,6 +22,7 @@
 #include "kiln_world_slots_internal.h"
 #include "../../core/src/owners_internal.h"  // kiln.internal.owners (Kiln-internal): whether Kiln.Host made a binding's owner
 #include "layout.h"
+#include "entity_changes.h"
 #include "world_internal.h"
 #include "wraps.h"
 #include "services/kiln_caps.h"
@@ -1496,6 +1497,8 @@ void* queue_push(KilnProgramCtx* c, uint8_t kind, uint32_t size, KilnEntity enti
                  kind, size, entity, static_cast<int>(res.status));
         return nullptr;
     }
+    if (res.value && kind == 3 && entity != 0 && t_side_kind == 0)
+        entity_changes::log().record(entity, KILN_WORLD_CHANGE_COMPONENT_ADDED);
     return res.value;
 }
 

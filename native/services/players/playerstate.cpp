@@ -956,7 +956,7 @@ KilnResult slot_item_in(uintptr_t world, uint64_t slot, uint32_t* item, uint32_t
     return KILN_OK;
 }
 
-KilnResult KILN_CALL t_equipment(KilnEntity e, KilnPlayerEquipment* out) {
+KilnResult KILN_CALL t_selected_equipment(KilnEntity e, uint32_t mask, KilnPlayerEquipment* out) {
     if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
     ensure();
     const uintptr_t world = read_world_here();
@@ -985,9 +985,22 @@ KilnResult KILN_CALL t_equipment(KilnEntity e, KilnPlayerEquipment* out) {
         out->held_slot = inv ? inv | (static_cast<uint64_t>(index) << 32) : 0;
         slot_item_in(world, out->held_slot, &out->held_item, nullptr, nullptr);
     }
-    for (uint32_t i = 0; i < out->count; ++i) slot_item_in(world, out->slots[i], &out->items[i], &out->stack[i], nullptr);
+    static_assert(KILN_PLAYERSTATE_SLOTS <= 32);
+    for (uint32_t i = 0; i < out->count; ++i)
+        if (mask & (1u << i)) slot_item_in(world, out->slots[i], &out->items[i], &out->stack[i], nullptr);
     return KILN_OK;
 }
+
+KilnResult KILN_CALL t_equipment(KilnEntity e, KilnPlayerEquipment* out) {
+    return t_selected_equipment(e, UINT32_MAX, out);
+}
+
+// Kiln.Players can ask for only the slots it needs in Pre. The public v1 table still reads every slot.
+struct SpellEquipmentApi {
+    KilnServiceHeader header;
+    decltype(&t_selected_equipment) read;
+};
+const SpellEquipmentApi kSpellEquipment = {{sizeof(SpellEquipmentApi), 1}, &t_selected_equipment};
 
 KilnResult KILN_CALL t_equipment_slot_name(uint32_t index, char* name, uint32_t capacity, uint32_t* name_len) {
     ensure();
@@ -1537,6 +1550,7 @@ void main(const KilnApi* api, KilnOwner owner) {
     g_lab = GetEnvironmentVariableA("KILN_PLAYERSTATE_LAB", lab, sizeof lab) > 0 && lab[0] == '1';
     if (g_lab) PSW("KILN_PLAYERSTATE_LAB is set: lab_use_item is on. Never set this on a real server");
     api->register_service(owner, kstr(KILN_PLAYERSTATE_SERVICE), &kTable);
+    api->register_service(owner, kstr("kiln.internal.spell_equipment"), &kSpellEquipment);
 }
 
 void ready() {

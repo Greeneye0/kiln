@@ -45,6 +45,114 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
         return 0;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SpellTable
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<uint, uint, PlayerStates.Native.Equipment*, int> Read;
+    }
+
+    private static int _fullReads, _fastReads;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Full(uint entity, PlayerStates.Native.Equipment* q)
+    {
+        ++_fullReads;
+        q->Count = entity == 2 ? 12u : 16u;
+        q->Items[15] = 10;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Selected(uint entity, uint mask, PlayerStates.Native.Equipment* q)
+    {
+        ++_fastReads;
+        if (mask != ((1u << 12) | (1u << 15)) || q->Size != sizeof(PlayerStates.Native.Equipment)) return 1;
+        q->Count = 16;
+        q->Items[15] = 20;
+        q->Items[12] = 21;
+        q->HeldItem = 22;
+        return 0;
+    }
+
+    [Fact]
+    public void Spell_reads_resolve_only_the_requested_slots_and_fall_back_on_older_hosts()
+    {
+        var table = new PlayerStates.Native.Table
+        {
+            Header = new ServiceHeader { Version = 1, Size = (uint)sizeof(PlayerStates.Native.Table) },
+            GetStatus = &PlayerStateTestTable.GetStatus,
+            GetEquipment = &Full,
+        };
+        var selected = new SpellTable
+        {
+            Header = new ServiceHeader { Version = 1, Size = (uint)sizeof(SpellTable) },
+            Read = &Selected,
+        };
+        _backend.Tables["kiln.playerstate"] = (nint)(&table);
+        _backend.Tables["kiln.internal.spell_equipment"] = (nint)(&selected);
+        _fastReads = _fullReads = 0;
+        var who = new EntityId(1);
+        Assert.True(PlayerStates.TryGetSpellEquipment(who, out var spell, out var ranged, out var held, out _));
+        Assert.Equal((1, 0, 20u, 21u, 22u), (_fastReads, _fullReads, spell, ranged, held));
+        Assert.Equal(10u, PlayerStates.EquipmentOf(who)![PlayerEquipSlot.Spell].Id);
+        selected.Header.Size = 8;
+        PlayerStateTestTable.ResetCaches();
+        Assert.True(PlayerStates.TryGetSpellEquipment(who, out spell, out _, out _, out _));
+        Assert.Equal(10u, spell);
+        Assert.Equal((1, 2), (_fastReads, _fullReads));
+        // A shorter reflected slot list cannot say that this player has no spell equipped.
+        Assert.False(PlayerStates.TryGetSpellEquipment(new EntityId(2), out _, out _, out _, out var unavailable));
+        Assert.True(unavailable);
+    }
+
+    private static uint _handle;
+    private static ulong _joined;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ListPlayers(uint flags, Players.NativePlayer* rows, uint capacity, uint* count)
+    {
+        *count = 16;
+        if (capacity < *count) return 5;
+        for (uint i = 0; i < *count; ++i)
+            rows[i] = new Players.NativePlayer
+            {
+                Entity = i + 1, Slot = i, State = (uint)PlayerState.InGame, AccountId = i + 1,
+                Handle = i == 15 ? _handle : i + 1, JoinedStep = i == 15 ? _joined : 1,
+            };
+        return 0;
+    }
+
+    [Fact]
+    public void Sixteen_unchanged_aim_identities_allocate_nothing_and_rejoining_replaces_the_snapshot()
+    {
+        var field = typeof(Players).GetField("_table", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var saved = field.GetValue(null);
+        nint* table = stackalloc nint[14];
+        table[2] = (nint)(delegate* unmanaged[Cdecl]<uint, Players.NativePlayer*, uint, uint*, int>)&ListPlayers;
+        try
+        {
+            field.SetValue(null, System.Reflection.Pointer.Box(table, field.FieldType));
+            _handle = 16;
+            _joined = 1;
+            var first = Players.InGameIdentities();
+            for (var i = 0; i < 20; ++i) Players.InGameIdentities();
+            var start = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 200; ++i) Players.InGameIdentities();
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - start);
+            Assert.Same(first, Players.InGameIdentities());
+            _joined = 100;
+            var again = Players.InGameIdentities();
+            Assert.NotSame(first, again);
+            Assert.Equal(1ul, first[15].JoinedStep);
+            Assert.Equal(100ul, again[15].JoinedStep);
+            _handle = 80;
+            Assert.Equal(80u, Players.InGameIdentities()[15].Handle);
+            Assert.Equal(16u, again[15].Handle);
+        }
+        finally { field.SetValue(null, saved); }
+    }
+
     [Fact]
     public void Older_v1_playerstate_tables_stay_usable_while_absent_tail_members_fail_closed()
     {

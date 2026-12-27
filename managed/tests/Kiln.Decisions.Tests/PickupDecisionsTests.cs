@@ -94,6 +94,40 @@ public sealed class PickupDecisionsTests : IDisposable
     }
 
     [Fact]
+    public void Two_filters_share_one_pickup_then_shrink_and_rearm_after_the_last_unsubscribe()
+    {
+        using var kiln = Started(out var player, out var drop);
+        var seen = new List<DecisionId>();
+        using var receiver = Events.On<ItemPickingUpEvent>(e => seen.Add(e.Id), EventFilter.ForEntity(player));
+        using var ground = Events.On<ItemPickingUpEvent>(e => { seen.Add(e.Id); e.Cancel(); }, EventFilter.ForEntity(drop));
+        kiln.Step();
+        Assert.Equal(new[] { player.Value, drop.Value }.Order(), kiln.Decisions.Model.InterestOf(N.KindWalkover).Ids.Order());
+        var first = Capture(kiln, drop, player, 1);
+        kiln.Step();
+        Assert.Equal([first, first], seen);
+        Assert.Equal(DecisionTerminal.Prevented, Single(first).Status);
+
+        ground.Dispose();
+        kiln.Step();
+        Assert.Equal([player.Value], kiln.Decisions.Model.InterestOf(N.KindWalkover).Ids);
+        var second = Capture(kiln, drop, player, 2, amount: 4);
+        kiln.Step();
+        Assert.Equal([first, first, second], seen);
+        Assert.Equal(DecisionTerminal.Allowed, Single(second).Status);
+        receiver.Dispose();
+        kiln.Step();
+        Assert.Empty(kiln.Decisions.Model.InterestOf(N.KindWalkover).Ids);
+        Assert.False(kiln.Decisions.Model.InterestOf(N.KindWalkover).All);
+
+        using var back = Events.On<ItemPickingUpEvent>(e => seen.Add(e.Id));
+        kiln.Step();
+        Assert.True(kiln.Decisions.Model.InterestOf(N.KindWalkover).All);
+        var third = Capture(kiln, drop, player, 3);
+        kiln.Step();
+        Assert.Equal([first, first, second, third], seen);
+    }
+
+    [Fact]
     public void A_pickup_without_position_has_none()
     {
         using var kiln = Started(out var p, out var d);

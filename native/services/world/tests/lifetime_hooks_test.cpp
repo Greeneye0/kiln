@@ -15,6 +15,7 @@ static LONG InterlockedDecrement(volatile LONG*) { std::abort(); }
 #include "services/game_functions_core.h"
 #include <cassert>
 #include <set>
+#include <thread>
 
 namespace kw {
 const KilnApi* g_api;
@@ -56,7 +57,45 @@ static uint32_t lifetime_state = KILN_CAP_PENDING;
 static unsigned lifetime_reports = 0;
 static std::set<std::string_view> withdrawn;
 
+// Different program workers can append to the same server log. Each consumer gets its own cursor.
+static void concurrent_changes() {
+    kw::entity_changes::Log log;
+    log.start();
+    uint64_t epoch = 0, cursor = 0;
+    uint32_t n = 0;
+    assert(log.read(&epoch, &cursor, nullptr, 0, &n) == KILN_WORLD_CHANGES_RESYNC);
+    uint64_t second_epoch = epoch, second_cursor = cursor;
+    std::thread writers[4];
+    for (uint32_t i = 0; i < 4; ++i)
+        writers[i] = std::thread([&, i] {
+            for (uint32_t j = 1; j <= 1024; ++j)
+                log.record(i * 1024 + j, KILN_WORLD_CHANGE_COMPONENT_ADDED);
+        });
+    KilnWorldEntityChange batch[31]{};
+    uint32_t seen[4]{};
+    auto drain = [&] {
+        do {
+            assert(log.read(&epoch, &cursor, batch, 31, &n) == KILN_WORLD_CHANGES_OK);
+            for (uint32_t i = 0; i < n; ++i) {
+                const auto id = batch[i].entity;
+                assert(batch[i].kind == KILN_WORLD_CHANGE_COMPONENT_ADDED && id && id <= 4096);
+                assert((id - 1) % 1024 == seen[(id - 1) / 1024]++);
+            }
+        } while (n);
+    };
+    drain();
+    for (auto& writer : writers) writer.join();
+    drain();
+    for (const auto count : seen) assert(count == 1024);
+    assert(log.read(&second_epoch, &second_cursor, batch, 31, &n) == KILN_WORLD_CHANGES_OK && n == 31);
+    log.invalidate();
+    assert(log.read(&epoch, &cursor, batch, 31, &n) == KILN_WORLD_CHANGES_RESYNC && !n);
+    assert(log.read(&second_epoch, &second_cursor, batch, 31, &n) == KILN_WORLD_CHANGES_RESYNC && !n);
+    assert(epoch == second_epoch && cursor == second_cursor);
+}
+
 int main(int argc, char**) {
+    concurrent_changes();
     process_side = argc > 1 ? KILN_SIDE_CLIENT : KILN_SIDE_SERVER;
     KilnApi api{};
     caps.find = [](KilnStr name, KilnCapRow* row) -> KilnResult {
@@ -224,6 +263,11 @@ int main(int argc, char**) {
     assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
     assert(kw::lifetime_current(id, &serial) == KILN_OK);
     const auto first = serial;
+    // kiln.internal.world.changes records server-world births and retirements, and ignores client/prediction worlds.
+    uint64_t ch_epoch = 0, ch_cursor = 0;
+    KilnWorldEntityChange ch_buf[16]{};
+    uint32_t ch_n = 0;
+    assert(kw::c_read(&ch_epoch, &ch_cursor, nullptr, 0, &ch_n) == KILN_WORLD_CHANGES_RESYNC && ch_epoch != 0);
     // The client delta path can share the ID and call the same hooks, even on the same thread.
     void* predicted_map = client + 128 + 64;
     Entry predicted{&id, 1};
@@ -242,7 +286,11 @@ int main(int argc, char**) {
         assert(gf::world::entityRetire::invoke_for_test(client + 128, &id, 0).ok());
         assert(ledger.epoch() == before && kw::t_same(id, first));
     }
+    assert(kw::c_read(&ch_epoch, &ch_cursor, ch_buf, 16, &ch_n) == KILN_WORLD_CHANGES_OK && ch_n == 2 &&
+           ch_buf[0].entity == child && ch_buf[0].kind == KILN_WORLD_CHANGE_BORN &&
+           ch_buf[1].entity == child && ch_buf[1].kind == KILN_WORLD_CHANGE_BORN);
     stop(KILN_WORLD_SERVER, kw::g_world.load());
+    assert(kw::c_read(&ch_epoch, &ch_cursor, ch_buf, 16, &ch_n) == KILN_WORLD_CHANGES_RESYNC && ch_n == 0);
     ledger.inserted(storage, id, 1, true, before);  // late return from before STOPPING
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
     // A stop before the first completed birth has no allocated table to forget.
@@ -261,7 +309,13 @@ int main(int argc, char**) {
     entry.fresh = 0;
     assert(gf::world::entityMapEmplace::invoke_for_test(map, &entry, &id).ok());
     assert(kw::lifetime_current(id, &serial) == KILN_OK && rehosted != serial);
+    assert(kw::c_read(&ch_epoch, &ch_cursor, ch_buf, 16, &ch_n) == KILN_WORLD_CHANGES_RESYNC);
+    uint64_t second_epoch = ch_epoch, second_cursor = ch_cursor;
     auto result = gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), &id, 0);
+    assert(kw::c_read(&ch_epoch, &ch_cursor, ch_buf, 16, &ch_n) == KILN_WORLD_CHANGES_OK &&
+           ch_n == 1 && ch_buf[0].entity == id && ch_buf[0].kind == KILN_WORLD_CHANGE_RETIRED);
+    assert(kw::c_read(&second_epoch, &second_cursor, ch_buf, 16, &ch_n) == KILN_WORLD_CHANGES_OK &&
+           ch_n == 1 && ch_buf[0].entity == id && ch_buf[0].kind == KILN_WORLD_CHANGE_RETIRED);
     assert(result.ok() && result.value == 47);
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);
 
@@ -354,6 +408,8 @@ int main(int argc, char**) {
     assert(kw::lifetime_refusal());
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_UNAVAILABLE);
     assert(kw::lifetime_suspended() && withdrawn.empty());
+    assert(kw::c_read(&ch_epoch, &ch_cursor, ch_buf, 16, &ch_n) == KILN_WORLD_CHANGES_INACTIVE &&
+           !ch_epoch && !ch_cursor && !ch_n);
     if (process_side == KILN_SIDE_CLIENT) stop(KILN_WORLD_SERVER, kw::g_world.load());
     else kw::lifetime_pre();
     assert(lifetime_state == KILN_CAP_UNAVAILABLE && lifetime_reports == 2);

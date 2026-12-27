@@ -473,6 +473,7 @@ constexpr std::string_view kRulesInternalService = "kiln.internal.rules";
 // Kiln.Content reads authoritative budgets and drains refusal diagnostics. Keep
 // the published table private to Kiln services and the managed host.
 constexpr std::string_view kBuffRoomService = "kiln.internal.buff_room";
+constexpr std::string_view kSpellEquipmentService = "kiln.internal.spell_equipment";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -485,7 +486,8 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         sv(name) == kAssetsInternalService || sv(name) == kRiderViewService || sv(name) == kFlightLeadService ||
         sv(name) == kDrawnSlotsService || sv(name) == kCreatureModelService || sv(name) == kBoneLayerService ||
         sv(name) == kOwnBonesService || sv(name) == kWorldRidesService || sv(name) == kUiMemoryService ||
-        sv(name) == kOfferReachService || sv(name) == kRulesInternalService || sv(name) == kBuffRoomService)
+        sv(name) == kOfferReachService || sv(name) == kRulesInternalService || sv(name) == kBuffRoomService ||
+        sv(name) == kSpellEquipmentService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

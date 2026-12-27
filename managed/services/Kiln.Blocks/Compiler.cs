@@ -18,6 +18,16 @@ internal sealed class BlockContext(ModBlocks mod, string block)
     /// <summary>What this block lowers to, for what a field adds on the way: a VFX's carrier template.</summary>
     public Lowered? Low { get; set; }
 
+    /// <summary>While compiling a spell's delivery, collects its aim demands so they are scoped to the spell's own item
+    /// ids on commit instead of casting aim rays for every player in game.</summary>
+    internal List<(float Range, bool Ground)>? SpellAimDemands { get; set; }
+
+    internal void WantAim(float range, bool ground = false)
+    {
+        if (SpellAimDemands is { } scoped) scoped.Add((range, ground));
+        else AimCache.Want(range, ground);
+    }
+
     /// <summary>What is wrong with the block but loaded in 0.2.0-dev.30.6 without harm: it still loads, as it did then, and says so in
     /// one warning when it is committed (BlockCompat). <c>kiln lint</c> and the schema report each as an error.</summary>
     public List<(string Field, string Problem)> Tolerated { get; } = new();
@@ -387,7 +397,15 @@ internal static partial class Compiler
         if (channelLike) CheckChannelLike(ctx, s);
         // The game takes one charge; the rest a cast takes on its way out.
         var onCast = cast.Charges is > 1 ? [.. s.OnCast ?? [], new EffectBlock { On = EffectOn.Caster, TakesCharges = (spellItem, cast.Charges.Value - 1) }] : s.OnCast;
-        var delivery = keeps ? null : LowerDelivery(ctx, low, key, name, s.Delivery, "delivery", onCast, channel: channel != null, volley: (BlockIds.Derive(mod, "item", key), null), ownHits: true);
+        var spellAim = new List<(float Range, bool Ground)>();
+        var priorAim = ctx.SpellAimDemands;
+        DeliveryLowered? delivery;
+        ctx.SpellAimDemands = spellAim;
+        try
+        {
+            delivery = keeps ? null : LowerDelivery(ctx, low, key, name, s.Delivery, "delivery", onCast, channel: channel != null, volley: (BlockIds.Derive(mod, "item", key), null), ownHits: true);
+        }
+        finally { ctx.SpellAimDemands = priorAim; }
         if (delivery == null && onCast is { Count: > 0 }) throw new BlockError(ctx.Block, "onCast", "onCast runs in Kiln's delivery: a spell that keeps its game spell's delivery has none");
         var em = delivery?.Emitter;
         var ring = RingOf(ctx, cast, keeps ? null : s.Delivery, s.OnCast, s.Like != null);
@@ -500,13 +518,21 @@ internal static partial class Compiler
         if (perkRules.Count > 0) ItemDataRules(ctx, low, game, perkRules, "itemDataRules");
         ModBonuses(ctx, low, itemGuid, modBonus);
         if (s.Recipe != null) DefineRecipe(ctx, low, key, game, s.Recipe);
-        var eternal = s.Eternal == null ? null : DefineEternal(ctx, low, key, name, s, cast, delivery, main, sequence, charge, channelLike);
+        var eternalOwnDelivery = false;
+        var eternal = s.Eternal == null ? null : DefineEternal(ctx, low, key, name, s, cast, delivery, main, sequence, charge, out eternalOwnDelivery, channelLike);
+        var baseId = BlockIds.Fnv(itemGuid);
+        if (spellAim.Count > 0)
+        {
+            uint[] aimIds = eternal != null && !eternalOwnDelivery ? [baseId, eternal.Id] : [baseId];
+            var demands = spellAim.ToArray();
+            low.AfterCommit(() => AimCache.WantForSpells(aimIds, demands, ctx.Mod.Authored.AimOwner));
+        }
         // while a player holds it, Kiln's aim is the ring's point (Kiln.Abilities' aim cache, Players.AimPoint)
         if (ring != null)
         {
-            uint[] ids = eternal == null ? [BlockIds.Fnv(itemGuid)] : [BlockIds.Fnv(itemGuid), eternal.Id];
+            uint[] ids = eternal == null ? [baseId] : [baseId, eternal.Id];
             low.Json["groundRing"] = new JsonObject { ["range"] = ring.Range, ["radius"] = ring.Radius };
-            low.AfterCommit(() => { foreach (var id in ids) AimCache.FollowRing(id); });
+            low.AfterCommit(() => { foreach (var id in ids) AimCache.FollowRing(id, ctx.Mod.Authored.AimOwner); });
         }
         return new SpellHandle(mod, name, itemGuid, game, s, eternal);
     }
@@ -550,8 +576,9 @@ internal static partial class Compiler
     /// A twin that changes its delivery (<see cref="EternalSpell.Delivery"/>, extra effects, a damage factor that reaches hits other than the main one) gets a
     /// delivery of its own: the spell's lowered again under the twin's name, with its changes; one that changes none shares the spell's.</summary>
     private static SpellItem DefineEternal(BlockContext ctx, Lowered low, string key, string name, SpellBlock s, CastBlock cast, DeliveryLowered? delivery, DamageBlock? main,
-                                           string? sequence, double? charge, bool channelLike = false)
+                                           string? sequence, double? charge, out bool ownDelivery, bool channelLike = false)
     {
+        ownDelivery = false;
         var e = s.Eternal!;
         var level = e.Level ?? s.Level;
         if (level is < 1 or > 55) throw new BlockError(ctx.Block, "eternal.level", $"{level} is outside the game's item levels 1..55");
@@ -579,6 +606,7 @@ internal static partial class Compiler
         // needs a delivery without that.
         var mul = e.Damage?.Mul;
         var own = delivery != null && (ChangesDelivery(e) || cast.Charges is > 1 || (mul is { } m && m != 1 && delivery.Emitter.Unbound > 0));
+        ownDelivery = own;
         if (delivery == null && ChangesDelivery(e))
         {
             var field = e.Delivery is { Count: > 0 } ? "eternal.delivery" : e.OnCast is { Count: > 0 } ? "eternal.onCast" : e.OnHit is { Count: > 0 } ? "eternal.onHit" : e.OnImpact is { Count: > 0 } ? "eternal.onImpact" : "eternal.onStart";
@@ -590,6 +618,7 @@ internal static partial class Compiler
         // the spell's volley (ProjectileBlock.Count) is the spell item's: the twin's shot is its own item's, so it gets the same (or its own count)
         var volley = low.Json["volley"]?.DeepClone();
         low.Json.Remove("volley");
+        List<(float Range, bool Ground)>? eternalAim = null;
         if (own)
         {
             var block = EternalDelivery(ctx, s.Delivery, e);
@@ -597,12 +626,22 @@ internal static partial class Compiler
             (eBlock, eOnCast) = (block, onCast);
             // the spell's main hit stays the main hit (an extra onStart or onImpact damage runs before it, and would take the item's power)
             var mainAt = delivery!.Emitter.PrimaryPath is { } at ? "eternal." + at : null;
+            eternalAim = new List<(float Range, bool Ground)>();
+            var priorAim = ctx.SpellAimDemands;
+            ctx.SpellAimDemands = eternalAim;
             try
             {
                 eDelivery = LowerDelivery(ctx, low, eKey, eName, block, "eternal.delivery", onCast.Count > 0 ? onCast : null, "eternal.onCast",
                     hits: mul is { } f ? new HitScale((float)f, false, SparesMain: true) : null, volley: (guid, null), mainAt: mainAt, ownHits: true);
             }
             catch (BlockError err) { throw EternalError(err, s, e); }
+            finally { ctx.SpellAimDemands = priorAim; }
+            if (eternalAim.Count > 0)
+            {
+                var eternalId = BlockIds.Fnv(guid);
+                var demands = eternalAim.ToArray();
+                low.AfterCommit(() => AimCache.WantForSpells([eternalId], demands, ctx.Mod.Authored.AimOwner));
+            }
             // a channel's copy launches one projectile: the twin's own needs a copy of its own
             if (channelLike)
             {

@@ -690,6 +690,67 @@ public static unsafe partial class Players
 
     private static volatile InGameCache? _inGame;
 
+    // Reusable raw buffer + cached immutable Player[] snapshot for tick-thread internal callers (Kiln.Abilities' aim
+    // cache) that inspect stable player identity every step and must allocate zero bytes while the roster is unchanged.
+    private static NativePlayer[] _identityBuf = [];
+    private static Player[] _identityPlayers = [];
+    private static int _identityCount;
+    private static nint _identityTable;
+
+    internal static IReadOnlyList<Player> InGameIdentities()
+    {
+        var t = Require(nameof(All));
+        if (_identityBuf.Length == 0) _identityBuf = new NativePlayer[16];
+        var cap = (uint)_identityBuf.Length;
+        int count;
+        while (true)
+        {
+            uint n = 0;
+            int rc;
+            fixed (NativePlayer* p = _identityBuf) rc = t->List(0, p, cap, &n);
+            if (rc == BufferTooSmall && cap < 1024)
+            {
+                cap = Math.Max(cap * 2, n);
+                _identityBuf = new NativePlayer[cap];
+                continue;
+            }
+            Check(rc == BufferTooSmall ? Ok : rc, nameof(All));
+            count = (int)Math.Min(n, cap);
+            break;
+        }
+        if (_identityTable == (nint)t && count == _identityCount)
+        {
+            var same = true;
+            for (var i = 0; i < count; i++)
+            {
+                ref readonly var r = ref _identityBuf[i];
+                var p = _identityPlayers[i];
+                var steam = (r.Flags & HasSteamId) != 0 ? r.SteamId : 0UL;
+                if (p.Entity.Value != r.Entity || p.Handle != r.Handle || p.JoinedStep != r.JoinedStep ||
+                    p.AccountId != r.AccountId || p.SteamId != steam || (uint)p.State != r.State || p.Slot != (int)r.Slot)
+                {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) return _identityPlayers;
+        }
+        if (count == 0)
+        {
+            _identityPlayers = [];
+            _identityCount = 0;
+            _identityTable = (nint)t;
+            return _identityPlayers;
+        }
+        var next = new Player[count];
+        fixed (NativePlayer* p = _identityBuf)
+            for (var i = 0; i < count; i++) next[i] = Convert(&p[i]);
+        _identityPlayers = next;
+        _identityCount = count;
+        _identityTable = (nint)t;
+        return next;
+    }
+
     private static IReadOnlyList<Player> InGameNow(string api)
     {
         var t = Require(api);
