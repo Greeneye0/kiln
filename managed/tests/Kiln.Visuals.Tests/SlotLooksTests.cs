@@ -248,6 +248,81 @@ public sealed class SlotLooksTests : IDisposable
     }
 
     [Fact]
+    public void An_opener_waiting_for_storage_does_not_block_a_storage_predicate_reading_the_slot()
+    {
+        _kit.Run(VisualsRuntime.EnsureStarted);
+        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var storage = typeof(PlayerStorageRuntime).GetField("Gate", flags)!.GetValue(null)!;
+        var slot = typeof(GliderSlots).GetField("Gate", flags)!.GetValue(null)!;
+        Exception? error = null;
+        var opener = new Thread(() =>
+        {
+            try { GliderSlots.Ask(_a); }
+            catch (Exception e) { error = e; }
+        });
+        bool waiting, canRead;
+        lock (storage)
+        {
+            opener.Start();
+            waiting = SpinWait.SpinUntil(() => (opener.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0, 5000);
+            // A predicate may call Visuals.GliderSlot here. Probe the lock with a bound so a regression cannot hang the suite.
+            canRead = Monitor.TryEnter(slot, 1000);
+            if (canRead) Monitor.Exit(slot);
+        }
+        Assert.True(opener.Join(5000));
+        Assert.Null(error);
+        Assert.True(waiting);
+        Assert.True(canRead);
+        Assert.NotNull(Visuals.GliderSlot);
+    }
+
+    [Fact]
+    public void A_full_storage_budget_retries_with_one_owner_and_recovers_when_room_returns()
+    {
+        As(_b, () =>
+        {
+            for (var i = 0; i < StorageNative.MaxSlotsPlayer / StorageNative.MaxSlots; i++)
+                Items.RegisterPlayerStorage("bag" + i, StorageNative.MaxSlots, StorageFilter.Any);
+        });
+        Assert.Null(As(_a, Visuals.AddGliderSlot));
+        _kit.Step(100);
+        var before = Backend.Current.OwnerCreate("test:before");
+        _kit.Step(650);
+        var after = Backend.Current.OwnerCreate("test:after");
+        Assert.Equal(before + 1, after);
+        Assert.Null(Visuals.GliderSlot);
+        End(_b);
+        _kit.Step(650);
+        Assert.Same(Visuals.GliderSlot, Assert.Single(_kit.Run(PlayerStorageRuntime.EquipmentSlots)));
+    }
+
+    [Fact]
+    public void A_joined_client_cannot_leave_requests_or_links_for_a_later_host()
+    {
+        var slot = Register(_a, "hat");
+        var host = new VisualsRuntimeTests.MockVisualsHost { IsClient = true, IsHosting = false, ServerWorldSession = 0 };
+        VisualsRuntime.Reset(host);
+        As(_a, () =>
+        {
+            Assert.Null(Visuals.AddGliderSlot());
+            Visuals.SetSlotLook(slot, VisualSlot.Head);
+            Assert.Null(Visuals.SlotLookOf(slot));
+            Assert.False(Visuals.ClearSlotLook(slot));
+        });
+        host.IsHosting = true;
+        host.ServerWorldSession = 1;
+        _kit.Run(GliderSlots.Pump);
+        Assert.Null(Visuals.GliderSlot);
+        Assert.Empty(Visuals.SlotLooks);
+        Assert.NotNull(Ask(_a));
+        As(_a, () => Visuals.SetSlotLook(slot, VisualSlot.Head));
+        host.IsHosting = false;
+        Assert.False(As(_a, () => Visuals.ClearSlotLook(slot)));
+        host.IsHosting = true;
+        Assert.NotNull(Visuals.SlotLookOf(slot));
+    }
+
+    [Fact]
     public void No_mod_asks_no_slot_and_the_first_one_that_asks_brings_it()
     {
         _kit.Step(100);

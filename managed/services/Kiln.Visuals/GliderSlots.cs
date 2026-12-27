@@ -19,11 +19,11 @@ public static partial class Visuals
     /// one of those gets the slot without this call). A glider must be worn to glide, and a change counts from the next glide
     /// on. The slot stays while at least one mod that asked is loaded; after that the item goes back to the backpack.</remarks>
     /// <returns>The slot, or null while this game can't keep one (logged once with the reason; Kiln keeps trying). After your
-    /// mod unloaded, null.</returns>
+    /// mod unloaded or on a client joined to another server, the call does nothing and returns null.</returns>
     [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static ExtraEquipmentSlot? AddGliderSlot()
     {
-        if (!ModContext.TryCaller("Visuals.AddGliderSlot", Assembly.GetCallingAssembly(), out var mod) || mod is null) return null;
+        if (!ModContext.TryCaller("Visuals.AddGliderSlot", Assembly.GetCallingAssembly(), out var mod) || mod is null || VisualsRuntime.JoinedClient) return null;
         GliderSlots.Ask(mod);
         return GliderSlots.Slot;
     }
@@ -39,7 +39,7 @@ internal static class GliderSlots
     // the game's first glider: the picture of the empty slot, and what tells which equipment slot type a glider has
     internal const string GameGlider = "Tool_Glider_T1";
     internal const int GraceSteps = 1800;    // a mod that reloads keeps its players' gliders where they are
-    private const int RetrySteps = 30, TellAfter = 20;  // tries before the log names what is missing: at the start the services come up one by one
+    private const int RetrySteps = 30, TellAfter = 20;
     private const int CatalogSteps = 60;
 
     private static readonly object Gate = new();
@@ -51,6 +51,9 @@ internal static class GliderSlots
 
     private static ExtraEquipmentSlot? _slot;  // one object for the process, even across a close and later request
     private static bool _open;
+    // Reserve one transition under Gate. Never wait for storage, the owner service or the visual link
+    // while holding it. A mod's own storage predicate can read GliderSlot under storage's lock.
+    private static bool _changing;
     private static ModContext? _context;
     private static int _alone;                 // steps without an asker
     private static ulong _steps;
@@ -70,7 +73,7 @@ internal static class GliderSlots
             Watched.Clear();
             _looks = ImmutableDictionary<uint, object>.Empty;
             _slot = null;
-            _open = false;
+            _open = _changing = false;
             _context = null;
             _alone = 0;
             _steps = 0;
@@ -85,11 +88,14 @@ internal static class GliderSlots
     {
         VisualsRuntime.EnsureStarted();
         lock (Gate)
-            if (mod.TryWatchRetirement(Watched, m => { lock (Gate) Watched.Remove(m); Forget(m); }))
-            {
-                Askers.Add(mod);
-                if (!_open) Open();
-            }
+        {
+            if (!mod.TryWatchRetirement(Watched, Forget)) return;
+            Askers.Add(mod);
+            _alone = 0;
+            if (_open || _changing || _refused != 0) return;
+            _changing = true;
+        }
+        Open();
     }
 
     /// <summary>A mod's cosmetic glider (Kiln.Blocks): the item fits the slot, and the slot is there while
@@ -100,6 +106,7 @@ internal static class GliderSlots
         {
             _looks = _looks.SetItem(look.Value, asker);
             Askers.Add(asker);
+            _alone = 0;
         }
     }
 
@@ -108,6 +115,7 @@ internal static class GliderSlots
         lock (Gate)
         {
             Askers.Remove(asker);
+            if (asker is ModContext mod) Watched.Remove(mod);
             foreach (var (item, of) in _looks)
                 if (ReferenceEquals(of, asker)) _looks = _looks.Remove(item);
         }
@@ -124,89 +132,129 @@ internal static class GliderSlots
 
     // ---- the slot ----
 
-    private static void Open()
+    private static readonly Lazy<ItemId> Icon = new(() =>
+        new ItemId(ItemCatalog.ShippedDebugNames().FirstOrDefault(i => i.Debug == GameGlider).Id));
+
+    private static ModContext NewContext()
     {
-        ItemId icon = default;
-        foreach (var (id, name) in ItemCatalog.ShippedDebugNames())
-            if (name == GameGlider) icon = new ItemId(id);
         var owner = Backend.Current.OwnerCreate("kiln.visuals.glider_slot");
-        var context = HostAccess.CreateContext(new ModInfo(CosmeticGliderSlot.Owner, "Kiln", "1", AppContext.BaseDirectory), owner, AppContext.BaseDirectory);
-        var outer = ModAttribution.Capture();
-        outer.SwitchTo(context);
+        if (owner == 0) throw new InvalidOperationException("no owner for the glider slot");
         try
         {
-            var made = Items.RegisterEquipmentSlot(CosmeticGliderSlot.Id, CosmeticGliderSlot.Name, icon,
-                StorageFilter.Where(IsGlider), CosmeticGliderSlot.Group, order: 0);
-            if (_slot is null) _slot = made;
-            else
-            {
-                _slot.Renew(made.Storage);
-                made.Storage.Equipment = _slot;
-            }
-            _context = context;
-            _open = true;
-            _refused = 0;
+            return HostAccess.CreateContext(new ModInfo(CosmeticGliderSlot.Owner, "Kiln", "1", AppContext.BaseDirectory),
+                owner, AppContext.BaseDirectory);
         }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        catch
         {
-            End(context);
+            Backend.Current.OwnerRevoke(owner);
+            throw;
+        }
+    }
+
+    private static void Open()
+    {
+        try
+        {
+            // Reuse the owner on transient failures. Creating and revoking one on each retry would keep
+            // growing native services' retired-owner sets for as long as the storage budget is full.
+            _context ??= NewContext();
+            ExtraEquipmentSlot made;
+            var outer = ModAttribution.Capture();
+            try
+            {
+                outer.SwitchTo(_context);
+                made = Items.RegisterEquipmentSlot(CosmeticGliderSlot.Id, CosmeticGliderSlot.Name, Icon.Value,
+                    StorageFilter.Where(IsGlider), CosmeticGliderSlot.Group, order: 0);
+            }
+            finally { outer.Restore(); }
+
+            var slot = _slot ?? made;
+            if (slot != made)
+            {
+                slot.Renew(made.Storage);
+                made.Storage.Equipment = slot;
+            }
+            SlotLooksRuntime.Set(slot, VisualSlot.Glider, VisualOverrideFlags.None, null);
+            lock (Gate)
+            {
+                _slot = slot;
+                _open = true;
+                _refused = 0;
+                _catalog = _catalogLooks = null;
+            }
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
+        {
             if (++_refused == TellAfter)
                 Backend.Current.Log(0, LogLevel.Warn, $"visuals: the slot for a cosmetic glider can't be added now: {e.Message}");
-            return;
         }
-        finally { outer.Restore(); }
-        SlotLooksRuntime.Set(_slot, VisualSlot.Glider, VisualOverrideFlags.None, null);
+        finally { lock (Gate) _changing = false; }
     }
 
-    private static void End(ModContext context)
-    {
-        context.Retire();
-        Backend.Current.OwnerRevoke(context.Owner);
-    }
-
-    private static void Close()
-    {
-        _open = false;
-        if (_context is { } context) End(context);
-        _context = null;
-    }
-
-    /// <summary>On the service tick, on either side of a world: opens the slot when it could not be opened before, ends it
-    /// when nobody has asked for a while, and updates the list of gliders without releasing any player's holder.</summary>
+    /// <summary>On the server tick. Close only after the last requester has been gone for a full grace
+    /// period. A request arriving during retirement is picked up on the next tick.</summary>
     internal static void Pump()
     {
+        ModContext? retire = null;
+        PlayerStorage? refresh = null;
         lock (Gate)
         {
-            if (Askers.Count == 0 && !_open) return;
-            _steps++;
+            if (_changing) return;
             if (Askers.Count == 0)
             {
-                if (++_alone >= GraceSteps) Close();
-                return;
+                if (_context == null && _refused == 0) return;
+                if (_open && ++_alone < GraceSteps) return;
+                retire = _context;
+                _context = null;
+                _open = false;
+                _refused = _alone = 0;
+                if (retire == null) return;
             }
-            _alone = 0;
-            if (!_open)
+            else
             {
-                if (_refused == 0 || _steps % RetrySteps == 0) Open();
-                return;
+                _steps++;
+                if (_open)
+                {
+                    if (_steps % CatalogSteps != 0) return;
+                    refresh = _slot!.Storage;
+                }
+                else if (_refused != 0 && _steps % (ulong)(_refused < TellAfter ? RetrySteps : RetrySteps * TellAfter) != 0) return;
             }
-            if (_steps % CatalogSteps != 0) return;
+            _changing = true;
+        }
+        if (retire == null && refresh == null)
+        {
+            Open();
+            return;
+        }
+        try
+        {
+            if (retire != null)
+            {
+                try { retire.Retire(); }
+                finally { Backend.Current.OwnerRevoke(retire.Owner); }
+            }
+            else Refresh(refresh!);
+        }
+        finally { lock (Gate) _changing = false; }
+    }
+
+    private static void Refresh(PlayerStorage storage)
+    {
+        if (storage.CompiledItems is null && storage.Refusal is null) return;  // still waits for the item list
+        try
+        {
             var items = Items.All;
             var looks = _looks;
             if (items.Count == 0 || (ReferenceEquals(items, _catalog) && ReferenceEquals(looks, _catalogLooks))) return;
-            var storage = _slot!.Storage;
-            if (storage.CompiledItems is null && storage.Refusal is null) return;  // still waits for the item list
-            try
-            {
-                PlayerStorageRuntime.RefreshGliders(storage);
-                (_catalog, _catalogLooks) = (items, looks);
-                _refused = 0;
-            }
-            catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
-            {
-                if (++_refused == 1)
-                    Backend.Current.Log(0, LogLevel.Warn, $"visuals: cannot update the cosmetic glider list yet: {e.Message}");
-            }
+            PlayerStorageRuntime.RefreshGliders(storage);
+            (_catalog, _catalogLooks) = (items, looks);
+            _refused = 0;
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            if (++_refused == 1)
+                Backend.Current.Log(0, LogLevel.Warn, $"visuals: cannot update the cosmetic glider list yet: {e.Message}");
         }
     }
 }

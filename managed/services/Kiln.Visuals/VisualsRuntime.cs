@@ -323,6 +323,7 @@ internal static unsafe partial class VisualsRuntime
 
     internal static bool IsEquipmentAvailable() => _host.EquipmentAvailable;
     internal static bool IsGliderAvailable() => _host.GliderAvailable;
+    internal static bool JoinedClient => _host.IsClient && _host.InGame && !_host.IsHosting;
     internal static bool IsBodyAvailable() => _host.BodyAvailable;
     internal static bool IsBodyPartsAvailable() => _host.BodyPartsAvailable;
     internal static bool IsSyncAvailable() => _host.SyncAvailable;
@@ -1498,9 +1499,9 @@ internal static unsafe partial class VisualsRuntime
     private static void OnServiceTick(in TickInfo _)
     {
         ServerPump();
-        GliderSlots.Pump();
         if (!_host.IsClient || _host.IsHosting)
         {
+            if (Game.IsTickThread) GliderSlots.Pump();
             VisualsItemColors.Pump(_host.ServerWorldSession);
             SlotLooksRuntime.Pump(_host.ServerWorldSession);
             HeldTints.Send();

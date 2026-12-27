@@ -43,16 +43,17 @@ public static partial class Visuals
     [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetSlotLook(ExtraEquipmentSlot slot, VisualSlot shown, VisualOverrideFlags flags = VisualOverrideFlags.None)
     {
-        if (ModContext.TryCaller("Visuals.SetSlotLook", Assembly.GetCallingAssembly(), out var mod))
+        if (ModContext.TryCaller("Visuals.SetSlotLook", Assembly.GetCallingAssembly(), out var mod) && mod != null && !VisualsRuntime.JoinedClient)
             SlotLooksRuntime.Set(slot, shown, flags, mod);
     }
 
     /// <summary>Stop showing the extra slot's item: takes back this mod's <see cref="SetSlotLook"/>. The item stays in its slot.
-    /// False when this mod had set none. Since 1.0.</summary>
+    /// False on a joined client or when this mod had set none. Since 1.0.</summary>
     /// <param name="slot">The extra slot.</param>
     [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool ClearSlotLook(ExtraEquipmentSlot slot) =>
-        ModContext.TryCaller("Visuals.ClearSlotLook", Assembly.GetCallingAssembly(), out var mod) && SlotLooksRuntime.Clear(slot, mod);
+        ModContext.TryCaller("Visuals.ClearSlotLook", Assembly.GetCallingAssembly(), out var mod) && mod != null &&
+        !VisualsRuntime.JoinedClient && SlotLooksRuntime.Clear(slot, mod);
 
     /// <summary>Where this extra slot's item is shown, or null when it is not. Since 1.0.</summary>
     /// <param name="slot">The extra slot.</param>
