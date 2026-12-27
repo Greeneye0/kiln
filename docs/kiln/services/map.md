@@ -14,7 +14,7 @@ mod writes networking for it. Kiln provides the framework for map mods: players 
 | `kiln.map` v3 | the same table's tail (since 0.2.0-dev.32.13, lane gel-native-map) | the explored map (fog of war): read, reveal, discovery range; the map's zoom steps |
 | `kiln.map` v4 | the same table's tail (kiln#184, since 0.2.0-dev.32.25; `src/services/ui_map_layers*.cpp`) | map layers: a mod's tiles drawn inside the game's map, under its icons, below or above the fog |
 | `kiln.markers.map` v1 | kiln-markers.dll (`kiln_markers_map.h`) | the Kiln markers a client step put on the map (for the hit test) |
-| `kiln.markers.map` v3 | appended `game_rows_detail` (upcoming native API) | the same game rows with entity identity and never-empty display names; v1/v2 prefixes unchanged |
+| `kiln.markers.map` v3 | appended `game_rows_detail` (since 0.2.0-dev.32.23) | the same game rows with entity identity and never-empty display names; v1/v2 prefixes unchanged |
 | `kiln.markers.map` v2 | the same table's tail (since 0.2.0-dev.32.13) | rules on the game's own map markers (hide, show hidden, re-type) and their rows |
 | `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...), `MapFog`, `Map.SetZoomSteps`, `MapGameMarkers`, map layers (`Map.AddLayer`, `MapLayer`), the terrain heights (`MapTerrain`, from the game's map data through kiln.assets) |
 
@@ -791,7 +791,7 @@ sites are not measured on the three clients Kiln supports yet (or need code Wors
 in 0.2.0-dev.32.13. They read more of the same view block; `MapView`, `MapClick` and `MapFog` gain members, nothing
 changes.
 
-### Detailed native game-map rows (upcoming)
+### Detailed native game-map rows (since 0.2.0-dev.32.23)
 
 `KilnMarkersMapApi.game_rows_detail` is appended after the v2 slots, at byte 32 of
 `native/core/abi/services/kiln_markers_map.h`. The v2 `KilnMarkerGameRow` stays 48 bytes. The new

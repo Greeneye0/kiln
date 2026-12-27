@@ -11,7 +11,7 @@ keep a per-world list of what Kiln spawned so it can be removed again. Engine ev
 | Managed | `managed/services/Kiln.Spawn/` → `kiln/host/Kiln.Spawn.dll`, static class `Kiln.Spawn` |
 | Test | `mods/tests/spawn-test/` (three boots; PASS/FAIL lines) |
 
-## Explicit-rarity pickups (upcoming mod API 0.2.47)
+## Explicit-rarity pickups (since 0.2.0-dev.32.23, mod API 0.2.47)
 
 The native table appends `spawn_item_ex` at byte 160 (x64); every older slot and struct stays unchanged.
 It accepts an owner, item id, count, position, level, rarity, flags, tag and origin, and returns the spawned entity.

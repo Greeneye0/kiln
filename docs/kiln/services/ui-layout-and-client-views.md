@@ -119,7 +119,9 @@ These additions reuse existing services and need no new capability row.
 streamed `CharacterSetup` entities with the local player and NPC lookalikes excluded; its knowledge needs the local
 player's slice of the client's `G38Knowledge`; its journal is a view the game computes, not a registry
 ([players.md](players.md#on-a-joined-client-what-else-is-there-020-dev3212)). None of these is proven for the client
-profiles, so Kiln does not offer them. Platform identifiers are left out by owner decision. What a joined client can read
+profiles, so Kiln does not offer them. The journal has its own call since 0.2.0-dev.33.17: `LocalJournal.Watch`
+(Kiln.Quests, experimental `KILNX002`) reads the journal the game keeps on the player's own PC, on a joined client too
+([knowledge.md](knowledge.md#the-journal-on-a-joined-client-since-020-dev3317-experimental)). Platform identifiers are left out by owner decision. What a joined client can read
 today: `ClientTime`, and streamed characters through
 `WorldConcurrent.Query(new EntityQuery(WorldKind.Client, "CharacterSetup", "RenderTransform"))` (no identity, no names).
 
