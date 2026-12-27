@@ -307,6 +307,7 @@ namespace DocSnippets.docs_services_map_14
         public async Task Run()
         {
 #line 668 "docs/kiln/services/map.md"
+if (!MapGameMarkers.CanWatchHidden) return;
 using var watch = MapGameMarkers.WatchHidden();
 await Task.Delay(1000);  // the next client step fills the list
 var spires = MapGameMarkers.Details.Where(d => d.Marker.Type == spireType).ToList();
@@ -329,14 +330,16 @@ namespace DocSnippets.docs_services_map_15
     {
         public async Task Run()
         {
-#line 680 "docs/kiln/services/map.md"
-if (!MapMarkerKinds.Available || !Markers.Icons.IsReady) return;  // Markers.CatalogChanged says when the icons are ready
+#line 681 "docs/kiln/services/map.md"
+if (!MapMarkerKinds.Available || !Capabilities.Is("markers.local") || !Capabilities.Is("markers.catalog")) return;
+if (!Markers.Icons.IsReady) return;  // Markers.CatalogChanged says when the icons are ready
 var camps = MapMarkerKinds.Register(new MapMarkerKindSpec("camp", "Bandit camp", spireType)
 {
     Texture = campPicture,  // a UI texture of the game or of your mod's content
     Size = 1.2f,
 });
-Markers.Set(new MarkerSpec("camp-1", camp, "Old bandit camp", camps.Icon, MarkerSurface.Map));
+var set = Markers.Set(new MarkerSpec("camp-1", camp, "Old bandit camp", camps.Icon, MarkerSurface.Map));
+if (!set.Ok) Log.Warn($"no marker: {set.Reason}");
 Log.Info(camps.Kind is { On: true } ? "camps are shown" : "the player turned camps off");
 #line default
         }
@@ -348,7 +351,7 @@ namespace DocSnippets.docs_services_map_16
     public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }
     public sealed partial class Snippet : Mod
     {
-#line 798 "docs/kiln/services/map.md"
+#line 801 "docs/kiln/services/map.md"
 MapLayer? roads;
 public override void OnLoad()
 {
@@ -372,7 +375,7 @@ namespace DocSnippets.docs_services_map_17
     {
         public async Task Run()
         {
-#line 910 "docs/kiln/services/map.md"
+#line 913 "docs/kiln/services/map.md"
 if (!MapTerrain.Available)
 {
     Log.Info($"no terrain heights here: {MapTerrain.UnavailableReason}");
@@ -392,7 +395,7 @@ namespace DocSnippets.docs_services_map_18
     {
         public async Task Run()
         {
-#line 1079 "docs/kiln/services/map.md"
+#line 1082 "docs/kiln/services/map.md"
 #pragma warning disable KILNX002
 if (!MapCustomPins.Available || !Capabilities.Is("markers.catalog") || !Markers.Icons.IsReady) return;
 var resolved = Markers.Icons.Resolve("icon_chest");

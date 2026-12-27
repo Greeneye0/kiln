@@ -665,6 +665,7 @@ While a mod holds `MapGameMarkers.WatchHidden()` (`CanWatchHidden`), they are in
 and still not drawn:
 
 ```csharp
+if (!MapGameMarkers.CanWatchHidden) return;
 using var watch = MapGameMarkers.WatchHidden();
 await Task.Delay(1000);  // the next client step fills the list
 var spires = MapGameMarkers.Details.Where(d => d.Marker.Type == spireType).ToList();
@@ -677,13 +678,15 @@ Since 1.0.0, **experimental (`KILNX002`: not yet seen in a game)**. A kind is a 
 picture, size and name. It behaves like one of the game's, and the map's filter lists it so the player can turn it off.
 
 ```csharp
-if (!MapMarkerKinds.Available || !Markers.Icons.IsReady) return;  // Markers.CatalogChanged says when the icons are ready
+if (!MapMarkerKinds.Available || !Capabilities.Is("markers.local") || !Capabilities.Is("markers.catalog")) return;
+if (!Markers.Icons.IsReady) return;  // Markers.CatalogChanged says when the icons are ready
 var camps = MapMarkerKinds.Register(new MapMarkerKindSpec("camp", "Bandit camp", spireType)
 {
     Texture = campPicture,  // a UI texture of the game or of your mod's content
     Size = 1.2f,
 });
-Markers.Set(new MarkerSpec("camp-1", camp, "Old bandit camp", camps.Icon, MarkerSurface.Map));
+var set = Markers.Set(new MarkerSpec("camp-1", camp, "Old bandit camp", camps.Icon, MarkerSurface.Map));
+if (!set.Ok) Log.Warn($"no marker: {set.Reason}");
 Log.Info(camps.Kind is { On: true } ? "camps are shown" : "the player turned camps off");
 ```
 
