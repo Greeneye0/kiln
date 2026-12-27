@@ -34,8 +34,10 @@ internal static class SummonLoot
     /// <summary>Whether a container from <paramref name="victim"/>'s death is taken away: a NoLoot summon's body.</summary>
     internal static bool Takes(EntityId victim, SummonTable table)
     {
-        var serial = SerialOf(victim);
         var noLoot = table.IsNoLoot(victim);
+        lock (Bodies)
+            if (!Bodies.ContainsKey(victim.Value)) return noLoot;
+        var serial = SerialOf(victim);
         lock (Bodies) return Takes(Bodies, victim, Environment.TickCount64, serial, noLoot);
     }
 
