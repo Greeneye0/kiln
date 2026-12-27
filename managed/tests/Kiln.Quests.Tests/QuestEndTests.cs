@@ -40,6 +40,35 @@ public sealed class QuestEndTests
     }
 
     [Fact]
+    public void An_encounter_whose_world_ended_during_ground_lookup_spawns_nothing()
+    {
+        var q = new QuestDefinition { Id = "wolves", ModId = "test" };
+        var step = new QuestStep { Id = "pack", NoMarker = true, Site = new() { At = new WorldPosition(1, 2, 3), Exact = true },
+            Spawns = [new() { Template = "Wolf" }] };
+        var looked = false;
+        var spawned = 0;
+        try
+        {
+            QuestPlaces.GroundForTests = () =>
+            {
+                looked = true;
+                QuestPlaces.WorldStarted();
+                return Task.FromResult<WorldPosition?>(null);
+            };
+            QuestPlaces.SpawnForTests = _ => { spawned++; return Task.FromResult(new EntityId(92614)); };
+            QuestPlaces.EnterStep(q, QuestHolder.World, new() { StepId = step.Id }, step);
+            Assert.True(looked);
+            Assert.Equal(0, spawned);
+        }
+        finally
+        {
+            QuestPlaces.GroundForTests = null;
+            QuestPlaces.SpawnForTests = null;
+            QuestPlaces.WorldStarted();
+        }
+    }
+
+    [Fact]
     public void Each_creature_counts_once_even_if_a_body_is_removed_before_a_late_death()
     {
         ulong serial = 7;
