@@ -2,7 +2,7 @@
 // Host unit test (ASan/UBSan + TSan) for explicitly-saved buff clone capture (gamedata_buff_capture.h,
 // 0.2.0-dev.33.39): explicit-save decision rule (including registry-added empty Def.fields, clone-of-a-clone
 // inheritance, and live edit withdrawal), filtered BuffTypeCollectionResource header layout and lookup,
-// lock-free CaptureSwapState at CapturesDone -> Capture, placeholder/orphan exclusion, >16 saved Buff
+// CaptureSwapState at CapturesDone -> Capture, placeholder/orphan exclusion, >16 saved Buff
 // policy/capture agreement with gamedata_buff_slots.h, and concurrent TSan swap safety.
 #include <algorithm>
 #include <array>
@@ -137,13 +137,15 @@ struct FakeBuffMirror {
     }
 
     bc::CaptureHeaderLayout header_layout() const {
-        return bc::CaptureHeaderLayout{0x20, 0x00, 0x08, 0x10, 0x18, 64};
+        return bc::CaptureHeaderLayout{0x20, 0x00, 0x08, 0x10, 0x18, 64, kBuffSize, 0, kSavedOff};
     }
 
     bool build_capture(const std::vector<uint32_t>& saveable_slots, uintptr_t* out_hdr, uint64_t* out_bytes = nullptr,
                        std::string* err = nullptr) {
+        std::vector<uint8_t> flags(game_n);
+        for (uint32_t i = 0; i < game_n; ++i) flags[i] = get_saved(i);
         return bc::build_filtered_header(
-            header_layout(), reinterpret_cast<uintptr_t>(array), game_n, static_cast<uint32_t>(ids.size()), ids,
+            header_layout(), flags, static_cast<uint32_t>(ids.size()), ids,
             saveable_slots, [&](size_t n) -> void* { return arena.alloc(n); }, out_hdr, out_bytes, err);
     }
 };
@@ -369,13 +371,16 @@ void test_filtered_header_and_game_buff_edits() {
     check(!bs::capture_type_is_saved(hdr, kUnknown, layout, mem, &rd_err) && !rd_err,
           "unknown buff id is SKIPPED in filtered header without error");
 
-    // Live edit to a game buff in BM.array takes effect immediately with ZERO capture header rebuild!
+    // Later writes to BM.array cannot change an in-flight capture.
     m.set_saved(0, true);
     m.set_saved(1, false);
+    check(!bs::capture_type_is_saved(hdr, m.ids[0], layout, mem) && bs::capture_type_is_saved(hdr, m.ids[1], layout, mem),
+          "snapshot isolates an in-flight capture from subsequent edits");
+    check(m.build_capture({s_deb_exp, s_buf_exp}, &hdr), "build fresh snapshot");
     check(bs::capture_type_is_saved(hdr, m.ids[0], layout, mem, &rd_err) && !rd_err,
-          "game buff reverted false->true saves without rebuilding capture header");
+          "game buff reverted false->true saves in the next snapshot");
     check(!bs::capture_type_is_saved(hdr, m.ids[1], layout, mem, &rd_err) && !rd_err,
-          "game buff reverted true->false stops saving without rebuilding capture header");
+          "game buff reverted true->false stops saving in the next snapshot");
 
     // Bad slot index (>= total or < game_n) is rejected cleanly.
     uintptr_t bad_hdr = 0;
@@ -385,6 +390,7 @@ void test_filtered_header_and_game_buff_edits() {
 
 void test_swap_adapter_safety() {
     bc::CaptureSwapState swap;
+    bc::CaptureSwapState::Pin pin;
     constexpr uintptr_t kOrig = 0x10000000ull;
     constexpr uintptr_t kHdr = 0x20000000ull;
     constexpr uintptr_t kOther = 0x30000000ull;
@@ -393,14 +399,14 @@ void test_swap_adapter_safety() {
     KilnRegisters regs{};
     regs.r8 = kOrig;
     regs.r12 = kOrig;
-    swap.on_mid(&regs);
+    swap.on_mid(&regs, pin);
     check(regs.r8 == kOrig && regs.r12 == kOrig && swap.swaps() == 0 && swap.passthrough() == 1,
           "table not ready keeps original R8 untouched");
 
     // 2. Zero saveable clones (orig known, hdr == 0): keeps original R8 untouched.
     swap.publish(kOrig, 0);
     regs.r8 = kOrig;
-    swap.on_mid(&regs);
+    swap.on_mid(&regs, pin);
     check(regs.r8 == kOrig && swap.swaps() == 0 && swap.passthrough() == 2,
           "zero saveable clones keeps original R8 untouched");
 
@@ -408,21 +414,26 @@ void test_swap_adapter_safety() {
     swap.publish(kOrig, kHdr);
     regs.r8 = kOrig;
     regs.r12 = kOrig;
-    swap.on_mid(&regs);
+    swap.on_mid(&regs, pin);
     check(regs.r8 == kHdr && regs.r12 == kOrig && swap.swaps() == 1,
           "active capture header swaps R8 to capture header while preserving R12");
+
+    regs.r8 = kOrig;
+    swap.on_mid(&regs, pin);
+    check(regs.r8 == kOrig && pin.busy, "a nested capture cannot displace the outer table");
+    pin.after(kHdr);
 
     // 4. Unexpected R8 pointer (does not match original resource): keeps R8 untouched!
     regs.r8 = kOther;
     regs.r12 = kOther;
-    swap.on_mid(&regs);
+    swap.on_mid(&regs, pin);
     check(regs.r8 == kOther && regs.r12 == kOther && swap.unexpected_r8() == 1,
           "unexpected R8 pointer is not swapped");
 
     // 5. Clear (world reset): returns to passthrough immediately.
     swap.clear();
     regs.r8 = kOrig;
-    swap.on_mid(&regs);
+    swap.on_mid(&regs, pin);
     check(regs.r8 == kOrig && swap.swaps() == 1, "clear returns immediately to passthrough");
 }
 
@@ -569,6 +580,7 @@ void test_concurrent_swap_tsan() {
     std::atomic<int> started{0};
     std::atomic<uint64_t> bad{0};
     auto reader = [&] {
+        bc::CaptureSwapState::Pin pin;
         started.fetch_add(1, std::memory_order_release);
         uint64_t iters = 0;
         while (!stop.load(std::memory_order_acquire) || iters < 500) {
@@ -576,7 +588,8 @@ void test_concurrent_swap_tsan() {
             KilnRegisters regs{};
             regs.r8 = m.orig_coll;
             regs.r12 = m.orig_coll;
-            swap.on_mid(&regs);
+            swap.on_mid(&regs, pin);
+            pin.after(regs.r8);
             if (regs.r12 != m.orig_coll) bad.fetch_add(1, std::memory_order_relaxed);
             if (regs.r8 != m.orig_coll && regs.r8 != h1 && regs.r8 != h2) bad.fetch_add(1, std::memory_order_relaxed);
             if (regs.r8 == h1 || regs.r8 == h2) {
@@ -592,7 +605,7 @@ void test_concurrent_swap_tsan() {
     for (int i = 0; i < 10000; ++i) {
         if (i % 3 == 0) swap.publish(m.orig_coll, h1);
         else if (i % 3 == 1) swap.publish(m.orig_coll, h2);
-        else swap.publish(m.orig_coll, 0);
+        else swap.publish(m.orig_coll + 1, h2 + 1);  // a mismatched pair would leak a third address
     }
     swap.publish(m.orig_coll, h2);
     stop.store(true, std::memory_order_release);

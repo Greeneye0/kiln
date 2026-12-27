@@ -6,6 +6,7 @@
 #include <cstring>
 #include <string>
 
+#include "game_functions/characters.g.h"
 #include "gamedata.h"
 #include "gamedata_buff_capture.h"
 #include "kiln_hook.hpp"
@@ -44,7 +45,13 @@ void report_cap(const KilnApi* api, KilnOwner owner, uint32_t state, uint32_t re
     caps->report(owner, ks(kCapRow), state, reason, KilnStr{detail.data(), detail.size()});
 }
 
-void KILN_CALL on_capture_call_mid(KilnRegisters* regs, void*) { global_swap().on_mid(regs); }
+namespace capture = kiln::gate::functions::characters::capture;
+kiln::gate::functions::Subscription g_after;
+thread_local CaptureSwapState::Pin t_capture;
+
+void KILN_CALL on_capture_call_mid(KilnRegisters* regs, void*) { global_swap().on_mid(regs, t_capture); }
+
+void on_capture_end(capture::AfterEvent& ev) { t_capture.after(reinterpret_cast<uintptr_t>(ev.opaque3)); }
 
 bool verify_site(const KilnHooksApi* hooks, const CaptureLayout& lay, std::string* why) {
     if (!hooks || hooks->header.size < offsetof(KilnHooksApi, mid2_checked) + sizeof(hooks->mid2_checked) ||
@@ -54,7 +61,7 @@ bool verify_site(const KilnHooksApi* hooks, const CaptureLayout& lay, std::strin
     }
     uint32_t st = KILN_CODE_UNKNOWN;
     uint64_t gen = 0;
-    if (hooks->code_state(lay.call_site, kCaptureCallCleanRoom, &st, &gen) != KILN_OK || st != KILN_CODE_ORIGINAL) {
+    if (hooks->code_state(lay.call_site, kCaptureCallCleanRoom + 5u, &st, &gen) != KILN_OK || st != KILN_CODE_ORIGINAL) {
         *why = "gamedata/BuffCaptureCall is not original code (another patch modified the site)";
         return false;
     }
@@ -139,12 +146,24 @@ void arm(const KilnApi* api, KilnOwner owner) {
         return;
     }
 
+    // A pin cannot be reused until the game has finished with R8. A missed AFTER leaves the pin busy.
+    if (!capture::is_resolved() || capture::address() != lay.capture_fn) {
+        report_cap(api, owner, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, "characters/Capture not verified");
+        return;
+    }
+    g_after = capture::after(owner, &on_capture_end, INT32_MAX, 0, "content/BuffCaptureEnd");
+    if (!g_after.ok()) {
+        report_cap(api, owner, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "characters/Capture after subscription failed");
+        return;
+    }
+
     KilnHookOrder order{};
     order.size = sizeof order;
     order.label = ks("content/BuffCaptureCall");
     uint32_t unchecked = 0;
     if (const KilnResult rc = hooks->mid2_checked(owner, lay.call_site, &order, &on_capture_call_mid, nullptr, &g_hook, &unchecked);
         rc != KILN_OK || !g_hook) {
+        g_after.reset();
         why = "mid2_checked at gamedata/BuffCaptureCall failed (rc " + std::to_string(rc) +
               ", unchecked " + std::to_string(unchecked) + ")";
         LOGW("gamedata: buff clone save off: %s", why.c_str());

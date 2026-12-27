@@ -8,11 +8,11 @@
 //  - FROM-1PO #2 & #3: clone of an explicitly-saved clone (real apply_fields writes g_defs_owner layer) ->
 //    inherited child stays unsaved; explicit child saves
 //  - FROM-1PO #4: live edit taken back (store_drop / store_drop_owner + buffs_sync) -> flips back and updates header
-//  - game buff edited both ways -> followed in BM.array with ZERO capture-header rebuild
+//  - game buff edited both ways -> snapshotted separately from BM.array
 //  - placeholder buff -> dress() clears isSaved/showAsTag/requiresSameGemForDisplay/color and sets hideInUi/hideDurationInUi/despawnOnDeath, excluded from capture header
 //  - orphaned pack clone (clones_packs_end) -> excluded from capture header
 //  - clones_json() reports "willSave" and updates cached listing when a live layer flips saveability
-//  - clones_world_reset() clears global_swap() and re-syncing reuses cached capture header with zero new allocation
+//  - clones_world_reset() clears global_swap() without breaking a concurrent save
 #include <windows.h>
 
 #include <algorithm>
@@ -364,6 +364,7 @@ void make_game() {
     BM.~BuffMirror();
     new (&BM) BuffMirror();
     bc::global_swap().clear();
+    bc::hook_armed_flag().store(true);
     bc::buff_revision_fn().store(&store_buff_revision);
     bc::slot_copy_fn().store([](uintptr_t a, Slot* s) {
         ++fake::slot_visits;
@@ -458,7 +459,7 @@ void test_end_to_end_clones_and_store() {
           "define inherited-only clone of saved base");
     check(!policy_saves(id_inh), "inherited-only clone: policy_saves is false");
     check(bc::global_swap().header() == 0, "0 explicitly-saved clones -> capture header stays 0 (original table kept)");
-    check(BM.capture_cache.empty(), "0 explicitly-saved clones -> zero capture headers allocated");
+    check(BM.capture_header_bytes == 0, "0 explicitly-saved clones -> zero capture headers allocated");
     check(find_listing("InhSaved").value("willSave", true) == false, "definitions JSON willSave=false for inherited clone");
 
     // 2. Explicit isSaved:true Debuff clone (unsaved base) + explicit isSaved:true Buff clone (saved base).
@@ -540,8 +541,13 @@ void test_end_to_end_clones_and_store() {
     hdr = bc::global_swap().header();
     check(!bs::capture_type_is_saved(hdr, id_reg, bs_lay, mem), "CaptureOne stops saving RegClone after withdrawal");
 
-    // 5. Game buff edited both ways -> zero capture header rebuild!
-    const size_t headers_before_game_edit = BM.capture_cache.size();
+    // A capture already in progress must keep the flags it started with.
+    KilnRegisters in_flight{};
+    in_flight.r8 = in_flight.r12 = BM.coll;
+    bc::CaptureSwapState::Pin lease;
+    bc::global_swap().on_mid(&in_flight, lease);
+    check(in_flight.r8 == hdr, "original game collection replaced only at the verified call");
+    // 5. Game buff edited both ways.
     const GEntry* g_unsaved = greg(KILN_GD_BUFFS).get(kGameUnsavedId);
     const GEntry* g_saved = greg(KILN_GD_BUFFS).get(kGameSavedId);
     const uint8_t zero = 0;
@@ -549,7 +555,10 @@ void test_end_to_end_clones_and_store() {
     store_put(20, 201, GD_KIND_BASE + KILN_GD_BUFFS, kGameSavedId, 0, -1, g_saved->addr + fake::kSavedOff, 1, &zero, "code");
     store_flush(&rep);
     buffs_sync();
-    check(BM.capture_cache.size() == headers_before_game_edit, "game buff edits allocate ZERO new capture headers");
+    check(bs::capture_type_is_saved(in_flight.r8, kGameSavedId, bs_lay, mem) &&
+          !bs::capture_type_is_saved(in_flight.r8, kGameUnsavedId, bs_lay, mem),
+          "in-flight capture keeps its original flags across concurrent edits");
+    check(bc::global_swap().header() != in_flight.r8, "the next capture sees a separate snapshot");
     check(policy_saves(kGameUnsavedId), "game buff edited false->true reports willSave=true");
     check(!policy_saves(kGameSavedId), "game buff edited true->false reports willSave=false");
     check(bs::capture_type_is_saved(bc::global_swap().header(), kGameUnsavedId, bs_lay, mem), "CaptureOne saves game buff edited to true");
@@ -581,23 +590,39 @@ void test_end_to_end_clones_and_store() {
           "orphaned pack clones stop saving after clones_packs_end");
     check(bc::global_swap().header() == 0, "when all saveable clones become orphaned, capture header reverts to 0");
 
-    // 8. World reset + reuse of cached capture header with zero extra allocation.
+    // 8. A new world registers its own table even if the previous save is still running.
     for (Def& d : g_defs)
         if (d.name == "ExpDebuff") d.orphan = false;
     ++g_export_changes;  // as in clones_packs_end
     buffs_sync();
     const uintptr_t h_before_reset = bc::global_swap().header();
-    const size_t cache_before_reset = BM.capture_cache.size();
     check(h_before_reset != 0, "capture header restored for ExpDebuff");
     clones_world_reset();
     check(bc::global_swap().header() == 0 && bc::global_swap().orig() == 0, "clones_world_reset clears global_swap");
     buffs_sync();
-    check(bc::global_swap().header() == h_before_reset && BM.capture_cache.size() == cache_before_reset,
-          "re-syncing same saveable clone set after world reset reuses cached header with zero new allocation");
-
+    check(!bc::global_swap().header(), "the old table stays unpublished until registration");
+    for (Def& d : g_defs)
+        if (d.name == "ExpDebuff") register_def(d, fake::kWorld);
+    check(bc::global_swap().header() && bc::global_swap().header() != in_flight.r8 &&
+          bs::capture_type_is_saved(in_flight.r8, kGameSavedId, bs_lay, mem) &&
+          bs::capture_type_is_saved(in_flight.r8, id_buf, bs_lay, mem),
+          "old save still sees the previous world's game and clone flags");
+    const std::weak_ptr old = lease.table;
+    lease.after(in_flight.r8);
+    check(!old.expired(), "later observers of the same call still have a valid pointer");
+    in_flight.r8 = in_flight.r12 = BM.coll;
+    bc::global_swap().on_mid(&in_flight, lease);
+    check(old.expired(), "the next call releases the last pin on the previous world");
+    lease.after(in_flight.r8);
     const gjson st = clones_status()["buffCapture"];
-    check(st["active"] == true && st["saveableClones"] == 1 && st["headers"] == cache_before_reset,
+    check(st["active"] == true && st["saveableClones"] == 1 && st["headers"] == 1,
           "clones_status reports buffCapture telemetry accurately");
+    bc::hook_armed_flag().store(false);
+    buffs_sync();
+    check(!find_listing("ExpDebuff").value("willSave", true), "definition follows disabled capture");
+    bc::hook_armed_flag().store(true);
+    buffs_sync();
+    check(find_listing("ExpDebuff").value("willSave", false), "definition follows restored capture");
 }
 
 void test_sync_work() {
@@ -649,6 +674,27 @@ void test_sync_work() {
     check(!bs::build_policy_snapshot(make_bs_layout(), {})->by_id.at(entry.id).is_saved,
           "policy sees equal-valued layer withdrawal before the next periodic sync");
     check(fake::guid_hashes <= 1000 && fake::slot_visits <= 1000, "cold policy rebuild walks definitions once");
+
+    // A mod changing which subset it wants to save must not retain one table for every subset.
+    for (unsigned i = 0; i < 48; ++i) {
+        const auto& e = greg(KILN_GD_BUFFS).entries[kGameBuffs + i];
+        store_put(30, kRegistrySeq + 1, GD_KIND_BASE + KILN_GD_BUFFS, e.id, 0, -1,
+                  e.addr + fake::kSavedOff, 1, &one, "registry");
+        store_flush(&rep);
+        buffs_sync();
+    }
+    check(BM.capture_clones == 48 && clones_status()["buffCapture"]["headers"].get<size_t>() <= 2,
+          "capture table retention is bounded across changing subsets");
+    bc::hook_armed_flag().store(false);
+    buffs_sync();
+    check(!bc::global_swap().header() && !policy_saves(entry.id), "disabled hook keeps the original pointer and policy");
+    bc::hook_armed_flag().store(true);
+    buffs_sync();
+    check(bc::global_swap().header(), "a ready hook rebuilds on the next sync");
+    clones_world_reset();
+    buffs_sync();
+    check(!bc::global_swap().header(), "a periodic sync cannot republish the previous world's table");
+
 }
 
 }  // namespace

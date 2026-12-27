@@ -1,17 +1,10 @@
 // SPDX-License-Identifier: MIT
-// gate: binder definitions (portable host-tested model of explicitly-saved buff clone capture: explicit-save decision rule, filtered BuffTypeCollectionResource header builder, lock-free R8 swap at CapturesDone -> Capture)
+// gate: binder definitions (portable host-tested model of explicitly-saved buff clone capture: explicit-save decision rule, filtered BuffTypeCollectionResource header builder, R8 swap at CapturesDone -> Capture)
 // kiln.content gamedata: explicitly-saved buff clone capture (0.2.0-dev.33.39).
 //
-// Why a filtered capture header (instead of a separate record-array copy):
-//   - Zero duplication of Kiln's ~800 KB BuffType record array (BM.array): the capture header's `buffs` BlobArray
-//     points directly at BM.array (count BM.n + BM.used), and only its small hash map (~6-10 KB in near memory)
-//     filters which buffTypeIds CaptureOne can resolve: all BM.n game buffs (whose live `isSaved` byte in BM.array
-//     follows buffs.saved edits in both directions) plus ONLY the buff clone slots that are explicitly saved.
-//   - Zero memory allocated and zero hook swap when no buff clone is explicitly saved (capture_header == 0 keeps
-//     the game's original BuffTypeCollectionResource pointer verbatim).
-//   - Game-buff edits (buffs.saved in either direction) never rebuild the capture header.
-//   - Rebuilt capture headers are cached by (total_records, sorted saveable clone slots) and never freed while the
-//     process lives, so any concurrent save thread reading an earlier pointer stays race-free without locks.
+// CaptureOne reads only the map and each matched record's isSaved byte. Publish the IDs and flags together,
+// separately from the writable registry mirror. No pointer into a later world can change a capture in progress.
+// Each saving thread holds one reference through Capture, including its observers. No per-capture allocation.
 #pragma once
 
 #include <algorithm>
@@ -21,6 +14,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,6 +36,7 @@ struct CaptureHeaderLayout {
     uint32_t f_values = 0;
     uint32_t f_buffs = 0;
     uint32_t buckets0 = 0;
+    uint32_t stride = 0, id_off = 0, saved_off = 0;
 };
 
 // Verified sigdb layout for saves/CapturesDone -> characters/Capture (gamedata.buff_clone_save_layout).
@@ -124,12 +119,12 @@ inline bool clone_will_save(bool placeholder, bool orphan, bool own_fields_sets_
 inline bool game_buff_will_save(bool current_saved_byte) noexcept { return current_saved_byte; }
 
 // Builds a filtered BuffTypeCollectionResource header into memory allocated by `alloc(size)`:
-//   - `buffs` BlobArray points directly to `array_addr` with count `total_records` (no record array copy).
+//   - `buffs` has the original record indices and stride. Only IDs and save flags are used by this call.
 //   - `buffMap` (`entries`/`keys`/`values`) indexes all [0..game_count-1] game buffs plus the sorted distinct
 //     clone slot indices in `saveable_clone_slots` (each in [game_count, total_records)).
 // Every bucket range and every values[k] < total_records is validated before returning true.
 template <class AllocFn>
-inline bool build_filtered_header(const CaptureHeaderLayout& lay, uintptr_t array_addr, uint32_t game_count,
+inline bool build_filtered_header(const CaptureHeaderLayout& lay, const std::vector<uint8_t>& game_saved,
                                   uint32_t total_records, const std::vector<uint32_t>& ids,
                                   const std::vector<uint32_t>& saveable_clone_slots, AllocFn&& alloc,
                                   uintptr_t* out_header, uint64_t* out_bytes, std::string* err) {
@@ -139,8 +134,10 @@ inline bool build_filtered_header(const CaptureHeaderLayout& lay, uintptr_t arra
         if (err) *err = why;
         return false;
     };
-    const uint32_t fields_end = std::max({lay.f_entries, lay.f_keys, lay.f_values, lay.f_buffs}) + 8u;
-    if (!array_addr || !game_count || total_records < game_count || ids.size() != total_records ||
+    const uint64_t fields_end = std::max({lay.f_entries, lay.f_keys, lay.f_values, lay.f_buffs}) + 8ull;
+    const auto game_count = static_cast<uint32_t>(game_saved.size());
+    if (!game_count || total_records < game_saved.size() || ids.size() != total_records ||
+        lay.id_off + 4ull > lay.stride || lay.saved_off >= lay.stride ||
         !lay.buckets0 || (lay.buckets0 & (lay.buckets0 - 1u)) != 0 || lay.buckets0 > (1u << 20) ||
         fields_end > lay.header_size) {
         return fail("capture header layout or record counts are invalid");
@@ -169,18 +166,26 @@ inline bool build_filtered_header(const CaptureHeaderLayout& lay, uintptr_t arra
     const uint64_t head = (uint64_t{lay.header_size} + 15ull) & ~15ull;
     const uint64_t entries_sz = uint64_t{B} * 8ull;
     const uint64_t keys_sz = uint64_t{K} * 4ull;
-    const uint64_t total_sz = head + entries_sz + 2ull * keys_sz;
+    const uint64_t records_off = head + entries_sz + 2ull * keys_sz;
+    if (uint64_t{total_records} * lay.stride > kCaptureHeaderMaxBytes) return fail("capture records exceed limit");
+    const uint64_t total_sz = records_off + uint64_t{total_records} * lay.stride;
     if (total_sz > kCaptureHeaderMaxBytes) {
         return fail("capture header size " + std::to_string(total_sz) + " exceeds limit");
     }
 
     auto* blk = static_cast<uint8_t*>(alloc(static_cast<size_t>(total_sz)));
     if (!blk) {
-        return fail("no near memory for filtered buff capture header (" + std::to_string(total_sz) + " bytes)");
+        return fail("no memory for filtered buff capture header (" + std::to_string(total_sz) + " bytes)");
     }
     if (out_bytes) *out_bytes = total_sz;
     std::memset(blk, 0, static_cast<size_t>(total_sz));
 
+    uint8_t* records = blk + records_off;
+    for (uint32_t slot : indexed) {
+        auto* rec = records + size_t{slot} * lay.stride;
+        std::memcpy(rec + lay.id_off, &ids[slot], sizeof(uint32_t));
+        rec[lay.saved_off] = slot < game_count ? game_saved[slot] : 1;
+    }
     uint8_t* entries = blk + head;
     auto* keys = reinterpret_cast<uint32_t*>(blk + head + entries_sz);
     auto* values = reinterpret_cast<uint32_t*>(blk + head + entries_sz + keys_sz);
@@ -215,8 +220,8 @@ inline bool build_filtered_header(const CaptureHeaderLayout& lay, uintptr_t arra
     if (!write_blob(lay.f_entries, reinterpret_cast<uintptr_t>(entries), B) ||
         !write_blob(lay.f_keys, reinterpret_cast<uintptr_t>(keys), K) ||
         !write_blob(lay.f_values, reinterpret_cast<uintptr_t>(values), K) ||
-        !write_blob(lay.f_buffs, array_addr, total_records)) {
-        return fail("filtered buff capture header is out of 32-bit reach of BM.array");
+        !write_blob(lay.f_buffs, reinterpret_cast<uintptr_t>(records), total_records)) {
+        return fail("filtered buff capture header is out of 32-bit reach of its records");
     }
 
     // Validate before publishing: every bucket stays within [0, K] and every value is strictly < total_records
@@ -236,49 +241,63 @@ inline bool build_filtered_header(const CaptureHeaderLayout& lay, uintptr_t arra
     return true;
 }
 
-// Lock-free R8 swap state for saves/CapturesDone -> characters/Capture (gamedata/BuffCaptureCall).
-// Hot path performs zero allocations, zero locks, zero game writes, and swaps R8 ONLY when it equals the
-// verified original BuffTypeCollectionResource pointer and a filtered capture header is ready.
+// A single publication pairs the resource and its replacement even across world changes. Pinning it never
+// holds a lock into the game. A nested capture keeps the original table and cannot dislodge the outer pin.
 class CaptureSwapState {
+    struct Table {
+        uintptr_t orig, header;
+        std::unique_ptr<uint8_t[]> data;
+    };
+    using Ref = std::shared_ptr<const Table>;
+
    public:
-    void publish(uintptr_t orig, uintptr_t hdr) noexcept {
-        if (orig != orig_coll_.load(std::memory_order_relaxed)) {
-            capture_header_.store(0, std::memory_order_release);
-            orig_coll_.store(orig, std::memory_order_release);
+    struct Pin {
+        Ref table;
+        bool busy = false;
+
+        void after(uintptr_t header) noexcept {
+            // Keep the allocation for subsequent AFTER/OBSERVE readers of the same arguments. The next
+            // mid on this thread replaces it. If AFTER never ran, fail closed on this thread.
+            if (table && table->header == header) busy = false;
         }
-        capture_header_.store(hdr, std::memory_order_release);
+    };
+
+    void publish(uintptr_t orig, uintptr_t hdr, std::unique_ptr<uint8_t[]> data = {}) {
+        if (!orig || !hdr) return clear();
+        current_.store(std::make_shared<Table>(Table{orig, hdr, std::move(data)}), std::memory_order_release);
     }
 
-    void clear() noexcept {
-        capture_header_.store(0, std::memory_order_release);
-        orig_coll_.store(0, std::memory_order_release);
-    }
+    void clear() noexcept { current_.store(nullptr, std::memory_order_release); }
 
-    uintptr_t orig() const noexcept { return orig_coll_.load(std::memory_order_acquire); }
-    uintptr_t header() const noexcept { return capture_header_.load(std::memory_order_acquire); }
+    uintptr_t orig() const noexcept {
+        auto p = current_.load(std::memory_order_acquire);
+        return p ? p->orig : 0;
+    }
+    uintptr_t header() const noexcept {
+        auto p = current_.load(std::memory_order_acquire);
+        return p ? p->header : 0;
+    }
     uint64_t swaps() const noexcept { return swaps_.load(std::memory_order_relaxed); }
     uint64_t passthrough() const noexcept { return passthrough_.load(std::memory_order_relaxed); }
     uint64_t unexpected_r8() const noexcept { return unexpected_r8_.load(std::memory_order_relaxed); }
 
-    void on_mid(KilnRegisters* regs) noexcept {
+    void on_mid(KilnRegisters* regs, Pin& pin) noexcept {
         if (!regs) return;
-        const uintptr_t hdr = capture_header_.load(std::memory_order_acquire);
-        const uintptr_t orig = orig_coll_.load(std::memory_order_acquire);
-        if (!hdr || !orig) {
+        if (pin.busy || !(pin.table = current_.load(std::memory_order_acquire))) {
             passthrough_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        if (regs->r8 != orig) {
+        if (regs->r8 != pin.table->orig || regs->r12 != regs->r8) {
             unexpected_r8_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        regs->r8 = hdr;
+        pin.busy = true;
+        regs->r8 = pin.table->header;
         swaps_.fetch_add(1, std::memory_order_relaxed);
     }
 
    private:
-    std::atomic<uintptr_t> orig_coll_{0};
-    std::atomic<uintptr_t> capture_header_{0};
+    std::atomic<Ref> current_;
     std::atomic<uint64_t> swaps_{0};
     std::atomic<uint64_t> passthrough_{0};
     std::atomic<uint64_t> unexpected_r8_{0};

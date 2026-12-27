@@ -1713,6 +1713,11 @@
           "symbol": "gamedata/BuffCaptureCall",
           "mode": "steer",
           "at": "native/services/content/gamedata_buff_capture.cpp#arm"
+        },
+        {
+          "symbol": "characters/Capture",
+          "mode": "observe",
+          "at": "native/services/content/gamedata_buff_capture.cpp#arm"
         }
       ],
       "writes": [

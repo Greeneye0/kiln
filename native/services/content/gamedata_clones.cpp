@@ -2512,7 +2512,7 @@ struct BuffMirror {
     uint64_t capture_header_bytes = 0;
     uint64_t capture_generation = 0;
     std::vector<uint32_t> capture_slots;
-    std::map<std::pair<uint32_t, std::vector<uint32_t>>, uintptr_t> capture_cache;
+    std::vector<uint8_t> capture_game_saved;
     bool capture_fail_warned = false;
 } BM;
 
@@ -2910,18 +2910,23 @@ bool buff_clone_will_save_locked(const Def& d) {
     return buff_capture::clone_will_save(d.placeholder, d.orphan, own_fields, has_layer, cur != 0);
 }
 
-// Rebuilds or clears the filtered capture header used by saves/CapturesDone -> characters/Capture.
-// Zero allocation when no clone is explicitly saved or when the saveable clone slot set did not change.
-// store_mutex and g_mu held.
+void clear_buff_capture() {
+    buff_capture::global_swap().clear();
+    BM.capture_header = 0;
+    BM.capture_header_bytes = 0;
+    BM.capture_clones = 0;
+    BM.capture_total = 0;
+    BM.capture_slots.clear();
+    BM.capture_game_saved.clear();
+}
+
+// Store mutex and g_mu held. Only publish once registration has attached a collection in this world.
 void sync_buff_capture_locked() {
-    if (!BM.ok || !BM.coll || !BM.array) {
+    if (!BM.ok || !BM.coll || !BM.array || !BM.header || BM.worlds.empty() ||
+        !buff_capture::hook_armed_flag().load(std::memory_order_acquire)) {
         BM.capture_inputs = {};
-        buff_capture::global_swap().clear();
-        if (BM.capture_header || BM.capture_clones) {
-            BM.capture_header = 0;
-            BM.capture_clones = 0;
-            BM.capture_total = 0;
-            BM.capture_slots.clear();
+        if (BM.capture_header) {
+            clear_buff_capture();
             ++BM.capture_generation;
         }
         return;
@@ -2932,74 +2937,64 @@ void sync_buff_capture_locked() {
                                            BM.coll, BM.array, BM.n + BM.used};
     if (revision && BM.capture_inputs == inputs) return;
     BM.capture_inputs = inputs;
+    ++BM.capture_generation;  // also invalidates managed metadata on a placeholder takeover or a failed build
     std::vector<uint32_t> saveable;
     for (const Def& d : g_defs) {
-        if (buff_clone_will_save_locked(d)) saveable.push_back(d.slot);
+        if (!d.worlds.empty() && buff_clone_will_save_locked(d)) saveable.push_back(d.slot);
+    }
+    if (saveable.empty()) {
+        if (BM.capture_header) clear_buff_capture();
+        return;
     }
     std::sort(saveable.begin(), saveable.end());
-    saveable.erase(std::unique(saveable.begin(), saveable.end()), saveable.end());
-
-    const uint32_t total = BM.n + BM.used;
-    if (saveable.empty()) {
-        buff_capture::global_swap().publish(BM.coll, 0);
-        if (BM.capture_header || BM.capture_clones) {
-            BM.capture_header = 0;
-            BM.capture_clones = 0;
-            BM.capture_total = 0;
-            BM.capture_slots.clear();
-            ++BM.capture_generation;
-        }
-        return;
-    }
-
-    if (BM.capture_header && BM.capture_total == total && BM.capture_slots == saveable) {
-        buff_capture::global_swap().publish(BM.coll, BM.capture_header);
-        return;
-    }
-
-    const auto key = std::make_pair(total, saveable);
-    if (const auto it = BM.capture_cache.find(key); it != BM.capture_cache.end()) {
-        BM.capture_header = it->second;
-        BM.capture_clones = static_cast<uint32_t>(saveable.size());
-        BM.capture_total = total;
-        BM.capture_slots = std::move(saveable);
-        ++BM.capture_generation;
-        buff_capture::global_swap().publish(BM.coll, BM.capture_header);
-        return;
-    }
-
-    const buff_capture::CaptureHeaderLayout lay{BM.ct ? BM.ct->size : 0u, BM.f_entries, BM.f_keys, BM.f_values, BM.f_buffs,
-                                                BM.buckets0};
-    uintptr_t hdr = 0;
-    uint64_t bytes = 0;
-    std::string err;
-    if (!buff_capture::build_filtered_header(
-            lay, BM.array, BM.n, total, BM.ids, saveable, [&](size_t n) -> void* { return near_alloc(BM.array, n); },
-            &hdr, &bytes, &err)) {
-        BM.capture_header_bytes += bytes;
+    auto fail = [](const std::string& err) {
+        clear_buff_capture();
         if (!BM.capture_fail_warned) {
             BM.capture_fail_warned = true;
             LOGW("gamedata: buff clone save table could not be built (%s); keeping the game's original table for saves",
                  err.c_str());
         }
-        buff_capture::global_swap().publish(BM.coll, 0);
-        BM.capture_header = 0;
-        BM.capture_clones = 0;
-        BM.capture_total = 0;
-        BM.capture_slots.clear();
-        return;
+    };
+
+    // CaptureOne consults the original resource for stock IDs. Read those flags there, even if the registry
+    // mirror could not follow a changed list, and never publish a partial snapshot.
+    const TType* type = greg(KILN_GD_BUFFS).type;
+    const TField* fid = type ? type->field("buffTypeId") : nullptr;
+    const TField* fs = type ? type->field("isSaved") : nullptr;
+    if (!fid || !fs || fid->offset + 4ull > BM.stride || fs->offset >= BM.stride || BM.ids.size() != inputs.count)
+        return fail("buff layout unavailable");
+    std::vector<uint8_t> game_saved(BM.n);
+    for (uint32_t i = 0; i < BM.n; ++i) {
+        const uintptr_t rec = BM.orig + uintptr_t{i} * BM.stride;
+        uint32_t id = 0;
+        if (!rdv(rec + fid->offset, id) || id != BM.ids[i] || !rdv(rec + fs->offset, game_saved[i]))
+            return fail("game buff changed identity or is unreadable");
     }
+    if (BM.capture_header && buff_capture::global_swap().orig() == BM.coll &&
+        BM.capture_total == inputs.count && BM.capture_slots == saveable &&
+        BM.capture_game_saved == game_saved) return;
+
+    const buff_capture::CaptureHeaderLayout lay{BM.ct ? BM.ct->size : 0u, BM.f_entries, BM.f_keys, BM.f_values, BM.f_buffs,
+                                                BM.buckets0, BM.stride, fid->offset, fs->offset};
+    uintptr_t hdr = 0;
+    uint64_t bytes = 0;
+    std::string err;
+    std::unique_ptr<uint8_t[]> block;
+    if (!buff_capture::build_filtered_header(
+            lay, game_saved, inputs.count, BM.ids, saveable, [&](size_t n) {
+                block.reset(new (std::nothrow) uint8_t[n]);
+                return block.get();
+            }, &hdr, &bytes, &err)) return fail(err);
+    buff_capture::global_swap().publish(BM.coll, hdr, std::move(block));
     BM.capture_fail_warned = false;
-    BM.capture_header_bytes += bytes;
-    BM.capture_cache.emplace(key, hdr);
+    BM.capture_header_bytes = bytes;
     BM.capture_header = hdr;
     BM.capture_clones = static_cast<uint32_t>(saveable.size());
-    BM.capture_total = total;
+    BM.capture_total = inputs.count;
     BM.capture_slots = std::move(saveable);
-    ++BM.capture_generation;
-    buff_capture::global_swap().publish(BM.coll, hdr);
-    LOGI("gamedata: buff capture table ready (%u game buffs, %u explicitly-saved clone(s), %zu cached header(s), %llu bytes)",
-         BM.n, BM.capture_clones, BM.capture_cache.size(), static_cast<unsigned long long>(BM.capture_header_bytes));
+    BM.capture_game_saved = std::move(game_saved);
+    LOGD("gamedata: buff capture table ready (%u game buffs, %u explicitly-saved clone(s), %llu bytes)",
+         BM.n, BM.capture_clones, static_cast<unsigned long long>(BM.capture_header_bytes));
 }
 
 KC_NOINLINE bool swap_buff_collection(uintptr_t slot, uintptr_t header) {
@@ -3443,6 +3438,11 @@ gjson sequence_registrations(const Def& d) {
     return worlds;
 }
 
+// Report only the published selection. A held hook, failed table or unattached world saves no clones.
+bool in_buff_capture(const Def& d) {
+    return BM.capture_header && std::binary_search(BM.capture_slots.begin(), BM.capture_slots.end(), d.slot);
+}
+
 // One definition as definitions() lists it (store_mutex and g_mu held).
 gjson listing(const Def& d) {
     char id[16];
@@ -3462,7 +3462,7 @@ gjson listing(const Def& d) {
             if (failed) { x["state"] = "error"; x["error"] = why; }
         }
     }
-    if (d.section == KILN_GD_BUFFS) x["willSave"] = buff_clone_will_save_locked(d);
+    if (d.section == KILN_GD_BUFFS) x["willSave"] = in_buff_capture(d);
     if (d.data) x["address"] = d.data;
     if (!d.texts.empty()) x["texts"] = d.texts;
     if (!d.problem.empty() && !x.contains("error")) x["error"] = d.problem;
@@ -3494,8 +3494,11 @@ void buffs_sync() {
     std::lock_guard lock(g_mu);
     // No registry reads Kiln's copy yet: the first header syncs it (build_header). Every 25 steps for as long as the world runs
     // (clones_tick): the Buff room hears of it only when a record changed.
-    if (BM.ok && BM.header && sync_game_records()) buff_slots_notify_content_changed();
-    sync_buff_capture_locked();
+    if (BM.ok && BM.header && sync_game_records()) {
+        BM.capture_inputs = {};  // also follow game changes outside the store
+        buff_slots_notify_content_changed();
+    }
+    if (!g_batch) sync_buff_capture_locked();
 }
 
 std::unordered_set<uint32_t> saved_buff_clones_locked() {
@@ -4211,11 +4214,8 @@ void clones_world_reset() {
     g_seq_wait.store(0, std::memory_order_relaxed);
     BM.worlds.clear();
     BM.capture_inputs = {};
-    buff_capture::global_swap().clear();
-    BM.capture_header = 0;
-    BM.capture_clones = 0;
-    BM.capture_total = 0;
-    BM.capture_slots.clear();
+    clear_buff_capture();
+    ++BM.capture_generation;
     template_flags::reset_worlds();
     publish_budget();  // the records stay (the next world reads them): the budget changes only where a state did
 }
@@ -5048,7 +5048,7 @@ std::string clones_json() {
         add(&d.version, sizeof d.version), add(&d.orphan, 1), add(&d.placeholder, 1), add(&worlds, sizeof worlds), add(&d.data, sizeof d.data);
         if (d.section == KILN_GD_SEQUENCES) add_s(sequence_registrations(d).dump());
         if (d.section == KILN_GD_BUFFS) {
-            const uint8_t ws = buff_clone_will_save_locked(d) ? 1 : 0;
+            const uint8_t ws = in_buff_capture(d) ? 1 : 0;
             add(&ws, 1);
         }
         add_s(d.state), add_s(d.problem), add_s(owner_label(d.owner)), add_s(d.mod), add_s(d.source);
@@ -5106,7 +5106,7 @@ gjson clones_status() {
         {"armed", buff_capture::hook_armed_flag().load(std::memory_order_acquire)},
         {"active", BM.ok && BM.capture_header != 0},
         {"saveableClones", BM.capture_clones},
-        {"headers", BM.capture_cache.size()},
+        {"headers", BM.capture_header ? 1u : 0u},
         {"headerBytes", BM.capture_header_bytes},
         {"generation", BM.capture_generation},
         {"swaps", sw.swaps()},
