@@ -253,8 +253,8 @@ pub fn unit_state(unit: &str) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
-fn unit_running(unit: &str) -> bool {
-    matches!(unit_state(unit).as_deref(), Some("active" | "activating" | "reloading" | "deactivating"))
+fn unit_busy(state: Option<&str>) -> bool {
+    matches!(state, Some("active" | "activating" | "reloading" | "deactivating"))
 }
 
 pub(crate) fn log_path(inst: &Instance) -> PathBuf {
@@ -318,7 +318,7 @@ fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launc
                 }
             }
             Launch::Systemd(unit) => {
-                if t0.elapsed() > Duration::from_secs(3) && !unit_running(unit) {
+                if t0.elapsed() > Duration::from_secs(3) && !unit_busy(unit_state(unit).as_deref()) {
                     let reason = crate::run::last_stop(inst).map(|s| format!("; Kiln stopped the start: {} {}", s.reason, s.advice)).unwrap_or_default();
                     bail!("{unit} is {}{reason} (journalctl --user -u {unit})", unit_state(unit).unwrap_or_else(|| "unknown".into()));
                 }
@@ -426,7 +426,7 @@ pub fn stop(inst: &Instance, timeout: Option<Duration>) -> Result<Option<kiln_ma
     let unit = inst.unit();
     let before = server::newest_file(&save_dir(inst)).map(|(_, t, _)| t);
     let t0 = Instant::now();
-    if unit_running(&unit) {
+    if unit_busy(unit_state(&unit).as_deref()) {
         // Through systemd, so the unit ends cleanly and Restart=on-failure does not bring the server back.
         println!("{} runs under systemd: systemctl --user stop {unit}", inst.name);
         util::run_status(Command::new("systemctl").args(["--user", "stop", &unit]), "systemctl --user stop")?;
@@ -748,14 +748,17 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
     }
     kiln_manage::proc::check_local_programs()?;
     let was_running = procs::find_server(&inst.prefix).is_some();
-    let via_systemd = unit_running(&inst.unit());
+    let state = unit_state(&inst.unit());
+    let via_systemd = unit_busy(state.as_deref());
+    // Finish a pending stop before touching files, but respect the host's request to stay down.
+    let restart = (was_running || via_systemd) && state.as_deref() != Some("deactivating") && !a.no_start;
     if was_running || via_systemd {
         println!("== stop");
         stop(inst, None)?;
     }
     // Only before SteamCMD writes, or after proving the installed build is unchanged.
     let failed = |what: &str, e: anyhow::Error| -> anyhow::Error {
-        if (was_running || via_systemd) && !a.no_start {
+        if restart {
             println!("== start again: {what} failed");
             after_failure(what, e, || start(inst, via_systemd, a.timeout))
         } else {
@@ -849,7 +852,7 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
     if let Some(b) = backup {
         println!("backup    {}", b.display());
     }
-    if (was_running || via_systemd) && !a.no_start {
+    if restart {
         println!("== start");
         start(inst, via_systemd, a.timeout)?;
     }
