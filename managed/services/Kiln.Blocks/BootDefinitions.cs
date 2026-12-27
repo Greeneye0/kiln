@@ -83,7 +83,7 @@ public sealed class BootDefinitions
         [typeof(TalentBlock)] = "talents",
         // not a block Kiln.Blocks compiles: the staged record is the document kiln.content's patches collector reads
         [typeof(ResourcePatchBlock)] = ResourcePatches,
-        // not compiled either: kiln.content copies the game resource under a new GUID before the game reads it (since 1.0)
+        // not compiled either: kiln.content copies the game resource under a new GUID before the game reads it (since mod API 0.2.80 (0.2.0-dev.33.37))
         [typeof(ResourceCopyBlock)] = ResourceCopies,
         // not compiled either: kiln.content composes every mod's base rules into one change of the balancing table (since 0.2.0-dev.31)
         [typeof(BaseRulesBlock)] = BaseRules,
@@ -96,7 +96,7 @@ public sealed class BootDefinitions
     /// <summary>The kind of <see cref="ResourcePatchBlock"/>: fields of a game resource, set before the game reads it.</summary>
     internal const string ResourcePatches = "resourcePatches";
 
-    /// <summary>The kind of <see cref="ResourceCopyBlock"/>: a mod's own changed copy of a game resource under a new GUID (since 1.0).</summary>
+    /// <summary>The kind of <see cref="ResourceCopyBlock"/>: a mod's own changed copy of a game resource under a new GUID (since mod API 0.2.80 (0.2.0-dev.33.37)).</summary>
     internal const string ResourceCopies = "resourceCopies";
 
     /// <summary>A staged resource copy's document key in the patches collector: <c>resourceCopies@&lt;name&gt;</c> (a blocks

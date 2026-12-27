@@ -104,7 +104,10 @@ def state(run):
         s = steps.get(e.get("step"))
         if s is None:
             continue
+        if e["ev"] == "take":
+            s["from"] = e["from"]   # the run that really made it: its commit, machine and time
         if e["ev"] == "start":
+            s.pop("from", None)
             s.update(state="running" if alive and i > began else "waiting", since=e["t"], try_=e["try"], on=None)
         elif e["ev"] == "send":
             s["on"] = e["to"]
@@ -201,6 +204,15 @@ def status(run):
     if empty:
         lines.append(cut(f"{NO_TEST}: " + ", ".join(f"{s['step']} {s['message'].removeprefix(NO_TEST + ' ')}" for s in empty[:3]) +
                          (f" and {len(empty) - 3} more" if empty[3:] else "")))
+    checks = [s for s in ended if s.get("from") and s["kind"] == "check"]
+    if checks:   # not run again: the same inputs and programs were green before. By the run that each answer comes from
+        runs = {}
+        for s in checks:
+            runs.setdefault((s["from"]["commit"][:7], s["from"]["machine"]), []).append(s["from"]["began"])
+        most = sorted(runs.items(), key=lambda x: -len(x[1]))
+        lines.append(cut(f"{len(checks)} check{'s' if checks[1:] else ''} not run again, green before: " +
+                         "; ".join(f"{len(t)} from {commit} on {machine}, {min(t)}" for (commit, machine), t in most[:3]) +
+                         (f" and {len(most) - 3} runs more (pipe status --json)" if most[3:] else "")))
     part = [s for s in ended if s["verdict"] == "PASS" and s["message"].startswith(LEFT_OUT)]
     if part:
         lines.append(cut(f"{len(part)} left something out: " + "; ".join(f"{s['step']} ({s['message'].removeprefix(LEFT_OUT + ': ')})" for s in part[:3]) +
@@ -250,7 +262,7 @@ def check_lines(run):
         bad = [s for s in steps if s["state"] != "ended" or (s["verdict"] != "PASS" and "accepted" not in s)]
         if not bad:
             said = [f"{s['step']}: {s['accepted']['reason']}, {s['accepted']['by']}" for s in steps if "accepted" in s]
-            warns = next((s for s in steps if s.get("message") and "accepted" not in s), None)  # a check that passed and has a warning
+            warns = next((s for s in steps if s.get("message") and "accepted" not in s and not s.get("from")), None)  # a check that passed and has a warning
             line = f"PASS  {why}{' (accepted: ' + '; '.join(said) + ')' if said else ''}"
             out.append(" ".join((line + (f" ({cut(warns['message'])}: pipe log {warns['step']})" if warns else "")).splitlines()))
             continue

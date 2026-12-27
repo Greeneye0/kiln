@@ -7,7 +7,7 @@ catalogue file and later part of the pipeline builds on. Tests hold it: `pipe ru
 
 ```
 pipe plan   TARGET              what would run and why, forecast, everything missing; builds and changes nothing
-pipe run    TARGET [--here] [--fresh] [--keep-going] [--only STEP]     the same command again resumes
+pipe run    TARGET [--here] [--fresh] [--again-checks] [--keep-going] [--only STEP]     the same command again resumes
 pipe get    TARGET[@COMMIT] --to DIR    what a target makes, as files in DIR: out of the store, or made here first
 pipe check  [ID…] [--full|--release|--tier T] [--base COMMIT] [--plan]     without an ID: what your changes touch
 pipe fix    ID… [--patch FILE]  makes the generated files a check compares, in the working tree
@@ -127,8 +127,8 @@ entry of the same table and file that this one does not name itself: for a step 
 | `net`, `sha256` | `net = true` only for `fetch`, and each fetch names the SHA-256 of what it brings | `false` |
 | `verify` | reads the outside world back; every `effect` has one | |
 | `cache` | names of folders that stay on this machine from run to run, writable; not in the key | `[]` |
-| `cores` | the most it can use: a hint | 1 |
-| `ram_gb` | hard limit: the step is ended when it uses more | 2 |
+| `cores` | the most it can use: a hint. What is held back for it is less where its last passes used less, see "What is held back" | 1 |
+| `ram_gb` | the step ends if it uses more. See What is held back for reservations | 2 |
 | `limit_s` | hard limit. Time in which the step stood still (a frozen scope, a machine asleep) does not count | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
 | `tier` `class` `owner` `protects` | `edit merge full touched release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four. A `timing` step measures time: it runs with nothing beside it, here or on a helper, once nothing else can start there | |
@@ -139,8 +139,8 @@ entry of the same table and file that this one does not name itself: for a step 
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
 `plan` fail), `stamped = [patterns of step names]` and `shared_caches = [names]`: caches that travel to other machines, only for those whose
 files are written once under a name that says what is in them (ccache, sccache). `unsealed_caches = [names]` travel from steps outside the build image too,
-where every machine has other programs: only for a cache whose names hold the compiler and all it read, as those of `cc.py` do, and never to or from a
-release's lane (`PIPE_TRUST`); `[unused]` with `"pattern" = "why no step needs it"`;
+where every machine has other programs: only for a cache whose names hold the compiler and all it read, as those of `cc.py` do. In a release's lane
+(`PIPE_TRUST`) only what that lane made; `[unused]` with `"pattern" = "why no step needs it"`;
 `[input.NAME] why = "…"`, a folder given with `--input`; `[stage.NAME] why = "…"`, a stage of the build that makes such folders; `[target.NAME] why = "…"`, `steps = […]`
 (a target may also stand in `pipeline/checks/*.toml`, beside its steps; a target named in `steps` stands for its steps). `[stage.NAME]` may also name
 `steps` and `files`, see "A run that makes the folder itself".
@@ -179,6 +179,27 @@ where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME`
 get their processor time before everything else on the machine, for a server that must not run slow), else below a watcher
 that orphans fall back to. In a scope that holds for everything; without one, a process that clears its environment is found as long as the
 engine or one of the step's two watcher processes lives.
+
+### What is held back
+
+The engine and each helper reserve 1.5 times the greatest memory peak of the last five passes, at least 0.5 GB and at most
+the step's limit. Steps without history, retries, timing steps, labs and effects reserve their full limit. Keep enough extra
+room for any one step to grow to its limit. Count the greatest difference between a limit and a reservation, including the
+new step. Five 6 GB steps at 0.5 GB each need 8 GB together. The other 19 GB of a 27 GB share can go to a new job that
+reserves its full 19 GB.
+
+Before starting a step, wait while less than 10% of a cgroup limit is free, discounting reclaimable file cache.
+Without a group limit use the machine's available memory. Running steps continue. Several simultaneous spikes can still
+exhaust a share. The step gets a higher `oom_score_adj` than its watchers (in a
+container the image's first program sets it; `docker run --oom-score-adj` would forbid that program its own 0). When the machine or the whole job runs out of
+memory, a retry reserves the full unchanged step limit. Only a breach of the step's own limit raises it by half for one retry.
+A second breach is a failure.
+
+For cores, the engine takes the greatest `cpu_s / wall_s` of the last five passes and rounds up to the next half core, with a minimum
+of 0.5 and a maximum of `cores`. It uses results of this machine's class where available, otherwise any class, and includes the
+door's measurements (`usage`). The step still gets the requested `PIPE_CORES` up to the machine's share. Unknown steps, retries,
+timing steps, labs and effects keep their usual core reservations. The forecast uses the same rules. The journal's `start` line
+records the limits in `cores` and `ram_gb` and the reservations in `held`.
 
 ### Shards
 
@@ -233,7 +254,7 @@ before it ends, so every stop would be a kill. A lab is therefore never sealed.
 | `PASS` | 0 | it ran and held | |
 | `FAIL` | 1 | the thing under test is wrong: a red test, a crash, longer than `limit_s` | runs once more, alone |
 | `UNSURE` | 2 | no answer: not set up, or red and then green | a lab is played once more, beside the others; then `pipe accept` |
-| `INFRA` | 3 | machine, disk, memory limit, network | again by itself, at most twice; after a memory limit with 1.5 times the memory |
+| `INFRA` | 3 | machine, disk, memory limit, network | at most two retries. A step over its own memory limit gets one retry with 1.5 times the memory, then FAIL |
 | `BROKEN` | 4 | the step itself is wrong: bad file, unknown option, an undeclared input, an output that is not declared | no second try |
 | `STOPPED` | 5 | somebody stopped it | not a result |
 
@@ -269,8 +290,8 @@ made. Every other run may read those too, and writes beside them. The blobs are 
 (`trust`), and a folder that a run made outside this lane is not released.
 
 Everything is written under a temporary name, synced and renamed. A blob's hash is checked on every read; a damaged one is a
-miss. `build`, `pack` and `fetch` results are taken from the store; `check`, `lab` and `effect` always run, an old result is only
-shown. `--fresh` takes nothing from the store and gives each step empty object caches, in the run's folder.
+miss. `build`, `pack` and `fetch` results are taken from the store. Checks, labs and effects run each time. `--fresh` takes nothing from the store and gives each step
+empty object caches, in the run's folder.
 The step with the longest way behind it starts first. One that does not fit lets smaller ones pass for 10 seconds; then what runs has to
 end for it. The same command again while a run is unfinished goes on with that run, and what ended in it stays ended.
 
@@ -279,7 +300,7 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 | `ev` | More fields |
 |---|---|
 | `begin` | `run target commit tree dirty machine class pid cores ram_gb` (again on every resume) |
-| `start` | `step key try cores ram_gb view` (`declared` or `whole`) |
+| `start` | `step key try cores ram_gb view` (`declared` or `whole`) `held` (`[cores, GB]` held back for it) |
 | `end` | `step key verdict wall_s message` (only the final verdict of a step) |
 | `again` | `step verdict message` (a try that another one follows) |
 | `take` | `step key from` (a stored result) |
@@ -291,6 +312,18 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 | `send` | `step to` (after `start`: it runs on that helper) |
 | `wait` | `step for` (an effect waits for the machine that runs them) |
 | `cold` | `step answer message` (`same` `alike` `different` `unknown`, against the release) |
+
+### Checks run on the host
+
+Every check currently runs outside the build image, including checks marked `class = "pure"`. Its source folder contains only
+declared files, but its program can still read absolute paths, the network, the clock and tools outside `needs`. The same key
+and package versions cannot establish that these inputs stayed the same. The engine runs these checks on every new run and
+takes no check results from either store. It can still compare counts for pure checks with matching programs. Fewer tests
+or more skips than on a recorded pass make the answer `UNSURE`.
+
+Full checks and final checks use `--again-checks` automatically, including with an older door. They still take builds from
+the store. A release refuses a pre-freeze run whose journal shows a check taken from the store. Resuming an interrupted
+run keeps steps that already ran in that run. `--fresh` also rebuilds from scratch.
 
 ## A build that still runs
 
@@ -417,6 +450,7 @@ over 20 s ago means away; an engine waits up to 30 s for its first word), `lock`
 | `{"ask": "keep", "id", "blobs": [[sha, size]], "record", "pack"}` | `{"kept": [sha], "refused": {sha: why}}` |
 | `{"ask": "packs", "id", "name", "image"}` | `{"packs": [{"sha256", "size"}]}` |
 | `{"ask": "times", "id", "steps", "class"}` | `{"times": {step: seconds}}` |
+| `{"ask": "usage", "id", "steps", "class"}` | `{"usage": {step: [peak MB, cores busy]}}`: what its last passes took on such a machine, else on any |
 | `{"ask": "made", "id", "steps"}` | `{"made": {step: the result the release used}}` |
 | `{"ask": "before", "id"}` | `{"results": [result], "events": [journal line], "red": [result]}`: what this run found on machines it is no longer on, and red results of earlier runs. A door that has something to tell takes no green end from an engine that never asked |
 | `{"ask": "accepts", "id"}` | `{"accepts": [a line of accept.jsonl]}`: what a person accepted in this run before |

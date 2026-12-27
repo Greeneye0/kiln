@@ -54,14 +54,14 @@ public sealed record PlayerAnimPose(string Name)
     public bool Villagers { get; init; }
 
     /// <summary>Start at this second of the original clip. The default is zero. Use a larger value than
-    /// <see cref="To"/> to run backwards. A part uses one clip and the server clock, including when it loops. Since 1.0.</summary>
+    /// <see cref="To"/> to run backwards. A part uses one clip and the server clock, including when it loops. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public float From { get; init; }
 
     /// <summary>Hold this picture or loop back to <see cref="From"/>. Null means the end of the clip. Seconds beyond
-    /// the end give a warning and use the end. A part cannot use <see cref="Sync"/> or a blend. Since 1.0.</summary>
+    /// the end give a warning and use the end. A part cannot use <see cref="Sync"/> or a blend. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public float? To { get; init; }
 
-    /// <summary>Clip seconds per second, finite and greater than zero. One uses the cooked pace. Since 1.0.</summary>
+    /// <summary>Clip seconds per second, finite and greater than zero. One uses the cooked pace. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public float Speed { get; init; } = 1;
 
     internal bool Section => From != 0 || To.HasValue;

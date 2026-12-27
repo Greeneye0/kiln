@@ -262,6 +262,7 @@ Kiln.GroundMoverResult.Reason.init -> void
 [KILNX038]Kiln.FlightMode.Hover = 0 -> Kiln.FlightMode
 [KILNX038]Kiln.FlightMode.Momentum = 1 -> Kiln.FlightMode
 [KILNX038]Kiln.FlightPhase.Falling = 6 -> Kiln.FlightPhase
+[KILNX038]Kiln.FlightPhase.Suspended = 7 -> Kiln.FlightPhase
 [KILNX038]Kiln.FlightPhaseChangedEvent
 [KILNX038]Kiln.FlightPhaseChangedEvent.After.get -> Kiln.FlightPhase
 [KILNX038]Kiln.FlightPhaseChangedEvent.Before.get -> Kiln.FlightPhase
@@ -318,6 +319,8 @@ Kiln.GroundMoverResult.Reason.init -> void
 [KILNX038]Kiln.FlightReading.Velocity.init -> void
 [KILNX038]Kiln.FlightReading.VelocityDriven.get -> bool
 [KILNX038]Kiln.FlightReading.VelocityDriven.init -> void
+[KILNX038]Kiln.FlightReading.Walk.get -> Kiln.FlightWalk
+[KILNX038]Kiln.FlightReading.Walk.init -> void
 [KILNX038]Kiln.FlightTakeOff
 [KILNX038]Kiln.FlightTakeOff.Body.get -> Kiln.FlightBody?
 [KILNX038]Kiln.FlightTakeOff.Body.init -> void
@@ -348,6 +351,16 @@ Kiln.GroundMoverResult.Reason.init -> void
 [KILNX038]Kiln.FlightVelocity.Pivot.init -> void
 [KILNX038]Kiln.FlightVelocity.Place.get -> Kiln.WorldPosition?
 [KILNX038]Kiln.FlightVelocity.Place.init -> void
+[KILNX038]Kiln.FlightVelocity.StayOnGround.get -> bool
+[KILNX038]Kiln.FlightVelocity.StayOnGround.init -> void
+[KILNX038]Kiln.FlightWalk
+[KILNX038]Kiln.FlightWalk.ComingDown = 2 -> Kiln.FlightWalk
+[KILNX038]Kiln.FlightWalk.Ledge = 3 -> Kiln.FlightWalk
+[KILNX038]Kiln.FlightWalk.None = 0 -> Kiln.FlightWalk
+[KILNX038]Kiln.FlightWalk.OnGround = 1 -> Kiln.FlightWalk
+[KILNX038]Kiln.FlightWalk.TooSteep = 4 -> Kiln.FlightWalk
+[KILNX038]Kiln.FlightWalk.Unknown = 6 -> Kiln.FlightWalk
+[KILNX038]Kiln.FlightWalk.Water = 5 -> Kiln.FlightWalk
 [KILNX038]Kiln.LandingCheck
 [KILNX038]Kiln.LandingCheck.Equals(Kiln.LandingCheck other) -> bool
 [KILNX038]Kiln.LandingCheck.LandingCheck() -> void

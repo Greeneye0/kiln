@@ -157,6 +157,40 @@
       "confidence": "checked",
       "note": "set() refuses (KILN_ERR_UNAVAILABLE) while rules.base_count cannot work here; that row carries its write (class 4). state() reads ServerProgressSystem's Flame level and calls the game's altar limit (limits/AltarLimit), both reads."
     },
+    "rules.air_currents": {
+      "kind": "managed-row",
+      "sides": ["server", "client"],
+      "producer": "Kiln.Rules",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": ["kiln.rules", "kiln.players", "players.input.replicated", "systems.wraps", "systems.wraps.prediction"],
+        "symbols": ["combat/ActorStateTest", "gameplay/ProgramTime", "rules/StepDelta"],
+        "layouts": ["keen::ecs::EntityId.id"],
+        "enums": ["keen::actor::StateFlag.HangGliding", "keen::actor::StateFlag.Dead", "keen::actor::StateFlag.Sitting"]
+      },
+      "hooks": [
+        {
+          "site": "resolve_actor_collider program, server and prediction storage",
+          "mode": "steer",
+          "at": "managed/services/Kiln.Rules/AirMovement.cs#AirRuntime.Attach"
+        }
+      ],
+      "writes": [
+        {
+          "what": "one signed 32.32 vertical displacement before the collider sweep of each confirmed open glider",
+          "layouts": ["keen::ecs::CurrentTransform.transform", "keen::WorldTransform.position", "keen::WorldPosition.x", "keen::WorldPosition.y", "keen::WorldPosition.z"],
+          "at": "managed/services/Kiln.Rules/AirMovement.cs#AirRuntime.Move"
+        }
+      ],
+      "api": ["AirCurrents.Create", "AirCurrents.For", "AirCurrent.Update"],
+      "evidence": [
+        "native/services/rules/rules.cpp#ti_air_step",
+        "managed/services/Kiln.Rules/AirMovement.cs#AirRuntime.Report",
+        "managed/services/Kiln.Rules/AirTimeline.cs#AirTimeline.At"
+      ],
+      "note": "Since 0.2.0-dev.33.37. A client needs prediction wraps. The accepted input clock is required for remote pilots on a server. Checked offline against both movement descriptors and layouts. The flight and replay timing still need a game."
+    },
     "rules.base_count": {
       "kind": "sigdb-feature",
       "sides": [

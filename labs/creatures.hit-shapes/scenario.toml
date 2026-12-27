@@ -1,0 +1,319 @@
+schema  = 1
+id      = "creatures.hit-shapes"
+about   = "A blow, an arrow and a spell hit the part they reach, with that part's factor; parts follow their joints, switch off, leave nothing behind and cost little"
+level   = "server"
+gate    = false
+touches = [
+  "native/services/creatures/hit_shapes*",
+  "native/services/combat/hit_shape_damage.h",
+  "native/services/combat/combat.cpp",
+  "managed/services/Kiln.Blocks/Bodies/HitShapes*",
+  "managed/services/Kiln.Blocks/Bodies/BodyHitShapes.cs",
+  "managed/services/Kiln.Combat/**",
+  "labs/mods/hit-shapes-probe/**",
+  "labs/mods/step-clock/**",
+]
+limit_s = 1200
+
+# The figure has no joint in a tail: its tail hangs on the pelvis, behind it. What a player sees is not in here.
+[server]
+new  = true
+mods = ["lab-agent", "hit-shapes-probe", "step-clock"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "items.equip", "combat.hits", "creature_control.flight", "attachments.slot", "creatures.hit_shapes"]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Bo"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Cy"
+kind  = "bot"
+ready = "intro_over"
+
+# a server keeps a mod's creatures from a game that never said it has the mod, and then the parts cost less than in a real game
+[[step]]
+who = "Ada"
+do  = "has_the_mod"
+
+[[step]]
+who = "Bo"
+do  = "has_the_mod"
+
+[[step]]
+who = "Cy"
+do  = "has_the_mod"
+
+[[step]]
+who  = "Ada"
+do   = "arm"
+item = "Weapon_T1_1H_Sword_01"
+
+[[step]]
+who  = "Bo"
+do   = "arm"
+item = "Ammo_T1_Arrow_Flint_lvl5"
+
+[[step]]
+who  = "Bo"
+do   = "arm"
+item = "Weapon_T1_2H_Bow_01"
+
+[[step]]
+who  = "Cy"
+do   = "arm"
+item = "Ammo_T1_Spell_Fire_Bolt_lvl5"
+
+[[step]]
+who  = "Cy"
+do   = "arm"
+item = "Weapon_T1_2H_Staff_01"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "clock ready"
+mod      = "step-clock"
+within_s = 90
+
+[[step]]
+who      = "Bo"
+do       = "command"
+line     = "clock ready"
+mod      = "step-clock"
+within_s = 90
+
+[[step]]
+who      = "Cy"
+do       = "command"
+line     = "clock ready"
+mod      = "step-clock"
+within_s = 90
+
+# ---- hits ----
+
+[[step]]
+who  = "Ada"
+do   = "command"
+line = "hs target"
+mod  = "hit-shapes-probe"
+as   = "target"
+
+[[step]]
+who    = "Ada"
+do     = "strike"
+metres = 1.5
+blows  = 2
+tries  = 4
+as     = "sword"
+
+[[step]]
+who    = "Bo"
+do     = "strike"
+metres = 5
+as     = "arrow"
+
+# a new character has mana for three shots
+[[step]]
+who    = "Cy"
+do     = "strike"
+metres = 5
+tries  = 2
+as     = "spell"
+
+[[step]]
+who    = "Ada"
+do     = "switch"
+metres = 1.5
+as     = "switched"
+
+[[step]]
+who      = "Bo"
+do       = "told"
+line     = "hs blasts"
+within_s = 120
+as       = "blasts"
+
+# ---- places ----
+
+[[step]]
+who  = "Bo"
+do   = "told"
+line = "hs follow ground"
+as   = "bending"
+
+[[step]]
+who  = "Bo"
+do   = "told"
+line = "hs follow air"
+as   = "flying"
+
+# ---- cost ----
+
+[[step]]
+who = "Bo"
+do  = "measure"
+as  = "cost"
+
+# ---- what is left ----
+
+[[step]]
+who  = "Bo"
+do   = "told"
+line = "hs leave kill"
+as   = "killed"
+
+[[step]]
+who  = "Bo"
+do   = "told"
+line = "hs leave remove"
+as   = "removed"
+
+[[step]]
+who    = "Ada"
+do     = "reload_mod"
+metres = 1.5
+as     = "again"
+
+# ---- the same server without the mod ----
+
+[[step]]
+do      = "restart"
+without = ["hit-shapes-probe"]
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "clock ready"
+mod      = "step-clock"
+within_s = 90
+
+[[step]]
+who      = "Bo"
+do       = "command"
+line     = "clock ready"
+mod      = "step-clock"
+within_s = 90
+
+[[step]]
+who      = "Cy"
+do       = "command"
+line     = "clock ready"
+mod      = "step-clock"
+within_s = 90
+
+[[step]]
+who = "Bo"
+do  = "measure_without"
+as  = "without"
+
+# ---- facts ----
+
+[[fact]]
+id     = "a sword hits the part it reaches, by name and factor"
+expect = "right_part(sword)"
+
+[[fact]]
+id     = "a sword's damage goes by the factor"
+expect = "by_the_factor(sword)"
+
+[[fact]]
+id     = "an arrow hits the part it reaches, by name and factor"
+expect = "right_part(arrow)"
+
+[[fact]]
+id     = "an arrow's damage goes by the factor"
+expect = "by_the_factor(arrow)"
+
+[[fact]]
+id     = "a spell hits the part it reaches, by name and factor"
+expect = "right_part(spell)"
+
+[[fact]]
+id     = "a spell's damage goes by the factor"
+expect = "by_the_factor(spell)"
+
+[[fact]]
+id     = "a blow is one hit, and takes what it says"
+expect = "once(sword) and once(arrow)"
+
+[[fact]]
+id     = "a blast over all parts is one hit on the one that counts most, and only parts that are on count"
+expect = "blast(blasts)"
+
+[[fact]]
+id     = "a part with the factor 0 takes nothing, and a mod still hears of the hit"
+expect = "factor_none(blasts)"
+
+[[fact]]
+id     = "size, side and place of the creature are those of its parts"
+expect = "goes_with_the_creature(blasts)"
+
+[[fact]]
+id     = "the parts are on their joints while an animation plays"
+expect = "follows(bending)"
+
+[[fact]]
+id     = "the parts are on their joints while the creature flies"
+expect = "follows(flying)"
+
+[[fact]]
+id     = "a part that is off is not hit, the others are, and both ways to read it say so"
+expect = "switched_off(switched)"
+
+[[fact]]
+id     = "a part that is on again is hit again"
+expect = "switched_on(switched)"
+
+[[fact]]
+id     = "creatures that die leave no part"
+expect = "nothing_left(killed)"
+
+[[fact]]
+id     = "creatures that are taken away leave no part"
+expect = "nothing_left(removed)"
+
+[[fact]]
+id     = "after the mod is loaded again a creature has its parts once, and nothing else is left"
+expect = "reloaded(again)"
+
+[[fact]]
+id     = "after the mod is loaded again a creature that was there before is hit as it was"
+expect = "still_hit(again)"
+
+[[fact]]
+id     = "30 parts cost the server no more than half a millisecond a step"
+expect = "cheap(cost)"
+
+[[fact]]
+id     = "the mod without a creature costs nothing"
+expect = "no_worse_without(cost, without)"
+
+[[fact]]
+id     = "no error was logged"
+expect = "len(errors()) == 0"
+
+[[control]]
+id     = "the target has its three parts"
+expect = "len(target.TARGET.parts) == 3"
+
+[[control]]
+id     = "the sword, the bow and the staff were used at each part"
+expect = "begun(sword) and begun(arrow) and begun(spell)"
+
+[[control]]
+id     = "the joints moved while the animation played"
+expect = "moved(bending, 0.2, 0)"
+
+[[control]]
+id     = "the creature flew"
+expect = "moved(flying, 0, 20)"
+
+[[control]]
+id     = "each measurement had its creatures and three players"
+expect = "measured_well(cost, without)"

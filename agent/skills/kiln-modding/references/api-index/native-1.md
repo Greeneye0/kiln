@@ -197,15 +197,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_audio.h `KilnAudioApi.pitch` @136 `0.2.74`
 - kiln_audio.h `KilnAudioApi.subscribe_game_sound` @144 `0.2.74` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, unsubscribe_game_sound) +...
 - kiln_audio.h `KilnAudioApi.unsubscribe_game_sound` @152 `0.2.74`
-- kiln_audio.h `KilnAudioApi.hold_music` @160 `1.0.0` — 1.0, client only.
-- kiln_audio.h `KilnAudioApi.release_music` @168 `1.0.0`
-- kiln_audio.h `KilnAudioApi.music_held` @176 `1.0.0`
-- kiln_audio.h `KilnAudioApi.music_read` @184 `1.0.0`
-- kiln_audio.h `KilnAudioApi.play_group` @192 `1.0.0` — An ordered array of plays (no music slot).
-- kiln_audio.h `KilnAudioApi.stop_group` @200 `1.0.0`
-- kiln_audio.h `KilnAudioApi.preload` @208 `1.0.0` — Keep every take of a cue resident until release or owner retirement.
-- kiln_audio.h `KilnAudioApi.release_preload` @216 `1.0.0`
-- kiln_audio.h `KilnAudioApi.load_state` @224 `1.0.0`
+- kiln_audio.h `KilnAudioApi.hold_music` @160 `0.2.80` — 1.0, client only.
+- kiln_audio.h `KilnAudioApi.release_music` @168 `0.2.80`
+- kiln_audio.h `KilnAudioApi.music_held` @176 `0.2.80`
+- kiln_audio.h `KilnAudioApi.music_read` @184 `0.2.80`
+- kiln_audio.h `KilnAudioApi.play_group` @192 `0.2.80` — An ordered array of plays (no music slot).
+- kiln_audio.h `KilnAudioApi.stop_group` @200 `0.2.80`
+- kiln_audio.h `KilnAudioApi.preload` @208 `0.2.80` — Keep every take of a cue resident until release or owner retirement.
+- kiln_audio.h `KilnAudioApi.release_preload` @216 `0.2.80`
+- kiln_audio.h `KilnAudioApi.load_state` @224 `0.2.80`
 
 ## services/kiln_base_count.h — service `kiln.rules.base_count`
 ### KilnBaseCountApi — 24 bytes
@@ -395,10 +395,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_client_game_input.h `KilnClientGameInputApi.tap_or_hold` @96 `1.0.0` — since 1.0: tap or hold (above) until unsubscribe(*out) or the owner is revoked.
 
 ## services/kiln_client_places.h — service `kiln.places.client`
-### KilnClientPlacesApi — 32 bytes
+### KilnClientPlacesApi — 40 bytes
 - kiln_client_places.h `KilnClientPlacesApi.graves` @8 `1.0.0` — Every grave the client's map has, *count how many (KILN_ERR_BUFFER_TOO_SMALL when capacity is less: the...
 - kiln_client_places.h `KilnClientPlacesApi.altars` @16 `1.0.0` — Every flame altar the client's altar list has, results as graves().
 - kiln_client_places.h `KilnClientPlacesApi.tracked_quest` @24 `1.0.0` — The quest the player has set as tracked in the journal (the one the game's map follows), as the game keeps...
+- kiln_client_places.h `KilnClientPlacesApi.altar_rename` @32 `1.0.0` — Since 1.0 (check header.size).
 
 ## services/kiln_client_skill_input.h — service `kiln.client.skill_input`
 ### KilnClientSkillInputApi — 32 bytes

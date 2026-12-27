@@ -73,7 +73,7 @@ internal static unsafe class CombatAbi
         public byte PushBack, Cause, R2, R3;
         public uint ProgramId;
         public uint MaterialA, MaterialB;  // 0.2.0-dev.33.28: what hit, what was hit
-        public float HitShapeDamageFactor;  // 1.0: custom joint-attached hit shape
+        public float HitShapeDamageFactor;  // since mod API 0.2.80: custom joint-attached hit shape
         public byte HitShapePresent, R4, R5, R6;
         public fixed byte HitShapeName[64];
     }

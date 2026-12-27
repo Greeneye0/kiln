@@ -128,6 +128,10 @@ uint32_t roster_limit();  // 64 or 128
 // of villagers hold 16 and have no allocator; with a mod's roster NPCs a client hooks the one function that grows them.
 void summon_room_main();    // kiln_plugin_main: whether this client's build has the function and the layout
 void summon_room_wanted();  // the boot build added roster NPCs: the hook goes in now (a client only)
+// The journal's lists (directory_room.cpp; docs/re/npc-roster.md "The journal's lists"): the NPC Directory's list of one tab
+// and the document browser's hold 64 and have no allocator; the same way, for them.
+void directory_room_main();    // kiln_plugin_main: whether this client's build has the function and the layout
+void directory_room_wanted();  // the boot build added roster NPCs: the hook goes in now (a client only)
 void roster_world_event(const KilnWorldEvent* e);
 // The start stops here, before any world loads (start_stop.cpp; the texts in start_stop.h), for `kind`:
 //  - StartStop::Roster: the boot build could not hold the mods' roster (more than 128 entries, or more than 64 where

@@ -1,0 +1,93 @@
+schema  = 1
+id      = "creatures.clips"
+about   = "Clip parts on a pose and a creature's timed state, ActorAnimations.TimeOf against the server clock, a forestalled animation playing afterwards, and a boot VFX resource copy defined and relayed"
+level   = "server"
+gate    = false
+touches = [
+  "native/services/playeranim/clip_part.h",
+  "native/services/playeranim/numbers.cpp",
+  "native/services/playeranim/playeranim.cpp",
+  "native/services/creatures/anim_time.*",
+  "managed/services/Kiln.PlayerAnim/**",
+  "managed/services/Kiln.Blocks/ResourceCopies.cs",
+  "managed/services/Kiln.Vfx/**",
+  "labs/creatures.clips/**",
+]
+limit_s = 340
+
+[server]
+new  = true
+mods = ["lab-agent", "clips-lab"]
+rows = [
+  "kiln.labbot",
+  "labbot.join",
+  "spawn.create",
+  "creatures.animation_time",
+  "anim.pose_numbers",
+]
+
+[[player]]
+name  = "Ona"
+kind  = "bot"
+group = "admin"
+ready = "intro_over"
+
+[[step]]
+who = "Ona"
+do  = "drive"
+x   = 1
+y   = 0
+
+[[step]]
+do    = "settle"
+steps = 30
+
+[[step]]
+who = "Ona"
+do  = "drive"
+x   = 0
+y   = 0
+
+[[step]]
+do    = "settle"
+steps = 10
+
+[[step]]
+who = "Ona"
+do  = "listen_vfx"
+
+[[step]]
+who      = "Ona"
+do       = "command"
+line     = "cl run"
+mod      = "clips-lab"
+within_s = 200
+as       = "run"
+
+[[step]]
+do = "collect_vfx"
+as = "wire"
+
+[[fact]]
+id     = "pose part and creature timed sequence part are live with their bounds and speed"
+expect = "parts_defined_and_played()"
+
+[[fact]]
+id     = "ActorAnimations.TimeOf tracks the server clock on a live creature and reports NoCreature once destroyed"
+expect = "clip_time_tracks_clock()"
+
+[[fact]]
+id     = "a creature animation forestalled by a game action waits and then completes"
+expect = "forestalled_plays_after()"
+
+[[fact]]
+id     = "the boot effect copy is recorded under its derived GUID and relayed when played"
+expect = "effect_copy_relayed(wire)"
+
+[[fact]]
+id     = "the probe could do all it was asked for"
+expect = 'len(lines("clips-lab", "FAILED")) == 0'
+
+[[control]]
+id     = "the villager stood on ground and was busy with another action when forestalled"
+expect = "controls_held()"

@@ -1,11 +1,5 @@
 # Quests (Kiln.Quests): part 3 of 3
 
-## QuestJournalMode — Where a quest is shown (JSON `journal`).
-enum: Chat, Native
-
-## QuestKind — Whose engine a quest belongs to.
-enum: Vanilla, Kiln
-
 ## QuestLog — A character's quests (`Quests.Of`), read when it is made.
 - `Active { get; } -> IEnumerable<QuestEntry>` — The quests that are active.
 - `All { get; } -> IReadOnlyList<QuestEntry>` — Every quest: the game's journal quests, then Kiln quests.
@@ -270,6 +264,21 @@ enum: Auto, WorldQuest, PlayerQuest
 
 ## ShrineKind — What kind of flame structure a `FlameShrine` is.
 enum: Shrine, Sanctum
+
+## ShroudPatch `1.0.0` — One Shroud Root's patch in the running world.
+- `Cleared { get; } -> bool` — True while this patch is clear after applying mods' choices.
+- `GameCleared { get; } -> bool` — Whether the game itself currently clears this patch in this world.
+- `ModId { get; } -> string?` — The mod whose choice applies, or null when the game decides.
+- `MyChoice { get; } -> bool?` — The caller's own choice, even if another wins.
+- `Root { get; } -> ShroudRoot` — The root whose destruction clears this patch.
+
+## ShroudPatchChangedEvent `1.0.0` — A root's patch cleared or returned in this world, or the game changed its own state under a hold.
+- `After { get; } -> ShroudPatch` — The new state, with the deciding mod if any.
+- `Before { get; } -> ShroudPatch` — The previous state of this patch.
+
+## ShroudPatches `1.0.0` — Read and hold the Shroud patches of `WorldProgress.ShroudRoots` by root id.
+- `static Read(string rootId) -> ShroudPatch?` — Read a root's patch by `ShroudRoot.Id`.
+- `static Set(string rootId, bool? cleared) -> bool` — Keep a root's patch clear (true), bring back its Shroud (false), or withdraw this mod's choice (null).
 
 ## ShroudRoot — A Shroud Root.
 - `ShroudRoot(string Id, string Region, bool ElixirWell, int SkillPoints, WorldPosition? Position, ProgressFact Destruction)`

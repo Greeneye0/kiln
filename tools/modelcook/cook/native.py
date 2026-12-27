@@ -52,7 +52,7 @@ def _exchange(exe, batch, play):
     def send():
         try:
             with proc.stdin as stream:
-                stream.write(b"KMM1" + WORD.pack(len(batch)))
+                stream.write(b"KMM2" + WORD.pack(len(batch)))
                 for job in batch:
                     stream.write(struct.pack("<III", len(job.data), job.vertices, job.indices))
                     stream.write(job.data)
@@ -62,7 +62,7 @@ def _exchange(exe, batch, play):
     def receive():
         try:
             with proc.stdout as stream:
-                if _read(stream, 4) != b"KMR1":
+                if _read(stream, 4) != b"KMR2":
                     raise ValueError
                 for job in batch:
                     n, = WORD.unpack(_read(stream, 4))
@@ -212,9 +212,12 @@ def start(k, t, jobs, wanted, sizes, python_files=None):
     return Batches(exe, k, t, eligible_jobs, wanted, sizes) if eligible_jobs else None
 
 
+_IDENT = skin._identity()
+
+
 def _matrix(m, weighted=False):
     # The first slot actually carrying weight selects the transform (skin._bind_matrix).
-    if weighted and skin._diff(m, skin._identity()) <= 1e-7:
+    if weighted and skin._diff(m, _IDENT) <= 1e-7:
         return WORD.pack(0)
     nm, det = gltf._normal_matrix(m)
     values = [v for row in m[:3] for v in row] + [v for row in nm[:3] for v in row[:3]]
@@ -260,12 +263,14 @@ class Request:
                 out.extend(struct.pack("<3d", b[0][3], b[1][3], b[2][3]))
         self.limit = 1024
         self.vertices = self.indices = 0
+        self._skin_headers = {}
         for li, path in enumerate(files):
             layouts = []
             doc = gltf.read(path, sources=self.read, layouts=layouts)
             self.docs.append(doc)
             for prim, layout in zip(doc["primitives"], layouts):
                 self._primitive(li, doc, prim, *layout)
+        self._skin_headers = None
         if len(out) > MAX_INPUT or not self.vertices:
             raise ValueError
 
@@ -282,19 +287,28 @@ class Request:
             raise ValueError
         prim.update(n=n, ni=ni)
         out.extend(struct.pack("<III", li, n, ni))
-        self.limit += 128 + n * 80 + ni * 2
+        self.limit += 256 + n * 120 + ni * 2
         if sk is not None:
             if self.target is None or self.joint is not None:
                 raise ValueError
             prim["skin"] = sk
             spec = doc["skins"][sk]
-            out.extend(WORD.pack(len(spec["joints"])))
-            self.limit += 4 * len(spec["joints"])
-            for i, node in enumerate(spec["joints"]):
-                j = self.target.joint_of(doc, node)
-                out.extend(WORD.pack(j if j is not None else 0xffffffff))
-                inverse = spec["ibm"][i] if spec["ibm"] else skin._identity()
-                out.extend(_matrix(gltf._mat_mul(doc["world"][node], inverse), True))
+            joints = spec["joints"]
+            self.limit += 4 * len(joints)
+            skin_key = (id(doc), sk)
+            header = self._skin_headers.get(skin_key)
+            if header is None:
+                hb = bytearray(WORD.pack(len(joints)))
+                ibm = spec["ibm"]
+                world = doc["world"]
+                for i, node in enumerate(joints):
+                    j = self.target.joint_of(doc, node)
+                    hb.extend(WORD.pack(j if j is not None else 0xffffffff))
+                    inverse = ibm[i] if ibm else _IDENT
+                    hb.extend(_matrix(gltf._mat_mul(world[node], inverse), True))
+                header = bytes(hb)
+                self._skin_headers[skin_key] = header
+            out.extend(header)
             _attribute(out, raw, buffers, at["JOINTS_0"], n, (5121, 5123), (4,))
             _attribute(out, raw, buffers, at["WEIGHTS_0"], n, (5121, 5123, 5126), (4,))
         else:
@@ -314,7 +328,6 @@ class Request:
         _attribute(out, raw, buffers, p.get("indices"), ni, (5121, 5123, 5125), (1,))
 
     def unpack(self, data):
-        from . import validate
         view = memoryview(data)
         at = 0
 
@@ -339,7 +352,6 @@ class Request:
         if self.smap != sorted(set(self.smap)) or (nj and self.smap[-1] >= len(self.target)):
             raise ValueError
         self.warnings = []
-        self.radius = 0.
         for doc in self.docs:
             rest = {}
             for p in doc["primitives"]:
@@ -367,32 +379,38 @@ class Request:
                 p["vb"] = bytes(take(24 * n))
                 p["sb"] = bytes(take(8 * n)) if nj else b""
                 p["ib"] = bytes(take(2 * p["ni"]))
-                if nj:
-                    p["deltas"] = bytes(take(24 * n))
-                self.radius = max(self.radius, max((x ** 2 + y ** 2 + z ** 2) ** .5 for x, y, z in struct.iter_unpack("<3d", take(24 * n))))
             if rest:
                 self.warnings += skin._check_rest(doc, self.target, rest)
         self.errors = get("3d")
-        total, agree = get("II")
-        if at != len(data) or agree > total:
+        total, agree, away = get("III")
+        if agree > total or away > total:
+            raise ValueError
+        rc, = get("I")
+        if rc == 0:
+            raise ValueError
+        self.radius = max((x ** 2 + y ** 2 + z ** 2) ** .5 for x, y, z in struct.iter_unpack("<3d", take(24 * rc)))
+        if nj:
+            def pick_quantile():
+                local_rank, uniq = get("II")
+                if uniq == 0:
+                    raise ValueError
+                items = [(math.dist((x, y, z), (0., 0., 0.)), cnt)
+                         for cnt, x, y, z in struct.iter_unpack("<I3d", take(28 * uniq))]
+                items.sort(key=lambda it: it[0])
+                acc = 0
+                for d, cnt in items:
+                    acc += cnt
+                    if acc > local_rank:
+                        return d
+                raise ValueError
+            self._distance_report = {"median": pick_quantile(), "p95": pick_quantile(), "max": pick_quantile()}
+        if at != len(data):
             raise ValueError
         w = agree / total if total else None
+        away_frac = away / total if total else None
         first = self.docs[0]["primitives"]
-        # Only a model above the warning threshold needs the much larger twin-face check.
-        self.lod0 = None if w is not None and w >= validate.AWAY else (
-            w, w, sum(p["n"] for p in first), sum(p["ni"] // 3 for p in first))
+        self.lod0 = (w, away_frac, sum(p["n"] for p in first), sum(p["ni"] // 3 for p in first))
         return self
 
     def distances(self, meshes):
-        if hasattr(self, "_distance_report"):
-            return self._distance_report
-        seen, dist = set(), []
-        for p, desc in zip((p for doc in self.docs for p in doc["primitives"]), meshes):
-            offset = desc["vertexDataByteOffset"]
-            data = p.pop("deltas")
-            if offset not in seen:
-                seen.add(offset)
-                dist.extend(math.dist(delta, (0., 0., 0.)) for delta in struct.iter_unpack("<3d", data))
-        dist.sort()
-        self._distance_report = {"median": dist[len(dist) // 2], "p95": dist[int(len(dist) * .95)], "max": dist[-1]}
         return self._distance_report

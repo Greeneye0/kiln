@@ -44,7 +44,7 @@
 #include "services/kiln_gamedata.h"
 #include "services/kiln_registry_live.h"
 #include "services/kiln_toolwear.h"
-#include "services/kiln_world_relevance.h"  // 1.0: creatures.visibilityRange's back-end (kiln.world.relevance)
+#include "services/kiln_world_relevance.h"  // dev.33.37: creatures.visibilityRange's back-end (kiln.world.relevance)
 #include "services/kiln_fishing.h"          // 1.0: fishing.catchCountFactor's back-end (kiln.fishing)
 #include "registry/gear_rows.g.h"  // attr-gear R1/R2: the tooltip row of each equipment config (a raw map key's added row)
 
@@ -3723,7 +3723,7 @@ void action_speed_world_stop() {
     }
 }
 
-// ---- creatures.visibilityRange (1.0): Kiln's own value, held by kiln.world (kiln.world.relevance v1) ----
+// ---- creatures.visibilityRange (dev.33.37): Kiln's own value, held by kiln.world (kiln.world.relevance v1) ----
 // No game member holds an arbitrary per-template visibility range: kiln.world.relevance hooks RelevanceScalar,
 // RelevanceAvx2 and ObserverList lazily when a non-zero range is set. Each template gets one Kiln-memory double cell
 // (-1 when no registry layer is on it; >= 0 when set by registry, where 0 restores the game's own rule).
@@ -5937,7 +5937,7 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
         gd_section_written();  // kiln.gamedata's slots: events re-sorted, the buff mirror follows (dev.32 buffs, abilities)
         tool_wear_written();   // G11b: items.toolWear's cells to kiln.items
         action_speed_written();  // attr-gear: items.attackSpeed's cells to kiln.combat
-        visibility_range_written();  // 1.0: creatures.visibilityRange's cells to kiln.world.relevance
+        visibility_range_written();  // dev.33.37: creatures.visibilityRange's cells to kiln.world.relevance
         catch_count_written();       // 1.0: fishing.catchCountFactor's cells to kiln.fishing
         mod_bonus_written();     // lane modattr-equip: mod attribute bonuses on items to kiln.combat
         base_stock_written();  // cstock-live step 2: storage.craftingStock's cells to kiln-items' crafting stock overlay
@@ -7006,7 +7006,7 @@ void registry_live_publish() {
         late_check();  // writes made after the last report (registry-followups 1): a look every 2-10 s, a batch of slots a tick
         if (g_tool_wear_due) tool_wear_written();  // G11b: a hand-over to kiln.items that waited for the tick thread
         if (g_action_speed_due) action_speed_written();  // attr-gear: a hand-over to kiln.combat that waited for the tick thread
-        if (g_vis_range_due) visibility_range_written();  // 1.0: a hand-over to kiln.world.relevance that waited for the tick thread
+        if (g_vis_range_due) visibility_range_written();  // dev.33.37: a hand-over to kiln.world.relevance that waited for the tick thread
         if (g_catch_count_due) catch_count_written();     // 1.0: the same for kiln.fishing
         if (g_mod_bonus_due) mod_bonus_written();        // lane modattr-equip: the same for mod attribute bonuses
 
@@ -8433,7 +8433,7 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     tool_wear_written();  // G11b: items.toolWear's cells to kiln.items, as after apply_changes' flush
     base_stock_written();  // storage.craftingStock's cells must reach kiln-items on prepared turns too
     action_speed_written();  // attr-gear: items.attackSpeed's cells, as above
-    visibility_range_written();  // 1.0: creatures.visibilityRange's cells, as above
+    visibility_range_written();  // dev.33.37: creatures.visibilityRange's cells, as above
     catch_count_written();       // 1.0: fishing.catchCountFactor's cells, as above
     mod_bonus_written();     // lane modattr-equip: mod attribute bonuses on items, as above
     const auto foreign = store_skipped_since(skipped_before);
@@ -8556,7 +8556,7 @@ void registry_live_world_stop() {
     g.adopt_due = false;
     tool_wear_world_stop();  // G11b: kiln.items forgets the ended world's items.toolWear values
     action_speed_world_stop();  // attr-gear: kiln.combat forgets the ended world's items.attackSpeed values
-    visibility_range_world_stop();  // 1.0: kiln.world.relevance forgets the ended world's creatures.visibilityRange values
+    visibility_range_world_stop();  // dev.33.37: kiln.world.relevance forgets the ended world's creatures.visibilityRange values
     catch_count_world_stop();       // 1.0: kiln.fishing forgets the ended world's fishing.catchCountFactor values
     mod_bonus_world_stop();     // lane modattr-equip: kiln.combat forgets the ended world's mod attribute bonuses
     base_stock_world_stop();  // cstock-live step 2: kiln-items' crafting stock overlay forgets the ended world's values

@@ -145,7 +145,7 @@ thresholds, by pattern) is in all 5 server and 6 client builds kept, from 264302
   (1983), 32 (604), 5 (40), 4 (22) or 255 (21), never 0. 362 of the 1724 looks a prop can start from have neither. A component
   Kiln adds to a template starts zeroed, so a placed block's offer gets 32 there.
 
-### OfferDistance in interaction_query_new (1.0, static)
+### OfferDistance in interaction_query_new (0.2.0-dev.33.37, static)
 
 On server 27410843 and client 27410447 the range and angle routine at S `0xa50f0`,
 C `0x2a8de0` saves the candidate root from r9d. It passes that id in r8d and a pointer to

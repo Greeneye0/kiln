@@ -596,12 +596,15 @@ internal static class AbilityRegistry
 
     public static TimeSpan CooldownLeft(EntityId caster, string id)
     {
-        if (!Cooldowns.TryGetValue((caster.Value, id), out var until)) return TimeSpan.Zero;
+        if (!Cooldowns.TryGetValue((caster.Value, CooldownId(id)), out var until)) return TimeSpan.Zero;
         var left = until - Environment.TickCount64;
         return left > 0 ? TimeSpan.FromMilliseconds(left) : TimeSpan.Zero;
     }
 
-    public static void ResetCooldown(EntityId caster, string id) => Cooldowns.Remove((caster.Value, id));
+    public static void ResetCooldown(EntityId caster, string id) => Cooldowns.Remove((caster.Value, CooldownId(id)));
+
+    // a cast keeps its cooldown under the registered id; an id is the same in any letter case (All finds it so)
+    private static string CooldownId(string id) => All.TryGetValue(id, out var e) ? e.Def.Id : id;
 
     private static T RunAs<T>(ModContext? mod, Func<T> f)
     {

@@ -424,7 +424,7 @@ typedef struct KilnQueryWaterLakeSetResult { /* 120 bytes */
     KilnQueryWaterLake lake; /* updated lake record when ok */
 } KilnQueryWaterLakeSetResult;
 
-/* ---- the ray budget's use (since 1.0; ray_usage) ------------------------------------------------------------------
+/* ---- the ray budget's use (since mod API 0.2.80; ray_usage) ------------------------------------------------------------------
  * Every ray shares one bucket a published server step (its Pre, its Post and the tasks drained before the next step is
  * published), first come first served: maxRaysPerStep rays and maxRayMicrosecondsPerStep of the game's ray time
  * (kiln.json "queries"). ray_usage says what each owner got from the last finished step's bucket. */
@@ -452,7 +452,7 @@ typedef struct KilnQueryRayUsage { /* 64 bytes */
 } KilnQueryRayUsage;
 
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 248 (216 before 1.0, 200 before 0.2.0-dev.33.7, 192 before 0.2.0-dev.33.3, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 248 (216 before mod API 0.2.80, 240 before 1.0, 200 before 0.2.0-dev.33.7, 192 before 0.2.0-dev.33.3, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
                                  0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14, 56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
@@ -592,7 +592,7 @@ typedef struct KilnQueriesApi {
     KilnResult(KILN_CALL* water_lake_set)(KilnOwner owner, const KilnQueryWaterLakeSetRequest* request,
                                           KilnQueryWaterLakeSetResult* out);
 
-    /* ---- since 1.0 at offset 216 (check header.size). ----
+    /* ---- since mod API 0.2.80 at offset 216 (check header.size). ----
      * ray_usage: tick thread. The last finished step's ray bucket (the step published before the one now), whether or not
      * a ray asked in it: its totals, the limits, and per owner what it got, copied into `uses` (up to `capacity`; 0 asks
      * the count, and `uses` may be NULL then). KILN_OK with ok = 0 and reason "WorldNotReady": no server world, or its
@@ -615,7 +615,7 @@ typedef struct KilnQueriesApi {
      * KILN_OK with ok = 0: "WorldNotReady", "FrameBudget", or an engine query refusal reason. */
     KilnResult(KILN_CALL* colliders_by)(KilnOwner owner, const KilnQueryEntityRequest* request,
                                         KilnEntity* ids, uint32_t capacity, KilnQueryEntityResult* out);
-    /* ---- since 1.0. Check header.size before calling it. ----
+    /* ---- since mod API 0.2.80. Check header.size before calling it. ----
      * As entities_by, of the entities that also have the per-entity component `component`, a name as kiln.world's find
      * takes it ("X" is "keen::ecs::X"). Kiln starts from kiln.world's find of that component and reads the position of
      * those entities only, not of every entity with a transform; the answer is entities_by's with the others left out.

@@ -5,11 +5,11 @@ use kfc::{resource::value::{Value, Variant}, reflection::{PrimitiveType, TypeMet
 use mlua::{AnyUserData, Function, MetaMethod, UserData};
 use ouroboros::self_referencing;
 
-use crate::{alias::TypeHandle, env::{game::value::{Member, graft, note_put, walk_writes}, value::{converter::{Converter, LuaConversionErrorKind}, name_of, validate_and_clone_lua_value, validator::try_clone_lua_value}, writes::{Writes, push_field, push_index}}, lua::{FunctionArgs, LuaError, LuaValue, MethodArgs}};
+use crate::{alias::TypeHandle, env::{game::value::{Member, graft, note_put, walk_writes}, value::{converter::{Converter, LuaConversionErrorKind}, name_of, validate_and_clone_lua_value, validator::try_clone_lua_value}, writes::{Writes, push_field, push_index}}, lua::{FunctionArgs, LuaError, LuaValue, MethodArgs}, util::Held};
 
 pub struct StructValue {
     r#type: TypeHandle,
-    fields: Rc<RefCell<HashMap<String, LuaValue>>>,
+    fields: Rc<RefCell<HashMap<String, Held>>>,
     // kiln-eml: the writes made through this value, for the change journal (env/writes.rs)
     writes: Writes,
 }
@@ -25,7 +25,7 @@ impl StructValue {
     #[inline]
     pub fn new_with_data(
         r#type: TypeHandle,
-        map: HashMap<String, LuaValue>,
+        map: HashMap<String, Held>,
     ) -> mlua::Result<Self> {
         Ok(Self {
             r#type,
@@ -52,7 +52,7 @@ impl StructValue {
             let field_type = self.r#type.get_field_type(key)
                 .expect("field type must be present");
             let converted_value = converter.process(
-                value,
+                &value.get()?,
                 &field_type,
             )?;
 
@@ -74,7 +74,7 @@ impl StructValue {
         for (key, value) in table.iter() {
             fields.insert(
                 key.clone(),
-                try_clone_lua_value(value, lua)?
+                Held::keep(lua, try_clone_lua_value(&value.get()?, lua)?)?
             );
         }
 
@@ -96,7 +96,7 @@ impl StructValue {
         &self,
         key: String,
     ) -> mlua::Result<LuaValue> {
-        Ok(self.fields.borrow().get(&key).cloned().unwrap_or(LuaValue::Nil))
+        Ok(self.fields.borrow().get(&key).map(Held::get).transpose()?.unwrap_or(LuaValue::Nil))
     }
 
     pub fn set(
@@ -120,9 +120,11 @@ impl StructValue {
             .map_err(LuaError::external)?;
 
         // kiln-eml: the writes logged in the value replaced move onto the one put in its place (env/writes.rs)
-        let kept = graft(self.fields.borrow().get(&key), &value, &key)?;
+        let old = self.fields.borrow().get(&key).map(Held::get).transpose()?;
+        let kept = graft(old.as_ref(), &value, &key)?;
         self.writes.field(&key); // kiln-eml
         self.writes.keep(&kept); // kiln-eml
+        let value = Held::keep(lua, value)?;
         self.fields.borrow_mut().insert(key, value);
 
         Ok(())
@@ -138,13 +140,13 @@ impl StructValue {
     }
 
     /// kiln-eml: the fields that are wrappers, and one of them (graft).
-    pub(crate) fn members(&self) -> Vec<(Member, LuaValue)> {
-        self.fields.borrow().iter().filter(|(_, v)| v.is_userdata()).map(|(k, v)| (Member::Key(k.clone()), v.clone())).collect()
+    pub(crate) fn members(&self) -> Vec<Member> {
+        self.fields.borrow().iter().filter(|(_, v)| v.is_userdata()).map(|(k, _)| Member::Key(k.clone())).collect()
     }
-    pub(crate) fn member(&self, at: &Member) -> Option<LuaValue> {
+    pub(crate) fn member(&self, at: &Member) -> mlua::Result<Option<LuaValue>> {
         match at {
-            Member::Key(key) => self.fields.borrow().get(key).cloned(),
-            _ => None,
+            Member::Key(key) => self.fields.borrow().get(key).map(Held::get).transpose(),
+            _ => Ok(None),
         }
     }
 
@@ -152,9 +154,10 @@ impl StructValue {
     pub(crate) fn walk_writes(&self, path: &mut String, out: &mut Vec<(u32, String)>) -> mlua::Result<()> {
         self.writes.emit(path, out);
         for (key, value) in self.fields.borrow().iter() {
-            if let LuaValue::UserData(_) = value {
+            if value.is_userdata() {
+                let value = value.get()?;
                 let len = push_field(path, key);
-                let walked = walk_writes(value, path, out);
+                let walked = walk_writes(&value, path, out);
                 path.truncate(len);
                 walked?;
             }
@@ -204,6 +207,7 @@ impl UserData for StructValue {
                     result.push(',');
                 }
 
+                let value = value.get()?;
                 result.push('"');
                 result.push_str(key);
                 result.push_str("\":");
@@ -229,7 +233,7 @@ impl UserData for StructValue {
 #[self_referencing]
 struct StructValueIter {
     r#type: TypeHandle,
-    fields: Rc<RefCell<HashMap<String, LuaValue>>>,
+    fields: Rc<RefCell<HashMap<String, Held>>>,
     #[borrows(r#type)]
     #[not_covariant]
     keys: RefCell<Box<dyn Iterator<Item = &'this str> + 'this>>,
@@ -277,9 +281,9 @@ impl StructValueIter {
         let value = self.with_fields(|fields| {
             fields.borrow()
                 .get(key)
-                .cloned()
-                .unwrap_or(LuaValue::Nil)
-        });
+                .map(Held::get)
+                .transpose()
+        })?.unwrap_or(LuaValue::Nil);
 
         Ok((LuaValue::String(lua.create_string(key)?), value))
     }
@@ -291,7 +295,7 @@ impl UserData for StructValueIter {}
 pub struct ArrayValue {
     r#type: TypeHandle,
     inner_type: TypeHandle,
-    values: Rc<RefCell<Vec<LuaValue>>>,
+    values: Rc<RefCell<Vec<Held>>>,
     // kiln-eml: the writes made through this value, for the change journal (env/writes.rs)
     writes: Writes,
 }
@@ -307,7 +311,7 @@ impl ArrayValue {
     #[inline]
     pub fn new_with_data(
         r#type: TypeHandle,
-        data: Vec<LuaValue>,
+        data: Vec<Held>,
     ) -> mlua::Result<Self> {
         Ok(Self {
             inner_type: r#type.inner_type()
@@ -337,7 +341,7 @@ impl ArrayValue {
             converter.path.push_index(i);
 
             let converted_value = converter.process(
-                value,
+                &value.get()?,
                 &field_type,
             )?;
             result.push(converted_value);
@@ -356,7 +360,7 @@ impl ArrayValue {
         let mut result = Vec::with_capacity(values.len());
 
         for value in values.iter() {
-            result.push(try_clone_lua_value(value, lua)?);
+            result.push(Held::keep(lua, try_clone_lua_value(&value.get()?, lua)?)?);
         }
 
         Ok(Self {
@@ -387,7 +391,8 @@ impl ArrayValue {
         }
 
         let value = self.values.borrow().get(index - 1)
-            .cloned()
+            .map(Held::get)
+            .transpose()?
             .unwrap_or(LuaValue::Nil);
 
         Ok(value)
@@ -406,9 +411,11 @@ impl ArrayValue {
             .map_err(LuaError::external)?;
 
         // kiln-eml: the writes logged in the element replaced move onto the one put in its place (env/writes.rs)
-        let kept = graft(self.values.borrow().get(index), &value, &format!("[{index}]"))?;
+        let old = self.values.borrow().get(index).map(Held::get).transpose()?;
+        let kept = graft(old.as_ref(), &value, &format!("[{index}]"))?;
         self.writes.keep(&kept);
         note_put(&self.writes, &value)?; // kiln-eml
+        let value = Held::keep(lua, value)?;
         self.values.borrow_mut()[index] = value;
 
         Ok(())
@@ -428,6 +435,7 @@ impl ArrayValue {
 
         note_put(&self.writes, &value)?; // kiln-eml
         self.writes.items();
+        let value = Held::keep(lua, value)?;
         self.values.borrow_mut().insert(index, value);
 
         Ok(())
@@ -449,7 +457,8 @@ impl ArrayValue {
         }
 
         self.writes.items(); // kiln-eml
-        Ok(Some(self.values.borrow_mut().remove(index)))
+        let removed = self.values.borrow_mut().remove(index);
+        removed.get().map(Some)
     }
 
     pub fn clear(&mut self) -> mlua::Result<()> {
@@ -471,13 +480,13 @@ impl ArrayValue {
     }
 
     /// kiln-eml: the elements that are wrappers, and one of them (graft).
-    pub(crate) fn members(&self) -> Vec<(Member, LuaValue)> {
-        self.values.borrow().iter().enumerate().filter(|(_, v)| v.is_userdata()).map(|(i, v)| (Member::Index(i), v.clone())).collect()
+    pub(crate) fn members(&self) -> Vec<Member> {
+        self.values.borrow().iter().enumerate().filter(|(_, v)| v.is_userdata()).map(|(i, _)| Member::Index(i)).collect()
     }
-    pub(crate) fn member(&self, at: &Member) -> Option<LuaValue> {
+    pub(crate) fn member(&self, at: &Member) -> mlua::Result<Option<LuaValue>> {
         match at {
-            Member::Index(i) => self.values.borrow().get(*i).cloned(),
-            _ => None,
+            Member::Index(i) => self.values.borrow().get(*i).map(Held::get).transpose(),
+            _ => Ok(None),
         }
     }
 
@@ -485,9 +494,10 @@ impl ArrayValue {
     pub(crate) fn walk_writes(&self, path: &mut String, out: &mut Vec<(u32, String)>) -> mlua::Result<()> {
         self.writes.emit(path, out);
         for (i, value) in self.values.borrow().iter().enumerate() {
-            if let LuaValue::UserData(_) = value {
+            if value.is_userdata() {
+                let value = value.get()?;
                 let len = push_index(path, i);
-                let walked = walk_writes(value, path, out);
+                let walked = walk_writes(&value, path, out);
                 path.truncate(len);
                 walked?;
             }
@@ -565,6 +575,7 @@ impl UserData for ArrayValue {
                 }
 
                 // Add quotes to value if it is a string
+                let value = value.get()?;
                 if value.is_string() {
                     result.push('"');
                     (result).push_str(&value.to_string()?);
@@ -584,7 +595,7 @@ impl UserData for ArrayValue {
 }
 
 struct ArrayValueIter {
-    values: Rc<RefCell<Vec<LuaValue>>>,
+    values: Rc<RefCell<Vec<Held>>>,
     index: usize,
 }
 
@@ -616,7 +627,7 @@ impl ArrayValueIter {
         }
 
         let key = self.index;
-        let value = self.values.borrow()[key].clone();
+        let value = self.values.borrow()[key].get()?;
 
         self.index += 1;
 
@@ -630,7 +641,7 @@ impl UserData for ArrayValueIter {}
 pub struct VariantValue {
     r#type: TypeHandle,
     variant_type: TypeHandle,
-    value: LuaValue,
+    value: Held,
     // kiln-eml: the writes made through this value, for the change journal (env/writes.rs)
     writes: Writes,
 }
@@ -647,7 +658,7 @@ impl VariantValue {
     pub fn new_with_data(
         r#type: TypeHandle,
         variant_type: TypeHandle,
-        value: LuaValue,
+        value: Held,
     ) -> mlua::Result<Self> {
         Ok(Self {
             r#type,
@@ -672,7 +683,7 @@ impl VariantValue {
         converter: &mut Converter,
     ) -> Result<Value, LuaConversionErrorKind> {
         let value = converter.process(
-            &self.value,
+            &self.value.get()?,
             &self.variant_type,
         )?
             .into_struct()
@@ -691,7 +702,7 @@ impl VariantValue {
         Ok(Self {
             r#type: self.r#type.clone(),
             variant_type: self.variant_type.clone(),
-            value: try_clone_lua_value(&self.value, lua)?,
+            value: Held::keep(lua, try_clone_lua_value(&self.value.get()?, lua)?)?,
             writes: Writes::default(), // kiln-eml
         })
     }
@@ -713,17 +724,17 @@ impl VariantValue {
     }
 
     /// kiln-eml: its value when a wrapper, at its own path (graft).
-    pub(crate) fn members(&self) -> Vec<(Member, LuaValue)> {
-        if self.value.is_userdata() { vec![(Member::Same, self.value.clone())] } else { Vec::new() }
+    pub(crate) fn members(&self) -> Vec<Member> {
+        if self.value.is_userdata() { vec![Member::Same] } else { Vec::new() }
     }
-    pub(crate) fn member(&self, at: &Member) -> Option<LuaValue> {
-        matches!(at, Member::Same).then(|| self.value.clone())
+    pub(crate) fn member(&self, at: &Member) -> mlua::Result<Option<LuaValue>> {
+        matches!(at, Member::Same).then(|| self.value.get()).transpose()
     }
 
     /// kiln-eml: this value's logged writes and its value's (env/writes.rs): a variant's fields are at its own path.
     pub(crate) fn walk_writes(&self, path: &mut String, out: &mut Vec<(u32, String)>) -> mlua::Result<()> {
         self.writes.emit(path, out);
-        walk_writes(&self.value, path, out)
+        walk_writes(&self.value.get()?, path, out)
     }
 
 }
@@ -732,14 +743,14 @@ impl UserData for VariantValue {
 
     fn add_fields<F: mlua::UserDataFields<Self>>(fields: &mut F) {
         fields.add_field_method_get("type", |_, this| Ok(this.variant_type().qualified_name.clone()));
-        fields.add_field_method_get("value", |_, this| Ok(this.value.clone()));
+        fields.add_field_method_get("value", |_, this| this.value.get());
 
         fields.add_field_method_set("value", |lua, this, value: LuaValue| {
             let value = validate_and_clone_lua_value(&value, &this.variant_type, lua)
                 .map_err(LuaError::external)?;
             // kiln-eml: the writes logged in the value replaced move onto the new one (its fields are at the variant's path)
-            let kept = graft(Some(&this.value), &value, "")?;
-            this.value = value;
+            let kept = graft(Some(&this.value.get()?), &value, "")?;
+            this.value = Held::keep(lua, value)?;
             this.writes.whole(); // kiln-eml
             this.writes.keep(&kept); // kiln-eml
 

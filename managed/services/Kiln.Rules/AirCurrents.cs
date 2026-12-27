@@ -45,7 +45,7 @@ public sealed record AirColumn(WorldPosition Foot, double Ceiling, double Radius
     }
 }
 
-/// <summary>Whether a player's game can follow the server's air currents. Since 1.0.</summary>
+/// <summary>Whether a player's game can follow the server's air currents. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public enum AirSupport
 {
     /// <summary>Waiting for the player's game or for its movement stage to start.</summary>
@@ -57,7 +57,7 @@ public enum AirSupport
 }
 
 /// <summary>A current the server scheduled. Clocks count 60ths of a second on the scale of
-/// <see cref="AirCurrents.Clock"/>. Since 1.0.</summary>
+/// <see cref="AirCurrents.Clock"/>. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public sealed class AirCurrentInfo
 {
     internal AirCurrentInfo(ulong id, string owner, AirColumn column, long start, IReadOnlyList<EntityId>? players)
@@ -83,7 +83,7 @@ public sealed class AirCurrentInfo
     public IReadOnlyList<EntityId>? Players { get; }
 }
 
-/// <summary>The last movement step and the checks for this connection. Since 1.0.</summary>
+/// <summary>The last movement step and the checks for this connection. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public sealed class AirReading
 {
     internal AirReading(AirSupport support, AirSample sample, long mismatches, AirSample? predicted)
@@ -114,7 +114,7 @@ public sealed class AirReading
     public long Disagreements { get; }
 }
 
-/// <summary>Control of a scheduled current. Disposal, expiry, world close and mod unload end it. Since 1.0.</summary>
+/// <summary>Control of a scheduled current. Disposal, expiry, world close and mod unload end it. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public sealed class AirCurrent : IDisposable
 {
     internal AirCurrent(AirCurrentInfo info) => Info = info;
@@ -141,7 +141,7 @@ public sealed class AirCurrent : IDisposable
     public void Dispose() => AirRuntime.End(this);
 }
 
-/// <summary>World currents for open gliders. Since 1.0. No order or velocity is saved.</summary>
+/// <summary>World currents for open gliders. No order or velocity is saved. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public static class AirCurrents
 {
     /// <summary>Availability of the local movement stage and its clock.</summary>

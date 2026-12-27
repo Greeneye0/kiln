@@ -3,7 +3,7 @@
 namespace Kiln;
 
 /// <summary>What carries a body right now, by the game's own actor flags: a creature, an NPC or a player
-/// (<c>Creatures.FootingOf</c>). <see cref="Unknown"/> whenever the flags don't say, never a guess. Since 1.0.</summary>
+/// (<c>Creatures.FootingOf</c>). <see cref="Unknown"/> whenever the flags don't say, never a guess. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public enum BodyFooting
 {
     /// <summary>Kiln can't tell: no such body here, the call isn't on the world's thread, the game isn't simulating the body

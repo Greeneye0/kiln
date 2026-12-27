@@ -1,0 +1,257 @@
+# Release integration check for 0.2.0-dev.33.37 (mod API 0.2.80):
+# One small mod per new feature of this patch, all loaded and switched ON simultaneously on ONE server:
+#   sw-grapple, sw-catch, sw-far-range, sw-prompt-reach, sw-clips, sw-secondary-btn, sw-music, sw-bodies, sw-air-currents.
+# Verifies all 33.37 server capability rows are on, every feature switches on and tears down cleanly with zero faults/errors,
+# and server steps keep their usual length while all nine features are active together.
+
+schema  = 1
+id      = "release.switched-on-3337"
+about   = "All 33.37 features switched on together across nine small mods on one server: all capability rows on, no fault, steady server steps"
+level   = "server"
+gate    = false
+needs   = ["steady"]
+touches = [
+  "managed/services/Kiln.Audio/**",
+  "managed/services/Kiln.Blocks/**",
+  "managed/services/Kiln.Content/**",
+  "managed/services/Kiln.CreatureControl/**",
+  "managed/services/Kiln.Creatures/**",
+  "managed/services/Kiln.Gameplay/**",
+  "managed/services/Kiln.PlayerAnim/**",
+  "managed/services/Kiln.Players/**",
+  "managed/services/Kiln.Queries/**",
+  "managed/services/Kiln.Rules/**",
+  "managed/services/Kiln.Vfx/**",
+  "managed/services/Kiln.World/**",
+  "native/services/**",
+]
+limit_s = 220
+
+[server]
+new  = true
+mods = [
+  "lab-agent",
+  "sw-grapple",
+  "sw-catch",
+  "sw-far-range",
+  "sw-prompt-reach",
+  "sw-clips",
+  "sw-secondary-btn",
+  "sw-music",
+  "sw-bodies",
+  "sw-air-currents",
+]
+rows = [
+  "kiln.labbot",
+  "labbot.join",
+  "spawn.create",
+  "gamedata.template_flags",
+  "gameplay.offer_reach",
+  "creatures.animation_time",
+  "kiln.playeranim",
+  "kiln.gameplay.grapple",
+  "gameplay.grapple_eligibility",
+  "gameplay.grapple_pull_check",
+  "gameplay.grapple_flying_enemy",
+  "attachments.root",
+  "players.input",
+  "players.input.secondary_button",
+  "players.input.replicated",
+  "queries.overlap_origins",
+  "queries.voxel_ray",
+  "queries.ground",
+  "kiln.creatures",
+  "creature_control.flight",
+  "creature_control.flight.landing",
+  "creature_control.flight.ridden",
+  "kiln.rules",
+  "rules.air_currents",
+  "systems.wraps",
+]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+# Start neutral synthetic drive so PlayerStates.InputOf stays Fresh for sw-secondary-btn.
+[[step]]
+who = "Ada"
+do  = "drive"
+x   = 0
+y   = 0
+
+[[step]]
+do    = "settle"
+steps = 4
+
+# ---- switch all nine 33.37 features ON simultaneously ----
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-grapple on"
+mod      = "sw-grapple"
+within_s = 10
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-far-range on"
+mod      = "sw-far-range"
+within_s = 10
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-prompt-reach on"
+mod      = "sw-prompt-reach"
+within_s = 10
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-clips on"
+mod      = "sw-clips"
+within_s = 15
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-secondary-btn on"
+mod      = "sw-secondary-btn"
+within_s = 10
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-music on"
+mod      = "sw-music"
+within_s = 10
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-bodies on"
+mod      = "sw-bodies"
+within_s = 15
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-air-currents on"
+mod      = "sw-air-currents"
+within_s = 10
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-catch on"
+mod      = "sw-catch"
+within_s = 15
+
+# ---- measure 120 server steps while ALL nine features are live together ----
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-air-currents pace"
+mod      = "sw-air-currents"
+within_s = 15
+
+# ---- switch all nine features OFF cleanly ----
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-catch off"
+mod      = "sw-catch"
+within_s = 10
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-air-currents off"
+mod      = "sw-air-currents"
+within_s = 10
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-bodies off"
+mod      = "sw-bodies"
+within_s = 10
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-music off"
+mod      = "sw-music"
+within_s = 10
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-secondary-btn off"
+mod      = "sw-secondary-btn"
+within_s = 10
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-clips off"
+mod      = "sw-clips"
+within_s = 10
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-prompt-reach off"
+mod      = "sw-prompt-reach"
+within_s = 10
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-far-range off"
+mod      = "sw-far-range"
+within_s = 10
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "sw-grapple off"
+mod      = "sw-grapple"
+within_s = 10
+
+# ---- facts ----
+
+[[fact]]
+id     = "grapple and seat-catch mods switched on and cleaned up"
+expect = 'first(lines("sw-grapple", "SWITCHED_ON")).own_count == 1 and first(lines("sw-grapple", "OFF")).own_count == 0 and first(lines("sw-catch", "SWITCHED_ON")).has_ease and first(lines("sw-catch", "SWITCHED_ON")).boarded and first(lines("sw-catch", "OFF")).ok'
+
+[[fact]]
+id     = "far-range, prompt-reach, and clips/effect-copy mods switched on and cleaned up"
+expect = 'first(lines("sw-far-range", "SWITCHED_ON")).far_set and first(lines("sw-far-range", "OFF")).far_restored and first(lines("sw-prompt-reach", "SWITCHED_ON")).get_reach == 3.0 and first(lines("sw-prompt-reach", "OFF")).ok and first(lines("sw-clips", "SWITCHED_ON")).copy_ok and first(lines("sw-clips", "SWITCHED_ON")).time_ok and first(lines("sw-clips", "OFF")).ok'
+
+[[fact]]
+id     = "secondary-button, music-hold, bodies, and air-currents mods switched on and cleaned up"
+expect = 'first(lines("sw-secondary-btn", "SWITCHED_ON")).has_field and first(lines("sw-secondary-btn", "SWITCHED_ON")).fresh_ok and first(lines("sw-music", "SWITCHED_ON")).held and first(lines("sw-music", "OFF")).ok and first(lines("sw-bodies", "SWITCHED_ON")).sphere_ok and first(lines("sw-bodies", "SWITCHED_ON")).ray_usage_ok and first(lines("sw-bodies", "SWITCHED_ON")).top_speed_ok and first(lines("sw-bodies", "OFF")).ok and first(lines("sw-air-currents", "SWITCHED_ON")).own_count == 1 and first(lines("sw-air-currents", "OFF")).own_count == 0'
+
+[[fact]]
+id     = "server steps stayed at their usual length with all nine feature mods live together"
+expect = 'first(lines("sw-air-currents", "STEP_PACE")).ticks == 120 and first(lines("sw-air-currents", "STEP_PACE")).mean_ms < 25.0 and first(lines("sw-air-currents", "STEP_PACE")).steps_per_s >= 45.0'
+
+[[fact]]
+id     = "no error was logged across all nine feature mods"
+expect = 'len(errors()) == 0'
+
+# ---- controls ----
+
+[[control]]
+id     = "every one of the nine feature mods reported SWITCHED_ON and OFF"
+expect = 'len(lines("sw-grapple", "SWITCHED_ON")) == 1 and len(lines("sw-catch", "SWITCHED_ON")) == 1 and len(lines("sw-far-range", "SWITCHED_ON")) == 1 and len(lines("sw-prompt-reach", "SWITCHED_ON")) == 1 and len(lines("sw-clips", "SWITCHED_ON")) == 1 and len(lines("sw-secondary-btn", "SWITCHED_ON")) == 1 and len(lines("sw-music", "SWITCHED_ON")) == 1 and len(lines("sw-bodies", "SWITCHED_ON")) == 1 and len(lines("sw-air-currents", "SWITCHED_ON")) == 1'
+
+[[control]]
+id     = "the secondary-button tick reader ran across the simultaneous active window"
+expect = 'first(lines("sw-secondary-btn", "OFF")).polls >= 120'

@@ -1,0 +1,287 @@
+schema  = 1
+id      = "gameplay.grapple-points"
+about   = "The player's own hook pulls to a point in the air and to one on a creature in flight, into its seat, and nothing is left when it ends early"
+level   = "server"
+touches = ["managed/services/Kiln.Gameplay/**", "native/services/gameplay/**", "labs/mods/grapple-lab/**"]
+limit_s = 960
+
+# The bot presses the game's own button and the game's own server programs throw the hook and pull. A bot has no screen: ropes, the camera and
+# what a player's own game draws ahead of the server are not in here.
+[server]
+new  = true
+mods = ["lab-agent", "grapple-lab"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "creature_control.flight", "creature_control.flight.ridden", "attachments.root"]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Bo"
+kind  = "bot"
+ready = "intro_over"
+
+[[step]]
+who = "Ada"
+do  = "play_a_game"
+
+[[step]]
+who = "Bo"
+do  = "play_a_game"
+
+[[step]]
+who  = "Ada"
+do   = "arm"
+item = "Tool_Grappling_Hook"
+
+[[step]]
+who  = "Bo"
+do   = "arm"
+item = "Tool_Grappling_Hook"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "ready"
+as   = "ground"
+
+[[step]]
+who = "Ada"
+do  = "inventory"
+as  = "bag"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "none"
+as   = "before"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "free"
+as   = "free"
+
+[[step]]
+who = "Ada"
+do  = "moved"
+as  = "moved"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "circle"
+as   = "circle"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "coming"
+as   = "coming"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "crossing"
+as   = "crossing"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "leaving"
+as   = "leaving"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "dispose"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "expire"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "kill"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "again"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "travel"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "die"
+
+[[step]]
+who = "Ada"
+do  = "inventory"
+as  = "bag_after"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "none"
+as   = "after"
+
+[[step]]
+who  = "Bo"
+do   = "case"
+line = "ready"
+
+[[step]]
+who = "Bo"
+do  = "cut_off"
+
+[[step]]
+who = "Ada"
+do  = "reload_mod"
+as  = "again_loaded"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "ready"
+
+[[step]]
+who  = "Ada"
+do   = "case"
+line = "after"
+as   = "after_load"
+
+[[fact]]
+id = "without a point no hook is in and nothing is sent"
+expect = "quiet(before, 0)"
+
+[[fact]]
+id = "a free point: held once, arrived once"
+expect = 'ends("free", "Arrived")'
+
+[[fact]]
+id = "a free point: nothing is left"
+expect = 'clean("free")'
+
+[[fact]]
+id = "a free point: the player's game hears of it and of its end"
+expect = "told_the_game(free)"
+
+[[fact]]
+id = "a teleport while the point is offered, then the throw: held once, arrived once, nothing left"
+expect = 'ends("moved", "Arrived") and clean("moved")'
+
+[[fact]]
+id = "12 m/s in a circle: held once, arrived once"
+expect = 'ends("circle", "Arrived")'
+
+[[fact]]
+id = "12 m/s in a circle: the seat takes the player in that step"
+expect = 'boards("circle")'
+
+[[fact]]
+id = "12 m/s in a circle: nothing is left"
+expect = 'clean("circle")'
+
+[[fact]]
+id = "24 m/s, coming: held once, arrived once"
+expect = 'ends("coming", "Arrived")'
+
+[[fact]]
+id = "24 m/s, coming: the seat takes the player in that step"
+expect = 'boards("coming")'
+
+[[fact]]
+id = "24 m/s, coming: nothing is left"
+expect = 'clean("coming")'
+
+[[fact]]
+id = "24 m/s, crossing: held once, arrived once"
+expect = 'ends("crossing", "Arrived")'
+
+[[fact]]
+id = "24 m/s, crossing: the seat takes the player in that step"
+expect = 'boards("crossing")'
+
+[[fact]]
+id = "24 m/s, crossing: nothing is left"
+expect = 'clean("crossing")'
+
+[[fact]]
+id = "24 m/s, leaving: held once, arrived once"
+expect = 'ends("leaving", "Arrived")'
+
+[[fact]]
+id = "24 m/s, leaving: the seat takes the player in that step"
+expect = 'boards("leaving")'
+
+[[fact]]
+id = "24 m/s, leaving: nothing is left"
+expect = 'clean("leaving")'
+
+[[fact]]
+id = "24 m/s: the pull takes about as long and goes about as far as the guide says"
+expect = 'as_the_guide_says("coming") and as_the_guide_says("crossing") and as_the_guide_says("leaving")'
+
+[[fact]]
+id = "the point is taken away: one end, nothing left"
+expect = 'ends("dispose", "Removed") and clean("dispose")'
+
+[[fact]]
+id = "the point runs out of time: one end, nothing left"
+expect = 'ends("expire", "Expired") and clean("expire")'
+
+[[fact]]
+id = "the creature is killed: one end, nothing left"
+expect = 'ends("kill", "TargetGone", "Arrived") and clean("kill")'
+
+[[fact]]
+id = "the body goes away: one end, nothing left"
+expect = 'ends("again", "TargetGone") and clean("again")'
+
+[[fact]]
+id = "the player travels: one end, nothing left"
+expect = 'ends("travel", "Travel") and clean("travel")'
+
+[[fact]]
+id = "the player is killed: one end, nothing left"
+expect = 'ends("die", "Died") and clean("die")'
+
+[[fact]]
+id = "the player's connection is lost: one end"
+expect = 'ends("drop", "Disconnected", "Travel")'
+
+[[fact]]
+id = "the mod is loaded again: nothing left"
+expect = "reloaded(again_loaded, after_load)"
+
+[[fact]]
+id = "after the last point no hook is in and nothing is sent"
+expect = "quiet(after, 0)"
+
+[[fact]]
+id = "the player carries what it carried"
+expect = "len(bag) > 0 and bag == bag_after"
+
+[[control]]
+id = "a bot may use points"
+expect = "ground.READY.can_use"
+
+[[control]]
+id = "the point was offered before the teleport"
+expect = "was_offered(moved)"
+
+[[control]]
+id = "the creature flew as fast as each case says"
+expect = 'flew("circle", 12) and flew("coming", 24) and flew("crossing", 24) and flew("leaving", 24)'
+
+[[control]]
+id = "each loss came in the middle of a pull"
+expect = 'in_the_middle("dispose") and in_the_middle("expire") and in_the_middle("kill") and in_the_middle("again") and in_the_middle("travel") and in_the_middle("die")'

@@ -262,12 +262,12 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
     }
 
     /// <summary>Name of the custom hit shape that received the hit, or <c>null</c> when the hit did not land on a named
-    /// custom hit shape. Since 1.0.</summary>
+    /// custom hit shape. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public string? HitShapeName { get; }
 
     /// <summary>Damage factor configured on the custom hit shape that received the hit (already applied to
     /// <see cref="OriginalAmount"/> and <see cref="Amount"/>; handlers can still adjust <see cref="Amount"/> or cancel).
-    /// Defaults to <c>1</c> when no custom hit shape was hit. Since 1.0.</summary>
+    /// Defaults to <c>1</c> when no custom hit shape was hit. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public float HitShapeDamageFactor { get; }
 }
 
@@ -479,9 +479,9 @@ public sealed class EntityKnockbackEvent : CancelableEvent, IEntityEvent
     /// <summary>The sim step the engine produced the hit in.</summary>
     public ulong Step { get; }
     /// <summary>Name of the custom hit shape that received the hit, or <c>null</c> when the hit did not land on a named
-    /// custom hit shape. Since 1.0.</summary>
+    /// custom hit shape. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public string? HitShapeName { get; }
-    /// <summary>Damage factor configured on the custom hit shape that received the hit, or <c>1</c> when none. Since 1.0.</summary>
+    /// <summary>Damage factor configured on the custom hit shape that received the hit, or <c>1</c> when none. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public float HitShapeDamageFactor { get; }
 }
 
@@ -652,9 +652,9 @@ public sealed class EntityDamagedEvent : KilnEvent, IEntityEvent
     /// <summary>The sim step the hit was reported for.</summary>
     public ulong Step { get; }
     /// <summary>Name of the custom hit shape that received the hit, or <c>null</c> when the hit did not land on a named
-    /// custom hit shape. Since 1.0.</summary>
+    /// custom hit shape. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public string? HitShapeName { get; }
-    /// <summary>Damage factor configured on the custom hit shape that received the hit, or <c>1</c> when none. Since 1.0.</summary>
+    /// <summary>Damage factor configured on the custom hit shape that received the hit, or <c>1</c> when none. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public float HitShapeDamageFactor { get; }
     internal bool RawLethal { get; }
 }

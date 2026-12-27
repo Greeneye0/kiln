@@ -566,3 +566,11 @@ enum: World, Player
 
 ## KnowledgeOp — A change to the game's knowledge.
 enum: Grant, Revoke, Set
+
+## KnowledgeOperation — One knowledge operation (the game's KnowledgeUnlockOperation) and the player it is for.
+- `KnowledgeOperation()`
+- `KnowledgeOperation(uint Id, KnowledgeType Type, uint Value, EntityId Player)`
+- `Id { get; init; } -> uint` — The knowledge id.
+- `Player { get; init; } -> EntityId` — The player entity the operation is for.
+- `Type { get; init; } -> KnowledgeType` — The knowledge object's type.
+- `Value { get; init; } -> uint` — The operation's value, as the game stores it; what it means follows `Type`.

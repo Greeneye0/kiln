@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Per-template horizontal replication visibility range on the server world (since 1.0): wrapper for kiln.world.relevance
+// Per-template horizontal replication visibility range on the server world (since 0.2.0-dev.33.37): wrapper for kiln.world.relevance
 // (native/core/abi/services/kiln_world_relevance.h; docs/kiln/services/world.md "Per-template visibility range").
 // Server world only (dedicated server or hosting client); works with older and unmodified clients without changing the
 // wire format. Hooks are installed lazily on the first non-zero visibility range.
@@ -23,7 +23,7 @@ public enum VisibilityRangeSource
 }
 
 /// <summary>Live effective visibility range of an entity on the server world (<see cref="World.GetEntityVisibilityRange"/>,
-/// <c>CreatureRef.VisibilityRangeInfo</c>). Since 1.0.</summary>
+/// <c>CreatureRef.VisibilityRangeInfo</c>). Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 /// <param name="EffectiveMeters">Effective horizontal replication distance in metres (100, 200, custom metres, or
 /// <see cref="float.PositiveInfinity"/> for <see cref="VisibilityRangeSource.AlwaysRelevant"/>), before each player's
 /// adaptive send factor and ±2 m hysteresis.</param>
@@ -49,7 +49,7 @@ public sealed record CreatureVisibilityRange(float EffectiveMeters, float Custom
     public override string ToString() => DisplayName;
 }
 
-/// <summary>Diagnostics snapshot of <c>kiln.world.relevance</c> (<see cref="World.RelevanceRangeStatus"/>). Since 1.0.</summary>
+/// <summary>Diagnostics snapshot of <c>kiln.world.relevance</c> (<see cref="World.RelevanceRangeStatus"/>). Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 /// <param name="Available">True when <c>world.relevance_range</c> resolved on this build and has not faulted.</param>
 /// <param name="Hooked">True when the lazy hooks (<c>ObserverList</c>, <c>RelevanceScalar</c>, <c>RelevanceAvx2</c>) are installed.</param>
 /// <param name="Faulted">True when hook installation failed or a hook faulted at run time (turning only this feature off).</param>
@@ -65,15 +65,15 @@ public readonly record struct RelevanceRangeStatus(bool Available, bool Hooked, 
 
 public static unsafe partial class World
 {
-    /// <summary>The capability row of per-template creature visibility range (<c>world.relevance_range</c>). Since 1.0.</summary>
+    /// <summary>The capability row of per-template creature visibility range (<c>world.relevance_range</c>). Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public const string RelevanceRangeCapability = RelevanceNative.Capability;
 
     /// <summary>True when per-template visibility range works here (<c>kiln.world.relevance</c> is loaded,
-    /// <c>world.relevance_range</c> resolved and has not faulted). Any thread. Since 1.0.</summary>
+    /// <c>world.relevance_range</c> resolved and has not faulted). Any thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     [AnyThread]
     public static bool RelevanceRangeAvailable => Capabilities.Is(RelevanceRangeCapability);
 
-    /// <summary>Diagnostics snapshot of <c>kiln.world.relevance</c>; default without the table. Any thread. Since 1.0.</summary>
+    /// <summary>Diagnostics snapshot of <c>kiln.world.relevance</c>; default without the table. Any thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     [AnyThread]
     public static RelevanceRangeStatus RelevanceRangeStatus
     {
@@ -92,7 +92,7 @@ public static unsafe partial class World
 
     /// <summary>Reads the custom horizontal visibility range currently set for <paramref name="template"/> in metres, or
     /// <c>0</c> when the template follows the game's own rule (or <c>kiln.world.relevance</c> is absent). Reflects both
-    /// <c>creatures.visibilityRange</c> registry layers and <c>CreatureBlock.VisibilityRange</c> layers. Any thread. Since 1.0.</summary>
+    /// <c>creatures.visibilityRange</c> registry layers and <c>CreatureBlock.VisibilityRange</c> layers. Any thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     /// <param name="template">The template GUID.</param>
     [AnyThread]
     public static float GetTemplateVisibilityRange(Guid template)
@@ -108,7 +108,7 @@ public static unsafe partial class World
     }
 
     /// <summary>Reads the live effective visibility range of <paramref name="entity"/> in the active server world, or
-    /// <c>null</c> when no server world runs here or the entity does not exist. Tick thread. Since 1.0.</summary>
+    /// <c>null</c> when no server world runs here or the entity does not exist. Tick thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     /// <param name="entity">The entity to inspect.</param>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException"><c>world.relevance_range</c> is off or <c>kiln.world.relevance</c> is absent.</exception>

@@ -22,7 +22,7 @@ extern "C" {
 #define KILN_PLAYERSTATE_SLOTS 24u
 #define KILN_PLAYERSTATE_CLIENT_ACTIONS 48u
 #define KILN_PLAYERSTATE_KNOWN_CLIENT_ACTIONS 23u /* KilnPlayerSnapshot.known bit: client_versions was read */
-#define KILN_PLAYERSTATE_KNOWN_SEEKS_GROUND 24u   /* KilnPlayerSnapshot.known bit: see KILN_PLAYERSTATE_WANT_GROUND (since 1.0) */
+#define KILN_PLAYERSTATE_KNOWN_SEEKS_GROUND 24u   /* KilnPlayerSnapshot.known bit: see KILN_PLAYERSTATE_WANT_GROUND (since mod API 0.2.80) */
 
 /* scan() want mask: what to read. Each component read is a cost, so ask for what you need. */
 enum {
@@ -32,7 +32,7 @@ enum {
     KILN_PLAYERSTATE_WANT_BASE_ZONE = 1u << 3, /* in_base (kiln.build's base list, the player's position) */
     KILN_PLAYERSTATE_WANT_MOTION = 1u << 4, /* DynamicLocomotion, PlayerState */
     KILN_PLAYERSTATE_WANT_INPUT = 1u << 5,  /* PlayerInput (held inputs, client UI flags, client action versions), ActorInput */
-    KILN_PLAYERSTATE_WANT_GROUND = 1u << 6, /* since 1.0: sets known's bit KNOWN_SEEKS_GROUND on a body the game looks for ground
+    KILN_PLAYERSTATE_WANT_GROUND = 1u << 6, /* since mod API 0.2.80: sets known's bit KNOWN_SEEKS_GROUND on a body the game looks for ground
                                                under, so that a missing Grounded flag means something. Not on a villager (the
                                                game raises no Grounded on one who stands) nor, on a server, on a body without a
                                                MovementCollider. An older service leaves the bit clear */
@@ -153,7 +153,7 @@ enum {
     KILN_PLAYER_INPUT_JUMP = 0x04u,
     KILN_PLAYER_INPUT_SPRINT = 0x08u,
     KILN_PLAYER_INPUT_SNEAK = 0x10u,
-    /* since 1.0: the right mouse button (the input of the game's Block binding) with keyboard and mouse, or the pad's aim
+    /* since 0.2.0-dev.33.37: the right mouse button (the input of the game's Block binding) with keyboard and mouse, or the pad's aim
      * trigger (RangedCombatArm), by the device of the player's sample, whatever is in hand */
     KILN_PLAYER_INPUT_SECONDARY_BUTTON = 0x20u,
 };

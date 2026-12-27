@@ -24,6 +24,7 @@ when Kiln ran the cook (KILN_COOK_RECEIPT=1). kiln.assets loads a file of a mod'
 bytes (docs/kiln/modding/cooking.md): a cooked file a player was given (an archive, a modpack, a copy) is never loaded, only what a cook on
 this machine made from this game.
 """
+import functools
 import hashlib
 import json
 import os
@@ -94,10 +95,19 @@ def fs_path(path):
     return Path("\\\\?\\" + absolute)
 
 
+def file_sha256(path):
+    """Hash a source or output without keeping a whole model or clip in memory."""
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(256 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def matches(path, digest):
     """Does a previous cook output still match the report?"""
     f = fs_path(path)
-    return f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() == digest
+    return f.is_file() and file_sha256(f) == digest
 
 
 def mod_root(recipe_path):
@@ -144,9 +154,10 @@ def _under(mod, target):
     """`target` as (parts below the mod's folder, its full path); parts None when it is not below it."""
     _no_climb_out_of_a_link(target)
     full = os.path.normpath(os.path.abspath(target))
-    for base in (os.path.normpath(os.path.abspath(mod)), os.path.realpath(mod)):
+    pfull = Path(full)
+    for base in (os.path.normpath(os.path.abspath(mod)), None):
         try:
-            parts = Path(full).relative_to(base).parts
+            parts = pfull.relative_to(os.path.realpath(mod) if base is None else base).parts
         except ValueError:
             continue
         return (None if ".." in parts else parts), full
@@ -158,15 +169,31 @@ def _spelled(mod, parts):
     cur, out = Path(mod), []
     for part in parts:
         actual = part
-        # A new output has no on-disk spelling. In particular, don't list every sibling
-        # of every new clip. lexists includes dangling links. Never reuse an earlier lookup.
-        if os.path.lexists(fs_path(cur / part)):
-            try:
-                names = os.listdir(fs_path(cur))
-            except OSError:
-                names = []
-            if part not in names:
-                actual = next((n for n in names if n.lower() == part.lower()), part)
+        cand = fs_path(cur / part)
+        # Never reuse an earlier lookup: check every component on disk, without O(N) os.listdir per existing file.
+        if os.path.lexists(cand):
+            if os.path.islink(cand):
+                raise Refused(f"{cur / part} is a link. A cook writes into the mod's own folders only, never through a link")
+            need_list = False
+            if os.name == "nt":
+                try:
+                    real = os.path.basename(os.path.realpath(cand))
+                    if real.lower() == part.lower():
+                        actual = real
+                    else:
+                        need_list = True
+                except OSError:
+                    need_list = True
+            else:
+                alt = part.swapcase()
+                need_list = alt != part and os.path.lexists(fs_path(cur / alt))
+            if need_list:
+                try:
+                    names = os.listdir(fs_path(cur))
+                except OSError:
+                    names = []
+                if part not in names:
+                    actual = next((n for n in names if n.lower() == part.lower()), part)
         cur = cur / actual
         if os.path.islink(fs_path(cur)):
             raise Refused(f"{cur} is a link. A cook writes into the mod's own folders only, never through a link")
@@ -210,34 +237,69 @@ def manifest(recipe_path, target):
     return Path(mod).joinpath(*MANIFEST)
 
 
+@functools.lru_cache(maxsize=256)
+def _type_id(name):
+    """A type's name stands for its hash (FNV-1a)."""
+    h = 0x811C9DC5
+    for c in name.encode():
+        h = (h ^ c) * 0x01000193 & 0xFFFFFFFF
+    return f"0x{h:08x}"
+
+
 def _served(entry):
     """What an entry of assets/assets.json serves, as kiln.assets reads it: (kind, GUID, type, part), or None for one without a GUID (a blob)."""
     if not entry.get("guid"):
         return None
     kind, type_name = entry.get("kind"), str(entry.get("type") or "")
-    if type_name[:2].lower() != "0x":  # a type's name stands for its hash (FNV-1a)
-        h = 0x811C9DC5
-        for c in (type_name or ("keen::UiTextureResource" if kind == "texture" else "")).encode():
-            h = (h ^ c) * 0x01000193 & 0xFFFFFFFF
-        type_name = f"0x{h:08x}"
+    if type_name[:2].lower() != "0x":
+        type_name = _type_id(type_name or ("keen::UiTextureResource" if kind == "texture" else ""))
     return kind, str(entry["guid"]).replace("-", "").lower(), type_name.lower(), entry.get("part") or 0
 
 
+def _name(entry):
+    return entry.get("kind"), entry.get("file")
+
+
+def _own(entries, cooked):
+    """Which of `entries` is the cook's own for each file of `cooked`: {(kind, file): (its place, whether it serves what the cook's does)}. The
+    last that serves the same resource; without one the last that names the file, which an earlier cook may have left under an old id."""
+    want, own = {_name(e): _served(e) for e in cooked}, {}
+    for i, e in enumerate(entries):
+        n = _name(e)
+        if n in want:
+            same = _served(e) == want[n]
+            if same or not own.get(n, (0, False))[1]:
+                own[n] = i, same
+    return own
+
+
+def compare(entries, cooked, same=lambda entry, own: entry == own):
+    """assets/assets.json against the entries this cook makes -> (missing, mismatched): those whose file it does not list, and those it lists
+    otherwise. A second id for the same file is the author's say, wherever it stands."""
+    own = _own(entries, cooked)
+    return ([e for e in cooked if _name(e) not in own],
+            [e for e in cooked if _name(e) in own and not same(entries[own[_name(e)][0]], e)])
+
+
 def placed(entries, cooked):
-    """The entries of assets/assets.json with `cooked`, the entries this cook makes, in them. An entry is the cook's by its kind and file.
+    """The entries of assets/assets.json with `cooked`, the entries this cook makes, in them. An entry is the cook's by its kind and file;
+    one with another id for that file is kept as it is while the cook's own is listed too.
 
     Of two entries for one resource the later wins, so where they stand is the author's say: a finished file of their own, named after the
     cook's entry, replaces the cooked one. One of the cook's stays where it stands, as cooked now. One that is missing goes to the end, but
     before the author's own entry of the same resource; what lies in assets/cooked is no author's file, and an entry an earlier cook left
     under another name does not win over the new one. Everything else keeps its order."""
-    def name(e):
-        return e.get("kind"), e.get("file")
-
-    want = {name(e): e for e in cooked}
-    last = {name(e): i for i, e in enumerate(entries)}
-    out = [want.get(name(e), e) for i, e in enumerate(entries) if name(e) not in want or last[name(e)] == i]
+    want, own, out = {_name(e): e for e in cooked}, _own(entries, cooked), []
+    for i, e in enumerate(entries):
+        n = _name(e)
+        if n not in want:
+            out.append(e)
+        elif own[n][0] == i:
+            out.append(want[n])
+        elif own[n][1] and _served(e) != _served(want[n]):
+            out.append(e)
     for e in cooked:
-        if name(e) in last:
+        if _name(e) in own:
             continue
         served, at = _served(e), len(out)
         for i in range(len(out) - 1, -1, -1) if served else ():

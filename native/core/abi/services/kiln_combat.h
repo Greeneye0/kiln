@@ -168,7 +168,7 @@ typedef struct KilnCombatEvent {
      * hit (a player: the chest armour they are seen in, or the shield or weapon that blocked; a creature: its template's).
      * 0: none known (kiln.combat's own damage() hits, or a build where the fields are not found). HURT/HEAL: writable. */
     uint32_t material_a, material_b;
-    /* since 1.0: HURT/KNOCKBACK/DAMAGED: custom joint-attached hit shape info when the hit landed on one of a
+    /* since mod API 0.2.80: HURT/KNOCKBACK/DAMAGED: custom joint-attached hit shape info when the hit landed on one of a
      * creature's BodyBlock.HitShapes child colliders (hit_shape_present == 1): hit_shape_damage_factor is the factor
      * applied (1.0 when none), hit_shape_name is NUL-terminated UTF-8 (empty when unnamed or none). */
     float hit_shape_damage_factor;

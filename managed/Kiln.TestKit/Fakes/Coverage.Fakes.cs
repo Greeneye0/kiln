@@ -147,7 +147,7 @@ public static partial class Coverage
             "neither, so AltarClasses.UncountedAvailable is false and AltarClasses.Room() answers not Available with the reason, " +
             "without throwing (off the tick thread it says to call it there). Kiln.Rules.Tests drive the room's rules on a fake game",
             "kiln.rules.base_count");
-        Row("Air currents (Kiln.Rules, since 1.0)", CoverageKind.RecordingFake,
+        Row("Air currents (Kiln.Rules, since 0.2.0-dev.33.37)", CoverageKind.RecordingFake,
             "KilnHarness.AirStep samples server and prediction at a chosen input clock and step length. AirCurrents.AnnouncedTo answers for any player, and AirCurrents.Clock is the kit's game clock. No game collision or network.",
             AirCurrents.Capability);
         Row("Sounds and the game's music (Kiln.Audio)", CoverageKind.RecordingFake,

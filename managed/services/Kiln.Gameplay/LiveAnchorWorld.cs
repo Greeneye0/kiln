@@ -7,6 +7,7 @@ namespace Kiln;
 internal sealed class LiveAnchorWorld : IAnchorWorld
 {
     private GrappleStages? _server, _host;
+    private readonly AnchorSight _sight = new(Clear);
     private long _world;
     public bool Draining => _server != null;
     private static GrappleLayout? _layout;
@@ -103,24 +104,20 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
         catch (Exception e) when (e is KilnUnavailableException or ArgumentException or InvalidOperationException) { return false; }
     }
 
-    private static GrappleAnchor? Choose(IReadOnlyList<GrappleAnchor> points, EntityId p, ulong session)
+    private GrappleAnchor? Choose(IReadOnlyList<GrappleAnchor> points, EntityId p, ulong session)
     {
         if (World.Position(p) is not { } feet || PlayerStates.InputSessionOf(p) is not { } input) return null;
         var sample = PlayerStates.InputOf(input);
-        if ((sample.Fields & PlayerInputFields.Look) == 0) return null;
-        WorldPosition eyes = new(feet.X, feet.Y + 1.5, feet.Z);
-        GrappleAnchor? best = null;
-        var score = .9f;
+        return (sample.Fields & PlayerInputFields.Look) == 0 ? null
+            : _sight.Choose(points, p, session, feet, sample.Look, Environment.TickCount64);
+    }
+
+    private static bool Near(IReadOnlyList<GrappleAnchor> points, EntityId p)
+    {
+        if (World.Position(p) is not { } feet) return false;
         foreach (var a in points)
-        {
-            if (!a.Allows(p, session, feet)) continue;
-            var direction = Vector3.Normalize(a.Position.ToVector3() - eyes.ToVector3());
-            var dot = Vector3.Dot(direction, sample.Look);
-            if (!(dot > score) || !Clear(eyes, a.Position)) continue;
-            best = a;
-            score = dot;
-        }
-        return best;
+            if (a.Active && feet.DistanceTo(a.Position) <= a.Range) return true;
+        return false;
     }
 
     public bool Prepare(IReadOnlyList<GrappleAnchor> anchors)
@@ -138,8 +135,7 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
         {
             if (line.Current == null)
             {
-                // Give a retired Update the next run of the program to do Exit.
-                if (line.Ended || !(line.Taken || line.Held) || ++line.Draining > 2) Drop(p);
+                if (line.Over(_host?.Lines.GetValueOrDefault(p))) Drop(p);
             }
             else if (Session(p) != line.Session) Drop(p);
         }
@@ -148,22 +144,24 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
             Stop();
             return false;
         }
+        _sight.Forget(Environment.TickCount64);
         if (anchors.Count > 0)
             foreach (var player in Players.All)
             {
                 var p = player.Entity;
                 if (!player.InGame || !p.IsPlayer) continue;
-                var session = Session(p);
-                if (session == 0) continue;
                 _server.Lines.TryGetValue(p, out var old);
                 if (old != null && old.Current == null) continue;
                 var local = Game.IsHostPlayer(p);
+                if (old == null && !local && !Near(anchors, p)) continue;  // most players, most of the time
+                var session = Session(p);
+                if (session == 0) continue;
                 if (local) _host ??= new(WorldKind.Prediction, layout);
                 var ok = ready && (!local || _host!.Ready()) && !player.IsDead && !Players.IsDowned(p);
                 var page = ok ? Page(p, layout) : 0;
                 var active = old is { Held: true } or { Taken: true };
                 var a = page == 0 ? null : active ? anchors.FirstOrDefault(a => a.Id == old!.Id) : Choose(anchors, p, session);
-                if (a == null || (active && old!.Page != page))
+                if (a == null || (old != null && old.Page != page))
                 {
                     if (old != null) Release(p, old.Id);
                     continue;
@@ -252,5 +250,55 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
         _server?.Dispose();
         _host?.Dispose();
         _server = _host = null;
+        _sight.Clear();
     }
+}
+
+/// <summary>Which point a player gets: the best aimed one with a free line to it. Looking along the line is the dearest thing done
+/// here for a point on offer, so an answer holds for an eighth of a second, for this player and this point.</summary>
+internal sealed class AnchorSight(Func<WorldPosition, WorldPosition, bool> clear)
+{
+    internal const int Holds = 125;
+    // An answer from before a teleport is none.
+    private const double Reach = 2;
+    private readonly record struct Look(long At, WorldPosition Eyes, WorldPosition Point, bool Clear);
+    private readonly Dictionary<(EntityId Player, ulong Session, ulong Point), Look> _looks = [];
+    private readonly List<(float Score, GrappleAnchor Point)> _aimed = [];
+    internal int Count => _looks.Count;
+
+    internal GrappleAnchor? Choose(IReadOnlyList<GrappleAnchor> points, EntityId p, ulong session, WorldPosition feet, Vector3 look, long now)
+    {
+        WorldPosition eyes = new(feet.X, feet.Y + 1.5, feet.Z);
+        _aimed.Clear();
+        foreach (var a in points)
+        {
+            if (!a.Allows(p, session, feet)) continue;
+            var score = Vector3.Dot(Vector3.Normalize(a.Position.ToVector3() - eyes.ToVector3()), look);
+            if (score > .9f) _aimed.Add((score, a));
+        }
+        // The best one first, of two alike the older: nobody asks about the points behind it.
+        if (_aimed.Count > 1) _aimed.Sort((x, y) => (y.Score, x.Point.Id).CompareTo((x.Score, y.Point.Id)));
+        foreach (var (_, a) in _aimed)
+            if (Sees(a, (p, session, a.Id), eyes, now)) return a;
+        return null;
+    }
+
+    private bool Sees(GrappleAnchor a, (EntityId Player, ulong, ulong) key, WorldPosition eyes, long now)
+    {
+        var known = _looks.TryGetValue(key, out var last);
+        if (known && now - last.At < Holds && last.Eyes.DistanceTo(eyes) <= Reach && last.Point.DistanceTo(a.Position) <= Reach) return last.Clear;
+        // The first answer runs out earlier for some, so that players who saw a new point together don't go on asking together.
+        var at = known ? now : now - key.Player.Value % 8 * (Holds / 8);
+        _looks[key] = last = new(at, eyes, a.Position, clear(eyes, a.Position));
+        return last.Clear;
+    }
+
+    /// <summary>Drops what nobody asked for lately: players who left or look elsewhere, points that are gone.</summary>
+    internal void Forget(long now)
+    {
+        foreach (var (key, look) in _looks)
+            if (now - look.At >= 2 * Holds) _looks.Remove(key);
+    }
+
+    internal void Clear() => _looks.Clear();
 }

@@ -6,11 +6,12 @@
 //! reports the exact Python result or error.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 use super::glb::{Glb, Track};
 use super::num::{
-    FPS, ORIENT_TANGENT_SCALE, ORIENT_VALUE_SCALE, Quat, SEG_FRAMES, Trs, V3, clamp16, compose, dot4,
-    hermite, hermite_basis, or1, qdeg, qinv, qmul, qnorm, qrot, to_game,
+    FPS, NEAR, ORIENT_TANGENT_SCALE, ORIENT_VALUE_SCALE, Quat, SEG_FRAMES, Trs, V3, clamp16, compose, cos_deg,
+    dot4, hermite_basis, nlerp, or1, qcos, qdeg, qinv, qmul, qnorm, qrot, slerp, to_game,
 };
 
 pub const ROOT: u16 = 0xFFFF;
@@ -102,91 +103,319 @@ pub struct ClipOut {
     pub warnings: Vec<String>,
 }
 
-/// One frame per joint: `(rotation, position, scale)`.
-type Frame = Vec<(Quat, V3, V3)>;
-
-fn finite_v3(v: &V3) -> bool {
-    v[0].is_finite() && v[1].is_finite() && v[2].is_finite()
+/// Frames worked out at once. The loops over them have no branches, so the compiler turns them into
+/// vector instructions; each frame still gets the additions and products of one frame, in their order.
+const LANES: usize = 16;
+type Row = [f64; LANES];
+/// One joint in [`LANES`] frames: position (3 rows), rotation (4), scale (3).
+type Block = [Row; 10];
+/// The rows of a joint's position, rotation and scale in a [`Block`], in the order of [`super::glb::Channels::nodes`].
+const PARTS: [std::ops::Range<usize>; 3] = [0..3, 3..7, 7..10];
+/// No clip has numbers this big: Python makes one that has them, or says what is wrong with it.
+const FAR: f64 = 1e100;
+/// Two cosines further apart than this never give the smaller angle to the smaller cosine: `acos` falls at
+/// least as fast as its argument grows, and what [`super::num::acos`] gives is off by less than 3e-16.
+const COS_STEP: f64 = 4e-15;
+#[inline(always)]
+fn at(b: &Block, i: usize) -> Trs {
+    ([b[0][i], b[1][i], b[2][i]], [b[3][i], b[4][i], b[5][i], b[6][i]], [b[7][i], b[8][i], b[9][i]])
 }
 
-fn finite_q(q: &Quat) -> bool {
-    q[0].is_finite() && q[1].is_finite() && q[2].is_finite() && q[3].is_finite()
+#[inline(always)]
+fn each(f: impl Fn(usize) -> Trs) -> Block {
+    let mut b = [[0.0; LANES]; 10];
+    for i in 0..LANES {
+        let (t, q, s) = f(i);
+        for k in 0..3 {
+            b[k][i] = t[k];
+            b[7 + k][i] = s[k];
+        }
+        for k in 0..4 {
+            b[3 + k][i] = q[k];
+        }
+    }
+    b
 }
 
-fn finite_trs(t: &Trs) -> bool {
-    finite_v3(&t.0) && finite_q(&t.1) && finite_v3(&t.2)
+#[inline(always)]
+fn sane(xs: &[f64]) -> bool {
+    xs.iter().fold(true, |ok, x| ok & (x.abs() < FAR))
 }
 
-fn model_space(s: &Skel, f: &Frame) -> Option<Vec<Trs>> {
-    let n = s.rest.len();
-    if f.len() != n {
+#[inline(always)]
+fn sane_trs(t: &Trs) -> bool {
+    sane(&t.0) & sane(&t.1) & sane(&t.2)
+}
+
+#[inline(always)]
+fn sane_block(b: &Block) -> bool {
+    b.iter().fold(true, |ok, row| ok & sane(row))
+}
+
+#[inline(always)]
+fn some_scale(b: &Block) -> bool {
+    b[PARTS[2].clone()].iter().fold(true, |ok, row| row.iter().fold(ok, |ok, x| ok & (x.abs() >= 1e-12)))
+}
+
+/// Every joint of `s` in model space, or `None` for a pose that has none.
+#[inline(always)]
+fn model_space(s: &Skel, local: &[Block], out: &mut [Block]) -> Option<()> {
+    for &j in &s.order {
+        let l = &local[j];
+        let mut ok = sane_block(l) & some_scale(l);
+        for i in 0..LANES {
+            let q = at(l, i).1;
+            ok &= dot4(&q, &q) >= 1e-12;
+        }
+        let g = if s.parents[j] == ROOT {
+            each(|i| {
+                let (t, q, s) = at(l, i);
+                (t, qnorm(&q), s)
+            })
+        } else {
+            let p = out[s.parents[j] as usize];
+            each(|i| {
+                let (t, q, s) = at(l, i);
+                compose(&at(&p, i), &(t, qnorm(&q), s))
+            })
+        };
+        if !(ok & sane_block(&g) & some_scale(&g)) {
+            return None;
+        }
+        out[j] = g;
+    }
+    Some(())
+}
+
+/// The target joints whose place in model space another joint's keys depend on.
+fn parents_needed(p: &RetargetPlan) -> Vec<bool> {
+    let mut need = vec![false; p.pairs.len()];
+    for &j in p.dst.order.iter().rev() {
+        if (need[j] || p.pairs[j].is_some()) && p.dst.parents[j] != ROOT {
+            need[p.dst.parents[j] as usize] = true;
+        }
+    }
+    need
+}
+
+/// The target joints that follow a source joint, for the frames in `gs`. The others keep their rest pose.
+#[inline(always)]
+fn retarget_block(p: &RetargetPlan, need: &[bool], gs: &[Block], glob: &mut [Block], out: &mut [Block]) -> Option<()> {
+    let still = ([0.0; 3], [0.0, 0.0, 0.0, 1.0], [1.0; 3]);
+    for &j in &p.dst.order {
+        if p.pairs[j].is_none() && !need[j] {
+            continue;
+        }
+        let (rt, rq, rs) = p.dst.rest[j];
+        let par = if p.dst.parents[j] == ROOT { each(|_| still) } else { glob[p.dst.parents[j] as usize] };
+        let local = match p.pairs[j] {
+            None => each(|_| (rt, rq, rs)),
+            Some(s) => {
+                let g = &gs[s];
+                let (back, own) = (qinv(&p.ref_poses[s].1), p.dst_rest[j].1);
+                let mut l = each(|i| {
+                    let gq = qnorm(&qmul(&qmul(&at(g, i).1, &back), &own));
+                    (rt, qnorm(&qmul(&qinv(&at(&par, i).1), &gq)), rs)
+                });
+                if p.translate[j] {
+                    if !some_scale(&par) {
+                        return None;
+                    }
+                    let (rp, sp) = (p.dst_rest[j].0, p.ref_poses[s].0);
+                    let t = each(|i| {
+                        let (cur, (pt, pq, ps)) = (at(g, i).0, at(&par, i));
+                        let want: V3 = std::array::from_fn(|k| rp[k] + p.scale * (cur[k] - sp[k]));
+                        let d = qrot(&qinv(&pq), &[want[0] - pt[0], want[1] - pt[1], want[2] - pt[2]]);
+                        ([d[0] / ps[0], d[1] / ps[1], d[2] / ps[2]], rq, rs)
+                    });
+                    l[..3].copy_from_slice(&t[..3]);
+                }
+                l
+            }
+        };
+        let g = each(|i| compose(&at(&par, i), &at(&local, i)));
+        if !(sane_block(&g) & sane_block(&local)) {
+            return None;
+        }
+        glob[j] = g;
+        out[j] = local;
+    }
+    Some(())
+}
+
+/// Where the frames of a clip lie between a track's keys.
+struct Grid {
+    from: Vec<u32>,
+    to: Vec<u32>,
+    u: Vec<f64>,
+    /// Before the first key or after the last one: that key's own value.
+    edge: Vec<bool>,
+}
+
+impl Grid {
+    /// The keys around each of `frames` times that never go back.
+    fn new(keys: &[f64], frames: usize, time: impl Fn(usize) -> f64) -> Grid {
+        let last = keys.len() - 1;
+        let room = || Vec::with_capacity(frames);
+        let mut g = Grid { from: Vec::with_capacity(frames), to: Vec::with_capacity(frames), u: room(), edge: Vec::with_capacity(frames) };
+        let mut k = 0;
+        for f in 0..frames {
+            let t = time(f);
+            let (from, to, u, edge) = if t <= keys[0] {
+                (0, 0, 0.0, true)
+            } else if t >= keys[last] {
+                (last, last, 0.0, true)
+            } else {
+                while keys[k + 1] <= t {
+                    k += 1;
+                }
+                (k, k + 1, (t - keys[k]) / (keys[k + 1] - keys[k]), false)
+            };
+            g.from.push(from as u32);
+            g.to.push(to as u32);
+            g.u.push(u);
+            g.edge.push(edge);
+        }
+        g
+    }
+}
+
+/// The value a track has in every frame, if its keys are all the same.
+fn track_still(values: &[f64], comps: usize) -> Option<Quat> {
+    let (first, rest) = values.split_at(comps);
+    if !rest.chunks_exact(comps).all(|k| k == first) {
         return None;
     }
-    let mut out: Vec<Option<Trs>> = vec![None; n];
-    for &j in &s.order {
-        let (rq, pos, scl) = f[j];
-        if !finite_q(&rq) || !finite_v3(&pos) || !finite_v3(&scl) {
-            return None;
-        }
-        let norm = dot4(&rq, &rq);
-        if !norm.is_finite() || norm < 1e-12 || scl.iter().any(|x| x.abs() < 1e-12) {
-            return None;
-        }
-        let local = (pos, qnorm(&rq), scl);
-        let p = s.parents[j];
-        let g = if p == ROOT { local } else { compose(&out[p as usize]?, &local) };
-        if !finite_trs(&g) || g.2.iter().any(|x| x.abs() < 1e-12) {
-            return None;
-        }
-        out[j] = Some(g);
+    if comps == 3 {
+        return Some([first[0], first[1], first[2], 0.0]);
     }
-    out.into_iter().collect()
+    // Between two keys a rotation is normalized twice, at a key once.
+    let q: Quat = first.try_into().ok()?;
+    let v = qnorm(&q);
+    (rest.is_empty() || (dot4(&q, &q) > NEAR && qnorm(&v) == v)).then_some(v)
 }
 
-fn retarget_frame(p: &RetargetPlan, src: &Skel, f: &Frame) -> Option<Frame> {
-    let gs = model_space(src, f)?;
-    let n = p.dst.rest.len();
-    let mut glob: Vec<Option<Trs>> = vec![None; n];
-    let mut out: Vec<Option<(Quat, V3, V3)>> = vec![None; n];
-    for &j in &p.dst.order {
-        let (rt, rq, rs) = p.dst.rest[j];
-        let par = p.dst.parents[j];
-        let (pt, pq, ps) = if par == ROOT {
-            ([0.0; 3], [0.0, 0.0, 0.0, 1.0], [1.0; 3])
-        } else {
-            glob[par as usize]?
-        };
-        let lq = match p.pairs[j] {
-            Some(s) => {
-                let gq = qnorm(&qmul(&qmul(&gs[s].1, &qinv(&p.ref_poses[s].1)), &p.dst_rest[j].1));
-                qnorm(&qmul(&qinv(&pq), &gq))
-            }
-            None => rq,
-        };
-        let lt = if p.translate[j] {
-            let s = p.pairs[j]?;
-            let (rp, sp, cur) = (p.dst_rest[j].0, p.ref_poses[s].0, gs[s].0);
-            let want: V3 = [
-                rp[0] + p.scale * (cur[0] - sp[0]),
-                rp[1] + p.scale * (cur[1] - sp[1]),
-                rp[2] + p.scale * (cur[2] - sp[2]),
-            ];
-            let d = qrot(&qinv(&pq), &[want[0] - pt[0], want[1] - pt[1], want[2] - pt[2]]);
-            if ps.iter().any(|v| v.abs() < 1e-12) {
-                return None;
-            }
-            [d[0] / ps[0], d[1] / ps[1], d[2] / ps[2]]
-        } else {
-            rt
-        };
-        let g = compose(&(pt, pq, ps), &(lt, lq, rs));
-        if !finite_trs(&g) {
-            return None;
+/// The keys around the frames from `s` on, a row per number.
+#[inline(always)]
+fn around<const C: usize>(values: &[f64], g: &Grid, s: usize) -> ([Row; C], [Row; C]) {
+    let (mut a, mut b) = ([[0.0; LANES]; C], [[0.0; LANES]; C]);
+    let keys = values.as_chunks::<C>().0;
+    for i in 0..LANES {
+        let (x, y) = (keys[g.from[s + i] as usize], keys[g.to[s + i] as usize]);
+        for c in 0..C {
+            a[c][i] = x[c];
+            b[c][i] = y[c];
         }
-        glob[j] = Some(g);
-        out[j] = Some((lq, lt, rs));
     }
-    out.into_iter().collect()
+    (a, b)
+}
+
+#[inline(always)]
+fn sample_vector(values: &[f64], g: &Grid, s: usize, out: &mut [Row]) {
+    let (a, b) = around::<3>(values, g, s);
+    let u = &g.u[s..][..LANES];
+    for c in 0..3 {
+        for i in 0..LANES {
+            out[c][i] = a[c][i] + (b[c][i] - a[c][i]) * u[i];
+        }
+    }
+}
+
+#[inline(always)]
+fn sample_rotation(values: &[f64], g: &Grid, s: usize, out: &mut [Row]) {
+    let (a, b) = around::<4>(values, g, s);
+    let (u, edge) = (&g.u[s..][..LANES], &g.edge[s..][..LANES]);
+    let q = |x: &[Row; 4], i: usize| -> Quat { [x[0][i], x[1][i], x[2][i], x[3][i]] };
+    let mut all_near = true;
+    let mut near = [true; LANES];
+    let mut r = [[0.0; LANES]; 4];
+    for i in 0..LANES {
+        let (x, y) = (q(&a, i), q(&b, i));
+        let d = dot4(&x, &y);
+        near[i] = edge[i] | (d.abs() > NEAR);
+        all_near &= near[i];
+        let y = y.map(|v| if d < 0.0 { -v } else { v });
+        let v = nlerp(&x, &y, u[i]);
+        let v = qnorm(&std::array::from_fn(|c| if edge[i] { x[c] } else { v[c] }));
+        for c in 0..4 {
+            r[c][i] = v[c];
+        }
+    }
+    if !all_near {
+        for i in (0..LANES).filter(|&i| !near[i]) {
+            let v = qnorm(&slerp(&q(&a, i), &q(&b, i), u[i]));
+            for c in 0..4 {
+                r[c][i] = v[c];
+            }
+        }
+    }
+    out.copy_from_slice(&r);
+}
+
+/// A joint's rotation, position or scale over the whole clip. The fourth number of a position or scale is 0.
+enum Column {
+    /// The same in every frame.
+    Still(Quat),
+    Moving(Vec<Quat>),
+}
+
+impl Column {
+    fn at(&self, f: usize) -> Quat {
+        match self {
+            Column::Still(q) => *q,
+            Column::Moving(v) => v[f],
+        }
+    }
+
+    /// The frames of a range that differ from each other: one, if it never moves.
+    fn frames(&self, range: std::ops::Range<usize>) -> &[Quat] {
+        match self {
+            Column::Still(q) => std::slice::from_ref(q),
+            Column::Moving(v) => &v[range],
+        }
+    }
+}
+
+/// Turn each rotation into the half of its two signs that the frame before it has.
+#[inline(always)]
+fn keep_sign(v: &mut [Quat]) {
+    let dots: Vec<f64> = v.iter().zip(&v[1..]).map(|(a, b)| dot4(a, b)).collect();
+    if !dots.iter().fold(false, |any, d| any | (*d < 0.0)) {
+        return;
+    }
+    // Changing the sign of a rotation changes the sign of its product with the next one and nothing else.
+    let mut turned = false;
+    for (q, d) in v[1..].iter_mut().zip(dots) {
+        turned = if turned { d > 0.0 } else { d < 0.0 };
+        if turned {
+            *q = q.map(|x| -x);
+        }
+    }
+}
+
+/// How the clip changes per frame at `i`: over both neighbours, or over the one an end of the clip has.
+#[inline(always)]
+fn slope(v: &[Quat], i: usize) -> Quat {
+    let (l, h) = (i.saturating_sub(1), (i + 1).min(v.len() - 1));
+    let d = if h - l == 2 { 2.0 } else { 1.0 };
+    std::array::from_fn(|k| (v[h][k] - v[l][k]) / d)
+}
+
+/// The biggest number, without its sign, of `least` and all of `f`.
+#[inline(always)]
+fn biggest(least: f64, f: impl Iterator<Item = Quat>) -> f64 {
+    let m = f.fold([least; 4], |m, q| std::array::from_fn(|k| larger(q[k].abs(), m[k])));
+    larger(larger(m[0], m[1]), larger(m[2], m[3]))
+}
+
+#[inline(always)]
+fn larger(a: f64, b: f64) -> f64 {
+    if a > b { a } else { b }
+}
+
+#[inline(always)]
+fn apart(a: &Quat, b: &Quat) -> Quat {
+    std::array::from_fn(|k| a[k] - b[k])
 }
 
 enum Kind {
@@ -204,89 +433,124 @@ struct Seg {
     ch: [Chan; 3],
 }
 
-/// The frame of `(a, b)` that is farthest off its Hermite curve (first of equals); `None` if all are within `tol`.
-fn worst_between(v: &[Quat], t: &[Quat], a: usize, b: usize, n: usize, tol: f64) -> Option<(f64, usize)> {
-    let dt = (b - a) as f64;
-    let mut e = tol;
-    let mut at = None;
-    for f in a + 1..b {
-        let ba = hermite_basis((f - a) as f64 / dt);
-        let mut w = 0.0f64;
-        for c in 0..n {
-            let x = (hermite(v[a][c], t[a][c], v[b][c], t[b][c], &ba, dt) - v[f][c]).abs();
-            if x > w {
-                w = x;
-            }
-        }
-        if w > e {
-            e = w;
-            at = Some(f);
-        }
-    }
-    at.map(|f| (e, f))
+/// The frames of a segment, its two end points included.
+type SegFrames = [Quat; SEG_FRAMES + 1];
+
+/// `hermite_basis` for each frame of a span, by the span's length.
+static BASIS: LazyLock<Vec<SegFrames>> = LazyLock::new(|| {
+    (0..=SEG_FRAMES).map(|len| std::array::from_fn(|i| hermite_basis(i as f64 / len.max(1) as f64))).collect()
+});
+
+/// The curve from a value and tangent (times the span's length) to the next, with the weights of one moment.
+#[inline(always)]
+fn curve(k: &[Quat; 4], h: &Quat) -> Quat {
+    std::array::from_fn(|c| k[0][c] * h[0] + k[1][c] * h[1] + k[2][c] * h[2] + k[3][c] * h[3])
 }
 
-fn fit_channel(
-    tracks: &[Vec<Quat>],
-    tans: &[Vec<Quat>],
-    dflt: &[Quat],
+/// Split a span at its worst frame (first of equals) until each span fits. A split only
+/// changes its own two children, so the order of visiting other spans cannot change the
+/// keys. A segment covers at most 64 frames including its two endpoints.
+#[inline(always)]
+fn key_mask(v: &[Quat], t: &SegFrames, tol: f64, basis: &[SegFrames]) -> u64 {
+    let end = v.len() - 1;
+    let mut mask = 1 | (1u64 << end);
+    let mut spans = [(0, end); SEG_FRAMES + 1];
+    let mut open = 1;
+    while open > 0 {
+        open -= 1;
+        let (a, b) = spans[open];
+        let (dt, basis) = ((b - a) as f64, &basis[b - a]);
+        let k = [v[a], t[a].map(|x| x * dt), v[b], t[b].map(|x| x * dt)];
+        let (mut worst, mut split) = (tol, 0);
+        for (i, (x, h)) in v[a..b].iter().zip(basis).enumerate().skip(1) {
+            let e = apart(&curve(&k, h), x).map(f64::abs);
+            let e = larger(larger(e[0], e[1]), larger(e[2], e[3]));
+            if e > worst {
+                worst = e;
+                split = a + i;
+            }
+        }
+        if split > 0 {
+            mask |= 1 << split;
+            for span in [(a, split), (split, b)] {
+                if span.1 - span.0 > 1 {
+                    spans[open] = span;
+                    open += 1;
+                }
+            }
+        }
+    }
+    mask
+}
+
+struct Fit {
+    rotation: bool,
     tol: f64,
-    vs: f64,
-    ts: f64,
-    n: usize,
-    quat: bool,
-    start: usize,
-    end: usize,
-) -> Option<Chan> {
-    let mut kinds = Vec::with_capacity(tracks.len());
-    for (j, v) in tracks.iter().enumerate() {
-        let vals = &v[start..=end];
-        let dv = dflt[j];
-        let sign = if quat && dot4(&vals[0], &dv) < 0.0 { -1.0 } else { 1.0 };
-        if vals.iter().all(|x| (0..n).all(|k| (x[k] - sign * dv[k]).abs() <= tol)) {
+    value_scale: f64,
+    tangent_scale: f64,
+}
+
+#[inline(always)]
+fn quantize(q: &Quat, scale: f64) -> Option<[i16; 4]> {
+    Some([clamp16(q[0] / scale)?, clamp16(q[1] / scale)?, clamp16(q[2] / scale)?, clamp16(q[3] / scale)?])
+}
+
+/// The keys of one channel (`dflt`: each joint's rest value) from frame `start` to `end`.
+#[inline(always)]
+fn fit_channel(cols: &[Column], dflt: &[Quat], fit: &Fit, start: usize, end: usize, basis: &[SegFrames]) -> Option<Chan> {
+    let near = |v: &[Quat], x: &Quat| v.chunks(LANES).all(|v| biggest(0.0, v.iter().map(|v| apart(v, x))) <= fit.tol);
+    let mut slopes = [[0.0; 4]; SEG_FRAMES + 1];
+    let mut kinds = Vec::with_capacity(cols.len());
+    for (col, rest) in cols.iter().zip(dflt) {
+        let v = col.frames(start..end + 1);
+        let rest = if fit.rotation && dot4(&v[0], rest) < 0.0 { rest.map(|x| -x) } else { *rest };
+        if near(v, &rest) {
             kinds.push(Kind::Default);
             continue;
         }
-        let first = vals[0];
-        if vals.iter().all(|x| (0..n).all(|k| (x[k] - first[k]).abs() <= tol)) {
-            let mut c = [0i16; 4];
-            for k in 0..n {
-                c[k] = clamp16(first[k] / vs)?;
-            }
-            kinds.push(Kind::Constant(c));
+        if near(v, &v[0]) {
+            kinds.push(Kind::Constant(quantize(&v[0], fit.value_scale)?));
             continue;
         }
-        let t = &tans[j];
-        let mut spans = vec![(start, end, worst_between(v, t, start, end, n, tol))];
-        loop {
-            let mut best: Option<(usize, f64, usize)> = None;
-            for (i, s) in spans.iter().enumerate() {
-                if let Some((e, f)) = s.2 {
-                    if best.is_none_or(|b| e > b.1) {
-                        best = Some((i, e, f));
-                    }
-                }
-            }
-            let Some((i, _, f)) = best else { break };
-            let (a, b, _) = spans[i];
-            spans[i] = (a, f, worst_between(v, t, a, f, n, tol));
-            spans.insert(i + 1, (f, b, worst_between(v, t, f, b, n, tol)));
+        let Column::Moving(all) = col else { return None };
+        // Include the adjacent frames across segment boundaries, as the Python fitter does.
+        for (i, slope_of) in slopes[..v.len()].iter_mut().enumerate() {
+            *slope_of = slope(all, start + i);
         }
-        let mut mask = 0u64;
-        let mut keys = Vec::with_capacity(spans.len() + 1);
-        for f in spans.iter().map(|s| s.0).chain([end]) {
-            mask |= 1u64 << (f - start);
-            let mut kv = [0i16; 4];
-            let mut kt = [0i16; 4];
-            for k in 0..n {
-                kv[k] = clamp16(v[f][k] / vs)?;
-                kt[k] = clamp16(t[f][k] / ts)?;
-            }
-            keys.push((kv, kt));
+        let mask = key_mask(v, &slopes, fit.tol, basis);
+        let mut keys = Vec::with_capacity(mask.count_ones() as usize);
+        let mut remaining = mask;
+        while remaining != 0 {
+            let f = remaining.trailing_zeros() as usize;
+            remaining &= remaining - 1;
+            keys.push((quantize(&v[f], fit.value_scale)?, quantize(&slopes[f], fit.tangent_scale)?));
         }
         kinds.push(Kind::Animated(mask, keys));
     }
     Some(Chan { kinds })
+}
+
+/// Samples a written channel as the game does, from its first key on. The clip's last frame (`last`, counted
+/// from there) is read a little before its end.
+#[inline(always)]
+fn play(mask: u64, keys: &[([i16; 4], [i16; 4])], fit: &Fit, basis: &[SegFrames], last: Option<(usize, f64)>, out: &mut SegFrames) {
+    let mut ends = mask & (mask - 1);
+    let mut a = 0;
+    for pair in keys.windows(2) {
+        let b = ends.trailing_zeros() as usize;
+        ends &= ends - 1;
+        let dt = (b - a) as f64;
+        let v = |x: &[i16; 4]| x.map(|x| x as f64 * fit.value_scale);
+        let t = |x: &[i16; 4]| x.map(|x| x as f64 * fit.tangent_scale * dt);
+        let k = [v(&pair[0].0), t(&pair[0].1), v(&pair[1].0), t(&pair[1].1)];
+        for (out, h) in out[a..b].iter_mut().zip(&basis[b - a]) {
+            *out = curve(&k, h);
+        }
+        if let Some((_, tf)) = last.filter(|l| l.0 == b) {
+            out[b] = curve(&k, &hermite_basis((tf - a as f64) / dt));
+        }
+        a = b;
+    }
 }
 
 fn write_channel(w: &mut Vec<u8>, ch: &Chan, n: usize) -> (u16, u16) {
@@ -337,20 +601,39 @@ fn write_channel(w: &mut Vec<u8>, ch: &Chan, n: usize) -> (u16, u16) {
 
 /// Cook one clip of `ctx`. Returns `None` for any unsupported or invalid clip so Python makes it.
 pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("avx2") {
+        // SAFETY: `cook_avx2` needs a processor with AVX2 and nothing else, and this one was just asked.
+        return unsafe { cook_avx2(ctx, job) };
+    }
+    cook(ctx, job)
+}
+
+/// [`cook`] with instructions for four numbers at once instead of two. AVX2 leaves out the ones that
+/// multiply and add in one step (FMA), and the compiler never makes those by itself: same results.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+fn cook_avx2(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
+    cook(ctx, job)
+}
+
+#[inline(always)]
+fn cook(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
     if !job.supported || !job.rot_tol.is_finite() || !job.pos_tol.is_finite() || !job.scale_tol.is_finite() {
         return None;
     }
     let chans = ctx.glb.animation_channels(&job.animation)?;
     // Every animated node must belong to the skeleton (otherwise Python raises ClipError).
-    if chans.keys().any(|node| !ctx.node_set.contains(node)) {
+    if chans.nodes.keys().any(|node| !ctx.node_set.contains(node)) {
         return None;
     }
     let mut t0 = f64::INFINITY;
     let mut t1 = f64::NEG_INFINITY;
-    for arr in chans.values() {
+    for arr in chans.nodes.values() {
         for tr in arr.iter().flatten() {
-            let first = tr.times[0];
-            let last = *tr.times.last()?;
+            let times = &chans.times[tr.times];
+            let first = times[0];
+            let last = *times.last()?;
             t0 = t0.min(first).min(last);
             t1 = t1.max(first).max(last);
         }
@@ -369,64 +652,132 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
         return None;
     }
 
-    let tracks_of: Vec<Option<&[Option<Track>; 3]>> = ctx.node_of.iter().map(|x| x.and_then(|node| chans.get(&node))).collect();
-    let mut frames = Vec::with_capacity(n + 1);
-    for f in 0..=n {
-        let t = t0 + (t1 - t0) * f as f64 / n as f64;
-        let fr: Frame = ctx
-            .node_of
-            .iter()
-            .enumerate()
-            .map(|(j, node)| {
-                if node.is_none() {
-                    let r = &ctx.src.rest[j];
-                    if !finite_trs(r) {
-                        return None;
-                    }
-                    return Some((r.1, r.0, r.2));
-                }
-                let mut x = ctx.rest[j];
-                if let Some(ch) = tracks_of[j] {
-                    if let Some(tr) = &ch[0] {
-                        let v = tr.eval(t);
-                        x.0 = [v[0], v[1], v[2]];
-                    }
-                    if let Some(tr) = &ch[1] {
-                        x.1 = tr.eval(t);
-                    }
-                    if let Some(tr) = &ch[2] {
-                        let v = tr.eval(t);
-                        x.2 = [v[0], v[1], v[2]];
-                    }
-                }
-                if let Some(ab) = &ctx.above[j] {
-                    x = compose(ab, &x);
-                }
-                let g = to_game(&x);
-                if !finite_trs(&g) {
-                    return None;
-                }
-                Some((g.1, g.0, g.2))
-            })
-            .collect::<Option<Frame>>()?;
-        let fr = match &ctx.retarget {
-            Some(plan) => retarget_frame(plan, &ctx.src, &fr)?,
-            None => fr,
-        };
-        frames.push(fr);
-    }
-
+    let frames = n + 1;
     let sk = ctx.retarget.as_ref().map_or(&ctx.src, |p| &p.dst);
     let joints = sk.rest.len();
+    // With a tolerance below 0 not even a joint that never moves fits its own value.
+    let hold = job.rot_tol >= 0.0 && job.pos_tol >= 0.0 && job.scale_tol >= 0.0;
+    let time = |f: usize| t0 + (t1 - t0) * f.min(n) as f64 / n as f64;
+    let mut grids: Vec<Option<Grid>> = chans.times.iter().map(|_| None).collect();
+
+    // Per source joint its value in a frame, right for the parts that never change, and the tracks of the others.
+    let mut poses: Vec<Trs> = Vec::with_capacity(ctx.node_of.len());
+    let mut moves: Vec<[Option<&Track>; 3]> = Vec::with_capacity(ctx.node_of.len());
+    for (j, node) in ctx.node_of.iter().enumerate() {
+        let mut moving = [None; 3];
+        let mut x = ctx.src.rest[j];
+        if let Some(node) = node {
+            x = ctx.rest[j];
+            for (part, track) in chans.nodes.get(node).into_iter().flatten().enumerate() {
+                let Some(track) = track else { continue };
+                match track_still(&track.values, PARTS[part].len()) {
+                    Some(v) if part == 1 => x.1 = v,
+                    Some(v) if part == 0 => x.0 = [v[0], v[1], v[2]],
+                    Some(v) => x.2 = [v[0], v[1], v[2]],
+                    None => {
+                        moving[part] = Some(track);
+                        grids[track.times].get_or_insert_with(|| Grid::new(&chans.times[track.times], frames.next_multiple_of(LANES), time));
+                    }
+                }
+            }
+        }
+        poses.push(x);
+        moves.push(moving);
+    }
+    let game = |j: usize, x: &Trs| -> Trs {
+        if ctx.node_of[j].is_none() {
+            return *x;
+        }
+        to_game(&ctx.above[j].as_ref().map_or(*x, |above| compose(above, x)))
+    };
+
+    let q4 = |v: &V3| [v[0], v[1], v[2], 0.0];
+    let mut cols: [Vec<Column>; 3] = std::array::from_fn(|_| Vec::with_capacity(joints));
+    for j in 0..joints {
+        let (rest, moving) = match &ctx.retarget {
+            Some(p) => (p.dst.rest[j], [p.translate[j], p.pairs[j].is_some(), false]),
+            None => (game(j, &poses[j]), moves[j].map(|t| t.is_some())),
+        };
+        for (part, still) in [q4(&rest.0), rest.1, q4(&rest.2)].into_iter().enumerate() {
+            cols[part].push(if hold && !moving[part] { Column::Still(still) } else { Column::Moving(Vec::with_capacity(frames)) });
+        }
+    }
+    let plan = match &ctx.retarget {
+        Some(p) if (0..joints).any(|j| p.translate[j] && p.pairs[j].is_none()) || !p.dst.rest.iter().all(sane_trs) => return None,
+        Some(p) => Some((p, parents_needed(p))),
+        None => None,
+    };
+    let mut local: Vec<Block> = (0..poses.len()).map(|j| each(|_| game(j, &poses[j]))).collect();
+    if !local.iter().zip(&moves).all(|(b, m)| m.iter().any(|t| t.is_some()) || sane_block(b)) {
+        return None;
+    }
+    let (mut model, mut glob, mut fitted) = match &plan {
+        Some((p, _)) => {
+            let rest: Vec<Block> = p.dst.rest.iter().map(|r| each(|_| *r)).collect();
+            (local.clone(), rest.clone(), rest)
+        }
+        None => Default::default(),
+    };
+    for s in (0..frames).step_by(LANES) {
+        for (j, moving) in moves.iter().enumerate() {
+            if moving.iter().all(|t| t.is_none()) {
+                continue;
+            }
+            let mut x = each(|_| poses[j]);
+            for (part, track) in moving.iter().enumerate() {
+                if let Some(track) = track {
+                    let (grid, rows) = (grids[track.times].as_ref()?, &mut x[PARTS[part].clone()]);
+                    if part == 1 { sample_rotation(&track.values, grid, s, rows) } else { sample_vector(&track.values, grid, s, rows) }
+                }
+            }
+            let b = match &ctx.above[j] {
+                Some(above) => each(|i| to_game(&compose(above, &at(&x, i)))),
+                None => each(|i| to_game(&at(&x, i))),
+            };
+            if !sane_block(&b) {
+                return None;
+            }
+            local[j] = b;
+        }
+        let done = match &plan {
+            Some((p, need)) => {
+                model_space(&ctx.src, &local, &mut model)?;
+                retarget_block(p, need, &model, &mut glob, &mut fitted)?;
+                &fitted
+            }
+            None => &local,
+        };
+        let count = LANES.min(frames - s);
+        for (part, cols) in cols.iter_mut().enumerate() {
+            for (col, b) in cols.iter_mut().zip(done) {
+                if let Column::Moving(v) = col {
+                    let q: [Quat; LANES] = std::array::from_fn(|i| {
+                        let (t, q, s) = at(b, i);
+                        [q4(&t), q, q4(&s)][part]
+                    });
+                    v.extend_from_slice(&q[..count]);
+                }
+            }
+        }
+    }
+    drop((grids, local, model, glob, fitted)); // big in a skeleton with thousands of joints, and the columns have it all
+    let [poss, mut rots, scls] = cols;
+    // qcos uses the absolute dot product, so the sign also preserves the source rotations for seam and error checks.
+    for col in &mut rots {
+        if let Column::Moving(v) = col {
+            keep_sign(v);
+        }
+    }
+
     let mut warnings = Vec::new();
     if job.is_loop {
-        let (a, b) = (&frames[0], &frames[n]);
         let mut w = 0.0f64;
         let mut wp = 0.0f64;
         for j in 0..joints {
-            w = w.max(qdeg(&a[j].0, &b[j].0));
+            w = w.max(qdeg(&rots[j].at(0), &rots[j].at(n)));
+            let (a, b) = (poss[j].at(0), poss[j].at(n));
             for k in 0..3 {
-                wp = wp.max((a[j].1[k] - b[j].1[k]).abs());
+                wp = wp.max((a[k] - b[k]).abs());
             }
         }
         if w > 2.0 || wp > 0.02 {
@@ -436,67 +787,29 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
         }
     }
 
-    let q4 = |v: &V3| [v[0], v[1], v[2], 0.0];
-    let mut rots: Vec<Vec<Quat>> = (0..joints).map(|j| frames.iter().map(|f| f[j].0).collect()).collect();
-    for tr in &mut rots {
-        for i in 1..tr.len() {
-            if dot4(&tr[i - 1], &tr[i]) < 0.0 {
-                tr[i] = tr[i].map(|x| -x);
-            }
-        }
-    }
-    let poss: Vec<Vec<Quat>> = (0..joints).map(|j| frames.iter().map(|f| q4(&f[j].1)).collect()).collect();
-    let scls: Vec<Vec<Quat>> = (0..joints).map(|j| frames.iter().map(|f| q4(&f[j].2)).collect()).collect();
-
-    let tangents = |v: &[Vec<Quat>]| -> Vec<Vec<Quat>> {
-        v.iter()
-            .map(|t| {
-                (0..=n)
-                    .map(|i| {
-                        let (l, h) = (i.saturating_sub(1), (i + 1).min(n));
-                        let d = (h - l).max(1) as f64;
-                        std::array::from_fn(|k| (t[h][k] - t[l][k]) / d)
-                    })
-                    .collect()
-            })
-            .collect()
-    };
-    let (rt, pt, st) = (tangents(&rots), tangents(&poss), tangents(&scls));
-
-    let maxabs = |v: &[Vec<Quat>]| -> Option<f64> {
-        let mut m = 0.0f64;
-        for t in v {
-            for f in t {
-                for &x in &f[..3] {
-                    if !x.is_finite() {
-                        return None;
-                    }
-                    let ax = x.abs();
-                    if ax > m {
-                        m = ax;
-                    }
-                }
-            }
-        }
-        Some(or1(m) / 32767.0)
-    };
-    let (pf, ptf, sf) = (maxabs(&poss)?, maxabs(&pt)?, maxabs(&scls)?);
-    let dq: Vec<Quat> = sk.rest.iter().map(|r| r.1).collect();
-    let dp: Vec<Quat> = sk.rest.iter().map(|r| q4(&r.0)).collect();
-    let ds: Vec<Quat> = sk.rest.iter().map(|r| q4(&r.2)).collect();
+    // The position tangent scale uses every sample, even those that fit a constant.
+    let most = |cols: &[Column]| cols.iter().fold(0.0, |m, c| biggest(m, c.frames(0..frames).iter().copied()));
+    let fast = poss.iter().fold(0.0, |m, c| match c {
+        Column::Still(_) => m,
+        Column::Moving(v) => biggest(m, (0..frames).map(|i| slope(v, i))),
+    });
+    let (pf, ptf, sf) = (or1(most(&poss)) / 32767.0, or1(fast) / 32767.0, or1(most(&scls)) / 32767.0);
+    let dflt: [Vec<Quat>; 3] =
+        [sk.rest.iter().map(|r| r.1).collect(), sk.rest.iter().map(|r| q4(&r.0)).collect(), sk.rest.iter().map(|r| q4(&r.2)).collect()];
+    let cols = [&rots, &poss, &scls];
+    let fits = [
+        Fit { rotation: true, tol: job.rot_tol, value_scale: ORIENT_VALUE_SCALE, tangent_scale: ORIENT_TANGENT_SCALE },
+        Fit { rotation: false, tol: job.pos_tol, value_scale: pf, tangent_scale: ptf },
+        Fit { rotation: false, tol: job.scale_tol, value_scale: sf, tangent_scale: ORIENT_TANGENT_SCALE },
+    ];
+    let basis = &BASIS[..];
 
     let mut segs = Vec::new();
     let mut start = 0usize;
     while start < n || segs.is_empty() {
         let end = (start + SEG_FRAMES).min(n);
-        segs.push(Seg {
-            start,
-            ch: [
-                fit_channel(&rots, &rt, &dq, job.rot_tol, ORIENT_VALUE_SCALE, ORIENT_TANGENT_SCALE, 4, true, start, end)?,
-                fit_channel(&poss, &pt, &dp, job.pos_tol, pf, ptf, 3, false, start, end)?,
-                fit_channel(&scls, &st, &ds, job.scale_tol, sf, ORIENT_TANGENT_SCALE, 3, false, start, end)?,
-            ],
-        });
+        let ch = |i: usize| fit_channel(cols[i], &dflt[i], &fits[i], start, end, basis);
+        segs.push(Seg { start, ch: [ch(0)?, ch(1)?, ch(2)?] });
         start += SEG_FRAMES;
     }
 
@@ -547,86 +860,43 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
     raw.extend_from_slice(&data);
 
     // check_clip: sample the quantized clip at every frame with the game's arithmetic against the source frames.
-    let (mut ed, mut ep, mut es, mut keys) = (0.0f64, 0.0f64, 0.0f64, 0usize);
-    let scales = [(ORIENT_VALUE_SCALE, ORIENT_TANGENT_SCALE), (pf32 as f64, pt32 as f64), (sf32 as f64, ORIENT_TANGENT_SCALE)];
-    let masks: Vec<Vec<usize>> = segs
-        .iter()
-        .flat_map(|s| s.ch.iter())
-        .flat_map(|c| c.kinds.iter())
-        .map(|k| {
-            if let Kind::Animated(m, _) = k {
-                (0..64).filter(|i| (m >> i) & 1 == 1).collect()
-            } else {
-                Vec::new()
-            }
-        })
-        .collect();
+    // Only the biggest angle counts, so the angle is worked out for the smallest cosine and those next to it.
+    let (mut ed, mut low, mut most, mut keys) = (0.0f64, 1.0f64, [0.0f64; 3], 0usize);
+    let [turn, mut place, mut size] = fits;
+    (place.value_scale, place.tangent_scale, size.value_scale) = (pf32 as f64, pt32 as f64, sf32 as f64);
+    let fits = [turn, place, size]; // as the clip's header has them
+    let mut played = [[0.0; 4]; SEG_FRAMES + 1];
     for s in &segs {
-        for c in &s.ch {
-            for k in &c.kinds {
-                if let Kind::Animated(_, x) = k {
-                    keys += x.len();
-                }
-            }
-        }
-    }
-    for (f, fr) in frames.iter().enumerate() {
-        let tf = (f as f64).min(n as f64 - 1.0 + 0.999);
-        let fi = tf as usize;
-        let si = segs.iter().position(|s| fi < s.start + SEG_FRAMES).unwrap_or(segs.len() - 1);
-        let s = &segs[si];
+        let end = (s.start + SEG_FRAMES).min(n);
+        let last = (end == n).then_some((n - s.start, n as f64 - 1.0 + 0.999 - s.start as f64));
         for (ci, ch) in s.ch.iter().enumerate() {
-            let (vs, ts) = scales[ci];
-            let m = if ci == 0 { 4 } else { 3 };
-            for (j, k) in ch.kinds.iter().enumerate() {
-                let got: Quat = match k {
-                    Kind::Default => [&dq, &dp, &ds][ci][j],
-                    Kind::Constant(v) => std::array::from_fn(|c| v[c] as f64 * vs),
-                    Kind::Animated(_, kvs) => {
-                        let fs = &masks[(si * 3 + ci) * joints + j];
-                        let lim = (fi - s.start + 1).min(63);
-                        let lo = fs.partition_point(|x| *x < lim).saturating_sub(1);
-                        let hi = (lo + 1).min(fs.len() - 1);
-                        let (f0, f1) = (s.start + fs[lo], s.start + fs[hi]);
-                        let dt = f1 as f64 - f0 as f64;
-                        let u = if dt != 0.0 { (tf - f0 as f64) / dt } else { 0.0 };
-                        let b = hermite_basis(u);
-                        let q: Quat = std::array::from_fn(|c| {
-                            if c < m {
-                                hermite(kvs[lo].0[c] as f64 * vs, kvs[lo].1[c] as f64 * ts, kvs[hi].0[c] as f64 * vs, kvs[hi].1[c] as f64 * ts, &b, dt)
-                            } else {
-                                0.0
-                            }
-                        });
-                        if ci == 0 {
-                            let r = or1(dot4(&q, &q).sqrt());
-                            q.map(|x| x / r)
-                        } else {
-                            q
-                        }
+            for (j, kind) in ch.kinds.iter().enumerate() {
+                let want = cols[ci][j].frames(s.start..end + usize::from(last.is_some()));
+                let still = match kind {
+                    Kind::Default => dflt[ci][j],
+                    Kind::Constant(v) => v.map(|x| x as f64 * fits[ci].value_scale),
+                    Kind::Animated(mask, kvs) => {
+                        keys += kvs.len();
+                        play(*mask, kvs, &fits[ci], basis, last, &mut played);
+                        [0.0; 4]
                     }
                 };
-                match ci {
-                    0 => {
-                        let d = qdeg(&got, &fr[j].0);
-                        if d > ed {
-                            ed = d;
-                        }
-                    }
-                    1 => {
-                        for c in 0..3 {
-                            let d = (got[c] - fr[j].1[c]).abs();
-                            if d > ep {
-                                ep = d;
-                            }
-                        }
-                    }
-                    _ => {
-                        for c in 0..3 {
-                            let d = (got[c] - fr[j].2[c]).abs();
-                            if d > es {
-                                es = d;
-                            }
+                let animated = matches!(kind, Kind::Animated(..));
+                let got = played[..want.len()].iter().map(|q| if animated { *q } else { still });
+                if ci != 0 {
+                    most[ci] = biggest(most[ci], got.zip(want).map(|(got, want)| apart(&got, want)));
+                    continue;
+                }
+                let mut cos = [1.0; SEG_FRAMES + 1];
+                for ((cos, q), want) in cos.iter_mut().zip(got).zip(want) {
+                    let r = if animated { or1(dot4(&q, &q).sqrt()) } else { 1.0 };
+                    *cos = qcos(&q.map(|x| x / r), want);
+                }
+                if cos.iter().fold(false, |any, c| any | (*c <= low + COS_STEP)) {
+                    for &c in &cos[..want.len()] {
+                        if c <= low + COS_STEP {
+                            low = low.min(c);
+                            ed = ed.max(cos_deg(c));
                         }
                     }
                 }
@@ -642,8 +912,8 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
         segments: segs.len() as u32,
         keys: keys as u32,
         err_rot_deg: ed,
-        err_pos: ep,
-        err_scale: es,
+        err_pos: most[1],
+        err_scale: most[2],
         warnings,
     })
 }

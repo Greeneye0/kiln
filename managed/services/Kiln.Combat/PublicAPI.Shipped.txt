@@ -321,6 +321,8 @@ Kiln.EntityDamagedEvent.Flags.get -> Kiln.HitFlags
 Kiln.EntityDamagedEvent.HealthAfter.get -> int
 Kiln.EntityDamagedEvent.HealthBefore.get -> int
 Kiln.EntityDamagedEvent.HealthMax.get -> int
+Kiln.EntityDamagedEvent.HitShapeDamageFactor.get -> float
+Kiln.EntityDamagedEvent.HitShapeName.get -> string?
 Kiln.EntityDamagedEvent.ImpactId.get -> uint
 Kiln.EntityDamagedEvent.Involves(Kiln.EntityId entity) -> bool
 Kiln.EntityDamagedEvent.IsPlayer.get -> bool
@@ -402,6 +404,8 @@ Kiln.EntityKnockbackEvent.Attacker.get -> Kiln.EntityId
 Kiln.EntityKnockbackEvent.Direction.get -> System.Numerics.Vector3
 Kiln.EntityKnockbackEvent.Direction.set -> void
 Kiln.EntityKnockbackEvent.Flags.get -> Kiln.HitFlags
+Kiln.EntityKnockbackEvent.HitShapeDamageFactor.get -> float
+Kiln.EntityKnockbackEvent.HitShapeName.get -> string?
 Kiln.EntityKnockbackEvent.ImpactId.get -> uint
 Kiln.EntityKnockbackEvent.Involves(Kiln.EntityId entity) -> bool
 Kiln.EntityKnockbackEvent.IsPlayer.get -> bool
@@ -647,6 +651,8 @@ Kiln.PendingHitEvent.DamageTypes.get -> ushort
 Kiln.PendingHitEvent.Flags.get -> Kiln.HitFlags
 Kiln.PendingHitEvent.HealthBefore.get -> int
 Kiln.PendingHitEvent.HealthMax.get -> int
+Kiln.PendingHitEvent.HitShapeDamageFactor.get -> float
+Kiln.PendingHitEvent.HitShapeName.get -> string?
 Kiln.PendingHitEvent.ImpactId.get -> uint
 Kiln.PendingHitEvent.Involves(Kiln.EntityId entity) -> bool
 Kiln.PendingHitEvent.IsPlayer.get -> bool

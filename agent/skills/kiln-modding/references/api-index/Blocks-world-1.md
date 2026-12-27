@@ -196,6 +196,8 @@ enum: Unknown, Outside, Inside
 ## ClientPlaces `1.0.0` — Places a game client knows: the player's graves, the flame altars and whether a chest has been looted, hosting or joined, without Kiln or the mod on the server.
 - `const Capability = "places.client" -> string` — The capability row: a game client's graves and altars can be read on this game build.
 - `static IsChestLooted(EntityId chest) -> bool?` — Whether a chest of the world has been looted, as this client knows it: true when the game says it is empty, false...
+- `static OpenAltarRename(EntityId altar) -> bool` — Ask the game to open its own rename window for this Flame Altar.
+- `static RenamingAltar { get; } -> EntityId` — The altar whose rename window this service has requested or is showing, or None.
 - `static TryGetAltars(out IReadOnlyList<ClientAltar> altars) -> bool` — Every flame altar the client's altar list has, with the preferred spawn altar marked.
 - `static TryGetGraves(out IReadOnlyList<WorldPosition> graves) -> bool` — Where the player's graves are, as the game's map has them (where the body lies, to be picked up).
 - `static TryGetTrackedQuest(out uint questId) -> bool` — The quest the player has set as tracked in the journal (the one the game's map follows), as the game numbers it; 0...

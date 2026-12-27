@@ -295,7 +295,7 @@ any path (`"Faction.faction": "Vukah"`, `"LifeTime.lifeTime": ">2"`, a list = an
   each live world's `TemplateInfo` (server immediately, and a hosted client world on its next Pre tick). Templates whose
   flags were not changed keep the game's exact bytes untouched. For per-template distances beyond 200 m, see
   [`creatures.visibilityRange`](../modding/registries/creatures.md) and
-  [world.md](world.md#per-template-visibility-range-since-10).
+  [world.md](world.md#per-template-visibility-range-since-020-dev3337).
 
 ## When a change takes effect, and for whom
 | Data | Read by the game | Takes effect | Vanilla client | Kiln client |

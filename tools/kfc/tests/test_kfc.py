@@ -8,6 +8,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -15,8 +16,8 @@ sys.path.insert(0, str(HERE.parent))
 
 from kfc import mesh, refl  # noqa: E402
 from kfc.archive import ContentHash, Kfc, ResourceKey  # noqa: E402
-from kfc.blob import Decoder  # noqa: E402
-from kfc.blobwrite import Encoder  # noqa: E402
+from kfc.blob import DecodeError, Decoder  # noqa: E402
+from kfc.blobwrite import EncodeError, Encoder  # noqa: E402
 from kfc.util import fnv1a32, guid_bytes, guid_text  # noqa: E402
 
 try:
@@ -180,6 +181,42 @@ class ArchiveTests(unittest.TestCase):
     def test_resources_across_chunks(self):
         for g, th, part, data in self.res:
             self.assertEqual(self.k.read(ResourceKey(g, th, part)), data)
+        self.assertNotIn("contents", vars(self.k))
+        self.assertEqual(self.k.read_content(self.hashes[0]), self.contents[0])
+        self.assertIs(self.k.contents, self.k.contents)
+
+    def test_cut_tables_fail_on_opening(self):
+        for table in (0x48, 0x50, 0x60, 0x68):
+            with self.subTest(table=table):
+                data = bytearray(self.k.b)
+                struct.pack_into("<I", data, table, len(data) - table - 1)
+                self.k.path.write_bytes(data)
+                with self.assertRaises(struct.error):
+                    Kfc(self.k.path)
+
+    def test_resource_table(self):
+        want = [ResourceKey(g, th, part) for g, th, part, _ in self.res]
+        self.assertEqual(self.k.keys, want)
+        self.assertEqual({type(k) for k in self.k.keys}, {ResourceKey})
+        self.assertEqual({type(k[0]) for k in self.k.keys}, {bytes})
+        self.assertEqual([size for _, size in self.k.values], [len(data) for *_, data in self.res])
+        self.assertEqual(self.k.index, {k: i for i, k in enumerate(want)})
+
+    def test_resource_table_at_the_very_end_of_the_file(self):
+        """An entry is 24 bytes and 8 that say nothing: a file may end without the last 8, and no byte earlier."""
+        rel, count = struct.unpack_from("<II", self.k.b, 0x60)
+        table = self.k.b[0x60 + rel:0x60 + rel + 32 * count]
+        moved = bytearray(self.k.b)
+        struct.pack_into("<I", moved, 0x60, len(moved) - 0x60)
+        for cut in (0, 1, 8, 9, 32):
+            with self.subTest(cut=cut):
+                self.k.path.write_bytes(moved + table[:len(table) - cut])
+                if cut > 8:
+                    with self.assertRaises(struct.error):
+                        Kfc(self.k.path)
+                else:
+                    k = Kfc(self.k.path)
+                    self.assertEqual((k.keys, k.values, k.index), (self.k.keys, self.k.values, self.k.index))
 
     def test_bundles_and_guid_index(self):
         rm = self.k.resources_of_type(0x177394C7)
@@ -206,18 +243,18 @@ class ArchiveTests(unittest.TestCase):
         build_kfc(d, patched, self.contents)
         for name, data in dats.items():  # the .dat files only grow: the game's contents are still where they were
             self.assertEqual((d / name).read_bytes()[:len(data)], data)
-        installed, own = Kfc(d), Kfc.unpatched(d)
-        self.addCleanup(installed.close)
-        self.addCleanup(own.close)
-        key = ResourceKey(*self.res[1][:3])
-        self.assertEqual(installed.read(key), patched[1][3])
-        self.assertEqual(own.read(key), self.res[1][3], "the game's own resource, from the files kept aside")
-        self.assertEqual(own.path.name, "test.kfc.bak")
-        for g, th, part, data in self.res:
-            self.assertEqual(own.read(ResourceKey(g, th, part)), data)
-        for h, c in zip(self.hashes, self.contents):
-            self.assertEqual(own.read_content(h), c)  # contents come from the same .dat files
-        self.assertEqual(Kfc.unpatched(d / "test.kfc").read(key), self.res[1][3])
+        # Close the archive handles before replacing or removing their files on Windows.
+        with closing(Kfc(d)) as installed, closing(Kfc.unpatched(d)) as own:
+            key = ResourceKey(*self.res[1][:3])
+            self.assertEqual(installed.read(key), patched[1][3])
+            self.assertEqual(own.read(key), self.res[1][3], "the game's own resource, from the files kept aside")
+            self.assertEqual(own.path.name, "test.kfc.bak")
+            for g, th, part, data in self.res:
+                self.assertEqual(own.read(ResourceKey(g, th, part)), data)
+            for h, c in zip(self.hashes, self.contents):
+                self.assertEqual(own.read_content(h), c)  # contents come from the same .dat files
+        with closing(Kfc.unpatched(d / "test.kfc")) as own:
+            self.assertEqual(own.read(key), self.res[1][3])
         # a stale backup is no backup: kept before an update replaced the archive (another build tag)
         live = (d / "test.kfc").read_bytes()
         (d / "test.kfc").write_bytes(live.replace(b"1|^/test|2026-11-04", b"2|^/test|2026-12-19"))
@@ -320,6 +357,30 @@ TYPES = [
 
 
 class ReflectionTests(unittest.TestCase):
+    def test_array_values_are_elements_even_when_supplied_as_bytes(self):
+        kind = "keen::BlobArray<keen::uint16>"
+        enc = Encoder(self.t)
+        self.assertEqual(enc.encode(kind, b"\x01\x02"), struct.pack("<iIHH", 8, 2, 1, 2))
+        with self.assertRaises(struct.error):
+            enc.encode(kind, [65536])
+
+    def test_array_float_overflow_is_refused_like_a_scalar(self):
+        floats = dict(self.t.get("keen::BlobArray<keen::uint16>"), inner="keen::float")
+        with self.assertRaises(OverflowError):
+            Encoder(self.t).encode(floats, [1e100])
+
+    def test_unused_fields_can_be_absent_from_a_partial_layout(self):
+        partial = dict(self.t.get("keen::Derived"), fields=[dict(name="later", type="unknown", offset=4)])
+        self.assertEqual(Encoder(self.t).encode(partial, {"id": 7}), struct.pack("<I8x", 7))
+        empty = dict(self.t.get("keen::BlobArray<keen::Pair>"), inner="unknown")
+        self.assertEqual(Decoder(self.t).decode(empty, bytes(8)), [])
+        self.assertEqual(Encoder(self.t).encode(empty, []), bytes(8))
+
+    def test_last_enum_entry_for_a_name_is_written(self):
+        colour = self.t.get("keen::Colour")
+        alias = dict(colour, values=colour["values"] + [dict(name="Red", value=8)])
+        self.assertEqual(Encoder(self.t).encode(alias, "Red"), b"\x08")
+
     def test_reuse_resolved_fields_only_within_one_type_database(self):
         a = refl.TypeDb(self.dump)
         b = refl.TypeDb(self.dump)
@@ -389,6 +450,22 @@ class ReflectionTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<I", data, 48 + vrel)[0], 42)  # variant data relative to its offset field
         self.assertEqual(data[17], 0b100010)  # mask: bit indices 1 and 5
         self.assertEqual(struct.unpack_from("<i", data, 68)[0], 0)  # empty optional
+        # cached encoder/decoder handle repeated calls, enum_names=False, short static arrays, depth limit, and private copies
+        self.assertEqual(Decoder(self.t, enum_names=False).decode("keen::Thing", data)["colour"], 5)
+        self.assertEqual(Decoder(self.t, enum_names=False).decode("keen::Thing", data)["mask"], 0b100010)
+        short = dict(value, tri=[4, 5], pairs=[], shorts=[])
+        short_data = enc.encode("keen::Thing", short)
+        self.assertEqual(Decoder(self.t).decode("keen::Thing", short_data)["tri"], [4, 5, 0])
+        with self.assertRaises(DecodeError):
+            Decoder(self.t).decode("keen::Thing", data, depth=64)
+        with self.assertRaises(EncodeError):
+            enc.encode("keen::Thing", dict(value, colour="Nope"))
+        # private modified copy of a type dict must not pollute the cached compiled codec
+        derived = self.t.get("keen::Derived")
+        dbytes = enc.encode("keen::Derived", {"id": 9, "name": "ok"})
+        trimmed = dict(derived, fields=[])
+        self.assertEqual(Decoder(self.t).decode(trimmed, dbytes), {"id": 9})
+        self.assertEqual(Decoder(self.t).decode(derived, dbytes), {"id": 9, "name": "ok"})
 
 
 # ---------------------------------------------------------------- helpers and vertex codecs
@@ -443,6 +520,11 @@ class UtilTests(unittest.TestCase):
         g = "1d622bd9-8170-41b1-822e-d3984b386d95"
         self.assertEqual(guid_bytes(g).hex(), "d92b621d7081b141822ed3984b386d95")
         self.assertEqual(guid_text(guid_bytes(g)), g)
+        self.assertEqual(guid_bytes(g.upper()), guid_bytes(g))
+        self.assertEqual(guid_bytes("{" + g + "}"), guid_bytes(g))
+        self.assertEqual(guid_bytes(g.replace("-", "")), guid_bytes(g))
+        with self.assertRaises(ValueError):
+            guid_bytes(" 1d622bd9-8170-41b1-822e-d3984b386d95")
         self.assertEqual(fnv1a32(guid_bytes(g)), 0x43108313)  # the Bronze Sword's ItemId (EMF, kiln.content)
 
     def test_pos21_bit_layout(self):

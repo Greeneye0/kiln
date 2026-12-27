@@ -524,7 +524,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
             case "float": case "actionSpeed":  // attr-gear: an item's attack speed factor, 1 -> 1.25
             case "fishingCatchCount":  // 1.0: a catch template's count factor, 1 -> 1.25
                 return v is JsonValue f && f.TryGetValue<double>(out var x) ? JsonValue.Create(x == 0 ? 1.0 : Math.Round(x * 1.25, 4)) : null;
-            case "visibilityRange":  // 1.0: a creature's visibility range in metres (0 = game rule -> 250 m; non-zero -> +50 m)
+            case "visibilityRange":  // dev.33.37: a creature's visibility range in metres (0 = game rule -> 250 m; non-zero -> +50 m)
                 return v is JsonValue vr && vr.TryGetValue<double>(out var vd) ? JsonValue.Create(vd == 0 ? 250.0 : vd + 50.0) : null;
             case "tooltipRow":  // attr-gear: a row's value in whole ms (a Duration row), so the row's number reads back exactly
                 return v is JsonValue tr && tr.TryGetValue<double>(out var rs) ? JsonValue.Create(rs == 0 ? 1.0 : Math.Round(rs * 1.25, 3)) : null;
@@ -813,7 +813,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         catch (Exception) { return null; }
     }
 
-    /// <summary>1.0: creatures.visibilityRange's raw value, kiln.world.relevance's effective custom visibility range for the
+    /// <summary>dev.33.37: creatures.visibilityRange's raw value, kiln.world.relevance's effective custom visibility range for the
     /// template in metres (0: the game's own rule). Null when kiln.world.relevance is not available.</summary>
     private static JsonNode? VisibilityRangeRaw(Guid template)
     {
@@ -934,7 +934,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         // a scalar of a recipe's list element (outputs[].count), which Content.Get does not address, from the game's stacks
         JsonArray RawOf(Probed e, AssetKey? key) => conv == "toolWear" ? KilnRaw(ToolWearRaw(e.Id)) :
             conv == "actionSpeed" ? KilnRaw(ActionSpeedRaw(e.Id)) :                         // attr-gear: kiln.combat's factor in effect
-            conv == "visibilityRange" ? KilnRaw(VisibilityRangeRaw(e.Guid)) :               // 1.0: kiln.world.relevance's range in metres
+            conv == "visibilityRange" ? KilnRaw(VisibilityRangeRaw(e.Guid)) :               // dev.33.37: kiln.world.relevance's range in metres
             conv == "fishingCatchCount" ? KilnRaw(CatchCountRaw(e.Guid)) :                  // 1.0: kiln.fishing's factor
             conv == "tooltipRow" ? new JsonArray(TooltipRowRaw(e, RowLoca(row))) :         // attr-gear: the item's row by its loca id
             new(rawPaths.Select((p, i) => FlagsRaw(conv, conv == "impactConfig" ? ConfigOf(e, row, paths[0])?.Raw : Raw(e, p)) ?? (registry == "recipes" && element && Compared.Contains(conv) ? StackRaw(e, listPath, paths[i]) : null)

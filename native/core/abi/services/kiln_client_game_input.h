@@ -199,7 +199,7 @@ enum {
     KILN_GAME_ACTION_SPRINT = 7, /* since 0.2.0-dev.33.4 */
     KILN_GAME_ACTION_SPECIAL = 8, /* since 0.2.0-dev.33.18: the weapon's special (SpecialAbility) */
     KILN_GAME_ACTION_GLIDE = 9,   /* since 1.0: the glider (Glider) */
-    KILN_GAME_ACTION_SECONDARY_BUTTON = 10, /* since 1.0: Block's input with keyboard and mouse, the pad's aim trigger */
+    KILN_GAME_ACTION_SECONDARY_BUTTON = 10, /* since 0.2.0-dev.33.37: Block's input with keyboard and mouse, the pad's aim trigger */
     KILN_GAME_ACTION_COUNT = 11,
 };
 

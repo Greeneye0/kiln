@@ -61,7 +61,7 @@ internal static unsafe class GraphNumbersNative
         [FieldOffset(24)] public uint Flags;
     }
 
-    /// <summary>The rows of where in its clip a creature is (since 1.0; the table is 632 bytes with them). A table of its
+    /// <summary>The rows of where in its clip a creature is (since mod API 0.2.80 (0.2.0-dev.33.37); the table is 632 bytes with them). A table of its
     /// own: <see cref="Services.Get{T}"/> refuses one smaller than the type, and the rows above stay reachable without
     /// these.</summary>
     [StructLayout(LayoutKind.Explicit, Size = 632)]
@@ -92,6 +92,6 @@ internal static unsafe class GraphNumbersNative
     /// <summary>The table, or null: no kiln.creatures, or one older than 0.2.0-dev.33.28.</summary>
     public static Table* Get() => Services.Get<Table>(Service, Version);
 
-    /// <summary>The table with where in its clip a creature is, or null: no kiln.creatures, or one older than 1.0.</summary>
+    /// <summary>The table with where in its clip a creature is, or null: no kiln.creatures, or one older than 0.2.0-dev.33.37.</summary>
     public static TimeTable* GetTimes() => Services.Get<TimeTable>(Service, Version);
 }

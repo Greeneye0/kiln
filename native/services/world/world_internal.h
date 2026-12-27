@@ -419,7 +419,7 @@ KilnResult KILN_CALL cast_set_target(uint64_t cast, const KilnVec3* target);
 KilnResult KILN_CALL cast_cancel(uint64_t cast);
 KilnResult KILN_CALL cast_watch(KilnOwner owner, KilnTravelCastFn fn, void* user);
 
-// ---- relevance_range.cpp: kiln.world.relevance, per-template horizontal visibility range (since 1.0) ----
+// ---- relevance_range.cpp: kiln.world.relevance, per-template horizontal visibility range (since 0.2.0-dev.33.37) ----
 void relevance_range_resolve();
 void relevance_range_ready();
 void relevance_range_pre();

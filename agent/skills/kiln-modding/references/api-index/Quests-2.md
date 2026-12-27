@@ -1,13 +1,5 @@
 # Quests (Kiln.Quests): part 2 of 3
 
-## KnowledgeOperation — One knowledge operation (the game's KnowledgeUnlockOperation) and the player it is for.
-- `KnowledgeOperation()`
-- `KnowledgeOperation(uint Id, KnowledgeType Type, uint Value, EntityId Player)`
-- `Id { get; init; } -> uint` — The knowledge id.
-- `Player { get; init; } -> EntityId` — The player entity the operation is for.
-- `Type { get; init; } -> KnowledgeType` — The knowledge object's type.
-- `Value { get; init; } -> uint` — The operation's value, as the game stores it; what it means follows `Type`.
-
 ## KnowledgeQuery — A requirement exactly as the game stores it (KnowledgeQueryData): a knowledge object compared to a value, or a named query (`KnowledgeQueryType.Extern`).
 - `KnowledgeQuery()`
 - `KnowledgeQuery(uint Id, KnowledgeQueryType Type, KnowledgeCompare Compare, uint CompareValue, bool PlayerOnly = false)`
@@ -584,3 +576,9 @@ enum: Knowledge, Level, Quest, Step, Item, All, Any, Not, Predicate
 - `static Parse(string who) -> QuestHolder` — "world", "synthetic:\<name>", or the name or entity number of a player in game.
 - `static Synthetic(string name) -> QuestHolder` — A holder without an entity for tests and tools: its state is saved like a player's, it has no position or inventory...
 - `static World { get; } -> QuestHolder` — The holder of the world's own state: what world-scope quests use.
+
+## QuestJournalMode — Where a quest is shown (JSON `journal`).
+enum: Chat, Native
+
+## QuestKind — Whose engine a quest belongs to.
+enum: Vanilla, Kiln

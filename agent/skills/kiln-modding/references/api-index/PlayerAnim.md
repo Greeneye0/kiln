@@ -2,9 +2,9 @@
 
 ## ActorAnimations `0.2.58` — Animation-only requests on the authoritative server world.
 - `static DefineSequence(BootContext boot, string name, Guid state, TimeSpan duration) -> bool` — Declares a one-shot animation of an actor during the mod's `Mod.OnBoot`.
-- `static DefineSequencePart(BootContext boot, string name, Guid state, TimeSpan duration, AnimationClipPart part) -> bool` `1.0.0` — Like `ActorAnimations.DefineTimedSequence`, playing only part of the state's clip.
+- `static DefineSequencePart(BootContext boot, string name, Guid state, TimeSpan duration, AnimationClipPart part) -> bool` `0.2.80` — Like `ActorAnimations.DefineTimedSequence`, playing only part of the state's clip.
 - `static DefineTimedSequence(BootContext boot, string name, Guid state, TimeSpan duration) -> bool` `0.2.74` — Declares a one-shot animation as `ActorAnimations.DefineSequence` does, on the server's clock: every screen shows...
-- `static FindSequence(string mod, string name) -> ActorSequenceInfo?` `1.0.0` — Mod `mod`'s actor sequence `name` as `ActorAnimations.DefineSequence` or `ActorAnimations.DefineTimedSequence`...
+- `static FindSequence(string mod, string name) -> ActorSequenceInfo?` `0.2.80` — Mod `mod`'s actor sequence `name` as `ActorAnimations.DefineSequence` or `ActorAnimations.DefineTimedSequence`...
 - `static GraphInputId(string name) -> uint` `0.2.74` — The id of a number in an animation graph, for `ActorAnimations.HoldGraphInput` and `ActorAnimations.GraphInputOf`...
 - `static GraphInputOf(EntityId actor, uint input) -> float?` `0.2.74` — What the creature's graph was given as `input` in the last server step, whoever wrote it: the game or a mod's hold.
 - `static GraphStateOf(EntityId actor) -> uint?` `0.2.74` — The id of the state the creature's graph was asked for in the last server step: the game's choice, or what a hold...
@@ -17,16 +17,16 @@
 - `static Release(AnimationLease lease) -> bool` — Releases an owned request.
 - `static Restart(EntityId actor) -> bool` `0.2.74` — Shows a creature's look from its first picture again: the state its animation graph is in now, whoever chose it (the...
 - `static ScreenGraphOf(EntityId actor, uint input = 0) -> ActorScreenGraph?` `0.2.74` — What this screen's copy of a creature's animation graph is doing: the state it is asked for, for how long, and, for...
-- `static ScreenTimeOf(EntityId actor) -> ActorAnimationTime` `1.0.0` — Where in its clip a creature is, from 0 to 1, as this screen's graph played it in the last step of the player's own...
+- `static ScreenTimeOf(EntityId actor) -> ActorAnimationTime` `0.2.80` — Where in its clip a creature is, from 0 to 1, as this screen's graph played it in the last step of the player's own...
 - `static SetGraphInput(AnimationLease lease, float value) -> bool` `0.2.74` — A new value for a held number, from the next server step on.
 - `static SetLocomotion(AnimationLease lease, Guid? idle, Guid? moving) -> bool` — Updates an owned locomotion request in place.
 - `static SetLocomotionStates(AnimationLease lease, uint? idle, uint? moving) -> bool` — Updates an owned locomotion request using state IDs from a body's animation registry.
 - `static SetStart(AnimationLease lease, AnimationStart start) -> bool` `0.2.74` — Moves a requested animation to another start while it plays: on, back, or once more from its first picture...
 - `static ShowGraphInput(EntityId actor, uint input, float value) -> bool` `0.2.74` — Gives a number to a creature's animation graph on this screen only: nothing is sent, and the other players see what...
 - `static StartOf(AnimationLease lease) -> AnimationStart?` `0.2.74` — When a requested animation begins or began.
-- `static TimeOf(EntityId actor) -> ActorAnimationTime` `1.0.0` — Where in its clip a creature is, from 0 to 1, as its graph played it in the last server step: the number the game's...
+- `static TimeOf(EntityId actor) -> ActorAnimationTime` `0.2.80` — Where in its clip a creature is, from 0 to 1, as its graph played it in the last server step: the number the game's...
 
-## ActorAnimationTime `1.0.0` — Where in its clip a creature is (`ActorAnimations.TimeOf`, `ActorAnimations.ScreenTimeOf`).
+## ActorAnimationTime `0.2.80` — Where in its clip a creature is (`ActorAnimations.TimeOf`, `ActorAnimations.ScreenTimeOf`).
 - `Equals(ActorAnimationTime other) -> bool`
 - `Fading { get; init; } -> bool` — The creature is on the way from one state to another.
 - `Known { get; } -> bool` — `ActorAnimationTime.Status` is `ActorAnimationTimeStatus.Known`.
@@ -40,7 +40,7 @@
 - `State { get; init; } -> uint` — The id of the state the creature's graph is asked for (`PlayerAnimStates.IdOf` of a state's GUID), as...
 - `Status { get; init; } -> ActorAnimationTimeStatus` — Whether there is a number, and if not why.
 
-## ActorAnimationTimeStatus `1.0.0` — What an `ActorAnimationTime` has to say: a number, or why there is none.
+## ActorAnimationTimeStatus `0.2.80` — What an `ActorAnimationTime` has to say: a number, or why there is none.
 enum: Unknown, Known, NoCreature, NoGraph, NotRunYet, NoClip, InsideStep, Unreadable, Unavailable
 
 ## ActorScreenGraph `0.2.74` — A creature's animation graph as this screen plays it (`ActorAnimations.ScreenGraphOf`).
@@ -53,7 +53,7 @@ enum: Unknown, Known, NoCreature, NoGraph, NotRunYet, NoClip, InsideStep, Unread
 - `Value { get; init; } -> float?` — What the graph is given here for the number asked about.
 - `Waiting { get; init; } -> bool` — This screen has the creature, but Kiln has watched its graph only since this call, or the graph has not run since...
 
-## ActorSequenceInfo `1.0.0` — An actor sequence a mod declared with `ActorAnimations.DefineSequence` or `ActorAnimations.DefineTimedSequence`, as `ActorAnimations.FindSequence` reads it back: the...
+## ActorSequenceInfo `0.2.80` — An actor sequence a mod declared with `ActorAnimations.DefineSequence` or `ActorAnimations.DefineTimedSequence`, as `ActorAnimations.FindSequence` reads it back: the...
 - `DisplayName { get; } -> string` — A readable name made from `ActorSequenceInfo.Name` (`DisplayNames.FromDebugName`), or the name as it stands; never...
 - `Duration { get; init; } -> TimeSpan` — How long it plays, as declared.
 - `Mod { get; init; } -> string` — The declaring mod's id (the `BootContext`'s mod).
@@ -64,7 +64,7 @@ enum: Unknown, Known, NoCreature, NoGraph, NotRunYet, NoClip, InsideStep, Unread
 - `State { get; init; } -> Guid` — The actor's animation state it plays, as declared.
 - `Timed { get; init; } -> bool` — Declared with `ActorAnimations.DefineTimedSequence`: it runs on the server's clock and can begin at a moment of it...
 
-## AnimationClipPart `1.0.0` — A part of an existing timed creature clip.
+## AnimationClipPart `0.2.80` — A part of an existing timed creature clip.
 - `AnimationClipPart()`
 - `AnimationClipPart(Guid Clip, float From = 0, float? To = null, float Speed = 1, bool Loop = false)`
 - `Clip { get; init; } -> Guid` — The joint animation GUID used by this state.
@@ -143,13 +143,13 @@ enum: Off, Waiting, Untouched, Merged
 - `Blend { get; init; } -> PlayerAnimBlend?` — The clips it mixes, instead of one `PlayerAnimPose.Clip`.
 - `BlendIn { get; init; } -> float` — Seconds it blends in over, 0 or more (known to work up to 5).
 - `Clip { get; init; } -> string?` — A clip of this mod's cook by name, or a GUID written out.
-- `From { get; init; } -> float` `1.0.0` — Start at this second of the original clip.
+- `From { get; init; } -> float` `0.2.80` — Start at this second of the original clip.
 - `Loop { get; init; } -> bool` — Repeats the clip, as every pose did before.
 - `Name { get; init; } -> string` — The pose's name, 1 to 64 characters without `/`, unique among the mod's player states.
-- `Speed { get; init; } -> float` `1.0.0` — Clip seconds per second, finite and greater than zero.
+- `Speed { get; init; } -> float` `0.2.80` — Clip seconds per second, finite and greater than zero.
 - `Sync { get; init; } -> bool` `0.2.77` — Takes over the place in the stride: the pose begins as far through its clip as the pose before it was through its own.
 - `Timed { get; init; } -> bool` — The server's clock says where in its clip the pose is, so every screen shows the same place.
-- `To { get; init; } -> float?` `1.0.0` — Hold this picture or loop back to `PlayerAnimPose.From`.
+- `To { get; init; } -> float?` `0.2.80` — Hold this picture or loop back to `PlayerAnimPose.From`.
 - `Villagers { get; init; } -> bool` `0.2.78` — The pose is for the villagers too (`PlayerAnimState.Villagers`): Kiln adds it to the villagers' graph beside...
 
 ## PlayerAnimState `0.2.1` — A state a mod adds to the player's animation graph: the C# form of one entry of `assets/player-states.json`.
@@ -164,21 +164,21 @@ enum: Off, Waiting, Untouched, Merged
 
 ## PlayerAnimStateInfo `0.2.1` — A state a mod defines, in its `assets/player-states.json` or from code.
 - `PlayerAnimStateInfo(string Mod, string Name, Guid Guid, uint Id, PlayerAnimStateKind Kind, PlayerAnimStateStatus Status, string Like, string Machine, string Reason)`
-- `From { get; init; } -> float` `1.0.0` — First second in the original clip.
+- `From { get; init; } -> float` `0.2.80` — First second in the original clip.
 - `Guid { get; init; } -> Guid` — `PlayerAnimStates.GuidOf`(Mod, Name): what a sequence event names.
 - `Id { get; init; } -> uint` — `PlayerAnimStates.IdOf`(Guid): what the graph compares.
 - `Kind { get; init; } -> PlayerAnimStateKind` — How a sequence enters it (follows from the neighbour's machine).
 - `Like { get; init; } -> string` — The game state it is like, as written.
-- `Loop { get; init; } -> bool?` `1.0.0` — Whether the pose repeats.
+- `Loop { get; init; } -> bool?` `0.2.80` — Whether the pose repeats.
 - `Machine { get; init; } -> string` — The debug name of the machine it is in; empty when it was not placed.
 - `Mod { get; init; } -> string` — The defining mod's id.
 - `Name { get; init; } -> string` — The state's name.
 - `Reason { get; init; } -> string` — Why it is not live; empty when it is.
-- `Speed { get; init; } -> float` `1.0.0` — Clip seconds per second of playback.
+- `Speed { get; init; } -> float` `0.2.80` — Clip seconds per second of playback.
 - `Status { get; init; } -> PlayerAnimStateStatus` — Live, Refused or Unavailable.
 - `Sync { get; init; } -> bool` `0.2.77` — A pose that begins as far through its clip as the pose before it (`PlayerAnimPose.Sync`, or `"sync"` in the file).
-- `Timed { get; init; } -> bool` `1.0.0` — This pose uses the server clock.
-- `To { get; init; } -> float?` `1.0.0` — Last second of the selected part, after fitting it to the served clip.
+- `Timed { get; init; } -> bool` `0.2.80` — This pose uses the server clock.
+- `To { get; init; } -> float?` `0.2.80` — Last second of the selected part, after fitting it to the served clip.
 - `VillagerReason { get; init; } -> string` `0.2.78` — Why it is not in the villagers' graph; empty when it is, or when it was not asked for.
 - `Villagers { get; init; } -> bool` `0.2.78` — The mod asked for the state in the villagers' graph too (`PlayerAnimState.Villagers`, `PlayerAnimPose.Villagers`, or...
 - `VillagerStatus { get; init; } -> PlayerAnimStateStatus?` `0.2.78` — What became of it in the villagers' graph, beside `PlayerAnimStateInfo.Status` for the player's; null when the mod...

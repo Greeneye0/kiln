@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// 1.0: Queries.EntitiesInSphereWith, the entities near a point that have a component.
+// Mod API 0.2.80: Queries.EntitiesInSphereWith, the entities near a point that have a component.
 using Kiln;
 using Kiln.TestKit;
 using Xunit;

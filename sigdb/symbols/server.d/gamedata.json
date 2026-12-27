@@ -736,6 +736,25 @@
         "world/registry.templates",
         "world/storage.entities"
       ]
+    },
+    "gamedata.template_flags": {
+      "symbols": [
+        "gamedata/RegisterTemplateInfo",
+        "@gamedata/RegisterTemplateInfo.entry",
+        "@gamedata/RegisterTemplateInfo.flags"
+      ],
+      "constants": [
+        "world.storage",
+        "gamedata/tmpl.array",
+        "gamedata/tarr.count",
+        "gamedata/tarr.cap",
+        "gamedata/tinfo.size",
+        "gamedata/tinfo.always_relevant",
+        "gamedata/tinfo.far_culling",
+        "gamedata/tinfo.omit_transform",
+        "gamedata/tmplres.far_culling",
+        "gamedata/tmplres.omit_transform"
+      ]
     }
   }
 }

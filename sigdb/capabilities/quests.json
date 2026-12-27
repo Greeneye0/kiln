@@ -514,6 +514,46 @@
       "confidence": "checked",
       "note": "the roster's second page: NPC unlock functions hooked so Kiln's NPCs unlock"
     },
+    "quests.npc_directory_room": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.knowledge",
+      "class": 3,
+      "inputs": {},
+      "hooks": [
+        {
+          "symbol": "quests/NpcDirectoryListGrow",
+          "mode": "steer",
+          "at": "native/services/quests/directory_room.cpp#directory_room_wanted"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the allocator word of a journal list of NPCs that must leave its inline room of 64 entries and has none: set to Kiln's allocator (object address | 1) so the game's own grow, copy and release run",
+          "via": [
+            "quests/NpcDirectoryListGrow"
+          ],
+          "constants": [
+            "quests/npcdirlist.cap",
+            "quests/npcdirlist.alloc",
+            "quests/npcdirlist.room",
+            "quests/npcdirlist.room8",
+            "quests/npcdirlist.buf"
+          ],
+          "at": "native/services/quests/summon_room_core.h#before_grow"
+        }
+      ],
+      "evidence": [
+        "native/services/quests/directory_room.cpp#directory_room_wanted",
+        "native/services/quests/summon_room_core.h#before_grow",
+        "sigdb/symbols/client.d/quests-directory-room.json",
+        "native/services/quests/tests/directory_room_sigdb_test.py"
+      ],
+      "confidence": "guess",
+      "note": "the journal's NPC Directory and document browser: the game gives a list of NPCs 64 entries and no allocator; the grow function is hooked before it runs. Resolves offline on every client build from 26404966 (static; native/services/quests/tests/directory_room_sigdb_test.py); the list header, the allocator word's tag and the allocator's allocate/free slots are sigdb captures of the game's code. Not run in a real game yet"
+    },
     "quests.npc_summon_room": {
       "kind": "sigdb-feature",
       "sides": [

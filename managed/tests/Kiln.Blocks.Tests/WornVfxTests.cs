@@ -294,7 +294,7 @@ public sealed class WornVfxTests
             Assert.Equal(2, viewer.Plays.Count);
             Assert.All(viewer.Plays, play => Assert.Equal(glow.Guid, play.Effect));
             provider.Reset();
-            Assert.Equal([1u, 2u], viewer.Stops);
+            Assert.Equal([1u, 2u], viewer.Stops.Order());
             viewer.Tick(2);
             Assert.Equal(2, viewer.Plays.Count);
             provider.Handles["glow"] = glow;

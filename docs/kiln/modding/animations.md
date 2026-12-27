@@ -887,7 +887,7 @@ public static class Shivers
 
 ## Where in its clip a creature is
 
-Since 1.0. For what has to keep step with a clip (the push of a swimming stroke, a footfall, the moment a bite lands) ask
+Since mod API 0.2.80 (0.2.0-dev.33.37). For what has to keep step with a clip (the push of a swimming stroke, a footfall, the moment a bite lands) ask
 the creature instead of running a clock of your own, which drifts:
 
 - `ActorAnimations.TimeOf(creature)` (server, tick thread): how far into its clip the creature is, from 0 to 1, as its

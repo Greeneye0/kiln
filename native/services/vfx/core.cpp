@@ -29,7 +29,7 @@ namespace {
 
 // Effects held at once, pending or playing. What one costs here: about 1 KB, and while it plays one lookup in the game's table each
 // update. Footprints and blood add up to thousands; the number bounds a mod that plays without ever stopping. The game has its own
-// pool for effects and sounds, which can fill first: such a play ends as StartFailed. (1,024 before 1.0.)
+// pool for effects and sounds, which can fill first: such a play ends as StartFailed. (1,024 before 0.2.0-dev.33.37.)
 constexpr uint32_t kMaxLive = 16384;
 constexpr uint32_t kMaxStartsPerUpdate = 64;
 constexpr uint64_t kPendingTimeoutMs = 10000;
@@ -480,6 +480,27 @@ void start(Game& game, const Frame& f, Entry& e) {
              e.id, g, e.position.x, e.position.y, e.position.z, fx, e.instance, e.thread, static_cast<unsigned long long>(e.started_ms - e.queued_ms), with);
 }
 
+// The values that wait for the game go to the entry's instance (update thread, g_mu held).
+//
+// A new instance after an earlier one (the FxController made the entry another) starts from the entry's start block, so the values
+// the VFX took after the start are sent to it again (before, they were lost there). The queue then sends only what is not among
+// them. A first instance (the start had none yet: an attachment resolved late) is no re-send: the queue still holds every value
+// set since the start, as no instance took it.
+void send_values(Game& game, const Frame& f, Entry& e, uint32_t instance, bool fresh) {
+    if (fresh && e.had_instance && !e.later.empty()) {
+        for (const auto& p : e.later) game.set_param(f, instance, p.hash, p.type, p.data, p.size);
+        std::erase_if(e.params, [&](const ParamOp& q) {
+            return std::any_of(e.later.begin(), e.later.end(),
+                               [&](const ParamOp& p) { return same_op(p, q.hash, q.type, q.size) && std::memcmp(p.data, q.data, q.size) == 0; });
+        });
+        ++g_resent;
+    }
+    if (!e.params.empty()) {
+        for (const auto& p : e.params) game.set_param(f, instance, p.hash, p.type, p.data, p.size);
+        e.params.clear();
+    }
+}
+
 // PLAYING (update thread, g_mu held).
 //
 // An entry without an instance needs the immediate stop: the FxController keeps retrying a start that hasn't produced an instance (a
@@ -488,6 +509,8 @@ void update(Game& game, const Frame& f, Entry& e) {
     uint32_t instance = 0;
     const bool held = game.lookup(f, e.fx, &instance);
     if (e.stop_req) {
+        // A soft stop lets the sprites live out their time: what the mod set in the same step (a size of 0, a colour) still reaches them.
+        if (held && instance && !e.stop_immediate) send_values(game, f, e, instance, instance != e.instance);
         if (held) game.stop(f, e.fx, e.stop_immediate || instance == 0);
         finish(e, KILN_VFX_STOPPED, KILN_VFX_END_STOPPED);
         return;
@@ -508,22 +531,7 @@ void update(Game& game, const Frame& f, Entry& e) {
         finish(e, KILN_VFX_STOPPED, KILN_VFX_END_NO_INSTANCE);
         return;
     }
-    // A new instance after an earlier one (the FxController made the entry another) starts from the entry's start block, so the values
-    // the VFX took after the start are sent to it again (since 1.0; before, they were lost there). The queue then sends only what is
-    // not among them. A first instance (the start had none yet: an attachment resolved late) is no re-send: the queue still holds
-    // every value set since the start, as no instance took it.
-    if (instance && fresh && e.had_instance && !e.later.empty()) {
-        for (const auto& p : e.later) game.set_param(f, instance, p.hash, p.type, p.data, p.size);
-        std::erase_if(e.params, [&](const ParamOp& q) {
-            return std::any_of(e.later.begin(), e.later.end(),
-                               [&](const ParamOp& p) { return same_op(p, q.hash, q.type, q.size) && std::memcmp(p.data, q.data, q.size) == 0; });
-        });
-        ++g_resent;
-    }
-    if (instance && !e.params.empty()) {
-        for (const auto& p : e.params) game.set_param(f, instance, p.hash, p.type, p.data, p.size);
-        e.params.clear();
-    }
+    if (instance) send_values(game, f, e, instance, fresh);
     // A parked instance restarts its modules when the player comes near again: `age` tells them how far the effect has got, so it is
     // kept current, and a new instance gets it at once.
     if (instance && e.decal && e.has_age && (fresh || f.now >= e.next_age_ns)) {

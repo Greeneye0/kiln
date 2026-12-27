@@ -1553,7 +1553,7 @@ alone: building fly (`player_control_building_fly_mode` writes the spark's posit
 (`kiln.types`); `world/ObserverList` is the pattern `world.keep_area.relevance` uses. Host test
 `native/services/world/tests/rider_focus_test.cpp`; not yet run in a game.
 
-## Per-template visibility range (since 1.0)
+## Per-template visibility range (since 0.2.0-dev.33.37)
 
 Two layers make creature replication range controllable without touching client code or wire format:
 

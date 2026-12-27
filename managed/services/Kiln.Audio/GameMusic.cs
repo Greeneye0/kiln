@@ -137,7 +137,7 @@ public sealed class SoundPreload : IDisposable
 public static partial class Audio
 {
     /// <summary>Hold the local game's music at a fraction of normal until disposal, timeout, a mod fault, unload or
-    /// world end. Opt into keeping it through the menu. The quietest request wins. Client only, since 1.0.</summary>
+    /// world end. Opt into keeping it through the menu. The quietest request wins. Client only. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable HoldGameMusic(float volume = 0, TimeSpan fadeOut = default, TimeSpan fadeIn = default,
         TimeSpan? timeout = null, bool throughMenu = false, string? reason = null) =>
@@ -160,7 +160,7 @@ public static partial class Audio
 
     /// <summary>Start all layers together on this client, or none. A layer whose sound is still loading holds the others
     /// back. When one cannot start, <see cref="SoundGroup.Failure"/> names it and why. Stopping one layer before the start
-    /// cancels the group. Leaving the world stops every group. Since 1.0.</summary>
+    /// cancels the group. Leaving the world stops every group. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     /// <param name="layers">The sounds, in the order of <see cref="SoundGroup.Layers"/>.</param>
     /// <param name="wait">How long the sounds may take to load. Two seconds by default. Zero fails on the first look when
     /// one isn't loaded yet.</param>
@@ -205,7 +205,7 @@ public static partial class Audio
         return new SoundGroup(Array.ConvertAll(ids, id => new SoundHandle(id)));
     }
 
-    /// <summary>Ask the local mixer to keep a cue's takes loaded without playing them. Since 1.0.</summary>
+    /// <summary>Ask the local mixer to keep a cue's takes loaded without playing them. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static unsafe SoundPreload Preload(SoundId cue)
     {
@@ -234,7 +234,7 @@ internal static unsafe class MusicControl
         }
     }
     internal static KilnUnavailableException Unavailable() =>
-        new("audio.mixer", "Game music, sound groups and preloading need a Kiln 1.0 game client with mixer support.");
+        new("audio.mixer", "Game music, sound groups and preloading need a game with Kiln 0.2.0-dev.33.37 or later and mixer support.");
     internal static AudioNative.Table* Require() => Table != null ? Table : throw Unavailable();
 
     private static readonly object Gate = new();

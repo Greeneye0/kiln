@@ -158,7 +158,7 @@ DamageLayout DL;
 MaterialLayout ML;  // the hit's two materials (reflected_hit.h; 0.2.0-dev.33.28)
 std::atomic<bool> g_falls_ok{false}, g_regen_ok{false}, g_attr_ok{false};
 std::atomic<const KilnRiderFallApi*> g_rider_fall{nullptr};  // dev.33: kiln.world's scoped rider fall protection
-std::atomic<const KilnHitShapesInternalApi*> g_hit_shapes{nullptr};  // 1.0: kiln.creatures joint-attached hit shapes
+std::atomic<const KilnHitShapesInternalApi*> g_hit_shapes{nullptr};  // since mod API 0.2.80: kiln.creatures joint-attached hit shapes
 // High 32 bits = world generation, low 32 bits = pending tl_fall_restore count for that generation.
 std::atomic<uint64_t> g_fall_restore_pending{0};
 uint32_t fall_restore_count() {

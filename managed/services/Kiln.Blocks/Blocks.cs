@@ -599,6 +599,7 @@ internal sealed class ModBlocks(string id, ulong owner)
         NpcRuntime.Forget(Id);
         HitShapesRuntime.Unload(Id);
         PetsRuntime.ModUnloaded(Id, owner, dataOwner: dataOwner);
+        NpcRuntime.ForgetPets(Id);
         ToolFamilyRuntime.Forget(Id, owner, dataOwner);
     }
 

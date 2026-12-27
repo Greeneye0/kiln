@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Where in its clip a creature is (sigdb creatures.animation_time, since 1.0) on explicit, read-only executable copies.
+"""Where in its clip a creature is (sigdb creatures.animation_time, since mod API 0.2.80 (0.2.0-dev.33.37)) on explicit, read-only executable copies.
 
     python3 -I native/services/creatures/tests/anim_time_sigdb_test.py --exe <enshrouded_server.exe> --exe <enshrouded.exe> ...
 

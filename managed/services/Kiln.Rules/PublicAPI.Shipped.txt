@@ -12,6 +12,63 @@ Kiln.ActiveAltarPlacementRules.IgnoreTooFarAway = 16 -> Kiln.ActiveAltarPlacemen
 Kiln.ActiveAltarPlacementRules.IgnoreWaterSourceLimit = 512 -> Kiln.ActiveAltarPlacementRules
 Kiln.ActiveAltarPlacementRules.None = 0 -> Kiln.ActiveAltarPlacementRules
 Kiln.ActiveAltarPlacementRules.RequireFullCoverage = 1 -> Kiln.ActiveAltarPlacementRules
+Kiln.AirColumn
+Kiln.AirColumn.<Clone>$() -> Kiln.AirColumn!
+Kiln.AirColumn.AirColumn(Kiln.WorldPosition Foot, double Ceiling, double Radius, double Speed, double Duration) -> void
+Kiln.AirColumn.Ceiling.get -> double
+Kiln.AirColumn.Ceiling.init -> void
+Kiln.AirColumn.Deconstruct(out Kiln.WorldPosition Foot, out double Ceiling, out double Radius, out double Speed, out double Duration) -> void
+Kiln.AirColumn.Delay.get -> double
+Kiln.AirColumn.Delay.init -> void
+Kiln.AirColumn.Duration.get -> double
+Kiln.AirColumn.Duration.init -> void
+Kiln.AirColumn.Equals(Kiln.AirColumn? other) -> bool
+Kiln.AirColumn.Foot.get -> Kiln.WorldPosition
+Kiln.AirColumn.Foot.init -> void
+Kiln.AirColumn.HalfDepth.get -> double?
+Kiln.AirColumn.HalfDepth.init -> void
+Kiln.AirColumn.Radius.get -> double
+Kiln.AirColumn.Radius.init -> void
+Kiln.AirColumn.RampIn.get -> double
+Kiln.AirColumn.RampIn.init -> void
+Kiln.AirColumn.RampOut.get -> double
+Kiln.AirColumn.RampOut.init -> void
+Kiln.AirColumn.SoftBottom.get -> double
+Kiln.AirColumn.SoftBottom.init -> void
+Kiln.AirColumn.SoftEdge.get -> double
+Kiln.AirColumn.SoftEdge.init -> void
+Kiln.AirColumn.SoftTop.get -> double
+Kiln.AirColumn.SoftTop.init -> void
+Kiln.AirColumn.Speed.get -> double
+Kiln.AirColumn.Speed.init -> void
+Kiln.AirCurrent
+Kiln.AirCurrent.Active.get -> bool
+Kiln.AirCurrent.Dispose() -> void
+Kiln.AirCurrent.Info.get -> Kiln.AirCurrentInfo!
+Kiln.AirCurrent.Update(Kiln.AirColumn! column) -> bool
+Kiln.AirCurrentInfo
+Kiln.AirCurrentInfo.Column.get -> Kiln.AirColumn!
+Kiln.AirCurrentInfo.EndClock.get -> long
+Kiln.AirCurrentInfo.Id.get -> ulong
+Kiln.AirCurrentInfo.Owner.get -> string!
+Kiln.AirCurrentInfo.Players.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>?
+Kiln.AirCurrentInfo.StartClock.get -> long
+Kiln.AirCurrentInfo.Withdrawn.get -> bool
+Kiln.AirCurrents
+Kiln.AirReading
+Kiln.AirReading.Clock.get -> long
+Kiln.AirReading.CurrentId.get -> ulong
+Kiln.AirReading.Disagreements.get -> long
+Kiln.AirReading.Lift.get -> double
+Kiln.AirReading.LiftRate.get -> double
+Kiln.AirReading.PredictedLift.get -> double?
+Kiln.AirReading.Speed.get -> double
+Kiln.AirReading.Support.get -> Kiln.AirSupport
+Kiln.AirReading.Ticks.get -> int
+Kiln.AirSupport
+Kiln.AirSupport.Pending = 0 -> Kiln.AirSupport
+Kiln.AirSupport.Ready = 2 -> Kiln.AirSupport
+Kiln.AirSupport.Unavailable = 1 -> Kiln.AirSupport
 Kiln.AltarClass
 Kiln.AltarClass.<Clone>$() -> Kiln.AltarClass!
 Kiln.AltarClass.AltarClass() -> void
@@ -741,6 +798,7 @@ Kiln.ZoneRules.NoTerraforming = 2 -> Kiln.ZoneRules
 Kiln.ZoneRules.None = 0 -> Kiln.ZoneRules
 Kiln.ZoneRules.VisitorsOnly = 16 -> Kiln.ZoneRules
 [KILNX001]static Kiln.Rules.Simulate(Kiln.EntityId character, bool on = true) -> void
+const Kiln.AirCurrents.Capability = "rules.air_currents" -> string!
 const Kiln.AltarClasses.Capability = "rules.altar_classes" -> string!
 const Kiln.AltarClasses.HiddenCapability = "rules.altar_classes.hidden" -> string!
 const Kiln.AltarClasses.UncountedCapability = "rules.altar_classes.uncounted" -> string!
@@ -759,6 +817,9 @@ const Kiln.RuleZones.Capability = "rules.zones" -> string!
 const Kiln.Rules.ChannelName = "kiln:rules" -> string!
 const Kiln.Rules.MineAnyMaterialCapability = "rules.mine_any" -> string!
 const Kiln.Rules.ToolRadiusCapability = "rules.tool_radius" -> string!
+override Kiln.AirColumn.Equals(object? obj) -> bool
+override Kiln.AirColumn.GetHashCode() -> int
+override Kiln.AirColumn.ToString() -> string!
 override Kiln.AltarClass.Equals(object? obj) -> bool
 override Kiln.AltarClass.GetHashCode() -> int
 override Kiln.AltarClass.ToString() -> string!
@@ -826,6 +887,15 @@ override Kiln.RulesStatus.ToString() -> string!
 override Kiln.WaterRule.Equals(object? obj) -> bool
 override Kiln.WaterRule.GetHashCode() -> int
 override Kiln.WaterRule.ToString() -> string!
+static Kiln.AirColumn.operator !=(Kiln.AirColumn? left, Kiln.AirColumn? right) -> bool
+static Kiln.AirColumn.operator ==(Kiln.AirColumn? left, Kiln.AirColumn? right) -> bool
+static Kiln.AirCurrents.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.AirCurrentInfo!>!
+static Kiln.AirCurrents.AnnouncedTo(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyList<Kiln.AirCurrentInfo!>!
+static Kiln.AirCurrents.Clock.get -> long
+static Kiln.AirCurrents.Create(Kiln.AirColumn! column, System.Collections.Generic.IEnumerable<Kiln.EntityId>? players = null) -> Kiln.AirCurrent!
+static Kiln.AirCurrents.For(Kiln.EntityId player) -> Kiln.AirReading!
+static Kiln.AirCurrents.Notice.get -> double
+static Kiln.AirCurrents.Own.get -> System.Collections.Generic.IReadOnlyList<Kiln.AirCurrentInfo!>!
 static Kiln.AltarClass.operator !=(Kiln.AltarClass? left, Kiln.AltarClass? right) -> bool
 static Kiln.AltarClass.operator ==(Kiln.AltarClass? left, Kiln.AltarClass? right) -> bool
 static Kiln.AltarClassInfo.operator !=(Kiln.AltarClassInfo? left, Kiln.AltarClassInfo? right) -> bool

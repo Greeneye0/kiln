@@ -395,6 +395,7 @@ internal static partial class NpcSpeechEngine
     /// <summary>Kiln's service tick: what the game reported, then the callbacks that are due.</summary>
     internal static void Tick()
     {
+        if (IsHost && Book.Count != 0) SweepReusedEverySecond(Clock());
         if (SpeechNative.Loaded)
             foreach (var e in SpeechNative.DrainEvents())
             {

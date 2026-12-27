@@ -1,0 +1,10 @@
+{
+  "id": "secondary-btn-lab",
+  "name": "Secondary Button Lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "SecondaryBtnLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab-only probe for players.secondary-button: PlayerInputButtons.SecondaryButton across Block and controller RangedCombatArm."
+}

@@ -41,11 +41,23 @@ HOLE = re.compile(r"\{([^}:]+):(d8|d16|d32|s32|rel32)\}")
 WIDTH = {"d8": 1, "d16": 2, "d32": 4, "s32": 4, "rel32": 4}
 
 
+# regex bytes -> (offset, the longest run of fixed bytes, the pattern's length), filled by parse() and used by Resolver.scan
+ANCHORS = {}
+
+
 def parse(pattern):
     """-> (regex bytes, holes [(name, kind, offset)], length)"""
     out, holes, n = b"", [], 0
+    run, best = bytearray(), (0, b"")
     for tok in re.findall(r"\{[^}]+\}|\?\?|\?|[0-9A-Fa-f]{2}", pattern):
         m = HOLE.fullmatch(tok)
+        fixed = not m and not tok.startswith("?")
+        if fixed:
+            run.append(int(tok, 16))
+            if len(run) > len(best[1]):
+                best = (n + 1 - len(run), bytes(run))
+        else:
+            run = bytearray()
         if m:
             w = WIDTH[m.group(2)]
             holes.append((m.group(1), m.group(2), n))
@@ -57,6 +69,8 @@ def parse(pattern):
         else:
             out += re.escape(bytes([int(tok, 16)]))
             n += 1
+    if len(best[1]) >= 2:
+        ANCHORS[out] = (best[0], best[1], n)
     return re.compile(out, re.S), holes, n
 
 
@@ -77,14 +91,31 @@ class Resolver:
         self.captured = set()
 
     def scan(self, rx, lo, hi, limit=2):
+        """Where rx (from parse) matches wholly inside [lo, hi), overlapping matches too, like the core's scanner: the first
+        `limit` of them. Python's regex search tries a pattern with wildcards at almost every byte; here bytes.find jumps to
+        the pattern's longest run of fixed bytes (which every match holds at the same place) and rx only confirms. The same
+        matches (tools/sigport/tests/test_scan.py), in a small part of the time."""
         hits = []
-        i = lo
-        while len(hits) < limit:  # overlapping matches, like the core's scanner
-            m = rx.search(self.img.img, i, hi)
-            if not m:
+        data = self.img.img
+        anchor = ANCHORS.get(rx.pattern)
+        if anchor is None:  # no two fixed bytes in a row: the regex on its own
+            i = lo
+            while len(hits) < limit:
+                m = rx.search(data, i, hi)
+                if not m:
+                    break
+                hits.append(m.start())
+                i = m.start() + 1
+            return hits
+        offset, run, n = anchor
+        i, end = max(lo, 0) + offset, min(hi, len(data)) - n + offset + len(run)
+        while len(hits) < limit:
+            at = data.find(run, i, max(end, 0))
+            if at < 0:
                 break
-            hits.append(m.start())
-            i = m.start() + 1
+            if rx.match(data, at - offset, hi):
+                hits.append(at - offset)
+            i = at + 1
         return hits
 
     def capture(self, holes, at, source):

@@ -27,7 +27,7 @@ public enum PlayerInputFields : uint
     Sneak = 1 << 4,
 
     /// <summary>The second button's state is available (see <see cref="PlayerInputButtons.SecondaryButton"/>). Since Kiln
-    /// 1.0.</summary>
+    /// 0.2.80 (0.2.0-dev.33.37).</summary>
     SecondaryButton = 1 << 5,
 }
 
@@ -50,7 +50,7 @@ public enum PlayerInputButtons : uint
 
     /// <summary>The player's right mouse button (the input of the game's <c>Block</c> binding) with keyboard and mouse, or
     /// the controller's aim trigger (<c>RangedCombatArm</c>), whatever is in the hand: the server's read of
-    /// <c>GameAction.SecondaryButton</c>. Since Kiln 1.0.</summary>
+    /// <c>GameAction.SecondaryButton</c>. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     SecondaryButton = (uint)PlayerInputFields.SecondaryButton,
 }
 

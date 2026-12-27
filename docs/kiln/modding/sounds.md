@@ -304,9 +304,9 @@ with the same name is preserved. Source paths, including symbolic links, must st
     - with the requested kiln.assets change it skips the `"side": "client"` entries;
     - its cook skips overrides of client-only vanilla cues.
 
-## Give a fight three layers (since 1.0)
+## Give a fight three layers
 
-Cook three looping cues with the same sample rate, length and loop points. Use one take per cue, fixed pitch
+Since mod API 0.2.80 (0.2.0-dev.33.37). Cook three looping cues with the same sample rate, length and loop points. Use one take per cue, fixed pitch
 and no random start delay. In this client example `fight` completes when the fight ends.
 
 ```csharp
@@ -330,7 +330,7 @@ band.Stop(TimeSpan.FromSeconds(1)); // yours fades out while the game's music fa
 
 Preload earlier if you know a fight is coming. Hold one preload per cue for `State == SoundLoadState.Loaded`.
 The group can wait for the rest. If one voice is refused, the group cancels the other two.
-The [audio service](../services/audio.md#start-layers-together-since-10) explains wait times and how to read the failing layer.
+The [audio service](../services/audio.md#start-layers-together) explains wait times and how to read the failing layer.
 
 A loop that wraps inside the same voice keeps its own sample count. One extra sample per loop means 100 samples
 of drift after 100 loops (about 2.1 ms at 48 kHz). Pitch changes and picking a new take on a later start can

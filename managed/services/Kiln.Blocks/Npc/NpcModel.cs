@@ -396,7 +396,7 @@ public sealed record BodyBlock : INpcBlock, IPremade
     public IDictionary<Slot, string>? Slots { get; init; }
     /// <summary>Named runtime points on this authored body's animation slots.</summary>
     public IReadOnlyList<BodyPointBlock>? AttachmentPoints { get; init; }
-    /// <summary>Joint-attached combat hit shapes (boxes, capsules, spheres) on this authored body's skeleton, without consuming attachment slots. Since 1.0.</summary>
+    /// <summary>Joint-attached combat hit shapes (boxes, capsules, spheres) on this authored body's skeleton, without consuming attachment slots. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public IReadOnlyList<HitShapeBlock>? HitShapes { get; init; }
     /// <summary>How much room it needs to walk: radius and height in metres, for paths and steps.</summary>
     public BodySize? Size { get; init; }
@@ -740,7 +740,7 @@ public sealed record CreatureBlock : INpcBlock
     /// content is ready, so it wins over what the blocks set. Only for a body of your own. Since 0.2.0-dev.33.28.</summary>
     [JsonConverter(typeof(TemplateTweakConverter))]
     public FieldValues Tweak { get; init; } = new();
-    /// <summary>Server-only horizontal replication visibility range in metres (since 1.0): how far from each player
+    /// <summary>Server-only horizontal replication visibility range in metres (since mod API 0.2.80 (0.2.0-dev.33.37)): how far from each player
     /// the server keeps this creature's template replicated. Unset or 0 leaves the game's own rule (100 m normal,
     /// 200 m with <c>farCulling</c>, infinite with <c>alwaysRelevant</c>). Works with older and unmodified clients
     /// (adds no client requirement). Kiln imposes no upper limit of its own; values above 400 m warn once and run as

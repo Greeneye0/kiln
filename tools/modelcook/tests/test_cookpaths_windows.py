@@ -42,8 +42,11 @@ class PackagePaths(unittest.TestCase):
             with mock.patch.object(os, "listdir", wraps=os.listdir) as listing:
                 self.assertEqual(CP.cooked(recipe, leaf, "new"), leaf)
                 self.assertNotIn(mock.call(folder), listing.call_args_list)
+            CP.write(leaf, b"original")
+            with mock.patch.object(os, "listdir", wraps=os.listdir) as listing:
+                self.assertEqual(CP.cooked(recipe, leaf, "existing"), leaf)
+                self.assertNotIn(mock.call(folder), listing.call_args_list)
             if os.name != "nt":
-                CP.write(leaf, b"original")
                 leaf.unlink()
                 leaf.symlink_to(mod / "gone")
                 with self.assertRaises(CP.Refused):

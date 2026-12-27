@@ -4,6 +4,7 @@
 import math
 import struct
 import uuid
+from operator import mul
 
 from kfc import anim
 from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
@@ -120,9 +121,9 @@ def lve_value(positions, orientations):
 
 
 def qdeg(a, b):
-    na = math.sqrt(sum(x * x for x in a)) or 1.0  # constant tracks are not normalised by the game's sampler
-    nb = math.sqrt(sum(x * x for x in b)) or 1.0
-    d = min(1.0, abs(sum(x * y for x, y in zip(a, b))) / (na * nb))
+    na = math.sqrt(sum(map(mul, a, a))) or 1.0  # constant tracks are not normalised by the game's sampler
+    nb = math.sqrt(sum(map(mul, b, b))) or 1.0
+    d = min(1.0, abs(sum(map(mul, a, b))) / (na * nb))
     return 2 * math.degrees(math.acos(d))
 
 
@@ -130,12 +131,15 @@ def check_clip(clip, frames, default_pose):
     """Decoded clip against the source at every frame: the largest errors."""
     out = {"rotationDeg": 0.0, "position": 0.0, "scale": 0.0}
     n = clip.frame_count
+    last = [[None] * clip.joint_count for _ in range(3)]
     for f, fr in enumerate(frames):
         pose = anim.sample_frame(clip, min(float(f), n - 1 + 0.999), default_pose)
-        for j in range(clip.joint_count):
-            out["rotationDeg"] = max(out["rotationDeg"], qdeg(pose[0][j], fr[0][j]))
-            out["position"] = max(out["position"], max(abs(a - b) for a, b in zip(pose[1][j], fr[1][j])))
-            out["scale"] = max(out["scale"], max(abs(a - b) for a, b in zip(pose[2][j], fr[2][j])))
+        for k, name in enumerate(out):
+            for j in range(clip.joint_count):
+                pair = pose[k][j], fr[k][j]
+                if pair != last[k][j]:  # most joints stand as in the frame before
+                    last[k][j] = pair
+                    out[name] = max(out[name], max(abs(a - b) for a, b in zip(*pair)) if k else qdeg(*pair))
     return out
 
 

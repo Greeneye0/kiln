@@ -41,7 +41,7 @@ public sealed unsafe partial class RidePlayerFlightTests : FakeTableTest
         public FlightResult Refusal;        // the service reads nothing: gone (Unavailable), or it no longer lets the lease (NoAuthority)
         public bool ReadFails;              // read_flight answers an error
         public bool BodyWaits;              // the body isn't ready for gameplay: the flight waits, no order reaches the engine
-        public bool Suspended;              // and a service since 1.0 says so in the reading's phase
+        public bool Suspended;              // and a service since mod API 0.2.80 says so in the reading's phase
         public LandingRefusal Below = LandingRefusal.None;  // what the reading says about the ground below
         public bool TouchingDown;           // the engine owns the touchdown: a landing can't be broken off any more
         public int Starts, Drives, VelocityDrives, GroundDrives, TakeOffs, OldLands, Lands, Cancels, Reads, Looks;

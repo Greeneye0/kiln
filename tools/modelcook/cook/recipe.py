@@ -84,6 +84,7 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
+from kfc import modjson as J
 from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 
@@ -220,23 +221,37 @@ def load(path, given=None):
     # what the mod's blocks ask for; a step of the recipe that names the same file says more, and wins
     own_worn = [st for st in doc.get("steps", []) if st.get("op") == "worn"]
     named = {st.get("model") for st in own_worn}
+    from . import placed as PL
+    mod_dir = _mod_dir(p)
+    blocks = []
+
+    def read_blocks():
+        # Let the first reader see each file before opening the next, so the same error wins.
+        # Keep only the sections the other model steps read, and only for this load.
+        sections = ("boneSets", "boneClips", RG.SECTION, "looks", *PL.SECTIONS)
+        for f, block in J.block_documents(mod_dir):
+            yield f, block
+            rest = {k: block[k] for k in sections if k in block}
+            if rest:
+                blocks.append((f, rest))
+
     try:
-        looks = W.steps_from_blocks(_mod_dir(p), own_worn)
+        looks = W.steps_from_blocks(mod_dir, own_worn, blocks=read_blocks())
     except W.WornError as e:
         raise RecipeError(str(e)) from e
     sets = {st.get("name") for st in doc.get("steps", []) if st.get("op") == "boneSet" and tool_of(doc, st) == TOOL}
     clips = {st.get("name") for st in doc.get("steps", []) if st.get("op") == "boneClip" and tool_of(doc, st) == TOOL}
     # (modelcook's whatever the file's own tool is: without the name a recipe of animcook's or soundcook's would give them to that tool, which has no such step)
     doc["steps"] = doc.get("steps", []) + [dict(st, tool=TOOL) for st in looks if st["model"] not in named] \
-        + [dict(st, tool=TOOL) for st in BS.steps_from_blocks(_mod_dir(p)) if st["name"] not in sets] \
-        + [dict(st, tool=TOOL) for st in BC.steps_from_blocks(_mod_dir(p)) if st["name"] not in clips]
+        + [dict(st, tool=TOOL) for st in BS.steps_from_blocks(mod_dir, blocks=blocks) if st["name"] not in sets] \
+        + [dict(st, tool=TOOL) for st in BC.steps_from_blocks(mod_dir, blocks=blocks) if st["name"] not in clips]
     # the models of placed things the blocks show; a model step of the recipe for the same file says more, and wins
-    from . import placed as PL
     gltfs = {(p.parent / st["gltf"]).resolve() for st in doc["steps"] if st.get("op") == "model" and "gltf" in st}
-    doc["steps"] += [st for st in PL.steps_from_blocks(_mod_dir(p), p.parent) if (p.parent / st["gltf"]).resolve() not in gltfs]
+    doc["steps"] += [st for st in PL.steps_from_blocks(mod_dir, p.parent, blocks=blocks) if (p.parent / st["gltf"]).resolve() not in gltfs]
     # the regions of the body the blocks hide (cook/region.py); a region step of the recipe of the same name says more, and wins
     regions = {st.get("name") for st in doc["steps"] if st.get("op") == "region"}
-    doc["steps"] += [st for st in RG.steps_from_blocks(_mod_dir(p), _left_out()) if st["name"] not in regions]
+    doc["steps"] += [st for st in RG.steps_from_blocks(mod_dir, _left_out(), blocks=blocks) if st["name"] not in regions]
+    blocks.clear()
     return _creature_blocks(doc, p)
 
 
@@ -418,7 +433,7 @@ def needs_cook(path, given=None):
         return True
     for src, h in sources.items():
         f = p.parent / src
-        if not f.exists() or S.sha256(f.read_bytes()) != h:
+        if not f.exists() or CP.file_sha256(f) != h:
             return True
     return any(not CP.matches(p.parent / o["file"], o["sha256"]) for o in r.get("outputs", []))
 
@@ -762,13 +777,15 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
     hits = {}
     memo = RU.Shared()
     if cache is not None and models:
+        blob_memo = {}
         for idx, (args, kwargs, _) in enumerate(models):
             ck, ext = CA.key(k, t, *args, memo=memo, **kwargs)
             keys.append((ck, ext))
             if ck is not None:
-                got = cache.get(ck, args[0])
+                got = cache.get(ck, args[0], blob_memo=blob_memo)
                 if got is not None:
                     hits[idx] = got
+        del blob_memo
     if cache is not None:
         cache.note_run(len(hits), len(models))
     misses = [(idx, job) for idx, job in enumerate(models) if idx not in hits]
@@ -786,6 +803,8 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
         compiled.farm = farm
     n = 0
     attempted = False
+    written_blobs = set()
+    put_digest = CP.output_hasher()
     failed = []  # models of blocks a player's cook goes on without: all that fail are found in this pass
     try:
         for step in plan:
@@ -793,7 +812,7 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
                 args, kwargs, mesh = step["model"]
                 if say and len(models) > 1:
                     say(f"modelcook: model {n + 1} of {len(models)}")
-                hit = hits.get(n)
+                hit = hits.pop(n, None)
                 if hit is not None:
                     *made, read = hit
                     sources |= read
@@ -819,7 +838,8 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
                         sources |= read
                         if cache is not None and keys[n][0] is not None and made[2].get("ok"):
                             attempted = True
-                            cache.put(keys[n][0], made[0], made[1], made[2], keys[n][1])
+                            cache.put(keys[n][0], made[0], made[1], made[2], keys[n][1],
+                                      written=written_blobs, digest=put_digest)
                 n += 1
                 if made is not None:
                     yield step, made
@@ -1120,7 +1140,6 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     eager = [e for e in man.get("entries", []) if e.get("file") in deferred_files]
     if eager and update_manifest:
         man["entries"] = [e for e in man["entries"] if e.get("file") not in deferred_files]
-    have = {(e.get("kind"), e.get("file")): e for e in man.get("entries", [])}
     want = {(e["kind"], e["file"]): e for e in entries}
     # "side": "client" on a model's entry, the entry otherwise as cooked. A server's cook of 0.2.0-dev.26 wrote that mark into its copy of the
     # file; a mod's author may have written it too. It is taken out only with evidence that a cook wrote it: that cook's report in this folder
@@ -1130,8 +1149,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         legacy = bool(marked) and _legacy_server_report(json.loads(CP.fs_path(report_file).read_text()))
     except (OSError, ValueError):
         legacy = False
-    missing = [e for e in entries if (e["kind"], e["file"]) not in have]
-    mismatched = [e for e in entries if (e["kind"], e["file"]) in have and have[(e["kind"], e["file"])] != e and not _is_marked(have[(e["kind"], e["file"])], e)]
+    missing, mismatched = CP.compare(man.get("entries", []), entries, lambda x, e: x == e or _is_marked(x, e))
     unmarked = []
     heal = legacy and update_manifest
     if update_manifest and (missing or mismatched or heal or eager or deferred_files and not mp.exists()):
@@ -1190,7 +1208,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         "recipe": CP.named(p), "recipe_sha256": S.sha256(_recipe_bytes(p, given)), "ok": ok,
         "game": dict({"kfc": Path(k.path).name, "version": k.version, "exe_sha256": exe_sha256}, **({"side": "server"} if server else {})),
         "inputs": in_report,
-        "sources": {src: S.sha256((base_dir / src).read_bytes()) for src in sorted(sources) if not _made_here(base_dir / src, mod_dir, mod_files)},
+        "sources": {src: CP.file_sha256(base_dir / src) for src in sorted(sources) if not _made_here(base_dir / src, mod_dir, mod_files)},
         "outputs": [{"file": Path(os.path.relpath(f, base_dir.resolve())).as_posix(), "size": len(d), "sha256": output_digest(d)} for f, d in outputs.items()],
         "manifest": dict({"missing": missing, "mismatched": mismatched, "marked": [x["file"] for x in marked]}, **({"unmarked": unmarked} if unmarked else {}),
                          **({"legacyMarks": True} if legacy and marked else {})),

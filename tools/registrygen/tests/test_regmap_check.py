@@ -504,7 +504,7 @@ class Checks(unittest.TestCase):
             errs = self.run_check(bad, s, types).errors
             self.assertTrue(any(word in e for e in errs), (word, errs))
 
-        # 1.0: creatures.visibilityRange (conv visibilityRange) is Kiln-valued on creatures only (no paths, float, live)
+        # dev.33.37: creatures.visibilityRange (conv visibilityRange) is Kiln-valued on creatures only (no paths, float, live)
         cs = copy.deepcopy(SCHEMA)
         cs["registry"] = "creatures"
         cs["fields"]["other"]["registry"] = "creatures"

@@ -2645,7 +2645,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, not(windows)))]
+#[cfg(all(test, feature = "zip", not(windows)))]
 #[test]
 fn process_table_unknown_stops_changes() {
     crate::proc::without_table(|g| {

@@ -1123,7 +1123,33 @@ void many() {
     little.turn[2] = std::sin(0.03f * kPi / 360), little.turn[3] = std::cos(0.03f * kPi / 360);  // 3000 of these: 90 degrees
     const std::vector<KilnBoneTurnRow> turns(3000, little);
     assert(g_layer->turns(kMod, 1299, turns.data(), 3000, sizeof little) == KILN_OK);
-    steps(60);  // the steps of a slow test machine leave some waiting
+    // How many steps all of this takes is the machine's business: a step builds what it has time for (400 us, the longest
+    // waiting first and always at least one), so a busy machine under ASan needs hundreds of them. Stepped until
+    // everything below stands, with an end far past what one character a step takes.
+    const auto all_stand = [] {
+        for (auto& a : g_game->actors)
+            if (std::fabs(axis_length(g_game->matrices_of(a->pose) + 17 * 16, 1) - 1.5f) >= 1e-3f) return false;
+        for (uint32_t i = 0; i < 100; ++i) {
+            kop::OwnPoseRef refs[4];
+            uint32_t n = 0;
+            if (!kop::own_poses(1000 + i, refs, 4, &n) || n != 3) return false;
+            for (uint32_t k = 0; k < 3; ++k)
+                if (std::fabs(axis_length(g_game->matrices_of(refs[k].pose) + 103 * 16, 1) - 1.5f) >= 1e-3f) return false;
+        }
+        const Actor& a = *g_game->find(1299);
+        for (uint32_t j = 30; j < 90; ++j)
+            if (std::fabs(degrees(&a.finished[j * 12]) - 90) >= 0.1f) return false;
+        return std::fabs(degrees(&a.finished[5 * 12]) - 90) < 1;
+    };
+    int taken = 0;
+    for (; taken < 3000 && !all_stand(); ++taken) step();
+    // Keep the original 60 steps even on a fast machine. Once the poses have stood, a later loss at step 60
+    // must fail the assertions below, without giving it another chance to settle.
+    if (taken < 60) {
+        steps(60 - taken);
+        taken = 60;
+    }
+    std::printf("  many: stepped %d times\n", taken);
     for (auto& a : g_game->actors) assert(std::fabs(axis_length(g_game->matrices_of(a->pose) + 17 * 16, 1) - 1.5f) < 1e-3f);
     for (uint32_t i = 0; i < 100; ++i) {
         kop::OwnPoseRef refs[4];

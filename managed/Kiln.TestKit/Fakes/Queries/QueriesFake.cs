@@ -100,9 +100,9 @@ internal static unsafe class QueriesAbi
         public nint PlayableBounds, ShroudSample;
         public delegate* unmanaged[Cdecl]<ulong, EntityRequest*, uint*, uint, EntityResult*, int> PlacementOriginsBy;
         public nint PlacementVolumeBy, Coverage, WaterLakes, WaterLakeSet;
-        public delegate* unmanaged[Cdecl]<RayUsageResult*, RayUse*, uint, int> RayUsage;  // since 1.0, offset 216
+        public delegate* unmanaged[Cdecl]<RayUsageResult*, RayUse*, uint, int> RayUsage;  // since mod API 0.2.80, offset 216
         public delegate* unmanaged[Cdecl]<ulong, EntityRequest*, uint*, uint, EntityResult*, int> CollidersBy;  // since 1.0, offset 224
-        public delegate* unmanaged[Cdecl]<ulong, NativeStr, EntityRequest*, uint*, uint, EntityResult*, int> EntitiesWithBy;  // since 1.0, offset 232
+        public delegate* unmanaged[Cdecl]<ulong, NativeStr, EntityRequest*, uint*, uint, EntityResult*, int> EntitiesWithBy;  // since mod API 0.2.80, offset 232
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -241,6 +241,7 @@ internal sealed unsafe class QueriesFake : IKitFake
             "unavailable): there are no voxels offline, so no test here says what the game's ray would hit. The rules around the ray are the service's: bad numbers " +
             "throw, the budget (KilnHarness.Queries.MaxRaysPerStep, 64) refuses with BudgetExceeded and starts again each step, refusals keep their reasons. " +
             "EntitiesInSphere and EntitiesInBox read the harness's fake world: entity origins, closed shapes, nearest first. " +
+            "EntitiesInSphereWith (since mod API 0.2.80) does the same over the fake entities that have the component. " +
             "Body placement uses the ray script and a bounded scan of the fake entity origins (one scan per step). " +
             "RequestPath, FindPath, CancelPath and CanReach run on a fake queue with the service's rules (8 open per mod and 32 in all, counting results not yet delivered; " +
             "one terminal per request; an anchor that goes ends OwnerGone): a request answers after KilnHarness.Queries.PathSteps steps what the test scripts " +

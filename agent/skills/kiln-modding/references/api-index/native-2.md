@@ -101,18 +101,18 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.graph_input_show` @512 `0.2.74` — since 0.2.0-dev.33.28: this screen's own creature graphs (appended; a reader checks header.size >= 536)...
 - kiln_creatures.h `KilnCreaturesApi.graph_input_hide` @520 `0.2.74`
 - kiln_creatures.h `KilnCreaturesApi.graph_screen_get` @528 `0.2.74`
-- kiln_creatures.h `KilnCreaturesApi.hit_shapes_bind` @536 `1.0.0` — since 1.0: joint-attached creature hit shapes (appended; check header.size >= 576) ---- Drives child...
-- kiln_creatures.h `KilnCreaturesApi.hit_shapes_unbind` @544 `1.0.0`
-- kiln_creatures.h `KilnCreaturesApi.hit_shapes_set_enabled` @552 `1.0.0`
-- kiln_creatures.h `KilnCreaturesApi.hit_shapes_get` @560 `1.0.0`
-- kiln_creatures.h `KilnCreaturesApi.hit_shapes_status` @568 `1.0.0`
-- kiln_creatures.h `KilnCreaturesApi.make_noise` @576 `1.0.0` — make_noise: tick thread, server world.
-- kiln_creatures.h `KilnCreaturesApi.last_noise` @584 `1.0.0`
-- kiln_creatures.h `KilnCreaturesApi.circle_set` @592 `1.0.0` — circle_set: 'owner''s order on 'entity' (the newest order on a creature wins and the earlier one is gone).
-- kiln_creatures.h `KilnCreaturesApi.circle_stop` @600 `1.0.0`
-- kiln_creatures.h `KilnCreaturesApi.circle_get` @608 `1.0.0`
-- kiln_creatures.h `KilnCreaturesApi.graph_time_get` @616 `1.0.0` — graph_time_get: the server's creature.
-- kiln_creatures.h `KilnCreaturesApi.graph_screen_time_get` @624 `1.0.0`
+- kiln_creatures.h `KilnCreaturesApi.hit_shapes_bind` @536 `0.2.80` — since mod API 0.2.80 (0.2.0-dev.33.37): joint-attached creature hit shapes (appended; check header.size >=...
+- kiln_creatures.h `KilnCreaturesApi.hit_shapes_unbind` @544 `0.2.80`
+- kiln_creatures.h `KilnCreaturesApi.hit_shapes_set_enabled` @552 `0.2.80`
+- kiln_creatures.h `KilnCreaturesApi.hit_shapes_get` @560 `0.2.80`
+- kiln_creatures.h `KilnCreaturesApi.hit_shapes_status` @568 `0.2.80`
+- kiln_creatures.h `KilnCreaturesApi.make_noise` @576 `0.2.80` — make_noise: tick thread, server world.
+- kiln_creatures.h `KilnCreaturesApi.last_noise` @584 `0.2.80`
+- kiln_creatures.h `KilnCreaturesApi.circle_set` @592 `0.2.80` — circle_set: 'owner''s order on 'entity' (the newest order on a creature wins and the earlier one is gone).
+- kiln_creatures.h `KilnCreaturesApi.circle_stop` @600 `0.2.80`
+- kiln_creatures.h `KilnCreaturesApi.circle_get` @608 `0.2.80`
+- kiln_creatures.h `KilnCreaturesApi.graph_time_get` @616 `0.2.80` — since mod API 0.2.80 (0.2.0-dev.33.37): where in its clip a creature is (appended; check header.size >=...
+- kiln_creatures.h `KilnCreaturesApi.graph_screen_time_get` @624 `0.2.80`
 
 ## services/kiln_decisions.h — service `kiln.decisions`
 ### KilnDecisionsApiV1 — 192 bytes
@@ -383,9 +383,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_hit_shapes_internal.h — service `kiln.internal.hit_shapes`
 ### KilnHitShapesInternalApi — 32 bytes
-- kiln_hit_shapes_internal.h `KilnHitShapesInternalApi.lookup_part` @8 `1.0.0` — Any thread.
-- kiln_hit_shapes_internal.h `KilnHitShapesInternalApi.any_active` @16 `1.0.0` — Any thread.
-- kiln_hit_shapes_internal.h `KilnHitShapesInternalApi.can_run` @24 `1.0.0` — Any thread, after on_ready.
+- kiln_hit_shapes_internal.h `KilnHitShapesInternalApi.lookup_part` @8 `0.2.80` — Any thread.
+- kiln_hit_shapes_internal.h `KilnHitShapesInternalApi.any_active` @16 `0.2.80` — Any thread.
+- kiln_hit_shapes_internal.h `KilnHitShapesInternalApi.can_run` @24 `0.2.80` — Any thread, after on_ready.
 
 ## services/kiln_hooks.h — service `kiln.hooks`
 ### KilnHooksApi — 392 bytes

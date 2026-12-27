@@ -43,9 +43,21 @@ pub fn py_sum(xs: &[f64]) -> f64 {
     if lo != 0.0 && lo.is_finite() { hi + lo } else { hi }
 }
 
+/// `py_sum` of the four products, without its branch: a loop over frames can then run several at once.
+/// Knuth's two-sum gives the exact rounding error of an addition whichever number is the larger one,
+/// and that is what the two cases of `py_sum` give.
 #[inline(always)]
 pub fn dot4(a: &Quat, b: &Quat) -> f64 {
-    py_sum(&[a[0] * b[0], a[1] * b[1], a[2] * b[2], a[3] * b[3]])
+    let mut hi = 0.0 + a[0] * b[0];
+    let mut lo = 0.0f64;
+    for k in 1..4 {
+        let x = a[k] * b[k];
+        let t = hi + x;
+        let v = t - hi;
+        lo += (hi - (t - v)) + (x - v);
+        hi = t;
+    }
+    if lo.is_finite() { hi + lo } else { hi }
 }
 
 #[inline(always)]
@@ -88,6 +100,14 @@ pub fn qrot(q: &Quat, v: &V3) -> V3 {
     ]
 }
 
+/// Above this cosine two rotations are so near that [`slerp`] goes in a straight line.
+pub const NEAR: f64 = 0.9995;
+
+#[inline(always)]
+pub fn nlerp(a: &Quat, b: &Quat, u: f64) -> Quat {
+    qnorm(&std::array::from_fn(|i| a[i] + (b[i] - a[i]) * u))
+}
+
 #[inline(always)]
 pub fn slerp(a: &Quat, b: &Quat, u: f64) -> Quat {
     let (mut b, mut d) = (*b, dot4(a, b));
@@ -95,8 +115,8 @@ pub fn slerp(a: &Quat, b: &Quat, u: f64) -> Quat {
         b = [-b[0], -b[1], -b[2], -b[3]];
         d = -d;
     }
-    if d > 0.9995 {
-        return qnorm(&std::array::from_fn(|i| a[i] + (b[i] - a[i]) * u));
+    if d > NEAR {
+        return nlerp(a, &b, u);
     }
     let th = acos(if d < 1.0 { d } else { 1.0 });
     let s = sin(th);
@@ -124,10 +144,21 @@ pub fn to_game(x: &Trs) -> Trs {
 
 #[inline(always)]
 pub fn qdeg(a: &Quat, b: &Quat) -> f64 {
+    cos_deg(qcos(a, b))
+}
+
+/// The cosine [`qdeg`] takes the angle of, at most 1.
+#[inline(always)]
+pub fn qcos(a: &Quat, b: &Quat) -> f64 {
     let na = or1(dot4(a, a).sqrt());
     let nb = or1(dot4(b, b).sqrt());
     let d = dot4(a, b).abs() / (na * nb);
-    2.0 * (acos(if d < 1.0 { d } else { 1.0 }) * (180.0 / std::f64::consts::PI))
+    if d < 1.0 { d } else { 1.0 }
+}
+
+#[inline(always)]
+pub fn cos_deg(c: f64) -> f64 {
+    2.0 * (acos(c) * (180.0 / std::f64::consts::PI))
 }
 
 /// Python's `round(x)` clamped to `[-32767, 32767]`; returns `None` for non-finite inputs.
@@ -144,11 +175,6 @@ pub fn hermite_basis(u: f64) -> [f64; 4] {
     let u2 = u * u;
     let u3 = u2 * u;
     [2.0 * u3 - 3.0 * u2 + 1.0, u3 - 2.0 * u2 + u, -2.0 * u3 + 3.0 * u2, u3 - u2]
-}
-
-#[inline(always)]
-pub fn hermite(v0: f64, t0: f64, v1: f64, t1: f64, b: &[f64; 4], dt: f64) -> f64 {
-    v0 * b[0] + t0 * dt * b[1] + v1 * b[2] + t1 * dt * b[3]
 }
 
 #[cfg(test)]
@@ -178,6 +204,34 @@ mod tests {
         assert!(py_sum(&[1.0, f64::NAN]).is_nan());
         // Negative zero: `0.0 + (-0.0)` is `+0.0`, matching CPython `sum([-0.0])` started from int 0.
         assert_eq!(py_sum(&[-0.0]).to_bits(), 0.0f64.to_bits());
+    }
+
+    #[test]
+    fn dot4_is_the_compensated_sum_of_the_products() {
+        // xorshift: numbers of very different size and sign, so that sums cancel and either operand is the larger one
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let exp = (state % 80) as i32 - 40;
+            ((state >> 12) as f64 / (1u64 << 51) as f64 - 1.0) * 2f64.powi(exp)
+        };
+        for round in 0..200_000 {
+            let a: Quat = std::array::from_fn(|_| next());
+            let mut b: Quat = std::array::from_fn(|_| next());
+            if round % 3 == 0 {
+                b[3] = -(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / a[3];
+            }
+            let want = py_sum(&[a[0] * b[0], a[1] * b[1], a[2] * b[2], a[3] * b[3]]);
+            assert_eq!(dot4(&a, &b).to_bits(), want.to_bits(), "{a:?} {b:?}");
+        }
+        let (one, zero) = ([1.0; 4], [0.0; 4]);
+        for x in [f64::INFINITY, f64::NEG_INFINITY, 1e308, -1e308] {
+            assert_eq!(dot4(&[x, x, 1.0, 1.0], &one).to_bits(), py_sum(&[x, x, 1.0, 1.0]).to_bits(), "{x}");
+        }
+        assert_eq!(dot4(&[-0.0; 4], &one).to_bits(), 0.0f64.to_bits());
+        assert_eq!(dot4(&zero, &zero).to_bits(), 0.0f64.to_bits());
     }
 
     #[test]

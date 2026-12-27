@@ -40,11 +40,6 @@ static Kiln.PlayerStates.ReleaseAutoCollect(Kiln.EntityId player) -> bool
 static Kiln.PlayerStates.SetAutoCollect(Kiln.EntityId player, bool on) -> bool
 ~override Kiln.PlayerAutoCollect.Equals(object obj) -> bool
 ~override Kiln.PlayerAutoCollect.ToString() -> string
-Kiln.BodyFooting
-Kiln.BodyFooting.InAir = 2 -> Kiln.BodyFooting
-Kiln.BodyFooting.Standing = 1 -> Kiln.BodyFooting
-Kiln.BodyFooting.Swimming = 3 -> Kiln.BodyFooting
-Kiln.BodyFooting.Unknown = 0 -> Kiln.BodyFooting
 Kiln.Player.EndUpdraft() -> bool
 Kiln.Player.InUpdraft.get -> bool
 static Kiln.PlayerStates.EndUpdraft(Kiln.EntityId player) -> bool
@@ -70,5 +65,3 @@ static Kiln.SendRange.operator !=(Kiln.SendRange left, Kiln.SendRange right) -> 
 static Kiln.SendRange.operator ==(Kiln.SendRange left, Kiln.SendRange right) -> bool
 static Kiln.Players.ResendWorld(Kiln.EntityId player) -> bool
 static Kiln.Players.SendRangeOf(Kiln.EntityId player) -> Kiln.SendRange?
-Kiln.PlayerInputButtons.SecondaryButton = 32 -> Kiln.PlayerInputButtons
-Kiln.PlayerInputFields.SecondaryButton = 32 -> Kiln.PlayerInputFields

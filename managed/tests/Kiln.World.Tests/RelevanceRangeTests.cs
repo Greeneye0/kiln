@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.world.relevance (since 1.0) over a fake native table: ABI record layout parity with kiln_world_relevance.h,
+// kiln.world.relevance (since 0.2.0-dev.33.37) over a fake native table: ABI record layout parity with kiln_world_relevance.h,
 // template & live entity readbacks across Normal/FarCulling/AlwaysRelevant/Custom sources, never-null DisplayName,
 // status diagnostics, internal set/clear validation, and capability/thread enforcement.
 using System.Runtime.CompilerServices;

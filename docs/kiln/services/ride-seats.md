@@ -618,7 +618,7 @@ Ending the old ID again leaves any replacement alone.
 
 ## Catching a falling player
 
-Since 1.0, a flying creature can catch a falling player and draw them settling into the saddle over a third of a second.
+Since mod API 0.2.80 (0.2.0-dev.33.37), a flying creature can catch a falling player and draw them settling into the saddle over a third of a second.
 
 ```csharp
 private RideSnapshot Catch(AttachmentEntity flyer, EntityId falling, AttachmentOffset saddle)

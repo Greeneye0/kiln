@@ -375,6 +375,7 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
     public void A_server_keeps_at_least_the_newest_effects_it_cannot_see_end()
     {
         NoVfx();
+        Assert.Equal(16384, VfxRelay.KeepNewest);
         var p = new VfxParams().Set("Duration", 1f);
         var handles = new List<VfxHandle>();
         for (var i = 0; i <= 2 * VfxRelay.KeepNewest; i++) handles.Add(Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped));

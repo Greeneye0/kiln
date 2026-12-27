@@ -380,6 +380,20 @@ Kiln.QueryReachabilityResult.Reason.get -> string?
 Kiln.QueryReachabilityResult.Reason.init -> void
 Kiln.QueryReachabilityResult.Status.get -> Kiln.QueryPathStatus
 Kiln.QueryReachabilityResult.Status.init -> void
+Kiln.RayBudgetUsage
+Kiln.RayBudgetUsage.MaxRays.get -> int
+Kiln.RayBudgetUsage.MaxTime.get -> System.TimeSpan
+Kiln.RayBudgetUsage.Rays.get -> int
+Kiln.RayBudgetUsage.Refused.get -> int
+Kiln.RayBudgetUsage.Step.get -> ulong
+Kiln.RayBudgetUsage.Time.get -> System.TimeSpan
+Kiln.RayBudgetUsage.Users.get -> System.Collections.Generic.IReadOnlyList<Kiln.RayBudgetUser!>!
+Kiln.RayBudgetUser
+Kiln.RayBudgetUser.DisplayName.get -> string!
+Kiln.RayBudgetUser.Mod.get -> string?
+Kiln.RayBudgetUser.Rays.get -> int
+Kiln.RayBudgetUser.Refused.get -> int
+Kiln.RayBudgetUser.Time.get -> System.TimeSpan
 Kiln.ShapeCastReading
 Kiln.ShapeCastReading.Deconstruct(out bool Ok, out string? Reason, out bool Hit, out double Distance, out double Length, out Kiln.WorldPosition Stop) -> void
 Kiln.ShapeCastReading.Distance.get -> double
@@ -566,6 +580,8 @@ override Kiln.QueryPathTicket.ToString() -> string!
 override Kiln.QueryReachabilityResult.Equals(object? obj) -> bool
 override Kiln.QueryReachabilityResult.GetHashCode() -> int
 override Kiln.QueryReachabilityResult.ToString() -> string!
+override Kiln.RayBudgetUsage.ToString() -> string!
+override Kiln.RayBudgetUser.ToString() -> string!
 override Kiln.ShapeCastReading.GetHashCode() -> int
 override Kiln.ShroudReading.Equals(object? obj) -> bool
 override Kiln.ShroudReading.GetHashCode() -> int
@@ -620,11 +636,13 @@ static Kiln.Queries.CellsAvailable.get -> bool
 static Kiln.Queries.CheckBodyPlacement(Kiln.BodyPlacementRequest! request) -> Kiln.BodyPlacementResult
 static Kiln.Queries.EntitiesInBox(Kiln.WorldPosition center, Kiln.WorldPosition halfExtents, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.EntitiesInSphere(Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
+static Kiln.Queries.EntitiesInSphereWith(string! component, Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.FindPath(Kiln.QueryPathRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.QueryPathResult!>!
 static Kiln.Queries.GroundBelow(Kiln.WorldPosition from, double maxDown = 100, byte realm = 0) -> Kiln.VoxelRayResult!
 static Kiln.Queries.GroundHeight(Kiln.WorldKind world, Kiln.WorldPosition from, double maxDown = 4) -> Kiln.GroundHeightReading
 static Kiln.Queries.LineOfSightBetween(Kiln.WorldPosition from, Kiln.WorldPosition to, Kiln.LineOfSight sight = Kiln.LineOfSight.Voxels, byte realm = 0) -> Kiln.VoxelSightResult!
 static Kiln.Queries.PlayableBounds() -> Kiln.PlayableBoundsReading!
+static Kiln.Queries.RayUsage() -> Kiln.RayBudgetUsage?
 static Kiln.Queries.RaycastVoxels(Kiln.WorldPosition from, Kiln.WorldPosition to, byte realm = 0) -> Kiln.VoxelRayResult!
 static Kiln.Queries.RequestPath(Kiln.QueryPathRequest! request) -> Kiln.QueryPathTicket!
 static Kiln.Queries.RevalidateBodyPlacement(Kiln.BodyPlacementCandidate! candidate, Kiln.BodyPlacementRequest! request) -> Kiln.BodyPlacementResult

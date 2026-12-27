@@ -239,7 +239,7 @@ def needs_cook(path):
         return True
     for src, h in had_norm.items():
         f = p.parent / src
-        if not f.exists() or sha256(f.read_bytes()) != h:
+        if not f.exists() or CP.file_sha256(f) != h:
             return True
     return any(not CP.matches(p.parent / o["file"], o["sha256"]) for o in r.get("outputs", []))
 
@@ -805,9 +805,7 @@ class Run:
         eager = [e for e in man.get("entries", []) if e.get("file") in deferred_files]
         if eager and update_manifest:
             man["entries"] = [e for e in man["entries"] if e.get("file") not in deferred_files]
-        have = {(e.get("kind"), e.get("file")): e for e in man.get("entries", [])}
-        missing = [e for e in normal if (e["kind"], e["file"]) not in have]
-        mismatched = [e for e in normal if (e["kind"], e["file"]) in have and have[(e["kind"], e["file"])] != e]
+        missing, mismatched = CP.compare(man.get("entries", []), normal)
         if update_manifest and (missing or mismatched or eager or deferred_files and not mp.exists()):
             man["entries"] = CP.placed(man.get("entries", []), normal)
             CP.write(mp, (json.dumps(man, indent=2) + "\n").encode())
@@ -819,7 +817,7 @@ class Run:
         all_sources.update(Path(os.path.relpath(f, self.dir)).as_posix() for f in self.sidecars)
         digest = CP.output_hasher()
         rep = {"recipe": CP.named(self.p), "recipe_sha256": sha256(self.p.read_bytes()), "ok": ok, "mod": self.mod, "game": game_info, "types": types_info,
-               "sources": {s: sha256((self.dir / s).read_bytes()) for s in sorted(all_sources)},
+               "sources": {s: CP.file_sha256(self.dir / s) for s in sorted(all_sources)},
                "outputs": [{"file": rel, "size": len(d), "sha256": digest(d)} for rel, d in self.files.items()],
                "manifest": {"missing": missing, "mismatched": mismatched}, "steps": self.reports}
         if v := CP.kiln_version():

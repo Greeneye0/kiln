@@ -598,8 +598,10 @@ class ModelCacheTests(Base):
         self.assertEqual((rep, snap), self.cook_at(r, mod, cache_dir=False))
 
     def test_two_concurrent_cooks_share_cache_safely(self):
-        r1, mod1 = self.mod(STEPS)
-        r2, mod2 = self.mod(STEPS)
+        r, mod = self.mod(STEPS)
+        # two mods: one folder would only show two cooks replacing the same files, which Windows refuses
+        mod1, mod2 = (Path(shutil.copytree(mod, self.root / name / "mod")) for name in ("first", "second"))
+        r1, r2 = (m / r.relative_to(mod) for m in (mod1, mod2))
         exe = self.root / "client" / "enshrouded.exe"
         env = dict(os.environ, KILN_OUT=str(self.root / "out"), KILN_MODEL_CACHE=str(self.cache_dir))
         cmd = lambda rec: [sys.executable, "-I", str(HERE.parent / "modelcook.py"), "--game", str(self.root / "client"),
@@ -612,6 +614,42 @@ class ModelCacheTests(Base):
         self.assertEqual(p2.returncode, 0, o2 + e2)
         self.assertEqual(snapshot(mod1), snapshot(mod2))
         self.assertFalse(list(self.cache_dir.rglob("*.tmp")))
+
+    def test_shared_blob_read_and_written_once_across_looks(self):
+        r, mod = self.mod(STEPS)
+        rep_ref, snap_ref = self.cook_at(r, mod, cache_dir=False)
+
+        # Cold cook: shared mesh blobs are written and verified once across looks that share them.
+        shutil.rmtree(mod / "assets/cooked")
+        (mod / "assets/assets.json").unlink(missing_ok=True)
+        blob_reads_cold = []
+        real_read = cache._read_file_strict
+
+        def spy_read(path):
+            if Path(path).parent.parent.name == "blobs":
+                blob_reads_cold.append(Path(path).name)
+            return real_read(path)
+
+        with mock.patch.object(cache, "_read_file_strict", side_effect=spy_read):
+            rep_cold, snap_cold = self.cook_at(r, mod, cache_dir=self.cache_dir)
+        self.assertEqual((rep_cold, snap_cold), (rep_ref, snap_ref))
+        # Every unique blob was checked at most once on cold put (never re-read for subsequent looks of the same mesh).
+        self.assertEqual(len(blob_reads_cold), len(set(blob_reads_cold)))
+
+        # Warm cook (all hits): each unique cached blob is read from disk once and shared across looks.
+        shutil.rmtree(mod / "assets/cooked")
+        blob_reads_warm = []
+
+        def spy_read_warm(path):
+            if Path(path).parent.parent.name == "blobs":
+                blob_reads_warm.append(Path(path).name)
+            return real_read(path)
+
+        with mock.patch.object(cache, "_read_file_strict", side_effect=spy_read_warm):
+            rep_warm, snap_warm = self.cook_at(r, mod, cache_dir=self.cache_dir)
+        self.assertEqual((rep_warm, snap_warm), (rep_ref, snap_ref))
+        self.assertTrue(blob_reads_warm)
+        self.assertEqual(len(blob_reads_warm), len(set(blob_reads_warm)))
 
 
 if __name__ == "__main__":

@@ -228,7 +228,7 @@ The point's origin is the animated joint. Its local axes are the cooked game-spa
 the offset once for the unit-scale animated frame. A [creature visual](creature-attachments.md#choose-a-point-and-fit-the-model)
 on a named point needs that very graph, not a copy of it under another guid. An entity-root attachment is a separate target, including on a rig whose graph names a `Root` slot.
 
-#### Joint-attached hit shapes (since 1.0)
+#### Joint-attached hit shapes (since mod API 0.2.80)
 
 `hitShapes` places combat hit boxes, capsules (aligned along the joint's local X axis by default), and spheres directly
 on any joints of an authored body's skeleton without consuming any of the 36 attachment slots. Multiple shapes may share
@@ -321,7 +321,7 @@ Template-level replication flags written through `tweak` (`farCulling`, `omitTra
 live world's `TemplateInfo` automatically ([gamedata.md](../services/gamedata.md#what-follows-a-change)), so setting
 `"farCulling": true` on an authored creature takes effect at 200 m without extra work.
 
-### Visibility range (`visibilityRange`, since 1.0)
+### Visibility range (`visibilityRange`, since 0.2.0-dev.33.37)
 Set `VisibilityRange` on a `CreatureBlock` (JSON `"visibilityRange": 350`, in metres) to control how far horizontally
 the server replicates that creature to players. Server-only (`clients` stays `none` on a game body) and works with
 unmodified and older clients. `0` or omitted leaves the game's own rule (100 m normal, 200 m with `farCulling`, or
@@ -332,7 +332,7 @@ Read back the active range for a template with `World.GetTemplateVisibilityRange
 On a body of your own, only your creature gets the range. On a game body your creature is made from the game's own
 template, so every creature of that template on the server gets it, wild ones too, and two blocks on that body share one
 range. A player who rides a creature with a range is still drawn from 100 m at most, and its [hit
-shapes](#joint-attached-hit-shapes-since-10) stay on the server beyond that, where hits count all the same.
+shapes](#joint-attached-hit-shapes-since-mod-api-0280) stay on the server beyond that, where hits count all the same.
 
 Kiln imposes no upper cap: values above 400 m log one warning per owner, and 50+ live custom creatures or 400+
 creature × player pairs log one warning per world, while running as asked. `visibilityRange` does not keep creatures
@@ -344,7 +344,7 @@ creatures survive cell unloads, but once their 256 m cell unloads — roughly 25
 area sleeps so AI and flight pause). Volumetric fog fades contrast around 350 m, and keeping many creatures replicated far away scales replication
 bandwidth and client animation CPU by creature count × players (50 far creatures × 16 players can use roughly
 1.2–3.8 MB/s server upload and 1.5–4 ms/frame on each client;
-[limits](limits.md#known-to-work-and-above-it), [world.md](../services/world.md#per-template-visibility-range-since-10)).
+[limits](limits.md#known-to-work-and-above-it), [world.md](../services/world.md#per-template-visibility-range-since-020-dev3337)).
 
 ### Model physics
 Since 0.2.0-dev.31 a body of your own can carry **cloth** (`ModelClothBlock`: a primitive of its model the game simulates as cloth) and **bone

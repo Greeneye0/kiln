@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Queries.RayUsage (since 1.0) on the test kit's kiln.queries: what the shared ray budget gave each user in the last finished
+// Queries.RayUsage (since mod API 0.2.80) on the test kit's kiln.queries: what the shared ray budget gave each user in the last finished
 // step, by the mod's name and id, Kiln for Kiln's own, and a number for an owner Kiln does not know as a mod.
 using Kiln;
 using Kiln.TestKit;

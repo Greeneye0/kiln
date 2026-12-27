@@ -197,7 +197,7 @@ class Game:
 
     def __init__(self, game_dir, exe=None):
         self.dir = Path(game_dir).expanduser()
-        self.kfc = Kfc(self.dir)
+        self.kfc = Kfc(self.dir, chunk_cache=8)  # cues name sounds from all over the game's 7 chunks of them: with fewer kept, most reads unpack one again
         if exe is None:
             exe = next((self.dir / n for n in ("enshrouded.exe", "enshrouded_server.exe") if (self.dir / n).exists()), None)
         self.types = TypeDb.from_exe(exe) if exe else None
@@ -944,14 +944,12 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
 
     # the committed assets.json must name every output exactly as cooked
     man = json.loads(c.manifest.read_text()) if c.manifest.exists() else {"format": 1, "entries": []}
-    have = {(e.get("kind"), e.get("file")): e for e in man.get("entries", [])}
     mine = {(e["kind"], e["file"]) for e in entries}
     prefix = c.rel_manifest(sub) + "/"
     keep_skipped = {c.rel_manifest(f) for f in skipped_files}
     stale = [e for e in man.get("entries", []) if str(e.get("file", "")).startswith(prefix)
              and (e.get("kind"), e.get("file")) not in mine and e.get("file") not in keep_skipped]
-    missing = [e for e in entries if (e["kind"], e["file"]) not in have]
-    mismatched = [e for e in entries if (e["kind"], e["file"]) in have and have[(e["kind"], e["file"])] != e]
+    missing, mismatched = CP.compare(man.get("entries", []), entries)
     if update_manifest and (missing or mismatched or stale):
         drop = {(e.get("kind"), e.get("file")) for e in stale}
         man["entries"] = CP.placed([x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in drop], entries)

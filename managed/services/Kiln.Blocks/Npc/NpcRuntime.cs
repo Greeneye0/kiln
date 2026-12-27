@@ -412,7 +412,7 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     /// <summary>The body's verified named points. Names are case-sensitive.</summary>
     public IReadOnlyDictionary<string, BodyAttachmentPoint> AttachmentPoints { get; internal init; } =
         System.Collections.Frozen.FrozenDictionary<string, BodyAttachmentPoint>.Empty;
-    /// <summary>The body's verified joint-attached combat hit shapes, in authored order. Empty when none were declared. Since 1.0.</summary>
+    /// <summary>The body's verified joint-attached combat hit shapes, in authored order. Empty when none were declared. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public IReadOnlyList<BodyHitShape> HitShapes { get; internal init; } = [];
     /// <summary>The body's authored visual extents, when supplied.</summary>
     public BodyVisualBounds? VisualBounds { get; internal init; }
@@ -874,17 +874,34 @@ internal static class NpcRuntime
                 ByVariant.Remove(key);
             // its brains go with it: kept, they were skipped every tick for good, the body never driven by the mod's next load
             // (Spawned saw it driven) and the old brains held the unloaded code. No Stop into the mod that is going away.
-            gone = Driven.Values.Where(d => string.Equals(d.Control.Block.Mod, modId, StringComparison.Ordinal)).Select(d => d.Control).ToList();
+            // The roster detaches pets next. It still needs their brains and leases to run Stop exactly once.
+            gone = Driven.Values.Where(d => !d.Control.AsPet && string.Equals(d.Control.Block.Mod, modId, StringComparison.Ordinal))
+                .Select(d => d.Control).ToList();
             foreach (var ctl in gone) Driven.Remove(ctl.Entity.Value);
         }
         foreach (var ctl in gone)
         {
             // the body's lease ends: the broker gives it its SteeringAgent and the game's AI back (a brain pet's is the pet's)
             NpcInput.Leased.TryRemove(ctl.Entity.Value, out _);
-            if (NpcInput.Leases.TryRemove(ctl.Entity.Value, out var lease) && !ctl.AsPet)
+            if (NpcInput.Leases.TryRemove(ctl.Entity.Value, out var lease))
                 try { CreatureControl.ReleaseNow(lease); }
                 catch (Exception x) when (x is ArgumentException or KilnUnavailableException or InvalidOperationException) { }
         }
+    }
+
+    /// <summary>After the roster let the unloading mod's own pets go: brains of its blocks that still drive another mod's pet.
+    /// That pet stays with its mod, but the old code must not stay loaded behind it. No Stop into the mod that is going away.</summary>
+    internal static void ForgetPets(string modId)
+    {
+        if (string.IsNullOrEmpty(modId)) return;
+        lock (Gate)
+            foreach (var body in Driven.Where(d => d.Value.Control.AsPet && string.Equals(d.Value.Control.Block.Mod, modId, StringComparison.Ordinal))
+                .Select(d => d.Key).ToList())
+            {
+                Driven.Remove(body);
+                NpcInput.Leased.TryRemove(body, out _);
+                NpcInput.Leases.TryRemove(body, out _);   // the lease itself is the pet's
+            }
     }
 
     internal static NpcCreature? Of(string variant)

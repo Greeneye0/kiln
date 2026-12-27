@@ -236,17 +236,17 @@
 - `Reads { get; } -> int` — How many times Kiln read a table of this harness (a table is read once, then kept).
 
 ## TestKit.HarnessGrapple `0.2.61` — The scripted world of a harness behind `GrappleTargets` (`KilnHarness.Grapple`).
-- `Body(EntityRef body, WorldPosition at, string? joint = null, bool live = true) -> void` `1.0.0` — Script a body root, or its named joint or slot, with identity rotation.
+- `Body(EntityRef body, WorldPosition at, string? joint = null, bool live = true) -> void` `0.2.80` — Script a body root, or its named joint or slot, with identity rotation.
 - `ConnectClient(EntityId player, bool sameMods = true) -> void` — On the authority (hosting or a dedicated server): a client connects as `player`.
 - `DisconnectClient(EntityId player) -> bool` — The client of `player` leaves.
 - `DisplayName { get; } -> string` — A name for logs, never null or empty.
 - `Eligible(EntityId player, EntityId target, bool original = false, bool flyingEnemy = false) -> bool` — Whether the game would treat `target` as a pull target for `player` after the subscriptions (`HarnessGrapple.Offer`...
-- `Hold(GrappleAnchor anchor, EntityId player, WorldPosition feet) -> bool` `1.0.0` — Take hold if this player can reach and use the point.
+- `Hold(GrappleAnchor anchor, EntityId player, WorldPosition feet) -> bool` `0.2.80` — Take hold if this player can reach and use the point.
 - `Linked { get; set; } -> bool` — The game's pull-target check resolves here (row `gameplay.grapple_eligibility`).
 - `LocalPlayer { get; set; } -> EntityId` — This client's own player while hosting or joined (default player 1).
 - `Offer(EntityId player, EntityId target, bool original = false, bool flyingEnemy = false) -> GrappleDecision` — Asks about one pull-target candidate as the game's link would, on the calling thread: the answer of the...
 - `Offers { get; } -> int` — How many candidates `HarnessGrapple.Offer` and `HarnessGrapple.Eligible` asked about in this harness.
-- `Pull(EntityId player, WorldPosition feet, GrappleChangeKind? end = null) -> void` `1.0.0` — Script the game's next feet or interruption.
+- `Pull(EntityId player, WorldPosition feet, GrappleChangeKind? end = null) -> void` `0.2.80` — Script the game's next feet or interruption.
 - `Role { get; set; } -> ClientState` — What runs: `ClientState.Hosting` (default), `ClientState.DedicatedServer`, `ClientState.Remote` (a joined client) or...
 - `ServerMatches { get; set; } -> bool` — While joined (`ClientState.Remote`): the server declares this side's registrations (the same mods, revisions and facts).
 

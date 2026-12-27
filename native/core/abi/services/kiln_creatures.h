@@ -94,7 +94,7 @@ enum {
     KILN_CF_TOP_SPEED = 15,    /* number (m/s, >= 0): the fastest it goes over the ground: its sprint is this, and no other
                                   speed is above it (KILN_CF_SPEED multiplies the result). Kept in a jump. get: -1 when no
                                   owner set one. An owner's layer only (set with owner 0: INVALID_ARGUMENT); every layer
-                                  goes when the creature dies. Older cores answer INVALID_ARGUMENT (since 1.0) */
+                                  goes when the creature dies. Older cores answer INVALID_ARGUMENT (since mod API 0.2.80) */
     KILN_CF_COUNT = 16,
 };
 
@@ -422,7 +422,7 @@ typedef struct KilnCreatureScreenGraph {
     uint32_t waiting;  /* 1: its graph has not run since it is followed: the rest says nothing yet */
 } KilnCreatureScreenGraph;
 
-/* Where in its clip a creature is (graph_time_get, graph_screen_time_get, since 1.0; capability
+/* Where in its clip a creature is (graph_time_get, graph_screen_time_get, since mod API 0.2.80 (0.2.0-dev.33.37); capability
  * creatures.animation_time). "Clip" is what the game's graph nodes RelevantAnimTimeRatio look at: from the graph's root
  * through layers (their base), containers, cached poses, choices and state machines (the state they are in) to the first
  * clip or number blend (docs/re/animation-graph-time.md). */
@@ -502,7 +502,7 @@ enum {
     KILN_GRAPH_INPUT_OUTRANKED = 3 /* another hold of the same number on this creature wins */
 };
 
-/* ---- since 1.0: joint-attached creature hit shapes (kiln.creatures table appended after graph_screen_get) ---- */
+/* ---- since mod API 0.2.80 (0.2.0-dev.33.37): joint-attached creature hit shapes (kiln.creatures table appended after graph_screen_get) ---- */
 typedef struct KilnHitShapePartDesc {
     uint32_t size;          /*  0  set to sizeof(KilnHitShapePartDesc) */
     KilnEntity part_entity; /*  4  spawned child collider entity */
@@ -921,7 +921,7 @@ typedef struct KilnCreaturesApi {
     KilnResult(KILN_CALL* graph_input_hide)(KilnOwner owner, KilnEntity entity, uint32_t input);
     KilnResult(KILN_CALL* graph_screen_get)(KilnEntity entity, uint32_t input, KilnCreatureScreenGraph* out);
 
-    /* ---- since 1.0: joint-attached creature hit shapes (appended; check header.size >= 576) ----
+    /* ---- since mod API 0.2.80 (0.2.0-dev.33.37): joint-attached creature hit shapes (appended; check header.size >= 576) ----
      * Drives child collider entities from arbitrary skeleton joints without consuming AttachmentSlots, applies
      * per-shape damage factors in kiln.combat, follows live creature scale changes, and toggles shapes by name.
      * Tick thread except hit_shapes_status (any thread). */
@@ -960,7 +960,7 @@ typedef struct KilnCreaturesApi {
     KilnResult(KILN_CALL* circle_stop)(KilnOwner owner, KilnEntity entity);
     KilnResult(KILN_CALL* circle_get)(KilnEntity entity, KilnCreatureCircleState* out);
 
-    /* ---- since 1.0: where in its clip a creature is (appended; check header.size >= 632) ----
+    /* ---- since mod API 0.2.80 (0.2.0-dev.33.37): where in its clip a creature is (appended; check header.size >= 632) ----
      * graph_time_get: the server's creature. Tick thread, server world, between world steps.
      * graph_screen_time_get: this screen's creature, by the id the client knows it by. The client world's thread, between
      *   its steps. The two worlds play their graphs on their own clocks: draw by the screen's.

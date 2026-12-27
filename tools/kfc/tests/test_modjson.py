@@ -26,6 +26,8 @@ class ModJson(unittest.TestCase):
             ('{"a": 1 , /* a comment between */ // and another\n }', {"a": 1}),
             ('{"a": 1, "b": 2, "a": 3}', {"a": 3, "b": 2}),
             ('[1/**/,2]// the end', [1, 2]),
+            ('[[1,],]', [[1]]),
+            ('{"u": "http://example.com/*x*/", "a": [1, ], }', {"u": "http://example.com/*x*/", "a": [1]}),
         ):
             with self.subTest(text=text):
                 self.assertEqual(J.loads(text), value)
@@ -59,10 +61,11 @@ class ModJson(unittest.TestCase):
     def test_the_files_of_a_folder(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)
-            for name in ("b.json", "A.JsOn", "a.json", "\ue000.json", "\U00010000.json", "a.json.bak", "notes.txt"):
+            # Distinct names even on a case-insensitive drive. Ordinal Z still precedes a.
+            for name in ("b.json", "Z.JsOn", "a.json", "\ue000.json", "\U00010000.json", "a.json.bak", "notes.txt"):
                 (d / name).write_text("{}")
             (d / "folder.json").mkdir()
-            self.assertEqual([f.name for f in J.files(d, [d / "aa.json"])], ["A.JsOn", "a.json", "aa.json", "b.json", "\U00010000.json", "\ue000.json"])
+            self.assertEqual([f.name for f in J.files(d, [d / "aa.json"])], ["Z.JsOn", "a.json", "aa.json", "b.json", "\U00010000.json", "\ue000.json"])
             self.assertEqual(J.files(d / "none"), [])
 
 

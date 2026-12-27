@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder worldState (kiln.world.relevance: server-only per-template horizontal visibility range in metres; lazy hooks on ObserverList, RelevanceScalar and RelevanceAvx2 adjust only RelMasks.cur_main_inv)
-// kiln.world.relevance (native/core/abi/services/kiln_world_relevance.h, since 1.0): per-template replication distance
+// kiln.world.relevance (native/core/abi/services/kiln_world_relevance.h, since 0.2.0-dev.33.37): per-template replication distance
 // for creatures (creatures.visibilityRange and CreatureBlock.VisibilityRange). Portable core: relevance_range_core.h
 // (host-tested under ASan/UBSan and TSan). Sigdb: sigdb/symbols/server.d/world-relevance.json; docs/re/world.md.
 //

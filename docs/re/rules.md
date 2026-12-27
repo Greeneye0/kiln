@@ -1008,7 +1008,7 @@ pose. The final blends on a playing client and a watching client still need visu
   flight **[dec]**; which hits carry 0x4000 was not followed.
 - The knowledge id at `.rdata 0xbe3cfc` (which unlock gives the fly mode) was not decoded.
 
-## 12. Passing lift in a glider step (1.0) **[dis] [refl]**
+## 12. Passing lift in a glider step (0.2.0-dev.33.37) **[dis] [refl]**
 
 Server 27410843 and client 27410447, respectively. The skill in §7.5 uses an Impulse kept alive
 while hang gliding. `locomotion_impulse` (1e28d0 / 4451d0) has no Velocity slot. It scales a

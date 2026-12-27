@@ -30,7 +30,7 @@ in the world (kiln.creatures keeps its per-creature setters for that). Select by
   AI and flight pause). Around
   350 m volumetric fog fades contrast, and 50 far creatures × 16 players can add ~1.2–3.8 MB/s server upload and
   ~1.5–4 ms/frame client animation CPU
-  ([limits](../limits.md#known-to-work-and-above-it), [world](../../services/world.md#per-template-visibility-range-since-10)).
+  ([limits](../limits.md#known-to-work-and-above-it), [world](../../services/world.md#per-template-visibility-range-since-020-dev3337)).
 
 ## Edit it from C#
 

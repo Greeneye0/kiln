@@ -903,7 +903,7 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
     if (c == "toolWear") return Value::integer(1);
     // attr-gear: items.attackSpeed (Kiln's value, kiln.combat's per-item action speed): every item's base is the game's own speed, 1
     if (c == "actionSpeed") return Value::number(1);
-    // 1.0: creatures.visibilityRange (Kiln's value, kiln.world.relevance): 0 means the game's own rule
+    // dev.33.37: creatures.visibilityRange (Kiln's value, kiln.world.relevance): 0 means the game's own rule
     if (c == "visibilityRange") return Value::number(0);
     // 1.0: fishing.catchCountFactor (Kiln's value, kiln.fishing): the game's own count is 1
     if (c == "fishingCatchCount") return Value::number(1);

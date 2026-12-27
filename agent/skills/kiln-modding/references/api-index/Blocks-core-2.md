@@ -37,7 +37,7 @@ enum: None, Props, PropsAndPlants
 - `ModId { get; init; } -> string` — The id of the mod that defined the block.
 - `Name { get; init; } -> string` — The block's name in that mod.
 
-## ResourceCopies `1.0.0` — Read-back and identity helpers for boot resource copies (`ResourceCopyBlock` and `"resourceCopies"` in `blocks/*.json`).
+## ResourceCopies `0.2.80` — Read-back and identity helpers for boot resource copies (`ResourceCopyBlock` and `"resourceCopies"` in `blocks/*.json`).
 - `static All() -> IReadOnlyList<ResourceCopyInfo>` — Every boot resource copy recorded in this process: whose, of what, its GUID, whether it was served, and whether...
 - `static Available { get; } -> bool` — True when `kiln.resource_copies` v1 is available in this process.
 - `static DeriveGuid(string modId, string name, string type) -> Guid` — The deterministic GUID Kiln assigns to a copy when `ResourceCopyBlock.Guid` is omitted: UUIDv5 under Kiln's block...
@@ -47,7 +47,7 @@ enum: None, Props, PropsAndPlants
 - `static VfxIdOf(string modId, string name) -> VfxId` — The `VfxId` of a copied game VFX (`ResourceCopies.VfxType`): the GUID the copy was given, else...
 - `const VfxType = "keen::VfxResource" -> string` — Qualified type name of game VFX resources (`keen::VfxResource`).
 
-## ResourceCopyBlock `1.0.0` — A mod's own changed copy of a game resource, made before the game reads its resources and served under a new GUID while leaving the original untouched.
+## ResourceCopyBlock `0.2.80` — A mod's own changed copy of a game resource, made before the game reads its resources and served under a new GUID while leaving the original untouched.
 - `AddComponents { get; init; } -> List<string>?` — Components of the game's types a template copy gets, zeroed.
 - `Append { get; init; } -> Dictionary<string, ResourceListAppend>?` — List path to values added at its end.
 - `Clear { get; init; } -> List<string>?` — List paths made empty, any element type.
@@ -63,7 +63,7 @@ enum: None, Props, PropsAndPlants
 - `Set { get; init; } -> Dictionary<string, ResourceValue>` — Member path to value, using the same syntax and operations as `ResourcePatchBlock.Set`.
 - `Type { get; init; } -> string` — The resource's qualified type name, such as `keen::VfxResource`.
 
-## ResourceCopyInfo `1.0.0` — Read-back of one boot resource copy in this process (from `kiln.resource_copies` v1).
+## ResourceCopyInfo `0.2.80` — Read-back of one boot resource copy in this process (from `kiln.resource_copies` v1).
 - `ResourceCopyInfo(string Mod, string Name, Guid Guid, Guid BaseResource, string Type, int Part, bool Personal, bool Served, bool AllFieldsFit, bool UsedFallback, bool ClientOnly, int Changes, int DataBytes, string? Warning = null, string? Error = null)`
 - `AllFieldsFit { get; init; } -> bool` — True when every requested edit fit this game build (false when a field moved and the plain unmodified base was...
 - `BaseResource { get; init; } -> Guid` — The base game resource GUID the copy was made from.
@@ -425,7 +425,7 @@ enum: Local, Server
 - `Parameters { get; init; } -> Dictionary<string, VfxValue>?` — Named parameters.
 - `Seconds { get; init; } -> double?` — On an effect, how long it plays.
 - `Size { get; init; } -> float?` `0.2.56` — How big it draws: a Kiln VFX's `size` factor, a game VFX's size parameter (`VfxLayout.SizeParameter`...
-- `Slot { get; init; } -> VfxSlot?` — Where on the body it shows, where there is a body.
+- `Slot { get; init; } -> VfxSlot?` — Where on the body it shows.
 - `Tint { get; init; } -> string?` `0.2.56` — A colour (`"#rrggbb"` or `"#rrggbbaa"`) for the VFX: a Kiln VFX's `color`, a game VFX's colour parameter...
 
 ## VfxSlot — A place on a body: the game's attachment slots.

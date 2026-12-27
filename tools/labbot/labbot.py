@@ -85,6 +85,22 @@ class _Peer(nt.Client):
         self.channels = {n: i for i, n, v, _ in table if self.wanted.get(n) == v}
 
 
+def server_handshake_props(folder):
+    """Handshake properties a matching client sends in HELLO for the server's merged graphs."""
+    props = {}
+    try:
+        with open(os.path.join(folder, "kiln", "data", "playeranim", "status.json"), encoding="utf-8") as f:
+            status = json.load(f)
+    except (OSError, ValueError):
+        return props
+    if isinstance(status, dict):
+        villager = status.get("villager") if isinstance(status.get("villager"), dict) else {}
+        for key, val in (("kiln.playeranim", status.get("hash")), ("kiln.playeranim.villager", villager.get("hash"))):
+            if isinstance(val, str) and len(val) == 16 and val != "0000000000000000" and all(c in "0123456789abcdefABCDEF" for c in val):
+                props[key] = val.lower()
+    return props
+
+
 class Lab:
     """One lab peer on the server's lab transport, with the control channel."""
 

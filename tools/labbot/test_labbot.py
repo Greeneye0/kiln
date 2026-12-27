@@ -211,6 +211,22 @@ class LabBotTests(unittest.TestCase):
             for k, v in extra.items():
                 self.assertEqual(props.get(k), v)
 
+    def test_16_server_handshake_props_reads_playeranim_hashes(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(labbot.server_handshake_props(tmp), {})
+            pa = os.path.join(tmp, "kiln", "data", "playeranim")
+            os.makedirs(pa)
+            with open(os.path.join(pa, "status.json"), "w", encoding="utf-8") as fp:
+                json.dump({"hash": "A1B2C3D4E5F60718", "villager": {"hash": "0000000000000000"}}, fp)
+            self.assertEqual(labbot.server_handshake_props(tmp), {"kiln.playeranim": "a1b2c3d4e5f60718"})
+            with open(os.path.join(pa, "status.json"), "w", encoding="utf-8") as fp:
+                json.dump({"hash": "a1b2c3d4e5f60718", "villager": {"hash": "1807F6E5D4C3B2A1"}}, fp)
+            self.assertEqual(
+                labbot.server_handshake_props(tmp),
+                {"kiln.playeranim": "a1b2c3d4e5f60718", "kiln.playeranim.villager": "1807f6e5d4c3b2a1"},
+            )
+
     def test_2_no_control_channel_is_an_error(self):
         f = self.fake(channel=False)
         with self.assertRaisesRegex(labbot.LabBotError, "labbot-test"):

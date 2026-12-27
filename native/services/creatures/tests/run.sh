@@ -86,7 +86,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
     -o "$KILN_OUT/creatures-tests/scaling-test"
 "$KILN_OUT/creatures-tests/scaling-test"
 
-# A top speed kept in a jump (since 1.0): the tick's look at each body and the stage after the game's mover
+# A top speed kept in a jump (since mod API 0.2.80): the tick's look at each body and the stage after the game's mover
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/top_speed_test.cpp" "$here/../top_speed.cpp" -o "$KILN_OUT/creatures-tests/top-speed-test"
 "$KILN_OUT/creatures-tests/top-speed-test"
@@ -101,7 +101,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 "$KILN_OUT/creatures-tests/anim-screen-test"
 "$KILN_OUT/creatures-tests/anim-state-test"
 
-# Where in its clip a creature is (since 1.0): the walk and both calls over made-up graphs, instances and worlds
+# Where in its clip a creature is (since mod API 0.2.80 (0.2.0-dev.33.37)): the walk and both calls over made-up graphs, instances and worlds
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/anim_time_test.cpp" -o "$KILN_OUT/creatures-tests/anim-time-test"
 "$KILN_OUT/creatures-tests/anim-time-test"
@@ -144,7 +144,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
     -o "$KILN_OUT/creatures-tests/program-queue-test"
 "$KILN_OUT/creatures-tests/program-queue-test"
 
-# Joint-attached creature hit shapes (since 1.0): pose extraction, scale-following transform composition,
+# Joint-attached creature hit shapes (since mod API 0.2.80): pose extraction, scale-following transform composition,
 # live scale-change collider toggle pulse, >= 24 shapes / multiple shapes per joint, toggles and TSan concurrency.
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
     -I"$here/../../../core/abi" "$here/hit_shapes_test.cpp" \

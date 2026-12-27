@@ -1,0 +1,38 @@
+schema   = 1
+version  = "0.2.0-dev.33.37"
+api      = "0.2.80"
+channels = ["dev", "beta"]
+headline = "Preparing large mods takes far less memory and time, and creature mods can do more."
+summary  = "Kiln, the framework for Enshrouded mods: large mods are prepared with far less memory, creature mods can do more, and many bug fixes."
+hold     = ""
+unchecked = "The full check ran on commit 65258075c6, and all 918 steps passed, two of them on their second try. The commit that was built differs from it in one build script, which packs the Rust sources. The second check, of what changed since 0.2.0-dev.33.36, was not run: it holds the same steps."
+
+[nexus]
+banner = "Kiln 0.2.0-dev.33.37 prepares large mods with far less memory and lets creature mods do more."
+files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]
+
+[build]
+nexus = "off"
+
+[[sign_off]]
+name     = "all parts of this patch are in, reviewed, and the full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 2f3083718b98 of kiln"
+finding = "line 1 matches entry 5 of words.attribution"
+reason = "I read the message: it names a part of the launcher, the questions that a player's assistant program asks through it, and credits nobody."
+
+[[accept]]
+check = "check-commit-words"
+file = "commit f0219f19c038 of kiln"
+finding = "line 3 matches entry 5 of words.attribution"
+reason = "I read the message: it means the behaviour of the game's own creatures, and credits nobody."
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 71ff587fe227 of kiln"
+finding = "line 1 matches entry 5 of words.attribution"
+reason = "I read the message: it means the behaviour of the game's own creatures, and credits nobody."

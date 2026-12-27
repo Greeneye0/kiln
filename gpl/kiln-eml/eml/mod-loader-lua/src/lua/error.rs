@@ -125,8 +125,7 @@ impl LuaError {
         )
     }
 
-    // kiln-eml: names the qualified module (`mods.<id>.<module>`) first, so Kiln's runner can tell which mod failed
-    // (`runner::failing_mod`); upstream printed only the file path.
+    // kiln-eml: include the qualified module in the log. RunnerState tags the owner separately.
     pub fn module_load(
         qualified_id: impl Into<String>,
         path: impl Into<String>,
@@ -141,7 +140,7 @@ impl LuaError {
     }
 
     // kiln-eml: a module its mod does not have (the mod's root and `src` are there, the file is not): a different
-    // phrase, so Kiln's runner blames the chunk that required it instead of the mod named (`runner::failing_mod`).
+    // phrase. The failure belongs to the requiring chunk.
     pub fn module_missing(
         qualified_id: impl Into<String>,
         path: impl Into<String>,

@@ -6,7 +6,7 @@ namespace DocSnippets.docs_services_air_currents_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 13 "docs/kiln/services/air-currents.md"
+#line 15 "docs/kiln/services/air-currents.md"
 private static AirCurrent? AboveFire(WorldPosition fire)
 {
     if (!Capabilities.Is(AirCurrents.Capability)) return null;
@@ -24,7 +24,7 @@ namespace DocSnippets.docs_services_air_currents_2
 {
     public sealed partial class Snippet : Mod
     {
-#line 88 "docs/kiln/services/air-currents.md"
+#line 90 "docs/kiln/services/air-currents.md"
 private static void DrawAir(Action<AirCurrentInfo, double> embers)
 {
     var clock = AirCurrents.Clock;

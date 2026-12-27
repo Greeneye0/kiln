@@ -20,7 +20,7 @@ from sides import merged
 from sigdb_check import Resolver
 
 # The values hold_filter.h compiled in before 0.2.0-dev.32.16 (kHitTarget .. kHitImpact) plus combat/hit.part
-# (1.0: original struck child entity saved by applyDamage's ImpactHierarchy propagation path).
+# (since mod API 0.2.80: original struck child entity saved by applyDamage's ImpactHierarchy propagation path).
 EXPECTED = {
     'combat/hit.target': 0x94,
     'combat/hit.part': 0x148,

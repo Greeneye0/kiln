@@ -95,14 +95,14 @@ clear the family.
 | `Sprint` (since 0.2.0-dev.33.4, `KILN_GAME_ACTION_SPRINT` 7) | `Sprint` | - | sprint (the key as held; character flight is faster while it is held) |
 | `Special` (since 0.2.0-dev.33.18, `KILN_GAME_ACTION_SPECIAL` 8) | `SpecialAbility` | `SpecialAbility_Tap`, `_Hold` | the held weapon's special |
 | `Glide` (since 1.0, `KILN_GAME_ACTION_GLIDE` 9) | `Glider` | - | open or close the glider (the jump key, in the air) |
-| `SecondaryButton` (since 1.0, `KILN_GAME_ACTION_SECONDARY_BUTTON` 10), keyboard and mouse | `Block` | - | right mouse, whatever is in the hand |
+| `SecondaryButton` (since 0.2.0-dev.33.37, `KILN_GAME_ACTION_SECONDARY_BUTTON` 10), keyboard and mouse | `Block` | - | right mouse, whatever is in the hand |
 | `SecondaryButton`, controller | `RangedCombatArm` | - | the aim trigger, whatever is in the hand |
 
 `Jump` and `Glide` are two inputs of the game that one key drives: with the game's own bindings the jump key gives both at
 once, so [tap or hold](#tap-or-hold-since-10) can tell them apart. `Glide`'s bit is named, not numbered; on a build
 without it `Glide` is never held, and a request that names it is refused (`KILN_ERR_UNAVAILABLE`).
 
-**One button to aim with (since 1.0).** `SecondaryAttack` and `Block` are the game's aim and block; a mod that aims
+**One button to aim with (since mod API 0.2.80, 0.2.0-dev.33.37).** `SecondaryAttack` and `Block` are the game's aim and block; a mod that aims
 something of its own wants one button on every device. `SecondaryButton` is the right mouse button with keyboard and
 mouse (the input of the `Block` binding: a player who moved Block moved this too) and the aim trigger on a controller,
 decided at each sample by the device, the same with a sword, a bow, a wand, a tool or an empty hand. Read it like any

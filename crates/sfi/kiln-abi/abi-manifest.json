@@ -1187,7 +1187,7 @@
           "size": 88
         }
       },
-      "sha256": "a7e1ee36ca6d8229115300e3a8a8084085bf293069cc846493b6c87dbfd3e707"
+      "sha256": "4a65fd55d8c2fdacd228bfd30ff6e163a150109e032fbee64c6deb6a4146e074"
     },
     "native/core/abi/services/kiln_base_count.h": {
       "function_macros": [],
@@ -2738,7 +2738,7 @@
           "size": 24
         }
       },
-      "sha256": "c81958b3e0946f0f7cc60851b1eed033e7b3a7a70fb4ce91425061c69b9ac3af"
+      "sha256": "b7a62ba0beb74ad14ca22bf6d06872af82f5f3089298671a56d7bb0a85422a04"
     },
     "native/core/abi/services/kiln_client_places.h": {
       "function_macros": [],
@@ -3101,7 +3101,7 @@
           "size": 24
         }
       },
-      "sha256": "ee33d5d92cd7c577d338b1236cf18435c2fa97cf8307afd696de9b374ca9c646"
+      "sha256": "88e97e6fede033db5b8203ffed8318667a25b402d1bdd61a60c8d35d3e537dfd"
     },
     "native/core/abi/services/kiln_combat_cast.h": {
       "function_macros": [],
@@ -4174,7 +4174,7 @@
           "size": 56
         }
       },
-      "sha256": "7267d3e5040492ba20aa6d5b66768d6c5e989d192799f38ad49832c68a0b82c3"
+      "sha256": "3665d9b2398c08b22dfe2d1fa61c0d8919564d6f8587684efc6b6556a4c7b07b"
     },
     "native/core/abi/services/kiln_creature_model.h": {
       "function_macros": [],
@@ -4698,7 +4698,7 @@
           "size": 216
         }
       },
-      "sha256": "ce0f4f8b37118a207abc8f1cddd35bcc9d03612d556192e17f21b0a147846d06"
+      "sha256": "429a6891456feef5373d4be63d22f840e9a0081b1a2249a403c7744bac71e2b8"
     },
     "native/core/abi/services/kiln_decisions.h": {
       "function_macros": [],
@@ -10335,7 +10335,7 @@
           "size": 224
         }
       },
-      "sha256": "afcceb740a1af37ff506d06dcd26dfd4c432c1b0b141f756ea4e40b32aded383"
+      "sha256": "dc142d3b93038400df251e6ebe164edae5292c53be34a00cb71b00e9cdaa9565"
     },
     "native/core/abi/services/kiln_players.h": {
       "function_macros": [],
@@ -10743,7 +10743,7 @@
           "size": 200
         }
       },
-      "sha256": "1f826a4a1aab09f9d54eb62f37997938ae870f1ea30cbe32e48b7ea40b09efcd"
+      "sha256": "a3da3a3a4c6ed7e0c637b9517f33377c5bcd2b572678d840e9e5965bc99cecf1"
     },
     "native/core/abi/services/kiln_preview.h": {
       "function_macros": [],
@@ -11350,7 +11350,7 @@
           "size": 80
         }
       },
-      "sha256": "73959067eec844a3d1fa62e886f12e46f3001efb4b3811be3818c4b5761a2f29"
+      "sha256": "1cc4aa4dda65d4d5ee90b37153d4e99a9235b00e86cf8e44aebf725b7ca1fa3f"
     },
     "native/core/abi/services/kiln_registry.h": {
       "function_macros": [],
@@ -12451,7 +12451,7 @@
           "size": 16
         }
       },
-      "sha256": "9256610128e125cf4f714ddfa80be44aa90a7ee69f10dbfd55c7d0a4ba547cb1"
+      "sha256": "1029cbd967d22df1cbe07ccb14e73732241f03598af5e87f82cdb16dc86a13e8"
     },
     "native/core/abi/services/kiln_routines.h": {
       "function_macros": [],
@@ -16037,7 +16037,7 @@
           "size": 40
         }
       },
-      "sha256": "d64151170ddc41260d66f2844a79b9d87783d483ad6223971fcd291b4d0bf512"
+      "sha256": "973d640da3fdad9cea79c9cce552795d1eaf859f4156db64b9d3ea3958ec0bfe"
     },
     "native/core/abi/services/kiln_ui_hudline.h": {
       "function_macros": [],
@@ -19007,7 +19007,7 @@
           "size": 24
         }
       },
-      "sha256": "299611420b60efd4d9cc0f0659a65d12d596edf59b0d2688b22b2911d58c05a4"
+      "sha256": "73537b9e490ed1bbad5c47d29a76de09ac90c06bd5415682ebba10dac63cbea8"
     },
     "native/core/abi/services/kiln_world_travel.h": {
       "function_macros": [],

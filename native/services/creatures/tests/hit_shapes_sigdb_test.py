@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Hit shapes on joints (sigdb creatures.hit_shapes, since 1.0) on explicit, read-only executable copies.
+"""Hit shapes on joints (sigdb creatures.hit_shapes, since mod API 0.2.80) on explicit, read-only executable copies.
 
     python3 -I native/services/creatures/tests/hit_shapes_sigdb_test.py --server <exe> --client <exe> ...
 

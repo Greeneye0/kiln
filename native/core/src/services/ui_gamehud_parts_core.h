@@ -904,7 +904,7 @@ inline KilnResult copy_rows(const Engine& engine, KilnUiGameHudPart* out, uint32
     return cap < KILN_UI_GAMEHUD_PART_STAMINA_RING ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;  // 33.x reads 13
 }
 
-// ---- whole play-display opacity hold (ui.game_hud_play_hide, since 1.0) ----
+// ---- whole play-display opacity hold (ui.game_hud_play_hide, since mod API 0.2.80 (0.2.0-dev.33.37)) ----
 
 struct PlayHideLayout {
     uintptr_t ui_app = 0;

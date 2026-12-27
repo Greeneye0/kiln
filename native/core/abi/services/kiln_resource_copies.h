@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * kiln.resource_copies v1 (since 1.0): the read side of boot resource copies (blocks files "resourceCopies",
+ * kiln.resource_copies v1 (since mod API 0.2.80 (0.2.0-dev.33.37)): the read side of boot resource copies (blocks files "resourceCopies",
  * ResourceCopyBlock in Mod.OnBoot). Published by kiln-content.dll (gamedata_bootpatch.cpp, resource_copy.hpp).
  * Docs: docs/kiln/modding/resource-patches.md, "Resource copies".
  *

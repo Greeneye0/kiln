@@ -290,11 +290,13 @@ public sealed class ApiScanSourceTests
         Directory.CreateDirectory(root);
         try
         {
-            File.WriteAllText(list, "nowarn 1701,1702, KILNX002,1701\nmanaged/b.cs\nmanaged/../Linked.cs\nmanaged/B.cs\nmanaged/b.cs\n");
+            const string names = "nowarn 1701,1702, KILNX002,1701\nmanaged/b.cs\nmanaged/../Linked.cs\nmanaged/B.cs\nmanaged/b.cs\n";
             Directory.CreateDirectory(Path.Combine(root, "managed"));
-            foreach (var f in new[] { "Linked.cs", "managed/B.cs" }) File.WriteAllText(Path.Combine(root, f), "");
-            Assert.Contains($"names {Path.Combine("managed", "b.cs")}, which is not in", Assert.Throws<FileNotFoundException>(() => ApiScanProjectSources.ReadList(list, root)).Message);
-            File.WriteAllText(Path.Combine(root, "managed/b.cs"), "");
+            // B.cs and b.cs are one file on Windows: the one that is missing has a name of its own
+            foreach (var f in new[] { "Linked.cs", "managed/B.cs", "managed/b.cs" }) File.WriteAllText(Path.Combine(root, f), "");
+            File.WriteAllText(list, names + "managed/gone.cs\n");
+            Assert.Contains($"names {Path.Combine("managed", "gone.cs")}, which is not in", Assert.Throws<FileNotFoundException>(() => ApiScanProjectSources.ReadList(list, root)).Message);
+            File.WriteAllText(list, names);
             var (files, noWarn) = ApiScanProjectSources.ReadList(list, root);
             Assert.Equal(new[] { "Linked.cs", "managed/B.cs", "managed/b.cs" }.Select(f => Path.GetFullPath(Path.Combine(root, f))), files);
             Assert.Equal(["1701", "1702", "KILNX002"], noWarn);

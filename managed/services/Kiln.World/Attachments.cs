@@ -52,7 +52,7 @@ public readonly record struct AttachmentRelation(
     AttachmentEntity Parent, AttachmentEntity Child, AttachmentTarget Target, AttachmentOffset Offset, bool InheritScale)
 {
     /// <summary>Optional start on each screen for a root attachment. Null sits at once. A server point always sits at once.
-    /// Read back from the handle's current relation. Since 1.0.</summary>
+    /// Read back from the handle's current relation. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public AttachmentEase? EaseIn { get; init; }
 }
 
@@ -201,7 +201,7 @@ public sealed class AttachmentHandle
         ? snapshot : snapshot with { Relation = snapshot.Relation with { EaseIn = EaseIn } };
 
     /// <summary>The child player's own screen, as last reported to the server. Unavailable for a child without a screen.
-    /// None after the attachment ends or a late call. Like Current, requires the owning mod on the tick thread. Since 1.0.</summary>
+    /// None after the attachment ends or a late call. Like Current, requires the owning mod on the tick thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     [TickThreadOnly]
     public AttachmentArrival Arrival => Current.Status is AttachmentStatus.Pending or AttachmentStatus.Active ? Report : default;
 
@@ -250,7 +250,7 @@ public static unsafe class Attachments
     internal static Func<EntityId, AttachmentArrival>? ReadArrival;
 
     /// <summary>How far this screen has drawn a child into its seat, including other players and plain root attachments.
-    /// None for an unknown child or a late call. Unavailable without the client service. Since 1.0.</summary>
+    /// None for an unknown child or a late call. Unavailable without the client service. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     [ClientOnly, AnyThread]
     public static AttachmentArrival ScreenArrival(EntityId child) =>
         child.IsNone || !ModContext.TryCaller("Attachments.ScreenArrival", out _) ? default :

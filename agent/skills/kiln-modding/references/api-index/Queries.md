@@ -205,7 +205,7 @@ enum: Voxels, Doors
 - `static CollidersInSphere(WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — The entities with a registered collider whose origin is at most `radius` metres from `center`, nearest first.
 - `static EntitiesInBox(WorldPosition center, WorldPosition halfExtents, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` — The entities whose origin is inside the box around `center` that reaches `halfExtents` along each world axis...
 - `static EntitiesInSphere(WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` — The entities whose origin is at most `radius` metres from `center`, nearest first.
-- `static EntitiesInSphereWith(string component, WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — As `Queries.EntitiesInSphere`, of the entities that also have the per-entity component `component` (a name as...
+- `static EntitiesInSphereWith(string component, WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `0.2.80` — As `Queries.EntitiesInSphere`, of the entities that also have the per-entity component `component` (a name as...
 - `static FindPath(QueryPathRequest request, CancellationToken cancellationToken = default(CancellationToken)) -> Task<QueryPathResult>` — `Queries.RequestPath` as a task.
 - `static GroundBelow(WorldPosition from, double maxDown = 100, byte realm = 0) -> VoxelRayResult` — The first voxel surface below `from`, at most `maxDown` metres down: a roof or a floor above the terrain is that...
 - `static GroundHeight(WorldKind world, WorldPosition from, double maxDown = 4) -> GroundHeightReading` `0.2.74` — How high the ground is at or under `from`, at most `maxDown` metres down, in the server's world or in the world the...
@@ -227,7 +227,7 @@ enum: Voxels, Doors
 - `static PropsInBox(WorldPosition center, WorldPosition halfExtents, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — Props with a registered collider overlapping the closed axis-aligned box around `center` reaching `halfExtents`...
 - `static PropsInSphere(WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — Props with a registered collider whose origin is at most `radius` metres from `center`, nearest first.
 - `static RaycastVoxels(WorldPosition from, WorldPosition to, byte realm = 0) -> VoxelRayResult` — The first voxel surface on the segment from `from` to `to`.
-- `static RayUsage() -> RayBudgetUsage?` `1.0.0` — What the shared ray budget (64 rays and 500 microseconds of ray time a server step by default, for every mod and...
+- `static RayUsage() -> RayBudgetUsage?` `0.2.80` — What the shared ray budget (64 rays and 500 microseconds of ray time a server step by default, for every mod and...
 - `static ReadCells(WorldKind world, WorldPosition from, int sizeX, int sizeY, int sizeZ) -> CellBoxReading` `1.0.0` — The game's own half-metre cells of a box as they are now, in the server's world or in the world the player's own...
 - `static RequestPath(QueryPathRequest request) -> QueryPathTicket` — Asks for a walking route.
 - `static RevalidateBodyPlacement(BodyPlacementCandidate candidate, BodyPlacementRequest request) -> BodyPlacementResult` `0.2.58` — Repeats the checks with the supplied current request.
@@ -299,7 +299,7 @@ enum: Pending, Found, Partial, NoPath, NoStartNode, NoTargetNode, IterationLimit
 - `Reason { get; init; } -> string?` — Why nothing is known; null when `QueryReachabilityResult.Ok`.
 - `Status { get; init; } -> QueryPathStatus` — How the search that answered ended.
 
-## RayBudgetUsage `1.0.0` — What the shared ray budget gave in one finished server step (`Queries.RayUsage`).
+## RayBudgetUsage `0.2.80` — What the shared ray budget gave in one finished server step (`Queries.RayUsage`).
 - `MaxRays { get; } -> int` — The rays a step may use: `maxRaysPerStep`.
 - `MaxTime { get; } -> TimeSpan` — The ray time a step may use: `maxRayMicrosecondsPerStep`.
 - `Rays { get; } -> int` — Rays the budget gave in it, of `RayBudgetUsage.MaxRays`.
@@ -308,7 +308,7 @@ enum: Pending, Found, Partial, NoPath, NoStartNode, NoTargetNode, IterationLimit
 - `Time { get; } -> TimeSpan` — The game's ray time in it, of `RayBudgetUsage.MaxTime`.
 - `Users { get; } -> IReadOnlyList<RayBudgetUser>` — Who asked in the step, given or refused, in the order each first asked.
 
-## RayBudgetUser `1.0.0` — One user of the shared ray budget in a step (`Queries.RayUsage`).
+## RayBudgetUser `0.2.80` — One user of the shared ray budget in a step (`Queries.RayUsage`).
 - `DisplayName { get; } -> string` — Who, never null: the mod's name (also of a mod unloaded since), `Kiln` for Kiln's own rays (its native users, and...
 - `Mod { get; } -> string?` — The mod's id (`kiln.mod.json`'s `id`); null for Kiln's own rays and any other owner.
 - `Rays { get; } -> int` — Rays the budget gave it: the game was asked.

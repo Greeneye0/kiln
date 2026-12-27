@@ -111,6 +111,11 @@ Kiln.BanEntry.SteamId.init -> void
 Kiln.BanEntry.Until.get -> System.DateTimeOffset?
 Kiln.BanEntry.Until.init -> void
 Kiln.Bans
+Kiln.BodyFooting
+Kiln.BodyFooting.InAir = 2 -> Kiln.BodyFooting
+Kiln.BodyFooting.Standing = 1 -> Kiln.BodyFooting
+Kiln.BodyFooting.Swimming = 3 -> Kiln.BodyFooting
+Kiln.BodyFooting.Unknown = 0 -> Kiln.BodyFooting
 Kiln.ExperienceSource
 Kiln.ExperienceSource.Combat = 4 -> Kiln.ExperienceSource
 Kiln.ExperienceSource.Exploration = 1 -> Kiln.ExperienceSource
@@ -665,6 +670,7 @@ Kiln.PlayerHotbarChangedEvent.Player.get -> Kiln.Player!
 Kiln.PlayerInputButtons
 Kiln.PlayerInputButtons.Jump = 4 -> Kiln.PlayerInputButtons
 Kiln.PlayerInputButtons.None = 0 -> Kiln.PlayerInputButtons
+Kiln.PlayerInputButtons.SecondaryButton = 32 -> Kiln.PlayerInputButtons
 Kiln.PlayerInputButtons.Sneak = 16 -> Kiln.PlayerInputButtons
 Kiln.PlayerInputButtons.Sprint = 8 -> Kiln.PlayerInputButtons
 Kiln.PlayerInputFields
@@ -672,6 +678,7 @@ Kiln.PlayerInputFields.Jump = 4 -> Kiln.PlayerInputFields
 Kiln.PlayerInputFields.Look = 2 -> Kiln.PlayerInputFields
 Kiln.PlayerInputFields.Move = 1 -> Kiln.PlayerInputFields
 Kiln.PlayerInputFields.None = 0 -> Kiln.PlayerInputFields
+Kiln.PlayerInputFields.SecondaryButton = 32 -> Kiln.PlayerInputFields
 Kiln.PlayerInputFields.Sneak = 16 -> Kiln.PlayerInputFields
 Kiln.PlayerInputFields.Sprint = 8 -> Kiln.PlayerInputFields
 Kiln.PlayerInputSample

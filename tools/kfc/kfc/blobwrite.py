@@ -12,11 +12,17 @@ import struct
 from . import refl as R
 from .util import guid_bytes
 
-_PRIM = {
-    R.K_BOOL: "<?", R.K_U8: "<B", R.K_S8: "<b", R.K_U16: "<H", R.K_S16: "<h", R.K_U32: "<I", R.K_S32: "<i",
-    R.K_U64: "<Q", R.K_S64: "<q", R.K_F32: "<f", R.K_F64: "<d",
+_PRIM_CH = {
+    R.K_BOOL: "?", R.K_U8: "B", R.K_S8: "b", R.K_U16: "H", R.K_S16: "h", R.K_U32: "I", R.K_S32: "i",
+    R.K_U64: "Q", R.K_S64: "q", R.K_F32: "f", R.K_F64: "d",
 }
+_PRIM = {k: "<" + ch for k, ch in _PRIM_CH.items()}
+_PRIM_S = {k: struct.Struct("<" + ch) for k, ch in _PRIM_CH.items()}
 _INT_BY_SIZE = {1: "<B", 2: "<H", 4: "<I", 8: "<Q"}
+_INT_S = {sz: struct.Struct(fmt) for sz, fmt in _INT_BY_SIZE.items()}
+_REL_COUNT = struct.Struct("<iI")
+_REL_OPT = struct.Struct("<i")
+_VAR_HDR = struct.Struct("<IiI")
 
 
 class EncodeError(Exception):
@@ -31,121 +37,224 @@ def _align(n, a):
 class Encoder:
     def __init__(self, types):
         self.t = types
+        self._writers = {}
+        self._variants = {}
 
     def encode(self, type_name, value):
         t = self.t.get(type_name) if isinstance(type_name, (str, int)) else type_name
         if t is None:
             raise EncodeError(f"unknown type {type_name}")
         self.buf = bytearray(t["size"])
-        self._write(t, value, 0)
+        self._writer(t)(self, value, 0)
         return bytes(self.buf)
 
     # out-of-line block: aligned append, returns its offset
     def _reserve(self, size, align):
-        o = _align(len(self.buf), align)
-        self.buf.extend(b"\0" * (o - len(self.buf) + size))
+        b = self.buf
+        n = len(b)
+        if align > 1:
+            rem = n % align
+            pad = align - rem if rem else 0
+        else:
+            pad = 0
+        o = n + pad
+        b.extend(b"\0" * (pad + size))
         return o
 
-    def _write(self, t, v, o):
+    def _writer(self, t):
+        own = self.t.by_name.get(t.get("name")) is t
+        if own:
+            w = self._writers.get(id(t))
+            if w is not None:
+                return w
+        w = self._compile(t)
+        if own:
+            self._writers[id(t)] = w
+        return w
+
+    def _variant_writer(self, type_name):
+        got = self._variants.get(type_name)
+        if got is not None:
+            return got
+        vt = self.t.get(type_name)
+        if vt is None:
+            raise EncodeError(f"variant type {type_name} unknown")
+        got = (vt["hash"], vt["size"], max(1, vt["align"]), self._writer(vt))
+        if self.t.by_name.get(vt.get("name")) is vt:
+            self._variants[type_name] = got
+        return got
+
+    def _compile(self, t):
         k = t["kind"]
-        b = self.buf
-        if k in _PRIM:
-            struct.pack_into(_PRIM[k], b, o, v)
-            return
+        if k in _PRIM_S:
+            pack_into = _PRIM_S[k].pack_into
+
+            def write_prim(enc, v, o):
+                pack_into(enc.buf, o, v)
+            return write_prim
         if k == R.K_TYPEDEF:
-            self._write(self.t.get(t["inner"]), v, o)
-            return
+            return self._writer(self.t.get(t["inner"]))
         if k == R.K_ENUM:
-            if isinstance(v, str):
-                m = {e["name"]: e["value"] for e in t.get("values", [])}
-                if v not in m:
-                    raise EncodeError(f"{t['name']}: unknown value {v!r}")
-                v = m[v]
-            v &= (1 << (8 * t["size"])) - 1
-            struct.pack_into(_INT_BY_SIZE[t["size"]], b, o, v)
-            return
+            tname = t["name"]
+            size = t["size"]
+            mask = (1 << (8 * size)) - 1
+            pack_into = _INT_S[size].pack_into
+            names = {e["name"]: e["value"] for e in t.get("values", [])}
+
+            def write_enum(enc, v, o):
+                if isinstance(v, str):
+                    try:
+                        v = names[v]
+                    except KeyError:
+                        raise EncodeError(f"{tname}: unknown value {v!r}") from None
+                pack_into(enc.buf, o, v & mask)
+            return write_enum
         if R.K_BM8 <= k <= R.K_BM64:
-            if isinstance(v, list):
-                en = self.t.get(t["inner"]) if t.get("inner") else None
-                names = {e["name"]: e["value"] for e in (en or {}).get("values", [])}
-                bits = 0
-                for x in v:
-                    bits |= 1 << (names[x] if isinstance(x, str) else x)
-                v = bits
-            struct.pack_into(_INT_BY_SIZE[t["size"]], b, o, v)
-            return
+            en = self.t.get(t["inner"]) if t.get("inner") else None
+            names = {e["name"]: e["value"] for e in (en or {}).get("values", [])}
+            pack_into = _INT_S[t["size"]].pack_into
+
+            def write_bm(enc, v, o):
+                if isinstance(v, list):
+                    bits = 0
+                    for x in v:
+                        bits |= 1 << (names[x] if isinstance(x, str) else x)
+                    v = bits
+                pack_into(enc.buf, o, v)
+            return write_bm
         if k == R.K_STRUCT:
-            if not isinstance(v, dict):
-                raise EncodeError(f"{t['name']}: expected a dict")
-            for name, ft, offset in self.t.field_types(t):
-                if name in v:  # missing fields stay zero
-                    self._write(ft, v[name], o + offset)
-            return
+            tname = t["name"]
+            fields = tuple((name, self._writer(ft) if ft is not None else None, offset)
+                           for name, ft, offset in self.t.field_types(t))
+
+            def write_struct(enc, v, o):
+                if not isinstance(v, dict):
+                    raise EncodeError(f"{tname}: expected a dict")
+                for name, fw, off in fields:
+                    if name in v:
+                        if fw is None:
+                            raise EncodeError(f"{tname}: unknown type for {name}")
+                        fw(enc, v[name], o + off)
+            return write_struct
         if k == R.K_STATIC_ARRAY:
             el = self.t.get(t["inner"])
             n = t["count"]
             es = el["size"] if el["size"] else t["size"] // max(1, n)
-            for i, x in enumerate(v[:n]):
-                self._write(el, x, o + i * es)
-            return
+            el_res = self.t.resolve(el)
+            prim_ch = _PRIM_CH.get(el_res["kind"]) if el_res else None
+            if prim_ch is not None and es == _PRIM_S[el_res["kind"]].size and n > 0:
+                full_s = struct.Struct(f"<{n}{prim_ch}")
+                el_pack = _PRIM_S[el_res["kind"]].pack_into
+
+                def write_static_prim(enc, v, o):
+                    if len(v) >= n:
+                        full_s.pack_into(enc.buf, o, *v[:n])
+                    else:
+                        b = enc.buf
+                        for i, x in enumerate(v):
+                            el_pack(b, o + i * es, x)
+                return write_static_prim
+            cell = [None]
+
+            def write_static(enc, v, o):
+                ew = cell[0]
+                if ew is None:
+                    ew = cell[0] = enc._writer(el)
+                for i, x in enumerate(v[:n]):
+                    ew(enc, x, o + i * es)
+            return write_static
         if k in (R.K_OBJECT_REF, R.K_GUID):
-            g = guid_bytes(v) if isinstance(v, str) else bytes(v)
-            b[o:o + 16] = g
-            return
+            def write_guid(enc, v, o):
+                enc.buf[o:o + 16] = guid_bytes(v) if isinstance(v, str) else bytes(v)
+            return write_guid
         if k == R.K_BLOB_ARRAY:
             el = self.t.get(t["inner"])
-            if isinstance(v, dict) and "bytes" in v:
-                data = bytes.fromhex(v["bytes"])
-                n = len(data)
-                if n == 0:
-                    struct.pack_into("<iI", b, o, 0, 0)
+            es = el["size"] if el else None
+            align = max(1, el["align"]) if el else None
+            el_res = self.t.resolve(el)
+            prim_k = el_res["kind"] if el_res else None
+            prim_ch = _PRIM_CH.get(prim_k)
+            if prim_ch is not None and es != _PRIM_S[prim_k].size:
+                prim_ch = None
+            cell = [None]
+
+            def write_blob_array(enc, v, o):
+                if isinstance(v, dict) and "bytes" in v:
+                    data = bytes.fromhex(v["bytes"])
+                    n = len(data)
+                    if n == 0:
+                        _REL_COUNT.pack_into(enc.buf, o, 0, 0)
+                        return
+                    at = enc._reserve(n, align)
+                    enc.buf[at:at + n] = data
+                    _REL_COUNT.pack_into(enc.buf, o, at - o, n)
                     return
-                at = self._reserve(n, el["align"])
-                self.buf[at:at + n] = data
-                struct.pack_into("<iI", self.buf, o, at - o, n)
-                return
-            n = len(v)
-            if n == 0:
-                struct.pack_into("<iI", b, o, 0, 0)
-                return
-            es = el["size"]
-            at = self._reserve(n * es, el["align"])
-            struct.pack_into("<iI", self.buf, o, at - o, n)
-            for i, x in enumerate(v):
-                self._write(el, x, at + i * es)
-            return
+                n = len(v)
+                if n == 0:
+                    _REL_COUNT.pack_into(enc.buf, o, 0, 0)
+                    return
+                at = enc._reserve(n * es, align)
+                _REL_COUNT.pack_into(enc.buf, o, at - o, n)
+                if prim_ch is not None:
+                    if prim_ch == "B" and isinstance(v, (bytes, bytearray)):
+                        enc.buf[at:at + n] = v
+                    else:
+                        # Each item is a value, even in a bytes object. Keep scalar range checks
+                        # (array('f') silently converts a finite overflow to infinity).
+                        struct.pack_into(f"<{n}{prim_ch}", enc.buf, at, *v)
+                    return
+                ew = cell[0]
+                if ew is None:
+                    ew = cell[0] = enc._writer(el)
+                for i, x in enumerate(v):
+                    ew(enc, x, at + i * es)
+            return write_blob_array
         if k == R.K_BLOB_STRING:
-            data = v.encode() if isinstance(v, str) else bytes(v)
-            if not data:
-                struct.pack_into("<iI", b, o, 0, 0)
-                return
-            at = self._reserve(len(data), 1)
-            self.buf[at:at + len(data)] = data
-            struct.pack_into("<iI", self.buf, o, at - o, len(data))
-            return
+            def write_blob_string(enc, v, o):
+                data = v.encode() if isinstance(v, str) else bytes(v)
+                n = len(data)
+                if not n:
+                    _REL_COUNT.pack_into(enc.buf, o, 0, 0)
+                    return
+                at = enc._reserve(n, 1)
+                enc.buf[at:at + n] = data
+                _REL_COUNT.pack_into(enc.buf, o, at - o, n)
+            return write_blob_string
         if k == R.K_BLOB_OPTIONAL:
-            if v is None:
-                struct.pack_into("<i", b, o, 0)
-                return
             el = self.t.get(t["inner"])
-            at = self._reserve(el["size"], el["align"])
-            struct.pack_into("<i", self.buf, o, at - o)
-            self._write(el, v, at)
-            return
+            cell = [None]
+
+            def write_blob_opt(enc, v, o):
+                if v is None:
+                    _REL_OPT.pack_into(enc.buf, o, 0)
+                    return
+                at = enc._reserve(el["size"], el["align"])
+                _REL_OPT.pack_into(enc.buf, o, at - o)
+                ew = cell[0]
+                if ew is None:
+                    ew = cell[0] = enc._writer(el)
+                ew(enc, v, at)
+            return write_blob_opt
         if k == R.K_BLOB_VARIANT:
-            if v is None:
-                struct.pack_into("<IiI", b, o, 0, 0, 0)
+            def write_blob_variant(enc, v, o):
+                if v is None:
+                    _VAR_HDR.pack_into(enc.buf, o, 0, 0, 0)
+                    return
+                vh, vsz, valign, vw = enc._variant_writer(v["$type"])
+                at = enc._reserve(vsz, valign)
+                # the size field is the variant struct's own size, not counting its out-of-line data
+                _VAR_HDR.pack_into(enc.buf, o, vh, at - (o + 4), vsz)
+                vw(enc, v["value"], at)
+            return write_blob_variant
+        tname = t["name"]
+
+        def write_raw(enc, v, o):
+            if isinstance(v, dict) and "$raw" in v:
+                raw = bytes.fromhex(v["$raw"])
+                enc.buf[o:o + len(raw)] = raw
                 return
-            vt = self.t.get(v["$type"])
-            if vt is None:
-                raise EncodeError(f"variant type {v['$type']} unknown")
-            at = self._reserve(vt["size"], vt["align"])
-            # the size field is the variant struct's own size, not counting its out-of-line data
-            struct.pack_into("<IiI", self.buf, o, vt["hash"], at - (o + 4), vt["size"])
-            self._write(vt, v["value"], at)
-            return
-        if isinstance(v, dict) and "$raw" in v:
-            raw = bytes.fromhex(v["$raw"])
-            b[o:o + len(raw)] = raw
-            return
-        raise EncodeError(f"{t['name']}: kind {R.KIND_NAMES.get(k, k)} not encodable")
+            raise EncodeError(f"{tname}: kind {R.KIND_NAMES.get(k, k)} not encodable")
+        return write_raw
+
+    def _write(self, t, v, o):
+        self._writer(t)(self, v, o)

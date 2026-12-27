@@ -136,7 +136,7 @@ private AnimationLease? Rear(EntityId horse)
 }
 ```
 
-Since 1.0 `ActorAnimations.FindSequence(mod, name)` reads a declaration back: `ActorSequenceInfo {Mod, Name, State,
+Since mod API 0.2.80 (0.2.0-dev.33.37) `ActorAnimations.FindSequence(mod, name)` reads a declaration back: `ActorSequenceInfo {Mod, Name, State,
 Duration, Served, Reason, DisplayName}`, the state and duration as `DefineSequence` took them, or null when the mod
 declared no such sequence in this process (a refused declaration is not kept; a later declaration of the name that
 differs from the first is refused, so the first answers). Kiln keeps what `DefineSequence` staged, the
@@ -181,7 +181,7 @@ Since 0.2.0-dev.33.28 `ActorAnimations` also sets and reads the numbers a creatu
 ([the same look again](../modding/animations.md#the-same-look-again)).
 On a game client, `ShowGraphInput`, `HideGraphInput` and `ScreenGraphOf` give a number to this screen's copy of a
 creature's graph only, and read what it is doing ([what this screen shows](../modding/animations.md#what-this-screen-shows)).
-Since 1.0 `TimeOf` (server) and `ScreenTimeOf` (client) say how far into its clip a creature is, from 0 to 1
+Since mod API 0.2.80 (0.2.0-dev.33.37) `TimeOf` (server) and `ScreenTimeOf` (client) say how far into its clip a creature is, from 0 to 1
 ([where in its clip a creature is](../modding/animations.md#where-in-its-clip-a-creature-is)).
 
 ## Looping player poses
@@ -472,7 +472,7 @@ public sealed class Bucking : Mod
 
 ## Playing part of a clip
 
-Since 1.0, a pose can use the middle second of a three-second clip at half speed. It takes two seconds to get
+Since mod API 0.2.80 (0.2.0-dev.33.37), a pose can use the middle second of a three-second clip at half speed. It takes two seconds to get
 there and holds the picture at second 2 until you release the pose. Use the existing clip without cooking a copy.
 
 ```csharp
@@ -507,9 +507,10 @@ count real time since the pose began. One second in, this pose is at clip second
   the last second (`new AnimationClipPart(clipGuid, 1)`) it goes to the end of the clip and holds the last picture, also when
   the state's own clip repeats. `Loop` is the part's own; `ActorAnimationTime.Loops` keeps saying what the state's clip does.
   The sequence still ends after `duration`. All timed sequences for this state must agree on the part.
+  When the state is a timed pose of your own that villagers share, the pose plays this part too, unless it chose one itself.
   `ActorAnimations.FindSequence(mod, name)?.Part` reads back the request.
 - Every screen needs the same definition. Only the usual start time travels. Check `Network.PeerOf(player)?.KilnVersion`
-  for another player. On 33.x that clock still plays the whole clip. A 1.0 screen applies its own definition even
+  for another player. Before 33.37 that clock still plays the whole clip. A newer screen applies its own definition even
   with an older server. The usual graph compatibility checks still apply. Without the clock the same fallback as for
   any timed pose applies. Nobody has seen the loop seam, reverse playback or a held part in a game yet.
 

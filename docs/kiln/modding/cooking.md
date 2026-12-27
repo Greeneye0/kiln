@@ -100,7 +100,8 @@ what it says.
 - **`kiln cook`**, for an author and a server operator: `kiln cook [mod folder] [--game DIR] [--check] [--force] [--no-cache]`
   cooks every recipe whose own check says it is needed, every recipe no receipt of that game lists yet (files
   cooked before receipts existed are cooked again once, so the game knows them), and every recipe cooked by another
-  Kiln or cook-tool version; `--force`: every recipe, after a game update; `--no-cache`: skip the local per-model
+  Kiln or cook-tool version. Without a game, as on a build server, only the recipe's own check decides, so the cooked
+  files that came with the mod stay. `--force`: every recipe, after a game update; `--no-cache`: skip the local per-model
   cache (`KILN_MODEL_CACHE=0`). It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
   that folder has Kiln (`kiln/`). `kiln build` runs the same cook first. [cli.md](cli.md).
   The cook tools need Python 3.10 or newer, and every supported Python version cooks the same bytes on the same
@@ -158,6 +159,9 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
   Play waits. Kiln checks free memory before adding workers and returns their places after each batch.
   In a container its own limits count. When running on its own, Python can also share the work among helper
   processes. It takes over from a missing helper or one that stops answering for four minutes.
+- **Kiln checks sounds in batches.** Each batch holds at most one decoded sound per worker. Streamed tracks wait
+  in a temporary file until the output paths have passed their checks. If the compiled check fails, the cook logs
+  the fallback and verifies the remaining sounds in Python.
 - **A clip reads its own animation only.** An animation of a glTF file is decoded when a clip is cooked from it, so a
   file with a hundred animations is not decoded a hundred times. A broken animation that no clip uses is not noticed.
 - **Clips are made side by side.** Plain linear clips from `.glb` files are cooked by `kiln` or the launcher itself across
@@ -190,7 +194,8 @@ While it works, a cook with several models or clips prints a line before each: `
   binaries that contain no game data can be placed outside `assets/cooked/` (for example `assets/prebuilt/`) and listed
   in `assets/assets.json` (which works under `"cooked": "local"` too).
 - A file of your own for the same resource goes after the cook's entry in `assets/assets.json`: the later entry wins, the
-  cook keeps that order, and `kiln lint` names the second entry (KL309).
+  cook keeps that order, and `kiln lint` names the second entry (KL309). You can also list a cooked file under a
+  second id beside the cook's own entry: later cooks leave that entry alone.
 - Test with your client: `kiln build` cooks against your installed game and records the cook there; `kiln deploy` to
   your game's `kiln/mods` copies files your cook made, which are this machine's. Deploying to a server copies files
   cooked from your client: the server warns about them (`"warn"`) or does not load them (`"local"`), and `kiln deploy`

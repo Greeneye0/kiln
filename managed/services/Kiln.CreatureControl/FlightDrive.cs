@@ -30,7 +30,7 @@ public enum FlightPhase
     /// <see cref="FlightReading.Velocity"/> reads zero. Only <see cref="CreatureControl.ReadFlight"/>, a ride and
     /// <see cref="FlightPhaseChangedEvent"/> report it; <see cref="CreatureControl.InspectFlight"/> keeps reporting the
     /// underlying phase. A mod made for mod API 0.2.79 or earlier reads that underlying phase everywhere but in the event,
-    /// with <see cref="FlightResult.NotReady"/>. Since 1.0.</summary>
+    /// with <see cref="FlightResult.NotReady"/>. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     Suspended = 7,
 }
@@ -356,7 +356,7 @@ public static unsafe partial class CreatureControl
         if (velocity.StayOnGround) request.Flags |= CreatureControlNative.VelocityOnGround;
         var result = (uint)FlightResult.NotReady;  // an unwritten result is not a yes
         var rc = table->DriveVelocity(OwnerOf(mod), &request, &result);
-        // Everything else of the order was checked above: a service from before 1.0 refuses the flag alone.
+        // Everything else of the order was checked above: a service from before mod API 0.2.80 refuses the flag alone.
         if (rc == CreatureControlNative.InvalidArgument && velocity.StayOnGround) return FlightResult.Unavailable;
         Check(rc, "CreatureControl.DriveFlightVelocity");
         return (FlightResult)result;

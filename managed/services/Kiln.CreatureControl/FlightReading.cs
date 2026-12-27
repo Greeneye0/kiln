@@ -117,7 +117,7 @@ public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Lo
     /// ahead, at a wall or a slope too steep for the body and at water deeper than a third of its height (at least half a
     /// metre), and stands where the ground can't be read: <see cref="FlightReading.Walk"/> says which. From high up it
     /// comes down first; over water that deep it goes on at its height and comes down past it. Props, doors and creatures are not looked for: the body's collision meets them. A server from
-    /// before Kiln 1.0 answers <see cref="FlightResult.Unavailable"/> and carries nothing out. Since 1.0.</summary>
+    /// before mod API 0.2.80 answers <see cref="FlightResult.Unavailable"/> and carries nothing out. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public bool StayOnGround { get; init; }
 }
 
@@ -235,7 +235,7 @@ public enum FlightGround
 }
 
 /// <summary>What became of a flight order that stays on the ground (<see cref="FlightVelocity.StayOnGround"/>). Since
-/// 1.0.</summary>
+/// mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum FlightWalk
 {
@@ -420,7 +420,7 @@ public readonly record struct FlightReading
     public float? MaxMetresPerSecond { get; init; }
 
     /// <summary>What became of an order with <see cref="FlightVelocity.StayOnGround"/> in this step:
-    /// <see cref="FlightWalk.None"/> without one. Since 1.0.</summary>
+    /// <see cref="FlightWalk.None"/> without one. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public FlightWalk Walk { get; init; }
 }
 

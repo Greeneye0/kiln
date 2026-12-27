@@ -133,8 +133,9 @@ impl Member {
     }
 }
 
-/// kiln-eml: a wrapper's materialized members that are wrappers themselves (only those can log writes).
-fn members(ud: &AnyUserData) -> mlua::Result<Vec<(Member, LuaValue)>> {
+/// kiln-eml: where a wrapper's materialized members that are wrappers themselves are (only those can log writes). The
+/// values are fetched one at a time (`member`): a list of them all would hold a reference for each (kiln#472).
+fn members(ud: &AnyUserData) -> mlua::Result<Vec<Member>> {
     Ok(match ud.type_id() {
         Some(id) if id == TypeId::of::<StructValue>() => ud.borrow::<StructValue>()?.members(),
         Some(id) if id == TypeId::of::<MappedStructValue>() => ud.borrow::<MappedStructValue>()?.members(),
@@ -148,12 +149,12 @@ fn members(ud: &AnyUserData) -> mlua::Result<Vec<(Member, LuaValue)>> {
 /// kiln-eml: a wrapper's member `at`, when it is materialized.
 fn member(ud: &AnyUserData, at: &Member) -> mlua::Result<Option<LuaValue>> {
     Ok(match ud.type_id() {
-        Some(id) if id == TypeId::of::<StructValue>() => ud.borrow::<StructValue>()?.member(at),
-        Some(id) if id == TypeId::of::<MappedStructValue>() => ud.borrow::<MappedStructValue>()?.member(at),
-        Some(id) if id == TypeId::of::<ArrayValue>() => ud.borrow::<ArrayValue>()?.member(at),
-        Some(id) if id == TypeId::of::<MappedArrayValue>() => ud.borrow::<MappedArrayValue>()?.member(at),
-        Some(id) if id == TypeId::of::<VariantValue>() => ud.borrow::<VariantValue>()?.member(at),
-        Some(id) if id == TypeId::of::<MappedVariantValue>() => ud.borrow::<MappedVariantValue>()?.member(at),
+        Some(id) if id == TypeId::of::<StructValue>() => ud.borrow::<StructValue>()?.member(at)?,
+        Some(id) if id == TypeId::of::<MappedStructValue>() => ud.borrow::<MappedStructValue>()?.member(at)?,
+        Some(id) if id == TypeId::of::<ArrayValue>() => ud.borrow::<ArrayValue>()?.member(at)?,
+        Some(id) if id == TypeId::of::<MappedArrayValue>() => ud.borrow::<MappedArrayValue>()?.member(at)?,
+        Some(id) if id == TypeId::of::<VariantValue>() => ud.borrow::<VariantValue>()?.member(at)?,
+        Some(id) if id == TypeId::of::<MappedVariantValue>() => ud.borrow::<MappedVariantValue>()?.member(at)?,
         _ => None,
     })
 }
@@ -186,7 +187,8 @@ fn graft_into(old: &AnyUserData, new: &AnyUserData) -> mlua::Result<()> {
     let mut kept = Vec::new();
     log_of(old, |writes| writes.emit("", &mut kept))?;
     let mut path = String::new();
-    for (at, child) in members(old)? {
+    for at in members(old)? {
+        let Some(child) = member(old, &at)? else { continue };
         match (&child, member(new, &at)?) {
             (LuaValue::UserData(from), Some(LuaValue::UserData(to))) if log_of(&to, |_| ())?.is_some() => graft_into(from, &to)?,
             _ => {

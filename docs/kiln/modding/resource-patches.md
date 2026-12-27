@@ -436,10 +436,10 @@ failed). The start goes on without that patch. If your mod is `"boot": "required
   own names, and no conflict with another mod. They are written after every resource patch and only raise, so a mod that
   still patches `altarsPerFlameLevel` or `buildzoneSizesPerAltarLevel` itself keeps working beside them.
 
-## Resource copies (since 1.0)
+## Resource copies
 
-A mod with rideable creatures can use a gentler version of a boss's fire breath and leave the boss's
-own attack alone. A **resource copy** takes the same edits as a resource patch. Kiln serves the result
+Since mod API 0.2.80 (0.2.0-dev.33.37). A mod with rideable creatures can use a gentler version of a boss's fire breath
+and leave the boss's own attack alone. A **resource copy** takes the same edits as a resource patch. Kiln serves the result
 under a new GUID before the game reads its resources.
 
 Add `"boot": true` (and `"clients": "mod"`, `"side": "both"` when players need to see the copy) to `kiln.mod.json`,
@@ -542,7 +542,7 @@ Read the results after startup with `ResourceCopies.All()`, `ResourceCopies.Find
   refused. A resource already present at that key gives `ExistingGuid`. Neither overwrites the existing resource. Copies
   of different types or parts can share a GUID, as the game's own resources do. `ResourceCopies.Find(guid, type)` tells
   them apart.
-- Players need Kiln 1.0 and the mod for shared copies. Use `"clients": "mod"` for blocks that name a copied
+- Players need Kiln 0.2.0-dev.33.37 or newer and the mod for shared copies. Use `"clients": "mod"` for blocks that name a copied
   effect. A 33.x client or a player without the mod has no copy to show. A 33.x server cannot create or
   request these effects. For a local effect that the server never uses, set `"personal": true` in the copy.
   Ordinary game effects work as before.

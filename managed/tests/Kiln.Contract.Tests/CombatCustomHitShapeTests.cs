@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Custom joint-attached hit shapes metadata on EntityHurtEvent, EntityKnockbackEvent and EntityDamagedEvent (since 1.0).
+// Custom joint-attached hit shapes metadata on EntityHurtEvent, EntityKnockbackEvent and EntityDamagedEvent (since mod API 0.2.80).
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;

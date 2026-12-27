@@ -162,6 +162,67 @@ policy is referenced once by the frame, and the helpers are byte-identical (slot
 init (`0xc3f62c`) sets the same six lists (capacity 16, allocator 0) at frame offsets 0x20 lower. A future build whose
 code differs turns off only `quests.npc_summon_room`, with a warning in `kiln.log`, and its game behaves as it always did.
 
+## The journal's lists of NPCs: 64 entries, no allocator (client builds 26404966 to 27410447)
+
+The journal's NPC Directory (the game's log: `Journal: Opened Npc Directory`) is drawn by client 27410447 `0xc54070`. It
+lists **one tab's** NPCs in a `BaseDynamicArray<NpcResource const*, 64>` on its stack: `{data +0, count +8, capacity
++0x10, grow callback +0x18, allocator word +0x20, inline buffer +0x28}` with room for **64 entries and allocator word 0**
+(setup `0xc541cf`). For each roster entry it pushes the NPC when the directory map says it is **unlocked** (an entry with
+no unlock requirement always is), it has a summon tool (`+0x24`) and it belongs to the open tab: crafters (workshop id
+`+0x1c` set, assistant flag `+8` clear), assistants (workshop and assistant) or villagers (workshop id 0). **Placed or not
+makes no difference**, and the tab the page starts on is the first, crafters. At the 65th push the grow callback
+(`0xb357c0`: capacity doubles) jumps to `changeCapacity` for this type at **`0xd9c390`**, which finds no allocator, logs
+`No allocator set in BaseDynamicArray` and faults on purpose: the summoning menu's fault in a second list.
+
+The journal's **document browser** (`0xc82350`) builds a second list of the same type with the same callback (setup
+`0xc82922`): the crafters with a summon tool, **unlocked or not**. It frees a grown buffer itself (`0x8a2f00`).
+
+**Who reaches `0xd9c390`** (every client build): the callback's tail jump, the page's release (capacity 0) and a `ja` in a
+reserve helper that nothing references; no data reference. The callback is stored by exactly those two lists.
+
+**How many fit.** The game has 35 roster entries, 28 with a summon tool: 11 crafters, 7 assistants, 10 villagers. So with
+all of the game's own unlocked a tab holds 53 more crafters, 57 more assistants or 54 more villagers; the document
+browser holds 53 more crafters. A mod's clones of townsfolk have no workshop and are all on the villagers tab. The roster
+holds 128 (35 of the game's and 93 of mods), so a mod can fill any of the tabs past its room. A report: 72 added
+townsfolk with no unlock requirement, 82 entries on the villagers tab.
+
+**Kiln's fix** (`native/services/quests/directory_room.cpp`, signatures `sigdb/symbols/client.d/quests-directory-room.json`,
+feature `quests.npc_directory_room`): the summoning menu's way (`summon_room_core.h`, unchanged, with 64 as the inline
+room). On a client where the boot build added roster NPCs, `quests/NpcDirectoryListGrow` (`0xd9c390`) is hooked before it
+runs (gate function `quests.npcDirectoryListGrow`); a list that must leave its inline room and has no allocator gets
+Kiln's, and the game allocates, copies and frees through it (engine helpers `0x88d1a0` and `0x8a2f00`, the summoning
+menu's: slots 8 and 0x10). No count is limited. The function is named from the page's setup (`quests/NpcDirectoryListSetup`,
+then the callback it stores, then that callback's tail jump). Host test: `native/services/quests/tests/summon_room_test.sh`
+(`directory_room_test.cpp`: the service itself hooked into a model of the page and the browser; without it 55 added
+villagers stop the model with the game's own message, with it 72, 200 and 1000 run). **Not yet seen in a real game.**
+
+**Every client build** resolves the feature offline (`static`; `tests/directory_room_sigdb_test.py`):
+
+| Client | setup | grow callback | `NpcDirectoryListGrow` | alloc / free helper |
+|---|---|---|---|---|
+| 26404966 | `0xc4609b` | `0xb2e9b0` | `0xd82680` | `0x886780` / `0x89c520` |
+| 26430625 | `0xc4617b` | `0xb2ea90` | `0xd82760` | `0x886860` / `0x89c600` |
+| 27054636 | `0xc538ef` | `0xb34f90` | `0xd9bac0` | `0x88cc60` / `0x8a2a00` |
+| 27063612 | `0xc5387f` | `0xb34f30` | `0xd9b9b0` | `0x88cc20` / `0x8a2980` |
+| 27093864 | `0xc53e7f` | `0xb35480` | `0xd9c040` | `0x88cd20` / `0x8a2a80` |
+| 27234833 | `0xc540ff` | `0xb356f0` | `0xd9c2c0` | `0x88d110` / `0x8a2e70` |
+| 27410447 | `0xc541cf` | `0xb357c0` | `0xd9c390` | `0x88d1a0` / `0x8a2f00` |
+
+**The other places a longer roster reaches** (static, client 27410447 and server 27410843):
+
+| Place | Its list | With a longer roster |
+|---|---|---|
+| Summoning menu (`0xd38470`) | 16, no allocator | grows through Kiln (above) |
+| NPC Directory page and document browser | 64, no allocator | grow through Kiln (this section) |
+| The directory's map (G38UiPlayData; filled by program `0x463460`) | hash map with an allocator | grows |
+| Map screen's NPC marks (`0xc43c20`, `0xd77880`) | asked to grow with "may fail" | warns `Too many NPCs for mapRelevantNpcs` and goes on |
+| NPC speech bubbles (`0xb3fa90`) | fixed pool | warns `too many NPC speech bubbles` and goes on |
+| HUD interaction, play state, world statistics ("assistants n/m") | none: counts | no list |
+| Workshop screen, quest journal, recipe list | none: one entry looked up | no list |
+| Unlock state programs | the game's one u64 | Kiln's second page (up to 128) |
+| Server: bed assignment (`player_assign_npc`, `npc_bed`, `base_register_npc_bed_server`) | per action or per NPC | does not collect the roster |
+| Server: `unique_npc_spawns`, `npc_behavior`, `npc_active_behavior`, `npc_shelter`, `animal_behavior` | per NPC; their small lists hold one NPC's action data or nearby players | does not grow with the roster |
+
 ## Summoning Staff decisions on the server
 
 Static trace on server 27235125 and client 27234833. Addresses below are RVAs. On the client, the menu fills

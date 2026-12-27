@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// CreatureBlock.VisibilityRange while the game runs (since 1.0): what a block asks for is an intent, applied to
+// CreatureBlock.VisibilityRange while the game runs (since 0.2.0-dev.33.37): what a block asks for is an intent, applied to
 // kiln.world.relevance (Kiln.World) where an authoritative server world runs, and nowhere else.
 //  - A dedicated server and a hosted game apply it on the tick thread once the template GUID is known; a game body's
 //    GUID is resolved from the game's template catalog/gamedata and retried every 25 steps until ready (also after a

@@ -348,7 +348,7 @@ internal static class BootFingerprint
                 // villager combat bodies (since 0.2.0-dev.31.33): keyed "villagerCombat@<name>"; a client without the same bodies is told apart
                 if (root["villagerCombat"] is JsonObject bodies)
                     foreach (var (key, doc) in bodies.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add((VillagerCombatPrefix + key, doc, false));
-                // resource copies (since 1.0): keyed "resourceCopies@<name>", personal marker supported as on resourcePatches
+                // resource copies (since mod API 0.2.80 (0.2.0-dev.33.37)): keyed "resourceCopies@<name>", personal marker supported as on resourcePatches
                 if (root["resourceCopies"] is JsonObject copies)
                     foreach (var (key, doc) in copies.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add((ResourceCopiesPrefix + key, doc, true));
                 if (root["resourcePatches"] is not JsonObject section) continue;

@@ -52,7 +52,7 @@ public readonly unsafe partial struct CreatureRef
     /// <summary>The live horizontal replication visibility range of this creature on the server, in metres: 100 for a
     /// normal template, 200 with <c>farCulling</c>, a custom range set via <c>creatures.visibilityRange</c> or
     /// <c>CreatureBlock.VisibilityRange</c>, or <see cref="float.PositiveInfinity"/> for <c>alwaysRelevant</c>. Server
-    /// tick thread. Since 1.0.</summary>
+    /// tick thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     /// <exception cref="KeyNotFoundException">The creature does not exist in the active server world.</exception>
     /// <exception cref="KilnUnavailableException"><c>world.relevance_range</c> is off on this build.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
@@ -64,7 +64,7 @@ public readonly unsafe partial struct CreatureRef
 
     /// <summary>Full live visibility-range details for this creature (effective metres, custom setting, source, template
     /// GUID, and whether the relevance hooks are active), or <c>null</c> when the creature does not exist, no server
-    /// world runs here, or the calling mod already unloaded. Server tick thread. Since 1.0.</summary>
+    /// world runs here, or the calling mod already unloaded. Server tick thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     /// <exception cref="KilnUnavailableException"><c>world.relevance_range</c> is off on this build.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [ServerOnly]
@@ -237,7 +237,7 @@ public readonly unsafe partial struct CreatureRef
         return f;
     }
 
-    /// <summary>What carries this creature right now: <see cref="Creatures.FootingOf"/> of it. Since 1.0.</summary>
+    /// <summary>What carries this creature right now: <see cref="Creatures.FootingOf"/> of it. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     [TickThreadOnly]
     public BodyFooting Footing => Creatures.FootingOf(Entity);
 
@@ -477,12 +477,12 @@ public readonly unsafe partial struct CreatureRef
     /// sprint, and 0 holds it in place.
     /// <para>It is the calling mod's: null takes it back, and it ends when the mod unloads, when the creature dies or goes, and
     /// on <see cref="Reset"/>. It is not saved: set it again after a restart. With two mods the newest counts, then the one
-    /// before. The read is the one that counts, whoever set it. Since 1.0.</para>
+    /// before. The read is the one that counts, whoever set it. Since mod API 0.2.80 (0.2.0-dev.33.37).</para>
     /// <para>A speed beyond 30 m/s is used, with one warning. The server's flight is left as it is: a take-off without limits
     /// of its own flies at the creature's own run speed. Not yet seen in the game: how a jump looks at speed.</para></summary>
     /// <exception cref="ArgumentOutOfRangeException">Below 0, or no number (also once a speed factor multiplied it).</exception>
     /// <exception cref="NotSupportedException">The entity has no speeds of its own (a prop, a part). A
-    /// <see cref="KilnUnavailableException"/>: the native kiln.creatures is older than 1.0. Nothing is changed then.</exception>
+    /// <see cref="KilnUnavailableException"/>: the native kiln.creatures is older than mod API 0.2.80. Nothing is changed then.</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
     public float? TopSpeed

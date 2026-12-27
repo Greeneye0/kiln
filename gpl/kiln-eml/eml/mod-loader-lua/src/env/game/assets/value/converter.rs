@@ -4,7 +4,7 @@ use kfc::{guid::Guid, reflection::PrimitiveType, resource::{mapped::MappingError
 use mlua::AnyUserData;
 use thiserror::Error;
 
-use crate::{alias::{MappedValue, TypeHandle}, env::value::{convert_value_to_lua, mapped::{MappedArrayValue, MappedStructValue, MappedVariantValue}, name_of, simple::{ArrayValue, StructValue, VariantValue}, util::TreePath}, lua::{LuaError, LuaValue}};
+use crate::{alias::{MappedValue, TypeHandle}, env::value::{convert_value_to_lua, mapped::{MappedArrayValue, MappedStructValue, MappedVariantValue}, name_of, simple::{ArrayValue, StructValue, VariantValue}, util::TreePath}, lua::{LuaError, LuaValue}, util::Held};
 
 #[derive(Debug, Error)]
 #[error("at {path}: {kind}")]
@@ -525,16 +525,11 @@ pub fn value_to_lua(
                 v.r#type().clone(),
                 v.iter()
                     .map(|bit| {
-                        match bit.name() {
-                            Some(name) => {
-                                lua.create_string(name)
-                                    .map(LuaValue::String)
-                            },
-                            None => {
-                                lua.create_string(bit.value().to_string())
-                                    .map(LuaValue::String)
-                            },
-                        }
+                        let name = match bit.name() {
+                            Some(name) => lua.create_string(name),
+                            None => lua.create_string(bit.value().to_string()),
+                        }?;
+                        Held::keep(lua, LuaValue::String(name))
                     })
                     .collect::<mlua::Result<Vec<_>>>()?,
             )?;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Mirror of the joint-attached hit shapes rows of kiln.creatures' table (native/core/abi/services/kiln_creatures.h,
-// appended at offset 536 since 1.0). The mirror ends after them, at 576.
+// appended at offset 536 since mod API 0.2.80). The mirror ends after them, at 576.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;

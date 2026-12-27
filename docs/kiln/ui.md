@@ -4266,7 +4266,7 @@ It needs the capabilities `ui.game_hud_parts` (move, hide, read) and `ui.game_hu
 | `Chat` | The chat | |
 | `Notifications` | The notifications | |
 | `Multitool` | The multitool | Probably never seen on the current build |
-| `StaminaRing` | Floating stamina ring | Shown beside the player while sprinting, gliding or climbing (since 1.0) |
+| `StaminaRing` | Floating stamina ring | Shown beside the player while sprinting, gliding or climbing (since mod API 0.2.80, 0.2.0-dev.33.37) |
 | `MapEdge` | World map border art | Hide only, with no rectangle or layout entry (since 1.0) |
 | `ShroudMessage` | Message under the Shroud timer, including deadly Shroud warnings | Hide only. The timer stays visible (since 1.0). |
 
@@ -4311,7 +4311,7 @@ hooks are in.
 
 ### Hide the whole play display
 
-Since 1.0, `Ui.GameHud.HidePlayDisplay(PlayDisplayHoldOptions? options = null)` (capability `ui.game_hud_play_hide`,
+Since mod API 0.2.80 (0.2.0-dev.33.37), `Ui.GameHud.HidePlayDisplay(PlayDisplayHoldOptions? options = null)` (capability `ui.game_hud_play_hide`,
 checked with `Ui.GameHud.PlayDisplayAvailable`) returns a disposable hold that hides **everything** the game draws in
 play — all 14 play HUD parts including the floating stamina ring, interaction prompts, world names and health bars, damage numbers,
 tips, banners and vignettes — through the game's single outer opacity scope in `PlayStateUi`.

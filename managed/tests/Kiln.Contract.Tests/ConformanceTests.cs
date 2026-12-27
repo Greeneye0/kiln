@@ -116,7 +116,7 @@ public sealed class ConformanceTests : ContractTest
         ["creature_control.flight.ridden"] = "Kiln.CreatureControl at its start, with its other rows (RideSeats.TakeOff in Kiln.Gameplay names it, since 0.2.0-dev.33.28; the flight is kiln.creature_control's)",
         ["creature_control.flight.landing"] = "Kiln.CreatureControl at its start, with its other rows (RideSeats.Land in Kiln.Gameplay names it, since 0.2.0-dev.33.28; the landing is kiln.creature_control's)",
         ["visuals.creature_model"] = "Kiln.Visuals at its start, with its other rows (CreatureRef.Model in Kiln.Creatures names it, since 0.2.0-dev.33.28; the draw is kiln.visuals')",
-        ["world.relevance_range"] = "Kiln.World at its start, with its other rows (CreatureRef.VisibilityRange/VisibilityRangeInfo in Kiln.Creatures and CreatureBlock.VisibilityRange in Kiln.Blocks name it, since 1.0; per-template visibility range is kiln.world's)",
+        ["world.relevance_range"] = "Kiln.World at its start, with its other rows (CreatureRef.VisibilityRange/VisibilityRangeInfo in Kiln.Creatures and CreatureBlock.VisibilityRange in Kiln.Blocks name it, since 0.2.0-dev.33.37; per-template visibility range is kiln.world's)",
     };
 
     internal static readonly Dictionary<string, string> ThreadBySide = new(StringComparer.Ordinal)

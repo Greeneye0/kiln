@@ -565,7 +565,7 @@ constexpr std::string_view kFlightLeadService = "kiln.internal.flight_lead";
 // (services/world/drawn_slots.h, since 0.2.0-dev.33.28).
 constexpr std::string_view kDrawnSlotsService = "kiln.internal.drawn_slots";
 // kiln-rules' unified layered player-rules store, shared by Kiln.Rules and kiln-players' playerState Gate binder
-// (services/rules/kiln_rules_internal.h, since 1.0).
+// (services/rules/kiln_rules_internal.h, since mod API 0.2.80).
 constexpr std::string_view kRulesInternalService = "kiln.internal.rules";
 // kiln-visuals says in words why a creature's changed model isn't showing, for Kiln.Visuals' log line
 // (abi/services/kiln_creature_model.h, since 0.2.0-dev.33.31).
@@ -583,7 +583,7 @@ constexpr std::string_view kWorldRidesService = "kiln.internal.world.rides";
 // kiln.ui's card memory (ui_memory_internal.h): the host's memory line reads it.
 constexpr std::string_view kUiMemoryService = "kiln.internal.ui.memory";
 // kiln-gameplay measures a creature's prompt from its skin or a joint, with the geometry Kiln.Gameplay hands it
-// (services/gameplay/offer_reach.cpp, since 1.0): without it every OfferOptions.Reach keeps the game's own distance.
+// (services/gameplay/offer_reach.cpp, since mod API 0.2.80): without it every OfferOptions.Reach keeps the game's own distance.
 constexpr std::string_view kOfferReachService = "kiln.internal.offer_reach";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)

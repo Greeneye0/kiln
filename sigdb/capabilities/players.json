@@ -714,7 +714,7 @@
         "native/services/players/player_input.cpp#Buttons"
       ],
       "confidence": "checked",
-      "note": "The right mouse button (with keyboard and mouse) or the aim trigger (controller) of a player, held, in a dedicated or hosted server world (since 1.0)."
+      "note": "The right mouse button (with keyboard and mouse) or the aim trigger (controller) of a player, held, in a dedicated or hosted server world (since 0.2.0-dev.33.37)."
     },
     "players.jump_selection": {
       "kind": "managed-row",

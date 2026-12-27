@@ -560,7 +560,12 @@ internal static class BlockRuntime
             var live = alive(program);
             if (held && live) continue;
             running.Remove(key);
-            if (!held && live && program.HasSerial) destroy(program);
+            if (held || !live || !program.HasSerial) continue;
+            try { destroy(program); }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or SpawnException)
+            {
+                BlocksBridge.Log(LogLevel.Warn, $"blocks: could not remove OnHit program {program}: {e.Message}");
+            }
         }
     }
 

@@ -7,7 +7,7 @@ using System.Numerics;
 
 namespace Kiln;
 
-/// <summary>A player on the line to a moving point, as this screen sees it. Since 1.0.</summary>
+/// <summary>A player on the line to a moving point, as this screen sees it. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public readonly record struct GrappleLine
 {
     /// <summary>The player on the line.</summary>
@@ -28,7 +28,7 @@ public readonly record struct GrappleLine
 
 /// <summary>The players on a line to a moving point, on this player's screen: for a rope, a sound or a picture of your own.
 /// The server tells it to everyone with Kiln within 250 m, whichever mod made the point. Ordinary hooks are not in it.
-/// Since 1.0.</summary>
+/// Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 [ClientOnly, AnyThread]
 public static class GrappleLines
 {

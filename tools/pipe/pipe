@@ -65,6 +65,8 @@ def arguments(argv):
         c.add_argument("--ram-gb", type=float, help="promise steps this much memory (default: 90 %% of what is free)")
         c.add_argument("--has", action="append", default=[], metavar="TAG", help="something this machine offers that no program on PATH shows")
         c.add_argument("--fresh", action="store_true", help="take nothing from the store")
+        c.add_argument("--again-checks", action="store_true", help="run every check, also one that is green with the same inputs; what was built "
+                                                                   "is still taken")
         c.add_argument("--anew", action="append", default=[], metavar="STEP", help="take the result of this step from no store")
         c.add_argument("--post", metavar="DIR", help="the post box of the door that started this: shared store, helpers, the machine for effects")
         c.set_defaults(only=[], ahead=False, cold=False)
@@ -281,6 +283,13 @@ class Door:
         except posts.Away:
             return {}
 
+    def usage(self, steps, cls):
+        """{step: [peak MB, cores busy]}. A door that does not know the question answers "no", and each step gets all that it names."""
+        try:
+            return self.line.ask("usage", steps=[s.name for s in steps], **{"class": cls}).get("usage", {})
+        except posts.Away:
+            return {}
+
     def listen(self, engine):
         """A cold run has no helpers, and hears from the door only that it is to stop."""
         def loop():
@@ -307,7 +316,10 @@ class Door:
         run.learn_before(results, m.get("events", []), store, self.shared.fetch)
         for r in m.get("red", []):
             r = formats.check_result(r)
-            if r["verdict"] in ("FAIL", "UNSURE") and not store.result(r["step"], r["key"]):
+            old = store.result(r["step"], r["key"])
+            # and over an older green of a check that would answer for it (execute.doubt): the newest answer is what counts
+            stale = old and old["verdict"] == "PASS" and old["image"].startswith("unsealed+") and old["began"] < r["began"]
+            if r["verdict"] in ("FAIL", "UNSURE") and (not old or stale):
                 store.put_result({**r, "outputs": [], "digest": formats.outputs_digest([])})
 
     def accepts(self):
@@ -362,7 +374,8 @@ def cmd_plan(a):
         plans.hash_inputs(now, l.folders, min(8, machine.cores))
         door = Door(a.post, store) if a.post else None
         p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh, anew=a.anew, shared=door and door.shared,
-                       times=door and door.times(steps, machine.cls), later={s.name for s in steps} - {s.name for s in now})
+                       times=door and door.times(steps, machine.cls), later={s.name for s in steps} - {s.name for s in now},
+                       seen=sizes_of(store, steps, machine, door), again_checks=a.again_checks, doubted=quarantined(l.tree, steps))
         seconds = forecasts(p, machine, a.machines)
         if a.json:
             print(told(p, l.tree, seconds))
@@ -374,6 +387,20 @@ def cmd_plan(a):
                 print("machines: " + ", ".join(f"{n}: {report.span(s)}" for n, s in seconds.items()))
         damage(store)
         return EXIT[formats.worst(v for v, code in EXIT.items() if code in {c for c, _ in p.missing})]
+
+
+def sizes_of(store, steps, machine, door):
+    """plans.sizes, with what the door knows of machines like this one."""
+    return plans.sizes(store, steps, machine.cls, door and door.usage(steps, machine.cls))
+
+
+def quarantined(tree, steps):
+    """The steps whose green is never taken: those with a row in the quarantine file, and while it has rows those that read it, since what
+    they say then changes with the day (a row that has ended is a finding)."""
+    if quarantine.FILE not in tree.files:
+        return frozenset()
+    rows = {r.step for r in quarantine.parse(tree.read(quarantine.FILE).decode("utf-8", "replace"))}
+    return frozenset(rows | {s.name for s in steps if rows and quarantine.FILE in s.src})
 
 
 def forecasts(p, machine, machines):
@@ -398,10 +425,12 @@ def cmd_run(a):
         publish.by_hand(l.graph, steps)
         asks = publish.asks(sys.modules[__name__], l, a.target, steps) if l.release and not a.cold else publish.accepted(sys.modules[__name__], l, a.target)
         return start(l, machine, a.target, only=a.only, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, ahead=a.ahead, proof=a.cold, post=a.post,
-                     early_cores=a.early_cores, **asks)[0]
+                     early_cores=a.early_cores, again_checks=a.again_checks, **asks)[0]
 
 
 def cmd_check(a):
+    # Older doors pass --tier full and set PIPE_TRUST for --final, without knowing --again-checks.
+    a.again_checks |= a.tier in ("full", "release") or os.environ.get("PIPE_TRUST") == "release"
     with Loaded(a.input, target="check:release" if a.tier == "release" else "") as l:
         asked = catalogue.asked(l.graph, l.tree, a.id, a.tier, a.base, l.folders)
         l.graph.targets[asked.target] = (asked.why, asked.names)
@@ -413,7 +442,8 @@ def cmd_check(a):
             plans.hash_inputs(steps, l.folders, min(8, machine.cores))
             door = Door(a.post, store) if a.post else None
             p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh, anew=a.anew, shared=door and door.shared,
-                           times=door and door.times(steps, machine.cls))
+                           times=door and door.times(steps, machine.cls), seen=sizes_of(store, steps, machine, door),
+                           again_checks=a.again_checks, doubted=quarantined(l.tree, steps))
             print(told(p, l.tree, forecasts(p, machine, a.machines), base=list(asked.base), notes=asked.notes) if a.json else
                   report.checks(p, asked, l.graph, machine, l.tree))
             damage(store)
@@ -425,6 +455,7 @@ def cmd_check(a):
             rows = quarantine.of(l.tree, l.graph)
             excuses = [*publish.accepted(sys.modules[__name__], l, a.target).values(), quarantine.excuse(rows)]   # what this release accepts, then who is in quarantine
             code = start(l, machine, a.target, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, post=a.post, more=more, base=asked.base,
+                         again_checks=a.again_checks,
                          excuse=lambda *red: next((why for ask in excuses if (why := ask(*red))), None))[0]
             asked.notes += quarantine.notes(rows, {s.name for s in plans.choose(l.graph, a.target)})
         for line in asked.notes:
@@ -453,7 +484,8 @@ def cmd_fix(a):
         return 0
 
 
-def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=(), ahead=False, proof=False, post=None, early_cores=None, more=None, began=None, base=(), **asks):
+def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=(), ahead=False, proof=False, post=None, early_cores=None, more=None, began=None, base=(),
+          again_checks=False, **asks):
     """Runs a target of a loaded repository: (exit code, Run). proof: --cold; post: the post box of the door; early_cores: with l.stages. `more` tells apart runs whose
     files are the same; base: the commits that a check compared with; `began(engine)` is called right before the first step; `asks` are the engine's before, after and excuse."""
     where, folder = places()
@@ -478,13 +510,19 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     if l.publishing:
         identity.append(f"publishing {l.publishing}")
     identity += [f"trust {store.trust}"] if store.trust else []   # what a release's lane made is no answer for the other one, nor the other way round
+    identity += ["again-checks"] if again_checks else []
     fresh = fresh or proof
+    usage = door and door.usage(steps, machine.cls)
+    seen = plans.sizes(store, steps, machine.cls, usage)
+    doubted = quarantined(l.tree, steps)
     looks = plans.make(l.graph, target, can, l.tree, l.folders, store, machine, fresh, anew=anew, shared=door and door.shared,
-                       times=door and door.times(steps, machine.cls))
+                       times=door and door.times(steps, machine.cls), seen=seen, again_checks=again_checks, doubted=doubted)
     est = {r.step.name: r.est_s for r in looks.rows}
 
     def rows(steps):
-        est.update({s.name: plans.estimate(store, s, machine.cls)[0] for s in steps if s.name not in est})
+        new = [s for s in steps if s.name not in est]
+        est.update({s.name: plans.estimate(store, s, machine.cls)[0] for s in new})
+        seen.update(plans.sizes(store, new, machine.cls, usage))
         return [{"step": s.name, "entry": s.entry, "kind": s.kind, "why": s.why, "deps": list(s.deps), "est_s": round(est[s.name], 1),
                  "fix": bool(s.fix)} for s in steps]
 
@@ -498,7 +536,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     if store.trust:
         plan["trust"] = store.trust
     if l.stages:
-        plan.update(stages=list(l.stages.open), forecast_s=round(plans.forecast([plans.Row(s, None, "run", "", est[s.name], False) for s in steps], machine)[0], 1))
+        plan.update(stages=list(l.stages.open), forecast_s=round(plans.forecast([plans.Row(s, None, "run", "", est[s.name], False, seen.get(s.name)) for s in steps], machine)[0], 1))
 
         def load():
             l.load()
@@ -551,6 +589,10 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
         engine.saved = saved.Saved(door.shared, store, say)
     if far:
         engine.packs = packs.Packs(door.shared, store, l.graph.shared_caches, say, l.graph.unsealed_caches)
+    engine.sizes = seen.get   # what its steps took before: the engine holds back that much for one (execute.share)
+    engine.again_checks, engine.doubted = again_checks, doubted
+    if os.environ.get("PIPE_SEAL") == "test":   # the engine's own tests must know which checks are drawn
+        engine.sample = int(os.environ.get("PIPE_SAMPLE", execute.SAMPLE))
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda n, _: engine.halt_now(f"it was ended here with {signal.Signals(n).name}"))
     if proof:

@@ -575,7 +575,9 @@ Kiln.Registry.CreatureEntry.TamingSteps.get -> int
 Kiln.Registry.CreatureEntry.TamingSteps.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.CreatureEntry.Template.get -> Kiln.Registry.RegistryViewEntry!
 Kiln.Registry.CreatureEntry.Template.get -> Kiln.Registry.RegistryViewEntry!
+*REMOVED*[KILNX031]Kiln.Registry.CreatureEntry.VisibilityRange.get -> double
 Kiln.Registry.CreatureEntry.VisibilityRange.get -> double
+*REMOVED*[KILNX031]Kiln.Registry.CreatureEntry.VisibilityRange.set -> void
 Kiln.Registry.CreatureEntry.VisibilityRange.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.CreatureEntry.Xp.get -> double
 Kiln.Registry.CreatureEntry.Xp.get -> double

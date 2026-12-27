@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// CreatureBlock.VisibilityRange (since 1.0): validation, warning above 400 m with no upper cap, zero client
+// CreatureBlock.VisibilityRange (since 0.2.0-dev.33.37): validation, warning above 400 m with no upper cap, zero client
 // requirement on a game body, JSON parsing, and VisibilityRangeRuntime (server/hosted apply, joined client silence,
 // policy hold, game-body template GUID retry, unavailable error once, unload/hot-reload cleanup).
 using System.Text.Json.Nodes;

@@ -38,6 +38,8 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
         internal readonly uint Page = frame.Page, Body = frame.Body;
         internal volatile GrappleFrame? Current = frame;
         internal volatile bool Offered, Taken, Held, Ended;
+        // Our offer lies in the game's own data, perhaps from an earlier step.
+        internal volatile bool Shown;
         internal int Draining;
         internal byte? Travel;
         internal long Received, Told;
@@ -53,6 +55,11 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
         }
 
         internal bool Travelled(byte? now) => now != Travel;
+
+        // Asked once a step after the point is gone. A retired Update gets the next run of the program to do Exit, and an offer
+        // the next one to go, on a host in both worlds.
+        internal bool Over(Line? prediction) =>
+            !Shown && prediction is not { Shown: true } && (Ended || !(Taken || Held)) || ++Draining > 2;
 
         internal WorldPosition? Sample(long clock)
         {
@@ -124,15 +131,16 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
         line.Aim = line.Sample(MemoryMarshal.Read<long>(input[layout.Clock..]));
         var bars = e.ReadBytes("SlotSelection", layout.Bars + 2 * sizeof(uint));
         if (GrappleLayout.Id(bars, layout.Bars) != line.Page &&
-            GrappleLayout.Id(bars, layout.Bars + sizeof(uint)) != line.Page)
+            GrappleLayout.Id(bars, layout.Bars + sizeof(uint)) != line.Page) line.Aim = null;
+        if (line.Aim == null && !line.Shown || e.ReadBytes("HookShot", layout.ShotSize)[layout.State] != layout.Invalid) return;
+        var aiming = e.WriteBytesUnmarked("HookShotTargeting", layout.OfferSize);
+        var targets = e.WriteBytesUnmarked("SelectedTargets", layout.SelectedSize);
+        if (line.Aim is { } point) line.Shown = line.Offered = layout.Offer(aiming, targets, line.Page, point);
+        else
         {
-            line.Aim = null;
-            return;
+            layout.Withdraw(aiming, targets, line.Page);
+            line.Shown = false;
         }
-        if (line.Aim is not { } point || e.ReadBytes("HookShot", layout.ShotSize)[layout.State] != layout.Invalid) return;
-        line.Offered = layout.Offer(
-            e.WriteBytesUnmarked("HookShotTargeting", layout.OfferSize),
-            e.WriteBytesUnmarked("SelectedTargets", layout.SelectedSize), line.Page, point);
     }
 
     private void Enter(ref EntityView e)

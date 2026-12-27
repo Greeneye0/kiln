@@ -148,7 +148,7 @@ Move and Look are on the world's X/Z plane. Move is clamped to unit length. Walk
 spawned `creatures.speed.walk`, `speed.run` and `speed.sprint` in metres per second. Since 0.2.0-dev.33.28 a creature with a rider runs
 exactly as fast as ordered too; before, the game's push away from its own rider could make it up to 2 m/s slower or faster.
 To change one creature's speed while it is in the world, set its
-[`TopSpeed`](creatures.md#a-creatures-top-speed-and-its-feet-since-10) (since 1.0). Packs edit these defaults
+[`TopSpeed`](creatures.md#a-creatures-top-speed-and-its-feet-since-mod-api-0280) (since mod API 0.2.80). Packs edit these defaults
 through the [creatures registry](../modding/registries/creatures.md). After a successful pack reload or unload,
 new spawns take the resolved values. A body already in the world keeps the speed it spawned with, including
 when it takes a new input lease. Zero Look preserves facing input. The most recent accepted command is used once; without a refresh the
@@ -389,7 +389,7 @@ while it moves it, and the orders count again after it.
 
 #### Walking: an order that stays on the ground
 
-Since 1.0, `new FlightVelocity(metresPerSecond, look) { StayOnGround = true }` walks a flying creature: a big flyer
+Since mod API 0.2.80, `new FlightVelocity(metresPerSecond, look) { StayOnGround = true }` walks a flying creature: a big flyer
 can cross a meadow without ever rising or landing. It goes over the ground at the order's X and Z (with a `Place`, to
 that place over X and Z), and Kiln takes the height from the ground, so that the feet ride 10 cm above the terrain and
 what players have built. The Y of either counts for nothing.
@@ -433,7 +433,7 @@ private void Walk(ControlLeaseSnapshot now)
 - A flight uses one voxel ray a step, and up to three more while it walks. All mods share the server's budget (64 a step
   by default), so with many walking at once some stand and read `Unknown` until there are rays for them again.
 - During a landing at a run the order gives only the way over the ground; the landing sinks it.
-- A server from before Kiln 1.0 answers `FlightResult.Unavailable` and carries nothing out.
+- A server from before mod API 0.2.80 answers `FlightResult.Unavailable` and carries nothing out.
 
 Not yet seen in a running game: how the flight clips look on a walking creature, and how the body takes a step in the
 ground.

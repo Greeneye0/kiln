@@ -126,7 +126,7 @@ internal static unsafe class AudioNative
         // ---- appended in 0.2.0-dev.33.28: the sounds the game starts (header.size >= GameSoundsSize) ----
         public delegate* unmanaged[Cdecl]<ulong, delegate* unmanaged[Cdecl]<GameSound*, void*, void>, void*, ulong*, int> SubscribeGameSound;
         public delegate* unmanaged[Cdecl]<ulong, int> UnsubscribeGameSound;
-        // 1.0.0. Older services end at GameSoundsSize.
+        // Since 0.2.0-dev.33.37. Older services end at GameSoundsSize.
         public delegate* unmanaged[Cdecl]<ulong, float, long, long, long, uint, ulong> HoldMusic;
         public delegate* unmanaged[Cdecl]<ulong, void> ReleaseMusic;
         public delegate* unmanaged[Cdecl]<ulong, uint> MusicHeld;

@@ -280,7 +280,7 @@ struct Table {
     // The rider goes with `slot` of the body (Seats::kNone: with its root again, Seats::kOver: the ride is over). `rest` is
     // where that slot is with the mount at rest, `base` where the rider is then.
     KilnResult (KILN_CALL* seat)(uint32_t rider, uint32_t body, uint32_t slot, const Pose* rest, const Pose* base, float over);
-    // Since 1.0. Zero seconds ends just this relation. A zero id reads the current relation for a child.
+    // Since mod API 0.2.80 (0.2.0-dev.33.37). Zero seconds ends just this relation. A zero id reads the current relation for a child.
     KilnResult (KILN_CALL* ease)(uint32_t child, uint32_t parent, uint64_t id, float seconds, float limit, uint32_t curve);
     KilnResult (KILN_CALL* arrival)(uint32_t child, uint64_t id, Arrival* out);
 };

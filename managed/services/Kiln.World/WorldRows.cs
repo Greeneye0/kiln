@@ -40,7 +40,7 @@ internal static unsafe class WorldRows
         if (AreaNative.T == null)
             ServiceCaps.Static(AreaNative.Capability, false, WorldNative.T == null ? CapabilityReason.ServiceMissing : CapabilityReason.ServiceOlder,
                 WorldNative.T == null ? "kiln.world is not loaded" : "this kiln.world has no kiln.world.area (update Kiln)", Service);
-        // world.relevance_range (since 1.0): kiln-world.dll reports it with kiln.world.relevance; when kiln.world is missing
+        // world.relevance_range (since 0.2.0-dev.33.37): kiln-world.dll reports it with kiln.world.relevance; when kiln.world is missing
         // LowerFeatures above lowered it with "needs kiln.world", and when an older kiln.world lacks kiln.world.relevance nobody else would
         if (WorldNative.T != null && RelevanceNative.T == null)
             ServiceCaps.Static(RelevanceNative.Capability, false, CapabilityReason.ServiceOlder,

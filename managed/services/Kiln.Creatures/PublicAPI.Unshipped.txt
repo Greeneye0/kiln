@@ -14,8 +14,6 @@ Kiln.ControlledTargetInfo.Pending.init -> void
 Kiln.ControlledTargetInfo.Target.get -> Kiln.EntityId
 Kiln.ControlledTargetInfo.Target.init -> void
 Kiln.CreatureRef.ControlledTarget.get -> Kiln.ControlledTargetInfo?
-Kiln.CreatureRef.VisibilityRange.get -> float
-Kiln.CreatureRef.VisibilityRangeInfo.get -> Kiln.CreatureVisibilityRange?
 override Kiln.ControlledTargetInfo.Equals(object? obj) -> bool
 override Kiln.ControlledTargetInfo.GetHashCode() -> int
 override Kiln.ControlledTargetInfo.ToString() -> string!
@@ -158,7 +156,3 @@ static Kiln.CircleState.operator !=(Kiln.CircleState? left, Kiln.CircleState? ri
 static Kiln.CircleState.operator ==(Kiln.CircleState? left, Kiln.CircleState? right) -> bool
 override Kiln.CircleResult.Equals(object? obj) -> bool
 override Kiln.CircleResult.ToString() -> string!
-Kiln.CreatureRef.Footing.get -> Kiln.BodyFooting
-static Kiln.Creatures.FootingOf(Kiln.EntityId body) -> Kiln.BodyFooting
-Kiln.CreatureRef.TopSpeed.get -> float?
-Kiln.CreatureRef.TopSpeed.set -> void

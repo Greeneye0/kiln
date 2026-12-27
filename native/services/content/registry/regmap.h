@@ -50,7 +50,7 @@ inline constexpr const char* kConvs[] = {"int",     "float",   "bool",    "time"
 // A Kiln-valued row (dev.32 round 3, G11b): no game member holds the value, a Kiln service does (items.toolWear: kiln.items'
 // per-use debit through kiln.internal.toolwear); such a row has no paths. The conv names its one registry and back-end.
 // attr-gear: items.attackSpeed (conv actionSpeed) is one too: kiln.combat's per-item action speed (kiln.internal.actionspeed).
-// 1.0: creatures.visibilityRange (conv visibilityRange) is held by kiln.world.relevance.
+// dev.33.37: creatures.visibilityRange (conv visibilityRange) is held by kiln.world.relevance.
 inline bool is_kiln_valued(const std::string& conv) {
     return conv == "toolWear" || conv == "actionSpeed" || conv == "visibilityRange" || conv == "fishingCatchCount";
 }

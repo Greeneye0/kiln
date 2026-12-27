@@ -113,6 +113,7 @@ std::map<std::pair<std::string, std::string>, ActorSequenceDefinition> g_actor_s
 std::map<std::pair<std::string, std::string>, std::pair<uint64_t, ojson>> g_boot_poses;
 std::vector<uint32_t> g_creature_timed;  // the states of the served ones that are timed
 std::map<uint32_t, ClipPart> g_creature_parts;
+std::set<uint32_t> g_told_parts;  // states whose pose and sequence disagree, told once
 
 // What came of it.
 ojson g_report;
@@ -591,10 +592,11 @@ void use_numbers() {
         list.erase(std::unique(list.begin(), list.end()), list.end());
     };
     sorted(ids.own), sorted(ids.creature);
-    // A villager can play a player's timed pose by its state id. Keep that pose's clock, once.
-    std::stable_sort(ids.timed.begin(), ids.timed.end(), [](const auto& a, const auto& b) { return a.start < b.start; });
-    const auto same_start = [](const auto& a, const auto& b) { return a.start == b.start; };
-    ids.timed.erase(std::unique(ids.timed.begin(), ids.timed.end(), same_start), ids.timed.end());
+    // A villager can play a player's timed pose by its state id: one clock for both.
+    for (const uint32_t start : ids.one_clock_each())
+        for (const uint32_t state : g_creature_timed)
+            if (start_id(state) == start && g_told_parts.insert(state).second)
+                PA_W("playeranim: state 0x%08x: a pose and a sequence choose different parts of its clip, and it has one clock: the pose's part is used", state);
     numbers::use(std::move(ids));
 }
 

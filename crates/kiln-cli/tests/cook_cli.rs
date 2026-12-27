@@ -21,7 +21,8 @@ fn kiln() -> Command {
 /// the one named.
 fn scratch_env<'a>(cmd: &'a mut Command, root: &Path) -> &'a mut Command {
     for (k, sub) in [("KILN_DATA_DIR", "data"), ("XDG_DATA_HOME", "xdg/data"), ("XDG_CONFIG_HOME", "xdg/config"), ("XDG_CACHE_HOME", "xdg/cache"),
-                     ("XDG_STATE_HOME", "xdg/state"), ("TMPDIR", "tmp"), ("KILN_OUT", "out"), ("HOME", "home")] {
+                     ("XDG_STATE_HOME", "xdg/state"), ("TMPDIR", "tmp"), ("KILN_OUT", "out"), ("HOME", "home"),
+                     ("KILN_STEAM_ROOTS", "steam")] {
         let p = root.join(sub);
         std::fs::create_dir_all(&p).unwrap();
         cmd.env(k, p);
@@ -456,6 +457,16 @@ fn kiln_cook_never_skips_when_dependencies_or_state_change() {
     }
     let (code, out, _) = run(&root, &["--check"], &sword);
     assert_eq!((code, out.trim()), (1, format!("{r}: cook needed").as_str()), "another Kiln version must cook even without dependencies.kiln");
+    // without a game (a mod's build server) the tool's own check decides: the files that came with the mod stay as they are
+    let cooked = std::fs::read(sword.join("assets/cooked/a.bin")).unwrap();
+    for (args, said) in [(&["--check"][..], format!("{r}: up to date")), (&[][..], format!("{r}: up to date"))] {
+        let mut c = kiln();
+        c.arg("cook").arg(&sword).args(args);
+        let o = scratch_env(&mut c, &root).env_remove("KILN_GAME").output().unwrap();
+        assert_eq!((o.status.code(), String::from_utf8_lossy(&o.stdout).trim()), (Some(0), said.as_str()), "{}", String::from_utf8_lossy(&o.stderr));
+    }
+    assert_eq!(std::fs::read(sword.join("assets/cooked/a.bin")).unwrap(), cooked);
+    assert_eq!(std::fs::read(&report_path).unwrap(), new_rep_bytes);
     let (code, out, err) = run(&root, &[], &sword);
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("cooked by another Kiln or tool version"), "{out}");
@@ -497,10 +508,11 @@ fn kiln_cook_never_skips_when_dependencies_or_state_change() {
     }
     std::fs::write(&ext_recipe, serde_json::to_string_pretty(&ext_doc).unwrap()).unwrap();
     std::fs::remove_dir_all(ext_mod.join("assets/cooked")).unwrap();
-    // Cook by hand (no receipt written).
+    // Cook by hand (no receipt written). The recipe's relative source uses "..",
+    // which Windows won't resolve under the verbatim prefix from canonicalize().
     let mut by_hand = Command::new("python3");
     by_hand.arg("-I").arg(repo().join("tools/modelcook/modelcook.py")).arg("--game").arg(root.join("client"))
-        .arg("recipe").arg(&ext_recipe).arg("--update-manifest");
+        .arg("recipe").arg(kiln_manage::winpath::plain(ext_recipe.clone())).arg("--update-manifest");
     let o = scratch_env(&mut by_hand, &root).env_remove("KILN_COOK_RECEIPT").output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let (code, out, _) = run(&root, &["--check"], &ext_mod);

@@ -1,0 +1,10 @@
+{
+  "id": "sw-prompt-reach",
+  "name": "Switched-On Prompt Reach",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "SwPromptReach.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Switch-on mod for OfferOptions.Reach in release.switched-on-3337."
+}

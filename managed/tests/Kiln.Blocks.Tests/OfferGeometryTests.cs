@@ -50,4 +50,12 @@ public sealed class OfferGeometryTests
         Assert.Equal(1.4, Measure(2).Distance(new(3, 0, 0)), 4);
         Assert.Equal(0, Measure(.3).Distance(new(3, 0, 0)), 4);
     }
+
+    [Fact]
+    public void A_creature_cooked_before_the_joints_were_written_has_no_such_joint()
+    {
+        var body = new OfferGeometry(new(), Graph with { Joints = null, JointRest = null }, null);
+        Assert.Null(body.Measure(new(4), OfferOrigin.Joint("nose"), Frame, [], _ => null));
+        Assert.Null(body.Measure(new(4), OfferOrigin.Skin, Frame, [], _ => null));  // no box, no VisualBounds, no parts: nothing to measure from
+    }
 }

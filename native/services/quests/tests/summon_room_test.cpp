@@ -317,6 +317,8 @@ void test_lists() {
         {"6 clones: exactly the room (16)", 6, false},
         {"7 clones: one past the room (17)", 7, false},
         {"31 clones (the report): 41 villagers", 31, false},
+        {"72 clones: 82 villagers", 72, false},
+        {"200 clones: past what the roster holds today", 200, false},
         {"31 clones and the whole roster of 66, all unlocked: 48 without a workshop", 31, true},
         {"93 clones: the roster of 128 (the second page's fixture)", 93, true},
         {"1000 clones: no count limit", 1000, true},

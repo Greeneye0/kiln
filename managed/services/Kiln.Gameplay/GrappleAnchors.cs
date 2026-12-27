@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 
 namespace Kiln;
 
-/// <summary>Settings for a collisionless pull-self point. Since 1.0.</summary>
+/// <summary>Settings for a collisionless pull-self point. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public sealed class GrappleAnchorOptions
 {
     /// <summary>Maximum distance in metres to start a shot. An ongoing pull may go farther.</summary>
@@ -35,7 +35,7 @@ public sealed class GrappleAnchorOptions
     public bool GameRope { get; init; } = true;
 }
 
-/// <summary>One hook taking hold, arriving or ending without arrival. Since 1.0.</summary>
+/// <summary>One hook taking hold, arriving or ending without arrival. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public enum GrappleChangeKind
 {
     /// <summary>The game started the pull.</summary>
@@ -59,7 +59,7 @@ public enum GrappleChangeKind
     Removed,
 }
 
-/// <summary>A change for one player at one point, on the server tick thread. Since 1.0.</summary>
+/// <summary>A change for one player at one point, on the server tick thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public sealed class GrappleChange
 {
     internal GrappleChange(GrappleAnchor anchor, EntityId player, WorldPosition position, GrappleChangeKind kind) =>
@@ -82,7 +82,7 @@ public sealed class GrappleChange
     public string DisplayName => $"{Anchor.DisplayName}, player {Player}: {Kind}";
 }
 
-/// <summary>An owned pull-self point. Use on the server tick thread. Since 1.0.</summary>
+/// <summary>An owned pull-self point. Use on the server tick thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 [ServerOnly, TickThreadOnly]
 public sealed class GrappleAnchor : IDisposable
 {
@@ -190,7 +190,7 @@ public sealed class GrappleAnchor : IDisposable
     }
 }
 
-/// <summary>Points the game's own hook can pull a player to. Server tick thread, since 1.0.</summary>
+/// <summary>Points the game's own hook can pull a player to. Server tick thread, since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 [ServerOnly, TickThreadOnly]
 public static class GrappleAnchors
 {

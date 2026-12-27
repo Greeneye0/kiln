@@ -48,6 +48,12 @@ systemctl stop ${1:+--no-block} "$0"
 """.replace("KILL_S", str(KILL_S))
 
 
+def step_score():
+    """The engine itself can have inherited a higher OOM score from a job or an outer step."""
+    with open("/proc/self/oom_score_adj", encoding="ascii") as f:
+        return min(1000, max(0, int(f.read())) + RATHER)
+
+
 def parent():
     return os.environ.get("PIPE_SLICE", "kiln-jobs.slice")
 

@@ -459,7 +459,7 @@ disconnect or world replacement expires the token, including when another connec
 Both calls run on the world's thread. A joined client's prediction world has no server input session.
 
 The sample carries local move (`X` right, `Y` forward), world-space camera forward, held jump, sprint and sneak, and
-since 1.0 the second button (`PlayerInputButtons.SecondaryButton`): the right mouse button with keyboard and mouse
+since mod API 0.2.80 (0.2.0-dev.33.37) the second button (`PlayerInputButtons.SecondaryButton`): the right mouse button with keyboard and mouse
 (the input of the game's `Block` binding) or the controller's aim trigger, whatever is in the hand. The server picks
 the two by the device the player's own game sent with the sample, so a 33.x client is read the same way. A press the
 game has used to cancel an action reads as up until the next press. Check `Fields` before using each value. A

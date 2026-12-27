@@ -49,7 +49,15 @@ class Machine:
         return 0
 
     def free_gb(self):
-        return min(self._mem("MemAvailable"), _group_free()) / GB
+        return self.memory()[0]
+
+    def memory(self):
+        """(available GB, under pressure). Inspect every finite cgroup limit. Without one use the host's available fraction."""
+        available = self._mem("MemAvailable")
+        free, pressed = _group_memory()
+        if free == float("inf"):
+            pressed = available * 10 < self._mem("MemTotal")
+        return min(available, free) / GB, pressed
 
     def offers(self, tag):
         if tag not in self._offers:
@@ -79,15 +87,17 @@ def _group_text(folder, name):
         return ""
 
 
-def _group_free():
+def _group_memory():
     """Bytes until the tightest memory limit of these groups; what is only file cache counts as free."""
-    free = [float("inf")]
+    free, pressed = float("inf"), False
     for g in _groups():
         most, used = _group_text(g, "memory.max").strip(), _group_text(g, "memory.current").strip()
         if most.isdigit() and used.isdigit():
             cache = sum(int(line.split()[1]) for line in _group_text(g, "memory.stat").splitlines() if line.startswith(("inactive_file ", "active_file ")))
-            free.append(max(0, int(most) - int(used) + cache))
-    return min(free)
+            left = max(0, int(most) - int(used) + cache)
+            free = min(free, left)
+            pressed |= left * 10 < int(most)
+    return free, pressed
 
 
 def _group_most():

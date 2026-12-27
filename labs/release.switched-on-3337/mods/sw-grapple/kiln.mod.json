@@ -1,0 +1,10 @@
+{
+  "id": "sw-grapple",
+  "name": "Switched-On Grapple",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "SwGrapple.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Switch-on mod for GrappleAnchors in release.switched-on-3337."
+}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 namespace Kiln;
 
-/// <summary>How a child travels to its attachment on each screen. Since 1.0.</summary>
+/// <summary>How a child travels to its attachment on each screen. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public enum AttachmentCurve
 {
     /// <summary>Equal distances in equal times.</summary>
@@ -10,7 +10,7 @@ public enum AttachmentCurve
     EaseOut,
 }
 
-/// <summary>Draw the child coming from its last picture. The server applies the whole offset immediately. Since 1.0.</summary>
+/// <summary>Draw the child coming from its last picture. The server applies the whole offset immediately. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 /// <param name="Over">How long the way takes on each screen. Must be positive.</param>
 /// <param name="MaxDistance">Beyond this distance to the seat in metres, sit at once. Finite and nonnegative. The way on a
 /// player's own screen is longer than the one on the server: they have gone on for a whole round trip, and the parent is drawn
@@ -22,7 +22,7 @@ public readonly record struct AttachmentEase(TimeSpan Over, float MaxDistance = 
         Curve is AttachmentCurve.Even or AttachmentCurve.EaseOut;
 }
 
-/// <summary>What a screen did with the start of an attachment. Since 1.0.</summary>
+/// <summary>What a screen did with the start of an attachment. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public enum AttachmentArrivalState
 {
     /// <summary>No such request on this screen, or the attachment has ended.</summary>
@@ -43,7 +43,7 @@ public enum AttachmentArrivalState
     Interrupted,
 }
 
-/// <summary>One screen's answer, never a rule for damage or dismounting. Since 1.0.</summary>
+/// <summary>One screen's answer, never a rule for damage or dismounting. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 /// <param name="State">What this screen did.</param>
 /// <param name="Progress">Share of the way already drawn, from 0 to 1. Also 1 for an immediate seat.</param>
 public readonly record struct AttachmentArrival(AttachmentArrivalState State, float Progress)

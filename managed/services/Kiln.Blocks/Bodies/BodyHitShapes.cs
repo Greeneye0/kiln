@@ -8,7 +8,7 @@ using System.Text.Json.Serialization;
 
 namespace Kiln;
 
-/// <summary>Geometric primitive of a joint-attached combat hit shape (<see cref="HitShapeBlock"/>). Since 1.0.</summary>
+/// <summary>Geometric primitive of a joint-attached combat hit shape (<see cref="HitShapeBlock"/>). Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public enum HitShapeKind
 {
     /// <summary>Axis-aligned box in joint-local space (or rotated by <see cref="HitShapeBlock.Orientation"/>).</summary>
@@ -20,7 +20,7 @@ public enum HitShapeKind
 }
 
 /// <summary>One combat hit shape attached to a skeleton joint on an authored <see cref="BodyBlock"/>. Multiple shapes
-/// may share a joint and consume no attachment slots. Since 1.0.</summary>
+/// may share a joint and consume no attachment slots. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public sealed record HitShapeBlock
 {
     /// <summary>Skeleton joint name on the body's model.</summary>
@@ -65,7 +65,7 @@ public sealed record HitShapeBlock
         new() { Joint = joint, Shape = HitShapeKind.Sphere, Center = center, Radius = radius, Name = name, DamageFactor = damageFactor, Enabled = enabled };
 }
 
-/// <summary>A verified hit shape resolved against a creature's cooked skeleton (<see cref="CreatureHandle.HitShapes"/>). Since 1.0.</summary>
+/// <summary>A verified hit shape resolved against a creature's cooked skeleton (<see cref="CreatureHandle.HitShapes"/>). Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public sealed class BodyHitShape
 {
     internal BodyHitShape(string joint, int jointIndex, HitShapeKind shape, Vector3 center, Vector3 halfSize,
@@ -110,7 +110,7 @@ public sealed class BodyHitShape
     public string DisplayName => string.IsNullOrEmpty(Name) ? $"{Joint} ({Shape})" : Name;
 }
 
-/// <summary>Live runtime state of one child hit-shape part on a spawned creature (<see cref="CreatureHitShapes.Get"/>). Since 1.0.</summary>
+/// <summary>Live runtime state of one child hit-shape part on a spawned creature (<see cref="CreatureHitShapes.Get"/>). Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public sealed class LiveHitShape
 {
     internal LiveHitShape(EntityId partEntity, int jointIndex, string? joint, string? name, float damageFactor, bool enabled, bool active)

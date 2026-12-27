@@ -39,8 +39,8 @@ All calls run on the tick thread, on a server.
 | `Offers.Remove(entity)` | Takes your offer off. False if you have none there. |
 | `Offers.IsActive(entity)` | You have an offer there (pending or active). |
 | `Offers.Status(entity)` | `None`, `Pending`, `Active` or `Removing`. |
-| `Offers.Get(entity)` | Your offer's effective options, including a pending replacement, or null (since 1.0). |
-| `Offers.PickOf(player)` | The interaction root the server picked for this player, or `EntityId.None` if empty or unreadable (since 1.0). |
+| `Offers.Get(entity)` | Your offer's effective options, including a pending replacement, or null (since mod API 0.2.80, 0.2.0-dev.33.37). |
+| `Offers.PickOf(player)` | The interaction root the server picked for this player, or `EntityId.None` if empty or unreadable (since mod API 0.2.80, 0.2.0-dev.33.37). |
 | `Offers.List()` | Every mod's offers (entity, owner, verb, accepts). |
 | `Offers.Available` | False when no server world is running, or if offer component changes, interaction events or world positions are unavailable. |
 
@@ -57,7 +57,7 @@ All calls run on the tick thread, on a server.
 
 ## Reaching a long creature
 
-Since 1.0 a mod with rideable creatures can set the distance from a creature's skin or a joint to
+Since mod API 0.2.80 (0.2.0-dev.33.37) a mod with rideable creatures can set the distance from a creature's skin or a joint to
 the player's feet. On a long body the collision post may be several metres behind the nose.
 For a prompt anywhere along its sides use `From = OfferOrigin.Skin` (the default). For one
 at the nose, give the joint's name from the model.
@@ -92,7 +92,7 @@ Missing geometry or an unavailable picker leaves the game's normal distance in e
 The game still tests the view and chooses among candidates. A host uses the same server geometry
 for both picks. A joined 1.0 client receives nearby geometry on optional channel `kiln:offer-reach`
 and can lag behind a moving body. The server decides the press and takes one up to 0.75 m past `Reach`,
-for what a running creature moves meanwhile. A 33.x client on a 1.0 server
+for what a running creature moves meanwhile. A client older than mod API 0.2.80 on a newer server
 keeps the ordinary local pick. A 1.0 client on a 33.x server receives no geometry and keeps the
 ordinary pick too. Existing offers keep their distance. Binary checks and tests cover the distance
 calculation. Prompt visibility and timing on a moving creature still need a live multiplayer check.

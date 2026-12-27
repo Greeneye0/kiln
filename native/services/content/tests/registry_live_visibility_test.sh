@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# 1.0: creatures.visibilityRange written live over real store, IR, composition and regmap (every build row ok),
+# dev.33.37: creatures.visibilityRange written live over real store, IR, composition and regmap (every build row ok),
 # wired to a fake kiln.world.relevance v1 service, ASan/UBSan. No game process.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

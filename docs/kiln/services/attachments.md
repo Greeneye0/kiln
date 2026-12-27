@@ -66,7 +66,7 @@ Point attachments accept creatures, props and admitted player riders (the same a
 
 ## Easing in
 
-Since 1.0, set `EaseIn` on a root `AttachmentRelation` before `Attachments.Attach`, just as on
+Since mod API 0.2.80 (0.2.0-dev.33.37), set `EaseIn` on a root `AttachmentRelation` before `Attachments.Attach`, just as on
 [a ride seat](ride-seats.md#catching-a-falling-player). Read it back with `handle.Current.Relation.EaseIn`.
 The server uses the full offset from the start. A client takes the child's last drawn position and orientation into the
 current parent's frame and approaches the live offset there. The default `AttachmentCurve.EaseOut` slows to a stop.

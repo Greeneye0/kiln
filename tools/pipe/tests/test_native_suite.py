@@ -64,9 +64,10 @@ class NativeSuites(MadeUp):
         for p in ("pipeline/run/native-suite.sh", "pipeline/run/host-compilers.sh", "tools/pipe/cc.py"):
             os.makedirs(os.path.dirname(f"{self.repo}/{p}"), exist_ok=True)
             shutil.copy2(f"{KILN}/{p}", f"{self.repo}/{p}")
-        self.write("pipeline/checks/native.toml", ENTRY)
         # a name of its own: the suites of two tests that run at once would share a room's name
         self.unit = "t" + re.sub(r"\W", "", os.path.basename(self.home))
+        self.entry = f"s-{self.unit[-8:]}"
+        self.write("pipeline/checks/native.toml", ENTRY.replace("native-suites", self.entry))
         self.addCleanup(self.tidy)
         self.suite("a")
         for f in ("a.cpp", "b.cpp", "more.cpp"):
@@ -80,7 +81,7 @@ class NativeSuites(MadeUp):
     def tidy(self):
         rooms = f"/tmp/kiln-suites-{os.getuid()}"
         for n in os.listdir(rooms) if os.path.isdir(rooms) else ():
-            if n.startswith(f"native.{self.unit}."):
+            if n.startswith((f"native.{self.unit}.", f"of.{self.entry}.")):
                 shutil.rmtree(f"{rooms}/{n}")
 
     def program(self, name, text):
@@ -94,7 +95,7 @@ class NativeSuites(MadeUp):
 
     def check(self, want=0, *args, **env):
         """Runs the suites; the sources that were compiled for it."""
-        r = self.pipe("check", "native-suites", *args, want=want, **{"PATH": f"{self.bin}:{os.environ['PATH']}", **env})
+        r = self.pipe("check", self.entry, *args, want=want, **{"PATH": f"{self.bin}:{os.environ['PATH']}", **env})
         try:
             with open(f"{self.home}/compiled", encoding="utf-8") as f:
                 made = sorted(os.path.basename(x.strip()) for x in f)
@@ -104,7 +105,7 @@ class NativeSuites(MadeUp):
         return made, r.stdout
 
     def step(self, name="a"):
-        return f"native-suites/native/{self.unit}/{name}_test.sh"
+        return f"{self.entry}/native/{self.unit}/{name}_test.sh"
 
     def said(self, name="a"):
         return self.pipe("log", self.step(name), want=0).stdout
@@ -112,13 +113,15 @@ class NativeSuites(MadeUp):
     def test_the_second_run_compiles_only_what_changed(self):
         self.suite("b")
         made, _ = self.check()
-        self.assertEqual(["a.cpp", "b.cpp"] + 2 * ["more.cpp"], made, "two suites, each in a room of its own")
+        self.assertEqual(["a.cpp", "b.cpp", "more.cpp"], made, "two suites, and the source that both have is compiled once")
         first = self.said()
-        room = f"/tmp/kiln-suites-{os.getuid()}/native.{self.unit}.a_test.sh.1"
-        self.assertIn(f"in {room}/src/native/{self.unit}, out {room}/out, 1, detect_leaks=0, gcc\n", first)
-        self.assertIn(f"made from {room}/src/native/{self.unit}/a.cpp in {room}/src\n", first)
+        rooms = f"/tmp/kiln-suites-{os.getuid()}"
+        room, src = f"{rooms}/native.{self.unit}.a_test.sh.1", re.search(rf"in ({rooms}/of\.{self.entry}\.\d/src)/native/{self.unit}, ", first)[1]
+        self.assertIn(f"in {src}/native/{self.unit}, out {room}/out, 1, detect_leaks=0, gcc\n", first)
+        self.assertIn(f"made from {src}/native/{self.unit}/a.cpp in {src}\n", first)
         self.assertEqual(["lock"], os.listdir(room))
-        self.assertEqual({"taken": 0, "compiled": 2}, {k: self.result(self.step())["facts"]["compiler"][k] for k in ("taken", "compiled")})
+        did = [self.result(self.step(n))["facts"]["compiler"] for n in "ab"]
+        self.assertEqual([1, 3], [sum(d[k] for d in did) for k in ("taken", "compiled")])
         made, _ = self.check()
         self.assertEqual(([], first), (made, self.said()))
         self.assertEqual(2, self.result(self.step())["facts"]["compiler"]["taken"])
@@ -126,10 +129,24 @@ class NativeSuites(MadeUp):
         self.assertEqual(["b.cpp"], self.check()[0])
         self.assertIn("two", self.said("b"))
         self.write(f"native/{self.unit}/a.h", "echo another\n")
-        self.assertEqual(4, len(self.check()[0]))
+        self.assertEqual(3, len(self.check()[0]))
         self.assertIn("another", self.said())
         self.assertEqual(4, len(self.check(KILN_PLAIN_COMPILERS="1")[0]), "without the launcher every call compiles")
         self.assertEqual(0, self.result(self.step())["facts"]["compiler"]["compiled"])
+
+    def test_the_wrapper_keeps_explicit_debug_levels_in_order(self):
+        self.program("g++-16", '#!/bin/sh\nif [ "$1" = -dumpversion ]; then echo 16; else echo "options $*"; fi\n')
+        self.suite("a", 'g++ -g -O1 -g3\ng++ -g2 -g -g0\n')
+        self.check(KILN_PLAIN_COMPILERS="1")
+        self.assertIn("options -g1 -O1 -g3\noptions -g2 -g1 -g0\n", self.said())
+
+    def test_a_define_with_the_suites_own_folder(self):
+        """$KILN_OUT in an option: the sources that never ask for it are still compiled once for all."""
+        text = (SUITE % "a").replace("-g ", '-g -DDATA="\\"$KILN_OUT/data\\"" ')
+        self.suite("a", text)
+        self.suite("b", text)
+        self.write(f"native/{self.unit}/a.cpp", '#include "a.h"\necho DATA\n')
+        self.assertEqual(["a.cpp", "a.cpp", "more.cpp"], self.check()[0])
 
     def test_a_suite_may_change_what_it_copies_and_not_the_sources(self):
         self.write(f"native/{self.unit}/data/a/x.json", "1\n")
@@ -168,16 +185,16 @@ class NativeSuites(MadeUp):
     def test_another_test_that_compiles(self):
         """with-compilers.sh: the test's own report and its end stay as they are, and what the compilers did is added."""
         shutil.copy2(f"{KILN}/pipeline/run/with-compilers.sh", f"{self.repo}/pipeline/run/with-compilers.sh")
-        self.write("pipeline/checks/native.toml", ENTRY.replace('"native/**",', '"native/**", "pipeline/run/with-compilers.sh",', 1)
+        self.write("pipeline/checks/native.toml", ENTRY.replace("native-suites", self.entry).replace('"native/**",', '"native/**", "pipeline/run/with-compilers.sh",', 1)
                    .replace("native-suite.sh {path}", "with-compilers.sh bash {path}"))
         text = f"""cd native/{self.unit} && "$CXX" ./a.cpp ./more.cpp -o "$TMPDIR/prog" && "$TMPDIR/prog" || exit\n"""
         self.suite("a", text + """echo '{"tests": {"run": 3}, "facts": {"seen": 1}}' >"$PIPE_REPORT"\n""")
         self.suite("b", text + "echo no report from me\nexit 5\n")
-        for done in ({"compiled": 2, "taken": 0}, {"compiled": 0, "taken": 2}):
+        for want in (["a.cpp", "more.cpp"], []):   # both tests have the same sources
             made, out = self.check(1, "--keep-going")
             r = self.result(self.step())
             self.assertEqual(("PASS", 3, 1), (r["verdict"], r["tests"]["run"], r["facts"]["seen"]))
-            self.assertEqual(done, {k: r["facts"]["compiler"][k] for k in done})
+            self.assertEqual((want, 2), (made, sum(r["facts"]["compiler"][k] for k in ("compiled", "taken"))))
             self.assertEqual("FAIL", self.result(self.step("b"))["verdict"])
             self.write(f"native/{self.unit}/other.txt", "the same sources, a new run\n")
 
@@ -204,8 +221,10 @@ class NativeSuites(MadeUp):
 
     def test_never_more_compilers_than_cores(self):
         """The engine promises a quarter more cores than there are, since not every step uses its own all the time. These would."""
-        for n in "abcdefgh":
-            self.suite(n, SUITE % "a")
+        for n in "abcdefgh":   # sources of its own for each: the same ones would be compiled once for all
+            self.suite(n, (SUITE % n).replace("more.cpp", f"more_{n}.cpp"))
+            for f in (n, f"more_{n}"):
+                self.write(f"native/{self.unit}/{f}.cpp", f'#include "a.h"\necho {n}\n')
         self.check(0, "--cores", "8")
         with open(f"{self.home}/count.all", encoding="utf-8") as f:
             self.assertIn(max(map(int, f)), (6, 7, 8))

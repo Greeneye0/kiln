@@ -509,23 +509,18 @@ pub fn cook(a: CookArgs, json: bool) -> Result<i32> {
         (Some(pkg), Some(g)) => {
             let pkg = std::path::absolute(pkg)?;
             let install = kiln_manage::game::inspect(g)?;
-            let (c, folder) = kiln_manage::cook::package_content(&install, &pkg)?;
+            let (c, folder) = if a.check {
+                kiln_manage::cook::package_content(&install, &pkg)?
+            } else {
+                kiln_manage::cook::unpack_for_cook(&install, &pkg)?
+            };
             // as in the launcher's cook: Kiln.Host keeps the files of a package that ships its own assets/cooked exactly
             // as the package holds them, so a cook there would only be undone
             if c.ships_cooked() {
                 out::say(json, format!("kiln: {} ships its own assets/cooked: the game loads them as they are, nothing is cooked", pkg.display()));
                 return done(json!({"ok": true, "recipes": []}));
             }
-            if !a.check {
-                // The package's folder is unpacked again when it is not as the package holds it, and the cook writes into it: a
-                // running server (found as the launcher finds the game it cooks for) reads it. The cook of a folder mod is as before.
-                if kiln_manage::proc::find_game(&install)?.is_some() {
-                    return Err(CliError::new("game_running", format!(
-                        "the game in {} is running: stop it before cooking {}, a cook writes the folder it reads the package's files from",
-                        install.path.display(), pkg.display())).into());
-                }
-                c.unpack(&pkg, &folder)?;
-            } else if !c.complete(&folder) {
+            if a.check && !c.complete(&folder) {
                 // a check writes nothing: the folder its cook works in is not there as the package holds it yet
                 if !c.cookable() {
                     out::say(json, "no cook recipes (*/cook.json) in this project");
@@ -949,7 +944,7 @@ mod package_cook_tests {
         running.wait().unwrap();
         let e = refused.expect_err("a running server is not cooked for");
         assert!(e.to_string().contains("is running: stop it before cooking"), "{e}");
-        assert_eq!(e.downcast_ref::<CliError>().map(|e| e.code.as_str()), Some("game_running"));
+        assert_eq!(e.downcast_ref::<kiln_manage::Error>().map(|e| e.code.as_str()), Some("game_running"));
         assert!(!srv.join("kiln/data").exists(), "nothing was unpacked under the running server");
         assert_eq!(checked.unwrap(), 1, "a check still says that a cook is needed");
         std::fs::remove_dir_all(&t).unwrap();

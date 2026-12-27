@@ -1,6 +1,6 @@
 # Where a graph keeps its place in a clip [static] (server 27410843, client 27410447)
 
-Read for "where in its clip a creature is, 0 to 1" (`ActorAnimations.TimeOf` and `ScreenTimeOf`, since 1.0). Addresses are
+Read for "where in its clip a creature is, 0 to 1" (`ActorAnimations.TimeOf` and `ScreenTimeOf`, since mod API 0.2.80 (0.2.0-dev.33.37)). Addresses are
 S (server) / C (client). The functions named here were compared instruction by instruction and are the same on both sides, so the
 offsets are too. Older builds were not read. No game was started for this. The game's own function
 was run outside it ("Not settled", point 2).

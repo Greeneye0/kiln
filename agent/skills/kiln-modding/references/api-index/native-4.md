@@ -111,7 +111,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_resource_copies.h — service `kiln.resource_copies`
 ### KilnResourceCopiesApi — 16 bytes
-- kiln_resource_copies.h `KilnResourceCopiesApi.state` @8 `1.0.0`
+- kiln_resource_copies.h `KilnResourceCopiesApi.state` @8 `0.2.80`
 
 ## services/kiln_routines.h — service `kiln.routines`
 ### KilnRoutinesApi — 144 bytes

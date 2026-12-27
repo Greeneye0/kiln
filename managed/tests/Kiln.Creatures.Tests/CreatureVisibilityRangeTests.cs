@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// CreatureRef.VisibilityRange and CreatureRef.VisibilityRangeInfo (since 1.0) over a fake kiln.world.relevance table:
+// CreatureRef.VisibilityRange and CreatureRef.VisibilityRangeInfo (since 0.2.0-dev.33.37) over a fake kiln.world.relevance table:
 // live effective metres across Normal/FarCulling/AlwaysRelevant/Custom, KeyNotFoundException on missing entity for
 // VisibilityRange, null for VisibilityRangeInfo (including late calls of an unloaded mod), and thread/capability checks.
 using System.Runtime.CompilerServices;

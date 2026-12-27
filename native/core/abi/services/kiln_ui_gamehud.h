@@ -167,7 +167,7 @@ typedef struct KilnUiGameHudApi {
      * with a count, an id that is unknown or twice, a number that is not finite, a move past KILN_UI_GAMEHUD_PART_MOVE_MAX,
      * a scale outside 0.5..2, a reserved field that is not 0, a flag that is unknown. */
     KilnResult(KILN_CALL* set_part_edits)(const KilnUiGameHudPartEdit* edits, uint32_t count);
-    /* --- appended in 1.0 (table grew from 40 to 56 bytes; callers check header.size) --- */
+    /* --- since mod API 0.2.80 (table grew from 40 to 56 bytes; callers check header.size) --- */
     /* KILN_UI_GAMEHUD_PLAY_HIDE: sets whether the whole in-game play display is hidden (hide_game 0/1) and whether Kiln's
      * own play-time overlays are hidden too (hide_kiln_overlay 0/1). Only takes effect while the game is in play on the
      * InGame HUD screen: menus, dialogs, pause menu, chat and death screen always remain visible. OK. UNAVAILABLE:

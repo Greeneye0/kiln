@@ -79,6 +79,22 @@ class Base(unittest.TestCase):
 
 
 class OneMeshOnce(Base):
+    def test_external_buffers_bounds_the_read_by_the_file(self):
+        from cook import gltf
+        path = self.root / "tiny.glb"
+        path.write_bytes(b"glTF" + bytes(8) + b"\xff" * 4 + b"JSON{}")
+        with path.open("rb") as source:
+            reader = mock.Mock(wraps=source)
+            reader.__enter__ = mock.Mock(return_value=reader)
+            reader.__exit__ = mock.Mock(return_value=False)
+            read = reader.read
+            def bounded(n=-1):
+                self.assertLessEqual(n, path.stat().st_size)
+                return read(n)
+            reader.read = bounded
+            with mock.patch.object(gltf, "open", return_value=reader, create=True):
+                self.assertEqual(gltf.external_buffers(self.root, path.name), [])
+
     def reads(self):
         return mock.patch.object(R.S.gltf, "read", wraps=R.S.gltf.read)
 
@@ -154,6 +170,25 @@ class OneMeshOnce(Base):
             self.cook()
         self.assertEqual(kept[-1], 0)
         self.assertLessEqual(max(kept), 2)
+
+    def test_validate_memoizes_content_hash_and_gltf_math_matches(self):
+        from cook import gltf, rendermodel as RM, skin as SK
+        steps = [look("a"), look("b", guid=GUIDS[0], material="steel"), look("c", guid=GUIDS[1], material="steel")]
+        with mock.patch.object(RM, "content_hash", wraps=RM.content_hash) as ch:
+            rep, _ = self.cook(steps)
+        self.assertTrue(rep["ok"])
+        # Once in rendermodel.build for the shared mesh + once in validate.validate (reused across all 3 looks).
+        self.assertEqual(ch.call_count, 2)
+        a = [[1.25, -0.5, 0.75, 2.0], [0.25, 2.0, -1.5, -3.0], [-0.5, 1.0, 1.5, 4.0], [0.0, 0.0, 0.0, 1.0]]
+        b = [[0.5, 1.5, -0.25, 1.0], [-1.0, 0.75, 2.0, -2.0], [1.25, -0.5, 0.5, 3.0], [0.0, 0.0, 0.0, 1.0]]
+        ref_mul = [[R.S.gltf.sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+        self.assertEqual(gltf._mat_mul(a, b), ref_mul)
+        self.assertEqual(SK._diff(a, b), max(abs(a[r][c] - b[r][c]) for r in range(4) for c in range(4)))
+        nm, det = gltf._normal_matrix(a)
+        self.assertAlmostEqual(det, 1.25 * (2.0 * 1.5 - (-1.5) * 1.0) - (-0.5) * (0.25 * 1.5 - (-1.5) * (-0.5)) + 0.75 * (0.25 * 1.0 - 2.0 * (-0.5)))
+        prod = gltf._mat_mul([[a[i][j] for j in range(3)] + [0] for i in range(3)] + [[0, 0, 0, 1]],
+                             [[nm[j][i] for j in range(3)] + [0] for i in range(3)] + [[0, 0, 0, 1]])
+        self.assertLess(SK._diff(prod, SK._identity()), 1e-12)
 
 
 if __name__ == "__main__":

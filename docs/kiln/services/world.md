@@ -13,7 +13,7 @@ game's program registration; every other service registers programs through it.
 | Managed | `managed/services/Kiln.World/` → `kiln/host/Kiln.World.dll` (`Kiln.World`, `Kiln.Teleport`, `Kiln.EntitySet`) |
 | Capability | `world.tracked_writes` (managed, follows the session; [caps.md](caps.md)) |
 | Far area | `native/core/abi/services/kiln_world_area.h` (`kiln.world.area` v1, since 0.2.0-dev.32.14), `sigdb/symbols/server.d/world-area.json`, row `world.keep_area` ([Keeping a far area](#keeping-a-far-area-since-020-dev3214)) |
-| Visibility range | `native/core/abi/services/kiln_world_relevance.h` (`kiln.world.relevance` v1, since 1.0), `sigdb/symbols/server.d/world-relevance.json`, row `world.relevance_range` ([Per-template visibility range](#per-template-visibility-range-since-10)) |
+| Visibility range | `native/core/abi/services/kiln_world_relevance.h` (`kiln.world.relevance` v1, since 0.2.0-dev.33.37), `sigdb/symbols/server.d/world-relevance.json`, row `world.relevance_range` ([Per-template visibility range](#per-template-visibility-range-since-020-dev3337)) |
 | Test mods | `mods/tests/world-test/`, `mods/tests/world-writes-test/` (tracked writes, three boots) |
 | Evidence | `docs/re/world.md` |
 
@@ -412,13 +412,13 @@ kiln-world.dll: `keep(owner, &req, &reply)`, `renew`, `release` (tick thread), `
 The sites are Town Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT): `sigdb/symbols/server.d/world-area.json`,
 [docs/re/world.md](../../re/world.md#keeping-a-far-area-since-020-dev3214).
 
-### Per-template visibility range (since 1.0)
+### Per-template visibility range (since 0.2.0-dev.33.37)
 Sets the horizontal replication distance in metres for all creatures of a template on the server world, overriding the
 game's fixed 100 m normal and 200 m `farCulling` distances. Server-only (dedicated server and the server world of a
 hosted game); works with older and unmodified clients because the wire format is unchanged.
 
 Mods configure it through the [`creatures` registry](../modding/registries/creatures.md) (`visibilityRange`, data pack
-or C# `OnRegistry` / `Registries.Change`) or on a [`CreatureBlock`](../modding/npc-blocks.md#visibility-range-visibilityrange-since-10)
+or C# `OnRegistry` / `Registries.Change`) or on a [`CreatureBlock`](../modding/npc-blocks.md#visibility-range-visibilityrange-since-020-dev3337)
 (`VisibilityRange`, JSON `"visibilityRange"`). When both are set for a template, the `creatures.visibilityRange`
 registry value wins. `0` or unset restores the game's own rule (100 m, 200 m with `farCulling`, or infinite with
 `alwaysRelevant`).
@@ -471,7 +471,7 @@ if (World.RelevanceRangeAvailable)
   plus registry field row `registry.creatures.visibilityRange`.
 - **Native.** `kiln.world.relevance` v1 (`native/core/abi/services/kiln_world_relevance.h`) in `kiln-world.dll`:
   `available`, `set_template`, `clear_owner`, `set_registry`, `get_template`, `get_entity`, `status`. Evidence and build
-  addresses: [docs/re/world.md](../../re/world.md#per-template-visibility-range-since-10).
+  addresses: [docs/re/world.md](../../re/world.md#per-template-visibility-range-since-020-dev3337).
 - **Not yet seen in a real game:** client-side rendering and animation of creatures replicated past 200 m, and live
   dedicated-server or hosted-game runs (host unit tests cover scalar, AVX2, hysteresis, multi-player, send-factor,
   hot-point, id-reuse, reload and fault paths).

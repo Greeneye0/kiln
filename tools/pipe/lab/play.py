@@ -113,7 +113,7 @@ class Lab:
         self.tails, self.names, self.stop_asked = {}, {}, lambda: False
         self.told, self.agent_spoke = set(), 0  # what this start's logs have said; how many events the agent wrote
         self.agent_last = None  # how many it says it wrote
-        self.doing, self.repo = "the server came up", None
+        self.doing, self.repo, self.folder = "the server came up", None, None
         self.aside = None  # what else is looked after while something is waited for
         record.players = list(self.players)
 
@@ -121,6 +121,7 @@ class Lab:
     def attach(self, folder, start):
         """A new server start: its logs are read from their beginning."""
         folder = Path(folder)
+        self.folder = folder
         self.tails = dict(game=Tail(folder / "logs/enshrouded_server.log"), kiln=Tail(folder / "kiln/logs/kiln.log"),
                           agent=Tail(folder / f"kiln/data/{AGENT}/events.jsonl"))
         self.record.begin_start(start, self.tails["kiln"])
@@ -139,6 +140,10 @@ class Lab:
         for p in self.players.values():
             p._bot = None
 
+    def _handshake_props(self, extra=None):
+        base = self.lib.server_handshake_props(self.folder) if self.folder and hasattr(self.lib, "server_handshake_props") else {}
+        return {**base, **(extra or {})} if extra else base
+
     def connect(self, port):
         there = self.there
 
@@ -156,18 +161,18 @@ class Lab:
                 return peer
         self.client = Watched
         try:
-            self.labbot = Watched(port, name="lab", timeout=ANSWER_S)
+            self.labbot = Watched(port, name="lab", timeout=ANSWER_S, props=self._handshake_props())
         except self.lib.NoAnswer as exc:
             self.there()
             raise ServerGone(f"the control channel does not answer: {exc}") from None
         except self.lib.LabBotError as exc:
             raise Broken(f"the control channel refused the lab: {exc}") from None
 
-    def game_of(self, who, channel, version, heard):
+    def game_of(self, who, channel, version, heard, props=None):
         """The player's own game on the wire, a labbot.Lab: what the server sends to this player on this channel comes to `heard(game, msg, body)`
-        while the lab waits for anything, and `game.send(channel, msg, body)` is the player's. Gone when the server ends; a player who comes back
-        gets a new one."""
-        got = self.call(self.client, self.labbot.port, name="game", timeout=ANSWER_S, channels=[(channel, version)])
+        while the lab waits for anything, and `game.send(channel, msg, body)` is the player's. `props`: what this game says of itself when it
+        connects, as {"kiln.rides.ease": "1"}. Gone when the server ends; a player who comes back gets a new one."""
+        got = self.call(self.client, self.labbot.port, name="game", timeout=ANSWER_S, channels=[(channel, version)], props=self._handshake_props(props))
         got.peer.s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
         self.games.append(got)
         got.heard = lambda: [heard(got, msg, body) for msg, body in got.drain(channel)]

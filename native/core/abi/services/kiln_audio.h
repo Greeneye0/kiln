@@ -223,7 +223,7 @@ typedef struct KilnAudioGameSound {
  * game calls. */
 typedef void(KILN_CALL* KilnAudioGameSoundFn)(KilnAudioGameSound* sound, void* user);
 
-/* 1.0. A game track in the Music scene. Direct ambient tracks have a clip but no container. */
+/* Since 0.2.0-dev.33.37 (as in 1.0). A game track in the Music scene. Direct ambient tracks have a clip but no container. */
 typedef struct KilnAudioTrack {
     uint8_t cue[16];
     uint8_t clip[16];

@@ -32,6 +32,7 @@ Common options: --game DIR (default Steam's Enshrouded), --exe EXE (default the 
 Everything a cook writes from the game goes into the mod's assets/cooked folder; a recipe whose "out" is elsewhere is refused.
 """
 import argparse
+import gc
 import json
 import os
 import sys
@@ -88,6 +89,19 @@ def _write(assets_dir, files, entries):
 
 
 DISPATCH = {"soundcook": HERE.parent / "soundcook" / "soundcook.py", "animcook": HERE.parent / "animcook" / "animcook.py"}
+
+
+def _release_memory():
+    """Return freed Python memory and glibc arenas before spawning another cook tool."""
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            import ctypes
+            libc = ctypes.CDLL(None)
+            libc.malloc_trim.argtypes = [ctypes.c_size_t]
+            libc.malloc_trim(0)
+        except Exception:
+            pass
 
 
 def _dispatch(a, doc, extra):
@@ -169,8 +183,13 @@ def cmd_recipe(a):
             print("  " + json.dumps(e))
     _say_marks(r)
     print(f"{'ok' if r['ok'] else 'FAILED'}: {len(r['outputs'])} file(s), report {Path(a.recipe).parent / doc.get('out', 'cooked') / recipe.report_name(doc)}")
+    ok = bool(r["ok"])
+    if others:
+        k.close()
+        del k, t, r, mc
+        _release_memory()
     rc = _dispatch(a, doc, ["--update-manifest"] if a.update_manifest else []) if others else 0
-    return 0 if r["ok"] and not rc else 1
+    return 0 if ok and not rc else 1
 
 
 def cmd_cook(a):

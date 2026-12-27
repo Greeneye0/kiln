@@ -32,7 +32,7 @@ public static class OfferSequences
     public const uint ButtonPress = 0xAF614FD8u;
 }
 
-/// <summary>Where a creature's own prompt reach starts. Since 1.0.</summary>
+/// <summary>Where a creature's own prompt reach starts. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public readonly record struct OfferOrigin
 {
     private OfferOrigin(string joint) => JointName = joint;
@@ -58,9 +58,9 @@ public sealed record OfferOptions
     /// no farther than this from its position has no prompt that does nothing.</summary>
     public byte RangeMeters { get; init; }
     /// <summary>Metres from <see cref="From"/> to the player's feet. Null keeps the game's collider check.
-    /// A positive finite distance supplements the existing RangeMeters limit. Since 1.0.</summary>
+    /// A positive finite distance supplements the existing RangeMeters limit. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public double? Reach { get; init; }
-    /// <summary>Where to measure <see cref="Reach"/>. Defaults to the skin. Since 1.0.</summary>
+    /// <summary>Where to measure <see cref="Reach"/>. Defaults to the skin. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public OfferOrigin From { get; init; }
     /// <summary>Other offers nearby win the prompt (the game's reduceInteractionWeight).</summary>
     public bool LowPriority { get; init; }
@@ -308,7 +308,7 @@ public static class Offers
             ? StatusAs(mod, entity)
             : OfferStatus.None;
 
-    /// <summary>Effective options of the caller's active or pending offer, including a queued replacement. Since 1.0.</summary>
+    /// <summary>Effective options of the caller's active or pending offer, including a queued replacement. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static OfferOptions? Get(EntityId entity)
     {
@@ -320,7 +320,7 @@ public static class Offers
             BuildMode = spec.BuildMode, Reach = spec.Reach, From = spec.From };
     }
 
-    /// <summary>The interaction root the server picked for this player's next press, or None if empty or unreadable. Since 1.0.</summary>
+    /// <summary>The interaction root the server picked for this player's next press, or None if empty or unreadable. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static EntityId PickOf(EntityId player)
     {

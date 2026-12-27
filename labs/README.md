@@ -195,6 +195,7 @@ without waiting whether a probe is done, for a player who does something meanwhi
 
 A bot has no Kiln in its game. Where the player's own game matters, `lab.game_of(who, channel, version, heard)` stands in for it on one channel:
 what the server sends to this player comes to `heard(game, msg, body)`, and `game.send(channel, msg, body)` is the player's (`gate-storage`).
+`props = {…}` is what that game says of itself when it connects (`gameplay.seat-catch`).
 
 ## An old driver
 

@@ -77,7 +77,7 @@ enum: Overview, Basics, Damage, Protection, Other
 - `static Find(ulong steamOrAccountId) -> BanEntry?` — The entry that holds now for this Steam id or account id, or null.
 - `static Remove(ulong steamOrAccountId) -> bool` — Removes every entry that names this Steam id or account id.
 
-## BodyFooting `1.0.0` — What carries a body right now, by the game's own actor flags: a creature, an NPC or a player (`Creatures.FootingOf`).
+## BodyFooting `0.2.80` — What carries a body right now, by the game's own actor flags: a creature, an NPC or a player (`Creatures.FootingOf`).
 enum: Unknown, Standing, InAir, Swimming
 
 ## ExperienceSource — Where experience came from (the game's ExperienceSourceType; the client's "+XP" line may show it).
@@ -523,10 +523,10 @@ enum: Written, Unchanged, StaleSession, NoComponent, OutOfRange, Refused, Faulte
 - `Player { get; } -> Player` — The player whose action bar or held item changed.
 
 ## PlayerInputButtons `0.2.58` — Typed action bits.
-enum: None, Jump, Sprint, Sneak, SecondaryButton `1.0.0`
+enum: None, Jump, Sprint, Sneak, SecondaryButton `0.2.80`
 
 ## PlayerInputFields `0.2.58` — Fields supported by the build or present on one server input sample.
-enum: None, Move, Look, Jump, Sprint, Sneak, SecondaryButton `1.0.0`
+enum: None, Move, Look, Jump, Sprint, Sneak, SecondaryButton `0.2.80`
 
 ## PlayerInputSample `0.2.58` — An immutable server input snapshot.
 - `PlayerInputSample()`

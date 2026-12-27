@@ -67,7 +67,7 @@ class MadeUp(unittest.TestCase):
     def env(self, **more):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("PIPE_", "GIT_")) or k == "PIPE_SCOPES"}
         return {**env, **GIT, "PIPE_STORE": self.store, "PIPE_RUNS": self.runs, "PIPE_MACHINE": "box", "PIPE_CLASS": "test",
-                "PIPE_SEAL": "test", "PIPE_RAM_GB": "16", **more}   # not what the machine has free just now: made-up steps use next to nothing
+                "PIPE_SEAL": "test", "PIPE_RAM_GB": "16", "PIPE_SAMPLE": "0", **more}   # not what the machine has free just now: made-up steps use next to nothing
 
     def pipe(self, *args, want=None, timeout=200, cwd=None, **env):
         """Runs the command. want: the exit code it must have. timeout: only for one that hangs, a full machine is slow."""

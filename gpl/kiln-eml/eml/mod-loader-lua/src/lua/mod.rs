@@ -35,6 +35,7 @@ impl LuaVM {
         globals.raw_remove("loadfile")?;
 
         register_warn_function(&lua);
+        crate::util::Held::prepare(&lua)?; // kiln-eml: kiln#472
 
         Ok(Self(lua))
     }

@@ -122,19 +122,19 @@ public sealed record PlayerAnimStateInfo(string Mod, string Name, Guid Guid, uin
     /// 0.2.0-dev.33.33.</summary>
     public string VillagerReason { get; init; } = "";
 
-    /// <summary>First second in the original clip. Zero for a whole clip. Since 1.0.</summary>
+    /// <summary>First second in the original clip. Zero for a whole clip. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public float From { get; init; }
 
-    /// <summary>Last second of the selected part, after fitting it to the served clip. Null without a part. Since 1.0.</summary>
+    /// <summary>Last second of the selected part, after fitting it to the served clip. Null without a part. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public float? To { get; init; }
 
-    /// <summary>Clip seconds per second of playback. One at the cooked pace. Since 1.0.</summary>
+    /// <summary>Clip seconds per second of playback. One at the cooked pace. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public float Speed { get; init; } = 1;
 
-    /// <summary>This pose uses the server clock. Includes parts and poses that play once. False on an older service. Since 1.0.</summary>
+    /// <summary>This pose uses the server clock. Includes parts and poses that play once. False on an older service. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public bool Timed { get; init; }
 
-    /// <summary>Whether the pose repeats. Null for an older service or a state that leaves this to the clip. Since 1.0.</summary>
+    /// <summary>Whether the pose repeats. Null for an older service or a state that leaves this to the clip. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public bool? Loop { get; init; }
 }
 

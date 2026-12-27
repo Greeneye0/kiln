@@ -206,7 +206,7 @@ ram_gb = 0.25
         self.write("run/word.txt", "4")
         self.commit()
         h = self.helper("two", "check:full")
-        self.home_run("--full", command="check")
+        self.home_run("--full", "--ram-gb", "0.4", command="check")   # room for one of the two here, whatever they were seen to take
         self.ended(h, "two")
         self.assertEqual({"one", "two"}, set(self.where().values()))
         self.assertEqual([["Long"], ["Mid", "Small", "Tiny"]], [sorted(self.made()[f"t/P@{i}of2"]["tests"]["units"]) for i in (1, 2)])

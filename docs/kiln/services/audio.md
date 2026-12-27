@@ -181,7 +181,7 @@ Messages (`AudioRelay.cs`, little-endian): 1 `Play` {u8 kind (0 2D-for-player, 1
 Guid cue, f64 x y z, u32 entity, f32 volume, i64 fadeNs, u32 token}; 2 `Stop` {u32 token, i64 fadeNs}; 3 `Voice` {u8
 kind (1 line, 2 narrate, 3 stop all), Guid line, u32 speaker, bool hasPosition, f64 x y z, u32 token, i64 fadeNs};
 since 0.2.0-dev.33.28, 4 `Volume` {u32 token, f32 volume, i64 fadeNs}, 5 `Position` {u32 token, f64 x y z} and 6 `Pitch`
-{u32 token, f32 pitch, i64 fadeNs}. Since 1.0, message 7 `Music` carries a u32 token, f32 volume, i64
+{u32 token, f32 pitch, i64 fadeNs}. Since 0.2.0-dev.33.37, message 7 `Music` carries a u32 token, f32 volume, i64
 fade-out, fade-in and timeout in nanoseconds, then the mod ID and reason as strings. A negative timeout releases the
 hold. Tokens have bit 31
 set. 4, 5 and 6 were added without a channel version change: a client from before 0.2.0-dev.33.28 drops a message id it does not
@@ -387,9 +387,9 @@ var hoofDust = Events.On<RenderFrameEvent>(_ =>
 - **The ground's colour** is the mod's own. `Queries.GroundBelow`, which names what is under a point, is server code: the
   server part reads it on its tick and sends the client what it found.
 
-## Give the game's music room to fade (since 1.0)
+## Give the game's music room to fade
 
-On a client, keep a hold for as long as your music plays. Here `fight` is the task that ends with the fight.
+Since mod API 0.2.80 (0.2.0-dev.33.37). On a client, keep a hold for as long as your music plays. Here `fight` is the task that ends with the fight.
 
 ```csharp
 using var quiet = Audio.HoldGameMusic(0, TimeSpan.FromMilliseconds(300),
@@ -419,9 +419,9 @@ await fight; // disposal also runs if this task fails
   sends none. A dedicated server has no local mixer. Local calls on a missing or older service throw
   `KilnUnavailableException`.
 
-### Start layers together (since 1.0)
+### Start layers together
 
-See the [three-layer fight](../modding/sounds.md#give-a-fight-three-layers-since-10). `Audio.PlayGroup` submits
+Since mod API 0.2.80 (0.2.0-dev.33.37). See the [three-layer fight](../modding/sounds.md#give-a-fight-three-layers). `Audio.PlayGroup` submits
 the list in order. Each `SoundLayer` takes a cue and volume, an optional scene, position (`At`) or entity
 (`Entity`). With both, the position is the fallback. A layer in 2D takes the scene your cook wrote for the cue, else
 Ui, like `Sound.Play2D`. One with a place or entity takes Game. Say Music to follow the music slider. The group uses

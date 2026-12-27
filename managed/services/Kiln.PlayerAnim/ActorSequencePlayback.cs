@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Kiln;
 
-/// <summary>A part of an existing timed creature clip. Since 1.0.</summary>
+/// <summary>A part of an existing timed creature clip. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 /// <param name="Clip">The joint animation GUID used by this state. Kiln reads its length at boot.</param>
 /// <param name="From">First second in the clip, by default its beginning. Higher than To plays backwards.</param>
 /// <param name="To">Last second, or null, the default, for the end of the clip. The end is also used for seconds beyond it.</param>
@@ -15,7 +15,7 @@ public readonly record struct AnimationClipPart(Guid Clip, float From = 0, float
 /// <summary>An actor sequence a mod declared with <see cref="ActorAnimations.DefineSequence"/> or
 /// <see cref="ActorAnimations.DefineTimedSequence"/>, as
 /// <see cref="ActorAnimations.FindSequence"/> reads it back: the declaration in the terms it took, and whether the game
-/// serves the sequence. Since 1.0.</summary>
+/// serves the sequence. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 [AnyThread]
 public sealed record ActorSequenceInfo
 {
@@ -37,7 +37,7 @@ public sealed record ActorSequenceInfo
     public bool Timed { get; init; }
 
     /// <summary>The part as declared with <see cref="ActorAnimations.DefineSequencePart"/>, before fitting it to the clip.
-    /// Null for an ordinary sequence. Since 1.0.</summary>
+    /// Null for an ordinary sequence. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public AnimationClipPart? Part { get; init; }
 
     /// <summary>True: the game serves the sequence in the running server world, so <see cref="ActorAnimations.Play"/> can
@@ -89,7 +89,7 @@ public static unsafe partial class ActorAnimations
     /// <summary>Like <see cref="DefineTimedSequence"/>, playing only part of the state's clip. Supply the clip
     /// the creature's timed state uses. The state has one clock, so every sequence for it must use the same part.
     /// The sequence duration still runs from the step it starts. Read the request with <see cref="FindSequence"/>.
-    /// Since 1.0.</summary>
+    /// Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     /// <exception cref="ArgumentException">The clip is missing, the two seconds are equal or negative, the speed
     /// is not positive, or a number is not finite.</exception>
     [BootThreadOnly]
@@ -139,7 +139,7 @@ public static unsafe partial class ActorAnimations
     /// declaration stays for the process, as the served sequence does: after the mod unloads it is still answered (and
     /// <see cref="Play"/> still refuses an unloaded mod). Any mod's sequence can be read; names compare exactly. Both
     /// sides, any thread: the declaration answers everywhere; whether the game serves it only on the authoritative server
-    /// tick while a server world runs (elsewhere <see cref="ActorSequenceInfo.Served"/> is null). Since 1.0.</summary>
+    /// tick while a server world runs (elsewhere <see cref="ActorSequenceInfo.Served"/> is null). Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     /// <param name="mod">The declaring mod's id.</param>
     /// <param name="name">The sequence's name.</param>
     /// <exception cref="ArgumentNullException"><paramref name="mod"/> or <paramref name="name"/> is null.</exception>

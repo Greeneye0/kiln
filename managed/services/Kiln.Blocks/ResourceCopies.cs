@@ -17,7 +17,7 @@ namespace Kiln;
 /// <c>keen::ecs::TemplateResource</c>). Types the game loads only from a registry list or singleton table are refused with
 /// the reason and what to use instead. If a field moved after a game update, Kiln warns and serves the unmodified base
 /// resource under the copy's GUID instead of a broken copy.</para>
-/// <para>Since 1.0.</para></summary>
+/// <para>Since mod API 0.2.80 (0.2.0-dev.33.37).</para></summary>
 /// <example>
 /// <code>
 /// BootDefinitions.For(boot).Define("soft-dragon-fire", new ResourceCopyBlock
@@ -136,7 +136,7 @@ public sealed record ResourceCopyBlock : IBlock
     }
 }
 
-/// <summary>Read-back of one boot resource copy in this process (from <c>kiln.resource_copies</c> v1). Since 1.0.</summary>
+/// <summary>Read-back of one boot resource copy in this process (from <c>kiln.resource_copies</c> v1). Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 /// <param name="Mod">The mod that defined the copy.</param>
 /// <param name="Name">The copy's name inside its mod.</param>
 /// <param name="Guid">The GUID under which the copy is served.</param>
@@ -181,7 +181,7 @@ public sealed record ResourceCopyInfo(
 }
 
 /// <summary>Read-back and identity helpers for boot resource copies (<see cref="ResourceCopyBlock"/> and
-/// <c>"resourceCopies"</c> in <c>blocks/*.json</c>). Reads <c>kiln.resource_copies</c> v1 on any thread. Since 1.0.</summary>
+/// <c>"resourceCopies"</c> in <c>blocks/*.json</c>). Reads <c>kiln.resource_copies</c> v1 on any thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public static class ResourceCopies
 {
     /// <summary>Qualified type name of game VFX resources (<c>keen::VfxResource</c>).</summary>

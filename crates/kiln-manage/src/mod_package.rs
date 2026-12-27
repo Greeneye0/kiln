@@ -112,10 +112,12 @@ fn archive_checked(path: &Path, stop: &dyn Fn() -> bool, inflate: bool) -> Resul
 }
 
 #[cfg(feature = "zip")]
-enum InspectMode {
+enum InspectMode<'a> {
     HeadersOnly,
     VerifyOnly { capture_manifest: bool },
     HashEntries { capture_manifest: bool, hash_whole_file: bool },
+    #[cfg_attr(not(feature = "cooktools"), allow(dead_code))]
+    Stage(&'a Path),
 }
 
 #[cfg(feature = "zip")]
@@ -150,6 +152,7 @@ fn stream_entry_until(
     buf: &mut [u8],
     hash: bool,
     mut capture: Option<&mut Vec<u8>>,
+    mut output: Option<&mut std::fs::File>,
     bytes: Option<&AtomicU64>,
     stop: &dyn Fn() -> bool,
 ) -> Result<(u64, Option<String>)> {
@@ -170,6 +173,9 @@ fn stream_entry_until(
         }
         if let Some(out) = capture.as_deref_mut() {
             out.extend_from_slice(&buf[..n]);
+        }
+        if let Some(file) = output.as_deref_mut() {
+            std::io::Write::write_all(file, &buf[..n])?;
         }
         total += n as u64;
         if let Some(bytes) = bytes { bytes.fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed); }
@@ -195,6 +201,7 @@ fn check_one_entry(
     inflate: bool,
     hash_entry: bool,
     capture_manifest: bool,
+    stage: Option<&Path>,
     bytes: Option<&AtomicU64>,
     buf: &mut [u8],
     stop: &dyn Fn() -> bool,
@@ -207,9 +214,24 @@ fn check_one_entry(
         if !meta.is_dir { fast_read::counters::inc_zip_entry_inflated(); }
         let want_manifest = capture_manifest && !meta.is_dir && meta.name == crate::manifest::KILN_MANIFEST;
         let mut cap = want_manifest.then(|| Vec::with_capacity(meta.declared.min(64 * 1024) as usize));
-        let (read_len, sha) = stream_entry_until(&mut entry, meta.declared, buf, hash_entry && !meta.is_dir, cap.as_mut(), bytes, stop)?;
+        let mut output = None;
+        if let Some(root) = stage {
+            let path = root.join(meta.name.trim_end_matches('/'));
+            if meta.is_dir {
+                std::fs::create_dir_all(path)?;
+            } else {
+                std::fs::create_dir_all(path.parent().unwrap_or(root))?;
+                output = Some(std::fs::File::create_new(path)?);
+            }
+        }
+        let (read_len, sha) = stream_entry_until(&mut entry, meta.declared, buf, hash_entry && !meta.is_dir, cap.as_mut(), output.as_mut(), bytes, stop)?;
         if read_len != meta.declared {
             return Err(Error::invalid(format!(".kiln entry size mismatch: {}", meta.name)));
+        }
+        if let Some(file) = output {
+            let mut perms = file.metadata()?.permissions();
+            perms.set_readonly(true);
+            file.set_permissions(perms)?;
         }
         if hash_entry && !meta.is_dir { sha_size = Some((sha.expect("hashed"), read_len)); }
         manifest_bytes = cap;
@@ -264,7 +286,7 @@ fn directory_overlaps(zip: &zip::ZipArchive<fast_read::AtReader>) -> bool {
 }
 
 #[cfg(feature = "zip")]
-fn inspect_progress(path: &Path, mode: InspectMode, stop: &dyn Fn() -> bool, progress: &mut dyn crate::task::Progress)
+fn inspect_progress(path: &Path, mode: InspectMode<'_>, stop: &dyn Fn() -> bool, progress: &mut dyn crate::task::Progress)
     -> Result<InspectedArchive> {
     let bytes = AtomicU64::new(0);
     let canceled = fast_read::reporting(&bytes, progress, "Checking mod");
@@ -274,7 +296,7 @@ fn inspect_progress(path: &Path, mode: InspectMode, stop: &dyn Fn() -> bool, pro
 /// Validates (and optionally hashes) every entry of a `.kiln` package in one pass via `fast_read::run_indexed_with`.
 /// Returns entries in package order and preserves the exact first-in-order error of serial `archive_checked`.
 #[cfg(feature = "zip")]
-fn inspect_archive(path: &Path, mode: InspectMode, workers: usize, stop: &dyn Fn() -> bool,
+fn inspect_archive(path: &Path, mode: InspectMode<'_>, workers: usize, stop: &dyn Fn() -> bool,
     bytes: Option<&AtomicU64>) -> Result<InspectedArchive> {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
@@ -282,10 +304,12 @@ fn inspect_archive(path: &Path, mode: InspectMode, workers: usize, stop: &dyn Fn
     if stop() {
         return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln."));
     }
+    let stage = if let InspectMode::Stage(root) = mode { Some(root) } else { None };
     let (inflate, hash_entries, capture_manifest, hash_whole_file) = match mode {
         InspectMode::HeadersOnly => (false, false, false, false),
         InspectMode::VerifyOnly { capture_manifest } => (true, false, capture_manifest, false),
         InspectMode::HashEntries { capture_manifest, hash_whole_file } => (true, true, capture_manifest, hash_whole_file),
+        InspectMode::Stage(_) => (true, true, true, true),
     };
     let workers = workers.max(1);
     let io = Arc::new(fast_read::IoLimiter::new(fast_read::io_concurrency(workers)));
@@ -296,7 +320,7 @@ fn inspect_archive(path: &Path, mode: InspectMode, workers: usize, stop: &dyn Fn
     // The exact answer needs every entry's local header, which is one place in the file per entry: a hard disk would go
     // through the whole package once for that alone. What the directory alone shows is refused here, before anything is
     // unpacked; the rest is asked below, when all headers were read.
-    let overlap_later = inflate && !directory_overlaps(&zip);
+    let overlap_later = inflate && stage.is_none() && !directory_overlaps(&zip);
     let overlaps = |zip: &mut zip::ZipArchive<fast_read::AtReader>| match zip.has_overlapping_entries().map_err(zip_error) {
         Ok(false) => Ok(()),
         Ok(true) => Err(Error::invalid("duplicate or overlapping .kiln entries")),
@@ -395,7 +419,7 @@ fn inspect_archive(path: &Path, mode: InspectMode, workers: usize, stop: &dyn Fn
                 return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln."));
             }
             let (sha_size, cap) = match check_one_entry(
-                w_zip, w_headers, i, zip_len, &metas[i], inflate, hash_entries, capture_manifest, bytes, buf, check,
+                w_zip, w_headers, i, zip_len, &metas[i], inflate, hash_entries, capture_manifest, stage, bytes, buf, check,
             ) {
                 Ok(v) => v,
                 Err(e) => {
@@ -977,6 +1001,80 @@ pub(crate) fn same_package(path: &Path, stamp: &fast_read::handoff::Stamp) -> bo
         && directory_hash(path).as_deref() == Some(stamp.1.as_str())
 }
 
+/// On the first cook the files we inflate for inspection are exactly the ones we need on disk.
+/// Keep them in a private folder until all checks pass. A warm or damaged install uses the usual
+/// unpacker, with its checks for existing cooks, recovery folders and running games.
+#[cfg(all(feature = "zip", feature = "cooktools"))]
+pub(crate) fn first_cook(
+    path: &Path,
+    data: &Path,
+    stopped: &dyn Fn() -> Result<()>,
+) -> Result<Option<(Content, std::path::PathBuf)>> {
+    // parse_kiln validates the id. Only use it to reserve the usual unpacking area.
+    // Check the manifest again in the full pass before publishing anything.
+    let Ok(file) = std::fs::File::open(path) else { return Ok(None) };
+    let Ok(mut headers) = zip::ZipArchive::new(file) else { return Ok(None) };
+    let Some(bytes) = small_entry_of(&mut headers, crate::manifest::KILN_MANIFEST, 4 << 20) else { return Ok(None) };
+    let Ok(hint) = crate::manifest::parse_kiln(&crate::manifest::decode_text(&bytes)) else { return Ok(None) };
+    let dir = data.join(&hint.id);
+    let parent = dir.join(CONTENT);
+    if parent.try_exists().unwrap_or(true) {
+        return Ok(None);
+    }
+    if headers.file_names().any(|n| n.map_or(true, |n| crate::hash::is_cooked_key(n.trim_end_matches('/')))) || stopped().is_err() {
+        return Ok(None);
+    }
+    drop(headers);
+    // Reserve .kiln-content exclusively. On a link or a competing unpack go through
+    // the usual unpacker. Remove only empty folders we created on failure.
+    let random = crate::hash::hex(&crate::util::random_bytes::<6>()?);
+    let made_data = std::fs::create_dir(data).is_ok();
+    let made_dir = std::fs::create_dir(&dir).is_ok();
+    let reserved = (made_dir || std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir() && !crate::hash::is_reparse_point(&m)))
+        && std::fs::create_dir(&parent).is_ok();
+    let stage = if reserved {
+        crate::library::TempDir::create_new(parent.join(format!(".tmp-{random}"))).ok()
+    } else {
+        None
+    };
+    let result = (|| {
+        let Some(stage) = &stage else { return Ok(None) };
+        let mut checked = match inspect_archive(path, InspectMode::Stage(stage.path()), fast_read::play_workers(), &|| false, None) {
+            Ok(checked) => checked,
+            Err(e) if e.code == ErrorCode::HashMismatch => return Err(e),
+            Err(_) => return Ok(None), // retry without staging to preserve the normal error order
+        };
+        let Some(stamp) = checked.stamp.take() else { return Ok(None) };
+        let c = content_from_inspected(checked)?;
+        if c.ships_cooked() || c.id != hint.id {
+            return Ok(None);
+        }
+        let folder = c.folder(data);
+        stopped()?;
+        if !same_package(path, &stamp) {
+            return Err(Error::new(ErrorCode::HashMismatch, "the package changed while it was read"));
+        }
+        if !std::fs::symlink_metadata(&parent).is_ok_and(|m| m.is_dir() && !crate::hash::is_reparse_point(&m))
+            || std::fs::symlink_metadata(&folder).is_ok() || std::fs::rename(stage.path(), &folder).is_err()
+        {
+            return Ok(None);
+        }
+        fast_read::handoff::put(path, stamp, c.clone());
+        Ok(Some((c, folder)))
+    })();
+    if matches!(result, Ok(Some(_))) {
+        stage.unwrap().keep();
+    } else {
+        if let Some(stage) = stage {
+            let _ = crate::util::make_tree_writable(stage.path());
+        }
+        if reserved { let _ = std::fs::remove_dir(&parent); }
+        if made_dir { let _ = std::fs::remove_dir(&dir); }
+        if made_data { let _ = std::fs::remove_dir(data); }
+    }
+    result
+}
+
 #[cfg(feature = "zip")]
 fn content_from_inspected(inspected: InspectedArchive) -> Result<Content> {
     let sha256 = inspected.whole_sha256.expect("whole file hashed");
@@ -1508,7 +1606,7 @@ mod reader_tests {
         let bytes = AtomicU64::new(0);
         fast_read::run_indexed(16, size + 15, 1, 16, &|| false, |i, _, buf, check| {
             let declared = if i == 0 { size } else { 1 };
-            let (n, _) = stream_entry_until(&mut Generated(declared), declared, buf, false, None, Some(&bytes), check)?;
+            let (n, _) = stream_entry_until(&mut Generated(declared), declared, buf, false, None, None, Some(&bytes), check)?;
             assert_eq!(n, declared);
             Ok(())
         }).unwrap();
@@ -1588,8 +1686,45 @@ mod reader_tests {
                 let (_, du) = fast_read::counters::measure(|| c.unpack(&at, &out).unwrap());
                 assert_eq!(du.zip_entries_inflated, 10, "workers={workers}: {du:?}");
                 assert!(c.complete(&out));
+                #[cfg(feature = "cooktools")]
+                {
+                    let data = dir.path().join(format!("data-{workers}"));
+                    let ((made, root), work) = fast_read::counters::measure(|| first_cook(&at, &data, &|| Ok(())).unwrap().unwrap());
+                    assert_eq!((work.zip_entries_inflated, work.zip_whole_hashes), (10, 1));
+                    assert_eq!(made.identity, expected_logical);
+                    assert_eq!(root, c.folder(&data));
+                    assert!(c.complete(&root));
+                    assert!(first_cook(&at, &data, &|| Ok(())).unwrap().is_none());
+                    crate::util::make_tree_writable(&data).unwrap();
+                }
             });
         }
+    }
+
+    #[cfg(feature = "cooktools")]
+    #[test]
+    fn first_cook_never_publishes_a_changed_or_precooked_package() {
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "km-first").unwrap();
+        let at = d.path().join("mod.kiln");
+        let data = d.path().join("data");
+        let manifest = ("kiln.mod.json", br#"{"id":"demo","name":"Demo","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Mod.dll"}"#.as_slice());
+        pack(&at, &[manifest, ("assets/cooked/out", b"keep")]);
+        assert!(first_cook(&at, &data, &|| Ok(())).unwrap().is_none());
+
+        pack(&at, &[manifest, ("Mod.dll", b"code")]);
+        let second = std::cell::Cell::new(false);
+        let result = first_cook(&at, &data, &|| {
+            if second.replace(true) {
+                let parent = data.join("demo").join(CONTENT);
+                let stage = std::fs::read_dir(parent).unwrap().next().unwrap().unwrap();
+                assert!(stage.file_name().to_string_lossy().starts_with(".tmp-"));
+                pack(&at, &[manifest, ("Mod.dll", b"different code")]);
+            }
+            Ok(())
+        });
+        assert_eq!(result.unwrap_err().code, ErrorCode::HashMismatch);
+        assert!(!data.exists());
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1, "temporary files removed");
     }
 
     #[test]

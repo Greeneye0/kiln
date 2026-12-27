@@ -583,7 +583,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // kiln.world.travel: a player's travel rules (since 1.0)
     if (rc == KILN_OK && travel_register(api, owner) != KILN_OK)
         KW_W("kiln.world.travel was not published: the travel rules of PlayerRules are off");
-    // kiln.world.relevance: per-template horizontal visibility range (since 1.0)
+    // kiln.world.relevance: per-template horizontal visibility range (since 0.2.0-dev.33.37)
     if (rc == KILN_OK && relevance_range_register(api, owner) != KILN_OK)
         KW_W("kiln.world.relevance was not published: creatures.visibilityRange is off");
     if (rc == KILN_OK && world_events) rider_realm::init();

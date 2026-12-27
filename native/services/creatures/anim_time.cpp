@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder creatureState (since 1.0: where in its clip a creature is: guarded reads of its animation instance and graph; nothing is written)
+// gate: binder creatureState (since mod API 0.2.80 (0.2.0-dev.33.37): where in its clip a creature is: guarded reads of its animation instance and graph; nothing is written)
 // kiln.creatures: graph_time_get and graph_screen_time_get (kiln_creatures.h "where in its clip"; sigdb
 // creatures.animation_time; docs/re/animation-graph-time.md). The walk is anim_time.h's; here are the two worlds, the
 // threads, the creature, and this build's offsets.

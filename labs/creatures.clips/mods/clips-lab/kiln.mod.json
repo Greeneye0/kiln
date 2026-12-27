@@ -1,0 +1,12 @@
+{
+  "id": "clips-lab",
+  "name": "clips-lab (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "ClipsLab.dll",
+  "side": "both",
+  "clients": "mod",
+  "boot": true,
+  "license": "MIT",
+  "description": "Lab only: defines a pose clip part, a creature timed sequence clip part, a forestalled sequence pair and a boot VFX resource copy, then probes them at runtime."
+}

@@ -402,6 +402,38 @@ class RecipeTests(unittest.TestCase):
             (cooked / recipe.report_name(recipe.load(self.path))).write_text(broken)
             self.assertTrue(recipe.needs_cook(self.path), broken)
 
+    def test_a_second_id_of_a_cooked_file_stays_listed(self):
+        self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
+        listed = self.root / "assets" / "assets.json"
+        man = json.loads(listed.read_text())
+        own = next(e for e in man["entries"] if e["file"] == "cooked/sound/hello.vo.bin")
+        second = dict(own, guid="11111111-2222-3333-4444-555555555555")
+        # before and behind the file's own entry: the cook finds its own one either way
+        for entries in ([second, *man["entries"]], [*man["entries"], second]):
+            listed.write_text(json.dumps({"format": 1, "entries": entries}))
+            self.assertTrue(self.run_recipe()["ok"])
+        # repairing another file's entry leaves it alone
+        broken = [dict(e, guid=second["guid"]) if e["file"].endswith("chime.sound.bin") else e for e in [second, *man["entries"]]]
+        listed.write_text(json.dumps({"format": 1, "entries": broken}))
+        self.assertEqual({e["file"] for e in self.run_recipe()["manifest"]["mismatched"]}, {"cooked/sound/chime.sound.bin"})
+        self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
+        after = json.loads(listed.read_text())["entries"]
+        self.assertIn(second, after)
+        self.assertIn(own, after)
+        self.assertEqual(len(after), len(man["entries"]) + 1)
+        # and so does a change of the file's own entry
+        listed.write_text(json.dumps({"format": 1, "entries": [second, *(dict(e, mode="other") if e == own else e for e in man["entries"])]}))
+        self.assertEqual({e["file"] for e in self.run_recipe()["manifest"]["mismatched"]}, {own["file"]})
+        self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
+        after = json.loads(listed.read_text())["entries"]
+        self.assertEqual([e for e in after if e["file"] == own["file"]], [second, own])
+        # without the file's own entry the second one may be an old id of the cook: it is replaced
+        listed.write_text(json.dumps({"format": 1, "entries": [second if e == own else e for e in man["entries"]]}))
+        self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
+        after = json.loads(listed.read_text())["entries"]
+        self.assertNotIn(second, after)
+        self.assertIn(own, after)
+
     def test_manifest_mismatch_and_stale(self):
         r = self.run_recipe()
         self.assertFalse(r["ok"])                      # no assets.json yet: every entry is missing
@@ -631,6 +663,7 @@ class OverrideTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)  # run after the game archives close
         base = Path(self.tmp.name)
         self.game_dir = base / "game"
         self.game_dir.mkdir()
@@ -648,9 +681,6 @@ class OverrideTests(unittest.TestCase):
         self.inputs = {"click": {"guid": self.cue, "type": R.CUE}, "click_sound": {"guid": self.snd, "type": R.SOUND},
                        "line": {"guid": self.vo, "type": R.VO}}
         self.path = _mod(self.root, self.steps, {"inputs": self.inputs})
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def test_client(self):
         g = recipe.Game(self.game_dir)
@@ -812,6 +842,7 @@ class GoneSoundTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)  # run after the game archives close
         base = Path(self.tmp.name)
         self.game_dir = base / "game"
         self.game_dir.mkdir()
@@ -821,9 +852,6 @@ class GoneSoundTests(unittest.TestCase):
         self.addCleanup(setattr, GS, "FILE", real)
         GS.FILE = base / "game-sounds.bin"   # an earlier build's sounds too: GONE and GONE2
         GS.FILE.write_bytes(b"".join(sorted(map(GS.key, (self.snd, self.GONE, self.GONE2)))))
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def cook(self, cues, inputs=None, extra=()):
         steps = [{"op": "sound", "name": "chime", "src": "../audio/chime.wav", "channels": "mono"}, *extra]

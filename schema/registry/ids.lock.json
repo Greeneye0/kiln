@@ -2612,6 +2612,9 @@
           "version": "0.1.3"
         },
         {
+          "version": "0.1.4"
+        },
+        {
           "version": "1.0.0",
           "freeze": true
         }
@@ -3152,7 +3155,7 @@
         },
         "visibilityRange": {
           "id": 47,
-          "since": "1.0.0",
+          "since": "0.1.4",
           "kind": "float",
           "applies": "now",
           "ops": "number",
@@ -15011,6 +15014,21 @@
         },
         {
           "version": "0.1.50"
+        },
+        {
+          "version": "0.1.51"
+        },
+        {
+          "version": "0.1.52"
+        },
+        {
+          "version": "0.1.53"
+        },
+        {
+          "version": "0.1.54"
+        },
+        {
+          "version": "0.1.55"
         },
         {
           "version": "1.0.0",
@@ -37670,7 +37688,7 @@
         },
         "creatures.exportJoints": {
           "id": 676,
-          "since": "1.0.0",
+          "since": "0.1.54",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -37696,7 +37714,7 @@
         },
         "world.relevanceScalar": {
           "id": 677,
-          "since": "1.0.0",
+          "since": "0.1.53",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -37726,7 +37744,7 @@
         },
         "world.relevanceAvx2": {
           "id": 678,
-          "since": "1.0.0",
+          "since": "0.1.53",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -44460,7 +44478,7 @@
         },
         "ui.playStateUiOpacity": {
           "id": 1170,
-          "since": "1.0.0",
+          "since": "0.1.51",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -44501,7 +44519,7 @@
         },
         "gameplay.offerDistance": {
           "id": 1171,
-          "since": "1.0.0",
+          "since": "0.1.52",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -44528,7 +44546,7 @@
         },
         "audio.mixVoice": {
           "id": 1190,
-          "since": "1.0.0",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -44559,7 +44577,7 @@
         },
         "audio.updateLoads": {
           "id": 1191,
-          "since": "1.0.0",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -44583,7 +44601,7 @@
         },
         "audio.queueAudio": {
           "id": 1192,
-          "since": "1.0.0",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -44609,7 +44627,7 @@
         },
         "audio.sceneLookup": {
           "id": 1193,
-          "since": "1.0.0",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -44634,7 +44652,7 @@
         },
         "audio.busLookup": {
           "id": 1194,
-          "since": "1.0.0",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -44659,7 +44677,7 @@
         },
         "audio.cacheIndex": {
           "id": 1195,
-          "since": "1.0.0",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -44684,7 +44702,7 @@
         },
         "audio.retainSample": {
           "id": 1196,
-          "since": "1.0.0",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -44709,7 +44727,7 @@
         },
         "audio.releaseSample": {
           "id": 1197,
-          "since": "1.0.0",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -44734,7 +44752,7 @@
         },
         "audio.soundClock": {
           "id": 1198,
-          "since": "1.0.0",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -44750,6 +44768,32 @@
           "stackArgs": 0,
           "tapMasks": [],
           "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "quests.npcDirectoryListGrow": {
+          "id": 1199,
+          "since": "0.1.55",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "quests/NpcDirectoryListGrow",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "list:opaquePtr@rcx",
+            "newCapacity:u64@rdx",
+            "canFail:u8@r8b"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "quests.npc_directory_room",
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false

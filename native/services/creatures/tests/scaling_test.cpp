@@ -1210,7 +1210,7 @@ void test_a_component_without_template_settings_is_said_once() {
     CHECK(kcr::g_log.size() == 1);
 }
 
-// ---- a top speed (since 1.0): beside the speed factor, from the same original speeds ----
+// ---- a top speed (since mod API 0.2.80): beside the speed factor, from the same original speeds ----
 
 constexpr int kSlots[] = {2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15};
 // sneak, walk, run, sprint, combat, custom, patrol, flee, then the swim and dive speeds

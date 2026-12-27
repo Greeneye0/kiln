@@ -386,7 +386,7 @@ enum: Ordinary, Elite, Boss
 - `Faction { get; set; } -> Faction` — Faction: who it fights.
 - `Features { get; } -> CreatureRef.FeatureAccess` — Enemy AI feature switches (per entity, on top of the template's).
 - `FlyTo(WorldPosition place, bool holdFire = true) -> CircleResult` `1.0.0` — Flies the creature to a place and keeps it there: a circle of half a metre, level with the place, without attacks...
-- `Footing { get; } -> BodyFooting` `1.0.0` — What carries this creature right now: `Creatures.FootingOf` of it.
+- `Footing { get; } -> BodyFooting` `0.2.80` — What carries this creature right now: `Creatures.FootingOf` of it.
 - `ForgetTarget(EntityId target) -> void` `0.2.60` — He forgets `target`: the game's own reset of what a creature holds against an entity, done in the coming step.
 - `Home { get; set; } -> WorldPosition` — Where it roams around and returns to (the AI's home zone centre).
 - `Inspect() -> CreatureInfo?` — A full snapshot, or null when the entity does not exist.
@@ -407,9 +407,9 @@ enum: Ordinary, Elite, Boss
 - `StopCircling() -> bool` `1.0.0` — Ends this mod's circle order: the creature's own circle and switches come back and its AI goes on as it likes.
 - `Target { get; } -> EntityId` — The AI's current target (SelectedTargets[0]); None when it has none.
 - `Template { get; } -> CreatureTemplate?` — Its catalog template (null for non-creatures).
-- `TopSpeed { get; set; } -> float?` `1.0.0` — The fastest this creature goes over the ground, in metres a second; null when no mod has set one.
-- `VisibilityRange { get; } -> float` `1.0.0` — The live horizontal replication visibility range of this creature on the server, in metres: 100 for a normal...
-- `VisibilityRangeInfo { get; } -> CreatureVisibilityRange?` `1.0.0` — Full live visibility-range details for this creature (effective metres, custom setting, source, template GUID, and...
+- `TopSpeed { get; set; } -> float?` `0.2.80` — The fastest this creature goes over the ground, in metres a second; null when no mod has set one.
+- `VisibilityRange { get; } -> float` `0.2.80` — The live horizontal replication visibility range of this creature on the server, in metres: 100 for a normal...
+- `VisibilityRangeInfo { get; } -> CreatureVisibilityRange?` `0.2.80` — Full live visibility-range details for this creature (effective metres, custom setting, source, template GUID, and...
 - `XpFactor { get; set; } -> float` — XP factor of a kill (ExperienceSource.xpMod; 1 = the template's).
 
 ## CreatureRef.FeatureAccess — The enemy AI feature switches of one creature (`CreatureRef.Features`).
@@ -436,7 +436,7 @@ enum: Ordinary, Elite, Boss
 - `static ApplyJson(string sectionJson, string owner, string source = "") -> CreaturesPackReport` — Applies a "creatures" section...
 - `static Available { get; } -> bool` — True when kiln.creatures is loaded on this build (capability `kiln.creatures`).
 - `const DefaultNoiseAwareness = 0.1 -> float` `1.0.0` — The game's default awareness added by a noise event (0.1).
-- `static FootingOf(EntityId body) -> BodyFooting` `1.0.0` — What carries a body right now: the ground, nothing, or water.
+- `static FootingOf(EntityId body) -> BodyFooting` `0.2.80` — What carries a body right now: the ground, nothing, or water.
 - `static GuardOrders { get; } -> IReadOnlyList<GuardOrder>` — The guard orders Kiln keeps now (guards commanded with `CreatureCommands.Guard`).
 - `static MakeNoise(WorldPosition position, float range, EntityId source = default(EntityId), float awareness = 0.1, bool sneaking = false) -> void` `1.0.0` — Emits a game noise event (`keen::ecs::NoiseEvent`) at `position` audible up to `range` metres (before each...
 - `static Near(WorldPosition center, double radius, CreatureKind? kind = null) -> IReadOnlyList<EntityId>` — Creatures (enemy AI, villagers and animals of the catalog) within `radius` metres of `center`, nearest first.

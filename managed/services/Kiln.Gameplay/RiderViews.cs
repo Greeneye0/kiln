@@ -5,7 +5,7 @@
 // as ever: on a client without Kiln, with an older Kiln, or for a move without a duration.
 // A rider who goes with a slot of the mount (RideSlots.cs) is told the same way, and again every two seconds.
 // Messages: Way (1), OnSlot (2), to the rider alone Lead (3, FlightLead.cs), and since 0.2.0-dev.33.31 Seated (4,
-// RiderSeated.cs): who sits at all. Since 1.0 Approach (5) and the rider's Picture (6) in RiderArrivals.cs.
+// RiderSeated.cs): who sits at all. Since mod API 0.2.80 (0.2.0-dev.33.37) Approach (5) and the rider's Picture (6) in RiderArrivals.cs.
 // A Kiln that doesn't know a number drops it.
 namespace Kiln;
 

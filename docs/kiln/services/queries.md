@@ -34,13 +34,13 @@ Two things to know before anything else:
 | `Queries.PlayableBounds()` | `queries.playable_bounds` | since 0.2.0-dev.33.28: the box the game keeps players inside |
 | `Queries.EntitiesInSphere(center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the sphere, nearest first |
 | `Queries.EntitiesInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the axis-aligned box, nearest to its centre first |
-| `Queries.EntitiesInSphereWith(component, center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | since 1.0: as `EntitiesInSphere`, of the entities that have the component ([Entities with a component](#entities-with-a-component-since-10)) |
+| `Queries.EntitiesInSphereWith(component, center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | since mod API 0.2.80: as `EntitiesInSphere`, of the entities that have the component ([Entities with a component](#entities-with-a-component-since-mod-api-0280)) |
 | `Queries.CollidersInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: entities whose physics collider overlaps the axis-aligned box, nearest origin first ([Colliders and props](#colliders-and-props-since-10)) |
 | `Queries.CollidersInSphere(center, radius, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: collider entities overlapping the sphere's enclosing box whose origin is within `radius`, nearest first |
 | `Queries.PropsInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: non-creature, non-player root props whose physics collider overlaps the box, nearest first |
 | `Queries.PropsInSphere(center, radius, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: non-creature, non-player root props overlapping the enclosing box whose origin is within `radius`, nearest first |
 | `Queries.WaterAt(at)`, `WaterDepth(at, maxRise = 4)`, `WaterArea(center, halfExtent, spacing, maxRise = 0)` | `queries.water` | whether a point is under the server's water and how far the water reaches above it ([Water](#water-since-020-dev3214)) |
-| `Queries.RayUsage()` | none | since 1.0: what the shared ray budget gave each mod and Kiln in the last finished step ([Who used it](#who-used-it-since-10)) |
+| `Queries.RayUsage()` | none | since mod API 0.2.80: what the shared ray budget gave each mod and Kiln in the last finished step ([Who used it](#who-used-it-since-mod-api-0280)) |
 
 All are `[ServerOnly]`, `[TickThreadOnly]`. They change nothing in the world, so there is no change event.
 
@@ -223,7 +223,7 @@ A server operator changes the limits in `<config>/kiln.queries.json`, read once 
 `maxRaysPerStep` is 1 to 4096, `maxRayMicrosecondsPerStep` 1 to 10000. A file that is wrong in any of these gives
 both defaults and one warning in `kiln.log`; the chosen limits are logged at start.
 
-### Who used it (since 1.0)
+### Who used it (since mod API 0.2.80)
 
 `Queries.RayUsage()` reads the budget of the last finished server step: how many rays it gave and refused, its ray time,
 the limits, and the same for each user in the order each first asked. A user's `DisplayName` is never null: the mod's
@@ -239,7 +239,7 @@ if (Queries.RayUsage() is { Refused: > 0 } u)
 ```
 
 It reads Kiln's own counts: it asks the game nothing, uses no ray, and needs no capability. On the tick thread of a
-server world; null before the world's first step, and without `kiln.queries` or with one older than 1.0. While the world runs its
+server world; null before the world's first step, and without `kiln.queries` or with one older than mod API 0.2.80. While the world runs its
 first step, `Step` is 0 and nothing is counted yet. A step in which nobody asked gives its number and zeros. Only the
 last finished step is kept: to see more, read it each step.
 
@@ -821,7 +821,7 @@ if (near.Ok)
   calls throw `KilnUnavailableException` naming `queries.collider_volume`. Verified by native and managed unit tests;
   dense-base live server profiling has not been run yet.
 
-## Entities with a component (since 1.0)
+## Entities with a component (since mod API 0.2.80)
 
 A mod that asks which creatures are near a point, again and again, wants only a few of the entities there.
 `Queries.EntitiesInSphere` reads the position of every entity in the world, which takes milliseconds in a wood.
@@ -882,7 +882,7 @@ The test kit fakes `kiln.queries` (`KilnHarness.Queries`): a test scripts what a
 budget (`MaxRaysPerStep`) and reads the rays that were asked (`Rays`). Overlaps read the harness's fake world. There
 are no voxels offline: a test says what the game would answer, it does not find it out. Without a `Voxels` script the
 ray capability is unavailable; use `ray => FakeVoxelAnswer.Clear` when a test needs a loaded, clear segment.
-`Queries.RayUsage()` reads the fake's counts per user (since 1.0): its rays and refusals are real, its time is 0 (the
+`Queries.RayUsage()` reads the fake's counts per user (since mod API 0.2.80): its rays and refusals are real, its time is 0 (the
 fake has no ray time) and its time limit the service's default.
 
 ## Native table
@@ -898,20 +898,20 @@ Since 0.2.0-dev.32.17 also `water_add`, `water_remove` (`KilnQueryWaterWriteRequ
 For kiln#142 G2 also `playable_bounds` (`KilnQueryPlayableBounds`) and `shroud_sample` (`KilnQueryShroudRequest`,
 `KilnQueryShroudResult`), appended after `door_release_owner`: use them only when `header.size` covers them (176 bytes)
 ([The playable area and the shroud](#the-playable-area-and-the-shroud-kiln142-g2)).
-Since 1.0 also `ray_usage(out, uses, capacity)` at offset 216 (`KilnQueryRayUsage`, 64 bytes; `KilnQueryRayUse`, 32
+Since mod API 0.2.80 also `ray_usage(out, uses, capacity)` at offset 216 (`KilnQueryRayUsage`, 64 bytes; `KilnQueryRayUse`, 32
 bytes; table size 224): the last finished step's ray budget, its totals and limits, and one row per owner (`size`,
 written by the service, `rays`, `refused`, `owner`, `nanoseconds`; owner 0 is a ray asked without one, `ray_voxels`;
 `refused` is `BudgetExceeded` only). Tick thread; `ok = 0` with `WorldNotReady` before the
 world's first step. `owners` is the count, `written` what fit in `capacity` (0 asks the count, with `uses` NULL)
-([Who used it](#who-used-it-since-10)).
+([Who used it](#who-used-it-since-mod-api-0280)).
 Since 1.0 also `colliders_by(owner, &request, out, capacity, &result)` at offset 224 (table size 232): queries the
 server's broad-phase physics scene for unique entities whose colliders overlap the box or sphere in
 `KilnQueryEntityRequest` (extents at most `KILN_QUERY_COLLIDER_MAX_EXTENT` = 256 m), writing ids into `out` sorted
 nearest first and counts/status into `KilnQueryEntityResult`. Tick thread, outside programs; requires
 `queries.collider_volume` ([Colliders and props](#colliders-and-props-since-10)).
-Since 1.0 also `entities_with_by(owner, component, &request, out, capacity, &result)` at offset 232 (table size 240):
+Since mod API 0.2.80 also `entities_with_by(owner, component, &request, out, capacity, &result)` at offset 232 (table size 240):
 `entities_by` over the entities that have the per-entity component `component`
-([Entities with a component](#entities-with-a-component-since-10)).
+([Entities with a component](#entities-with-a-component-since-mod-api-0280)).
 
 
 ### Extended native paths (0.2.0-dev.32.23, mod API 0.2.47)

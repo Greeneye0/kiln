@@ -643,6 +643,19 @@ class OutFolder(unittest.TestCase):
         texts = {d: (tools / d / "cookpaths.py").read_text() for d in ("modelcook/cook", "animcook/anicook", "soundcook/sndcook", "impact/impact")}
         self.assertEqual(len(set(texts.values())), 1, "cookpaths.py differs between the cook tools: " + ", ".join(texts))
 
+    def test_file_hash_covers_the_last_partial_block(self):
+        import hashlib
+        from cook import cookpaths as CP
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "stream.bin"
+            for data in (b"", b"abc", bytes(1024 * 1024) + b"last"):
+                path.write_bytes(data)
+                expected = hashlib.sha256(data).hexdigest()
+                with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("whole file read")):
+                    self.assertTrue(CP.matches(path, expected))
+                path.write_bytes(data[:-1] + b"x")
+                self.assertFalse(CP.matches(path, expected))
+
     def test_spelling_and_links(self):
         from cook import cookpaths as CP
         with tempfile.TemporaryDirectory() as d:
@@ -661,6 +674,7 @@ class OutFolder(unittest.TestCase):
             with self.assertRaises(CP.Refused) as e:
                 CP.cooked(r, "Cooked/a.bin", "x")
             self.assertIn("it has to be assets/cooked, in lower case", str(e.exception))
+            (mod / "assets" / "Cooked").rmdir()  # free the name before testing links on case-insensitive drives
             # a link named assets/cooked, a link inside it, a link in place of an output: all refused, nothing is written through one
             outside = Path(d) / "outside"
             outside.mkdir()
@@ -711,6 +725,18 @@ class OutFolder(unittest.TestCase):
         self.assertEqual(CP.placed([own, old], [a]), [own, old, a])
         # an entry twice: the later one is the one that counts
         self.assertEqual(CP.placed([dict(a, mode="new"), icon, a, own], [a]), [icon, a, own])
+        # a second id for the same file stays where the author put it, also when the cook's own entry has changed
+        second = res("cooked/a.bin", "bbbbbbbb-0000-4000-8000-000000000001")
+        for listed in ([second, icon, a], [a, second, icon]):
+            self.assertEqual(CP.compare(listed, [a]), ([], []))
+            self.assertEqual(CP.placed(listed, [a, blob]), [*listed, blob])
+            changed = dict(a, mode="new")
+            self.assertEqual(CP.compare(listed, [changed]), ([], [changed]))
+            self.assertEqual(CP.placed(listed, [changed]), [changed if e is a else e for e in listed])
+        # without the cook's own entry it may be an id of an earlier cook, and the later of two is what counts
+        self.assertEqual(CP.compare([second], [a]), ([], [a]))
+        self.assertEqual(CP.placed([second, icon], [a]), [a, icon])
+        self.assertEqual(CP.compare([a, dict(a, mode="new")], [a]), ([], [a]))
 
     def test_a_dotdot_climbs_out_of_no_link_and_write_replaces_a_link(self):
         from cook import cookpaths as CP
@@ -777,6 +803,56 @@ class ServerCookCommand(unittest.TestCase):
             self.assertEqual(sorted(receipts), ["animcook", "modelcook"])
             self.assertIn("cooked/clip_idle.bin", receipts["animcook"])
             self.assertIn("cooked/v.bin", receipts["modelcook"])
+
+    def test_recipe_releases_context_before_dispatch(self):
+        import types
+        import weakref
+        from unittest import mock
+        import modelcook as MC
+        with tempfile.TemporaryDirectory() as d:
+            r = Path(d) / "mod/assets/cook.json"
+            r.parent.mkdir(parents=True)
+            r.write_text(json.dumps({
+                "format": 1, "tool": "modelcook", "out": "cooked",
+                "steps": [{"op": "model", "gltf": "a.glb", "materials": "gltf"},
+                          {"tool": "animcook", "op": "clips", "skeleton": "s", "gltf": "a.glb", "clips": {}}],
+            }))
+
+            class DummyKfc:
+                def __init__(self):
+                    self.closed = False
+
+                def close(self):
+                    self.closed = True
+
+            class DummyTypes:
+                dump = {}
+
+            k_obj, t_obj = DummyKfc(), DummyTypes()
+            k_ref, t_ref = weakref.ref(k_obj), weakref.ref(t_obj)
+            seen = {}
+
+            def fake_ctx(_a):
+                nonlocal k_obj, t_obj
+                out = (k_obj, t_obj)
+                k_obj = t_obj = None
+                return out
+
+            def fake_run(*_a, **_kw):
+                return {"ok": True, "steps": [], "outputs": [], "manifest": {"missing": [], "mismatched": []}}
+
+            def fake_dispatch(_a, _doc, _extra):
+                seen["k_alive"] = k_ref() is not None
+                seen["t_alive"] = t_ref() is not None
+                return 0
+
+            args = types.SimpleNamespace(recipe=str(r), game=d, exe=None, check=False, no_dispatch=False,
+                                         update_manifest=False, no_cache=True, jobs=1)
+            with mock.patch.object(MC, "_ctx", new=fake_ctx), \
+                 mock.patch.object(MC.recipe, "run", new=fake_run), \
+                 mock.patch.object(MC, "_dispatch", new=fake_dispatch):
+                self.assertEqual(MC.cmd_recipe(args), 0)
+            self.assertEqual(seen, {"k_alive": False, "t_alive": False})
 
 
 if __name__ == "__main__":

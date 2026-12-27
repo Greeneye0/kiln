@@ -3773,6 +3773,12 @@ inline constexpr KilnSigArg kParams_Quests_AssignNpc[] = {
     {{"programCtx", 10}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Quests_NpcDirectoryListGrow[] = {
+    {{"list", 4}, KILN_SIG_PTR, 8u},
+    {{"newCapacity", 11}, KILN_SIG_U64, 8u},
+    {{"canFail", 7}, KILN_SIG_U8, 1u},
+};
+
 inline constexpr KilnSigArg kParams_Quests_NpcSummonListGrow[] = {
     {{"list", 4}, KILN_SIG_PTR, 8u},
     {{"newCapacity", 11}, KILN_SIG_U64, 8u},
@@ -6282,6 +6288,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"quests.knowledgeInputPush", "Quests: Knowledge Input Push", "quests/KnowledgeInputPush", "quests.client_input", 0x00360229u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Quests_KnowledgeInputPush, 1u},
     {"quests.dialogLineFound", "Quests: Dialog Line Found", "quests/DialogLineFound", "quests.dialogue", 0x0036022au, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Quests_DialogLineFound, 1u},
     {"quests.assignNpc", "Assign Survivor to Bed", "survivors/AssignNpcProgram", "survivors.staff", 0x0036025eu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Quests_AssignNpc, 1u},
+    {"quests.npcDirectoryListGrow", "Quests: Npc Directory List Grow", "quests/NpcDirectoryListGrow", "quests.npc_directory_room", 0x003604afu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 3u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
     {"quests.npcSummonListGrow", "Quests: Npc Summon List Grow", "quests/NpcSummonListGrow", "quests.npc_summon_room", 0x0036025du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 3u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
     {"tools.brushQueryFrame", "Tools: Brush Query Frame", "tools/BrushQueryFrame", "tools.brush_families", 0x0036022bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Tools_BrushQueryFrame, 1u},
     {"visuals.dynamicRenderModel", "Draw Dynamic Model", "visuals/DynamicRenderModel", "visuals.attachment_draw", 0x00360262u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Visuals_DynamicRenderModel, 2u, nullptr, nullptr, 0, kCalls_Visuals_DynamicRenderModel, 2u},
@@ -7235,6 +7242,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Quests_AssignNpc, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Quests_NpcDirectoryListGrow, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Quests_NpcSummonListGrow, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Visuals_DynamicRenderModel, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},

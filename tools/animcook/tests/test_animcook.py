@@ -36,6 +36,36 @@ def gltf_angle_deg(q, rest_q):
     return -2 * math.degrees(math.atan2(rel[2], rel[3]))
 
 
+class CheckedClip(unittest.TestCase):
+    def test_a_joint_that_stands_still_is_measured_when_it_or_its_source_moves(self):
+        """check_clip leaves out what it measured in the frame before: the largest errors stay those of every joint in every frame."""
+        def plain(clip, frames, pose_of):
+            out = [0.0, 0.0, 0.0]
+            for f, fr in enumerate(frames):
+                pose = anim.sample_frame(clip, min(float(f), clip.frame_count - 1 + 0.999), pose_of)
+                for j in range(clip.joint_count):
+                    out[0] = max(out[0], C.qdeg(pose[0][j], fr[0][j]))
+                    for k in (1, 2):
+                        out[k] = max(out[k], max(abs(a - b) for a, b in zip(pose[k][j], fr[k][j])))
+            return dict(zip(("rotationDeg", "position", "scale"), out))
+
+        dp = ([(0.0, 0.0, 0.0, 1.0)] * 3, [(0.0, 1.0, 0.0)] * 3, [(1.0, 1.0, 1.0)] * 3)
+        frames = [([list(q) for q in dp[0]], [list(p) for p in dp[1]], [list(s) for s in dp[2]]) for _ in range(90)]
+        for f, fr in enumerate(frames):
+            u = min(f, 40) / 40  # the first joint moves and then stands
+            fr[0][0], fr[1][0] = [0.0, math.sin(u), 0.0, math.cos(u)], [0.3 * u, 1.0, 0.0]
+        clip = anim.parse(anim.build(anim.encode(frames, dp, 1)))
+        self.assertEqual(C.check_clip(clip, frames, dp), plain(clip, frames, dp))
+        for f, k, j, value in ((70, 0, 1, [0.0, 0.0, 0.6, 0.8]), (71, 0, 1, [0.0, 0.0, -0.6, -0.8]), (60, 1, 2, [0.0, 1.0, 0.2]), (89, 2, 0, [1.0, 1.5, 1.0])):
+            frames[f][k][j] = value  # one frame of the source elsewhere
+            got = C.check_clip(clip, frames, dp)
+            self.assertEqual(got, plain(clip, frames, dp))
+        self.assertGreater(min(got.values()), 0.1)
+        for k in range(3):
+            with self.subTest(channel=k), self.assertRaises(IndexError):
+                C.check_clip(clip, [tuple(c[:2] if i == k else c for i, c in enumerate(fr)) for fr in frames], dp)
+
+
 class Base(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

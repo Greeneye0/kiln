@@ -51,4 +51,22 @@ public sealed class OnHitSweepTests
         Assert.Equal([live], destroyed);
         Assert.Equal([Held], running.Keys);  // the held weapon whose program went starts it again (not known any more)
     }
+
+    [Fact]
+    public void An_unavailable_destroy_does_not_interrupt_the_other_weapons()
+    {
+        var running = new Dictionary<(uint, uint), EntityRef>
+        {
+            [PutAway] = new EntityRef(new EntityId(5000), 7),
+            [PutAwayGone] = new EntityRef(new EntityId(5001), 8),
+        };
+        var handled = new List<uint>();
+        BlockRuntime.Sweep(running, new HashSet<(uint, uint)>(), _ => true, e =>
+        {
+            if (e.Serial == 7) throw new KilnUnavailableException("identity.entities");
+            handled.Add(e.Id.Value);
+        });
+        Assert.Equal([5001u], handled);
+        Assert.Empty(running);
+    }
 }

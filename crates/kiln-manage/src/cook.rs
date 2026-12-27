@@ -844,57 +844,121 @@ enum SourcesState {
     Doubt,
 }
 
-fn report_sources_state(mod_dir: &Path, base_dir: &Path, sources: &serde_json::Value) -> SourcesState {
-    let check_file = |rel: &str, want: Option<&str>| -> SourcesState {
-        let Some(p) = resolve_in_mod(mod_dir, base_dir, rel) else { return SourcesState::Current };
-        let ok = match want {
-            Some(want) => crate::hash::sha256_file(&p).is_ok_and(|(have, _)| have.eq_ignore_ascii_case(want)),
-            None => !p.exists(),
-        };
-        if ok { SourcesState::Current } else { SourcesState::Stale }
-    };
+// A path alone can't identify bytes across the report and receipt checks. Save the file's
+// identity and change time from before the read. Without a reliable key, read it again.
+type Verified = std::collections::HashMap<PathBuf, (crate::filecache::FileKey, String)>;
+
+#[derive(Default)]
+struct FileChecks<'a> {
+    files: Vec<(PathBuf, &'a str, Option<u64>, u64)>,
+    queued: std::collections::HashMap<PathBuf, (Option<crate::filecache::FileKey>, &'a str)>,
+}
+
+impl<'a> FileChecks<'a> {
+    fn add(&mut self, verified: &Verified, file: PathBuf, want: &'a str) -> bool {
+        let Ok(meta) = std::fs::symlink_metadata(&file) else { return false };
+        if !meta.is_file() || crate::util::is_link_path(&file, &meta) {
+            return false;
+        }
+        #[cfg(unix)]
+        let key = crate::filecache::FileKey::from_metadata(&meta);
+        #[cfg(not(unix))]
+        let key = crate::filecache::FileKey::of(&file);
+        if let Some((was, have)) = verified.get(&file)
+            && Some(*was) == key
+        {
+            return have.eq_ignore_ascii_case(want);
+        }
+        if let Some((was, previous)) = self.queued.get(&file) {
+            return *was == key && previous.eq_ignore_ascii_case(want);
+        }
+        self.queued.insert(file.clone(), (key, want));
+        self.files.push((file, want, Some(meta.len()), meta.len()));
+        true
+    }
+
+    fn verify(self, verified: &mut Verified, workers: usize, stop: &dyn Fn() -> bool) -> bool {
+        if !self.files.is_empty() && crate::mod_package::fast_read::verify_files_sha256(&self.files, workers, stop) != Some(true) {
+            return false;
+        }
+        for (path, (key, digest)) in self.queued {
+            if let Some(key) = key {
+                verified.insert(path, (key, digest.to_owned()));
+            }
+        }
+        true
+    }
+}
+
+fn report_sources_state(
+    mod_dir: &Path,
+    base_dir: &Path,
+    sources: &serde_json::Value,
+    verified: &mut Verified,
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+) -> SourcesState {
+    let mut items: Vec<(&str, Option<&str>)> = Vec::new();
     match sources {
         serde_json::Value::Object(map) => {
-            let mut state = SourcesState::Current;
+            items.reserve(map.len());
             for (rel, val) in map {
-                let s = if val.is_null() {
-                    check_file(rel, None)
+                if val.is_null() {
+                    items.push((rel.as_str(), None));
                 } else if let Some(h) = val.as_str() {
-                    check_file(rel, Some(h))
+                    items.push((rel.as_str(), Some(h)));
                 } else {
                     return SourcesState::Doubt;
-                };
-                if s == SourcesState::Stale {
-                    state = SourcesState::Stale;
                 }
             }
-            state
         }
         serde_json::Value::Array(arr) => {
-            let mut state = SourcesState::Current;
+            items.reserve(arr.len());
             for entry in arr {
                 let (Some(rel), Some(want)) = (entry["file"].as_str(), entry["sha256"].as_str()) else {
                     return SourcesState::Doubt;
                 };
-                if check_file(rel, Some(want)) == SourcesState::Stale {
-                    state = SourcesState::Stale;
-                }
+                items.push((rel, Some(want)));
             }
-            state
         }
-        _ => SourcesState::Doubt,
+        _ => return SourcesState::Doubt,
     }
+    let mut checks = FileChecks::default();
+    for (rel, want) in items {
+        let Some(p) = resolve_in_mod(mod_dir, base_dir, rel) else { continue };
+        let ok = match want {
+            None => !p.exists(),
+            Some(want) => checks.add(verified, p, want),
+        };
+        if !ok {
+            return SourcesState::Stale;
+        }
+    }
+    if checks.verify(verified, workers, stop) { SourcesState::Current } else { SourcesState::Stale }
 }
 
 /// Whether the outputs recorded in a cook report are still present and intact on disk.
-fn report_outputs_current(mod_dir: &Path, base_dir: &Path, out_dir: &Path, tool: &str, outputs: &serde_json::Value) -> bool {
+fn report_outputs_current(
+    mod_dir: &Path,
+    base_dir: &Path,
+    out_dir: &Path,
+    tool: &str,
+    outputs: &serde_json::Value,
+    verified: &mut Verified,
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+) -> bool {
     let Some(arr) = outputs.as_array() else { return false };
     let root = if tool == "impact" { out_dir } else { base_dir };
-    arr.iter().all(|entry| {
+    let mut checks = FileChecks::default();
+    for entry in arr {
         let (Some(rel), Some(want)) = (entry["file"].as_str(), entry["sha256"].as_str()) else { return false };
         let Some(p) = resolve_in_mod(mod_dir, root, rel) else { return false };
-        crate::hash::sha256_file(&p).is_ok_and(|(have, _)| have.eq_ignore_ascii_case(want))
-    })
+        if !checks.add(verified, p, want) {
+            return false;
+        }
+    }
+    checks.verify(verified, workers, stop)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -920,7 +984,20 @@ enum ActiveReports {
 /// the top tool writes neither a report nor a receipt: only the dispatched tools that ran do. Checking receipts and
 /// Kiln/tool versions against the tools that actually have current reports avoids re-cooking on an empty top tool while
 /// still catching a missing or stale receipt, version mismatch, or corrupt report.
+#[cfg(test)]
 fn recipe_reports(mod_dir: &Path, recipe: &Path, top_tool: &str) -> ActiveReports {
+    let mut verified = std::collections::HashMap::new();
+    recipe_reports_verified(mod_dir, recipe, top_tool, &mut verified, crate::mod_package::fast_read::play_workers(), &|| false)
+}
+
+fn recipe_reports_verified(
+    mod_dir: &Path,
+    recipe: &Path,
+    top_tool: &str,
+    verified: &mut Verified,
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+) -> ActiveReports {
     let Ok(recipe_bytes) = std::fs::read(recipe) else { return ActiveReports::Doubt };
     let recipe_sha = crate::hash::sha256_hex(&recipe_bytes);
     let doc = read_jsonc(recipe);
@@ -947,6 +1024,7 @@ fn recipe_reports(mod_dir: &Path, recipe: &Path, top_tool: &str) -> ActiveReport
         if crate::engine_mods::refuse_symlink_path(mod_dir, &report_path).is_err() {
             return ActiveReports::Doubt;
         }
+        let key = crate::filecache::FileKey::of(&report_path);
         let Ok(bytes) = std::fs::read(&report_path) else { return ActiveReports::Doubt };
         let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return ActiveReports::Doubt };
         let Some(rec_sha) = v["recipe_sha256"].as_str() else { return ActiveReports::Doubt };
@@ -956,13 +1034,16 @@ fn recipe_reports(mod_dir: &Path, recipe: &Path, top_tool: &str) -> ActiveReport
         if v["ok"].as_bool() != Some(true) {
             return ActiveReports::Doubt;
         }
-        match report_sources_state(mod_dir, base_dir, &v["sources"]) {
+        match report_sources_state(mod_dir, base_dir, &v["sources"], verified, workers, stop) {
             SourcesState::Stale => continue,
             SourcesState::Doubt => return ActiveReports::Doubt,
             SourcesState::Current => {}
         }
-        if !v["outputs"].is_null() && !report_outputs_current(mod_dir, base_dir, &out_dir, tool, &v["outputs"]) {
+        if !v["outputs"].is_null() && !report_outputs_current(mod_dir, base_dir, &out_dir, tool, &v["outputs"], verified, workers, stop) {
             return ActiveReports::Doubt;
+        }
+        if let Some(key) = key {
+            verified.insert(report_path, (key, crate::hash::sha256_hex(&bytes)));
         }
         active.push(ActiveReport {
             tool: tool.to_string(),
@@ -1044,12 +1125,16 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
             let mut chk = tools.command(&tool).expect("the tool's script was found above");
             chk.arg(verb).arg(r).arg("--check");
             let check_ok = run_step(&mut chk, opts.limits.step, opts.low_priority, stop).is_ok_and(|(end, _, _)| end.ok);
-            if !check_ok {
-                true
+            if !check_ok || opts.game.is_none() {
+                // without a game nothing can be cooked better than it is: a build server keeps the files that came with the
+                // mod, whichever Kiln made them, when the tool's own check says they are of these sources
+                !check_ok
             } else {
                 let rel = r.strip_prefix(dir).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
                 let receipts = receipts_needed.map(|g| receipts_of(g, dir));
-                match recipe_reports(dir, r, &tool) {
+                let workers = crate::mod_package::fast_read::play_workers();
+                let mut verified = std::collections::HashMap::new();
+                match recipe_reports_verified(dir, r, &tool, &mut verified, workers, stop) {
                     ActiveReports::Doubt => {
                         doubt = true;
                         true
@@ -1057,7 +1142,7 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
                     ActiveReports::Current(active) => {
                         for rep in &active {
                             let rec = receipts.as_ref().and_then(|all| all.iter().find(|(_, x)| x.tool == rep.tool && x.recipe == rel));
-                            if receipts.is_some() && !rec.is_some_and(|(_, x)| as_made(dir, x)) {
+                            if receipts.is_some() && !rec.is_some_and(|(_, x)| as_made_with(dir, x, &mut verified, workers, stop)) {
                                 no_receipt = true;
                             }
                             let cooked_by = rec.and_then(|(_, x)| x.kiln.as_deref()).or(rep.kiln.as_deref());
@@ -1078,8 +1163,8 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
                         if let Some(all) = &receipts {
                             let npc_missing_receipt = !active.is_empty()
                                 && dir.join("assets/cooked/npc-bodies.v1.json").is_file()
-                                && !all.iter().any(|(_, x)| x.tool == "npc-bodies" && as_made(dir, x));
-                            let npc_receipt_stale = all.iter().any(|(_, x)| x.tool == "npc-bodies" && !as_made(dir, x));
+                                && !all.iter().any(|(_, x)| x.tool == "npc-bodies" && as_made_with(dir, x, &mut verified, workers, stop));
+                            let npc_receipt_stale = all.iter().any(|(_, x)| x.tool == "npc-bodies" && !as_made_with(dir, x, &mut verified, workers, stop));
                             if npc_missing_receipt || npc_receipt_stale {
                                 no_receipt = true;
                             }
@@ -1174,6 +1259,8 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
                 let mut doubt = false;
                 let needed = if (opts.force && !opts.check) || !probe.ok {
                     true
+                } else if opts.game.is_none() {
+                    false // as for a recipe: no game, so the tool's own check decides
                 } else if let Some((report_kiln, report_tool_id)) = looks_report_meta(dir) {
                     let receipts = receipts_needed.map(|g| receipts_of(g, dir));
                     let rec = receipts.as_ref().and_then(|all| all.iter().find(|(_, x)| x.tool == "modelcook.looks" && x.recipe == "assets/cook.json"));
@@ -1791,7 +1878,42 @@ pub(crate) fn check_receipts_until(game_dir: &Path, folder: &Path, workers: usiz
 
 /// Whether every file a receipt of `folder` lists is there with the bytes that cook made ([`check_receipts`]).
 fn as_made(folder: &Path, receipt: &Receipt) -> bool {
-    receipt.files.iter().all(|(rel, want)| is_as_made(folder, rel, want))
+    let mut verified = std::collections::HashMap::new();
+    as_made_with(folder, receipt, &mut verified, crate::mod_package::fast_read::play_workers(), &|| false)
+}
+
+/// [`as_made`], reusing hashes already verified in this check pass and hashing remaining files in parallel.
+fn as_made_with(
+    folder: &Path,
+    receipt: &Receipt,
+    verified: &mut Verified,
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+) -> bool {
+    let mut checked_dirs = std::collections::HashSet::<PathBuf>::new();
+    let mut checks = FileChecks::default();
+    let assets = folder.join("assets");
+    for (rel, want) in &receipt.files {
+        if !safe_listed(rel) {
+            return false;
+        }
+        let mut file = assets.clone();
+        for seg in rel.split('/') {
+            file.push(seg);
+        }
+        if let Some(parent) = file.parent()
+            && !checked_dirs.contains(parent)
+        {
+            if crate::engine_mods::refuse_symlink_path(folder, parent).is_err() {
+                return false;
+            }
+            checked_dirs.insert(parent.to_path_buf());
+        }
+        if !checks.add(verified, file, want) {
+            return false;
+        }
+    }
+    checks.verify(verified, workers, stop)
 }
 
 /// Whether a file a receipt lists stays in the mod's `assets/cooked`.
@@ -2092,11 +2214,42 @@ pub fn package_folder(install: &GameInstall, package: &Path) -> Result<PathBuf> 
     Ok(folder)
 }
 
+/// Prepare a CLI cook of a package. Never unpack under the running game or over the author's
+/// cooked files. A read-only check calls [`package_content`] instead.
+pub fn unpack_for_cook(install: &GameInstall, package: &Path) -> Result<(crate::mod_package::Content, PathBuf)> {
+    let stopped = || {
+        if crate::proc::find_game(install)?.is_some() {
+            return Err(Error::new(ErrorCode::GameRunning, format!(
+                "the game in {} is running: stop it before cooking {}, a cook writes the folder it reads the package's files from",
+                install.path.display(), package.display())));
+        }
+        Ok(())
+    };
+    #[cfg(feature = "zip")]
+    {
+        let file = crate::profile::read_game_profile(&install.path).ok().flatten();
+        if let Some(data) = data_dir(install, file.as_ref())
+            && let Some(pair) = crate::mod_package::first_cook(package, &data, &stopped)?
+        {
+            return Ok(pair);
+        }
+    }
+    let (c, folder) = package_content(install, package)?;
+    if !c.ships_cooked() {
+        stopped()?;
+        c.unpack(package, &folder)?;
+    }
+    Ok((c, folder))
+}
+
 /// What [`package_folder`] reads, without unpacking anything: the package's content and the folder Kiln.Host of that
 /// game unpacks it into (`kiln cook --check` writes nothing; [`crate::mod_package::Content::complete`] says whether it
 /// is there as the package holds it).
 pub fn package_content(install: &GameInstall, package: &Path) -> Result<(crate::mod_package::Content, PathBuf)> {
     let file = crate::profile::read_game_profile(&install.path).ok().flatten();
+    #[cfg(feature = "zip")]
+    let c = planned_package_content(package, crate::mod_package::fast_read::play_workers(), &|| false)?.0;
+    #[cfg(not(feature = "zip"))]
     let c = crate::mod_package::content(package)?;
     let folder = c.folder(&data_dir(install, file.as_ref()).ok_or_else(|| Error::not_found("the game's data folder is not on this machine"))?);
     Ok((c, folder))
@@ -2107,8 +2260,15 @@ pub fn package_content(install: &GameInstall, package: &Path) -> Result<(crate::
 /// cook's files with it: the folder is unpacked again now, and the sentence that says so comes back. A set-aside that
 /// could not go yet (another program has a file of it open) is no such change: [`mend`] and the next cook see to it.
 pub fn package_changed(package: &Path, folder: &Path) -> Option<String> {
+    let workers = crate::mod_package::fast_read::play_workers();
+    #[cfg(feature = "zip")]
+    let c = match crate::mod_package::fast_read::handoff::get(package) {
+        Some((c, st)) if crate::mod_package::same_package(package, &st) => c,
+        _ => crate::mod_package::content_until(package, workers, &|| false).ok()?,
+    };
+    #[cfg(not(feature = "zip"))]
     let c = crate::mod_package::content(package).ok()?;
-    package_changed_with(&c, package, folder, crate::mod_package::fast_read::play_workers()).0
+    package_changed_with(&c, package, folder, workers).0
 }
 
 /// Checks whether a cook altered `package`'s own files in `folder` using an already-read `Content` `c`:
@@ -3887,6 +4047,120 @@ mod tests {
         assert!(!asks_newer_kiln_than(">=1.0", Some("0.2.0-dev.33.30"), Some("0.2.0-dev.33.30")));
         assert!(!asks_newer_kiln_than(">=0.2.0-dev.33.28", None, None));
         assert!(asks_newer_kiln_than(">=0.2.0-dev.33.28", None, Some("0.2.0-dev.33.30")));
+    }
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn package_changed_reuses_package_content_handoff() {
+        use std::io::Write;
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-pkg-handoff").unwrap();
+        let game = d.path().join("game");
+        std::fs::create_dir_all(game.join("kiln/state")).unwrap();
+        let package = d.path().join("demo.kiln");
+        let write_pkg = |body: &[u8]| {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&package).unwrap());
+            for (name, data) in [
+                ("kiln.mod.json", &br#"{"id":"demo","name":"Demo","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Mod.dll"}"#[..]),
+                ("Mod.dll", body),
+                ("assets/cook.json", br#"{ "format": 1, "tool": "modelcook", "out": "cooked", "steps": [] }"#),
+            ] {
+                z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                z.write_all(data).unwrap();
+            }
+            z.finish().unwrap();
+        };
+        write_pkg(b"code-v1");
+        let install = GameInstall {
+            id: "g".into(), kind: crate::game::GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None,
+            build_id: Some("1".into()), exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into(),
+        };
+        let ((c, folder), first) = crate::mod_package::fast_read::counters::measure(|| package_content(&install, &package).unwrap());
+        assert_eq!(first.zip_entries_inflated, 3);
+        c.unpack(&package, &folder).unwrap();
+
+        // Unchanged package: package_changed reuses the handoff entry without re-inflating the .kiln.
+        let (why, second) = crate::mod_package::fast_read::counters::measure(|| package_changed(&package, &folder));
+        assert!(why.is_none());
+        assert_eq!(second.zip_entries_inflated, 0);
+        assert_eq!(second.zip_whole_hashes, 0);
+
+        // Package replaced on disk: stamp/directory hash misses and package_changed re-reads the .kiln.
+        write_pkg(b"code-v2-longer");
+        let (why, third) = crate::mod_package::fast_read::counters::measure(|| package_changed(&package, &folder));
+        assert!(why.is_some());
+        assert!(third.zip_entries_inflated >= 3);
+    }
+
+    #[test]
+    fn recipe_reports_and_receipt_share_verified_hashes() {
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-shared-hashes").unwrap();
+        let mod_dir = d.path().join("mod");
+        let assets = mod_dir.join("assets");
+        let cooked = assets.join("cooked");
+        std::fs::create_dir_all(assets.join("src")).unwrap();
+        std::fs::create_dir_all(&cooked).unwrap();
+        std::fs::write(assets.join("src/a.glb"), b"mesh-source").unwrap();
+        std::fs::write(cooked.join("out1.bin"), b"cooked-one").unwrap();
+        std::fs::write(cooked.join("out2.blob"), b"cooked-two").unwrap();
+        let recipe = assets.join("cook.json");
+        let recipe_bytes = br#"{"format":1,"tool":"modelcook","out":"cooked","steps":[]}"#;
+        std::fs::write(&recipe, recipe_bytes).unwrap();
+        let rsha = crate::hash::sha256_hex(recipe_bytes);
+        let src_sha = crate::hash::sha256_hex(b"mesh-source");
+        let out1_sha = crate::hash::sha256_hex(b"cooked-one");
+        let out2_sha = crate::hash::sha256_hex(b"cooked-two");
+        let rep_bytes = serde_json::to_vec(&serde_json::json!({
+            "ok": true, "recipe_sha256": rsha,
+            "sources": { "src/a.glb": src_sha },
+            "outputs": [
+                { "file": "cooked/out1.bin", "sha256": out1_sha },
+                { "file": "cooked/out2.blob", "sha256": out2_sha },
+            ]
+        })).unwrap();
+        let rep_sha = crate::hash::sha256_hex(&rep_bytes);
+        std::fs::write(cooked.join("cook-report.json"), &rep_bytes).unwrap();
+        let receipt = Receipt {
+            format: 1,
+            tool: "modelcook".into(),
+            folder: mod_dir.to_string_lossy().into_owned(),
+            recipe: "assets/cook.json".into(),
+            at: String::new(),
+            kiln: None,
+            tool_id: None,
+            files: BTreeMap::from([
+                ("cooked/out1.bin".into(), out1_sha),
+                ("cooked/out2.blob".into(), out2_sha.clone()),
+                ("cooked/cook-report.json".into(), rep_sha),
+            ]),
+        };
+
+        let ((active, ok), counts) = crate::mod_package::fast_read::counters::measure(|| {
+            let mut verified = std::collections::HashMap::new();
+            let active = recipe_reports_verified(&mod_dir, &recipe, "modelcook", &mut verified, 4, &|| false);
+            let ok = as_made_with(&mod_dir, &receipt, &mut verified, 4, &|| false);
+            (active, ok)
+        });
+        assert_eq!(active, ActiveReports::Current(vec![ActiveReport { tool: "modelcook".into(), kiln: None, tool_id: None }]));
+        assert!(ok);
+        // 1 source + 2 outputs hashed once (report itself was hashed in memory when read): 0 re-hashes for receipt.
+        assert_eq!(counts.file_hashes, 3);
+
+        // Receipt with a mismatched digest still fails even when the file is already in `verified`.
+        let mut bad_receipt = receipt.clone();
+        bad_receipt.files.insert("cooked/out2.blob".into(), "0".repeat(64));
+        let mut verified = std::collections::HashMap::new();
+        assert!(matches!(recipe_reports_verified(&mod_dir, &recipe, "modelcook", &mut verified, 4, &|| false), ActiveReports::Current(_)));
+        assert!(!as_made_with(&mod_dir, &bad_receipt, &mut verified, 4, &|| false));
+        assert_eq!(out2_sha.len(), 64);
+
+        // A new file with the same name, length and modification time isn't the one we verified.
+        let old = cooked.join("out2.blob");
+        let modified = old.metadata().unwrap().modified().unwrap();
+        std::fs::rename(&old, cooked.join("saved.blob")).unwrap();
+        std::fs::write(&old, b"cooked-bad").unwrap();
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(modified).unwrap();
+        assert!(!as_made_with(&mod_dir, &receipt, &mut verified, 4, &|| false));
     }
 }
 

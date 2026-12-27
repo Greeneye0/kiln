@@ -77,7 +77,7 @@ internal static unsafe class CombatNative
         public uint ProgramId;
         // since 0.2.0-dev.33.28: the hit's two keen::MaterialFeedbackId (HitMaterial)
         public uint MaterialA, MaterialB;
-        // since 1.0: custom joint-attached hit shape (kiln.creatures hit_shapes)
+        // since mod API 0.2.80: custom joint-attached hit shape (kiln.creatures hit_shapes)
         public float HitShapeDamageFactor;
         public byte HitShapePresent, R4, R5, R6;
         public fixed byte HitShapeName[64];

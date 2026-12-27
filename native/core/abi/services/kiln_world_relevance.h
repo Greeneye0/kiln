@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.world.relevance v1 (since 1.0): per-template horizontal replication visibility range in metres on the server
+ * kiln.world.relevance v1 (since 0.2.0-dev.33.37): per-template horizontal replication visibility range in metres on the server
  * world, published by kiln-world.dll next to kiln.world. Server world only: a dedicated server, or the server world of
  * a game client that hosts; works with older and unmodified game clients without changing the wire format.
  *

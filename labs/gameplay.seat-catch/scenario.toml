@@ -1,0 +1,123 @@
+schema  = 1
+id      = "gameplay.seat-catch"
+about   = "A creature in the air catches a player into its seat; the server says how far the way into the seat has come, and nothing is left when it ends halfway"
+level   = "server"
+touches = ["managed/services/Kiln.Gameplay/**", "managed/services/Kiln.World/**", "native/services/gameplay/**", "labs/mods/grapple-lab/**"]
+limit_s = 500
+
+# What a player's game draws on the way is not in here: a bot has no screen, and its game's answers are a script's.
+[server]
+new  = true
+mods = ["lab-agent", "grapple-lab"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "creature_control.flight", "creature_control.flight.ridden", "attachments.root"]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Bo"
+kind  = "bot"
+ready = "intro_over"
+
+[[step]]
+who = "Ada"
+do  = "play_a_game"
+
+# a game of the release before: it has the channel for riders and says nothing of the way into a seat
+[[step]]
+who   = "Bo"
+do    = "play_a_game"
+eases = false
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "gl ready"
+mod      = "grapple-lab"
+within_s = 90
+
+[[step]]
+who  = "Ada"
+do   = "catch"
+line = "sit"
+as   = "sit"
+
+[[step]]
+who     = "Ada"
+do      = "catch"
+line    = "off"
+arrives = false
+as      = "off"
+
+[[step]]
+who     = "Ada"
+do      = "catch"
+line    = "die"
+arrives = false
+as      = "die"
+
+[[step]]
+who     = "Ada"
+do      = "catch"
+line    = "gone"
+arrives = false
+as      = "gone"
+
+[[step]]
+who      = "Bo"
+do       = "command"
+line     = "gl ready"
+mod      = "grapple-lab"
+within_s = 90
+
+[[step]]
+who  = "Bo"
+do   = "catch"
+line = "sit older"
+as   = "older"
+
+[[fact]]
+id = "the server seats the player at once"
+expect = 'seated("sit")'
+
+[[fact]]
+id = "it says on the way, then seated"
+expect = 'way("sit", "Easing", "Seated")'
+
+[[fact]]
+id = "letting go after a while: nothing is left"
+expect = 'over("sit")'
+
+[[fact]]
+id = "letting go halfway: nothing is left"
+expect = 'over("off")'
+
+[[fact]]
+id = "the player dies halfway: nothing is left"
+expect = 'over("die")'
+
+[[fact]]
+id = "the creature goes away halfway: nothing is left"
+expect = 'over("gone")'
+
+[[fact]]
+id = "each way is told to the player's game once and ended once"
+expect = "sit.ways == 1 and sit.overs == 1 and off.ways == 1 and off.overs == 1 and die.ways == 1 and die.overs == 1 and gone.ways == 1 and gone.overs == 1"
+
+[[fact]]
+id = "a player with an older game sits at once, and the server says that nothing is drawn"
+expect = 'seated("sit older") and way("sit older", "Unavailable") and over("sit older")'
+
+[[fact]]
+id = "the older game is told nothing of it"
+expect = "older.ways == 0 and older.overs == 0"
+
+[[control]]
+id = "each catch began in the air, away from the seat"
+expect = 'in_the_air("sit", "off", "die", "gone", "sit older")'
+
+[[control]]
+id = "each early end came while the player was on the way"
+expect = 'halfway("off") and halfway("die") and halfway("gone")'

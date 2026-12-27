@@ -139,7 +139,7 @@ public sealed class HarnessGrapple
 
     /// <summary>Script a body root, or its named joint or slot, with identity rotation. While a point runs, a body that is
     /// there already goes to <paramref name="at"/> during the next step's movement, as in the game. A different serial
-    /// replaces the body at once. Since 1.0.</summary>
+    /// replaces the body at once. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     /// <param name="body">The body.</param>
     /// <param name="at">Where the root, joint or slot is.</param>
     /// <param name="joint">The name for <c>OfferOrigin.Joint</c> or <c>RideSlot</c>, or null for the root.</param>
@@ -150,7 +150,7 @@ public sealed class HarnessGrapple
         State.Bodies[body.Id] = new(body, joint, goes ? State.Bodies[body.Id].At : at, at, live);
     });
 
-    /// <summary>Take hold if this player can reach and use the point. The next step delivers Held. Since 1.0.</summary>
+    /// <summary>Take hold if this player can reach and use the point. The next step delivers Held. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public bool Hold(GrappleAnchor anchor, EntityId player, WorldPosition feet) => _harness.Run(() =>
     {
         var session = GrappleAnchors.World.Session(player);
@@ -159,7 +159,7 @@ public sealed class HarnessGrapple
         return true;
     });
 
-    /// <summary>Script the game's next feet or interruption. The real service decides arrival on the next step. Since 1.0.</summary>
+    /// <summary>Script the game's next feet or interruption. The real service decides arrival on the next step. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public void Pull(EntityId player, WorldPosition feet, GrappleChangeKind? end = null) => _harness.Run(() =>
     {
         if (end is GrappleChangeKind.Held or GrappleChangeKind.Arrived)

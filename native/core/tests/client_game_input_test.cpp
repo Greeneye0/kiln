@@ -3144,7 +3144,7 @@ void test_aim_names() {
     fake_types::use(fake_types::kOld);
 }
 
-// ---- since 1.0: the right mouse button and the pad's aim trigger as themselves ----
+// ---- since 0.2.0-dev.33.37: the right mouse button and the pad's aim trigger as themselves ----
 void test_second_button_read() {
     struct Case {
         uint32_t item;

@@ -62,10 +62,4 @@ Kiln.ComboHandoverTrigger.None = 0 -> Kiln.ComboHandoverTrigger
 Kiln.ComboHandoverTrigger.Other = 8 -> Kiln.ComboHandoverTrigger
 Kiln.ComboHandoverTrigger.Primary = 1 -> Kiln.ComboHandoverTrigger
 Kiln.ComboHandoverTrigger.Special = 4 -> Kiln.ComboHandoverTrigger
-Kiln.EntityDamagedEvent.HitShapeDamageFactor.get -> float
-Kiln.EntityDamagedEvent.HitShapeName.get -> string?
-Kiln.EntityKnockbackEvent.HitShapeDamageFactor.get -> float
-Kiln.EntityKnockbackEvent.HitShapeName.get -> string?
 Kiln.MaxHealthRefusal.ModUnloaded = 8 -> Kiln.MaxHealthRefusal
-Kiln.PendingHitEvent.HitShapeDamageFactor.get -> float
-Kiln.PendingHitEvent.HitShapeName.get -> string?

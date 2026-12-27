@@ -807,6 +807,7 @@ fn the_outcome_record_is_written_byte_for_byte_in_the_schemas_order() {
         attempt: Attempt::None,
         error: None,
         retry_error: None,
+        unlisted_failures: Default::default(),
         packages: vec![startup::Row {
             id: "pkg".into(),
             version: Some("1.0.0".into()),

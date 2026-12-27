@@ -869,6 +869,24 @@ static void test_resend(const uint8_t known2[16]) {
     check(sim_params_applied() == before_c + 2 && sim_instance_block(info(c).instance, game) && colour_at(game, 8, blue),
           "re-send: the new instance has the start block's value, and only a's later values are sent");
 
+    // a value set in the step of a soft stop still reaches the instance: its sprites live out their time with it
+    auto p4 = at(known2, -1);
+    const KilnVfx d = core_play(1, &p4);
+    ticks(1);
+    const float d0 = 0.f;
+    const uint64_t before_soft = sim_params_applied();
+    check(core_set_param(d, duration, kFloat, &d0, 4) == KILN_OK && core_stop(d, 0) == KILN_OK, "stop: a set and a soft stop in one step");
+    ticks(1);
+    check(sim_params_applied() == before_soft + 1 && info(d).state == KILN_VFX_STOPPED, "stop: the value of that step was sent, then the stop");
+    auto p5 = at(known2, -1);
+    const KilnVfx hard = core_play(1, &p5);
+    ticks(1);
+    const uint64_t before_hard = sim_params_applied();
+    core_set_param(hard, duration, kFloat, &d0, 4);
+    core_stop(hard, 1);
+    ticks(1);
+    check(sim_params_applied() == before_hard && info(hard).state == KILN_VFX_STOPPED, "stop: an immediate stop sends nothing more");
+
     // a stopped effect forgets its later values
     core_stop(a, 1);
     ticks(1);

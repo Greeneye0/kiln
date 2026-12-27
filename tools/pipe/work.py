@@ -39,7 +39,7 @@ class Worker:
             if time.monotonic() - told > BEAT_S:
                 told = time.monotonic()
                 if self.line.post.there() or not self.line.post.waiting():
-                    self.line.post.send(beat={**self.about, "has": list(self.running)})
+                    self.line.post.send(beat={**self.about, "has": list(self.running), "pressure": e.machine.memory()[1]})
             for m in self.line.news():
                 heard = time.monotonic()
                 if "do" in m:
@@ -76,8 +76,12 @@ class Worker:
                 return
             e = self.engine
             t.key = do["key"]
-            self.say(f"runs    {name}  ({do['cores']} cores)")
             with self.once[name]:
+                # The last heartbeat may predate a spike. Keep answering the door while this step waits its turn.
+                while e.machine.memory()[1]:
+                    if e.stop.wait(0.5):
+                        return
+                self.say(f"runs    {name}  ({do['cores']} cores)")
                 held = e.asks(step)   # `pipe hold` is written where the private file is, and that may be here alone
                 tried = self.happened.get((name, t.key)) or (e._no_try(t, "declared", do["ram_gb"], held, "STOPPED") if held else
                                                              e.tried(t, "declared", do["cores"], do["ram_gb"]))

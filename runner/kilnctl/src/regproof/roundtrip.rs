@@ -363,7 +363,7 @@ fn raw_mismatch(row: &Row, raw: &[Value], kiln: &Value, config_kind: Option<&str
         "toolWear" => num(first).map(|v| if v < 0.0 { 1.0 } else { v }).is_some_and(|v| Some(v) == num(kiln)),
         // attr-gear: kiln.combat's registry factor for the item in effect (1: none, the game's speed)
         "actionSpeed" => num(first).map(|v| if v <= 0.0 { 1.0 } else { v }).zip(num(kiln)).is_some_and(|(a, b)| close(a, b)),
-        // 1.0: kiln.world.relevance's custom visibility range in metres (0: the game's own rule)
+        // dev.33.37: kiln.world.relevance's custom visibility range in metres (0: the game's own rule)
         "visibilityRange" => num(first).zip(num(kiln)).is_some_and(|(a, b)| close(a, b)),
         // 1.0: kiln.fishing's registry factor for the catch template (-1: none, the game gives one)
         "fishingCatchCount" => num(first).map(|v| if v < 0.0 { 1.0 } else { v }).zip(num(kiln)).is_some_and(|(a, b)| close(a, b)),
@@ -1677,7 +1677,7 @@ pub(crate) mod tests {
         assert!(!r2.fields["items.attackSpeed"].ok && !r2.fields["items.attackSpeedShown"].ok, "{:?}", r2.fields);
     }
 
-    // 1.0: creatures.visibilityRange is Kiln-valued (kiln.world.relevance's effective custom range in metres, 0 = game rule)
+    // dev.33.37: creatures.visibilityRange is Kiln-valued (kiln.world.relevance's effective custom range in metres, 0 = game rule)
     #[test]
     fn visibility_range_compares_kiln_world_relevance_reading() {
         let rows = r#"{"regmap": 1, "registry": "creatures", "entries": {"kind": "resource", "resourceType": "demo::Template"},

@@ -213,6 +213,8 @@ def write_case(case_name, glb_path, doc, sk, rt, jobs, threads=4):
             continue
         raw_file = f"{case_name}.{i}.bin"
         (out_dir / raw_file).write_bytes(raw)
+        # Compare the exact binary64 value. A JSON number can round again on input (e.g. 64/60).
+        info["duration_bits"] = struct.unpack("<Q", struct.pack("<d", info["duration"]))[0]
         expected.append({"expect": "ok", "raw": raw_file, "info": info})
     (out_dir / f"{case_name}.json").write_text(json.dumps(expected))
 
@@ -250,7 +252,7 @@ write_case("retarget", moved_glb, mdoc, gsk, rt_plan, [
     ("Step", False, {"rotation": 0.001}, True),
 ], threads=4)
 
-# 3. Random clips (20 clips: short, multi-segment >63 and >126 frames, hemisphere flips, translation/rotation/scale, i16 normalized rotation, unnamed)
+# 3. Random clips (short, multi-segment, hemisphere flips, translation/rotation/scale, i16 normalized rotation, unnamed)
 rng = random.Random(20261223)
 rdoc, rblob_bytes = make_golem.build()
 rblob = bytearray(rblob_bytes)
@@ -272,8 +274,11 @@ def add_acc(data, comp_type, acc_type, count, normalized=False):
     rdoc["accessors"].append(acc)
     return idx
 
-for ci in range(20):
+boundaries = [62, 63, 64, 126, 127]
+for ci in range(20 + len(boundaries)):
     dur = rng.choice([0.02, 0.25, 0.9, 1.1, 2.35, 3.1])  # spans 1 frame, 1 seg, 2 segs, 3+ segs
+    if ci >= 20:
+        dur = boundaries[ci - 20] / 60  # shared segment endpoint, and the frames either side
     t_start = rng.choice([0.0, 0.15])
     nk = rng.randint(2, 18)
     ts = sorted([t_start] + [t_start + dur * rng.random() for _ in range(nk - 2)] + [t_start + dur])
@@ -437,7 +442,7 @@ fn run_case(dir: &Path, name: &str, py_ver: (u32, u32)) {
         assert_eq!(g.raw, py_raw, "{name}[{i}]: compiled clip bytes differ from Python");
         let info = &exp["info"];
         assert_eq!(g.frames as u64, info["frames"].as_u64().unwrap(), "{name}[{i}] frames");
-        assert_eq!(g.duration.to_bits(), info["duration"].as_f64().unwrap().to_bits(), "{name}[{i}] duration");
+        assert_eq!(g.duration.to_bits(), info["duration_bits"].as_u64().unwrap(), "{name}[{i}] duration");
         assert_eq!(g.is_loop, info["loop"].as_bool().unwrap(), "{name}[{i}] loop");
         assert_eq!(g.raw.len() as u64, info["bytes"].as_u64().unwrap(), "{name}[{i}] bytes");
         assert_eq!(g.segments as u64, info["segments"].as_u64().unwrap(), "{name}[{i}] segments");
@@ -445,7 +450,15 @@ fn run_case(dir: &Path, name: &str, py_ver: (u32, u32)) {
         let py_warns: Vec<String> = info["warnings"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
         assert_eq!(g.warnings, py_warns, "{name}[{i}] warnings");
         let e = &info["errors"];
-        assert!((g.err_rot_deg - e["rotationDeg"].as_f64().unwrap()).abs() <= err_tol, "{name}[{i}] rotationDeg");
+        let rot = e["rotationDeg"].as_f64().unwrap();
+        // In the clips around a segment's length the angle is near 0, where the last bit of its cosine (in which
+        // the two math libraries differ) moves it by more than `err_tol`: there the cosines may differ by that bit.
+        let half_cos = |deg: f64| (deg / 2.0).to_radians().cos();
+        let last_bit = name == "random"
+            && i >= 20
+            && [g.err_rot_deg, rot].iter().all(|deg| (0.0..=180.0).contains(deg))
+            && (half_cos(g.err_rot_deg) - half_cos(rot)).abs() <= f64::EPSILON / 2.0;
+        assert!((g.err_rot_deg - rot).abs() <= err_tol || last_bit, "{name}[{i}] rotationDeg {} vs {rot}", g.err_rot_deg);
         assert!((g.err_pos - e["position"].as_f64().unwrap()).abs() <= err_tol, "{name}[{i}] position");
         assert!((g.err_scale - e["scale"].as_f64().unwrap()).abs() <= err_tol, "{name}[{i}] scale");
     }
@@ -856,6 +869,7 @@ for i, (anim_name, loop, tol, supported, want) in enumerate(jobs):
     raw, info, _, _ = C.make_clip(ndoc, anim_name, nsk, None, loop=loop, tolerance=tol, root_motion=None)
     raw_file = f"nasty.{i}.bin"
     (out_dir / raw_file).write_bytes(raw)
+    info["duration_bits"] = struct.unpack("<Q", struct.pack("<d", info["duration"]))[0]
     expected.append({"expect": "ok", "name": anim_name, "raw": raw_file, "info": info})
 (out_dir / "nasty.json").write_text(json.dumps(expected))
 "#;
@@ -939,7 +953,41 @@ fn untrusted_glb_and_huge_counts_never_panic_or_oom() {
     let g = Glb::from_bytes(&sparse_bomb).expect("valid minimal GLB header");
     assert!(g.accessor(0, 4).is_none(), "huge bufferView-less accessor must be refused without allocating 320 MB");
 
-    // 4. Writer error (broken pipe mid-stream) cancels workers cleanly and returns Err without hanging.
+    // 4. Two channels that move the same part of the same joint, which glTF forbids: were both read, thousands of them
+    // with their own times over one stretch of the file would all stay in memory. Python makes such a clip.
+    let two = |second: &str| {
+        let channel = |path: &str, sampler: u32| serde_json::json!({ "sampler": sampler, "target": { "node": 0, "path": path } });
+        let doc = serde_json::json!({
+            "asset": { "version": "2.0" },
+            "buffers": [{ "byteLength": 32 }],
+            "bufferViews": [{ "buffer": 0, "byteLength": 8 }, { "buffer": 0, "byteOffset": 8, "byteLength": 24 }],
+            "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR" },
+                { "bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC3" },
+                { "bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR" }
+            ],
+            "animations": [{ "name": "A", "samplers": [{ "input": 0, "output": 1 }, { "input": 2, "output": 1 }],
+                             "channels": [channel("translation", 0), channel(second, 1)] }]
+        });
+        let mut js = serde_json::to_vec(&doc).unwrap();
+        js.resize(js.len().next_multiple_of(4), b' ');
+        let mut glb = b"glTF".to_vec();
+        for n in [2, (12 + 8 + js.len() + 8 + 32) as u32, js.len() as u32, 0x4E4F534A] {
+            glb.extend_from_slice(&n.to_le_bytes());
+        }
+        glb.extend_from_slice(&js);
+        for n in [32u32, 0x004E4942] {
+            glb.extend_from_slice(&n.to_le_bytes());
+        }
+        for x in [0.0f32, 1.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] {
+            glb.extend_from_slice(&x.to_le_bytes());
+        }
+        Glb::from_bytes(&glb).expect("a valid file").animation_channels("A").is_some()
+    };
+    assert!(two("scale"));
+    assert!(!two("translation"), "the same part of the same joint twice must be left to Python");
+
+    // 5. Writer error (broken pipe mid-stream) cancels workers cleanly and returns Err without hanging.
     struct FailingWriter(usize);
     impl std::io::Write for FailingWriter {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {

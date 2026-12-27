@@ -2022,7 +2022,7 @@ What it takes to use it. item, count, uses and time are the game's own lock, sho
 
 ## resourceCopy
 
-A mod's own changed copy of one game resource, served under a new GUID while leaving the original untouched (since 1.0). Takes the same edits as resourcePatch (optional: leaving edits out serves an unmodified copy). If a field moved in a new game build, Kiln warns and serves the plain unmodified base resource instead.
+A mod's own changed copy of one game resource, served under a new GUID while leaving the original untouched (since mod API 0.2.80 (0.2.0-dev.33.37)). Takes the same edits as resourcePatch (optional: leaving edits out serves an unmodified copy). If a field moved in a new game build, Kiln warns and serves the plain unmodified base resource instead.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|

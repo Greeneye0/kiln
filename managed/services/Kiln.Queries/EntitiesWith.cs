@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The entities near a point that have a component (since 1.0): kiln.queries entities_with_by (offset 232) starts from
+// The entities near a point that have a component (since mod API 0.2.80): kiln.queries entities_with_by (offset 232) starts from
 // kiln.world's find of the component, so it reads positions only of the entities that have it.
 using System.Runtime.InteropServices;
 using System.Text;
@@ -35,7 +35,7 @@ public static unsafe partial class Queries
     /// <c>Ok = false</c>, <c>OwnerRetired</c> without throwing. Tick thread, server world. Since 1.0.</summary>
     /// <exception cref="ArgumentException"><paramref name="component"/> is null or empty, a number is not finite,
     /// <paramref name="radius"/> is below 0, or <paramref name="max"/> is not 1 to <see cref="MaxEntities"/>.</exception>
-    /// <exception cref="KilnUnavailableException"><c>queries.overlap_origins</c> is off, or kiln.queries is older than 1.0.</exception>
+    /// <exception cref="KilnUnavailableException"><c>queries.overlap_origins</c> is off, or kiln.queries is older than mod API 0.2.80.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or inside a world program's update, a wrap
     /// stage or a game system hook.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability("queries.overlap_origins")]
@@ -52,7 +52,7 @@ public static unsafe partial class Queries
     {
         var table = QueriesNative.EntitiesWith;
         if (table == null)
-            throw ServiceCaps.Unavailable(QueriesCaps.OverlapOrigins, "this kiln.queries is older than 1.0 and cannot search by component");
+            throw ServiceCaps.Unavailable(QueriesCaps.OverlapOrigins, "this kiln.queries is older than mod API 0.2.80 and cannot search by component");
         var name = Encoding.UTF8.GetBytes(component);
         fixed (byte* n = name)
         fixed (uint* p = ids)

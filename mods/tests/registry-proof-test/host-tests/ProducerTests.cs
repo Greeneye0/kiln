@@ -824,7 +824,7 @@ public class ProducerTests
         Assert.Equal(0.969, probe!.GetValue<double>());
     }
 
-    // 1.0: creatures.visibilityRange is Kiln-valued (no game member, sampled through kiln.world.relevance); its probe moves
+    // dev.33.37: creatures.visibilityRange is Kiln-valued (no game member, sampled through kiln.world.relevance); its probe moves
     // 0 (game's rule) to 250 m and a custom range up by 50 m
     [Fact]
     public void Visibility_range_is_kiln_valued_and_probes_in_metres()

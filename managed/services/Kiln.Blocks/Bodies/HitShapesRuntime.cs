@@ -5,7 +5,7 @@ using System.Collections.Concurrent;
 namespace Kiln;
 
 /// <summary>Runtime control and readback for custom joint-attached hit shapes defined on <see cref="BodyBlock.HitShapes"/>.
-/// Since 1.0.</summary>
+/// Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 [ServerOnly]
 public static class CreatureHitShapes
 {
@@ -59,16 +59,16 @@ public static class CreatureHitShapes
     extension(CreatureRef creature)
     {
         /// <summary>Switches every custom hit shape with <paramref name="name"/> on this creature on or off. Returns the
-        /// number of matched parts. Tick thread. Since 1.0.</summary>
+        /// number of matched parts. Tick thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
         [ServerOnly, TickThreadOnly]
         public int SetHitShapeEnabled(string name, bool enabled) => SetEnabled(creature.Entity, name, enabled);
 
         /// <summary>Reads the current enabled state of custom hit shapes named <paramref name="name"/> on this creature,
-        /// or <c>null</c> when none match. Tick thread. Since 1.0.</summary>
+        /// or <c>null</c> when none match. Tick thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
         [ServerOnly, TickThreadOnly]
         public bool? IsHitShapeEnabled(string name) => IsEnabled(creature.Entity, name);
 
-        /// <summary>Reads the live state of every custom hit-shape part on this creature. Tick thread. Since 1.0.</summary>
+        /// <summary>Reads the live state of every custom hit-shape part on this creature. Tick thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
         [ServerOnly, TickThreadOnly]
         public IReadOnlyList<LiveHitShape> GetHitShapes() => Get(creature.Entity);
     }

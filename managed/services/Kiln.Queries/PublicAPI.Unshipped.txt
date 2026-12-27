@@ -1,27 +1,9 @@
 #nullable enable
-Kiln.RayBudgetUsage
-Kiln.RayBudgetUsage.MaxRays.get -> int
-Kiln.RayBudgetUsage.MaxTime.get -> System.TimeSpan
-Kiln.RayBudgetUsage.Rays.get -> int
-Kiln.RayBudgetUsage.Refused.get -> int
-Kiln.RayBudgetUsage.Step.get -> ulong
-Kiln.RayBudgetUsage.Time.get -> System.TimeSpan
-Kiln.RayBudgetUsage.Users.get -> System.Collections.Generic.IReadOnlyList<Kiln.RayBudgetUser!>!
-Kiln.RayBudgetUser
-Kiln.RayBudgetUser.DisplayName.get -> string!
-Kiln.RayBudgetUser.Mod.get -> string?
-Kiln.RayBudgetUser.Rays.get -> int
-Kiln.RayBudgetUser.Refused.get -> int
-Kiln.RayBudgetUser.Time.get -> System.TimeSpan
-override Kiln.RayBudgetUsage.ToString() -> string!
-override Kiln.RayBudgetUser.ToString() -> string!
 const Kiln.Queries.MaxColliderExtent = 256 -> double
 static Kiln.Queries.CollidersInBox(Kiln.WorldPosition center, Kiln.WorldPosition halfExtents, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.CollidersInSphere(Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
-static Kiln.Queries.EntitiesInSphereWith(string! component, Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.PropsInBox(Kiln.WorldPosition center, Kiln.WorldPosition halfExtents, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.PropsInSphere(Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
-static Kiln.Queries.RayUsage() -> Kiln.RayBudgetUsage?
 Kiln.CellBoxReading
 Kiln.CellBoxReading.CellBoxReading() -> void
 Kiln.CellBoxReading.CellBoxReading(bool Ok, string? Reason, Kiln.WorldPosition Origin, double CellSize) -> void

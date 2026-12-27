@@ -24,6 +24,7 @@ own dictionaries. Contents live in `<stem>_<container:03d>.dat` at `offset` (4 K
 import re
 import struct
 from collections import OrderedDict
+from functools import cached_property
 from pathlib import Path
 
 from .util import guid_bytes, guid_text
@@ -273,24 +274,22 @@ class Kfc:
         ko, kn = self._loc(0x48)
         vo, vn = self._loc(0x50)
         assert kn == vn
-        self.contents = {}
-        for i in range(kn):
-            key = ContentHash(*struct.unpack_from("<4I", b, ko + 16 * i))
-            off, flags, cont = struct.unpack_from("<IHH", b, vo + 16 * i)
-            self.contents[key] = (cont, off, flags)
+        # Resource-only cooks never open a .dat. Still check both content tables
+        # here, so a truncated index fails as soon as the archive is opened.
+        if kn:
+            struct.unpack_from("<4I", b, ko + 16 * (kn - 1))
+            struct.unpack_from("<IHH", b, vo + 16 * (kn - 1))
         ko, kn = self._loc(0x60)
         vo, vn = self._loc(0x68)
         assert kn == vn
-        self.keys = []
-        self.values = []
-        self.index = {}
-        for i in range(kn):
-            g = b[ko + 32 * i:ko + 32 * i + 16]
-            th, part = struct.unpack_from("<II", b, ko + 32 * i + 16)
-            k = ResourceKey(g, th, part)
-            self.keys.append(k)
-            self.values.append(struct.unpack_from("<II", b, vo + 8 * i))
-            self.index[k] = i
+        if kn:  # a cut table fails here: a slice would only end early
+            struct.unpack_from("<24x", b, ko + 32 * (kn - 1))
+            struct.unpack_from("<8x", b, vo + 8 * (kn - 1))
+        entries = b[ko:ko + 32 * kn].ljust(32 * kn, b"\0")  # the file may end without the last entry's 8 bytes of padding
+        make = tuple.__new__  # what ResourceKey's own does, without a call of it for every resource of the game
+        self.keys = [make(ResourceKey, k) for k in struct.iter_unpack("<16sII8x", entries)]
+        self.values = list(struct.iter_unpack("<II", b[vo:vo + 8 * kn]))
+        self.index = dict(zip(self.keys, range(kn)))
         ko, kn = self._loc(0x78)
         vo, vn = self._loc(0x80)
         self.bundles = {}
@@ -299,6 +298,17 @@ class Kfc:
             layout, first, count = struct.unpack_from("<3I", b, vo + 12 * i)
             self.bundles[th] = {"layout": layout, "first": first, "count": count}
         self._by_guid = None
+
+    @cached_property
+    def contents(self):
+        ko, count = self._loc(0x48)
+        vo, _ = self._loc(0x50)
+        result = {}
+        for i in range(count):
+            key = ContentHash(*struct.unpack_from("<4I", self.b, ko + 16 * i))
+            off, flags, cont = struct.unpack_from("<IHH", self.b, vo + 16 * i)
+            result[key] = (cont, off, flags)
+        return result
 
     # ---- queries ----
     def summary(self):

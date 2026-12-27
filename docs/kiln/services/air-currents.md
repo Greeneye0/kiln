@@ -1,4 +1,6 @@
-# Air currents for gliders (Kiln.Rules, since 1.0)
+# Air currents for gliders (Kiln.Rules)
+
+Since mod API 0.2.80 (0.2.0-dev.33.37).
 
 A server mod can put a column of rising air above a fire. An open glider gains height as it flies
 through the column. Closing the glider, sitting down, dying or flying out stops the lift. A player

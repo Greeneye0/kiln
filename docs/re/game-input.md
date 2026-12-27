@@ -70,7 +70,7 @@ What Kiln names, read by name from the build's own reflection (kiln.types) at th
 | `Interact` | 5 `ContextualAction` | + 6 `_Tap`, 7 `_Hold` | building's dismantle uses 5 and 7 |
 | `Special` (since 0.2.0-dev.33.18) | 9 `SpecialAbility` | + 10 `_Tap`, 11 `_Hold` | the held weapon's special; optional: a build without the three names has no `Special` |
 
-`SecondaryButton` (since 1.0) is not a bit of its own: 30 `Block` when the record's `inputMode` is `KeyboardMouse`, 50
+`SecondaryButton` (since 0.2.0-dev.33.37) is not a bit of its own: 30 `Block` when the record's `inputMode` is `KeyboardMouse`, 50
 `RangedCombatArm` otherwise, with anything in hand ("Aiming" says what writes each). The server has the same device
 byte beside the word (`keen::ecs::PlayerInput.fromClientInputMode`), so kiln.playerstate reads the button for a player
 without anything new on the wire. Not checked in a running game.

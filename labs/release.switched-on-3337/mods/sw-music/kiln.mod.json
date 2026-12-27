@@ -1,0 +1,10 @@
+{
+  "id": "sw-music",
+  "name": "Switched-On Music Hold",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "SwMusic.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Switch-on mod for Audio.HoldGameMusicFor in release.switched-on-3337."
+}

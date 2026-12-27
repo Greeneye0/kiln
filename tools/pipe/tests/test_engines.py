@@ -164,10 +164,13 @@ class Beside(SmallBuild):
         self.assertEqual(["header", "prog", "says"], sorted(made), "each build is made once")
 
     def test_how_steps_share_cores_and_memory(self):
+        names = iter("abcd")
+
         def overlap(fields, *args):
+            n = next(names)   # other steps each time: of those that ran before, the engine would hold what they took, not what they name
             self.write("run/nap.sh", "#!/bin/sh\nsleep 0.3\n")
-            self.steps("".join(f'[step.n{i}]\nrun = "run/nap.sh"\nwhy = "{i}"\nkind = "check"\n{fields}\n' for i in range(4)) +
-                       '[target.t]\nwhy = "t"\nsteps = ["n0", "n1", "n2", "n3"]\n')
+            self.steps("".join(f'[step.{n}{i}]\nrun = "run/nap.sh"\nwhy = "{i}"\nkind = "check"\n{fields}\n' for i in range(4)) +
+                       '[target.t]\nwhy = "t"\nsteps = [' + ", ".join(f'"{n}{i}"' for i in range(4)) + ']\n')
             self.pipe("run", "t", *args, want=0)
             most = now = 0
             for e in events(self):
