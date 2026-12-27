@@ -218,6 +218,21 @@ public sealed class CropEventTests : IDisposable
     }
 
     [Fact]
+    public void A_new_crop_between_passes_is_reported_once_as_new_even_when_the_last_root_was_a_crop()
+    {
+        _game.Crop(10, stage: 11, level: 2);
+        _game.Serials[E(10)] = 1;
+        using var kiln = Started();
+        var seen = Watch(kiln);
+        kiln.Step(2);
+        Assert.Single(seen);
+        _game.Name(10, 12, 1);
+        _game.Serials[E(10)]++;
+        kiln.Step(CropWatch.PassEvery + 1);
+        Assert.Equal([CropStageCause.Appeared, CropStageCause.Appeared], seen.Select(e => e.Cause));
+    }
+
+    [Fact]
     public void A_crop_planted_under_a_flame_altars_id_between_two_passes_is_a_crop()
     {
         // the altar (a root without Growth) went and a crop got its id before the next pass: kept by the id, it stayed
