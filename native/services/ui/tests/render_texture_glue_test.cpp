@@ -38,9 +38,10 @@ bool no_equipment(uint32_t session) { ++walks; return session == 42 && absent; }
 }
 namespace kui::gpu_frames {
 uint64_t submitted = 9999;
+bool answers = true;  // false: the clock is off, or the game let go of the graph it reads
 bool photo_clock(uintptr_t graph, uintptr_t graphics, uint64_t& value) {
     value = submitted;
-    return graph == 12 && graphics == 14;
+    return answers && graph == 12 && graphics == 14;
 }
 }
 namespace witness {
@@ -1404,9 +1405,25 @@ static void photos() {
             cancel_request.generation = id;
             CHECK(reading(&cancel_request).progress.state == KILN_PHOTO_CANCELLED);
             o.frames(3);
-            CHECK(std::any_of(g_retired.begin(), g_retired.end(), [&](const Gpu* g) {
-                return g->photo == id && g->writing >= 0 && !g->copy_guard;
-            }));
+            auto waits = [&] {
+                return std::any_of(g_retired.begin(), g_retired.end(), [&](const Gpu* g) {
+                    return g->photo == id && g->writing >= 0 && !g->copy_guard;
+                });
+            };
+            CHECK(waits());
+            // The clock cannot answer for that graph any more: after 120 overlay frames in a row the copy counts as
+            // done. An answer in between starts the count again.
+            kui::gpu_frames::answers = false;
+            o.frames(119);
+            CHECK(waits());
+            kui::gpu_frames::answers = true;
+            o.frame();
+            kui::gpu_frames::answers = false;
+            o.frames(119);
+            CHECK(waits());
+            o.frame();
+            CHECK(!waits());
+            kui::gpu_frames::answers = true;
             kui::gpu_frames::submitted = 9999;
         }
         if (failure == 3) ++witness::player;
