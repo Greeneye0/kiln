@@ -497,8 +497,8 @@ internal static partial class Compiler
         };
 
     /// <summary>What the look of a block is (an item of the game, or another block's) and which parts it has. None: not known.</summary>
-    private static FurnitureKinds.Parts LookParts(BlockContext ctx, ItemRef like, string item) =>
-        FindBlockHandle(ctx, like, item) is { } h && PropOf(h) != null ? h.Placed : FurnitureKinds.Of(item);
+    private static FurnitureKinds.Parts LookParts(BlockHandle? source, string item) =>
+        source != null && PropOf(source) != null ? source.Placed : FurnitureKinds.Of(item);
 
     private static BlockHandle DefineProp(BlockContext ctx, Lowered low, string name, PropBlock b)
     {
@@ -518,10 +518,11 @@ internal static partial class Compiler
         if (look.Like != null && (b.Collider != null || b.Colliders != null))
             throw new BlockError(ctx.Block, b.Collider != null ? "collider" : "colliders", "a game item's look brings its own collision: a box of yours goes with a model of yours (visual.model)");
         if (look.Like == null) ApplyColliders(p, b, placement, key);
-        var has = look.Like is { } l ? LookParts(ctx, l, starter) : FurnitureKinds.Of(starter);
-        KeepsItsKind(p, b, has);
+        var source = look.Like is { } l ? FindBlockHandle(ctx, l, starter) : null;
+        var has = LookParts(source, starter);
+        var upgrade = KeepsItsKind(p, b, has, source?.UpgradeSource);
         CommitPlaced(ctx, low, p, b, name, key);
-        return new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = p.Is(has) };
+        return new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = p.Is(has), UpgradeSource = upgrade };
     }
 
     // ---- stations -----------------------------------------------------------------------------------------------

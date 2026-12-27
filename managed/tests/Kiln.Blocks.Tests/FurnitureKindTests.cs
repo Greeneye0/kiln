@@ -6,13 +6,15 @@ using Xunit;
 
 namespace Kiln.BlockTests;
 
-public sealed class FurnitureKindTests
+public sealed class FurnitureKindTests : IDisposable
 {
     private const string Cabinet = "Prop_Decoration_T1_Cabinet_Carved_Wooden_Large", Vase = "Prop_Decoration_T2_Vase_Clay_01";
     private const string Box = "item:Prop_Storage_24_T1_Box", Chair = "item:Prop_Decoration_Comfort1_T1_Chair", Bed = "item:Prop_Decoration_Comfort2_T1_Bed";
     private const string Forge = "Prop_Production_T1_Forge";
 
     private readonly ModBlocks _mod = new("kinds", 1) { ManifestClients = "mod", OwnedByMod = true };
+
+    public void Dispose() => ContainerRuntime.Forget(_mod.Id);
 
     private JsonObject Lower<T>(string name, T block) where T : class, IBlock
     {
@@ -180,7 +182,7 @@ public sealed class FurnitureKindTests
     }
 
     [Fact]
-    public void The_games_upgrade_is_not_offered_on_a_mods_chest()
+    public void The_inherited_upgrade_is_removed_from_the_chest_template()
     {
         // it would put the game's own next chest in its place
         const string Upgrade = "UpgradeStorage";
@@ -213,6 +215,56 @@ public sealed class FurnitureKindTests
         var j = Lower("other", new ContainerBlock { Name = "Other", Visual = Like("Prop_Of_A_Later_Game") });
         Assert.Equal("item:Prop_Of_A_Later_Game", Base(j));
         Assert.Null(Template(j)["copyComponents"]);
+    }
+
+    [Fact]
+    public void An_upgrade_set_on_a_chest_based_on_another_block_keeps_the_original_config()
+    {
+        const string source = "Prop_Storage_24_T1_Box_Magic";
+        const string path = "UpgradeStorage.enchantConfig.upgradedEntityTemplate";
+        var target = Guid.NewGuid().ToString();
+        Lower("base-chest", new PropBlock { Name = "Storage", Visual = Like(source) });
+        Lower("copy", new ContainerBlock { Name = "Storage Copy", Visual = Like("base-chest") });
+        var chest = Lower("opt-in", new ContainerBlock
+        {
+            Name = "Chest",
+            Visual = Like("copy"),
+            TweakPlaced = new FieldValues { { new Field<string>("templates", path), target } },
+        });
+        Assert.Equal("item:" + source, Copied(chest, "UpgradeStorage"));
+        Assert.Equal(target, (string?)chest["templateTweak"]![path]);
+        Assert.DoesNotContain("UpgradeStorage", Names(chest, "removeComponents"));
+    }
+
+    [Fact]
+    public void An_older_clients_upgrade_request_is_canceled_only_for_protected_chests()
+    {
+        var plain = Lower("protected", new ContainerBlock { Name = "Box", Slots = 8 });
+        var copy = Lower("second", new ContainerBlock { Name = "Copy", Visual = Like("protected") });
+        var custom = Lower("custom", new ContainerBlock
+        {
+            Name = "Custom",
+            TweakPlaced = new FieldValues { { new Field<string>("templates", "UpgradeStorage.increaseSizeConfig.upgradedEntityTemplate"), Guid.NewGuid().ToString() } },
+        });
+        static Guid Id(JsonObject j) => Guid.Parse((string)Template(j)["guid"]!);
+        static bool Canceled(Guid? template, ContainerActionKind action = ContainerActionKind.Upgrade)
+        {
+            var e = new ContainerActionEvent { Action = action, Container = new EntityId(1) };
+            ContainerRuntime.CheckUpgrade(e, _ => template);
+            return e.Canceled;
+        }
+        try
+        {
+            Assert.True(Canceled(Id(plain)));
+            Assert.True(Canceled(Id(copy)));
+            Assert.False(Canceled(Id(plain), ContainerActionKind.Sort));
+            Assert.False(Canceled(Id(plain), ContainerActionKind.AreaDeposit));
+            Assert.False(Canceled(Id(custom)));
+            Assert.False(Canceled(Guid.NewGuid()));
+            Assert.False(Canceled(null));
+        }
+        finally { ContainerRuntime.Forget(_mod.Id); }
+        Assert.False(Canceled(Id(plain)));
     }
 
     [Fact]

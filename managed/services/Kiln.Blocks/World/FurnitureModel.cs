@@ -165,8 +165,9 @@ public sealed record SpotBlock
     public double Facing { get; init; }
 }
 
-/// <summary>Something that holds items, as the game's chests do. It starts from the game's small chest: its lid, its sounds. The game's storage
-/// upgrade is not offered on it, because that puts a chest of the game's in its place.</summary>
+/// <summary>Something that holds items, as the game's chests do. It starts from the game's small chest with its lid and sounds.
+/// Kiln removes the inherited storage upgrade unless you set an <c>UpgradeStorage</c> field in <see cref="PropBlock.TweakPlaced"/>.
+/// Upgrading replaces the chest with the target of that upgrade.</summary>
 public sealed record ContainerBlock : PropBlock
 {
     /// <summary>Inventory slots, 1..120. Null: the starter's.</summary>

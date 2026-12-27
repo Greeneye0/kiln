@@ -53,7 +53,8 @@ internal static partial class Compiler
             _ => "item:" + starter,
         };
         // a look that isn't of its kind has no slots, no place to sit or lie: it gets the game's
-        var has = look?.Like is { } worn ? LookParts(ctx, worn, starter) : FurnitureKinds.Of(starter);
+        var source = look?.Like is { } worn ? FindBlockHandle(ctx, worn, starter) : null;
+        var has = LookParts(source, starter);
         var change = look?.Like is { } shown ? ChangeToKind(ctx, b, look, PlacedSource(ctx, shown, starter), starter, has) : null;
         var p = new Placed(d, $"{mod}.{name}.prop", BlockIds.Derive(mod, "template", $"{key}.prop"), change?.Base ?? from);
         if (change != null)
@@ -116,16 +117,16 @@ internal static partial class Compiler
         }
         low.Json["furniture"] = kind;
         PlacedParts(p, b, starterIsLook: look?.Like != null);
-        KeepsItsKind(p, b, has);
+        var upgrade = KeepsItsKind(p, b, has, source?.UpgradeSource);
         CommitPlaced(ctx, low, p, b, name, key);
         has = p.Is(has);
         return b switch
         {
-            ContainerBlock c => new BlockHandle<ContainerBlock>(mod, name, d.Guid, d.Game, c) { Placed = has },
-            DoorBlock x => new BlockHandle<DoorBlock>(mod, name, d.Guid, d.Game, x) { Placed = has },
-            BedBlock x => new BlockHandle<BedBlock>(mod, name, d.Guid, d.Game, x) { Placed = has },
-            SeatBlock x => new BlockHandle<SeatBlock>(mod, name, d.Guid, d.Game, x) { Placed = has },
-            _ => new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = has },
+            ContainerBlock c => new BlockHandle<ContainerBlock>(mod, name, d.Guid, d.Game, c) { Placed = has, UpgradeSource = upgrade },
+            DoorBlock x => new BlockHandle<DoorBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade },
+            BedBlock x => new BlockHandle<BedBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade },
+            SeatBlock x => new BlockHandle<SeatBlock>(mod, name, d.Guid, d.Game, x) { Placed = has, UpgradeSource = upgrade },
+            _ => new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = has, UpgradeSource = upgrade },
         };
     }
 
@@ -159,13 +160,28 @@ internal static partial class Compiler
         }
     }
 
-    // The game's storage upgrade takes a chest away and puts the one its template names in its place, a chest of the game's: the mod's would be gone, and
-    // with it what doesn't fit (docs/re/rules.md 3.1). So a mod's chest has none, unless its author says which.
-    private static void KeepsItsKind(Placed p, PropBlock b, FurnitureKinds.Parts has)
+    // The game's storage upgrade replaces the chest with the one in the player's request (docs/re/rules.md 3.1).
+    // Omit the inherited upgrade unless its author sets it, and protect the chest on the server too.
+    private static string? KeepsItsKind(Placed p, PropBlock b, FurnitureKinds.Parts has, string? removed)
     {
         const string Upgrade = "UpgradeStorage";
-        if (!has.HasFlag(FurnitureKinds.Parts.UpgradeStorage) && !(b is ContainerBlock && has == FurnitureKinds.Parts.None)) return;
-        if (!b.TweakPlaced.Keys.Any(k => k.StartsWith(Upgrade, StringComparison.Ordinal))) p.Remove.Add(Upgrade);
+        if (b.TweakPlaced.Keys.Any(k => k == Upgrade || k.StartsWith(Upgrade + ".", StringComparison.Ordinal)))
+        {
+            // The parent was stripped before this clone was made. Restore its original values before applying the author's fields.
+            if (!has.HasFlag(FurnitureKinds.Parts.UpgradeStorage) && removed != null) p.Copy[Upgrade] = removed;
+            return null;
+        }
+        if (has.HasFlag(FurnitureKinds.Parts.UpgradeStorage) || (b is ContainerBlock && has == FurnitureKinds.Parts.None))
+        {
+            p.Remove.Add(Upgrade);
+            removed ??= p.Starter;
+        }
+        if (removed != null)
+        {
+            var (mod, template) = (p.Item.Ctx.Mod.Id, p.Guid);
+            p.Item.Low.AfterCommit(() => ContainerRuntime.KeepChest(mod, template));
+        }
+        return removed;
     }
 
     // A look Kiln's table doesn't have (an item of a later game, or of a mod's own data) is taken as it is, and asked once it is there.
