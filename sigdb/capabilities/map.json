@@ -549,7 +549,7 @@
         "client"
       ],
       "producer": "core",
-      "class": 4,
+      "class": 2,
       "inputs": {
         "capabilities": [
           "map.view",
@@ -666,7 +666,7 @@
         "client"
       ],
       "producer": "core",
-      "class": 4,
+      "class": 3,
       "inputs": {
         "capabilities": [
           "map.view",
@@ -755,7 +755,7 @@
         "client"
       ],
       "producer": "core",
-      "class": 4,
+      "class": 1,
       "inputs": {
         "capabilities": [
           "map.view"
@@ -786,7 +786,7 @@
         "client"
       ],
       "producer": "core",
-      "class": 4,
+      "class": 1,
       "inputs": {
         "capabilities": [
           "map.view"
