@@ -49,24 +49,43 @@ internal static unsafe class ModValueDeclared
     /// <summary>The definitions changed: the registry's entries again (when they differ from the last ones given).</summary>
     internal static void Publish(ModValueDefinitions defs)
     {
-        // one publish at a time, the list read inside: two at once (an activate and a retire on two threads) could each build
-        // a text and send it, the older one last
-        lock (Sending) PublishNow(defs);
+        // Let an in-flight sender take the next snapshot. Registry calls and the report callback
+        // may themselves activate or retire a definition, on this thread or another.
+        lock (Gate)
+        {
+            if (_sending) { _pending = defs; return; }
+            _sending = true;
+        }
+        try
+        {
+            while (true)
+            {
+                PublishNow(defs);
+                lock (Gate)
+                {
+                    if (_pending == null) { _sending = false; return; }
+                    defs = _pending;
+                    _pending = null;
+                }
+            }
+        }
+        catch
+        {
+            lock (Gate) { _pending = null; _sending = false; }
+            throw;
+        }
     }
 
-    private static readonly object Sending = new();
+    private static bool _sending;
+    private static ModValueDefinitions? _pending;
 
     private static void PublishNow(ModValueDefinitions defs)
     {
         try
         {
             var text = EntriesOf(defs.AllActive()).ToJsonString();
-            lock (Gate)
-            {
-                if (text == _given) return;
-                _given = text;
-            }
-            if (TestSink is { } sink) { sink(text); return; }
+            if (text == _given) return;
+            if (TestSink is { } sink) { sink(text); _given = text; return; }
             var t = (Table*)Backend.Current.Service(Service, 1);
             if (t == null || t->Header.Size < (uint)sizeof(Table) || t->Entries == null) return;
             if (_owner == 0) _owner = Backend.Current.OwnerCreate("kiln.modvalues.declared");
@@ -77,7 +96,8 @@ internal static unsafe class ModValueDeclared
             int rc;
             fixed (byte* r = reg, b = body, o = report)
                 rc = t->Entries(_owner, new NativeStr { Ptr = r, Len = (nuint)reg.Length }, new NativeStr { Ptr = b, Len = (nuint)body.Length }, o, (nuint)report.Length, &len);
-            if (rc != 0)
+            if (rc == 0) _given = text;
+            else
                 defs.Report?.Invoke(string.Create(CultureInfo.InvariantCulture,
                     $"mod-values: {Name} did not take the definitions ({rc}): {Encoding.UTF8.GetString(report, 0, (int)Math.Min(len, (nuint)report.Length))}"));
         }
