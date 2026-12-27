@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: MIT
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace Kiln.BlockTests;
+
+public sealed class WornVfxTests
+{
+    private static readonly EntityId Self = new(1), Other = new(2);
+
+    private sealed class Viewer : IWornViewer, IDisposable
+    {
+        private readonly IWornViewer _real = WornVfx.Viewer;
+        public bool IsClient { get; set; } = true;
+        public uint Session { get; set; } = 1;
+        internal Action<ulong>? Tick;
+        internal Action? Clear;
+        internal int Watches, Reads;
+        internal readonly Dictionary<(EntityId, CosmeticSlot), uint> Visible = [];
+        internal readonly List<(Guid Effect, EntityId Who, Slot Slot, Offset Offset, VfxParams? Parameters)> Plays = [];
+        internal readonly Dictionary<VfxHandle, VfxEndReason> Ended = [];
+        internal readonly List<uint> Stops = [];
+        private readonly HashSet<ModBlocks> _mods = [];
+
+        internal Viewer() => WornVfx.Viewer = this;
+        public IDisposable Watch(Action<ulong> tick, Action clear)
+        {
+            Watches++;
+            Tick = tick;
+            Clear = clear;
+            return new Subscription(this);
+        }
+        private sealed class Subscription(Viewer viewer) : IDisposable
+        {
+            public void Dispose() { viewer.Tick = null; viewer.Clear = null; }
+        }
+        public void Read(ulong owner, ulong step, Dictionary<(EntityId, CosmeticSlot), uint> visible)
+        {
+            Reads++;
+            foreach (var (key, item) in Visible) visible.Add(key, item);
+        }
+        public VfxHandle Play(Guid effect, EntityId wearer, Slot slot, Offset offset, VfxParams? parameters)
+        {
+            Plays.Add((effect, wearer, slot, offset, parameters));
+            return new((uint)Plays.Count);
+        }
+        public VfxEndReason End(VfxHandle handle) => Ended.GetValueOrDefault(handle);
+        public void Stop(VfxHandle handle) => Stops.Add(handle.Value);
+        public void Dispose()
+        {
+            foreach (var mod in _mods) WornVfx.Forget(mod);
+            WornVfx.Viewer = _real;
+        }
+        internal uint Commit<T>(ModBlocks mod, string name, T block) where T : class, IBlock
+        {
+            _mods.Add(mod);
+            var (handle, low, _) = Compiler.Lower(mod, name, block);
+            low.RunAfterCommitForTests();
+            return handle.Id;
+        }
+    }
+
+    private static CosmeticBlock Piece(CosmeticSlot place, VfxRef? vfx) => new()
+    {
+        Name = "Piece", Slot = place, Look = new WornLook { Like = "Vanity_TX_Hunter_Helmet", Vfx = vfx },
+    };
+
+    private static ModBlocks Mod(string id = "wardrobe")
+    {
+        var mod = new ModBlocks(id, 1) { ReadyHooked = true, ManifestClients = "mod" };
+        var glow = new VfxBlock { Particles = [new ParticleBlock { Rate = 4, Lifetime = 1 }] };
+        mod.Handles["glow"] = Compiler.Lower(mod, "glow", glow).Handle;
+        return mod;
+    }
+
+    [Fact]
+    public void An_unused_look_and_a_plain_item_need_no_viewer()
+    {
+        using var viewer = new Viewer();
+        var mod = Mod();
+        var plain = Compiler.Lower(mod, "hat", new CosmeticBlock
+        {
+            Name = "Hat", Slot = CosmeticSlot.Head, Look = new WornLook { Like = "Armor_T0_Fur_Helmet" },
+        }).Low;
+        Assert.Null(plain.Json["worn"]!["vfx"]);
+        var unused = Compiler.Lower(mod, "unused", BlockJson.Parse<WornLook>("""{"like":"Armor_T0_Fur_Helmet","vfx":"glow"}""")).Low;
+        Assert.Null(unused.Json["items"]);
+        plain.RunAfterCommitForTests();
+        unused.RunAfterCommitForTests();
+        Assert.Equal(0, viewer.Watches);
+        viewer.IsClient = false;
+        viewer.Commit(mod, "helm", Piece(CosmeticSlot.Head, "glow"));
+        Assert.Equal(0, viewer.Watches);
+    }
+
+    [Fact]
+    public void A_set_piece_with_just_like_and_vfx_wears_the_effect_without_creating_a_held_entity()
+    {
+        var mod = Mod();
+        var piece = BlockJson.Parse<ArmorBlock>("""
+            {"name":"Gloves","slot":"arms","set":{"arms":{"like":"Armor_T0_Fur_Arms","vfx":"glow"}}}
+            """);
+        var low = Compiler.Lower(mod, "mitts", piece).Low;
+        Assert.Null(low.Json["templates"]);
+        Assert.Equal("glow", low.Json["worn"]!["vfx"]!["name"]!.GetValue<string>());
+        Assert.Equal("Armor_T0_Fur_Arms", low.Json["worn"]!["like"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("missing", "look.vfx")]
+    [InlineData("""{"name":"glow","size":-1}""", "look.vfx.size")]
+    [InlineData("""{"name":"glow","parameters":{"bogus":1}}""", "look.vfx.parameters.bogus")]
+    public void A_bad_reference_names_the_worn_field(string effect, string field)
+    {
+        var json = new JsonObject { ["name"] = "Boots", ["slot"] = "feet", ["look"] = new JsonObject
+        {
+            ["like"] = "Armor_T0_Fur_Boots", ["vfx"] = effect.StartsWith('{') ? JsonNode.Parse(effect) : effect,
+        }};
+        var block = BlockJson.Parse<CosmeticBlock>(json.ToJsonString());
+        Assert.Equal(field, Assert.Throws<BlockError>(() => Compiler.Lower(Mod(), "boots", block)).Field);
+    }
+
+    [Fact]
+    public void Default_attachments_follow_the_wearer_even_without_a_held_item()
+    {
+        using var viewer = new Viewer();
+        var mod = Mod();
+        foreach (var place in Enum.GetValues<CosmeticSlot>())
+            viewer.Visible[(Other, place)] = viewer.Commit(mod, $"gear_{(int)place}", Piece(place, "glow"));
+        Assert.Equal(1, viewer.Watches);
+        viewer.Tick!(1);
+        viewer.Tick(2);
+        Assert.Equal([Slot.Head, Slot.Chest, Slot.HandL, Slot.HandR, Slot.KneeL, Slot.KneeR, Slot.FootL, Slot.FootR],
+            viewer.Plays.Select(p => p.Slot));
+        Assert.All(viewer.Plays, p => Assert.Equal(Other, p.Who));
+        viewer.Visible.Clear();
+        viewer.Tick(3);
+        Assert.Equal(8, viewer.Stops.Distinct().Count());
+    }
+
+    [Fact]
+    public void An_explicit_slot_on_a_model_replaces_the_pair_and_keeps_the_named_look_and_its_settings()
+    {
+        using var viewer = new Viewer();
+        var mod = Mod();
+        var look = BlockJson.Parse<WornLook>("""
+            {"model":"66dd6173-641d-4d29-83ec-f65a7c719830","vfx":{"name":"glow","slot":"leftHand",
+             "offset":[0,0.25,0],"tint":"#4080ff","size":2,"parameters":{"speed":3.5}}}
+            """);
+        mod.Handles["shine"] = Compiler.Lower(mod, "shine", look).Handle;
+        var armor = BlockJson.Parse<ArmorBlock>("""{"name":"Gloves","slot":"arms","look":"shine"}""");
+        var worn = Compiler.Lower(mod, "gloves", armor).Low.Json["worn"]!;
+        Assert.Equal(3.5, (double)worn["vfx"]!["parameters"]!["speed"]!);
+        Assert.Equal("HandL", (string?)worn["vfxSlots"]![0]);
+        viewer.Visible[(Self, CosmeticSlot.Arms)] = viewer.Commit(mod, "gloves", armor);
+        viewer.Tick!(1);
+        var play = Assert.Single(viewer.Plays);
+        Assert.Equal(Slot.HandL, play.Slot);
+        Assert.Equal(.25f, play.Offset.Local.Y);
+        Assert.True(play.Parameters!.TryGet("speed", out float speed));
+        Assert.Equal(3.5f, speed);
+        Assert.True(play.Parameters.TryGet("size", out float size));
+        Assert.Equal(2, size);
+        Assert.True(play.Parameters.TryGet("color", out Color color));
+        Assert.Equal(new Color(0x40, 0x80, 0xff), color);
+    }
+
+    [Fact]
+    public void A_late_game_template_keeps_its_starting_values_under_the_override()
+    {
+        using var viewer = new Viewer();
+        var mod = Mod();
+        var lamp = new VfxRef("game:lamp") { Parameters = new Dictionary<string, VfxValue> { ["light_radius"] = 5f } };
+        viewer.Visible[(Other, CosmeticSlot.Head)] = viewer.Commit(mod, "lamp", Piece(CosmeticSlot.Head, lamp));
+        Assert.Null(viewer.Tick);
+        var id = Guid.Parse("0043def4-4a46-4df3-9c35-ded487281eb6");
+        var words = Vfx.Layout(VfxId.Of(id))!.Block(new VfxParams().Set("light_intensity", 2f));
+        Assert.Single(mod.VfxLates).Fill(new VfxResolved(id, words, null));
+        viewer.Tick!(1);
+        var play = Assert.Single(viewer.Plays);
+        Assert.Equal(id, play.Effect);
+        Assert.True(play.Parameters!.TryGet("light_radius", out float radius));
+        Assert.Equal(5, radius);
+        Assert.True(play.Parameters.TryGet("light_intensity", out float intensity));
+        Assert.Equal(2, intensity);
+    }
+
+    [Fact]
+    public void Visibility_respects_the_outer_piece_the_two_masks_and_overrides()
+    {
+        var place = CosmeticSlot.Arms;
+        uint Item(PlayerGearSlots shown = PlayerGearSlots.All, uint hidden = 0, uint vanity = 2, uint armor = 1,
+            VisualOverride? change = null) => WornViewer.Visible(place, shown, hidden, vanity, armor, 0, change);
+        Assert.Equal(2u, Item());
+        Assert.Equal(1u, Item(vanity: 0));
+        Assert.Equal(0u, Item(armor: 0, vanity: 0));
+        Assert.Equal(0u, Item(PlayerGearSlots.All & ~PlayerGearSlots.Gloves));
+        Assert.Equal(0u, Item(hidden: 1u << (int)BodyPart.ArmorArms));
+        Assert.Equal(2u, Item(hidden: 1u << (int)BodyPart.ArmorHead));
+        Assert.Equal(0u, Item(change: VisualOverride.Hide(VisualSlot.Arms)));
+        Assert.Equal(3u, Item(change: VisualOverride.Show(VisualSlot.Arms, new ItemId(3))));
+    }
+
+    [Fact]
+    public void Two_mods_a_late_arrival_vanity_range_and_session_changes_have_independent_lifetimes()
+    {
+        using var viewer = new Viewer();
+        var a = Mod("first");
+        var b = Mod("second");
+        var head = viewer.Commit(a, "head", Piece(CosmeticSlot.Head, "glow"));
+        var vanity = viewer.Commit(b, "hat", Piece(CosmeticSlot.Head, "glow"));
+        var chest = viewer.Commit(b, "chest", Piece(CosmeticSlot.UpperBody, new VfxRef("glow") { Slot = VfxSlot.Head }));
+        viewer.Visible[(Self, CosmeticSlot.Head)] = head;
+        viewer.Visible[(Self, CosmeticSlot.UpperBody)] = chest;
+        viewer.Tick!(1);
+        Assert.Equal(2, viewer.Plays.Count);
+        viewer.Visible[(Other, CosmeticSlot.Head)] = head;
+        viewer.Tick(2);
+        Assert.Equal(Other, viewer.Plays[2].Who);
+        viewer.Visible[(Self, CosmeticSlot.Head)] = vanity;
+        viewer.Tick(3);
+        Assert.Equal([1u], viewer.Stops);
+        Assert.NotEqual(viewer.Plays[0].Effect, viewer.Plays[3].Effect);
+        viewer.Visible[(Self, CosmeticSlot.Head)] = 99; // ordinary vanity
+        viewer.Visible.Remove((Other, CosmeticSlot.Head));
+        viewer.Tick(4);
+        Assert.Equal([1u, 3u, 4u], viewer.Stops.Order());
+        viewer.Visible[(Other, CosmeticSlot.Head)] = head;
+        viewer.Tick(5);
+        Assert.Equal(5, viewer.Plays.Count);
+        WornVfx.Forget(a);
+        Assert.Equal(5u, viewer.Stops.Last());
+        viewer.Session++;
+        viewer.Tick(6);
+        Assert.Equal(2u, viewer.Stops.Last());
+        Assert.Equal(6, viewer.Plays.Count);
+        viewer.Clear!();
+        Assert.Equal(6u, viewer.Stops.Last());
+        WornVfx.Forget(b);
+        Assert.Null(viewer.Tick);
+        Assert.Equal(6, viewer.Stops.Distinct().Count());
+    }
+
+    [Fact]
+    public void Lost_entities_recover_but_one_shots_and_missing_bones_do_not_repeat()
+    {
+        using var viewer = new Viewer();
+        var mod = Mod();
+        var key = (Other, CosmeticSlot.Head);
+        var hat = viewer.Visible[key] = viewer.Commit(mod, "hat", Piece(key.Item2, "glow"));
+        viewer.Tick!(1);
+        viewer.Ended[new(1)] = VfxEndReason.EntityGone;
+        viewer.Tick(2);
+        viewer.Ended[new(2)] = VfxEndReason.Finished;
+        viewer.Tick(3);
+        viewer.Tick(4);
+        Assert.Equal(2, viewer.Plays.Count);
+        for (var i = 3; i <= 4; i++)
+        {
+            viewer.Visible.Clear();
+            viewer.Tick(5);
+            viewer.Visible[key] = hat;
+            viewer.Tick(6);
+            viewer.Ended[new((uint)i)] = VfxEndReason.NoInstance;
+            viewer.Tick(7);
+            viewer.Tick(8);
+            Assert.Equal(i, viewer.Plays.Count);
+        }
+        Assert.Single(mod.Warnings, w => w.Contains("no effect appeared at Head"));
+    }
+}

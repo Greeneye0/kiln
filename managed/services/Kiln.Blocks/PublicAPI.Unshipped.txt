@@ -1,4 +1,6 @@
 #nullable enable
+Kiln.WornLook.Vfx.get -> Kiln.VfxRef?
+Kiln.WornLook.Vfx.init -> void
 Kiln.MaterialBlock.Edits.get -> string?
 Kiln.MaterialBlock.Edits.init -> void
 Kiln.MaterialBlock.Subsurface.get -> Kiln.SubsurfaceBlock?

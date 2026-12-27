@@ -2023,6 +2023,7 @@
       "else": { "properties": { "attach": { "anyOf": [ { "enum": ["Head", "Chest", "Pelvis", "FootL", "FootR", "HandL", "HandR", "HandPalmL", "HandPalmR", "KneeL", "KneeR", "ArmL", "Block"] }, { "pattern": "^[jJ][0-9]+$" } ] } } },
       "properties": {
         "like": { "$ref": "#/$defs/itemRef", "description": "A game item, or an item of this mod, whose whole look this takes. What else the look says wins." },
+        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest, both hands, both knees or both feet. Set slot for one attachment. Since 1.0." },
         "model": { "$ref": "#/$defs/wornModel", "description": "Skinned on the player's skeleton, or a plain mesh with attach. A morph target named Female is the shape on a female body." },
         "female": { "$ref": "#/$defs/wornModel", "description": "A second file for a female body, instead of a morph target." },
         "variants": {
@@ -2069,7 +2070,7 @@
     },
     "armorLook": {
       "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/visual" }, { "$ref": "#/$defs/wornLook" } ],
-      "description": "A set's look for a slot: a look, a worn look, or either by name."
+      "description": "A set's look for a slot, inline or by name. An inline look with vfx is a worn look."
     },
     "wornLookRef": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/wornLook" } ], "description": "A worn look: inline, or a block of wornLooks by name." },
     "cosmetic": {
