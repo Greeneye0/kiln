@@ -626,6 +626,7 @@
 .k-sform-row.changed .k-sform-label > label::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 9px 2px 1px; background: var(--k-gold-400); transform: rotate(45deg); }
 .k-sform-row.unused .k-sform-label > label { color: var(--k-text-2); }
 .k-sform-row.unused .k-sform-needs { color: var(--k-text-1, var(--k-text-0)); }
+.k-sform-row.unused .k-sform-control input[type="range"] { opacity: .45; }
 .k-sform-key { font-family: var(--k-font-mono); font-stretch: 90%; font-size: 14px; color: var(--k-text-2); }
 .k-sform-default { font-size: 15px; color: var(--k-text-2); }
 .k-sform-more { margin-left: 6px; font-size: 15px; white-space: nowrap; color: var(--k-ember-300); }
