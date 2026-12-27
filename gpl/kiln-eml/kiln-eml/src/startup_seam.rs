@@ -784,7 +784,7 @@ pub fn settle_entries(out: &mut Outcome, finished: &Finished, plan: &Plan, game:
         };
         let root = facts.package(&row.id).map(|p| game.join(&p.root));
         // the same folder, however its path was written (kiln_mode's own rule)
-        let at_root = |path: &str| root.as_ref().is_some_and(|r| crate::discover::is_root(Utf8Path::new(path), r));
+        let at_root = |path: &str| root.as_ref().is_some_and(|r| crate::discover::same_folder(Utf8Path::new(path), r));
         let at = out
             .mods
             .iter()

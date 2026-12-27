@@ -128,6 +128,22 @@ impl Game {
     pub fn game(&self) -> &Utf8Path {
         &self.f.game
     }
+    /// From here on the game folder is named by a link to it (Windows: a junction, which needs no privilege).
+    #[allow(dead_code)]
+    pub fn start_through_a_link(&mut self) {
+        let link = self.f.root.0.join("linked-game");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&self.f.game, &link).unwrap();
+        #[cfg(windows)]
+        {
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J", link.as_str(), self.f.game.as_str()])
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        }
+        self.f.game = link;
+    }
     pub fn kiln(&self) -> Utf8PathBuf {
         self.f.game.join("kiln")
     }
