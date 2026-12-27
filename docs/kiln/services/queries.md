@@ -250,7 +250,7 @@ query budget. Requests without exclusions continue to check origins normally.
 
 | Status | Meaning |
 |---|---|
-| `Blocked` | A ray found a voxel obstruction or lacked support (`NoVoxelSupport`), an entity origin was inside the box, or the requested volume check found a solid voxel or intersecting collider. Entity checks skip valid exclusions. |
+| `Blocked` | A ray found a voxel obstruction or lacked support (`NoVoxelSupport`), an entity origin was inside the box, or the requested volume check found a solid voxel or intersecting collider. Entity checks skip valid exclusions. Since 0.2.0-dev.33.37 the collider check skips their parts too: the hit shapes of a creature and what a body holds are entities of their own under it. One with a `MovementCollider` moves by itself and counts. |
 | `Unresolved` | The query could not establish the requested coverage. `Reason` distinguishes unloaded cells, an unavailable probe, an unsupported realm, a scan limit and other refusals. |
 | `PendingBudget` | A shared budget or the caller's strict frame-read budget was spent. Retry the complete check on a later tick. |
 | `Candidate` | All requested checks passed at the sampled step. Read the candidate's `Coverage` to see what passed. |
