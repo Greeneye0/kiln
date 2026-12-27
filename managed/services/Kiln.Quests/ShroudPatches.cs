@@ -157,7 +157,8 @@ public static class ShroudPatches
         return _effective.TryGetValue(i, out var v) ? new(root, game, v.Mod, v.Clear, mine) : new(root, game, null, null, mine);
     }
 
-    internal static void Start()
+    // The channel and world lifecycle belong to the service even if a mod triggers startup.
+    internal static void Start() => QuestsInternals.RunAs(null, static () =>
     {
         ShroudSync.Start();
         Events.SubscriptionTypeAdded += static t => { if (t == typeof(ShroudPatchChangedEvent)) Wake(); };
@@ -166,7 +167,7 @@ public static class ShroudPatches
         Events.On<ModReloadedEvent>(static _ => Restore());
         Events.On<ServerStoppingEvent>(static _ => Stop());
         Restore();
-    }
+    });
 
     internal static void Stop()
     {
