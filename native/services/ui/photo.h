@@ -67,6 +67,7 @@ inline Workers workers;
 struct Lease {
     KilnHandle handle{};
     uint64_t id{}, start{}, since{}, last{}, breaks{}, number{};
+    uint64_t first_ready{}; // first recording whose command can use the current run
     uint64_t asked{}; // when no_equipment was last asked (0: never), and its answer
     uint32_t session{};
     bool has_frame{}, absent{};
@@ -84,12 +85,20 @@ struct Lease {
         last = now;
         breaks = e.breaks;
         if (!ready) return false;
-        if (!s.frames++) since = now;
+        if (!s.frames++) {
+            since = now;
+            first_ready = UINT64_MAX;
+        }
         s.ready_ms = uint32_t(now - since);
-        return s.frames >= frames && s.ready_ms >= settle;
+        if (s.frames < frames || s.ready_ms < settle) return false;
+        if (first_ready == UINT64_MAX) first_ready = frame;
+        return true;
     }
-    bool valid(const KilnRenderPhoto& s, uint64_t now, Evidence e) const {
-        return !expired(now) && s.frames >= frames && s.ready_ms >= settle && e.breaks == breaks &&
+    bool valid(const KilnRenderPhoto& s, uint64_t now, Evidence e, uint64_t frame) const {
+        // The executor may lag several passes. A later run in this same request
+        // must never qualify a command queued before the gap.
+        return frame >= first_ready && frame <= number && !expired(now) &&
+               s.frames >= frames && s.ready_ms >= settle && e.breaks == breaks &&
                Evidence::recent(now, last) && Evidence::recent(now, e.body) &&
                (s.unequipped || (s.equipment && Evidence::recent(now, e.equipment)));
     }

@@ -1101,9 +1101,18 @@ static void photos() {
     CHECK(rt::texture_photo(kMod, t, &req, &s) == KILN_ERR_INVALID_ARGUMENT);
     s.size = sizeof s;
     CHECK(rt::texture_photo(kOther, t, &req, &s) == KILN_ERR_NOT_FOUND);
-    CHECK(photo().state == KILN_PHOTO_IDLE && !p::links);
+    const auto idle_request = g_request;
+    const auto idle_walks = p::walks;
+    auto idle = [&] {
+        CHECK(!p::links && !p::active() && !p::delay && !g_photo.handle && !g_changing);
+        CHECK(o.game.run.empty());
+    };
+    CHECK(photo().state == KILN_PHOTO_IDLE);
+    idle();
     p::fail = true;
     CHECK(photo(&req).state == KILN_PHOTO_UNAVAILABLE && !p::links && !p::active());
+    idle();
+    CHECK(g_request == idle_request && p::walks == idle_walks);
     p::fail = false;
     auto id = photo(&req).generation;
     CHECK(id && p::active() == id && p::links && p::delay == 3000);
@@ -1127,6 +1136,7 @@ static void photos() {
     host::ms += 500;
     CHECK(!pass(4) && !photo().frames);
     CHECK(photo(&stop).state == KILN_PHOTO_CANCELLED && !p::active() && !p::links);
+    idle();
     // a player without equipment: the entities are walked ten times a second at most, not in every frame, and the
     // photo still becomes ready; a weapon drawn between two walks counts at once
     id = photo(&req).generation;
@@ -1167,12 +1177,26 @@ static void photos() {
     src.photo = old;
     CHECK(!copy());
     src.photo = id;
+    // The first command was queued while ready. The area then went away and a
+    // second run qualified within the same request. Only that run can be copied.
+    CHECK(!rt::photo_pass(id, 42, 26, false));
+    CHECK(!copy());
+    equipped();
+    CHECK(!pass(27));
+    host::ms += 400;
+    for (int n = 28; n < 50; ++n) CHECK(!pass(n));
+    CHECK(pass(50));
+    CHECK(!copy() && o.game.run.empty() && photo().state == KILN_PHOTO_SETTLING);
+    src.frame = 51;
+    CHECK(!copy()); // no such pass yet
+    src.frame = 50;
+    CHECK(pass(51)); // a delayed executor is fine within one continuous run
     CHECK(copy() == 1 && !copy() && photo().state == KILN_PHOTO_RECORDED);
     CHECK(!info(other).captures);
     o.frame({}, false);
     CHECK(photo().state == KILN_PHOTO_RECORDED);
     o.frame();
-    CHECK(photo().state == KILN_PHOTO_READY && photo().frame == 25 && photo().frames == 25);
+    CHECK(photo().state == KILN_PHOTO_READY && photo().frame == 50 && photo().frames == 25);
     CHECK(!p::links && !p::active() && o.look(t) == gpu::world_color);
     o.frames(2);
     CHECK(info(other).captures == 1 && info(t).captures == 1);

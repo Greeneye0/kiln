@@ -1739,7 +1739,7 @@ uint32_t record_world(VkCommandBuffer cb, const WorldSource& src) {
         auto* t = g_core.find(g_photo.handle);
         if (g_photo.expired(now)) { exit.end(KILN_PHOTO_TIMEOUT); return 0; }
         if (!t || !t->pending || !t->gpu || static_cast<Gpu*>(t->gpu)->photo != src.photo ||
-            !g_photo.valid(t->photo, now, photo::workers.sample())) return 0;
+            !g_photo.valid(t->photo, now, photo::workers.sample(), src.frame)) return 0;
     }
     // The copy is published at the overlay frame of the present after it: the game records, submits and presents a
     // frame on one thread (dev.33 frame evidence), so that present's semaphores follow this command buffer's submit.
