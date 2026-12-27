@@ -973,52 +973,104 @@ fn steam_libraries_of(install: &GameInstall) -> Vec<PathBuf> {
     v
 }
 
-/// `kiln/.install.lock`: one install, upgrade or uninstall at a time per game folder. Two launchers (or a launcher and
-/// kilnctl) would otherwise clear each other's staging folder. The file holds `<pid> <unix time>`; a lock whose
-/// process is gone, or that is older than an hour, is stale and taken over. Removed when dropped.
-struct InstallLock(PathBuf, #[allow(dead_code)] crate::give_way::Asked);
-
-impl InstallLock {
-    fn take(game_dir: &Path) -> Result<Self> {
-        // Stop any background cook / pre-start pass in this game folder and hold it off until install/uninstall finishes.
-        let asked = crate::give_way::ask(game_dir);
-        let kiln = game_dir.join(crate::paths::game::KILN);
-        std::fs::create_dir_all(&kiln).map_err(io_at(&kiln, "creating"))?;
-        let p = kiln.join(".install.lock");
-        for _ in 0..2 {
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
-                Ok(mut f) => {
-                    use std::io::Write;
-                    let _ = writeln!(f, "{} {}", std::process::id(), now_unix());
-                    return Ok(InstallLock(p, asked));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let text = std::fs::read_to_string(&p).unwrap_or_default();
-                    let mut it = text.split_whitespace();
-                    let pid: Option<u32> = it.next().and_then(|s| s.parse().ok());
-                    let at: Option<i64> = it.next().and_then(|s| s.parse().ok());
-                    if let Some(pid) = pid
-                        && crate::proc::alive(pid)
-                        && at.is_some_and(|t| now_unix() - t < 3600)
-                    {
-                        return Err(Error::new(
-                            ErrorCode::Conflict,
-                            format!("another install or uninstall is running in this game folder (pid {pid}); wait for it to end, or delete {} if nothing runs", p.display()),
-                        )
-                        .with_detail(serde_json::json!({ "pid": pid, "lock": p.display().to_string() })));
-                    }
-                    let _ = std::fs::remove_file(&p); // stale: its process is gone
-                }
-                Err(e) => return Err(io_at(&p, "creating")(e)),
-            }
-        }
-        Err(Error::new(ErrorCode::Conflict, format!("{} is held by another install", p.display())))
-    }
+/// Serialize installers in this game directory. The OS lock on the game
+/// drive covers its users. A second lock in the user's temporary directory
+/// stays held through uninstall cleanup and also works on a drive that lacks
+/// file locks. Neither handle is inherited by the game.
+struct InstallLock {
+    marker: Option<crate::util::LockedFile>,
+    path: PathBuf,
+    _local: crate::util::LockedFile,
+    _asked: crate::give_way::Asked,
 }
 
 impl Drop for InstallLock {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        self.clear_marker();
+    }
+}
+
+impl InstallLock {
+    fn take(game_dir: &Path) -> Result<Self> {
+        use std::io::{Read, Seek, Write};
+        // Stop any background cook / pre-start pass in this game folder.
+        let asked = crate::give_way::ask(game_dir);
+        let kiln = game_dir.join(crate::paths::game::KILN);
+        let p = kiln.join(".install.lock");
+        let conflict = |pid: Option<u32>| {
+            let who = pid.map(|pid| format!(" (pid {pid})")).unwrap_or_default();
+            Error::new(ErrorCode::Conflict, format!("another install or uninstall is running in this game folder{who}; wait for it to end"))
+                .with_detail(serde_json::json!({ "pid": pid, "lock": p.display().to_string() }))
+        };
+        let busy = || {
+            let mut text = String::new();
+            let pid = std::fs::File::open(&p).and_then(|f| f.take(128).read_to_string(&mut text))
+                .ok().and_then(|_| text.split_whitespace().next()?.parse().ok());
+            conflict(pid)
+        };
+        // Take this before creating kiln/ as the last uninstall could be
+        // removing the empty directory too.
+        let local = crate::give_way::local_file(game_dir, "install")?;
+        match local.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => return Err(busy()),
+            Err(std::fs::TryLockError::Error(e)) => return Err(io_at(game_dir, "locking locally")(e)),
+        }
+        let local = crate::util::LockedFile(local);
+        std::fs::create_dir_all(&kiln).map_err(io_at(&kiln, "creating"))?;
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).truncate(false).read(true).write(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+            // A legacy installer cannot read a locked file on Windows.
+            // Do not let it remove that file as stale while we are here.
+            options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
+        }
+        let mut f = options.open(&p).map_err(io_at(&p, "opening"))?;
+        match crate::give_way::try_game_lock(&f) {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => return Err(busy()),
+            Err(std::fs::TryLockError::Error(e)) if crate::give_way::locking_unsupported(&e) => {}
+            Err(std::fs::TryLockError::Error(e)) => return Err(io_at(&p, "locking")(e)),
+        }
+        // Older Kiln keeps no open handle. Honor its live two-field marker
+        // within an hour either way. Allow a clock correction, but don't
+        // let a future stamp and a reused pid block installs indefinitely.
+        // Its reader ignores our third field, so
+        // an interrupted OS lock is immediately reusable even with pid reuse.
+        let mut bytes = [0; 128];
+        let n = f.read(&mut bytes).map_err(io_at(&p, "reading"))?;
+        let text = String::from_utf8_lossy(&bytes[..n]);
+        let mut fields = text.split_whitespace();
+        if let (Some(pid), Some(at), None) = (fields.next(), fields.next(), fields.next())
+            && let (Ok(pid), Ok(at)) = (pid.parse::<u32>(), at.parse::<i64>())
+            && now_unix().abs_diff(at) < 3600 && crate::proc::alive(pid)
+        {
+            return Err(conflict(Some(pid)));
+        }
+        // Write the tag with the pid and time, without a separate write of a legacy-looking prefix.
+        let marker = format!("{} {} os\n", std::process::id(), now_unix());
+        f.set_len(0).and_then(|_| f.rewind()).and_then(|_| f.write_all(marker.as_bytes()))
+            .map_err(io_at(&p, "writing"))?;
+        Ok(Self { marker: Some(crate::util::LockedFile(f)), path: p, _local: local, _asked: asked })
+    }
+
+    fn clear_marker(&mut self) {
+        if let Some(file) = self.marker.take() {
+            let _ = file.0.set_len(0);
+        }
+    }
+
+    /// The local lock covers both removals, including the interval after
+    /// Windows needs the file closed and before it can be removed.
+    fn release_for_good(mut self) {
+        self.clear_marker();
+        let _ = std::fs::remove_file(&self.path);
+        if let Some(kiln) = self.path.parent() {
+            let _ = std::fs::remove_dir(kiln);
+        }
     }
 }
 
@@ -1026,11 +1078,22 @@ fn rand_suffix() -> Result<String> {
     Ok(crate::hash::hex(&crate::util::random_bytes::<6>()?))
 }
 
+/// Whether `staging/previous` holds an original: a file (or link) anywhere below it. The folders the placement made to
+/// move old files aside stay when an undo put every file back, and empty folders are no original to keep (they kept the
+/// whole staging folder, the new runtime's copy included, for good). A folder that cannot be read counts as holding one.
 fn has_previous(staging: &Path) -> bool {
-    match std::fs::read_dir(staging.join("previous")) {
-        Ok(mut entries) => entries.next().is_some(),
-        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    fn holds_file(dir: &Path) -> bool {
+        match dir.symlink_metadata() {
+            Ok(m) if m.is_dir() && !crate::util::is_link_path(dir, &m) => {}
+            Ok(_) => return true,
+            Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+        }
+        match std::fs::read_dir(dir) {
+            Ok(mut entries) => entries.any(|e| e.map_or(true, |e| holds_file(&e.path()))),
+            Err(_) => true,
+        }
     }
+    holds_file(&staging.join("previous"))
 }
 
 /// Removes abandoned extraction folders, but never the originals held by an interrupted install.
@@ -2283,12 +2346,16 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
     refuse_busy(install)?;
     // unplace below edits engine folders that a client and a server installed in this folder share
     crate::profile::refuse_running(install)?;
+    if !game_dir.join(crate::paths::game::RECEIPT).try_exists()? {
+        return Err(Error::not_found(format!("Kiln is not installed in {} (no kiln/.install.json)", game_dir.display())));
+    }
+    refuse_symlinks(game_dir, "kiln/.install.lock")?;
+    let lock = InstallLock::take(game_dir)?;
     let receipt = read_receipt(game_dir)?
         .ok_or_else(|| Error::not_found(format!("Kiln is not installed in {} (no kiln/.install.json)", game_dir.display())))?;
-    for p in receipt_paths(&receipt).chain(["kiln/.install.lock", "kiln/chain.ini", "kiln/backups"]) {
+    for p in receipt_paths(&receipt).chain(["kiln/chain.ini", "kiln/backups"]) {
         refuse_symlinks(game_dir, p)?;
     }
-    let _lock = InstallLock::take(game_dir)?;
     // engine profiles a build pack landed go with Kiln (since 0.2.0-dev.32.15)
     for l in crate::buildpacks::unland_all(game_dir) { progress.report(None, &l); }
     // The oldest record per path is the original (an upgrade may add newer ones). Check every restore source first:
@@ -2469,6 +2536,7 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
         report.adopted.len(),
         report.kept.len()
     ));
+    lock.release_for_good();
     Ok(report)
 }
 
@@ -2478,4 +2546,120 @@ pub fn rollback(dirs: &DataDirs, install: &GameInstall, version: &str, progress:
     let b = crate::bundle::find(dirs, version)?;
     let options = InstallOptions::default();
     self::install(dirs, install, &b.file, &options, progress)
+}
+#[cfg(test)]
+mod changing_tests {
+    use super::*;
+
+    fn game(tag: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("km-changing-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(p.join("kiln")).unwrap();
+        p
+    }
+
+    #[test]
+    fn a_dead_install_releases_its_lock_even_while_its_child_lives() {
+        use std::process::{Command, Stdio};
+        let key = "KILN_TEST_INSTALL_LOCK_GAME";
+        if let Some(g) = std::env::var_os(key) {
+            let g = Path::new(&g);
+            if std::env::var_os("KILN_TEST_INSTALL_LOCK_CHILD").is_some() {
+                std::fs::write(g.join("ready"), b"ready").unwrap();
+                for _ in 0..500 {
+                    if g.join("stop").exists() { break; }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                std::fs::write(g.join("done"), b"done").unwrap();
+                return;
+            }
+            let _held = InstallLock::take(g).unwrap();
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .arg("a_dead_install_releases_its_lock_even_while_its_child_lives")
+                .env("KILN_TEST_INSTALL_LOCK_CHILD", "1").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+                .spawn().unwrap();
+            for _ in 0..500 {
+                if g.join("ready").exists() { std::process::exit(0); }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let _ = child.wait();
+            panic!("the child did not start");
+        }
+        let g = game("dead-install");
+        let status = Command::new(std::env::current_exe().unwrap())
+            .arg("a_dead_install_releases_its_lock_even_while_its_child_lives").env(key, &g).status().unwrap();
+        assert!(status.success() && g.join("ready").exists());
+        let acquired = InstallLock::take(&g);
+        let alive = !g.join("done").exists();
+        std::fs::write(g.join("stop"), b"stop").unwrap();
+        for _ in 0..500 {
+            if g.join("done").exists() { break; }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(alive && g.join("done").exists());
+        drop(acquired.unwrap());
+        std::fs::remove_dir_all(g).unwrap();
+    }
+
+    #[test]
+    fn a_game_drive_without_locks_still_serializes_installs_and_cooks() {
+        let g = game("local-locks");
+        let cook = || crate::state::lock_game(&g, std::time::Duration::ZERO, &|| false);
+        crate::give_way::NO_GAME_LOCKS.set(true);
+        let held = InstallLock::take(&g).unwrap();
+        let cooking = cook().unwrap().unwrap();
+        assert_eq!(InstallLock::take(&g).err().unwrap().code, ErrorCode::Conflict);
+        assert_eq!(cook().unwrap_err().code, ErrorCode::Busy);
+        drop((held, cooking));
+        drop(InstallLock::take(&g).unwrap());
+        drop(cook().unwrap().unwrap());
+        crate::give_way::NO_GAME_LOCKS.set(false);
+        std::fs::remove_dir_all(g).unwrap();
+    }
+
+    #[test]
+    fn review_move_legacy_marker_cannot_hold_a_reused_pid_indefinitely() {
+        let g = game("legacy-clock");
+        let path = g.join("kiln/.install.lock");
+        let pid = std::process::id();
+        // A small clock correction must not interrupt an older launcher.
+        std::fs::write(&path, format!("{pid} {}\n", now_unix() + 5)).unwrap();
+        let busy = InstallLock::take(&g).err().unwrap();
+        assert_eq!(busy.code, ErrorCode::Conflict);
+        assert!(busy.message.contains("wait"));
+        // A far-future stamp left behind before the clock was corrected must age out too.
+        for stamp in [now_unix() + 86400, i64::MAX, i64::MIN] {
+            std::fs::write(&path, format!("{pid} {stamp}\n")).unwrap();
+            drop(InstallLock::take(&g).unwrap());
+            assert!(std::fs::read(&path).unwrap().is_empty());
+        }
+        std::fs::remove_dir_all(g).unwrap();
+    }
+
+    #[test]
+    fn review_live_legacy_install_stays_in_charge() {
+        let g = game("legacy-install");
+        let path = g.join("kiln/.install.lock");
+        let text = format!("{} {}\n", std::process::id(), now_unix());
+        std::fs::write(&path, &text).unwrap();
+        let declined = InstallLock::take(&g).err().expect("an older installer still has this folder");
+        assert_eq!(declined.code, ErrorCode::Conflict);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        std::fs::write(&path, format!("{} {}", std::process::id(), now_unix() - 3700)).unwrap();
+        let held = InstallLock::take(&g).unwrap();
+        std::thread::scope(|s| {
+            s.spawn(|| assert_eq!(InstallLock::take(&g).err().unwrap().code, ErrorCode::Conflict));
+        });
+        drop(held);
+        assert!(std::fs::read(path).unwrap().is_empty());
+        std::fs::remove_dir_all(g).unwrap();
+    }
+    #[cfg(unix)]
+    #[test]
+    fn review_previous_link_counts_as_an_original() {
+        let g = game("previous-link");
+        std::os::unix::fs::symlink(g.join("kiln"), g.join("previous")).unwrap();
+        assert!(has_previous(&g));
+        std::fs::remove_dir_all(g).unwrap();
+    }
 }

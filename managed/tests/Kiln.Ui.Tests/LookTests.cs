@@ -112,6 +112,140 @@ public unsafe class LookTests : IDisposable
         Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
     }
 
+    private const string Mine = """
+        {
+          // mine
+          "ui": { "look": "kiln", "theme": "", "background": 0.3, "opacity": 1, "scale": 1.4, "language": "de", "sounds": false }
+        }
+        """;
+
+    // kiln.json held by another program (a virus scan, a sync) at the session's very first read: the defaults were taken as
+    // the look in use, and the player's next change of the look wrote them over every ui key of the file.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_kiln_json_held_at_the_first_read_keeps_its_settings_and_gets_only_what_the_player_changed(bool heldAtTheSaveToo)
+    {
+        var path = PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");
+        File.WriteAllText(path, Mine);
+        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        PlayerLook.Poll();
+        Assert.Equal(LookSettings.Default, PlayerLook.Current);
+        PlayerLook.Change(PlayerLook.Current with { Opacity = 0.5f });
+        if (heldAtTheSaveToo)
+        {
+            PlayerLook.FlushSave();
+            held.Dispose();
+            Assert.Equal(Mine, File.ReadAllText(path));
+            PlayerLook.Poll();
+        }
+        else
+        {
+            held.Dispose();
+            PlayerLook.FlushSave();
+        }
+        var want = PlayerLook.Parse(Mine) with { Opacity = 0.5f };
+        Assert.Equal(want, PlayerLook.Current);
+        Assert.Equal(want, PlayerLook.Read(path));
+        Assert.Contains("// mine", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void Quitting_before_the_next_poll_saves_edits_when_the_file_is_free_again()
+    {
+        var path = PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");
+        File.WriteAllText(path, Mine);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            PlayerLook.Poll();
+            PlayerLook.Change(PlayerLook.Current with { Opacity = 0.5f });
+            PlayerLook.FlushSave();
+        }
+        Assert.Equal(Mine, File.ReadAllText(path));
+        PlayerLook.FlushSave(); // UiEngine.Retire, before Poll can run again
+        Assert.Equal(PlayerLook.Parse(Mine) with { Opacity = 0.5f }, PlayerLook.Read(path));
+    }
+
+    [Fact]
+    public void A_look_change_does_not_wait_for_a_worker_reading_kiln_json()
+    {
+        PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");
+        var edit = new Thread(() => PlayerLook.Change(LookSettings.Default with { Opacity = 0.5f }));
+        bool finished;
+        lock (PlayerLook.FileLock)
+        {
+            edit.Start();
+            finished = edit.Join(2000);
+        }
+        edit.Join();
+        PlayerLook.FlushSave();
+        Assert.True(finished);
+        Assert.Equal(0.5f, PlayerLook.Read(PlayerLook.KilnJson).Opacity);
+    }
+
+    [Fact]
+    public void A_file_missing_during_a_retry_does_not_turn_the_stand_ins_into_saved_settings()
+    {
+        var path = PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");
+        File.WriteAllText(path, Mine);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) PlayerLook.Poll();
+        PlayerLook.Change(PlayerLook.Current with { Opacity = 0.5f });
+        File.Move(path, path + ".held");
+        PlayerLook.FlushSave();
+        Assert.False(File.Exists(path));
+        File.Move(path + ".held", path);
+        PlayerLook.Poll();
+        Assert.Equal(PlayerLook.Parse(Mine) with { Opacity = 0.5f }, PlayerLook.Read(path));
+    }
+
+    [Fact]
+    public void A_failed_save_after_the_first_read_is_retried_without_losing_other_settings()
+    {
+        if (!OperatingSystem.IsWindows()) return; // deny delete sharing, allow the retrying read
+        var path = PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");
+        File.WriteAllText(path, Mine);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) PlayerLook.Poll();
+        PlayerLook.Change(PlayerLook.Current with { Opacity = 0.5f });
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)) PlayerLook.FlushSave();
+        Assert.Equal(Mine, File.ReadAllText(path));
+        PlayerLook.Poll();
+        Assert.Equal(PlayerLook.Parse(Mine) with { Opacity = 0.5f }, PlayerLook.Read(path));
+    }
+
+    [Fact]
+    public void A_kiln_json_that_can_be_read_again_is_read_although_it_did_not_change()
+    {
+        var path = PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");
+        File.WriteAllText(path, Mine);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) PlayerLook.Poll();
+        Assert.Equal(LookSettings.Default, PlayerLook.Current);
+        PlayerLook.Poll();
+        Assert.Equal(PlayerLook.Parse(Mine), PlayerLook.Current);
+        Assert.Equal(Mine, File.ReadAllText(path));  // nothing to save: the file as it was
+    }
+
+    [Fact]
+    public void Only_what_changed_between_two_settings_is_laid_over_a_third()
+    {
+        var before = LookSettings.Default;
+        var file = new LookSettings("kiln", "mod:frost", 0.3f, 0.7f, 1.4f, "de", 1.2f, false, true, "xbox", false, true, 0.5f, 500);
+        Assert.Equal(file, file.WithChanges(before, before));
+        // every setting there is, a new one too: changed alone, it and nothing else is taken
+        foreach (var p in typeof(LookSettings).GetProperties().Where(p => p.SetMethod is not null))
+        {
+            object other = p.GetValue(before) switch
+            {
+                string s => s + "x", bool b => !b, float f => f + 0.25f, int i => i + 1,
+                var v => throw new InvalidOperationException($"{p.Name}: {v}"),
+            };
+            var now = before with { };
+            p.SetValue(now, other);
+            var want = file with { };
+            p.SetValue(want, other);
+            Assert.Equal(want, file.WithChanges(before, now));
+        }
+    }
+
     [Fact]
     public void The_launcher_s_settings_say_what_Kiln_reads()
     {

@@ -257,6 +257,8 @@ internal static class BoneRuntime
     private static void GoneLocked(uint entity, List<KilnEvent> events)
     {
         Misses.Remove(entity);
+        // this PC's turns were the player's, not the slot's (a host: the next one in it starts unturned)
+        if (Turned.Remove(entity)) PushLocked(entity);
         if (!Server.Remove(entity, out var gone)) return;
         foreach (var p in gone.Where(p => p.End == 0))
             if (BoneCatalog.FindClip(p.Clip) is { } c) events.Add(new BoneClipEndedEvent(new EntityId(entity), c.Full, c.DisplayName));
@@ -267,6 +269,12 @@ internal static class BoneRuntime
     internal static bool Plays
     {
         get { lock (Gate) return Server.Count != 0; }
+    }
+
+    /// <summary>This PC turns some character's bones.</summary>
+    internal static bool Turns
+    {
+        get { lock (Gate) return Turned.Count != 0; }
     }
 
     /// <summary>The clips this game knows a character to play (not those that are ending), in the order they apply.</summary>

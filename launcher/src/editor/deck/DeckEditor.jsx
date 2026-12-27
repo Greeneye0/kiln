@@ -36,7 +36,7 @@ export default function DeckEditor() {
   useLanguage();
   const art = useEditorArt(root);
   const s = useSession();
-  const { model, saves, status, dirty, saving, restoring } = s;
+  const { model, saves, status, dirty, saving, restoring, running } = s;
   const blocked = mutationsBlocked(s);
   useBusyEditorDialogs(blocked);
   const [tab, setTab] = useState('inv');
@@ -119,7 +119,7 @@ export default function DeckEditor() {
             </div>
             <div className="dke-buttons">
               <DeckButton id="ed-characters" disabled={saving || restoring} a={t('editor.page.open')} onClick={() => setDialog('characters')}>{t('editor.page.characters')}</DeckButton>
-              <DeckButton id="ed-backups" a={t('editor.page.open')} disabled={!model || blocked} onClick={() => setDialog('backups')}>{t('editor.page.backups')}</DeckButton>
+              <DeckButton id="ed-backups" a={t('editor.page.open')} disabled={!model || blocked || running} onClick={() => setDialog('backups')}>{t('editor.page.backups')}</DeckButton>
               {dirty && <DeckButton id="ed-discard" disabled={blocked} onClick={() => setDialog('discard')}>{t('editor.page.discard')}</DeckButton>}
               <DeckButton id="ed-undo" aria-label={t('editor.page.history.undo')} a={t('editor.page.history.undo')} disabled={!canUndo(s)} onClick={undo}><span title={historyTitle(s, 'undo')}><Undo2 size={22} aria-hidden="true" /></span></DeckButton>
               <DeckButton id="ed-redo" aria-label={t('editor.page.history.redo')} a={t('editor.page.history.redo')} disabled={!canRedo(s)} onClick={redo}><span title={historyTitle(s, 'redo')}><Redo2 size={22} aria-hidden="true" /></span></DeckButton>

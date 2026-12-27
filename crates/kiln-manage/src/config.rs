@@ -749,6 +749,26 @@ pub(crate) fn native_switches(config_dir: &Path) -> BTreeMap<String, NativeModSw
         .collect()
 }
 
+/// One native mod's switch in `<configDir>/native.json` from the player (the config page): `Some` on or off, `None` back
+/// to the profile's. Read, changed and written under the data folder's quick lock ([`crate::quick::hold`]), which an
+/// activation, an add and the profile watcher hold while they write native.json: neither loses the other's switch.
+/// Returns the file as written.
+pub fn set_native_switch(dirs: &crate::paths::DataDirs, config_dir: &Path, id: &str, enabled: Option<bool>) -> Result<NativeUserState> {
+    let _held = crate::quick::hold(dirs)?;
+    let mut st = read_native_state(config_dir)?;
+    st.format = 1;
+    match enabled {
+        None => {
+            st.mods.remove(id);
+        }
+        Some(on) => {
+            st.mods.insert(id.to_owned(), NativeModSwitch { enabled: Some(on) });
+        }
+    }
+    write_native_state(config_dir, &st)?;
+    Ok(st)
+}
+
 pub fn write_native_state(config_dir: &Path, state: &NativeUserState) -> Result<()> {
     if let Some(id) = state.mods.keys().find(|id| !crate::manifest::is_mod_id(id) || id.ends_with('\n')) {
         return Err(Error::invalid(format!("'{id}' is not a valid mod id")));
@@ -1196,6 +1216,21 @@ pub mod ini {
         Some((k.trim(), v.trim()))
     }
 
+    /// Keep section and key separate for pack edits. A plain key and a
+    /// section can have the same name, which a JSON object cannot express.
+    pub(crate) fn entries(text: &str) -> impl Iterator<Item = (Vec<String>, String)> + '_ {
+        let mut section = None;
+        text.lines().filter_map(move |line| {
+            if let Some(name) = section_of(line) {
+                section = Some(name);
+                return None;
+            }
+            let (key, value) = key_value(line)?;
+            let path = section.iter().cloned().chain([key.to_owned()]).collect();
+            Some((path, value.to_owned()))
+        })
+    }
+
     /// `{key: "value", section: {key: "value"}}` (strings; a repeated key: the last one).
     pub fn values(text: &str) -> Value {
         let mut root = Map::new();
@@ -1208,7 +1243,11 @@ pub mod ini {
             }
             let Some((k, v)) = key_value(l.text) else { continue };
             let target = match &section {
-                Some(s) => root.get_mut(s).and_then(Value::as_object_mut).expect("section inserted"),
+                // (a key before the sections took the name: one name is a value or a section, never both)
+                Some(s) => match root.get_mut(s).and_then(Value::as_object_mut) {
+                    Some(t) => t,
+                    None => continue,
+                },
                 None => &mut root,
             };
             target.insert(k.to_string(), Value::String(v.to_string()));
@@ -1263,8 +1302,7 @@ pub mod ini {
     }
 
     /// (start, end) byte offsets of the key's line (end excludes the line ending), and of the section's last line.
-    fn locate(text: &str, path: &str) -> (Option<(usize, usize, usize)>, Option<usize>, bool) {
-        let (sec, key) = split(path);
+    fn locate(text: &str, sec: Option<&str>, key: &str) -> (Option<(usize, usize, usize)>, Option<usize>, bool) {
         let mut current: Option<String> = None;
         let mut found = None;
         let mut section_end = None;
@@ -1297,6 +1335,13 @@ pub mod ini {
         (found, section_end, section_seen)
     }
 
+    /// The value of `key` in section `sec` (None: before any section), found as [`set_in`] finds it: names in any letter
+    /// case, the last line of the key.
+    pub fn get_in(text: &str, sec: Option<&str>, key: &str) -> Option<String> {
+        let (found, _, _) = locate(text, sec, key);
+        found.map(|(_, eq_end, line_end)| text[eq_end..line_end].trim().to_string())
+    }
+
     fn eol(text: &str) -> &'static str {
         if text.contains("\r\n") { "\r\n" } else { "\n" }
     }
@@ -1309,11 +1354,17 @@ pub mod ini {
         }
     }
 
-    /// `text` with `path` (`section.key`, or `key` before any section) set to `value`.
+    /// `text` with `path` (`section.key`, or `key` before any section) set to `value`. The path splits at its first dot:
+    /// for a section or key with a dot in its name use [`set_in`].
     pub fn set(text: &str, path: &str, value: &str) -> String {
         let (sec, key) = split(path);
+        set_in(text, sec, key, value)
+    }
+
+    /// `text` with `key` of section `sec` (None: before any section) set to `value`.
+    pub fn set_in(text: &str, sec: Option<&str>, key: &str, value: &str) -> String {
         let nl = eol(text);
-        let (found, section_end, section_seen) = locate(text, path);
+        let (found, section_end, section_seen) = locate(text, sec, key);
         if let Some((_, eq_end, line_end)) = found {
             let after = &text[eq_end..line_end];
             let pad = &after[..after.len() - after.trim_start().len()];
@@ -1340,9 +1391,15 @@ pub mod ini {
         out
     }
 
-    /// `text` without the line of `path`.
+    /// `text` without the line of `path` (split as [`set`] splits it).
     pub fn remove(text: &str, path: &str) -> String {
-        let (found, _, _) = locate(text, path);
+        let (sec, key) = split(path);
+        remove_in(text, sec, key)
+    }
+
+    /// `text` without the line of `key` in section `sec` (None: before any section).
+    pub fn remove_in(text: &str, sec: Option<&str>, key: &str) -> String {
+        let (found, _, _) = locate(text, sec, key);
         let Some((start, _, end)) = found else { return text.to_string() };
         let b = text.as_bytes();
         let mut e = end;
@@ -1355,6 +1412,20 @@ pub mod ini {
         let mut out = text.to_string();
         out.replace_range(start..e, "");
         out
+    }
+}
+
+#[cfg(test)]
+mod ini_values_tests {
+    use super::ini;
+
+    /// A key before the sections with the name of a later section (a stranger's pack can bring such a file): read
+    /// without a panic, that section's keys left out (one name is a value or a section, never both).
+    #[test]
+    fn a_key_named_as_a_later_section_reads_without_a_panic() {
+        let v = std::panic::catch_unwind(|| ini::values("Loot=1\n[Loot]\nx=1\n[Other]\ny=2\n")).expect("no panic");
+        assert_eq!(v["Loot"], "1");
+        assert_eq!(v["Other"]["y"], "2");
     }
 }
 

@@ -12,6 +12,14 @@ export function relativeTo(base: string, p: string): string {
   return p;
 }
 
+/** Where a deleted profile goes (kiln-manage profile::delete: `<data>/backups/profiles/<id>-<time>`, its own worlds and
+ *  characters with it), written as the data folder's own path is; just `backups/profiles` while the folder is not known. */
+export function profileBackupsFolder(data: string | null | undefined): string {
+  if (!data) return "backups/profiles";
+  const win = /^[A-Za-z]:[\\/]|^\\\\/.test(data) || (data.includes("\\") && !data.includes("/"));
+  return win ? `${data.replace(/[\\/]+$/, "")}\\backups\\profiles` : `${data.replace(/\/+$/, "")}/backups/profiles`;
+}
+
 /** "Enshrouded", "Enshrouded and Server", "A, B and C" */
 export function listWords(xs: string[]): string {
   return xs.length < 2 ? (xs[0] ?? "") : t("shell.dataFolderText.listAnd", { list: xs.slice(0, -1).join(", "), last: xs[xs.length - 1] });

@@ -79,6 +79,17 @@ internal sealed record LookSettings(string Look, string Theme, float Background,
         RumbleQuietMs = Math.Max(RumbleQuietSteps[0], RumbleQuietMs),
     };
 
+    /// <summary>These settings with what the player changed from <paramref name="before"/> to <paramref name="now"/>.</summary>
+    public LookSettings WithChanges(LookSettings before, LookSettings now) => new(
+        Pick(Look, before.Look, now.Look), Pick(Theme, before.Theme, now.Theme), Pick(Background, before.Background, now.Background),
+        Pick(Opacity, before.Opacity, now.Opacity), Pick(Scale, before.Scale, now.Scale), Pick(Language, before.Language, now.Language),
+        Pick(TextScale, before.TextScale, now.TextScale), Pick(Sounds, before.Sounds, now.Sounds),
+        Pick(ReducedMotion, before.ReducedMotion, now.ReducedMotion), Pick(Glyphs, before.Glyphs, now.Glyphs),
+        Pick(KilnMenusAndNotices, before.KilnMenusAndNotices, now.KilnMenusAndNotices), Pick(Rumble, before.Rumble, now.Rumble),
+        Pick(RumbleStrength, before.RumbleStrength, now.RumbleStrength), Pick(RumbleQuietMs, before.RumbleQuietMs, now.RumbleQuietMs));
+
+    private static T Pick<T>(T file, T before, T now) => EqualityComparer<T>.Default.Equals(before, now) ? file : now;
+
     /// <summary>"auto" for null, blank or any spelling of auto; else the tag as written canonically ("zh-CN").</summary>
     public static string LanguageOf(string? language) =>
         string.IsNullOrWhiteSpace(language) || string.Equals(language.Trim(), KilnText.Auto, StringComparison.OrdinalIgnoreCase)
@@ -98,11 +109,21 @@ internal static unsafe class PlayerLook
     /// (GraphicsTools), which write their sections of the same file (each reads the file, changes its section, writes it
     /// back: two at once would lose one's change).</summary>
     internal static readonly object FileLock = new();
+    // The menu only schedules a save. It must not wait for a worker reading or flushing kiln.json.
+    private static readonly object SaveTimerLock = new();
     private static volatile LookSettings _current = LookSettings.Default;
     private static int _started;
     private static Timer? _watch, _save;
     private static DateTime _stamp;
     private static volatile bool _savePending;
+    private static int _edit;
+    private static LookSettings _lastRead = LookSettings.Default;
+    private static bool _saveWarned;
+    // kiln.json could not be read (held by a virus scan or a sync, half saved by a hand edit): the settings that stand in for
+    // the file's until it can be. The player's changes meanwhile are laid over the file's own settings then; writing them all
+    // would put the stand-ins (the defaults, when the session's first read failed) over every ui key of the file. Under FileLock.
+    private static LookSettings? _standIn;
+    private static readonly DateTime ReadAgain = DateTime.MaxValue;  // a stamp no file has: the next poll reads it again
 
     /// <summary>The setting in use.</summary>
     internal static LookSettings Current => _current;
@@ -130,14 +151,14 @@ internal static unsafe class PlayerLook
         _watch = new Timer(_ => Poll(), null, 2000, 2000);
     }
 
-    private static void Poll()
+    internal static void Poll()
     {
         try
         {
             if (_savePending) return;
             var stamp = Stamp();
             if (stamp == _stamp) return;
-            Reload();
+            if (Reload()) SaveNow();
         }
         catch (Exception e)
         {
@@ -152,14 +173,41 @@ internal static unsafe class PlayerLook
         catch (UnauthorizedAccessException) { return default; }
     }
 
-    private static void Reload()
+    // True when the player changed the look while the file could not be read: those changes are to be saved now.
+    private static bool Reload()
     {
-        LookSettings s;
+        LookSettings s, was;
         ItemIconLimits icons;
+        var changes = false;
         lock (FileLock)
         {
+            lock (SaveTimerLock)
+            {
+                if (_savePending && _standIn is null) return false;
+                was = _current;
+            }
             _stamp = Stamp();
-            s = Read(KilnJson, w => UiEngine.Log(LogLevel.Warn, "kiln.json: " + w), _current);
+            List<string> notes = [];
+            s = Read(KilnJson, notes.Add, was, out var read, retrying: _standIn is not null);
+            if (read || _standIn is null)  // a file that stays unreadable is told once, not at every poll
+                foreach (var w in notes) UiEngine.Log(LogLevel.Warn, "kiln.json: " + w);
+            if (!read)
+            {
+                _standIn ??= was;
+                _stamp = ReadAgain;
+                return false;
+            }
+            _lastRead = s;
+            // A menu edit made during the read belongs on top of the file too.
+            lock (SaveTimerLock)
+            {
+                var before = _standIn ?? was;
+                was = _current;
+                if (before != was) s = s.WithChanges(before, was);
+                _current = s;
+                _standIn = null;
+                changes = s != _lastRead;
+            }
             icons = ItemIconLimits.Read(KilnJson, w => UiEngine.Log(LogLevel.Warn, "kiln.json: " + w));
         }
         // the item icon cache's limits (GitHub issue #138): kiln.json "ui": {"item_icons": {...}}
@@ -168,11 +216,11 @@ internal static unsafe class PlayerLook
             ItemIcons.Configure(icons);
             UiEngine.Log(LogLevel.Info, $"item icons: at most {icons.MaxIcons} icons, {icons.MaxMib} MiB (kiln.json)");
         }
-        if (s == _current) return;
-        _current = s;
+        if (s == was) return changes;
         UiEngine.Log(LogLevel.Info, $"look: {Describe(s)} (kiln.json)");
         Apply();
         UiLanguage.Apply(s.Language);
+        return changes;
     }
 
     internal static string Describe(LookSettings s) =>
@@ -181,27 +229,39 @@ internal static unsafe class PlayerLook
 
     /// <summary>kiln.json's <c>ui</c> section (the defaults for what it lacks; values clamped). <paramref name="warn"/> hears
     /// about a file it cannot read and an unknown look.</summary>
-    internal static LookSettings Read(string path, Action<string>? warn = null, LookSettings? keep = null)
+    internal static LookSettings Read(string path, Action<string>? warn = null, LookSettings? keep = null) => Read(path, warn, keep, out _);
+
+    /// <param name="read">False: the file is there and could not be read, or is not valid JSON.</param>
+    private static LookSettings Read(string path, Action<string>? warn, LookSettings? keep, out bool read, bool retrying = false)
     {
+        read = true;
         string text;
         try
         {
-            if (!File.Exists(path)) return LookSettings.Default;
             text = File.ReadAllText(path);
+        }
+        // A new installation has no file. During a retry the file may just be between two names.
+        catch (Exception e) when (!retrying && e is (FileNotFoundException or DirectoryNotFoundException))
+        {
+            return LookSettings.Default;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // held by another program for a moment (a virus scan, a sync): the look in use stays, as Kiln's graphics
             // settings do; the defaults would be written over the file's ui keys by the player's next look change
             warn?.Invoke($"not readable ({e.Message}): {(keep is null ? "the default look" : "the look stays as it is")}");
+            read = false;
             return keep ?? LookSettings.Default;
         }
-        return Parse(text, warn, keep);
+        return Parse(text, warn, keep, out read);
     }
 
     /// <param name="whenInvalid">What text that is not valid JSON gives (a half-saved or mistyped file); else the defaults.</param>
-    internal static LookSettings Parse(string text, Action<string>? warn = null, LookSettings? whenInvalid = null)
+    internal static LookSettings Parse(string text, Action<string>? warn = null, LookSettings? whenInvalid = null) => Parse(text, warn, whenInvalid, out _);
+
+    private static LookSettings Parse(string text, Action<string>? warn, LookSettings? whenInvalid, out bool valid)
     {
+        valid = true;
         try
         {
             using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
@@ -226,6 +286,7 @@ internal static unsafe class PlayerLook
         catch (JsonException e)
         {
             warn?.Invoke($"not valid JSON ({e.Message}): {(whenInvalid is null ? "the default look" : "the look stays as it is")}");
+            valid = false;
             return whenInvalid ?? LookSettings.Default;
         }
     }
@@ -317,16 +378,17 @@ internal static unsafe class PlayerLook
     internal static void Change(LookSettings s)
     {
         s = s.Clamped();
-        if (s == _current) return;
-        _current = s;
-        Apply();
-        UiLanguage.Apply(s.Language);
-        _savePending = true;
-        lock (FileLock)
+        lock (SaveTimerLock)
         {
+            if (s == _current) return;
+            _current = s;
+            _savePending = true;
+            _edit++;
             _save ??= new Timer(_ => SaveNow(), null, Timeout.Infinite, Timeout.Infinite);
             _save.Change(500, Timeout.Infinite);
         }
+        Apply();
+        UiLanguage.Apply(_current.Language);
     }
 
     /// <summary>Writes a change that still waits for its half second now: a mod's unload (UiEngine.Retire), which the game's quit
@@ -334,24 +396,47 @@ internal static unsafe class PlayerLook
     /// render thread.</summary>
     internal static void FlushSave()
     {
-        if (_savePending) SaveNow();
+        // A failed save hands pending edits to the next poll. At quit there may be no next poll.
+        if (_savePending || (Volatile.Read(ref _standIn) is { } before && before != _current)) SaveNow();
     }
 
     private static void SaveNow()
     {
+        int edit;
+        lock (SaveTimerLock) edit = _edit;
         try
         {
+            bool unread;
+            lock (FileLock) unread = _standIn is not null;
+            if (unread) Reload();  // the file's own settings first, the player's changes over them
             lock (FileLock)
             {
+                if (_standIn is not null)
+                {
+                    if (!_saveWarned) UiEngine.Log(LogLevel.Warn, "look: not saved to kiln.json yet, which cannot be read; saved once it can be");
+                    _saveWarned = true;
+                    return;
+                }
                 var s = _current;
-                if (Save(KilnJson, s) is { } error) UiEngine.Log(LogLevel.Warn, $"look: not saved to kiln.json: {error}");
-                else UiEngine.Log(LogLevel.Info, $"look: {Describe(s)} saved to kiln.json");
+                if (Save(KilnJson, s) is { } error)
+                {
+                    // A reader can let us read the file yet deny the replacement. Retry only the edits.
+                    _standIn = _lastRead;
+                    _stamp = ReadAgain;
+                    if (!_saveWarned) UiEngine.Log(LogLevel.Warn, $"look: not saved to kiln.json: {error}");
+                    _saveWarned = true;
+                    return;
+                }
+                _lastRead = s;
+                _saveWarned = false;
+                UiEngine.Log(LogLevel.Info, $"look: {Describe(s)} saved to kiln.json");
                 _stamp = Stamp();
             }
         }
         finally
         {
-            _savePending = false;
+            lock (SaveTimerLock)
+                if (_edit == edit) _savePending = false;
         }
     }
 
@@ -469,6 +554,11 @@ internal static unsafe class PlayerLook
         _save?.Dispose();
         _save = null;
         _savePending = false;
+        _edit = 0;
+        _lastRead = LookSettings.Default;
+        _saveWarned = false;
+        _standIn = null;
+        _stamp = default;
         PathOverride = null;
     }
 }

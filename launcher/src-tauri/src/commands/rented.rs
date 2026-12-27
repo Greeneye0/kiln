@@ -149,6 +149,19 @@ pub async fn rented_get(server_id: String) -> Result<RentedInfo, Error> {
     .await
 }
 
+/// "Open the host panel" (the rented server page, the world reset dialog): the panel link saved with the server, http or
+/// https (many LAN panels are http; `app_open_url` opens https only). Read from the record, never taken from the window.
+/// `not_found` when the server has no panel link.
+#[tauri::command]
+pub async fn rented_open_panel(server_id: String) -> Result<(), Error> {
+    let url = blocking(move || {
+        let (_, spec) = rented(&server_id)?;
+        Ok(spec.panel_link()?.to_string())
+    })
+    .await?;
+    crate::state::open_external(std::ffi::OsStr::new(&url))
+}
+
 /// The password, when the launcher has none (memory-only after a restart, or a changed password).
 #[tauri::command]
 pub async fn rented_secret(server_id: String, secret: String, remember: bool) -> Result<Place, Error> {

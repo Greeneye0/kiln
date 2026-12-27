@@ -14,6 +14,7 @@ import { invalidateGame, qk, useGame, useGameStatus, useNexusEnabled } from "../
 import * as nx from "../api/nexus";
 import type { CatalogFile, InstallReport, NexusAccount } from "../api/nexus";
 import { runTask, toast, undoAction } from "../ui";
+import { inbox } from "../ui/latest";
 import { offerAdded } from "./greeneye";
 import { notifyAdd } from "./notices";
 import { outsideText } from "./outsideMods";
@@ -27,7 +28,7 @@ export const offered = (r: InstallReport) => r.requirements.filter((q) => !q.kil
 
 // A UI switch can unmount the listener while its task is running. Deliver the result to the current UI, or keep
 // it until that UI mounts, so the install's Undo and requirements are not lost.
-const installingLinks = new Set<string>();
+const linkInbox = inbox();
 const waitingReports: InstallReport[] = [];
 let reportListener: ((r: InstallReport) => void) | undefined;
 const reportLink = (r: InstallReport) => reportListener ? reportListener(r) : waitingReports.push(r);
@@ -152,19 +153,25 @@ export function useNxmLinks(onReport: (r: InstallReport) => void) {
   useEffect(() => {
     if (!nexusEnabled) return;
     let live = true;
+    // Passes overlap (one per event), so a second link starts while the first still downloads. A pass that read the inbox
+    // before another one was done with a link leaves it alone: trying it again said "That link is gone".
     const take = async () => {
+      const read = linkInbox.read();
       let links: nx.PendingLink[] = [];
       try { links = await nx.nexusLinks(); } catch { return; }
       for (const l of links) {
-        if (!live || installingLinks.has(l.id)) continue;
+        if (!live || !linkInbox.waits(l.id, read)) continue;
         const why = blocked();
         if (why) { toast.info(t("shell.catalogInstall.downloadWaiting"), why); return; }
         // The first inbox read can beat game discovery/status. A readiness change runs take again below.
         if (!status.data?.runtime.installed) return;
-        installingLinks.add(l.id);
+        linkInbox.begin(l.id);
         const r = await installLink(l.id);
-        installingLinks.delete(l.id);
         if (r) reportLink(r);
+        // refused, and an expired link stays in the inbox: said once, then dismissed (it was tried and said again with
+        // every link that came after it)
+        else if (l.expired) await nx.nexusLinkDismiss(l.id).catch(() => {});
+        linkInbox.end(l.id);
       }
     };
     let off: (() => void) | undefined;

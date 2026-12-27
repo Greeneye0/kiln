@@ -223,7 +223,8 @@ swapped for another version, and a server-only mod do not. The preview reads it 
 Crucible or the pack file again.
 - `crucible::repair(dirs, c, pid, progress)`: nothing missing, nothing is asked of Crucible. Otherwise the installed
   version's signed index (it must name the same archives as `pack/base/`), only the lacking archives downloaded (the
-  install's `download_parts`: each checked against its sha256 and size; a cached archive is reused), put together with
+  install's `download_parts`: each checked against its sha256 and size; a cached archive is reused; what a killed
+  download left behind goes after a day), put together with
   the layer and the installed overrides (from `pack/base/`, never downloaded) as a partial pack (`pack::assemble_for`:
   every kdh1 checked), imported into the Library (`pack::repair_from`).
 - `pack::repair(dirs, RepairRequest {profile, source?}, progress)`: a pack installed from a file, from the pack file of
@@ -495,12 +496,13 @@ Code: `crates/kiln-manage/src/crucible/` (`mod.rs` client and flows, `sign.rs` t
   midway is finished by the next press (`POST /uploads` for the same files).
 - **Updates**: `GET /packs/<id>/head` per Crucible instance (cached 5 minutes in the launcher). (0.2.0-dev.32.25) The
   update screen (`update_plan`) downloads the index, the layer and the overrides only (`fetch_update(.., mods: false)`:
-  a thin `<vid>.plan.kilnpack`, removed after) and plans with `pack::plan_update_with` (mods may be absent); its
+  a thin `<vid>.<uuid>.plan.kilnpack`, removed after) and plans with `pack::plan_update_with` (mods may be absent); its
   `download` is what Update will fetch: the client mods the Library lacks (`pack::lacking_cheap`, no full hash).
   Update (`update_now`, "Update without the game" above) downloads only those, up to 4 at once (`download_parts`:
   scoped threads, the first failure stops the rest, Cancel passed on, progress "downloading N of M files (X of Y MB)"
-  every 100 ms), puts them with the layer into a thin `<vid>.update.kilnpack` and applies it with
-  `pack::update_with(.., may_lack: all)`, every left-out mod taken from the Library (refused if the Library lost it). The
+  every 100 ms), puts them with the layer into a thin `<vid>.<uuid>.update.kilnpack` (a file per attempt,
+  so a retry or another profile leaves an update waiting for Play alone) and applies it with `pack::update_with(.., may_lack: all)`,
+  every left-out mod taken from the Library (refused if the Library lost it). The
   thin pack is removed once the update stands (kept only while it is queued). Before: the screen downloaded every
   lacking mod one after another and assembled a full client pack (every unchanged mod copied out of the Library again),
   Update did it again, and the pack stayed in `<data>/crucible/packs/` for good.

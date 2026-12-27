@@ -3,7 +3,7 @@
 //! Kiln's own `<game>/kiln/kiln.json`, edited the same way against a built-in schema snapshot.
 
 use crate::state::{blocking, dirs};
-use kiln_manage::config::{self, ConfigDocument, ConfigFileInfo, ConfigTarget, NativeModSwitch, NativeUserState, SchemaSnapshot};
+use kiln_manage::config::{self, ConfigDocument, ConfigFileInfo, ConfigTarget, NativeUserState, SchemaSnapshot};
 use kiln_manage::mod_settings::SettingsRemoval;
 use kiln_manage::{Error, ErrorCode};
 use std::path::PathBuf;
@@ -126,18 +126,8 @@ pub async fn config_native_state(target: ConfigTarget) -> Result<NativeUserState
 pub async fn config_native_set(target: ConfigTarget, mod_id: String, enabled: Option<bool>) -> Result<NativeUserState, Error> {
     blocking(move || {
         let dir = config_dir(&target)?;
-        let mut st = config::read_native_state(&dir)?;
-        st.format = 1;
         let id = mod_id;
-        match enabled {
-            None => {
-                st.mods.remove(&id);
-            }
-            Some(on) => {
-                st.mods.insert(id.clone(), NativeModSwitch { enabled: Some(on) });
-            }
-        }
-        config::write_native_state(&dir, &st)?;
+        let st = config::set_native_switch(&dirs()?, &dir, &id, enabled)?;
         log_setting(&format!("{}: native mod {} {}", target_name(&target), one_line(&id), match enabled {
             Some(true) => "switched on",
             Some(false) => "switched off",

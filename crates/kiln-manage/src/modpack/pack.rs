@@ -1123,11 +1123,11 @@ pub(crate) fn capture(config_dir: &Path, spec: &OverrideSpec, notes: &mut Vec<St
                 let mut top = String::new();
                 let mut sections: BTreeMap<String, String> = BTreeMap::new();
                 for k in &spec.keys {
-                    let key: Key = match k.split_once('.') {
-                        Some((s, key)) if all.contains_key(&vec![s.to_string(), key.to_string()]) => vec![s.to_string(), key.to_string()],
-                        _ => vec![k.clone()],
-                    };
-                    let Some(Some(v)) = all.get(&key) else { return Err(Error::not_found(format!("{}: no key {k}", spec.path))) };
+                    let mut matches = all.iter().filter(|(path, _)| crate::jsonc::eq_ci(&merge::key_text(path), k));
+                    let Some((key, Some(v))) = matches.next() else { return Err(Error::not_found(format!("{}: no key {k}", spec.path))) };
+                    if matches.next().is_some() {
+                        return Err(Error::invalid(format!("{}: more than one INI setting is named {k}", spec.path)));
+                    }
                     let line = format!("{} = {}\n", key.last().expect("key"), crate::config::ini::text_of(v));
                     if key.len() == 2 { sections.entry(key[0].clone()).or_default().push_str(&line) } else { top.push_str(&line) }
                 }
@@ -2760,7 +2760,8 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
         let mine = |k: &[String]| merge::value_at(mode, live.as_deref(), k);
         let empty = Vec::new();
         let kiln_wrote = written.as_ref().map(|w| w.get(&mine_path).unwrap_or(&empty));
-        let wrote_at = |k: &[String]| kiln_wrote.and_then(|l| l.iter().find(|(x, _)| x.as_slice() == k).map(|(_, v)| v.clone()));
+        let wrote_at = |k: &[String]| kiln_wrote.and_then(|l| l.iter().rev()
+            .find(|(x, _)| x.len() == k.len() && x.iter().zip(k).all(|(a, b)| crate::jsonc::eq_ci(a, b))).map(|(_, v)| v.clone()));
         let written_fn: Option<&dyn Fn(&[String]) -> Option<Option<Value>>> = if kiln_wrote.is_some() { Some(&wrote_at) } else { None };
         let m = merge::three_way_since(b.as_ref().map(|x| &x.1), t.as_ref().map(|x| &x.1), &mine, written_fn);
         let (mut start, mut carry) = (None, Vec::new());
@@ -2953,6 +2954,11 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
     // a step fails (a profile changed meanwhile, a file that cannot be written), so a failed update changes nothing
     let pd = pack_dir(dirs, &profile.id);
     let staged = pd.join("undo.new");
+    // Undo and Update replace the same record, base and snapshot. Keep downloads outside the lock.
+    let _held = crate::quick::hold(dirs)?;
+    if crate::util::read_json::<Instance>(&pd.join(INSTANCE_FILE))?.as_ref() != Some(&inst) {
+        return Err(Error::new(ErrorCode::Conflict, "This pack changed during the update. Reload it and try again."));
+    }
     snapshot_undo(dirs, &profile.id, &staged)?;
     let (mut mods_saved, mut config_written) = (false, false);
     let applied = (|| -> Result<(Profile, Instance)> {
@@ -3039,14 +3045,43 @@ fn snapshot_undo(dirs: &DataDirs, pid: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Puts an instance back as a copy holds it: its mods and late DLLs and the player layer's working copy (with mods),
+/// A 33.x record is restored byte for byte, including fields this version doesn't know.
+fn undo_record(path: &Path) -> Result<(Instance, Vec<u8>)> {
+    let raw = std::fs::read(path).map_err(crate::util::io_at(path, "reading"))?;
+    let json = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw);
+    if json.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
+        return Err(Error::invalid(format!("{} is not a pack instance record", path.display())));
+    }
+    let inst: Instance = serde_json::from_slice(json)
+        .map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", path.display())))?;
+    if inst.format != 1 {
+        return Err(Error::new(ErrorCode::Unsupported, format!("{} has unknown pack instance format {}", path.display(), inst.format)));
+    }
+    Ok((inst, raw))
+}
+
+/// Under the caller's quick lock, puts an instance back as a copy holds it: its mods and late DLLs and the player layer's working copy (with mods),
 /// its config folder (with config; the live one comes back if the copy cannot be laid down), the base and instance.json.
 fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: bool) -> Result<Profile> {
     let pd = pack_dir(dirs, pid);
     let mut p = crate::profile::get(dirs, pid)?;
+    // Validate the copy and the live record before touching any part of the profile.
+    let record = pd.join(INSTANCE_FILE);
+    let (previous, bytes) = undo_record(&snap.join(INSTANCE_FILE))?;
+    let (live, _) = undo_record(&record)?;
+    let base: PackIndex = crate::util::read_json(&snap.join("base").join(super::MANIFEST))?
+        .ok_or_else(|| Error::not_found(format!("{}: no pack base copy", snap.display())))?;
+    same_pack(&live, &base)?;
+    same_pack(&previous, &base)?;
+    if previous.version != base.version {
+        return Err(Error::invalid("The undo record and its pack base have different versions."));
+    }
     if mods {
         let before: Profile = crate::util::read_json(&snap.join(crate::profile::META))?
             .ok_or_else(|| Error::not_found(format!("{}: no profile copy", snap.display())))?;
+        if before.id != p.id || before.created != p.created {
+            return Err(Error::invalid("This undo copy belongs to a different profile."));
+        }
         p.mods = before.mods;
         p.late = before.late;
         p = crate::profile::save(dirs, &p)?;
@@ -3082,7 +3117,7 @@ fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: boo
     let _ = std::fs::remove_dir_all(&tmp);
     crate::util::copy_tree(&snap.join("base"), &tmp)?;
     swap_in(&tmp, &pd.join("base"))?;
-    crate::util::write_atomic(&pd.join(INSTANCE_FILE), &std::fs::read(snap.join(INSTANCE_FILE)).map_err(crate::util::io_at(snap, "reading"))?)?;
+    crate::util::write_atomic(&record, &bytes)?;
     Ok(p)
 }
 
@@ -3095,6 +3130,7 @@ pub fn undo(dirs: &DataDirs, pid: &str) -> Result<Profile> {
         return Err(Error::not_found(format!("profile {pid} has no update to undo")));
     }
     backup_active(dirs, pid, "before undoing a pack update")?;
+    let _held = crate::quick::hold(dirs)?;
     let p = restore_from(dirs, pid, &undo, true, true)?;
     let _ = std::fs::remove_dir_all(&undo);
     Ok(p)
@@ -3136,7 +3172,7 @@ pub fn queue(dirs: &DataDirs, pid: &str, q: &Queued) -> Result<()> {
     instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;
     let before = queued_of(dirs, pid);
     crate::util::write_json_atomic(&pack_dir(dirs, pid).join(QUEUED_FILE), q)?;
-    // (the same version again is put together under the same name: that file is the new one's)
+    // A caller can queue the very same source again. Keep it in that case.
     let path = |q: &Queued| match &q.source {
         ModpackSource::Path { path, .. } => Some(path.clone()),
         ModpackSource::Url { .. } => None,
@@ -3157,13 +3193,33 @@ pub fn queued(dirs: &DataDirs) -> Result<Vec<(String, Queued)>> {
     Ok(instances(dirs)?.into_iter().filter_map(|(pid, _)| queued_of(dirs, &pid).map(|q| (pid, q))).collect())
 }
 
+/// Cleanup must see every waiting file, even when a profile's metadata or instance cannot be read.
+/// If a queue itself cannot be read, leave the files for a later pass.
+pub(crate) fn queued_files(dirs: &DataDirs) -> Result<BTreeSet<String>> {
+    let mut names = BTreeSet::new();
+    for entry in std::fs::read_dir(dirs.profiles())? {
+        let entry = entry?;
+        if !crate::profile::is_profile_id(&entry.file_name().to_string_lossy()) || !std::fs::metadata(entry.path())?.is_dir() {
+            continue;
+        }
+        let record = entry.path().join(INSTANCE_DIR).join(QUEUED_FILE);
+        if let Some(q) = crate::util::read_json::<Queued>(&record)?
+            && let ModpackSource::Path { path, .. } = q.source
+            && let Some(name) = path.file_name()
+        {
+            names.insert(fold_name(&name.to_string_lossy()));
+        }
+    }
+    Ok(names)
+}
+
 /// Forgets the update waiting for a profile (applied, replaced by an update that went through, one that can never apply,
 /// or the instance uninstalled).
 pub fn unqueue(dirs: &DataDirs, pid: &str) {
-    if let Some(q) = queued_of(dirs, pid) {
+    let queued = queued_of(dirs, pid);
+    if std::fs::remove_file(pack_dir(dirs, pid).join(QUEUED_FILE)).is_ok() && let Some(q) = queued {
         drop_thin(dirs, &q);
     }
-    let _ = std::fs::remove_file(pack_dir(dirs, pid).join(QUEUED_FILE));
 }
 
 /// Removes the thin pack Crucible's update put together for a queued update (a dropped file stays where the player has
@@ -3171,6 +3227,9 @@ pub fn unqueue(dirs: &DataDirs, pid: &str) {
 fn drop_thin(dirs: &DataDirs, q: &Queued) {
     if let ModpackSource::Path { path, .. } = &q.source
         && path.starts_with(dirs.root.join("crucible").join("packs"))
+        // Older launchers put the same version in one file for every profile.
+        && let Some(name) = path.file_name()
+        && queued_files(dirs).is_ok_and(|files| !files.contains(&fold_name(&name.to_string_lossy())))
     {
         let _ = std::fs::remove_file(path);
     }
@@ -3791,6 +3850,17 @@ pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInst
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_capture_dotted_ini_section() {
+        let dir = std::env::temp_dir().join(format!("km-capture-{}", crate::util::uuid_v4().unwrap()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.ini"), "[A.B]\nX=1\nY=2\n").unwrap();
+        let spec = OverrideSpec { path: "config.ini".into(), side: PartSide::Both, keys: vec!["A.B.X".into()] };
+        let (_, text) = capture(&dir, &spec, &mut Vec::new()).unwrap();
+        assert_eq!(String::from_utf8(text).unwrap().trim(), "[A.B]\nX = 1");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_server_takes_its_kinds_and_respects_sides_and_switches() {

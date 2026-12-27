@@ -12,7 +12,7 @@ import { t } from "../../i18n";
 import { toast } from "../../ui";
 import { isShown, runFlow, useServerFlow, useServerFlows, type FlowSpec } from "./serverActions";
 import { startFlow, stepStart, stepStop } from "./serverFlows";
-import { rentedGet, rk } from "./rentedApi";
+import { rentedGet, rentedOpenPanel, rk } from "./rentedApi";
 import { sk, useServer, useServerStatus, type ServerInstanceX } from "./serverApi";
 
 export interface WorldResetOptions {
@@ -79,7 +79,7 @@ export function useWorldReset(serverId: string): AdminWorldReset | undefined {
   return {
     kind, name, running,
     busy: flow?.state === "running",
-    openPanel: panel ? () => void api.appOpenUrl(panel) : undefined,
+    openPanel: panel ? () => void rentedOpenPanel(serverId).catch((e) => toast.error(e)) : undefined,
     reset: ({ startAfter }) => runWorldReset(qc, { id: serverId, name, running, startAfter }, () => nav(`/servers/${encodeURIComponent(serverId)}/backups`)),
   };
 }

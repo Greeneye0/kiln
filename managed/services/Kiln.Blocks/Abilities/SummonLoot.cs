@@ -9,6 +9,8 @@
 // plain Vukah gave 3): the EntityDropsEvent of a NoLoot summon's body is canceled, which destroys the container with its items.
 // Bodies are kept for DropsMs after the sweep finds them dead (the event comes within 30 s of a death, about 1 s after the
 // container appears, or at a player's first open), and a summon still tracked counts too (an open before that sweep).
+// A kept body is told from a creature that got its id since by the serial, and where no serial can tell (the body is gone
+// by the time its drops come, or the game gives none) by the place: only a container near where the summon died is its.
 namespace Kiln;
 
 internal static class SummonLoot
@@ -16,9 +18,22 @@ internal static class SummonLoot
     private static int _warned, _subscribed;
     /// <summary>Dead NoLoot summons and when the sweep found them, until their drops are reported or this long has passed.</summary>
     internal const long DropsMs = 60_000;
-    // with the serial at death (0: not known): a creature that got the id since keeps its drops
-    private static readonly Dictionary<uint, (long At, ulong Serial)> Bodies = new();
+    /// <summary>Where no serial tells a dead summon from a creature that got its id since, a container this far (metres)
+    /// from where the summon died is the other creature's. The game puts a death's container within 4 m of the body
+    /// (EntityDropsEvent); twice that leaves room for a body that still moves after the sweep saw it dead.</summary>
+    internal const double PlaceM = 8; // kiln-game-value: not a game value: Kiln's own 8 m match radius for a dead summon's drops when no serial is available
+    // with the serial at death (0: not known) and where it died (null: not read): a creature that got the id since keeps its drops
+    private static readonly Dictionary<uint, (long At, ulong Serial, WorldPosition? Place)> Bodies = new();
     private static long _world;
+
+    /// <summary>Where an entity is (tick thread), null when that cannot be read. Tests replace it.</summary>
+    internal static Func<EntityId, WorldPosition?> PlaceOf { get; set; } = ReadPlace;
+
+    private static WorldPosition? ReadPlace(EntityId e)
+    {
+        try { return World.Position(e); }
+        catch (Exception x) when (x is NotSupportedException or KilnUnavailableException or InvalidOperationException) { return null; }
+    }
 
     private static void CheckWorld()
     {
@@ -32,16 +47,17 @@ internal static class SummonLoot
     {
         var now = Environment.TickCount64;
         var serial = BodyOf(summon).Serial;
+        var place = PlaceOf(summon);
         lock (Bodies)
         {
             CheckWorld();
             foreach (var id in Bodies.Where(kv => now - kv.Value.At > DropsMs).Select(kv => kv.Key).ToList()) Bodies.Remove(id);
-            Bodies[summon.Value] = (now, serial);
+            Bodies[summon.Value] = (now, serial, place);
         }
     }
 
     /// <summary>Whether a container from <paramref name="victim"/>'s death is taken away: a NoLoot summon's body.</summary>
-    internal static bool Takes(EntityId victim, SummonTable table)
+    internal static bool Takes(EntityId victim, SummonTable table, WorldPosition? container = null)
     {
         var noLoot = table.IsNoLoot(victim);
         lock (Bodies)
@@ -50,18 +66,20 @@ internal static class SummonLoot
             if (!Bodies.ContainsKey(victim.Value)) return noLoot;
         }
         var body = BodyOf(victim);
-        lock (Bodies) return Takes(Bodies, victim, Environment.TickCount64, body.Serial, noLoot, body.IsNone);
+        lock (Bodies) return Takes(Bodies, victim, Environment.TickCount64, body.Serial, noLoot, body.IsNone, container);
     }
 
-    /// <summary>A body remembered within <see cref="DropsMs"/> whose serial is the victim's, or unknown by now (the body is
-    /// gone and its drops come late): once. Else whether the victim is a NoLoot summon still tracked. Pure.</summary>
-    internal static bool Takes(IDictionary<uint, (long At, ulong Serial)> bodies, EntityId victim, long now, ulong serialNow, bool noLoot,
-        bool gone = false)
+    /// <summary>A body remembered within <see cref="DropsMs"/>, once: when the victim's serial is the remembered one, or
+    /// when no serial tells them apart (the body is gone and its drops come late, or the game gives no serials) and
+    /// <paramref name="container"/> is within <see cref="PlaceM"/> of where the summon died (either place unread: as
+    /// before). Else whether the victim is a NoLoot summon still tracked. Pure.</summary>
+    internal static bool Takes(IDictionary<uint, (long At, ulong Serial, WorldPosition? Place)> bodies, EntityId victim, long now,
+        ulong serialNow, bool noLoot, bool gone = false, WorldPosition? container = null)
     {
         if (bodies.TryGetValue(victim.Value, out var b))
         {
             if (now - b.At > DropsMs) bodies.Remove(victim.Value);
-            else if (gone || serialNow == b.Serial)
+            else if ((serialNow != 0 && serialNow == b.Serial) || ((gone || serialNow == b.Serial) && Near(b.Place, container)))
             {
                 bodies.Remove(victim.Value);
                 return true;
@@ -69,6 +87,9 @@ internal static class SummonLoot
         }
         return noLoot;
     }
+
+    private static bool Near(WorldPosition? died, WorldPosition? container) =>
+        died is not { } d || container is not { } c || d.DistanceTo(c) <= PlaceM;
 
     private static EntityRef BodyOf(EntityId e)
     {
@@ -78,7 +99,9 @@ internal static class SummonLoot
 
     private static void OnDrops(EntityDropsEvent e)
     {
-        if (Takes(e.Victim, SummonRuntime.Table)) e.Cancel();
+        // a drop claimed at a player's first open whose container's place could not be read comes at 0,0,0 (t_drop_claim)
+        WorldPosition? at = e.Position == default ? null : e.Position;
+        if (Takes(e.Victim, SummonRuntime.Table, at)) e.Cancel();
     }
 
     // Kiln's own handler (not the mod whose summon came first: it would go with that mod's unload), once a NoLoot summon is there

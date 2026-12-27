@@ -289,8 +289,11 @@ export function SettingsCard({ id, status }: { id: string; status: HostStatus })
     try {
       for (const c of changes) await controlCall(id, "host.settings_set", c);
       toast.ok(t("servers.control.settings.saved"), t("servers.control.settings.nextStart"));
+    } catch (e) { toast.error(controlFailure(e), t("servers.control.settings.failed")); } finally {
+      setBusy(false);
+      // also after a failure: the settings sent before it are the server's now, and the form compares against them
       qc.invalidateQueries({ queryKey: ck.settings(id) });
-    } catch (e) { toast.error(controlFailure(e), t("servers.control.settings.failed")); } finally { setBusy(false); }
+    }
   };
   const set = (k: string, v: unknown) => setEdit((e) => ({ ...e, [k]: v }));
   return (

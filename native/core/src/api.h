@@ -29,5 +29,9 @@ KilnOwner world_service_owner();
 // Does not grant kiln.internal.* tables (plugins keep the public KilnApi), but kiln.gate.functions treats
 // it as a trusted Kiln component rather than an external advanced mod. Any thread.
 bool trusted_plugin_owner(KilnOwner owner);
+// A plugin's id and version for the log and the boot report, read under the fault guard: each shortened to its limit (id
+// 256, version 128 bytes; *shortened then true), a null pointer read as no text. False when one cannot be read: the
+// plugin is refused. load_plugins and the early plugins (early_plugins.cpp) alike. Any thread.
+bool plugin_identity(const KilnPluginInfo& info, std::string* id, std::string* version, bool* shortened);
 
 }  // namespace kiln
