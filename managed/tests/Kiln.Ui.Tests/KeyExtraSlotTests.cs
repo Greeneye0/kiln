@@ -95,6 +95,20 @@ public sealed unsafe class KeyExtraSlotTests : IDisposable
         Assert.Equal(broken, System.IO.File.ReadAllText(KeyBindings.FilePath!));
     }
 
+    // held for a moment only (a virus scan, a sync): the player's keys are read all the same
+    [Fact]
+    public void A_keybinds_file_held_for_a_moment_is_read_after_all()
+    {
+        System.IO.File.WriteAllText(KeyBindings.FilePath!, """{"bindings":{"t.kept":"F9"}}""");
+        ForgetSaved();
+        var held = new FileStream(KeyBindings.FilePath!, FileMode.Open, FileAccess.Read, FileShare.None);
+        var letGo = new Thread(() => { Thread.Sleep(30); held.Dispose(); });
+        letGo.Start();
+        var kept = Register("t.kept", "F8");
+        letGo.Join();
+        Assert.Equal("F9", Keys(kept)[0]);
+    }
+
     // ---- the slots ----
 
     [Fact]

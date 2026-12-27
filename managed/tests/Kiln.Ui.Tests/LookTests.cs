@@ -93,6 +93,78 @@ public unsafe class LookTests : IDisposable
         Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
     }
 
+    private const string Mine = """
+        {
+          // mine
+          "ui": { "look": "kiln", "theme": "", "background": 0.3, "opacity": 1, "scale": 1.4, "language": "de", "sounds": false }
+        }
+        """;
+
+    // kiln.json held by another program (a virus scan, a sync) at the session's very first read: the defaults were taken as
+    // the look in use, and the player's next change of the look wrote them over every ui key of the file.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_kiln_json_held_at_the_first_read_keeps_its_settings_and_gets_only_what_the_player_changed(bool heldAtTheSaveToo)
+    {
+        var path = PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");
+        File.WriteAllText(path, Mine);
+        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        PlayerLook.Poll();
+        Assert.Equal(LookSettings.Default, PlayerLook.Current);
+        PlayerLook.Change(PlayerLook.Current with { Opacity = 0.5f });
+        if (heldAtTheSaveToo)
+        {
+            PlayerLook.FlushSave();
+            held.Dispose();
+            Assert.Equal(Mine, File.ReadAllText(path));
+            PlayerLook.Poll();
+        }
+        else
+        {
+            held.Dispose();
+            PlayerLook.FlushSave();
+        }
+        var want = PlayerLook.Parse(Mine) with { Opacity = 0.5f };
+        Assert.Equal(want, PlayerLook.Current);
+        Assert.Equal(want, PlayerLook.Read(path));
+        Assert.Contains("// mine", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void A_kiln_json_that_can_be_read_again_is_read_although_it_did_not_change()
+    {
+        var path = PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");
+        File.WriteAllText(path, Mine);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) PlayerLook.Poll();
+        Assert.Equal(LookSettings.Default, PlayerLook.Current);
+        PlayerLook.Poll();
+        Assert.Equal(PlayerLook.Parse(Mine), PlayerLook.Current);
+        Assert.Equal(Mine, File.ReadAllText(path));  // nothing to save: the file as it was
+    }
+
+    [Fact]
+    public void Only_what_changed_between_two_settings_is_laid_over_a_third()
+    {
+        var before = LookSettings.Default;
+        var file = new LookSettings("kiln", "mod:frost", 0.3f, 0.7f, 1.4f, "de", 1.2f, false, true, "xbox", false, true, 0.5f, 500, true);
+        Assert.Equal(file, file.WithChanges(before, before));
+        // every setting there is, a new one too: changed alone, it and nothing else is taken
+        foreach (var p in typeof(LookSettings).GetProperties().Where(p => p.SetMethod is not null))
+        {
+            object other = p.GetValue(before) switch
+            {
+                string s => s + "x", bool b => !b, float f => f + 0.25f, int i => i + 1,
+                var v => throw new InvalidOperationException($"{p.Name}: {v}"),
+            };
+            var now = before with { };
+            p.SetValue(now, other);
+            var want = file with { };
+            p.SetValue(want, other);
+            Assert.Equal(want, file.WithChanges(before, now));
+        }
+    }
+
     [Fact]
     public void The_launcher_s_settings_say_what_Kiln_reads()
     {
