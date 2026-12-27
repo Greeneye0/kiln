@@ -626,13 +626,11 @@ fn drop_leftovers(dirs: &DataDirs, now: SystemTime) {
             let _ = std::fs::remove_file(&p);
         }
     }
-    let Ok(queued) = pack::queued(dirs) else { return };
-    let waits = |p: &Path| queued.iter().any(|(_, q)| matches!(&q.source,
-        ModpackSource::Path { path, .. } if path.file_name() == p.file_name()));
+    let Ok(queued) = pack::queued_files(dirs) else { return };
     for p in files(root(dirs).join("packs")) {
-        let thin = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| ["update", "plan"].iter()
-            .any(|k| n.ends_with(&format!(".{k}.{}", pack::EXTENSION))));
-        if thin && old(&p) && !waits(&p) {
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else { continue };
+        let thin = ["update", "plan"].iter().any(|k| name.ends_with(&format!(".{k}.{}", pack::EXTENSION)));
+        if thin && old(&p) && !queued.contains(&pack::fold_name(name)) {
             let _ = std::fs::remove_file(&p);
         }
     }

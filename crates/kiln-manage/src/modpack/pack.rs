@@ -3193,13 +3193,33 @@ pub fn queued(dirs: &DataDirs) -> Result<Vec<(String, Queued)>> {
     Ok(instances(dirs)?.into_iter().filter_map(|(pid, _)| queued_of(dirs, &pid).map(|q| (pid, q))).collect())
 }
 
+/// Cleanup must see every waiting file, even when a profile's metadata or instance cannot be read.
+/// If a queue itself cannot be read, leave the files for a later pass.
+pub(crate) fn queued_files(dirs: &DataDirs) -> Result<BTreeSet<String>> {
+    let mut names = BTreeSet::new();
+    for entry in std::fs::read_dir(dirs.profiles())? {
+        let entry = entry?;
+        if !crate::profile::is_profile_id(&entry.file_name().to_string_lossy()) || !std::fs::metadata(entry.path())?.is_dir() {
+            continue;
+        }
+        let record = entry.path().join(INSTANCE_DIR).join(QUEUED_FILE);
+        if let Some(q) = crate::util::read_json::<Queued>(&record)?
+            && let ModpackSource::Path { path, .. } = q.source
+            && let Some(name) = path.file_name()
+        {
+            names.insert(fold_name(&name.to_string_lossy()));
+        }
+    }
+    Ok(names)
+}
+
 /// Forgets the update waiting for a profile (applied, replaced by an update that went through, one that can never apply,
 /// or the instance uninstalled).
 pub fn unqueue(dirs: &DataDirs, pid: &str) {
-    if let Some(q) = queued_of(dirs, pid) {
+    let queued = queued_of(dirs, pid);
+    if std::fs::remove_file(pack_dir(dirs, pid).join(QUEUED_FILE)).is_ok() && let Some(q) = queued {
         drop_thin(dirs, &q);
     }
-    let _ = std::fs::remove_file(pack_dir(dirs, pid).join(QUEUED_FILE));
 }
 
 /// Removes the thin pack Crucible's update put together for a queued update (a dropped file stays where the player has
@@ -3207,6 +3227,9 @@ pub fn unqueue(dirs: &DataDirs, pid: &str) {
 fn drop_thin(dirs: &DataDirs, q: &Queued) {
     if let ModpackSource::Path { path, .. } = &q.source
         && path.starts_with(dirs.root.join("crucible").join("packs"))
+        // Older launchers put the same version in one file for every profile.
+        && let Some(name) = path.file_name()
+        && queued_files(dirs).is_ok_and(|files| !files.contains(&fold_name(&name.to_string_lossy())))
     {
         let _ = std::fs::remove_file(path);
     }
