@@ -28,7 +28,9 @@ class Worker:
         needs = {n for s in steps for n in s.needs}
         m = engine.machine
         self.about = {"id": os.urandom(8).hex(), "class": m.cls, "cores": engine.cores, "ram_gb": engine.ram_gb, "kinds": sorted(kinds),
-                      "offers": sorted(n for n in needs if m.offers(n)), "timing": timing}
+                      "offers": sorted(n for n in needs if m.offers(n))}
+        if not timing:
+            self.about["timing"] = False
 
     def go(self):
         """Until the run says stop, or nothing is heard of it any more. Returns why it ended."""

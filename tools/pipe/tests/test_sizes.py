@@ -90,7 +90,8 @@ class Share(unittest.TestCase):
         steps = [STEP, dataclasses.replace(STEP, name="clock", cls="timing")]
         e = types.SimpleNamespace(machine=types.SimpleNamespace(cls="c", offers=lambda _: True), cores=16, ram_gb=27)
         abouts = [work.Worker(e, None, None, steps, {"check"}, timing=timing).about for timing in (True, False)]
-        abouts.append({k: v for k, v in abouts[0].items() if k != "timing"})   # an older one says nothing about it
+        self.assertNotIn("timing", abouts[0], "ordinary helpers say exactly what older ones did")
+        abouts.append({**abouts[0], "timing": True})
         rooms = [[bool(far.Helper("other", a).room(types.SimpleNamespace(step=s, next=("declared", 1.0)), (1, 0.1), empty=empty)) for s in steps] for a in abouts for empty in (True, False)]
         self.assertEqual([[True, True]] * 2 + [[True, False]] * 2 + [[True, True]] * 2, rooms)
 
