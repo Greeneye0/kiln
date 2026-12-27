@@ -297,4 +297,16 @@ public sealed class AimIdleCostTests : IDisposable
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
         Assert.Equal([2f, 3f, 4f, 5f, 6f, 7f], AimCache.RangesFor(1));
     }
+
+    [Fact]
+    public void Direct_aim_calls_still_warm_the_next_player_and_keep_the_caller_ready_after_cooling()
+    {
+        var reads = WithSpell(0, 0);
+        Assert.Equal(0, AimCache.Fill(1, 20, new byte[56], []));
+        AimCache.Refresh(1, true, reads);
+        Assert.NotNull(AimCache.EntryOf(2));
+        _now += AimCache.HotMs + AimCache.MaxAgeMs + 1;
+        for (ulong i = 2; i <= 5; ++i) AimCache.Refresh(i, true, reads);
+        Assert.Equal(1, AimCache.Fill(1, 20, new byte[56], []));
+    }
 }

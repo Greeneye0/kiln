@@ -387,7 +387,10 @@ internal static class AimCache
     /// <paramref name="position"/> (a float3). 1 when written; 0, and nothing written, when not known.</summary>
     internal static byte Fill(uint player, float range, Span<byte> point, Span<byte> position)
     {
+        // An arbitrary Impact program can ask about any player on its next invocation.
+        // ZoneGround calls Touch directly and stays scoped to the compiled spell.
         Touch(player, range);
+        _globalDemand = true;
         if (Answer(EntryOf(player), range, Now) is not { } a) return 0;
         return WriteAnswer(a.Point, a.Yaw, point, position);
     }
