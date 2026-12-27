@@ -175,9 +175,10 @@ line = "hs leave remove"
 as   = "removed"
 
 [[step]]
-who = "Bo"
-do  = "reload_mod"
-as  = "again"
+who    = "Ada"
+do     = "reload_mod"
+metres = 1.5
+as     = "again"
 
 # ---- the same server without the mod ----
 
@@ -280,6 +281,10 @@ expect = "nothing_left(removed)"
 [[fact]]
 id     = "after the mod is loaded again a creature has its parts once, and nothing else is left"
 expect = "reloaded(again)"
+
+[[fact]]
+id     = "after the mod is loaded again a creature that was there before is hit as it was"
+expect = "still_hit(again)"
 
 [[fact]]
 id     = "30 parts cost the server no more than half a millisecond a step"
