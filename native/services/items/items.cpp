@@ -1808,7 +1808,7 @@ KilnResult KILN_CALL t_cancel(uint64_t ticket) {
 }
 
 void cancel_owner(KilnOwner owner, bool drain) {
-    if (drain) received_cancel_owner(owner);
+    received_cancel_owner(owner, drain);
     {
         std::lock_guard lock(g_mu);
         callbacks::cancel_owner(g_callbacks, owner);
@@ -1841,9 +1841,7 @@ void KILN_CALL t_cancel_owner(KilnOwner owner) { cancel_owner(owner, true); }
 
 void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kiln::retire::mark(owner);
-    cancel_owner(owner, false);
-    // An items.received subscriber may be waiting for this thread. Dispatch checks the mark, drain later.
-    kiln::retire::defer<&received_cancel_owner>(g_api, g_owner, owner);
+    cancel_owner(owner, false);  // close even without another tick, never wait for a callback
 }
 
 KilnResult KILN_CALL t_read(KilnEntity entity, KilnItemsInventory* info, KilnItemsSlot* slots, uint32_t capacity,

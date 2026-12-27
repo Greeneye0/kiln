@@ -1462,7 +1462,7 @@ void review_tests() {
         xfer_end_owner(92); xfer_end_owner(93);
     }
 
-    for (int mode : {0, 1, 2}) {
+    for (int mode : {0, 1, 2, 3}) {
         BlockingCallback block{CreateEventW(nullptr, TRUE, FALSE, nullptr), CreateEventW(nullptr, TRUE, FALSE, nullptr)};
         HANDLE ended = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         HANDLE cancel_started = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -1471,17 +1471,29 @@ void review_tests() {
         fill_for_transfer();
         std::thread invoke([&] { call_qs(B, A, tx, result); });
         check(WaitForSingleObject(block.entered, 2000) == WAIT_OBJECT_0, "review: the callback entered before cancellation");
-        std::thread cancel([&] { SetEvent(cancel_started); if (mode) xfer_end_owner(94); else xfer_end(handle); SetEvent(ended); });
+        std::thread cancel([&] {
+            SetEvent(cancel_started);
+            if (mode == 3) kiln::retire::mark(94);
+            if (mode) xfer_end_owner(94, mode != 3);
+            else xfer_end(handle);
+            SetEvent(ended);
+        });
         check(WaitForSingleObject(cancel_started, 2000) == WAIT_OBJECT_0, "review: cancellation starts while the callback is blocked");
-        const bool drained = WaitForSingleObject(ended, 50) == WAIT_TIMEOUT;
+        const bool as_expected = mode == 3 ? WaitForSingleObject(ended, 2000) == WAIT_OBJECT_0
+                                           : WaitForSingleObject(ended, 50) == WAIT_TIMEOUT;
         SetEvent(block.release);
         invoke.join(); cancel.join();
-        check(drained && WaitForSingleObject(ended, 2000) == WAIT_OBJECT_0, mode == 0
+        check(as_expected && WaitForSingleObject(ended, 2000) == WAIT_OBJECT_0, mode == 3
+            ? "review: retirement closes the registry without waiting for the blocked handler"
+            : mode == 0
             ? "review: external transfer_end drains an already-running callback before returning"
             : mode == 1 ? "review: external end_owner drains an already-running callback before returning"
             : "review: external end_owner also drains a callback already invalidated by reentrant self-cancellation");
         CloseHandle(block.entered); CloseHandle(block.release); CloseHandle(ended); CloseHandle(cancel_started);
     }
+
+    check(xfer_add_handler(94, &blocking_handler, nullptr, &handle) == KILN_ERR_REVOKED,
+          "review: a retired transfer owner cannot register again");
 
     check(xfer_add_reporter(95, &on_report, nullptr, &handle) == KILN_OK, "review: dry-run reporter registers");
     uint64_t dry_handler = 0;
@@ -5262,7 +5274,19 @@ void received_test() {
     received_deliver();
 
     // 11. owners going away end their listeners; with none left nothing is queued
+    kiln::retire::mark(43);
+    HANDLE closed = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::thread retire;
+    {
+        std::lock_guard held(rcv::g_deliver_mu);
+        retire = std::thread([&] { received_cancel_owner(43, false); SetEvent(closed); });
+        check(WaitForSingleObject(closed, 2000) == WAIT_OBJECT_0, "received: retirement does not wait for delivery");
+    }
+    retire.join();
+    CloseHandle(closed);
     received_cancel_owner(43);
+    check(kReceivedTable.listen(43, &rx_listener2, nullptr, &second) == KILN_ERR_REVOKED,
+          "received: a retired owner cannot register again");
     st = KilnItemsReceivedStatus{};
     st.size = sizeof st;
     check(kReceivedTable.status(&st) == KILN_OK && st.listeners == 0, "received: cancel_owner ends the owner's listeners");

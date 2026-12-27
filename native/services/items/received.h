@@ -18,7 +18,7 @@ extern const KilnItemsReceivedApi kReceivedTable;
 void received_set_step(uint64_t step);
 void received_deliver();
 // An owner went away: its listeners end.
-void received_cancel_owner(KilnOwner owner);
+void received_cancel_owner(KilnOwner owner, bool drain = true);
 // The server world closed: rows still queued are dropped.
 void received_world_closed();
 

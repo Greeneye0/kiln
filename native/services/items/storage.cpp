@@ -967,7 +967,12 @@ bool housekeeping(uint32_t kind, std::unique_lock<std::recursive_mutex>& lock) {
     auto fn = stage_fn;
     auto user = stage_user;
     lock.unlock();
-    bool ok = !kiln::retire::gone(stage_owner) && call_stage(fn, user, kind);
+    // Retirement is a closed stage, not a persistence fault. Keep the holder for a later stage.
+    if (kiln::retire::gone(stage_owner)) {
+        lock.lock();
+        return false;
+    }
+    bool ok = call_stage(fn, user, kind);
     lock.lock();
     if (!ok) {
         stage_fn = nullptr;
