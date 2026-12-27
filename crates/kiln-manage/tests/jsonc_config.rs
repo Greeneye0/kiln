@@ -140,8 +140,9 @@ fn write_and_reset() {
     config::write(&t.0, "big-stacks.json", &text).unwrap();
     let d = config::reset(&t.0, "big-stacks.json", Some("limits.multiplier")).unwrap();
     assert!(d.text.contains("\"multiplier\": 2,") && d.text.contains("\"autosave\": \"10m\","));
+    // the snapshot's defaults, also those of a section the file did not have
     let d = config::reset(&t.0, "big-stacks.json", None).unwrap();
-    assert_eq!(d.text, KILN_FILE);
+    assert_eq!(d.text, KILN_FILE.replace("\"legacy\": 7\n", "\"legacy\": 7,\n  \"log\": {\n    \"lines\": 200\n  }\n"));
     // without a snapshot: the member goes (Kiln uses its default), a whole reset deletes the file
     std::fs::write(t.0.join("plain.json"), "{\n  \"a\": 1, // one\n  \"b\": 2\n}\n").unwrap();
     let d = config::reset(&t.0, "plain.json", Some("b")).unwrap();
