@@ -96,7 +96,7 @@ int added = Combat.Heal(entity, 25);             // silent, up to max; fires Ent
 HitResult r = await Combat.Damage(target, 30, attacker, new DamageOptions { Reaction = HitReaction.Medium });
 HitResult p = await Combat.DamageOfKind(target, 20, DamageType.Poison, attacker);  // the game's own poison hit (since 0.2.0-dev.33.23)
 HitResult k = await Combat.Kill(target, attacker);   // a killing blow of exactly its health; credit to attacker
-Combat.SetInvulnerable(player);                  // god mode (per mod; ends when the mod unloads)
+Combat.SetInvulnerable(player);                  // god mode (per mod; ends when the mod unloads or the player leaves)
 Combat.SetInvulnerable(player, false);
 ```
 
