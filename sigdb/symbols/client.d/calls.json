@@ -937,6 +937,31 @@
         }
       ]
     },
+    "render/PrimaryFrame": {
+      "comment": "Frame setup passes the selected camera to this function before publishing the rendered camera.",
+      "find": [
+        { "pattern": "40 55 56 57 41 54 41 56 48 8D AC 24 C0 FB FF FF 48 81 EC 40 05 00 00 48 8B F1 4D 8B E0 48 8D 4A 10 48 8B FA" }
+      ]
+    },
+    "@render/PrimaryFrameCaller": {
+      "find": [
+        { "pattern": "4C 8D 85 ?? ?? ?? ?? 48 8D 55 60 E8 {render/PrimaryFrame:rel32} 48 8B 8E ?? ?? ?? ?? 0F B6 D8 E8 ?? ?? ?? ?? 48 8B 8E" }
+      ]
+    },
+    "render/PrimaryFrame.PrimaryViewCall": {
+      "comment": "The target in the first stack argument and the three reads of the returned record identify the same call.",
+      "find": [
+        {
+          "scope": { "symbol": "render/PrimaryFrame", "size": 1152 },
+          "pattern": "48 8D 44 24 68 48 89 44 24 20 0F 11 85 ?? ?? ?? ?? 44 88 B5 ?? ?? ?? ?? E8",
+          "offset": 24
+        },
+        {
+          "scope": { "symbol": "render/PrimaryFrame", "size": 1152 },
+          "pattern": "E8 ?? ?? ?? ?? 0F 10 30 0F 10 78 10 0F 10 40 20 0F 11 75 B0 0F 11 7D C0 0F 11 45 D0"
+        }
+      ]
+    },
     "preview/SceneRender.SceneProjectionCall": {
       "find": [
         {

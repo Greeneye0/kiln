@@ -80,6 +80,11 @@ def rel_target(image, at):
 
 
 class Names(unittest.TestCase):
+    def test_primary_view_is_one_client_call(self):
+        rows = [(side, name, target["id"]) for side in ("client", "server")
+                for name, entry, _, target in calls(side) if entry["id"] == "render.primaryFrame"]
+        self.assertEqual([("client", "render.primaryFrame#primaryView", "render.view")], rows)
+
     def test_shroud_map_and_loot_calls(self):
         shared = {"world.shroudStep#update": "world.shroudUpdate", "world.shroudCreate#update": "world.shroudUpdate",
                   "world.shroudRootGone#clear": "world.shroudSet",
@@ -220,6 +225,21 @@ class Exe:
 
 class ClientCalls(Exe, unittest.TestCase):
     side = "client"
+
+    def test_primary_view_is_between_frame_setup_and_camera_capture(self):
+        frame = self.rva("render/PrimaryFrame")
+        view = self.rva("render/PrimaryFrame.PrimaryViewCall")
+        ready = self.rva("camera/VisualFrameReady")
+        # The frame that publishes the camera calls this parent before FrameReady.
+        start = self.function_of(ready)
+        self.assertEqual([0x86736b], [at for at in range(start, ready)
+                                     if self.image.img[at] == 0xe8 and rel_target(self.image, at) == frame])
+        self.assertEqual(0x868267, view)
+        self.assertEqual(frame, self.function_of(view))
+        self.assertEqual(self.rva("preview/InnerRender"), rel_target(self.image, view))
+        self.assertEqual(bytes.fromhex("4C 8D 4D F0"), self.image.img[view - 60:view - 56])  # input in R9
+        self.assertEqual(bytes.fromhex("48 89 44 24 20"), self.image.img[view - 19:view - 14])  # stack0
+        self.assertEqual(bytes.fromhex("0F 10 30"), self.image.img[view + 5:view + 8])  # result in RAX
 
     def test_map_picture_copy_has_the_three_copy_markers(self):
         # Deshrouded 1.1.0 (MIT, Copyright (c) 2026 Greeneye0). The adjacent poll

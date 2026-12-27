@@ -963,6 +963,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.shroudClientStep` | Client Shroud Step | client | clientMain | internal | taps only | `-` | `world/ShroudClientStep` | - |
 | `world.shroudRootGone` | World Shroud Root Gone | both | jobWorker | internal | taps only | `-` | `world/ShroudRootGone` | - |
 | `world.shroudClientRootGone` | Client Shroud Root Gone | client | jobWorker | internal | taps only | `-` | `world/ShroudClientRootGone` | - |
+| `render.primaryFrame` | Primary Frame | client | render | internal | taps only | `-` | `render/PrimaryFrame` | - |
 
 ## Signatures and taps
 
@@ -11527,4 +11528,18 @@ The game's program client_remove_fog_init. Listed for the named call that clears
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
 | `world.shroudClientRootGone#clear` | Client Shroud Root Gone: Clear Patch | `world.shroudSet` | client | `world/ShroudClientRootGone.ClearCall` | Clear the root's patch in the player's own world. |
+
+### `render.primaryFrame`
+
+Draws the player's own view for a frame. Listed for the named call inside it.
+
+- Stable id: `0x003604fc`
+- Symbol: `render/PrimaryFrame` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `render.primaryFrame#primaryView` | Primary Frame: Primary View | `render.view` | client | `render/PrimaryFrame.PrimaryViewCall` | Draw the player's main view into its frame target. |
 

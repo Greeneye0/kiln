@@ -498,6 +498,7 @@ One place where a function calls another. A native mod wraps just that call by i
 | `world.shroudClientStep#update` | Client Shroud Step: Apply the client mapping | `world.shroudUpdate` | client | clientMain | Apply the client mapping. |
 | `world.shroudRootGone#clear` | World Shroud Root Gone: Clear Patch | `world.shroudSet` | both | jobWorker | Clear the root's patch in the server world. |
 | `world.shroudClientRootGone#clear` | Client Shroud Root Gone: Clear Patch | `world.shroudSet` | client | jobWorker | Clear the root's patch in the player's own world. |
+| `render.primaryFrame#primaryView` | Primary Frame: Primary View | `render.view` | client | render | Draw the player's main view into its frame target. |
 
 ## Functions in detail
 
