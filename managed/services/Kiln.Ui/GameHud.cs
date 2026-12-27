@@ -159,6 +159,8 @@ public enum GameHudPart
     StaminaRing = 13,
     /// <summary>The border art around the world on the map. Hide only, without a layout rectangle. Since 1.0.</summary>
     MapEdge = 14,
+    /// <summary>The warning below the Shroud timer. Hide only, without a layout rectangle. Since 1.0.</summary>
+    ShroudMessage = 15,
 }
 
 /// <summary>Options for <see cref="Ui.GameHud.HidePlayDisplay"/>: a disposable hold that hides the game's whole play
@@ -541,7 +543,7 @@ internal static unsafe class GameHudNative
     public const uint PartHidden = 1, PartOutline = 2;
     public const uint PartSeen = 1, PartDrawn = 2, PartEdited = 4;
     public const int PlayPartCount = (int)GameHudPart.StaminaRing + 1;
-    public const int PartCount = (int)GameHudPart.MapEdge + 1;
+    public const int PartCount = (int)GameHudPart.ShroudMessage + 1;
     public const int LabelBytes = 128;
     public const string NoService = "kiln.ui.gamehud is not here (a dedicated server, or a kiln-core older than 0.2.0-dev.32.13)";
     public const string NoParts = "kiln.ui.gamehud has no HUD parts (a kiln-core older than 0.2.0-dev.33.1)";

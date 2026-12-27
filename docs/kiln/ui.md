@@ -4268,6 +4268,7 @@ It needs the capabilities `ui.game_hud_parts` (move, hide, read) and `ui.game_hu
 | `Multitool` | The multitool | Probably never seen on the current build |
 | `StaminaRing` | Floating stamina ring | Shown beside the player while sprinting, gliding or climbing (since 1.0) |
 | `MapEdge` | World map border art | Hide only, with no rectangle or layout entry (since 1.0) |
+| `ShroudMessage` | Message under the Shroud timer, including deadly Shroud warnings | Hide only. The timer stays visible (since 1.0). |
 
 ### Read where a part is
 

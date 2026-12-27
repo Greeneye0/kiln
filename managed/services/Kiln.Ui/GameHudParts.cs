@@ -255,8 +255,8 @@ internal static unsafe class GameHudParts
             var scale = scaleOn ? plan.Scale : 1;
             // Only the play scopes participate in arrangements. An older provider can return fewer rows.
             var requested = (modHidden & (1u << i)) != 0;
-            var hidden = i < supported && (part == GameHudPart.MapEdge
-                ? requested && !_edgeRefused
+            var hidden = i < supported && (!GameHudPartsPlan.IsPlayPart(part)
+                ? requested && (part != GameHudPart.MapEdge || !_edgeRefused)
                 : !arranging && (plan.Hidden || requested));
             if (i < supported && (hidden || Math.Abs(plan.Dx) > 0.001f || Math.Abs(plan.Dy) > 0.001f || Math.Abs(scale - 1) > 0.0001f))
                 edits.Add(new GameHudNative.PartEdit
@@ -339,11 +339,12 @@ internal static unsafe class GameHudParts
         }
         // The optional map gate can be absent even when every scoped HUD part works. Publish the
         // other owners' edits, including an empty set when the previous owner has retired.
-        if (edits.Length > 0 && edits[^1].Id == (uint)GameHudPart.MapEdge)
+        int edge = Array.FindIndex(edits, e => e.Id == (uint)GameHudPart.MapEdge);
+        if (edge >= 0)
         {
             _edgeRefused = true;
             UiEngine.Log(LogLevel.Warn, $"game HUD parts: map edge art is unavailable ({rc})");
-            PushEdits(edits[..^1]);
+            PushEdits([.. edits[..edge], .. edits[(edge + 1)..]]);
             return;
         }
         // kiln-core keeps nothing of a refused set and refuses the same set again: it is not sent again (nor logged) until the

@@ -92,6 +92,28 @@ GameHudGfSubs* g_gf_subs = new GameHudGfSubs;
 
 // The HUD parts: the engine (the rules and what the detours write) and the taps that feed it.
 parts::Engine g_parts;
+// Deshrouded 1.1.0, Copyright (c) 2026 Greeneye0 (MIT). The message is a separate
+// draw in SurvivalMeters. Leaving that call out keeps both timers intact.
+using Message = void (*)(void*, void*);
+void* g_next_message = nullptr;
+KilnHandle g_message_hook = 0;
+std::atomic<bool> g_hide_message{false};
+std::atomic<uint32_t> g_message_flags{0};
+bool g_message_drawn = false;  // UI thread
+
+void message(void* state, void* animation) {
+    g_message_flags.fetch_or(KILN_UI_GAMEHUD_PART_SEEN, std::memory_order_relaxed);
+    if (g_parts.on() && g_hide_message.load(std::memory_order_relaxed)) return;
+    reinterpret_cast<Message>(g_next_message)(state, animation);
+    g_message_drawn = true;
+}
+
+void parts_frame_end() {
+    g_parts.frame_end();
+    const auto seen = g_message_flags.load(std::memory_order_relaxed) & KILN_UI_GAMEHUD_PART_SEEN;
+    g_message_flags.store(seen | (g_message_drawn ? KILN_UI_GAMEHUD_PART_DRAWN : 0u), std::memory_order_relaxed);
+    g_message_drawn = false;
+}
 struct PartsGfSubs {
     gf::Subscription open_after, close_before, close_after, frame_after;
     // The reverse of install_parts: the open first (nothing new is tracked), the close's BEFORE before its AFTER (every
@@ -359,7 +381,7 @@ bool install_parts(std::string* why) {
             0, 0, "ui.gamehud/UiScopeClose");
     if (g_parts_subs->close_before.ok())
         g_parts_subs->frame_after = gf::ui::gameUiFrame::after(
-            api, 0, [](const gf::ui::gameUiFrame::AfterEvent&) { g_parts.frame_end(); }, 0, 0, "ui.gamehud/GameUiFrame");
+            api, 0, [](const gf::ui::gameUiFrame::AfterEvent&) { parts_frame_end(); }, 0, 0, "ui.gamehud/GameUiFrame");
     if (g_parts_subs->frame_after.ok())
         g_parts_subs->open_after = gf::ui::uiScopeOpen::after(
             api, 0,
@@ -419,6 +441,9 @@ uint32_t prepare_parts(uint32_t want) {
         refuse(want, why.c_str());
         return 0;
     }
+    // A missing message call leaves the original rows available.
+    gf::ui::survivalMeters::call_shroudMessage::wrap(0, nullptr, reinterpret_cast<void*>(&message),
+                                                    &g_next_message, &g_message_hook, gf_api());
     g_parts_scale.store(scale, std::memory_order_relaxed);
     if (!scale && (want & KILN_UI_GAMEHUD_PART_SCALE)) refuse(KILN_UI_GAMEHUD_PART_SCALE, scale_why.c_str());
     return KILN_UI_GAMEHUD_PARTS | (scale ? KILN_UI_GAMEHUD_PART_SCALE : 0u);
@@ -644,7 +669,8 @@ KilnResult KILN_CALL parts_copy(KilnUiGameHudPart* out, uint32_t cap, uint32_t* 
     const auto space = g_parts.space();
     if (space_w) *space_w = space[0];
     if (space_h) *space_h = space[1];
-    return parts::copy_rows(g_parts, out, cap, count, map_edge_hidden());
+    const auto flags = g_message_flags.load() | (g_hide_message.load() ? KILN_UI_GAMEHUD_PART_EDITED : 0u);
+    return parts::copy_rows(g_parts, out, cap, count, map_edge_hidden(), g_message_hook ? &flags : nullptr);
 }
 
 KilnResult KILN_CALL set_part_edits(const KilnUiGameHudPartEdit* edits, uint32_t count) {
@@ -654,6 +680,7 @@ KilnResult KILN_CALL set_part_edits(const KilnUiGameHudPartEdit* edits, uint32_t
     std::lock_guard lk(publish);
     gamehud::HudEdits batch;
     if (!batch.split(edits, count)) return KILN_ERR_INVALID_ARGUMENT;
+    if (batch.hide_message && !g_message_hook) return KILN_ERR_UNAVAILABLE;
     if (batch.hide_edge) {
         parts::EditSnapshot checked;
         if (parts::validate_edits(batch.scopes, batch.count, g_parts.scale_on(), &checked) != KILN_OK)
@@ -661,7 +688,10 @@ KilnResult KILN_CALL set_part_edits(const KilnUiGameHudPartEdit* edits, uint32_t
         if (map_edge_prepare() != KILN_OK) return KILN_ERR_UNAVAILABLE;
     }
     const KilnResult rc = g_parts.set_edits(batch.scopes, batch.count, env().tick_ms ? env().tick_ms() : 0);
-    if (rc == KILN_OK) map_edge_hide(batch.hide_edge && g_parts.on());
+    if (rc == KILN_OK) {
+        map_edge_hide(batch.hide_edge && g_parts.on());
+        g_hide_message.store(batch.hide_message && g_parts.on());
+    }
     return rc;
 }
 
