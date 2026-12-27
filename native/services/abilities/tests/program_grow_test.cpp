@@ -100,6 +100,12 @@ const void* blob_of(uint32_t id) { return reinterpret_cast<const void*>(0x100000
 uint32_t id_of(uint32_t i) { return i % 7 == 0 ? 2047u + 2048u * i : i * 0x9e3779b1u | 1u; }  // some collide at the table's end
 
 // ---- the sigdb Kiln asks ----
+bool g_verified = true;
+KilnResult KILN_CALL build_info(KilnBuildInfo* build) {
+    build->hooks_enabled = 1;
+    build->verified = g_verified;
+    return KILN_OK;
+}
 std::set<std::string> g_missing;
 std::map<std::string, int64_t> g_constants;
 bool KILN_CALL feature(KilnStr n) { return !g_missing.count(std::string(n.ptr, n.len)); }
@@ -138,18 +144,32 @@ struct World {
 int main() {
     program_map_create = &game_create, program_map_destroy = &game_destroy;
     KilnApi api{};
-    api.feature = &feature, api.constant = &constant;
+    api.feature = &feature, api.constant = &constant, api.build_info = &build_info;
     g_constants = {{"abilities/progreg.map", 0x68}, {"gamedata/perkmap.bits", 8}, {"gamedata/perkmap.keys", 0x28}, {"gamedata/perkmap.values", 0x40}, {"gamedata/perkmap.limit", 0x50}};
     std::string why, detail;
+    uint32_t reason = 0;
     // on the host the two game functions are never resolved: the build check says no and names what is missing
-    CHECK(!program_grow_ready(&api, &why, &detail) && !why.empty() && detail.find("abilities.program_map_layout") != std::string::npos);
+    CHECK(!program_grow_ready(&api, &why, &detail, &reason) && !why.empty() && detail.find("abilities.program_map_layout") != std::string::npos);
     ReplacedPrograms old;
     ProgramGrowth g;
     {
         World w(572);
         CHECK(!program_grow(w.reg(), 1, &old, &g, &why) && g_creates == 0 && w.whole());  // no checked place: hands off
     }
-    program_grow_test_map(0x68);
+    // Matching addresses alone do not verify the build, even if the player allowed hooks on it.
+    KilnGateFunctionsApi functions{};
+    functions.header.size = sizeof functions;
+    functions.state = [](uint32_t) -> uint32_t { return KILN_GF_STATE_RESOLVED; };
+    gf::bind(&functions);
+    CHECK(program_grow_ready(&api, &why, &detail, &reason));
+    g_verified = false;
+    CHECK(!program_grow_ready(&api, &why, &detail, &reason) && reason == KILN_CAP_REASON_POLICY && why.find("verified") != std::string::npos);
+    g_verified = true;
+    g_missing.insert("abilities.program_map_layout");
+    CHECK(!program_grow_ready(&api, &why, &detail, &reason) && reason == KILN_CAP_REASON_SYMBOL_MISSING);
+    g_missing.clear();
+    CHECK(program_grow_ready(&api, &why, &detail, &reason));
+    gf::bind(nullptr);
 
     // the report: 572 of the game's, 1,911 of mods; the game's table takes 2,047
     {

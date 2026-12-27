@@ -4456,8 +4456,7 @@ void program_room_ready() {
         if (j.is_object() && j.contains("expandedRoom") && j["expandedRoom"].is_boolean()) on = j["expandedRoom"].get<bool>();
     }
     if (!on) g_room_off = "\"expandedRoom\" is false in kiln/config/content.json", reason = KILN_CAP_REASON_POLICY;
-    else if (!program_grow_ready(g_api, &g_room_off, &detail)) reason = KILN_CAP_REASON_SYMBOL_MISSING;
-    else if (caps && kiln_caps_held(caps, KilnStr{kRow, sizeof kRow - 1}))
+    else if (program_grow_ready(g_api, &g_room_off, &detail, &reason) && caps && kiln_caps_held(caps, KilnStr{kRow, sizeof kRow - 1}))
         g_room_off = "it is held on this game build until it is seen working there", reason = KILN_CAP_REASON_SYMBOL_MISSING;
     g_room_ready = reason == KILN_CAP_REASON_NONE;
     if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(caps->report) || !caps->report) return;

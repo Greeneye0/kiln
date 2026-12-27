@@ -91,6 +91,14 @@ def check(path, side):
         del cut["symbols"][probe]
         after = Resolver(image, cut).run()[2]
         assert not after[FEATURE] and all(after[f] for f in OTHERS), (path, probe, after)
+    # If the program map changes, only its own growth may go off. Exercise a changed operand
+    # in the image in memory, with the original perk map and all other signatures untouched.
+    destroy = rva["abilities/ProgramMapDestroy"]
+    keys = image.img.index(bytes.fromhex("48 8B 53 28"), destroy, destroy + 0x90) + 3
+    shifted = copy.copy(image)
+    shifted.img = image.img[:keys] + b"\x30" + image.img[keys + 1:]
+    after = Resolver(shifted, copy.deepcopy(doc)).run()[2]
+    assert not after[FEATURE] and all(after[f] for f in OTHERS), (path, "program keys moved", after)
     return (f"{Path(path).parent.name}: side={side} progreg.map={at:#x} create={rva['abilities/ProgramMapCreate']:#x} "
             f"(perk {rva['gamedata/PerkMapCreate']:#x}) destroy={rva['abilities/ProgramMapDestroy']:#x} (perk {rva['gamedata/PerkMapDestroy']:#x})")
 

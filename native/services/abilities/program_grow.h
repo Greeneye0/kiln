@@ -25,7 +25,7 @@ struct ProgramGrowth {
 
 // Whether this game build lets Kiln grow the list (sigdb abilities.program_map_layout and the perk map's two functions,
 // whose code is this map's). Once, at start. false: *why for the player, *detail for kiln.log.
-bool program_grow_ready(const KilnApi* api, std::string* why, std::string* detail);
+bool program_grow_ready(const KilnApi* api, std::string* why, std::string* detail, uint32_t* reason);
 // A bigger list for `need` more programs. Only in Kiln's Pre of the registry's world: no program of the world runs then.
 // Every program is copied by the game's own probe and checked before the new table goes in. false: *why, nothing changed.
 bool program_grow(uintptr_t registry, uint64_t need, ReplacedPrograms* old, ProgramGrowth* grown, std::string* why);
@@ -35,6 +35,5 @@ bool program_free_replaced(ReplacedPrograms& old, std::string* why);
 // The game's create and destroy on a header of Kiln's; tests replace them (no game there).
 extern bool (*program_map_create)(uintptr_t header, uintptr_t allocator, uint64_t count);
 extern bool (*program_map_destroy)(uintptr_t header);
-void program_grow_test_map(int64_t map);  // tests: the map's place, which program_grow_ready reads from sigdb
 
 }  // namespace kab

@@ -429,7 +429,7 @@
         "native/services/abilities/abilities.cpp#put_program"
       ],
       "confidence": "checked",
-      "note": "reported by program_room_ready at boot; off (symbol-missing) on a build whose map layout sigdb did not verify, off (policy) with the player's expandedRoom false: then a program past the game's own list is left out and kiln.log says so once in a world"
+      "note": "reported by program_room_ready at boot; off (symbol-missing) on a build whose map layout sigdb did not verify, off (policy) on an unverified build or with the player's expandedRoom false: then a program past the game's own list is left out and kiln.log says so once in a world"
     },
     "abilities.sequences": {
       "kind": "sigdb-feature",

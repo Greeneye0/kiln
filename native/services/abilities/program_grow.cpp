@@ -11,6 +11,7 @@
 #include "engine.h"
 #include "game_functions/gamedata.g.h"
 #include "program_grow.h"
+#include "services/kiln_caps.h"
 
 namespace kab {
 namespace gf = kiln::gate::functions;
@@ -121,9 +122,17 @@ bool swap_in(uintptr_t map, const uint8_t* header, uint32_t count) {
 
 bool (*program_map_create)(uintptr_t header, uintptr_t allocator, uint64_t count) = &call_create;
 bool (*program_map_destroy)(uintptr_t header) = &call_destroy;
-void program_grow_test_map(int64_t map) { g_map = map; }
 
-bool program_grow_ready(const KilnApi* api, std::string* why, std::string* detail) {
+bool program_grow_ready(const KilnApi* api, std::string* why, std::string* detail, uint32_t* reason) {
+    g_map = 0;
+    KilnBuildInfo build{};
+    build.size = sizeof build;
+    if (!api->build_info || api->build_info(&build) != KILN_OK || !build.verified || !build.hooks_enabled) {
+        *reason = KILN_CAP_REASON_POLICY;
+        *why = "making the list longer needs a verified game build with hooks enabled";
+        return false;
+    }
+    *reason = KILN_CAP_REASON_SYMBOL_MISSING;
     const auto feature = [&](const char* n) { return api->feature(KilnStr{n, std::strlen(n)}); };
     const auto constant = [&](const char* n) {
         int64_t v = -1;
@@ -135,15 +144,17 @@ bool program_grow_ready(const KilnApi* api, std::string* why, std::string* detai
         *detail = "sigdb feature abilities.program_map_layout, gamedata.perk_map_layout or gamedata.perk_map_free, or a game function of theirs not resolved";
         return false;
     }
-    g_map = constant("abilities/progreg.map");
-    if (g_map <= 0 || g_map % 8 || constant("gamedata/perkmap.bits") != int64_t{kBits} || constant("gamedata/perkmap.keys") != int64_t{kKeys} ||
+    const int64_t map = constant("abilities/progreg.map");
+    if (map <= 0 || map % 8 || constant("gamedata/perkmap.bits") != int64_t{kBits} || constant("gamedata/perkmap.keys") != int64_t{kKeys} ||
         constant("gamedata/perkmap.values") != int64_t{kValues} || constant("gamedata/perkmap.limit") != int64_t{kLimit} ||
-        E.prog_bits != g_map + int64_t{kBits} || E.prog_cap != g_map + int64_t{kCap} || E.prog_keys != g_map + int64_t{kKeys} ||
-        E.prog_values != g_map + int64_t{kValues} || E.prog_count != g_map + int64_t{kCount}) {
+        E.prog_bits != map + int64_t{kBits} || E.prog_cap != map + int64_t{kCap} || E.prog_keys != map + int64_t{kKeys} ||
+        E.prog_values != map + int64_t{kValues} || E.prog_count != map + int64_t{kCount}) {
         *why = "this game build keeps it differently from what Kiln knows";
         *detail = "abilities/progreg.map, abilities/programs.* and gamedata/perkmap.* disagree on the map's header";
         return false;
     }
+    g_map = map;
+    *reason = KILN_CAP_REASON_NONE;
     return true;
 }
 
