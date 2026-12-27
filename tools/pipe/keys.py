@@ -350,10 +350,16 @@ PROGRAMS = {
 }
 
 
-def takeable(step):
-    """May a green result of this check answer again for the same inputs? Only a check that says it is pure: no value of a machine, no network,
-    no folder outside the repository, and nothing in its needs whose version nobody can tell."""
+def comparable(step):
+    """Can we compare test counts with a previous pass on a similar machine?"""
     return step.kind == "check" and step.cls == "pure" and not (step.private or step.net or step.inputs) and all(n in PROGRAMS for n in step.needs)
+
+
+def takeable(step):
+    """A host check can see the clock, network, absolute paths and programs outside needs. Its green cannot replace a run.
+    No check currently has a seal. Keep both local and remote reuse closed until checks have isolated, reproducible inputs."""
+    import seal
+    return comparable(step) and seal.sealed(step)
 
 
 @functools.lru_cache(maxsize=None)
@@ -382,7 +388,7 @@ def _installed(path):
 
 @functools.lru_cache(maxsize=None)
 def checker(needs, path):
-    """What this machine checks with, which the result of a takeable check keeps as its image: "unsealed+<12 hex>", the same on every machine
+    """What this machine checks with, which the result of a comparable check keeps as its image: "unsealed+<12 hex>", the same on every machine
     that has the same packages and the same versions of the programs in the step's needs, whatever it is called. "unsealed" when that cannot be
     told: such a green is never taken. It is not part of the key: known.py and a helper work a key out on a machine with other programs too."""
     said = [[list(c), _said(c, path)] for n in needs for c in PROGRAMS.get(n, ((n, "--version"),))]

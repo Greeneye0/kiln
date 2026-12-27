@@ -646,6 +646,8 @@ class Engine:
         what it needs has come from the shared store."""
         e = self.before.pop(t.step.name, None)
         r = self.run.result(t.step.name) if e and e["key"] == t.key else None
+        if r and r["reused_from"] and t.step.kind == "check" and not self.answered(t.step):
+            return False
         if not r or r["key"] != t.key or r["verdict"] != e["verdict"] or not all(self.store.get(o["sha256"]) for o in r["outputs"]):
             return self._had_passed_earlier(t)
         t.state, t.result = "done", r
@@ -656,8 +658,10 @@ class Engine:
 
     def _had_passed_earlier(self, t):
         """Beside a build that goes on after an answer: a check of the run before, on the same files."""
+        if t.step.kind == "check" and self.again_checks:
+            return False
         r = self.run.earlier and t.step.kind in ("check", "lab") and self.run.earlier.result(t.step.name)
-        if not r or r["key"] != t.key or r["verdict"] != "PASS" or not all(self.store.get(o["sha256"]) for o in r["outputs"]):
+        if not r or r["reused_from"] or r["key"] != t.key or r["verdict"] != "PASS" or not all(self.store.get(o["sha256"]) for o in r["outputs"]):
             return False
         self.run.keep(r)
         self.run.journal.write("end", step=t.step.name, key=t.key, verdict="PASS", wall_s=0.0, message=f"as it was in {self.run.earlier.name}")
@@ -998,7 +1002,7 @@ class Engine:
             return {"verdict": verdict, "exit": e.exit, "began": began, "wall_s": e.wall_s, "cpu_s": e.cpu_s, "peak_mb": e.peak_mb,
                     "ram_gb": round(ram, 2), "view": view, "message": message, "log": f"sha256:{log}", "outputs": outputs,
                     "report": report, "why": e.why, "seen": seen,
-                    **({"checker": keys.checker(s.needs, os.environ.get("PATH", ""))} if keys.takeable(s) else {})}
+                    **({"checker": keys.checker(s.needs, os.environ.get("PATH", ""))} if keys.comparable(s) else {})}
         finally:
             make_away(work)
 
@@ -1200,8 +1204,8 @@ class Engine:
                 findings.append(f)
         # whoever accepted these findings accepts nothing that was cut off before it could tell all, and no red try that says nothing
         told = list(findings) if all(x["why"] == "exit" and (x["exit"] or 0) < 128 and x["report"].get("findings") for x in red) else []
-        image = tried.get("checker", "unsealed") if keys.takeable(s) else keys.image_of(s, self.machine.name)
-        if keys.takeable(s) and verdict == "PASS":
+        image = tried.get("checker", "unsealed") if keys.comparable(s) else keys.image_of(s, self.machine.name)
+        if keys.comparable(s) and verdict == "PASS":
             less = fewer(before, {"image": image, "tests": report.get("tests")})
             if less:
                 verdict, message = "UNSURE", less

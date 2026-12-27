@@ -410,6 +410,8 @@ def cmd_run(a):
 
 
 def cmd_check(a):
+    # Older doors pass --tier full and set PIPE_TRUST for --final, without knowing --again-checks.
+    a.again_checks |= a.tier in ("full", "release") or os.environ.get("PIPE_TRUST") == "release"
     with Loaded(a.input, target="check:release" if a.tier == "release" else "") as l:
         asked = catalogue.asked(l.graph, l.tree, a.id, a.tier, a.base, l.folders)
         l.graph.targets[asked.target] = (asked.why, asked.names)
