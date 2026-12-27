@@ -2458,6 +2458,10 @@ bool compose_adopt(const Schema& schema, const BaseModel& base, const std::vecto
         new_by_reg_ns[er.registry][er.id.substr(0, colon + 1)].push_back(er.id);
     }
 
+    // A loot row depends on its item by identity, even with no explicit reference in an edit.
+    for (const EntryRef& er : result->removed)
+        if (er.registry == "loot" && new_keys.count("items|" + er.id)) return fail("adopted item may restore a loot row");
+
     // Step B: scan mods to validate preconditions, collect new Stage::Add edits in exact order, and find matching Alter/Final edits.
     struct NewAdd {
         size_t mi = 0, bi = 0, ei = 0;

@@ -720,6 +720,21 @@ void test_targeted(const std::shared_ptr<const registry::Schema>& schema) {
         g_map_key_facts = saved;
     }
 
+    // An item's appearance can re-enable its existing implicit loot row.
+    {
+        RegistryLive in = make_base_live(schema);
+        auto with_loot = std::make_shared<registry::Schema>(*schema);
+        with_loot->registries["loot"].name = "loot";
+        in.schema = with_loot;
+        BaseModel::Entry loot;
+        loot.id = "fe:copy";
+        in.base.registries["loot"].push_back(loot);
+        init_stage_result(in);
+        check(!in.result.removed.empty(), "loot row disabled for absent item");
+        verify_adopt("implicit item dependency", in,
+                     {{false, KILN_CONTENT_ITEMS, mk_guid(0xf3, 1), "fe.copy", "wood", "fe", "NewContent.Register"}}, -1);
+    }
+
     // T10: Verified fallback cases (must take fallback AND still equal full compose!)
     {
         // T10a: existing edit references adopted entry (check_references un-refuses it!)
