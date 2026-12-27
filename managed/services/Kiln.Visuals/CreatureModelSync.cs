@@ -151,6 +151,12 @@ internal static class CreatureModelSync
         get { lock (Gate) return new Dictionary<uint, CreatureModelRow>(Rows); }
     }
 
+    // The poll may have seen a serial after the layer was first set.
+    internal static ulong HeldSerial(EntityId entity)
+    {
+        lock (Gate) return Serials.GetValueOrDefault(entity.Value);
+    }
+
     /// <summary>What a joined client received (tests and diagnostics).</summary>
     internal static IReadOnlyDictionary<uint, CreatureModelRow> ClientRows
     {
@@ -172,7 +178,17 @@ internal static class CreatureModelSync
         lock (Gate)
         {
             var had = Rows.TryGetValue(row.Entity, out var was);
-            if (empty ? !had : had && was == row) return null;
+            if (empty && !had) return null;
+            if (had && was == row)
+            {
+                // The wire row can stay identical even though the choice was made for another creature.
+                if (serial != 0 && serial != Serials.GetValueOrDefault(row.Entity))
+                {
+                    Serials[row.Entity] = serial;
+                    Misses.Remove(row.Entity);
+                }
+                return null;
+            }
             if (!had && Rows.Count >= CreatureModelWire.MaxRows)
                 return $"{CreatureModelWire.MaxRows} creatures already have another model or a variant";
             // The world these rows are for: one chosen after ServerStopping() (a mod's own handler) ends with it.
@@ -298,12 +314,16 @@ internal static class CreatureModelSync
         if (check is null) return;
         foreach (var (row, serial) in check)
         {
-            var there = _host.Template(new EntityId(row.Entity)) == row.Template &&
-                        (serial == 0 || _host.Serial(new EntityId(row.Entity)) is var now && (now == 0 || now == serial));
+            var id = new EntityId(row.Entity);
+            var sameTemplate = _host.Template(id) == row.Template;
+            var now = sameTemplate ? _host.Serial(id) : 0;
             lock (Gate)
             {
-                if (there)
+                if (!Rows.TryGetValue(row.Entity, out var current) || current != row || Serials.GetValueOrDefault(row.Entity) != serial)
+                    continue;
+                if (sameTemplate && (serial == 0 || now == 0 || now == serial))
                 {
+                    if (serial == 0 && now != 0) Serials[row.Entity] = now;
                     Misses.Remove(row.Entity);
                     continue;
                 }
