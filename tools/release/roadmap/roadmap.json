@@ -10072,15 +10072,22 @@
           "kind": "fix"
         },
         {
+          "title": "Effects from mods stay with your character",
+          "text": "Effects and cooldowns that a mod marks as saved should be there again, with their remaining time, when you come back to a world.",
+          "area": "core",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
           "title": "Server backups can't get lost",
           "text": "Removing a server keeps the backups of other servers in the same folder, and a backup or restore no longer guesses the save folder.",
           "area": "servers",
           "kind": "fix"
         },
         {
-          "title": "Launcher settings stay whole",
-          "text": "A kiln.json the launcher can't read is left alone, and importing map or picture folders no longer leaves files missing.",
-          "area": "launcher",
+          "title": "Settings stay whole",
+          "text": "Keys, look and launcher settings are no longer replaced by the defaults when their file can't be read for a moment.",
+          "area": "core",
           "kind": "fix"
         },
         {
