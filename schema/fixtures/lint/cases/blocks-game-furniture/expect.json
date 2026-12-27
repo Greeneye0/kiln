@@ -1,6 +1,6 @@
 {
   "catalog": true,
-  "description": "gameFurniture: pieces of the game that get a seat, a prompt or storage. A pattern that names pieces of the game and a piece another mod adds say nothing; no pieces, a misspelt field and more slots than the format holds are findings.",
+  "description": "gameFurniture: pieces of the game that get a seat, a prompt or storage. A pattern that names pieces of the game and a piece another mod adds say nothing; no pieces, a misspelt field and slots that are rounded are findings.",
   "diagnostics": [
     {
       "code": "KL108",
@@ -11,12 +11,12 @@
       "severity": "error"
     },
     {
-      "code": "KL107",
+      "code": "KL317",
       "col": 85,
       "file": "blocks/furniture.json",
       "line": 8,
-      "message": "121 is above the maximum 120",
-      "severity": "error"
+      "message": "block \"too-many\" asks for 130 slots and gets 128 because a chest has at most 128 slots",
+      "severity": "warning"
     },
     {
       "code": "KL104",

@@ -3,9 +3,9 @@
   "gameFurniture": {
     "mirrors": { "pieces": [ "Prop_Decoration_T5_Mirror_*" ], "onInteract": { "verb": "inspect" } },
     "baths": { "pieces": [ "Prop_Decoration_*_BathroomTub", "other-mod:tub" ], "sits": { "at": [ 0, 0.35, 0 ], "facing": 90 }, "onInteract": { "effects": [ { "heal": 50 } ] } },
-    "cabinets": { "pieces": [ "Prop_Decoration_T1_Cabinet_*" ], "holds": { "slots": 32, "windowTitle": "Pantry", "craftingStock": true } },
+    "cabinets": { "pieces": [ "Prop_Decoration_T1_Cabinet_*" ], "holds": { "slots": 32, "windowTitle": "Pantry", "accepts": "game:*_food_*", "areaDeposit": true, "looks": [ { "model": "item:Prop_Storage_24_T1_Box", "fullAtLeast": 0.5 } ] } },
     "empty": { "pieces": [], "onInteract": { "verb": "use" } },
-    "too-many": { "pieces": [ "Prop_Decoration_T1_Cabinet_*" ], "holds": { "slots": 121 } },
+    "too-many": { "pieces": [ "Prop_Decoration_T1_Cabinet_*" ], "holds": { "slots": 130 } },
     "misspelt": { "pieces": [ "Prop_Decoration_T1_Cabinet_*" ], "hold": { "slots": 8 } }
   }
 }

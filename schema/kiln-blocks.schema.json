@@ -6393,11 +6393,14 @@
         "pieces": { "type": "array", "minItems": 1, "maxItems": 1024, "items": { "type": "string", "minLength": 1, "pattern": "\\S" }, "description": "The pieces, by the item that places them: game items, \"other-mod:name\", or a pattern with * over the game's item names (\"Prop_Decoration_T1_Cabinet_*\")." },
         "holds": {
           "type": "object",
-          "description": "The pieces hold items, as a chest does.",
+          "description": "The pieces hold items, as a chest does. In the world's save a filled piece is one of the game's own storage boxes: without the mod or without Kiln players find that box with everything in it, with the mod it is the piece again.",
           "properties": {
-            "slots": { "type": "integer", "minimum": 1, "maximum": 120, "description": "Inventory slots (default 24). The game's largest box has 72." },
+            "slots": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647, "description": "Inventory slots (default 24). Kiln rounds up to the next row of 8, with at least 8 and at most 128 slots, and warns when it does. The game's largest box has 72: with more, a player without your mod may not see every slot of the box that is left." },
             "windowTitle": { "type": "string", "maxLength": 48, "description": "The window's title until a player renames the piece. Left out: the game's word for a chest." },
-            "craftingStock": { "type": "boolean", "description": "What is in it counts as its base's crafting stock, as with a Magic chest (default false)." }
+            "accepts": { "$ref": "#/$defs/itemSelector", "description": "The items players may put in, as a container's accepts. Default: every item." },
+            "craftingStock": { "type": "boolean", "description": "What is in it counts as its base's crafting stock, as with a Magic chest (default false)." },
+            "areaDeposit": { "type": "boolean", "description": "The area deposit puts items into it, as into a Magic chest; it is crafting stock too then (default false)." },
+            "looks": { "type": "array", "items": { "$ref": "#/$defs/containerLook" }, "description": "What it looks like by what is in it, as a container's looks. Default: always itself." }
           },
           "additionalProperties": false
         },

@@ -3360,9 +3360,11 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                     "block \"{}\": its model shows lying on the ground only, not in the hand: {why}, or point \"tweak\": {{ \"equipment.visualEntity\": ... }} at a template of your own", b.key)));
             }
         }
-        // KL317. Round only counts ContainerBlock.Slots can read. The schema reports decimals and overflow.
-        for b in f.root.as_ref().and_then(|r| r.get("containers")).and_then(Node::as_object).into_iter().flatten() {
-            let Some(slots) = b.value.get("slots") else { continue };
+        // KL317. Round only counts ContainerBlock.Slots and FurnitureStorage.Slots can read. The schema reports decimals and overflow.
+        let section = |name: &str| f.root.as_ref().and_then(|r| r.get(name)).and_then(Node::as_object).into_iter().flatten();
+        let holders = section("containers").map(|b| (b, Some(&b.value))).chain(section("gameFurniture").map(|b| (b, b.value.get("holds"))));
+        for (b, holds) in holders {
+            let Some(slots) = holds.and_then(|h| h.get("slots")) else { continue };
             let super::json::Value::Number(_, raw) = &slots.value else { continue };
             let Ok(asked) = raw.parse::<i32>() else { continue };
             let gets = (asked.clamp(1, 128) + 7) / 8 * 8;
