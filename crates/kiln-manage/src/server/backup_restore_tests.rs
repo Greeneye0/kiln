@@ -648,6 +648,74 @@ fn the_save_folder_is_not_guessed() {
     s.assert_refused(&name, &[crate::server::game::CONFIG, "nothing was changed"]);
 }
 
+#[test]
+fn review_file_restore_needs_a_separate_folder() {
+    let s = Server::new();
+    let dirs = crate::saves::server_backup_dirs(&s.dir, &s.dir.join("savegame"));
+    let made = crate::saves::backup_server_before_start(&s.backups(), "local", &dirs, WithoutMods::SafeIdle).unwrap().unwrap();
+    s.put(crate::server::game::CONFIG, br#"{"saveDirectory":"."}"#);
+    assert!(s.restore(&format!("{MODS_OFF}{}", made.backup.id)).0.is_err());
+    assert!(!s.dir.join("3ad85aea").exists());
+}
+
+#[test]
+fn review_ambiguous_paths_never_reach_save_operations() {
+    let s = Server::new();
+    let name = s.backup();
+    for bad in [r#"{"saveDirectory":""}"#, r#"{"SaveDirectory":"elsewhere"}"#,
+                r#"{"saveDirectory":"x","saveDirectory":"savegame"}"#, r#"{"saveDirectory":"D:relative"}"#] {
+        s.put(crate::server::game::CONFIG, bad.as_bytes());
+        assert!(super::super::reset::world_save_dir(&s.instance).is_err(), "{bad}");
+        assert!(s.restore(&name).0.is_err(), "{bad}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn review_proton_drive_mapping_and_case() {
+    let mut s = Server::new();
+    let prefix = s.root.join("prefix");
+    s.instance.prefix = Some(prefix.clone());
+    let drives = prefix.join("dosdevices");
+    std::fs::create_dir_all(&drives).unwrap();
+    let live = s.root.join("disk/Worlds/Live");
+    std::fs::create_dir_all(&live).unwrap();
+    std::os::unix::fs::symlink(s.root.join("disk"), drives.join("d:")).unwrap();
+    let config = crate::server::game::CONFIG;
+    s.put(config, br#"{"saveDirectory":"D:\\worlds\\Live"}"#);
+    std::fs::write(live.join("world"), b"actual").unwrap();
+    let save = || super::super::reset::world_save_dir(&s.instance);
+    assert_eq!(save().unwrap().canonicalize().unwrap(), live.canonicalize().unwrap());
+    let name = s.backup();
+    std::fs::write(live.join("world"), b"changed").unwrap();
+    s.restore(&name).0.unwrap();
+    assert_eq!(std::fs::read(live.join("world")).unwrap(), b"actual");
+    for invalid in [r#"{"saveDirectory":"E:\\worlds"}"#, r#"{"saveDirectory":"\\\\nas\\worlds"}"#] {
+        s.put(config, invalid.as_bytes());
+        assert!(save().is_err());
+    }
+    s.put(config, br#"{"saveDirectory":".//worlds"}"#);
+    assert_eq!(save().unwrap(), s.dir.join("worlds"));
+}
+
+#[test]
+fn review_automatic_save_location_needs_no_port() {
+    let s = Server::new();
+    s.put(crate::server::game::CONFIG, b"\xef\xbb\xbf{/*server*/\"saveDirectory\":\"./other\",}");
+    assert_eq!(super::super::run::save_dir(&s.instance).unwrap(), s.dir.join("other"));
+    s.put(crate::server::game::CONFIG, b"{");
+    assert!(super::super::run::save_dir(&s.instance).is_err());
+}
+
+#[test]
+fn review_empty_world_is_no_backup() {
+    let s = Server::new();
+    s.put(crate::server::game::CONFIG, br#"{"saveDirectory":"./other"}"#);
+    s.put("other/empty/progress.tmp-1", b"writing");
+    assert!(create(&s.instance, &mut crate::task::NoProgress).is_err());
+    assert!(list(&s.instance).unwrap().is_empty());
+}
+
 /// A backup took the old default ./savegame for the save folder when the config could not be read, or lacked a queryPort:
 /// it "succeeded" with another folder than the world's. It is refused now, and saveDirectory alone says where the world is.
 #[test]
