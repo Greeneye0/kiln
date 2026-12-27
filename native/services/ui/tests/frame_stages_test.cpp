@@ -383,6 +383,8 @@ void run() {
     assert(invoke(&result, &primary, &context, &eye, &target) == &result);
     assert(photos == 1 && original_views == 2 && !photo_pass.frame);
     auto late_photo = borrowed;
+    auto late_threshold = threshold;
+    auto late_equipment = equipment;
     retire_inside = true;
     assert(equipment(&eye, 17) == 7 && threshold() == 0.6f && bodies == 3 && weapons == 3);
     kui::photo::disconnect();
@@ -415,6 +417,9 @@ void run() {
     assert(kui::photo::connect_camera(hooks, false) && named && nearest && projection && captured);
     assert(!threshold && !equipment);
     kui::photo::workers.publish(2, 1);
+    retire_inside = false;
+    assert(late_threshold() == 0.6f && late_equipment(&eye, 17) == 7);
+    assert(!kui::photo::workers.sample().seen && !kui::photo::workers.sample().armed);
     kphoto::View v{};
     v.near_plane = 1; v.far_plane = 101; v.fov = 1.57079633f;
     eye.put(56, v);

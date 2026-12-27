@@ -1391,8 +1391,14 @@ static void photos() {
         expose(true, failure == 0);
         if (failure == 1) witness::lost = true;
         if (failure == 2) {
+            kui::gpu_frames::submitted = recording - 1;
             cancel_request.generation = id;
             CHECK(reading(&cancel_request).progress.state == KILN_PHOTO_CANCELLED);
+            o.frames(3);
+            CHECK(std::any_of(g_retired.begin(), g_retired.end(), [&](const Gpu* g) {
+                return g->photo == id && g->writing >= 0 && !g->copy_guard;
+            }));
+            kui::gpu_frames::submitted = 9999;
         }
         if (failure == 3) ++witness::player;
         o.frames(3);
@@ -1410,10 +1416,24 @@ static void photos() {
     expose(true);
     o.frames(3);
     CHECK(reading().picture.frame == witness::frame && pixels(kBlue));
+    begin();
+    auto missing = p::delay;
+    host::ms += missing;
+    rt::expire_photo(id);
+    CHECK(reading().reason == KILN_CAMERA_PHOTO_TIMEOUT && std::strstr(reading().detail, "primary view"));
+    CHECK(reading().picture.frame == witness::frame && pixels(kBlue));
     CHECK(set(t, 8, 8, kRed, kKeep) == KILN_OK);
     CHECK(reading().picture.frame == witness::frame);
     o.frames(3);
     CHECK(!reading().picture.frame && pixels(kRed));
+    begin();
+    expose(true);
+    o.frames(3);
+    CHECK(reading().picture.frame == witness::frame && pixels(kBlue));
+    CHECK(ask(t, KILN_RENDER_CAPTURE_WORLD) == KILN_OK);
+    CHECK(reading().picture.frame == witness::frame);
+    o.frames(3);
+    CHECK(!reading().picture.frame);
     gpu::world_color = shown;
     api::table.service = service;
     id = photo(&req).generation;

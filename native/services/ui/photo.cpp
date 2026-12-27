@@ -31,6 +31,7 @@ struct Link {
 Link body, equipment, view;
 Link primary, project, inner_view, capture;
 std::atomic<const Hooks*> hooks{};
+std::atomic<bool> hide_requested{};
 KilnHandle watch{};
 std::atomic<bool> installed{};
 std::atomic<int64_t> area_offset{};
@@ -43,12 +44,12 @@ bool area_loaded(uintptr_t client) {
 float threshold() {
     const auto id = active();
     const auto native = body.continuation<Body>()();
-    return workers.observe(id, false, now_ms()) ? 1e30f : native;
+    return hide_requested.load() && workers.observe(id, false, now_ms()) ? 1e30f : native;
 }
 uint8_t hide(void* camera, uint8_t mode) {
     const auto id = active();
     const auto native = equipment.continuation<Equipment>()(camera, mode);
-    return workers.observe(id, true, now_ms()) ? 1 : native;
+    return hide_requested.load() && workers.observe(id, true, now_ms()) ? 1 : native;
 }
 void* borrow(void* result, void* scene, void* context, void* input, void* target) {
     const auto id = active();
@@ -183,6 +184,7 @@ void schedule(uint64_t delay) {
 bool linked() { return installed.load(); }
 void disconnect() {
     schedule(0);
+    hide_requested.store(false);
     hooks.store(nullptr);
     for (Link* l : {&primary, &capture, &project, &inner_view, &view, &equipment, &body}) {
         if (l->handle) gf::bound()->unsubscribe(l->handle);
@@ -237,6 +239,9 @@ static bool install(const Hooks* sink, bool hide_local) {
         }
         hooks.store(sink);
     }
+    // An earlier hide link may still be entering after unsubscribe. The new
+    // request's generation alone cannot authorize it during a portrait.
+    hide_requested.store(hide_local);
     installed.store(true);
     return true;
 }

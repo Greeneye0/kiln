@@ -150,6 +150,8 @@ struct Gpu {
     int writing = -1;          // the slot a copy recorded in the game's frame went into, not published yet
     uint64_t copy_presents = 0;   // kiln.ui's present count when that copy was recorded
     uint64_t copy_guard = 0;      // retired with a copy in flight: the overlay frame after it (done: the copy is too)
+    uintptr_t copy_graph{}, copy_graphics{};
+    uint64_t copy_frame{};        // camera candidate, including after cancellation
     VkDescriptorPool pool = VK_NULL_HANDLE;  // the device's world pool the slots' sets came from
     // the record this one replaced: its picture shows (and reads back) until this one has a picture of its own, and it
     // is the texture's record again when that never comes (a world capture refused or stopped before its first copy, a
@@ -1235,6 +1237,7 @@ void frame_end(uint64_t serial, bool submitted) {
         sl.written = true;
         g->shown = g->writing;
         g->writing = -1;
+        g->copy_graph = 0;
         g->last = serial;
         if (g->held) retire_locked(std::exchange(g->held, nullptr));  // the presented picture it showed until now
         if (!sl.ext) sl.ext = register_image_locked(g, sl.image);
@@ -1244,8 +1247,15 @@ void frame_end(uint64_t serial, bool submitted) {
     }
     // retired world records whose copy was in flight: this submitted frame came after it (done: the copy is too)
     if (submitted)
-        for (Gpu* g : g_retired)
-            if (g->world && g->writing >= 0 && !g->copy_guard && g->copy_presents < g_frame_presents) g->copy_guard = serial;
+        for (Gpu* g : g_retired) {
+            if (!g->world || g->writing < 0 || g->copy_guard || g->copy_presents >= g_frame_presents) continue;
+            // A cancelled camera copy has the same submit dependency as a
+            // displayed one. Device teardown drains an abandoned graph.
+            uint64_t through{};
+            if (g->copy_graph && (!gpu_frames::photo_clock(g->copy_graph, g->copy_graphics, through) ||
+                                  through < g->copy_frame)) continue;
+            g->copy_guard = serial;
+        }
     // a copy whose capture stopped before it was published: never shown; its image is free once this frame is done
     if (submitted)
         g_core.each_live([&](krtex::Texture& t) {
@@ -2093,6 +2103,9 @@ uint32_t record_world(VkCommandBuffer cb, const WorldSource& src) {
             t->photo.state = KILN_PHOTO_RECORDED;
             t->photo.frame = src.frame;
             if (g_camera.api) {
+                g->copy_graph = g_camera.graph;
+                g->copy_graphics = g_camera.device;
+                g->copy_frame = src.frame;
                 g_camera.exposure.copied = true;
                 join_camera();
             }

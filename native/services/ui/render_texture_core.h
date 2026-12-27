@@ -496,6 +496,7 @@ class Core {
         t.world_pending = false;
         drop_taken(t);
         t.queued = t.shown = {};
+        if (t.camera) t.camera->picture = {};
         t.ended = ++ended_seq_;
         if (t.gpu || t.image) out.push_back({t.gpu, t.image});
         if (t.image) by_image_.erase(t.image);
