@@ -16,7 +16,7 @@ python3 -I "$repo/native/cmake/base_fingerprint.py" "$repo" "$out/generated/kiln
 srcs=("$here/registry_base_early_test.cpp" "$here/registry_model_fakes.cpp" "$r/base_early.cpp" "$r/base_parts.cpp"
       "$r/declared.cpp" "$r/model.cpp" "$r/regmap.cpp" "$r/ir.cpp" "$r/compose.cpp" "$r/formulas.cpp" "$here/../gear.cpp")
 
-build_and_run() {
+compile() {
   local tag="$1" san="$2"
   echo "== registry-base-early-test ($tag)"
   local odir="$out/objs-b3-$tag"
@@ -24,17 +24,18 @@ build_and_run() {
   local cflags=(-std=c++20 -pthread -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -D__fastcall=
                 -ffunction-sections -fdata-sections -fsanitize=$san -I"$here/host"
                 -I"$here/../../../core/abi" -I"$here/../../../third_party")
-  local objs=() pids=()
+  local src
   for src in "${srcs[@]}"; do
     local obj="$odir/$(basename "$src" .cpp).o"
-    objs+=("$obj")
-    while (( $(jobs -rp | wc -l) >= 4 )); do wait -n; done
     local gen=()  # base_parts.cpp alone reads the generated header, whose folder differs from run to run: the rest is shared
     [[ $src != */base_parts.cpp ]] || gen=(-I"$out/generated")
-    g++ "${gen[@]}" "${cflags[@]}" -c "$src" -o "$obj" &
-    pids+=($!)
+    par "$tag-${obj##*/}" g++ "${gen[@]}" "${cflags[@]}" -c "$src" -o "$obj"
   done
-  for p in "${pids[@]}"; do wait "$p"; done
+}
+
+link_and_run() {
+  local tag=$1 san=$2 src objs=()
+  for src in "${srcs[@]}"; do objs+=("$out/objs-b3-$tag/$(basename "$src" .cpp).o"); done
   g++ -pthread -fsanitize=$san -Wl,--gc-sections "${objs[@]}" -o "$out/registry-base-early-test-$tag"
   if [[ "$tag" == asan ]]; then
     ASAN_OPTIONS=detect_leaks=0 "$out/registry-base-early-test-$tag"
@@ -43,6 +44,10 @@ build_and_run() {
   fi
 }
 
-par asan build_and_run asan "address,undefined"
-par tsan build_and_run tsan "thread"
+# One set of compiler slots across both sanitizers, also without the pipeline's compiler wrapper.
+compile asan "address,undefined"
+compile tsan "thread"
+par_wait
+par asan link_and_run asan "address,undefined"
+par tsan link_and_run tsan "thread"
 par_wait
