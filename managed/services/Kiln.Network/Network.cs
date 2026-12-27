@@ -550,7 +550,7 @@ public static class Network
     /// <exception cref="ArgumentException">The peer is not a lab peer, or the entity is not a player.</exception>
     /// <exception cref="InvalidOperationException">The lab peer's handshake is not done, another lab peer stands in for the
     /// player, or not on the tick thread.</exception>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     [ServerOnly]
     [TickThreadOnly]

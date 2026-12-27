@@ -21,7 +21,7 @@ namespace Kiln;
 /// if (ui.ValueSlider("Radius##m.radius", ref _radius, Range, 1, "%.0f m")) Preview(_radius);
 /// if (ui.LastWidget.Committed) Send(_radius);   // the drag or the held key let go: send it once
 /// </code></example>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiSliderScale
 {
     /// <summary>The points of a <see cref="Log"/> scale: 32 straight pieces between its ends.</summary>
@@ -153,7 +153,7 @@ public sealed unsafe partial class UiDraw
     /// the track is linear between the scale's ends. True on every frame <paramref name="value"/> changes. Experimental
     /// (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool ValueSlider(string label, ref float value, UiSliderScale scale, float step = 0, string format = "", UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(label);

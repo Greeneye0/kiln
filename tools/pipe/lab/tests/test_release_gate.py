@@ -197,7 +197,7 @@ class SelfUpdate(unittest.TestCase):
                 (dict(file="b" * 64), "the file is the one that the manifest names"), (dict(runs=False, updated=False), "this release's launcher runs after it"),
                 (dict(game_after="0.2.0-dev.9.1+x"), "this release's Kiln is in the game"),
                 (dict(settings={"savesKeep": 3, "updateCheck": True, "updateChannel": "dev"}), "the player's settings are kept"),
-                (dict(source="github", asked=[[1, "https://github.com/frostdev-ops/kiln/releases/download/updates-dev/latest.json", 200]]), "it comes from GitHub")):
+                (dict(source="github", asked=[[1, "https://github.com/Kiln-Team/kiln/releases/download/updates-dev/latest.json", 200]]), "it comes from GitHub")):
             with self.subTest(words):
                 verdict, message, _ = self.judged(**changes)
                 self.assertEqual(("FAIL", True), (verdict, words in message), message)

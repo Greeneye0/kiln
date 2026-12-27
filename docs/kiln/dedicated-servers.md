@@ -12,7 +12,7 @@ mods, and take Kiln off again. You don't need to build anything.
 | Your own Linux machine, no desktop | `kilnctl` + `kiln-runtime-<version>.zip` + the systemd units | `kilnctl` commands | [Your own Linux server](#your-own-linux-server) |
 | Docker / Compose / Unraid | `registry.frostdev.io/kiln/server` container image | `docker compose up -d` | [Docker Dedicated Server](docker-server.md) |
 
-Where to get the files: each Kiln release on GitHub (frostdev-ops/kiln, Releases) and on frostdev.io has them. On
+Where to get the files: each Kiln release on GitHub (Kiln-Team/kiln, Releases) and on frostdev.io has them. On
 the Nexus Mods page, the server pack is the optional file **Kiln server pack**; kilnctl is in **Kiln runtime (manual
 install)**.
 

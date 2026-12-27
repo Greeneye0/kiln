@@ -2,7 +2,7 @@
 
 Since 0.2.0-dev.30.7 (mod API 0.2.16), `Kiln.Items` lets a mod register a persistent storage for every player: a
 quiver, a spellbook, or an extra bag. Thanks to **Fuzen777** for
-[#128](https://github.com/frostdev-ops/kiln/issues/128).
+[#128](https://github.com/Kiln-Team/kiln/issues/128).
 
 A storage has real inventory pages, but is **not part of the player's backpack**. The game does not draw it, include it
 in crafting costs, or write it into the character save. Kiln saves its game-format item records separately, paired with

@@ -1764,7 +1764,7 @@ def experimental(reg):
     if d.get("stability") != "experimental":
         return ""
     return (f'[global::System.Diagnostics.CodeAnalysis.Experimental("{d["experimentalId"]}", '
-            f'UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/{reg.name}.md")]')
+            f'UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/{reg.name}.md")]')
 
 
 def xml(s):

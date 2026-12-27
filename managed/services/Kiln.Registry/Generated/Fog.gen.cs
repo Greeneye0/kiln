@@ -4,7 +4,7 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the fog registry. Client-authored fog settings control density and extinction on this client. They are never sent to a server or compared when a player joins. The Shroud's location, danger and timer stay unchanged. GameStart edits take effect after a restart. On qualified clients, WorldLoad and live edits return PendingResource while they wait for the next fog update. Height fields require live fog because the game recalculates them every frame. Not checked in a real game yet. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
 public sealed partial class FogEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -49,7 +49,7 @@ public sealed partial class FogEntry : IRegistryEntry
 }
 
 /// <summary>The fog material of decorative fog. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
 public sealed partial class FogDecorative
 {
     private readonly IRegistryCells _c;
@@ -66,7 +66,7 @@ public sealed partial class FogDecorative
 }
 
 /// <summary>The fog material of dangerous Shroud fog. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
 public sealed partial class FogDangerous
 {
     private readonly IRegistryCells _c;
@@ -83,7 +83,7 @@ public sealed partial class FogDangerous
 }
 
 /// <summary>The fog material of deadly Shroud fog. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
 public sealed partial class FogDeadly
 {
     private readonly IRegistryCells _c;
@@ -100,7 +100,7 @@ public sealed partial class FogDeadly
 }
 
 /// <summary>The fog material of clouds. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
 public sealed partial class FogCloud
 {
     private readonly IRegistryCells _c;
@@ -117,7 +117,7 @@ public sealed partial class FogCloud
 }
 
 /// <summary>The fog material of the fog around trees. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
 public sealed partial class FogTrees
 {
     private readonly IRegistryCells _c;
@@ -134,7 +134,7 @@ public sealed partial class FogTrees
 }
 
 /// <summary>How much the weather thickens the fog: the extinction each kind of weather adds. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
 public sealed partial class FogWeather
 {
     private readonly IRegistryCells _c;
@@ -155,7 +155,7 @@ public sealed partial class FogWeather
 }
 
 /// <summary>The walls of fog at the Shroud's borders: how thick each kind looks (its extinction). Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
 public sealed partial class FogBarrier
 {
     private readonly IRegistryCells _c;
@@ -172,7 +172,7 @@ public sealed partial class FogBarrier
 }
 
 /// <summary>Controls height fog. The game recalculates both values from the weather each frame: GameStart edits write the startup resource and log once in kiln.log that weather overwrites them; WorldLoad and live edits use each frame's fresh values on clients qualified for live fog. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
 public sealed partial class FogHeight
 {
     private readonly IRegistryCells _c;

@@ -14,7 +14,7 @@ namespace Kiln;
 
 /// <summary>Lab only: a fault injected into a real run of an equipment set (<see cref="Items.LabEquipSet"/>). Needs
 /// <c>kiln/data/kiln.items/sets-lab</c> when the server starts; never on a player's server.</summary>
-[Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+[Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public enum LabSetFault
 {
@@ -221,7 +221,7 @@ public static unsafe partial class Items
     /// <summary>Lab only: <see cref="EquipSet(EntityId, EquipmentSet, EquipOptions)"/> with a fault injected into the real
     /// run (<see cref="LabSetFault"/>). Throws <see cref="ArgumentException"/> unless <c>kiln/data/kiln.items/sets-lab</c>
     /// existed when the server started.</summary>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     [ServerOnly]
     [TickThreadOnly]

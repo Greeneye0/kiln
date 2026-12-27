@@ -662,7 +662,7 @@ esac
         channels = ["beta"] if beta else ["dev", "beta"]
         for ch in channels + ["github"]:
             base = (
-                f"https://github.com/frostdev-ops/kiln/releases/download/v{name}"
+                f"https://github.com/Kiln-Team/kiln/releases/download/v{name}"
                 if ch == "github"
                 else f"https://frostdev.io/kiln/downloads/{name}"
             )

@@ -19,7 +19,7 @@ test("the launcher's own uninstall.exe an antivirus took is said once, with the 
   await expect(notice).toHaveCount(1);
   await notice.getByRole("button", { name: "Antivirus help" }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as Mock).__kilnMock.opened()))
-    .toContain("https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/launcher/app.md#antivirus");
+    .toContain("https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/launcher/app.md#antivirus");
   await expect(notice).toHaveCount(0);
   // once a start: another page and back say nothing again
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Logs" }).click();

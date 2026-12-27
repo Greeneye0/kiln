@@ -13,7 +13,7 @@ namespace Kiln;
 /// then the action's permission and handler). Works only on a lab server (kiln.json's policy <c>"any"</c> and kiln.net's
 /// lab port, the capability <c>labbot.join</c>) with the file <c>kiln/control/map.lab</c>; elsewhere every call answers
 /// failed. Not part of the mod API.</summary>
-[Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+[Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class MapActionsLab
 {
@@ -29,7 +29,7 @@ public static class MapActionsLab
 
     /// <summary>Serves <paramref name="mod"/>'s action <paramref name="action"/> for <paramref name="player"/> at
     /// <paramref name="at"/> (tick thread). The player's name and account come from their connection.</summary>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     public static Task<MapActionResult> Submit(EntityId player, string mod, string action, WorldPosition at,
         MapMarkerRef? marker = null, string? argument = null)
     {

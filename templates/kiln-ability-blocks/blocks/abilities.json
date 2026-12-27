@@ -1,6 +1,6 @@
 {
   // Player powers as data: the same fields as in C#, in camelCase.
-  "$schema": "https://raw.githubusercontent.com/frostdev-ops/kiln/main/schema/kiln-blocks.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Kiln-Team/kiln/main/schema/kiln-blocks.schema.json",
   "format": 1,
   "perks": {
     "frost-edge": { "name": "Frost Edge", "description": "Hits bite with cold.", "onHit": [ { "damage": { "ice": 5 }, "flinch": "none" } ] }

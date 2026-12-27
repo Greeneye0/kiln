@@ -28,7 +28,7 @@ public static partial class Blocks
     }
 
     /// <summary>For Kiln's own lab: the next <paramref name="count"/> sequence clones a routed weapon stages are refused as if kiln.gamedata had refused them.</summary>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static void LabRefuseMoveClones(int count)
     {
@@ -39,7 +39,7 @@ public static partial class Blocks
     /// <summary>For Kiln's own lab: the next <paramref name="count"/> documents a routed weapon writes (a new generation's, or an applied one's written
     /// again after a content application) are applied and then reported refused, as if kiln.content had refused a rule in them; the content
     /// transaction takes back what they wrote.</summary>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static void LabFailMoveWrites(int count)
     {
@@ -48,7 +48,7 @@ public static partial class Blocks
     }
 
     /// <summary>For Kiln's own lab: plans and applies a routed weapon's moves again now, as a content application would. False: the weapon has no follow-ups.</summary>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     [TickThreadOnly]
     public static bool LabRetryMoves(BlockHandle<WeaponBlock> weapon)

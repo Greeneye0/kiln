@@ -4,7 +4,7 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the perks registry. The game's perks: what a perk on an item grants. Its value (the number its tooltip shows), the armour and the damage bonus of the simple perks.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/perks.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/perks.md")]
 public sealed partial class PerkEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -35,7 +35,7 @@ public sealed partial class PerkEntry : IRegistryEntry
 }
 
 /// <summary>The armour the perk adds, as a share of the item's armour per kind. Read whenever the wearer's armour is computed.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/perks.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/perks.md")]
 public sealed partial class PerkArmor
 {
     private readonly IRegistryCells _c;
@@ -84,7 +84,7 @@ public sealed partial class PerkArmor
 }
 
 /// <summary>The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The hit damage writer adds cut, pierce, blunt, fire, ice, shroud, lightning and poison, and the client's perk tooltip sums healing alongside them. The four whole-number kinds (wood, stone, metal, explosion) are not read from a perk on this build: Kiln accepts edits of them and logs a notice once per field in kiln.log.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/perks.md")]
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/perks.md")]
 public sealed partial class PerkDamage
 {
     private readonly IRegistryCells _c;

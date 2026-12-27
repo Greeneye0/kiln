@@ -85,7 +85,7 @@ why    = "More Flame Altars, as published"
 
 [step.fetch-mod-large-watering-can]
 kind   = "fetch"
-run    = "pipeline/run/fetch.py file https://github.com/frostdev-ops/large-watering-can/releases/download/v1.1.1/large-watering-can-1.1.1.zip"
+run    = "pipeline/run/fetch.py file https://github.com/Kiln-Team/large-watering-can/releases/download/v1.1.1/large-watering-can-1.1.1.zip"
 net    = true
 sha256 = "3bc7a5ff3495b335625e0ec44e58be9e41eeffa61ed2503a283cab63b7981aa1"
 out    = ["*"]

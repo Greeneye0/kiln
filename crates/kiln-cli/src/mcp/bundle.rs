@@ -18,7 +18,7 @@ pub const MAX_ZIP: u64 = 96 << 20;
 /// One file inside it.
 const MAX_FILE: u64 = 8 << 20;
 
-pub const REPO: &str = "https://github.com/frostdev-ops/kiln";
+pub const REPO: &str = "https://github.com/Kiln-Team/kiln";
 pub const SITE: &str = "https://frostdev.io";
 
 /// The raw files: bundle path -> bytes.

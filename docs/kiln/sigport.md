@@ -1060,7 +1060,7 @@ Only when it is not a game value, or a reviewed one that stays. Two ways, both r
 
 ## Porting mod signatures
 
-Authors can submit a fragment in a [Kiln issue](https://github.com/frostdev-ops/kiln/issues/new). Include the runtime mod ID, its shipped `sigdb/client.json` or `sigdb/server.json`, the Steam build
+Authors can submit a fragment in a [Kiln issue](https://github.com/Kiln-Team/kiln/issues/new). Include the runtime mod ID, its shipped `sigdb/client.json` or `sigdb/server.json`, the Steam build
 that resolved it, and what each entry or mid-hook site does. A mid-hook submission should identify the selected
 instruction, registers and typed operand holes that the callback needs. Use the exact shipped fragment and
 establish its behavior before approving a candidate.

@@ -3,7 +3,7 @@ namespace Kiln;
 
 /// <summary>When an edit of a registry field takes effect: every field of every registry carries one (the schema's
 /// "applies", the same numbers as the native KILN_REGISTRY_APPLIES_*). docs/kiln/modding/registries/README.md.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 public enum RegistryApplies
 {
     /// <summary>At the next use (the next craft, roll, hit or payment).</summary>

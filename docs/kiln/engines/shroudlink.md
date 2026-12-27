@@ -259,7 +259,7 @@ services listed above.
 
 In the table, `host` means host tests under Wine (`native/plugins/shroudlink/build.sh --test`). The original lab
 results come from shroudlink's server self-test (`shroudlink_selftest` marker) on build 26430253 on 2026-11-07.
-The [0.9.0 integration report](https://github.com/frostdev-ops/kiln/pull/262) records the newer self-test and
+The [0.9.0 integration report](https://github.com/Kiln-Team/kiln/pull/262) records the newer self-test and
 in-game results for ABI v9–v15 on server build 27235125.
 
 The "Kiln C# equivalent" column is what a Kiln C# mod uses for the same thing. **New** marks what this work added.

@@ -236,7 +236,7 @@ fn release_notes_and_known_issues() {
 fn examples_from_samples_and_guides() {
     let t = ok("kiln_examples", json!({"topic": "chat command hello"}));
     assert!(t.contains("Hello") && t.contains("builds with every release") && t.contains("```csharp"), "{t}");
-    assert!(t.contains("https://github.com/frostdev-ops/kiln/blob/main/mods/samples/Hello/Hello.cs"), "{t}");
+    assert!(t.contains("https://github.com/Kiln-Team/kiln/blob/main/mods/samples/Hello/Hello.cs"), "{t}");
     let t = ok("kiln_examples", json!({"topic": "OnLoad log", "samples_only": false, "language": "csharp", "limit": 5}));
     assert!(t.contains("from the guide"), "{t}");
     assert!(err("kiln_examples", json!({"topic": "zzqqzz"})).contains("No example"));
@@ -260,14 +260,14 @@ fn request_api_drafts_and_never_posts() {
     let t = ok("kiln_request_api", json!({"goal": "Make tamed wolves follow the player", "looked_for": "Creatures, CreatureControl", "wanted_call": "Pets.Follow(wolf, player);", "mod_id": "wolf-pack", "side": "server"}));
     assert!(t.starts_with("Nothing was posted."), "{t}");
     assert!(t.contains("Title: API request: Make tamed wolves follow the player"), "{t}");
-    assert!(t.contains("https://github.com/frostdev-ops/kiln/issues/new?title=API%20request%3A%20Make%20tamed"), "{t}");
+    assert!(t.contains("https://github.com/Kiln-Team/kiln/issues/new?title=API%20request%3A%20Make%20tamed"), "{t}");
     assert!(t.contains("```csharp\nPets.Follow(wolf, player);\n```") && t.contains("**Mod**: wolf-pack") && t.contains("0.2.0-dev.31.30 (mod API 0.2.28)"), "{t}");
     assert!(t.contains("#mod-dev") && t.contains("https://discord.gg/7pjr8SMTfU") && t.contains("https://frostdev.io/kiln/discord"), "{t}");
-    assert!(t.contains("https://github.com/frostdev-ops/kiln/issues") && t.contains("workaround"), "{t}");
+    assert!(t.contains("https://github.com/Kiln-Team/kiln/issues") && t.contains("workaround"), "{t}");
     // a long body still makes a URL a browser opens
     let long = "word ".repeat(700);
     let t = ok("kiln_request_api", json!({"goal": long.trim()}));
-    let url = t.split_whitespace().find(|w| w.starts_with("https://github.com/frostdev-ops/kiln/issues/new?")).unwrap();
+    let url = t.split_whitespace().find(|w| w.starts_with("https://github.com/Kiln-Team/kiln/issues/new?")).unwrap();
     assert!(url.len() <= 7600, "{}", url.len());
     // a home path in the goal does not reach the draft
     let t = ok("kiln_request_api", json!({"goal": r"My mod at C:\Users\Kasimir\mods needs X"}));
@@ -332,7 +332,7 @@ async fn a_data_zip_download_shares_the_bundle_bytes() {
 #[test]
 fn search_miss_and_request_tool_discourage_workarounds() {
     let miss = ok("kiln_search", json!({"query": "zzzqqq"}));
-    assert!(miss.contains("kiln_request_api") && miss.contains("https://github.com/frostdev-ops/kiln/issues") && miss.contains("https://frostdev.io/kiln/discord"), "{miss}");
+    assert!(miss.contains("kiln_request_api") && miss.contains("https://github.com/Kiln-Team/kiln/issues") && miss.contains("https://frostdev.io/kiln/discord"), "{miss}");
     let req_tool = tools::all().into_iter().find(|t| t.name == "kiln_request_api").unwrap();
     assert!(req_tool.description.contains("workaround") && req_tool.description.contains("https://frostdev.io/kiln/discord"), "{}", req_tool.description);
     let explained = ok("kiln_explain_log", json!({"log": "[I 10:00:00.000] [kiln] Kiln 0.2.0-dev.32.30 starting (pid 1)\n[W 10:00:00.100] [kiln] native mod foo 1.0: init returned KILN_NATIVE_INIT_UNSUPPORTED (2) on client build abc\n[I 10:00:00.200] [kiln] boot complete\n"}));
