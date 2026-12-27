@@ -842,7 +842,8 @@ while the build runs ("Files that come early" below).
   has used it for about half an hour). After a change of the signing settings or keys `--resume` is refused. `--preflight-only` is an ordinary job and signs nothing.
 
 Tests: `python3 -I tools/release/test_remote_release.py` (what the relay signs and refuses, a test build's names, a request's
-whole way, no signature beside another job, the options, what is sent of the releases before, and that an old, changed or partly fetched folder is not taken).
+whole way, no signature beside another job, the options, what is sent of the releases before, and that an old, changed or partly fetched folder is not taken),
+`python3 -I tools/release/test_remote_build_relay.py` (the relay's settings file holds each path as it is, quotes and backslashes included).
 
 ### Files that come early
 `KILN_PIPE_STAGES` with the word `files` (`"checks files"` for a release; the default is neither). The result is the same folder, checked by

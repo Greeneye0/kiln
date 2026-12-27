@@ -242,6 +242,7 @@ def deploy_fixture(root):
         # Check only the inert private runtime below. A fixture must never fetch a runtime.
         repo / "tools/package/fetch-dotnet.sh": b'#!/bin/sh\n[ "$1" = --check ] && test -s "$(dirname "$0")/../../.cache/dotnet-win-x64/root/dotnet.exe"\n',
         repo / "tools/sigport/sides.py": (ROOT / "tools/sigport/sides.py").read_bytes(),
+        repo / "tools/package/kiln_json.py": (ROOT / "tools/package/kiln_json.py").read_bytes(),  # how it reads kiln.json
         repo / "native/core/compat-rules.json": b"{}\n",
         repo / "runtime/locales/en.json": b"{}\n",
         repo / "sigdb/symbols/server.json": b"{}\n",

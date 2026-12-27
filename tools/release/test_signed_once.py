@@ -255,5 +255,28 @@ class Release(Base):
             self.assertNotRegex(text[:gone.start()], r"authenticode\.sh\"? verify", name)
 
 
+class Token(Base):
+    def test_two_signing_runs_at_once_both_get_the_token(self):
+        """Both ask the signing service for a token (none kept yet; the Tauri signCommand and the release's own signing can run
+        at once): each writes its own temporary file. With one fixed <cache>.tmp the second run's mv found it moved away and
+        that run failed, its files unsigned."""
+        self.tool("curl", 'cat >/dev/null; sleep 1; echo \'{"access_token": "none"}\'')
+        runs = []
+        for n in ("one", "two"):
+            f = self.d / f"{n}.dll"
+            f.write_text("bytes\n")
+            runs.append(subprocess.Popen(["bash", str(HERE / "authenticode.sh"), "sign", str(f)], stdout=subprocess.PIPE,
+                                         stderr=subprocess.PIPE, text=True,
+                                         env={"PATH": f"{self.d}/bin:{os.environ['PATH']}", "HOME": str(self.d / "home"),
+                                              "T": str(self.d), "XDG_RUNTIME_DIR": str(self.d / "run"),
+                                              "KILN_AUTHENTICODE_ENV": str(self.d / "account.env")}))
+        for r in runs:
+            out, err = r.communicate(timeout=60)
+            self.assertEqual(0, r.returncode, err)
+        for n in ("one", "two"):
+            self.assertIn("by us", (self.d / f"{n}.dll").read_text())
+        self.assertEqual([], [p.name for p in (self.d / "run").iterdir() if not p.name.endswith(".token")], "a temporary file stayed")
+
+
 if __name__ == "__main__":
     unittest.main()
