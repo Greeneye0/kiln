@@ -14,6 +14,7 @@
 
 ## ArmorBlock — Something worn: its slot, its stats and its look.
 - `Description { get; init; } -> string?` — The piece's description in its tooltip.
+- `ItemClass { get; init; } -> ItemClass?` `1.0.0` — The class the item is for: Warrior, Mage or Ranger.
 - `Look { get; init; } -> PartRef<WornLook>?` — What it looks like on the body: a model of the mod's own, skinned or on one joint, for both bodies...
 - `Loot { get; init; } -> LootBlock?` — Where else it can be found.
 - `Name { get; init; } -> string` — The piece's name, as players read it in its tooltip.
@@ -115,6 +116,7 @@ enum: Head, Hair, EyeBrow, Beard, Neck, Collar, Chest, Waist, Crotch, UpperArms,
 ## CosmeticBlock — A piece for a vanity slot: it shows over what the player wears there, with no stats of its own and none taken away.
 - `Description { get; init; } -> string?` — The piece's description in its tooltip.
 - `Dyes { get; init; } -> bool` — Takes the game's dyes.
+- `ItemClass { get; init; } -> ItemClass?` `1.0.0` — The class the piece is for: Warrior, Mage or Ranger.
 - `Look { get; init; } -> PartRef<WornLook>` — What it looks like on the body.
 - `Loot { get; init; } -> LootBlock?` — Where else it can be found.
 - `Name { get; init; } -> string` — The piece's name, as players read it in its tooltip.

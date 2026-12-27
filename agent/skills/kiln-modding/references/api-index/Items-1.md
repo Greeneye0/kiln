@@ -544,3 +544,7 @@ enum: Code, Upgrade, Game
 
 ## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
 enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable, Unsupported `0.2.35`
+
+## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
+- `From { get; } -> ItemRarity` — The rarity before.
+- `To { get; } -> ItemRarity` — The rarity now.

@@ -119,6 +119,33 @@ enum: Spread, Fade
 - `Item { get; init; } -> ItemId` — The resolved item, or none for an empty slot.
 - `Model { get; init; } -> Guid` — The item's render model, or empty while unavailable.
 
+## SeenGear `1.0.0` — What a player is seen in, in one slot (`Visuals.Seen`).
+- `SeenGear()`
+- `SeenGear(VisualSlot Slot, SeenGearState State, ItemId Item, EntityId Entity, EntityId AttachTo, Slot AttachSlot)`
+- `AttachSlot { get; init; } -> Slot` — The slot of `AttachTo` for that effect.
+- `AttachTo { get; init; } -> EntityId` — The entity to play an effect on (`Vfx.PlayOn`), right on a server and on a client: the wing itself, the player for...
+- `DisplayName { get; } -> string` — The name players see for the piece, never null or empty: in the player's language on a game client, English on a...
+- `Entity { get; init; } -> EntityId` — The entity that is drawn: the wing, the weapon or the shield itself, else the player.
+- `Is(string nameOrId) -> bool` — Whether the piece seen there is the one called `nameOrId`, on a server, a host and a joined client alike.
+- `IsShown { get; } -> bool` — Something is seen there: `SeenGearState.OnBody` or `SeenGearState.OwnEntity`.
+- `Item { get; init; } -> ItemId` — The item that is shown: a mod's look before the vanity piece before the armour.
+- `Name { get; } -> string` — The piece's internal name (`Items.NameOf`): what `SeenGear.Is` takes and never changes with the language.
+- `Slot { get; init; } -> VisualSlot` — The slot asked for.
+- `State { get; init; } -> SeenGearState` — What was found.
+
+## SeenGearChangedEvent `1.0.0` — What a player is seen in changed, in one slot: a piece put on or off, a vanity piece, a look a mod set, a weapon drawn or put away, a wing opened or closed.
+- `Before { get; } -> SeenGear` — What was seen there before.
+- `Involves(EntityId entity) -> bool` — For event filters (`EventFilter`): the player.
+- `Now { get; } -> SeenGear` — What is seen there now.
+- `Player { get; } -> EntityId` — The player.
+- `Slot { get; } -> VisualSlot` — The slot that changed.
+
+## SeenGearState `1.0.0` — What `Visuals.Seen` found in a slot.
+enum: Unknown, Empty, OnBody, OwnEntity
+
+## SeenGearStateNames `1.0.0` — Names of `SeenGearState`.
+- `static DisplayName(this SeenGearState state) -> string` — The state in English, never null or empty: "Can't be read now", "Nothing", "On the body", "Its own entity".
+
 ## ShownModelColors `0.2.74` — What one creature is shown with (`Visuals.ModelColorsOf`).
 - `Colors { get; init; } -> ModelColors` — The colours that show.
 - `Mine { get; init; } -> bool` — True when they are the calling mod's; false when another mod's show, and always on a joined client.
@@ -192,6 +219,7 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static OverlayOf(EntityId entity, string key = "") -> OverlayState?` `1.0.0` — This mod's layer with `key` on `entity`, or null.
 - `static OverlaysChanged -> Action<EntityId>?` `1.0.0` — Raised when the layers on an entity change: set, cleared, or gone with the entity or a mod.
 - `static OverlaysOf(EntityId entity) -> IReadOnlyList<OverlayState>` `1.0.0` — Every mod's layers on `entity`, the bottom one first; empty when it has none.
+- `static Seen(EntityId player, VisualSlot slot) -> SeenGear` `1.0.0` — What a player is seen in, in `slot`, read now: the item (a mod's look before the vanity piece before the armour)...
 - `static Set(EntityId entity, VisualOverride entry) -> void` — Sets or clears the calling mod's server-authoritative visual override for one slot on `entity` and syncs any change...
 - `static Set(EntityId entity, ReadOnlySpan<VisualOverride> entries) -> void` — Atomically sets or clears a batch of the calling mod's server-authoritative visual overrides on `entity` and syncs...
 - `static SetHeldGlow(EntityId entity, WeaponGlow glow) -> void` `0.2.65` — Sets or updates the calling mod's server-authoritative emissive glow on `entity`'s held weapon mesh(es) and...
