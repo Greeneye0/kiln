@@ -224,13 +224,15 @@ public sealed record ContainerBlock : PropBlock
 
     /// <summary>Another container of a mod that players can make of this one, with the upgrade button of the game's storage window: it takes this one's place with its look and
     /// its slots, and every item stays where it was. Null: no such button.
-    /// <para>Not offered, with a warning, when the other one has fewer slots or this one has eight or fewer. What was set on this one container (<see cref="Containers"/>) goes
+    /// <para>A target with fewer slots is omitted with a warning. What was set on this one container (<see cref="Containers"/>) goes
     /// over; it is a new entity, so what a mod keeps by <see cref="EntityId"/> does not (<see cref="ContainerUpgradedEvent"/> says both). A mod can refuse it:
     /// <c>ContainerActionEvent</c> with the action <c>Upgrade</c>.</para></summary>
     public ContainerUpgrade? Upgrade { get; init; }
 
     /// <summary>What players pay, in the same window, to make this one container their base's crafting stock, as a Magic chest is. The piece stays what it is, with its look, its
-    /// slots and its items (<see cref="Containers.SetCraftingStock"/>, kept with the world). Null: no such button. Outside a base it is refused and nothing is paid.</summary>
+    /// slots and its items (<see cref="Containers.SetCraftingStock"/>, kept with the world). Null: no such button. Outside a base it is refused and nothing is paid.
+    /// <para>Taking it down returns its own item and spends the upgrade price permanently. To let the player move it with its upgrade,
+    /// use <see cref="Upgrade"/> to a second <see cref="ContainerBlock"/> with <see cref="CraftingStock"/> set to true.</para></summary>
     public ContainerUpgrade? StockUpgrade { get; init; }
 
     /// <summary>How its lid moves. Null: the starter's.</summary>

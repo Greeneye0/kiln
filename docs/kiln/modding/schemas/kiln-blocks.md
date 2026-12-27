@@ -853,7 +853,7 @@ Something that holds items. Starts from the game's small chest; visual.like name
 | `stockUpgrade` | object |  | What players pay in the storage window to make this one container their base's crafting stock. The piece stays what it is. Not on a container that is crafting stock from the start. Default: no such button. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
-| `upgrade` | object |  | Another container that players can make of this one, with the upgrade button of the storage window: it takes this one's place and has its items. Not offered, with a warning, when it has fewer slots or this one has 8 or fewer. Default: no such button. |
+| `upgrade` | object |  | Players can use the storage window to upgrade this container to another one with at least as many slots. It keeps the items. A smaller target is omitted with a warning. Omit for no button. |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
 | `was` | [name](#name) |  |  |
 | `windowTitle` | string |  | Opt-in title for the chest's screen, given as the container's name in place of "Storage Chest" (at most 48 characters and 64 UTF-8 bytes, no control characters other than tab); the block's own name is fine. Omitted or empty: no title, nothing renamed. Given on the server once per placed container (template and spot, kept in the world's data) and only to one without a name: player renames, Items.SetContainerName and a cleared name are never overwritten. max length 48 |

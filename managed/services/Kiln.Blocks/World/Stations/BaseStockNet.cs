@@ -179,10 +179,12 @@ internal static class BaseStockNet
 
     internal static void RegisterContainers(NetChannel channel)
     {
+        static bool FromServer(NetContext ctx) => ctx.Direction == NetDirection.ToClient && !ctx.OverHiddenLines &&
+            ctx.Sender.IsServer && ReferenceEquals(ctx.Sender, Network.Server);
         channel.Register<PlacedStockLists>(PlacedStockLists.Id, PlacedStockLists.Encode, static (ref NetReader r) => PlacedStockLists.Decode(ref r),
-            static (m, _) => ClientApplyPlaced(m), NetDirection.ToClient);
+            static (m, ctx) => { if (FromServer(ctx)) ClientApplyPlaced(m); }, NetDirection.ToClient);
         channel.Register<UpgradeOfferList>(UpgradeOfferList.Id, UpgradeOfferList.Encode, static (ref NetReader r) => UpgradeOfferList.Decode(ref r),
-            static (m, _) => ClientApplyUpgrades(m), NetDirection.ToClient);
+            static (m, ctx) => { if (FromServer(ctx)) ClientApplyUpgrades(m); }, NetDirection.ToClient);
     }
 
     internal static void Attach(NetChannel channel)

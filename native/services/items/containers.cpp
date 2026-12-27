@@ -137,7 +137,7 @@ bool refused(void* tx, uint64_t dst, uint64_t src, bool swap) {
 
 void answer(void* out) {
     Result12 r{};
-    if (!t_whole) r.error = kRefused;  // a quick stack or move all goes on with the next stack: "moved nothing"
+    if (!t_whole) r.error = kRefused;  // only move all goes on to the next slot after "nothing moved"
     std::memcpy(out, &r, sizeof r);
 }
 

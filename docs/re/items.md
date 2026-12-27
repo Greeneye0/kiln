@@ -1731,8 +1731,11 @@ Addresses are the server's unless they say client.
   (`0x1b6670`), a program not identified (`0x7cce0`), quick stack (`0x1b6ab0`) and move all (`0x1b7230`). The first five look at the
   error byte and take the **whole transaction** back on any error; equip and unequip answer `0x11` themselves. So a refusal there has to
   be an error. "No error, nothing moved" would let equip point its slot at an item that never left the chest.
-- Quick stack stops with an error on an error byte, move all does not look at it. Inside those two "nothing moved" is the answer, and
-  Kiln keeps the refused stacks from them beforehand, as a transfer rule's.
+- Kiln hides refused stacks before quick stack and move all. If a refusal still reaches the transfer, **quick stack must
+  see an error**. On success it looks for another matching stack and a slot with room and can choose the unchanged pair
+  again (`0x1b6e32`, back edges `0x1b6ef2`, `0x1b6fd0`, `0x1b704e`). An error exits at `0x1b71b8`. The direct request
+  rolls back at `0x1a2597` and area deposit propagates the error at `0x1b6335`. Only move all gets "nothing moved".
+  It advances the slot and page at `0x1b7557` and `0x1b7571` regardless of the count.
 - `InventoryAddItems` (`0x1b51e0`) has 23 callers; not all were followed. A cancelled recipe's refund goes into the station's own
   inventory. No player's request was found that adds into a plain container that way.
 
@@ -1753,8 +1756,10 @@ Neither is checked for null. Kiln answers both for a placed container with a set
 - **The price** uses payment mode 2 (`0x1aa72a`). For each ingredient it takes from the bag at `0x19d1c3`, then from each
   base inventory as needed at `0x19d21c`, in the same transaction. The removal records touched inventories (`0x1b9e33`).
   Commit walks the whole touched list at `0x1b2ead` and calls CommitEvents at `0x1b3bca`. The player's window still needs a client check.
-- **Whose items move**: the new container gets the old one's page links. A page that is the container itself (8 slots or fewer) is copied
-  instead; Kiln does not offer that case.
+- **Whose items move**. The new container gets the old one's page links. When page zero is the container itself,
+  `0x1aa9e8` through `0x1aaac4` clears that link and copies all 96 bytes of Inventory to the replacement.
+  A separate server lab on 27410843 saw both end stacks of an eight-slot chest survive the game's upgrade and a restart.
+  No later page gets a copy, so a self-link there still rules an upgrade out.
 - **The window** (client, `ui/PlayerUiUpdate` `0x2bb410`, call `0x2bdc1f`) reads `UpgradeStorage` of the opened container's template: two
   offers of 32 bytes, a recipe GUID and a target template GUID each; a zero GUID is no offer, and no part is no button. It shows an offer when the
   player may edit the base and knows the recipe (one of its ingredients). Kiln answers this read for the containers it has offers for.

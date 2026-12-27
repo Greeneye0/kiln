@@ -20,8 +20,8 @@ auto own_transfer(Call&& call) {
     return r;
 }
 
-// Inside the game's quick stack or move all (or one of a mod's): a slot transfer in there may not fail, it moves nothing.
-inline thread_local uint32_t t_whole = 0;
+// Inside move all only. Quick stack needs an error if it reaches an unmasked refused stack.
+inline thread_local bool t_whole = false;
 
 using TableRef = std::shared_ptr<const Table>;
 bool active();       // any filter is set (cheap: one load)

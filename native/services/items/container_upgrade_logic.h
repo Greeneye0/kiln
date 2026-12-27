@@ -50,7 +50,7 @@ struct Facts {
     int32_t base = -1;       // a base covers it: 1 yes, 0 no, -1 not known now
     bool stock_now = false;  // it is crafting stock already
     bool stock_ok = true;    // one container can be made crafting stock here
-    bool own_page = false;   // its first items lie in its own entity, which goes with the old container
+    bool own_page = false;   // an unsafe self-link after the first page, or unreadable links
 };
 inline Refuse refuse(Ask ask, const Facts& f) {
     if (ask == Ask::None) return Refuse::NotOffered;
@@ -60,7 +60,8 @@ inline Refuse refuse(Ask ask, const Facts& f) {
     return f.base == 0 ? Refuse::NoBase : Refuse::No;
 }
 inline bool own_page(const uint32_t (&links)[kLinks], uint32_t entity) {
-    return entity && std::find(links, links + kLinks, entity) != links + kLinks;
+    // The engine explicitly copies its own first page to the new entity (server 0x1aa9e8). No later page gets a copy.
+    return entity && std::find(links + 1, links + kLinks, entity) != links + kLinks;
 }
 
 // What the storage window reads: the game's part, with an offer that does not count now left empty (no button).

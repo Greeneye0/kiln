@@ -3350,7 +3350,7 @@
         "upgrade": {
           "type": "object",
           "required": ["to", "needs"],
-          "description": "Another container that players can make of this one, with the upgrade button of the storage window: it takes this one's place and has its items. Not offered, with a warning, when it has fewer slots or this one has 8 or fewer. Default: no such button.",
+          "description": "Players can use the storage window to upgrade this container to another one with at least as many slots. It keeps the items. A smaller target is omitted with a warning. Omit for no button.",
           "properties": {
             "to": { "$ref": "#/$defs/itemRef", "description": "The container block it becomes: one of this mod's by name, or \"other-mod:name\"." },
             "needs": { "$ref": "#/$defs/upgradeNeeds" }

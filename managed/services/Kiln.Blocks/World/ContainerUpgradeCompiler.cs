@@ -82,10 +82,7 @@ internal static partial class Compiler
     internal static string? UpgradeProblem(int? now, int? then) =>
         now is null || then is null ? "how many slots the two have could not be read from the game's data; say slots on both"
         : then < now ? $"the other container has {then} slots and this one {now}: items would have no slot there"
-        : now <= PageSlots ? $"a container of {PageSlots} slots or fewer keeps its items in itself, and they would go with it: give this one more than {PageSlots}"
         : null;
-
-    private const int PageSlots = 8;  // the first page of an inventory; a container with no more has it in its own entity
 
     /// <summary>What a container's template says: how many slots it has (null: it does not say), and whether it is crafting stock.</summary>
     internal static Func<Guid, (int? Slots, bool Stock)> TemplateSays = ReadTemplate;
