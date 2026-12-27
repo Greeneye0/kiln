@@ -508,6 +508,10 @@ size_t clones_pack_journal_copies();               // clones the journal copied 
 void clones_pack_unmark();
 // The buff mirror follows the game's buff records (their layers); store_mutex held. Cheap when nothing changed.
 void buffs_sync();
+// Effective saveability of a buff id (game buff live isSaved; buff clone explicit-save rule; placeholder/orphan false).
+// store_mutex held by caller.
+bool buff_will_save_locked(uint32_t id);
+uint64_t buff_capture_generation();
 // Null-safe notification into gamedata_buff_slots.cpp (avoids pulling <windows.h> into gamedata_packs.cpp).
 inline std::atomic<void (*)()>& buff_slots_content_changed_fn() noexcept {
     static std::atomic<void (*)()> fn{nullptr};

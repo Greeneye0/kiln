@@ -38,6 +38,7 @@
 #include "refs.h"
 #if KC_GAMEDATA
 #include "gamedata.h"
+#include "gamedata_buff_capture.h"
 #include "gamedata_buff_slots.h"
 #include "gamedata_span_arena.h"
 #include "gamedata_template_room.h"
@@ -406,6 +407,9 @@ void probe_owners() {
 #endif
             std::string err;
             store_flush(&err);
+#if KC_GAMEDATA
+            gd::buffs_sync();
+#endif
             g_modified_stale = true;
         }
         {
@@ -1207,6 +1211,9 @@ uint32_t revert_owner_locked(KilnOwner owner) {
 #endif
     std::string err;
     store_flush(&err);
+#if KC_GAMEDATA
+    gd::buffs_sync();
+#endif
     g_modified_stale = true;
     return n;
 }
@@ -1708,6 +1715,7 @@ void KILN_CALL registry_ready(void*) {
     gd::template_flags::arm(g_api, g_owner);
     gd::clones_sequence_room_switch(gd::template_room::expanded_room());  // one player switch for both rooms
     gd::buff_slots::arm(g_api, g_owner);  // reads template_room::expanded_room()
+    gd::buff_capture::arm(g_api, g_owner);
     gd_boot_patches_ready();
     gd_impactlife_bind();  // its resources-ready write remains above the ordinary patches
 }
@@ -1736,6 +1744,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     nc_text_boot();  // the row content.text (also where nc_boot did not run: unavailable, with why)
     localtexts::attach();  // the Gate's localTexts: the game client's text tables (dev.32 G3b; every side, a server's to be refused)
 #if KC_GAMEDATA
+    gd::buff_capture::slot_copy_fn().store(&store_slot_copy, std::memory_order_release);
     gd_boot();  // registers kiln.gamedata (available or not)
     gd::buff_slots::boot();  // registers kiln.internal.buff_room v1 (always present, reports active/reason)
 #endif

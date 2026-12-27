@@ -126,6 +126,18 @@
     "native/services/content/gamedata_bootpatch.cpp#kRow": [
       "constexpr char kRow[]"
     ],
+    "native/services/content/gamedata_buff_capture.cpp#arm": [
+      "void arm(const KilnApi"
+    ],
+    "native/services/content/gamedata_buff_capture.cpp#verify_site": [
+      "bool verify_site(const"
+    ],
+    "native/services/content/gamedata_buff_capture.h#CaptureSwapState::on_mid": [
+      "void on_mid(KilnRegisters"
+    ],
+    "native/services/content/gamedata_buff_capture.h#build_filtered_header": [
+      "template <class AllocFn"
+    ],
     "native/services/content/gamedata_buff_slots.cpp#arm": [
       "void arm(const KilnApi"
     ],

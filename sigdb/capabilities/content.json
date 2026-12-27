@@ -1689,6 +1689,56 @@
       "confidence": "checked",
       "note": "CapturesDone call-to-Capture site, post-loop unlock check and Capture R8 spill on server and client builds: what Kiln needs to expose explicitly-saved buff clones during character capture (gamedata.buff_clone_save)"
     },
+    "gamedata.buff_clone_save": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "gamedata.buff_clone_save_layout"
+        ],
+        "capabilities": [
+          "kiln.hooks",
+          "hooks.read_original",
+          "hooks.code_state",
+          "kiln.gamedata"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "gamedata/BuffCaptureCall",
+          "mode": "steer",
+          "at": "native/services/content/gamedata_buff_capture.cpp#arm"
+        }
+      ],
+      "writes": [
+        {
+          "what": "swaps volatile R8 to Kiln's filtered BuffTypeCollectionResource header for the characters/Capture call inside saves/CapturesDone when at least one buff clone is explicitly saved, leaving R12 and [rbp+res_off] untouched for the post-loop resource unlock and keeping the original pointer whenever no clone saves or the site/table is not ready",
+          "via": [
+            "gamedata/BuffCaptureCall",
+            "gamedata/BuffCaptureFn"
+          ],
+          "constants": [
+            "gamedata/buff_capture_call.res_off",
+            "gamedata/buff_capture_call.mgr_off",
+            "gamedata/buff_capture_call.home_r8"
+          ],
+          "at": "native/services/content/gamedata_buff_capture.h#CaptureSwapState::on_mid"
+        }
+      ],
+      "evidence": [
+        "native/services/content/gamedata_buff_capture.cpp#arm",
+        "native/services/content/gamedata_buff_capture.cpp#verify_site",
+        "native/services/content/gamedata_buff_capture.h#CaptureSwapState::on_mid",
+        "native/services/content/gamedata_buff_capture.h#build_filtered_header"
+      ],
+      "confidence": "checked",
+      "note": "Active on verified server and client builds (dedicated server, hosted world, single player) independent of expandedRoom. Off (policy/symbol-missing/faulted) if held, unverified, sigdb layout fails, or BuffCaptureCall is not original code. Verified on host tests, static sigdb/exe probes across 11 builds, and five-loop instruction replay; not yet seen in a real game."
+    },
     "gamedata.buff_slots_layout": {
       "kind": "sigdb-feature",
       "sides": [

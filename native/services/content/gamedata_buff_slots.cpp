@@ -740,7 +740,7 @@ std::shared_ptr<PolicySnapshot> build_policy_snapshot(const Layout& l) {
         m.type_id = tid;
         m.slot = slot;
         m.known = true;
-        m.is_saved = (saved != 0);
+        m.is_saved = buff_will_save_locked(tid);
         m.hide_in_ui = (hide != 0);
         m.show_as_tag = (tag != 0);
         m.requires_same_gem = (same_gem != 0);
