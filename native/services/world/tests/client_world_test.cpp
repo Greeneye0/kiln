@@ -1145,6 +1145,9 @@ int main(int argc, char** argv) {
     KilnHandle hr = 0;
     check(bind_program_world(17, kstr("writer"), kstr("client"), KILN_WORLD_CLIENT, &probe_each, nullptr, &rev, &hr) == KILN_OK, "bound");
     g_revoked = 17;
+    kiln::retire::mark(17);
+    slice(p_client, stale);
+    check(rev.calls[KILN_WORLD_CLIENT].load() == 0, "a retired binding stops before the next owner probe");
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));
     programs_client_pre(nullptr);
     g_revoked = 0;

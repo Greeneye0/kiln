@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "../../owner_retire.h"
 // Tracked writes without the game: the table's layout (append-only) and a consumer built against v2 on it, what mods
 // list and which names the program takes, one write over a fake component store (every status), the check one step
 // later, the queue (order, cancel, owners, limits, world identity, the watch over waiting requests' entities), the
@@ -308,6 +309,11 @@ void one_write() {
     };
     uint32_t seen = 0;
     job.user = &seen;
+    WriteJob revoked = job;
+    revoked.owner = 987654;
+    kiln::retire::mark(revoked.owner);
+    check(!write_run(revoked, &plain, KILN_WORLD_WRITES_READY, store) &&
+          revoked.status == KILN_WORLD_WRITE_DROPPED && seen == 0, "revocation closes even a detached change");
     check(!write_run(job, &plain, KILN_WORLD_WRITES_READY, store) && job.status == KILN_WORLD_WRITE_DONE && seen == 7008,
           "a change callback gets the entity and the whole component");
     check(store.blocks[{7, plain.hash}][0] == 11 && job.offset == 0 && job.length == 8 && job.before[0] == 1 && job.after[0] == 11,

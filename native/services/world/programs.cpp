@@ -5,6 +5,7 @@
 // calls the original, then registers every accepted Kiln program with the game's own RegisterProgram. Names are
 // resolved by the engine later, at finalize, by hash; kiln.world validates every name against the world's maps first,
 // because one unknown component or event aborts the engine's access resolution for that program half-way.
+#include "../owner_retire.h"
 #include <algorithm>
 #include <cstdio>
 #include <chrono>
@@ -70,6 +71,7 @@ constexpr uint32_t kEngineBit = 0x40;      // an engine bit the prediction stora
 // that cleared `open` reads calls_in 0, no call of the side runs or can start, also while the client world steps on
 // another thread (a host unloading a mod from its server thread).
 struct Side {
+    kiln::retire::Admission admission;
     bool enabled = false;
     EngineDesc desc{};  // what that table's entry points to (never freed: the engine keeps it)
     std::atomic<int> state{KILN_PROGRAM_PENDING};
@@ -92,6 +94,7 @@ struct Side {
 };
 
 struct Program : ProgramLayout {  // name, lists, singleton masks, group counts: layout.h
+    kiln::retire::Admission admission;
     std::atomic<uint64_t> slot_writes{0};  // writes inside its update (the Gate's program write slot, Q6)
     uint32_t worlds = kWorldBitServer;  // the worlds it is for (kWorldBit*); fixed before it is published
     Side side[KILN_WORLD_KINDS];        // [KILN_WORLD_CLIENT] and [KILN_WORLD_PREDICTION]; [0] unused: the fields below
@@ -259,7 +262,7 @@ void run_each(Program* p, ProgramCtx* ctx) {
     }
     t_iterator = it;
     if (p->flags & KILN_PROGRAM_SYSTEM) {
-        if (!seh_each(p->each, kctx, it, 0, p->user, &code)) fault(p, "update faulted", code);
+        if (p->admission.live(p->owner) && !seh_each(p->each, kctx, it, 0, p->user, &code)) fault(p, "update faulted", code);
         return;
     }
     bool faulted = false;
@@ -279,6 +282,7 @@ void run_each(Program* p, ProgramCtx* ctx) {
             repair(ctx);
             return;
         }
+        if (!p->admission.live(p->owner)) { repair(ctx); return; }
         if (!seh_each(p->each, kctx, it, e, p->user, &code)) {
             faulted = true;
             fault(p, "update faulted", code);
@@ -306,6 +310,7 @@ void dispatch(int i, void* raw) {
     }
     std::shared_lock callback_lock(p->callback_mutex);
     if (p->state.load(std::memory_order_relaxed) != KILN_PROGRAM_ACTIVE) return;  // iterate none: allowed
+    if (!p->internal && !p->admission.live(p->owner)) return;
     p->updates.fetch_add(1, std::memory_order_relaxed);
     if (!counts_match(p, ctx)) return;
     t_in_program = true;
@@ -396,7 +401,7 @@ void run_each_side(Program* p, Side& s, uint32_t kind, KilnProgramEachFn each, v
     }
     t_iterator = it;
     if (p->flags & KILN_PROGRAM_SYSTEM) {
-        if (!seh_each(each, kctx, it, 0, user, &code)) fault_side(p, s, kind, "update faulted", code, session);
+        if (s.admission.live(s.owner.load()) && !seh_each(each, kctx, it, 0, user, &code)) fault_side(p, s, kind, "update faulted", code, session);
         return;
     }
     bool faulted = false;
@@ -417,6 +422,7 @@ void run_each_side(Program* p, Side& s, uint32_t kind, KilnProgramEachFn each, v
             repair(ctx);
             return;
         }
+        if (!s.admission.live(s.owner.load())) { repair(ctx); return; }
         if (!seh_each(each, kctx, it, e, user, &code)) {
             faulted = true;
             fault_side(p, s, kind, "update faulted", code, session);
@@ -433,7 +439,7 @@ void dispatch_side(Program* p, uint32_t kind, ProgramCtx* ctx, const uint8_t* st
     if (!s.enabled) return;
     s.calls_in.fetch_add(1, std::memory_order_seq_cst);
     const uint64_t session = s.session.load(std::memory_order_seq_cst);
-    if (!s.open.load(std::memory_order_seq_cst) || g_table_stopping.load(std::memory_order_seq_cst) || session == 0 ||
+    if (!s.open.load(std::memory_order_seq_cst) || g_table_stopping.load(std::memory_order_seq_cst) || !s.admission.live(s.owner.load()) || session == 0 ||
         session != g_table_session.load(std::memory_order_seq_cst) || s.state.load(std::memory_order_acquire) != KILN_PROGRAM_ACTIVE) {
         s.calls_in.fetch_sub(1, std::memory_order_release);
         return;
@@ -1258,6 +1264,7 @@ KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHa
     e.interval = 1;  // 0 divides by zero in the stage scheduler
 
     std::lock_guard lock(g_mutex);
+    if (!p->admission.bind(owner)) { delete p; return KILN_ERR_REVOKED; }
     if (g_programs.size() + late_slots_kept(name) >= kMaxPrograms) {
         delete p;
         t_refused = "kiln.world holds " + std::to_string(kMaxPrograms) + " programs at most (all of Kiln's services and mods together)";
@@ -1717,6 +1724,7 @@ KilnResult KILN_CALL bind_program(KilnOwner owner, KilnStr mod, KilnStr key, Kil
         std::unique_lock callback_lock(p->callback_mutex);
         if (p->owner != g_owner) return KILN_ERR_INVALID_ARGUMENT;
         if (p->state.load() != KILN_PROGRAM_ACTIVE && p->state.load() != KILN_PROGRAM_PENDING) return KILN_ERR_UNAVAILABLE;
+        if (!p->admission.bind(owner)) return KILN_ERR_REVOKED;
         // a native plugin's binding: name order and the raw-layout guard, as before 1.0 (refused where it was refused)
         if (!kiln_api && !native_name_order(*p, KILN_WORLD_SERVER)) return KILN_ERR_UNAVAILABLE;
         p->native_binding[KILN_WORLD_SERVER] = !kiln_api;
@@ -2018,6 +2026,7 @@ KilnResult KILN_CALL register_program_world(KilnOwner owner, uint32_t kind, cons
     {
         std::lock_guard lock(g_mutex);
         Side& s = g_programs[h - 1]->side[kind];
+        if (!s.admission.bind(owner)) return KILN_ERR_REVOKED;
         s.owner.store(owner);
         s.each.store(d->each);
         s.update.store(d->update);
@@ -2087,6 +2096,7 @@ KilnResult KILN_CALL bind_program_world(KilnOwner owner, KilnStr mod, KilnStr ke
             if (s.calls_in.load(std::memory_order_seq_cst) != 0) return KILN_ERR_UNAVAILABLE;  // the last calls still finish
             forget_binding(s);
         }
+        if (!s.admission.bind(owner)) return KILN_ERR_REVOKED;
         if (s.state.load() == KILN_PROGRAM_FAULTED) {
             s.state.store(s.entry.load() ? KILN_PROGRAM_ACTIVE : KILN_PROGRAM_PENDING);
             s.fault_logged.store(false);

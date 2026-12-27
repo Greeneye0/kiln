@@ -81,6 +81,7 @@ uint64_t open_epoch(void*, KilnOwner owner, uint64_t epoch) { return g_epochs.op
 void writer_retire(KilnOwner owner);
 void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     client_lifetime_retire(owner);
+    writes_owner_retire(owner);
     g_epochs.retire(owner);
     writer_retire(owner);
 }
