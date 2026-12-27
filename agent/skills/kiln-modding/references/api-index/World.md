@@ -16,20 +16,20 @@
 ## AreaLeaseEnd `0.2.42` — Why a kept area ended (`AreaLease.End`).
 enum: Live, Released, Expired, OwnerRetired, WorldStopped, PlayerLeft, Forgotten
 
-## AttachmentArrival `upcoming` — One screen's answer, never a rule for damage or dismounting.
+## AttachmentArrival `0.2.80` — One screen's answer, never a rule for damage or dismounting.
 - `AttachmentArrival()`
 - `AttachmentArrival(AttachmentArrivalState State, float Progress)`
 - `Easing { get; } -> bool` — Still easing into the seat on this screen.
 - `Progress { get; init; } -> float` — Share of the way already drawn, from 0 to 1.
 - `State { get; init; } -> AttachmentArrivalState` — What this screen did.
 
-## AttachmentArrivalState `upcoming` — What a screen did with the start of an attachment.
+## AttachmentArrivalState `0.2.80` — What a screen did with the start of an attachment.
 enum: None, Waiting, Easing, Seated, TooFar, NotDrawn, Unavailable, Interrupted
 
-## AttachmentCurve `upcoming` — How a child travels to its attachment on each screen.
+## AttachmentCurve `0.2.80` — How a child travels to its attachment on each screen.
 enum: Even, EaseOut
 
-## AttachmentEase `upcoming` — Draw the child coming from its last picture.
+## AttachmentEase `0.2.80` — Draw the child coming from its last picture.
 - `AttachmentEase()`
 - `AttachmentEase(TimeSpan Over, float MaxDistance = 16, AttachmentCurve Curve = AttachmentCurve.EaseOut)`
 - `Curve { get; init; } -> AttachmentCurve` — How the position and shortest turn approach the seat.
@@ -45,7 +45,7 @@ enum: Even, EaseOut
 - `World { get; } -> ulong` — The world session in which this entity was captured.
 
 ## AttachmentHandle `0.2.58` — A mod's authority over one relation.
-- `Arrival { get; } -> AttachmentArrival` `upcoming` — The child player's own screen, as last reported to the server.
+- `Arrival { get; } -> AttachmentArrival` `0.2.80` — The child player's own screen, as last reported to the server.
 - `Current { get; } -> AttachmentSnapshot` — The latest verified state of this relation.
 - `End() -> AttachmentSnapshot` — Requests a voluntary end.
 - `Id { get; } -> ulong` — The unique, process-local ID of this relation.
@@ -73,7 +73,7 @@ enum: None, Voluntary, Replaced, ParentGone, ChildGone, ParentDied, ChildDied, D
 - `AttachmentRelation()`
 - `AttachmentRelation(AttachmentEntity Parent, AttachmentEntity Child, AttachmentTarget Target, AttachmentOffset Offset, bool InheritScale)`
 - `Child { get; init; } -> AttachmentEntity` — The captured entity to carry.
-- `EaseIn { get; init; } -> AttachmentEase?` `upcoming` — Optional start on each screen for a root attachment.
+- `EaseIn { get; init; } -> AttachmentEase?` `0.2.80` — Optional start on each screen for a root attachment.
 - `InheritScale { get; init; } -> bool` — Whether the child follows the parent's scale.
 - `Offset { get; init; } -> AttachmentOffset` — The child's position and orientation in that frame.
 - `Parent { get; init; } -> AttachmentEntity` — The captured entity that carries the child.
@@ -83,7 +83,7 @@ enum: None, Voluntary, Replaced, ParentGone, ChildGone, ParentDied, ChildDied, D
 - `static Attach(AttachmentRelation relation) -> AttachmentStart` — Proposes a relation or replaces this mod's current relation for the child.
 - `static Capture(EntityRef entity) -> AttachmentEntity?` — Captures this entity's world and generation.
 - `static RootAvailable { get; } -> bool` — Whether the root attachment program is available in the current world.
-- `static ScreenArrival(EntityId child) -> AttachmentArrival` `upcoming` — How far this screen has drawn a child into its seat, including other players and plain root attachments.
+- `static ScreenArrival(EntityId child) -> AttachmentArrival` `0.2.80` — How far this screen has drawn a child into its seat, including other players and plain root attachments.
 - `static Watch(Func<AttachmentNotice, bool> callback) -> IDisposable` — Watches attachment changes until disposed or this mod unloads.
 
 ## AttachmentSnapshot `0.2.58` — The observed or proposed phase of a particular relation.
@@ -263,7 +263,7 @@ enum: Ready, SuspendedBudget, SuspendedMetadata, Disposed
 - `StatusOf(int index) -> ReadStatus` — The status of the component at `index` of the set.
 - `TryGet<T>(int index, out T value) -> bool` — The first `sizeof(T)` bytes of the component at `index`; false when its status is not `ReadStatus.Ok` or it is...
 
-## CreatureVisibilityRange `upcoming` — Live effective visibility range of an entity on the server world (`World.GetEntityVisibilityRange`, `CreatureRef.VisibilityRangeInfo`).
+## CreatureVisibilityRange `0.2.80` — Live effective visibility range of an entity on the server world (`World.GetEntityVisibilityRange`, `CreatureRef.VisibilityRangeInfo`).
 - `CreatureVisibilityRange(float EffectiveMeters, float CustomMeters, VisibilityRangeSource Source, Guid Template, bool HasTemplate, bool Hooked)`
 - `CustomMeters { get; init; } -> float` — Configured custom visibility range in metres (> 0), or 0 when the template follows the game's rule.
 - `DisplayName { get; } -> string` — A readable description for logs and UI.
@@ -407,7 +407,7 @@ enum: Stable, FrameQuiet
 ## ReadStatus `0.2.16` — The outcome of a `WorldConcurrent` read.
 enum: Ok, Absent, Stale, Unreadable, Unavailable, Busy, Unsupported, Changed, TooSmall, SizeMismatch
 
-## RelevanceRangeStatus `upcoming` — Diagnostics snapshot of `kiln.world.relevance` (`World.RelevanceRangeStatus`).
+## RelevanceRangeStatus `0.2.80` — Diagnostics snapshot of `kiln.world.relevance` (`World.RelevanceRangeStatus`).
 - `RelevanceRangeStatus()`
 - `RelevanceRangeStatus(bool Available, bool Hooked, bool Faulted, int ActiveTemplates, int ActiveEntities, ulong ScalarHits, ulong Avx2Hits, ulong ObserverScans, ulong Faults, string Detail)`
 - `ActiveEntities { get; init; } -> int` — Number of live server entities matched in the last observer pass.
@@ -462,7 +462,7 @@ enum: None, OffTarget, RawTarget, TimedOut
 ## TeleportStatus — How a teleport ended.
 enum: Failed, Moved
 
-## VisibilityRangeSource `upcoming` — What decides a live entity's effective replication visibility range (`CreatureVisibilityRange.Source`).
+## VisibilityRangeSource `0.2.80` — What decides a live entity's effective replication visibility range (`CreatureVisibilityRange.Source`).
 enum: Normal, FarCulling, AlwaysRelevant, Custom
 
 ## WaitingTransformScale `0.2.4` — A kept transform scale currently waiting for positional identity.
@@ -480,9 +480,9 @@ enum: Normal, FarCulling, AlwaysRelevant, Custom
 - `static EntityCount { get; } -> int` — Entities in the server world.
 - `static Exists(EntityId entity) -> bool` — True if the entity exists (has a world transform).
 - `static Find(string component) -> IReadOnlyList<EntityId>` — Every entity that has the per-entity component `component` (one pass over the entity map).
-- `static GetEntityVisibilityRange(EntityId entity) -> CreatureVisibilityRange?` `upcoming` — Reads the live effective visibility range of `entity` in the active server world, or `null` when no server world...
+- `static GetEntityVisibilityRange(EntityId entity) -> CreatureVisibilityRange?` `0.2.80` — Reads the live effective visibility range of `entity` in the active server world, or `null` when no server world...
 - `static GetProgramBudget(CapacityWorldKind kind = CapacityWorldKind.Server) -> ProgramBudgetResult` `0.2.4` — The room for world programs, for the live world of `kind`: Kiln's own 64 program slots (process wide: Kiln's...
-- `static GetTemplateVisibilityRange(Guid template) -> float` `upcoming` — Reads the custom horizontal visibility range currently set for `template` in metres, or `0` when the template...
+- `static GetTemplateVisibilityRange(Guid template) -> float` `0.2.80` — Reads the custom horizontal visibility range currently set for `template` in metres, or `0` when the template...
 - `static GetWaitingTransformScales() -> IReadOnlyList<WaitingTransformScale>` `0.2.4` — Kept scales waiting for the calling mod (all mods in service context), on the tick thread.
 - `static Has(EntityId entity, string component) -> bool` — True if the entity has the per-entity component `component`.
 - `static KeepAreaAvailable { get; } -> bool` `0.2.42` — True when `World.KeepAreaLoaded` works here: kiln.world.area is loaded and at least one part works on this game...
@@ -502,9 +502,9 @@ enum: Normal, FarCulling, AlwaysRelevant, Custom
 - `static Query<T1, T2>() -> EntitySet` `0.2.2` — The entities that have both `T1` and `T2`, read now.
 - `static Query<T>() -> EntitySet` `0.2.2` — The entities that have component `T`, read now.
 - `static ReadBytes(EntityId entity, string component) -> byte[]?` — A copy of the entity's component bytes, or null.
-- `static RelevanceRangeAvailable { get; } -> bool` `upcoming` — True when per-template visibility range works here (`kiln.world.relevance` is loaded, `world.relevance_range`...
-- `const RelevanceRangeCapability = "world.relevance_range" -> string` `upcoming` — The capability row of per-template creature visibility range (`world.relevance_range`).
-- `static RelevanceRangeStatus { get; } -> RelevanceRangeStatus` `upcoming` — Diagnostics snapshot of `kiln.world.relevance`; default without the table.
+- `static RelevanceRangeAvailable { get; } -> bool` `0.2.80` — True when per-template visibility range works here (`kiln.world.relevance` is loaded, `world.relevance_range`...
+- `const RelevanceRangeCapability = "world.relevance_range" -> string` `0.2.80` — The capability row of per-template creature visibility range (`world.relevance_range`).
+- `static RelevanceRangeStatus { get; } -> RelevanceRangeStatus` `0.2.80` — Diagnostics snapshot of `kiln.world.relevance`; default without the table.
 - `static SetTransformScale(EntityId entity, Scale3 scale) -> Task<EntityScaleResult>` `0.2.3` — Sets the three scale factors of `entity`'s `CurrentTransform` through the game's write tracking: one tracked write...
 - `static Status { get; } -> WorldStatus` — What works now (programs, a live server world, teleport, find).
 - `static SupportsTrackedWrites { get; } -> bool` `0.2.2` — True when tracked writes work in this process right now (`Capabilities.Why` of `World.TrackedWritesCapability` says...

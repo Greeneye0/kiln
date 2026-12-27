@@ -168,7 +168,7 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `Sequence { get; init; } -> ulong` — Its place among every controller's touchpad changes: rising, never 0.
 - `TimeMs { get; init; } -> ulong` — When the controller's report was read, in milliseconds since Windows started (GetTickCount64): for how fast a finger...
 
-## PlayDisplayHolder `upcoming` — One active hold hiding the game's play display (`GameHud.PlayDisplay`).
+## PlayDisplayHolder `0.2.80` — One active hold hiding the game's play display (`GameHud.PlayDisplay`).
 - `PlayDisplayHolder(string Owner, DateTimeOffset? Until, bool HideKilnOverlay, string? Reason)`
 - `DisplayName { get; } -> string` — Short label for logs and diagnostics; never null.
 - `HideKilnOverlay { get; init; } -> bool` — Whether this hold also hides Kiln's own play-time overlays.
@@ -176,12 +176,12 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `Reason { get; init; } -> string?` — Optional diagnostic label supplied by the holder, or null.
 - `Until { get; init; } -> DateTimeOffset?` — UTC wall time when this hold's timeout expires, or null when it has no timeout.
 
-## PlayDisplayHoldOptions `upcoming` — Options for `GameHud.HidePlayDisplay`: a disposable hold that hides the game's whole play display (all HUD parts, floating stamina ring, prompts, world names and...
+## PlayDisplayHoldOptions `0.2.80` — Options for `GameHud.HidePlayDisplay`: a disposable hold that hides the game's whole play display (all HUD parts, floating stamina ring, prompts, world names and...
 - `HideKilnOverlay { get; init; } -> bool` — Also hide Kiln's own play-time overlays (mod HUD lines, `RenderFrameEvent` overlays, `Ui.Frame` callbacks...
 - `Reason { get; init; } -> string?` — Optional short diagnostic label shown in `GameHud.PlayDisplay` readback (for example, `"intro-cutscene"`).
 - `Timeout { get; init; } -> TimeSpan?` — Maximum time this hold stays active before releasing automatically.
 
-## PlayDisplayState `upcoming` — Current state of the whole play-display hold (`GameHud.PlayDisplay`).
+## PlayDisplayState `0.2.80` — Current state of the whole play-display hold (`GameHud.PlayDisplay`).
 - `PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, DateTimeOffset? HiddenUntil, IReadOnlyList<PlayDisplayHolder> Holders)`
 - `HiddenUntil { get; init; } -> DateTimeOffset?` — UTC wall time when the last hold expires if every active hold has a timeout; null when visible or when any active...
 - `Holders { get; init; } -> IReadOnlyList<PlayDisplayHolder>` — The active holds in acquisition order.

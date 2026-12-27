@@ -191,15 +191,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_audio.h `KilnAudioApi.pitch` @136 `0.2.74`
 - kiln_audio.h `KilnAudioApi.subscribe_game_sound` @144 `0.2.74` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, unsubscribe_game_sound) +...
 - kiln_audio.h `KilnAudioApi.unsubscribe_game_sound` @152 `0.2.74`
-- kiln_audio.h `KilnAudioApi.hold_music` @160 `upcoming` — since 0.2.0-dev.33.37 (appended, the same places as in 1.0; client only; check header.size through...
-- kiln_audio.h `KilnAudioApi.release_music` @168 `upcoming`
-- kiln_audio.h `KilnAudioApi.music_held` @176 `upcoming`
-- kiln_audio.h `KilnAudioApi.music_read` @184 `upcoming`
-- kiln_audio.h `KilnAudioApi.play_group` @192 `upcoming` — An ordered array of plays (no music slot).
-- kiln_audio.h `KilnAudioApi.stop_group` @200 `upcoming`
-- kiln_audio.h `KilnAudioApi.preload` @208 `upcoming` — Keep every take of a cue resident until release or owner retirement.
-- kiln_audio.h `KilnAudioApi.release_preload` @216 `upcoming`
-- kiln_audio.h `KilnAudioApi.load_state` @224 `upcoming`
+- kiln_audio.h `KilnAudioApi.hold_music` @160 `0.2.80` — since 0.2.0-dev.33.37 (appended, the same places as in 1.0; client only; check header.size through...
+- kiln_audio.h `KilnAudioApi.release_music` @168 `0.2.80`
+- kiln_audio.h `KilnAudioApi.music_held` @176 `0.2.80`
+- kiln_audio.h `KilnAudioApi.music_read` @184 `0.2.80`
+- kiln_audio.h `KilnAudioApi.play_group` @192 `0.2.80` — An ordered array of plays (no music slot).
+- kiln_audio.h `KilnAudioApi.stop_group` @200 `0.2.80`
+- kiln_audio.h `KilnAudioApi.preload` @208 `0.2.80` — Keep every take of a cue resident until release or owner retirement.
+- kiln_audio.h `KilnAudioApi.release_preload` @216 `0.2.80`
+- kiln_audio.h `KilnAudioApi.load_state` @224 `0.2.80`
 
 ## services/kiln_base_count.h — service `kiln.rules.base_count`
 ### KilnBaseCountApi — 24 bytes

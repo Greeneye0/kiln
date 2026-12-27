@@ -17,7 +17,7 @@
 - `ModId { get; init; } -> string` — The id of the mod that defined the block.
 - `Name { get; init; } -> string` — The block's name in that mod.
 
-## ResourceCopies `upcoming` — Read-back and identity helpers for boot resource copies (`ResourceCopyBlock` and `"resourceCopies"` in `blocks/*.json`).
+## ResourceCopies `0.2.80` — Read-back and identity helpers for boot resource copies (`ResourceCopyBlock` and `"resourceCopies"` in `blocks/*.json`).
 - `static All() -> IReadOnlyList<ResourceCopyInfo>` — Every boot resource copy recorded in this process: whose, of what, its GUID, whether it was served, and whether...
 - `static Available { get; } -> bool` — True when `kiln.resource_copies` v1 is available in this process.
 - `static DeriveGuid(string modId, string name, string type) -> Guid` — The deterministic GUID Kiln assigns to a copy when `ResourceCopyBlock.Guid` is omitted: UUIDv5 under Kiln's block...
@@ -27,7 +27,7 @@
 - `static VfxIdOf(string modId, string name) -> VfxId` — The `VfxId` of a copied game VFX (`ResourceCopies.VfxType`): the GUID the copy was given, else...
 - `const VfxType = "keen::VfxResource" -> string` — Qualified type name of game VFX resources (`keen::VfxResource`).
 
-## ResourceCopyBlock `upcoming` — A mod's own changed copy of a game resource, made before the game reads its resources and served under a new GUID while leaving the original untouched.
+## ResourceCopyBlock `0.2.80` — A mod's own changed copy of a game resource, made before the game reads its resources and served under a new GUID while leaving the original untouched.
 - `AddComponents { get; init; } -> List<string>?` — Components of the game's types a template copy gets, zeroed.
 - `Append { get; init; } -> Dictionary<string, ResourceListAppend>?` — List path to values added at its end.
 - `Clear { get; init; } -> List<string>?` — List paths made empty, any element type.
@@ -43,7 +43,7 @@
 - `Set { get; init; } -> Dictionary<string, ResourceValue>` — Member path to value, using the same syntax and operations as `ResourcePatchBlock.Set`.
 - `Type { get; init; } -> string` — The resource's qualified type name, such as `keen::VfxResource`.
 
-## ResourceCopyInfo `upcoming` — Read-back of one boot resource copy in this process (from `kiln.resource_copies` v1).
+## ResourceCopyInfo `0.2.80` — Read-back of one boot resource copy in this process (from `kiln.resource_copies` v1).
 - `ResourceCopyInfo(string Mod, string Name, Guid Guid, Guid BaseResource, string Type, int Part, bool Personal, bool Served, bool AllFieldsFit, bool UsedFallback, bool ClientOnly, int Changes, int DataBytes, string? Warning = null, string? Error = null)`
 - `AllFieldsFit { get; init; } -> bool` — True when every requested edit fit this game build (false when a field moved and the plain unmodified base was...
 - `BaseResource { get; init; } -> Guid` — The base game resource GUID the copy was made from.

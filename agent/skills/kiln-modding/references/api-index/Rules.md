@@ -3,7 +3,7 @@
 ## ActiveAltarPlacementRules `0.2.42` — Optional checks on ordinary object and hammer placements within an active Flame Altar's full bounds.
 enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemiesNearby, IgnoreTooFarAway, IgnoreAreaOccupied, IgnoreSurfaceAngle, IgnoreTerrainMaterial, BuildInWater, IgnoreWaterSourceLimit, IgnoreTameAnimalLimit
 
-## AirColumn `upcoming` — A vertical current in world metres.
+## AirColumn `0.2.80` — A vertical current in world metres.
 - `AirColumn(WorldPosition Foot, double Ceiling, double Radius, double Speed, double Duration)`
 - `Ceiling { get; init; } -> double` — Top Y in world metres, above Foot.Y.
 - `Delay { get; init; } -> double` — Seconds from the call to the start.
@@ -18,13 +18,13 @@ enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemie
 - `SoftTop { get; init; } -> double` — Metres below the ceiling over which the speed falls linearly to zero, up or down.
 - `Speed { get; init; } -> double` — Metres per second of air, negative for a downdraft.
 
-## AirCurrent `upcoming` — Control of a scheduled current.
+## AirCurrent `0.2.80` — Control of a scheduled current.
 - `Active { get; } -> bool` — True while scheduled, including before the start.
 - `Dispose() -> void` — Withdraw the order.
 - `Info { get; } -> AirCurrentInfo` — The most recent order.
 - `Update(AirColumn column) -> bool` — Replace the column on the same connections, with a new start and duration.
 
-## AirCurrentInfo `upcoming` — A current the server scheduled.
+## AirCurrentInfo `0.2.80` — A current the server scheduled.
 - `Column { get; } -> AirColumn` — Its shape, strength and times.
 - `EndClock { get; } -> long` — The first clock it no longer blows: after its duration, or sooner when it was withdrawn or a later version takes over.
 - `Id { get; } -> ulong` — Stable through updates and unique in this process.
@@ -33,7 +33,7 @@ enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemie
 - `StartClock { get; } -> long` — The first clock it blows.
 - `Withdrawn { get; } -> bool` — The current was called off, so `AirCurrentInfo.EndClock` can come before the end of its duration.
 
-## AirCurrents `upcoming` — World currents for open gliders.
+## AirCurrents `0.2.80` — World currents for open gliders.
 - `static All { get; } -> IReadOnlyList<AirCurrentInfo>` — All live orders, including those announced for a future step.
 - `static AnnouncedTo(EntityId player) -> IReadOnlyList<AirCurrentInfo>` — What a player's game was told and hasn't ended yet, first start first, for drawing it where it blows.
 - `const Capability = "rules.air_currents" -> string` — Availability of the local movement stage and its clock.
@@ -43,7 +43,7 @@ enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemie
 - `static Notice { get; } -> double` — Seconds between a call and the moment it counts, which every player's game needs to hear of it in time.
 - `static Own { get; } -> IReadOnlyList<AirCurrentInfo>` — The calling mod's live orders.
 
-## AirReading `upcoming` — The last movement step and the checks for this connection.
+## AirReading `0.2.80` — The last movement step and the checks for this connection.
 - `Clock { get; } -> long` — The step's last input clock (60 Hz).
 - `CurrentId { get; } -> ulong` — The strongest current at the step's last clock with air, or zero outside the air.
 - `Disagreements { get; } -> long` — Matching input steps with different contributions, counted once per step since joining.
@@ -54,7 +54,7 @@ enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemie
 - `Support { get; } -> AirSupport` — Whether this player's game applies currents.
 - `Ticks { get; } -> int` — How long the step was, in 60ths of a second: one to three.
 
-## AirSupport `upcoming` — Whether a player's game can follow the server's air currents.
+## AirSupport `0.2.80` — Whether a player's game can follow the server's air currents.
 enum: Pending, Unavailable, Ready
 
 ## AltarClass `0.2.44` — What a mod marks a Flame Altar with.

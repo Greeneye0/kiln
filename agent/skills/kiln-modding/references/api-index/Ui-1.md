@@ -304,7 +304,7 @@ enum: Star, Diamond, Dot
 - `When { get; init; } -> Func<GameScreen, bool>?` — Shows the entry only while this answers true (called on the game's UI thread once a UI frame while the screen...
 
 ## GameHudPart `0.2.59` — The pieces of the game's own HUD that Kiln can move, hide and scale (`GameHud`).
-enum: Vitals, Buffs, Hotbar, Compass, Shroud, Quests, Oxygen, Loot, Boss, Crosshair, Chat, Notifications, Multitool, StaminaRing `upcoming`
+enum: Vitals, Buffs, Hotbar, Compass, Shroud, Quests, Oxygen, Loot, Boss, Crosshair, Chat, Notifications, Multitool, StaminaRing `0.2.80`
 
 ## GameHudPartInfo `0.2.59` — One of the game's own HUD parts as `GameHud.Parts` reports it.
 - `DisplayName { get; } -> string` — The part's name for players, in Kiln's language: "Hotbar", "Quest tracker".

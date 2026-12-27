@@ -313,8 +313,8 @@ enum: Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Ston
 - `HealthAfter { get; } -> int` — The target's health after the hit.
 - `HealthBefore { get; } -> int` — The target's health before the hit.
 - `HealthMax { get; } -> int` — The target's maximum health.
-- `HitShapeDamageFactor { get; } -> float` `upcoming` — Damage factor configured on the custom hit shape that received the hit, or `1` when none.
-- `HitShapeName { get; } -> string?` `upcoming` — Name of the custom hit shape that received the hit, or `null` when the hit did not land on a named custom hit shape.
+- `HitShapeDamageFactor { get; } -> float` `0.2.80` — Damage factor configured on the custom hit shape that received the hit, or `1` when none.
+- `HitShapeName { get; } -> string?` `0.2.80` — Name of the custom hit shape that received the hit, or `null` when the hit did not land on a named custom hit shape.
 - `ImpactId { get; } -> uint` `0.2.51` — The engine's impact instance id (one swing or projectile); 0 when none.
 - `Involves(EntityId entity) -> bool` `0.2.2` — For event filters (`EventFilter`): the target, the attacker or the source.
 - `IsPlayer { get; } -> bool` — True when the target is a player.
@@ -397,8 +397,8 @@ enum: Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Ston
 - `Attacker { get; } -> EntityId` — The root attacker (the player for player hits, the creature for creature hits); None if unknown.
 - `Direction { get; set; } -> Vector3` — The hit direction the push follows (attacker -> target).
 - `Flags { get; } -> HitFlags` — The engine's hit flags of the hit.
-- `HitShapeDamageFactor { get; } -> float` `upcoming` — Damage factor configured on the custom hit shape that received the hit, or `1` when none.
-- `HitShapeName { get; } -> string?` `upcoming` — Name of the custom hit shape that received the hit, or `null` when the hit did not land on a named custom hit shape.
+- `HitShapeDamageFactor { get; } -> float` `0.2.80` — Damage factor configured on the custom hit shape that received the hit, or `1` when none.
+- `HitShapeName { get; } -> string?` `0.2.80` — Name of the custom hit shape that received the hit, or `null` when the hit did not land on a named custom hit shape.
 - `ImpactId { get; } -> uint` — The engine's impact instance id (one swing or projectile).
 - `Involves(EntityId entity) -> bool` `0.2.2` — For event filters (`EventFilter`): the target, the part hit, the attacker or the source.
 - `IsPlayer { get; } -> bool` — True when the target is a player.
@@ -573,8 +573,8 @@ enum: Value, Base, Multiplier, Adder
 - `Flags { get; } -> HitFlags` — The engine's hit flags: what kind of hit this is (blocked, critical, backstab and so on).
 - `HealthBefore { get; } -> int` — The target's health when the event was built (-1 unknown, e.g. a destructible prop without Health yet).
 - `HealthMax { get; } -> int` — The target's maximum health when the event was built (-1 when unknown).
-- `HitShapeDamageFactor { get; } -> float` `upcoming` — Damage factor configured on the custom hit shape that received the hit (already applied to...
-- `HitShapeName { get; } -> string?` `upcoming` — Name of the custom hit shape that received the hit, or `null` when the hit did not land on a named custom hit shape.
+- `HitShapeDamageFactor { get; } -> float` `0.2.80` — Damage factor configured on the custom hit shape that received the hit (already applied to...
+- `HitShapeName { get; } -> string?` `0.2.80` — Name of the custom hit shape that received the hit, or `null` when the hit did not land on a named custom hit shape.
 - `ImpactId { get; } -> uint` — The engine's impact instance id (one swing or projectile).
 - `Involves(EntityId entity) -> bool` `0.2.2` — For event filters (`EventFilter`): the target, the part hit, the attacker or the source, the four entities...
 - `IsPlayer { get; } -> bool` — True when the target is a player.

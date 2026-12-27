@@ -36,7 +36,7 @@ enum: Real, RecordingFake, Unavailable
 - `Kind { get; init; } -> TestKit.CoverageKind` — Real, a recording fake, or unavailable offline.
 - `Note { get; init; } -> string` — One line: what holds and what does not.
 
-## TestKit.FakeAudio `upcoming` — An opt-in recording table for local audio tests.
+## TestKit.FakeAudio `0.2.80` — An opt-in recording table for local audio tests.
 - `FakeAudio()` — Install the table until disposal.
 - `DisplayName { get; } -> string` — The name of this fake in messages.
 - `Dispose() -> void` — Put the previous audio table back and forget all holds.
