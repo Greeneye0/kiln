@@ -139,6 +139,19 @@ ack received, 6 cancelled), `+0x18` entity blob, `+0x98` knowledge, `+0x100` has
 5. **At each world save** `0x7c3aa0`: for each of the 16 slots `0x9a2fb0(out, 0x702430(save2, slot), knowledge, slot)` ("[server] Failed to save PlayerKnowledge for %k") writes
    the slot's knowledge into the slot's save buffer; state 5 of the save machine calls `0x73b750`, which for each slot with a save `setPlayerSave`s it into `R`. So
    the character goes back about every 30 s. The player's entity data comes from the ECS snapshot (`player_character`).
+   - **Buff capture and remaining-time math (server 27410843 / client 27410447) [dis] [host]:**
+     `saves/CapturesDone` (S `0x721640`, C `0xe24570`) passes `BuffTypeCollectionResource*` in `r8` to `characters/Capture`
+     (S `0x731cd0`, C `0xe38680`), which runs five loops (Food 4, Buff 16, Debuff 16, Rested 1, TerrainDebuff 1) into
+     `CaptureOne` (S `0x730200`, C `0xe35fb0`). `CaptureOne` checks `BuffType.isSaved` (`+0x4a`) and stores **remaining
+     time** via saturating subtraction `sat_sub(endOfLife, worldClock)` (S `0x7303be` / `0x6fc70`, C `0xe3616e` /
+     `0x25e5c0`), never an absolute world timestamp. On join, `RestoreOne` (S `0x7b1f00`, C `0xe6cb80`) looks up the type
+     through the world's `BuffRegistry` (Kiln's copy) and computes `sat_add(remaining, newWorldClock)` (S `0x7b2221` /
+     `0x65d5c0`, C `0xe6cda1`), so remaining time should carry across worlds with different clocks and unknown IDs skip
+     cleanly via `FindSlot` status `0x1f`. Since 0.2.0-dev.33.39, Kiln's `gamedata/BuffCaptureCall` mid-hook (see
+     `docs/re/gamedata.md`) swaps `r8` to a filtered capture table exposing explicitly-saved buff clones without touching
+     the original resource (not yet seen in a real game). None of the client/server character readers (`Read`, `Write`,
+     `SaveValidation`, `ParseUpload`, `PublishCharacters`, character preview/upload, or `crates/kiln-manage/src/saves/`)
+     look buff IDs up in `BuffTypeCollectionResource` or drop unknown buff IDs.
 6. **Back**: `0x73ad80`: state 3 sends chunks of 700 B `{u8 0, u32 version, u32 hash, bool fullKnowledge, u32 total, u32 offset, u16 len, bytes}`; state 4 waits for the ack (message
    byte 0, flags byte: 1 resend, 2 final request, 4 + u32 version the ack) with a 5 s timeout.
 7. **Leaving**: the client's message with flag 2 → `0x7bdb20`: record state 3 → 4, and `requestServerSave`. "[save2] Server sent final client save for %k." then "[save2] Received

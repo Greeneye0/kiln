@@ -224,6 +224,20 @@ references (configs, `ApplyBuffEvent.buffTypeOverride`, `onTimeout.followUp`).
   as an argument) are the same map lookup; none iterates `buffs` directly (searched: `imul …, 0xb8` near `+0x18` /
   `+0x1c` reads). The BuffRegistry loader (0x924380) resolves the BuffTypeCollectionResource (type 0x1be67cef) through
   the resource service.
+- **Character capture table swap (0.2.0-dev.33.39; server 27410843 / client 27410447) [dis] [host]:**
+  `saves/CapturesDone` (S `0x721640`, C `0xe24570`) locks the original `BuffTypeCollectionResource` (`0x1be67cef`) into
+  `[rbp+0x67]` / `r12` and passes it in `r8` to `characters/Capture` (S `0x731cd0`, C `0xe38680`), whose five loops
+  (Food 4, Buff 16, Debuff 16, Rested 1, TerrainDebuff 1) call `CaptureOne` (S `0x730200`, C `0xe35fb0`) to look up
+  `buffTypeId` and read `isSaved` (`+0x4a`). No other `getBuffType` caller reads `+0x4a`, and `characters/Capture` has
+  this single caller. A mid-hook at `gamedata/BuffCaptureCall` (S `0x721867`, C `0xe24797`, immediately after
+  `mov r8, r12` before `call characters/Capture`) replaces `r8` with an immutable filtered capture header published via
+  atomic load (lock-free on the save path, zero per-capture allocation). That header's `buffs` BlobArray points directly
+  to Kiln's `BM.array` (zero record duplication; game buff `isSaved` edits propagate immediately via `buffs_sync`), while
+  its hash map (`entries`, `keys`, `values`) indexes only the `N` game buffs plus buff clones whose own definition (code,
+  data pack, or registry) or a later edit sets `isSaved` to `true` (excluding inherited-only clones and placeholders).
+  `r12` and `[rbp+0x67]` stay untouched so the post-loop resource unlock always releases the original resource. When zero
+  saveable clones exist, or the hook site / capture header is not ready, `r8` stays the original pointer. Verified in
+  native ASan/UBSan/TSan tests and five-loop instruction replay across both executables; not yet seen in a real game.
 - Kiln's mirror: the records copied to Kiln's memory near the collection (8 self-relative offsets per 184-byte record
   rebased; they are the BlobArrays `impactValues.simple` / `.scaled`, `uiValues`, `onCreate`, `whileApplied` and
   `vfxResourceReferences.meshes` / `.models` / `.jointCollections`), clone records appended (since 0.2.0-dev.33.33 with copies of

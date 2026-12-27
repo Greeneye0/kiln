@@ -382,7 +382,8 @@ local server simulation, so `Abilities.OwnerPlayerOf` returns `EntityId.None` an
     thread, which is not the tick thread.
   - **Limits.** A plain `RemoveBuff` still takes the one buff off for everyone. A foreign application while Kiln's end is
     the later one is not seen (the game keeps the later end, so nothing is lost while the grant lasts; when it ends the
-    buff ends with it). A buff type the game saves with a character (`isSaved`, 45 of 274: `Abilities.IsBuffSaved`) can
+    buff ends with it). A buff type that saves with a character (a game buff with `isSaved` set, or since
+    0.2.0-dev.33.39 a buff clone explicitly marked `isSaved: true`: `Abilities.IsBuffSaved`) can
     come back with the player at the next join with the time it had left; Kiln does not take that one off (a new grant
     counts it as a foreign share), unless the grant ends at the next join (`GrantOptions.EndAtRejoin`, below). Without
     the option, keep such a grant short and renew it (30 s, renewed every 10 s), so what comes back runs out soon.
@@ -414,10 +415,14 @@ local server simulation, so `Abilities.OwnerPlayerOf` returns `EntityId.None` an
     without Kiln: there the buff runs out as the game counts it. Only for a player's character: another target faults
     the task with an `ArgumentException` (`ParamName` `target`), and a player whose character kiln.characters cannot read
     with a `KilnUnavailableException` (`kiln.characters`). Null options fault it with an `ArgumentNullException`.
-  - **`IsBuffSaved(buffId)`** (since 0.2.0-dev.32.3): reads the type's `isSaved` flag through kiln.gamedata
-    (also exposed as `buffs.saved`). A clone inherits its base's flag unless changed. Persistence also requires a type
-    the game's character save table recognizes and space in the [saved group](gamedata.md#player-buff-slots-since-020-dev3338). `ArgumentException` for id 0 and for an id the table does not have, `KilnUnavailableException`
-    (`kiln.gamedata`) while the table cannot be read. Tick thread; a server and a game client alike.
+  - **`IsBuffSaved(buffId)`** (since 0.2.0-dev.32.3; updated in 0.2.0-dev.33.39): reports whether the buff should save
+    with a player's character. For a game buff it reads the live `BuffType.isSaved` flag (`buffs.saved`, honouring edits
+    in both directions). For a buff clone it returns `true` only when the clone's own definition or a later edit sets
+    `isSaved` to `true` (a clone that only inherits `isSaved: true` from its base returns `false`, matching character
+    capture; not yet seen in a real game). Persistence also requires `gamedata.buff_clone_save` (for clones) and space
+    in the [saved group](gamedata.md#player-buff-slots-since-020-dev3338). `ArgumentException` for id 0 and for an id the
+    table does not have, `KilnUnavailableException` (`kiln.gamedata`) while the table cannot be read. Tick thread; a
+    server and a game client alike.
   ```csharp
   var aura = await Abilities.GrantBuff(player.Entity, AuraId, TimeSpan.FromMinutes(10), player.Entity);
   await aura.Renew(TimeSpan.FromMinutes(10));   // no gap
