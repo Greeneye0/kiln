@@ -412,6 +412,14 @@ KilnResult find(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t* out
     return n > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
 }
 
+// A filtered transform batch must follow find's decision to distrust the archetype bits. Also check
+// that the live hash map used by find names the same column as the registration catalog.
+bool find_layout_matches(uintptr_t world, uint32_t hash, uint32_t index) {
+    if (!F.find || !F.entities || g_find_mode.load(std::memory_order_relaxed) != 1) return false;
+    uint16_t type = 0;
+    return component_number(storage_of(world), L.reg_components, hash, 65536, &type) == KILN_OK && type == index;
+}
+
 uint32_t entity_count() {
     const uintptr_t world = g_world.load(std::memory_order_acquire);
     if (!F.find || !world || !may_touch_world()) return 0;

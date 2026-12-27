@@ -73,13 +73,21 @@ struct Column {
     uint16_t offset{}, stride{};
 };
 
+struct FilteredRows {
+    uint32_t component;
+    KilnWorldOriginRow* rows;
+    uint32_t capacity;
+};
+
 // Occupancy is copied in bounded 1 KiB batches. CurrentTransform column offsets and strides are confirmed once for
 // every layout used by the current map, then each live record's verified column and row identify its position.
 // Clock is the deadline's clock (host tests drive a counting clock through every deadline check).
-template<class Clock = Timer>
+template<class Clock = Timer, bool Collect = false>
 Answer scan(uintptr_t world, const Layout& layout, const KilnVec3& center, const KilnVec3& half,
-            typename Clock::time_point expires) {
+            typename Clock::time_point expires, const FilteredRows* filter = nullptr) {
     Answer answer{};
+    if constexpr (Collect)
+        if (!filter || filter->component >= 1024 || !filter->rows) return answer;
     const auto timed_out = [&]() { return Clock::now() >= expires; };
     const auto pending = [&]() { answer.status = KILN_WORLD_ORIGIN_BUDGET; return answer; };
     if (timed_out()) return pending();
@@ -120,6 +128,11 @@ Answer scan(uintptr_t world, const Layout& layout, const KilnVec3& center, const
                 const uint32_t row = load<uint32_t>(record + layout.entity_row);
                 if (!archetype || !storage || row > row_limit) return answer;
 
+                if constexpr (Collect) {
+                    const size_t word = (filter->component / 64) * sizeof(uint64_t);
+                    if (archetype > UINTPTR_MAX - word - sizeof(uint64_t)) return answer;
+                    if (!((load<uint64_t>(archetype + word) >> (filter->component % 64)) & 1)) continue;
+                }
                 const size_t mask = columns.size() - 1;
                 size_t at = (archetype >> 4 ^ archetype >> 17) & mask;
                 for (size_t probes = 0; columns[at].archetype && columns[at].archetype != archetype; ++probes) {
@@ -147,6 +160,11 @@ Answer scan(uintptr_t world, const Layout& layout, const KilnVec3& center, const
                 const double x = load<int64_t>(position) / units;
                 const double y = load<int64_t>(position + 8) / units;
                 const double z = load<int64_t>(position + 16) / units;
+                if constexpr (Collect) {
+                    if (answer.rows > filter->capacity) return answer;
+                    filter->rows[answer.rows - 1] = {id, {x, y, z}};
+                    continue;
+                }
                 if (std::fabs(x - center.x) <= half.x && std::fabs(y - center.y) <= half.y &&
                     std::fabs(z - center.z) <= half.z) ++answer.hits;
             }

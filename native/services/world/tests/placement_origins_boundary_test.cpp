@@ -21,6 +21,8 @@ namespace {
 constexpr auto kPastDeadline = std::chrono::milliseconds(KILN_WORLD_ORIGIN_BUDGET_MS + 50);
 uintptr_t world_at = 0x1000;
 const KilnWorldPlacementOriginApi* scan = nullptr;
+const KilnWorldOriginRowsApi* batch = nullptr;
+constexpr uint32_t kTestComponent = 1234;
 uint64_t step = 40, epoch = 3;
 uint32_t phase = KILN_WINDOW_PRE, reads = 0;
 bool inside_program = false, hosting = false;
@@ -34,7 +36,7 @@ uint64_t epoch_change = 0;
 uint32_t phase_change = 0;
 // Registration: unavailable (the first part), or CurrentTransform at index 7 with a layout stamp that changes on the
 // read numbered stamp_change_at (the provider's second read follows the scan).
-bool registered = false;
+bool registered = false, find_verified = true;
 uint32_t stamp_change_at = 0;
 // seh_call: how long the guarded scan "takes" before and after it runs
 std::chrono::milliseconds stall_before{}, stall_after{};
@@ -67,14 +69,18 @@ KilnOwner g_owner = 9;
 Layout L{};
 std::atomic<uintptr_t> g_world{world_at};
 bool ecs_prod_available() { return true; }
+bool find_layout_matches(uintptr_t world, uint32_t hash, uint32_t index) {
+    return find_verified && world == world_at && hash == kTestComponent && index == 65;
+}
 uint32_t KILN_CALL in_program() { return inside_program; }
 KilnResult KILN_CALL t_ecs_registration(uint32_t kind, uint32_t component, KilnEcsRegistrationDetail* out) {
     ++reads;
     if (!registered) return KILN_ERR_UNAVAILABLE;
-    assert(kind == KILN_WORLD_SERVER && component == kCurrentTransformHash && out->size == sizeof *out);
+    assert(kind == KILN_WORLD_SERVER && (component == kCurrentTransformHash || component == kTestComponent) && out->size == sizeof *out);
     out->status = KILN_ECS_OK;
     out->component = component;
-    out->index = 7;
+    out->storage_hash = component;
+    out->index = component == kCurrentTransformHash ? 7 : 65;
     out->runtime_size = 56;
     out->layout_stamp = 0x5eed + (stamp_change_at && reads >= stamp_change_at ? 1 : 0);
     return KILN_OK;
@@ -113,12 +119,13 @@ int main(int argc, char**) {
     };
     api.register_service = [](KilnOwner owner, KilnStr name, const void* table) -> KilnResult {
         assert(owner == kw::g_owner && std::string_view(name.ptr, name.len) == kWorldOriginScan);
-        scan = static_cast<const KilnWorldPlacementOriginApi*>(table);
+        batch = static_cast<const KilnWorldOriginRowsApi*>(table);
+        scan = &batch->base;
         return KILN_OK;
     };
     kw::g_api = &api;
     kw::placement_origins_register();
-    assert(scan && scan->header.size == sizeof(*scan));
+    assert(scan && scan->header.size == sizeof(*batch) && batch->positions);
 
     KilnWorldPlacementOriginRequest request{epoch, step, {0, 0, 0}, {1, 1, 1}};
     KilnWorldPlacementOriginResult result{};
@@ -200,6 +207,37 @@ int main(int argc, char**) {
     // one scan per authoritative step: a second request in the step defers without reading the registration
     assert(scan->origin_overlap(&request, &result) == KILN_OK && result.status == KILN_WORLD_ORIGIN_BUDGET && reads == 2);
     std::puts("private origin scan at 22,498 entities: clear, occupied, one scan per step");
+
+    // The combat pass has its own caller and never consumes the placement query's quota.
+    std::vector<KilnWorldOriginRow> rows(world.count);
+    uint32_t count = 1;
+    const auto positions = [&] { return batch->positions(kTestComponent, rows.data(), rows.size(), &count); };
+    find_verified = false;  // find has switched to GetComponent after a bitset disagreement
+    assert(positions() != KILN_OK && count == 0);
+    find_verified = true;
+    assert(positions() == KILN_OK && count == 0);
+    origin_fixture::put<uint64_t>(world.with.data(), 8, 2); // in-place component add
+    assert(positions() == KILN_OK && count == world.transforms());
+    assert(rows[7].entity == world.kFirstId + 7 && rows[7].position.x == 10 && rows[7].position.z == -10);
+    world.position(7, -18, 4, -10);
+    assert(positions() == KILN_OK && rows[7].position.x == -18);
+    assert(batch->positions(kTestComponent, rows.data(), 1, &count) != KILN_OK && count == 0);
+    phase = KILN_WINDOW_SIM;
+    assert(positions() != KILN_OK && count == 0);
+    phase = KILN_WINDOW_PRE;
+    reads = 0;
+    stamp_change_at = 4;
+    assert(positions() != KILN_OK && count == 0);
+    stamp_change_at = 0;
+    window_reads = 0;
+    change_at_read = 2;
+    epoch_change = 1;
+    assert(positions() != KILN_OK && count == 0);
+    change_at_read = epoch_change = 0;
+    request.step = ++step;
+    assert(positions() == KILN_OK && count == world.transforms());
+    assert(scan->origin_overlap(&request, &result) == KILN_OK && result.status == KILN_WORLD_ORIGIN_CLEAR);
+    std::puts("filtered contact positions: live order and movement, short output, phase, registration, epoch and independent quota");
 
     // The world epoch, the phase or the CurrentTransform registration changing across the scan leaves no answer.
     for (const bool occupied : {false, true}) {
