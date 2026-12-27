@@ -39,7 +39,7 @@ ready = "intro_over"
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "fk inspect, place cabinet, place seat, place bed, place plain, place small, place large"
+line     = "fk inspect, place cabinet, place seat, place bed, place stool, place cot, place plain, place small, place large"
 mod      = "furniture-kinds-lab"
 within_s = 90
 as       = "placed"
@@ -47,7 +47,7 @@ as       = "placed"
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "fk look cabinet, use cabinet, use seat, use bed, fill plain, fill small, fill large, look plain, look small, look large"
+line     = "fk look cabinet, use cabinet, use seat, use bed, use stool, use cot, fill plain, fill small, fill large, look plain, look small, look large"
 mod      = "furniture-kinds-lab"
 within_s = 90
 as       = "old_run"
@@ -69,7 +69,7 @@ over = true
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "fk inspect, look plain, look small, look large, look cabinet, use cabinet, fill cabinet, look cabinet, use seat, use bed"
+line     = "fk inspect, look plain, look small, look large, look cabinet, use cabinet, fill cabinet, look cabinet, use seat, use bed, use stool, use cot"
 mod      = "furniture-kinds-lab"
 within_s = 90
 as       = "new_run"
@@ -77,7 +77,7 @@ as       = "new_run"
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "fk place cabinet fresh, look fresh, use fresh, fill fresh, look fresh, place bed bed2, place odd, look odd, use odd"
+line     = "fk place cabinet fresh, look fresh, use fresh, fill fresh, look fresh, place bed other"
 mod      = "furniture-kinds-lab"
 within_s = 90
 as       = "fresh_run"
@@ -113,19 +113,19 @@ expect = "new_run.INSPECT.blocks.cabinet.guid == placed.INSPECT.blocks.cabinet.g
 
 [[fact]]
 id     = "a freshly placed cabinet container opens and takes items into its first and its last slot"
-expect = 'fresh_run.USE_fresh.accepted and fresh_run.LOOK_fresh.initialized and fresh_run.LOOK_fresh.generic == 48 and fresh_run.FILL_fresh.first == "done" and fresh_run.FILL_fresh.last == "done" and fresh_run.LOOK_fresh.used == 2'
+expect = 'fresh_run.USE_FRESH.accepted and fresh_run.LOOK_FRESH.initialized and fresh_run.LOOK_FRESH.generic == 48 and fresh_run.FILL_FRESH.first == "done" and fresh_run.FILL_FRESH.last == "done" and fresh_run.LOOK_FRESH.used == 2'
 
 [[fact]]
 id     = "the cabinet placed under the last release still stands and is a chest now"
-expect = 'new_run.LOOK_cabinet.found and new_run.USE_cabinet.accepted and new_run.FILL_cabinet.last == "done" and new_run.LOOK_cabinet.used == 2'
+expect = 'new_run.LOOK_CABINET.found and new_run.USE_CABINET.accepted and new_run.FILL_CABINET.last == "done" and new_run.LOOK_CABINET.used == 2'
 
 [[fact]]
 id     = "both keep their contents over a restart"
-expect = "after_run.LOOK_cabinet.items == new_run.LOOK_cabinet.items and after_run.LOOK_fresh.items == fresh_run.LOOK_fresh.items and after_run.LOOK_fresh.used == 2 and after_run.USE_cabinet.accepted"
+expect = "after_run.LOOK_CABINET.items == new_run.LOOK_CABINET.items and after_run.LOOK_FRESH.items == fresh_run.LOOK_FRESH.items and after_run.LOOK_FRESH.used == 2 and after_run.USE_CABINET.accepted"
 
 [[fact]]
-id     = "a player sits on the vase and lies on the cabinet, before and after a restart"
-expect = "new_run.USE_seat.accepted and new_run.USE_seat.sits and new_run.USE_bed.accepted and new_run.USE_bed.sleeps and after_run.USE_seat.sits and after_run.USE_bed.sleeps"
+id     = "the game puts a player on the spot the block says, on the vase and on the cabinet as on its own chair and bed, also after a restart"
+expect = "new_run.USE_SEAT.accepted and new_run.USE_BED.accepted and near(new_run.USE_SEAT.put, [0, 0.4, 0], 0.3) and near(new_run.USE_BED.put, [0, 0.5, 0], 0.3) and near(after_run.USE_SEAT.put, [0, 0.4, 0], 0.3) and near(after_run.USE_BED.put, [0, 0.5, 0], 0.3)"
 
 [[fact]]
 id     = "the game's storage upgrade is off the mod's chests"
@@ -141,12 +141,16 @@ expect = "len(errors(2)) == 0 and len(errors(3)) == 0 and len(new_run.INSPECT.wa
 
 [[control]]
 id     = "under the last release the cabinet was no chest, and nobody could sit on the vase or lie on the cabinet"
-expect = '"InventorySetup" not in placed.INSPECT.blocks.cabinet.has and not old_run.USE_cabinet.offered and not old_run.USE_seat.offered and not old_run.USE_bed.offered'
+expect = '"InventorySetup" not in placed.INSPECT.blocks.cabinet.has and not old_run.USE_CABINET.offered and not old_run.USE_SEAT.offered and not old_run.USE_BED.offered'
 
 [[control]]
 id     = "the last release offered the upgrade, and the server carried it out"
-expect = '"UpgradeStorage" in placed.INSPECT.blocks.plain.has and upgraded.UPGRADE_plain.taken and upgraded.UPGRADE_plain.old_gone and upgraded.UPGRADE_large.old_gone'
+expect = '"UpgradeStorage" in placed.INSPECT.blocks.plain.has and upgraded.UPGRADE_PLAIN.taken and upgraded.UPGRADE_PLAIN.old_gone and upgraded.UPGRADE_LARGE.old_gone'
 
 [[control]]
 id     = "each start loaded the save of the one before"
 expect = "world(2).revision == last(saved(1)) and world(3).revision == last(saved(2))"
+
+[[control]]
+id     = "the last release put a player onto the game's chair and bed"
+expect = "old_run.USE_STOOL.accepted and old_run.USE_COT.accepted and near(old_run.USE_STOOL.put, [0, 0.4, 0], 0.3) and near(old_run.USE_COT.put, [0, 0.5, 0], 0.3)"

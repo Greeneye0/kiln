@@ -13,7 +13,7 @@ public sealed class FurnitureKindsLabMod : Mod
 {
     private const string ModId = "furniture-kinds-lab";
     private const string Cabinet = "Prop_Decoration_T1_Cabinet_Carved_Wooden_Large", Vase = "Prop_Decoration_T2_Vase_Clay_01";
-    private static readonly string[] Names = ["cabinet", "seat", "bed", "plain", "small", "large", "odd"];
+    private static readonly string[] Names = ["cabinet", "seat", "bed", "stool", "cot", "plain", "small", "large"];
     private static readonly string[] Parts = ["InventorySetup", "InventorySetupOverwrite", "InteractionAttachment", "InteractionOfferRuntime", "NpcBed", "UpgradeStorage", "ToggleAnimation", "AttachToSurface"];
     private static readonly BuildOptions InBases = new() { Flags = BuildFlags.InBases };
 
@@ -30,7 +30,9 @@ public sealed class FurnitureKindsLabMod : Mod
         Blocks.Define("plain", new ContainerBlock { Name = "Plain" });
         Blocks.Define("small", new ContainerBlock { Name = "Small", Slots = 8 });
         Blocks.Define("large", new ContainerBlock { Name = "Large", Slots = 48 });
-        Blocks.Define("odd", new ContainerBlock { Name = "Odd", Slots = 30 });
+        // the game's own chair and bed with the same spots, to compare
+        Blocks.Define("stool", new SeatBlock { Name = "Stool", Sits = new SpotBlock { At = new Vector3(0, 0.4f, 0) } });
+        Blocks.Define("cot", new BedBlock { Name = "Cot", Lies = new SpotBlock { At = new Vector3(0, 0.5f, 0) }, SpawnPoint = true });
         Commands.Register("fk", Run, CommandPermission.Everyone, "inspect|place|use|fill|look|upgrade|slept|comes|worlds|save", "lab: furniture that looks like something else");
         Context.Tick.Pre += OnPre;
     }
@@ -158,7 +160,7 @@ public sealed class FurnitureKindsLabMod : Mod
             Directory.CreateDirectory(Context.DataDirectory);
             File.WriteAllText(PlacesFile, places.ToJsonString());
         }
-        Say("PLACED_" + name, new JsonObject { ["there"] = p != null, ["entity"] = e.Value });
+        Say("PLACED_" + name.ToUpperInvariant(), new JsonObject { ["there"] = p != null, ["entity"] = e.Value });
     }
 
     // whatever stands at that place now: an upgraded chest has another template
@@ -182,10 +184,10 @@ public sealed class FurnitureKindsLabMod : Mod
         if (read != null)
             for (var i = 0; i < read.Slots.Count; i++)
                 if (!read.Slots[i].IsEmpty) items[i.ToString(CultureInfo.InvariantCulture)] = $"{names.GetValueOrDefault(read.Slots[i].Item.Value, "?")} x{read.Slots[i].Count}";
-        Say("LOOK_" + name, new JsonObject
+        Say("LOOK_" + name.ToUpperInvariant(), new JsonObject
         {
             ["found"] = e != null, ["entity"] = e?.Value, ["template"] = template, ["initialized"] = read?.Initialized,
-            ["generic"] = read?.GenericSlots, ["available"] = read?.AvailableSlots, ["slots"] = read?.Slots.Count, ["items"] = items, ["used"] = items.Count,
+            ["generic"] = read?.GenericSlots, ["available"] = read?.AvailableSlots, ["slots"] = read?.Slots.Count, ["pages"] = read?.Inventories.Count, ["own_page"] = read?.Inventories.Any(i => i.Inventory == e), ["items"] = items, ["used"] = items.Count,
         });
     }
 
@@ -214,23 +216,23 @@ public sealed class FurnitureKindsLabMod : Mod
         }
         _watch = e;
         var before = _accepts;
-        bool sits = false, sleeps = false;
         WorldPosition? held = null;
         if (offer != 0)
         {
+            var from = World.Position(player) ?? stand;
             Gameplay.Inject.Interact(player, e, offer);
-            for (var i = 0; i < 90; i++)
+            // The first jump is the game's: onto the spot. A bot plays no sitting state, so it slides off afterwards, off the game's own chair too.
+            for (var i = 0; i < 60; i++)
             {
                 await Steps(1);
-                sits |= PlayerStates.Is(player, PlayerStateId.Sitting);
-                sleeps |= PlayerStates.Is(player, PlayerStateId.Sleeping);
+                if (held == null && World.Position(player) is { } now && Math.Abs(now.X - from.X) + Math.Abs(now.Z - from.Z) > 0.5) held = now;
             }
-            held = World.Position(player);
         }
-        Say("USE_" + name, new JsonObject
+        Say("USE_" + name.ToUpperInvariant(), new JsonObject
         {
-            ["offered"] = offer != 0, ["accepted"] = _accepts > before, ["sits"] = sits, ["sleeps"] = sleeps,
-            ["off_x"] = held is { } h ? Math.Round(h.X - at.X, 2) : null, ["off_y"] = held is { } i2 ? Math.Round(i2.Y - at.Y, 2) : null, ["off_z"] = held is { } j ? Math.Round(j.Z - at.Z, 2) : null,
+            ["offered"] = offer != 0, ["accepted"] = _accepts > before,
+            // where the game puts the player, from the thing's own place
+            ["put"] = held is { } h ? new JsonArray(Math.Round(h.X - at.X, 1), Math.Round(h.Y - at.Y, 1), Math.Round(h.Z - at.Z, 1)) : null,
         });
         _watch = EntityId.None;
         await Teleport.To(player, new WorldPosition(at.X, at.Y, at.Z + 2), new TeleportOptions { FindGround = false });
@@ -244,7 +246,7 @@ public sealed class FurnitureKindsLabMod : Mod
         var read = Items.Read(chest) ?? throw new InvalidOperationException($"{name} has no inventory");
         var first = await Put(player, chest, "Material_T1_Wood_Logs", 19, read.Slots[0].Slot);
         var last = await Put(player, chest, "Material_T1_Metal_Scraps", 7, read.Slots[^1].Slot);
-        Say("FILL_" + name, new JsonObject { ["first"] = first, ["last"] = last });
+        Say("FILL_" + name.ToUpperInvariant(), new JsonObject { ["first"] = first, ["last"] = last });
     }
 
     private async Task<string> Put(EntityId player, EntityId chest, string item, int count, SlotId to)
@@ -269,9 +271,10 @@ public sealed class FurnitureKindsLabMod : Mod
         var target = box.Get("UpgradeStorage.increaseSizeConfig.upgradedEntityTemplate").Guid;
         var recipe = box.Get("UpgradeStorage.increaseSizeConfig.recipeReference").Guid;
         var recipeId = Content.Recipes.Get(recipe.ToString())?.Id ?? throw new InvalidOperationException($"no recipe {recipe}");
-        var action = GameTypes.Find("PlayerInput")!.Field("upgradeStorageAction") ?? throw new InvalidOperationException("no upgradeStorageAction");
+        var client = GameTypes.Find("PlayerInput")!.Field("fromClient") ?? throw new InvalidOperationException("no PlayerInput.fromClient");
+        var action = client.Type.Field("upgradeStorageAction") ?? throw new InvalidOperationException("no upgradeStorageAction");
         var consumed = GameTypes.Find("ServerConsumedPlayerInput")!.Field("consumedUpgradeStorageAction") ?? throw new InvalidOperationException("no consumedUpgradeStorageAction");
-        _at = (int)action.Offset;
+        _at = (int)(client.Offset + action.Offset);
         var was = BitConverter.ToUInt32(World.ReadBytes(player, "ServerConsumedPlayerInput")!, (int)consumed.Offset);
         var bytes = World.ReadBytes(player, "PlayerInput")!.AsSpan(_at, 0x3c).ToArray();
         BitConverter.TryWriteBytes(bytes.AsSpan(0), chest.Value);
@@ -291,7 +294,7 @@ public sealed class FurnitureKindsLabMod : Mod
         await Steps(3);
         _action = null;
         await Steps(20);
-        Say("UPGRADE_" + name, new JsonObject { ["taken"] = now == was + 1, ["old_gone"] = !World.Exists(chest), ["target"] = Content.Templates.Get(target)?.Name });
+        Say("UPGRADE_" + name.ToUpperInvariant(), new JsonObject { ["taken"] = now == was + 1, ["old_gone"] = !World.Exists(chest), ["target"] = Content.Templates.Get(target)?.Name });
     }
 
     // ---- beds in two worlds ---------------------------------------------------------------------------------------------
@@ -322,7 +325,7 @@ public sealed class FurnitureKindsLabMod : Mod
     {
         var one = Saves.WorldId;
         var revision = Saves.Status?.Revision ?? 1;
-        var second = Find("bed2")!.Value;
+        var second = Find("other")!.Value;
         var first = World.Position(Find("bed")!.Value)!.Value;
         static double? X(string key) => ((WorldPosition?)Hidden("SpawnOf", typeof(string)).Invoke(null, [key]))?.X;
         bool At(double? x, WorldPosition p) => x is { } v && Math.Abs(v - p.X) < 0.05;
