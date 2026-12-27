@@ -131,9 +131,9 @@ impl<'a> Pe<'a> {
         if dirs > 16 || add(112, dirs * 8)? > optional_size {
             return Err(bad("invalid data directory count"));
         }
-        // the loader maps a section from its file offset rounded down to 0x200, whole units of the file alignment long:
-        // only an image whose sections already are so shows the gate the bytes the loader maps (an alignment the loader
-        // would refuse counts as 0x200: such an image never loads)
+        // Check ordinary file-backed sections in 0x200-byte sectors and whole file-alignment units.
+        // Some images with equal, sub-page section and file alignment can load flat. The gate still
+        // requires at least sector alignment here, even for those images.
         let file_alignment = u32_at(b, add(optional, 36)?)? as usize;
         let file_alignment = if file_alignment.is_power_of_two() && (0x200..=0x10000).contains(&file_alignment) { file_alignment } else { 0x200 };
         let headers = u32_at(b, add(optional, 60)?)? as usize;
