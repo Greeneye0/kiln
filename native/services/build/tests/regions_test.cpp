@@ -1120,6 +1120,7 @@ int main() {
         // Same unreadable bounds on every call. The count, not the number of decoded bounds, sets the budget.
         // Check cache invalidation, selection under pressure and the two non-save callers in fallback mode.
         for (int n : {16, 223, 224, 223}) {
+            kb::g_next_unknown_warning = {};  // a later save, beyond the warning interval
             std::vector<uint8_t> save_entries;
             for (uintptr_t ret : {uintptr_t{0x1000}, uintptr_t{0x2000}, uintptr_t{0x3000}}) {
                 std::vector<uint8_t> store;
