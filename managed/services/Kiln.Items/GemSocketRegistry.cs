@@ -89,7 +89,7 @@ internal static class GemSocketRegistry
     /// goes). Tick thread, the mod's call. Null when taken, else why not.</summary>
     internal static string? Allow(ModContext mod, uint kinds, float chance)
     {
-        if (mod.Gone) return "the mod has unloaded";
+        // ChangeDeclared owns the refusal for a retired Gate mod, including its RegistryContextException.
         ulong was;
         lock (Lock) Layers.Remove(mod, out was);
         if (was != 0) Registries.RevertDeclared(was);
