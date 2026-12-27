@@ -349,7 +349,7 @@ run     = "pipeline/run/check-nexus-off.sh manage"
 src     = ["pipeline/run/rustc-threads.sh", "Cargo.toml", "Cargo.lock", "VERSION", "crates/**", "runner/**", "launcher/**", "schema/**",
            "templates/**", "tools/**", "agent/skills/**", "mods/**", "tests/fixtures/**", "managed/Kiln.Api/Mods.cs", "managed/Kiln.Game/Generated.cs",
            "managed/Kiln.Host/Kiln.Libraries.json", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "managed/services/Kiln.Visuals/Data/**",
-           "managed/tests/Kiln.Host.Tests/*.txt", "native/core/**", "native/plugins/emf/tests/**", "native/services/content/**", "native/services/ui/**", "native/services/vfx/**"]
+           "managed/tests/Kiln.Host.Tests/*.txt", "native/core/**", "native/plugins/emf/tests/**", "native/services/abilities/tests/full_list_lines.txt", "native/services/content/**", "native/services/ui/**", "native/services/vfx/**"]
 deps    = ["stage:launcher-linux-final"]
 needs   = ["docker"]
 cache   = ["linux-build"]
