@@ -18,6 +18,12 @@ public static partial class KilnDevTools
     private static int _started;
     private static UiWindow? _systems, _types;
     private static readonly ConcurrentQueue<Action> Changes = new();
+    // Who started the profiler from a command, told in chat should kiln.types switch it off for its cost.
+    private static CommandContext? _profileBy;
+    private static long _profileSession;
+    private static ChatPlayer? _profilePlayer;
+    // How kiln.types begins that note in its status (native/services/types/types.cpp).
+    private const string ProfilerStopped = "the profiler switched itself off";
 
     /// <summary>Registers the commands (once). Safe to call from any mod.</summary>
     public static void Start()
@@ -34,7 +40,7 @@ public static partial class KilnDevTools
         {
             ModContext.CurrentMod = null; // Shared tools outlive whichever mod first asks to start them.
             RegisterCommands();
-            ServiceTick.Add("kiln developer tools", static (in TickInfo _) => { RunChanges(); PumpPanels(); });
+            ServiceTick.Add("kiln developer tools", static (in TickInfo _) => { RunChanges(); PumpPanels(); WatchProfiler(); });
             var root = InfoCommands(Commands.Literal("devtools").Describe("Kiln's developer windows (in the game) and their text forms"));
             if (Ui.Available) CreateWindows(root);
             Commands.Register(root, CommandPermission.Everyone);
@@ -53,7 +59,14 @@ public static partial class KilnDevTools
             .Then(Commands.Literal("off").Executes(c => c.Reply(OffSystems())))
             .Then(Commands.Literal("allon").Requires(CommandPermission.Admin).Executes(c => c.Reply($"{GameSystems.TurnAllOn()} system(s) switched back on")))
             .Then(Commands.Literal("profile").Requires(CommandPermission.Admin)
-                .Then(Commands.Literal("on").Executes(c => { GameSystems.Profile(true); c.Reply("profiling every system from now"); }))
+                .Then(Commands.Literal("on").Executes(c =>
+                {
+                    GameSystems.Profile(true);
+                    _profileBy = c;
+                    _profileSession = Lifecycle.ServerSession;
+                    _profilePlayer = c.Source.Player.IsNone ? null : Chat.FindPlayer(c.Source.Player);
+                    c.Reply("profiling every system from now");
+                }))
                 .Then(Commands.Literal("off").Executes(c => { GameSystems.Profile(false); c.Reply(Top(30)); })))
             .Then(Commands.Literal("top").Executes(c => c.Reply(Top(30)))
                 .Then(Commands.Argument("count", Arg.Int(1, 500)).Executes(c => c.Reply(Top(c.Get<int>("count"))))))
@@ -122,15 +135,59 @@ public static partial class KilnDevTools
     {
         var stats = GameSystems.Stats();
         var secs = Math.Max(GameSystems.ProfileSeconds, 1e-9);
-        if (stats.Count == 0) return GameSystems.Profiling ? "no system ran yet" : "the profiler has not run: /systems profile on";
-        var sb = new StringBuilder($"top {Math.Min(n, stats.Count)} of {stats.Count} systems over {secs:F1} s (CPU ms per second, calls per second, world)");
+        var stopped = ProfilerNote(GameTypes.Status);
+        if (stats.Count == 0) return stopped ?? (GameSystems.Profiling ? "no system ran yet" : "the profiler has not run: /systems profile on");
+        var sb = new StringBuilder($"top {Math.Min(n, stats.Count)} of {stats.Count} systems over {secs:F1} s (summed elapsed ms per second, calls per second, world)");
         foreach (var s in stats.Take(n))
             sb.Append('\n').Append(string.Create(CultureInfo.InvariantCulture, $"{s.Milliseconds / secs,8:F3} ms/s {s.Calls / secs,8:F1}/s  {s.World,-6} {s.Name}"));
+        if (stopped is not null) sb.Append('\n').Append(stopped);
         return sb.ToString();
+    }
+
+    /// <summary>kiln.types' note that its cost guard switched the profiler off, out of its status text; null when the
+    /// status has none.</summary>
+    internal static string? ProfilerNote(string status)
+    {
+        var at = status.IndexOf(ProfilerStopped, StringComparison.Ordinal);
+        return at < 0 ? null : status[at..];
+    }
+
+    // Tick thread: one line to whoever started the profiler when it ended by itself.
+    internal static void WatchProfiler()
+    {
+        if (_profileBy is not { } by) return;
+        bool sameWorld = _profileSession == Lifecycle.ServerSession;
+        if (sameWorld && GameSystems.Profiling) return;
+        _profileBy = null;
+        var starter = _profilePlayer;
+        _profilePlayer = null;
+        if (!sameWorld || ProfilerNote(GameTypes.Status) is not { } note) return;
+        // Entity numbers can be reused after a disconnect, even within a world.
+        if (!by.Source.Player.IsNone && (starter is null || Chat.FindPlayer(by.Source.Player) is not { } now ||
+            now.Connection != starter.Connection || now.Account != starter.Account ||
+            (now.Account == 0 && now.Name != starter.Name))) return;
+        by.Reply(note + "; /systems top shows what it measured");
+    }
+
+    // "no system named ...", and where the profiler's words belong when somebody typed them after /system.
+    private static string NoSystem(string name, bool on)
+    {
+        if (GameSystems.All.Count == 0) return "the game's systems are unavailable: " + GameTypes.Status;
+        var meant = name.ToLowerInvariant() switch
+        {
+            "profile" => on ? "/systems profile on" : "/systems profile off",
+            "top" => "/systems top",
+            "list" => "/systems",
+            "allon" => "/systems allon",
+            _ => null,
+        };
+        return meant is null ? $"no system named '{name}'; /systems find <words> searches them"
+            : $"no system named '{name}'; did you mean {meant}?";
     }
 
     internal static string Switch(string name, bool on)
     {
+        if (GameSystems.Find(name) is null) throw new CommandException(NoSystem(name, on));
         GameSystems.SetEnabled(name, on);
         var enabled = GameSystems.Find(name)?.Enabled == true;
         KilnLog.Info($"devtools: system {name} is {(enabled ? "on" : "off")}");

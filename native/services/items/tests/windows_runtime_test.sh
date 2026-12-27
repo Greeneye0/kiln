@@ -6,10 +6,10 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../../../.." && pwd)
 stage=$(mktemp -d /mnt/c/kiln-runner/jobs/items-runtime-XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
-cp -R "$repo/native" "$stage/native"
-cp "$repo/VERSION" "$stage/VERSION"
-mkdir -p "$stage/mods"
-cp -R "$repo/mods/tests" "$stage/mods/tests"
+for part in native regmap schema sigdb mods/tests managed/services/Kiln.Items/Data VERSION; do
+    mkdir -p "$stage/$(dirname "$part")"
+    cp -R "$repo/$part" "$stage/$part"
+done
 cat > "$stage/run.ps1" <<'PS'
 $ErrorActionPreference = 'Continue'
 $J = $PSScriptRoot

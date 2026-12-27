@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -34,6 +35,8 @@
 #include "services/kiln_caps.h"
 #include "ecs_registry.h"
 #include "../../core/src/gate_actions.h"
+#include "../../core/src/page_access.h"
+#include "../../core/src/page_fault.h"
 #include "../../plugins/set/src/coexist.h"
 
 namespace {
@@ -66,9 +69,14 @@ std::unique_ptr<std::atomic<uint8_t>[]> g_kinds;
 std::atomic<uint32_t> g_off_count{0};
 std::atomic<uint64_t> g_prof_state{0};
 ProfileWriterGate g_prof_writers;
+ProfileCostGuard g_prof_cost;
 int64_t g_qpf = 1;
 std::mutex g_sys_mu;
 ProfileSession g_profile;
+// What status().detail says after the guard switched the profiler off, until it is started again (g_sys_mu). Kept for
+// the process: a caller reads the string after the lock.
+std::list<std::string> g_prof_notes;
+const std::string* g_prof_note = nullptr;
 SystemOwners g_system_owners;
 KilnHandle g_runner_before = 0;
 KilnHandle g_runner_after = 0;
@@ -126,7 +134,8 @@ void logf(int level, const char* fmt, ...) {
 KilnStr ks(std::string_view s) { return KilnStr{s.data(), s.size()}; }
 std::string_view sv(KilnStr s) { return s.ptr ? std::string_view(s.ptr, s.len) : std::string_view(); }
 
-bool process_range(uint64_t address, uint64_t size, bool writing = false) {
+// Boot only (image_of_process): VirtualQuery walks the whole region around an address to say how far it reaches.
+bool process_range(uint64_t address, uint64_t size) {
     if (!address || size > UINTPTR_MAX - address) return false;
     const uint64_t end = address + size;
     while (address < end) {
@@ -136,25 +145,50 @@ bool process_range(uint64_t address, uint64_t size, bool writing = false) {
         const DWORD p = mbi.Protect & 0xff;
         const bool readable = p == PAGE_READONLY || p == PAGE_READWRITE || p == PAGE_WRITECOPY ||
                               p == PAGE_EXECUTE_READ || p == PAGE_EXECUTE_READWRITE || p == PAGE_EXECUTE_WRITECOPY;
-        const bool writable = p == PAGE_READWRITE || p == PAGE_WRITECOPY || p == PAGE_EXECUTE_READWRITE || p == PAGE_EXECUTE_WRITECOPY;
-        if (!readable || (writing && !writable)) return false;
+        if (!readable) return false;
         const uint64_t begin = reinterpret_cast<uint64_t>(mbi.BaseAddress);
         if (mbi.RegionSize > UINT64_MAX - begin || begin + mbi.RegionSize <= address) return false;
         address = std::min(end, begin + mbi.RegionSize);
     }
     return true;
 }
-struct ProcessMemory {
-    bool read(uint64_t address, void* out, size_t size) const {
-        if (!out || !process_range(address, size)) return false;
-        SIZE_T got = 0;
-        return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(address), out, size, &got) && got == size;
+// Game memory under a structured-exception guard: false instead of a crash for a wrong pointer. No system call and no
+// cost while nothing faults, whatever the size of the heap around the address. No object with a destructor lives in the
+// guarded frames.
+bool guarded_copy(void* dst, const void* src, size_t n) noexcept {
+    __try {
+        std::memcpy(dst, src, n);
+        return true;
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) {
+        return false;
     }
-    bool writable(uint64_t address, uint64_t size) const { return process_range(address, size, true); }
+}
+// Event streams and mod buffers have no runner-argument lifetime guarantee.
+// An x64 load can succeed even on PAGE_EXECUTE. Keep the original protection table.
+struct ProcessMemory {
+    static bool allowed(uint64_t address, size_t size, DWORD mask) {
+        if (!address || size > UINTPTR_MAX - address) return false;
+        while (size) {
+            DWORD protection = 0;
+            const size_t take = std::min(size, kiln::pages::protection_at(address, protection));
+            if (!take || (protection & PAGE_GUARD) || !(protection & mask)) return false;
+            size -= take;
+            address += take;
+        }
+        return true;
+    }
+    static constexpr DWORD writable_pages = PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+    bool read(uint64_t address, void* out, size_t size) const {
+        return out && allowed(address, size, writable_pages | PAGE_READONLY | PAGE_EXECUTE_READ) &&
+               guarded_copy(out, reinterpret_cast<const void*>(address), size);
+    }
+    bool writable(uint64_t address, uint64_t size) const {
+        return allowed(address, size, writable_pages);
+    }
     bool write(uint64_t address, const void* data, size_t size) const {
         if (!writable(address, size)) return false;
-        SIZE_T written = 0;
-        return WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(address), data, size, &written) && written == size;
+        std::atomic_thread_fence(std::memory_order_release);  // an earlier write (an event's record) stays earlier
+        return guarded_copy(reinterpret_cast<void*>(address), data, size);
     }
 };
 const ProcessMemory g_memory;
@@ -189,7 +223,7 @@ bool image_of_process(Image& im) {
         const uint64_t mb = reinterpret_cast<uint64_t>(mbi.BaseAddress);
         if (mbi.RegionSize > UINT64_MAX - mb || mb + mbi.RegionSize <= at) return false;
         const uint64_t end = std::min(im.all.hi, mb + mbi.RegionSize);
-        if (process_range(at, end - at) && g_memory.read(at, g_image_bytes.data() + (at - base), end - at)) {
+        if (process_range(at, end - at) && guarded_copy(g_image_bytes.data() + (at - base), reinterpret_cast<const void*>(at), end - at)) {
             if (!g_image_readable.empty() && g_image_readable.back().hi == at) g_image_readable.back().hi = end;
             else g_image_readable.push_back({at, end});
         }
@@ -250,7 +284,7 @@ KilnResult KILN_CALL status(KilnTypesStatus* out) {
     if (g_profile.active) QueryPerformanceCounter(&now);
     out->profiling = g_profile.active;
     out->profile_seconds = g_profile.seconds(now.QuadPart, g_qpf);
-    out->detail = !g_external_runner ? ks(g_detail)
+    out->detail = !g_external_runner ? ks(g_prof_note ? *g_prof_note : g_detail)
                   : g_runner_unsure  ? ks("the loaded modules could not be read (kiln.log says why); system runner passive until a check reads them")
                                      : ks("native SET detected; system runner passive until exit");
     return KILN_OK;
@@ -350,10 +384,21 @@ bool reap_due() {
     return true;
 }
 bool owner_revoked(KilnOwner owner) { return g_api->post(owner, &noop, nullptr) == KILN_ERR_REVOKED; }
-int64_t sys_index_of_job(const void* job) {
-    uint64_t prog, fn;
-    if (!read_at(g_memory, reinterpret_cast<uint64_t>(job), 0x10, prog) || !prog ||
-        !read_at(g_memory, prog, 0x28, fn)) return -1;
+// The running runner call's own records: its slice (rdx), the slice's program-table entry (+0x10), that entry's update
+// (+0x28), and the world's storage (rcx; its kind byte at +8). The game's runner reads them for the same call, so they
+// are alive while runner_before runs. Every slice of every program comes through here on every job thread, so nothing
+// here may ask the system about the memory first: VirtualQuery walks every page after the address that shares its
+// attributes (milliseconds in the game's heap) under a lock all threads share.
+template<class T> bool read_live(const void* base, uint64_t offset, T& value) noexcept {
+    uint64_t at;
+    return base && add_address(reinterpret_cast<uintptr_t>(base), offset, at) && sizeof value <= UINTPTR_MAX - at &&
+           guarded_copy(&value, reinterpret_cast<const void*>(at), sizeof value);
+}
+int64_t sys_index_of_slice(const void* slice) {
+    const void* entry = nullptr;
+    uint64_t fn = 0;
+    if (!read_live(slice, 0x10, entry) || !read_live(entry, 0x28, fn)) return -1;
+    const uint64_t prog = reinterpret_cast<uint64_t>(entry);
     fn = program_update(prog, fn, g_wrap_original.load(std::memory_order_acquire));  // a wrapped program keeps its name
     auto it = std::lower_bound(g_sys_by_fn.begin(), g_sys_by_fn.end(), std::pair<uint64_t, uint32_t>{fn, 0});
     return it != g_sys_by_fn.end() && it->first == fn ? int64_t(it->second) : -1;
@@ -367,6 +412,10 @@ struct RunnerProfFrame {
     uintptr_t caller = 0;
     uint64_t generation = 0;
     int64_t start_qpc = 0;
+    int64_t system = -1;   // resolved at entry: runner_after reads no game memory
+    uint8_t kind = 255;    // the world's
+    uint32_t calls = 0;    // a timed call: how many it stands for (ProfileCostGuard), else 0
+    int64_t cost = 0;      // a timed call: what runner_before spent
 };
 constexpr size_t kRunnerStackCap = 16;
 thread_local RunnerProfFrame t_runner_stack[kRunnerStackCap]{};
@@ -402,24 +451,31 @@ void revoke_runner() {
 }
 
 void runner_before(gf::types::programRunner::BeforeEvent& ev) {
-    if (g_off_count.load(std::memory_order_acquire)) {
-        const int64_t i = sys_index_of_job(ev.slice);
-        // g_off is republished whenever an owner's request changes or a revoked owner is reaped (on_pre)
-        if (i >= 0 && g_off[size_t(i)].load(std::memory_order_relaxed)) {
-            ev.cancel();
-            return;
-        }
-    }
+    const bool switching = g_off_count.load(std::memory_order_acquire) != 0;
     const uint64_t state = g_prof_state.load(std::memory_order_acquire);
-    if (!profile_state_active(state)) return;
+    const bool profiling = profile_state_active(state) && !g_prof_cost.paused();
+    if (!switching && !profiling) return;
+    uint32_t calls = 0;
+    LARGE_INTEGER entered{};
+    if (profiling && ProfileCostGuard::due(calls, profile_state_generation(state))) QueryPerformanceCounter(&entered);
+    const int64_t i = sys_index_of_slice(ev.slice);
+    // g_off is republished whenever an owner's request changes or a revoked owner is reaped (on_pre)
+    if (switching && i >= 0 && g_off[size_t(i)].load(std::memory_order_relaxed)) {
+        ev.cancel();
+        return;
+    }
+    if (!profiling) return;
     const uint64_t generation = profile_state_generation(state);
     // Discard stale frames from an earlier profile session whose runner_after was unsubscribed while in flight.
     while (t_runner_depth > 0 && t_runner_stack[t_runner_depth - 1].generation != generation) --t_runner_depth;
     if (t_runner_depth >= kRunnerStackCap) return;
+    uint8_t kind = 255;
+    read_live(ev.storage, 8, kind);
     LARGE_INTEGER a{};
     QueryPerformanceCounter(&a);
     t_runner_stack[t_runner_depth++] =
-        RunnerProfFrame{ev.storage, ev.slice, ev.index, ev.worker, ev.caller(), generation, a.QuadPart};
+        RunnerProfFrame{ev.storage, ev.slice, ev.index, ev.worker, ev.caller(), generation, a.QuadPart,
+                        i, kind, calls, calls ? a.QuadPart - entered.QuadPart : 0};
 }
 
 void runner_after(gf::types::programRunner::AfterEvent& ev) {
@@ -435,17 +491,20 @@ void runner_after(gf::types::programRunner::AfterEvent& ev) {
     if (!profile_state_accepts(g_prof_state.load(std::memory_order_acquire), frame.generation)) return;
     LARGE_INTEGER b{};
     QueryPerformanceCounter(&b);
-    const int64_t i = sys_index_of_job(ev.slice);
-    if (i < 0) return;
-    uint8_t kind = 255;
-    read_at(g_memory, reinterpret_cast<uintptr_t>(ev.storage), 8, kind);
-    // Guard counter updates with a lock-free striped writer count so profile() zeroing and SET displacement
-    // never race with in-flight counter writes (Dekker seq_cst order against inactive g_prof_state publish).
+    // Drain samples as well as counters. An old worker must never stop a new profile.
     const ProfileWriterGate::Guard writer(g_prof_writers);
     if (!profile_state_accepts(g_prof_state.load(std::memory_order_seq_cst), frame.generation)) return;
-    g_calls[size_t(i)].fetch_add(1, std::memory_order_relaxed);
-    g_ticks[size_t(i)].fetch_add(uint64_t(std::max<int64_t>(0, b.QuadPart - frame.start_qpc)), std::memory_order_relaxed);
-    if (kind < 8) g_kinds[size_t(i)].fetch_or(uint8_t(1u << kind), std::memory_order_relaxed);
+    if (frame.system >= 0) {
+        const size_t i = size_t(frame.system);
+        g_calls[i].fetch_add(1, std::memory_order_relaxed);
+        g_ticks[i].fetch_add(uint64_t(std::max<int64_t>(0, b.QuadPart - frame.start_qpc)), std::memory_order_relaxed);
+        if (frame.kind < 8) g_kinds[i].fetch_or(uint8_t(1u << frame.kind), std::memory_order_relaxed);
+    }
+    if (frame.calls) {
+        LARGE_INTEGER c{};
+        QueryPerformanceCounter(&c);
+        g_prof_cost.observe(frame.kind, frame.cost + (c.QuadPart - b.QuadPart), frame.calls, c.QuadPart, g_qpf);
+    }
 }
 
 // g_sys_mu held. Keeps types.programRunner subscriptions armed only while needed:
@@ -634,8 +693,10 @@ KilnResult KILN_CALL system_release_owner(KilnOwner owner) {
     (void)publish_system_switches();
     return KILN_OK;
 }
+void guard_step(uint32_t kind);  // the profiler's own cost, judged once a step (below)
 void KILN_CALL on_pre(const KilnTickInfo*, void*) {
     g_have_step = true;
+    guard_step(KILN_WORLD_SERVER);
     const bool reap = reap_due();
     if (reap) reap_system_hooks();
     std::string conflict;
@@ -714,10 +775,7 @@ void KILN_CALL on_world(const KilnWorldEvent* event, void*) {
     publish_system_switches();
 }
 
-KilnResult KILN_CALL profile(bool on) {
-    if (!g_systems_ok) return KILN_ERR_UNAVAILABLE;
-    std::lock_guard lock(g_sys_mu);
-    if (!g_systems_ok) return KILN_ERR_UNAVAILABLE;
+KilnResult set_profile_locked(bool on) {  // g_sys_mu held, the runner is kiln.types'
     LARGE_INTEGER n{};
     QueryPerformanceCounter(&n);
     g_prof_state.store(profile_state_word(g_profile.generation, false), std::memory_order_seq_cst);
@@ -736,6 +794,8 @@ KilnResult KILN_CALL profile(bool on) {
             g_ticks[i].store(0, std::memory_order_relaxed);
             g_kinds[i].store(0, std::memory_order_relaxed);
         }
+        g_prof_cost.reset(n.QuadPart);
+        g_prof_note = nullptr;
         g_prof_state.store(profile_state_word(g_profile.generation, true), std::memory_order_seq_cst);
     } else {
         g_profile.set(false, n.QuadPart);
@@ -743,6 +803,38 @@ KilnResult KILN_CALL profile(bool on) {
         (void)sync_runner_subs();
     }
     return KILN_OK;
+}
+KilnResult KILN_CALL profile(bool on) {
+    if (!g_systems_ok) return KILN_ERR_UNAVAILABLE;
+    std::lock_guard lock(g_sys_mu);
+    if (!g_systems_ok) return KILN_ERR_UNAVAILABLE;
+    return set_profile_locked(on);
+}
+// The profiler's cost is judged at the start of a world's step, on that world's thread.
+void guard_step(uint32_t kind) {
+    const uint64_t state = g_prof_state.load(std::memory_order_acquire);
+    if (!profile_state_active(state)) return;
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    double ms = 0, seconds = 0;
+    const bool stalled = g_prof_cost.paused();
+    if (!stalled && !g_prof_cost.step(kind, now.QuadPart, g_qpf, ms, seconds)) return;
+    std::lock_guard lock(g_sys_mu);
+    if (!g_profile.active || g_profile.generation != profile_state_generation(state)) return;  // stopped or restarted
+    (void)set_profile_locked(false);
+    char text[200];
+    if (stalled)
+        std::snprintf(text, sizeof text, "the profiler switched itself off: %zu consecutive calls cost over %.0f ms each",
+                      ProfileCostGuard::kMinSamples, ProfileCostGuard::kLimitMs);
+    else
+        std::snprintf(text, sizeof text, "the profiler switched itself off: it cost about %.1f ms a step over %.0f s "
+                      "(its limit is %.0f ms)", ms, seconds, ProfileCostGuard::kLimitMs);
+    g_prof_notes.push_back(g_detail.empty() ? std::string(text) : g_detail + "; " + text);
+    g_prof_note = &g_prof_notes.back();
+    logf(KILN_LOG_WARN, "types: %s; what it measured until then: /systems top", text);
+}
+void KILN_CALL on_client_side_pre(const KilnTickInfo* info, void*) {
+    if (info) guard_step(info->world_kind);
 }
 void KILN_CALL on_unload(void*) {
     g_modules.disarm();
@@ -813,14 +905,13 @@ KilnResult KILN_CALL event_each(uintptr_t world, uint32_t hash, KilnEventFn fn, 
     for (const auto& copy : copies) fn(copy.data(), size, user);
     return KILN_OK;
 }
-KilnResult KILN_CALL event_post(uintptr_t world, uint32_t hash, const void* data, uint32_t size) {
-    if (!data || !size || size >= 256) return KILN_ERR_INVALID_ARGUMENT;
+// Both callers supply their own snapshot. The journal and the poster must see the same bytes.
+KilnResult event_post(uintptr_t world, uint32_t hash, const uint8_t* payload, uint32_t size) {
+    if (!payload || !size || size >= 256) return KILN_ERR_INVALID_ARGUMENT;
     uint64_t storage, type, stream;
     const KilnResult result = prepare_event(world, hash, storage, type, stream);
     if (result != KILN_OK) return result;
-    uint8_t payload[255];
-    if (size != g_im.d(type + td::size) || !g_memory.read(reinterpret_cast<uint64_t>(data), payload, size) ||
-        !valid_payload(g_im, type, payload, size)) return KILN_ERR_INVALID_ARGUMENT;
+    if (size != g_im.d(type + td::size) || !valid_payload(g_im, type, payload, size)) return KILN_ERR_INVALID_ARGUMENT;
     uint64_t poster;
     if (!read_at(g_memory, storage, uint64_t(g_ev_streams) + kPosters, poster)) return KILN_ERR_INTERNAL;
     switch (append_event(g_memory, stream, poster, hash, payload, size)) {
@@ -925,9 +1016,12 @@ KilnResult KILN_CALL system_set_enabled_noted(KilnOwner owner, uint32_t i, bool 
     return rc;
 }
 KilnResult KILN_CALL event_post_by(KilnOwner owner, uintptr_t world, uint32_t hash, const void* data, uint32_t size) {
-    const KilnResult rc = event_post(world, hash, data, size);
-    if (data && size && size < 256) {
-        nlohmann::json a{{"hash", hash}, {"bytes", hex_of(data, size)}};
+    uint8_t payload[255];
+    if (!size || size > sizeof payload || !g_memory.read(reinterpret_cast<uintptr_t>(data), payload, size))
+        return KILN_ERR_INVALID_ARGUMENT;
+    const KilnResult rc = event_post(world, hash, payload, size);
+    {
+        nlohmann::json a{{"hash", hash}, {"bytes", hex_of(payload, size)}};
         g_ecs_actions.noted(owner ? owner : g_owner, kEcsPostEvent, kWorldKey, 0, a.dump(), {}, "Types.PostEvent",
                             rc == KILN_OK ? KILN_GATE_APPLIED : KILN_GATE_REFUSED,
                             rc == KILN_OK ? std::string_view() : std::string_view("gate:refused: kiln.types refused the event"));
@@ -1108,6 +1202,14 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             add_detail("system owner/world cleanup unavailable");
         }
     }
+    // The client's own two worlds step on the game's main thread, also on a player who joined a server: without their
+    // steps the profiler's cost there is not judged (never a reason to switch it off).
+    if (g_systems_ok && g_api->side() == KILN_SIDE_CLIENT)
+        for (const uint32_t kind : {uint32_t(KILN_WORLD_PREDICTION), uint32_t(KILN_WORLD_CLIENT)}) {
+            KilnHandle h = 0;
+            if (g_api->subscribe_world_tick(g_owner, kind, KILN_TICK_PRE, &on_client_side_pre, nullptr, &h) != KILN_OK)
+                logf(KILN_LOG_WARN, "types: no steps of world %u: the profiler's cost there is not judged", kind);
+        }
     // The streams and the map pointer live in the world's ECS storage (world + world.storage, a core constant); the
     // event map is in the registry that storage points to.
     g_events_ok = feat("types.events") && cst("types/events.map", &g_ev_map) && cst("types/events.streams", &g_ev_streams) &&

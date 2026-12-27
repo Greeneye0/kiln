@@ -25,9 +25,28 @@ public sealed class ShippedCatalogTests
     [Fact]
     public void Keeps_items_an_older_build_still_has()
     {
-        // removed by Patch #2; servers still on 26430253 have it
+        // removed by Patch #2; servers still on 26430253 or older saves may still hold them, marked "older" in items.tsv
         Assert.Contains((528166824u, "Food_T3_CritterBug_Bait"), ItemCatalog.ShippedDebugNames());
         Assert.Equal("Critter Bait", ItemCatalog.ShippedName(528166824));
+        Assert.Contains((1843136640u, "Consumable_Potion_Flask_Fog_Survival_Flask_T5"), ItemCatalog.ShippedDebugNames());
+        Assert.Equal("Greater Shroud Survival Flask", ItemCatalog.ShippedName(1843136640));
+
+        var marked = new Dictionary<uint, bool>();
+        using var s = typeof(Items).Assembly.GetManifestResourceStream("Kiln.Items.items.tsv");
+        Assert.NotNull(s);
+        using var r = new StreamReader(s);
+        while (r.ReadLine() is { } line)
+        {
+            if (line.Length == 0 || line[0] == '#') continue;
+            var f = line.Split('\t');
+            Assert.True(f.Length is 4 or 5, line);
+            if (f.Length == 5) Assert.Equal("older", f[4]);
+            marked[uint.Parse(f[0], System.Globalization.CultureInfo.InvariantCulture)] = f.Length == 5;
+        }
+        Assert.True(marked[528166824u]);
+        Assert.True(marked[1843136640u]);
+        Assert.False(marked[1782997504u]);  // T1 Shroud Survival Flask: in the current game build
+        Assert.False(marked[209497692u]);   // T3 Greater Shroud Survival Flask: in the current game build
     }
 
     // gen_items_tsv.py writes the debug name where the game has no text (the character looks and some 115 others): no name,

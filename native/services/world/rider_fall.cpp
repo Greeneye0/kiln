@@ -8,6 +8,9 @@
 #include "services/kiln_caps.h"
 #include "world_internal.h"
 #include "wraps.h"
+#ifdef _WIN32
+#include "../../core/src/page_fault.h"
+#endif
 
 namespace kw::rider_fall {
 static bool same_rider(Key key, rider_identity::AdmittedRider rider);
@@ -139,7 +142,7 @@ bool zero(const Sample& state) {
 #endif
         *state.velocity = {}; return true;
 #ifdef _WIN32
-    } __except (1) { return false; }
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) { return false; }
 #endif
 }
 
@@ -155,7 +158,7 @@ bool reset(const Sample& state, bool still) {
         if (still) *state.velocity = {};
         return true;
 #ifdef _WIN32
-    } __except (1) { return false; }
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) { return false; }
 #endif
 }
 

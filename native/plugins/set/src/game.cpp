@@ -8,6 +8,10 @@
 #include "lua_budget.h"
 
 #include <windows.h>
+#include "../../../core/src/page_access.h"
+#ifdef _WIN32
+#include "../../../core/src/page_fault.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -608,7 +612,7 @@ res::Scan res::scanned() { return g_res_state.load(std::memory_order_acquire); }
 namespace {
 bool copyGuarded(void* dst, const void* src, size_t n) {
     __try { std::memcpy(dst, src, n); return true; }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    __except (kiln::pages::memory_fault(GetExceptionInformation())) { return false; }
 }
 }
 bool res::read(void* dst, const void* src, size_t n) { return dst && src && n && copyGuarded(dst, src, n); }
@@ -629,15 +633,16 @@ bool res::write(void* dst, const void* src, size_t n, uint32_t& prot) {
         return ok;
     };
     struct RestoreOnExit { decltype(restore)& fn; ~RestoreOnExit() { fn(); } } cleanup{restore};
+    // Inspect first. Temporarily unlocking a guard to discover its old protection
+    // could lose a stack-growth fault on another thread. Still check the old
+    // protection returned by VirtualProtect in case it changed in the meantime.
     while (at < end) {
-        MEMORY_BASIC_INFORMATION region{};
-        if (!VirtualQuery(reinterpret_cast<void*>(at), &region, sizeof region) || region.State != MEM_COMMIT ||
-            (region.Protect & (PAGE_GUARD | PAGE_NOACCESS))) { restore(); return false; }
-        uintptr_t base = reinterpret_cast<uintptr_t>(region.BaseAddress);
-        if (base > at || region.RegionSize > UINTPTR_MAX - base || base + region.RegionSize <= at) { restore(); return false; }
-        const size_t take = std::min<size_t>(end - at, base + region.RegionSize - at);
+        DWORD protection = 0;
+        const size_t take = std::min<size_t>(end - at, kiln::pages::protection_at(at, protection));
+        if (!take || (protection & (PAGE_GUARD | PAGE_NOACCESS))) return false;
         changed.push_back({reinterpret_cast<void*>(at), take, 0});
         if (!VirtualProtect(reinterpret_cast<void*>(at), take, PAGE_READWRITE, &changed.back().old)) { changed.pop_back(); restore(); return false; }
+        if (changed.back().old & (PAGE_GUARD | PAGE_NOACCESS)) { restore(); return false; }
         at += take;
     }
     prot = changed.front().old;

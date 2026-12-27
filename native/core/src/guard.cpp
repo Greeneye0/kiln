@@ -5,7 +5,11 @@
 
 #include <intrin.h>
 
+#include <cstdint>
+
 #include "crash.h"
+#include "page_fault.h"
+#include "private_pages.h"
 
 namespace kiln::guard {
 
@@ -59,9 +63,26 @@ bool copy(void* dst, uintptr_t src, size_t n) {
     __try {
         __movsb(static_cast<unsigned char*>(dst), reinterpret_cast<const unsigned char*>(src), n);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (pages::memory_fault(GetExceptionInformation())) {
         return false;
     }
+}
+
+bool readable_span(uintptr_t start, size_t bytes) {
+    if (!start || !bytes || start > UINTPTR_MAX - bytes) return false;
+    // The map requires a single region. Two readable pages may belong to
+    // different allocations or have different protections.
+    static thread_local pages::PrivateRuns known;
+    if (known.read_write_now(start, start + bytes)) return true;
+    MEMORY_BASIC_INFORMATION m{};
+    constexpr DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
+                               PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+    if (!VirtualQuery(reinterpret_cast<const void*>(start), &m, sizeof m) || m.State != MEM_COMMIT ||
+        (m.Protect & PAGE_GUARD) || !(m.Protect & readable)) return false;
+    const auto base = reinterpret_cast<uintptr_t>(m.BaseAddress);
+    if (base > start || m.RegionSize > UINTPTR_MAX - base || start + bytes > base + m.RegionSize) return false;
+    if (m.Type == MEM_PRIVATE && m.Protect == PAGE_READWRITE) known.remember(base, base + m.RegionSize);
+    return true;
 }
 
 }  // namespace kiln::guard
