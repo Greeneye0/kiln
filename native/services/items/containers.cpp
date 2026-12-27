@@ -55,7 +55,8 @@ bool g_ready = false;      // resolve(): the layout checks out
 bool g_installed = false;  // g_mu
 bool g_failed = false;     // g_mu
 std::string g_why = "not resolved";  // g_mu
-thread_local bool t_area = false;    // inside the game's area deposit
+thread_local uint32_t t_area = 0;  // notice suppression only, never used to decide a transfer
+thread_local uint64_t t_area_step = 0;
 
 uintptr_t template_guarded(uintptr_t storage, uint32_t entity, Guid16* out) {
     __try {
@@ -156,8 +157,15 @@ void on_amount(gf::items::slotTransferAmount::OverrideEvent& ev) {
     answer(ev.resultOut);
     ev.set_result(ev.resultOut);
 }
-void area_before(gf::items::areaDeposit::BeforeEvent&) { t_area = true; }
-void area_after(gf::items::areaDeposit::AfterEvent&) { t_area = false; }
+void area_before(gf::items::areaDeposit::BeforeEvent&) {
+    const auto step = g_step.load(std::memory_order_relaxed);
+    if (step != t_area_step) t_area = 0;
+    t_area_step = step;
+    ++t_area;
+}
+void area_after(gf::items::areaDeposit::AfterEvent&) {
+    if (t_area) --t_area;  // also when Gate reports unwinding
+}
 
 // The first filter: all of the hooks, or no filter at all (g_mu held). They pass straight through while no filter is set and
 // are never taken out, so a pair that only went in halfway does nothing.
@@ -341,7 +349,7 @@ uint32_t acting_player(const void* tx) {
 }
 
 void note(uint32_t container, uint32_t player, uint32_t item, uint32_t kinds) {
-    if (t_area) return;
+    if (t_area && t_area_step == g_step.load(std::memory_order_relaxed)) return;
     std::lock_guard lock(g_mu);
     add_refusal(g_refusals, {container, player, item, kinds, g_step.load(std::memory_order_relaxed)});
     g_waiting.store(true, std::memory_order_release);

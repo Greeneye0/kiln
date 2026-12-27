@@ -71,6 +71,7 @@ struct Pending {
     Ask ask = Ask::None;
     Row row;
     void* payment = nullptr;
+    uintptr_t world = 0;
 };
 thread_local Pending t_pending;
 
@@ -175,7 +176,7 @@ void on_request(Actions::ModifyEvent& ev) {
     row.step = static_cast<uint32_t>(g_step.load(std::memory_order_relaxed));
     row.incarnation = stations_incarnation(r.container);
     row.target = r.target;
-    if (!stations_place(r.container, &at, &facts.base)) {
+    if (!stations_place(r.container, &at, &facts.base) || items_server_world() != world) {
         ev.mayEdit = 0;  // no safe way to identify its replacement
         row.why = Refuse::StockOff;
         return note(row);
@@ -195,7 +196,7 @@ void on_request(Actions::ModifyEvent& ev) {
         return;
     }
     row.what = ask == Ask::Bigger ? What::Bigger : What::Stock;
-    t_pending = {ev.frameBase, ask, row};
+    t_pending = {ev.frameBase, ask, row, nullptr, world};
 }
 
 // The recipe's items are in the transaction (paid 1); paid 0 takes them back.
@@ -216,7 +217,8 @@ void on_rollback(gf::items::inventoryRollback::BeforeEvent& ev) {
     t_pending = {};
     auto* tx = static_cast<uint8_t*>(ev.tx);
     int32_t before = -1;
-    if (rolls_back(tx) || basestock_set_placed_stock(p.row.container, 1, &before) != KILN_OK || before == 1) {
+    if (items_server_world() != p.world || (p.row.incarnation && stations_incarnation(p.row.container) != p.row.incarnation) ||
+        rolls_back(tx) || basestock_set_placed_stock(p.row.container, 1, &before) != KILN_OK || before == 1) {
         p.row.what = What::Refused;
         p.row.why = before == 1 ? Refuse::AlreadyStock : Refuse::StockOff;
         return note(p.row);
@@ -238,6 +240,15 @@ void on_rollback(gf::items::inventoryRollback::BeforeEvent& ev) {
     note(p.row);
 }
 
+void* original_part(void* record, void* accessor) {
+    __try {
+        auto next = g_next.load();
+        return next ? next(record, accessor) : nullptr;  // no part, no button
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
 // What the opened container can become. The window copies the answer at once.
 void* offered(void* record, void* accessor) {
     if (record && g_any.load(std::memory_order_acquire)) {
@@ -253,7 +264,7 @@ void* offered(void* record, void* accessor) {
             }
         }
     }
-    return g_next.load()(record, accessor);
+    return original_part(record, accessor);
 }
 
 // The first container with upgrades of its own: all of it, or none. The hooks pass straight through for every other template and

@@ -118,6 +118,7 @@ internal static class ContainerRules
         {
             ExactPosition = true,
             Waiting = EnsureTick,
+            Staging = ContainerUpgrades.Stage,
             Loaded = static (entity, values) =>
             {
                 if (values.TryGetValue(Key, out var json) && ServiceEntityData.Store?.Holds(entity, Scope, Key) == true) Load(entity, json);

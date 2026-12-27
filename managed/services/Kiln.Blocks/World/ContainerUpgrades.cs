@@ -52,6 +52,8 @@ internal static class ContainerUpgrades
     private static readonly object Gate = new();
     private static readonly Dictionary<Guid, Kind> Kinds = [];
     private static readonly List<Moving> Waiting = [];
+    private static readonly List<UpgradeRow> Deferred = [];
+    private static readonly List<ContainerUpgradedEvent> Paid = [];
     private static readonly HashSet<Guid> Remote = [];  // a joined game: the kinds that are as its server says
     private static bool _leaveWatched;
     internal static IContainerUpgrades Native = new ContainersNative();
@@ -143,12 +145,30 @@ internal static class ContainerUpgrades
         return (kind.Bigger?.As, stock);
     }
 
+    // The game's save can be taken immediately after payment, before the next service tick. Refresh the entity record
+    // now, but never call a mod or send player notifications while the save is being serialized.
+    internal static void Stage()
+    {
+        lock (Gate)
+            if (Kinds.Count == 0) return;
+        if (!ContainerRules.World.Running) return;
+        foreach (var row in Native.TakeUpgrades())
+            if (row.What == UpgradeWhat.Stock) Stocked(row);
+            else Deferred.Add(row);
+    }
+
     // The server's tick, before ContainerRules lets go of what no longer stands.
     internal static void Step()
     {
         lock (Gate)
-            if (Kinds.Count == 0 && Waiting.Count == 0) return;
-        foreach (var row in Native.TakeUpgrades())
+            if (Kinds.Count == 0 && Waiting.Count == 0 && Paid.Count == 0 && Deferred.Count == 0) return;
+        var rows = Native.TakeUpgrades();
+        if (Deferred.Count != 0)
+        {
+            rows = [.. Deferred, .. rows];
+            Deferred.Clear();
+        }
+        foreach (var row in rows)
             switch (row.What)
             {
                 case UpgradeWhat.Stock:
@@ -161,7 +181,14 @@ internal static class ContainerUpgrades
                     if (!row.Player.IsNone) ContainerRules.World.Tell(row.Player, language => UpgradeTexts.Of(row.Why).For(language is { Length: > 0 } ? language : "en"));
                     break;
             }
-        foreach (var m in Waiting.ToList()) Move(m);
+        if (Paid.Count > 0)
+        {
+            var events = Paid.ToArray();
+            Paid.Clear();
+            foreach (var e in events) ContainerRules.World.Post(e);
+        }
+        if (Waiting.Count > 0)
+            foreach (var m in Waiting.ToList()) Move(m);
     }
 
     private static uint ItemFor(Guid template)
@@ -184,7 +211,7 @@ internal static class ContainerUpgrades
         var set = ContainerRules.SetStock(row.Container, true, mod, keep: true);
         if (!set.Kept)
             ContainerRules.World.Log(LogLevel.Error, $"containers: container {row.Container} was upgraded to crafting stock and paid for, and it is not kept: {set.Message}");
-        ContainerRules.World.Post(new ContainerUpgradedEvent(row.Container, row.Container, row.Player, true));
+        Paid.Add(new ContainerUpgradedEvent(row.Container, row.Container, row.Player, true));
     }
 
     private static void Move(Moving m)
@@ -220,7 +247,12 @@ internal static class ContainerUpgrades
         }
     }
 
-    internal static void Close() => Waiting.Clear();
+    internal static void Close()
+    {
+        Waiting.Clear();
+        Deferred.Clear();
+        Paid.Clear();
+    }
 
     internal static void ResetForTests(IContainerUpgrades? native)
     {
@@ -229,7 +261,7 @@ internal static class ContainerUpgrades
             Kinds.Clear();
             Remote.Clear();
         }
-        Waiting.Clear();
+        Close();
         Native = native ?? new ContainersNative();
     }
 }

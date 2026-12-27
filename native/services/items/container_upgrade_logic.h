@@ -55,7 +55,7 @@ struct Facts {
 inline Refuse refuse(Ask ask, const Facts& f) {
     if (ask == Ask::None) return Refuse::NotOffered;
     if (ask == Ask::Bigger) return f.own_page ? Refuse::OwnPage : Refuse::No;
-    if (!f.stock_ok) return Refuse::StockOff;
+    if (!f.stock_ok || f.base < 0) return Refuse::StockOff;
     if (f.stock_now) return Refuse::AlreadyStock;
     return f.base == 0 ? Refuse::NoBase : Refuse::No;
 }

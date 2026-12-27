@@ -539,16 +539,36 @@ int32_t own_deposit(const void* record) {
 }
 // What the container's kind says. The game reads the answer without a null check: a kind without the part says no here.
 void* kind_stock(void* record, void* accessor) {
-    void* said = g_kind_next.load()(record, accessor);
-    const int32_t own = own_deposit(record);
-    if (own >= 0) return own ? g_yes : g_no;
-    return said ? said : g_no;
+    __try {
+        auto next = g_kind_next.load();
+        if (!next) return g_no;
+        void* said = next(record, accessor);
+        const int32_t own = own_deposit(record);
+        if (own >= 0) return own ? g_yes : g_no;
+        return said && *static_cast<const uint8_t*>(said) ? g_yes : g_no;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return g_no;
+    }
 }
 // The switch players have on the container counts as it stands; a container without one has none set.
 void* own_switch(void* out, void* record, void* accessor) {
-    auto* answer = static_cast<PtrSize*>(g_switch_next.load()(out, record, accessor));
-    if (answer && !answer->ptr) *answer = {g_unset, 2};
-    return answer;
+    // The game follows both pointers without checking. A missing component is normal. A failed read must never
+    // turn a player's explicit "off" into the template default.
+    static uint8_t disabled[2] = {1, 0};
+    static thread_local PtrSize fallback{disabled, 2};
+    __try {
+        auto next = g_switch_next.load();
+        auto* answer = next ? static_cast<PtrSize*>(next(out, record, accessor)) : nullptr;
+        if (!answer) return &fallback;
+        if (!answer->ptr) *answer = {g_unset, 2};
+        if (answer->size < 2) return &fallback;
+        const auto* bytes = static_cast<const volatile uint8_t*>(answer->ptr);
+        (void)bytes[0];
+        (void)bytes[1];
+        return answer;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return &fallback;
+    }
 }
 template <class Site, class Fn>
 bool wrap(const char* name, Fn fn, std::atomic<Fn>& next) {
