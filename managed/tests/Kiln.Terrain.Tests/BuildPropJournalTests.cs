@@ -794,6 +794,21 @@ public sealed class BuildPropJournalTests
     }
 
     [Fact]
+    public async Task A_placed_chest_can_become_visible_a_step_after_placement()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95063))));
+        items.Exists = _ => items.Ticks > 0;
+        items.SerialOf = _ => items.Ticks == 0 ? 0u : 7u;
+        var undo = await kiln.Run(() => Build.Undo("player:95063"));
+        Assert.True(undo!.Complete, undo.Reason);
+        Assert.Equal(20, Assert.Single(items.Gives).Stack.Count);
+    }
+
+    [Fact]
     public async Task A_player_who_takes_items_while_they_are_given_back_does_not_get_them_twice()
     {
         using var kiln = Start();

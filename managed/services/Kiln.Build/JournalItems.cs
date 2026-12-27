@@ -170,13 +170,17 @@ internal static class JournalItems
         // (an endless timeout never would, and whatever later had the id with an inventory got the stacks).
         var session = Lifecycle.ServerSession;
         var serial = io.Serial(container);
+        var seen = serial != 0;
         bool Gone()
         {
             if (session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle) return true;
             if (serial != 0) return !io.IsCurrent(container, serial);
-            // Its stamp can arrive after placement. Remember the first one we see.
+            // Placement can precede the world transform. While Build still sees the new prop,
+            // wait for its first identity before handing it any stacks.
             serial = io.Serial(container);
-            return serial == 0 && !io.IsCurrent(container, 0);
+            if (serial == 0 && !io.IsCurrent(container, 0)) return seen || Build.Prop(container) is null;
+            seen = true;
+            return false;
         }
         Outcome Lost()
         {
@@ -188,7 +192,7 @@ internal static class JournalItems
         {
             if (Gone()) return Lost();
             InventoryContents? read;
-            try { read = io.Read(container); }
+            try { read = seen ? io.Read(container) : null; }
             catch (Exception e) when (e is NotSupportedException or InvalidOperationException)
             {
                 why.Add($"the items of {name} could not be put back ({e.Message})");
