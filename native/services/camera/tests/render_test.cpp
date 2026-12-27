@@ -598,6 +598,41 @@ void test_blends_and_end() {
     CHECK(e2.seen && e2.r.ok);
 }
 
+void test_identical_lens_revisions() {
+    Rig g(KILN_CAMERA_CAP_LOCAL_FOV);
+    auto q = g.lens(54);
+    Result first, second;
+    const auto lease = g.apply(30, q, &first);
+    g.pre();
+    g.frame();
+    g.pre();
+    CHECK(first.seen && first.r.ok && first.r.revision == 1);
+    uint64_t cursor = 0;
+    Frames::Outcome applied{};
+    CHECK(g.frames.next_outcome(&cursor, &applied) && applied.matched && applied.gen);
+    const auto admission = g.frames.latest_selection();
+    const auto lens = g.fov_reg;
+    Renderer renderer(g.mem, g.layout, g.mem.base());
+    auto select = [&] {
+        g.clock.ms(16);
+        float fov = kNaturalFov;
+        const auto selection = g.frames.select(renderer);
+        g.backend.on_select(renderer, selection, &fov);
+        CHECK(fov == lens);
+        return g.frames.selection_for_draw(renderer.base(), g.frames.epoch(), applied.gen, admission);
+    };
+    CHECK(select() > admission);
+    g.frames.capture(renderer);
+    g.pre();
+    CHECK(g.core.update(30, lease, KILN_CAMERA_PRESERVE_TIMELINE, &q, &on_done, &second, kOnClient) == KILN_OK);
+    g.pre();
+    CHECK(!select()); // identical values, but the first plan no longer supplied them
+    g.frames.capture(renderer);
+    g.pre();
+    CHECK(second.seen && second.r.ok && second.r.revision == 2);
+    CHECK(g.mem.writes.empty() && g.untouched_elsewhere());
+}
+
 void test_supersession() {
     Rig g;
     std::vector<KilnCameraKey> keys = {key(0, 0, 10, 0)};
@@ -3759,6 +3794,7 @@ int main(int argc, char** argv) {
     test_no_frame_deadline();
     test_updates_and_timeline();
     test_blends_and_end();
+    test_identical_lens_revisions();
     test_supersession();
     test_world_owner_and_fault();
     test_profile_geometry();
