@@ -322,6 +322,7 @@ public static class MapFog
         MapLookRuntime.Can(MapHoldNative.LookFogColour | MapHoldNative.LookFogOpacity, out var why) ? "" : why;
 
     /// <summary>How the game itself shows the unexplored area: a dark grey, fully opaque. Since 1.0.</summary>
+    // kiln-game-value: kept: the grey of ui/MapFogColour (sigdb map/fog.grey, checked by map_hold_look_sigdb_test.py)
     public static MapFogLook GameLook { get; } = new(new Color(43, 43, 43), 1f);
 
     /// <summary>Changes how the world map shows the unexplored area, until the handle is disposed or the mod unloads: only the

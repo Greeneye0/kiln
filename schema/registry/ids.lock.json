@@ -42332,6 +42332,10 @@
             }
           ]
         },
+        "ui.mapCardTexts": {
+          "id": 938,
+          "since": "1.0.0"
+        },
         "ui.settingOptionBool": {
           "id": 945,
           "since": "1.0.0",
