@@ -25,7 +25,7 @@ export { JsonView } from "./JsonView";
 export { DropZone, PathPicker, pickPaths } from "./DropZone";
 export type { DropZoneProps, PathPickerProps, PickOptions } from "./DropZone";
 export { SchemaForm, parseDuration, getPath, checkValue } from "./SchemaForm";
-export type { SchemaFormProps } from "./SchemaForm";
+export type { SchemaFormProps, SectionFolds } from "./SchemaForm";
 export { Mark, Lockup, Splash, Sparkline, TickChart } from "./Brand";
 export { KilnArch } from "./KilnArch";
 export { PlayGlyph } from "./PlayGlyph";

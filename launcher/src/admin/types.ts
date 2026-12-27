@@ -1,5 +1,6 @@
 // Result shapes of Kiln.Admin's ops (mods/Kiln.Admin/Ops*.cs is the source of truth).
 import type { AdminPos, KapRestart } from "../api/admin";
+import type { ShowWhen } from "../api/shared";
 
 export interface AdminInfo {
   admin: string;
@@ -339,6 +340,8 @@ export interface ConfigEntry {
   personal?: string | null;
   /** `[Personal(ServerReads = true)]`: the player's game sends this setting's value to the server it joins. */
   serverReads?: boolean;
+  /** `[ShowWhen]`: used only while another entry has one of the values (display only). */
+  showWhen?: ShowWhen;
 }
 export interface ConfigFile {
   id: string;
@@ -348,7 +351,7 @@ export interface ConfigFile {
   loadedAt?: string | null;
   error?: string | null;
   warnings: string[];
-  sections: { path: string; comment?: string | null; synced?: boolean; personal?: string | null }[];
+  sections: { path: string; comment?: string | null; synced?: boolean; personal?: string | null; collapsed?: boolean; showWhen?: ShowWhen }[];
   entries: ConfigEntry[];
 }
 
