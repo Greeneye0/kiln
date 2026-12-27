@@ -174,6 +174,20 @@ void Frames::expect(uint64_t selection, const Expected& e) {
     put_pending(sel_pending_);
 }
 
+bool Frames::uncaptured(uintptr_t renderer, uint32_t epoch, Pending* p) const {
+    return get_pending(p) && p->selection > captured_selection_.load(std::memory_order_acquire) &&
+           p->renderer == renderer && p->epoch == epoch;
+}
+
+uint64_t Frames::selection_for_draw(uintptr_t renderer, uint32_t epoch, uint64_t plan, uint64_t after, Expected* out) const {
+    Pending p;
+    if (!selection_hooked_ || !renderer || !epoch || !plan || !uncaptured(renderer, epoch, &p) ||
+        p.selection <= after || p.expected.gen != plan || !p.expected.wrote || p.selection != latest_selection() ||
+        faulted() || epoch != this->epoch()) return 0;
+    if (out) *out = p.expected;
+    return p.selection;
+}
+
 void Frames::push_outcome(const Outcome& o) {
     const uint64_t n = outcome_count_.load(std::memory_order_relaxed);
     OutcomeSlot& s = outcomes_[n % kOutcomes];
@@ -238,8 +252,8 @@ void Frames::capture(const Renderer& r) {
     Pending p;
     if (selection_hooked_) {
         // the selection of this frame, of this renderer, of this world, not taken yet; otherwise this is not a new frame
-        if (!get_pending(&p) || !p.selection || p.selection == captured_selection_ || p.renderer != r.base() || p.epoch != epoch) return;
-        captured_selection_ = p.selection;
+        if (!uncaptured(r.base(), epoch, &p)) return;
+        captured_selection_.store(p.selection, std::memory_order_release);
         step = p.sample_step;
     }
     const RenderLayout& l = layout_;

@@ -261,6 +261,74 @@ void test_capture() {
     CHECK(visual(f, &v) == 0 && v.local_generation == 3);
 }
 
+void test_selection_for_draw() {
+    FakeClock clock;
+    const auto l = layout();
+    FakeRenderer mem;
+    stock(mem, l);
+    Frames f(&clock);
+    f.set_layout(l);
+    f.set_selection_hooked(true);
+    f.world_started(7, kWorld);
+    Renderer r(mem, l, mem.base());
+    const auto before = mem.bytes;
+    Frames::Expected expected{};
+    expected.gen = 15;
+    expected.wrote = Frames::kWroteFov;
+    expected.fov = 1.13446f;
+    CHECK(!f.selection_for_draw(mem.base(), 7, 15, 0));
+    CHECK(mem.log.empty() && !f.published());
+    const auto first = f.select(r);
+    CHECK(!f.selection_for_draw(mem.base(), 7, 15, 0));
+    f.expect(first, expected);
+    CHECK(mem.log.size() == 1);
+    Frames::Expected written{};
+    CHECK(f.selection_for_draw(mem.base(), 7, 15, 0, &written) == first);
+    CHECK(written.gen == 15 && written.wrote == Frames::kWroteFov && written.fov == expected.fov);
+    const auto admission = f.latest_selection();
+    CHECK(admission == first && !f.selection_for_draw(mem.base(), 7, 15, admission));
+    CHECK(!f.selection_for_draw(mem.base(), 7, 0, 0));
+    CHECK(!f.selection_for_draw(mem.base(), 8, 15, 0));
+    CHECK(!f.selection_for_draw(mem.base() + 1, 7, 15, 0));
+    CHECK(mem.log.size() == 1 && !f.published());
+    f.capture(r);
+    CHECK(!f.selection_for_draw(mem.base(), 7, 15, 0));
+    CHECK(f.published() == 1 && mem.log.size() == 4);
+    // A later plan can produce byte-for-byte identical values.
+    const auto second = f.select(r);
+    ++expected.gen;
+    f.expect(second, expected);
+    CHECK(!f.selection_for_draw(mem.base(), 7, 15, first));
+    CHECK(f.selection_for_draw(mem.base(), 7, 16, first) == second);
+    CHECK(f.published() == 1);
+    expected.wrote = 0;
+    f.expect(second, expected);
+    CHECK(!f.selection_for_draw(mem.base(), 7, 16, first));
+    expected.wrote = Frames::kWroteFov;
+    f.expect(second, expected);
+    f.world_stopping();
+    CHECK(!f.selection_for_draw(mem.base(), 7, 16, first));
+    f.world_started(8, kWorld);
+    CHECK(!f.selection_for_draw(mem.base(), 7, 16, first));
+    CHECK(!f.selection_for_draw(mem.base(), 8, 16, first));
+    CHECK(mem.log.size() == 5 && mem.bytes == before);
+    // An accurate selection read does not predict the later verdict.
+    const auto third = f.select(r);
+    f.expect(third, expected);
+    CHECK(f.selection_for_draw(mem.base(), 8, 16, second) == third);
+    mem.put<float>(l.proj_fov(), 0.8f);
+    f.capture(r);
+    uint64_t cursor = 0;
+    Frames::Outcome result{};
+    CHECK(f.next_outcome(&cursor, &result) && result.gen == 15 && result.matched && result.frame == 1);
+    CHECK(f.next_outcome(&cursor, &result) && result.gen == 16 && !result.matched && result.frame == 2);
+    CHECK(!f.next_outcome(&cursor, &result));
+    KilnCameraVisual v{};
+    CHECK(visual(f, &v) == 0 && v.valid && v.frame == 2 && v.fov_y_radians == 0.8f);
+    CHECK(!f.selection_for_draw(mem.base(), 8, 16, second));
+    std::puts("camera selection: plan, admission, renderer, epoch, consumption and foreign change passed");
+}
+
 void test_without_selection_hook() {
     FakeClock clock;
     const RenderLayout l = layout();
@@ -281,6 +349,7 @@ void test_without_selection_hook() {
 int main() {
     test_layout();
     test_store();
+    test_selection_for_draw();
     test_capture();
     test_without_selection_hook();
     std::printf("camera capture: PASS (%d checks)\n", checks);

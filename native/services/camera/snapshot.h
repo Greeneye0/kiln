@@ -172,6 +172,12 @@ public:
     };
     // The selection hook, after select() gave `selection`: what it wrote, for this frame's capture to check.
     void expect(uint64_t selection, const Expected& e);
+    // Snapshot this counter at admission. A selection already in progress cannot
+    // identify a later request, even when the view and plan are unchanged.
+    uint64_t latest_selection() const { return selection_.load(std::memory_order_acquire); }
+    // One non-consuming try before FrameReady. Returns the pending selection id
+    // or zero. This identifies the plan's writes only, never a completed draw.
+    uint64_t selection_for_draw(uintptr_t renderer, uint32_t epoch, uint64_t plan, uint64_t after, Expected* out = nullptr) const;
     // A frame's verdict on a plan: the final camera is what was written (position exact in 32.32, rotation and field
     // of view within 1e-5), or not (something after kiln.camera changed it). A matched frame whose pose was written
     // also carries the pose it showed, as the frame holds it (without a lean, a tremble and a push: Expected.sways), and when
@@ -216,6 +222,7 @@ private:
     void push_outcome(const Outcome& o);  // the capture hook only
     void put_pending(const Pending& p);
     bool get_pending(Pending* out) const;
+    bool uncaptured(uintptr_t renderer, uint32_t epoch, Pending* out) const;
     // The live client world's renderer: its world field equals the live world's number.
     bool ours(const Renderer& r, uint32_t* epoch);
     void publish_invalid(uint32_t epoch, uint64_t step, uint32_t reason, uint64_t frame);
@@ -231,7 +238,7 @@ private:
     std::atomic<bool> faulted_{false};     // a guarded copy faulted: no snapshot for the rest of this world
     std::atomic<uint64_t> pend_seq_{0};
     std::atomic<uint64_t> pend_words_[sizeof(Pending) / 8]{};
-    uint64_t captured_selection_ = 0;      // the capture hook's own: the last selection it published
+    std::atomic<uint64_t> captured_selection_{0};  // single writer: the capture hook
     Pending sel_pending_{};                // the selection hook's own: its newest record
     OutcomeSlot outcomes_[kOutcomes];
     std::atomic<uint64_t> outcome_count_{0};

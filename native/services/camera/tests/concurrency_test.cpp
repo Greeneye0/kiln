@@ -123,6 +123,12 @@ int concurrency_main() {
     });
     std::thread reader([&] {
         while (run.load()) {
+            const auto latest = frames.latest_selection();
+            if (latest) {
+                Frames::Expected writes{};
+                const auto id = frames.selection_for_draw(mem.base(), frames.epoch(), 1, latest - 1, &writes);
+                if (id && (id < latest || writes.gen != 1 || !writes.wrote)) std::abort();
+            }
             KilnCameraVisual v{};
             v.size = sizeof v;
             frames.get_visual(&v);
