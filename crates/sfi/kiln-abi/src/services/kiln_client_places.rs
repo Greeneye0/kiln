@@ -25,4 +25,5 @@ pub struct KilnClientPlacesApi {
     pub graves: Option<unsafe extern "C" fn(*mut KilnClientPlace, u32, *mut u32) -> KilnResult>,
     pub altars: Option<unsafe extern "C" fn(*mut KilnClientPlace, u32, *mut u32) -> KilnResult>,
     pub tracked_quest: Option<unsafe extern "C" fn(*mut u32) -> KilnResult>,
+    pub altar_rename: Option<unsafe extern "C" fn(KilnEntity, *const core::ffi::c_char, u32, *mut u8) -> KilnResult>,
 }

@@ -446,6 +446,7 @@ pub struct KilnQueriesApi {
     pub ray_usage: Option<unsafe extern "C" fn(*mut KilnQueryRayUsage, *mut KilnQueryRayUse, u32) -> KilnResult>,
     pub colliders_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryEntityRequest, *mut KilnEntity, u32, *mut KilnQueryEntityResult) -> KilnResult>,
     pub entities_with_by: Option<unsafe extern "C" fn(KilnOwner, KilnStr, *const KilnQueryEntityRequest, *mut KilnEntity, u32, *mut KilnQueryEntityResult) -> KilnResult>,
+    pub shroud_patches: Option<unsafe extern "C" fn(u32, u32, *const u32, *const u8, u32, *mut u8) -> KilnResult>,
 }
 
 #[repr(C)]
