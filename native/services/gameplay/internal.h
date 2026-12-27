@@ -222,6 +222,7 @@ bool discard_held(KilnEntity player, bool transfer, const uint8_t* pi);
 
 // ---- pending events (intercept.cpp) ----
 void intercept_pre();     // walk the pending buffers
+void teleport_world_reset();
 void teleport_pre();
 void discard_pre();
 void discard_status(uint64_t* seen, uint64_t* canceled);

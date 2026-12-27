@@ -14,6 +14,9 @@
 #include "services/kiln_caps.h"
 #include "services/game_functions_link.h"
 namespace kg {
+unsigned program_resets=0, watch_resets=0;
+void program_world_reset() { ++program_resets; }
+void teleport_world_reset() { ++watch_resets; }
 KilnResult component_change(KilnOwner,KilnEntity,uint32_t,const void*,uint32_t,uint32_t) { return KILN_ERR_UNAVAILABLE; }
 KilnResult workshop_recipes(uint32_t,uint32_t*,uint32_t,uint32_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult recipe(uint32_t,KilnGameplayRecipe*) { return KILN_ERR_UNAVAILABLE; }
@@ -496,6 +499,12 @@ int main(int argc,char** argv) {
             CHECK(kg::build_installed()); CHECK(seen("went in during play")==5);
             CHECK(seen("kiln.gameplay: gameplay/PickUpProp went in during play")==1);
         } else if(mode=="r4-build-subscribe") {
+            KilnWorldEvent stop{}; stop.event=KILN_WORLD_STOPPING; stop.kind=KILN_WORLD_CLIENT;
+            kg::on_build_world(&stop,nullptr);
+            CHECK(!kg::program_resets && !kg::watch_resets);
+            stop.kind=KILN_WORLD_SERVER;
+            kg::on_build_world(&stop,nullptr);
+            CHECK(kg::program_resets==1 && kg::watch_resets==1);
             ready=0; KilnHandle h=0; CHECK(kg::t_subscribe(77,1u<<KILN_GAMEPLAY_BUILD,&event,nullptr,&h)==KILN_OK);
             CHECK(installs==0); ready=1; for(int n=0;n<3;++n) kg::hooks_poll(); CHECK(installs==6); CHECK(kg::build_installed());
             CHECK(kg::t_unsubscribe(h)==KILN_OK); CHECK(kg::build_installed());
