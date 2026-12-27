@@ -129,15 +129,17 @@ public static partial class Players
         IReadOnlyList<(uint Id, uint Scene, RespawnKind Kind, WorldPosition At)> found, Func<uint, bool> exists)
     {
         var seen = new HashSet<uint>();
+        var byScene = new Dictionary<uint, uint>();
         foreach (var f in found)
         {
             seen.Add(f.Id);
-            if (f.Scene != 0)
-                foreach (var old in known.Where(kv => kv.Key != f.Id && kv.Value.Scene == f.Scene).Select(kv => kv.Key).ToList())
-                    known.Remove(old);
+            if (f.Scene != 0) byScene[f.Scene] = f.Id;
             known[f.Id] = (f.Scene, f.Kind, f.At);
         }
-        foreach (var id in known.Keys.Where(id => !seen.Contains(id) && exists(id)).ToList()) known.Remove(id);
+        // One pass over the cache, even when many spawn points are loaded at once.
+        foreach (var (id, point) in known.ToArray())
+            if (byScene.TryGetValue(point.Scene, out var current) ? current != id : !seen.Contains(id) && exists(id))
+                known.Remove(id);
     }
 
     /// <summary>The respawn point for a scene id among the spawn points known: the one with that id, or for 0 the start

@@ -34,4 +34,15 @@ public sealed class RespawnPointCacheTests
         Players.MergeSpawnPoints(known, [], id => id == 5000);
         Assert.Empty(known);
     }
+
+    [Fact]
+    public void Only_nonzero_scenes_replace_earlier_entries_in_the_same_pass()
+    {
+        var known = new Dictionary<uint, (uint Scene, RespawnKind Kind, WorldPosition At)>();
+        Players.MergeSpawnPoints(known, [
+            (5000u, 0u, RespawnKind.StartLocation, Start), (5100u, 0u, RespawnKind.StartLocation, Altar),
+            (5200u, 9u, RespawnKind.Base, Start), (5300u, 9u, RespawnKind.Base, Altar)
+        ], _ => throw new InvalidOperationException("newly scanned point"));
+        Assert.Equal([5000u, 5100u, 5300u], known.Keys.Order());
+    }
 }
