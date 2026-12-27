@@ -14,13 +14,18 @@ public sealed partial class KilnHarness
 
     internal HarnessPets? PetsIfUsed => _pets;
 
-    // the players of the kit's Kiln.Pets and Kiln.Taming: one entity per character for the harness's life, so both fakes name
-    // a character as the same player whichever joined it first, a character that left and joins again is the same player,
-    // and no two characters ever share an entity
+    // the players of the kit's Kiln.Pets and Kiln.Taming. In the game an owner's PlayerRef.Entity is the player's session
+    // entity (slot + 1), which the next player in that slot gets after them: a FakePlayer of the character's account in
+    // game (Players.Join) gives it, as Players.Find knows it, so state a mod keys by owner.Entity meets the slot's reuse in
+    // its tests too. An owner no FakePlayer joined keeps one entity of the kit's own for the harness's life, so both fakes
+    // name a character as the same player whichever joined it first, a character that left and joins again is the same
+    // player, and no two such characters share an entity
     private readonly Dictionary<CharacterKey, EntityRef> _kitPlayers = [];
 
     internal PlayerRef KitPlayer(CharacterKey character)
     {
+        if (PlayersFake?.Present.FirstOrDefault(p => p.SteamId == character.Account && p.Phase == FakePlayer.Stage.InGame) is { } joined)
+            return new PlayerRef(character.Account, character.Id, Call(() => EntityRef.Of(joined.Entity)));
         lock (_kitPlayers)
         {
             if (!_kitPlayers.TryGetValue(character, out var entity))
@@ -50,7 +55,9 @@ public sealed class HarnessPets
 
     /// <summary>The character is in game at <paramref name="at"/>: the player its requests name (<c>Pets.Summon(player,
     /// ...)</c>). Its records are read when Kiln.Pets first needs them. It is the same player <see cref="HarnessTaming.Join"/>
-    /// gives for the character, whichever joined it first, and the same again after a <see cref="Leave"/>.</summary>
+    /// gives for the character, whichever joined it first, and the same again after a <see cref="Leave"/>. While a
+    /// <see cref="FakePlayer"/> of the character's account is in game, the player's entity is that FakePlayer's (slot + 1),
+    /// as in the game.</summary>
     public PlayerRef Join(CharacterKey character, WorldPosition at = default, int level = 10)
     {
         if (character.IsNone || character.IsAccountOnly) throw new ArgumentException("a pet owner is a character (account and character id)", nameof(character));

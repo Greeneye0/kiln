@@ -21,6 +21,9 @@ internal static class OverlayMemoryCheck
     /// <summary>Tests: kiln.json somewhere else.</summary>
     internal static string? PathOverride;
 
+    /// <summary>Tests: runs on the save's worker before it writes, with the value the toggle was changed to.</summary>
+    internal static Action<bool>? BeforeSaveForTests;
+
     private static string KilnJson => PathOverride ?? PlayerLook.KilnJson;
 
     /// <summary>kiln.json's setting now (true unless <c>"ui": {"overlayMemoryCheck": false}</c>); read again when the file
@@ -84,13 +87,20 @@ internal static class OverlayMemoryCheck
     }
 
     /// <summary>Writes the setting into kiln.json (the rest of the file as it was); null, or what went wrong.</summary>
-    internal static string? Save(bool on)
+    internal static string? Save(bool on) => Save(on, false, out _);
+
+    // latest: the toggle's value now, read under the file's lock, not on (a change's worker: two quick changes save in no
+    // order, and the last one must be what stays)
+    private static string? Save(bool on, bool latest, out bool saved)
     {
         var path = KilnJson;
+        saved = on;
         try
         {
             lock (PlayerLook.FileLock)
             {
+                if (latest)
+                    lock (Gate) saved = on = _on;
                 var text = File.Exists(path) ? File.ReadAllText(path) : "";
                 var updated = Splice(text, on);
                 if (updated == text) return null;
@@ -131,8 +141,9 @@ internal static class OverlayMemoryCheck
         {
             try
             {
-                if (Save(on) is { } error) UiEngine.Log(LogLevel.Warn, $"overlay memory check: not saved to kiln.json: {error}");
-                else UiEngine.Log(LogLevel.Info, $"overlay memory check: {(on ? "on" : "off")} saved to kiln.json (applies at the next game start)");
+                BeforeSaveForTests?.Invoke(on);
+                if (Save(on, true, out var saved) is { } error) UiEngine.Log(LogLevel.Warn, $"overlay memory check: not saved to kiln.json: {error}");
+                else UiEngine.Log(LogLevel.Info, $"overlay memory check: {(saved ? "on" : "off")} saved to kiln.json (applies at the next game start)");
             }
             finally
             {
@@ -150,5 +161,6 @@ internal static class OverlayMemoryCheck
             _saving = 0;
         }
         PathOverride = null;
+        BeforeSaveForTests = null;
     }
 }

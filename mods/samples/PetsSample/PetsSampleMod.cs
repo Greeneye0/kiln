@@ -16,7 +16,7 @@ namespace PetsSample;
 public sealed class PetsSampleMod : Mod
 {
     private readonly ReviveCooldown _cooldown = new(TimeSpan.FromSeconds(30), () => DateTime.UtcNow);
-    private readonly HashSet<(CharacterKey, CharacterKey)> _duelAsks = [];
+    private readonly Duels _duels = new();
 
     public override void OnLoad()
     {
@@ -100,12 +100,14 @@ public sealed class PetsSampleMod : Mod
         var (_, key) = Owner(c);
         var other = Players.Find(player) ?? throw new CommandException($"no player {player}");
         var otherKey = CharacterData.KeyOf(other.Entity);
-        // this mod's consent rule: hostile only when both asked; Kiln enforces the pair in every hit and order
-        _duelAsks.Add((key, otherKey));
-        if (!_duelAsks.Contains((otherKey, key)))
+        // this mod's consent rule (Duels): hostile only when both asked; Kiln enforces the pair in every hit and order
+        switch (_duels.Ask(key, otherKey))
         {
-            c.Reply($"asked {other.Name} for a duel; they agree with /pet duel <your name>");
-            return;
+            case DuelAnswer.NotACharacter: throw new CommandException($"{other.Name}'s character is not known on this build");
+            case DuelAnswer.Yourself: throw new CommandException("a duel is with another player");
+            case DuelAnswer.Asked:
+                c.Reply($"asked {other.Name} for a duel; they agree with /pet duel <your name>");
+                return;
         }
         Pets.SetHostile(key, otherKey, true);
         c.Reply($"duel on with {other.Name}: your duelists may fight");
@@ -116,11 +118,7 @@ public sealed class PetsSampleMod : Mod
     {
         if (!Capabilities.Is("pets.fight")) throw Off("pets.fight");
         var (_, key) = Owner(c);
-        foreach (var (a, b) in _duelAsks.Where(x => x.Item1 == key || x.Item2 == key).ToList())
-        {
-            Pets.SetHostile(a, b, false);
-            _duelAsks.Remove((a, b));
-        }
+        foreach (var other in _duels.Peace(key)) Pets.SetHostile(key, other, false);
         c.Reply("no duels");
     }
 }

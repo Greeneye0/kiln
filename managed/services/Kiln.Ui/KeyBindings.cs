@@ -871,6 +871,7 @@ public static partial class KeyBindings
             _loaded = true;
             _loadedPath = path;
             HudMouseToggle = false;
+            _unreadable = false;
             _choices = new(StringComparer.Ordinal);
             _saved = new Dictionary<string, string>(StringComparer.Ordinal);
             _savedPad = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -901,7 +902,8 @@ public static partial class KeyBindings
                     _choices.Clear();
                     _saved.Clear();
                     _savedPad.Clear();
-                    UiEngine.Log(LogLevel.Warn, $"{path}: {e.Message} (using defaults)");
+                    _unreadable = true;
+                    UiEngine.Log(LogLevel.Warn, $"{path}: {e.Message} (using defaults; the file is not written over this session)");
                 }
             }
             // A new profile must update existing registrations as well as bindings registered after the switch.
@@ -921,6 +923,9 @@ public static partial class KeyBindings
 
     private static readonly object SaveLock = new();  // one writer at a time; each writes the newest bindings
     private static int _saveQueued;
+    // keybinds.json was there but could not be read (a typo of a hand edit, or locked for a moment by a scan or a sync):
+    // the defaults are in use, and writing them with one change over the file would lose every other binding.
+    private static bool _unreadable;
 
     internal static void Save()
     {
@@ -936,6 +941,11 @@ public static partial class KeyBindings
                 lock (Lock)
                 {
                     if (path != _loadedPath) return;
+                    if (_unreadable)
+                    {
+                        UiEngine.Log(LogLevel.Warn, $"{path} could not be read at start, so it is not written over: key changes are not saved this session (fix or remove the file and restart)");
+                        return;
+                    }
                     foreach (var (id, choices) in _choices.OrderBy(p => p.Key, StringComparer.Ordinal))
                         slots[id] = Of(choices);
                     copy = new Dictionary<string, string>(_saved);

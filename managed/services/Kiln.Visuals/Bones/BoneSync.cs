@@ -44,8 +44,8 @@ internal static class BoneSync
             _serverTick = ServiceTick.Add("kiln bones", static (in TickInfo _) =>
             {
                 BoneRuntime.ServerTick();   // also after hosting ended: a joined client's server session is 0, which drops the host's lists
-                // From here, so that the subscription is Kiln's and not a mod's; only once a clip plays.
-                if (_left is null && BoneRuntime.Plays && Players.Available)
+                // From here, so that the subscription is Kiln's and not a mod's; only once a clip plays or a bone is turned.
+                if (_left is null && (BoneRuntime.Plays || BoneRuntime.Turns) && Players.Available)
                     _left = Events.On<PlayerLeftEvent>(static e => BoneRuntime.Gone(e.Player.Entity), EventPriority.Monitor);
                 if (BoneRuntime.Host.IsServer && BoneRuntime.Host.IsClient) BoneRuntime.ClientTick();
             });

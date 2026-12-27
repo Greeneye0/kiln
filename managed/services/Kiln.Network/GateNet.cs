@@ -102,6 +102,8 @@ internal static class GateNet
                 .Register<ResyncMsg>(MsgResync, static (_, w) => w.Byte(0), static (ref NetReader r) => { r.Byte(); return new ResyncMsg(); },
                     static (_, ctx) => _server?.OnResync(ctx.Sender, Environment.TickCount64), NetDirection.ToServer);
             Network.Disconnected += OnDisconnected;
+            // a client that leaves this server: Network.Disconnected is the client's own link only, never raised for a server's peer
+            Events.On<NetPeerLeftEvent>(static e => _server?.Left(e.Peer));
             ServiceTick.Add("kiln gate net", ServerTick);
             try
             {
