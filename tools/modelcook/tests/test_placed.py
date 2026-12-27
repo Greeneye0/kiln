@@ -8,14 +8,62 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "kfc"))
 from cook import placed as PL  # noqa: E402
 from cook import recipe as R  # noqa: E402
+from kfc import modjson as J  # noqa: E402
 
 
 class Placed(unittest.TestCase):
+    def test_model_steps_read_each_block_once_per_recipe(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "blocks").mkdir()
+            for f in ("hat.glb", "table.glb"):
+                (d / f).touch()
+            first = d / "blocks/a.json"
+            first.write_text(json.dumps({
+                "wornLooks": {"hat": {"model": "hat.glb"}},
+                "boneSets": {"rig": {"model": "hat.glb"}},
+                "boneClips": {"move": {"gltf": "hat.glb"}},
+                "props": {"table": {"visual": "oak"}},
+                "bodyRegions": {"top": {"of": "head", "bone": "Head"}},
+            }))
+            (d / "blocks/b.json").write_text("[]")
+            (d / "blocks/c.json").write_text("{")
+            last = d / "blocks/d.JSON"
+            last.write_text(json.dumps({"looks": {"oak": {"model": "table.glb"}}}))
+            path, doc = R.looks_recipe(d)
+            # The animation tool reads its own sections separately.
+            with mock.patch.object(R, "_creature_blocks", lambda doc, path: doc), mock.patch.object(J, "read", wraps=J.read) as read:
+                steps = R.load(path, doc)["steps"]
+                self.assertEqual([s["op"] for s in steps], ["worn", "boneSet", "boneClip", "model", "region"])
+                self.assertEqual(steps[3]["placed"], "table.glb")
+                self.assertEqual([call.args[0] for call in read.call_args_list], J.files(d / "blocks"))
+                last.write_text("{}")
+                self.assertNotIn("model", [s["op"] for s in R.load(path, doc)["steps"]])
+
+    def test_a_conflicting_look_still_fails_before_a_later_unreadable_file(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "blocks").mkdir()
+            (d / "hat.glb").touch()
+            for name in ("a", "b", "c"):
+                (d / f"blocks/{name}.json").touch()
+            def block(path):
+                if path.stem == "c":
+                    raise PermissionError(path)
+                return {"wornLooks": {"hat": {"model": "hat.glb", "bones": path.stem}}}
+            with mock.patch.object(J, "read", block):
+                with self.assertRaisesRegex(R.RecipeError, "one file is cooked on one skeleton"):
+                    R.load(*R.looks_recipe(d))
+                (d / "blocks/b.json").unlink()
+                with self.assertRaises(PermissionError):
+                    R.load(*R.looks_recipe(d))
+
     def test_steps(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)
