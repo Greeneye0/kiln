@@ -146,6 +146,8 @@ internal static partial class Compiler
                 var ownLid = c.Lid is { Moves: true } lid && (lid.Graph != null || lid.OpenState != null || lid.ShutState != null);
                 var change = FurnitureParts.ChestOf(from, has, vfx: !ownLight, lid: ownLid);
                 if (change == null) return null;
+                if (look.Model == null && !has.HasFlag(FurnitureKinds.Parts.ModelResource))
+                    ctx.Warn("visual.like", $"\"{item}\" has no model to copy. The chest keeps its own model. Set visual.model to give it another one.");
                 // a chest is switched on while it is open: a light of its own burns all the time, as on any other prop
                 if (ownLight) change.Fields["VfxComponent.toggleModifier"] = new JsonArray("IgnoreToggle");
                 if (ownLid && look.Model == null && !FurnitureRigs.MatchesGraph(ContainerStarter, c.Lid!.Graph, item))

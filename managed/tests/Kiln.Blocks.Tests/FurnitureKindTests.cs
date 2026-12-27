@@ -98,6 +98,20 @@ public sealed class FurnitureKindTests : IDisposable
     }
 
     [Fact]
+    public void A_look_without_a_model_keeps_the_chest_and_explains_how_to_change_it()
+    {
+        const string trigger = "Prop_Logic_Trigger";
+        var j = Lower("trigger", new ContainerBlock { Name = "Trigger", Visual = Like(trigger) });
+        Assert.Equal(Box, Base(j));
+        Assert.Null(Copied(j, "ModelResource"));
+        var message = Assert.Single(_mod.Warnings);
+        Assert.Contains("visual.like", message);
+        Assert.Contains("visual.model", message);
+        Lower("shown", new ContainerBlock { Name = "Shown", Visual = new VisualBlock { Like = trigger, Model = "item:" + Vase } });
+        Assert.Single(_mod.Warnings);
+    }
+
+    [Fact]
     public void A_lid_of_the_authors_own_stays_and_warns_on_a_look_that_has_none()
     {
         var j = Lower("lid", new ContainerBlock { Name = "Lid", Visual = Like(Cabinet), Lid = new LidBlock { OpenState = Guid.NewGuid() } });
