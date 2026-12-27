@@ -109,6 +109,9 @@ def stored(store, rows):
     return bad, read, absent
 
 
+BY_KEY = "[[accept]] with this step's key in the release's data file"
+
+
 def accepts(tree):
     """The [[accept]] tables of the release that a commit is made for."""
     version = release.newest(tree.files)
@@ -120,23 +123,28 @@ def runs_in(places):
     return [(r, i > 0) for i, place in enumerate(places) for r in runs_.Runs(place).all()]
 
 
-def refused(plan, brought):
-    """Why a run that a door brought does not count for a release, or "". Its journal is what another machine says; `door` in plan.json is what the door says."""
+def refused(plan, brought, ends=(0,)):
+    """Why a run that a door brought does not count for a release, or "". Its journal is what another machine says; `door` in plan.json is what the door says.
+    ends: the exits that count"""
     door = plan.get("door")
     if door is None:
         return "its door says nothing about it: whether it was a run for a release, and how it ended" if brought else ""
     if door.get("trust") != "release":
         return "it was no run for a release, so it may have used what any other run left in the shared store"
-    if door.get("exit") != 0:
+    if door.get("exit") not in ends:
         return "its door " + ("has not ended it" if door.get("exit") is None else f"ended it with {door['exit']}")
     return ""
 
 
-def excused(run, steps):
-    """[{"step", "verdict", "reason", "by"}]: what was red or unsure in a run that ended green all the same: a person accepted it, the release's data file, or
-    the quarantine. steps: those of report.state"""
+def excused(run, steps, lines=None):
+    """[{"step", "verdict", "reason", "by"}]: what was red or unsure in a run, and who says that it counts all the same: a person who accepted it, the release's
+    data file, or the quarantine; "" when nobody does. steps: those of report.state. lines: {(step, key): reason} of the [[accept]] that this checkout has for
+    red steps of the full check; `by` is BY_KEY then"""
     said = {(e["step"], e["key"]): e for e in run.events() if e["ev"] == "accept"}   # the door brings the journal, not accept.jsonl
-    red = [(s, s.get("accepted") or said.get((s["step"], s["key"])) or {"reason": "", "by": ""}) for s in steps if s["state"] == "ended" and s["verdict"] != "PASS"]
+    def who(s):
+        mine = (lines or {}).get((s["step"], s["key"])) if s["verdict"] == "FAIL" else None
+        return {"reason": mine, "by": BY_KEY} if mine else s.get("accepted") or said.get((s["step"], s["key"])) or {"reason": "", "by": ""}
+    red = [(s, who(s)) for s in steps if s["state"] == "ended" and s["verdict"] != "PASS"]
     return [{"step": s["step"], "verdict": s["verdict"], "reason": by["reason"], "by": by["by"]} for s, by in red]
 
 
@@ -265,21 +273,26 @@ def before_freeze(l, built, version, places):
 
     def lacks(run, brought, p, state, red):
         answer = state["answer"]
+        by_key = answer == "FAIL" and any(x["by"] == BY_KEY for x in red)     # the data file speaks of this very run: then it has to speak of all that is red in it
         if p["dirty"]:
             return "it looked at a checkout with changes that are in no commit"
-        if answer not in ("PASS", "ACCEPTED"):
+        if answer not in ("PASS", "ACCEPTED") and not by_key:
             return f"its answer is {answer}"
         if not (within(built, p["commit"]) and within(p["commit"], l.tree.commit)):
             return f"its commit {p['commit'][:12]} is not one between the build ({built[:12]}) and this checkout"
         if p["target"] == "check:changed" and not (p.get("base") and all(within(b, tags[last]) for b in p["base"])):
             return f"it compared with something younger than {tags[last]}"
-        if refused(p, brought):
-            return refused(p, brought)
+        why = refused(p, brought, (0, formats.EXIT["FAIL"]) if by_key else (0,))
+        if why:
+            return why
         if not p.get("door") and p.get("trust") != "release":
             return "it was no run for a release, so it may have used what any run on this machine left in its store (PIPE_TRUST=release, as the door sets it)"
         for s in state["steps"]:
             if s.get("kind") == "check" and s.get("from"):
                 return f"{s['step']} was taken from the store. Run this check with --again-checks"
+        never = [s["step"] for s in state["steps"] if s["state"] != "ended"] if by_key else []
+        if never:
+            return f"{never[0]}{f' and {len(never) - 1} more' if never[1:] else ''} never ran in it"
         for x in red:
             if not x["reason"]:
                 return f"{x['step']} was {x['verdict']}, and nothing says who accepted that"
@@ -287,6 +300,7 @@ def before_freeze(l, built, version, places):
                 return f"{x['step']} was accepted there by an [[accept]] that this checkout's data file has no more"
         return ""
 
+    mine = {(a["check"], a["key"]): a["reason"] for a in data(l.tree.commit) if "key" in a}
     out, near, had = {}, {}, {}
     for run, brought in runs_in(places):
         with contextlib.suppress(PipeError):
@@ -295,7 +309,7 @@ def before_freeze(l, built, version, places):
             if what not in asked or what in out:
                 continue
             state = report.state(run)
-            red = excused(run, state["steps"])
+            red = excused(run, state["steps"], mine)
             why = lacks(run, brought, p, state, red)
             if why:
                 near.setdefault(what, []).append(f"{run.name}: {why}")

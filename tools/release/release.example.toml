@@ -31,3 +31,4 @@ check   = "check-glibc-rest"
 file    = "linux/some.so"
 finding = "the words of the check, in one line"       # other words, or the same words a second time, are not covered
 reason  = "why this may be so"
+# A red step of the full check that a release goes out with: key = "…" (the step's, 64 digits) in place of file. `pipe accept STEP --run RUN --release VERSION` writes that too
