@@ -1517,6 +1517,7 @@ KilnResult KILN_CALL weather_set(KilnOwner owner, const KilnTimeWeatherRequest* 
         return KILN_ERR_INVALID_ARGUMENT;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     uint8_t *ws = nullptr, *res = nullptr;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (!weather_ready(&ws, &res)) return KILN_ERR_UNAVAILABLE;
     KilnTimeWeatherLayer l{};
     if (r->layer >= kMaxWeatherLayers || !layer_of(res, r->layer, &l)) return KILN_ERR_INVALID_ARGUMENT;
@@ -1573,7 +1574,7 @@ void weather_pre(uint64_t step) {
     }
     for (const auto& [r, op] : done) {
         if (op.gate) gate_weather_done(op, r);
-        if (op.done && !guarded_weather_done(op.done, &r, op.user))
+        if (op.done && !kiln::retire::gone(op.owner) && !guarded_weather_done(op.done, &r, op.user))
             logf(KILN_LOG_ERROR, "time: a weather result callback (owner %llu) faulted; ignored",
                  static_cast<unsigned long long>(op.owner));
     }
