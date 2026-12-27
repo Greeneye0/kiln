@@ -96,6 +96,25 @@ pub(crate) fn validate_tree(path: &Path, package: Option<&Path>) -> Result<()> {
     preflight(path, package, &mut crate::task::NoProgress, true).map(|_| ())
 }
 
+pub(crate) fn is_disk_space_error(e: &Error) -> bool {
+    e.code == ErrorCode::Io && e.detail.as_ref().is_some_and(|d| d.get("neededBytes").is_some())
+}
+
+/// Only independent file refusals can be skipped. A consent or filesystem check still stops the drop.
+pub(crate) fn check_drop_item(p: &Path, batch: bool, skipped: &mut Vec<Skipped>, progress: &mut dyn Progress) -> Result<bool> {
+    match preflight(p, crate::mod_package::is_package(p).then_some(p), progress, false) {
+        Ok(_) if p.is_dir() && !is_modpack(p) && contains_modpack(p)? => {
+            Err(Error::new(ErrorCode::ConsentRequired, "This folder contains a modpack; install its zip through the consent flow."))
+        }
+        Ok(_) => Ok(true),
+        Err(e) if batch && p.is_file() && (e.code == ErrorCode::Parse || e.detail.as_ref().is_some_and(|d| d.get("importLimit").is_some())) => {
+            skipped.push(Skipped { path: p.display().to_string(), reason: e.message });
+            Ok(false)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 pub(crate) fn preflight(path: &Path, package: Option<&Path>, progress: &mut dyn Progress, check_bytes: bool) -> Result<(u64, u64)> {
     let mut pending = vec![(path.to_path_buf(), 0)];
     let (mut entries, mut bytes) = (0, 0u64);
@@ -260,7 +279,10 @@ enum Ready {
 }
 
 fn ready_now(p: &Path, last: &mut Option<(u64, Option<std::time::SystemTime>)>) -> Ready {
-    let m = match std::fs::metadata(p) {
+    let m = match std::fs::symlink_metadata(p) {
+        Ok(m) if import_is_link(&m) || (!m.is_file() && !m.is_dir()) => {
+            return Ready::Fail(Error::new(ErrorCode::Refused, format!("{}: links and special files are not allowed in a mod", p.display())));
+        }
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ready::No("not there yet"),
         Err(e) if e.raw_os_error() == Some(32) && cfg!(windows) => return Ready::No("another program holds it"),
@@ -302,7 +324,7 @@ fn refresh_for_add(dirs: &DataDirs, install: &GameInstall, progress: &mut dyn Pr
     };
     match once(progress) {
         Ok(a) => Ok(a),
-        Err(e) if e.code == ErrorCode::Canceled || e.detail.as_ref().is_some_and(|d| d.get("neededBytes").is_some()) => Err(e),
+        Err(e) if e.code == ErrorCode::Canceled || is_disk_space_error(&e) => Err(e),
         Err(e) => {
             progress.report(None, &format!("writing the game's profile.json again ({})", e.message));
             std::thread::sleep(REFRESH_RETRY);
@@ -782,12 +804,11 @@ pub fn is_modpack(path: &Path) -> bool {
 fn contains_modpack(path: &Path) -> Result<bool> {
     let mut pending = vec![path.to_path_buf()];
     while let Some(dir) = pending.pop() {
-        if dir.join(MODPACK_MANIFEST).is_file() {
-            return Ok(true);
-        }
         for e in std::fs::read_dir(&dir)? {
             let e = e?;
-            if e.file_type()?.is_dir() { pending.push(e.path()); }
+            let ty = e.file_type()?;
+            if ty.is_file() && e.file_name().eq_ignore_ascii_case(MODPACK_MANIFEST) { return Ok(true); }
+            if ty.is_dir() { pending.push(e.path()); }
         }
     }
     Ok(false)
@@ -1006,12 +1027,12 @@ pub(crate) fn add_datapack(dirs: &DataDirs, install: &GameInstall, path: PathBuf
     }, progress)
 }
 
-/// Check direct packages together before writing the first Library copy. Later checks still cover archives,
-/// changes in free space and a profile that falls back to copying when a Windows path cannot be rendered.
+/// Reserve direct packages in drop order against one reading per volume. A failed
+/// package consumes no budget, so later, smaller packages still get a chance.
 #[cfg(feature = "zip")]
-fn add_space(dirs: &DataDirs, install: &GameInstall, dest: &Dest, files: &[PathBuf], progress: &mut dyn Progress) -> Result<()> {
-    let mut packages = files.iter().filter(|p| p.is_file() && crate::mod_package::is_package(p)).peekable();
-    if packages.peek().is_none() { return Ok(()); }
+fn add_space(dirs: &DataDirs, install: &GameInstall, dest: &Dest, files: &mut Vec<PathBuf>, skipped: &mut Vec<Skipped>,
+             progress: &mut dyn Progress) -> Result<()> {
+    if !files.iter().any(|p| p.is_file() && crate::mod_package::is_package(p)) { return Ok(()); }
     let library = dirs.library();
     let game = install.path.join("kiln");
     let mode = match dest {
@@ -1019,24 +1040,43 @@ fn add_space(dirs: &DataDirs, install: &GameInstall, dest: &Dest, files: &[PathB
         Dest::Active(_) => profile::read_game_profile(&install.path)?.and_then(|f| f.path_mode).or(Some(crate::game::path_mode(install, dirs)?)),
         _ => Some(crate::game::path_mode(install, dirs)?),
     };
+    let shared = crate::fetch::same_volume(dirs, &library, &game);
+    let lib_space = crate::fetch::space(&library);
+    let game_space = if shared || mode.is_none() { None } else { crate::fetch::space(&game) };
     let (mut lib_bytes, mut lib_files, mut game_bytes, mut game_files) = (0u64, 0u64, 0u64, 0u64);
-    for path in packages {
-        let size = std::fs::metadata(path)?.len();
-        lib_bytes = lib_bytes.saturating_add(size);
-        lib_files += 1;
-        if let Some(mode) = mode {
-            let copy = if mode == crate::game::PathMode::Copy { size } else { 0 };
-            let (bytes, count) = crate::mod_package::game_space(path, copy, progress)?;
-            game_bytes = game_bytes.saturating_add(bytes);
-            game_files = game_files.saturating_add(count);
+    let mut refusal = None;
+    let batch = files.len() > 1;
+    for path in std::mem::take(files) {
+        if path.is_file() && crate::mod_package::is_package(&path) {
+            let reserve = (|| -> Result<()> {
+                let size = std::fs::metadata(&path)?.len();
+                let copy = if mode == Some(crate::game::PathMode::Copy) { size } else { 0 };
+                let (bytes, count) = if mode.is_some() { crate::mod_package::game_space(&path, copy, progress)? } else { (0, 0) };
+                let lib = lib_bytes.saturating_add(size);
+                let game = game_bytes.saturating_add(bytes);
+                if shared {
+                    crate::mod_size::check(lib_space, lib.saturating_add(game), lib_files + 1 + game_files + count)?;
+                } else {
+                    crate::mod_size::check(lib_space, lib, lib_files + 1)?;
+                    crate::mod_size::check(game_space, game, game_files + count)?;
+                }
+                lib_bytes = lib;
+                lib_files += 1;
+                game_bytes = game;
+                game_files += count;
+                Ok(())
+            })();
+            if let Err(e) = reserve {
+                if !batch || matches!(e.code, ErrorCode::Canceled | ErrorCode::ConsentRequired) { return Err(e); }
+                skipped.push(Skipped { path: path.display().to_string(), reason: e.message.clone() });
+                refusal.get_or_insert(e);
+                continue;
+            }
         }
+        files.push(path);
     }
-    if crate::fetch::same_volume(dirs, &library, &game) {
-        crate::mod_size::room(&library, lib_bytes.saturating_add(game_bytes), 0, false, lib_files.saturating_add(game_files))
-    } else {
-        crate::mod_size::room(&library, lib_bytes, 0, false, lib_files)?;
-        crate::mod_size::room(&game, game_bytes, 0, false, game_files)
-    }
+    if files.is_empty() && let Some(e) = refusal { return Err(e); }
+    Ok(())
 }
 
 fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_running: &dyn Fn() -> Result<bool>,
@@ -1060,21 +1100,18 @@ fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_runnin
     let mut files = Vec::new();
     let mut skipped = Vec::new();
     for p in paths {
-        // Import verifies the bytes as it reads them. Here only paths, limits and consent are needed.
-        preflight(p, crate::mod_package::is_package(p).then_some(p), progress, false)?;
-        if p.is_dir() && !is_modpack(p) && contains_modpack(p)? {
-            return Err(Error::new(ErrorCode::ConsentRequired, "This folder contains a modpack; install its zip through the consent flow."));
-        }
+        if !check_drop_item(p, paths.len() > 1, &mut skipped, progress)? { continue; }
         if !is_modpack(p) {
             files.push(p.clone());
         } else if p.is_dir() {
             skipped.push(Skipped { path: p.display().to_string(), reason: "a modpack folder: drop its zip to install it".into() });
         } else {
+            validate_import_path(p)?;
             report.modpacks.push(p.display().to_string());
         }
     }
     #[cfg(feature = "zip")]
-    add_space(dirs, install, &dest, &files, progress)?;
+    add_space(dirs, install, &dest, &mut files, &mut skipped, progress)?;
     report.import = if files.is_empty() { ImportReport::default() } else { library::import(dirs, &files, progress)? };
     report.import.skipped.extend(skipped);
     let current = match &dest { Dest::Active(p) | Dest::Resume(p) => Some(&p.mods), _ => None };
@@ -1525,5 +1562,31 @@ mod refresh_retry_tests {
         drop(held);
         assert!(try_hold(&dirs).unwrap().is_some());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn space_check_uses_the_parent_volume_and_only_known_writes() {
+        let t = library::TempDir::new(&std::env::temp_dir(), "km-space").unwrap();
+        crate::fetch::with_free_space_for_tests(Some(0), || {
+            let error = crate::mod_size::room(&t.path().join("absent"), 512 << 20, 0, false, 1).unwrap_err();
+            assert!(is_disk_space_error(&error));
+            crate::mod_size::room(t.path(), 0, 0, false, 1).unwrap();
+        });
+        crate::fetch::with_free_space_for_tests(None, || crate::mod_size::room(t.path(), 4096, 0, false, 1)).unwrap();
+    }
+
+    #[test]
+    fn check_free_space_refuses_with_plain_words_and_structured_bytes() {
+        let t = library::TempDir::new(&std::env::temp_dir(), "km-disk").unwrap();
+        let free = 100 << 20;
+        let need = crate::data_folder::needed_bytes(500 << 20, 1, 4096);
+        let e = crate::fetch::with_free_space_for_tests(Some(free), || {
+            crate::mod_size::room(t.path(), 500 << 20, 0, false, 1)
+        }).unwrap_err();
+        assert!(is_disk_space_error(&e));
+        assert!(e.message.contains(&crate::util::human_size(need)) && e.message.contains(&crate::util::human_size(free)));
+        let d = e.detail.unwrap();
+        assert_eq!(d["neededBytes"], need);
+        assert_eq!(d["freeBytes"], free);
     }
 }

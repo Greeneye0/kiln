@@ -2616,6 +2616,7 @@ pub(crate) fn commit_progress(dirs: &DataDirs, prepared: &Path, rec: ImportRecor
     if rec.format != 1 || actual != rec.hash {
         return Err(Error::new(ErrorCode::HashMismatch, "Prepared library content does not match its import record."));
     }
+    if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "Canceled.")); }
     let shown = rec.name.clone().filter(|n| !n.trim().is_empty()).or_else(|| rec.manifest_id.clone()).unwrap_or_else(|| rec.id.clone());
     report.names.insert(format!("{}/{}", rec.kind.as_str(), rec.id), shown);
     // an entry that is there may be replaced below: a background cook that writes into it stops first (give_way)
@@ -2664,8 +2665,22 @@ pub(crate) fn commit_progress(dirs: &DataDirs, prepared: &Path, rec: ImportRecor
     }
     let _ = std::fs::remove_dir_all(&folder); // a half import without its record
     crate::durable::flush_contents(prepared)?;
-    crate::durable::rename_dir(prepared, &folder)?;
-    crate::durable::json(&record_path(&folder), &rec, &[folder.clone()])?;
+    if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "Canceled.")); }
+    let record = record_path(&folder);
+    crate::durable::rename_dir(prepared, &folder)
+        .and_then(|_| crate::durable::json(&record, &rec, std::slice::from_ref(&folder)))
+        .inspect_err(|_| {
+            // A full volume can fail the record write after the move. Return the unrecorded
+            // folder to its staging guard. A flush can also fail *after* the record appeared,
+            // in which case the entry must stay together. Never overwrite a reused staging path.
+            let unpublished = match std::fs::symlink_metadata(&record) {
+                Ok(m) => m.is_dir(),
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+            };
+            if unpublished && prepared.try_exists().is_ok_and(|exists| !exists) {
+                let _ = crate::util::rename_no_replace(&folder, prepared);
+            }
+        })?;
     report.order.push(r.clone());
     report.imported.push(r);
     Ok(())
@@ -3691,7 +3706,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from
 }
 
 fn import_detected(dirs: &DataDirs, d: &Detected, base_label: &Path, base_real: &Path, from: &ImportSource, report: &mut ImportReport,
-                   progress: &mut dyn Progress) -> Result<()> {
+                   progress: &mut dyn Progress, refusal: &mut Option<Error>) -> Result<()> {
     if progress.canceled() {
         return Err(Error::new(ErrorCode::Canceled, "canceled"));
     }
@@ -3703,11 +3718,12 @@ fn import_detected(dirs: &DataDirs, d: &Detected, base_label: &Path, base_real: 
     };
     if !d.items.is_empty() {
         for i in &d.items {
-            import_detected(dirs, i, base_label, base_real, from, report, progress)?;
+            import_detected(dirs, i, base_label, base_real, from, report, progress, refusal)?;
         }
         return Ok(());
     }
     progress.report(None, &format!("importing {}", d.path));
+    if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "canceled")); }
     // a client/ or server/ folder between the drop's root and the mod: which side the drop packed this copy for. A dropped
     // folder's own name counts too (the player dropped server/); an archive's file name does not.
     let mut rel = PathBuf::new();
@@ -3715,7 +3731,11 @@ fn import_detected(dirs: &DataDirs, d: &Detected, base_label: &Path, base_real: 
     if let Ok(rest) = Path::new(&d.path).strip_prefix(base_label) { rel.push(rest); }
     let from = &ImportSource { packaged_for: packaged_for(&rel), ..from.clone() };
     if let Err(e) = import_item(dirs, d, &real, base_real, from, report, progress) {
-        if e.code == ErrorCode::Canceled || e.code == ErrorCode::Io && e.detail.as_ref().is_some_and(|d| d.get("neededBytes").is_some()) { return Err(e); }
+        if e.code == ErrorCode::Canceled { return Err(e); }
+        if crate::quick::is_disk_space_error(&e) {
+            if importing_exact() { return Err(e); }
+            refusal.get_or_insert_with(|| e.clone());
+        }
         report.skipped.push(Skipped { path: d.path.clone(), reason: e.message });
     }
     Ok(())
@@ -3802,10 +3822,19 @@ fn note_user_data(d: &Detected, report: &mut ImportReport) {
 
 fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress) -> Result<ImportReport> {
     let mut report = ImportReport::default();
+    // A bad item must not hide completed imports or keep a smaller sibling from fitting.
+    // Preserve the structured refusal when nothing went in, and keep exact installs strict.
+    let mut refusal = None;
+    let batch = paths.len() > 1 && !importing_exact();
     for p in paths {
+        if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "canceled")); }
         if is_archive(p) && p.is_file() {
+            if crate::quick::import_is_link(&std::fs::symlink_metadata(p)?) {
+                return Err(Error::new(ErrorCode::Refused, "Links are not mod imports."));
+            }
             std::fs::create_dir_all(dirs.library()).map_err(io(&dirs.library(), "creating"))?;
             progress.report(None, &format!("unpacking {}", file_name(p)));
+            if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "canceled")); }
             // the archive's digest, taken before it is unpacked: what update checks compare a release with
             let digest = crate::hash::sha256_file_with(p, progress).ok().map(|x| x.0);
             if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "Canceled.")); }
@@ -3814,6 +3843,11 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
                 // an archive Kiln can't open (a rar without a tool, a password, a damaged file) is left out with
                 // its reason, and the other paths still go
                 Err(e) if matches!(e.code, ErrorCode::Unsupported | ErrorCode::Parse) => {
+                    report.skipped.push(Skipped { path: p.display().to_string(), reason: e.message });
+                    continue;
+                }
+                Err(e) if batch && !matches!(e.code, ErrorCode::Canceled | ErrorCode::ConsentRequired) => {
+                    refusal.get_or_insert_with(|| e.clone());
                     report.skipped.push(Skipped { path: p.display().to_string(), reason: e.message });
                     continue;
                 }
@@ -3828,7 +3862,7 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
                 continue;
             }
             let (imported, existing) = (report.imported.len(), report.existing.len());
-            import_detected(dirs, &d, p, tmp.path(), &from, &mut report, progress)?;
+            import_detected(dirs, &d, p, tmp.path(), &from, &mut report, progress, &mut refusal)?;
             // Update checks: every entry this archive gave is bound to the archive's digest (updates::receipt). A
             // modpack is not the archive a mod was released as. The import stands whether or not this can be written.
             if d.kind != DetectKind::Modpack
@@ -3840,16 +3874,25 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
         } else {
             // Note: .kiln packages are not unpacked as archives (archive_kind excludes .kiln) and
             // record their package SHA-256 receipt inside mod_package::import.
-            let d = detect_progress(p, None, &dirs.library(), progress)?;
+            let d = match detect_progress(p, None, &dirs.library(), progress) {
+                Ok(d) => d,
+                Err(e) if batch && (crate::mod_package::is_package(p) || e.detail.as_ref().is_some_and(|d| d.get("importLimit").is_some())) && !matches!(e.code, ErrorCode::Canceled | ErrorCode::ConsentRequired) => {
+                    refusal.get_or_insert_with(|| e.clone());
+                    report.skipped.push(Skipped { path: p.display().to_string(), reason: e.message });
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             note_user_data(&d, &mut report);
             let from = source_of(p, if p.is_dir() { "folder" } else { "file" });
             if d.kind == DetectKind::Unknown && d.items.is_empty() {
                 report.skipped.push(Skipped { path: d.path.clone(), reason: d.reason.clone() });
                 continue;
             }
-            import_detected(dirs, &d, p, p, &from, &mut report, progress)?;
+            import_detected(dirs, &d, p, p, &from, &mut report, progress, &mut refusal)?;
         }
     }
+    if report.imported.is_empty() && report.existing.is_empty() && let Some(e) = refusal { return Err(e); }
     let taken: Vec<LibraryRef> = report.imported.iter().chain(&report.existing).cloned().collect();
     report.outside = crate::outside_mods::among(dirs, &taken);
     progress.report(Some(1.0), &format!("{} imported, {} already there, {} skipped", report.imported.len(), report.existing.len(), report.skipped.len()));
@@ -4523,8 +4566,18 @@ pub(crate) fn remove_unused_of(
             .and_then(|()| Guard::folder(dirs, r))
             .and_then(|folder| {
                 // Clean up is explicit; an automatic update must not discard edits/settings made in the Library.
-                crate::quick::validate_import_path(&folder)?;
+                let folder_meta = std::fs::symlink_metadata(&folder).map_err(io(&folder, "reading"))?;
+                if crate::quick::import_is_link(&folder_meta) || !folder_meta.is_dir() {
+                    return Err(Error::new(ErrorCode::Refused, format!("{}: links and special files are not allowed in a mod", folder.display())));
+                }
+                let rp = record_path(&folder);
+                let rec_meta = std::fs::symlink_metadata(&rp).map_err(io(&rp, "reading"))?;
+                if crate::quick::import_is_link(&rec_meta) || !rec_meta.is_file() {
+                    return Err(Error::new(ErrorCode::Refused, format!("{}: links and special files are not allowed in a mod", rp.display())));
+                }
                 let rec = record(dirs, r)?;
+                let package = crate::mod_package::payload(&rec).map(|name| folder.join(name));
+                crate::quick::validate_tree(&folder, package.as_deref())?;
                 // kdh1 ignores dot entries; a plugin's SHA covers only its DLL. Neither proves that
                 // newly written settings/data beside the code are disposable. Imports copy no dot entries
                 // and a plugin import copies only that DLL, so preserve any such additions automatically.
@@ -4909,6 +4962,22 @@ mod unused_checked_tests {
         ).as_bytes());
         put(&src, "M.dll", format!("dll {version}").as_bytes());
         import(dirs, std::slice::from_ref(&src), &mut crate::task::NoProgress).unwrap().imported.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn failed_import_record_leaves_no_orphan_folder() {
+        let t = tmp("record-failure");
+        let r = import_mod(&DataDirs::at(t.0.join("first")), &t.0, "1.0.0");
+        let dirs = DataDirs::at(t.0.join("second"));
+        let folder = checked_entry(&dirs, &r).unwrap();
+        // Fail just the final record publish, after all the payload bytes have been copied.
+        let occupied = record_path(&folder);
+        put(&occupied, "keep", b"untouched");
+        let report = import(&dirs, &[t.0.join("src/m-1.0.0")], &mut crate::task::NoProgress).unwrap();
+        assert!(report.imported.is_empty());
+        assert_eq!(report.skipped.len(), 1);
+        assert!(!folder.exists(), "a failed record left the mod in the Library");
+        assert_eq!(std::fs::read(occupied.join("keep")).unwrap(), b"untouched");
     }
 
     fn write_all_sidecars(dirs: &DataDirs, game_id: &str, profile_id: &str) {
