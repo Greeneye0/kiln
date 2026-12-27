@@ -208,7 +208,7 @@ enum: Server, ClientPrediction, Replicated
 - `static All { get; } -> IReadOnlyList<PlayerStateInfo>` — Every state the running game has, read from its reflection, with what this Kiln calls them.
 - `static Available { get; } -> bool` — True when kiln.playerstate is loaded and read at least one source from the running game.
 - `static BuffsGivenBy(PlayerItem item) -> IReadOnlyList<PlayerBuff>` — The buffs an item gives through its ItemInfo.equipment.appliedBuff.
-- `static BuffsOf(EntityId player) -> IReadOnlyList<PlayerBuff>` — Every buff on the player, from the game's buff slots.
+- `static BuffsOf(EntityId player) -> IReadOnlyList<PlayerBuff>` — Every buff on the player, from the game's buff slots (and Kiln's expanded buff bank when active).
 - `static Check(EntityId player, PlayerStateId state) -> bool?` — True or false, or null when it cannot be read: no such player, or the state does not exist here.
 - `static ClientActions { get; } -> IReadOnlyList<PlayerClientActionInfo>` — The actions a client can send on this build, named by the game's own fields: "changeEquipmentAction"...
 - `static EquipmentOf(EntityId player) -> PlayerEquipment?` — What the player has equipped and holds.

@@ -1,8 +1,9 @@
-# Kiln mod API index (mod API 0.2.80)
+# Kiln mod API index (mod API 0.2.81)
 
 Every public type and member of the mod API, one line each, to grep: a name (`BlockAt`), a word of what it does (`refusal`), a mod API (`0.2.15` finds what that release added). Then open that assembly's file: its name is the `KilnServices` entry (`Items.md` needs `<KilnServices>Items</KilnServices>`; `Api.md` needs none). A file that was too large is a map (`Blocks.md`) of its parts (`Blocks-items.md`).
 
 - Type: `## Name `mod API` — first sentence of its XML doc`. Member: `- `signature` `mod API` — first sentence`. A member shows a mod API only when it differs from its type's; no mark at all: mod API 0.2.1 or older; `upcoming`: in no stable release yet (the MDK of the mod API above does not have it; a beta's may), the release that ships it gives it its mod API. `enum:` lists a whole enum's values. A property is one line (`{ get; init; }`).
+- This copy is the release form for mod API 0.2.81 (`api_index.py --release-api 0.2.81`, as release.sh runs it): an entry in no earlier release carries 0.2.81, the release it ships in, instead of `upcoming`.
 - Names are short: `Kiln.` and `System.` left out, `!` (not null) too. Extension members (`Is.InCombat`, `Act.Flee`) are listed under the static class that declares them, written on their receiver.
 - Left out: experimental API (`[Experimental("KILNX0nn")]`: lab and test members, API not proven in a client yet), compiler-made record members, overrides of object's members, a parameterless constructor without a doc. Not here: the game's own types (`Kiln.Ecs`, generated: docs/kiln/typegen.md).
 - What each mod API number is: references/versions.md. Prose, rules and examples: the guides of the table. `docs/kiln/` pages are in the repository.
@@ -19,7 +20,7 @@ Every public type and member of the mod API, one line each, to grep: a name (`Bl
 | Kiln.Chat | `Chat` | Chat lines, commands and selectors | [api-events.md](../api-events.md) | `services/chat.md` | 47 | 349 | [Chat.md](Chat.md) (37 KB) |
 | Kiln.Client | `Client` | The local player's side: BuildingInput, the game's crosshair hit, client ticks and posts (SteamGuard is experimental) | [api-network.md](../api-network.md) | `services/client-building-input.md`, `services/client-crosshair.md`, `services/steamguard.md` | 24 | 167 | [Client.md](Client.md) (17 KB) |
 | Kiln.Combat | `Combat` | Health, damage, healing, kills, god mode, combat events and attributes | [api-world.md](../api-world.md) | `services/combat.md` | 70 | 675 | [Combat.md](Combat.md) (75 KB) |
-| Kiln.Content | `Content` | Registries and data packs: items, recipes, texts, gear stats, crafting groups | [api-content.md](../api-content.md), [api-gear.md](../api-gear.md) | `services/content.md` | 116 | 777 | [Content.md](Content.md) (90 KB) |
+| Kiln.Content | `Content` | Registries and data packs: items, recipes, texts, gear stats, crafting groups | [api-content.md](../api-content.md), [api-gear.md](../api-gear.md) | `services/content.md` | 120 | 831 | [Content.md](Content.md) (96 KB) |
 | Kiln.CreatureControl | `CreatureControl` | Leases that take control of one creature | [api-content.md](../api-content.md) | `services/creature-control.md` | 21 | 141 | [CreatureControl.md](CreatureControl.md) (12 KB) |
 | Kiln.Creatures | `Creatures` | One creature's values, variants, arsenals, villagers and the AI rule helpers Is and Act | [api-content.md](../api-content.md), [api-contract.md](../api-contract.md) | `services/creatures.md`, `modding/npc-ai.md` | 99 | 932 | [Creatures.md](Creatures.md) (88 KB) |
 | Kiln.DevTools | (Kiln's own) | Kiln's developer windows and /devtools commands; a mod does not list it | - | `services/types.md` | 1 | 1 | [DevTools.md](DevTools.md) (1 KB) |

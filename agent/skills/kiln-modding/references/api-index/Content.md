@@ -1,5 +1,53 @@
 # Content (Kiln.Content)
 
+## BuffSlotBudgetResult `0.2.81` — A target entity's Buff-group slot budget and current holders from `GameDataRegistry.GetSlotBudget`.
+- `Authoritative { get; init; } -> bool` — True when read from the authoritative server world.
+- `BankCapacity { get; init; } -> int` — Capacity of Kiln's Buff bank (112 when expanded, 0 otherwise).
+- `BankFree { get; } -> int` — Free rows in Kiln's Buff bank.
+- `BankUsed { get; init; } -> int` — Occupied rows in Kiln's Buff bank (indices 16..127).
+- `Capacity { get; init; } -> int` — Total Buff-group capacity for this target (128 when expanded, 16 otherwise; 0 when not ready).
+- `Complete { get; init; } -> bool` — True when every Buff row of the target was read (false on a joined client or a truncated read).
+- `Expanded { get; init; } -> bool` — True when Kiln's 128-slot Buff room is active for this target.
+- `ExpansionDetail { get; init; } -> string?` — Human-readable explanation of `BuffSlotBudgetResult.ExpansionReason`; null when `BuffSlotBudgetResult.Expanded` is true.
+- `ExpansionReason { get; init; } -> BuffSlotRoomReason` — Why `BuffSlotBudgetResult.Expanded` is false; `BuffSlotRoomReason.None` when active.
+- `Free { get; } -> int` — Free Buff-group rows (`Capacity - Used`, clamped at 0).
+- `Holders { get; init; } -> IReadOnlyList<BuffSlotHolder>` — Current Buff-group slot holders in index order (0..15 window, 16..127 bank).
+- `Ok { get; init; } -> bool` — True when authoritative Buff slot counts were read (`BuffSlotBudgetResult.Status` is `BuffSlotBudgetStatus.Ready`).
+- `Reason { get; init; } -> string?` — Why `BuffSlotBudgetResult.Ok` is false; null when ready.
+- `SavedCapacity { get; init; } -> int` — Maximum Buff-group effects the character file keeps (16 when ready, 0 otherwise).
+- `SavedCount { get; init; } -> int` — Active Buff-group effects whose `BuffType.isSaved` is true.
+- `SavedOver { get; } -> int` — Minimum flagged effects that cannot carry over.
+- `Status { get; init; } -> BuffSlotBudgetStatus` — Read outcome (`BuffSlotBudgetStatus.Ready`, `BuffSlotBudgetStatus.RemoteIncomplete`, etc.).
+- `Target { get; init; } -> EntityId` — The queried entity.
+- `Used { get; init; } -> int` — Occupied Buff-group rows across window and bank.
+- `WindowCapacity { get; init; } -> int` — Capacity of the game's replicated Buff window (16 when ready, 0 otherwise).
+- `WindowFree { get; } -> int` — Free rows in the game's 16-row replicated window.
+- `WindowSaturated { get; } -> bool` — True when all 16 replicated window rows are occupied (a client may refuse a consumable even while...
+- `WindowUsed { get; init; } -> int` — Occupied rows in the game's 16-row replicated window (indices 0..15).
+
+## BuffSlotBudgetStatus `0.2.81` — Outcome of `GameDataRegistry.GetSlotBudget`.
+enum: Ready, NotReady, TargetNotFound, RemoteIncomplete, Unavailable
+
+## BuffSlotHolder `0.2.81` — One Buff-group slot holder reported by `GameDataRegistry.GetSlotBudget`.
+- `BuffSlotHolder(int Index, BuffId Buff, string Key, string DisplayName, EntityId BuffEntity, bool PendingCleanse, bool? HiddenInUi, bool? DurationHiddenInUi, bool? Saved, bool? ClientDependent, TimeSpan? Remaining, int Level)`
+- `Buff { get; init; } -> BuffId` — The buff type id.
+- `BuffEntity { get; init; } -> EntityId` — The effect entity occupying the row; `EntityId.None` for a partial row.
+- `ClientDependent { get; init; } -> bool?` — True when an item's `equipment.appliedBuff` references this buff (must stay in the replicated window so clients can...
+- `DisplayName { get; init; } -> string` — What players call this buff (never null or empty).
+- `DurationHiddenInUi { get; init; } -> bool?` — `BuffType.hideDurationInUi` when buff definitions can be read, else null.
+- `HiddenInUi { get; init; } -> bool?` — `BuffType.hideInUi` when buff definitions can be read, else null.
+- `InBank { get; } -> bool` — True when this row is currently in Kiln's bank (index 16..127), false when in the game's 16-row window.
+- `Index { get; init; } -> int` — Current slot index in the Buff group: 0..15 in the game's replicated window, 16..127 in Kiln's bank.
+- `Key { get; init; } -> string` — The buff's registry key or debug name when known, else `buff_<hex>`.
+- `Level { get; init; } -> int` — The buff's level from `BuffNetworkData`.
+- `PartialRow { get; } -> bool` — True when the row carries a buff type id without an effect entity (`entity == 0, type != 0`).
+- `PendingCleanse { get; init; } -> bool` — True while the row's pending-removal flag is set.
+- `Remaining { get; init; } -> TimeSpan?` — Time left until expiry on the server clock, or null when permanent or unknown.
+- `Saved { get; init; } -> bool?` — `BuffType.isSaved` when buff definitions can be read, else null.
+
+## BuffSlotRoomReason `0.2.81` — Why a target does not have Kiln's 128-slot Buff room active.
+enum: None, DisabledByConfig, UnsupportedBuild, HookUnavailable, RemoteWorld, DefinitionsUnavailable, MemoryUnavailable, NotReady, ServiceMissing, NotPlayer
+
 ## Content — The game's content registries (Forge: registries + data packs): read and change items, recipes, random loot and drop tables at run time.
 - `static Apply(string json, string? source = null) -> ContentReport` — Applies a data-pack document (the `content/*.json` format) as the calling mod's layers.
 - `static ApplyFile(string path) -> ContentReport` — Applies a JSON file (relative paths: from the calling mod's folder).
@@ -648,6 +696,7 @@ enum: None, Bool, Int, Float, Time, Guid
 - `GetCreatureBudget() -> CapacityQueryResult` `0.2.74` — `Content.Templates` and `Content.Sequences` only: the room left for creatures in the running world.
 - `GetEnumerator() -> IEnumerator<GameDataEntry>` — Every entry of the registry, in order.
 - `GetRegistration(Guid registrationId) -> DefinitionRegistrationResult` `0.2.4` — `Content.Buffs` only: what became of a definition since its `GameDataRegistry.Define` call, by its...
+- `GetSlotBudget(EntityId target) -> BuffSlotBudgetResult` `0.2.81` — `Content.Buffs` only: one entity's simultaneous Buff-group slot budget and current holders (since 0.2.0-dev.33.38...
 - `IsClone(Guid guid) -> bool` — The entry is a clone (an "add" definition), not one of the game's.
 - `Section { get; } -> GameDataSection` — Which registry this is.
 - `this[int index] { get; } -> GameDataEntry` — The entry at `index`, 0 to `GameDataRegistry.Count` - 1.
