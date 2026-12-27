@@ -220,20 +220,15 @@ bool read_frame(const uint8_t* inputs, uint8_t (&handle)[16], VkImageView* view,
     std::memcpy(render, inputs + L.in_render, sizeof render);
     std::memcpy(&plane_a, inputs + L.in_near, sizeof plane_a);
     std::memcpy(&plane_b, inputs + L.in_far, sizeof plane_b);
-    // The upscaler inputs begin with {float jitter_x, float jitter_y, uint8_t valid} (pinned at +0/+4 by
-    // upscale/client.DlssFlushCall; valid == 0 means the projection skipped jitter and x/y may be uninitialized).
-    struct InJitter {
-        float x, y;
-        uint8_t valid;
-    };
-    InJitter jit{};
-    const bool jit_ok = L.in_depth >= static_cast<int64_t>(kfaces::kInJitterBytes) &&
-                        L.in_render >= static_cast<int64_t>(kfaces::kInJitterBytes) &&
-                        L.in_near >= static_cast<int64_t>(kfaces::kInJitterBytes) &&
-                        L.in_far >= static_cast<int64_t>(kfaces::kInJitterBytes);
-    if (jit_ok) std::memcpy(&jit, inputs, sizeof jit);
-    const float jx = jit_ok && jit.valid ? jit.x : 0.0f;
-    const float jy = jit_ok && jit.valid ? jit.y : 0.0f;
+    // The client writes an optional pair. Only tag 1 denotes a value. A missing pair may contain stale floats.
+    // The tag itself is not pinned by DlssFlushCall, so ignore an unfamiliar tag or an overlapping layout.
+    constexpr int64_t end = kfaces::kInJitterBytes;
+    float jx = 0, jy = 0;
+    if (L.in_depth >= end && L.in_render >= end && L.in_near >= end && L.in_far >= end &&
+        (L.in_color < 0 || L.in_color >= end) && inputs[end - 1] == 1) {
+        std::memcpy(&jx, inputs, sizeof jx);
+        std::memcpy(&jy, inputs + sizeof jx, sizeof jy);
+    }
     uint64_t v = 0;
     uint32_t w = 0, h = 0;
     uint8_t format = 0;

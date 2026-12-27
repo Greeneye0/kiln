@@ -336,7 +336,7 @@ inline constexpr size_t kTapHeader = 8;    // kiln-game-value: sigdb upscale/cli
 inline constexpr size_t kInMax = 0x100;    // kiln-game-value: not a game value: how far Kiln reads into the upscaler inputs at most
 inline constexpr uint64_t kTapMagic = 0x3145434146444B4CULL;  // "LKDFACE1" in memory order (Kiln's, not the swap's)
 
-inline constexpr size_t kInJitterBytes = 9;  // kiln-game-value: sigdb upscale/client.DlssFlushCall (jitter x/y floats at +0, +4 and valid byte at +8)
+inline constexpr size_t kInJitterBytes = 2 * sizeof(float) + 1;  // kiln-game-value: sigdb upscale/client.DlssFlushCall (jitter pair followed by its presence byte)
 
 // How many bytes of the upscaler inputs the tap reads (each field's end).
 inline size_t inputs_read(const TapLayout& l) {

@@ -450,6 +450,10 @@ void run() {
     execute(record_frame());
     check(g_last_frame.jitter_x == 0.0f && g_last_frame.jitter_y == 0.0f,
           "nonzero jitter bytes with valid == 0 are ignored (uninitialized in game when jitter skipped)");
+    g_game.input[0x08] = 2;
+    execute(record_frame());
+    check(g_last_frame.jitter_x == 0.0f && g_last_frame.jitter_y == 0.0f,
+          "an unknown presence tag cannot turn stale bytes into a jitter");
     g_game.input[0x08] = 1;
     execute(record_frame());
     check(std::fabs(g_last_frame.jitter_x - (-0.25f)) < 1e-6f && std::fabs(g_last_frame.jitter_y - 0.1667f) < 1e-6f,
@@ -466,14 +470,26 @@ void run() {
     //    world_event only says nobody wants depth now (there is no pending count to reset any more).
     g_copies.clear();
     g_game.game_ran.clear();
+    g_game.input[0x08] = 1;
+    put<float>(g_game.input, 0x00, -0.25f);
+    put<float>(g_game.input, 0x04, 0.125f);
     Chunk* f2 = record_frame();
+    put<float>(g_game.input, 0x00, 0.375f);
+    put<float>(g_game.input, 0x04, -0.5f);
+    put<uint32_t>(g_game.input, 0x70, 960);
     Chunk* f3 = record_frame();
+    put<uint32_t>(g_game.input, 0x70, 1280);
+    g_game.input[0x08] = 0;
     kui::faces_depth::wanted(false);  // the world stopped: the batches went
     Chunk* f4 = record_frame();       // the next pass records nothing of Kiln's
     check(kiln_cmds(f2) == 1 && kiln_cmds(f3) == 1 && kiln_cmds(f4) == 0 && exec_subs() == 1,
           "world stop: two commands in flight, the link stays while the window is open");
     execute(f2);
+    check(g_last_frame.render_w == 1280 && g_last_frame.jitter_x == -0.25f && g_last_frame.jitter_y == 0.125f,
+          "the older command kept its own render size and jitter");
     execute(f3);
+    check(g_last_frame.render_w == 960 && g_last_frame.jitter_x == 0.375f && g_last_frame.jitter_y == -0.5f,
+          "the resized command kept its own jitter after the input was reused");
     execute(f4);
     check(g_copies.size() == 2 && ran(kfaces::kTapType) == 0,
           "world stop between record and execute: both in-flight commands are still taken (S1)");
