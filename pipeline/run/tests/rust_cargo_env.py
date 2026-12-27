@@ -22,6 +22,14 @@ class CargoEnv(unittest.TestCase):
         self.assertEqual(("0", "0", "0"), tuple(said.get(k) for k in ("CARGO_PROFILE_DEV_DEBUG", "CARGO_PROFILE_TEST_DEBUG", "CARGO_INCREMENTAL")))
         self.assertEqual(os.path.join(RUN, "rustc-threads.sh"), said.get("RUSTC_WORKSPACE_WRAPPER"))
 
+    def test_parallel_rustc_in_a_check_allows_no_unstable_source_features(self):
+        with tempfile.TemporaryDirectory() as d:
+            for crate in ("kiln_manage", "kiln_launcher_lib"):
+                said = run("cargo.sh", "bash", "-c", 'exec "$RUSTC_WORKSPACE_WRAPPER" echo --crate-name "$1" x.rs',
+                           "bash", crate, PIPE_CACHE=d)
+                self.assertIn("-Zthreads=4", said.split())
+                self.assertIn("-Zallow-features=", said.split())
+
     def test_the_wrapper_hands_on_a_name_with_a_hyphen(self):
         # a test is compiled with env!("CARGO_BIN_EXE_kiln-launcher"); where sh is dash, a script of sh loses that name on the way to rustc
         with tempfile.TemporaryDirectory() as d:
