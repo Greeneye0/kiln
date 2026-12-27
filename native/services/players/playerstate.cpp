@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "kiln_api.h"
+#include "buff_merge.h"
 #include "client_leases.h"
 #include "game_functions/abilities.g.h"
 #include "game_functions/content.g.h"
@@ -54,6 +55,7 @@ const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 const KilnBuildApi* g_build = nullptr;
 const KilnClientApi* g_client = nullptr;
+const KilnBuffRoomV1* g_buff_room = nullptr;
 
 void logf(int level, const char* fmt, ...) {
     if (!g_api) return;
@@ -70,6 +72,12 @@ void logf(int level, const char* fmt, ...) {
 #define PSW(...) logf(KILN_LOG_WARN, "playerstate: " __VA_ARGS__)
 
 KilnStr kstr(const char* s) { return KilnStr{s, std::strlen(s)}; }
+
+const KilnBuffRoomV1* buff_room() {
+    if (g_buff_room || !g_api || !g_api->service) return g_buff_room;
+    g_buff_room = valid_buff_room(g_api->service(kstr(KILN_BUFF_ROOM_SERVICE), KILN_BUFF_ROOM_VERSION));
+    return g_buff_room;
+}
 
 constexpr uint32_t fnv1a(std::string_view s, uint32_t h = 0x811c9dc5u) {
     for (unsigned char c : s) h = (h ^ c) * 0x1000193u;
@@ -765,7 +773,7 @@ void read_buff_counts(uintptr_t world, KilnEntity e, KilnPlayerSnapshot* s) {
         return c;
     };
     s->food_buffs = count(L.b_food, 4);
-    s->buffs = count(L.b_buff, 16);
+    s->buffs = add_bank_buff_count(e, count(L.b_buff, 16), buff_room());
     s->debuffs = count(L.b_debuff, 16);
     s->rested_buff = count(L.b_rested, 1);
     s->terrain_debuff = count(L.b_terrain, 1);
@@ -991,45 +999,30 @@ KilnResult KILN_CALL t_buffs(KilnEntity e, KilnPlayerBuff* out, uint32_t capacit
     if (!count) return KILN_ERR_INVALID_ARGUMENT;
     ensure();
     *count = 0;
-    const uintptr_t world = read_world_here();
+    const Worlds w = worlds_here();
+    const uintptr_t world = w.server ? w.server : w.client;
     if (!world) return KILN_ERR_WRONG_THREAD;
     if (!L.b_food) return KILN_ERR_UNAVAILABLE;
     const uint8_t* p = comp_of(world, C_BUFFS, e);
     if (!p) return KILN_ERR_NOT_FOUND;  // server-only component: a joined client has none
-    struct Group {
-        const Field* f;
-        uint32_t n, slot;
+    const BuffGroupSpan groups[5] = {
+        {L.b_food.off, 4, 0}, {L.b_buff.off, 16, 1}, {L.b_debuff.off, 16, 2}, {L.b_rested.off, 1, 3}, {L.b_terrain.off, 1, 4},
     };
-    const Group groups[] = {{&L.b_food, 4, 0}, {&L.b_buff, 16, 1}, {&L.b_debuff, 16, 2}, {&L.b_rested, 1, 3}, {&L.b_terrain, 1, 4}};
-    uint32_t n = 0;
-    for (const Group& g : groups) {
-        if (!*g.f) continue;
-        for (uint32_t i = 0; i < g.n; ++i) {
-            uint32_t rec[3] = {};
-            if (!seh_copy(p + g.f->off + i * 12ull, rec, sizeof rec) || !rec[1]) continue;
-            if (out && n < capacity) {
-                KilnPlayerBuff& b = out[n];
-                b = KilnPlayerBuff{};
-                b.id = rec[1];
-                b.entity = rec[0];
-                b.slot = g.slot;
-                b.cleansed = rec[2] & 0xFF;
-                b.index = i;
-                if (const uint8_t* net = rec[0] ? comp_of(world, C_BUFFNET, rec[0]) : nullptr) {
-                    __try {
-                        b.life_ns = rd_field<int64_t>(net, L.bn_life);
-                        b.end_ns = rd_field<int64_t>(net, L.bn_end);
-                        b.level = rd_field<uint32_t>(net, L.bn_level);
-                    } __except (EXCEPTION_EXECUTE_HANDLER) {
-                        b.end_ns = 0;
-                    }
-                }
+    const auto copy_slot = [p](int64_t off, uint32_t rec[3]) {
+        return seh_copy(p + off, rec, 12);
+    };
+    const auto fill_net = [world](uint32_t ent, KilnPlayerBuff* b) {
+        if (const uint8_t* net = comp_of(world, C_BUFFNET, ent)) {
+            __try {
+                b->life_ns = rd_field<int64_t>(net, L.bn_life);
+                b->end_ns = rd_field<int64_t>(net, L.bn_end);
+                b->level = rd_field<uint32_t>(net, L.bn_level);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                b->end_ns = 0;
             }
-            ++n;
         }
-    }
-    *count = n;
-    return out && n > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+    };
+    return read_merged_buffs(e, w.server != 0, w.server ? buff_room() : nullptr, groups, copy_slot, fill_net, out, capacity, count);
 }
 
 KilnResult KILN_CALL t_slot_item(uint64_t slot, uint32_t* item, uint32_t* stack, uint32_t* pide) {
@@ -1550,6 +1543,7 @@ void ready() {
     g_build = static_cast<const KilnBuildApi*>(g_api->service(kstr(KILN_BUILD_SERVICE), KILN_BUILD_VERSION));
     g_client = static_cast<const KilnClientApi*>(g_api->service(kstr(KILN_CLIENT_SERVICE), KILN_CLIENT_VERSION));
     g_players = static_cast<const KilnPlayersApi*>(g_api->service(kstr(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
+    (void)buff_room();
     input::ready(g_api, g_owner);
     gear::set_hold_point(g_hold_ok && F.get_component && g_storage >= 0);
     gear::ready(g_api, g_owner);

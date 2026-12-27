@@ -1029,6 +1029,61 @@ static void test_server() {
     buffs_on[7].clear();  // a creature is not a player: no events for it
     deliver_steps(1);
     CHECK(watched.ev.size() == 2);
+
+    // ---- expanded buff room (up to 150 rows: 4 food + 128 buff + 16 debuff + rested + terrain) ----
+    {
+        std::vector<KilnPlayerBuff> full;
+        full.reserve(150);
+        for (uint32_t i = 0; i < 4; ++i)
+            full.push_back(pb(0x1000u + i, 1000u + i, EMF_BUFF_FOOD, i, 10'000'000'000LL, 60'000'000'000LL));
+        for (uint32_t i = 0; i < 128; ++i)
+            full.push_back(pb(0x2000u + i, 2000u + i, EMF_BUFF_BUFF, i, 300'000'000'000LL, 330'000'000'000LL));
+        for (uint32_t i = 0; i < 16; ++i)
+            full.push_back(pb(0x3000u + i, 3000u + i, EMF_BUFF_DEBUFF, i, 60'000'000'000LL, 80'000'000'000LL));
+        full.push_back(pb(kRested, 4000u, EMF_BUFF_RESTED, 0, 600'000'000'000LL, 650'000'000'000LL));
+        full.push_back(pb(0x5000u, 4001u, EMF_BUFF_TERRAIN, 0, 10'000'000'000LL, 60'000'000'000LL));
+        buffs_on[1] = full;
+
+        // buffs_of returns all 150 rows, preserves u8 indices 0..127, and honors smaller caller buffers.
+        EmfBuff got150[150]{};
+        CHECK(t.buffs_of(server(), 1, got150, 150) == 150);
+        CHECK(got150[4].type == 0x2000u && got150[4].index == 0);
+        CHECK(got150[4 + 16].type == 0x2010u && got150[4 + 16].index == 16);
+        CHECK(got150[4 + 127].type == 0x207Fu && got150[4 + 127].index == 127);
+        CHECK(got150[149].type == 0x5000u && got150[149].slot == EMF_BUFF_TERRAIN);
+        EmfBuff small_buf[16]{};
+        CHECK(t.buffs_of(server(), 1, small_buf, 16) == 150 && small_buf[15].type == 0x200Bu);
+        CHECK(t.buffs_of(server(), 1, nullptr, 0) == 150);
+
+        // on_buff sees all 150 rows and emits NO events when rows move between window (0..15) and bank (16..127).
+        deliver_steps(1);  // picks up the new 150-row state
+        const size_t ev_after_fill = watched.ev.size();
+        // Swap window index 2 (entry 4+2) with bank index 99 (entry 4+99), updating their indices.
+        std::swap(buffs_on[1][4 + 2], buffs_on[1][4 + 99]);
+        buffs_on[1][4 + 2].index = 2;
+        buffs_on[1][4 + 99].index = 99;
+        deliver_steps(1);
+        CHECK(watched.ev.size() == ev_after_fill);  // no spurious apply/remove on window<->bank move
+
+        // Removing the 128th buff (bank row, past the old 40 cap) produces one REMOVED event.
+        buffs_on[1].erase(buffs_on[1].begin() + (4 + 127));
+        deliver_steps(1);
+        CHECK(watched.ev.size() == ev_after_fill + 1 && watched.ev.back().kind == EMF_BUFF_REMOVED &&
+              watched.ev.back().type == 0x207Fu && watched.ev.back().buff_entity == 2127u);
+
+        // buff_remove targets a buff past row 40.
+        buffs_on[7] = full;
+        buffs_on[7][4 + 120].id = kPotion;
+        buffs_on[7][4 + 120].entity = 9120u;
+        const size_t had_rm = got.ev.size();
+        CHECK(t.buff_remove(server(), 7, kPotion, &done_cb, &got));
+        server_pre();
+        game_creates_instance(spawned.back().entity, true, true);
+        server_post();
+        CHECK(got.ev.size() == had_rm + 1 && got.ev.back().kind == EMF_BUFF_REMOVED && got.ev.back().buff_entity == 9120u);
+        buffs_on[7].clear();
+    }
+
     int more = 1;
     for (int i = 0; i < 20; ++i) more += t.on_buff(&watch_cb, reinterpret_cast<void*>(static_cast<uintptr_t>(i + 1)));
     CHECK(more == static_cast<int>(buffs::kMaxWatchers));

@@ -2,6 +2,7 @@
 // Giving and removing go through the core's emf_buffs program; the answer comes after the server step.
 #include "host_impl.h"
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -270,9 +271,17 @@ int l_buffs(lua_State* L) {
     const uint32_t entity = static_cast<uint32_t>(luaL_checkinteger(L, 2));
     lua_newtable(L);
     if (!has_v32(a) || !a->buffs_of) return 1;
-    EmfBuff b[40];
-    const uint32_t n = a->buffs_of(w, entity, b, 40);
-    for (uint32_t i = 0; i < n && i < 40; ++i) {
+    constexpr uint32_t kStack = 150;
+    EmfBuff fast[kStack];
+    std::vector<EmfBuff> dyn;
+    const EmfBuff* b = fast;
+    uint32_t n = a->buffs_of(w, entity, fast, kStack);
+    if (n > kStack) {
+        dyn.resize(n);
+        n = (std::min)(a->buffs_of(w, entity, dyn.data(), n), static_cast<uint32_t>(dyn.size()));
+        b = dyn.data();
+    }
+    for (uint32_t i = 0; i < n; ++i) {
         lua_createtable(L, 0, 8);
         lua_pushinteger(L, b[i].type);
         lua_setfield(L, -2, "type");

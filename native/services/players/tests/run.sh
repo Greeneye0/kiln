@@ -73,6 +73,9 @@ sed -n -e '/^struct Worlds {/,/^struct PtrSize {/ { /^struct PtrSize {/!p; }' \
     "$here/../playerstate.cpp" > "$out/playerstate_worlds.inc"
 g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" -I"$out" "$here/playerstate_worlds_test.cpp" -o "$out/playerstate_worlds_test"
 "$out/playerstate_worlds_test"
+# Merged buff reading (stock 38 + up to 112 bank rows from kiln.internal.buff_room v1 = 150 rows).
+g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/buff_merge_test.cpp" -o "$out/buff_merge_test"
+"$out/buff_merge_test"
 # Per-slot gear visibility pure logic, ABI layout and offline sigdb game-record verification (dev.33).
 g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/gear_visibility_test.cpp" -o "$out/gear_visibility_test"
 "$out/gear_visibility_test"
