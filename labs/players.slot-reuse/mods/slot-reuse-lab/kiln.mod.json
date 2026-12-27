@@ -1,0 +1,11 @@
+{
+  "id": "slot-reuse-lab",
+  "name": "Slot Reuse Lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "SlotReuseLab.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab-only probe for players.slot-reuse: sets Gate invulnerability pin, Creative rules, ability cooldown, shield source and journaled Build edit on one bot, then verifies isolation when another bot reuses the slot and persistence when the first bot rejoins another slot."
+}
