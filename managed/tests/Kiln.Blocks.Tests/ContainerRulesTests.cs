@@ -176,6 +176,39 @@ public sealed partial class ContainerRulesTests : IDisposable
     // ---- which setting counts ----
 
     [Fact]
+    public void A_retired_caller_neither_reads_nor_changes_the_next_loads_container()
+    {
+        var old = HostAccess.CreateContext(new ModInfo("m", "M", "1", Path.GetTempPath()), 9423, ".");
+        Assert.True(Set(A, "a:iron").Kept);
+        Run();
+        Kiln.TestKit.LateCalls.LateCall(old, () =>
+        {
+            Assert.False(Containers.FiltersAvailable);
+            Assert.Null(Containers.Of(A));
+            Assert.False(Containers.Accepts(A, new(Iron)));
+            Assert.False(Containers.SetAccepts(A, null).Done);
+            Assert.False(Containers.SetCraftingStock(A, true).Done);
+            Assert.False(Containers.SetAreaDeposit(A, true).Done);
+        }, () => (_store.Records[A.Value], _stock.Calls), refused: static _ => false);
+    }
+
+    [Fact]
+    public void A_reload_does_not_revive_a_removed_block_setting()
+    {
+        ContainerRules.SetStock(A, true, "m", keep: false);
+        ContainerRules.SetAccepts(A, "a:iron", "m", keep: false);
+        ContainerRules.SetDeposit(A, true, "m", keep: true);
+        Run();
+        ContainerRules.Forget("m");
+        Run(1);  // the mod is back, but it did not define stock or a filter this time
+        Assert.Null(ContainerRules.Of(A)!.CraftingStock);
+        Assert.Null(ContainerRules.Of(A)!.Accepts);
+        Assert.True(ContainerRules.Of(A)!.AreaDeposit);
+        Assert.Empty(_native.Placed);
+        Assert.Equal(((bool?)null, true), _stock.Set[A.Value]);
+    }
+
+    [Fact]
     public void A_block_s_filter_is_for_every_container_of_its_template_and_goes_with_its_mod()
     {
         ContainerRules.SetKind("m", Box, "crate", "a:iron");
