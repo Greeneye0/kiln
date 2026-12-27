@@ -412,8 +412,11 @@ internal static unsafe partial class AirRuntime
     internal static void Disconnected()
     {
         if (_remote == null) return;
-        lock (Gate) _remote = null;
-        _time = null;
+        lock (Gate)
+        {
+            _remote = null;
+            _time = null;  // Clock and Announced read it from any thread
+        }
         Stop();
     }
 
