@@ -36,7 +36,7 @@ as = "after"
 
 [[control]]
 id = "Ona reached the meadow and changed two cells in each group"
-expect = "field.HOME.distance < 3 and field.RESTORE.changed == 2 and field.KEEP.changed == 2"
+expect = "field.HOME.distance < 3 and field.RESTORE.changed == 2 and field.KEEP.changed == 2 and field.RESTORE.placed and field.KEEP.placed"
 
 [[control]]
 id = "two live listeners began quiet, on opposite sides of the hearing limit"
@@ -61,6 +61,10 @@ expect = "heard(field.HEARD)"
 [[fact]]
 id = "both moving bodies occur in the filtered subset"
 expect = "field.QUERIES.included and field.QUERIES.extra == 0 and field.QUERIES.moving <= field.QUERIES.total"
+
+[[fact]]
+id = "a hundred timed 30 m pairs finished with no body outside the full result"
+expect = "field.COST.completePairs == 100 and field.COST.leaks == 0 and field.COST.allMs > 0 and field.COST.bodiesMs > 0"
 
 [[fact]]
 id = "attack speed reads back, clears and the old references and clip end"

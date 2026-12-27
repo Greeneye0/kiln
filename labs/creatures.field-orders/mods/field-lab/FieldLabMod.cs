@@ -8,7 +8,8 @@ namespace FieldLab;
 
 public sealed class FieldLabMod : Mod
 {
-    private static readonly WorldPosition Meadow = new(3845.25, 810, 1480.25);
+    // The step-clock meadow is at about 766 m. Cast from 30 m above the approach.
+    private static readonly WorldPosition Meadow = new(3845.25, 770, 1480.25);
     private static readonly SpawnOptions Temporary = new() { Tag = "field-lab", Flags = SpawnFlags.Transient };
     private readonly List<EntityRef> _made = [];
 
@@ -74,6 +75,9 @@ public sealed class FieldLabMod : Mod
         var separate = new BuildOptions { Journal = false, Actor = player, Flags = BuildFlags.InBases };
         if (conflict) await Build.WriteAsync(b, [Voxel.Of(4)], separate);
         await Wait(1);
+        var writtenA = (await Build.ReadAsync(a))[0];
+        var writtenB = (await Build.ReadAsync(b))[0];
+        await Wait(1);
         var undone = await group.Rollback();
         await Wait(2);
         var readA = (await Build.ReadAsync(a))[0];
@@ -82,6 +86,7 @@ public sealed class FieldLabMod : Mod
         Note(conflict ? "KEEP" : "RESTORE", new
         {
             changed = first.CellsChanged + second.CellsChanged,
+            placed = writtenA.Raw == Voxel.Of(2).Raw && writtenB.Raw == Voxel.Of(conflict ? (byte)4 : (byte)3).Raw,
             restored = undone?.CellsRestored, kept = undone?.CellsKept, reason = undone?.Reason,
             a = readA.Raw, b = readB.Raw, oldA = originalA.Raw, oldB = originalB.Raw, other = Voxel.Of(4).Raw,
             journal = Build.History(group.Owner).Count
@@ -174,6 +179,24 @@ public sealed class FieldLabMod : Mod
             total = all.Total, moving = subset.Total, extra = subset.Entities.Except(all.Entities).Count(),
             included = subset.Entities.Contains(a.Id) && subset.Entities.Contains(b.Id) });
 
+        // One pair per tick so the measurement itself does not stall the AI.
+        var elapsed = new double[2];
+        var completePairs = 0;
+        var leaks = 0;
+        for (var i = 0; i < 100; i++)
+        {
+            await Wait(1);
+            clock.Restart();
+            var nearby = Queries.EntitiesInSphere(point, 30);
+            elapsed[0] += clock.Elapsed.TotalMilliseconds;
+            clock.Restart();
+            var bodies = Queries.EntitiesInSphereWith("Movement", point, 30);
+            elapsed[1] += clock.Elapsed.TotalMilliseconds;
+            if (nearby.Ok && bodies.Ok && !nearby.Truncated && !bodies.Truncated) completePairs++;
+            leaks += bodies.Entities.Except(nearby.Entities).Count();
+        }
+        Note("COST", new { completePairs, leaks, allMs = elapsed[0], bodiesMs = elapsed[1] });
+
         CreatureAttackSpeed.Set(a, 2);
         var fast = CreatureAttackSpeed.Get(a);
         CreatureAttackSpeed.Set(a, 0.5);
@@ -206,7 +229,7 @@ public sealed class FieldLabMod : Mod
                 hp = Combat.GetHealth(player)?.Current, life });
         }
         var follow = creature.Circle(CircleOrder.Of(player) with { Radius = 20, Height = 10 });
-        var before = creature.Circling?.Center;
+        var before = World.Position(player);
         await Teleport.To(player, Ground(p with { X = p.X + 7 }), new TeleportOptions { FindGround = true });
         await Wait(120);
         var now = creature.Circling;
@@ -239,6 +262,6 @@ public sealed class FieldLabMod : Mod
             else result = granted.Reason ?? "";
             await CreatureControl.Release(ask.Lease);
         }
-        Note("CONTROL", new { active, result, alive = dragon.IsAlive });
+        Note("CONTROL", new { acquired = ask.Ok, active, result, alive = dragon.IsAlive });
     }
 }
