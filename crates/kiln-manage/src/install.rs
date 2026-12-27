@@ -1014,7 +1014,12 @@ impl InstallLock {
             Error::new(ErrorCode::Conflict, format!("another install or uninstall is running in this game folder{who}; wait for it to end"))
                 .with_detail(serde_json::json!({ "pid": pid, "lock": p.display().to_string() }))
         };
-        let busy = || conflict(std::fs::read_to_string(&p).ok().and_then(|t| t.split_whitespace().next()?.parse().ok()));
+        let busy = || {
+            let mut text = String::new();
+            let pid = std::fs::File::open(&p).and_then(|f| f.take(128).read_to_string(&mut text))
+                .ok().and_then(|_| text.split_whitespace().next()?.parse().ok());
+            conflict(pid)
+        };
         // Take this before creating kiln/ as the last uninstall could be
         // removing the empty directory too.
         let local = crate::give_way::local_file(game_dir, "install")?;
@@ -1043,7 +1048,9 @@ impl InstallLock {
             Err(std::fs::TryLockError::Error(e)) => return Err(io_at(&p, "locking")(e)),
         }
         // Older Kiln keeps no open handle. Honor its live two-field marker
-        // for the same hour it does. Its reader ignores our third field, so
+        // within an hour either way. Allow a clock correction, but don't
+        // let a future stamp and a reused pid block installs indefinitely.
+        // Its reader ignores our third field, so
         // an interrupted OS lock is immediately reusable even with pid reuse.
         let mut bytes = [0; 128];
         let n = f.read(&mut bytes).map_err(io_at(&p, "reading"))?;
@@ -1051,11 +1058,13 @@ impl InstallLock {
         let mut fields = text.split_whitespace();
         if let (Some(pid), Some(at), None) = (fields.next(), fields.next(), fields.next())
             && let (Ok(pid), Ok(at)) = (pid.parse::<u32>(), at.parse::<i64>())
-            && now_unix().saturating_sub(at) < 3600 && crate::proc::alive(pid)
+            && now_unix().abs_diff(at) < 3600 && crate::proc::alive(pid)
         {
             return Err(conflict(Some(pid)));
         }
-        f.set_len(0).and_then(|_| f.rewind()).and_then(|_| writeln!(f, "{} {} os", std::process::id(), now_unix()))
+        // Write the tag with the pid and time, without a separate write of a legacy-looking prefix.
+        let marker = format!("{} {} os\n", std::process::id(), now_unix());
+        f.set_len(0).and_then(|_| f.rewind()).and_then(|_| f.write_all(marker.as_bytes()))
             .map_err(io_at(&p, "writing"))?;
         Ok(Self { marker: Some(crate::util::LockedFile(f)), path: p, _local: local, _asked: asked })
     }
@@ -2746,6 +2755,25 @@ mod changing_tests {
         drop(InstallLock::take(&g).unwrap());
         drop(cook().unwrap().unwrap());
         crate::give_way::NO_GAME_LOCKS.set(false);
+        std::fs::remove_dir_all(g).unwrap();
+    }
+
+    #[test]
+    fn review_move_legacy_marker_cannot_hold_a_reused_pid_indefinitely() {
+        let g = game("legacy-clock");
+        let path = g.join("kiln/.install.lock");
+        let pid = std::process::id();
+        // A small clock correction must not interrupt an older launcher.
+        std::fs::write(&path, format!("{pid} {}\n", now_unix() + 5)).unwrap();
+        let busy = InstallLock::take(&g).err().unwrap();
+        assert_eq!(busy.code, ErrorCode::Conflict);
+        assert!(busy.message.contains("wait"));
+        // A far-future stamp left behind before the clock was corrected must age out too.
+        for stamp in [now_unix() + 86400, i64::MAX, i64::MIN] {
+            std::fs::write(&path, format!("{pid} {stamp}\n")).unwrap();
+            drop(InstallLock::take(&g).unwrap());
+            assert!(std::fs::read(&path).unwrap().is_empty());
+        }
         std::fs::remove_dir_all(g).unwrap();
     }
 
