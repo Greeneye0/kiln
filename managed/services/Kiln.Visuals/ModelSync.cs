@@ -753,7 +753,10 @@ internal sealed class ModelSync(ModelSyncKind kind)
         if (row is { } stale && stale.Template != template) row = null;  // the id names another creature now
         if (kind.Batched && row is not null && _host.IsServer && HeldSerial(creature) is var held && held != 0 &&
             _host.Serial(creature) is var live && live != 0 && live != held) return false;
-        if (_host.NativeState(creature.Value, out var native) != Ok) return false;
+        // A row refused before the first body can have no template model. An empty GUID
+        // is not a GameModelRef, even though the state query itself succeeded.
+        if (_host.NativeState(creature.Value, out var native) != Ok || native.Own == Guid.Empty || native.Drawn == Guid.Empty)
+            return false;
         var chosen = row is { } r && r.Model != Guid.Empty ? r.Model : (Guid?)null;
         var state = native.State;
         var drawn = native.Drawn;

@@ -190,7 +190,7 @@ class Table {
     uint64_t mine_version_ = 0;
     std::set<Guid> put_;  // every model Kiln has put on a body in this process
     std::vector<std::shared_ptr<Track>> holders_;
-    size_t holder_at_ = 0;
+    size_t holder_at_ = 0, revert_at_ = 0;
     Clock::time_point next_tend_{};
     std::atomic<uint32_t> held_{0};
     Clock::time_point stepped_{};
@@ -360,11 +360,21 @@ class Table {
                 } else ++holder_at_;
             }
         }
-        if (options_.fixed) return;  // inspect() checks absent pieces within the same budget as the swaps
         if (!reverting_.load(std::memory_order_acquire) || clock_ - swept_ < kSweepEvery) return;
         swept_ = clock_;
         const Plan* plan = current_plan();
         if (!plan) return;
+        if (options_.fixed) {
+            // inspect() checks active reverts. A refused one (e.g. the game chose its own stand-in)
+            // can be at rest for good, so still retire it when the piece leaves.
+            const auto n = std::min<size_t>(kLookAtMost, plan->list.size());
+            for (size_t i = 0; i < n; ++i) {
+                if (revert_at_ >= plan->list.size()) revert_at_ = 0;
+                const Entry& e = plan->list[revert_at_++];
+                if (e.model.zero() && e.track->rest == e.generation && game.gone(e.entity, e.templ)) finish(e);
+            }
+            return;
+        }
         for (const Entry& e : plan->list)
             if (e.model.zero() && game.gone(e.entity, e.templ)) finish(e);
     }
