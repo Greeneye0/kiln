@@ -54,6 +54,22 @@ public sealed class CosmeticGliderTests : IDisposable
     }
 
     [Fact]
+    public void A_late_tweak_cannot_turn_the_cosmetic_back_into_equipment()
+    {
+        var json = BlockJson.Parse<CosmeticBlock>("""
+            { "name": "Owl", "slot": "glider", "look": { "like": "Tool_Glider_T3" },
+              "tweak": { "equipment.slot": "Glider", "maxStackSize": 1 } }
+            """);
+        var mod = Blocks();
+        var low = Compiler.Lower(mod, "owl", json).Low;
+        Assert.Equal("Invalid", (string?)Item(low.Json)["fields"]!["equipment.slot"]);
+        Assert.Null(low.Json["tweak"]!["equipment.slot"]);
+        Assert.Equal(1, (int?)low.Json["tweak"]!["maxStackSize"]);
+        low.RunAfterCommitForTests();
+        Assert.Contains("tweak.equipment.slot", Assert.Single(mod.Warnings));
+    }
+
+    [Fact]
     public void Its_wing_is_written_as_a_glider_blocks_is()
     {
         var j = Lower(Owl(new WornLook { Animated = Own, Vfx = new VfxRef(Ember) }));
@@ -104,7 +120,7 @@ public sealed class CosmeticGliderTests : IDisposable
         var e = Assert.Throws<BlockError>(() => Lower(Owl(new WornLook { Model = "item:" + Other })));
         Assert.Contains("animated", e.Message);
         var mod = Blocks();
-        Compiler.Lower(mod, "owl", Owl(new WornLook { Animated = Own, Fits = Fit.Hood, Hides = [BodyPart.Hair] }) with { Dyes = true });
+        Compiler.Lower(mod, "owl", Owl(new WornLook { Animated = Own, Fits = Fit.Hood, Hides = [BodyPart.Hair] }) with { Dyes = true }).Low.RunAfterCommitForTests();
         Assert.Equal(["dyes", "look.fits", "look.hides"], new[] { "dyes", "look.fits", "look.hides" }.Where(f => mod.Warnings.Any(w => w.Contains(f, StringComparison.Ordinal))));
         Assert.Contains("clients", Assert.Throws<BlockError>(() => Lower(Owl(new WornLook { Animated = Own }), "kiln")).Message);
     }
@@ -115,7 +131,7 @@ public sealed class CosmeticGliderTests : IDisposable
         var hat = new CosmeticBlock { Name = "Hat", Slot = CosmeticSlot.Head, Look = new WornLook { Animated = Own } };
         Assert.Contains("glider", Assert.Throws<BlockError>(() => Lower(hat)).Message);
         var mod = Blocks();
-        Compiler.Lower(mod, "hat", hat with { Look = new WornLook { Animated = Own, Like = "Vanity_TX_Hunter_Boots" } });
+        Compiler.Lower(mod, "hat", hat with { Look = new WornLook { Animated = Own, Like = "Vanity_TX_Hunter_Boots" } }).Low.RunAfterCommitForTests();
         Assert.Contains("animated", Assert.Single(mod.Warnings));
         // a look by itself may be a wing: a cosmetic glider names it
         Compiler.Lower(Blocks(), "wing", new WornLook { Animated = Own });
