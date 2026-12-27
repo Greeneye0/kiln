@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # Kiln-Ready Enshrouded Dedicated Server Container Image
 # Base OS + SteamCMD + pinned GE-Proton Wine + kilnctl + Kiln server runtime.
 # Enshrouded game files (app 2278520) are NEVER baked in; SteamCMD manages them inside /data.
@@ -43,6 +42,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PGID=1000 \
     TZ=UTC
 
+# The logs of the installation and ldconfig's cache (it holds inode numbers) go: they are other bytes at every build.
 RUN set -eux; \
     dpkg --add-architecture i386; \
     apt-get update; \
@@ -80,7 +80,7 @@ RUN set -eux; \
       libxi6 \
       libxrandr2 \
       libxrender1; \
-    rm -rf /var/lib/apt/lists/*; \
+    rm -rf /var/lib/apt/lists/* /var/log/apt/* /var/log/dpkg.log /var/log/alternatives.log /var/cache/ldconfig/aux-cache; \
     userdel -r ubuntu 2>/dev/null || true; \
     groupdel ubuntu 2>/dev/null || true
 
@@ -88,6 +88,7 @@ RUN set -eux; \
 RUN set -eux; \
     mkdir -p /opt/steamcmd; \
     curl -fsSL --retry 3 --retry-delay 2 "$STEAMCMD_URL" -o /tmp/steamcmd.tar.gz; \
+    sha256sum /tmp/steamcmd.tar.gz; \
     tar -xzf /tmp/steamcmd.tar.gz -C /opt/steamcmd; \
     rm -f /tmp/steamcmd.tar.gz; \
     chmod 0755 /opt/steamcmd/steamcmd.sh; \
@@ -102,6 +103,7 @@ RUN set -eux; \
       "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_PROTON_TAG}/${GE_PROTON_ARCHIVE}" \
       -o /tmp/ge-proton.tar.gz; \
     printf '%s  %s\n' "$GE_PROTON_SHA512" /tmp/ge-proton.tar.gz | sha512sum -c -; \
+    sha256sum /tmp/ge-proton.tar.gz; \
     tar -xzf /tmp/ge-proton.tar.gz -C /usr/share/steam/compatibilitytools.d; \
     rm -f /tmp/ge-proton.tar.gz; \
     wine_path=$(find /usr/share/steam/compatibilitytools.d -maxdepth 4 -type f -path '*/files/bin/wine' | head -n 1); \
