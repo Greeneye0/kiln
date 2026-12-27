@@ -459,7 +459,8 @@ typedef struct KilnGameplayApi {
     /* --- added later in v1: check header.size --- */
     /* Queues one change of an interaction-offer component on `entity` (never a player). `hash` must be one of
      * InteractionOfferRuntime 0x78EE0F23, ClientInteractionOffer 0x8598AD86, CheckPlayerInRange 0x50311280, and since
-     * 1.0 InteractionAttachment 0xB5E29B48, the place a guest sits (else INVALID_ARGUMENT). op KILN_GAMEPLAY_COMPONENT_ADD adds it with `size` bytes of `data` (1..256); refused
+     * 1.0 InteractionAttachment 0xB5E29B48, the place a guest sits (else INVALID_ARGUMENT).
+     * op KILN_GAMEPLAY_COMPONENT_ADD adds it with `size` bytes of `data` (1..256); refused
      * (INVALID_ARGUMENT) when the entity has it already or an add is pending. KILN_GAMEPLAY_COMPONENT_REMOVE removes it (data/size ignored)
      * only if `owner` added it through this call (else NOT_FOUND): the game's own components and other owners' stay.
      * Kiln's program writes the kind-3/4 record in the next step; the engine applies it at the end of that step. There

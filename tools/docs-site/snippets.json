@@ -14,6 +14,7 @@
     "docs/kiln/services/chat.md": {"cover": "listed", "fences": {"3": {"wrap": "method"}}},
     "docs/kiln/services/game-hud.md": {"cover": "listed", "fences": {"2": {"wrap": "members"}}},
     "docs/kiln/modding/offers.md": {"cover": "listed", "fences": {"2": {"wrap": "method", "stubs": ["EntityId creature", "EntityId player"]}}},
+    "docs/kiln/modding/world-blocks.md": {"cover": "listed", "fences": {"9": {"wrap": "method"}, "10": {"wrap": "method", "stubs": ["EntityId entity"]}}},
     "docs/kiln/services/audio.md": {"cover": "listed", "fences": {"2": {"wrap": "method", "stubs": ["EntityId creature", "float speed"]}, "4": {"wrap": "method", "stubs": ["EntityId horse", "System.Collections.Generic.HashSet<SoundId> hooves"]}, "5": {"wrap": "method", "stubs": ["System.Collections.Concurrent.ConcurrentDictionary<EntityId, float> horses", "System.Collections.Generic.HashSet<SoundId> hooves", "VfxId dust", "Color ground"]}, "6": {"wrap": "method", "stubs": ["Task fight"]}}},
     "docs/kiln/modding/packages.md": { "cover": "listed", "fences": { "3": { "wrap": "method" } } },
     "docs/kiln/modding/sounds.md": {"cover": "listed", "fences": {"3": {"wrap": "method", "stubs": ["Task fight"]}}},

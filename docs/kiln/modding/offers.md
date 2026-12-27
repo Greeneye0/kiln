@@ -4,8 +4,9 @@ An offer is the "E" prompt a player sees near an entity. `Kiln.Offers` (in `Kiln
 entity at run time and calls your handler when a player accepts it. It is the C# version of EMF's `offer`,
 `offer_remove`, `spawn_offer` and `offer_active`.
 
-Blocks (`world-blocks.md`, `interact`) give offers to your own props. Use `Offers` for anything else: a prop you
-spawned, an existing world object without an offer, a creature.
+Blocks (`world-blocks.md`, `interact`) give offers to your own props. For a prompt on every piece of a kind the
+game already has (all mirrors), say it once with a [`GameFurnitureBlock`](world-blocks.md#furniture-the-game-already-has).
+Use `Offers` for anything else: a prop you spawned, an existing world object without an offer, a creature.
 
 ## Example
 

@@ -924,7 +924,8 @@ The task-thread world reads and writes (`WorldConcurrent`) are not lab members a
 ## KILNX002: not yet proven in the game client
 **What.** No player has confirmed the member in the real game client yet (the guided client pass settles it).
 `[Experimental("KILNX002")]`; today the achievement guard (`SteamGuard`, `SteamGuardRelay`), `NativeTaming.PlaceBait`
-(seen in Kiln's labs only), and `MapPinSize` (static analysis and host tests only, not yet seen in a game or lab).
+(seen in Kiln's labs only), `MapPinSize` (static analysis and host tests only, not yet seen in a game or lab), and `GameFurnitureBlock` with
+`GameFurniture` (seats and prompts on furniture the game already has; tests only).
 `NativeTaming.PetStep`, the joined client's journal (`LocalJournal` and its types), the round map canvas
 (`MapCanvasShape`, `MapCanvasView.Shape`, `MapCanvas.RoundPieces`) and the map's terrain heights (`MapTerrain`) had the
 id until 1.0.0 and are normal API since.
