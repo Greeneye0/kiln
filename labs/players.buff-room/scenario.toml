@@ -33,8 +33,9 @@ rows = [
   "abilities.buff_list",
   "combat.health",
   "combat.attributes",
-  "items.give",
+  "items.transaction",
   "items.read",
+  "items.equip",
   "saves.request",
 ]
 
@@ -434,8 +435,8 @@ id     = "manual removal clears a physical buff and reverts its stat bonus"
 expect = "rem_phys.REMOVE_ONE.remove_ok and rem_phys.REMOVE_ONE.gone_from_buffs_of and rem_phys.REMOVE_ONE.gone_from_phys and rem_phys.REMOVE_ONE.health_delta == rem_phys.REMOVE_ONE.expected_health_delta"
 
 [[fact]]
-id     = "death clears despawnOnDeath buffs and leaves the bot revivable"
-expect = "death40.DEATH.died and death40.DEATH.despawnable_before >= 10 and death40.DEATH.despawnable_remaining == 0 and death40.DEATH.revived"
+id     = "death clears despawnOnDeath buffs, keeps despawnOnDeath=false buff, and leaves the bot revivable"
+expect = "death40.DEATH.died and death40.DEATH.despawnable_before >= 10 and death40.DEATH.despawnable_remaining == 0 and death40.DEATH.keep_survived and death40.DEATH.revived"
 
 [[fact]]
 id     = "clear-all removes every generic Buff row and restores baseline MaxHealth"
@@ -484,6 +485,10 @@ expect = "at129.APPLY.buff_count == 128 and not at129.APPLY.last_applied_present
 [[fact]]
 id     = "[needs A+B] banked buffs past 16 answer hasBuff VM, expire naturally, and are removed by hand"
 expect = "hasbuff40.HASBUFF.banked_found and hasbuff40.HASBUFF.banked_vm_done and hasbuff40.HASBUFF.banked_vm_has and bank_expiry.EXPIRY.applied_present and bank_expiry.EXPIRY.expired and bank_expiry.EXPIRY.health_delta_apply == 25 and bank_expiry.EXPIRY.health_delta_expire == -25 and rem_bank.REMOVE_ONE.was_banked and rem_bank.REMOVE_ONE.remove_ok and rem_bank.REMOVE_ONE.gone_from_buffs_of and rem_bank.REMOVE_ONE.health_delta == -25"
+
+[[fact]]
+id     = "[needs A+B] death and clear-all remove banked buffs past 16 while keeping despawnOnDeath=false"
+expect = "death40.DEATH.despawnable_before == 38 and death40.DEATH.despawnable_remaining == 0 and death40.DEATH.keep_survived and clear25.CLEAR_ALL.before_count == 25 and clear25.CLEAR_ALL.buff_count == 0"
 
 [[fact]]
 id     = "[needs A+B] two simultaneous players hold over 16 buffs each and slot reuse holds 20 cleanly"

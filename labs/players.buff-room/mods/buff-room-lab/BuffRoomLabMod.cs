@@ -341,7 +341,14 @@ public sealed class BuffRoomLabMod : Mod
 
     private static JsonObject ReadSlotBudgetByReflection(EntityId player)
     {
-        var o = new JsonObject { ["present"] = false };
+        var o = new JsonObject
+        {
+            ["present"] = false,
+            ["capacity"] = 0,
+            ["used"] = 0,
+            ["window_used"] = 0,
+            ["bank_used"] = 0,
+        };
         try
         {
             var reg = Content.Buffs;
