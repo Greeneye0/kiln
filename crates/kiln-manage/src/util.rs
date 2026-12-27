@@ -611,8 +611,15 @@ pub fn write_atomic_durable(path: &Path, data: &[u8]) -> Result<()> {
 
 /// Durable replacement using an unpredictable, exclusively created temporary file. On Windows a reader that has the file
 /// open for a moment (another thread's read of the same record, an antivirus) makes the rename over it fail with access
-/// denied: that is tried again for up to [`DURABLE_RETRY`] (a target that stays refused fails after it).
+/// denied. Worker threads try again for up to [`DURABLE_RETRY`]. A GUI thread returns the error immediately.
 pub fn write_atomic_durable_exclusive(path: &Path, data: &[u8]) -> Result<()> {
+    // Snapshot recovery can run while the launcher is setting up its
+    // window. Keep its original one-attempt behavior on a GUI thread.
+    #[cfg(windows)]
+    // SAFETY: a zero argument only queries this thread, without converting it.
+    if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsGUIThread(0) } != 0 {
+        return write_atomic_durable_exclusive_retry(path, data, Duration::ZERO);
+    }
     write_atomic_durable_exclusive_retry(path, data, DURABLE_RETRY)
 }
 
@@ -1091,6 +1098,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// The launcher's startup snapshot can run on the Windows event thread.
+    /// A reader there must leave the record intact without a retry sleep.
+    #[cfg(windows)]
+    #[test]
+    fn a_durable_write_does_not_wait_on_the_windows_event_thread() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+        use windows_sys::Win32::UI::WindowsAndMessaging::IsGUIThread;
+        let dir = std::env::temp_dir().join(format!("km-gui-reader-{}", uuid_v4().unwrap()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("record.json");
+        std::fs::write(&path, b"original").unwrap();
+        let reader = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&path).unwrap();
+        let (result, elapsed) = std::thread::scope(|scope| scope.spawn(|| {
+            // SAFETY: convert this short-lived test thread only. No pointers are passed.
+            unsafe { IsGUIThread(1); }
+            // SAFETY: query only, on the calling thread.
+            assert_ne!(unsafe { IsGUIThread(0) }, 0);
+            let start = std::time::Instant::now();
+            (write_atomic_durable_exclusive(&path, b"new"), start.elapsed())
+        }).join().unwrap());
+        drop(reader);
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(elapsed < DURABLE_RETRY, "event thread waited {elapsed:?}");
+    }
+
     /// A durable replacement while a reader has the file open for a moment (the launcher's Library page, another thread's
     /// read of the same import record): Windows refuses to rename over an open file ("Access is denied"), and the write
     /// failed at once; it waits for the reader now, as the other replaces of new files do.
@@ -1102,7 +1138,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("record.json");
         std::fs::write(&path, b"{\"old\": true}").unwrap();
-        let reader = std::fs::File::open(&path).unwrap();  // shares read, write and delete, as std's reads do
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+        let reader = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&path).unwrap();
         let held = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(300));
             drop(reader);
