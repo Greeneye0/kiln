@@ -414,6 +414,12 @@ void run() {
         assert(owner == 77 && !user && d->priority < -100 && d->mode == KILN_GF_TAP_OBSERVE);
         *h = 26; captured = fn; ++active; return KILN_OK;
     };
+    auto feature = api.feature;
+    api.feature = [](KilnStr name) { return std::string_view(name.ptr, name.len) != "qualified/render.primary_frame"; };
+    assert(!kui::photo::connect_camera(hooks, true) && !active && !threshold && !equipment);
+    assert(kui::photo::connect() && !named && !nearest && !projection && !captured);
+    kui::photo::disconnect();
+    api.feature = feature;
     assert(kui::photo::connect_camera(hooks, false) && named && nearest && projection && captured);
     assert(!threshold && !equipment);
     kui::photo::workers.publish(2, 1);

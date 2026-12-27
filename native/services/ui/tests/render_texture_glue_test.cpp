@@ -1336,13 +1336,17 @@ static void photos() {
     auto begin = [&] {
         auto now = reading(&request);
         id = now.progress.generation;
-        CHECK(id && now.progress.state == KILN_PHOTO_SETTLING && p::active() == id && !p::hiding && p::delay);
+        CHECK(id && now.progress.state == KILN_PHOTO_SETTLING && p::active() == id && p::hiding == bool(request.hide_local) && p::delay);
         o.frame();
     };
     auto expose = [&](bool early = false, bool fail = false) {
         for (unsigned i = 0; i != 25; ++i) {
             if (i == 23) host::ms += 399;
             if (i == 24) ++host::ms;
+            if (request.hide_local) {
+                CHECK(p::workers.observe(id, false, host::ms));
+                CHECK(p::workers.observe(id, true, host::ms));
+            }
             p::Visit visit{};
             visit.id = visit.frame.photo = id;
             visit.frame.client = 13; visit.frame.device = 14; visit.frame.graph = 12; visit.frame.epoch = 3;
@@ -1437,6 +1441,23 @@ static void photos() {
     CHECK(reading().picture.frame == witness::frame);
     o.frames(3);
     CHECK(!reading().picture.frame);
+    request.hide_local = 1;
+    begin();
+    expose(true);
+    CHECK(!p::active() && p::links);
+    o.frames(3);
+    auto landscape = reading();
+    CHECK(landscape.progress.state == KILN_PHOTO_READY && landscape.picture.hide_local &&
+          landscape.progress.body && landscape.progress.equipment && p::walks == walked);
+    request.hide_local = 0;
+    begin();
+    CHECK(!reading().progress.frames && reading().picture.frame == landscape.picture.frame);
+    expose();
+    CHECK(copy() == 1);
+    o.frames(3);
+    auto portrait = reading();
+    CHECK(portrait.progress.state == KILN_PHOTO_READY && !portrait.picture.hide_local &&
+          !portrait.progress.body && !portrait.progress.equipment && !portrait.progress.unequipped && p::walks == walked);
     gpu::world_color = shown;
     api::table.service = service;
     id = photo(&req).generation;
