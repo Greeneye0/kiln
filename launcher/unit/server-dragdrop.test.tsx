@@ -7,6 +7,7 @@
 //   bun test unit/server-dragdrop.test.tsx
 import { afterEach, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DroppedPack, LibraryRef, PackSkipped, ServerAddItem, ServerAddPlan } from "../src/api/commands";
 import { LeftOutBanner, PICK, PackSection, PlanRow, ServerDropVeil, useServerDrop } from "../src/pages/servers/ServerModsDrop";
@@ -163,10 +164,10 @@ const pk = (o: Partial<DroppedPack> = {}): DroppedPack => ({ name: "Ember Isle",
 const sk = (id: string, why: PackSkipped["why"], o: Partial<PackSkipped> = {}): PackSkipped => ({ entry: ref(id), name: id.replace(/-/g, " "), pack: "Ember Isle", why, ...o });
 
 test("a direct pack preview names both excluded and switched-off parts with their reasons", () => {
-  const html = renderToStaticMarkup(<PackPlanPreview testid="pack" plan={{
+  const html = renderToStaticMarkup(<MemoryRouter><PackPlanPreview testid="pack" server="srv" onLeave={() => {}} plan={{
     name: "Pack", version: "1.0", running: false, add: [], remove: [], refused: [], notNeeded: [], leftOut: [],
-    packSkipped: [sk("client-hud", "client"), sk("night-sky", "off")],
-  }} />);
+    kiln: { needs: null, has: null, ok: true }, packSkipped: [sk("client-hud", "client"), sk("night-sky", "off")],
+  }} /></MemoryRouter>);
   expect(html).toContain("client hud");
   expect(html).toContain("Client-side mods");
   expect(html).toContain("night sky");
