@@ -18,6 +18,13 @@ internal sealed class GrappleLayout
             return at;
         }
 
+        // For what a build may lack: -1 then, and also when it is something else there.
+        internal int Maybe(string name, int width)
+        {
+            var (at, actual) = Field(name);
+            return at >= 0 && actual == width && at <= Size - width ? at : -1;
+        }
+
         internal static Shape Of(string name)
         {
             var t = GameTypes.Find("keen::" + name) ?? throw new InvalidOperationException($"Missing {name}");
@@ -27,7 +34,7 @@ internal sealed class GrappleLayout
     }
 
     internal readonly int ShotSize, OfferSize, SelectedSize, Bars, Clock, Travel;
-    internal readonly int Trigger, State, Anchor, ShotType, Enemy, Position;
+    internal readonly int Trigger, State, Anchor, ShotType, Enemy, Position, Curve;
     internal readonly byte Enter, Update, Exit, Invalid, PullSelf;
     private readonly int _best, _size, _offerType, _offerId, _priority, _transform;
     private readonly int _point, _rotation, _scale, _target, _root, _id, _counter, _flags, _hook, _fallback, _held, _stride;
@@ -43,6 +50,7 @@ internal sealed class GrappleLayout
         ShotType = shot.At("hookShotType", sizeof(byte));
         Enemy = shot.At("isEnemyHookAnchor", sizeof(byte));
         Position = shot.At("anchorPosition", Marshal.SizeOf<Fixed>());
+        Curve = shot.Maybe("hookPullUseTrajectoryCurve", sizeof(bool));
         var state = find("ecs::HookShotState");
         Invalid = checked((byte)state.Value("Invalid"));
         Enter = checked((byte)state.Value("Enter"));
@@ -194,10 +202,18 @@ internal sealed class GrappleLayout
     internal bool Matches(ReadOnlySpan<byte> shot, uint page) =>
         page != 0 && Id(shot, Anchor) == page && shot[ShotType] == PullSelf;
 
-    internal bool Refresh(Span<byte> shot, uint page, WorldPosition? point)
+    // The game's curve hangs between the place of the throw and the point. When a fast point swings that line round, the way along
+    // it turns over within a step, and the game lets go because the player no longer goes along it. Straight at the point there is
+    // nothing to turn over. The game chooses between the two during the first 0.3 s of a pull and only reads its choice after
+    // that, in every step: so this also works for a body that takes off with somebody on the line.
+    internal bool Refresh(Span<byte> shot, uint page, WorldPosition? point, bool straight = false)
     {
         if (shot[State] != Update || !Matches(shot, page)) return false;
-        if (point is { } p) MemoryMarshal.Write(shot[Position..], new Fixed(p));
+        if (point is { } p)
+        {
+            MemoryMarshal.Write(shot[Position..], new Fixed(p));
+            if (straight && Curve >= 0) shot[Curve] = 0;
+        }
         else shot[State] = Exit; // the stock update runs Exit and releases the sequence
         return true;
     }

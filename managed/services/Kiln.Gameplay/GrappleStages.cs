@@ -13,6 +13,10 @@ internal sealed record GrappleFrame(EntityId Player, ulong Sequence, ulong Id, u
 {
     // Two 150 ms ways, the wait for a step on either side and a lost sample stay below half a second.
     internal const double Farthest = .5;
+    // Metres a second. The game lets go of a moving anchor of its own above this, so its curve is made for less. Something that
+    // stands and swings its head stays below, and keeps the curve, which goes over edges.
+    internal const float FastFrom = 8;
+    internal bool Fast => Velocity.LengthSquared() > FastFrom * FastFrom;
     internal WorldPosition At(double seconds) => GrappleAnchors.Ahead(Point, Velocity, Math.Clamp(seconds, 0, Farthest));
 
     internal void Encode(NetWriter w) => w.Entity(Player).UInt64(Sequence).UInt64(Id).UInt32(Page).UInt32(Body)
@@ -36,7 +40,22 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
     {
         internal readonly ulong Session = session, Id = frame.Id;
         internal readonly uint Page = frame.Page, Body = frame.Body;
-        internal volatile GrappleFrame? Current = frame;
+        private volatile GrappleFrame? _current = frame;
+        private volatile bool _straight;
+        internal GrappleFrame? Current
+        {
+            get => _current;
+            set
+            {
+                if (ReferenceEquals(value, _current)) return;
+                // Two in a row, because one uneven step of the server can make one frame read too fast.
+                _straight = value is { Fast: true } && _current is { Fast: true } || _straight && (Taken || Held);
+                _current = value;
+            }
+        }
+        // The point is too fast for the game's curve, or was once during this pull. From the frames alone, so that the server and
+        // the player's own game say the same.
+        internal bool Straight => _straight;
         internal volatile bool Offered, Taken, Held, Ended;
         // Our offer lies in the game's own data, perhaps from an earlier step.
         internal volatile bool Shown;
@@ -162,7 +181,7 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
         if (layout.Matches(shot, line.Page))
             layout.Unshow(e.WriteBytesUnmarked("SelectedTargets", layout.SelectedSize), line.Page, line.Body);
         var point = !_ready || line.Current == null ? null : world == WorldKind.Server ? line.Current?.Point : line.Aim;
-        if (layout.Refresh(shot, line.Page, point)) line.Held = true;
+        if (layout.Refresh(shot, line.Page, point, line.Straight)) line.Held = true;
     }
 
     private void After(ref EntityView e)
