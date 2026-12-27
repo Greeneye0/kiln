@@ -1993,6 +1993,53 @@ fn review_failed_retry_keeps_the_same_profiles_queued_file() {
     assert_eq!(applied.updated.unwrap().instance.version, "1.0.1");
 }
 
+#[test]
+fn review_move_a_legacy_queue_can_share_one_file_between_profiles() {
+    let t = tmp("legacy-queue");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (b, cb, pid, g, vid) = loaded_friend(&t, &fake, &ep, &[]);
+    let v1 = pack::instance(&b, &pid).unwrap().unwrap().crucible.unwrap().version.unwrap();
+    let other = install(&b, &cb, None, &InstallRequest { target: v1, consent: true, play: Some(false), ..Default::default() },
+        None, false, &mut NoProgress).unwrap().profile.id;
+    update_now(&b, &cb, &UpdateRequest { profile: pid.clone(), version_id: vid.clone(), consent: true, ..Default::default() },
+        &mut |x| Ok(x.id == g.id), &mut NoProgress).unwrap();
+    let mut q = pack::queued_of(&b, &pid).unwrap();
+    let shared = root(&b).join("packs").join(format!("{vid}.update.kilnpack"));
+    let ModpackSource::Path { path, .. } = &mut q.source else { panic!("expected a local update") };
+    std::fs::rename(&*path, &shared).unwrap();
+    *path = shared.clone();
+    pack::queue(&b, &pid, &q).unwrap();
+    pack::queue(&b, &other, &q).unwrap();
+    pack::unqueue(&b, &other);
+    assert!(shared.is_file(), "33.39 queued this same file for both profiles");
+    let applied = pack::apply_queued(&b, &pid, &mut |_| Ok(false), &mut NoProgress).unwrap();
+    assert_eq!(applied.updated.unwrap().instance.version, "1.0.1");
+    assert!(!shared.exists());
+}
+
+#[test]
+fn review_move_an_unreadable_queue_is_not_an_abandoned_download() {
+    let t = tmp("held-queue");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (b, cb, pid, g, vid) = loaded_friend(&t, &fake, &ep, &[]);
+    update_now(&b, &cb, &UpdateRequest { profile: pid.clone(), version_id: vid, consent: true, ..Default::default() },
+        &mut |x| Ok(x.id == g.id), &mut NoProgress).unwrap();
+    let ModpackSource::Path { path, .. } = pack::queued_of(&b, &pid).unwrap().source else { panic!("expected a local update") };
+    let pd = b.profile(&pid).join(pack::INSTANCE_DIR);
+    for file in [pack::QUEUED_FILE, pack::INSTANCE_FILE] {
+        let record = pd.join(file);
+        let bytes = std::fs::read(&record).unwrap();
+        std::fs::write(&record, b"{").unwrap();
+        drop_leftovers(&b, SystemTime::now() + std::time::Duration::from_secs(90000));
+        std::fs::write(&record, bytes).unwrap();
+        assert!(path.is_file(), "lost a queued update when {file} could not be read");
+    }
+    let applied = pack::apply_queued(&b, &pid, &mut |_| Ok(false), &mut NoProgress).unwrap();
+    assert_eq!(applied.updated.unwrap().instance.version, "1.0.1");
+}
+
 /// A launcher that is killed leaves a partial download or a put-together update under a name nothing uses again. They go
 /// after a day; a newer one (another process may be writing it), a stored file and an update a profile waits for stay.
 #[test]
