@@ -151,6 +151,22 @@ public unsafe class LookTests : IDisposable
     }
 
     [Fact]
+    public void Quitting_before_the_next_poll_saves_edits_when_the_file_is_free_again()
+    {
+        var path = PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");
+        File.WriteAllText(path, Mine);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            PlayerLook.Poll();
+            PlayerLook.Change(PlayerLook.Current with { Opacity = 0.5f });
+            PlayerLook.FlushSave();
+        }
+        Assert.Equal(Mine, File.ReadAllText(path));
+        PlayerLook.FlushSave(); // UiEngine.Retire, before Poll can run again
+        Assert.Equal(PlayerLook.Parse(Mine) with { Opacity = 0.5f }, PlayerLook.Read(path));
+    }
+
+    [Fact]
     public void A_look_change_does_not_wait_for_a_worker_reading_kiln_json()
     {
         PlayerLook.PathOverride = Path.Combine(_dir, "kiln.json");

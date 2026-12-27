@@ -396,7 +396,8 @@ internal static unsafe class PlayerLook
     /// render thread.</summary>
     internal static void FlushSave()
     {
-        if (_savePending) SaveNow();
+        // A failed save hands pending edits to the next poll. At quit there may be no next poll.
+        if (_savePending || (Volatile.Read(ref _standIn) is { } before && before != _current)) SaveNow();
     }
 
     private static void SaveNow()
@@ -412,7 +413,8 @@ internal static unsafe class PlayerLook
             {
                 if (_standIn is not null)
                 {
-                    UiEngine.Log(LogLevel.Warn, "look: not saved to kiln.json yet, which cannot be read; saved once it can be");
+                    if (!_saveWarned) UiEngine.Log(LogLevel.Warn, "look: not saved to kiln.json yet, which cannot be read; saved once it can be");
+                    _saveWarned = true;
                     return;
                 }
                 var s = _current;
