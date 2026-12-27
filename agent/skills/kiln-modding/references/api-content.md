@@ -147,8 +147,12 @@ Unavailable, NotAPlayer; `Target`, `Planted`, `Resource`): one harvesting hit on
 planted crop's current stage, found by Kiln) credited to a player, with the game's own drops; `Harvesting.TargetOf(entity)`
 says what a hit would land on without hitting. Server, tick thread; capability `abilities.harvest`. Hand-gathered crops (E)
 use `Gameplay.Inject.Loot`; `Combat.Damage` does not harvest (a node has no health before its first hit). 33.31+:
-`Harvesting.HitWith(entity, new HarvestHit { By, Drops })` is the hit of a creature or of nobody, with
-`HarvestDrops.None` to fell without giving.
+`Harvesting.HitWith` can credit a creature or nobody. On a server tick, hit a tree without giving drops
+(`tree` and `creature` are entity IDs). Success means the game got the hit. Check the tree again on a later tick.
+```csharp
+var hit = Harvesting.HitWith(tree, new HarvestHit { By = creature, Drops = HarvestDrops.None });
+if (!hit.Ok) Log.Warn($"harvest refused: {hit.Reason}");
+```
 dev.26+ (not seen by a player): a mod's own **player animation states** come from `assets/player-states.json`
 (`{"format": 1, "states": {"my-slash": {"clip": "my_slash", "like": "Attack_Sword_Shield_01"}}}`), merged into the
 player's graph at boot, never hot-reloaded; the mod needs `"side": "both"`, `"clients": "mod"` and its cook on the server.

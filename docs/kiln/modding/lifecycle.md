@@ -270,9 +270,11 @@ var l = Context.Locale;                                      // Languages, Keys,
   kiln.ui reads it from the game (`de-de`, `pt-br`, ... the game's own keys), `en-us` before the game's UI has drawn a frame or
   when this build cannot tell. It is read when asked, so a player who changes the language sees the new one at the next call.
   **Not yet seen in a game client** (the client checklist has it).
-- **One player's language:** a server mod that answers a player uses
-  `TextIn(Players.LanguageOf(player) ?? "en-us", "shop.buy", 12)` (since 0.2.0-dev.33.23,
-  [players](../services/players.md#a-players-game-language)).
+- **One player's language:** since 0.2.0-dev.33.23, a server mod can use the
+  [player's language](../services/players.md#a-players-game-language). Here `player` is the player's entity ID.
+  ```csharp
+  var reply = TextIn(Players.LanguageOf(player) ?? "en-us", "shop.buy", 12);
+  ```
 - **Translators:** `Context.Locale.Missing("de")` lists the keys English has and German lacks; `kiln lint` says the same
   ([KL212](lint.md#kl212-locale-key)). A translation can be late: its player reads English meanwhile.
 - A mod's items, talents and other block texts have their own per-language fields (`Texts`); this is for the strings your code shows.

@@ -25,9 +25,15 @@ blocks do not express the required field.
 
 **A weapon or item with a model of its own.** Ship your glTF and a recipe, never game files: `kiln new model MyBlade`
 writes `assets/src/blade.gltf`, `assets/cook.json` (a `model` step with a GUID you keep; run `kiln cook`) and a sword
-that wears it, as a data pack. From a block, name that model GUID: `Visual = new VisualBlock { Model = "<guid>" }` on the
-weapon (JSON `"visual": { "model": "<guid>" }`); it also lies on the ground as itself. `"clients": "mod"`,
-`"side": "both"`. Whether it sits right in the hand needs a look in the game. `docs/kiln/modding/models.md`.
+that wears it, as a data pack. For a weapon block use the same model GUID as a string (`modelGuid` below).
+Set `"clients": "mod"` and `"side": "both"`. Check the held and dropped model in game. See `docs/kiln/modding/models.md`.
+```csharp
+var sword = new WeaponBlock
+{
+    Name = "Longblade", Class = WeaponClass.Sword,
+    Visual = new VisualBlock { Model = modelGuid }
+};
+```
 
 **Spells (dev.32.37; docs/kiln/modding/spells.md):** `Spells.Define(name, SpellBlock)` = `Blocks.Define` with a `SpellHandle`
 (its `Eternal` names the twin's item). `SpellBlock.Like = "<game spell item>"` starts from a game spell (cast, delivery, hand look,
