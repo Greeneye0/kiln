@@ -14,6 +14,18 @@ public sealed class PlayersSnapshotTests
 {
     private const ulong AdaSteam = 76561198000000001, BobSteam = 76561198000000002;
 
+    [Fact]
+    public void A_shadow_effect_remembers_which_entity_received_the_impact()
+    {
+        var effects = typeof(GameShadow).GetField("Effects", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Assert.Equal(typeof((int, EntityRef)), effects.FieldType.GetGenericArguments()[1]);
+        var saved = new EntityRef(new EntityId(3456), 27);
+        Assert.True(GameShadow.CanRemoveImpact(saved, id => new EntityRef(id, 27)));
+        Assert.False(GameShadow.CanRemoveImpact(saved, id => new EntityRef(id, 28)));
+        Assert.False(GameShadow.CanRemoveImpact(saved, id => new EntityRef(id, 0)));
+        Assert.False(GameShadow.CanRemoveImpact(new EntityRef(saved.Id, 0), id => new EntityRef(id, 0)));
+    }
+
     private static (string Name, uint Entity, ulong Steam, WorldPosition? Position)[] Rows(IReadOnlyList<Player> all) =>
         all.Select(p => (p.Name, p.Entity.Value, p.SteamId, p.Position)).ToArray();
 
