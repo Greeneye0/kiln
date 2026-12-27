@@ -105,7 +105,9 @@ R guarded(const char* what, std::atomic<bool>& once, R fallback, F&& f) noexcept
     } while (0)
 
 // ---- memory ----
-// A guarded page may be another thread's stack boundary. Even reading the patch's original would disarm it.
+// A guarded page may be another thread's stack boundary, and even reading a patch's original would disarm it. Only for a
+// new patch: on Windows this query walks the page table to the end of the region, up to 15 ms in a heap of 4 GB, so the
+// writer itself never asks. It learns of a guard from the protection each page had (poke).
 bool writable_range(uintptr_t addr, size_t n) {
     if (!addr || !n || n > UINTPTR_MAX - addr) return false;
     for (uintptr_t at = addr; at < addr + n;) {
@@ -122,8 +124,9 @@ bool writable_range(uintptr_t addr, size_t n) {
 
 // All callers hold the code registry lock. Open every page before the one copy, so a failure on a later page
 // cannot leave an unrecorded half patch. On Windows x64 a patch (at most 4096 bytes) touches at most two pages.
-// The unbounded legacy write supplies its own storage for larger ranges, before any protection changes.
-bool poke(uintptr_t addr, const void* bytes, size_t n, DWORD* scratch = nullptr) {
+// The unbounded legacy write supplies its own storage for larger ranges, before any protection changes. A guarded page
+// refuses the whole write and is guarded again. `before` (n bytes) gets the old bytes, read once no page is guarded.
+bool poke(uintptr_t addr, const void* bytes, size_t n, void* before = nullptr, DWORD* scratch = nullptr) {
     if (!addr || n == 0 || n > UINTPTR_MAX - addr) return false;
     constexpr uintptr_t page = 4096;
     const uintptr_t first = addr & ~(page - 1);
@@ -132,12 +135,14 @@ bool poke(uintptr_t addr, const void* bytes, size_t n, DWORD* scratch = nullptr)
     if (!scratch && count > 2) return false;
     DWORD* old = scratch ? scratch : local;
     size_t open = 0;
-    while (open < count && VirtualProtect(reinterpret_cast<void*>(first + open * page), page,
-                                          PAGE_EXECUTE_READWRITE, &old[open]))
-        ++open;
+    bool guard = false;
+    while (!guard && open < count && VirtualProtect(reinterpret_cast<void*>(first + open * page), page,
+                                                    PAGE_EXECUTE_READWRITE, &old[open]))
+        guard = (old[open++] & PAGE_GUARD) != 0;
     bool ok = false;
-    if (open == count) {
-        ok = seh::copy(reinterpret_cast<void*>(addr), bytes, n);
+    if (open == count && !guard) {
+        ok = (!before || seh::copy(before, reinterpret_cast<const void*>(addr), n)) &&
+             seh::copy(reinterpret_cast<void*>(addr), bytes, n);
         FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(addr), n);
     }
     while (open) {
@@ -148,11 +153,11 @@ bool poke(uintptr_t addr, const void* bytes, size_t n, DWORD* scratch = nullptr)
     return ok;
 }
 
-bool poke_raw(uintptr_t addr, const void* bytes, size_t n) {
-    if (n <= 4096) return poke(addr, bytes, n);
+bool poke_raw(uintptr_t addr, const void* bytes, size_t n, void* before) {
+    if (n <= 4096) return poke(addr, bytes, n, before);
     if (!addr || n > UINTPTR_MAX - addr) return false;
     std::vector<DWORD> scratch(n / 4096 + 2);
-    return poke(addr, bytes, n, scratch.data());
+    return poke(addr, bytes, n, before, scratch.data());
 }
 
 // write() has no owner: its refusals count as this requester's.
@@ -325,7 +330,7 @@ KilnResult KILN_CALL h_code_state(uintptr_t address, size_t size, uint32_t* stat
 bool restore_patch_locked(std::vector<Patch>::iterator it, bool retiring) {
     auto code_guard = code::registry().lock();
     code::registry().changes_moved_locked();  // invalidate hosted readers before touching any bytes
-    const bool ok = writable_range(it->addr, it->original.size()) && poke(it->addr, it->original.data(), it->original.size());
+    const bool ok = poke(it->addr, it->original.data(), it->original.size());
     if (ok || retiring) {
         code::registry().remove_locked(it->code_token);
         patches().erase(it);
@@ -367,9 +372,8 @@ KilnResult write_bytes(uintptr_t addr, const void* src, size_t n, KilnOwner requ
         if (before) before->resize(n);
         auto code_guard = code::registry().lock();
         if (protected_refusal("write", requester ? requester : kNoOwner, addr, n)) return KILN_ERR_UNAVAILABLE;
-        if (!writable_range(addr, n)) return KILN_ERR_NOT_FOUND;
-        if (before && !copy_bytes(before->data(), addr, n)) before->clear();
-        const bool ok = poke_raw(addr, src, n);
+        const bool ok = poke_raw(addr, src, n, before ? before->data() : nullptr);
+        if (!ok && before) before->clear();
         code::registry().touch_locked();  // not a patch: its bytes stay unowned (FOREIGN); a failed copy may have changed some
         return ok ? KILN_OK : KILN_ERR_NOT_FOUND;
     });
