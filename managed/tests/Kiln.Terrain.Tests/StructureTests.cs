@@ -265,6 +265,21 @@ public sealed class StructureTests : IDisposable
     // other server sessions: the runner kept what it had tried by world id alone, so a "once" structure that failed was
     // never tried again (List kept the old failure) and the second unsaved world got no "once" structures at all.
     [Fact]
+    public void An_unfinished_placement_cannot_block_or_finish_in_the_next_session()
+    {
+        var (_, world, runner) = Runner();
+        world.Ready = true;
+        var old = world.Hold = new TaskCompletionSource<StructureResult>();
+        runner.Tick();
+        world.Hold = null;
+        world.Session++;
+        runner.Tick();
+        Assert.Single(world.Pastes);
+        old.SetCanceled();
+        Assert.Null(runner.List().Single(s => s.Id == "pack-mod:tower").LastFailure);
+    }
+
+    [Fact]
     public void A_once_structure_that_failed_is_tried_again_when_the_world_loads_again()
     {
         var (_, world, runner) = Runner();
