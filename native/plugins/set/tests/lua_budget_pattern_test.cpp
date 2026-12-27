@@ -11,6 +11,9 @@
 #include "lualib.h"
 #include "lua_budget.h"
 
+static int looks;
+static void count(lua_State*, lua_Debug*) { ++looks; }
+
 int main() {
     lua_State* L = luaL_newstate();
     luaL_openlibs(L);
@@ -33,6 +36,19 @@ int main() {
         const int rc = luaL_dostring(L, "assert(('hello world'):find('o w') == 5 and ('x'):rep(3):gsub('x', 'y') == 'yyy')");
         std::printf("%s an ordinary search still works under the budget\n", rc == LUA_OK ? "PASS" : "FAIL");
         failures += rc != LUA_OK;
+    }
+    // Short Lua chunks, long scans within a single C call. No wall-clock dependency.
+    lua_sethook(L, count, LUA_MASKCOUNT, 1000000);
+    const char* scans[] = {
+        "assert(not ('('):rep(4096):match('%b()'))",
+        "assert(not ('a'):rep(4096):gmatch(('a'):rep(1024)..'b')())",
+        "local _, n = ('('):rep(4096):gsub('%b()', 'x'); assert(n == 0)",
+    };
+    for (const char* test : scans) {
+        looks = 0;
+        const bool ok = luaL_dostring(L, test) == LUA_OK && looks > 0;
+        std::printf("%s long scan checked the hook %d times\n", ok ? "PASS" : "FAIL", looks);
+        failures += !ok;
     }
     lua_close(L);
     std::printf("lua-budget-pattern: %d failures\n", failures);
