@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2782,
+    "symbols": 2783,
     "constants": 3020,
-    "features": 582
+    "features": 583
   },
   "features": {
     "abilities.attributes": true,
@@ -216,6 +216,7 @@
     "content.shown_self_tooltip": true,
     "content.stack_guard": true,
     "content.ui_texture": true,
+    "content.workshop_list": true,
     "crafting.altar_sources": true,
     "crafting.build_sources": true,
     "crafting.build_ui": true,
@@ -1015,6 +1016,7 @@
     "content/TypeByHash": "0x8e5150",
     "content/UiApp": "0x287c4d8",
     "content/UiTextureGet": "0xa55590",
+    "content/WorkshopAll": "0xec0da0",
     "crafting/PlayerPermissions": "0x3bd770",
     "creature-flight/ActiveVelocityStore": "0x437d5c",
     "creature-flight/BodySweep": "0x9aee44",
@@ -7709,7 +7711,8 @@
         "content/StackClamp": "static",
         "content/TypeByHash": "static",
         "content/UiApp": "static",
-        "content/UiTextureGet": "static"
+        "content/UiTextureGet": "static",
+        "content/WorkshopAll": "static"
       },
       "constants": {
         "content/clamp.max_level": "static",
@@ -7796,7 +7799,8 @@
         "content.shown_self_presentation": "static",
         "content.shown_self_tooltip": "static",
         "content.stack_guard": "static",
-        "content.ui_texture": "static"
+        "content.ui_texture": "static",
+        "content.workshop_list": "static"
       }
     },
     "craft-preview": {

@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.56, stable
+- Version: 0.1.57, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -305,6 +305,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `content.locaSlotFind` | Loca Slot Find | client | clientMain | service | call | `content.loca_tables` | `content/LocaSlotFind` | - |
 | `content.uiTextureGet` | UI Texture Get | client | clientMain | service | observe, before, after, cancel, override | `content.ui_texture` | `content/UiTextureGet` | - |
 | `content.recipeAll` | Recipe All | client | clientMain | service | observe, before, after, override | `content.recipe_ui` | `content/RecipeAll` | - |
+| `content.workshopAll` | Workshop All | client | any | internal | after | `content.workshop_list` | `content/WorkshopAll` | - |
 | `content.craftMenuCategories` | Craft Menu Categories | client | clientMain | service | observe, before, after | `content.recipe_menu` | `content/CraftMenuCategories` | - |
 | `content.itemShown` | Item Shown Identity | client | clientMain | service | observe, before, after, cancel, override | `content.shown_self` | `content/ItemShown` | - |
 | `gamedata.registerTemplateInfo` | Register Template Info | both | any | service | call | `gamedata.template_clones` | `gamedata/RegisterTemplateInfo` | - |
@@ -3721,6 +3722,16 @@ Returns a Span* of all crafting recipes for client recipe UI; wrapped to merge/f
 - Symbol: `content/RecipeAll` (client, clientMain, win64)
 - Stability: service; capability: `content.recipe_ui`
 - Parameters: out: sretPtr (rcx), recipeRegistry: opaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `content.workshopAll`
+
+Returns a Span* of the game data's workshop records (keen::WorkshopResource), which the client UI scans for the item whose picture stands for a workshop. Kiln answers it with mods' own workshops appended (native/services/content/newcontent.cpp).
+
+- Stable id: `0x003604b1`
+- Symbol: `content/WorkshopAll` (client, any, win64)
+- Stability: internal; capability: `content.workshop_list`
+- Parameters: out: sretPtr (rcx), workshopRegistry: opaquePtr (rdx)
 - Returns: `opaquePtr`
 
 ### `content.craftMenuCategories`

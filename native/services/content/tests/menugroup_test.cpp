@@ -5,6 +5,7 @@
 // and an Alchemist menu for the registration order of new recipes (#356). Since 0.2.0-dev.33.23: kiln.craftmenu's tabs and
 // subcategories (cm_plan, cm_build, cm_tabs) in a menu laid out as the game's keen::FbUiCraftingRecipeCollection. Since 0.2.0-dev.33.31:
 // a workshop's recipe list a mod has made longer (recipe_list.h), through newcontent.cpp's list functions and its hidden recipes.
+// Since 0.2.0-dev.33.41: the picture of a mod's own workshop (the game's list of workshop records, content/WorkshopAll).
 #include <windows.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -182,6 +183,10 @@ KilnResult KILN_CALL constant(KilnStr name, int64_t* out) {
     *out = n == "world.storage" ? 0x10 : n == "storage.kind" ? 0x8 : 0;
     return KILN_OK;
 }
+uintptr_t workshop_registry = 0;  // workshop::WorkshopRegistry of the client world
+uintptr_t KILN_CALL singleton(uintptr_t, KilnStr name) {
+    return std::string(name.ptr, name.len) == "workshop::WorkshopRegistry" ? workshop_registry : 0;
+}
 uint32_t KILN_CALL side() { return client ? KILN_SIDE_CLIENT : KILN_SIDE_SERVER; }
 uintptr_t KILN_CALL world(uint32_t kind) { return kind == KILN_WORLD_SERVER ? server_world : kind == KILN_WORLD_CLIENT ? client_world : 0; }
 bool KILN_CALL on_world_thread(uint32_t) { return false; }
@@ -211,6 +216,7 @@ KilnApi api = [] {
     a.side = &side;
     a.world = &world;
     a.on_world_thread = &on_world_thread;
+    a.singleton = &singleton;
     a.session = &session;
     return a;
 }();
@@ -329,13 +335,17 @@ int64_t field_offset(const char* type, const char* field) {
     if (t == "keen::FbUiCraftingRecipeCollection") return g == "maxRecipeGroupCount" ? 0x10 : g == "maxRecipeSetCount" ? 0x14 : -1;
     if (t == "keen::FbUiCraftingRecipeGroup") return g == "groupId" ? 0 : g == "label" ? 0x20 : -1;
     if (t == "keen::FbUiCraftingRecipeSet") return g == "label" ? 0 : g == "recipeSetId" ? 0x10 : -1;
+    if (t == "keen::WorkshopResource")  // client 27410447
+        return g == "isNpc" ? 0 : g == "ignoreInJournalUi" ? 1 : g == "workshopGuid" ? 4 : g == "workshopId" ? 0x14 : g == "name" ? 0x18
+               : g == "item" ? 0x1c : g == "itemRef" ? 0x20 : -1;
     if (t != "keen::KnowledgeQueryData") return -1;
     const std::string f(field);  // the game's reflection, client 26430625
     return f == "knowledgeOrQueryId" ? 0 : f == "compareValue" ? 4 : f == "compareOperator" ? 8 : f == "type" ? 9 : f == "isExplicitPlayerKnowledgeQuery" ? 10 : -1;
 }
 uint32_t type_size(const char* type) {
     const std::string t(type);
-    return t == "keen::FbUiCraftingRecipeGroup" ? 0x38 : t == "keen::FbUiCraftingRecipeSet" ? 0x28 : 0;
+    return t == "keen::FbUiCraftingRecipeGroup" ? 0x38 : t == "keen::FbUiCraftingRecipeSet" ? 0x28
+           : t == "keen::WorkshopResource" ? 0x38 : t == "keen::ItemReference" ? 16 : 0;
 }
 bool enum_values(const char* type, std::vector<std::pair<std::string, int64_t>>* out) {
     const std::string t(type);
@@ -1487,6 +1497,219 @@ void own_workshop_unloaded() {
           "mod A loaded again: as before: " + report);
 }
 
+// The picture beside a workshop's name in a recipe's requirements: the game scans the data's workshop records (content/WorkshopAll, not
+// the registry's hash map the name comes from) for the workshop's id and draws the item that record names (client 27410447 0xc8cd65).
+void own_workshop_picture() {
+    std::printf("== a mod's own workshop: the item whose picture stands for it\n");
+    namespace gf = kiln::gate::functions;
+    static bool verified = false, resolved = true;
+    static KilnGameFuncFn after = nullptr;
+    KilnGateFunctionsApi gate{};
+    gate.header.size = sizeof gate;
+    gate.state = [](uint32_t id) -> uint32_t {
+        return resolved && id == gf::content::workshopAll::kStableId ? KILN_GF_STATE_RESOLVED : 0;
+    };
+    gate.subscribe = [](KilnOwner, const KilnGameFuncSubDesc* desc, KilnGameFuncFn fn, void*, KilnHandle* h) -> KilnResult {
+        if (desc->func_id != gf::content::workshopAll::kStableId || desc->phase != KILN_GF_PHASE_AFTER) return KILN_ERR_NOT_FOUND;
+        after = fn;
+        *h = 1;
+        return KILN_OK;
+    };
+    const auto* was_gate = gf::bound();
+    gf::bind(&gate);
+    fake::api.feature = [](KilnStr) { return true; };  // even the unknown build matches the signature
+    fake::api.build_info = [](KilnBuildInfo* b) -> KilnResult {
+        b->side = fake::side(), b->verified = verified, b->hooks_enabled = 1;
+        return KILN_OK;
+    };
+    auto& s = kc::nc_subs();
+    const auto boot = [&](bool client, bool known, bool address) {
+        s.workshop_all.reset();
+        after = nullptr;
+        fake::lines.clear();
+        fake::client = client, verified = known, resolved = address;
+        kc::install_workshop_list(s);
+    };
+    boot(false, true, true);
+    check(!after && fake::lines.empty(), "no hook or warning on the dedicated server");
+    boot(true, false, true);
+    check(!after && fake::lines.size() == 1 && fake::logged("content.workshop_list"), "an unknown client even with a match: one warning and no hook");
+    boot(true, true, false);
+    check(!after && fake::lines.size() == 1 && fake::logged("content.workshop_list"), "no address: one warning and no hook");
+    boot(true, true, true);
+    check(after && fake::lines.empty(), "the verified client subscribes to the accessor");
+    struct Rec {
+        uint8_t npc, journal, pad[2], guid[16];
+        uint32_t id, name, item;
+        uint8_t ref[16];
+        uint32_t masks[2];
+    };
+    static_assert(sizeof(Rec) == 0x38 && offsetof(Rec, id) == 0x14 && offsetof(Rec, item) == 0x1c && offsetof(Rec, masks) == 0x30);
+    constexpr uint32_t kBench = 0x4da88f73, kBenchItem = 0x101, kForge = 0x8dca2c49, kForgeItem = 0x102;
+    struct Registry {
+        uint8_t head[0x40];
+        uint8_t map[0x60];
+        uint64_t bits[4];
+        uint32_t keys[256];
+        Rec values[256];
+    };
+    static Rec data[2];
+    static Registry a, b;
+    const auto fill = [&](Registry& r) {
+        r = Registry{};
+        const auto put = [&](int64_t at, auto v) { std::memcpy(r.map + at, &v, sizeof v); };
+        put(kc::E.hm_bits, reinterpret_cast<uintptr_t>(r.bits)), put(kc::E.hm_cap, uint64_t(256));
+        put(kc::E.hm_keys, reinterpret_cast<uintptr_t>(r.keys)), put(kc::E.hm_values, reinterpret_cast<uintptr_t>(r.values));
+        put(kc::E.hm_count, uint32_t(2));
+        for (const Rec& rec : data) {
+            const uint32_t slot = rec.id & 255;
+            r.bits[slot >> 6] |= 1ull << (slot & 63), r.keys[slot] = rec.id, r.values[slot] = rec;
+        }
+    };
+    data[0] = Rec{}, data[0].id = kBench, data[0].name = 11, data[0].item = kBenchItem, data[0].masks[0] = 6;
+    data[1] = Rec{}, data[1].id = kForge, data[1].name = 12, data[1].item = kForgeItem;
+    fill(a), fill(b);
+
+    struct Span {
+        const Rec* data;
+        uint64_t count;
+    };
+    // the game's accessor with Kiln's hook behind it
+    const auto all = [&](Registry& r, uint32_t flags = 0) {
+        Span s{data, 2};
+        KilnCallFrame frame{};
+        frame.gpr[0] = reinterpret_cast<uintptr_t>(&s), frame.gpr[1] = reinterpret_cast<uintptr_t>(&r);
+        frame.rax = reinterpret_cast<uintptr_t>(&s);
+        KilnGameFuncCall call{};
+        call.size = sizeof call;
+        call.func_id = kiln::gate::functions::content::workshopAll::kStableId;
+        call.frame = &frame;
+        call.flags = flags;
+        if (after) after(&call, nullptr);
+        return s;
+    };
+    const auto picture = [&](Registry& r, uint32_t id) {  // the requirement row: the first record with the id, else no item
+        const Span s = all(r);
+        for (uint64_t i = 0; i < s.count; ++i)
+            if (s.data[i].id == id) return s.data[i].item;
+        return 0u;
+    };
+
+    const int64_t was_name = kc::L.i_name;
+    const uint32_t was_rows = fake::recipe_rows;
+    kc::L.i_name = 0;
+    fake::recipe_rows = 2;
+    static uint8_t item[2][16] = {{1, 2, 3}, {4, 5, 6}};
+    check(all(a).data == data && all(a).count == 2, "before the first world: the game's own pointer");
+    kc::reset_ws(KILN_WORLD_CLIENT, 0x7000, 1);
+    kc::WorldState& ws = kc::g_ws[KILN_WORLD_CLIENT];
+    std::vector<kc::DefPtr> defs;
+    const auto publish = [&] { kc::own_workshops_sync(ws, defs); };
+    const auto station = [&](const char* name, uint32_t id, int i) {
+        kc::NameRec r{id, {uint8_t(id)}, reinterpret_cast<uintptr_t>(item[i])};
+        ws.names[name] = r, ws.names_built = true;
+    };
+    const auto own = [&](const char* guid, const char* item_name, bool sync = true) {
+        kc::Def& d = *defs.emplace_back(std::make_shared<kc::Def>());
+        d.id = static_cast<uint32_t>(defs.size());
+        d.kind = KILN_CONTENT_RECIPES, d.station = std::string("workshop:") + guid, d.menu_workshop = kBench, d.station_item = item_name;
+        uint8_t g[16];
+        kc::guid_parse(guid, g);
+        const uint32_t id = kc::fnv1a(g, 16);
+        kc::wr_add(ws, KILN_WORLD_CLIENT, 0x7000, id, d);
+        ws.listed[d.id] = 1, ws.recipe_ws[d.id] = id;
+        if (sync) publish();
+        return id;
+    };
+    fake::workshop_registry = reinterpret_cast<uintptr_t>(&a);
+    check(all(a).data == data && all(a).count == 2, "no workshop of a mod's: the game's own list, untouched");
+    station("signbench", 0x201, 0), station("brewery", 0x202, 1);
+    const uint32_t sign = own("11111111-2222-4333-8444-555555555555", "signbench");
+    bool found = false;
+    kc::MapView m;
+    check(kc::map_view(reinterpret_cast<uintptr_t>(a.map), &m) && kc::map_slot(m, sign, &found) >= 0 && found, "the workshop is in the registry's map: it has a name");
+    check(picture(a, sign) == 0x201, "its picture is the station item's");
+    const Span first = all(a);
+    const auto lines = fake::lines.size();
+    check(all(a).data == first.data && fake::logged("the client workshop list has 2 game and 1 added workshop(s)") &&
+          fake::lines.size() == lines, "asked again: the same list, no repeated log");
+    check(all(a, KILN_GF_CALL_UNWINDING).data == data && all(a, KILN_GF_CALL_CANCELLED).data == data, "no result to edit during unwind or cancellation");
+    check(first.count == 3 && !first.data[2].npc && first.data[2].name == kc::fnv1a(item[0], 16) &&
+          first.data[2].ref[0] == 1 && first.data[2].masks[0] == data[0].masks[0], "a station's name, reference and inherited upgrade masks");
+    const uint32_t brew = own("22222222-3333-4444-8555-666666666666", "brewery");
+    check(picture(a, brew) == 0x202 && picture(a, sign) == 0x201, "a second one: both have theirs");
+    check(first.count == 3 && first.data[2].id == sign, "a list the game still holds stays as it was");
+    const Span now = all(a);
+    check(now.count == 4 && !std::memcmp(now.data, data, sizeof data), "the game's records come first, unchanged");
+    check(picture(a, kBench) == kBenchItem && picture(a, kForge) == kForgeItem, "the game's workshops keep their pictures");
+    check(now.count == 4 && now.data[2].journal == 1 && now.data[3].journal == 1, "the journal's crafting pages skip a mod's workshop");
+    check(all(b).data == data && all(b).count == 2, "another registry's list is not touched");
+    own("11111111-2222-4333-8444-555555555555", "brewery");
+    check(all(a).count == 4 && picture(a, sign) == 0x201, "two mods share a workshop: first station wins, just one row");
+    defs[0]->orphan = true;
+    ws.listed.erase(1);
+    publish();
+    check(picture(a, sign) == 0x202 && all(a).count == 4, "first owner gone: use the remaining station's item");
+    ws.listed.clear();
+    publish();
+    check(all(a).data == data && all(a).count == 2, "last listing removed: no stale stations in Player Bases");
+    defs[0]->orphan = false, defs[0]->station_item = "brewery";
+    ws.listed[1] = 1;
+    publish();
+    check(picture(a, sign) == 0x202 && all(a).count == 3, "reload changes the station item, though the registry already has the id");
+
+    // Kiln's state of the world begins anew while the registry stays as it is, with the workshop in its map
+    kc::reset_ws(KILN_WORLD_CLIENT, 0x7000, 2);
+    defs.clear();
+    station("signbench", 0x201, 0);
+    own("11111111-2222-4333-8444-555555555555", "signbench");
+    check(picture(a, sign) == 0x201 && all(a).count == 3, "a workshop already in the map keeps its picture");
+    check(all(a).data == first.data, "rejoining with identical records reuses the published list");
+
+    kc::reset_ws(KILN_WORLD_CLIENT, 0x7000, 3);
+    defs.clear();
+    fill(a);
+    check(all(a).data == data && all(a).count == 2, "a new session starts with the game's list");
+    station("signbench", 0x203, 0);
+    own("11111111-2222-4333-8444-555555555555", "signbench");
+    check(picture(a, sign) == 0x203 && all(a).count == 3, "and takes that session's workshops");
+    for (unsigned i = 1; i < 200; ++i) {
+        char guid[40];
+        std::snprintf(guid, sizeof guid, "%08x-3333-4444-8555-666666666666", i);
+        own(guid, "signbench", false);
+    }
+    publish();
+    // The journal job takes a span, does other work, then reads it after the world thread has cleared the list.
+    std::atomic<int> phase{0};
+    bool intact = false;
+    std::thread reader([&] {
+        const Span many = all(a);
+        phase.store(1);
+        phase.notify_one();
+        phase.wait(1);
+        intact = many.count == 202 && many.data[201].item == 0x203 && !std::memcmp(many.data, data, sizeof data) && all(a).data == data;
+    });
+    phase.wait(0);
+    kc::reset_ws(KILN_WORLD_CLIENT, 0, 0);
+    phase.store(2);
+    phase.notify_one();
+    reader.join();
+    check(intact, "a job can finish reading 200 registered stations behind the game's records across world teardown");
+    check(all(a).data == data && first.count == 3 && first.data[2].item == 0x201,
+          "back at the menu: the original pointer, earlier readers still see their own lists");
+    defs.clear();
+    kc::reset_ws(KILN_WORLD_CLIENT, 0x7000, 4);
+    data[0].id = sign;  // a mod happens to name a workshop in the original list
+    fill(a);
+    own("11111111-2222-4333-8444-555555555555", "signbench");
+    check(all(a).data == data && all(a).count == 2, "only a game workshop id: the exact game list");
+    kc::reset_ws(KILN_WORLD_CLIENT, 0, 0);
+    s.workshop_all.reset();
+    gf::bind(was_gate);
+    fake::api.feature = nullptr, fake::api.build_info = nullptr;
+    fake::workshop_registry = 0, fake::recipe_rows = was_rows, kc::L.i_name = was_name;
+}
+
 }  // namespace
 
 int main() {
@@ -1502,6 +1725,7 @@ int main() {
     craft_tabs_far_apart();
     own_trees_far_apart();
     own_workshop_unloaded();
+    own_workshop_picture();
     std::printf(failures ? "menugroup-test: %d FAILED\n" : "menugroup-test: all passed\n", failures);
     return failures ? 1 : 0;
 }
