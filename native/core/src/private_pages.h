@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 
@@ -18,7 +19,7 @@ namespace kiln::pages {
 
 #ifdef _WIN32
 // Resolve outside the engine's write gate. Older systems and some Wine versions lack this query.
-inline const auto query_region = reinterpret_cast<decltype(&QueryVirtualMemoryInformation)>(
+inline const auto query_region = std::bit_cast<decltype(&QueryVirtualMemoryInformation)>(
     GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "QueryVirtualMemoryInformation"));
 #endif
 
