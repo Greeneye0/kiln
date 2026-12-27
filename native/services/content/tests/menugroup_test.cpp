@@ -1597,7 +1597,13 @@ void own_workshop_picture() {
     check(now.count == 4 && now.data[2].journal == 1 && now.data[3].journal == 1, "the journal's crafting pages skip a mod's workshop");
     check(all(b).data == data && all(b).count == 2, "another registry's list is not touched");
 
+    // Kiln's state of the world begins anew while the registry stays as it is, with the workshop in its map
     kc::reset_ws(KILN_WORLD_CLIENT, 0x7000, 2);
+    station("signbench", 0x201, 0);
+    own("11111111-2222-4333-8444-555555555555", "signbench");
+    check(picture(a, sign) == 0x201 && all(a).count == 3, "a workshop already in the map keeps its picture");
+
+    kc::reset_ws(KILN_WORLD_CLIENT, 0x7000, 3);
     fill(a);
     check(all(a).data == data && all(a).count == 2, "a new session starts with the game's list");
     station("signbench", 0x203, 0);
