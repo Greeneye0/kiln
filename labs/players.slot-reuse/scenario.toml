@@ -1,0 +1,162 @@
+# Player slot reuse isolation across native Gate holds, Rules, Combat, Abilities, Build history and Shields.
+# Two bots with different names (and distinct derived account IDs):
+#   1. Ada joins and gets Gate invulnerability pin (GateKey.Of(EntityId)), Rules.Apply(Creative),
+#      a long ability cooldown, a shield source, and one journaled Build edit; 10 damage leaves her health unchanged.
+#   2. Ada logs out; Ben joins and takes Ada's freed player slot (same slot/entity, new machine index and account).
+#   3. Ben takes 10 damage and loses it, with no invulnerability/rules, no cooldown, no shield, and no undo history of Ada's.
+#   4. Ada rejoins into a different slot: her ability cooldown and Build undo history stay hers.
+# Facts depending on the managed slot-reuse repairs in dev33/from1po-c-3338 (commits 581af7519b3 and 97ff107f9b8)
+# are marked below.
+
+schema  = 1
+id      = "players.slot-reuse"
+about   = "When a player leaves and another takes their slot, invulnerability, rules, cooldown, shield and build history do not leak; the first player keeps their cooldown and build history in a new slot"
+level   = "server"
+gate    = false
+touches = [
+  "native/core/src/services/gate_core.cpp",
+  "native/services/combat/**",
+  "managed/services/Kiln.Rules/**",
+  "managed/services/Kiln.Abilities/**",
+  "managed/services/Kiln.Build/**",
+  "managed/services/Kiln.Ui/**",
+  "managed/services/Kiln.Players/**",
+]
+limit_s = 240
+
+[server]
+new  = true
+mods = ["lab-agent", "slot-reuse-lab"]
+rows = [
+  "kiln.labbot",
+  "labbot.join",
+  "combat.health",
+  "combat.hits",
+  "build.read",
+  "build.write",
+]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+group = "admin"
+ready = "intro_over"
+
+[[player]]
+name  = "Ben"
+kind  = "bot"
+group = "admin"
+join  = false
+ready = "intro_over"
+
+# ---- Step 1: Ada gets Gate invulnerability pin, Creative rules, long cooldown, shield, and one journaled block edit ----
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "slotlab setup"
+mod      = "slot-reuse-lab"
+within_s = 30
+as       = "a_setup"
+
+# ---- Step 2: Ada logs out; Ben joins and takes Ada's player slot ----
+
+[[step]]
+who = "Ada"
+do  = "leave"
+
+[[step]]
+do    = "settle"
+steps = 30
+
+[[step]]
+who = "Ben"
+do  = "join"
+
+[[step]]
+do    = "settle"
+steps = 15
+
+# ---- Step 3: Ben is vulnerable (loses 10 health), with no cooldown, no shield, and no undo history of Ada's ----
+
+[[step]]
+who      = "Ben"
+do       = "command"
+line     = "slotlab check-b"
+mod      = "slot-reuse-lab"
+within_s = 30
+as       = "b_check"
+
+# ---- Step 4: Ada rejoins into a different slot while Ben occupies slot 0 ----
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+do    = "settle"
+steps = 15
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "slotlab check-a-back"
+mod      = "slot-reuse-lab"
+within_s = 30
+as       = "a_back"
+
+# ==============================================================================
+# Facts: native Gate invulnerability & Kiln.Rules isolation
+# ==============================================================================
+
+[[fact]]
+id     = "Ada's health is unchanged after 10 damage while pinned invulnerable and in Creative"
+expect = "a_setup.SETUP.hp_before > 10 and a_setup.SETUP.hp_after == a_setup.SETUP.hp_before and a_setup.SETUP.gate_invuln"
+
+[[fact]]
+id     = "Ben in Ada's former slot has no invulnerability or Creative rules and loses 10 health to 10 damage"
+expect = "not b_check.CHECK_B.gate_invuln and not b_check.CHECK_B.combat_invuln and not b_check.CHECK_B.rules_invuln and b_check.CHECK_B.rules_min_health == 0 and b_check.CHECK_B.damage_applied and b_check.CHECK_B.hit_lost == 10 and b_check.CHECK_B.hp_after <= b_check.CHECK_B.hp_before - 10"
+
+# ==============================================================================
+# Facts needing dev33/from1po-c-3338 (commits 581af7519b3 and 97ff107f9b8)
+# ==============================================================================
+
+# Needs dev33/from1po-c-3338 (commit 97ff107f9b8): clear shield sources on player departure.
+[[fact]]
+id     = "Ben in Ada's former slot has no leftover shield source"
+expect = "b_check.CHECK_B.shield == 0"
+
+# Needs dev33/from1po-c-3338 (commit 581af7519b3): key ability cooldowns by player account across slot changes.
+[[fact]]
+id     = "Ben in Ada's former slot has no ability cooldown from Ada and can cast freely"
+expect = "b_check.CHECK_B.cd_left_ms == 0 and b_check.CHECK_B.cast_ok"
+
+# Needs dev33/from1po-c-3338 (commit 581af7519b3): key Build undo history by player account across slot changes.
+[[fact]]
+id     = "Ben in Ada's former slot has no build undo history of Ada's"
+expect = "b_check.CHECK_B.history_count == 0 and b_check.CHECK_B.slot_history_count == 0 and b_check.CHECK_B.undo_null"
+
+# Needs dev33/from1po-c-3338 (commit 581af7519b3): keep ability cooldown and Build undo history with Ada after rejoining another slot.
+[[fact]]
+id     = "Ada returning in a different slot still has her ability cooldown and build undo history"
+expect = "a_back.CHECK_A_BACK.cd_left_ms > 0 and a_back.CHECK_A_BACK.cast_blocked and a_back.CHECK_A_BACK.journal_owner == a_setup.SETUP.journal_owner and a_back.CHECK_A_BACK.history_count == 1 and a_back.CHECK_A_BACK.undo_ok and a_back.CHECK_A_BACK.undo_complete and a_back.CHECK_A_BACK.history_after_undo == 0"
+
+[[fact]]
+id     = "no error was logged during the server run"
+expect = "len(errors()) == 0"
+
+# ==============================================================================
+# Controls
+# ==============================================================================
+
+[[control]]
+id     = "Ben took Ada's freed player slot and Ada rejoined into a different slot with the same account"
+expect = "slot_reuse_identities(a_setup.SETUP, b_check.CHECK_B, a_back.CHECK_A_BACK)"
+
+[[control]]
+id     = "setup armed Gate invulnerability, Creative rules, cooldown, shield and a journaled block edit on Ada"
+expect = "a_setup.SETUP.gate_hold_ok and a_setup.SETUP.gate_applied and a_setup.SETUP.rules_invuln and a_setup.SETUP.combat_invuln and a_setup.SETUP.cast_ok and a_setup.SETUP.cd_left_ms > 0 and a_setup.SETUP.shield == 40 and a_setup.SETUP.build_changed == 1 and a_setup.SETUP.history_count == 1"
+
+[[control]]
+id     = "slot-reuse-lab completed all three commands without failure"
+expect = "no_probe_failure(1)"
