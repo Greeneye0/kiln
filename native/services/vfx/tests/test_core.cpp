@@ -1758,6 +1758,13 @@ int main(int argc, char** argv) {
     test_decal_effects(known, known2, built);
     test_data_store(built);
 
+    // kiln: a client world replaced without a STOPPING (the core's "the previous one stopped without a destroy event")
+    // ends the old world's handles at the next STARTED, as its STOPPING would have
+    check(!core_client_world_ends(KILN_WORLD_STARTED), "world events: the first client world starting ends nothing");
+    check(core_client_world_ends(KILN_WORLD_STARTED), "world events: a second STARTED without a STOPPING ends the world before");
+    check(core_client_world_ends(KILN_WORLD_STOPPING), "world events: STOPPING ends the world");
+    check(!core_client_world_ends(KILN_WORLD_STARTED), "world events: STARTED after a STOPPING ends nothing more");
+    check(core_client_world_ends(KILN_WORLD_STOPPING), "world events: the next STOPPING ends the world");
     std::printf("%d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

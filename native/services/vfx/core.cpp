@@ -998,6 +998,20 @@ void core_update(void* fxc, int64_t now) {
     sweep(now_ms());
 }
 
+// A client world can be replaced without a STOPPING (tick.cpp begin_world: "the previous one stopped without a destroy
+// event"): the next STARTED then ends the old world's handles as its STOPPING would have, else they stay PLAYING on a
+// controller that never updates again (g_live never comes down, their stop never finishes).
+namespace {
+std::atomic<bool> g_client_world{false};
+}  // namespace
+bool core_client_world_ends(uint32_t event) {
+    if (event == KILN_WORLD_STOPPING) {
+        g_client_world.store(false, std::memory_order_relaxed);
+        return true;
+    }
+    return event == KILN_WORLD_STARTED && g_client_world.exchange(true, std::memory_order_relaxed);
+}
+
 void core_world_ended() {
     {
         std::lock_guard lock(g_distance_lock);
