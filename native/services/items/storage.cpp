@@ -966,9 +966,10 @@ bool housekeeping(uint32_t kind, std::unique_lock<std::recursive_mutex>& lock) {
         return true;
     auto fn = stage_fn;
     auto user = stage_user;
+    const auto owner = stage_owner;
     lock.unlock();
     // Retirement is a closed stage, not a persistence fault. Keep the holder for a later stage.
-    if (kiln::retire::gone(stage_owner)) {
+    if (kiln::retire::gone(owner)) {
         lock.lock();
         return false;
     }
@@ -985,6 +986,7 @@ void on_captures_done_after(gf::saves::capturesDone::AfterEvent& ev) {
     if (ev.cancelled())
         return;
     std::lock_guard callback_lock(callback_mu);
+    KilnOwner owner = 0;
     KilnStorageStageFn fn = nullptr;
     void* user = nullptr;
     std::vector<std::pair<uint32_t, uint64_t>> left;
@@ -1000,12 +1002,13 @@ void on_captures_done_after(gf::saves::capturesDone::AfterEvent& ev) {
                 left.emplace_back(slot, p.witness.join);
         model.complete();
         if (model.bound()) {
+            owner = stage_owner;
             fn = stage_fn;
             user = stage_user;
         }
     }
     capture_diagnostics();
-    if (kiln::retire::gone(stage_owner)) fn = nullptr;
+    if (kiln::retire::gone(owner)) fn = nullptr;
     bool stage_ok = fn && call_stage(fn, user);
     if (fn && !stage_ok) {
         std::lock_guard lock(storage_mu);
