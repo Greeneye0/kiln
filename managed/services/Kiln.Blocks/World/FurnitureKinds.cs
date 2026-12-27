@@ -112,6 +112,8 @@ internal static class FurnitureParts
     {
         if (has == FurnitureKinds.Parts.None || has.HasFlag(FurnitureKinds.Parts.Bed)) return null;
         var change = PlaceOf(template, has, Bed, FurnitureKinds.Parts.Bed, toggle);
+        // A bench's extra seats are separate invisible helpers. They would still offer sitting beside the new sleep prompt.
+        if (has.HasFlag(FurnitureKinds.Parts.Seat | FurnitureKinds.Parts.SubEntities)) change.Remove.Add("SubEntities");
         foreach (var part in Sleeping) change.Copy[part] = Bed;
         return change;
     }

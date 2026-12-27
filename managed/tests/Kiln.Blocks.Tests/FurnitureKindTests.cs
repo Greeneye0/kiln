@@ -214,4 +214,11 @@ public sealed class FurnitureKindTests
         Assert.Equal("item:Prop_Of_A_Later_Game", Base(j));
         Assert.Null(Template(j)["copyComponents"]);
     }
+
+    [Fact]
+    public void A_bed_made_from_a_bench_does_not_also_offer_the_bench_seats()
+    {
+        var j = Lower("bench-bed", new BedBlock { Name = "Bed", Visual = Like("Prop_Decoration_Comfort1_T0_Bench") });
+        Assert.Contains("SubEntities", Names(j, "removeComponents"));
+    }
 }
