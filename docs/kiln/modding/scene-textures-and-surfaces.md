@@ -343,6 +343,59 @@ There is no network traffic, so a 1.0 client can use it with a 33.x server
 and a 33.x client stays unchanged on a 1.0 server. Live terrain and refresh
 cost have yet to be checked in the game.
 
+## Take a photo with your camera settings (since 1.0)
+
+Use `Camera.SetLocal` with `CameraInputPolicy.VisualOnly` on the client tick.
+Pass its completed result to this example. Allow the lease to run for the
+whole photo. The camera can follow a moving subject or play a path while the
+photo settles. An update, release, expiry or a different camera ends the
+attempt. A refused update leaves the current revision in place.
+
+```csharp
+private RenderTexture? _portrait;
+private ulong _taking;
+
+public CameraPhotoReading? StartPortrait(CameraResult applied)
+{
+    if (!applied.Ok || applied.CommitScope != CameraCommitScope.ClientFrame ||
+        applied.Lease.Endpoint != CameraEndpoint.Local) return null;
+    _portrait ??= Render.CreateTexture(1280, 720);
+    var request = _portrait.CaptureAtRevision(applied.Lease, applied.Revision,
+        hideLocal: false, readBack: true);
+    if (request.State == PhotoState.Settling) _taking = request.Generation;
+    return request;
+}
+
+public CameraPhotoStamp? CheckPortrait()
+{
+    var shot = _portrait?.ReadCameraPhoto();
+    if (shot is not { State: PhotoState.Ready, Picture: { } picture } ||
+        shot.Generation != _taking || picture.Lease != shot.Lease ||
+        picture.Revision != shot.Revision) return null;
+    return picture;
+}
+
+public void CancelPortrait() => _portrait?.CancelCameraPhoto(_taking);
+```
+
+Check `State`, `Reason` and `Detail` when starting and while waiting. Kiln
+needs at least 24 complete frames and 400 ms in the loaded area within
+three seconds. With the default `hideLocal: true` the same visibility checks
+as `CapturePhoto` apply. With `false` Kiln leaves your character and equipment
+alone. They may still be hidden by the game or out of view.
+
+`Picture` belongs to the image on the texture. Its frame is the visual camera
+frame that drew it. The pose, vertical field of view in degrees, aspect ratio
+and clip distances describe the full view. `Area` is the crop copied from it.
+When another request is pending or fails, the old picture, stamp and readable
+pixels stay together. A successful ordinary capture or upload clears the stamp.
+Wait for `PixelsReady` before reading a new picture and dispose the texture
+when done. Cancelling an old generation leaves a newer request alone.
+
+This is a client operation. Servers and peers, including 33.x peers, receive
+no photo or camera change from it. Without the required client links the
+request returns `Unavailable` with a reason. Ordinary photos work independently.
+
 ## Watch for a drawing stage (native, since 1.0)
 
 For a native mod with the client's `KilnRenderApi`, keep a watch across frames.
