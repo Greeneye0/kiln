@@ -393,14 +393,14 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     })
 }
 
-/// A turn for writing `path` through its one temporary name, held until dropped: one of 64 locks, picked by the path
-/// with its letter case folded (one file under two spellings on Windows takes the same lock; two files that share a
-/// lock only wait for each other). Held only around one write, which takes no other turn, so it cannot deadlock.
+/// One of 64 locks, picked by the folded file name alone. Different spellings
+/// of the parent (links, dot components or Windows separators) share a turn.
+/// Only a single write is inside it, taking no other turn and calling no user code.
 fn same_file_turn(path: &Path) -> std::sync::MutexGuard<'static, ()> {
     use std::hash::{Hash, Hasher};
     static TURNS: [std::sync::Mutex<()>; 64] = [const { std::sync::Mutex::new(()) }; 64];
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    path.as_os_str().to_string_lossy().to_lowercase().hash(&mut h);
+    path.file_name().unwrap_or_default().to_string_lossy().to_lowercase().hash(&mut h);
     TURNS[(h.finish() % 64) as usize].lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
@@ -599,6 +599,7 @@ pub fn write_atomic_durable(path: &Path, data: &[u8]) -> Result<()> {
     let mut tmp_name = name.to_os_string();
     tmp_name.push(".tmp");
     let tmp = dir.join(tmp_name);
+    let _turn = same_file_turn(path);
     let written = std::fs::File::create(&tmp).map_err(io_at(&tmp, "writing")).and_then(|mut f| {
         f.write_all(data).map_err(io_at(&tmp, "writing"))?;
         f.sync_all().map_err(io_at(&tmp, "flushing"))
@@ -1046,6 +1047,23 @@ mod tests {
         assert!(!d.join("a/b.json.tmp").exists());
         assert!(read_json::<serde_json::Value>(&d.join("none.json")).unwrap().is_none());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn review_durable_and_plain_writers_share_a_turn_across_spellings() {
+        let d = std::env::temp_dir().join(format!("km-two-writers-{}", uuid_v4().unwrap()));
+        std::fs::create_dir_all(&d).unwrap();
+        let a = d.join("record.json");
+        let b = d.join(".").join("record.json");
+        let one = vec![1; 128 * 1024];
+        let two = vec![2; 128 * 1024];
+        std::thread::scope(|s| {
+            s.spawn(|| for _ in 0..50 { write_atomic_durable(&a, &one).unwrap(); });
+            s.spawn(|| for _ in 0..50 { write_atomic(&b, &two).unwrap(); });
+        });
+        let result = std::fs::read(&a).unwrap();
+        assert!(result == one || result == two);
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     /// Two writers of one file at once in one process (two threads): they take turns, so neither truncates the other's
