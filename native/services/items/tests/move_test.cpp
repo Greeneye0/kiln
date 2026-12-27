@@ -2485,6 +2485,23 @@ void checked_take_test() {
     r = take(0, WOOD, 1, 0, CHECKED);
     check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 2 && g_trace == "ir",
           "checked take: the no-entity sentinel never reads a gear gem slot");
+    // a plain exact-slot take (item costs, Items.TakeSlot) reads the sentinel the same way: the whole stack can be taken
+    put(A, 0, WOOD, 5, 0xFFFFFFFFu);
+    r = take(0, WOOD, 5, 0, KILN_ITEMS_EXACT_SLOT);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 0 && r.change_count == 1 && r.changes[0].pide == 0,
+          "plain exact-slot take: a stack with the no-entity sentinel is a plain stack, all five can be taken (its change row names no item entity)");
+    put(A, 0, WOOD, 5, 0xFFFFFFFFu);
+    r = take(0, WOOD, 3, 0, KILN_ITEMS_EXACT_SLOT);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 2,
+          "plain exact-slot take: a part of such a stack can be taken");
+    // a request that names the sentinel as its item entity means a plain stack: gear in the slot is still SlotChanged
+    r = take(0, WOOD, 1, 0xFFFFFFFFu, KILN_ITEMS_EXACT_SLOT);
+    check(r.status == KILN_ITEMS_DONE && count_at(A, 0) == 1, "plain exact-slot take: the sentinel as the request's item entity takes a plain stack");
+    gear(4, 5300, false);
+    r = take(4, SWORD, 1, 0xFFFFFFFFu, KILN_ITEMS_EXACT_SLOT);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && item_at(A, 4) == SWORD && g_ops.empty(),
+          "plain exact-slot take: the sentinel as the request's item entity never takes gear");
+    put(A, 4, 0, 0);
     put(A, 0, WOOD, 5);
     // the exact-slot checks are unchanged
     r = take(5, SWORD, 1, 5999, CHECKED);
