@@ -1607,8 +1607,8 @@ class MidAdapter {
         // event keeps the item in EDI. Apply saves RDI at entry RSP - 0x18 and sets RBP = entry RSP - 0x548.
         uintptr_t ret = 0;
         uint32_t item = 0;
-        if (s_.consume_ret && r->rbp && rd(r->rbp + 0x548, &ret, sizeof ret) && ret == s_.consume_ret)
-            (void)rd(r->rbp + 0x530, &item, sizeof item);
+        if (s_.consume_ret && r->rbp && rd(r->rbp + 0x548, &ret, sizeof ret) && ret == s_.consume_ret)  // kiln-game-value: sigdb gamedata/BuffApplyFindCall, Apply return address
+            (void)rd(r->rbp + 0x530, &item, sizeof item);  // kiln-game-value: sigdb rules/BuffConsumed, saved EDI
         const uint32_t tid = env_.current_tid ? env_.current_tid(env_.user) : 0u;
         const LookupOutcome lo = mgr_.on_find_slot(storage, target, r->rdx, r->r8, has_forced != 0, forced_old,
                                                    /*read_only=*/false, r->rsp, tid, item, true);
@@ -1634,11 +1634,11 @@ class MidAdapter {
         uint32_t item = 0;
         uintptr_t saved = 0;
         if (s_.canuse_ret_a && ret_addr == s_.canuse_ret_a &&
-            rd(r->rsp + s_.canuse_ret_off + 0x18, &saved, sizeof saved) && saved)
+            rd(r->rsp + s_.canuse_ret_off + 0x18, &saved, sizeof saved) && saved)  // kiln-game-value: sigdb gamedata/BuffCanUseCallA, saved RSI
             (void)rd(saved, &item, sizeof item);
         if (s_.canuse_ret_b && ret_addr == s_.canuse_ret_b &&
-            rd(r->rsp + s_.canuse_ret_off + 0x10, &saved, sizeof saved) && saved >= 0x28)
-            (void)rd(saved - 0x28, &item, sizeof item);
+            rd(r->rsp + s_.canuse_ret_off + 0x10, &saved, sizeof saved) && saved >= 0x28)  // kiln-game-value: sigdb gamedata/BuffCanUseCallB, saved RBP
+            (void)rd(saved - 0x28, &item, sizeof item);  // kiln-game-value: sigdb gamedata/BuffCanUseCallB, item ID in caller frame
         const bool known_caller = (s_.canuse_ret_a && ret_addr == s_.canuse_ret_a) ||
                                   (s_.canuse_ret_b && ret_addr == s_.canuse_ret_b);
         const uint32_t tid = env_.current_tid ? env_.current_tid(env_.user) : 0u;

@@ -419,7 +419,7 @@ bool read_layout_and_sites(const KilnApi* api, Layout* l, HookSites* s, uintptr_
     // kiln-game-value: sigdb rules/BuffConsumed. Both verified actor_apply_buff paths return from
     // the consuming ApplyBuffCore call 0x46 bytes after InventoryRemoveItems. Optional diagnostics.
     uintptr_t consumed = 0;
-    if (resolve_sym(api, "rules/BuffConsumed", &consumed)) s->consume_ret = consumed + 0x46;
+    if (resolve_sym(api, "rules/BuffConsumed", &consumed)) s->consume_ret = consumed + 0x46;  // kiln-game-value: sigdb rules/BuffConsumed, Apply returns at 77141 / 265591
     KilnBuildInfo build{};
     build.size = sizeof build;
     if (!api->build_info || api->build_info(&build) != KILN_OK || !s->valid_all(build)) {

@@ -809,13 +809,13 @@ void captured_buffs(gf::characters::capture::AfterEvent& ev) {
     // kiln-game-value: sigdb characters/Capture and characters/Write, server 27410843. Character+870 is
     // the 38-entry slice, records have type at +0 and a 0x78 stride (73244b, 730354, 74ace7, 74ad32).
     struct Slice { uintptr_t data; uint64_t count, capacity; } slice{};
-    if (!read_mem(reinterpret_cast<uintptr_t>(ev.character) + 0x870, &slice, sizeof slice) ||
+    if (!read_mem(reinterpret_cast<uintptr_t>(ev.character) + 0x870, &slice, sizeof slice) ||  // kiln-game-value: sigdb characters/Write, slice at 74ad3a
         slice.capacity != 38 || slice.count > slice.capacity) return;
     char ids[38 * 9 + 1]{};
     size_t used = 0;
     for (uint64_t i = 0; i < slice.count; ++i) {
         uint32_t type = 0;
-        if (!read_mem(slice.data + i * 0x78, &type, sizeof type)) return;
+        if (!read_mem(slice.data + i * 0x78, &type, sizeof type)) return;  // kiln-game-value: sigdb gamedata/BuffCaptureOne, stride at 730354
         used += static_cast<size_t>(std::snprintf(ids + used, sizeof(ids) - used, "%s%08x", i ? "," : "", type));
     }
     logf(KILN_LOG_INFO, "labbot: captured player=%u records=%u ids=%s", player, static_cast<unsigned>(slice.count), ids);
