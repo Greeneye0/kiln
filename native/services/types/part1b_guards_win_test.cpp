@@ -68,9 +68,15 @@ void test_ui_values_map_readable_span(size_t page) {
     if (!m) return;
     const auto base = reinterpret_cast<uintptr_t>(m);
     DWORD old = 0;
+    m[0] = m[page] = 1;
+    check(kiln::guard::readable_span(base, 2 * page) && kiln::guard::readable_span(base, 2 * page),
+          "ui_values: one readable region, including a repeat check");
     VirtualProtect(m + page, page, PAGE_READONLY, &old);
     VirtualProtect(m + 2 * page, page, PAGE_NOACCESS, &old);
-    check(kiln::guard::readable_span(base, 2 * page), "ui_values: RW + RO span readable");
+    check(!kiln::guard::readable_span(base, 2 * page), "ui_values: two different readable regions still refused");
+    VirtualProtect(m + page, page, PAGE_EXECUTE, &old);
+    check(!kiln::guard::readable_span(base + page, 1), "ui_values: execute-only refused");
+    VirtualProtect(m + page, page, PAGE_READONLY, &old);
     check(!kiln::guard::readable_span(base + page, 2 * page), "ui_values: span reaching NOACCESS refused");
     check(!kiln::guard::readable_span(0, 16) && !kiln::guard::readable_span(UINTPTR_MAX - 4, 8), "ui_values: null and overflow refused");
 
