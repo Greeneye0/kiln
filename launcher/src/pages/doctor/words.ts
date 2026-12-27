@@ -101,6 +101,10 @@ function findingWords(t: TFunction, f: DoctorFinding): { title: string; text: st
     const parts = (["texture", "effect", "mods"] as const).map((k) => (f.args[k] && hasKey(`${base}.${k}`) ? t(`${base}.${k}`, args) : ""));
     return { title, text: [text, ...parts].filter(Boolean).join(" ") };
   }
+  if (f.check === "program-room") {
+    const parts = (["mods", "out"] as const).map((k) => (f.args[k] && hasKey(`${base}.${k}`) ? t(`${base}.${k}`, args) : ""));
+    return { title, text: [text, ...parts].filter(Boolean).join(" ") };
+  }
   if (f.check === "model-room") {
     const parts = (["model", "mod", "models"] as const).map((k) => (f.args[k] && hasKey(`${base}.${k}`) ? t(`${base}.${k}`, args) : ""));
     return { title, text: [text, ...parts].filter(Boolean).join(" ") };

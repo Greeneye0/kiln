@@ -10,6 +10,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <string>
@@ -814,6 +816,16 @@ int main() {
         CHECK(g_left.empty() && live(outside) && live(g_many.back()));
         g_assets = &assets;
         std::printf("programs_test: a full list is said once, read once and tried again in the next world\n");
+    }
+
+    // the lines Kiln Doctor reads (crates/kiln-manage/src/doctor/program_room.rs) are full_list_lines.txt's
+    {
+        std::ifstream file(std::filesystem::path(__FILE__).parent_path() / "full_list_lines.txt");
+        std::string first, second;
+        CHECK(std::getline(file, first) && std::getline(file, second));
+        CHECK(first == full_line({2047, 2047, {{"gamma", 75}, {"alpha", 900}, {"beta", 500}}, {{"gamma", 12}, {"beta", 300}},
+                                  "\"expandedRoom\" is false in kiln/config/content.json"}));
+        CHECK(second == full_line({2047, 2047, {}, {{"beta", 1}}, ""}));
     }
 
     std::printf("programs_test: %d passed, %d failed\n", g_passed, g_failed);
