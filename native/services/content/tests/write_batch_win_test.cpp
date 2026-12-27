@@ -589,13 +589,12 @@ int run_tests() {
                                           make_u32(reinterpret_cast<uintptr_t>(m + 9 * page - 2), 0x55667788u)};
                 uintptr_t f = 0;
                 const size_t done = kc::write_batch(ws, &f);
-                check(done == 2 && f == 0 &&
-                          read_u32(reinterpret_cast<uintptr_t>(m + 8 * page - 2)) == 0x11223344u &&
-                          read_u32(reinterpret_cast<uintptr_t>(m + 9 * page - 2)) == 0x55667788u &&
+                check(done == 1 && f == ws[1].addr &&
+                          read_u32(ws[0].addr) == 0x11223344u && read_u32(ws[1].addr) == 0x00AA0000u &&
                           (page_protect(m + 7 * page) & 0xFF) == PAGE_READONLY &&
                           (page_protect(m + 8 * page) & 0xFF) == PAGE_READWRITE &&
                           (page_protect(m + 9 * page) & 0xFF) == PAGE_READONLY,
-                      "straddle: RO+RW and RW+RO land and preserve each page's own protection");
+                      "straddle: RO+RW lands, RW+RO fails untouched, each page keeps its own protection");
             }
             // Straddling: RO (page 9) into uncommitted (decommitted page after reservation)
             {
@@ -617,6 +616,39 @@ int run_tests() {
             }
             VirtualFree(m, 0, MEM_RELEASE);
         }
+    }
+
+    // A batch may span adjacent allocations, but one edit must never unlock a second region.
+    {
+        const size_t span = si.dwAllocationGranularity;
+        auto* m = static_cast<uint8_t*>(VirtualAlloc(nullptr, 2 * span, MEM_RESERVE, PAGE_NOACCESS));
+        if (m) VirtualFree(m, 0, MEM_RELEASE);
+        auto* a = m ? VirtualAlloc(m, span, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) : nullptr;
+        auto* b = a ? VirtualAlloc(m + span, span, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) : nullptr;
+        check(a && b, "adjacent private allocations");
+        if (a && b) {
+            const auto edge = reinterpret_cast<uintptr_t>(b);
+            DWORD old = 0;
+            VirtualProtect(a, span, PAGE_READONLY, &old);
+            VirtualProtect(b, span, PAGE_READONLY, &old);
+            std::vector<kc::Write> ws{make_u32(edge + 16, 3), make_u32(edge - 2, 0x11223344u), make_u32(edge - 16, 1)};
+            uintptr_t failed = 0;
+            const auto s0 = kc::write_stats();
+            const size_t done = kc::write_batch(ws, &failed);
+            const auto s1 = kc::write_stats();
+            check(done == 2 && failed == edge - 2 && read_u32(edge - 2) == 0 && read_u32(edge - 16) == 1 &&
+                      read_u32(edge + 16) == 3 && s1.unprotected - s0.unprotected == 2 && s1.direct == s0.direct &&
+                      s1.protect_calls - s0.protect_calls == 2 && s1.refused == s0.refused &&
+                      page_protect(m + span - page) == PAGE_READONLY && page_protect(b) == PAGE_READONLY,
+                  "adjacent RO allocations: independent writes land, straddling edit fails without changing either");
+            VirtualProtect(b, span, PAGE_READWRITE, &old);
+            ws = {make_u32(edge - 2, 0x55667788u)};
+            check(kc::write_batch(ws, &failed) == 1 && !failed && read_u32(edge - 2) == 0x55667788u &&
+                      page_protect(m + span - page) == PAGE_READONLY && page_protect(b) == PAGE_READWRITE,
+                  "adjacent RO and RW allocations: only the first page needs unlocking");
+        }
+        if (b) VirtualFree(b, 0, MEM_RELEASE);
+        if (a) VirtualFree(a, 0, MEM_RELEASE);
     }
 
     // 6. Only already writable image and executable pages can take direct writes.

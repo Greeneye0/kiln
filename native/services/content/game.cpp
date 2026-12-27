@@ -223,55 +223,31 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
             else record_fail(wr.addr);
             return;
         }
-        // Unlock only the PAGE_READONLY page(s) of this write, keeping any adjacent RW page RW.
-        if (count == 2 && mbi[0].AllocationBase == mbi[1].AllocationBase && plain_readonly(mbi[0].Protect) &&
-            plain_readonly(mbi[1].Protect) && mbi[0].Protect == mbi[1].Protect) {
-            DWORD old = 0;
-            if (!VirtualProtect(reinterpret_cast<void*>(lo), hi - lo, PAGE_READWRITE, &old)) {
+        // The original batch could unlock only the region containing the first byte.
+        // Check a second region before touching either page, never open it for a straddle.
+        if (count == 2 && (mbi[0].AllocationBase != mbi[1].AllocationBase || mbi[0].Protect != mbi[1].Protect)) {
+            if (!writable(mbi[1].Protect)) {
                 record_fail(wr.addr);
                 return;
             }
-            if (plain_readonly(old)) {
-                ++g_protect_calls;
-                if (guarded_copy(wr.addr, wr.bytes, wr.n)) ++done, ++g_unprotected;
-                else record_fail(wr.addr);
-                DWORD dummy = 0;
-                VirtualProtect(reinterpret_cast<void*>(lo), hi - lo, old, &dummy);
-            } else {
-                DWORD dummy = 0;
-                VirtualProtect(reinterpret_cast<void*>(lo), kPage, old, &dummy);
-                VirtualProtect(reinterpret_cast<void*>(lo + kPage), kPage, mbi[1].Protect, &dummy);
-                record_fail(wr.addr);
-            }
+            hi = lo + kPage;
+        }
+        DWORD old = 0;
+        if (!VirtualProtect(reinterpret_cast<void*>(lo), hi - lo, PAGE_READWRITE, &old)) {
+            record_fail(wr.addr);
             return;
         }
-        DWORD old[2]{};
-        bool unlocked[2]{};
-        bool ok = true;
-        for (size_t p = 0; p < count; ++p) {
-            if (!plain_readonly(mbi[p].Protect)) continue;
-            if (!VirtualProtect(reinterpret_cast<void*>(lo + p * kPage), kPage, PAGE_READWRITE, &old[p])) {
-                ok = false;
-                break;
-            }
-            unlocked[p] = true;
-            if (!plain_readonly(old[p])) {
-                ok = false;
-                break;
-            }
-        }
-        if (ok) {
-            g_protect_calls += (unlocked[0] ? 1u : 0u) + (unlocked[1] ? 1u : 0u);
-            if (guarded_copy(wr.addr, wr.bytes, wr.n)) ++done, ++g_unprotected;
-            else record_fail(wr.addr);
-        } else {
+        DWORD dummy = 0;
+        if (old != mbi[0].Protect) {
+            VirtualProtect(reinterpret_cast<void*>(lo), kPage, old, &dummy);
+            if (hi - lo > kPage) VirtualProtect(reinterpret_cast<void*>(lo + kPage), kPage, mbi[1].Protect, &dummy);
             record_fail(wr.addr);
+            return;
         }
-        for (size_t p = 0; p < count; ++p) {
-            if (!unlocked[p]) continue;
-            DWORD dummy = 0;
-            VirtualProtect(reinterpret_cast<void*>(lo + p * kPage), kPage, old[p], &dummy);
-        }
+        ++g_protect_calls;
+        if (guarded_copy(wr.addr, wr.bytes, wr.n)) ++done, ++g_unprotected;
+        else record_fail(wr.addr);
+        VirtualProtect(reinterpret_cast<void*>(lo), hi - lo, old, &dummy);
     };
 
     // Fallback clustered step using VirtualQuery when the live O(1) allocation or working-set check cannot answer
