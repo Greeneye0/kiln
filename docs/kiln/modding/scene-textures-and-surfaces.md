@@ -249,6 +249,41 @@ rejection. The previous working program stays available. `Move` keeps the
 material. `ClearMaterial` and full model replacement restore the stock program.
 See the [stage interface](../services/scene-textures-and-surfaces.md#mesh-materials-since-10).
 
+## Take a photo without your character (since 1.0)
+
+Ask once from a client mod. The player will see their body and carried equipment
+disappear on their own screen for up to three seconds. The camera stays where it
+is. Other players remain in the picture. The photo uses the same pre-HUD source,
+rectangle and optional pixel readback as `CaptureWorld`.
+
+```csharp
+private RenderTexture? _photo;
+
+public PhotoState TakePhoto()
+{
+    _photo ??= Render.CreateTexture(1280, 720);
+    return _photo.CapturePhoto(readBack: true).State;
+}
+
+public bool PhotoReady() => _photo?.ReadPhoto().State == PhotoState.Ready;
+public void CancelPhoto() => _photo?.CancelPhoto();
+```
+
+Keep the texture alive. After `Ready`, draw its `Image` or wait for
+`PixelsReady` to read back pixels. Dispose it when done and make a new texture
+in a new world. `Busy` means another photo is in progress or this texture already
+has work pending. Other textures' regular captures wait. Writes to the photo
+texture return `PhotoBusy`. Use `CancelPhoto` to stop the photo.
+
+`ReadPhoto()` gives the frame count, times in milliseconds and the last body
+and equipment observations. Kiln waits for 24 ready frames and 400 ms with
+the area loaded. Observations older than 500 ms break the run. Without the
+equipment call, Kiln needs half a second and confirmation that no equipment
+is linked. A timeout, cancellation or missing source keeps the last picture.
+The view never falls back to a HUD screenshot. The server and other clients,
+including older versions, receive nothing. Visibility in a live game still
+needs checking.
+
 ## Watch for a drawing stage (native, since 1.0)
 
 For a native mod with the client's `KilnRenderApi`, keep a watch across frames.

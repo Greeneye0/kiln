@@ -2583,3 +2583,28 @@ Kiln.MeshRgbOp.CancelExposure = 23 -> Kiln.MeshRgbOp
 Kiln.SceneMesh.SetMaterial(System.ReadOnlySpan<Kiln.MeshUvOp> vertex, System.ReadOnlySpan<Kiln.MeshRgbOp> fragment, System.Numerics.Vector4 parameters) -> string?
 Kiln.SceneMesh.ProjectLight(System.Numerics.Vector3 gain, float reach) -> string?
 Kiln.SceneMesh.ClearMaterial() -> string?
+Kiln.PhotoState
+Kiln.PhotoState.Idle = 0 -> Kiln.PhotoState
+Kiln.PhotoState.Settling = 1 -> Kiln.PhotoState
+Kiln.PhotoState.Recorded = 2 -> Kiln.PhotoState
+Kiln.PhotoState.Ready = 3 -> Kiln.PhotoState
+Kiln.PhotoState.Busy = 4 -> Kiln.PhotoState
+Kiln.PhotoState.Unavailable = 5 -> Kiln.PhotoState
+Kiln.PhotoState.TimedOut = 6 -> Kiln.PhotoState
+Kiln.PhotoState.Cancelled = 7 -> Kiln.PhotoState
+Kiln.PhotoState.NoWorldSource = 8 -> Kiln.PhotoState
+Kiln.PhotoReading
+Kiln.PhotoReading.State.get -> Kiln.PhotoState
+Kiln.PhotoReading.Generation.get -> ulong
+Kiln.PhotoReading.Frame.get -> ulong
+Kiln.PhotoReading.Frames.get -> uint
+Kiln.PhotoReading.ReadyMilliseconds.get -> uint
+Kiln.PhotoReading.ElapsedMilliseconds.get -> uint
+Kiln.PhotoReading.Body.get -> bool
+Kiln.PhotoReading.Equipment.get -> bool
+Kiln.PhotoReading.Unequipped.get -> bool
+Kiln.PhotoReading.DisplayName.get -> string!
+Kiln.RenderTextureReason.PhotoBusy = 16 -> Kiln.RenderTextureReason
+Kiln.RenderTexture.CapturePhoto(Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.PhotoReading!
+Kiln.RenderTexture.ReadPhoto() -> Kiln.PhotoReading!
+Kiln.RenderTexture.CancelPhoto() -> Kiln.PhotoReading!

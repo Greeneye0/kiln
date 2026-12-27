@@ -151,3 +151,59 @@ public SurfaceDraw HangWithLight(SceneSurface picture, RenderTexture light)
 #line default
     }
 }
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_5
+{
+    using System.Numerics;
+    public sealed partial class Snippet : Mod
+    {
+#line 177 "docs/kiln/modding/scene-textures-and-surfaces.md"
+
+
+static MeshVertex[] Flag() => [
+    new(Vector3.Zero, Vector2.Zero, Vector4.One),
+    new(Vector3.UnitX, Vector2.UnitX, Vector4.One),
+    new(-Vector3.UnitY, Vector2.UnitY, Vector4.One)];
+public SceneMesh FlagAt(Vector3 point, byte[] png) =>
+    Render.DrawMesh(Flag(), [0, 1, 2], Matrix4x4.CreateTranslation(point), png,
+        displayName: "Flag", stage: MeshStage.BeforeAA, depth: MeshDepth.Test);
+public bool Repaint(SceneMesh flag, Vector3 point) =>
+    flag.Update(Flag(), [0, 1, 2], Matrix4x4.CreateTranslation(point), [255, 128, 0, 255], 1, 1,
+        stage: MeshStage.BeforeAA, depth: MeshDepth.Test);
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_6
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 235 "docs/kiln/modding/scene-textures-and-surfaces.md"
+public string? AnimateFlag(SceneMesh flag, float seconds)
+{
+    float wave = System.MathF.Sin(seconds);
+    return flag.SetMaterial([MeshUvOp.Offset], [MeshRgbOp.Mix],
+        new System.Numerics.Vector4(.05f * wave, 0, 1, .25f + .2f * wave));
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_7
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 260 "docs/kiln/modding/scene-textures-and-surfaces.md"
+private RenderTexture? _photo;
+
+public PhotoState TakePhoto()
+{
+    _photo ??= Render.CreateTexture(1280, 720);
+    return _photo.CapturePhoto(readBack: true).State;
+}
+
+public bool PhotoReady() => _photo?.ReadPhoto().State == PhotoState.Ready;
+public void CancelPhoto() => _photo?.CancelPhoto();
+#line default
+    }
+}

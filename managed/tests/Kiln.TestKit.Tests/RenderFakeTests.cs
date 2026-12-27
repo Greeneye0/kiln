@@ -21,7 +21,7 @@ public sealed unsafe class RenderFakeTests
         // The other appended functions remain null.
         var t = (uint*)KitBackend.Instance.Service("kiln.render", 1);  // KilnServiceHeader { size, version }
         Assert.True(t != null);
-        Assert.Equal((536u, 6u), (t[0], t[1]));
+        Assert.Equal((544u, 6u), (t[0], t[1]));
     }
 
     [Fact]

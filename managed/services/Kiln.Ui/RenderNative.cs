@@ -573,6 +573,21 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, Material*, int> MeshMaterial;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Photo
+    {
+        public uint Size, State;
+        public ulong Generation, Frame;
+        public uint Frames, ReadyMs, ElapsedMs, Body, Equipment, Unequipped;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TablePhotos
+    {
+        public TableMaterials Base;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, Capture*, Photo*, int> TexturePhoto;
+    }
+
     public static TableMaterials* Materials
     {
         get
