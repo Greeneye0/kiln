@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "comment": "far-walker and near-walker stand on a body of the mod's own, so each has a template of its own; they differ in visibilityRange only. borrowed stands on a body of the game: its template is the game's, and so its range counts for the game's creatures of that kind too.",
+  "animations": {
+    "vr-moves": { "clips": "models/figure.glb", "idle": "Idle", "walk": "Walk", "run": "Run", "dead": "Dead" }
+  },
+  "bodies": {
+    "figure": {
+      "model": "models/figure.glb",
+      "size": { "radius": 0.5, "height": 2.0 },
+      "colliders": [{ "shape": "capsule", "radius": 0.45, "height": 2.0 }]
+    }
+  },
+  "creatures": {
+    "far-walker": {
+      "name": "Far Walker", "body": "figure", "animation": "vr-moves", "ai": { "like": "still", "faction": "Vukah" }, "stats": { "level": 1 },
+      "visibilityRange": 300
+    },
+    "near-walker": {
+      "name": "Near Walker", "body": "figure", "animation": "vr-moves", "ai": { "like": "still", "faction": "Vukah" }, "stats": { "level": 1 }
+    },
+    "borrowed": { "name": "Borrowed", "body": "scavenger", "stats": { "level": 1 }, "visibilityRange": 300 }
+  }
+}

@@ -1,0 +1,69 @@
+schema  = 1
+id      = "players.third-joins"
+about   = "Two players travel over the map for minutes while a kind of creature has a drawing distance of its own and both have many effects; a third one still gets in"
+level   = "server"
+gate    = false
+touches = ["native/services/world/relevance_range*", "native/services/content/**", "labs/players.third-joins/**"]
+limit_s = 900
+
+# A bot never acknowledges what the server sends it, so the game's store for sent messages (25 MiB) fills with the time and the way travelled.
+# Compared between two builds, the times written here say whether one of them sends more: what a real player's game acknowledges is given back.
+[server]
+new  = true
+mods = ["lab-agent", "visibility-range-own", "buff-room-lab"]
+rows = ["kiln.labbot", "labbot.join", "world.relevance_range", "abilities.buffs"]
+
+[[player]]
+name  = "Ona"
+kind  = "bot"
+group = "admin"
+ready = "intro_over"
+
+[[player]]
+name  = "Bea"
+kind  = "bot"
+group = "admin"
+ready = "intro_over"
+
+[[player]]
+name  = "Cal"
+kind  = "bot"
+join  = false
+ready = "spawned"
+
+[[step]]
+who      = "Ona"
+do       = "command"
+line     = "bufflab apply hid 0 40 ona40"
+mod      = "buff-room-lab"
+within_s = 30
+
+[[step]]
+who      = "Bea"
+do       = "command"
+line     = "bufflab apply hid 0 40 bea40"
+mod      = "buff-room-lab"
+within_s = 30
+
+[[step]]
+who     = "Ona"
+do      = "tour"
+other   = "Bea"
+seconds = 240
+as      = "tour"
+
+[[step]]
+who = "Cal"
+do  = "join"
+
+[[step]]
+do    = "settle"
+steps = 120
+
+[[fact]]
+id     = "the third player is in the world"
+expect = 'len(tour) > 0 and count("fault") == 0'
+
+[[control]]
+id     = "both travelled"
+expect = "tour.hops > 100"
