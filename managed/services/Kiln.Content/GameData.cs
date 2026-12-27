@@ -1286,6 +1286,11 @@ public sealed class GameDataClone
 public sealed record GameDataDefinition(GameDataSection Section, Guid Guid, uint Id, string Name, string Base, string State,
     string Owner, string? Mod, bool IsPlaceholder, string? Error, IReadOnlyList<string> Warnings, string DefinitionJson)
 {
+    /// <summary>Additive native field on buff definitions: effective saveability matching character capture
+    /// (true only for explicitly-saved non-placeholder, non-orphaned clones with live <c>isSaved == true</c>);
+    /// null when not reported by native or for non-buff sections.</summary>
+    internal bool? WillSave { get; init; }
+
     internal static GameDataDefinition? From(JsonObject o)
     {
         var section = (string?)o["section"] switch
@@ -1302,7 +1307,151 @@ public sealed record GameDataDefinition(GameDataSection Section, Guid Guid, uint
         var mod = (string?)o["mod"];
         return new GameDataDefinition(section, g, id, (string?)o["name"] ?? "", (string?)o["base"] ?? "", (string?)o["state"] ?? "",
             (string?)o["owner"] ?? "", string.IsNullOrEmpty(mod) ? null : mod, (bool?)o["placeholder"] ?? false, (string?)o["error"],
-            (o["warnings"] as JsonArray)?.Select(x => (string?)x ?? "").ToList() ?? [], o["definition"]?.ToJsonString() ?? "{}");
+            (o["warnings"] as JsonArray)?.Select(x => (string?)x ?? "").ToList() ?? [], o["definition"]?.ToJsonString() ?? "{}")
+        {
+            WillSave = (bool?)o["willSave"],
+        };
+    }
+}
+
+/// <summary>Effective buff saveability and placeholder lookup shared by <see cref="BuffSlotBudgetReader"/> and
+/// <c>Kiln.Abilities</c> (<c>Abilities.IsBuffSaved</c>, <c>BuffGrants</c>, placeholder join cleanup). Game buffs follow
+/// their live <c>BuffType.isSaved</c> byte in O(1); buff clones consult the native <c>willSave</c> definition field
+/// cached per <c>(content generation, buff count, buffCapture generation)</c>.</summary>
+internal static unsafe class BuffSaveability
+{
+    private static readonly HashSet<uint> EmptySet = [];
+    private static ulong _cacheContentGen = ulong.MaxValue;
+    private static int _cacheBuffCount = -1;
+    private static ulong _cacheCaptureGen = ulong.MaxValue;
+    private static Dictionary<uint, (bool? WillSave, bool Placeholder, bool Orphaned)>? _clones;
+    private static HashSet<uint> _placeholders = EmptySet;
+
+    internal static Func<uint, bool?>? EffectiveSavedOverride;
+
+    internal static void ResetForTests()
+    {
+        EffectiveSavedOverride = null;
+        _cacheContentGen = ulong.MaxValue;
+        _cacheBuffCount = -1;
+        _cacheCaptureGen = ulong.MaxValue;
+        _clones = null;
+        _placeholders = EmptySet;
+    }
+
+    internal static bool? EffectiveSaved(uint buffId)
+    {
+        if (EffectiveSavedOverride is { } ov) return ov(buffId);
+        if (buffId == 0 || !Content.GameDataAvailable) return null;
+        try
+        {
+            return Content.Buffs.Get(buffId) is { } entry ? EffectiveSaved(entry) : null;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException
+                                      or KeyNotFoundException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    internal static bool? EffectiveSaved(GameDataEntry entry)
+    {
+        if (EffectiveSavedOverride is { } ov) return ov(entry.Id);
+        bool rawSaved;
+        try
+        {
+            rawSaved = entry.Get("isSaved").Bool;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException
+                                      or KeyNotFoundException or ArgumentException)
+        {
+            return null;
+        }
+        if (!entry.IsClone) return rawSaved;
+        if (!rawSaved) return false;
+        var map = CloneMap();
+        if (map is not null && map.TryGetValue(entry.Id, out var info))
+        {
+            if (info.Placeholder || info.Orphaned) return false;
+            if (info.WillSave is bool ws) return ws;
+        }
+        return rawSaved;  // fallback when talking to an older native table without "willSave"
+    }
+
+    internal static IReadOnlySet<uint> PlaceholderBuffIds()
+    {
+        if (!Content.GameDataAvailable) return EmptySet;
+        try
+        {
+            if (Content.Buffs.Count == 0) return EmptySet;
+            if (TryReadStatus(out _, out var cloneCount) && cloneCount == 0) return EmptySet;
+            _ = CloneMap();
+            return _placeholders;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
+        {
+            return EmptySet;
+        }
+    }
+
+    private static Dictionary<uint, (bool? WillSave, bool Placeholder, bool Orphaned)>? CloneMap()
+    {
+        var contentGen = Content.Status()?.Generation ?? 0;
+        var buffCount = Content.Buffs.Count;
+        var hasCapGen = TryReadStatus(out var capGen, out _);
+        if (hasCapGen && _clones is not null && _cacheContentGen == contentGen && _cacheBuffCount == buffCount &&
+            _cacheCaptureGen == capGen)
+            return _clones;
+
+        if (!Content.TryGameDataDefinitions(out var defs)) return _clones;
+
+        var map = new Dictionary<uint, (bool? WillSave, bool Placeholder, bool Orphaned)>();
+        HashSet<uint>? ph = null;
+        for (var i = 0; i < defs.Count; i++)
+        {
+            var d = defs[i];
+            if (d.Section != GameDataSection.Buffs || d.Id == 0) continue;
+            var orphaned = string.Equals(d.State, "orphaned", StringComparison.Ordinal);
+            map[d.Id] = (d.WillSave, d.IsPlaceholder, orphaned);
+            if (d.IsPlaceholder) (ph ??= []).Add(d.Id);
+        }
+        _placeholders = ph ?? EmptySet;
+        if (hasCapGen)
+        {
+            _clones = map;
+            _cacheContentGen = contentGen;
+            _cacheBuffCount = buffCount;
+            _cacheCaptureGen = capGen;
+        }
+        else
+        {
+            _clones = null;
+        }
+        return map;
+    }
+
+    private static bool TryReadStatus(out ulong captureGen, out int cloneCount)
+    {
+        captureGen = 0;
+        cloneCount = -1;
+        var gd = Content.GD;
+        if (gd == null || gd->Status == null) return false;
+        var (rc, text) = GameDataNative.Json((b, c, l) => gd->Status((byte*)b, c, (nuint*)l), 4096);
+        if (rc != ContentNative.Ok || string.IsNullOrEmpty(text)) return false;
+        try
+        {
+            var clones = JsonNode.Parse(text)?["clones"];
+            if (clones?["buffCopy"]?["clones"] is JsonValue cc && cc.TryGetValue<int>(out var n)) cloneCount = n;
+            if (clones?["buffCapture"]?["generation"] is JsonValue gv && gv.TryGetValue<ulong>(out var g))
+            {
+                captureGen = g;
+                return true;
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return false;
     }
 }
 

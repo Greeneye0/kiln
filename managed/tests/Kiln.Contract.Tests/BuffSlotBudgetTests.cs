@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using Xunit;
 
 namespace Kiln.Contract.Tests;
@@ -21,6 +22,11 @@ public sealed unsafe class BuffSlotBudgetTests : FakeTableTest
     private static int s_budgetRc = BuffRoomNative.Ok;
     private static BuffRoomNative.Budget s_budget;
 
+    private static Dictionary<uint, (bool IsClone, bool RawSaved)> s_gdEntries = [];
+    private static string s_gdDefsJson = "[]";
+    private static ulong s_gdCaptureGen = 1;
+    private static int s_gdDefsCalls;
+
     public BuffSlotBudgetTests()
     {
         s_reflection = 1;
@@ -30,6 +36,10 @@ public sealed unsafe class BuffSlotBudgetTests : FakeTableTest
         s_buffs = [];
         s_budgetRc = BuffRoomNative.Ok;
         s_budget = default;
+        s_gdEntries = [];
+        s_gdDefsJson = "[]";
+        s_gdCaptureGen = 1;
+        s_gdDefsCalls = 0;
         BuffSlotBudgetReader.ResetForTests();
     }
 
@@ -335,5 +345,158 @@ public sealed unsafe class BuffSlotBudgetTests : FakeTableTest
 
         var ok = ContentCaps.DecideBuffSlotBudget(true, null, null);
         Assert.Equal((CapabilityState.Available, CapabilityReason.None), (ok.State, ok.Reason));
+    }
+
+    private static int CopyUtf8(string text, byte* buf, nuint cap, nuint* len)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        *len = (nuint)bytes.Length;
+        if (buf == null || cap <= *len) return ContentNative.BufferTooSmall;
+        bytes.CopyTo(new Span<byte>(buf, (int)cap));
+        buf[bytes.Length] = 0;
+        return ContentNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeContentStatus(ContentNative.Status* s)
+    {
+        s->Size = (uint)sizeof(ContentNative.Status);
+        s->Ready = 1;
+        s->Generation = 1;
+        return ContentNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeGdStatus(byte* buf, nuint cap, nuint* len) =>
+        CopyUtf8($"{{\"ready\":true,\"clones\":{{\"buffCopy\":{{\"clones\":{s_gdEntries.Values.Count(v => v.IsClone)}}},\"buffCapture\":{{\"generation\":{s_gdCaptureGen}}}}}}}",
+            buf, cap, len);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeGdCount(uint section) => section == (uint)GameDataSection.Buffs ? (uint)s_gdEntries.Count : 0u;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeGdFind(uint section, NativeStr key, GameDataNative.Entry* e)
+    {
+        if (section != (uint)GameDataSection.Buffs) return ContentNative.NotFound;
+        var s = key.ToString();
+        if (!s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ||
+            !uint.TryParse(s.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out var id) ||
+            !s_gdEntries.TryGetValue(id, out var info))
+            return ContentNative.NotFound;
+        *e = default;
+        e->Size = (uint)sizeof(GameDataNative.Entry);
+        e->Section = section;
+        e->Id = id;
+        e->Flags = info.IsClone ? GameDataNative.Clone : 0u;
+        return ContentNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeGdGet(uint section, uint id, NativeStr path, ContentNative.Value* cur, ContentNative.Value* orig)
+    {
+        if (section != (uint)GameDataSection.Buffs || !s_gdEntries.TryGetValue(id, out var info))
+            return ContentNative.NotFound;
+        var p = path.ToString();
+        if (cur != null)
+        {
+            *cur = default;
+            cur->Type = (uint)ContentValueType.Bool;
+            cur->I = p == "isSaved" ? (info.RawSaved ? 1 : 0) : 0;
+        }
+        if (orig != null) *orig = default;
+        return ContentNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeGdDefinitions(byte* buf, nuint cap, nuint* len)
+    {
+        s_gdDefsCalls++;
+        return CopyUtf8(s_gdDefsJson, buf, cap, len);
+    }
+
+    [Fact]
+    public void Effective_saveability_distinguishes_explicit_inherited_and_placeholder_clones_and_refreshes_on_capture_gen()
+    {
+        ServePlayerState();
+        var content = Alloc<ContentNative.Table>();
+        content->Header = new ServiceHeader { Size = (uint)sizeof(ContentNative.Table), Version = 4 };
+        content->GetStatus = &FakeContentStatus;
+        var gd = Alloc<GameDataNative.Table>();
+        gd->Header = new ServiceHeader { Size = (uint)sizeof(GameDataNative.Table), Version = GameDataNative.Version };
+        gd->Status = &FakeGdStatus;
+        gd->Count = &FakeGdCount;
+        gd->Find = &FakeGdFind;
+        gd->Get = &FakeGdGet;
+        gd->Definitions = &FakeGdDefinitions;
+        Serve(ContentNative.Service, content, typeof(Content), "_table");
+        Serve(GameDataNative.Service, gd, typeof(Content), "_gd");
+        Swap(typeof(Content), "_gdTried", false);
+
+        // 0x2001: game buff saved=true
+        // 0x2002: game buff edited saved=false
+        // 0x2003: explicit clone (raw isSaved=true, willSave=true)
+        // 0x2004: inherited-true clone (raw isSaved=true, willSave=false)
+        // 0x2005: placeholder clone (raw isSaved=true, placeholder=true, willSave=false)
+        s_gdEntries = new Dictionary<uint, (bool IsClone, bool RawSaved)>
+        {
+            [0x2001u] = (false, true),
+            [0x2002u] = (false, false),
+            [0x2003u] = (true, true),
+            [0x2004u] = (true, true),
+            [0x2005u] = (true, true),
+        };
+        static string BuffDef(uint id, string name, bool willSave, bool placeholder = false) =>
+            $$$"""{"section":"buffs","guid":"bbbbbbbb-0000-4000-8000-{{{id:x12}}}","id":"0x{{{id:x8}}}","name":"{{{name}}}","base":"0x2001","state":"registered","owner":"mod:t","mod":"t","placeholder":{{{(placeholder ? "true" : "false")}}},"willSave":{{{(willSave ? "true" : "false")}}},"definition":{}}""";
+
+        s_gdDefsJson = "[" + string.Join(",",
+            BuffDef(0x2003u, "ExplicitClone", willSave: true),
+            BuffDef(0x2004u, "InheritedClone", willSave: false),
+            BuffDef(0x2005u, "MissingClone", willSave: false, placeholder: true)) + "]";
+        s_gdCaptureGen = 1;
+
+        s_buffs =
+        [
+            new BuffRoomNative.PsBuff { Id = 0x2001u, Entity = 101, Slot = 1, Index = 0 },
+            new BuffRoomNative.PsBuff { Id = 0x2002u, Entity = 102, Slot = 1, Index = 1 },
+            new BuffRoomNative.PsBuff { Id = 0x2003u, Entity = 103, Slot = 1, Index = 2 },
+            new BuffRoomNative.PsBuff { Id = 0x2004u, Entity = 104, Slot = 1, Index = 3 },
+            new BuffRoomNative.PsBuff { Id = 0x2005u, Entity = 105, Slot = 1, Index = 4 },
+        ];
+
+        // No buff_room service -> fallback SavedCount uses Holders[i].Saved (effective saveability!).
+        var r1 = Content.Buffs.GetSlotBudget(new EntityId(1));
+        Assert.True(r1.Ok);
+        Assert.Equal(2, r1.SavedCount);  // only 0x2001 (game saved) + 0x2003 (explicit clone)
+        Assert.Equal([true, false, true, false, false], r1.Holders.Select(h => h.Saved).ToArray());
+        Assert.True(BuffSaveability.EffectiveSaved(0x2001u));
+        Assert.False(BuffSaveability.EffectiveSaved(0x2002u));
+        Assert.True(BuffSaveability.EffectiveSaved(0x2003u));
+        Assert.False(BuffSaveability.EffectiveSaved(0x2004u));
+        Assert.False(BuffSaveability.EffectiveSaved(0x2005u));
+        Assert.Equal([0x2005u], BuffSaveability.PlaceholderBuffIds().ToArray());
+
+        var defsCallsAfterSteady = s_gdDefsCalls;
+        _ = Content.Buffs.GetSlotBudget(new EntityId(1));
+        Assert.Equal(defsCallsAfterSteady, s_gdDefsCalls);  // cached while captureGen unchanged
+
+        // Live edit turns 0x2004 explicitly saved and bumps buffCapture.generation -> refreshes immediately.
+        s_gdDefsJson = "[" + string.Join(",",
+            BuffDef(0x2003u, "ExplicitClone", willSave: true),
+            BuffDef(0x2004u, "InheritedClone", willSave: true),
+            BuffDef(0x2005u, "MissingClone", willSave: false, placeholder: true)) + "]";
+        s_gdCaptureGen = 2;
+        var r2 = Content.Buffs.GetSlotBudget(new EntityId(1));
+        Assert.Equal(3, r2.SavedCount);
+        Assert.Equal(true, r2.Holders[3].Saved);
+
+        // Withdrawing that live edit bumps buffCapture.generation again -> flips back to false.
+        s_gdDefsJson = "[" + string.Join(",",
+            BuffDef(0x2003u, "ExplicitClone", willSave: true),
+            BuffDef(0x2004u, "InheritedClone", willSave: false),
+            BuffDef(0x2005u, "MissingClone", willSave: false, placeholder: true)) + "]";
+        s_gdCaptureGen = 3;
+        var r3 = Content.Buffs.GetSlotBudget(new EntityId(1));
+        Assert.Equal(2, r3.SavedCount);
+        Assert.Equal(false, r3.Holders[3].Saved);
     }
 }

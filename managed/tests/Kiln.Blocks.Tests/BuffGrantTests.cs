@@ -20,6 +20,7 @@ public sealed class BuffGrantTests
         public bool RefuseRenew;
         public bool RefuseRemove;
         public TaskCompletionSource<BuffRemoveResult>? PendingRemoval;
+        public TaskCompletionSource<EntityId>? PendingRenew;
         public bool Tick = true;  // on the tick thread
         public readonly HashSet<uint> Unknown = [];  // ids the game's buff table does not have
         public bool TableReadable = true;            // false: kiln.gamedata cannot say (not loaded, not ready)
@@ -40,6 +41,7 @@ public sealed class BuffGrantTests
             Calls.Add($"renew {(long)d.TotalMilliseconds / 1000} s");
             if (RefuseRenew) return Task.FromException<EntityId>(new InvalidOperationException("impact refused"));
             if (!Pending) Ends[(t, id)] = Now + (long)d.TotalMilliseconds;
+            if (PendingRenew != null) return PendingRenew.Task;
             return Task.FromResult(new EntityId(9000));
         }
         public Task<BuffRemoveResult> Remove(EntityId t, uint id)
@@ -742,6 +744,72 @@ public sealed class BuffGrantTests
         Assert.Equal(BuffGrantEnd.TakenOff, EndOf(ours));
         Assert.Equal(BuffGrantEnd.TakenOff, EndOf(theirs));
         Assert.Equal(0, l.Count);
+    }
+
+    [Fact]
+    public async Task ExplicitlySavedCloneEndAtRejoinAndAsyncRegrantNeverBecomeForeignShare()
+    {
+        const uint ExplicitClone = 0xcafe0001u;
+        const uint InheritedClone = 0xcafe0002u;
+        var (g, l, a, _) = Setup();
+        g.NotSaved.Add(InheritedClone);  // inherited-only clone: effective IsBuffSaved == false
+
+        // Inherited-only clone with EndAtRejoin does NOT write a rejoin note (it will not save).
+        Done(l.Grant(Player, InheritedClone, S(600), Player, a, endAtRejoin: true));
+        // Explicitly saved clone with EndAtRejoin DOES write a rejoin note.
+        Done(l.Grant(Player, ExplicitClone, S(600), Player, a, endAtRejoin: true));
+        g.Here.Remove(Player);
+        l.Sweep();
+        var note = Assert.Single(g.Stored);
+        Assert.Equal(ExplicitClone, note.BuffId);
+        Assert.Equal(0, note.KeepMs);
+
+        // Player rejoins with the explicitly saved clone returning (550 s left); mod re-grants 60 s BEFORE sweep
+        // with an asynchronously completing Renew task: leftover must not become a foreign share and note is forgotten.
+        var back = new EntityId(9);
+        g.Here.Add(back);
+        g.Characters[back] = Hero;
+        g.Ends[(back, ExplicitClone)] = g.Now + 550_000;
+        g.PendingRenew = new TaskCompletionSource<EntityId>(TaskCreationOptions.RunContinuationsAsynchronously);
+        g.Calls.Clear();
+
+        var granting = l.Grant(back, ExplicitClone, S(60), back, a);
+        Assert.False(granting.IsCompleted);
+        Assert.Single(g.Stored);  // note stays until the async renew completes
+        g.PendingRenew.SetResult(new EntityId(9001));
+        var again = await granting;
+        g.PendingRenew = null;
+
+        Assert.Empty(g.Stored);  // forgotten once async renew succeeded
+        Assert.Equal(["renew 60 s"], g.Calls);
+        Assert.Equal(g.Now + 60_000, g.EndOf(back, ExplicitClone));
+        Done(again.Remove());
+        Assert.Null(g.EndOf(back, ExplicitClone));  // no leftover foreign share survived
+    }
+
+    [Fact]
+    public void PlaceholderBuffCleanupRemovesOnlyPlaceholderBuffsIncludingPermanentOnes()
+    {
+        const uint GameBuff = 0x11000001u;
+        const uint ActiveClone = 0xcafe0010u;
+        const uint PermPlaceholder = 0xcafe0020u;
+        const uint TimedPlaceholder = 0xcafe0021u;
+        var placeholders = new HashSet<uint> { PermPlaceholder, TimedPlaceholder };
+        IReadOnlyList<EntityBuff> live =
+        [
+            new(GameBuff, "Buff", S(300)),
+            new(ActiveClone, "Debuff", S(600)),
+            new(PermPlaceholder, "Debuff", null),        // permanent saved buff from removed mod
+            new(TimedPlaceholder, "Buff", S(1200)),
+        ];
+        var removed = new List<uint>();
+        var count = PlaceholderBuffCleanup.Clean(Player, placeholders, _ => live, (t, id) =>
+        {
+            removed.Add(id);
+            return Task.FromResult(new BuffRemoveResult(t, id, true, null));
+        });
+        Assert.Equal(2, count);
+        Assert.Equal([PermPlaceholder, TimedPlaceholder], removed);
     }
 
     [Fact]

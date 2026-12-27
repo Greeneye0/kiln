@@ -331,10 +331,10 @@ internal sealed class BuffGrants
         try
         {
             var applied = Apply(key, s, now, game, source);
+            await applied;
             // the shares' end is written (or covered): the note this join brought is done with, unless Kiln's own
             // cleaning of it is still under way (it goes when that is done)
-            if (leftover is { } done && applied.IsCompletedSuccessfully) Forget(done);
-            await applied;
+            if (leftover is { } done) Forget(done);
         }
         catch
         {
@@ -735,21 +735,13 @@ internal static class GameBuffTypes
         }
     }
 
-    /// <summary>The type's <c>isSaved</c> (the save path's check, BuffType +0x4a: docs/re/gamedata.md; the registry's
-    /// <c>buffs.saved</c>); null when the table cannot say or has no such id.</summary>
+    /// <summary>Whether the buff saves with a character (for a game buff, its live <c>BuffType.isSaved</c> /
+    /// <c>buffs.saved</c>; for a buff clone, true only when its own definition or a later edit sets <c>isSaved</c> to true—an
+    /// inherited flag alone does not save); null when the table cannot say or has no such id.</summary>
     internal static bool? SavedOrNull(uint buffId)
     {
         if (Override is { } o) return o(buffId) is { Known: true } f ? f.Saved : null;
-        if (buffId == 0) return null;
-        try
-        {
-            return Content.GameDataAvailable && Content.Buffs.Get(buffId) is { } e ? e.Get("isSaved").Bool : null;
-        }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException or KeyNotFoundException
-                                       or ArgumentException)
-        {
-            return null;
-        }
+        return BuffSaveability.EffectiveSaved(buffId);
     }
 
     /// <summary><see cref="Abilities.IsBuffSaved"/>: the error rule's shapes.</summary>
@@ -984,10 +976,12 @@ public static partial class Abilities
         }
     }
 
-    /// <summary>Reads the type's <c>isSaved</c> flag from kiln.gamedata (also exposed as <c>buffs.saved</c>).
-    /// A clone inherits its base's flag unless changed. The game can skip flagged effects when a group is full or
-    /// its character save table lacks the type. A saved effect can return at the next join with the time it had left,
-    /// so a long grant of such a type wants <see cref="GrantOptions.EndAtRejoin"/> (<see cref="GrantBuffWith"/>). Throws
+    /// <summary>Whether the game saves buffs of this type with a character. For a game buff this reads its live
+    /// <c>isSaved</c> flag (<c>buffs.saved</c>, edits in both directions count). For a buff clone this returns <c>true</c>
+    /// only when the clone's own definition or a later edit sets <c>isSaved</c> to <c>true</c> (a clone that only inherits
+    /// its base's flag stays unsaved, and placeholders/orphans never save). The character file still caps each group at its
+    /// own limit (16 for Buff and Debuff). A saved effect can return at the next join with the time it had left, so a long
+    /// grant of such a type wants <see cref="GrantOptions.EndAtRejoin"/> (<see cref="GrantBuffWith"/>). Throws
     /// <see cref="ArgumentException"/> for buff id 0 and for an id the game's buff table does not have, and
     /// <see cref="KilnUnavailableException"/> (<c>kiln.gamedata</c>) while the table cannot be read (not loaded, its world
     /// data not ready yet). Tick thread; a dedicated server and a game client alike. Since 0.2.0-dev.32.3.</summary>
@@ -1022,5 +1016,59 @@ public static partial class Abilities
     {
         Game.AssertTickThread();
         return Grants.Of(target);
+    }
+}
+
+/// <summary>Removes restored placeholder buffs on player join so a previously saved buff clone from a removed mod
+/// cannot linger as an endless or slot-occupying junk effect on worlds where <c>GameDataMissing</c> registered a
+/// placeholder. Zero work when no buff placeholders exist.</summary>
+internal static class PlaceholderBuffCleanup
+{
+    private static int _started;
+
+    internal static void Start()
+    {
+        if (Interlocked.Exchange(ref _started, 1) == 1) return;
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try
+        {
+            Events.On<PlayerJoinedEvent>(static e =>
+            {
+                if (Lifecycle.Phase is not (ServerPhase.Starting or ServerPhase.Running)) return;
+                if (e.Player.Entity.IsNone) return;
+                var placeholders = BuffSaveability.PlaceholderBuffIds();
+                if (placeholders.Count == 0) return;
+                try
+                {
+                    var removed = Clean(e.Player.Entity, placeholders, Abilities.BuffsOf, Abilities.RemoveBuff);
+                    if (removed > 0)
+                        Backend.Current.Log(0, LogLevel.Info,
+                            $"Kiln.Abilities: removed {removed} restored placeholder buff(s) from player {e.Player.Entity}");
+                }
+                catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException or NotSupportedException or ArgumentException)
+                {
+                    Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Abilities: placeholder buff cleanup skipped: {ex.Message}");
+                }
+            });
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+        }
+    }
+
+    internal static int Clean(EntityId player, IReadOnlySet<uint> placeholders,
+        Func<EntityId, IReadOnlyList<EntityBuff>> buffsOf, Func<EntityId, uint, Task<BuffRemoveResult>> remove)
+    {
+        if (player.IsNone || placeholders.Count == 0) return 0;
+        var removed = 0;
+        foreach (var b in buffsOf(player))
+        {
+            if (!placeholders.Contains(b.Id)) continue;
+            _ = remove(player, b.Id);
+            removed++;
+        }
+        return removed;
     }
 }
