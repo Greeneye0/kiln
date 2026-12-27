@@ -687,6 +687,25 @@ void test_targeted(const std::shared_ptr<const registry::Schema>& schema) {
                      {{false, KILN_CONTENT_ITEMS, mk_guid(0xf1, 1), "fe.copy", "wood", "fe", "NewContent.Register"}}, 1);
     }
 
+    // A game item's missing config can acquire a numeric baseline after the programs become readable.
+    {
+        RegistryLive in = make_base_live(schema);
+        ModInput m; m.id = "gear";
+        m.batches = {mk_batch(*schema, m.id, "alter", {
+            {{"registry", "items"}, {"select", "game:wood"}, {"field", "configs.0x11223344"}, {"op", {{"add", 4.0}}}},
+        })};
+        in.mods = {m};
+        const auto saved = g_map_key_facts;
+        g_map_key_facts = [](const std::string&, const std::string&, const std::string&, MapKeyFacts* f) { f->game = 2; return true; };
+        init_stage_result(in);
+        check(!in.result.refused.empty(), "unknown config refused before program discovery");
+        g_map_key_facts = [](const std::string&, const std::string&, const std::string&, MapKeyFacts* f) { f->game = 0; return true; };
+        verify_adopt("program discovery", in,
+                     {{true, KILN_GD_TEMPLATES, mk_guid(0xf2, 1), "fe.box", mk_guid(0x13, 1), "fe", "a block"}}, -1);
+        check(in.result.fields.contains({"items", "game:wood", "configs.0x11223344"}), "relative edit now has a base");
+        g_map_key_facts = saved;
+    }
+
     // T10: Verified fallback cases (must take fallback AND still equal full compose!)
     {
         // T10a: existing edit references adopted entry (check_references un-refuses it!)

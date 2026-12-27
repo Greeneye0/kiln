@@ -2533,7 +2533,10 @@ bool compose_adopt(const Schema& schema, const BaseModel& base, const std::vecto
                 if (e.select.where.is_object() && json_names_any(e.select.where, new_ids))
                     return fail("where condition references adopted entry");
 
-                if (!new_regs.count(e.registry)) continue;
+                // Programs and mod attributes may have become known after the stage. map_target must
+                // classify existing item configs again, even when adopting an unrelated registry.
+                const bool config = e.map_key && e.registry == "items" && e.field.starts_with("configs.");
+                if (!new_regs.count(e.registry) && !config) continue;
                 const std::string norm = normalize_select_id(e.select.id);
                 const size_t wild = norm.find_first_of("*?");
                 bool matched = false;
@@ -2571,7 +2574,10 @@ bool compose_adopt(const Schema& schema, const BaseModel& base, const std::vecto
                         }
                     }
                 }
-                if (!matched) continue;
+                if (!matched) {
+                    if (config) return fail("existing item config needs current attribute facts");
+                    continue;
+                }
                 if (edit_fails_before_select(schema, m, b, e)) continue;
                 if (e.entry == EntryOp::Remove) return fail("remove targets adopted entry");
                 matches.push_back({mi, bi, ei, gen, wild == std::string::npos, norm});
