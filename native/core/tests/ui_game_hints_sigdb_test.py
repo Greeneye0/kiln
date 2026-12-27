@@ -71,7 +71,7 @@ for sym in ('ui/ActionHintDraw', 'ui/ActionHintDrawCall', '@ui/ActionHintBinding
     check(sym in doc['symbols'], f'ui-game-hud.json defines {sym}')
     check(sym not in hints_feat['symbols'], f'{sym} stays outside ui.game_hints feature for graceful fallback')
 for cst in ('ui/hint.chosen', 'ui/hint.hide_glyph', 'ui/hint.draw_params_below', 'ui/hint.draw_record_below',
-            'ui/hint.draw_text'):
+            'ui/hint.draw_text', 'ui/hint.secondary'):
     check(cst in doc['constants'], f'ui-game-hud.json declares {cst}')
     check(cst not in hints_feat['constants'], f'{cst} stays outside ui.game_hints feature for graceful fallback')
 
@@ -174,6 +174,28 @@ for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build'])
               consts['ui/hint.draw_params_below']['value'] == 0x2a0 - 0x40 and
               consts['ui/hint.draw_record_below']['value'] == 0x2a0 - 0xc0,
               f'{b}: the two stack slots match ActionHint rbp and ActionHintDraw rsp')
+        # movups xmm3,[rdi+0x40], psrldq xmm3,1, test low byte, choose mode 3 or 6.
+        select = rel(img, ah + 0x1ed)
+        table = struct.unpack_from('<I', img, select + 0x62)[0]
+        modes = struct.unpack_from('<6I', img, table)
+        check(consts['ui/hint.secondary']['value'] == 0x41 and
+              img[ah+0x68:ah+0x6c] == bytes.fromhex('0f 10 5f 40') and
+              img[ah+0x1a6:ah+0x1b1] == bytes.fromhex('66 0f 73 db 01 66 0f 7e d8 84 c0') and
+              img[ah+0x1bd:ah+0x1cc] == bytes.fromhex('b9 03 00 00 00 41 b9 06 00 00 00 44 0f 45 c9') and
+              img[modes[2]:modes[2]+7] == bytes.fromhex('0f 10 87 92 00 00 00') and
+              img[modes[5]:modes[5]+4] == bytes.fromhex('0f 10 47 30'),
+              f'{b}: entry+0x41 forces the pad or keyboard secondary at +0x92 or +0x30')
+        # A nonzero marker survives the presence check. The bar zeroes both pointers that would
+        # lead to a direct combo draw. The hold helper returns zero unless kind is 1 or 6.
+        bar = found['ui/ActionHints']['rva']
+        present = rel(img, ah + 0x219)
+        hold_op = rel(img, rel(img, ah + 0x274) + 0x8f)
+        check(img[present:present+7] == bytes.fromhex('80 39 00 0f 95 c0 c3') and
+              img[bar+0x174:bar+0x184] == bytes.fromhex('48 8d 55 df 0f 57 c0 f3 0f 11 75 ff 0f 11 45 ef') and
+              img[ah+0x4f0:ah+0x4fe] == bytes.fromhex('48 8b 46 18 48 0b 46 10 0f 84 f1 00 00 00') and
+              img[hold_op+0xab:hold_op+0xbc] == bytes.fromhex('41 8b d2 83 ea 01 74 2c 83 fa 05 0f 85 68 ff ff ff') and
+              img[hold_op+0x24:hold_op+0x27] == bytes.fromhex('0f 57 c0'),
+              f'{b}: bar skips direct combo draw and hold progress ignores the no-cap kind')
     # doActionBindingInputHint checks [rdi + 0x29] before both combo-draw calls (before and after label)
     hide_checks = [bind_fn + m.start() for m in re.finditer(re.escape(b'\x80\x7f\x29\x00\x75'), img[bind_fn:bind_fn + 0xa00])]
     check(len(hide_checks) == 2, f'{b}: ui/ActionHintBindingDraw checks [rdi+0x29] twice ({[hex(x) for x in hide_checks]})')

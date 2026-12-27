@@ -365,6 +365,10 @@
     "ui/hint.text_flag": {
       "comment": "an entry's byte: draw the label at hint.text instead of the action's name (0x38 on 27054636 and 27063612)"
     },
+    "ui/hint.secondary": {
+      "comment": "ActionHint shifts the vector at entry+0x40 right by one byte and tests its low byte. A nonzero value selects the secondary binding only (mode 3 for pad, 6 for keyboard)",
+      "value": 65
+    },
     "ui/hint.template_bits": {
       "comment": "the flag bits of an entry Kiln copies for its own (a shown, enabled entry: Greeneye's (flags & 7) == 7)",
       "value": 7

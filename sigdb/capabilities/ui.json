@@ -1955,6 +1955,7 @@
             "ui/hint.size",
             "ui/hint.flags",
             "ui/hint.template_bits",
+            "ui/hint.secondary",
             "ui/hint.text",
             "ui/hint.text_flag"
           ],

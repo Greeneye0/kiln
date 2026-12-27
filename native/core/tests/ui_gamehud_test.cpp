@@ -350,6 +350,7 @@ void setup_game(TestGame& g, bool include_draw_call) {
         g.consts["ui/hint.draw_text"] = 0x58;
         g.consts["ui/hint.draw_params_below"] = 0x260;
         g.consts["ui/hint.draw_record_below"] = 0x1e0;
+        g.consts["ui/hint.secondary"] = 0x41;
     }
 
     // Populate game's binding table:
@@ -364,17 +365,17 @@ void setup_game(TestGame& g, bool include_draw_call) {
 }
 
 // Emulates d49940 (select active combo from a 0xc4 binding record) + ec5e80 (byte[0] != 0).
-void emulate_d49940(const uint8_t rec[0xc4], bool gamepad, uint8_t out_combo[48]) {
+void emulate_d49940(const uint8_t rec[0xc4], bool gamepad, uint8_t out_combo[48], bool force_secondary = false) {
     const size_t primary = gamepad ? 0x62 : 0x00;
     const size_t secondary = gamepad ? 0x92 : 0x30;
     std::memcpy(out_combo, rec + primary, 48);
-    if (out_combo[0] == 0) std::memcpy(out_combo, rec + secondary, 48);
+    if (force_secondary || out_combo[0] == 0) std::memcpy(out_combo, rec + secondary, 48);
 }
 
 // Emulates b46d60 ("doActionBindingInputHint"): reads rec and params copied by d006f0.
 void emulate_b46d60(TestGame& g, const uint8_t rec[0xc4], const uint8_t params[0x78]) {
     uint8_t combo[48]{};
-    emulate_d49940(rec, g.gamepad, combo);
+    emulate_d49940(rec, g.gamepad, combo, params[0] == 3 || params[0] == 6);
     const bool has_glyph = combo[0] != 0;
     const bool show_unbound = params[0x2c] != 0;
     if (!has_glyph && !show_unbound) return;
@@ -453,7 +454,9 @@ void emulate_action_hint(TestGame& g, const uint8_t* entry) {
     }
 
     // cfff1d..cfff50: d49940 -> [rbp + 0xb0], then ec5e80 (skip whole entry when byte[0] == 0).
-    emulate_d49940(ah_frame + kCopyOff, g.gamepad, ah_frame + kChosenOff);
+    // cffd98/cffed6..cffefc: byte 1 of the vector at entry + 0x40 selects mode 3 or 6 (secondary only).
+    if (entry[0x41]) params[0] = g.gamepad ? 3 : 6;
+    emulate_d49940(ah_frame + kCopyOff, g.gamepad, ah_frame + kChosenOff, params[0] != 0);
     if (ah_frame[kChosenOff] == 0) return;
 
     emulate_d006f0(g, action, params, draw_rsp);
@@ -628,6 +631,33 @@ void emulated_d006f0_tests() {
         // Game's binding table was never written.
         CHECK(std::memcmp(table_before, g.table, sizeof table_before) == 0,
               "emulated: game binding table was never written");
+    }
+
+    {
+        TestGame g;
+        setup_game(g, true);
+        const auto* api = kiln::uivalues::gamehud_table();
+        KilnUiGameHudState st{};
+        st.size = sizeof st;
+        CHECK(api->prepare(KILN_UI_GAMEHUD_HINTS, &st) == KILN_OK, "prepare for secondary-only template");
+        KilnUiGameHint hints[] = {hint('H', 0, 0, 0, "Keyboard"), hint(0, 0, 0x20C, 0, "Pad"),
+                                  hint(0xAD, 0, 0x20C, gh::kPadMods, "Label")};
+        CHECK(api->set_hints(hints, 3) == KILN_OK, "set device-specific hints");
+        uint8_t game[0x50]{};
+        game[0x1a] = 7;
+        game[0x41] = 1;
+        std::memcpy(g.table[0] + 0x30, g.table[1], 48);  // secondary Del
+        std::memcpy(g.table[0] + 0x92, g.table[1] + 0x62, 48);  // secondary X
+        emulate_action_hints(g, game, 1, 0x5000);
+        CHECK(g.drawn.size() == 3 && g.drawn[0].label == "Keyboard" && combo_hid(g.drawn[0].combo, 0) == gh::vk_to_hid('H') &&
+                  g.drawn[1].label == "Label" && !g.drawn[1].has_cap && combo_hid(g.drawn[2].combo, 0) == gh::vk_to_hid(0x2E),
+              "secondary template: H, label only, game Del, no pad-only entry");
+        g.gamepad = true;
+        g.drawn.clear();
+        emulate_action_hints(g, game, 1, 0x5000);
+        CHECK(g.drawn.size() == 3 && g.drawn[0].label == "Pad" && g.drawn[0].combo[6] == 5 &&
+                  g.drawn[1].label == "Label" && !g.drawn[1].has_cap && g.drawn[2].combo[6] == 8 && game[0x41] == 1,
+              "secondary template: A, label only, game X, no keyboard-only entry");
     }
 
     // The next ActionHint never ran (skip or unwind), or a different caller of ActionHintDraw ran first.

@@ -74,6 +74,7 @@ struct Layout {
     uintptr_t bar = 0, hint = 0, copied = 0, draw_call = 0;  // ui/ActionHints, ui/ActionHint, ui/ActionHintCopied, ui/ActionHintDrawCall
     int64_t copy = 0, chosen = 0, hide_glyph = 0;            // ui/hint.copy, ui/hint.chosen, ui/hint.hide_glyph
     int64_t draw_params_below = 0, draw_record_below = 0, draw_text = 0;  // ui/hint.draw_* (see handle_draw_call)
+    int64_t secondary = 0;  // ui/hint.secondary: the template may request only the action's second binding
     bool draw_hooked = false;                                // ui/ActionHintDrawCall hook installed
     bool nocap_ready = false;                                // draw_hooked + ui/hint.chosen + ui/hint.hide_glyph
     gamehud::EntryLayout entry;
@@ -250,6 +251,9 @@ bool load_hints(std::string* why, std::string* draw_why, std::string* nocap_why)
                l.draw_text > l.draw_params_below - l.draw_record_below - static_cast<int64_t>(sizeof(gamehud::TextView))) {
         l.draw_call = 0;
         *draw_why = "ui/ActionHintDrawCall stack copies or label could not be located";
+    } else if (!constant("ui/hint.secondary", &l.secondary) || l.secondary <= e.text_flag || l.secondary >= e.size) {
+        l.draw_call = 0;
+        *draw_why = "ui/ActionHintDrawCall cannot select the primary binding (ui/hint.secondary)";
     } else if (!constant("ui/hint.chosen", &l.chosen) || !constant("ui/hint.hide_glyph", &l.hide_glyph)) {
         *nocap_why = "ui/hint.chosen or ui/hint.hide_glyph did not resolve on this game build";
     } else if (l.chosen <= 0 || l.chosen > l.copy - r.combo || l.hide_glyph <= 0 || l.hide_glyph >= l.draw_text) {
@@ -307,6 +311,10 @@ void handle_bar(uintptr_t& span_ptr, uintptr_t rsp) {
     uint32_t kiln = 0;
     const uint64_t count = gamehud::combine(f->bar, f->game, game.count, tmpl, el, f->labels, n, &kiln);
     if (!count || !kiln) return;
+    // ActionHint otherwise requests only the secondary combo (mode 3 or 6) on some templates.
+    // Kiln supplies one primary per device. Leave the original entries and fallback bars unchanged.
+    if (g_l.draw_hooked)
+        for (uint32_t i = 0; i < kiln; ++i) f->bar[i * el.size + g_l.secondary] = 0;
     f->kiln = kiln;
     f->span = Span{f->bar, count};
     span_ptr = reinterpret_cast<uintptr_t>(&f->span);
