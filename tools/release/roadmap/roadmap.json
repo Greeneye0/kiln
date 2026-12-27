@@ -10088,7 +10088,7 @@
         },
         {
           "title": "Smaller repairs",
-          "text": "A warning no longer fills kiln.log after a game update, impossible places for sounds and effects are refused, and a refused landing leaves the creature flying.",
+          "text": "About fifty faults that matenm found by reading Kiln's code, most of them repaired by matenm: what a mod left behind in one world no longer reaches the next, and many rare crashes are gone.",
           "area": "core",
           "kind": "fix",
           "gamePending": true
