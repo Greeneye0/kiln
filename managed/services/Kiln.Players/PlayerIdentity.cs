@@ -5,6 +5,27 @@
 // EntityRef.Of, EntityRef.IsAlive and so PlayerRef.IsOnline ask first.
 namespace Kiln;
 
+// A journal or cast limit follows the account through a slot change. A log-only roster has Steam ids.
+// If neither id is known, remember only this connection. Other actors keep their entity keys.
+internal readonly record struct ActorKey(ulong Account, ulong Steam, uint Entity, ulong Session)
+{
+    internal static ActorKey Of(EntityId actor)
+    {
+        var roster = PlayerIdentity.Roster;
+        if (actor.IsPlayer && roster.Available && roster.Find(actor) is { } p)
+        {
+            if (p.AccountId != 0) return new(p.AccountId, 0, 0, 0);
+            if (p.SteamId != 0) return new(0, p.SteamId, 0, 0);
+            return new(0, 0, actor.Value, PlayerIdentity.StampOf(p));
+        }
+        return new(0, 0, actor.Value, 0);
+    }
+
+    internal string JournalOwner => Account != 0 ? $"player:account:{Account}"
+        : Steam != 0 ? $"player:steam:{Steam}"
+        : Session != 0 ? $"player:session:{Entity}:{Session}" : $"player:{Entity}";
+}
+
 public sealed partial record Player
 {
     /// <summary>This player as a <see cref="PlayerRef"/>: the Steam id, the character id and, while the player is in

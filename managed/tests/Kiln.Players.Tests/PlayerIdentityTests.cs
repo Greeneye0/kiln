@@ -87,6 +87,25 @@ public sealed class PlayerIdentityTests : IDisposable
         PlayerIdentity.Install();
     }
 
+    [Fact]
+    public void Actor_keys_prefer_the_account_and_keep_anonymous_connections_separate()
+    {
+        var one = _roster.Join("Ada", 0, SteamA, 1, 1);
+        _roster.Connections[0] = one with { AccountId = 42 };
+        var key = ActorKey.Of(one.Entity);
+        _roster.Leave(0);
+        var two = _roster.Join("Ada", 1, 0, 2, 5);
+        _roster.Connections[0] = two with { AccountId = 42 };
+        Assert.Equal(key, ActorKey.Of(two.Entity));
+        Assert.Equal(key.JournalOwner, ActorKey.Of(two.Entity).JournalOwner);
+
+        var guest = _roster.Join("Guest", 0, 0, 0, 6);
+        var first = ActorKey.Of(guest.Entity);
+        _roster.Join("Guest", 0, 0, 0, 7);
+        Assert.NotEqual(first, ActorKey.Of(guest.Entity));
+        Assert.NotEqual(first.JournalOwner, ActorKey.Of(guest.Entity).JournalOwner);
+    }
+
     public void Dispose()
     {
         EntitiesSeam.SetValue(null, _prevEntities);
