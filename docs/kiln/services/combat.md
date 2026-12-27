@@ -100,6 +100,9 @@ Combat.SetInvulnerable(player);                  // god mode (per mod; ends when
 Combat.SetInvulnerable(player, false);
 ```
 
+God mode on a player stays with that player's number until your mod ends it, also when somebody else gets the number. End
+it at `Players.Left`. Since 0.2.0-dev.33.39 `kiln.log` warns when a player joins with god mode still held.
+
 - `Damage`/`DamageOfKind`/`Kill` return `Task<HitResult>` (`State` Applied/Dropped, `HealthBefore`, `HealthAfter`, `KillingBlow`,
   `Steps`). The hit applies in the engine's next hit conclusion (the same step when called in Pre); the task completes
   in the next Pre. Damage is "true damage" (armour and resistances are applied by the engine before hits are queued,
