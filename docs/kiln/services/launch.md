@@ -184,7 +184,7 @@ again and refuses package by package (`crates/sfi/sfi-policy/src/launch_plan.rs`
 - the path is exactly `launch-plans/<plan id>.json` with a canonical lower-case plan id: no other file can be named;
 - a plain file (no folder, no link), at most 8 MiB, whose SHA-256 is the one the profile names;
 - strict JSON: a key twice in one object or nesting deeper than 64 levels is refused;
-- format 1 and minReader 1, the plan id of its file name, `launch_id` null (each start gets its own id from the core),
+- matching `format` and `minReader` (both 1 or both 2), the plan id of its file name, `launch_id` null (each start gets its own id from the core),
   written by `kiln-manage`, for this executable's SHA-256 and side, requested and selected `kiln` with `kiln-eml` as
   its data writer;
 - no admitted package (`decision: "candidate"`) needs ShroudForge 1.8 (`requires180`, or a DLL on bridge ABI 2), unless
@@ -193,6 +193,12 @@ again and refuses package by package (`crates/sfi/sfi-policy/src/launch_plan.rs`
 - `game.archiveBaseOrigin`, when present, is one of `first-managed-unclassified`, `rebaselined-unclassified` and
   `unrecorded` (kiln-eml's read-only inspector's token for the archive base, never "vanilla"); a plan without it is
   still read.
+
+A plan with native entries uses format 2. Each entry's `imports` lists the package DLLs it imports, including
+indirect imports, by package-relative path and SHA-256. Before loading the entry, Kiln checks its hash and the
+whole list against the files it holds open. A changed, missing or added local import stops the load. An empty
+list means the entry has no local imports. Format 1 plans from earlier launchers still run with a snapshot of
+each import at load time. Plans without native entries still use format 1.
 
 **The producer** (`crates/kiln-manage/src/sfi_plan.rs`) writes a plan only when kiln.json selects `kiln` and the
 interpreter's hold is lifted, from the pre-select inventory of `<game>/mods`, Kiln's own compatibility rules

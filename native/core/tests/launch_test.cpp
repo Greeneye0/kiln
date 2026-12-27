@@ -370,7 +370,17 @@ void kiln_plans() {
         std::function<void(json&)> edit;
         uint32_t code;
     };
+    {
+        Run r;
+        r.plan_bytes = mutated([](json& p) {
+            p["format"] = p["minReader"] = 2;
+            for (auto& pkg : p["packages"]) pkg["dlls"][0]["imports"] = json::array();
+        });
+        expect(r.go(), KILN_LAUNCH_BACKEND_KILN, KILN_LAUNCH_REASON_PLAN, "format 2 carries DLL import lists");
+    }
     const std::vector<Edit> edits = {
+        {"format 2 without imports", [](json& p) { p["format"] = p["minReader"] = 2; }, KILN_LAUNCH_REASON_PLAN_INVALID},
+        {"format 1 with imports", [](json& p) { p["packages"][0]["dlls"][0]["imports"] = json::array(); }, KILN_LAUNCH_REASON_PLAN_INVALID},
         {"format 2", [](json& p) { p["format"] = 2; }, KILN_LAUNCH_REASON_PLAN_INVALID},
         {"format 1.0", [](json& p) { p["format"] = 1.0; }, KILN_LAUNCH_REASON_PLAN_INVALID},
         {"minReader 2", [](json& p) { p["minReader"] = 2; }, KILN_LAUNCH_REASON_PLAN_INVALID},

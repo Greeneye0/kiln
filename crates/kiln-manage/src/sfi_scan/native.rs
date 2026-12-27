@@ -59,6 +59,9 @@ pub struct Dll {
     /// Later declarations of the same file: one process-owned record, loaded once.
     pub aliases: Vec<String>,
     pub sha256: Option<String>,
+    /// Package-local imports for the frozen plan. Keep the inventory's public JSON unchanged.
+    #[serde(skip)]
+    pub(crate) imports: std::collections::BTreeMap<String, String>,
     /// pass, admitted-with-enforcement, needs-contract or refused.
     pub verdict: &'static str,
     pub eligible: bool,
@@ -288,6 +291,7 @@ pub fn gate(config: &NativeConfig, folder: &Path, files: &[String], entry: &sel:
         status_id: entry.status_id.clone(),
         aliases: entry.aliases.clone(),
         sha256,
+        imports: Default::default(),
         verdict: "refused",
         eligible: false,
         reasons: Vec::new(),
@@ -309,6 +313,7 @@ pub fn gate(config: &NativeConfig, folder: &Path, files: &[String], entry: &sel:
         .map(|(p, b)| Image { path: p, bytes: b })
         .collect();
     let report = config.contracts.inventory(&entry_path, &views);
+    dll.imports = report.imports().clone();
     dll.verdict = verdict_name(report.verdict());
     dll.eligible = report.eligible();
     dll.reasons = report.reasons().to_vec();

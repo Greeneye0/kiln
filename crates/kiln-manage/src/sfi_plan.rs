@@ -982,7 +982,8 @@ pub fn decide(
             if !paths.insert(same_folder::name_key(&path)) {
                 continue;
             }
-            match (&dll.sha256, dll.eligible, plan_path_ok(&path)) {
+            let paths_ok = plan_path_ok(&path) && dll.imports.keys().all(|p| plan_path_ok(p));
+            match (&dll.sha256, dll.eligible, paths_ok) {
                 (Some(sha), true, true) => {
                     let mut proof = Frame::new("gate-proof");
                     for part in [
@@ -993,7 +994,16 @@ pub fn decide(
                     ] {
                         proof.text(part);
                     }
-                    p.dlls.push(json!({"path": path, "sha256": sha, "mode": dll.mode, "source": dll.source, "required": true,
+                    let imports: Vec<_> = dll
+                        .imports
+                        .iter()
+                        .map(|(name, digest)| {
+                            proof.text(name);
+                            proof.text(digest);
+                            json!({"path": name, "sha256": digest})
+                        })
+                        .collect();
+                    p.dlls.push(json!({"path": path, "sha256": sha, "imports": imports, "mode": dll.mode, "source": dll.source, "required": true,
                         "gate": "pass", "gateProof_sha256": proof.finish(), "bridgeAbi": 0}));
                 }
                 _ => {
@@ -1226,9 +1236,15 @@ pub fn render(draft: &Draft, id: &str) -> Vec<u8> {
         Mode::Once => "once",
     };
     let warnings: Vec<Value> = draft.warnings.iter().map(Reason::value).collect();
+    // Version 1 readers reject unknown DLL fields. Keep plans without native entries readable by them.
+    let native = draft
+        .packages
+        .iter()
+        .any(|p| p["dlls"].as_array().is_some_and(|dlls| !dlls.is_empty()));
+    let version = if native { 2 } else { 1 };
     let doc = json!({
-        "format": 1,
-        "minReader": 1,
+        "format": version,
+        "minReader": version,
         "plan_id": id,
         "launch_id": null,
         "startupDialect": draft.dialect,

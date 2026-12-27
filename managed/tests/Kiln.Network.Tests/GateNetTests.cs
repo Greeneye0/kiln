@@ -117,6 +117,12 @@ public sealed class GateNetTests
         public WorldPosition? PositionOf(EntityId e) => At.TryGetValue(e.Value, out var p) ? p : null;
         public (ulong A, ulong B)? CharacterWordsOf(EntityId player) => player.Value == 7 ? (11UL, 22UL) : null;
         public string? CharacterTextOf(EntityId player) => player.Value == 7 ? "0110000100abcdef.hero" : null;
+        public readonly List<(string Key, string? Args)> Pets = [];
+        public GatePetTarget? PetOf(string key, string? args)
+        {
+            Pets.Add((key, args));
+            return key == "pet:1" ? new GatePetTarget(new Guid("00000001-0000-0000-0000-000000000000"), CharacterTextOf(new EntityId(7))!, 8UL, true) : null;
+        }
         public ulong SteamIdOf(EntityId player) => player.Value == 7 ? 76561198000000000UL : 0;
     }
 
@@ -158,6 +164,34 @@ public sealed class GateNetTests
         }
         return ev;
     };
+
+    [Fact]
+    public void A_pet_of_the_senders_character_targets_the_sender_and_an_admin_can_accept_other_pets()
+    {
+        var id = new Ident();
+        var native = new FakeNative();
+        var seen = new List<bool>();
+        var server = new GateNetServer(native, new FakeSend(), () => id,
+            Mods((Mod("admin", 4), e => { seen.Add(e.TargetsSender); e.Accept(); })));
+        var sender = Peer(3, 7);
+        server.OnRequest(sender, Request(1, "creatureState[e:7].health"), 0);
+        Assert.Empty(id.Pets);
+        const string args = """{"request":{"pet":"00000001-0000-0000-0000-000000000000"}}""";
+        var body = System.Text.Json.JsonSerializer.Serialize(new { v = 1, ticket = 3, mod = "client", kind = 2, @ref = "petState[pet:1].summon", json = args });
+        server.OnRequest(sender, Request(2, "petState[pet:1].order"), 0);
+        server.OnRequest(sender, body, 0);
+        server.OnRequest(Peer(4, 8), body, 0);
+        server.OnRequest(sender, Request(4, "petState[pet:2].health"), 0);
+        Assert.Equal([true, true, true, false, false], seen);
+        Assert.Equal(("pet:1", args), id.Pets[1]);
+        Assert.Equal(5, native.Accepted.Count);
+        Assert.Equal(id.CharacterTextOf(sender.Player), server.AcceptedPet(9004)!.Owner);
+        Assert.Null(server.AcceptedPet(9005));
+        server.Left(sender);
+        Assert.Null(server.AcceptedPet(9003));
+        server.Pass([], GateNetServer.PendingTimeoutMs);
+        Assert.Null(server.AcceptedPet(9004));
+    }
 
     [Fact]
     public void A_request_no_mod_accepts_is_refused_server_owned()

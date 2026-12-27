@@ -27,6 +27,9 @@ internal static class GateNet
     /// players' positions only.</summary>
     internal static IGateIdentity Identity { get; set; } = new PlayersOnly();
 
+    // Kiln.Pets supplies this on the server tick. Like Identity, it is read only for a matching request.
+    internal static Func<string, string?, GatePetTarget?>? PetOf { get; set; }
+
     private sealed class PlayersOnly : IGateIdentity
     {
         public WorldPosition? PositionOf(EntityId entity)

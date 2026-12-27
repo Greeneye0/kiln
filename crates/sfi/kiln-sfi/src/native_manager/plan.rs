@@ -7,6 +7,7 @@
 use super::selection::Mode;
 use crate::launch_plan::LaunchPlan;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,6 +18,8 @@ pub struct PlannedDll {
     pub path: String,
     /// The digest the plan pinned; the file must still have it when it loads.
     pub sha256: String,
+    /// Lower-case package-relative path to SHA-256. Only v1 lacks the list. An empty list pins no local imports.
+    pub imports: Option<BTreeMap<String, String>>,
     pub mode: Mode,
     /// Launch-plan source name: `selection`, `profile`, `ini`, `lua-registration` or `chain`.
     pub source: String,
@@ -65,6 +68,21 @@ impl NativePlan {
             let mut dlls = Vec::new();
             for dll in package["dlls"].as_array().ok_or("package dlls missing")? {
                 let path = text(&dll["path"])?.to_owned();
+                let imports = dll
+                    .get("imports")
+                    .map(|list| {
+                        list.as_array()
+                            .ok_or("DLL imports must be an array")?
+                            .iter()
+                            .map(|import| {
+                                Ok((
+                                    text(&import["path"])?.to_ascii_lowercase(),
+                                    text(&import["sha256"])?.to_owned(),
+                                ))
+                            })
+                            .collect::<Result<BTreeMap<_, _>, String>>()
+                    })
+                    .transpose()?;
                 dlls.push(PlannedDll {
                     status_id: format!(
                         "dll:{}:{}",
@@ -72,6 +90,7 @@ impl NativePlan {
                         path.to_ascii_lowercase()
                     ),
                     sha256: text(&dll["sha256"])?.to_owned(),
+                    imports,
                     mode: match text(&dll["mode"])? {
                         "dinput8" => Mode::Dinput8,
                         _ => Mode::Library,
