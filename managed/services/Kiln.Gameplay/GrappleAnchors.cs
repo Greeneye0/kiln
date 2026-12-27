@@ -74,7 +74,8 @@ public sealed class GrappleChange
     /// <summary>Where the point is now, after this step's movement.</summary>
     public WorldPosition Target { get; }
     /// <summary>Where the point was when this step began, which is where the game pulled the player to. On a body at 24 m/s this
-    /// is up to 1.2 m behind <see cref="Target"/> in a 50 ms step.</summary>
+    /// is up to 1.2 m behind <see cref="Target"/> in a 50 ms step. To a fast point the pull goes over a place up to 4 m above it
+    /// until the last 2 m.</summary>
     public WorldPosition AimedAt { get; }
     /// <summary>What happened, including the reason for an early end.</summary>
     public GrappleChangeKind Kind { get; }

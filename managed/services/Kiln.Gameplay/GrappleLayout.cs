@@ -34,7 +34,7 @@ internal sealed class GrappleLayout
     }
 
     internal readonly int ShotSize, OfferSize, SelectedSize, Bars, Clock, Travel;
-    internal readonly int Trigger, State, Anchor, ShotType, Enemy, Position, Curve;
+    internal readonly int Trigger, State, Anchor, ShotType, Enemy, Position, Curve, Feet;
     internal readonly byte Enter, Update, Exit, Invalid, PullSelf;
     private readonly int _best, _size, _offerType, _offerId, _priority, _transform;
     private readonly int _point, _rotation, _scale, _target, _root, _id, _counter, _flags, _hook, _fallback, _held, _stride;
@@ -65,6 +65,7 @@ internal sealed class GrappleLayout
         _point = transform.At("position", Marshal.SizeOf<Fixed>());
         _rotation = transform.At("orientation", Marshal.SizeOf<Quaternion>());
         _scale = transform.At("scale", Marshal.SizeOf<Vector3>());
+        Feet = find("ecs::CurrentTransform").Maybe("transform", transform.Size);
         var aiming = find("ecs::HookShotTargeting");
         var offer = find("ecs::HookShotInteractionOffer");
         OfferSize = aiming.Size;
@@ -108,6 +109,14 @@ internal sealed class GrappleLayout
     }
 
     internal static uint Id(ReadOnlySpan<byte> bytes, int offset) => MemoryMarshal.Read<uint>(bytes[offset..]);
+
+    // How much of the player's CurrentTransform is read for their place.
+    internal int FeetSize => Feet + _point + Marshal.SizeOf<Fixed>();
+    internal WorldPosition FeetOf(ReadOnlySpan<byte> transform)
+    {
+        var p = MemoryMarshal.Read<Fixed>(transform[(Feet + _point)..]);
+        return new(p.X / Units, p.Y / Units, p.Z / Units);
+    }
 
     private void Place(Span<byte> transform, WorldPosition point)
     {

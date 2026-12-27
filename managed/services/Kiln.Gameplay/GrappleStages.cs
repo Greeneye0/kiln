@@ -172,6 +172,18 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
         if (layout.Take(shot, best, line.Page)) line.Taken = true;
     }
 
+    // Straight at a point on a fast body the way comes from below or behind, and so through the body: the player hangs under it. So
+    // the pull goes at a place above the point that comes down to it at the end. Only the pull: the rope, the mod's Arrived and
+    // its ArrivalDistance go by the point itself.
+    private const double Rise = .6;     // metres up for each one still to go: about how steeply the game's own curve comes down
+    private const double Highest = 4;   // metres up: more only takes longer
+    private const double Level = 2;     // metres to go: from here at the point, or a small ArrivalDistance is never reached. The longest step at 24 m/s is 1.2 m.
+    internal static WorldPosition Over(WorldPosition point, WorldPosition feet)
+    {
+        var left = feet.DistanceTo(point);
+        return left <= Level ? point : GrappleAnchors.Ahead(point, new(0, (float)Math.Min(Rise * left, Highest), 0), 1);
+    }
+
     private void Before(ref EntityView e)
     {
         if (!Lines.TryGetValue(e.Entity, out var line)) return;
@@ -181,6 +193,8 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
         if (layout.Matches(shot, line.Page))
             layout.Unshow(e.WriteBytesUnmarked("SelectedTargets", layout.SelectedSize), line.Page, line.Body);
         var point = !_ready || line.Current == null ? null : world == WorldKind.Server ? line.Current?.Point : line.Aim;
+        if (point is { } there && line.Straight && layout.Curve >= 0 && layout.Feet >= 0 && e.Has("CurrentTransform"))
+            point = Over(there, layout.FeetOf(e.ReadBytes("CurrentTransform", layout.FeetSize)));
         if (layout.Refresh(shot, line.Page, point, line.Straight)) line.Held = true;
     }
 
