@@ -85,9 +85,13 @@ blended over the scene. On an HDR display a picture already in the display's enc
 swapchain) is tinted in that encoding; a white tint leaves every picture as captured.
 
 **Depth.** `Tested`: a texel covered by the scene (`surface depth > scene depth + DepthBias + DepthBiasPerMetre x surface
-depth`) is not drawn; in a frame without the scene depth the whole surface is omitted (`LastFrame = NoDepth`).
+depth`) is hidden; in a frame without the scene depth the whole surface is omitted (`LastFrame = NoDepth`).
 `TestedOrPlain`: tested when the frame has depth, else drawn untested. `Plain`: never tested. The depth is the one world
-faces read (reverse Z, the camera's near and far planes); the sky covers nothing.
+faces read (reverse Z, the camera's near and far planes, carrying the frame's sub-pixel render jitter); the sky covers
+nothing. Along foreground silhouettes the shader compensates the frame's jitter and weighs a 4x4 texel neighbourhood
+(extrapolating the surface's own depth to each texel) as a share of alpha, so foreground edges crossing a surface should
+be much steadier from frame to frame while keeping fully free and fully covered pixels unchanged (not yet seen in a real
+game).
 
 **Placing on walls and pillars.** To aim a surface at terrain, building blocks or props on the client, use
 `Crosshair.TryGet` ([client-crosshair.md](client-crosshair.md); not yet seen in a real game). Unlike
@@ -169,9 +173,11 @@ non-null pointers; the version stays 9.
 
 ## Remaining real-client observations
 
-- A moving wall crossing a Tested surface under each anti-aliasing path (FSR, DLSS, and one that does not upscale, where
-  the surface must be omitted or drawn plain), plus walking, turning, aiming and camera shake to confirm surfaces stay
-  locked to the scene with the `VisualFrameReady` camera.
+- A foreground character, plant, prop or moving wall crossing a `Tested` surface under each upscaling path (FSR, DLSS,
+  and one that does not upscale, where the surface must be omitted or drawn plain): confirm that the jitter-compensated
+  4x4 edge filter makes foreground edges much steadier (not yet seen in a real game; the jitter sign and y-axis were
+  derived statically from the client binary), that a surface hung close to a slanted wall stays visible at flat angles,
+  and that walking, turning, aiming and camera shake keep surfaces locked to the scene with the `VisualFrameReady` camera.
 - `Crosshair.TryGet` on world pillars, props and displaced stone walls in a running client.
 - Whether a world capture publishes one present after the copy (the copy recorded on the present thread) or two.
 - A world capture with the HUD visible on screen showing no HUD pixels.
