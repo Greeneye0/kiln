@@ -32,6 +32,7 @@ NEWEST = {"client": 27410447, "server": 27410843}
 OFFSETS = {
     "anim/instance.slots": 0x640, "anim/instance.pose": 0x5E0, "anim/pose.joint_count": 0x38,
     "anim/sys.generations": 0x50, "anim/sys.instances": 0x38, "anim/instance.stride": 0xFD0,
+    "combat/hit.part": 0x148,
 }
 
 
