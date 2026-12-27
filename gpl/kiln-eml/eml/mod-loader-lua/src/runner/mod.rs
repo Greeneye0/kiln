@@ -7,6 +7,28 @@ use crate::{env::{AppFeatures, AppState}, lua::{FunctionArgs, LuaVM}, runner::st
 
 mod state;
 
+/// kiln-eml: only an entrypoint failure can narrow a retry. Never infer its
+/// owner from other packages mentioned in a traceback or a mod's own message.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{message}")]
+pub struct ModFailure {
+    pub id: String,
+    message: String,
+}
+
+impl ModFailure {
+    fn from_error(id: &str, error: mlua::Error) -> Self {
+        let mut cause = Some(&error);
+        while let Some(e) = cause {
+            if let Some(failure) = e.downcast_ref::<Self>() {
+                return failure.clone();
+            }
+            cause = e.parent();
+        }
+        Self { id: id.to_owned(), message: error.to_string() }
+    }
+}
+
 pub struct LuaModRunner {
     pub(crate) lua: LuaVM,
     state: Rc<RunnerState>,
@@ -18,7 +40,7 @@ impl LuaModRunner {
         context: AppState,
     ) -> mlua::Result<Self> {
         let lua = LuaVM::new()?;
-        let state = Rc::new(RunnerState::default());
+        let state = Rc::new(RunnerState::new(&lua)?);
 
         lua.set_app_data(context);
 
@@ -28,7 +50,7 @@ impl LuaModRunner {
         })
     }
 
-    pub fn run(&self) -> mlua::Result<()> {
+    pub fn run(&self) -> Result<(), ModFailure> {
         let app_state = self.lua.app_data_ref::<AppState>().unwrap();
         // kiln-eml: this run's writes are recorded per entrypoint for the change journal (env/writes.rs)
         let _recording = crate::env::writes::Recording::start();
@@ -60,12 +82,15 @@ impl LuaModRunner {
                 &self.lua
             )));
             let kept = Held::kept_so_far(&self.lua) - before;
-            match ran {
-                Ok(result) => {
-                    result?;
-                }
-                Err(panic) => return Err(out_of_references(id, kept, panic)),
+            let result = match ran {
+                Ok(result) => result,
+                Err(panic) => return Err(out_of_references(id, Held::kept_so_far(&self.lua), panic)),
+            };
+            // A protected require may have caught a panic after partial writes.
+            if let Some(failure) = self.state.limit.take() {
+                return Err(failure);
             }
+            result.map_err(|error| ModFailure::from_error(id, error))?;
             info!(mod_id = %id, values = kept, "Mod ran");
         }
 
@@ -77,7 +102,11 @@ impl LuaModRunner {
         mod_registry: &ModRegistry,
     ) -> mlua::Result<()> {
         for r#mod in mod_registry.values() {
-            self.setup_mod(r#mod)?;
+            let id = &r#mod.info().id;
+            match catch_unwind(AssertUnwindSafe(|| self.setup_mod(r#mod))) {
+                Ok(result) => result?,
+                Err(panic) => return Err(mlua::Error::external(out_of_references(id, 0, panic))),
+            }
         }
 
         Ok(())
@@ -125,20 +154,19 @@ impl LuaModRunner {
         Ok(env)
     }
 
-
 }
 
 /// kiln-eml: the error for a mod whose entrypoint ran the Lua state out of references (mlua's panic "cannot create a Lua
 /// reference, out of auxiliary stack space (used N slots)"). Any other panic goes on.
-fn out_of_references(id: &str, kept: u64, panic: Box<dyn Any + Send>) -> mlua::Error {
+fn out_of_references(id: &str, kept: u64, panic: Box<dyn Any + Send>) -> ModFailure {
     let said = panic.downcast_ref::<String>().map(String::as_str)
         .or_else(|| panic.downcast_ref::<&str>().copied())
         .unwrap_or_default();
-    if !said.contains("out of auxiliary stack space") {
+    if !said.starts_with("cannot create a Lua reference, out of auxiliary stack space (used ") {
         resume_unwind(panic);
     }
-    mlua::Error::runtime(format!(
-        "mods.{id}: this mod could not be loaded: it needs more Lua references at once than one run has room for. \
-         Its author can help. (The room is about 1000000. Values held for this mod: {kept}. {said})"
-    ))
+    ModFailure { id: id.to_owned(), message: format!(
+        "runtime error: mods.{id}: this mod could not be loaded: it needs more Lua references at once than one run has room for. \
+         Its author can help. (The room is about 1000000. Values stored so far in this run: {kept}. {said})"
+    ) }
 }

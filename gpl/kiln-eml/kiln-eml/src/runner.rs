@@ -226,6 +226,7 @@ fn without_missing_modules(error: &str) -> String {
     out
 }
 
+/// For older diagnostic text only. Retries use the runner's typed ModFailure.
 /// The mod id a failure names: EML's chunk names are `mods.<id>.<module>`. kiln-eml's EML errors name the module a
 /// `require` could not load, in one of two ways:
 /// - `failed to load module: mods.<id>.<module> (...)`: that mod's files cannot be read. It is at fault even when
@@ -714,7 +715,10 @@ pub fn run(cfg: &RunConfig, mut mods: Vec<Utf8PathBuf>, entries: Vec<Entry>) -> 
                     .filter(|m| m.state == "pending")
                     .filter_map(|m| Some((m.id.clone()?, Utf8PathBuf::from(&m.path))))
                     .collect();
-                match failing_mod(&text, ids.iter().map(|(i, _)| i.as_str())) {
+                match e.downcast_ref::<lua::ModFailure>()
+                    .map(|failure| failure.id.clone())
+                    .filter(|id| ids.iter().any(|(i, _)| i == id))
+                {
                     Some(id) => {
                         let path = ids.iter().find(|(i, _)| *i == id).map(|(_, p)| p.clone()).unwrap();
                         tracing::error!(mod_id = %id, error = %text, "EML mod failed; running the others without it");

@@ -296,3 +296,156 @@ fn every_kind_of_value_is_seen_and_written_as_before() {
     let digest: String = all.finalize().iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(digest, "a87d4706e4f833a424037b2d480b9e1de8aa356f333360fe6b4ce3e7bb6b2a3c");
 }
+
+#[test]
+fn reference_limit_in_a_callback_names_the_code_that_ran() {
+    let source = r#"
+return function()
+    for i = 1, 500 do require("m" .. i) end
+    local many = {}
+    for i = 1, 999900 do many[i] = "x" end
+    print(table.unpack(many))
+end
+"#;
+    let caller = r#"
+local ok, run = pcall(require, "mods.lib")
+if ok then run() end
+game.assets.create_content(buffer.wrap("kept"))
+"#;
+    for (tag, call) in [
+        ("callback", "run()"),
+        ("resumed", "coroutine.resume(coroutine.create(run))"),
+    ] {
+        let caller = caller.replace("run()", call);
+        let game = Fixture::new(tag, &[("caller", &caller), ("lib", source)]);
+        for i in 1..=500 {
+            std::fs::write(game.root.join(format!("mods/lib/src/m{i}.lua")), "return {}").unwrap();
+        }
+        let out = game.run(&["caller", "lib"]);
+        assert_eq!(states(&out), said(&[("caller", "loaded"), ("lib", "failed")]), "{tag}: {:?}", out.mods);
+        assert!(out.mods.iter().any(|m| m.reason.as_deref().is_some_and(|r| r.contains("mods.lib") && r.contains("references"))));
+    }
+}
+
+#[test]
+fn protected_nested_entry_still_reports_the_reference_limit() {
+    let source = r#"
+for i = 1, 500 do require("m" .. i) end
+local many = {}
+for i = 1, 999900 do many[i] = "x" end
+print(table.unpack(many))
+"#;
+    // A submodule is only run on demand, independent of the randomized order of entrypoints.
+    let game = Fixture::new("nested", &[("caller", "pcall(require, 'mods.lib.work')"), ("lib", "return {}")]);
+    let root = game.root.join("mods/lib/src");
+    std::fs::write(root.join("work.lua"), source).unwrap();
+    for i in 1..=500 {
+        std::fs::write(root.join(format!("m{i}.lua")), "return {}").unwrap();
+    }
+    let out = game.run(&["caller", "lib"]);
+    assert_eq!(states(&out), said(&[("caller", "loaded"), ("lib", "failed")]), "{:?}", out.mods);
+}
+
+#[test]
+fn another_packs_name_in_a_lua_error_is_not_its_source() {
+    let game = Fixture::new("names", &[("a", "error('mods.unrelated: failed to load module: mods.unrelated')"), ("unrelated", "return {}")]);
+    let out = game.run(&["a", "unrelated"]);
+    assert_eq!(states(&out), said(&[("a", "failed"), ("unrelated", "loaded")]), "{:?}", out.mods);
+}
+
+#[test]
+fn aliases_copies_and_detached_values_survive_sort_clear_and_coroutine_gc() {
+    let body = r#"
+local res = game.assets.get_resource("00000000-0000-0000-0000-000000000001", "refs::Rec")
+local d = res.data
+local second = game.assets.get_resource("00000000-0000-0000-0000-000000000002", "refs::Rec").data
+local names = d.names
+local part = d.parts[1]
+local co = coroutine.create(function()
+    assert(rawequal(d, res.data) and rawequal(part, d.parts[1]))
+    second.parts[1] = part
+    table.insert(d.parts, part)
+    table.sort(d.nums, function(a,b) return a > b end)
+    coroutine.yield(d.parts[3])
+    collectgarbage()
+    assert(part.label == "part" and part.value == 1)
+    assert(second.parts[1].label == "new" and #names == 0)
+end)
+local ok, copy = coroutine.resume(co)
+assert(ok, tostring(copy))
+assert(d.nums[1] == 3 and d.nums[3] == 1)
+second.parts[1].label = "new"
+assert(part ~= copy and copy ~= second.parts[1] and copy.label == "part")
+table.clear(d.parts)
+table.clear(names)
+d.names = {"one", nil, "three"}
+assert(#d.names == 1 and d.names[1] == "one")
+d.names[1] = "a\0\255"
+assert(d.names[1] == "a\0\255")
+d.names[1] = "ok"
+local cycle = {}; cycle[1] = cycle
+assert(not pcall(function() d.nums = cycle end))
+assert(not pcall(function() table.insert(d.nums, d.nums) end))
+collectgarbage()
+assert(copy.value == 1)
+local resumed, why = coroutine.resume(co)
+assert(resumed, tostring(why))
+"#;
+    let game = Fixture::new("aliases", &[("a", body)]);
+    let out = game.run(&["a"]);
+    assert_eq!(states(&out), said(&[("a", "loaded")]), "{:?}", out.mods);
+}
+
+#[test]
+fn a_reference_panic_cannot_be_hidden_by_protected_calls() {
+    for (tag, call) in [
+        ("protected", "pcall(consume)"),
+        ("wrap", "pcall(coroutine.wrap(consume))"),
+        ("handler", "xpcall(consume, function() return 'ignored' end)"),
+    ] {
+        let source = format!(r#"
+for i = 1, 500 do require("m" .. i) end
+local many = {{}}
+for i = 1, 999900 do many[i] = "x" end
+local function consume() print(table.unpack(many)) end
+{call}
+"#);
+        let game = Fixture::new(tag, &[("ok", "return {}"), ("full", &source)]);
+        for i in 1..=500 {
+            std::fs::write(game.root.join(format!("mods/full/src/m{i}.lua")), "return {}").unwrap();
+        }
+        let out = game.run(&["ok", "full"]);
+        assert_eq!(states(&out), said(&[("full", "failed"), ("ok", "loaded")]), "{tag}: {:?}", out.mods);
+        assert!(out.mods.iter().any(|m| m.reason.as_deref().is_some_and(|r| r.contains("references"))));
+    }
+}
+
+#[test]
+fn protected_calls_keep_errors_yields_close_and_multiple_results() {
+    let body = r#"
+local token = setmetatable({}, {__tostring = function() error("should not stringify") end})
+local ok, err = pcall(error, token)
+assert(not ok and rawequal(err, token))
+ok, err = xpcall(error, function(t) return {t} end, token)
+assert(not ok and rawequal(err[1], token))
+assert(not pcall(pcall))
+local function f(a, b, c) coroutine.yield(a, b, c) return c, b, a end
+local run = coroutine.wrap(function() return pcall(f, 1, nil, 3) end)
+local x, y, z = run()
+assert(x == 1 and y == nil and z == 3)
+local r = table.pack(run())
+assert(r.n == 4 and r[1] and r[2] == 3 and r[3] == nil and r[4] == 1)
+local closed = false
+local co = coroutine.create(function()
+    local guard <close> = setmetatable({}, {__close = function() closed = true end})
+    error(token)
+end)
+ok, err = coroutine.resume(co)
+assert(not ok and rawequal(err, token) and not closed)
+coroutine.close(co)
+assert(closed)
+"#;
+    let game = Fixture::new("protected-values", &[("a", body)]);
+    let out = game.run(&["a"]);
+    assert_eq!(states(&out), said(&[("a", "loaded")]), "{:?}", out.mods);
+}

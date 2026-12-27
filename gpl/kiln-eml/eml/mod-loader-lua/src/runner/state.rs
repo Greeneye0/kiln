@@ -1,9 +1,10 @@
 use std::{cell::{Ref, RefCell}, collections::{HashMap, HashSet}, rc::Rc};
 
-use mlua::Table;
+use mlua::{Function, Table};
 use mod_loader::{FileSystem, Mod, ModManifest, ReadFailure}; // kiln-eml: ReadFailure
 use parking_lot::MutexGuard;
 
+use super::ModFailure;
 use crate::{log::error, lua::{LuaError, LuaValue}, util::RequirePath}; // kiln-eml: log::error
 
 pub struct ModLuaState {
@@ -25,14 +26,89 @@ impl ModLuaState {
 
 }
 
-#[derive(Default)]
 pub struct RunnerState {
+    // kiln-eml: the error handler runs before Lua unwinds the callback that failed.
+    pub(super) limit: Rc<RefCell<Option<ModFailure>>>,
+    protected: Function,
+    handler: Function,
+    failed_at: Rc<RefCell<Option<String>>>,
     mods: RefCell<HashMap<String, ModLuaState>>,
     loaded: RefCell<HashMap<String, LuaValue>>,
     is_loading: RefCell<HashSet<String>>,
 }
 
+fn active_source(lua: &mlua::Lua) -> Option<String> {
+    let mut level = 1;
+    while let Some(id) = lua.inspect_stack(level, |frame| {
+        let source = frame.source();
+        Some(RequirePath::parse_qualified(source.source.as_deref()?).ok()?.mod_id().to_owned())
+    }) {
+        if id.is_some() { return id; }
+        level += 1;
+    }
+    None
+}
+
+// resume leaves the failed thread's frames intact until close. Inspect them
+// there, without wrapping its body (which would close its locals too early).
+fn thread_source(thread: &mlua::Thread) -> Option<String> {
+    use mlua::ffi;
+    // SAFETY: the callback holds the Lua lock and the thread reference. Lua
+    // 5.4 getstack/getinfo "S" only read frames, without pushing any values.
+    unsafe {
+        let state = thread.state();
+        let mut frame = std::mem::zeroed::<ffi::lua_Debug>();
+        let mut level = 0;
+        while ffi::lua_getstack(state, level, &mut frame) != 0 {
+            if ffi::lua_getinfo(state, c"S".as_ptr(), &mut frame) != 0 && !frame.source.is_null() {
+                let name = std::ffi::CStr::from_ptr(frame.source).to_string_lossy();
+                if let Ok(path) = RequirePath::parse_qualified(&name) {
+                    return Some(path.mod_id().to_owned());
+                }
+            }
+            level += 1;
+        }
+    }
+    None
+}
+
 impl RunnerState {
+
+    // kiln-eml: observe failures before unwinding loses the innermost chunk.
+    // Nothing runs on ordinary Lua instructions or callback invocations.
+    pub fn new(lua: &mlua::Lua) -> mlua::Result<Self> {
+        let failed_at = Rc::new(RefCell::new(None));
+        let limit = Rc::new(RefCell::new(None));
+        let target = failed_at.clone();
+        let first = limit.clone();
+        let observe = lua.create_function(move |lua, (read, module, thread): (Option<Function>, bool, Option<mlua::Thread>)| {
+            let id = thread.as_ref().and_then(thread_source).or_else(|| active_source(lua));
+            if module {
+                *target.borrow_mut() = id.clone();
+            }
+            // A panic is opaque userdata in Lua. Asking mlua to read it resumes
+            // the unwind. Check it here, even if the script discards the error.
+            if let Some(read) = read
+                && let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read.call::<LuaValue>(())))
+            {
+                let Some(id) = id else { std::panic::resume_unwind(panic) };
+                let failure = super::out_of_references(&id, crate::util::Held::kept_so_far(lua), panic);
+                first.borrow_mut().get_or_insert(failure);
+            }
+            Ok(())
+        })?;
+        let trace = lua.create_function(|lua, message: String| lua.traceback(Some(&message), 2))?;
+        let protected = lua.globals().raw_get("xpcall")?;
+        let handler = lua.load(include_str!("protected.lua")).set_name("EML error handler").call((observe, trace))?;
+        Ok(Self {
+            protected, handler, failed_at, limit,
+            mods: RefCell::default(), loaded: RefCell::default(), is_loading: RefCell::default(),
+        })
+    }
+
+    pub fn take_failed_at(&self) -> Option<String> {
+        self.failed_at.take().filter(|id| self.mods.borrow().contains_key(id))
+    }
 
     #[inline]
     pub fn mods(&self) -> Ref<HashMap<String, ModLuaState>> {
@@ -83,7 +159,7 @@ impl RunnerState {
         if why.missing {
             LuaError::module_missing(qualified_id, path, cause)
         } else {
-            LuaError::module_load(qualified_id, path, cause)
+            mlua::Error::external(ModFailure::from_error(mod_id, LuaError::module_load(qualified_id, path, cause)))
         }
     }
 
@@ -141,7 +217,8 @@ impl RunnerState {
             lua.load(chunk)
                 .set_name(qualified_id)
                 .set_environment(mod_state.env.clone())
-                .into_function()?
+                .into_function()
+                .map_err(|e| mlua::Error::external(ModFailure::from_error(require_path.mod_id(), e)))?
         };
         // kiln-eml: a mod's entry module is that mod's code, whoever requires it first (another mod's entrypoint requiring
         // it before its turn runs it here, and its turn then finds it loaded): its writes are its own mod's, for the
@@ -151,7 +228,29 @@ impl RunnerState {
         } else {
             None
         };
-        let result = func.call::<LuaValue>(())?;
+        self.take_failed_at();
+        let call = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.protected.call::<(bool, LuaValue)>((func, &self.handler))
+        }));
+        let owner = self.take_failed_at();
+        let id = owner.as_deref().unwrap_or(require_path.mod_id());
+        let result = match call {
+            Ok(Ok((true, value))) => value,
+            Ok(Ok((false, value))) => {
+                let error = match value {
+                    LuaValue::Error(error) => *error,
+                    value => mlua::Error::runtime(value.to_string()?),
+                };
+                return Err(mlua::Error::external(ModFailure::from_error(id, error)));
+            }
+            Ok(Err(error)) => return Err(error),
+            Err(panic) => {
+                let kept = crate::util::Held::kept_so_far(lua);
+                let failure = super::out_of_references(id, kept, panic);
+                self.limit.borrow_mut().get_or_insert_with(|| failure.clone());
+                return Err(mlua::Error::external(failure));
+            }
+        };
 
         // register mod as loaded
         let mut loaded_mut = self.loaded.borrow_mut();
