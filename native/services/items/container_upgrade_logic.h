@@ -20,8 +20,8 @@ using containers::Guid16;
 
 constexpr uint32_t kMaxKinds = 65536;
 constexpr size_t kMaxRows = 256;           // rows waiting for the tick thread
-constexpr size_t kOfferSize = 0x20;        // recipe GUID, target template GUID
-constexpr size_t kPartSize = 2 * kOfferSize;  // kiln-game-value: UpgradeStorage: increaseSizeConfig, enchantConfig (rules.md 3.1)
+constexpr size_t kOfferSize = 0x20;  // kiln-game-value: kept: a recipe GUID and a target template GUID (docs/re/items.md 33)
+constexpr size_t kPartSize = 2 * kOfferSize;  // kiln-game-value: kept: UpgradeStorage is two offers, bigger and crafting stock (docs/re/items.md 33)
 constexpr uint32_t kLinks = 16;            // an inventory's pages
 
 struct Offer {
@@ -85,7 +85,7 @@ struct Row {
     Guid16 target;      // What::Bigger: the template that takes its place
     uint64_t step = 0;
 };
-static_assert(sizeof(Row) == 64);
+static_assert(sizeof(Row) == 64);  // kiln-game-value: not a game value: Kiln's own row (KilnContainerUpgrade)
 
 using Table = std::map<Guid16, Kind>;
 

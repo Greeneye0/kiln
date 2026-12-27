@@ -184,6 +184,26 @@ public sealed partial class ContainerRulesTests
     }
 
     [Fact]
+    public void A_joined_game_has_its_server_s_offers_until_it_leaves()
+    {
+        Offer();  // this game has the mod too, in a version of its own
+        var ours = _upgrades.Offers[Box];
+        var sent = ContainerUpgrades.Offered();
+        Assert.Equal(new UpgradeOfferRow(Box, ours.Bigger!.Recipe, Big, ours.Stock!.Recipe), Assert.Single(sent.Rows));
+        Guid recipe = Guid.NewGuid(), other = Guid.NewGuid();
+        ContainerUpgrades.SetRemote(new([new(Box, recipe, Big, default), new(other, default, default, recipe)]));
+        Assert.Equal((recipe, (UpgradeOffer?)null), (_upgrades.Offers[Box].Bigger!.Recipe, _upgrades.Offers[Box].Stock));
+        Assert.Equal((recipe, other), (_upgrades.Offers[other].Stock!.Recipe, _upgrades.Offers[other].Stock!.Template));
+        Offer();  // its own mod says it again
+        Assert.Equal(recipe, _upgrades.Offers[Box].Bigger!.Recipe);
+        ContainerUpgrades.SetRemote(UpgradeOfferList.None);
+        Assert.False(_upgrades.Offers.ContainsKey(other));
+        Assert.NotNull(_upgrades.Offers[Box].Stock);
+        ContainerUpgrades.Forget("m");
+        Assert.True(ContainerUpgrades.Offered().Empty);
+    }
+
+    [Fact]
     public void An_upgrade_the_game_took_back_changes_nothing()
     {
         Offer();

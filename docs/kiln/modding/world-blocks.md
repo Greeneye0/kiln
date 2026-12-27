@@ -342,7 +342,7 @@ Blocks.Define("pantry", new ContainerBlock
 - **Refuse an upgrade** with `ContainerActionEvent` (its action is `Upgrade`): it comes first, and a cancelled one costs nothing. The `BuildCost` rule at 0 makes these upgrades free, as it does the game's.
 - **Read it back** with `Containers.Of(container)`: `Upgrade` and `StockUpgrade` are what its window offers now.
 - **Without the mod** the container stays in the world as a plain one with everything in it, takes every item and is no crafting stock; with the mod back it is as it was, the paid upgrade too. That goes for the larger container as well. Without Kiln, or with a Kiln before 1.0, the game leaves out a mod's containers and what is in them, as before: Kiln 1.0 doesn't change that.
-- **Players without Kiln, or with 33.x,** can't join a mod with new containers of its own, as before. A filter or crafting stock set on one of the game's chests works for them: the server decides, and an item that was refused goes back into their bag after a moment.
+- **Players** need Kiln 1.0 and not your mod to see the buttons. With an older Kiln they have the container and no upgrade; without Kiln they can't join a server with containers of a mod, as before. A filter or crafting stock set on one of the game's chests works for every player, also without Kiln: the server decides, and an item that was refused is back in the bag after a moment.
 - **If the server stops** in the moment between the payment and the world's next step, a `StockUpgrade` can be paid and not kept. The items in the container are not touched.
 - Checked against the game's code and with tests that stand in for the game; nobody has pressed the buttons in a game yet.
 

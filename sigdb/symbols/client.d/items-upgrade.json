@@ -1,4 +1,5 @@
 {
+  "format": 1,
   "side": "client",
   "comment": "The game's storage upgrade, for containers whose block says what they become (native/services/items/container_upgrade.cpp).",
   "symbols": {

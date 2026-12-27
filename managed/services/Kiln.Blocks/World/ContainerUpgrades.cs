@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // What containers can be upgraded to in the game's storage window (since 1.0): the offers by template, handed to kiln-items on both
 // sides (container_upgrade.cpp: the window's buttons, the server's check, the payment), and what follows an upgrade on the server.
+// A joined player's game gets the server's offers (BaseStockNet): the player need not have the mod.
 //
 // Crafting stock: kiln-items has the payment and has set this one container; the setting is kept with it here, as
 // Containers.SetCraftingStock would, for the mod whose block it is. The container stays the entity it was.
@@ -50,6 +51,8 @@ internal static class ContainerUpgrades
     private static readonly object Gate = new();
     private static readonly Dictionary<Guid, Kind> Kinds = [];
     private static readonly List<Moving> Waiting = [];
+    private static readonly HashSet<Guid> Remote = [];  // a joined game: the kinds that are as its server says
+    private static bool _leaveWatched;
     internal static IContainerUpgrades Native = new ContainersNative();
 
     /// <summary>A container's upgrades by the template it is placed as; both null: it has none, also when its template says so. For
@@ -59,7 +62,7 @@ internal static class ContainerUpgrades
         lock (Gate)
         {
             if (Native.UpgradesOff() is { } off) return off;
-            var rc = Native.SetOffers(template, bigger, stock);
+            var rc = Remote.Contains(template) ? ContainersNative.Ok : Native.SetOffers(template, bigger, stock);
             if (rc != ContainersNative.Ok) return Native.UpgradesOff() ?? $"kiln-items answered {rc}";
             Kinds[template] = new Kind(mod, block, bigger, stock);
         }
@@ -73,8 +76,57 @@ internal static class ContainerUpgrades
             foreach (var t in Kinds.Where(x => x.Value.Mod == mod).Select(x => x.Key).ToList())
             {
                 Kinds.Remove(t);
-                Native.DropOffers(t);
+                if (!Remote.Contains(t)) Native.DropOffers(t);
             }
+    }
+
+    /// <summary>The server's kinds with an upgrade, for the games of its players.</summary>
+    internal static UpgradeOfferList Offered()
+    {
+        lock (Gate)
+            return Kinds.Values.All(k => k.Bigger is null && k.Stock is null) ? UpgradeOfferList.None
+                : new([.. Kinds.Where(k => (k.Value.Bigger ?? k.Value.Stock) is not null).OrderBy(k => k.Key).Take(UpgradeOfferList.Max)
+                    .Select(k => new UpgradeOfferRow(k.Key, k.Value.Bigger?.Recipe ?? default, k.Value.Bigger?.Template ?? default, k.Value.Stock?.Recipe ?? default))]);
+    }
+
+    /// <summary>A joined game: its server's offers, in place of what this game's own mods say for these kinds. None: its own again.</summary>
+    internal static void SetRemote(UpgradeOfferList list)
+    {
+        lock (Gate)
+        {
+            foreach (var t in Remote.Where(t => list.Rows.All(r => r.Template != t)).ToList())
+            {
+                Remote.Remove(t);
+                if (Kinds.TryGetValue(t, out var own)) Native.SetOffers(t, own.Bigger, own.Stock);
+                else Native.DropOffers(t);
+            }
+            foreach (var r in list.Rows)
+            {
+                Remote.Add(r.Template);
+                Native.SetOffers(r.Template, r.Bigger == default ? null : new(r.Bigger, r.Target, 0, new()), r.Stock == default ? null : new(r.Stock, r.Template, 0, new()));
+            }
+            if (list.Empty || _leaveWatched) return;
+            _leaveWatched = true;
+        }
+        WatchLeave();
+    }
+
+    private static void WatchLeave()
+    {
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;  // Kiln's own subscription
+        try
+        {
+            if (Network.Available) Network.Disconnected += static peer => { if (peer.IsServer) SetRemote(UpgradeOfferList.None); };
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or TypeInitializationException)
+        {
+            BlocksBridge.Log(LogLevel.Warn, $"containers: the last server's storage upgrades stay until the next one's come ({e.Message})");
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+        }
     }
 
     private static Kind? Of(Guid? template)
@@ -153,7 +205,11 @@ internal static class ContainerUpgrades
 
     internal static void ResetForTests(IContainerUpgrades? native)
     {
-        lock (Gate) Kinds.Clear();
+        lock (Gate)
+        {
+            Kinds.Clear();
+            Remote.Clear();
+        }
         Waiting.Clear();
         Native = native ?? new ContainersNative();
     }

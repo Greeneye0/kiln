@@ -105,7 +105,7 @@ struct Refusal {
     uint32_t container = 0, player = 0, item = 0, kinds = 0;  // item: the first one refused; kinds: how many different ones
     uint64_t step = 0;
 };
-static_assert(sizeof(Refusal) == 24);
+static_assert(sizeof(Refusal) == 24);  // kiln-game-value: not a game value: Kiln's own row
 
 // The same player at the same container in the same step is one try (an action that runs several transfers).
 inline void add_refusal(std::vector<Refusal>& rows, const Refusal& r) {

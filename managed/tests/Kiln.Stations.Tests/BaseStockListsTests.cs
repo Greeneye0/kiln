@@ -140,6 +140,48 @@ public sealed class BaseStockListsTests : IDisposable
         Bad(w => w.UInt16((ushort)(PlacedStockLists.Max + 1)));
     }
 
+    // since 1.0: ContainerBlock.Upgrade and StockUpgrade (message 18)
+    [Fact]
+    public void Container_upgrades_travel_only_where_there_are_any_and_bad_ones_are_refused()
+    {
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid(), c = Guid.NewGuid(), d = Guid.NewGuid();
+        Assert.Equal(18, UpgradeOfferList.Id);
+        static UpgradeOfferList Trip(params UpgradeOfferRow[] rows)
+        {
+            var w = new NetWriter();
+            UpgradeOfferList.Encode(new(rows), w);
+            var r = new NetReader(w.WrittenSpan);
+            return UpgradeOfferList.Decode(ref r);
+        }
+        UpgradeOfferRow[] good = [new(a, b, c, d), new(b, default, default, d), new(c, b, a, default)];
+        Assert.Equal(good, Trip(good).Rows);
+        Assert.True(Trip().Empty);
+        Assert.Throws<InvalidDataException>(() => Trip(new UpgradeOfferRow(default, b, c, d)));
+        Assert.Throws<InvalidDataException>(() => Trip(new UpgradeOfferRow(a, b, a, d)));         // into itself
+        Assert.Throws<InvalidDataException>(() => Trip(new UpgradeOfferRow(a, b, default, d)));   // into nothing
+        Assert.Throws<InvalidDataException>(() => Trip(new UpgradeOfferRow(a, default, default, default)));
+        Assert.Throws<InvalidDataException>(() => Trip(good[0], good[0]));
+
+        var now = UpgradeOfferList.None;
+        var sent = new List<UpgradeOfferList>();
+        BaseStockNet.ListsHook = () => (StationsNative.Ok, [], []);
+        BaseStockNet.PlacedHook = () => PlacedStockLists.None;
+        BaseStockNet.UpgradesHook = () => now;
+        BaseStockNet.PeersHook = () => new[] { new EntityId(5) };
+        BaseStockNet.SendHook = (_, _) => true;
+        BaseStockNet.SendPlacedHook = (_, _) => throw new InvalidOperationException("nothing placed has a setting");
+        BaseStockNet.SendUpgradesHook = (_, m) => { sent.Add(m); return true; };
+        BaseStockNet.Pump(100);
+        Assert.Empty(sent);
+        now = new(good);
+        BaseStockNet.Pump(131);
+        BaseStockNet.Pump(162);
+        Assert.Equal(good, Assert.Single(sent).Rows);
+        now = UpgradeOfferList.None;  // the mod left
+        BaseStockNet.Pump(193);
+        Assert.True(sent.Count == 2 && sent[1].Empty);
+    }
+
     [Fact]
     public void Placed_containers_go_out_only_where_there_are_any_and_are_taken_back()
     {
