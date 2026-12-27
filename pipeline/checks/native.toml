@@ -29,6 +29,7 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/tools/tests/test-tool-itemdata.sh", "!native/services/types/test-system-hooks.sh",
             "!native/services/ui/tests/test-hud-panels.sh", "!native/services/world/tests/test-gate-ai-target.sh",
             "!native/services/items/tests/windows_runtime_test.sh",
+            "!native/plugins/compat/tests/test-checked-path-win.sh",
             "!native/services/tools/tests/test-ammo.sh", "!native/services/tools/tests/test-impact.sh",
             "!native/services/tools/tests/test-service-presentation.sh", "!native/services/content/tests/gate_writes_cost_test.sh",
             "!native/**/test-*-wine.sh", "!native/services/types/test-types-win.sh",
