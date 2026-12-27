@@ -13,6 +13,7 @@
 #include "../src/hot.cpp"
 
 #include <atomic>
+#include <latch>
 #include <thread>
 
 #include "chain_host.h"
@@ -551,13 +552,25 @@ void scenario_threads() {
     stop = false;
     issued = 0;
     wrong = 0;
+    static std::atomic<bool> pause{false};
+    std::latch parked(4), release(1), idle(1);
     std::vector<std::thread> callers;
     for (int t = 0; t < 4; ++t)
-        callers.emplace_back([] {
+        callers.emplace_back([&, t] {
             while (!stop) {
                 const uint64_t v = site15(3, 4);
                 if (v != want(15, 3, 4) + 1 && v != want(15, 3, 4) + 1001) ++wrong;
                 ++issued;
+                if (pause) {
+                    if (t == 0) hot::Enter(D<20>::token);
+                    parked.count_down();
+                    if (t == 0) {
+                        release.wait();
+                        hot::Leave();
+                        idle.count_down();
+                    }
+                    pause.wait(true);
+                }
             }
         });
     while (issued < 200) Sleep(1);
@@ -565,7 +578,26 @@ void scenario_threads() {
     const int first = issued;
     while (issued < first + 300) Sleep(1);
     D<21>::tag = '2';
-    const bool b = mod.reload([](const GreeneyeHost* h) { return D<21>::hook(h, g_game[15]); });
+    // Poll never waits for callers. Four tight loops can overlap their leases forever, so exercise
+    // both a busy poll and a gap between calls instead of hoping the scheduler supplies a gap.
+    auto* next = mod.generation([](const GreeneyeHost* h) {
+        // Let the callers race the actual rebind while this generation holds the exclusive gate.
+        pause = false;
+        pause.notify_all();
+        return D<21>::hook(h, g_game[15]);
+    });
+    mod.mod->pending = next;
+    pause = true;
+    parked.wait();
+    hot::Poll();
+    check(mod.mod->pending == next && mod.mod->active.load() == D<20>::token,
+          "a worker's lease keeps the reload pending");
+    release.count_down();
+    idle.wait();
+    hot::Poll();
+    const bool b = mod.mod->active.load() == next;
+    pause = false; // also release the callers if the new generation failed to start
+    pause.notify_all();
     const int second = issued;
     while (issued < second + 300) Sleep(1);
     stop = true;
