@@ -40,6 +40,15 @@ enum: None
 ## CameraCommitScope `0.2.17` — What an `Ok` result proves.
 enum: None, ServerState, ClientFrame
 
+## CameraCutSlope `1.0.0` — How a local camera cut follows a ramp.
+- `CameraCutSlope()`
+- `CameraCutSlope(double PointX, double PointZ, float RiseX, float RiseZ)`
+- `DisplayName { get; } -> string` — Both rises in metres per metre, for a camera settings panel.
+- `PointX { get; init; } -> double` — World X in metres where the cut height is given.
+- `PointZ { get; init; } -> double` — World Z in metres where the cut height is given.
+- `RiseX { get; init; } -> float` — Metres the cut rises for each metre east.
+- `RiseZ { get; init; } -> float` — Metres the cut rises for each metre south.
+
 ## CameraEndpoint `0.2.17` — Whose camera a request is for, and who carries it out.
 enum: ServerMode, Local, Remote
 
@@ -94,6 +103,7 @@ enum: EntityCamera, PlayerCameraSpawning, PlayerCameraSpawningDolly, PlayerCamer
 - `CameraOverride(CameraModeRequest? Mode = null, CameraProfile? Profile = null, CameraPath? Path = null, CameraLens? Lens = null, CameraShake? Shake = null, TimeSpan Duration = default(TimeSpan), int Priority = 0, CameraBlend? Blend = null, CameraInputPolicy InputPolicy = CameraInputPolicy.VisualOnly)`
 - `Blend { get; init; } -> CameraBlend?` — Fade in and out; null: none.
 - `CutAbove { get; init; } -> float?` `1.0.0` — Hide the scene above this world Y in metres in the local view.
+- `CutSlope { get; init; } -> CameraCutSlope?` `1.0.0` — Lean the cut through the given point.
 - `DetailCentre { get; init; } -> WorldPosition?` `1.0.0` — Build fine terrain around this world point for the local view.
 - `DetailRadius { get; init; } -> float?` `1.0.0` — Minimum full-detail radius in metres around `CameraOverride.DetailCentre`.
 - `Duration { get; init; } -> TimeSpan` — How long the lease lasts, 1 ms to 120 s in whole milliseconds; zero means 10 s.
