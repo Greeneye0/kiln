@@ -1031,9 +1031,15 @@ mod tests {
         std::fs::write(server.join("savegame/old"), "old").unwrap();
         std::fs::write(inst.server_json(), b"{").unwrap();
         assert!(backup(&inst).is_err());
+        assert!(backup_with(&inst, false).is_err());
         std::fs::write(inst.server_json(), br#"{"saveDirectory":"./new"}"#).unwrap();
         std::fs::create_dir_all(server.join("new")).unwrap();
         assert!(backup(&inst).is_err());
+        // An update can keep the empty folder. It must still use the configured one.
+        let safety = backup_with(&inst, false).unwrap();
+        let out = Command::new("tar").arg("-tzf").arg(safety).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "new/");
         std::fs::write(server.join("new/world"), "current").unwrap();
         let tar = backup(&inst).unwrap();
         let out = Command::new("tar").arg("-tzf").arg(tar).output().unwrap();
