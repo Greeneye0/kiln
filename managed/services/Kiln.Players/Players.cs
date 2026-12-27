@@ -433,7 +433,7 @@ public static unsafe partial class Players
     /// <see cref="Left"/>, <see cref="PlayerJoinedEvent"/> and Kiln's other events (a base visit, for one) never raise
     /// anything for what happened before you subscribed.</para></summary>
     /// <example><code>
-    /// Players.JoinedOrPresent += p =&gt; Log.Info($"{p.Name} is in the game (entity {p.Entity.Id})");
+    /// Players.JoinedOrPresent += p =&gt; Log.Info($"{p.Name} is in the game (entity {p.Entity})");
     /// </code></example>
     [RequiresCapability(PlayersCaps.Service)]
     public static event Action<Player> JoinedOrPresent

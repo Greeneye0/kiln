@@ -176,7 +176,7 @@ public static unsafe partial class Items
     /// <exception cref="KilnUnavailableException">The capability <c>kiln.items</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <example><code>
-    /// InventoryContents? bag = Items.Read(player.Entity.Id);
+    /// InventoryContents? bag = Items.Read(player.Entity);
     /// int logs = bag?.Slots.Where(s =&gt; s.Item == logsId).Sum(s =&gt; s.Count) ?? 0;
     /// </code></example>
     /// <seealso cref="Give(EntityId, ItemId, int, Gear?, GiveOptions, SlotId?)"/>
@@ -288,7 +288,7 @@ public static unsafe partial class Items
     /// <exception cref="KilnUnavailableException">The capability <c>kiln.items</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <example><code>
-    /// ItemsResult r = await Items.Give(player.Entity.Id, logsId, 50, options: GiveOptions.Notify | GiveOptions.AllOrNothing);
+    /// ItemsResult r = await Items.Give(player.Entity, logsId, 50, options: GiveOptions.Notify | GiveOptions.AllOrNothing);
     /// if (r.Status != ItemsStatus.Done) Log.Info($"not given: {r.Status} {r.Message}");
     /// </code></example>
     /// <seealso cref="Take"/>
@@ -382,7 +382,7 @@ public static unsafe partial class Items
     /// <exception cref="KilnUnavailableException">The capability <c>kiln.items</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <example><code>
-    /// ItemsResult r = await Items.Take(player.Entity.Id, baitId, 2);
+    /// ItemsResult r = await Items.Take(player.Entity, baitId, 2);
     /// if (r.Status == ItemsStatus.Done) { /* paid */ }
     /// </code></example>
     /// <seealso cref="ItemCosts.Take"/>

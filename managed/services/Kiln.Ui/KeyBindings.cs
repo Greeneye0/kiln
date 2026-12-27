@@ -561,7 +561,7 @@ public static partial class KeyBindings
     /// The player's choice from keybinds.json wins over the default. The binding belongs to the calling mod.</summary>
     /// <example><code>
     /// // In OnLoad. A key the player has chosen for this id wins over the default.
-    /// KeyBindings.Register("mymod.hello", "F8", () =&gt; Ui.Toast("Hello!"), "Say hello");
+    /// KeyBindings.Register("mymod.hello", "F8", () =&gt; Hud.Toast("Hello!"), "Say hello");
     /// </code></example>
     public static KeyBinding Register(string id, string defaultKey, Action? onPress, string? description = null,
         string? category = null) => RegisterCore(id, KeyChord.Parse(defaultKey), null, onPress, description, category);

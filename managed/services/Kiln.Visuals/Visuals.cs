@@ -188,9 +188,9 @@ public static partial class Visuals
     /// (for an entry with <see cref="VisualOverride.Colors"/>) is unavailable.</exception>
     /// <example><code>
     /// // Server or client: hide the helmet this entity wears. It keeps the item and its stats.
-    /// Visuals.Set(player.Entity.Id, VisualOverride.Hide(VisualSlot.Head));
+    /// Visuals.Set(player.Entity, VisualOverride.Hide(VisualSlot.Head));
     /// // later
-    /// Visuals.Set(player.Entity.Id, VisualOverride.Clear(VisualSlot.Head));
+    /// Visuals.Set(player.Entity, VisualOverride.Clear(VisualSlot.Head));
     /// </code></example>
     [ServerOnly, TickThreadOnly, RequiresCapability(EquipmentCapability)]
     public static void Set(EntityId entity, VisualOverride entry) =>

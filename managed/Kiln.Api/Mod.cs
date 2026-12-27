@@ -21,7 +21,7 @@ namespace Kiln;
 /// {
 ///     public override void OnLoad()
 ///     {
-///         Players.JoinedOrPresent += p =&gt; Chat.Tell(p.Entity.Id, $"Welcome, {p.Name}!");
+///         Players.JoinedOrPresent += p =&gt; Chat.Tell(p.Entity, $"Welcome, {p.Name}!");
 ///         Commands.Register("hello", ctx =&gt; ctx.Reply("Hello!"), description: "Says hello");
 ///     }
 /// }

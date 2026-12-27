@@ -362,7 +362,7 @@ public static unsafe partial class Combat
     /// 0.2.0-dev.32.17; docs/kiln/services/abilities.md "Harvesting").</remarks>
     /// <example><code>
     /// // Tick thread, server. The hit goes through the game, so the target can die from it.
-    /// HitResult hit = await Combat.Damage(creature, 40, attacker: player.Entity.Id);
+    /// HitResult hit = await Combat.Damage(creature, 40, attacker: player.Entity);
     /// Log.Info($"{hit.State}: {hit.HealthBefore} to {hit.HealthAfter}");
     /// </code></example>
     [TickThreadOnly]

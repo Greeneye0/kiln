@@ -420,7 +420,7 @@ public static unsafe partial class Spawn
     /// <paramref name="position"/> (metres; placed exactly there, so pick a point on the ground), turned
     /// <paramref name="yawDegrees"/> about the up axis.</summary>
     /// <example><code>
-    /// var at = World.Position(player.Entity.Id);
+    /// var at = World.Position(player.Entity);
     /// if (at is { } p)
     /// {
     ///     EntityId enemy = await Spawn.Entity("Enemy_Vukah_Melee", new WorldPosition(p.X + 3, p.Y, p.Z));
