@@ -45,6 +45,7 @@ void logw(const char*, ...) {}
 void logi(const char*, ...) {}
 void holds_clear() {}
 int tag_stops = 0;  // kiln#339: a used item's entity-tag caches go at the next call after a server world's stop
+void programs_world_stopped() {}  // since 0.2.0-dev.33.40 (programs_test checks it)
 void tags_world_stopped() { ++tag_stops; }
 void recount_pending() {}
 bool bounded_lock(std::mutex& mu) { mu.lock(); return true; }

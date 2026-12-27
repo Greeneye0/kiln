@@ -101,6 +101,17 @@ function findingWords(t: TFunction, f: DoctorFinding): { title: string; text: st
     const parts = (["texture", "effect", "mods"] as const).map((k) => (f.args[k] && hasKey(`${base}.${k}`) ? t(`${base}.${k}`, args) : ""));
     return { title, text: [text, ...parts].filter(Boolean).join(" ") };
   }
+  if (f.check === "program-room") {
+    // Native most_first appends two English labels among the mod IDs. IDs themselves cannot contain spaces.
+    const names = (list: string) => list.split(", ").map((part) => {
+      const unknown = /^a mod (\d+)$/.exec(part);
+      if (unknown) return t(`${base}.unknown`, { programs: unknown[1] });
+      const more = /^(\d+) more (\d+)$/.exec(part);
+      return more ? t(`${base}.more`, { groups: more[1], programs: more[2] }) : part;
+    }).join(", ");
+    const parts = (["mods", "out"] as const).map((k) => (f.args[k] && hasKey(`${base}.${k}`) ? t(`${base}.${k}`, { ...args, [k]: names(f.args[k]) }) : ""));
+    return { title, text: [text, ...parts].filter(Boolean).join(" ") };
+  }
   if (f.check === "model-room") {
     const parts = (["model", "mod", "models"] as const).map((k) => (f.args[k] && hasKey(`${base}.${k}`) ? t(`${base}.${k}`, args) : ""));
     return { title, text: [text, ...parts].filter(Boolean).join(" ") };

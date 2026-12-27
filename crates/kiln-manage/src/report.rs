@@ -1235,6 +1235,7 @@ pub struct Finding {
     /// `effect-textures-full` (0.2.0-dev.33.28: the game had no room for an effect's texture, so effects are invisible),
     /// `effect-data-full` (0.2.0-dev.33.28: the game had no room for an effect's data, so effects are invisible),
     /// `model-room-full` (0.2.0-dev.33.35: the game had no room for a model, so it is missing),
+    /// `program-room-full` (0.2.0-dev.33.40: the game's list of effect programs was full, so spells and buffs of mods do nothing),
     /// `mod-failed`, `boot-content`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
     /// `sf-profile-missing`, `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
@@ -4532,6 +4533,9 @@ pub fn build(input: &ReportInput) -> Report {
         cx.find(&f.id, f.level, f.text);
     }
     if let Some(f) = kiln_text.as_deref().and_then(crate::doctor::model_room::report_finding) {
+        cx.find(&f.id, f.level, f.text);
+    }
+    if let Some(f) = kiln_text.as_deref().and_then(crate::doctor::program_room::report_finding) {
         cx.find(&f.id, f.level, f.text);
     }
     if let Some(line) = kiln_text.as_deref().and_then(crate::doctor::model_room::memory_in_use) {

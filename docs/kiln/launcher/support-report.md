@@ -194,6 +194,7 @@ Each is one plain sentence. `problem` explains why mods don't load, `warning` ma
 | `creature-room-low` | (0.2.0-dev.33.28) less than a tenth of the free creature templates or action sequences was left: how many, and which mods use the most. Also in a server's report |
 | `effect-textures-full` | (0.2.0-dev.33.28) at the last start an effect's texture found no room in the game's effect texture pool: which, and the mods with the most. Some effects stay invisible. A warning. |
 | `effect-data-full` | (0.2.0-dev.33.28) at the last start an effect found no room in the game's store for effect data: the first one left out, and the mods with the most. Some effects stay invisible. A warning |
+| `program-room-full` | (0.2.0-dev.33.40) at the last start the game's list of effect programs was full and Kiln could not make it longer: how many programs of mods were left out, whose, and the mods with the most. Spells and buffs that need them do nothing in that world |
 | `mod-failed` | `failed` in mods.json, native.json, boot.json's plugins, a chain entry `failed`/`missing`, or a mod in an engine's state file whose state says fail/error/refused; with the reasons |
 | `hosted-mods` | a note: Kiln mods `skipped` in mods.json with `side 'server': loads while this client hosts a world`: they start with the player's own world (single-player or co-op), so `skipped` in the menu is expected (docs/kiln/client.md, "Mods and sides") |
 | `hosted-off` | a warning: the same with kiln.json `"mods": {"hosted": false}`: they never start in this game |

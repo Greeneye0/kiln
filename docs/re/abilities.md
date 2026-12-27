@@ -116,6 +116,46 @@ abilities-probe: after Projectile_Player_Staff_Fireball_1: ... 0x1d4402efx123 0x
   dedicated server with no player near.
 - Spawning the vanilla templates with kiln.spawn started their programs by FNV(GUID).
 
+### Program room (0.2.0-dev.33.40; server 27410843, client 27410447) **[dis] [host] [lab]**
+A server with many mods ran out of places for programs: 2,047 were in, and each refresh tried hundreds again and logged each.
+
+- **The list.** The ImpactRegistry (constructor S `0x9a0420` / C `0x1266ef0`) keeps `HashMap<u32, ImpactProgram*>` at
+  registry+`0x68` (sigdb `abilities/progreg.map`): the engine's map of "Perk room" in [gamedata.md](gamedata.md), with the
+  same offsets inside (bits `+0x70`, slots `+0x78`, keys `+0x90`, values `+0xa8`, limit `+0xb8`, count `+0xbc` of the
+  registry). Another map at `+0x10` belongs to the loading of the list and holds no program.
+- **Its size.** The loader (S `0x9ae260` / C `0x1274a40`) makes it in its first-load branch only (call at S `0x9ae447`),
+  with the registry's allocator, the resource's count and halfLimit 1: 572 programs, limit 1,024, **2,048 slots**. The
+  game's own insert (S `0x9a8490` / C `0x126ef60`) grows a full map (S `0x9acea0`); Kiln writes its entries itself, up to
+  one free slot, where lookups stop.
+- **The same code** **[dis]** on all 13 recorded builds (`tests/program_room_sigdb_test.py`, sigdb feature
+  `abilities.program_map_layout`): its create (S `0x9aba60` / C `0x1272320`) and destroy (S `0x9a12f0` / C `0x1267dc0`) are
+  the perk map's (S `0x96f850`, `0x93a810` / C `0xed7000`, `0xea2ce0`) byte for byte, but for what their calls point to. So
+  Kiln grows this map with `gamedata.perkMapCreate` and `gamedata.perkMapDestroy`; no new game function.
+- **Who reads it** **[dis]**. getProgram (S `0x9a4ed0` / C `0x126b9a0`) gives back the stored program pointer, never a place
+  in the arrays. Its 10 callers on each side lead, over 21 functions, only to update functions of ECS programs, which run
+  inside a step. The map read without getProgram: only the loader was found. The search went by the registry's offsets.
+  Two other pairs use those offsets on different objects. S `0x97d900` / C `0xee50b0` reads a flag at `+0x1c0`
+  beyond the 0xf0-byte registry. S `0x2b3b0` / C `0x4b7d70` locks at `+8` and mixes keys with `0x45d9f3b`.
+  The program lookup masks the id with slots minus one and probes linearly, wrapping until a free bit or a match.
+- **Who writes it** **[dis]**. The loader reads the header again for each insert. Its caller loads the registry from
+  the server's holder at `+0x238` (S `0x23e9a1` / C `0x4a88f1`). The update calls that loader path at S `0x7c6e45` /
+  C `0xe81045`, before it calls the step wrapper at S `0x7c73d4` / C `0xe815e2` or S `0x7c7486` / C `0xe8169d`.
+- **When it grows.** Kiln's server `Pre` runs before SimStep (S `0x6cccd0` / C `0xa334b0`). The previous step's
+  parallel ECS work has joined in StepPrograms (WaitTaskGroup at S `0x64e4d6` / C `0x9b56d6`). No streaming reader
+  was found. An offset and call search cannot rule out every indirect reader. A registration needing space at
+  another time waits for `Pre`. The new table starts at most half full. Its header is written in parts, so a reader
+  spanning the swap could see a mixture. Keeping the old arrays until the next `Pre` protects a complete old snapshot
+  during that step only.
+- **Who frees it.** The game creates all three arrays with the registry allocator. Kiln calls the game's destroy on
+  the saved header at the next `Pre` of that registry. The registry destructor (S `0x9a1a10` / C `0x12684e0`) destroys the
+  current map at S `0x9a1afa` / C `0x12685ca`. Teardown calls this path at S `0x7b786e` / C `0xe7224e`, before WorldDestroy
+  at S `0x7b78d9` / C `0xe722b9`. If the world ends first, Kiln discards the saved header at STOPPING without touching
+  the dead registry. The old arrays can remain allocated until their allocator is reclaimed.
+- **Other limits by program:** none found. What runs is counted per instance (docs/re/impact.md, section 10). A client that
+  joined a server runs no Impact programs, so only the server's world grows.
+- `tests/program_grow_test.cpp` (the growth on a map like the game's), `tests/programs_test.cpp` (when), lab
+  `labs/abilities.program-room`.
+
 ## 2. A spell end to end: Fireball I (staff) **[data]**
 
 | Step | Resource | Content |
