@@ -23,6 +23,7 @@ struct CombatSide {
 
 // At load (kiln_plugin_main): registers creatureState with the Gate when the core has one (else everything below is a no-op).
 void boot(const KilnApi* api, KilnOwner owner, const CombatSide& side);
+void ready();
 bool registered();
 // At on_ready, before the game runs (since 0.2.0-dev.32.16): whether the build's keen::ecs::NetworkHealth matches Kiln's
 // view (cstate::NetworkHealth). Until then, and on a build where it differs, a joined client's replicated health reads

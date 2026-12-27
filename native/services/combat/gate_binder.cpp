@@ -224,6 +224,28 @@ void boot(const KilnApi* api, KilnOwner owner, const CombatSide& side) {
     g_api->log(g_owner, KILN_LOG_INFO, KilnStr{line, static_cast<size_t>(n)});
 }
 
+// Invulnerability is enforced inline. There need not be another Gate turn for the old key, so release
+// its sentinel (forced on or off) at the leave, and tell the Gate to forget the session's holds.
+void KILN_CALL player_event(const KilnPlayerEvent* event, void*) {
+    if (event->kind != KILN_PLAYER_LEFT) return;
+    const auto& p = event->player;
+    const KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, p.entity,
+                          kiln::entitystamp::player(p.handle, p.joined_step)};
+    g_side.god_gate(p.entity, -1);
+    std::erase_if(g_god_holds, [&](const auto& entry) { return entry.first.second == p.entity; });
+    const auto now = cstate::v_bool(false);
+    if (g_internal->header.size >= offsetof(KilnGateInternalApi, foreign) + sizeof(void*) && g_internal->foreign)
+        g_internal->foreign(g_journal.first + g_binder->index_of("invulnerable"), &key, &now, KilnStr{"player left", 11});
+}
+
+void ready() {
+    if (!g_registered) return;
+    const auto* players = svc<KilnPlayersApi>(KILN_PLAYERS_SERVICE, KILN_PLAYERS_VERSION);
+    KilnHandle h = 0;
+    if (players && players->header.size >= offsetof(KilnPlayersApi, subscribe) + sizeof(void*) && players->subscribe)
+        players->subscribe(g_owner, &player_event, nullptr, &h);
+}
+
 bool registered() { return g_registered; }
 
 void set_network_health(bool matches) { g_network_health.store(matches, std::memory_order_relaxed); }

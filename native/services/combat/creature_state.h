@@ -9,7 +9,7 @@
 //  - writes and authoritative reads run on the server world's thread. Replica reads run on a joined client's world thread;
 //    resolve_key / format_key parse and print only (format_key may run inside report_json under the turn lock);
 //  - one KilnGateKey per entity: KILN_GATE_KEY_ENTITY, a = entity id, b = 0 ("the entity with this id now", what
-//    Kiln.Gate's GateKey.Of(EntityId) sends and what the old APIs' notes use, so both land on one journal cell), b = its
+//    Kiln.Gate's GateKey.Of(EntityId) sends; a live player resolves to the session stamp below), b = its
 //    kiln.world generation (e:<id>.<generation>: gate:stale_key once the id names another entity), or b = a Kiln identity
 //    stamp (what Kiln.Gate's GateKey.Of(EntityRef) sends: the ref's serial, e:<id>.<serial>; ../../core/src/entity_stamp.h):
 //    the entity's only while it carries that stamp now (a player: the session in its slot; another entity: kiln.spawn's
@@ -283,11 +283,14 @@ public:
         static const FieldMap none;
         return i < maps_.size() ? maps_[i] : none;
     }
-    // the entity's key now, without a generation (false: no such entity)
+    // A player slot may be reused without an entity generation change. Resolve it to the current login.
     bool key_of(uint32_t e, KilnGateKey* out) const {
         uint32_t gen = 0;
         if (!e || !ops_.generation(ops_.user, e, &gen)) return false;
-        *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, e, 0};
+        uint64_t session = 0;
+        if (e <= kiln::entitystamp::kMaxPlayerId && ops_.stamp)
+            ops_.stamp(ops_.user, e, kiln::entitystamp::kPlayers, &session);
+        *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, e, session};
         return true;
     }
     // reads a field as the Gate sees it (also for front-ends' notes: before and after)
