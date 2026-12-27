@@ -19,7 +19,7 @@ limit_s = 1200
 [server]
 new  = true
 mods = ["lab-agent", "hit-shapes-probe", "step-clock"]
-rows = ["kiln.labbot", "labbot.join", "spawn.create", "items.equip", "combat.hits", "creature_control.flight", "attachments.slot"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "items.equip", "combat.hits", "creature_control.flight", "attachments.slot", "creatures.hit_shapes"]
 
 [[player]]
 name  = "Ada"
