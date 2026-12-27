@@ -5952,7 +5952,7 @@
       "resetLabel": "{name} auf den Standard zurücksetzen",
       "removeItem": "{item} entfernen",
       "addItem": "{type} hinzufügen",
-      "needs": "Gilt nur, solange {setting} auf {value} steht",
+      "needs": "Nur bei {setting}: {value}",
       "on": "An",
       "off": "Aus",
       "changed": "Geändert",

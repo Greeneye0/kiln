@@ -36,12 +36,12 @@ export function toKilnError(e: unknown): KilnError {
 }
 
 // configs (config_read's schema snapshot; ui/SchemaForm.tsx)
-/** `[ShowWhen]` (mod API 1.0.0): the entry or section is used only while the entry at `path` has one of `values`; a form greys
- *  it out otherwise, or leaves it out (`hide`). Display only. */
+/** `[ShowWhen]` (mod API 1.0.0): the entry or section is used only while the entry at `path` has one of `values`; a form hides
+ *  it otherwise, or greys it out (`greyed`). Display only. */
 export interface ShowWhen {
   path: string;
   values: (boolean | number | string)[];
-  hide?: boolean;
+  greyed?: boolean;
 }
 export interface SnapshotEntry {
   path: string;

@@ -4,19 +4,21 @@
 // Pending. A changed row has a gold diamond before its label and shows the default with Reset; an invalid row shows an
 // iron-red message under the field. One column, max 720 wide; section heads in small caps. A row's label is its key in
 // words ("chatHistory": "Chat History") unless the card gives its own (`labels`).
-// A setting that is not used now ([ShowWhen], `showWhen`) is greyed out with a line that says what it needs, or left out
-// (`hide`); it follows the values in the form. A section's head opens and closes it ([Collapsed]: it starts closed) where the
+// A setting that is not used now ([ShowWhen], `showWhen`) is hidden, or kept greyed out with a short hint
+// (`greyed`); it follows the values in the form. A section's head opens and closes it ([Collapsed]: it starts closed) where the
 // form has more than one group. Neither changes a value; a filter shows every match, open and never left out.
 // The form never writes: it calls onChange(path, value) / onReset(path) and the page saves (config_set).
 import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, createRef, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Json, SchemaSnapshot, ShowWhen, SnapshotEntry, ValidationError } from "../api/shared";
-import { currentLocale, rich, t as tr, useT } from "../i18n";
+import { rich, t as tr, useT } from "../i18n";
 import { IconButton } from "./Button";
 import { NumberInput, Select, Slider, TextInput, Toggle, typedNumber } from "./Form";
 
 export interface SchemaFormProps {
   schema: SchemaSnapshot;
+  /** ShroudForge draws one group per form. A setting can depend on another group's entry. */
+  conditionEntries?: SnapshotEntry[];
   /** The current values (JSON, nested by path). Missing entries show their default. */
   values: Json;
   onChange: (path: string, value: Json) => void;
@@ -116,7 +118,7 @@ function meets(e: SnapshotEntry | undefined, need: Json, v: Json): boolean {
   return need === v;
 }
 
-type Unused = { needs: ShowWhen; hide: boolean };
+type Unused = { needs: ShowWhen; hidden: boolean };
 type Draft = { path: string; value: Json };
 
 /** One lookup per form render. Unknown hints and dependency cycles leave the row usable. A dependency may have
@@ -135,7 +137,7 @@ function conditions(schema: SchemaSnapshot, values: Json, draft?: Draft, control
     let first: Unused | null = null;
     for (const c of rules) {
       if (!c || typeof c.path !== "string" || !c.path || !Array.isArray(c.values) || !c.values.length ||
-          (c.hide !== undefined && typeof c.hide !== "boolean")) continue;
+          (c.greyed !== undefined && typeof c.greyed !== "boolean")) continue;
       const other = entries.get(c.path);
       if (!other) continue;
       const type = other.type === "bool" ? "boolean" : ["int", "float"].includes(other.type) ? "number"
@@ -150,8 +152,8 @@ function conditions(schema: SchemaSnapshot, values: Json, draft?: Draft, control
       if (v == null) continue;
       const needs = !c.values.some((x) => meets(other, x, v)) ? c : parent?.needs;
       if (!needs) continue;
-      first ??= { needs, hide: false };
-      if (c.hide) { first.hide = true; break; }
+      first ??= { needs, hidden: false };
+      if (!c.greyed) { first.hidden = true; break; }
     }
     visiting.delete(path);
     resolved.set(path, first);
@@ -173,7 +175,61 @@ const label = (path: string) => {
 
 interface Row { entry: SnapshotEntry; needs: ShowWhen | null }
 
-export function SchemaForm({ schema, values, onChange, onReset, errors = [], pending = [], disabled, filter, labels, optionLabels, clamp, folds }: SchemaFormProps) {
+type Anchor = { element: HTMLElement; path: string; top: number };
+
+// Measure just before React replaces the rows, including changes from a server refresh. A save can disable
+// the focused control for a render and send keyboard focus to the document until it finishes.
+class FormRows extends Component<{
+  children: ReactNode;
+  unused: ReturnType<typeof conditions> | null;
+  disabled?: boolean;
+  reveal: (path: string) => boolean;
+}> {
+  private root = createRef<HTMLDivElement>();
+  private waiting?: Anchor;
+
+  getSnapshotBeforeUpdate() {
+    const element = document.activeElement;
+    if (element === document.body) return this.waiting ?? null;
+    if (!this.props.unused || !(element instanceof HTMLElement) || !this.root.current?.contains(element)) return null;
+    const path = element.closest<HTMLElement>("[data-setting]")?.dataset.setting;
+    return path ? { element, path, top: element.getBoundingClientRect().top } : null;
+  }
+
+  componentDidUpdate(_prev: unknown, _state: unknown, anchor?: Anchor | null) {
+    this.waiting = undefined;
+    if (!anchor || !this.root.current) return;
+    const { element, path, top } = anchor;
+    if (document.activeElement !== element && document.activeElement !== document.body) return;
+    if (this.props.disabled) { this.waiting = anchor; return; }
+    if (!element.isConnected || element.matches(":disabled")) {
+      let target = path;
+      const seen = new Set<string>();
+      while (!seen.has(target)) {
+        seen.add(target);
+        const needs = this.props.unused?.(target);
+        if (!needs) break;
+        target = needs.needs.path;
+      }
+      if (target !== path && this.props.reveal(target)) { this.waiting = anchor; return; }
+      this.root.current.querySelector<HTMLElement>(`[data-setting="${CSS.escape(target)}"] .k-sform-control :is(input,select,button):enabled`)?.focus();
+      return;
+    }
+    if (document.activeElement !== element) element.focus({ preventScroll: true });
+    const shift = element.getBoundingClientRect().top - top;
+    if (Math.abs(shift) < 1) return;
+    for (let p = element.parentElement; p; p = p.parentElement) {
+      if (p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY)) {
+        p.scrollTop += shift;
+        break;
+      }
+    }
+  }
+
+  render() { return <div ref={this.root} className="k-sform">{this.props.children}</div>; }
+}
+
+export function SchemaForm({ schema, conditionEntries, values, onChange, onReset, errors = [], pending = [], disabled, filter, labels, optionLabels, clamp, folds }: SchemaFormProps) {
   const t = useT();
   const own = useRef<SectionFolds>(new Map());
   const open = folds ?? own.current;
@@ -187,14 +243,15 @@ export function SchemaForm({ schema, values, onChange, onReset, errors = [], pen
   }, [schema]);
   const folding = useMemo(() => new Set([...sectionOf.values()].filter(Boolean)).size > 1, [sectionOf]);
   const conditional = useMemo(() => schema.entries.some((e) => e.showWhen) || (schema.sections ?? []).some((s) => s.showWhen), [schema]);
+  const unusedForPath = useMemo(() => conditional ? conditions(schema, values, draft, conditionEntries) : null,
+    [conditional, schema, values, draft, conditionEntries]);
   const groups = useMemo(() => {
     const f = filter?.trim().toLowerCase();
-    const unusedForPath = conditional ? conditions(schema, values, draft) : null;
     const map = new Map<string, Row[]>();
     for (const e of schema.entries) {
       if (f && !e.path.toLowerCase().includes(f) && !(e.comment ?? "").toLowerCase().includes(f)) continue;
       const unused = unusedForPath?.(e.path);
-      if (unused?.hide && !f && !pending.includes(e.path) && !errors.some((x) => x.path === e.path)) {
+      if (unused?.hidden && !f && !pending.includes(e.path) && !errors.some((x) => x.path === e.path)) {
         const v = getPath(values, e.path);
         if (v === undefined || same(v, e.default) || !checkValue(e, v)) continue;
       }
@@ -204,16 +261,25 @@ export function SchemaForm({ schema, values, onChange, onReset, errors = [], pen
     }
     const order = ["", ...(schema.sections ?? []).map((s) => s.path)];
     return order.filter((s, i) => map.has(s) && order.indexOf(s) === i).map((s) => ({ section: (schema.sections ?? []).find((x) => x.path === s) ?? null, rows: map.get(s)! }));
-  }, [schema, filter, values, sectionOf, conditional, draft, pending, errors]);
+  }, [schema, filter, values, sectionOf, unusedForPath, pending, errors]);
 
   if (groups.length === 0) return <div className="k-empty-title">{filter ? t("ui.schemaForm.noMatch") : t("ui.schemaForm.noSettings")}</div>;
   const nameOf = (path: string) => labels?.[path] ?? label(path);
   const needsLine = (c: ShowWhen) => {
     const words = c.values.map((v) => typeof v === "boolean" ? t(v ? "ui.schemaForm.on" : "ui.schemaForm.off") : optionLabels?.[c.path]?.[String(v)] ?? (v === "" ? '""' : String(v)));
-    return t("ui.schemaForm.needs", { setting: nameOf(c.path), value: new Intl.ListFormat(currentLocale(), { type: "disjunction" }).format([...new Set(words)]) });
+    return t("ui.schemaForm.needs", { setting: nameOf(c.path), value: [...new Set(words)].join(" / ") });
+  };
+  const reveal = (path: string) => {
+    const section = sectionOf.get(path);
+    if (!section || !folding || searching) return false;
+    const key = `${schema.id}/${section}`;
+    if (open.get(key) ?? schema.sections.find((s) => s.path === section)?.collapsed !== true) return false;
+    open.set(key, true);
+    redraw((n) => n + 1);
+    return true;
   };
   return (
-    <div className="k-sform">
+    <FormRows key={schema.id} unused={unusedForPath} disabled={disabled} reveal={reveal}>
       {groups.map((g) => {
         const key = `${schema.id}/${g.section?.path ?? ""}`;
         const folds = !!g.section && folding && !searching;
@@ -241,7 +307,7 @@ export function SchemaForm({ schema, values, onChange, onReset, errors = [], pen
           </div>
         );
       })}
-    </div>
+    </FormRows>
   );
 }
 
@@ -303,7 +369,7 @@ function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled
       el.removeAttribute("aria-describedby");
   });
   return (
-    <div className={"k-sform-row" + (changed ? " changed" : "") + (shownError ? " invalid" : "") + (needs ? " unused" : "")} ref={row}>
+    <div className={"k-sform-row" + (changed ? " changed" : "") + (shownError ? " invalid" : "") + (needs ? " unused" : "")} ref={row} data-setting={e.path}>
       <div className="k-sform-meta">
         <div className="k-sform-label">
           <label htmlFor={id}>{name}</label>

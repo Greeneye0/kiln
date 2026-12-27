@@ -6490,7 +6490,7 @@
       "resetLabel": "Remettre {name} par défaut",
       "removeItem": "Retirer {item}",
       "addItem": "Ajouter {type}",
-      "needs": "Utilisé seulement quand {setting} est sur {value}",
+      "needs": "Seulement avec {setting} : {value}",
       "on": "Activé",
       "off": "Désactivé",
       "changed": "Modifié",

@@ -397,12 +397,12 @@ fn what_a_setting_needs_and_a_closed_section_round_trip_and_are_absent_when_unse
             {"path": "on", "type": "bool", "default": true},
             {"path": "look.motion", "type": "enum", "default": "Still", "options": ["Still", "Fountain", "Cascade"]},
             {"path": "look.height", "type": "float", "default": 3, "min": 1, "max": 9, "step": 0.5,
-             "showWhen": {"path": "look.motion", "values": ["Fountain", "Cascade"], "hide": true}}
+             "showWhen": {"path": "look.motion", "values": ["Fountain", "Cascade"], "greyed": true}}
         ]
     }))
     .unwrap();
     let back = serde_json::to_value(&s).unwrap();
-    assert_eq!(back["entries"][2]["showWhen"], json!({"path": "look.motion", "values": ["Fountain", "Cascade"], "hide": true}));
+    assert_eq!(back["entries"][2]["showWhen"], json!({"path": "look.motion", "values": ["Fountain", "Cascade"], "greyed": true}));
     assert_eq!(back["entries"][2]["step"], json!(0.5));
     assert_eq!(back["sections"][0]["showWhen"], json!({"path": "on", "values": [true]}));
     assert_eq!(back["sections"][0]["collapsed"], json!(true));

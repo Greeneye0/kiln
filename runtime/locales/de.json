@@ -1666,7 +1666,7 @@
       "clear": "Suche leeren"
     },
     "needs": {
-      "line": "Gilt nur, solange {setting} auf {value} steht",
+      "line": "Nur bei {setting}: {value}",
       "or": "{first} oder {last}",
       "more": "{first}, {last}"
     },

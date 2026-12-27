@@ -5952,7 +5952,7 @@
       "resetLabel": "Restablecer {name} a su valor predeterminado",
       "removeItem": "Quitar {item}",
       "addItem": "Añadir {type}",
-      "needs": "Solo se usa mientras {setting} esté en {value}",
+      "needs": "Solo con {setting}: {value}",
       "on": "Activado",
       "off": "Desactivado",
       "changed": "Cambiado",

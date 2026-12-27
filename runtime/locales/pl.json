@@ -867,7 +867,7 @@
     "now": "Teraz",
     "applies_next": "Zadziała przy następnym uruchomieniu",
     "needs": {
-      "line": "Używane tylko wtedy, gdy {setting} ma wartość {value}",
+      "line": "Tylko gdy {setting}: {value}",
       "or": "{first} lub {last}",
       "more": "{first}, {last}"
     },

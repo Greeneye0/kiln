@@ -75,7 +75,7 @@ pub enum ValueFormat {
 }
 
 /// `[ShowWhen]` (mod API 1.0.0): the entry or section is used only while the entry at `path` has one of `values`; a form
-/// greys it out otherwise, or leaves it out (`hide`). Display only: it is no rule for what a value may be.
+/// hides it otherwise, or keeps it greyed out (`greyed`). Display only: it is no rule for what a value may be.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotCondition {
@@ -83,7 +83,7 @@ pub struct SnapshotCondition {
     #[serde(default)]
     pub values: Vec<serde_json::Value>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub hide: bool,
+    pub greyed: bool,
 }
 
 // Optional editor hints can gain new shapes without changing the values format. Consume the entire hint before

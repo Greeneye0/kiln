@@ -1648,7 +1648,7 @@
       "clear": "검색 지우기"
     },
     "needs": {
-      "line": "{setting} 설정이 {value}일 때만 사용됩니다",
+      "line": "{setting}: {value}일 때만",
       "or": "{first} 또는 {last}",
       "more": "{first}, {last}"
     },

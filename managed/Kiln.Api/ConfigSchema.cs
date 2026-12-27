@@ -285,7 +285,7 @@ internal static class ConfigSchema
                 Wrong($"needs the value {text}, which '{other.Path}' ({KindName(other.Kind)}) cannot have");
                 break;
             }
-            if (values.Count == given.Count) node.Condition = new ConfigCondition(other.Path, values.AsReadOnly(), tag.Hide);
+            if (values.Count == given.Count) node.Condition = new ConfigCondition(other.Path, values.AsReadOnly(), tag.Greyed);
         }
         // a circle: every condition in it goes. An entry has one condition and it names an entry of the same class, so walking on
         // from an entry either ends or comes back to one already seen.

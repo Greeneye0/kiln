@@ -6204,7 +6204,7 @@
       "resetLabel": "Сбросить {name} на значение по умолчанию",
       "removeItem": "Убрать {item}",
       "addItem": "Добавить {type}",
-      "needs": "Используется, только пока для «{setting}» выбрано {value}",
+      "needs": "Только при «{setting}»: {value}",
       "on": "Вкл.",
       "off": "Выкл.",
       "changed": "Изменено",

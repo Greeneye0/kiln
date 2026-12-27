@@ -5,7 +5,7 @@ import { toSnapshot } from "../src/admin/pages/AdminConfigsPage";
 import type { ConfigFile } from "../src/admin/types";
 
 test("a live config keeps showWhen, collapsed and step for the form", () => {
-  const needs = { path: "look.motion", values: ["Fountain"], hide: true };
+  const needs = { path: "look.motion", values: ["Fountain"], greyed: true };
   const live = {
     id: "water", mod: "water", kind: "server", file: "water.json", loadedAt: null, error: null, warnings: [],
     sections: [{ path: "look", comment: null, synced: false, collapsed: true, showWhen: { path: "on", values: [true] } }, { path: "other" }],

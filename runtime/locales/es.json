@@ -1666,7 +1666,7 @@
       "clear": "Borrar búsqueda"
     },
     "needs": {
-      "line": "Solo se usa mientras {setting} esté en {value}",
+      "line": "Solo con {setting}: {value}",
       "or": "{first} o {last}",
       "more": "{first}, {last}"
     },

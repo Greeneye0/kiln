@@ -1648,7 +1648,7 @@
       "clear": "検索を消す"
     },
     "needs": {
-      "line": "{setting}が{value}のときだけ使われます",
+      "line": "{setting}：{value} のみ",
       "or": "{first}または{last}",
       "more": "{first}、{last}"
     },

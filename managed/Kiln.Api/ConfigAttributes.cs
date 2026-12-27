@@ -154,9 +154,9 @@ public sealed class ItemPickerAttribute(params string[] categories) : Attribute
     public IReadOnlyList<string> Categories { get; } = categories is { Length: > 0 } ? [.. categories] : [];
 }
 
-/// <summary>The setting only matters while another setting of the same class has a certain value: Kiln's settings form greys
-/// it out otherwise, with a line that says what it needs ("Only used while Motion is Fountain or Cascade"), or leaves it
-/// out (<see cref="Hide"/>). On a member that is a section it counts for every setting in the section. It follows the
+/// <summary>The setting appears while another setting of the same class has a certain value. Otherwise the form hides it.
+/// <see cref="Greyed"/> keeps the row visible with a short hint ("Only with Motion: Fountain / Cascade").
+/// On a member that is a section it counts for every setting in the section. It follows the
 /// value the player sees, so it changes while they move the other setting; and it chains: a setting that needs one that is
 /// itself not used is not used either. The launcher's and Kilnwarden's forms do the same.
 /// <para>Display only: the file, its comments, the saved value, what your mod reads, the sync and the checks are the same as
@@ -166,7 +166,7 @@ public sealed class ItemPickerAttribute(params string[] categories) : Attribute
 /// <example><code>
 /// [ShowWhen(nameof(Motion), Motion.Fountain, Motion.Cascade)] public float Height { get; set; } = 3;
 /// [ShowWhen(nameof(OwnLook))] public string Look { get; set; } = "";        // while OwnLook is on
-/// [ShowWhen(nameof(OwnLook), Hide = true)] public int Seed { get; set; }    // not there while OwnLook is off
+/// [ShowWhen(nameof(OwnLook), Greyed = true)] public int Seed { get; set; }    // greyed while OwnLook is off
 /// </code></example>
 /// <param name="setting">The other setting: a member of the same class, by its C# name (<c>nameof</c>). A bool, an enum, a
 /// number, a text or a duration.</param>
@@ -184,9 +184,9 @@ public sealed class ShowWhenAttribute(string setting, params object[] values) : 
     /// <summary>The values the other setting needs, any one of them, as given; empty: <c>true</c>.</summary>
     public IReadOnlyList<object> Values { get; } = values is { Length: > 0 } ? [.. values] : [];
 
-    /// <summary>The setting is left out while it is not used, instead of greyed out. A search in the form still finds it (it
-    /// shows greyed out then). Default false.</summary>
-    public bool Hide { get; set; }
+    /// <summary>Keep an unused row visible and grey it out. Default false. A matching search, an error or a pending restart
+    /// also shows a hidden row greyed out.</summary>
+    public bool Greyed { get; set; }
 }
 
 /// <summary>The settings of this section start closed in Kiln's settings form: only the section's caption shows until the
@@ -202,8 +202,8 @@ public sealed class CollapsedAttribute : Attribute;
 /// it may have. <see cref="ConfigEntry.ShowWhen"/> lists an entry's; <see cref="ConfigFile.IsUsed"/> answers for all of them.</summary>
 /// <param name="Path">The other setting's key path in the config ("fountain.motion").</param>
 /// <param name="Values">The values it needs, any one of them, of the type its <see cref="ConfigEntry.Value"/> has.</param>
-/// <param name="Hide">The setting is left out while it is not used, instead of greyed out.</param>
-public sealed record ConfigCondition(string Path, IReadOnlyList<object> Values, bool Hide)
+/// <param name="Greyed">Keep the setting visible and grey it out while it is unused. False hides it.</param>
+public sealed record ConfigCondition(string Path, IReadOnlyList<object> Values, bool Greyed)
 {
     /// <summary>Whether <paramref name="value"/> is one of <see cref="Values"/>. It may be of the entry's own type or as a form
     /// holds it: an enum's option by name (any case), a number of another type or as text, a duration as text.</summary>

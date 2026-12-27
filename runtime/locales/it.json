@@ -843,7 +843,7 @@
     "now": "Ora",
     "applies_next": "Vale dal prossimo avvio",
     "needs": {
-      "line": "Si usa solo quando {setting} è su {value}",
+      "line": "Solo con {setting}: {value}",
       "or": "{first} o {last}",
       "more": "{first}, {last}"
     },

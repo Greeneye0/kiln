@@ -5835,7 +5835,7 @@
       "resetLabel": "{name} を既定値に戻す",
       "removeItem": "{item} を削除",
       "addItem": "{type} を追加",
-      "needs": "{setting}が{value}のときだけ使われます",
+      "needs": "{setting}：{value} のみ",
       "on": "オン",
       "off": "オフ",
       "changed": "変更済み",

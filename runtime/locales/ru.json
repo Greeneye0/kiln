@@ -1696,7 +1696,7 @@
       "clear": "Очистить поиск"
     },
     "needs": {
-      "line": "Используется, только пока для «{setting}» выбрано {value}",
+      "line": "Только при «{setting}»: {value}",
       "or": "{first} или {last}",
       "more": "{first}, {last}"
     },

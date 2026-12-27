@@ -7486,7 +7486,7 @@
       "addItem": "Add {type}",
       "more": "More",
       "less": "Less",
-      "needs": "Only used while {setting} is {value}",
+      "needs": "Only with {setting}: {value}",
       "on": "On",
       "off": "Off",
       "changed": "Changed",

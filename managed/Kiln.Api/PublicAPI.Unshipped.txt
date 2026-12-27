@@ -3,11 +3,11 @@ Kiln.CollapsedAttribute
 Kiln.CollapsedAttribute.CollapsedAttribute() -> void
 Kiln.ConfigCondition
 Kiln.ConfigCondition.<Clone>$() -> Kiln.ConfigCondition!
-Kiln.ConfigCondition.ConfigCondition(string! Path, System.Collections.Generic.IReadOnlyList<object!>! Values, bool Hide) -> void
-Kiln.ConfigCondition.Deconstruct(out string! Path, out System.Collections.Generic.IReadOnlyList<object!>! Values, out bool Hide) -> void
+Kiln.ConfigCondition.ConfigCondition(string! Path, System.Collections.Generic.IReadOnlyList<object!>! Values, bool Greyed) -> void
+Kiln.ConfigCondition.Deconstruct(out string! Path, out System.Collections.Generic.IReadOnlyList<object!>! Values, out bool Greyed) -> void
 Kiln.ConfigCondition.Equals(Kiln.ConfigCondition? other) -> bool
-Kiln.ConfigCondition.Hide.get -> bool
-Kiln.ConfigCondition.Hide.init -> void
+Kiln.ConfigCondition.Greyed.get -> bool
+Kiln.ConfigCondition.Greyed.init -> void
 Kiln.ConfigCondition.Holds(object? value) -> bool
 Kiln.ConfigCondition.Path.get -> string!
 Kiln.ConfigCondition.Path.init -> void
@@ -20,8 +20,8 @@ Kiln.ItemPickerAttribute
 Kiln.ItemPickerAttribute.Categories.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.ItemPickerAttribute.ItemPickerAttribute(params string![]! categories) -> void
 Kiln.ShowWhenAttribute
-Kiln.ShowWhenAttribute.Hide.get -> bool
-Kiln.ShowWhenAttribute.Hide.set -> void
+Kiln.ShowWhenAttribute.Greyed.get -> bool
+Kiln.ShowWhenAttribute.Greyed.set -> void
 Kiln.ShowWhenAttribute.Setting.get -> string!
 Kiln.ShowWhenAttribute.ShowWhenAttribute(string! setting, params object![]! values) -> void
 Kiln.ShowWhenAttribute.Values.get -> System.Collections.Generic.IReadOnlyList<object!>!

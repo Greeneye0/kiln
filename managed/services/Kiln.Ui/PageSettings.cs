@@ -1053,6 +1053,19 @@ internal sealed partial class PageSettings : IKilnPage
         // rows a screen or more away from the region's view are laid out, not drawn (a form of hundreds of settings): the
         // controller's and the keys' focus moves through the rows drawn, which reach a screen past each edge
         var wanted = ctx.Nav.FocusWanted;
+        string? redirect = null;
+        if (!searching && ctx.Nav.IsOpen)
+        {
+            redirect = VisibleController(wanted is not null && wanted.StartsWith("field:", StringComparison.Ordinal) ? wanted[6..] : _lastFocus);
+            if (redirect is not null)
+            {
+                if (wanted is not null) ctx.WantsFocus(wanted);
+                wanted = null;
+                defaultFocus = false;
+                ctx.Focused(FieldKey(redirect));
+                _inspected = _reveal = redirect;
+            }
+        }
         if (wanted is { Length: > 6 } && wanted.StartsWith("field:", StringComparison.Ordinal))
         {
             var wantedField = wanted[6..];
@@ -1100,6 +1113,8 @@ internal sealed partial class PageSettings : IKilnPage
         }
         var focusRequested = false;
         (float Top, float Height)? revealed = null;
+        float? focusedTop = null;
+        float anchorShift = 0;
         var y = b.ScreenY;
         var focusCaption = _focusCaption;
         _focusCaption = null;
@@ -1135,7 +1150,7 @@ internal sealed partial class PageSettings : IKilnPage
                 var rowH = contentH + (f.Error is not null ? ErrorLine * s * g : 0);
                 if (f.Key == _reveal) revealed = (y - b.ScreenY, rowH);
                 var keep = y + rowH >= bandY0 && y <= bandY1 || f.Key == _inspected || f.Key == _lastFocus ||
-                           defaultFocus && f.Key == firstEditable ||
+                           defaultFocus && f.Key == firstEditable || f.Key == redirect ||
                            wanted is { } w && w.Length == f.Key.Length + 6 && w.StartsWith("field:", StringComparison.Ordinal) &&
                            w.EndsWith(f.Key, StringComparison.Ordinal) || _editor.Holding(owner.Id, f.Key);
                 if (!keep)
@@ -1149,10 +1164,19 @@ internal sealed partial class PageSettings : IKilnPage
                     ui.DrawRect(UiLayer.Window, x0 - pad, y, x0 - pad + 2 * s, y + rowH, t[UiToken.SelectedBar]);
                 }
                 ui.DrawRect(UiLayer.Window, x0, y + rowH - 1, x1, y + rowH, t[UiToken.Rule].WithAlpha(136));
-                var (focused, hovered, rowFocusReq) = FieldRowDraw(ui, ctx, t, owner, f, tiles, x0, y, x1, contentH, defaultFocus && f.Key == firstEditable);
+                var (focused, hovered, rowFocusReq) = FieldRowDraw(ui, ctx, t, owner, f, tiles, x0, y, x1, contentH,
+                    defaultFocus && f.Key == firstEditable || f.Key == redirect);
                 focusRequested |= rowFocusReq;
                 if (rowFocusReq) _askedFocus = f.Key;
-                if (focused) focusedNow = f.Key;
+                if (focused || f.Key == redirect)
+                {
+                    focusedNow = f.Key;
+                    focusedTop = y - b.ScreenY;
+                    // Inserting rows before a focused controller moves its content coordinates. Offset just that
+                    // movement, leaving manual scrolling and search/restore requests in control.
+                    if (!searching && _fieldMap.ByPath is not null && _lastFocus == f.Key && _focusedTop is { } previous)
+                        anchorShift = focusedTop.Value - previous;
+                }
                 if (hovered || pointerIn && pointer is { } q && q.Y >= y && q.Y < y + rowH) hoveredNow = f.Key;
                 y += rowH;
             }
@@ -1213,6 +1237,7 @@ internal sealed partial class PageSettings : IKilnPage
                 }
             }
             _lastFocus = focusedNow;
+            _focusedTop = searching ? null : focusedTop;
             _lastHover = hoveredNow;
             _lastTileFocus = _frameTileFocus;
             _enteringForm = false;
@@ -1253,6 +1278,8 @@ internal sealed partial class PageSettings : IKilnPage
         var maxScrollPx = viewH > 0 ? Math.Max(layoutMax, owner.HasPage ? b.ScrollMaxY : 0f) : Math.Max(0f, b.ScrollMaxY);
         // the match the player went to, in the whole form again: in view, whatever scroll is restored
         _reveal = null;
+        if (pending is null && revealed is null && Math.Abs(anchorShift) >= 0.5f)
+            pending = new PendingScroll(owner.Id, (b.ScrollY + anchorShift) / scale, g, 2, false);
         if (revealed is { } row && viewH > 0)
         {
             var from = pending is { } p0 ? RestoreScrollPixels(p0.ScrollUnits, p0.Grow, scale, g, maxScrollPx) : b.ScrollY;

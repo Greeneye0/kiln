@@ -862,7 +862,7 @@
     "now": "Now",
     "applies_next": "Applies at the next launch",
     "needs": {
-      "line": "Only used while {setting} is {value}",
+      "line": "Only with {setting}: {value}",
       "or": "{first} or {last}",
       "more": "{first}, {last}"
     },
