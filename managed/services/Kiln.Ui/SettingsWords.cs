@@ -16,8 +16,10 @@ internal readonly struct SettingsWords
 {
     private readonly ModLocale? _locale;  // null: the mod has no text for a setting
     private readonly string _language, _file;
+    private readonly bool _stars;  // some file has a text for a setting in every section (config.*.<setting>)
 
-    private SettingsWords(ModLocale? locale, string language, string file) => (_locale, _language, _file) = (locale, language, file);
+    private SettingsWords(ModLocale? locale, string language, string file) =>
+        (_locale, _language, _file, _stars) = (locale, language, file, locale?.HasStarTexts == true);
 
     /// <summary>The mod has at least one <c>config.*</c> text in its locale files.</summary>
     public bool HasTexts => _locale is not null;
@@ -70,13 +72,29 @@ internal readonly struct SettingsWords
         _locale.TryGetIn(_language, ModLocale.ConfigPrefix + _file + "/name", null, out var text, singleLine: true) ? text : null;
 
     // in each language the config's own text first ("config.server/enabled.name"), then the mod's for that path in any of
-    // its configs ("config.enabled.name")
+    // its configs ("config.enabled.name"), then the ones for the setting in every section, in the same order
     private string? Find(string path, string what, bool singleLine)
     {
         if (_locale is null) return null;
         var key = ModLocale.ConfigPrefix + path + what;
         return _locale.TryGetIn(_language, _file.Length > 0 ? ModLocale.ConfigPrefix + _file + "/" + path + what : key,
-            _file.Length > 0 ? key : null, out var text, singleLine) ? text : null;
+            _file.Length > 0 ? key : null, out var text, singleLine, _stars ? Stars(_file, path, what) : null) ? text : null;
+    }
+
+    // "fountain.colour.tint": config.<file>/*.colour.tint, config.<file>/*.tint, config.*.colour.tint, config.*.tint; none for a
+    // setting outside every section
+    private static List<string>? Stars(string file, string path, string what)
+    {
+        if (path.IndexOf('.') < 0) return null;
+        var keys = new List<string>(4);
+        if (file.Length > 0) AddStars(keys, ModLocale.ConfigPrefix + file + "/", path, what);
+        AddStars(keys, ModLocale.ConfigPrefix, path, what);
+        return keys;
+    }
+
+    private static void AddStars(ICollection<string> keys, string prefix, string path, string what)
+    {
+        for (var dot = path.IndexOf('.'); dot >= 0; dot = path.IndexOf('.', dot + 1)) keys.Add(prefix + "*" + path[dot..] + what);
     }
 
     private sealed class CheckedState(string[] fileIds)
@@ -155,11 +173,17 @@ internal readonly struct SettingsWords
         valid.Add(prefix + path + ".name");
         valid.Add(prefix + path + ".description");
         foreach (var opt in e.Options) valid.Add(prefix + path + ".options." + opt);
+        AddStars(bare, prefix, path, "");
+        AddStars(valid, prefix, path, ".name");
+        AddStars(valid, prefix, path, ".description");
+        foreach (var opt in e.Options) AddStars(valid, prefix, path, ".options." + opt);
         for (var dot = path.IndexOf('.'); dot > 0; dot = path.IndexOf('.', dot + 1))
         {
             var sec = path[..dot];
             bare.Add(prefix + sec);
             valid.Add(prefix + sec + ".name");
+            AddStars(bare, prefix, sec, "");
+            AddStars(valid, prefix, sec, ".name");
         }
     }
 

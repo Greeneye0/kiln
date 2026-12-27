@@ -25,10 +25,12 @@
 
 #include "character_preview.h"
 #include "faces.h"
+#include "frame_stages.h"
 #include "fake_game.h"
 #include "game_art.h"
 #include "gpu_frames.h"
 #include "imgui.h"
+#include "mesh_draw.h"
 #include "model_colors.h"
 #include "overlay.h"
 #include "placeholders.h"
@@ -36,6 +38,7 @@
 #include "scene_surface.h"
 #include "services/kiln_ui.h"
 #include "services/kiln_ui_theme.h"
+#include "terrain_region.h"
 #include "theme.h"
 #include "ui.h"
 
@@ -173,6 +176,32 @@ KilnResult KILN_CALL query(KilnRenderGpuFrames*) { return KILN_ERR_UNAVAILABLE; 
 // The device and pad glyph family the plate asks for, digital buttons held by injected ImGui events,
 // sticks and triggers at rest, LIVE from the first frame (in game: once the input layer latched a frame), TEXT_ACTIVE
 // while an ImGui text field has the keyboard. The snapshot is built by input_device.h's fill(), as input.cpp builds it.
+// render.cpp's table also names the frame's stages, probes, meshes, pictures and terrain records: none of them is drawn here
+namespace kui::stages {
+KilnResult KILN_CALL watch(KilnOwner, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderStages*) { return KILN_ERR_UNAVAILABLE; }
+void retire(KilnOwner) {}
+void invalidate(uint32_t) {}
+}  // namespace kui::stages
+namespace kui::scene {
+KilnResult KILN_CALL probe(KilnOwner, const KilnRenderSurface*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL probe_read(KilnOwner, KilnHandle, KilnRenderProbe*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace kui::scene
+namespace kui::mesh {
+KilnResult KILN_CALL submit(KilnOwner, KilnHandle, const KilnRenderMesh*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderMeshState*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL material(KilnOwner, KilnHandle, KilnRenderMaterial*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace kui::mesh
+namespace kui::rtex {
+KilnResult KILN_CALL texture_photo(KilnOwner, KilnHandle, const KilnRenderCapture*, KilnRenderPhoto*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL camera_photo(KilnOwner, KilnHandle, const KilnCameraPhotoRequest*, KilnCameraPhoto*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace kui::rtex
+namespace kui::region {
+KilnResult KILN_CALL request(KilnOwner, KilnHandle, const KilnTerrainRequest*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnTerrainSnapshot*, uint8_t*, size_t) { return KILN_ERR_UNAVAILABLE; }
+void retire(KilnOwner) {}
+}  // namespace kui::region
+
 namespace kui {
 // theme.h (dev32/ui-foundation 6d5db510): the family KILN_UI_PAD_CURRENT draws. Weak: a tree without it still links.
 void theme_set_pad_family(uint32_t family) __attribute__((weak));

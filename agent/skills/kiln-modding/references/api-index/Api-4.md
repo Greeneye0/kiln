@@ -481,6 +481,12 @@ enum: Booting, Starting, Running, Stopping, Idle
 ## ServerWaitHandler — Runs on the thread that waits (the server loop, once a pass): `waitNanoseconds` is what the loop picked; set it to change it.
 - `Invoke(ref long waitNanoseconds) -> void`
 
+## ShowWhenAttribute `1.0.0` — The setting appears while another setting of the same class has a certain value.
+- `ShowWhenAttribute(string setting, params object[] values)`
+- `Greyed { get; set; } -> bool` — Keep an unused row visible and grey it out.
+- `Setting { get; } -> string` — The other setting's C# name, as given.
+- `Values { get; } -> IReadOnlyList<object>` — The values the other setting needs, any one of them, as given; empty: `true`.
+
 ## SkippedStart `1.0.0` — A mod Kiln does not start because the game crashed in its last start, or because its start was cut off twice in a row (`SkippedStart.CrashSeen` says which).
 - `CrashSeen { get; } -> bool` — True: Kiln saw the game crash in that start.
 - `Id { get; } -> string` — The mod's id within its kind.

@@ -93,6 +93,9 @@ public sealed class ModLocale
     /// docs/kiln/config.md "Settings in the player's language").</summary>
     internal const string ConfigPrefix = "config.";
 
+    /// <summary>Some file has a <c>config.*.&lt;setting&gt;</c> text, for a setting in every section.</summary>
+    internal bool HasStarTexts => Load().StarTexts;
+
     /// <summary>Some file has a key under <see cref="ConfigPrefix"/>.</summary>
     internal bool HasConfigTexts => Load().ConfigTexts;
 
@@ -109,20 +112,30 @@ public sealed class ModLocale
     /// <summary>The Settings page: the text of <paramref name="key"/> as <see cref="GetIn"/> gives it, but a text left blank
     /// counts as missing and a key no file has is false and not logged: the page has words of its own then.
     /// <paramref name="general"/>: a second key, asked in each language after the first, before the next language is.
+    /// <paramref name="stars"/>: more keys, asked in their order after those two, also before the next language.
     /// <paramref name="singleLine"/>: line breaks and tabs become single spaces (for labels, options and captions;
     /// descriptions keep line breaks).</summary>
-    internal bool TryGetIn(string language, string key, string? general, out string text, bool singleLine = false)
+    internal bool TryGetIn(string language, string key, string? general, out string text, bool singleLine = false,
+        IReadOnlyList<string>? stars = null)
     {
         var t = Load();
         foreach (var tag in t.Chain(language))
             if (t.ByLanguage.TryGetValue(tag, out var table) &&
-                (Clean(table, key, singleLine) ?? (general is null ? null : Clean(table, general, singleLine))) is { } clean)
+                (Clean(table, key, singleLine) ?? (general is null ? null : Clean(table, general, singleLine)) ?? Star(table)) is { } clean)
             {
                 text = clean.IndexOf('{') < 0 && clean.IndexOf('}') < 0 ? clean : Fill(clean, []);
                 return true;
             }
         text = "";
         return false;
+
+        string? Star(Dictionary<string, string> table)
+        {
+            if (stars is null) return null;
+            foreach (var star in stars)
+                if (Clean(table, star, singleLine) is { } found) return found;
+            return null;
+        }
     }
 
     private static string? Clean(Dictionary<string, string> table, string key, bool singleLine)
@@ -500,6 +513,7 @@ public sealed class ModLocale
             Languages = byLanguage.Keys.Order(StringComparer.Ordinal).ToArray();
             Keys = byLanguage.Values.SelectMany(t => t.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
             ConfigKeys = Keys.Where(k => k.StartsWith(ConfigPrefix, StringComparison.Ordinal)).ToArray();
+            StarTexts = ConfigKeys.Any(k => k.StartsWith(ConfigPrefix + "*.", StringComparison.Ordinal) || k.Contains("/*.", StringComparison.Ordinal));
         }
 
         internal Dictionary<string, Dictionary<string, string>> ByLanguage { get; }
@@ -507,6 +521,7 @@ public sealed class ModLocale
         internal string[] Keys { get; }
         internal string[] ConfigKeys { get; }
         internal bool ConfigTexts => ConfigKeys.Length > 0;
+        internal bool StarTexts { get; }
 
         internal string[] Chain(string language)
         {

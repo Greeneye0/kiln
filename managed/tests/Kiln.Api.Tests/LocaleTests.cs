@@ -64,6 +64,23 @@ public sealed class LocaleTests : KilnTest
     }
 
     [Fact]
+    public void A_settings_star_texts_are_asked_in_their_order_before_the_next_language()
+    {
+        var l = ModWith("lcstar",
+            ("en.json", """{ "config": { "a.on": { "name": "Exact" }, "*.on": { "name": "Star" }, "*.b.on": { "name": "Longer" } } }"""),
+            ("de.json", """{ "config": { "*.on": { "name": "Stern" } } }""")).Locale;
+        Assert.True(l.HasStarTexts);
+        Assert.True(l.TryGetIn("de", "config.a.on.name", null, out var text, stars: ["config.*.on.name"]));
+        Assert.Equal("Stern", text);  // the player's language before the exact English one
+        Assert.True(l.TryGetIn("en", "config.a.on.name", null, out text, stars: ["config.*.on.name"]));
+        Assert.Equal("Exact", text);
+        Assert.True(l.TryGetIn("en", "config.a.b.on.name", null, out text, stars: ["config.*.b.on.name", "config.*.on.name"]));
+        Assert.Equal("Longer", text);
+        Assert.False(ModWith("lcnostar", ("en.json", """{ "config": { "on": { "name": "On" } } }""")).Locale.HasStarTexts);
+        Assert.True(ModWith("lcstarfile", ("en.json", """{ "config": { "server/*.on": { "name": "On" } } }""")).Locale.HasStarTexts);
+    }
+
+    [Fact]
     public void A_settings_text_cleans_control_characters_and_keeps_placeholders_and_markers()
     {
         var mod = ModWith("lcctrl",

@@ -87,7 +87,7 @@ internal sealed partial class PageSettings
     private SettingField? ItemsField(SettingsOwner owner)
     {
         if (_itemsOf is null) return null;
-        if (owner.Fields.FirstOrDefault(x => x.Key == _itemsOf) is { Items: not null, Editable: true } f) return f;
+        if (owner.Fields.FirstOrDefault(x => x.Key == _itemsOf) is { Items: not null, Editable: true } f && Dressed(owner, f, out _).Editable) return f;
         CloseItems(owner.Id);
         return null;
     }

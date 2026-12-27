@@ -7975,7 +7975,12 @@
       "removeItem": "Убрать {item}",
       "addItem": "Добавить {type}",
       "more": "Подробнее",
-      "less": "Свернуть"
+      "less": "Свернуть",
+      "needs": "Только при «{setting}»: {value}",
+      "on": "Вкл.",
+      "off": "Выкл.",
+      "changed": "Изменено",
+      "invalid": "Недопустимое значение"
     },
     "taskProgress": {
       "titleFailed": "{title}: ошибка",

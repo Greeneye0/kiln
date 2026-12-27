@@ -7509,7 +7509,12 @@
       "removeItem": "{item} を削除",
       "addItem": "{type} を追加",
       "more": "詳しく",
-      "less": "閉じる"
+      "less": "閉じる",
+      "needs": "{setting}：{value} のみ",
+      "on": "オン",
+      "off": "オフ",
+      "changed": "変更済み",
+      "invalid": "無効な値"
     },
     "taskProgress": {
       "titleFailed": "{title} に失敗しました",
