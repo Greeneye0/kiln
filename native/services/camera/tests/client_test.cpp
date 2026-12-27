@@ -425,7 +425,11 @@ void* (*brick)(void*, void*, void*){};
 unsigned links{}, seen{};
 int scene{}, target{}, context{};
 bool nested{};
+enum class Parts { both, cut, terrain };
+Parts parts{};
 double x{};
+bool expect_cut() { return x != 0 && !nested && parts != Parts::terrain; }
+bool expect_focus() { return x != 0 && !nested && parts != Parts::cut; }
 float radius{};
 kphoto::Pin pin{};
 kphoto::Draw photo{};
@@ -433,7 +437,7 @@ kcam::level::Parameters stock{{32,128,256}, {0x1b,0x67}};
 struct Focus { int64_t pos[3]; uint8_t rest[72]; } feet{{0,0,0}, {0x42,0x55}};
 void check_focus(const void* f) {
     int64_t centre[] = {int64_t(x * 4294967296.), 9LL << 32, -(3LL << 31)};
-    if (std::memcmp(f, x && !nested ? centre : feet.pos, sizeof centre)) {
+    if (std::memcmp(f, expect_focus() ? centre : feet.pos, sizeof centre)) {
         int64_t got[3];
         std::memcpy(got,f,sizeof got);
         std::fprintf(stderr,"step %llu, nested %d, expected x %f, got %f,%f,%f\n",
@@ -445,7 +449,7 @@ void* terrain(void* o, const void* focus, void* arg, uint64_t n) {
     CHECK(n == 95);
     check_focus(focus);
     auto want = stock;
-    if (!nested && radius) {
+    if (expect_focus() && radius) {
         want.radii[0] = radius;
         want.radii[1] = float(radius * 2.6);
         want.radii[2] = float(radius * 3.2);
@@ -463,7 +467,7 @@ void* bricks(void* o, void*, void* f) {
 void projection(void* output, const void* arg) {
     uint32_t kind{};
     std::memcpy(&kind, arg, 4);
-    CHECK(kind == (x && !nested ? 4u : 0u));
+    CHECK(kind == (expect_cut() ? 4u : 0u));
     if (kind) {
         auto* m = static_cast<float*>(output);
         std::memcpy(m, static_cast<const uint8_t*>(arg)+4, 64);
@@ -487,7 +491,7 @@ void* execute(void* r, void* s, void* c, void* input, void* t) {
     float matrix[16]{};
     project(matrix,&lens);
     CHECK(!std::memcmp(&lens,&before,sizeof lens));
-    if (x && !nested) CHECK(v.near_plane > 30 && v.near_plane < 32);
+    if (expect_cut()) CHECK(v.near_plane >= 30 && v.near_plane < 32);
     else CHECK(v.near_plane == before.near_plane);
     CHECK(brick(t,s,&focus) == t);
     CHECK(!std::memcmp(&focus,&feet,sizeof feet) && !std::memcmp(&params,&stock,sizeof stock));
@@ -799,12 +803,21 @@ int main(int argc, char** argv) {
             auto only = q;
             only.parts &= ~(KILN_CAMERA_CLIP | KILN_CAMERA_LENS);
             only.lens_source = KILN_CAMERA_LENS_NONE;
+            only.fov_y_degrees = 0;
             only.detail_centre[0] = draw::x = 410;
             only.detail_radius = draw::radius = 140;
             update(only);
             frame(); pre();
             CHECK(distance_warnings == 1 && radius_warnings == 1);
             CHECK(camera->get_visual(&v,&why) == KILN_OK && v.valid && v.near_plane == .1f && v.far_plane == 1000);
+            only.parts = KILN_CAMERA_DETAIL_CENTRE | KILN_CAMERA_DETAIL_RADIUS;
+            draw::parts = draw::Parts::terrain;
+            update(only);
+            only.parts = KILN_CAMERA_CUT_ABOVE;
+            draw::parts = draw::Parts::cut;
+            update(only);
+            CHECK(distance_warnings == 1 && radius_warnings == 1);
+            draw::parts = draw::Parts::both;
             draw::x = draw::radius = 0;
             update(lens(55));
             draw::x = q.detail_centre[0];
