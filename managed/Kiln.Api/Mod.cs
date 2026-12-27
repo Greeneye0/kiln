@@ -16,6 +16,16 @@ namespace Kiln;
 /// Mods load in dependency order (see <c>docs/kiln/modding/manifest.md</c>): when <see cref="OnLoad"/> runs, every
 /// required dependency has finished its own <c>OnLoad</c>. <see cref="ModsLoadedEvent"/> follows once all mods are in.
 /// </remarks>
+/// <example><code>
+/// public sealed class Greeter : Mod
+/// {
+///     public override void OnLoad()
+///     {
+///         Players.JoinedOrPresent += p =&gt; Chat.Tell(p.Entity.Id, $"Welcome, {p.Name}!");
+///         Commands.Register("hello", ctx =&gt; ctx.Reply("Hello!"), description: "Says hello");
+///     }
+/// }
+/// </code></example>
 public abstract class Mod
 {
     /// <summary>The mod's view of Kiln. Set before <see cref="OnLoad"/>.</summary>

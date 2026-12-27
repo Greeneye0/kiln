@@ -360,6 +360,11 @@ public static unsafe partial class Combat
     /// real hit, so Damage gives a Dropped result there, and its hit is not the game's harvesting hit. To harvest one with
     /// the game's own drops, credited to a player, call <c>Harvesting.Hit(entity, player)</c> (Kiln.Abilities, since
     /// 0.2.0-dev.32.17; docs/kiln/services/abilities.md "Harvesting").</remarks>
+    /// <example><code>
+    /// // Tick thread, server. The hit goes through the game, so the target can die from it.
+    /// HitResult hit = await Combat.Damage(creature, 40, attacker: player.Entity.Id);
+    /// Log.Info($"{hit.State}: {hit.HealthBefore} to {hit.HealthAfter}");
+    /// </code></example>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.Service)]
     public static Task<HitResult> Damage(EntityId target, int amount, EntityId attacker = default, DamageOptions? options = null)
@@ -484,7 +489,9 @@ public static unsafe partial class Combat
     /// either), and health it loses another way (fall damage, drowning) is restored before the game's death check.
     /// Healing still works. Held per mod: it ends when the mod turns it off or unloads (and every mod that turned it
     /// on has let go). Posts <see cref="CombatChangedEvent"/> (<c>Invulnerable</c>) when the entity's god mode changed
-    /// (not when another mod still holds it), also when a mod's unload ended it (its origin is that mod).</summary>
+    /// (not when another mod still holds it), also when a mod's unload ended it (its origin is that mod).
+    /// <para>A hold on a player stays with the player's entity id after they leave, and the next player can get that id:
+    /// end your hold in <c>Players.Left</c> (kiln.log warns when somebody joins with one).</para></summary>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.Service)]
     public static void SetInvulnerable(EntityId entity, bool on = true)

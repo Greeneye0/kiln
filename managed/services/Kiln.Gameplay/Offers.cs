@@ -170,6 +170,10 @@ public static class Offers
     /// refused (no such entity, a player, the game's own offer, another mod's offer); use <see cref="TryAdd"/> to get
     /// the reason without an exception.
     /// </summary>
+    /// <example><code>
+    /// // The game's "Talk" prompt on an entity. The handler runs on the server's tick each time a player accepts it.
+    /// Offers.Add(npc, null, OfferVerbs.Talk, accepted =&gt; Chat.Tell(accepted.Player, "Good day!"));
+    /// </code></example>
     public static void Add(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, OfferOptions? options = null)
     {
         if (!TryAdd(entity, text, verb, handler, out var why, options))

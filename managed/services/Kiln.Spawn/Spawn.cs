@@ -419,6 +419,14 @@ public static unsafe partial class Spawn
     /// <summary>Spawns a template by name ("Enemy_Vukah_Melee"), display name ("Vukah") or GUID text at
     /// <paramref name="position"/> (metres; placed exactly there, so pick a point on the ground), turned
     /// <paramref name="yawDegrees"/> about the up axis.</summary>
+    /// <example><code>
+    /// var at = World.Position(player.Entity.Id);
+    /// if (at is { } p)
+    /// {
+    ///     EntityId enemy = await Spawn.Entity("Enemy_Vukah_Melee", new WorldPosition(p.X + 3, p.Y, p.Z));
+    ///     Log.Info($"spawned {enemy}");
+    /// }
+    /// </code></example>
     [TickThreadOnly]
     [RequiresCapability(Caps.World)]
     public static Task<EntityId> Entity(string template, WorldPosition position, float yawDegrees = 0, SpawnOptions? options = null)
