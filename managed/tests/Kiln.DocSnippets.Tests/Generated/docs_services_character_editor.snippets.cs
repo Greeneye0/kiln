@@ -31,7 +31,7 @@ namespace DocSnippets.docs_services_character_editor_2
 void Mirrors(CommandContext c)
 {
     if (!Capabilities.Is("spawn.entities") || !World.TryGetPosition(c.Source.Player, out var here)) return;
-    foreach (var mirror in Spawn.FindByName("Mirror", here, radius: 30))
+    foreach (var mirror in Spawn.FindByName("Furniture_Castle_Mirror", here, radius: 30))
         Offers.TryAdd(mirror, "Change your looks", 0, a => _ = OpenFor(a.Player), out _);
 }
 
@@ -64,7 +64,7 @@ namespace DocSnippets.docs_services_character_editor_4
     {
         public async Task Run()
         {
-#line 137 "docs/kiln/services/character-editor.md"
+#line 141 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.NativeTabsAvailable)
 {
     var icon = EditorImage.FromSolid(24, 24, Color.Orange);
@@ -100,7 +100,7 @@ namespace DocSnippets.docs_services_character_editor_5
     {
         public async Task Run()
         {
-#line 179 "docs/kiln/services/character-editor.md"
+#line 183 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.PreviewAvailable)
 {
     CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Cyan)));
