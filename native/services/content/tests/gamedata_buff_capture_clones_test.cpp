@@ -292,6 +292,16 @@ void GRegistry::add(GEntry e) {
     by_lower.emplace(lower(e.name), idx);
     entries.push_back(std::move(e));
 }
+void GRegistry::rename(uint32_t id, const std::string& name) {  // gamedata_res.cpp's (1.0)
+    const auto it = by_id.find(id);
+    if (it == by_id.end()) return;
+    GEntry& e = entries[it->second];
+    if (const auto n = by_name.find(e.name); n != by_name.end() && n->second == it->second) by_name.erase(n);
+    if (const auto n = by_lower.find(lower(e.name)); n != by_lower.end() && n->second == it->second) by_lower.erase(n);
+    e.name = name;
+    by_name.emplace(name, it->second);
+    by_lower.emplace(lower(name), it->second);
+}
 const GEntry* GRegistry::get(uint32_t id) const {
     auto it = by_id.find(id);
     return it == by_id.end() ? nullptr : &entries[it->second];
