@@ -50,17 +50,24 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
             var path = Place(sb.ToString(), name);
             if (path is null)
             {
-                log?.Invoke(LogLevel.Error, $"crash report ({kind}) could not be written: every name of its millisecond is taken");
+                Warn($"crash report ({kind}) could not be written: every name of its millisecond is taken");
                 return null;
             }
-            Prune();
+            try { Prune(); }
+            catch (Exception e) { Warn($"could not remove old crash reports: {e.Message}"); }
             return path;
         }
         catch (Exception e)
         {
-            log?.Invoke(LogLevel.Error, $"crash report ({kind}) could not be written: {e.Message}");
+            Warn($"crash report ({kind}) could not be written: {e.Message}");
             return null;
         }
+    }
+
+    private void Warn(string message)
+    {
+        try { log?.Invoke(LogLevel.Error, message); }
+        catch (Exception) { }  // the logger itself may be what failed
     }
 
     /// <summary>"\n" line ends; the core's text-mode log turns a managed "\r\n" into "\r\r\n".</summary>
@@ -105,7 +112,7 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
             if (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
             return lines.Skip(Math.Max(0, lines.Count - count)).ToList();
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             return [];
         }
