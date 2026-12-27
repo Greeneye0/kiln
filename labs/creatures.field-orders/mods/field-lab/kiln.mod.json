@@ -1,0 +1,11 @@
+{
+  "id": "field-lab",
+  "name": "field-lab (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "1.0",
+  "entryAssembly": "FieldLab.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Dedicated-server checks for creatures.field-orders."
+}

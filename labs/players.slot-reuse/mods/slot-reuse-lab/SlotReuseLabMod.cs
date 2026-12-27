@@ -21,6 +21,9 @@ public sealed class SlotReuseLabMod : Mod
     private const int DamageAmount = 10;
 
     private AbilityHandle? _ability;
+    private CellBox _box;
+    private Voxel _before, _placed;
+    private EntityId _ben;
     // Intentionally held undisposed across Bot A's logout so Kiln's own leave cleanup is exercised.
     private readonly List<GateHold> _gateHolds = [];
     private readonly List<RuleSet> _ruleSets = [];
@@ -32,6 +35,7 @@ public sealed class SlotReuseLabMod : Mod
             Id = AbilityId,
             DisplayName = "Slot Reuse Cooldown",
             Cooldown = TimeSpan.FromMinutes(10),
+            CastTime = TimeSpan.FromMinutes(5),
             OnCast = static _ => Task.CompletedTask,
         });
         Commands.Register("slotlab", OnCommand, CommandPermission.Everyone,
@@ -146,6 +150,13 @@ public sealed class SlotReuseLabMod : Mod
         await Context.Scheduler.NextTick();
         var journalOwner = Build.JournalOwner(opts);
         var historyCount = Build.History(journalOwner).Count;
+        _box = box;
+        _before = before[0];
+        _placed = want;
+        var undone = await Build.Undo(journalOwner);
+        await Steps(2);
+        var restored = await Build.ReadAsync(box);
+        await Steps(1);
 
         // 6. Deal 10 damage and read back health and invulnerability state.
         var hpBefore = Combat.GetHealth(bot)?.Current ?? -1;
@@ -170,6 +181,8 @@ public sealed class SlotReuseLabMod : Mod
         data["build_changed"] = buildRes.CellsChanged;
         data["journal_owner"] = journalOwner;
         data["history_count"] = historyCount;
+        data["undone"] = undone?.Complete == true && restored[0].Raw == _before.Raw;
+        data["redo_count"] = Build.RedoHistory(journalOwner).Count;
         data["hp_before"] = hpBefore;
         data["hp_after"] = hpAfter;
         data["hit_state"] = hit.State.ToString();
@@ -179,6 +192,7 @@ public sealed class SlotReuseLabMod : Mod
 
     private async Task DoCheckB(EntityId bot)
     {
+        _ben = bot;
         var gateInvuln = Gate.Read(CreatureState.Invulnerable, GateKey.Of(bot));
         var combatInvuln = Combat.IsInvulnerable(bot);
         var rulesEff = Rules.Of(bot);
@@ -190,6 +204,10 @@ public sealed class SlotReuseLabMod : Mod
         var journalOwner = Build.JournalOwner(opts);
         var historyCount = Build.History(journalOwner).Count;
         var slotHistoryCount = Build.History($"player:{bot.Value}").Count;
+        var redoRes = await Build.Redo(journalOwner);
+        await Steps(1);
+        var cells = await Build.ReadAsync(_box);
+        await Steps(1);
         var undoRes = await Build.Undo(journalOwner);
         await Context.Scheduler.NextTick();
 
@@ -209,6 +227,7 @@ public sealed class SlotReuseLabMod : Mod
         data["journal_owner"] = journalOwner;
         data["history_count"] = historyCount;
         data["slot_history_count"] = slotHistoryCount;
+        data["redo_empty"] = redoRes is null && cells[0].Raw == _before.Raw;
         data["undo_null"] = undoRes is null;
         data["hp_before"] = hpBefore;
         data["hp_after"] = hpAfter;
@@ -227,6 +246,11 @@ public sealed class SlotReuseLabMod : Mod
 
         var opts = new BuildOptions { Actor = bot };
         var journalOwner = Build.JournalOwner(opts);
+        var redoCount = Build.RedoHistory(journalOwner).Count;
+        var redo = await Build.Redo(journalOwner);
+        await Steps(1);
+        var cells = await Build.ReadAsync(_box);
+        await Steps(1);
         var historyCount = Build.History(journalOwner).Count;
         var undoRes = await Build.Undo(journalOwner);
         await Context.Scheduler.NextTick();
@@ -237,6 +261,9 @@ public sealed class SlotReuseLabMod : Mod
         data["cast_ok"] = cast.Ok;
         data["cast_blocked"] = !cast.Ok;
         data["cast_reason"] = cast.Reason ?? "";
+        data["redo_count"] = redoCount;
+        data["redone"] = redo?.Complete == true && cells[0].Raw == _placed.Raw;
+        data["ben_shield"] = Ui.ShieldBars.Get(_ben);
         data["journal_owner"] = journalOwner;
         data["history_count"] = historyCount;
         data["undo_ok"] = undoRes is not null;

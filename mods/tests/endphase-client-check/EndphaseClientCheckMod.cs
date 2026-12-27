@@ -7,18 +7,19 @@ using Kiln;
 
 namespace EndphaseClientCheck;
 
-public sealed class EndphaseClientCheckMod : Mod
+public sealed partial class EndphaseClientCheckMod : Mod
 {
     private const string Tag = "endphase-client-check";
     private const double Near = 12;
 
-    private readonly List<EntityId> _spawned = [];
+    private readonly List<EntityRef> _spawned = [];
     private readonly List<VfxHandle> _decals = [];
     private readonly Dictionary<EntityId, VfxHandle> _rings = [];
     private KeyBinding? _hold, _other;
 
     public override void OnLoad()
     {
+        RegisterChecks();
         Commands.Register("look", Look, usage: "[wear|near|clean|spawn|crowd|sweep|list]", description: "character overlays to look at");
         Commands.Register("decal", Decal, usage: "[here|long|all|wall|ring|ringnear|spawnring|many|clear]", description: "ground decals to look at");
         if (Client.Available && Client.IsClient) RegisterKeys();
@@ -75,7 +76,7 @@ public sealed class EndphaseClientCheckMod : Mod
             }
             case "sweep":
             {
-                var gone = _spawned.Count(Spawn.Destroy);
+                var gone = _spawned.Count(e => e.IsAlive && Spawn.Destroy(e.Id));
                 _spawned.Clear();
                 Say(c, $"removed {gone} spawned");
                 break;
@@ -173,6 +174,7 @@ public sealed class EndphaseClientCheckMod : Mod
     {
         var handle = Vfx.PlayAt(vfx, at, rotation);
         if (!handle.IsNone) _decals.Add(handle);
+        else Log.Warn($"endcheck: no handle for {vfx} at {at}");
     }
 
     private void Ring(CommandContext c, EntityId on)
@@ -183,7 +185,9 @@ public sealed class EndphaseClientCheckMod : Mod
             Say(c, "ring off");
             return;
         }
-        _rings[on] = Vfx.PlayOn(VfxId.Named(Context, "ring"), on);
+        var ring = Vfx.PlayOn(VfxId.Named(Context, "ring"), on);
+        if (ring.IsNone) throw new CommandException("the ring did not start");
+        _rings[on] = ring;
         Say(c, "ring on. Seen: it follows as they move, for you, for a second player, and for one who joins or walks in later. The same command takes it off.");
     }
 
@@ -231,7 +235,7 @@ public sealed class EndphaseClientCheckMod : Mod
             {
                 var spot = new WorldPosition(at.X + (i % 8 - 3.5 * Math.Min(1, n - 1)) * 1.2, at.Y + 0.1, at.Z + (i / 8) * 1.5);
                 var e = await Spawn.Entity(template, spot, 0, new SpawnOptions { Tag = Tag, Flags = SpawnFlags.Transient });
-                _spawned.Add(e);
+                _spawned.Add(EntityRef.Of(e));
                 made++;
                 then(e);
             }

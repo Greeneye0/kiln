@@ -1,0 +1,11 @@
+{
+  "id": "reserve-lab",
+  "name": "reserve-lab (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "1.0",
+  "entryAssembly": "ReserveLab.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Dedicated-server checks for players.slot-reuse."
+}

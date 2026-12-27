@@ -74,12 +74,24 @@ id     = "first world start adopts incrementally with zero fallbacks"
 expect = "adopt_incremental(1)"
 
 [[fact]]
-id     = "first world start adoption finishes within 100 ms"
-expect = "adopt_ms(1) < 100"
+id     = "the restart takes the incremental path too"
+expect = "adopt_incremental(2)"
+
+[[fact]]
+id     = "both adoptions finish within 100 ms"
+expect = "adopt_ms(1) < 100 and adopt_ms(2) < 100"
 
 [[fact]]
 id     = "all adopted entries and edits are present and untruncated"
 expect = "summary_ok(1)"
+
+[[fact]]
+id     = "the restarted world reads the same edits from the registry"
+expect = "summary_ok(2)"
+
+[[fact]]
+id     = "only the two missing entries and the stack outside the schema are refused"
+expect = "refused_edits()"
 
 [[fact]]
 id     = "late-joining bot receives adopted items and buffs"
@@ -98,9 +110,9 @@ id     = "second world start gives identical adopted ids, edited fields, and ref
 expect = "same_across_restart()"
 
 [[control]]
-id     = "both starts ran and wrote complete dumps"
+id     = "both starts ran and wrote entry dumps"
 expect = "dumps_present()"
 
 [[control]]
 id     = "the bot joined late and all lab commands finished"
-expect = 'count("bot.spawned") >= 1 and bot_check.BOT_CHECK.give_code_ok and live_edit.LIVE_EDIT.change_ok and unload_reload.UNLOAD_RELOAD.unload_ok and unload_reload.UNLOAD_RELOAD.load_ok'
+expect = 'count("bot.spawned") >= 1 and seen(bot_check.BOT_CHECK) and seen(live_edit.LIVE_EDIT) and seen(unload_reload.UNLOAD_RELOAD)'

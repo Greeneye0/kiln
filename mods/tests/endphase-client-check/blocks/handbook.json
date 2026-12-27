@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "guides": {
+    "handbook": {
+      "title": { "en": "Mod Handbook", "de": "Mod-Handbuch" },
+      "priority": 100,
+      "pages": [
+        { "id": "welcome", "title": "Welcome", "text": { "en": "Open the crafting menu.", "de": "Öffne das Handwerksmenü." } },
+        { "id": "tips", "title": "Tips", "text": "Stand near a workbench." }
+      ]
+    },
+    "field-notes": {
+      "title": "Field Notes",
+      "kind": "lore",
+      "category": { "id": "notes", "title": "Surveyor's Notes" },
+      "unlock": "code",
+      "pages": [
+        { "id": "one", "title": "First", "text": "Found in the highlands." },
+        { "id": "two", "title": "Second", "text": "Found later.", "unlock": "code" }
+      ]
+    }
+  }
+}

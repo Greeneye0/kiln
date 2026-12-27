@@ -54,8 +54,8 @@ def adopt_incremental(record, start=1):
         j.fact(f"start {start}: adoption log line not seen", None)
         return j
     first = found[0]
-    j.fact(f"start {start}: adopted entries {first['entries']} >= {EXPECTED_TOTAL}", first["entries"] >= EXPECTED_TOTAL)
-    j.fact(f"start {start}: definitions looked at {first['defs']} >= {EXPECTED_TOTAL}", first["defs"] >= EXPECTED_TOTAL)
+    j.same(f"start {start}: adopted entries", first["entries"], EXPECTED_TOTAL)
+    j.same(f"start {start}: definitions looked at", first["defs"], EXPECTED_TOTAL)
     j.same(f"start {start}: adoption mode", first["mode"], "incremental")
     j.same(f"start {start}: full-compose fallbacks", first["fallbacks"], 0)
     return j
@@ -188,7 +188,11 @@ def same_across_restart(record):
     if not e1 or not e2:
         j.fact(f"dumps missing (start 1: {len(e1)}, start 2: {len(e2)})", None)
         return j
-    j.same("entry dump count", len(e2), len(e1))
+    for start, entries in ((1, e1), (2, e2)):
+        rows = [json.loads(line) for line in entries]
+        keys = {(row.get("registry"), row.get("id")) for row in rows if row.get("registry") and row.get("id")}
+        j.same(f"start {start} distinct registry and id pairs", len(keys), EXPECTED_TOTAL)
+        j.same(f"start {start} rows without a GUID", sum(not row.get("guid") for row in rows), 0)
     j.same("refusal dump count", len(r2), len(r1))
     first_entry_diff = next(((i, a, b) for i, (a, b) in enumerate(zip(e1, e2)) if a != b), None)
     j.fact(f"entry dump identical across restart (first diff: {first_entry_diff})", e1 == e2)
@@ -197,11 +201,31 @@ def same_across_restart(record):
     return j
 
 
-def dumps_present(record):
-    """Control: both starts wrote the expected entry and refusal dump counts."""
+def refused_edits(record):
+    """1.0 warns above tested settings. items.maxStack still has a schema maximum of 65535."""
     j = seen.Facts()
     for start in (1, 2):
-        e, r = _dump_lines(record, start)
-        j.same(f"start {start} entry lines", len(e), EXPECTED_TOTAL)
-        j.same(f"start {start} refusal lines", len(r), EXPECTED_REFUSALS)
+        rows = seen.of(_probe_records(record, start), "ADOPT_REFUSAL")
+        j.same(f"start {start} refusal lines", len(rows), EXPECTED_REFUSALS)
+        for key, reason in (
+            ("adopt-mix:missing_item", "no entry adopt-mix:missing_item in items"),
+            ("adopt-bulk:missing_buff", "no entry adopt-bulk:missing_buff in buffs"),
+            ("adopt-mix:code_item_02", "outside the field's range"),
+        ):
+            reasons = [r.get("reason") for r in rows if isinstance(r, dict) and r.get("id") == key
+                       and r.get("mod") == "adopt-edits"]
+            j.fact(f"start {start} {key}: {reasons}", len(reasons) == 1 and reason in str(reasons[0]))
+    return j
+
+
+def dumps_present(record):
+    """A wrong result in a complete record is a failed fact, not a missing control."""
+    j = seen.Facts()
+    for start in (1, 2):
+        entries, refusals = _dump_lines(record, start)
+        summary = seen.one(j, _probe_records(record, start), "ADOPT_SUMMARY")
+        if isinstance(summary, dict):
+            # Missing log lines are not the same as a wrong number in a complete report.
+            j.same(f"start {start} entry lines", len(entries), summary.get("adopted", seen.MISSING))
+            j.same(f"start {start} refusal lines", len(refusals), summary.get("refused", seen.MISSING))
     return j

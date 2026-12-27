@@ -1,0 +1,122 @@
+schema = 1
+id = "creatures.field-orders"
+about = "Loot, hearing, speed and flight, then cell and chest rollback across a save and restart"
+level = "server"
+limit_s = 540
+touches = ["managed/services/Kiln.Build/**", "managed/services/Kiln.Players/**", "managed/services/Kiln.Creatures/**", "native/services/creatures/**", "managed/services/Kiln.Combat/**", "managed/services/Kiln.Queries/**"]
+
+[server]
+new = true
+mods = ["lab-agent", "field-lab"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "queries.ground", "build.transactions", "items.read", "combat.health", "saves.request", "kiln.content"]
+
+[[player]]
+name = "Ona"
+kind = "bot"
+group = "admin"
+ready = "intro_over"
+
+[[step]]
+do = "inventory"
+who = "Ona"
+as = "bag"
+
+[[step]]
+who = "Ona"
+do = "command"
+line = "field"
+mod = "field-lab"
+within_s = 380
+as = "field"
+
+[[step]]
+do = "inventory"
+who = "Ona"
+as = "after"
+
+[[step]]
+do = "save"
+as = "checkpoint"
+
+[[step]]
+do = "restart"
+
+[[step]]
+who = "Ona"
+do = "command"
+line = "field look"
+mod = "field-lab"
+within_s = 60
+as = "again"
+
+[[control]]
+id = "the restart opened the same world at the requested revision or later"
+expect = "world(2).id == world(1).id and world(2).revision >= checkpoint.revision and checkpoint.revision > world(1).revision"
+
+[[control]]
+id = "the same altar and independent chest were found on both starts"
+expect = "field.SITE.witness == 1 and again.SITE.witness == 1 and field.SITE.X == again.SITE.X and field.SITE.Y == again.SITE.Y and field.SITE.Z == again.SITE.Z"
+
+[[control]]
+id = "each group put one small chest into an empty spot"
+expect = "field.RESTORE.prior == 0 and field.KEEP.prior == 0 and field.RESTORE.present and field.KEEP.present"
+
+[[control]]
+id = "Ona reached the meadow and changed two cells in each group"
+expect = "field.HOME.distance < 3 and field.RESTORE.changed == 2 and field.KEEP.changed == 2 and field.RESTORE.placed and field.KEEP.placed"
+
+[[control]]
+id = "two live listeners began quiet, on opposite sides of the hearing limit"
+expect = "field.HEARD.both and field.HEARD.clean and field.HEARD.d1 < 15 and field.HEARD.d2 > 15"
+
+[[control]]
+id = "both spatial queries finished without truncation"
+expect = "field.QUERIES.complete"
+
+[[control]]
+id = "the dragon was standing before the takeoff order"
+expect = "field.GROUND.standing"
+
+[[fact]]
+id = "rollback restores cells and removes the grouped chest, keeping only a later write, including after restart"
+expect = "rollback(field.RESTORE, field.KEEP, again.RESTORE, again.KEEP)"
+
+[[fact]]
+id = "the drop stayed while disabled and then reached the right bag exactly once"
+expect = "field.PICKUP.blocked and field.PICKUP.stayed and field.PICKUP.prior == 0 and field.PICKUP.released and field.PICKUP.collected == 1 and field.PICKUP.gone and item_count(after, field.PICKUP.item) == item_count(bag, field.PICKUP.item) + 2"
+
+[[fact]]
+id = "the near enemy reacted to the player's noise and ignored itself, the far enemy heard nothing"
+expect = "heard(field.HEARD)"
+
+[[fact]]
+id = "both moving bodies occur in the filtered subset"
+expect = "field.QUERIES.included and field.QUERIES.extra == 0 and field.QUERIES.moving <= field.QUERIES.total"
+
+[[fact]]
+id = "a hundred timed 30 m pairs finished with no body outside the full result"
+expect = "field.COST.completePairs == 100 and field.COST.leaks == 0 and field.COST.allMs > 0 and field.COST.bodiesMs > 0"
+
+[[fact]]
+id = "attack speed reads back, clears and the old references and clip end"
+expect = 'field.GONE.fast == 2 and field.GONE.slow == 0.5 and field.GONE.normal == 1 and not field.GONE.alive and field.GONE.clip == "NoCreature"'
+
+[[fact]]
+id = "the grounded dragon takes off, circles the place and holds fire"
+expect = "orbit()"
+
+[[fact]]
+id = "the order follows the moving bot, ends, then changes to a hover"
+expect = "field.FOLLOW.ok and field.FOLLOW.around and field.FOLLOW.moved > 4 and field.FOLLOW.error < 2 and field.FOLLOW.stop and field.FOLLOW.released and field.FOLLOW.hover and field.FOLLOW.radius == 0.5 and field.FOLLOW.flying"
+
+[[fact]]
+id = "direct control reports either the attempt to fly or a reason for refusal on a live dragon"
+expect = 'field.CONTROL.alive and field.CONTROL.result != ""'
+
+[[fact]]
+id = "the dragon fought and landed a blow, stopped fighting on hold, then retargeted the bot after release"
+expect = "field.FIGHT.fought and field.FIGHT.damageHits > 0 and field.FIGHT.held and field.FIGHT.resumed and field.FIGHT.resumeTicks < 120"
+
+[[fact]]
+id = "removing a dragon under orders clears its circle"
+expect = "field.REMOVED.ordered and field.REMOVED.gone and field.REMOVED.empty"
