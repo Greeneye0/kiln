@@ -166,6 +166,7 @@ struct Slot {
     uint32_t seq = 0;       // the tap's frame (0: never copied)
     uint64_t presents = 0;  // kiln.ui's present count when the game's executor recorded the copy
     float near_plane = 0, far_plane = 0;
+    float jitter_x = 0, jitter_y = 0;
 };
 constexpr uint32_t kSlots = 3, kCopySets = 8;
 // A batch's faces on the GPU: written once (a FaceData never changes), kept while a batch holds that FaceData.
@@ -194,8 +195,9 @@ struct Push {
     float scale[2];             // depth copy size / swapchain size
     uint32_t flags;             // 1: tested, 2: cull back faces
     float px;                   // rings: metres a pixel of the overlay covers at 1 m
+    uint32_t jitter;            // packed sub-pixel render jitter (kfaces::pack_jitter)
 };
-static_assert(sizeof(Push) == 96, "faces.vert / faces.frag push constants are 96 bytes");  // kiln-game-value: not a game value: Kiln's own shader push constants
+static_assert(sizeof(Push) == 100, "faces.vert / faces.frag push constants are 100 bytes");  // kiln-game-value: not a game value: Kiln's own shader push constants
 struct CopyPush {
     uint32_t size[2];
 };
@@ -304,7 +306,8 @@ bool make_image(Gpu* g, uint32_t w, uint32_t h, Image* out) {
     ci.arrayLayers = 1;
     ci.samples = VK_SAMPLE_COUNT_1_BIT;
     ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+               VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     bool ok = f.vkCreateImage(g->device, &ci, nullptr, &i.image) == VK_SUCCESS;
@@ -336,12 +339,12 @@ bool make_image(Gpu* g, uint32_t w, uint32_t h, Image* out) {
     ok = ok && f.vkAllocateDescriptorSets(g->device, &si, &i.read) == VK_SUCCESS;
     if (!ok) i.read = VK_NULL_HANDLE;
     if (ok) {
-        VkDescriptorImageInfo ii{VK_NULL_HANDLE, i.view, VK_IMAGE_LAYOUT_GENERAL};
+        VkDescriptorImageInfo ii{g->sampler, i.view, VK_IMAGE_LAYOUT_GENERAL};
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w.dstSet = i.read;
         w.dstBinding = 0;
         w.descriptorCount = 1;
-        w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         w.pImageInfo = &ii;
         f.vkUpdateDescriptorSets(g->device, 1, &w, 0, nullptr);
     }
@@ -392,7 +395,7 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
     ok = fn.vkCreateSampler(g->device, &sc, nullptr, &g->sampler) == VK_SUCCESS;
     if (!ok) g->sampler = VK_NULL_HANDLE;
 
-    VkDescriptorSetLayoutBinding draw_b{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    VkDescriptorSetLayoutBinding draw_b{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     dl.bindingCount = 1;
     dl.pBindings = &draw_b;
@@ -435,7 +438,8 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
         if (!ok) g->copy_pipe = VK_NULL_HANDLE;
     }
     // sets: the copies' (8), the stand-in's, three depth copies and three more while a new size replaces them
-    const VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 24}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kCopySets}};
+    const VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kCopySets},
+                                           {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kCopySets + 16}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
     dp.maxSets = 24;
@@ -696,6 +700,7 @@ struct Pick {
     uint64_t presents = 0;
     VkDescriptorSet set = VK_NULL_HANDLE;
     float near_plane = 0, far_plane = 0, w = 0, h = 0;
+    float jitter_x = 0, jitter_y = 0;
 };
 Pick pick_locked(Gpu* g, uint64_t presents) {
     std::lock_guard rl(g_ring_mu);
@@ -717,6 +722,7 @@ Pick pick_locked(Gpu* g, uint64_t presents) {
     p.presents = s.presents;
     p.near_plane = s.near_plane, p.far_plane = s.far_plane;
     p.w = static_cast<float>(s.img.width), p.h = static_cast<float>(s.img.height);
+    p.jitter_x = s.jitter_x, p.jitter_y = s.jitter_y;
     return p;
 }
 
@@ -747,6 +753,7 @@ Push push_of(const krender::Camera& cam, const kui::faces::Frame& f, const kface
     p.scale[1] = f.extent.height ? pick.h / static_cast<float>(f.extent.height) : 1.0f;
     p.px = f.extent.height ? 2.0f / (v.sy * static_cast<float>(f.extent.height)) : 0.0f;
     p.flags = (d.test ? 1u : 0u) | ((d.opt.flags & KILN_RENDER_FACES_CULL_BACK) ? 2u : 0u);
+    p.jitter = d.test ? kfaces::pack_jitter(pick.jitter_x, pick.jitter_y) : 0u;
     return p;
 }
 
@@ -1015,6 +1022,7 @@ bool surface_depth(const Frame& f, SurfaceDepth* out) {
     out->presents = pick.presents;
     out->near_plane = pick.near_plane, out->far_plane = pick.far_plane;
     out->w = pick.w, out->h = pick.h;
+    out->jitter_x = pick.jitter_x, out->jitter_y = pick.jitter_y;
     return true;
 }
 
@@ -1119,6 +1127,8 @@ bool copy_depth(VkCommandBuffer cb, VkImageView game_view, const kfaces::DepthFr
     s.presents = kui::vk_presents();
     s.near_plane = frame.near_plane;
     s.far_plane = frame.far_plane;
+    s.jitter_x = frame.jitter_x;
+    s.jitter_y = frame.jitter_y;
     g_depth_copies.fetch_add(1, std::memory_order_relaxed);
     g_depth_w.store(frame.render_w, std::memory_order_relaxed);
     g_depth_h.store(frame.render_h, std::memory_order_relaxed);

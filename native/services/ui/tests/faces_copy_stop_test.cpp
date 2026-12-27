@@ -30,6 +30,7 @@ struct Slot {
     uint64_t presents = 0;
     uint32_t seq = 0;
     float near_plane = 0, far_plane = 0;
+    float jitter_x = 0, jitter_y = 0;
 };
 struct Gpu {
     VkDevice device = handle<VkDevice>(1);
@@ -64,10 +65,11 @@ int main() {
     Gpu gpu;
     gpu.ring[0].img = {handle<VkImage>(5), handle<VkImageView>(6)};
     g_gpu = &gpu;
-    kfaces::DepthFrame frame{}; frame.render_w = frame.render_h = 128;
+    kfaces::DepthFrame frame{}; frame.render_w = frame.render_h = 128; frame.jitter_x = -0.25f; frame.jitter_y = 0.125f;
     const auto commands = handle<VkCommandBuffer>(7);
     const auto view = handle<VkImageView>(8);
     check(copy_depth(commands, view, frame, 1) && driver_calls == 7, "normal world-face depth copy still records");
+    check(gpu.ring[0].jitter_x == -0.25f && gpu.ring[0].jitter_y == 0.125f, "depth copy stores frame jitter on the slot");
     kui::vkwork::gate.stop();
     check(!copy_depth(commands, view, frame, 2) && driver_calls == 7,
           "overlay failure stops depth-copy descriptor updates and GPU recording on the game's executor thread");
