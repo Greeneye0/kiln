@@ -472,6 +472,7 @@ internal sealed class ModelSync(ModelSyncKind kind)
             {
                 if (!CreatureModelWire.TryDecodeRows(body, message == CreatureModelWire.MsgSnapshot, out var reset, out var rows))
                     return Bad($"a malformed {kind.Log} frame");
+                if (kind.Batched) PrepareClientWorld();
                 lock (Gate)
                 {
                     // A fresh snapshot can beat the tick that observes the new world (including its loading state).
@@ -496,6 +497,7 @@ internal sealed class ModelSync(ModelSyncKind kind)
             case CreatureModelWire.MsgClear:
             {
                 if (!CreatureModelWire.TryDecodeClear(body, out var entities)) return Bad($"a malformed {kind.Log} clear");
+                if (kind.Batched) PrepareClientWorld();
                 lock (Gate)
                 {
                     AdoptSessionLocked();
@@ -508,6 +510,24 @@ internal sealed class ModelSync(ModelSyncKind kind)
             }
             default:
                 return Bad($"an unknown {kind.Log} message {message}");
+        }
+    }
+
+    // A message for the new world can come before either tick. A replacement would try to undo
+    // old changes on unrelated pieces with the same ids. Forget the old bodies and watches first.
+    private void PrepareClientWorld()
+    {
+        bool hosted;
+        lock (Gate) hosted = _serverSession != 0 && _host.ServerWorldSession == 0;
+        if (hosted) ServerStopping();
+        lock (Gate)
+        {
+            if (_clientSession == 0 || _clientSession == _host.ClientWorldSession) return;
+            Received.Clear();
+            Watches.Clear();
+            Unsettled.Clear();
+            _dropDue = true;
+            _clientSession = 0;
         }
     }
 
