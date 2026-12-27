@@ -445,6 +445,8 @@ void KILN_CALL on_build_world(const KilnWorldEvent* e, void*) {
     // server world, so on_pre's own "no world" branch cannot see this.
     if (e->event == KILN_WORLD_STOPPING && e->kind == KILN_WORLD_SERVER) {
         build_storage.store(0, std::memory_order_release);
+        program_world_reset();
+        teleport_world_reset();
         protect_world_reset();
         hooks_terraform_exempt_reset();  // terraform exemptions name this world's impact entities
     }
@@ -494,6 +496,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (!server) {
         if (had_world) {
             program_world_reset();
+            teleport_world_reset();
             protect_world_reset();
         }
         had_world = false;
