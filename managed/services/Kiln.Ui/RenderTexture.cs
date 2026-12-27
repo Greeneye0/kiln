@@ -3,7 +3,72 @@
 // RenderTexture and its captures of the game's picture; world captures (0.2.0-dev.33.3: the picture of the world before the
 // game's HUD, docs/kiln/services/scene-textures-and-surfaces.md). The idea (a picture of the game's frame, shown on a plane in the
 // world) follows GreeneyeDS' Town Portals (MIT, town-portals-enshrouded); see docs/kiln/services/render-textures.md.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
+
+/// <summary>The progress of one local photo. Since 1.0.</summary>
+public enum PhotoState
+{
+    /// <summary>No photo has been requested.</summary>
+    Idle = 0,
+    /// <summary>The local character is hidden while the view settles.</summary>
+    Settling = 1,
+    /// <summary>The copy is waiting for a submitted overlay frame.</summary>
+    Recorded = 2,
+    /// <summary>The photo was published to the texture.</summary>
+    Ready = 3,
+    /// <summary>Another photo is active or this texture already has work pending.</summary>
+    Busy = 4,
+    /// <summary>The world, owner, renderer or required hooks are unavailable.</summary>
+    Unavailable = 5,
+    /// <summary>Three seconds passed without a complete photo.</summary>
+    TimedOut = 6,
+    /// <summary>The photo ended before publication.</summary>
+    Cancelled = 7,
+    /// <summary>The pre-HUD picture was unavailable.</summary>
+    NoWorldSource = 8,
+}
+
+/// <summary>The result of taking or checking a photo of the player's view. Since 1.0.</summary>
+public sealed class PhotoReading
+{
+    internal PhotoReading(RenderNative.Photo p)
+    {
+        State = (PhotoState)p.State;
+        Generation = p.Generation;
+        Frame = p.Frame;
+        Frames = p.Frames;
+        ReadyMilliseconds = p.ReadyMs;
+        ElapsedMilliseconds = p.ElapsedMs;
+        Body = p.Body != 0;
+        Equipment = p.Equipment != 0;
+        Unequipped = p.Unequipped != 0;
+        DisplayName = State.ToString();
+    }
+
+    /// <summary>The result of the request or the last progress check.</summary>
+    public PhotoState State { get; }
+    /// <summary>The accepted request number, or zero for no request.</summary>
+    public ulong Generation { get; }
+    /// <summary>The primary frame copied, or zero before recording.</summary>
+    public ulong Frame { get; }
+    /// <summary>Consecutive ready frames.</summary>
+    public uint Frames { get; }
+    /// <summary>How long the view has stayed ready in milliseconds.</summary>
+    public uint ReadyMilliseconds { get; }
+    /// <summary>Milliseconds since the photo began, frozen when it ends.</summary>
+    public uint ElapsedMilliseconds { get; }
+    /// <summary>The last check saw the local body hide call.</summary>
+    public bool Body { get; }
+    /// <summary>The last check saw the local equipment hide call.</summary>
+    public bool Equipment { get; }
+    /// <summary>A client query confirmed no equipment was linked to the player.</summary>
+    public bool Unequipped { get; }
+    /// <summary>A readable name for this state, never null.</summary>
+    public string DisplayName { get; }
+}
 
 /// <summary>A <see cref="RenderTexture"/>'s state. Since 0.2.0-dev.32.14.</summary>
 public enum RenderTextureState
@@ -66,6 +131,8 @@ public enum RenderTextureReason
     /// (render.capture_world). Never a fallback to the presented picture: the mod asks again, or chooses
     /// <see cref="RenderTexture.Capture(RenderCaptureArea?, bool)"/>. Since 0.2.0-dev.33.3.</summary>
     NoWorldSource = 15,
+    /// <summary>A photo holds this texture. Since 1.0.</summary>
+    PhotoBusy = 16,
 }
 
 /// <summary>Readable names of <see cref="RenderTextureReason"/> values. Since 0.2.0-dev.33.3.</summary>
@@ -91,6 +158,7 @@ public static class RenderTextureReasons
         RenderTextureReason.PictureChanged => "The picture format changed",
         RenderTextureReason.ImageLimit => "The overlay's image limit",
         RenderTextureReason.NoWorldSource => "No picture of the world before the HUD",
+        RenderTextureReason.PhotoBusy => "A photo is using this texture",
         _ => $"Reason {(int)reason}",
     };
 }
@@ -350,6 +418,55 @@ public sealed unsafe class RenderTexture : IDisposable
     /// <exception cref="ObjectDisposedException">The texture was disposed.</exception>
     public RenderTextureReason CaptureWorld(RenderCaptureArea? area = null, bool readBack = false) =>
         Request(area, RenderNative.CaptureWorld | (readBack ? RenderNative.CaptureReadBack : 0), 0);
+
+    /// <summary>Take one pre-HUD picture while hiding this player's body and equipment on their own
+    /// screen for up to three seconds. Keep the texture alive and check <see cref="ReadPhoto"/> until
+    /// it is ready. Only the mod that made the texture can ask. Since 1.0.</summary>
+    /// <param name="area">The area of the scene to copy, or the whole picture.</param>
+    /// <param name="readBack">Also copy pixels for <see cref="ReadPixels"/>.</param>
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public PhotoReading CapturePhoto(RenderCaptureArea? area = null, bool readBack = false)
+    {
+        if (!ModContext.TryCaller("RenderTexture.CapturePhoto", Assembly.GetCallingAssembly(), out var mod))
+            return PhotoUnavailable();
+        var a = area ?? RenderCaptureArea.Whole;
+        if (!a.Valid) throw new ArgumentOutOfRangeException(nameof(area));
+        RenderNative.Capture request = new() { Size = (uint)sizeof(RenderNative.Capture),
+            Flags = readBack ? RenderNative.CaptureReadBack : 0, X0 = a.X0, Y0 = a.Y0, X1 = a.X1, Y1 = a.Y1 };
+        return Photo(mod, &request);
+    }
+
+    /// <summary>Read the last photo's result without starting a capture or hiding anything. Since 1.0.</summary>
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public PhotoReading ReadPhoto() =>
+        ModContext.TryReader("RenderTexture.ReadPhoto", Assembly.GetCallingAssembly(), out var mod)
+            ? Photo(mod, null) : PhotoUnavailable();
+
+    /// <summary>Stop this texture's photo immediately and keep the previous picture. Since 1.0.</summary>
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public PhotoReading CancelPhoto()
+    {
+        if (!ModContext.TryCaller("RenderTexture.CancelPhoto", Assembly.GetCallingAssembly(), out var mod))
+            return PhotoUnavailable();
+        RenderNative.Capture request = new() { Size = (uint)sizeof(RenderNative.Capture), Flags = RenderNative.CaptureStop };
+        return Photo(mod, &request);
+    }
+
+    private static PhotoReading PhotoUnavailable() => new(new RenderNative.Photo { State = (uint)PhotoState.Unavailable });
+
+    private PhotoReading Photo(ModContext? mod, RenderNative.Capture* request)
+    {
+        var owner = UiModCalls.OwnerId(mod);
+        if (owner == 0 || owner != UiModCalls.OwnerId(Owner)) return PhotoUnavailable();
+        lock (_lock)
+        {
+            var table = (RenderNative.TablePhotos*)_table;
+            if (_disposed || _handle == 0 || table == null || ((RenderNative.Table*)table)->Header.Size < sizeof(RenderNative.TablePhotos)
+                || table->TexturePhoto == null) return PhotoUnavailable();
+            RenderNative.Photo p = new() { Size = (uint)sizeof(RenderNative.Photo) };
+            return table->TexturePhoto(owner, _handle, request, &p) == 0 ? new(p) : PhotoUnavailable();
+        }
+    }
 
     /// <summary>Like <see cref="CaptureWorld"/>, again every <paramref name="interval"/> (16 ms to one hour) until
     /// <see cref="StopCapturing"/>, another request or the texture's end: a live picture of the world without the HUD.

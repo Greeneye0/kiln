@@ -30,10 +30,10 @@ struct Image {
 struct Frame {
     Kind kind{};
     void *scene{}, *context{}, *input{}, *target{};
-    uintptr_t state{}, graph{}, device{};
-    uint64_t epoch{}, number{}, completed{}, through{};
+    uintptr_t state{}, graph{}, device{}, client{};
+    uint64_t epoch{}, number{}, completed{}, through{}, photo{};
     uint32_t session{}, wanted{}, seen{}, failed{}, reason{};
-    bool visiting{}, water_returned{};
+    bool visiting{}, water_returned{}, area_ready{};
 };
 struct Stage {
     uint32_t bit{};
@@ -42,6 +42,12 @@ struct Stage {
     Image colour{};
 };
 inline thread_local Frame* current{};
+// Only the matching, completed pass can hand this view to the pre-HUD tap.
+struct PhotoPass {
+    Frame* frame{};
+    void *scope{}, *state{}, *input{};
+};
+inline thread_local PhotoPass photo_pass{};
 struct Scope {
     Frame* saved = current;
     explicit Scope(Frame* frame) { current = frame; }

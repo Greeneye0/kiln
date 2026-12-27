@@ -188,3 +188,22 @@ public string? AnimateFlag(SceneMesh flag, float seconds)
 #line default
     }
 }
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_7
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 261 "docs/kiln/modding/scene-textures-and-surfaces.md"
+private RenderTexture? _photo;
+
+public PhotoState TakePhoto()
+{
+    _photo ??= Render.CreateTexture(1280, 720);
+    return _photo.CapturePhoto(readBack: true).State;
+}
+
+public bool PhotoReady() => _photo?.ReadPhoto().State == PhotoState.Ready;
+public void CancelPhoto() => _photo?.CancelPhoto();
+#line default
+    }
+}

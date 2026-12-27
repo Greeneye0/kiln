@@ -21,7 +21,7 @@ internal sealed class RenderTextureFakeState
     public sealed class Tex
     {
         public ulong Handle, Owner, Frame;
-        public uint Width, Height, State, Reason, Refusal;
+        public uint Width, Height, State, Reason, Refusal, Photo;
         public string Detail = "";
         public Picture? Waiting, Shown;
         public bool Replaced, Forgotten;
@@ -58,6 +58,7 @@ internal static unsafe class RenderTextureFake
         t->TextureSetPixels = &SetPixels;
         t->TextureSetPng = &SetPng;
         t->TextureReadsOf = &Reads;
+        ((RenderNative.TablePhotos*)t)->TexturePhoto = &Photo;
     }
 
     public static CoverageRow Coverage => new("Render textures", CoverageKind.RecordingFake, [RenderFake.Service, Row],
@@ -147,6 +148,20 @@ internal static unsafe class RenderTextureFake
             *o = t.Handle;
         }
         return FakeTables.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Photo(ulong owner, ulong handle, RenderNative.Capture* request, RenderNative.Photo* result)
+    {
+        if (result == null || result->Size < sizeof(RenderNative.Photo)) return FakeTables.InvalidArgument;
+        if (State is not { } st) return FakeTables.NotFound;
+        lock (st.Lock)
+        {
+            if (Find(st, handle) is not { } t || t.Owner != owner || !t.Live) return FakeTables.NotFound;
+            if (request != null && request->Flags != RenderNative.CaptureStop) t.Photo = (uint)PhotoState.NoWorldSource;
+            *result = new() { Size = (uint)sizeof(RenderNative.Photo), State = t.Photo };
+            return FakeTables.Ok;
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

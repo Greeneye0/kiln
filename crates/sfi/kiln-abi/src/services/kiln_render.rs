@@ -8,6 +8,15 @@ pub const KILN_MATERIAL_STOCK: u32 = 0;
 pub const KILN_MESH_DEPTH_OFF: u32 = 0;
 pub const KILN_MESH_DEPTH_TEST: u32 = 1;
 pub const KILN_MESH_DEPTH_WRITE: u32 = 2;
+pub const KILN_PHOTO_BUSY: u32 = 4;
+pub const KILN_PHOTO_CANCELLED: u32 = 7;
+pub const KILN_PHOTO_IDLE: u32 = 0;
+pub const KILN_PHOTO_NO_SOURCE: u32 = 8;
+pub const KILN_PHOTO_READY: u32 = 3;
+pub const KILN_PHOTO_RECORDED: u32 = 2;
+pub const KILN_PHOTO_SETTLING: u32 = 1;
+pub const KILN_PHOTO_TIMEOUT: u32 = 6;
+pub const KILN_PHOTO_UNAVAILABLE: u32 = 5;
 pub const KILN_RENDER_AFTER_SCENE: u32 = 16;
 pub const KILN_RENDER_BEFORE_AA: u32 = 8;
 pub const KILN_RENDER_BEFORE_EFFECTS: u32 = 2;
@@ -121,6 +130,7 @@ pub const KILN_RENDER_TEXTURE_OVERLAY_OFF: i32 = 2;
 pub const KILN_RENDER_TEXTURE_OWNER: i32 = 6;
 pub const KILN_RENDER_TEXTURE_OWNER_LIMIT: i32 = 10;
 pub const KILN_RENDER_TEXTURE_PENDING: i32 = 1;
+pub const KILN_RENDER_TEXTURE_PHOTO_BUSY: i32 = 16;
 pub const KILN_RENDER_TEXTURE_PICTURE_CHANGED: i32 = 13;
 pub const KILN_RENDER_TEXTURE_PIXELS: i32 = 8;
 pub const KILN_RENDER_TEXTURE_READY: i32 = 1;
@@ -645,6 +655,21 @@ pub struct KilnRenderMaterial {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderPhoto {
+    pub size: u32,
+    pub state: u32,
+    pub generation: u64,
+    pub frame: u64,
+    pub frames: u32,
+    pub ready_ms: u32,
+    pub elapsed_ms: u32,
+    pub body: u32,
+    pub equipment: u32,
+    pub unequipped: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnRenderStatus) -> KilnResult>,
@@ -713,4 +738,5 @@ pub struct KilnRenderApi {
     pub mesh_draw: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *const KilnRenderMesh, *mut KilnHandle) -> KilnResult>,
     pub mesh_read: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnRenderMeshState) -> KilnResult>,
     pub mesh_material: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnRenderMaterial) -> KilnResult>,
+    pub texture_photo: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *const KilnRenderCapture, *mut KilnRenderPhoto) -> KilnResult>,
 }

@@ -71,6 +71,32 @@ world invalidates the sample and leaves the watch waiting for the next view.
 No command is added by a watch. Checks so far use archived clients and host
 frames. A 33.x server needs no update. A 33.x client lacks this table extension.
 
+## Local photos (since 1.0)
+
+`texture_photo` appends one function at byte 536 of kiln.render v9. Check the
+pointer and a table size of at least 544 bytes. Pass the texture owner's ID,
+its texture handle, a `KilnRenderCapture` with the area and optional READBACK,
+and a sized `KilnRenderPhoto`. Read with a null request and cancel with STOP.
+Check the returned state for a conflict or an unavailable client. Older tables
+lack this call.
+
+Only one photo uses the primary frame at once. `photo.cpp` wraps
+`render.hideThreshold` and `players.equipmentVisibility` after their original
+answers and uses the game's local player filter. It never changes gameplay
+Invisible, inventory, the camera or replication. Normal answers resume on
+release. The game applies those answers on its next visibility update.
+The primary view wrapper excludes regular mesh draws. Its matched upscaler
+pass carries a generation through the command executor to an independent
+candidate image. An abandoned copy cannot replace the previous image or
+its readback. Publication needs a submitted overlay frame.
+
+The [mod example](../modding/scene-textures-and-surfaces.md#take-a-photo-without-your-character-since-10)
+explains the visible hide and settling times. A three-second timer ends the
+request even without another frame. A world change, unload or device loss
+also ends the request and the usual texture lifetime rules still apply.
+These controls are local to the client, including a host. No protocol or
+save data changes. In-game visibility and ordering still need verification.
+
 ## World capture
 
 `CaptureWorld(area, readBack)` queues one copy; `CaptureWorldEvery(interval, area, readBack)` repeats it (16 ms to one

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "../frame_stages.h"
+#include "../photo.h"
 
 static unsigned allocations{};
 void* operator new(std::size_t bytes) {
@@ -35,6 +36,8 @@ void no_consumer() {
     assert(router.read(11, 44, &info) == KILN_ERR_NOT_FOUND);
     assert(router.watch(11, 0, &handle) == KILN_ERR_INVALID_ARGUMENT);
     assert(!handle && host.idle() && allocations == before);
+    assert(!kui::photo::active() && !kui::photo::linked());
+    assert(allocations == before);
     assert(router.watch(11, KILN_RENDER_BEFORE_WATER, &handle) == KILN_OK && host.links);
     assert(allocations > before);
     router.retire(11);
@@ -54,6 +57,11 @@ void no_consumer() {
 #include <string>
 #include <array>
 #include "../frame_stages.cpp"
+#include "../photo.cpp"
+namespace kui {
+uint64_t now_ms() { return 50; }
+void rtex::stop_photo() { photo::workers.clear(); }
+}
 namespace kui::mesh {
 void visit(const stages::Frame&, const stages::Stage&) {}
 void retire(KilnOwner) {}
@@ -76,7 +84,18 @@ int active{}, sessions{}, samples{}, messages{}, original_views{}, original_pass
 bool water = true, reject_glow{}, replace_aa{}, unwind{}, stop{}, cancel{}, nested{}, device = true;
 Image input{42, 7}, output{42, 8};
 std::string trace;
-View invoke{};
+View invoke{}, borrowed{};
+float (*threshold)(){};
+uint8_t (*equipment)(void*, uint8_t){};
+bool reject_equipment{}, retire_inside{};
+int bodies{}, weapons{}, photos{};
+float stock_body() { ++bodies; return 0.6f; }
+uint8_t stock_hide(void* camera, uint8_t mode) {
+    assert(camera == &eye && mode == 17);
+    ++weapons;
+    if (retire_inside) kui::photo::workers.clear();
+    return 7;
+}
 Pass passes[6]{};
 Record aa{}, inner{};
 KilnHandle a{}, b{};
@@ -99,6 +118,10 @@ void middle(void* ctx, void* up, void* in) {
     trace += '[';
     if (replace_aa) trace += 'R';
     else (inner ? inner : original)(ctx, up, in);
+    if (current && current->photo) {
+        assert(current->area_ready && photo_pass.frame == current && photo_pass.scope == ctx && photo_pass.state == up && photo_pass.input == in);
+        ++photos;
+    }
     trace += ']';
 }
 template<int N> void* effect(void* ctx, void* o, void* in) {
@@ -142,7 +165,14 @@ void frame() {
 KilnResult entry(KilnOwner owner, uint32_t id, const KilnHookOrder* order, void* fn, void** next_fn, KilnHandle* h) {
     assert(owner == 77 && order && order->size == sizeof *order);
     *next_fn = nullptr;
-    if (id == r::view::kStableId) {
+    if (id == r::hideThreshold::kStableId) {
+        threshold = reinterpret_cast<decltype(threshold)>(fn); *next_fn = reinterpret_cast<void*>(&stock_body); *h = 20;
+    } else if (id == kiln::gate::functions::players::equipmentVisibility::kStableId) {
+        if (reject_equipment) return KILN_ERR_UNAVAILABLE;
+        equipment = reinterpret_cast<decltype(equipment)>(fn); *next_fn = reinterpret_cast<void*>(&stock_hide); *h = 21;
+    } else if (id == r::view::kStableId && order->priority == 50) {
+        borrowed = reinterpret_cast<View>(fn); *next_fn = reinterpret_cast<void*>(&scene); *h = 22;
+    } else if (id == r::view::kStableId) {
         invoke = reinterpret_cast<View>(fn); *next_fn = reinterpret_cast<void*>(&scene); *h = 10;
     } else if (id == r::passRecord::kStableId) {
         if (order->priority > 0) {
@@ -173,7 +203,10 @@ KilnResult call(KilnOwner owner, KilnStr name, const KilnHookOrder*, void* fn, v
     return KILN_OK;
 }
 KilnResult remove(KilnHandle h) {
-    if (h == 10) invoke = nullptr;
+    if (h == 20) threshold = nullptr;
+    else if (h == 21) equipment = nullptr;
+    else if (h == 22) borrowed = nullptr;
+    else if (h == 10) invoke = nullptr;
     else if (h == 11) aa = nullptr;
     else if (h == 12) inner = nullptr;
     else { assert(h <= 5 && passes[h]); passes[h] = nullptr; }
@@ -186,6 +219,76 @@ KilnRenderStages status(KilnOwner owner, KilnHandle h) {
     assert(read(owner, h, &out) == KILN_OK);
     return out;
 }
+void absence(KilnApi& api) {
+    using kui::photo::no_equipment;
+    static KilnClientApi source{};
+    static KilnTypesApi types{};
+    static KilnWorldApi world{};
+    static uint32_t player = 9, parent = 10, count = 1;
+    static bool changed{}, unreadable{};
+    source.header.size = sizeof source;
+    source.state = [](KilnClientState* s) -> KilnResult {
+        s->local_player = player;
+        s->client_session = session;
+        return KILN_OK;
+    };
+    types.header.size = sizeof types;
+    types.type_by_name = [](KilnStr n) -> const KilnType* {
+        assert(std::string_view(n.ptr, n.len) == "keen::ecs::DespawnLink");
+        return reinterpret_cast<const KilnType*>(&types);
+    };
+    types.type_info = [](const KilnType*, KilnTypeInfo* t) -> KilnResult {
+        t->kind = KILN_TYPE_STRUCT; t->type_size = 4; t->field_count = 1;
+        return KILN_OK;
+    };
+    types.type_field = [](const KilnType* t, uint32_t, KilnTypeField* f) -> KilnResult {
+        *f = {KilnStr{"parentEntityId", 14}, t, 4};
+        return KILN_OK;
+    };
+    types.type_enum = [](const KilnType*, uint32_t, KilnStr*, int64_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    world.header.size = sizeof world;
+    world.component_hash = [](KilnStr n) -> uint32_t {
+        const std::string_view name(n.ptr, n.len);
+        return name == "VisualEquipment" ? 1 : name == "DespawnLink" ? 2 : 0;
+    };
+    world.ecs_query = [](KilnOwner owner, const KilnEcsQueryRequest* q, KilnObjectRef* rows,
+                         uint32_t capacity, uint32_t* required, uint32_t*) -> KilnResult {
+        assert(owner == 77 && q->world_kind == KILN_WORLD_CLIENT && q->component_count == 2 &&
+               q->components[0] == 1 && q->components[1] == 2);
+        *required = count;
+        if (capacity < count) return KILN_ERR_BUFFER_TOO_SMALL;
+        for (unsigned i = 0; i < count; ++i) rows[i].entity = i + 1;
+        if (changed) player = parent;
+        return KILN_OK;
+    };
+    world.ecs_snapshot = [](KilnOwner owner, const KilnObjectRef* row, uint32_t component, void* out,
+                            uint32_t capacity, uint32_t* size) -> KilnResult {
+        assert(owner == 77 && component == 2 && capacity >= 8);
+        if (unreadable) return KILN_ERR_UNAVAILABLE;
+        *size = 8;
+        const uint32_t id = row->entity == count ? parent : 100;
+        std::memcpy(static_cast<char*>(out) + 4, &id, 4);
+        return KILN_OK;
+    };
+    api.service = [](KilnStr n, uint32_t) -> const void* {
+        const std::string_view name(n.ptr, n.len);
+        if (name == KILN_CLIENT_SERVICE) return &source;
+        if (name == KILN_TYPES_SERVICE) return &types;
+        if (name == KILN_WORLD_SERVICE) return &world;
+        return nullptr;
+    };
+    assert(!no_equipment(session + 1) && no_equipment(session)); // another player's weapon
+    count = 33; parent = player;
+    assert(!no_equipment(session)); // local attachment on the second walk
+    parent = 10; unreadable = true;
+    assert(!no_equipment(session));
+    unreadable = false; changed = true;
+    assert(!no_equipment(session)); // the character changed while checking its equipment
+    changed = false; count = 0;
+    assert(no_equipment(session));
+    api.service = nullptr;
+    std::puts("photo: remote, local, unreadable, respawn and empty equipment checks passed");
+}
 void run() {
     KilnApi api{};
     KilnGateFunctionsApi gf{};
@@ -195,10 +298,11 @@ void run() {
     gf.unsubscribe = remove;
     kiln::gate::functions::bind(&gf);
     kui::g_api = &api;
+    absence(api);
     api.feature = [](KilnStr) { return true; };
     api.constant = [](KilnStr key, int64_t* out) -> KilnResult {
         const std::string s(key.ptr, key.len);
-        *out = s == "preview/client.preview" ? 32 : s == "stages/view.post" ? 32 : s == "stages/view.colour" ? 16 :
+        *out = s == "ui/client.area_ready" ? 40 : s == "preview/client.preview" ? 32 : s == "stages/view.post" ? 32 : s == "stages/view.colour" ? 16 :
                s == "stages/view.aa" ? 64 : s == "stages/view.output" ? 128 :
                s == "upscale/client.in.color" ? 16 : s == "camera/render.client_world" ? 24 : 8;
         return KILN_OK;
@@ -210,6 +314,7 @@ void run() {
         return KILN_OK;
     };
     app.put(8, &host); host.put(8, &client); client.put(8, &primary); client.put(24, uintptr_t{99});
+    client.put(40, uint8_t{1});
     client.put(32, &stock); stock.put(8, &preview);
     primary.put(8, &state); state.put(16, input); state.put(32, &post); state.put(128, output);
     inputs.put(16, input);
@@ -218,6 +323,28 @@ void run() {
     ready(true);
     assert(read(11, 1, nullptr) == KILN_ERR_NOT_FOUND);
     assert(!active && !sessions && !samples);
+    reject_equipment = true;
+    assert(!kui::photo::connect() && !active && !kui::photo::active());
+    reject_equipment = false;
+    assert(kui::photo::connect() && active == 6);
+    assert(threshold() == 0.6f && equipment(&eye, 17) == 7);
+    kui::photo::workers.publish(1, 1);
+    assert(threshold() == 1e30f && equipment(&eye, 17) == 1);
+    {
+        Frame f{};
+        f.scene = &primary; f.context = &context; f.input = &eye; f.target = &target;
+        ++number;
+        router.begin(f);
+        Scope scope(&f);
+        assert(borrowed(&result, &primary, &context, &eye, &target) == &result);
+        assert(photos == 1 && !photo_pass.frame && current == &f && !current->seen);
+    }
+    retire_inside = true;
+    assert(equipment(&eye, 17) == 7 && threshold() == 0.6f && bodies == 3 && weapons == 3);
+    kui::photo::disconnect();
+    const auto after = allocations;
+    assert(!active && !kui::photo::linked() && !kui::photo::active() && allocations == after);
+    std::puts("photo: partial attach, both originals, primary recorder, self-retire and idle passed");
     const uint32_t early_bits = early & ~KILN_RENDER_BEFORE_AA;
     for (int order : {0, 1}) {
         auto first = [&] { assert(watch(11, early_bits, &a) == KILN_OK); };

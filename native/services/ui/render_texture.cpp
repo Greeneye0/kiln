@@ -32,6 +32,8 @@
 // Credit: the snapshot this serves (a picture of the frame taken while something hides it, shown on a plane in the world)
 // follows GreeneyeDS' Town Portals (MIT, town-portals-enshrouded); see docs/kiln/services/render-textures.md.
 #include "render_texture_vk.h"
+#include "photo.h"
+#include "frame_stages.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -130,6 +132,7 @@ struct Gpu {
     uint64_t last = 0;          // the last overlay frame that wrote it (destroyed once that frame is done)
     uint64_t bytes = 0;
     // ---- a world texture (0.2.0-dev.33.x): two RGBA8 images taking turns, written by the game's frame ----
+    uint64_t photo{}; // private candidate, including a separate readback buffer
     bool world = false;
     bool whole_view = false;
     struct Slot {
@@ -226,13 +229,17 @@ std::thread::id g_present_thread;         // the thread that ran the last overla
 bool g_world_cross_logged = false;
 bool g_world_row_off = false;             // the service turned render.capture_world off (reported once)
 
+kui::photo::Lease g_photo;
+bool g_changing{}, g_cleanup{};
+uint64_t g_request{}, g_epoch{};
+
 // A world capture waits for its images (made at the next overlay frame) or a retired world record waits for a frame after
 // its copy: the overlay draws a frame now.
 bool world_needs_frame_locked() {
     bool need = false;
     g_core.each_live([&](krtex::Texture& t) {
         const auto* g = static_cast<const Gpu*>(t.gpu);
-        if (t.pending && t.world && (!g || !g->world)) need = true;
+        if (t.pending && t.world && (!g || !g->world || (t.borrowed() && g->photo != t.photo.generation))) need = true;
     });
     for (const Gpu* g : g_retired)
         if (g->world && g->writing >= 0 && !g->copy_guard) need = true;
@@ -791,9 +798,48 @@ void on_overlay_changed() {
     report_capability();
 }
 
+// One owner may be installing, using or removing the local hide. The texture lock
+// serializes admissions, cancellation and publication. No link changes under it.
+struct PhotoExit {
+    bool detach{};
+    ~PhotoExit() {
+        if (!detach) return;
+        kui::photo::disconnect();
+        std::lock_guard lock(g_rt_mu);
+        g_changing = false;
+    }
+    void end(uint32_t state) {
+        if (!g_photo.handle) return;
+        kui::photo::workers.clear();
+        const auto now = now_ms();
+        if (auto* t = g_core.find(g_photo.handle)) {
+            t->photo.elapsed_ms = uint32_t(now - g_photo.start);
+            t->photo.state = state;
+            if (state != KILN_PHOTO_READY) {
+                t->pending = t->world_pending = false;
+                // Discard only this request's candidate. Even a readback in flight
+                // must never overwrite the previous picture's pixel buffer.
+                auto* g = static_cast<Gpu*>(t->gpu);
+                if (g && g->photo == g_photo.id) {
+                    t->gpu = std::exchange(g->held, nullptr);
+                    retire_locked(g);
+                }
+            }
+        }
+        g_core.each_live([&](krtex::Texture& t) {
+            if (t.pending && t.world && t.due_ms < now) t.due_ms = now;
+        });
+        g_photo = {};
+        detach = g_changing = true;
+        sync_demand_locked();
+    }
+};
+
 // Not `owner_retiring`: in namespace kui that name is ui.h's, which knows nothing of render textures.
 void KILN_CALL texture_owner_retiring(KilnOwner owner, void*) {
+    PhotoExit exit;
     std::lock_guard lk(g_rt_mu);
+    if (auto* t = g_core.find(g_photo.handle); t && t->owner == owner) exit.end(KILN_PHOTO_CANCELLED);
     g_gone_owners.insert(owner);
     std::vector<krtex::Retired> ended;
     g_core.end_owner(owner, KILN_RENDER_TEXTURE_OWNER, true, ended);
@@ -802,7 +848,12 @@ void KILN_CALL texture_owner_retiring(KilnOwner owner, void*) {
 }
 void KILN_CALL world_event(const KilnWorldEvent* e, void*) {
     if (!e || e->kind != KILN_WORLD_CLIENT) return;
+    PhotoExit exit;
     std::lock_guard lk(g_rt_mu);
+    if (e->event != KILN_WORLD_STARTED || e->session != g_photo.session) {
+        ++g_epoch;
+        exit.end(KILN_PHOTO_CANCELLED);
+    }
     std::vector<krtex::Retired> ended;
     g_core.world(e->session, e->event == KILN_WORLD_STARTED, ended);
     retired_locked(ended);
@@ -832,6 +883,7 @@ bool due() {
 }
 
 void frame_begin(const Frame& f) {
+    PhotoExit exit;
     std::lock_guard lk(g_rt_mu);
     Fns* fn = fns_locked(f);
     // what this frame's picture allows (the capability follows a change)
@@ -854,18 +906,36 @@ void frame_begin(const Frame& f) {
     std::vector<krtex::Retired> ended;
     // textures of a device the game no longer draws with end; dropped textures (a new swapchain) register again
     g_core.end_gpu([&](void* g) { return static_cast<Gpu*>(g)->device != f.device; }, "the game draws with another Vulkan device now", ended);
+    if (g_photo.handle) {
+        auto* t = g_core.find(g_photo.handle);
+        if (!t || !t->live() || !fn) exit.end(KILN_PHOTO_UNAVAILABLE);
+        else if (g_photo.expired(now_ms())) exit.end(KILN_PHOTO_TIMEOUT);
+    }
     std::vector<KilnHandle> world_failed;
     g_core.each_live([&](krtex::Texture& t) {
         auto* g = static_cast<Gpu*>(t.gpu);
         // a world capture waits: its two images, the copy pipeline and the read-back buffer are made here (never on the
         // game's render thread); the record it had is held (still shown) until the first copy is published
-        if (t.pending && t.world && fn && (!g || !g->world || (t.want_pixels && !g->mapped))) {
+        const bool candidate = t.borrowed() && (!g || g->photo != t.photo.generation);
+        if (t.pending && t.world && fn && (candidate || !g || !g->world || (t.want_pixels && !g->mapped))) {
             WorldDev* wd = world_dev_locked(fn, f.device);
             if (!wd) {
                 world_failed.push_back(t.handle);
                 return;
             }
-            if (!g || !g->world) {
+            if (candidate) {
+                Gpu* fresh = make_world_gpu(fn, wd, f.device, t.width, t.height);
+                if (!fresh || (t.want_pixels && !make_buffer(fresh))) {
+                    retire_locked(fresh);
+                    t.refusal = KILN_RENDER_TEXTURE_GPU_MEMORY;
+                    krtex::say(t.detail, "The graphics card could not make a photo.");
+                    exit.end(KILN_PHOTO_UNAVAILABLE);
+                    return;
+                }
+                fresh->photo = t.photo.generation;
+                fresh->held = g;
+                t.gpu = g = fresh;
+            } else if (!g || !g->world) {
                 Gpu* old = g;
                 t.gpu = g = make_world_gpu(fn, wd, f.device, t.width, t.height);
                 if (g && old && shows(showing(old))) g->held = old;
@@ -888,7 +958,9 @@ void frame_begin(const Frame& f) {
                 krtex::say(t->detail, "no picture of the world before the HUD: the copy's compute pipeline could not be made on this GPU");
             }
     }
-    g_core.world_stale(now_ms(), krtex::kWorldWaitMs, "the game drew no upscaler pass for 2 seconds (no world on screen)");
+    if (g_photo.handle && !g_core.find(g_photo.handle)->pending && !g_core.find(g_photo.handle)->world_pending)
+        exit.end(KILN_PHOTO_NO_SOURCE);
+    if (!g_photo.handle) g_core.world_stale(now_ms(), krtex::kWorldWaitMs, "the game drew no upscaler pass for 2 seconds (no world on screen)");
     retired_locked(ended);
     collect_locked();
     sync_demand_locked();
@@ -1009,7 +1081,7 @@ bool record(const Frame& f) {
     std::vector<krtex::Retired> ended;
     const VkFormatFeatureFlags features = fn ? fn->features_of(f.format) : 0;
     stage_locked(f, fn, now);
-    const std::vector<krtex::Job> jobs = g_core.plan(now);
+    const std::vector<krtex::Job> jobs = g_core.plan(now, g_photo.handle);
     bool swap_ready = false, any = false;
     const VkFilter filter = (features & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
     for (const krtex::Job& job : jobs) {
@@ -1111,7 +1183,9 @@ bool record(const Frame& f) {
 }
 
 void frame_end(uint64_t serial, bool submitted) {
+    PhotoExit exit;
     std::lock_guard lk(g_rt_mu);
+    if (g_photo.handle && g_photo.expired(now_ms())) exit.end(KILN_PHOTO_TIMEOUT);
     // world copies recorded in the game's frames before this present: published (this frame waited for that present)
     for (const krtex::Published& p : g_core.world_publish(serial, g_frame_presents, submitted)) {
         auto* g = static_cast<Gpu*>(p.gpu);
@@ -1126,6 +1200,7 @@ void frame_end(uint64_t serial, bool submitted) {
         if (!sl.ext) sl.ext = register_image_locked(g, sl.image);
         const krtex::Texture* t = g_core.find(p.handle);
         if (t && t->pixels_serial == serial) g->buffer_write = serial;
+        if (p.handle == g_photo.handle) exit.end(KILN_PHOTO_READY);
     }
     // retired world records whose copy was in flight: this submitted frame came after it (done: the copy is too)
     if (submitted)
@@ -1175,7 +1250,10 @@ void frame_end(uint64_t serial, bool submitted) {
 }
 
 void device_gone(VkDevice device) {
+    PhotoExit exit;
     std::unique_lock lk(g_rt_mu);
+    ++g_epoch;
+    exit.end(KILN_PHOTO_CANCELLED);
     std::vector<krtex::Retired> ended;
     g_core.end_gpu([&](void* g) { return static_cast<Gpu*>(g)->device == device; }, "the game's Vulkan device went away", ended);
     // staging buffers on it; a first picture that was already in one is gone with it
@@ -1243,11 +1321,11 @@ void ready(const KilnApi* api, KilnOwner owner) {
     }
     const auto* hooks = static_cast<const KilnHooksApi*>(api->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 2));
     KilnHandle h = 0;
-    if (hooks && hooks->header.size >= offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(hooks->subscribe_owner_retiring) &&
-        hooks->subscribe_owner_retiring)
-        hooks->subscribe_owner_retiring(owner, &texture_owner_retiring, nullptr, &h);
-    if (api->size >= offsetof(KilnApi, subscribe_world) + sizeof(api->subscribe_world) && api->subscribe_world)
-        api->subscribe_world(owner, &world_event, nullptr, &h);
+    const bool retiring = hooks && hooks->header.size >= offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(void*) &&
+        hooks->subscribe_owner_retiring && hooks->subscribe_owner_retiring(owner, &texture_owner_retiring, nullptr, &h) == KILN_OK;
+    const bool worlds = api->size >= offsetof(KilnApi, subscribe_world) + sizeof(void*) && api->subscribe_world &&
+        api->subscribe_world(owner, &world_event, nullptr, &h) == KILN_OK;
+    { std::lock_guard lk(g_rt_mu); g_cleanup = retiring && worlds; }
     // the swapchains the game makes from now on can be read (kiln.screen asks the same; the surface decides: vk.cpp)
     kui::vk_add_swapchain_usage(VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     kui::vk::set_overlay_listener(&on_overlay_changed);
@@ -1378,7 +1456,9 @@ KilnResult KILN_CALL read(KilnHandle texture, uint8_t* rgba, size_t capacity, si
     return ok ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 KilnResult KILN_CALL release(KilnHandle texture) {
+    PhotoExit exit;
     std::lock_guard lk(g_rt_mu);
+    if (texture && g_photo.handle == texture) exit.end(KILN_PHOTO_CANCELLED);
     std::vector<krtex::Retired> ended;
     const KilnResult rc = g_core.release(texture, ended);
     retired_locked(ended);
@@ -1386,7 +1466,9 @@ KilnResult KILN_CALL release(KilnHandle texture) {
     return rc;
 }
 KilnResult KILN_CALL clear(KilnOwner owner) {
+    PhotoExit exit;
     std::lock_guard lk(g_rt_mu);
+    if (auto* t = g_core.find(g_photo.handle); t && t->owner == owner) exit.end(KILN_PHOTO_CANCELLED);
     std::vector<krtex::Retired> ended;
     g_core.end_owner(owner, KILN_RENDER_TEXTURE_RELEASED, true, ended);
     retired_locked(ended);
@@ -1483,25 +1565,160 @@ KilnResult KILN_CALL reads(KilnHandle texture, KilnRenderTextureReads* out) {
     return KILN_OK;
 }
 
+void stop_photo() {
+    PhotoExit exit;
+    std::lock_guard lk(g_rt_mu);
+    ++g_epoch;
+    exit.end(KILN_PHOTO_CANCELLED);
+}
+void expire_photo(uint64_t id) {
+    PhotoExit exit;
+    std::lock_guard lk(g_rt_mu);
+    if (!id || g_photo.id != id) return;
+    const auto now = now_ms();
+    if (g_photo.expired(now)) exit.end(KILN_PHOTO_TIMEOUT);
+    else photo::schedule(photo::limit - (now - g_photo.start));
+}
+
+KilnResult KILN_CALL texture_photo(KilnOwner owner, KilnHandle texture, const KilnRenderCapture* request, KilnRenderPhoto* out) {
+    if (!out || out->size < sizeof *out || !owner || (request &&
+            (request->size < sizeof *request || request->reserved ||
+             (request->flags & ~(KILN_RENDER_CAPTURE_READBACK | KILN_RENDER_CAPTURE_STOP))))) return KILN_ERR_INVALID_ARGUMENT;
+    *out = {};
+    out->size = sizeof *out;
+    out->state = KILN_PHOTO_UNAVAILABLE;
+    PhotoExit exit;
+    uint64_t epoch{};
+    uint32_t session{};
+    {
+        std::lock_guard lk(g_rt_mu);
+        auto* t = g_core.find(texture);
+        if (!t || t->owner != owner) return KILN_ERR_NOT_FOUND;
+        if (!request || (request->flags & KILN_RENDER_CAPTURE_STOP)) {
+            if (texture == g_photo.handle) {
+                if (request) exit.end(KILN_PHOTO_CANCELLED);
+                else if (g_photo.expired(now_ms())) exit.end(KILN_PHOTO_TIMEOUT);
+                else t->photo.elapsed_ms = uint32_t(now_ms() - g_photo.start);
+            }
+            *out = t->photo;
+            out->size = sizeof *out;
+            return KILN_OK;
+        }
+        if (!t->live() || !g_cleanup || !t->session || !g_backend.world || !g_backend.client ||
+            g_request == UINT64_MAX || vkwork::gate.stopped()) return KILN_OK;
+        if (g_changing || g_photo.handle || t->pending || t->recorded || t->world_pending || t->set_waits()) {
+            out->state = KILN_PHOTO_BUSY;
+            return KILN_OK;
+        }
+        session = t->session;
+        epoch = g_epoch;
+        g_changing = true;
+    }
+    exit.detach = true;
+    if (session != client_session() || !photo::connect()) return KILN_OK;
+    faces_depth::want();
+    const bool same = session == client_session();
+    uint32_t over{};
+    {
+        std::lock_guard lk(g_rt_mu);
+        auto* t = g_core.find(texture);
+        if (!same || !t || !t->live() || t->owner != owner || t->session != session || epoch != g_epoch ||
+            !g_backend.world || vkwork::gate.stopped()) return KILN_OK;
+        if (t->pending || t->recorded || t->world_pending || t->set_waits()) {
+            out->state = KILN_PHOTO_BUSY;
+            return KILN_OK;
+        }
+        refresh_overlay_locked();
+        KilnRenderCapture r = *request;
+        r.flags |= KILN_RENDER_CAPTURE_WORLD;
+        const uint64_t now = now_ms();
+        const auto rc = g_core.capture(texture, &r, now, g_backend, &over);
+        if (rc != KILN_OK) return rc;
+        g_photo = {texture, ++g_request, now};
+        g_photo.session = session;
+        out->state = KILN_PHOTO_SETTLING;
+        out->generation = g_photo.id;
+        t->photo = *out;
+        g_changing = exit.detach = false;
+        photo::workers.publish(g_photo.id, now);
+        photo::schedule(photo::limit);
+        sync_demand_locked();
+    }
+    warn_budget(owner, over);
+    return KILN_OK;
+}
+
+// The stage wrapper and inner witness matched this exact primary and AA input.
+// Absence requires a successful query after half a second, never just silence.
+bool photo_pass(uint64_t id, uint32_t session, uint64_t frame, bool area_ready) {
+    const auto e = photo::workers.sample();
+    const auto at = now_ms();
+    bool absent = area_ready && e.seen && !e.armed && at >= e.first && at - e.first >= photo::fresh &&
+                  photo::Evidence::recent(at, e.body);
+    bool walk = absent;
+    if (absent) {
+        std::lock_guard lk(g_rt_mu);
+        if (id && g_photo.id == id && g_photo.asked && at - g_photo.asked < photo::ask) {
+            walk = false;
+            absent = g_photo.absent;
+        }
+    }
+    if (walk) absent = photo::no_equipment(session);  // no lock: it reads the client's entities
+    PhotoExit exit;
+    std::lock_guard lk(g_rt_mu);
+    if (!id || g_photo.id != id) return false;
+    if (walk) {
+        g_photo.asked = at;
+        g_photo.absent = absent;
+    }
+    auto* t = g_core.find(g_photo.handle);
+    const auto now = now_ms();
+    if (session != g_photo.session || !t || !t->live()) {
+        exit.end(KILN_PHOTO_CANCELLED);
+        return false;
+    }
+    if (g_photo.expired(now)) {
+        exit.end(KILN_PHOTO_TIMEOUT);
+        return false;
+    }
+    const auto current = photo::workers.sample();
+    if (!area_ready) {
+        t->photo.frames = t->photo.ready_ms = 0;
+        return false;
+    }
+    return t->pending && g_photo.sample(t->photo, now, frame, current,
+        absent && current.breaks == e.breaks && !current.armed && photo::Evidence::recent(now, at));
+}
+
 // ---- world captures: the scene tap ----
 
 bool world_wanted() {
     const uint64_t due = g_world_due.load(std::memory_order_relaxed);
-    return due != UINT64_MAX && now_ms() >= due;
+    if (due == UINT64_MAX || now_ms() < due) return false;
+    const uint64_t id = photo::active();
+    return !id || (stages::current && stages::current->photo == id);
 }
 
-void world_no_source(const char* why) {
+void world_no_source(const char* why, uint64_t id) {
+    PhotoExit exit;
     std::lock_guard lk(g_rt_mu);
+    if (id != g_photo.id) return;
+    if (id) {
+        exit.end(KILN_PHOTO_NO_SOURCE);
+        return;
+    }
     g_core.world_no_source(why);
     sync_demand_locked();
 }
 
 void world_source(bool feature, bool ok, const char* why) {
+    PhotoExit exit;
     {
         std::lock_guard lk(g_rt_mu);
         g_world_feature = feature;
         g_backend.world = feature && ok;
         krtex::say(g_backend.world_why, !feature ? "sigdb feature render.capture_world is off on this game build" : (why ? why : ""));
+        if (!g_backend.world) exit.end(KILN_PHOTO_NO_SOURCE);
         if (!g_backend.world) g_core.world_no_source(g_backend.world_why);
         sync_demand_locked();
     }
@@ -1510,12 +1727,20 @@ void world_source(bool feature, bool ok, const char* why) {
 
 uint32_t record_world(VkCommandBuffer cb, const WorldSource& src) {
     if (!cb || !src.view) return 0;
+    PhotoExit exit;
     // the overlay's failure (vk.cpp fail) waits for this CPU recording to leave and stops the next one, as faces.cpp
     // copy_depth: no descriptor update or command of Kiln's goes into the game's frame after the overlay failed
     auto work = kui::vkwork::gate.enter();
     if (!work) return 0;
     std::lock_guard lk(g_rt_mu);
     const uint64_t now = now_ms();
+    if (src.photo != g_photo.id) return 0; // a delayed ordinary or cancelled photo command
+    if (src.photo) {
+        auto* t = g_core.find(g_photo.handle);
+        if (g_photo.expired(now)) { exit.end(KILN_PHOTO_TIMEOUT); return 0; }
+        if (!t || !t->pending || !t->gpu || static_cast<Gpu*>(t->gpu)->photo != src.photo ||
+            !g_photo.valid(t->photo, now, photo::workers.sample())) return 0;
+    }
     // The copy is published at the overlay frame of the present after it: the game records, submits and presents a
     // frame on one thread (dev.33 frame evidence), so that present's semaphores follow this command buffer's submit.
     // Recorded on another thread than the presents (a game build that records ahead): one present later still.
@@ -1527,7 +1752,7 @@ uint32_t record_world(VkCommandBuffer cb, const WorldSource& src) {
     const uint64_t presents = kui::vk_presents() + (cross ? 1 : 0);
     std::vector<krtex::Retired> ended;
     uint32_t n = 0;
-    for (const krtex::Job& job : g_core.plan_world(now)) {
+    for (const krtex::Job& job : g_core.plan_world(now, g_photo.handle)) {
         krtex::Texture* t = g_core.find(job.handle);
         auto* g = t ? static_cast<Gpu*>(t->gpu) : nullptr;
         if (!g || !g->world || g->writing >= 0) continue;  // its images are made at the next overlay frame
@@ -1595,6 +1820,10 @@ uint32_t record_world(VkCommandBuffer cb, const WorldSource& src) {
         g->whole_view = job.x0 == 0 && job.y0 == 0 && job.x1 == 1 && job.y1 == 1;
         g->copy_presents = presents;
         g->copy_guard = 0;
+        if (src.photo) {
+            t->photo.state = KILN_PHOTO_RECORDED;
+            t->photo.frame = src.frame;
+        }
         g_core.world_recorded(job.handle, presents, now, job.pixels);
         ++n;
     }

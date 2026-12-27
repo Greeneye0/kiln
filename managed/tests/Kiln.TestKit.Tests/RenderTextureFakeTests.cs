@@ -168,6 +168,9 @@ public sealed class RenderTextureFakeTests
         kiln.Step();
         RenderTexture Make() => kiln.As(mod, () => Render.CreateTextureFromPng(Png(2, 2, 7)));
         var world = Make();
+        Assert.Equal(PhotoState.Idle, kiln.As(mod, () => world.ReadPhoto().State));
+        Assert.Equal(PhotoState.NoWorldSource, kiln.As(mod, () => world.CapturePhoto().State));
+        Assert.Equal(PhotoState.NoWorldSource, kiln.As(mod, () => world.CancelPhoto().State));
         kiln.Step();
         kiln.RenderTextures.EndWorld();
         Assert.Equal((RenderTextureState.Ended, RenderTextureReason.WorldChanged, RenderTextureContent.Empty), (world.State, world.Reason, world.Content));

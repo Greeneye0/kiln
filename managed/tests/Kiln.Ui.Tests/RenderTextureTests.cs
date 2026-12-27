@@ -37,7 +37,7 @@ public sealed unsafe class RenderTextureTests : IDisposable
         FakeUi.FakeUiTable.Install();
         Backend.Current = new FakeUi.FakeUiTable.Backend();
         // the table carries the 1.0 upload tail (480 bytes): the upload tests below and the degrade-without-it test
-        _table = (RenderNative.TableV6*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableUploads));
+        _table = (RenderNative.TableV6*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TablePhotos));
         var t = &_table->Base.Base.Base.Base;
         t->Header = new() { Size = (uint)sizeof(RenderNative.TableUploads), Version = 6 };
         t->GetStatus = &Status;
@@ -301,6 +301,57 @@ public sealed unsafe class RenderTextureTests : IDisposable
             Assert.Equal("the mod has unloaded", late.ClearMaterial());
         }
         finally { HostAccess.Current = old; mod.Retire(); }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Photo(ulong owner, ulong handle, RenderNative.Capture* request, RenderNative.Photo* result)
+    {
+        if (owner != _owner || handle != 41 || result->Size != 48) return 1;
+        _captureFlags = request == null ? 0 : request->Flags;
+        result->State = request == null ? 3u : _captureFlags == RenderNative.CaptureStop ? 7u : 1u;
+        result->Generation = 88;
+        result->Body = result->Equipment = 1;
+        result->Frames = 24;
+        result->ReadyMs = 400;
+        return 0;
+    }
+
+    [Fact]
+    public void PhotosRequireTheirOwnerAndTheWholeTail()
+    {
+        Assert.Equal(544, sizeof(RenderNative.TablePhotos));
+        Assert.Equal(536, Marshal.OffsetOf<RenderNative.TablePhotos>(nameof(RenderNative.TablePhotos.TexturePhoto)).ToInt32());
+        Assert.Equal(48, sizeof(RenderNative.Photo));
+        var mod = HostAccess.CreateContext(new ModInfo("photo", "Photo", "1.0.0", Path.GetTempPath()), 322, Path.GetTempPath());
+        var other = HostAccess.CreateContext(new ModInfo("other", "Other", "1.0.0", Path.GetTempPath()), 323, Path.GetTempPath());
+        var old = HostAccess.Current;
+        HostAccess.Current = mod;
+        try
+        {
+            using var t = Render.CreateTexture(8, 8);
+            var tail = (RenderNative.TablePhotos*)_table;
+            tail->TexturePhoto = &Photo;
+            ((RenderNative.Table*)tail)->Header.Size = 536;
+            Assert.Equal(PhotoState.Unavailable, t.CapturePhoto().State);
+            ((RenderNative.Table*)tail)->Header.Size = 544;
+            Assert.Throws<ArgumentOutOfRangeException>(() => t.CapturePhoto(new RenderCaptureArea(0, 0, 2, 1)));
+            Assert.Equal(PhotoState.Settling, t.CapturePhoto(readBack: true).State);
+            Assert.Equal(RenderNative.CaptureReadBack, _captureFlags);
+            var p = t.ReadPhoto();
+            Assert.Equal((PhotoState.Ready, 88ul, 24u, 400u), (p.State, p.Generation, p.Frames, p.ReadyMilliseconds));
+            Assert.True(p.Body && p.Equipment && !p.Unequipped);
+            Assert.Equal(PhotoState.Cancelled, t.CancelPhoto().State);
+            HostAccess.Current = other;
+            Assert.Equal(PhotoState.Unavailable, t.ReadPhoto().State);
+            Assert.Equal(PhotoState.Unavailable, t.CancelPhoto().State);
+            Assert.Equal(PhotoState.Unavailable, t.CapturePhoto().State);
+            HostAccess.Current = mod;
+            mod.Retire();
+            Assert.Equal(PhotoState.Unavailable, t.ReadPhoto().State);
+            Assert.Equal(PhotoState.Unavailable, t.CapturePhoto().State);
+            Assert.Equal(PhotoState.Unavailable, t.CancelPhoto().State);
+        }
+        finally { HostAccess.Current = old; mod.Retire(); other.Retire(); }
     }
 
     [Fact]
