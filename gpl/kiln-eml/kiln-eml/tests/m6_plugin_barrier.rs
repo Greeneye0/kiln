@@ -1383,34 +1383,47 @@ fn eml_retry_separates_unlisted_contributors_without_adding_plan_rows() {
     });
 }
 
-#[test]
-fn eml_retry_isolates_an_unreadable_manifest_then_a_reference_limit() {
-    in_child("eml_retry_isolates_an_unreadable_manifest_then_a_reference_limit", || {
-        let large = r#"
+fn unreadable_manifest_then_reference_limit(tag: &str, linked: bool) {
+    let large = r#"
 for i = 1, 500 do require("m" .. i) end
 local many = {}
 for i = 1, 999900 do many[i] = "x" end
 print(table.unpack(many))
 "#;
-        let game = Game::new("eml-multi", &[
-            pkg("full", large).eml(),
-            pkg("malformed", "").eml(),
-            pkg("survivor", &barrier::eml_edit(56)).eml(),
-        ]);
-        for i in 1..=500 {
-            std::fs::write(game.game().join(format!("mods/full/src/m{i}.lua")), "return {}").unwrap();
-        }
-        std::fs::write(game.game().join("mods/malformed/mod.json"), "{").unwrap();
-        let (hash, profile) = game.freeze(&game.plan(|_| {}));
-        game.early(hash, &profile).unwrap();
-        let sfi = Sfi::attach(hash, 0).unwrap();
-        assert_eq!(sfi.terminal(&terminal(true, false, Ok(()), &[], &[])), KILN_OK);
-        let out = game.on_ready(hash);
-        assert_eq!(entry(&out, "survivor").state, "loaded", "{:?}", out.mods);
-        assert_eq!(entry(&out, "malformed").state, "failed");
-        assert_eq!(entry(&out, "full").state, "failed");
-        assert!(entry(&out, "full").reason.as_deref().unwrap().contains("references"));
-        assert_eq!(game.extra(0), 56);
+    let mut game = Game::new(tag, &[
+        pkg("full", large).eml(),
+        pkg("malformed", "").eml(),
+        pkg("survivor", &barrier::eml_edit(56)).eml(),
+    ]);
+    for i in 1..=500 {
+        std::fs::write(game.game().join(format!("mods/full/src/m{i}.lua")), "return {}").unwrap();
+    }
+    std::fs::write(game.game().join("mods/malformed/mod.json"), "{").unwrap();
+    if linked { game.start_through_a_link(); }
+    let (hash, profile) = game.freeze(&game.plan(|_| {}));
+    game.early(hash, &profile).unwrap();
+    let sfi = Sfi::attach(hash, 0).unwrap();
+    assert_eq!(sfi.terminal(&terminal(true, false, Ok(()), &[], &[])), KILN_OK);
+    let out = game.on_ready(hash);
+    assert_eq!(entry(&out, "survivor").state, "loaded", "{:?}", out.mods);
+    assert_eq!(entry(&out, "malformed").state, "failed");
+    assert_eq!(entry(&out, "full").state, "failed");
+    assert!(entry(&out, "full").reason.as_deref().unwrap().contains("references"));
+    assert_eq!(game.extra(0), 56);
+}
+
+#[test]
+fn eml_retry_isolates_an_unreadable_manifest_then_a_reference_limit() {
+    in_child("eml_retry_isolates_an_unreadable_manifest_then_a_reference_limit", || {
+        unreadable_manifest_then_reference_limit("eml-multi", false);
+    });
+}
+
+/// The game started through a link to its folder: the barrier's own path is the folder behind it.
+#[test]
+fn eml_retry_isolates_a_mod_of_a_game_folder_reached_through_a_link() {
+    in_child("eml_retry_isolates_a_mod_of_a_game_folder_reached_through_a_link", || {
+        unreadable_manifest_then_reference_limit("eml-linked", true);
     });
 }
 

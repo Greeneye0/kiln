@@ -1080,9 +1080,9 @@ impl<'g> Ctx<'_, 'g> {
         self.w.stem()
     }
     /// Whether `path` is the package folder `root` of the plan. The game folder is a canonical path here (`\\?\C:\…` on
-    /// Windows) while the seam names a mod's folder by the plain one.
+    /// Windows, and past any link) while the seam names a mod's folder as the game was started.
     fn at_root(&self, root: &str, path: &Utf8Path) -> bool {
-        Utf8Path::from_path(self.game()).is_some_and(|game| crate::discover::is_root(path, &game.join(root)))
+        Utf8Path::from_path(self.game()).is_some_and(|game| crate::discover::same_folder(path, &game.join(root)))
     }
 
     /// Every row excluded with `code`, no grant, the reason as a warning too (a dialect without rows keeps it there).
