@@ -121,6 +121,29 @@ public sealed class MemoryNoticeTests : IDisposable
         AssertNeverSuggestsRemovingMods(v.Value.Line);
     }
 
+    /// <summary>The first reading is taken in the running game: what the game holds then is already gone from the free amount,
+    /// so of the last peak only the rest is still to come.</summary>
+    [Fact]
+    public void What_the_game_holds_at_the_reading_is_not_counted_twice()
+    {
+        // Last session: 10 GB process (Kiln and .NET 1 GB of it), 10 GB commit. At the reading the game holds 1.5 GB, 1 GB committed.
+        var prev = new PreviousMemory { Side = "client", Process = 10 * GB, Commit = 10 * GB, Dotnet = 200 * MB, Kiln = 824 * MB };
+        var start = new MemoryReading { Process = GB + 512 * MB, ProcessCommit = GB, RamFree = 9 * GB, CommitFree = 10 * GB };
+        var now = new MemoryReading { Dotnet = 200 * MB, Packages = 0, Cooked = 824 * MB, Effects = 0 };
+        var v = MemoryNotice.Evaluate("client", wine: false, steamDeck: false, prev, start, now)!.Value;
+        // RAM: 10 GB - 1.5 GB held = 8.5 GB to come; commit: 10 GB + 0.5 GB headroom - 1 GB held = 9.5 GB
+        Assert.False(v.Warn);
+        Assert.Contains("RAM free 9.0 GB, need about 8.5 GB", v.Line);
+        Assert.Contains("Windows commit free 10.0 GB, need about 9.5 GB", v.Line);
+        Assert.DoesNotContain("short", v.Line);
+
+        // Without a reading at Kiln start, the one with the mods loaded goes with its own process size.
+        var late = now with { Process = 3 * GB, RamFree = 7 * GB + 512 * MB };
+        var l = MemoryNotice.Evaluate("client", wine: false, steamDeck: false, prev, new MemoryReading(), late)!.Value;
+        Assert.Contains("RAM free 7.5 GB, need about 7.0 GB", l.Line);
+        Assert.False(l.Warn);
+    }
+
     [Fact]
     public void Under_1_GB_short_is_logged_as_info_only()
     {

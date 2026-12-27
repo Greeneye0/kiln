@@ -88,8 +88,8 @@ internal static class MemoryNotice
     /// <param name="wine">True under Wine/Proton: no Windows commit limit; compare against free RAM plus free swap.</param>
     /// <param name="steamDeck">True on Steam Deck: RAM and video memory share one pool.</param>
     /// <param name="previous">Previous session peaks from <c>kiln/state/memory.json</c>; null before any recorded session.</param>
-    /// <param name="start">Machine memory read at Kiln start (before the world loads).</param>
-    /// <param name="now">Memory read once mods are loaded.</param>
+    /// <param name="start">Machine memory read at Kiln start (before the world loads), with what the game held then.</param>
+    /// <param name="now">Memory read once mods are loaded, with what the game holds now.</param>
     public static Verdict? Evaluate(string side, bool wine, bool steamDeck, PreviousMemory? previous, MemoryReading start, MemoryReading now)
     {
         var isServer = string.Equals(side, "server", StringComparison.OrdinalIgnoreCase);
@@ -98,7 +98,11 @@ internal static class MemoryNotice
 
         var currentKiln = now.KilnHeld + now.Dotnet;
         var prevKiln = prev?.Kiln + prev?.Dotnet;
-        var ramAvail = wine ? start.RamPlusSwapFree ?? now.RamPlusSwapFree : start.RamFree ?? now.RamFree;
+        // Both readings are taken in the running game: what it holds at the reading that gave a free amount is already gone
+        // from that amount, so of the last peak only the rest is still to come. Each free amount goes with its own reading.
+        var ramReading = (wine ? start.RamPlusSwapFree : start.RamFree) is not null ? start : now;
+        var ramAvail = wine ? ramReading.RamPlusSwapFree : ramReading.RamFree;
+        var ramHeld = ramReading.Process ?? 0;
         var shared = steamDeck && !isServer;
         var ramLabel = shared ? "shared memory free" : wine ? "RAM + swap free" : "RAM free";
         var sharedVideo = shared ? prev?.Video ?? prev?.GameVideo : 0;
@@ -116,7 +120,7 @@ internal static class MemoryNotice
         if (prev?.Process is { } prevProc && ramAvail is { } freeRam && sharedVideo is { } extra
             && prevKiln is >= 0 && prevProc >= prevKiln.Value && currentKiln is { } current)
         {
-            var need = prevProc - prevKiln.Value + current + extra;
+            var need = Math.Max(0, prevProc - prevKiln.Value + current + extra - ramHeld);
             var shortBy = need > freeRam ? need - freeRam : 0;
             if (shortBy >= WarnThresholdBytes)
             {
@@ -141,12 +145,14 @@ internal static class MemoryNotice
         // 2. Windows commit limit (Windows client only: dedicated server checks RAM only, Wine/Proton has no commit limit)
         if (!isServer && !wine)
         {
-            var commitFree = start.CommitFree ?? now.CommitFree;
+            var commitReading = start.CommitFree is not null ? start : now;
+            var commitFree = commitReading.CommitFree;
+            var commitHeld = commitReading.ProcessCommit ?? 0;
             var prevCommit = prev?.Commit;
             if (prevCommit is { } pc && commitFree is { } cf && prevKiln is >= 0
                 && pc >= prevKiln.Value && currentKiln is { } currentCommit)
             {
-                var commitNeed = pc - prevKiln.Value + currentCommit + CommitHeadroomBytes;
+                var commitNeed = Math.Max(0, pc - prevKiln.Value + currentCommit + CommitHeadroomBytes - commitHeld);
                 var shortBy = commitNeed > cf ? commitNeed - cf : 0;
                 if (shortBy >= WarnThresholdBytes)
                 {
