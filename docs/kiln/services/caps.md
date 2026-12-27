@@ -1127,7 +1127,7 @@ sides and its inputs.
 | `ui.character_preview.entity` | 33.7 | `Ui.CreateEntityPreview` |
 | `visuals.held_glow`, `ui.mesh_glow` | 33.10 | `Visuals.SetHeldGlow` on a held weapon; not seen |
 | `build.voxel_store_dynamic`, `build.fog_job_overflow` | 33.10, 33.12 | more building memory, and Shroud clearing past 16 altar areas ([build.md](build.md)) |
-| `build.water_store_dynamic`, `build.water_display_dynamic`, `build.water_wake_retry` | 33.17, 33.23 | more water memory, and water that starts flowing again ([water.md](water.md)) |
+| `build.water_store_dynamic`, `build.water_display_dynamic`, `build.water_wake_retry` | 33.17, 33.23 | more water memory, and water that starts flowing again ([build.md](build.md#the-water-store-world-capacity-water-since-020-dev3317)) |
 | `quests.local_journal` | 33.17 | `LocalJournal.Watch` on a joined client; not seen |
 | `visuals.body`, `visuals.body_colors`, `visuals.hair_colors` | 33.17 | hair, beard and body colours through `Visuals.Set` |
 | `visuals.body_parts`, `visuals.body_scale`, `visuals.body_step`, `visuals.body_colliders`, `visuals.body_camera`, `visuals.body_attach` | 33.18 | body parts and body shapes, with colliders, step height, camera and held items ([appearance.md](appearance.md)) |

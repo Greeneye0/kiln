@@ -85,7 +85,7 @@ Host tests: `tests/reflected_test.cpp`, `tests/sampler_test.cpp` (`hands_by_name
 ## Managed (mods)
 
 Reference `managed/services/Kiln.Combat/Kiln.Combat.csproj` with `Private="false" ExcludeAssets="runtime"`. All calls
-are tick-thread only (mod callbacks, after `await NextTick()`); other threads get `InvalidOperationException`.
+are tick-thread only (mod callbacks, after `await NextTick()`); other threads get `InvalidOperationException`. God mode on a player (`SetInvulnerable`) stays with that player's number until your mod ends it, also when somebody else gets the number: end it at `Players.Left`. Since 0.2.0-dev.33.39 `kiln.log` warns when a player joins with god mode still held.
 
 ```csharp
 using Kiln;
@@ -99,9 +99,6 @@ HitResult k = await Combat.Kill(target, attacker);   // a killing blow of exactl
 Combat.SetInvulnerable(player);                  // god mode (per mod; ends when the mod unloads)
 Combat.SetInvulnerable(player, false);
 ```
-
-God mode on a player stays with that player's number until your mod ends it, also when somebody else gets the number. End
-it at `Players.Left`. Since 0.2.0-dev.33.39 `kiln.log` warns when a player joins with god mode still held.
 
 - `Damage`/`DamageOfKind`/`Kill` return `Task<HitResult>` (`State` Applied/Dropped, `HealthBefore`, `HealthAfter`, `KillingBlow`,
   `Steps`). The hit applies in the engine's next hit conclusion (the same step when called in Pre); the task completes
