@@ -194,8 +194,14 @@ class Template(unittest.TestCase):
                 rot, pos, size = self.frame(LOOP, f)
                 if extra:
                     rot = [G.qmul(extra, rot[0]), *rot[1:]]
-                want = self.drawn(D.pose_of_clip(self.h, (rot, pos, size)))
-                self.assertLess(D.max_distance([D.gltf_posed(path, name, f / FPS)[0]], want), 5e-4, (name, f))
+                want = D.pose_of_clip(self.h, (rot, pos, size))
+                doc = D.Doc(path)
+                over = {node: {part: c.eval(f / FPS) for part, c in chans.items()} for node, chans in doc.animations()[name].items()}
+                there = D._gltf_world(doc, over)
+                for j, w in zip(doc.doc["skins"][0]["joints"], want):
+                    self.assertLess(D.max_distance([S._mirror(there[j])[:3]], [w[:3]]), 1e-4, (name, f, j))
+                # the wing in the file is bound in the middle of the loop, so a vertex between two bones goes a hair another way than the game's, which is bound at rest
+                self.assertLess(D.max_distance([D.gltf_posed(path, name, f / FPS)[0]], self.drawn(want)), 3e-3, (name, f))
 
     def test_a_wing_shaped_on_it_comes_back(self):
         """From the command to the finished model: the file's own wing under another name, cooked with the setting and posed as the game poses it."""

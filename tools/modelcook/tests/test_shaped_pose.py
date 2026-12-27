@@ -402,7 +402,9 @@ class InARecipe(T.RecipeBase):
         self.assertEqual(report["steps"][0]["warnings"], [])
         self.assertNotEqual(blob, plain_blob)
         # the box and what the side file says are the stored model's, not the shaped one's
-        self.assertEqual(side["boundingBox"], d["boundingBox"])
+        for end in ("min", "max"):
+            for a in "xyz":  # the side file's numbers have more digits
+                self.assertAlmostEqual(side["boundingBox"][end][a], d["boundingBox"][end][a], places=6)
         self.assertNotEqual(d["boundingBox"], plain["boundingBox"])
         report, wide, wide_side, wide_blob = self.cooked("shape-wide", shapedInPose=True, bounds={"min": [-9, 0, 0], "max": [0, 1, 0]})
         self.assertEqual((wide_blob, wide_side["boundingBox"]), (blob, side["boundingBox"]))
