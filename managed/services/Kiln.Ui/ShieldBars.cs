@@ -58,7 +58,7 @@ public static partial class Ui
         /// <summary>Shows a shield of <paramref name="amount"/> health points on <paramref name="entity"/>'s health bars,
         /// in <paramref name="color"/> (null: <see cref="DefaultColor"/>); 0 or less takes your mod's off. Replaces your
         /// mod's earlier value for the entity. Display only. On a server it goes to every Kiln client. A player's
-        /// shield stays through death and is cleared on the server when the player leaves (since 1.0). A late call
+        /// shield stays through death and is cleared on the server when the player leaves (since 0.2.0-dev.33.38). A late call
         /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) shows nothing (since 1.0). Any
         /// thread.</summary>
         /// <exception cref="ArgumentException"><paramref name="entity"/> is <see cref="EntityId.None"/>.</exception>

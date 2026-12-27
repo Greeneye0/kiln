@@ -252,7 +252,7 @@ before it ends, so every stop would be a kill. A lab is therefore never sealed.
 | Verdict | Exit | Meaning | |
 |---|---|---|---|
 | `PASS` | 0 | it ran and held | |
-| `FAIL` | 1 | the thing under test is wrong: a red test, a crash, longer than `limit_s` | runs once more, alone |
+| `FAIL` | 1 | the thing under test is wrong: a red test, a crash, longer than `limit_s` | runs once more, alone; a build step of under a minute that others wait for at once, beside the rest |
 | `UNSURE` | 2 | no answer: not set up, or red and then green | a lab is played once more, beside the others; then `pipe accept` |
 | `INFRA` | 3 | machine, disk, memory limit, network | at most two retries. A step over its own memory limit gets one retry with 1.5 times the memory, then FAIL |
 | `BROKEN` | 4 | the step itself is wrong: bad file, unknown option, an undeclared input, an output that is not declared | no second try |
@@ -282,7 +282,8 @@ run/    plan.json  journal.jsonl  lock  alive  accept.jsonl  steps/<step, "/" as
 of a step may live.
 
 After a run the store is tidied: the blobs unused for longest go while all of them are over 60 GB (or the number in `cap`), a cache goes as a
-whole when no step used it for two weeks, or the one unused for longest while all are over 40 GB. What was used in the last day stays.
+whole when no step used it for two weeks, or the one unused for longest while all are over 40 GB. What was used in the last day stays. While the
+drive has less than 60 GB free, that is two hours for blobs.
 `part/` belongs to the labs.
 
 `PIPE_TRUST=release`, set by the door for a release, uses `rec.release/` and `cache.release/`: a release takes only results that releases

@@ -31,7 +31,7 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/items/tests/windows_runtime_test.sh",
             "!native/services/tools/tests/test-ammo.sh", "!native/services/tools/tests/test-impact.sh",
             "!native/services/tools/tests/test-service-presentation.sh", "!native/services/content/tests/gate_writes_cost_test.sh",
-            "!native/**/test-*-wine.sh",
+            "!native/**/test-*-wine.sh", "!native/services/types/test-types-win.sh",
             "!native/plugins/set/test-wine.sh", "!native/core/tests/test-clr-wine-apc.sh", "!native/core/tests/test-compat.sh",
             "!native/core/tests/test-hooks-gate.sh", "!native/core/tests/test-hooks-typed.sh", "!native/core/tests/test-hooks-v2.sh",
             "!native/core/tests/test-progress-window.sh", "!native/plugins/shroudforge/tests/test-host-chain.sh", "!native/proxy/tests/test-chain.sh",
@@ -219,7 +219,7 @@ why      = "native suite with a time limit, alone: {name}"
 # The suites that build DLLs and programs for Windows and run them under Wine. `windows-sdk` promises Microsoft's CRT and SDK in the folder
 # $XWIN_ROOT, as cargo-xwin lays them out: pipe check native-windows --has windows-sdk. A machine without them answers 3, "not run".
 [check.native-windows]
-discover = ["native/**/test-*-wine.sh", "native/plugins/set/test-wine.sh", "native/core/tests/test-clr-wine-apc.sh",
+discover = ["native/**/test-*-wine.sh", "native/plugins/set/test-wine.sh", "native/core/tests/test-clr-wine-apc.sh", "native/services/types/test-types-win.sh",
             "native/core/tests/test-compat.sh", "native/core/tests/test-hooks-gate.sh", "native/core/tests/test-hooks-typed.sh",
             "native/core/tests/test-hooks-v2.sh", "native/core/tests/test-progress-window.sh", "native/plugins/shroudforge/tests/test-host-chain.sh",
             "native/proxy/tests/test-chain.sh", "native/proxy/tests/test-staged-gate.sh", "native/services/chat/tests/run.sh",

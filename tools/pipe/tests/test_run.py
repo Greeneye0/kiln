@@ -252,6 +252,22 @@ class TimingSteps(SmallBuild):
         self.assertEqual("start", lines[1][0], "the others run side by side")
         self.assertEqual([("start", "a1"), ("end", "a1"), ("start", "a2"), ("end", "a2")], lines[8:])
 
+    def test_a_quick_red_build_step_that_others_wait_for_does_not_wait_for_the_end(self):
+        """Packing sources took seconds, was red once, and the whole rest of a release waited 20 minutes for its second try."""
+        self.write("run/red.sh", f'#!/bin/sh\nmkdir "{self.home}/$PIPE_STEP" 2>/dev/null && exit 1\ntouch "$PIPE_OUT/a.txt"\n')
+        self.write("run/slow.sh", "#!/bin/sh\nsleep 4\n")
+        self.steps("".join(f'[step.{n}]\nrun = "run/red.sh"\nwhy = "{n}"\nkind = "build"\nout = ["a.txt"]\nest_s = 1\n' for n in ("awaited", "last")) +
+                   '[step.slow]\nrun = "run/slow.sh"\nwhy = "slow"\nkind = "check"\nest_s = 100\n'
+                   '[step.after]\nrun = "run/slow.sh"\nwhy = "after"\nkind = "check"\ndeps = ["awaited"]\nest_s = 1\n'
+                   '[target.t]\nwhy = "t"\nsteps = ["awaited", "last", "slow", "after"]\n')
+        self.commit()
+        self.pipe("run", "t", "--cores", "4", want=2)
+        lines = [(e["ev"], e["step"]) for e in events(self) if e["ev"] in ("start", "end")]
+        slow = lines.index(("end", "slow"))
+        self.assertEqual((3, 1), (lines[:slow].count(("start", "awaited")), lines[:slow].count(("start", "last"))), lines)
+        self.assertLess(lines.index(("end", "awaited")), slow, "a person knows of it while the rest still runs")
+        self.assertEqual(3, lines.count(("start", "last")), "nobody waits for this one: alone, as before")
+
     def test_one_that_has_no_room_here_does_not_end_the_run_before_the_others(self):
         self.write("run/ok.sh", "#!/bin/sh\n")
         self.steps("".join(f'[step.{n}]\nrun = "run/ok.sh"\nwhy = "{n}"\nkind = "check"\nclass = "timing"\nest_s = {est}\nram_gb = {ram}\n'

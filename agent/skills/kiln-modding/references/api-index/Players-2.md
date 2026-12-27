@@ -206,7 +206,7 @@ enum: Server, ClientPrediction, Replicated
 - `static AutoCollectOf(EntityId player) -> PlayerAutoCollect?` `1.0.0` — The player's "auto-collect loose loot" option as the server applies it: the player's own choice in the game's menu...
 - `static Available { get; } -> bool` — True when kiln.playerstate is loaded and read at least one source from the running game.
 - `static BuffsGivenBy(PlayerItem item) -> IReadOnlyList<PlayerBuff>` — The buffs an item gives through its ItemInfo.equipment.appliedBuff.
-- `static BuffsOf(EntityId player) -> IReadOnlyList<PlayerBuff>` — Every buff on the player, from the game's buff slots.
+- `static BuffsOf(EntityId player) -> IReadOnlyList<PlayerBuff>` — Every buff on the player, from the game's buff slots (and Kiln's expanded buff bank when active).
 - `static Check(EntityId player, PlayerStateId state) -> bool?` — True or false, or null when it cannot be read: no such player, or the state does not exist here.
 - `static ClientActions { get; } -> IReadOnlyList<PlayerClientActionInfo>` — The actions a client can send on this build, named by the game's own fields: "changeEquipmentAction"...
 - `static EndUpdraft(EntityId player) -> bool` `1.0.0` — Ends the updraft that is lifting the player: its action stops and the pushes it still had are taken away.
