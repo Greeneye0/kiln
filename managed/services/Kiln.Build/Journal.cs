@@ -7,7 +7,7 @@ namespace Kiln;
 
 /// <summary>One recorded edit.</summary>
 /// <param name="Id">The entry's id.</param>
-/// <param name="Owner">The mod id or player:&lt;entity&gt;.</param>
+/// <param name="Owner">The mod id or the actor key returned by <see cref="Build.JournalOwner"/>.</param>
 /// <param name="Label">The edit's label.</param>
 /// <param name="Kind">The edit kind.</param>
 /// <param name="At">When the edit started.</param>
@@ -283,7 +283,7 @@ internal static class Journal
         _session = session;
     }
     private static long _next = 1;
-    public static string OwnerOf(BuildOptions o) => o.Actor.IsNone ? Build.Caller : $"player:{o.Actor.Value}";
+    public static string OwnerOf(BuildOptions o) => o.Actor.IsNone ? Build.Caller : ActorKey.Of(o.Actor).JournalOwner;
     public static JournalEntry Begin(BuildEditKind kind, BuildOptions o, bool composeChangesOnly = false)
     {
         o.Transaction?.Validate(o);
@@ -994,9 +994,10 @@ public static partial class Build
         }
     };
 
-    /// <summary>The session journal, newest first (all owners, or one mod id/player:&lt;entity&gt;).</summary>
+    /// <summary>The session journal, newest first (all owners, or one owner from <see cref="JournalOwner"/>).</summary>
     public static IReadOnlyList<JournalInfo> History(string? owner = null) => Journal.List(owner);
-    /// <summary>The owner of edits with these options.</summary>
+    /// <summary>The owner of edits with these options. Since 1.0 a known player account keeps its history across
+    /// reconnects in this world run. With no account or Steam id a player's history lasts for that login.</summary>
     public static string JournalOwner(BuildOptions? options = null) => Journal.OwnerOf(options ?? BuildOptions.Default);
     /// <summary>Redo history in application order, next first. Since 0.2.0-dev.32.16.</summary>
     public static IReadOnlyList<JournalInfo> RedoHistory(string? owner = null) => Journal.List(owner, true);
