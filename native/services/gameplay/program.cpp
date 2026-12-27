@@ -44,10 +44,14 @@ std::unordered_map<uint64_t, Owned> g_owned;
 // One record per component on an entity. A block over the game's own furniture (Kiln.Blocks' GameFurnitureBlock) puts a
 // prompt on every such piece of every base, three or four components each.
 constexpr size_t kMaxOwned = 65536;
-// component_change is limited to the three run-time components of an interaction offer (Kiln.Gameplay Offers) and the
-// place a guest sits (Kiln.Blocks' GameFurnitureBlock).
+// component_change is limited to the three run-time components of an interaction offer (Kiln.Gameplay Offers), and for
+// Kiln.Blocks' GameFurnitureBlock the place a guest sits and the three of an inventory.
 constexpr uint32_t kOfferComponents[] = {0x78EE0F23u /* InteractionOfferRuntime */, 0x8598AD86u /* ClientInteractionOffer */,
-                                         0x50311280u /* CheckPlayerInRange */, 0xB5E29B48u /* InteractionAttachment */};
+                                         0x50311280u /* CheckPlayerInRange */, 0xB5E29B48u /* InteractionAttachment */,
+                                         0xC24DF82Au /* InventorySetup */, 0xB4AD5EC0u /* InventorySetupInit */,
+                                         0x37C4CFE7u /* InventoryEmptyState */};
+// An inventory's pages are entities of their own, which would stay behind with everything in them: never taken off again.
+constexpr uint32_t kStays[] = {0xC24DF82Au, 0xB4AD5EC0u, 0x37C4CFE7u};
 uint32_t g_player_input = 0;  // hash of PlayerInput: players are refused
 
 // The component's size as kiln.types reflects it from the game's type table; 0 = unknown (no kiln.types, an older
@@ -202,6 +206,7 @@ KilnResult component_change(KilnOwner owner, KilnEntity e, uint32_t hash, const 
     if (op == KILN_GAMEPLAY_COMPONENT_ADD && (!data || size == 0 || size > 256)) return KILN_ERR_INVALID_ARGUMENT;
     if (std::find(std::begin(kOfferComponents), std::end(kOfferComponents), hash) == std::end(kOfferComponents))
         return KILN_ERR_INVALID_ARGUMENT;
+    if (op == KILN_GAMEPLAY_COMPONENT_REMOVE && std::find(std::begin(kStays), std::end(kStays), hash) != std::end(kStays)) return KILN_ERR_INVALID_ARGUMENT;
     if (op == KILN_GAMEPLAY_COMPONENT_ADD) {
         // the engine copies the component's full size from `data`: a shorter or longer payload is a caller bug
         const uint32_t want = reflected_size(hash);

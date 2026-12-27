@@ -79,7 +79,7 @@ int main() {
     g_api = &api;
     check(component_change(10, 42, hash, data, 55, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_ERR_INVALID_ARGUMENT,
           "a payload shorter than the reflected size is refused");
-    uint8_t big[64]{};
+    uint8_t big[96]{};
     check(component_change(10, 42, hash, big, sizeof big, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_ERR_INVALID_ARGUMENT,
           "a payload longer than the reflected size is refused");
     check(add(10) == KILN_OK, "a payload of the reflected size is queued");
@@ -91,8 +91,16 @@ int main() {
     reset();
     // a seat on a piece of the game's furniture: the guest's place is allowed too, nothing else is
     check(component_change(10, 42, 0xB5E29B48u, big, 48, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_OK, "a guest's place is queued");
-    check(component_change(10, 43, 0xC24DF82Au, big, 64, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_ERR_INVALID_ARGUMENT,
-          "an inventory's setup is not a component this call changes");
+    check(component_change(10, 43, 0xB19528A9u, big, 64, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_ERR_INVALID_ARGUMENT,
+          "an inventory's page is not a component this call changes");
+    reset();
+    // storage in one: its three parts go on and never come off, or the pages would be left behind
+    for (const auto& [part, size] : {std::pair{0xC24DF82Au, 84u}, std::pair{0xB4AD5EC0u, 1u}, std::pair{0x37C4CFE7u, 2u}}) {
+        present = false;
+        check(component_change(10, 42, part, big, size, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_OK, "a part of an inventory is queued");
+        apply();
+        check(component_change(10, 42, part, nullptr, 0, KILN_GAMEPLAY_COMPONENT_REMOVE) == KILN_ERR_INVALID_ARGUMENT, "and stays, also for who put it there");
+    }
     reset();
     // more pieces than the 4,096 records it had until 1.0 (a prompt takes three)
     for (uint32_t e = 1; e <= 5000; ++e) {
