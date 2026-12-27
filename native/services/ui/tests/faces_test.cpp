@@ -852,6 +852,17 @@ static void depth_edge_steadiness() {
             CHECK(cov_behind == 1.0f);
             (void)sw; (void)rw; (void)rh; (void)cx; (void)cy;
         }
+        // At a grazing angle the plane can change by more than a factor of two across a 4x4 footprint.
+        for (float factor : {0.95f, 1.05f}) {
+            float wall[8 * 8]{};
+            for (int i = 0; i < 64; ++i) {
+                const float inv = 0.01f + 0.008f * ((i % 8) + 0.125f - 4.25f);
+                if (inv > 0) wall[i] = encode_revz(1.0f / (inv * factor), kNear, kFar);
+            }
+            const float cov = kfaces::depth_coverage(wall, 8, 8, 8.5f, 8.5f, 16, 16, 0.375f, 0.125f,
+                                                      0.01f, 0.004f, 0, kNear, kFar, 0, 0);
+            CHECK(cov == (factor < 1 ? 0.0f : 1.0f));
+        }
         // Clamped extrapolation at degenerate/extreme gradients: never NaN, never negative depth
         std::vector<float> flat(16 * 16, encode_revz(5.0f, kNear, kFar));
         const float c_huge = kfaces::depth_coverage(flat.data(), 16, 16, 8.5f, 8.5f, 16, 16,

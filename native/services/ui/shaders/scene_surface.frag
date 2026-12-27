@@ -29,7 +29,9 @@ layout(location = 1) in float v_dist;
 layout(location = 0) out vec4 o;
 
 vec4 cov4(vec4 d, vec4 du_x, vec4 du_y, float inv_z, vec2 g_tex, float n, float fa) {
-    vec4 inv_zt = clamp(vec4(inv_z) + g_tex.x * du_x + g_tex.y * du_y, inv_z * 0.5, inv_z * 2.0);
+    // A grazing plane can change by more than 2x inside one gather. Bound extrapolation at the scene
+    // planes, keeping the centre depth in range even when the overlay extends past the far plane.
+    vec4 inv_zt = clamp(vec4(inv_z) + g_tex.x * du_x + g_tex.y * du_y, min(inv_z, 1.0 / fa), max(inv_z, 1.0 / n));
     vec4 zt = 1.0 / inv_zt;
     vec4 zs = (n * fa) / (n + max(d, vec4(0.0)) * (fa - n));
     return vec4(greaterThan(d, vec4(0.0))) * vec4(greaterThan(zt, zs + p.depth.z + p.depth.w * zt));

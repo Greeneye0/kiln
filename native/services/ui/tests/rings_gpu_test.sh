@@ -20,6 +20,12 @@ pathlib.Path(sys.argv[2]).write_text('\n'.join([
     cut('struct Pick {', 'Pick pick_locked('),
     cut('Push push_of(', "// The overlay's device's objects"),
 ]))
+s = pathlib.Path(sys.argv[1]).with_name('scene_surface.cpp').read_text()
+pathlib.Path(sys.argv[2]).with_name('surface_under_test.inc').write_text('\n'.join([
+    cut('template <typename T>\nT device_fn(', 'std::mutex g_gpu_mu;'),
+    'std::atomic<bool> g_has_retired{false};',
+    cut('void destroy_gpu(Gpu* g)', 'void collect_locked(Gpu* g)'),
+]))
 PY
 g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-missing-field-initializers -I"$out" -I"$here/../../../core/abi" \
     -I"$here/../../../third_party/imgui/vulkan-headers/include" "$here/rings_gpu_test.cpp" -o "$out/rings_gpu_test" -ldl

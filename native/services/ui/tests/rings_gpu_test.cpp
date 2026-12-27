@@ -10,7 +10,9 @@
 #include <dlfcn.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <type_traits>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -22,6 +24,7 @@
 #include "../shaders/faces_spv.h"
 #include "../shaders/overlay_spv.h"
 #include "../shaders/rings_spv.h"
+#include "../shaders/scene_spv.h"
 
 namespace kui {
 void logf(int, const char* f, ...) {
@@ -75,6 +78,9 @@ VkShaderModule make_module(Gpu* g, const uint32_t* code, size_t bytes) {
     return g->fn.vkCreateShaderModule(g->device, &ci, nullptr, &m) == VK_SUCCESS ? m : VK_NULL_HANDLE;
 }
 #include "rings_under_test.inc"
+namespace surface {
+#include "surface_under_test.inc"
+}
 
 // ---- the scene (camera at `eye`, world metres, y up) ----
 struct V3 { double x, y, z; };
@@ -283,9 +289,9 @@ int main(int argc, char** argv) {
     VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pli.setLayoutCount = 1, pli.pSetLayouts = &dsl, pli.pushConstantRangeCount = 1, pli.pPushConstantRanges = &pr;
     CHECK(f.vkCreatePipelineLayout(g.device, &pli, nullptr, &g.draw_pl) == VK_SUCCESS);
-    const VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64};
+    const VkDescriptorPoolSize ps[] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1}};
     VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    dpi.maxSets = 64, dpi.poolSizeCount = 1, dpi.pPoolSizes = &ps;
+    dpi.maxSets = 64, dpi.poolSizeCount = 2, dpi.pPoolSizes = ps;
     VkDescriptorPool dpool = VK_NULL_HANDLE;
     CHECK(f.vkCreateDescriptorPool(g.device, &dpi, nullptr, &dpool) == VK_SUCCESS);
     VkImageView cview = VK_NULL_HANDLE;
@@ -496,7 +502,22 @@ int main(int argc, char** argv) {
             jxs[i] = halton(i + 1, 2) - 0.5f;
             jys[i] = halton(i + 1, 3) - 0.5f;
         }
-        auto draw_and_read = [&](VkPipeline pipe, const Push& push) {
+        // Use scene_surface.cpp's own sets, pipeline and push layout. Its stand-in doubles as a white picture.
+        kui::faces::Frame frame{inst, chip, g.device, gipa, vkGetDeviceProcAddr};
+        const char* why = "";
+        auto* sg = surface::make_gpu(frame, &why);
+        if (!sg) return std::printf("rings_gpu: %s\n", why), 1;
+        const VkPipeline scene_pipe = surface::pipeline_locked(sg, pass, 0, 1);
+        CHECK(scene_pipe && surface::pipeline_locked(sg, pass, 1, 1) && surface::pipeline_locked(sg, pass, 2, 1));
+        VkDescriptorSet picture = VK_NULL_HANDLE;
+        jsi.pSetLayouts = &sg->tex_dsl;
+        CHECK(f.vkAllocateDescriptorSets(g.device, &jsi, &picture) == VK_SUCCESS);
+        const VkDescriptorImageInfo white{VK_NULL_HANDLE, sg->dummy_view, VK_IMAGE_LAYOUT_GENERAL};
+        jw.dstSet = picture, jw.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, jw.pImageInfo = &white;
+        f.vkUpdateDescriptorSets(g.device, 1, &jw, 0, nullptr);
+        if (failures) return 1;
+        auto draw_and_read = [&](VkPipeline pipe, const auto& push) {
+            constexpr bool surface_draw = std::is_same_v<std::decay_t<decltype(push)>, surface::Push>;
             f.vkResetCommandBuffer(cb, 0);
             VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
             f.vkBeginCommandBuffer(cb, &bi);
@@ -510,6 +531,17 @@ int main(int argc, char** argv) {
             f.vkCmdCopyBufferToImage(cb, depth_up, jdepth, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
             ib.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, ib.dstAccessMask = VK_ACCESS_SHADER_READ_BIT, ib.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
             f.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+            if constexpr (surface_draw) {
+                ib.image = sg->dummy;
+                ib.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+                ib.srcAccessMask = 0, ib.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                f.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+                const VkClearColorValue rgba{{1, 1, 1, 1}};
+                sg->fn.vkCmdClearColorImage(cb, sg->dummy, VK_IMAGE_LAYOUT_GENERAL, &rgba, 1, &ib.subresourceRange);
+                ib.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+                ib.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, ib.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+                f.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+            }
             const VkClearValue clear{};
             VkRenderPassBeginInfo rb{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
             rb.renderPass = pass, rb.framebuffer = fb, rb.renderArea = {{0, 0}, {W, H}}, rb.clearValueCount = 1, rb.pClearValues = &clear;
@@ -519,10 +551,15 @@ int main(int argc, char** argv) {
             f.vkCmdSetViewport(cb, 0, 1, &vp);
             f.vkCmdSetScissor(cb, 0, 1, &sc);
             f.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
-            f.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g.draw_pl, 0, 1, &jset, 0, nullptr);
-            f.vkCmdPushConstants(cb, g.draw_pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof push, &push);
-            const VkDeviceSize zero = 0;
-            f.vkCmdBindVertexBuffers(cb, 0, 1, &vertex, &zero);
+            if constexpr (surface_draw) {
+                const VkDescriptorSet sets[] = {(push.flags & 1u) ? jset : sg->dummy_set, picture, sg->smp_set};
+                f.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, sg->layout, 0, 3, sets, 0, nullptr);
+            } else {
+                f.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g.draw_pl, 0, 1, &jset, 0, nullptr);
+                const VkDeviceSize zero = 0;
+                f.vkCmdBindVertexBuffers(cb, 0, 1, &vertex, &zero);
+            }
+            f.vkCmdPushConstants(cb, surface_draw ? sg->layout : g.draw_pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof push, &push);
             f.vkCmdDraw(cb, 6, 1, 0, 0);
             f.vkCmdEndRenderPass(cb);
             copy.imageExtent = {W, H, 1};
@@ -592,7 +629,9 @@ int main(int argc, char** argv) {
         };
         float fw_pos = 0, fw_zero = 0, fw_neg = 0; double fm_pos = 0, fm_zero = 0, fm_neg = 0; bool away_ok = false;
         eval_gpu_faces(+1.0f, &fw_pos, &fm_pos, &away_ok);
+        CHECK(away_ok);
         eval_gpu_faces(0.0f, &fw_zero, &fm_zero, &away_ok);
+        CHECK(away_ok);
         eval_gpu_faces(-1.0f, &fw_neg, &fm_neg, &away_ok);
         std::printf("rings_gpu: faces edge (+J / 0J / -J): worst %.3f / %.3f / %.3f, mean diff %.4f / %.4f / %.4f\n",
                     fw_pos, fw_zero, fw_neg, fm_pos, fm_zero, fm_neg);
@@ -636,6 +675,92 @@ int main(int argc, char** argv) {
             }
         std::printf("rings_gpu: 78-deg slanted wall 2 cm behind face: full=%d dimmed=%d\n", slant_full, slant_dim);
         CHECK(slant_full > 5000 && slant_dim == 0);
+
+        // The two triangles of a scene picture. Depth has a horizontal step, then a vertical one.
+        // Shift by an asymmetric pair. Check the actual profile, not just the frame-to-frame variation.
+        surface::Push pic{};
+        pic.scale[0] = pic.scale[1] = 0.5f;
+        pic.depth[0] = kNear, pic.depth[1] = kFar;
+        std::fill_n(pic.tint, 4, 1.0f);
+        const auto corner = [&](int i, float x, float y, float z) {
+            pic.c[i][0] = (2 * x / jdw - 1) * z;
+            pic.c[i][1] = (2 * y / jdh - 1) * z;
+            pic.c[i][2] = z - cam0.near_plane;
+            pic.c[i][3] = z;
+        };
+        const auto alpha = [&](int x, int y) { return px[(size_t(y) * W + x) * 4 + 3]; };
+        for (int i = 0; i < 4; ++i) corner(i, (i & 1) ? jdw : 0, (i & 2) ? jdh : 0, 8);
+        pic.jitter = kfaces::pack_jitter(0.375f, -0.125f);
+        for (bool horizontal : {true, false}) {
+            for (uint32_t y = 0; y < jdh; ++y)
+                for (uint32_t x = 0; x < jdw; ++x)
+                    dm[y * jdw + x] = (horizontal ? y < jdh/2 : x < jdw/2) ? d_box : d_wall;
+            pic.flags = 1;
+            draw_and_read(scene_pipe, pic);
+            for (int i = -8; i <= 8; ++i) {
+                const float v = (i + 0.5f) * 0.5f + (horizontal ? -0.125f : 0.375f);
+                const int expected = std::lround(255 * std::clamp(0.5f + v / 3, 0.0f, 1.0f));
+                CHECK(std::abs(alpha(W/2 + (horizontal ? 0 : i), H/2 + (horizontal ? i : 0)) - expected) <= 1);
+            }
+        }
+        // A wall across both triangles cuts the picture in half. Check both sides, including the diagonal.
+        for (int i = 0; i < 4; ++i) corner(i, (i & 1) ? jdw : 0, (i & 2) ? jdh : 0, (i & 1) ? 12 : 6);
+        const auto raw = [](float inv_z) { return std::max(0.0f, (kNear * kFar * inv_z - kNear) / (kFar - kNear)); };
+        std::fill_n(dm, jdw * jdh, raw(1.0f / 8));
+        draw_and_read(scene_pipe, pic);
+        int leaks = 0;
+        for (uint32_t y = 0; y < H; ++y)
+            for (uint32_t x = 0; x < W; ++x)
+                if ((x + 4 < W/2 && alpha(x, y) != 255) || (x >= W/2 + 4 && alpha(x, y) != 0)) ++leaks;
+        CHECK(leaks == 0);
+
+        // A grazing plane near its vanishing line can more than double 1/z within one gather.
+        // The parallel wall is 5% farther or closer (about 2 cm normal distance). No bias.
+        const auto inv = [](float x) { return 0.01f + 0.008f * (x - 320.25f); };
+        for (int i = 0; i < 4; ++i) {
+            const float x = (i & 1) ? 330.25f : 319.625f;
+            corner(i, x, (i & 2) ? 240 : 120, 1 / inv(x));
+        }
+        pic.jitter = kfaces::pack_jitter(0.375f, 0.125f);
+        for (float factor : {0.95f, 1.05f}) {
+            for (uint32_t y = 0; y < jdh; ++y)
+                for (uint32_t x = 0; x < jdw; ++x) dm[y * jdw + x] = raw(inv(x + 0.125f) * factor);
+            draw_and_read(scene_pipe, pic);
+            std::printf("rings_gpu: grazing picture wall factor %.2f: alpha %d %d\n", factor, alpha(640, 360), alpha(641, 360));
+            CHECK(alpha(640, 360) == (factor < 1 ? 255 : 0));
+            CHECK(alpha(641, 360) == (factor < 1 ? 255 : 0));
+        }
+        // At the near plane and far away, compare every pixel against the untested picture, including
+        // its triangle borders. The last case straddles the camera and is clipped before rasterization.
+        for (float z : {0.11f, 50.0f, 200.0f, -0.01f}) {
+            for (int i = 0; i < 4; ++i) {
+                const float w = z > 0 ? z : ((i & 1) ? 0.25f : z);
+                corner(i, (i & 1) ? 480 : 160, (i & 2) ? 270 : 90, w);
+                if (z < 0) {
+                    pic.c[i][0] = (i & 1) ? 0.125f : -0.125f;
+                    pic.c[i][1] = (i & 2) ? 0.125f : -0.125f;
+                }
+            }
+            std::fill_n(dm, jdw * jdh, raw(1 / (z > 0 ? z + 0.02f : 1.0f)));
+            pic.flags = 0;
+            draw_and_read(scene_pipe, pic);
+            std::vector<uint8_t> reference(px, px + size_t(W) * H * 4);
+            CHECK(alpha(W/2, H/2) == 255);
+            pic.flags = 1;
+            draw_and_read(scene_pipe, pic);
+            CHECK(std::equal(reference.begin(), reference.end(), px));
+            if (z > 0) {
+                std::fill_n(dm, jdw * jdh, raw(1 / (z - 0.02f)));
+                draw_and_read(scene_pipe, pic);
+                CHECK(std::all_of(px, px + reference.size(), [](uint8_t b) { return b == 0; }));
+            }
+        }
+        // Behind the eye, even sky cannot make the picture show.
+        for (int i = 0; i < 4; ++i) corner(i, (i & 1) ? jdw : 0, (i & 2) ? jdh : 0, -0.001f);
+        std::fill_n(dm, jdw * jdh, 0.0f);
+        draw_and_read(scene_pipe, pic);
+        CHECK(std::all_of(px, px + size_t(W) * H * 4, [](uint8_t b) { return b == 0; }));
+        surface::destroy_gpu(sg);
 
         // G3. Jittered foreground box in front of a filled ring on the wall (rings.frag discontinuity filter).
         const KilnRenderRing r0 = ring(0, 0, 10, 4.0f, 3.0f, 1.0f);
