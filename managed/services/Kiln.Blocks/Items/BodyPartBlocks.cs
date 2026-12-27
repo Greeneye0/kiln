@@ -282,7 +282,7 @@ internal static partial class Compiler
                 throw new BlockError(ctx.Block, $"look.lods[{i}]", $"\"{look.Lods[i]}\": a .glb or .gltf file in the mod's folder");
             var dir = BlocksBridge.ModDirectory(owner);
             if (dir.Length > 0 && !File.Exists(Path.Combine(dir, look.Lods[i])))
-                throw new BlockError(ctx.Block, $"look.lods[{i}]", $"\"{look.Lods[i]}\" is not in the mod's folder");
+                throw new BlockError(ctx.Block, $"look.lods[{i}]", $"\"{look.Lods[i]}\" is not in the mod's folder. {BlockFiles.NotPacked}");
         }
         var heard = FitsOfBodyPart(bp.Part);
         var files = new Dictionary<Fit, string>();
@@ -432,7 +432,7 @@ internal static partial class Compiler
                 throw new BlockError(ctx.Block, $"look.lods[{i}]", $"\"{look.Lods[i]}\": a .glb or .gltf file in the mod's folder");
             var dir = BlocksBridge.ModDirectory(owner);
             if (dir.Length > 0 && !File.Exists(Path.Combine(dir, look.Lods[i])))
-                throw new BlockError(ctx.Block, $"look.lods[{i}]", $"\"{look.Lods[i]}\" is not in the mod's folder");
+                throw new BlockError(ctx.Block, $"look.lods[{i}]", $"\"{look.Lods[i]}\" is not in the mod's folder. {BlockFiles.NotPacked}");
         }
         var files = new Dictionary<Fit, string>();
         if (look.Female is { } female) files[Fit.Female] = WornModel(ctx, low, look, owner, female, "look.female", null, false);

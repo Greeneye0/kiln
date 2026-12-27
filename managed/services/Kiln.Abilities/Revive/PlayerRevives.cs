@@ -66,7 +66,7 @@ public static partial class Abilities
     }
 
     /// <summary>The revive program is in this world's ImpactRegistry with the variables Kiln sets and reads: null, else why
-    /// not. A refusal (a program kiln.abilities will not take) is kept for the process and named by the row.</summary>
+    /// not. A verifier refusal is kept for the process and named by the row.</summary>
     internal static string? EnsureReviveProgram()
     {
         if (_reviveRefused is { } r) return $"Kiln's revive program was refused: {r}";
@@ -75,7 +75,7 @@ public static partial class Abilities
         {
             EnsureProgram(() => Programs.Info(id) is not null, static () =>
             {
-                Programs.RegisterCore(ReviveBlob, out var waiting);
+                Programs.RegisterCore(ReviveBlob, out var waiting, retryRegistryFailure: true);
                 return waiting;
             }, "Players.Revive");
         }

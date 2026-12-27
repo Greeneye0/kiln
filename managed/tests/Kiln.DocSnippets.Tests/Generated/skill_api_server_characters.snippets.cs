@@ -6,7 +6,7 @@ namespace DocSnippets.skill_api_server_characters_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 19 "agent/skills/kiln-modding/references/api-server-characters.md"
+#line 23 "agent/skills/kiln-modding/references/api-server-characters.md"
 private readonly HashSet<ulong> participants = new();
 
 [Subscribe]
