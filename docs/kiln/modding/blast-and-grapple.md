@@ -134,8 +134,8 @@ public static class FlyingSeat
 ```
 
 Keep the handle if you want to close the point early with `Dispose()`. Anyone who
-reaches it in those eight seconds gets a boarding attempt. A creature at 24 m/s takes the hook up to
-4.2 of them. The seat's own rules
+reaches it in those eight seconds gets a boarding attempt. On a dedicated server the hook took up to six
+of them to a creature at 24 m/s. The seat's own rules
 still apply. Check the return value from `Board` and follow the ride with
 `RideSeats.Inspect` if you need to know who actually sat down.
 
