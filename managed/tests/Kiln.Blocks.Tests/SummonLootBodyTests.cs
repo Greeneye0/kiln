@@ -16,7 +16,8 @@ public sealed class SummonLootBodyTests
         Assert.False(SummonLoot.Takes(bodies, new EntityId(40), now: 2000, serialNow: 8, noLoot: false));  // a wolf with id 40 now
         Assert.True(SummonLoot.Takes(bodies, new EntityId(40), now: 2000, serialNow: 7, noLoot: false));   // the summon's own body
         bodies[40] = (1000, 7);
-        Assert.True(SummonLoot.Takes(bodies, new EntityId(40), now: 2000, serialNow: 0, noLoot: false));   // gone, its drops come late
+        Assert.False(SummonLoot.Takes(bodies, new EntityId(40), now: 2000, serialNow: 0, noLoot: false));  // present without a stamp
+        Assert.True(SummonLoot.Takes(bodies, new EntityId(40), now: 2000, serialNow: 0, noLoot: false, gone: true));
         Assert.False(SummonLoot.Takes(bodies, new EntityId(41), now: 2000, serialNow: 9, noLoot: false));  // the new stamp proves no match
         Assert.True(SummonLoot.Takes(bodies, new EntityId(41), now: 2000, serialNow: 0, noLoot: false));   // no serial source: as before
         Assert.False(SummonLoot.Takes(bodies, new EntityId(42), now: 2000, serialNow: 3, noLoot: false));

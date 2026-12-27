@@ -31,7 +31,7 @@ internal static class SummonLoot
     internal static void Died(EntityId summon)
     {
         var now = Environment.TickCount64;
-        var serial = SerialOf(summon);
+        var serial = BodyOf(summon).Serial;
         lock (Bodies)
         {
             CheckWorld();
@@ -49,18 +49,19 @@ internal static class SummonLoot
             CheckWorld();
             if (!Bodies.ContainsKey(victim.Value)) return noLoot;
         }
-        var serial = SerialOf(victim);
-        lock (Bodies) return Takes(Bodies, victim, Environment.TickCount64, serial, noLoot);
+        var body = BodyOf(victim);
+        lock (Bodies) return Takes(Bodies, victim, Environment.TickCount64, body.Serial, noLoot, body.IsNone);
     }
 
     /// <summary>A body remembered within <see cref="DropsMs"/> whose serial is the victim's, or unknown by now (the body is
     /// gone and its drops come late): once. Else whether the victim is a NoLoot summon still tracked. Pure.</summary>
-    internal static bool Takes(IDictionary<uint, (long At, ulong Serial)> bodies, EntityId victim, long now, ulong serialNow, bool noLoot)
+    internal static bool Takes(IDictionary<uint, (long At, ulong Serial)> bodies, EntityId victim, long now, ulong serialNow, bool noLoot,
+        bool gone = false)
     {
         if (bodies.TryGetValue(victim.Value, out var b))
         {
             if (now - b.At > DropsMs) bodies.Remove(victim.Value);
-            else if (serialNow == 0 || serialNow == b.Serial)
+            else if (gone || serialNow == b.Serial)
             {
                 bodies.Remove(victim.Value);
                 return true;
@@ -69,10 +70,10 @@ internal static class SummonLoot
         return noLoot;
     }
 
-    private static ulong SerialOf(EntityId e)
+    private static EntityRef BodyOf(EntityId e)
     {
-        try { return EntityRef.Of(e).Serial; }
-        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { return 0; }
+        try { return EntityRef.Of(e); }
+        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { return new(e, 0); }
     }
 
     private static void OnDrops(EntityDropsEvent e)
