@@ -12,7 +12,8 @@
 #    ubuntu:22.04 plus that kiln), puts the bundle in /opt/frostdev-downloads/kiln/mcp/ and points current.zip at it when
 #    there is none yet (later releases move it with tools/release/publish.sh), installs /opt/kiln-mcp/compose.yml and
 #    .env (the image), starts it, and waits for /kiln/mcp/health and an MCP initialize on 127.0.0.1:8777. If it doesn't
-#    come up, the previous image comes back (.env.prev) and the script fails.
+#    come up (its start fails, or it never answers), the previous image comes back (.env.prev, compose.yml.prev) and
+#    the script fails.
 # nginx needs the locations of tools/mcp-host/nginx.conf and the zone of nginx.http.conf first (frostdev.io's
 # ops/kiln-mcp.md is the runbook). Nothing here touches nginx, DNS or any other service.
 set -euo pipefail
@@ -91,6 +92,7 @@ if [[ ! -e $data/current.zip ]]; then ln -sfn "$z" "$data/.current.new" && mv -T
 app=/opt/kiln-mcp
 install -d -m 755 "$app"
 [[ -f $app/.env ]] && cp -a "$app/.env" "$app/.env.prev"
+[[ -f $app/compose.yml ]] && cp -a "$app/compose.yml" "$app/compose.yml.prev"
 install -m 644 compose.yml "$app/compose.yml.next" && mv -f "$app/compose.yml.next" "$app/compose.yml"
 printf "KILN_MCP_IMAGE=kiln-mcp:%s\n" "$version" >"$app/.env.next" && mv -f "$app/.env.next" "$app/.env"
 up() { docker compose --project-directory "$app" -f "$app/compose.yml" up -d --force-recreate --remove-orphans; }
@@ -107,12 +109,13 @@ ok() {
   done
   return 1
 }
-up
-if ! ok; then
+# a failed up (set -e would end the script here) rolls back as a start that never answers does
+if ! up || ! ok; then
   echo "kiln-mcp:$version did not come up; its log:" >&2
   docker logs --tail 40 kiln-mcp >&2 || true
   if [[ -f $app/.env.prev ]]; then
     mv -f "$app/.env.prev" "$app/.env"
+    [[ -f $app/compose.yml.prev ]] && mv -f "$app/compose.yml.prev" "$app/compose.yml"
     up && ok && echo "the previous image is back: $(cat "$app/.env")" >&2
   else
     docker compose --project-directory "$app" -f "$app/compose.yml" down || true
