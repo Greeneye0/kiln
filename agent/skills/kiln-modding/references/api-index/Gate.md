@@ -414,6 +414,7 @@ enum: None, Bool, Int, Float, Time, Guid
 - `static readonly Far -> GateField<double>` — Far clip distance of the most recent rendered frame, in metres.
 - `static readonly Fov -> GateField<double>` — The vertical field of view the newest frame was drawn with, degrees.
 - `static readonly Leases -> GateField<int>` — kiln.camera's live leases of every endpoint in this process.
+- `static Level(GateKey key, long durationMs, double? cutAbove = null, double? detailX = null, double? detailY = null, double? detailZ = null, double? detailRadius = null, double? near = null, double? far = null, double? fov = null, long? priority = null) -> GateAction` — Hide the scene above a height or move terrain detail for the local view.
 - `const Name = "localCamera" -> string` — The registry's name: `localCamera`.
 - `static readonly Near -> GateField<double>` — Near clip distance of the most recent rendered frame, in metres.
 

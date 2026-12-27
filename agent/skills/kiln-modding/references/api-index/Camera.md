@@ -19,7 +19,7 @@
 - `Out { get; init; } -> TimeSpan` — The fade back to the game's own view over the duration's last part (and after `Camera.End`).
 
 ## CameraCapability `0.2.17` — What the camera service can do here; one bit per capability row `camera.*`.
-enum: None, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedSnapshot, Remote, ResourceProfile, LocalAim `1.0.0`
+enum: None, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedSnapshot, Remote, ResourceProfile, LocalAim `1.0.0`, LocalCut `1.0.0`, LocalDetail `1.0.0`
 
 ## CameraChange `0.2.17` — A lease was applied, updated or ended (`Camera.Changed`).
 - `CameraChange(CameraLease Lease, ulong Revision, CameraChangeKind Kind, CameraEndReason EndReason, CameraReason ReasonCode, string? Reason, ulong Frame)`
@@ -93,6 +93,9 @@ enum: EntityCamera, PlayerCameraSpawning, PlayerCameraSpawningDolly, PlayerCamer
 ## CameraOverride `0.2.17` — One camera request.
 - `CameraOverride(CameraModeRequest? Mode = null, CameraProfile? Profile = null, CameraPath? Path = null, CameraLens? Lens = null, CameraShake? Shake = null, TimeSpan Duration = default(TimeSpan), int Priority = 0, CameraBlend? Blend = null, CameraInputPolicy InputPolicy = CameraInputPolicy.VisualOnly)`
 - `Blend { get; init; } -> CameraBlend?` — Fade in and out; null: none.
+- `CutAbove { get; init; } -> float?` `1.0.0` — Hide the scene above this world Y in metres in the local view.
+- `DetailCentre { get; init; } -> WorldPosition?` `1.0.0` — Build fine terrain around this world point for the local view.
+- `DetailRadius { get; init; } -> float?` `1.0.0` — Minimum full-detail radius in metres around `CameraOverride.DetailCentre`.
 - `Duration { get; init; } -> TimeSpan` — How long the lease lasts, 1 ms to 120 s in whole milliseconds; zero means 10 s.
 - `FarPlane { get; init; } -> float?` `1.0.0` — Local far clip distance in metres.
 - `static FromJson(Json.JsonElement json) -> CameraOverride` — Reads one request object in a larger authoring document, with the rules of `CameraOverride.FromJson`.
