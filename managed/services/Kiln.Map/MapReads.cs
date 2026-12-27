@@ -8,7 +8,7 @@ namespace Kiln;
 
 /// <summary>One row of the world map's marker filters: a marker type and whether the player has it shown. Since 1.0.</summary>
 /// <param name="Icon">The marker type, the same ids as <see cref="Markers.Icons"/>.</param>
-/// <param name="DisplayName">Its name for players, made from the type's name ("Well Plant"), never null or empty.</param>
+/// <param name="DisplayName">The registered kind's name or one made from the type's name ("Well Plant"), never null or empty.</param>
 /// <param name="Category">The group of the filter menu it is in: the game's own number, which only says what belongs
 /// together.</param>
 /// <param name="Shown">The player has it switched on.</param>
@@ -66,10 +66,12 @@ internal static unsafe class MapReadCalls
         uint n = 0;
         if (!Read(t->Filters(rows, MapHoldNative.FilterMax, &n), "Map.Filters")) return null;
         var list = new MapFilterState[Math.Min(n, (uint)MapHoldNative.FilterMax)];
+        var names = MapMarkerKindStore.Names();
         for (var i = 0; i < list.Length; i++)
         {
             var icon = new MarkerIcon(rows[i].Type);
-            list[i] = new MapFilterState(icon, MapHoverMarkers.NameOf(0, icon).Item1, rows[i].Category, rows[i].On != 0);
+            var name = names.GetValueOrDefault(icon.Id) ?? MapHoverMarkers.NameOf(0, icon).Item1;
+            list[i] = new MapFilterState(icon, name, rows[i].Category, rows[i].On != 0);
         }
         return Array.AsReadOnly(list);
     }

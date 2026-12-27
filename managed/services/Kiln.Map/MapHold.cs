@@ -85,7 +85,7 @@ public sealed record MapMarkerEntry
     /// <summary>Not a marker: a free place on the map the player clicked.</summary>
     public bool IsPlace { get; }
 
-    /// <summary>Its name for players, never null or empty: the game's text of <see cref="NameTag"/>, else one made from its
+    /// <summary>Its name for players, never null or empty: the registered kind's name, the game's text of <see cref="NameTag"/>, else one made from its
     /// icon's name, else "Map marker" ("Place on the map" for a free place). <see cref="MapCard.Title"/> is what the map's
     /// card says.</summary>
     public string DisplayName { get; }
@@ -100,7 +100,9 @@ public sealed record MapMarkerEntry
         if ((m.Flags & (MapHoldNative.MarkerFound | MapHoldNative.MarkerPlace)) == 0) return null;
         var icon = new MarkerIcon(m.Type);
         var place = (m.Flags & MapHoldNative.MarkerPlace) != 0;
-        var (name, source) = place ? (PlaceName, DisplayNameSource.Derived) : MapHoverMarkers.NameOf(m.Name, icon);
+        var (name, source) = place ? (PlaceName, DisplayNameSource.Derived) :
+            MapMarkerKindStore.Names().TryGetValue(icon.Id, out var kind) ? (kind, DisplayNameSource.Mod) :
+            MapHoverMarkers.NameOf(m.Name, icon);
         return new MapMarkerEntry(icon, new WorldPosition(m.X, m.Y, m.Z), m.Id, m.Name, place, name, source);
     }
 }

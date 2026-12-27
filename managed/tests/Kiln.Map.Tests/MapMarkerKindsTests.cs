@@ -185,6 +185,77 @@ public sealed unsafe class MapMarkerKindsTests : MapTestBase, IDisposable
     }
 
     [Fact]
+    public void A_choice_delivered_after_the_kind_went_is_still_kept()
+    {
+        var mod = Mod("kinds.a", 91);
+        var h = As(mod, () => MapMarkerKinds.Register(Root));
+        h.Dispose();
+        MapMarkerKindStore.Changed(h.Icon.Id, false, true);
+        MapFilterFile.Forget();
+        Assert.False(As(mod, () => MapMarkerKinds.Register(Root)).Kind!.On);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_newer_file_survives_a_change_even_if_it_arrived_after_the_first_read(bool late)
+    {
+        Directory.CreateDirectory(_dir);
+        const string newer = """{"format":2,"kinds":{"kinds.a:root":false},"profiles":[1]}""";
+        if (late) _ = MapFilterFile.Get("other");
+        File.WriteAllText(FilePath, newer);
+        MapFilterFile.Put("kinds.a:other", true);
+        MapFilterFile.Settle();
+        Assert.Equal(newer, File.ReadAllText(FilePath));
+        Assert.False(File.Exists(FilePath + ".prev"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{}")]
+    [InlineData("{ broken")]
+    [InlineData("""{"format":1,"kinds":null}""")]
+    public void Broken_choices_never_replace_the_good_copy(string broken)
+    {
+        Directory.CreateDirectory(_dir);
+        const string good = """{"format":1,"kinds":{"kept":false}}""";
+        File.WriteAllText(FilePath, broken);
+        File.WriteAllText(FilePath + ".prev", good);
+        MapFilterFile.Put("next", true);
+        MapFilterFile.Forget();
+        Assert.Equal(good, File.ReadAllText(FilePath + ".prev"));
+        Assert.False(MapFilterFile.Get("kept"));
+        Assert.True(MapFilterFile.Get("next"));
+    }
+
+    [Fact]
+    public void A_kind_keeps_its_name_in_the_maps_filters_and_selection()
+    {
+        FakeMapV5.Install();
+        FakeMapV7.Install();
+        MapRuntime.IsClientOverride = () => true;
+        try
+        {
+            var mod = Mod("kinds.a", 91);
+            using var h = As(mod, () => MapMarkerKinds.Register(Root));
+            using var hold = As(mod, Map.Hold);
+            var pick = new MapMarkerPick(new WorldPosition(10, 20, 30)) { Icon = h.Icon };
+            Assert.True(As(mod, () => Map.Select(pick)).Ok);
+            Assert.Equal(h.Icon.Id, Assert.Single(FakeMapV7.Selects).Pick.Type);
+            FakeMapV7.FilterRows = [new() { Type = h.Icon.Id, On = 1 }];
+            FakeMapV7.Selection.Selected = new() { Type = h.Icon.Id, Flags = MapHoldNative.MarkerFound };
+            Assert.Equal(Root.DisplayName, Assert.Single(Map.Filters!).DisplayName);
+            Assert.Equal(Root.DisplayName, Map.Selection!.Marker!.DisplayName);
+        }
+        finally
+        {
+            FakeMapV7.Uninstall();
+            FakeMapV5.Uninstall();
+            MapRuntime.IsClientOverride = null;
+        }
+    }
+
+    [Fact]
     public void A_damaged_file_falls_back_to_the_copy_before_it()
     {
         Directory.CreateDirectory(_dir);

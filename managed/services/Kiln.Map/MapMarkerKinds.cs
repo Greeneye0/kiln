@@ -207,6 +207,8 @@ internal static unsafe class MapMarkerKindStore
 
     private static readonly object Lock = new();
     private static readonly Dictionary<string, Entry> Newest = new(StringComparer.Ordinal);  // by key
+    // The native id belongs to the key for the whole process. A click can arrive one step after unload.
+    private static readonly Dictionary<uint, string> Keys = new();
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static (Action<MapMarkerKindFilterEvent> Fn, ModContext? Owner)[] _changed = [];
     private static ulong _owner;
@@ -297,6 +299,7 @@ internal static unsafe class MapMarkerKindStore
             }
             var e = new Entry(mod, owner, type, key);
             Newest[key] = e;
+            Keys[type] = key;
             Subscribe();
             return new MapMarkerKindHandle(e, new MarkerIcon(type));
         }
@@ -359,6 +362,17 @@ internal static unsafe class MapMarkerKindStore
         return false;
     }
 
+    internal static Dictionary<uint, string> Names()
+    {
+        var names = new Dictionary<uint, string>();
+        foreach (ref readonly var k in Rows().AsSpan())
+        {
+            fixed (byte* p = k.Name)
+                if (MapNative.TextOf(p, 135) is { Length: > 0 } name) names[k.Type] = name;
+        }
+        return names;
+    }
+
     private static MapNative.MarkerKind[] Rows()
     {
         if (KindsOverride is { } o) return o();
@@ -414,7 +428,13 @@ internal static unsafe class MapMarkerKindStore
     /// <summary>One change, on the client's main thread: kept for the next start, then told to the mods.</summary>
     internal static void Changed(uint type, bool on, bool byPlayer)
     {
-        if (All().FirstOrDefault(k => k.Icon.Id == type) is not { } kind) return;  // gone since
+        if (All().FirstOrDefault(k => k.Icon.Id == type) is not { } kind)
+        {
+            string? key;
+            lock (Lock) Keys.TryGetValue(type, out key);
+            if (key is not null) MapFilterFile.Put(key, on);
+            return;
+        }
         MapFilterFile.Put(kind.FullId, on);
         (Action<MapMarkerKindFilterEvent> Fn, ModContext? Owner)[] handlers;
         lock (Lock) handlers = _changed;
@@ -463,6 +483,7 @@ internal static unsafe class MapMarkerKindStore
         lock (Lock)
         {
             Newest.Clear();
+            Keys.Clear();
             Watched.Clear();
             _changed = [];
         }
@@ -471,8 +492,8 @@ internal static unsafe class MapMarkerKindStore
         RemoveOverride = null;
         SetOnOverride = null;
         KindsOverride = null;
-        FileOverride = null;
         MapFilterFile.Forget();
+        FileOverride = null;
     }
 }
 
@@ -481,7 +502,7 @@ internal static unsafe class MapMarkerKindStore
 internal static class MapFilterFile
 {
     private static readonly object Lock = new();      // the choices
-    private static readonly object Writing = new();   // the file
+    private static readonly Dictionary<string, bool> Pending = new(StringComparer.Ordinal);
     private static SortedDictionary<string, bool>? _choices;
     private static bool _dirty;
     private static Task _writer = Task.CompletedTask;
@@ -498,8 +519,9 @@ internal static class MapFilterFile
         lock (Lock)
         {
             var all = Choices();
-            if (all.TryGetValue(key, out var had) && had == on) return;
+            if (all.TryGetValue(key, out var had) && had == on && !Pending.ContainsKey(key)) return;
             all[key] = on;
+            Pending[key] = on;
             if (_dirty) return;  // the waiting write takes this one along
             _dirty = true;
             // the click's thread draws the game: the file is written on another one, and is Kiln's, never the calling mod's
@@ -512,21 +534,29 @@ internal static class MapFilterFile
     {
         if (_choices is not null) return _choices;
         var path = FilePath;
-        return _choices = Read(path) ?? Read(path + ".prev") ?? new(StringComparer.Ordinal);
+        try { return _choices = Read(path) ?? Read(path + ".prev") ?? new(StringComparer.Ordinal); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            MapCalls.Log(LogLevel.Warn, $"the map filter's choices could not be loaded from '{path}': {e.Message}");
+            return _choices = new(StringComparer.Ordinal);
+        }
     }
 
     private static SortedDictionary<string, bool>? Read(string path)
     {
         try
         {
-            if (!File.Exists(path) || JsonNode.Parse(File.ReadAllBytes(path)) is not JsonObject root) return null;
+            if (JsonNode.Parse(File.ReadAllBytes(path)) is not JsonObject root) return null;
+            if (root["format"] is not JsonValue version) return null;
+            if (!version.TryGetValue<int>(out var format) || format != 1)
+                throw new InvalidDataException("this version of Kiln cannot read that map filter format");
+            if (root["kinds"] is not JsonObject kinds) return null;
             var all = new SortedDictionary<string, bool>(StringComparer.Ordinal);
-            if (root["kinds"] is JsonObject kinds)
-                foreach (var (key, v) in kinds)
-                    if (v is JsonValue value && value.TryGetValue<bool>(out var on)) all[key] = on;
+            foreach (var (key, v) in kinds)
+                if (v is JsonValue value && value.TryGetValue<bool>(out var on)) all[key] = on;
             return all;
         }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or JsonException or InvalidOperationException or ArgumentException)
         {
             return null;
         }
@@ -534,26 +564,34 @@ internal static class MapFilterFile
 
     private static void Write()
     {
-        var kinds = new JsonObject();
+        Dictionary<string, bool> changes;
         string path;
         lock (Lock)
         {
             _dirty = false;
             path = FilePath;
-            foreach (var (key, on) in Choices()) kinds[key] = on;
+            changes = new(Pending, StringComparer.Ordinal);
         }
-        var bytes = Encoding.UTF8.GetBytes(new JsonObject { ["format"] = 1, ["kinds"] = kinds }.ToJsonString());
-        lock (Writing)
+        // The continuations run in order. Re-read before replacing either file. A held file or an
+        // unknown format must survive, even when it appeared after the first registration.
+        try
         {
-            try
-            {
-                var disk = new DiskTime();
-                CharacterSidecar.Replace(path, bytes, Read(path) is not null, ref disk);
-            }
-            catch (Exception e)
-            {
-                MapCalls.Log(LogLevel.Warn, $"the map filter's choices could not be saved to '{path}': {e.Message}");
-            }
+            var current = Read(path);
+            var backup = Read(path + ".prev");
+            var all = current ?? backup ?? new(StringComparer.Ordinal);
+            foreach (var (key, on) in changes) all[key] = on;
+            var kinds = new JsonObject();
+            foreach (var (key, on) in all) kinds[key] = on;
+            var bytes = Encoding.UTF8.GetBytes(new JsonObject { ["format"] = 1, ["kinds"] = kinds }.ToJsonString());
+            var disk = new DiskTime();
+            CharacterSidecar.Replace(path, bytes, current is not null, ref disk);
+            lock (Lock)
+                foreach (var (key, on) in changes)
+                    if (Pending.TryGetValue(key, out var next) && next == on) Pending.Remove(key);
+        }
+        catch (Exception e)
+        {
+            MapCalls.Log(LogLevel.Warn, $"the map filter's choices could not be saved to '{path}': {e.Message}");
         }
     }
 
@@ -569,6 +607,10 @@ internal static class MapFilterFile
     internal static void Forget()
     {
         Settle();
-        lock (Lock) _choices = null;
+        lock (Lock)
+        {
+            _choices = null;
+            Pending.Clear();
+        }
     }
 }
