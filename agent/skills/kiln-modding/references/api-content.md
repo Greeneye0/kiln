@@ -107,7 +107,8 @@ CastTime, Targeting, OnCast = async cast => { await cast.Impact(template, pos, c
 dev.33+: `Abilities.TryPlaySequence(actor, guid, options)` (33.3+) answers why nothing started (`SequencePlayResult`);
 `Abilities.HarvestSequenceOf(item)` (33.2+) is a tool's harvest swing (only the animation). A mod's buff stays with a
 character who leaves only when its own definition says `isSaved: true` (33.39+, `Abilities.IsBuffSaved(id)`); other
-effects a mod adds are gone on the next join: give them again.
+effects a mod adds are gone on the next join: give them again. (Saved mod buffs were tried with test players, not yet with a
+real player's character.)
 dev.27+: `await Abilities.RemoveBuff(target, buffGuid | GameBuffs.Ids.X)` → `BuffRemoveResult` (the game's own removeBuff;
 `Ok` false with a reason when the entity did not have it), then `BuffRemovedEvent`. `Abilities.BuffsOf(entity)` →
 `EntityBuff` (`Id`, `Slot`, `Remaining`, `Level`); the game keeps buffs on the server, so a joined client gets an empty

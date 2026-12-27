@@ -80,7 +80,8 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
 
 ## New in dev.33
 
-One line each; the generated API reference has every member. Server unless it says otherwise.
+One line each; the generated API reference has every member. Server unless it says otherwise. Much of this was tried only
+in tests and on test servers: check [versions.md](versions.md) before you promise a player how it looks.
 
 ```csharp
 // A downed player waits for a revive (dev.33.23+): PlayerDownedEvent, PlayerRevivedEvent, PlayerGaveUpEvent.

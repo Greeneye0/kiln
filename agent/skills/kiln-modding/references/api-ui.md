@@ -281,7 +281,8 @@ Kiln.Ui (dev.33.1+), client only; seen in a game on one build (read, hide, arran
 - **Hide the whole play display** (33.37+): `using var hold = Ui.GameHud.HidePlayDisplay();` for a cutscene or a photo.
 
 ## Also new in dev.33
-Client only. Each has its own capability or refusal: read it in the XML docs before relying on it.
+Client only. Each has its own capability or refusal: read it in the XML docs before relying on it. Most were tried only in
+tests, not in a running game ([versions.md](versions.md)).
 - `Ui.OpenSettings()` (33.11+, experimental `KILNX033`): opens Kiln's settings at your mod; false when it cannot.
 - Map: `Map.DrawCanvas`, `Map.LimitPan` (33.3+), `Map.OpenMenu(MapMenuTab.Inventory)` (33.7+, the game's menu at a tab).
 - World: `Render.DrawSurface(surface, pass)` (33.3+, a render texture on a rectangle in the world, hidden by walls).
