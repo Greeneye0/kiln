@@ -715,6 +715,10 @@ mod sevenz {
             ("absolute", vec![(ArchiveEntry::new_file("/etc/evil"), b"x".to_vec())]),
             ("link", vec![(link, b"/etc/passwd".to_vec())]),
             ("modpack", vec![(ArchiveEntry::new_file("kiln-modpack.json"), b"{}".to_vec())]),
+            // as a zip's (library::unpack): one name twice once case is folded (the second would replace the first on
+            // Windows and macOS), and a Windows device name (the write goes to the device, the file is missing)
+            ("case twins", vec![(ArchiveEntry::new_file("mods/m/a.dll"), b"x".to_vec()), (ArchiveEntry::new_file("mods/M/A.DLL"), b"y".to_vec())]),
+            ("device", vec![(ArchiveEntry::new_file("mods/m/con.txt"), b"x".to_vec())]),
         ];
         for (name, entries) in cases {
             let s = t.0.join(format!("{name}.7z"));

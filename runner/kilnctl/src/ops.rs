@@ -595,6 +595,11 @@ fn backups(inst: &Instance) -> Vec<PathBuf> {
     v
 }
 
+/// A backup or update cannot use the status screen's fallback for a broken configuration.
+fn checked_save_dir(inst: &Instance) -> Result<PathBuf> {
+    Ok(kiln_manage::server::run::save_dir(&kiln_manage::server::instance::from_kilnctl(inst))?)
+}
+
 /// `<backup_dir>/<name>-savegame-<UTC stamp>.tar.gz`: the save folder, then Kiln's persistent data (`kiln/data`:
 /// the per-world sidecars of kiln.saves and kiln.spawn, and the mods' data folders).
 ///
@@ -603,6 +608,11 @@ fn backups(inst: &Instance) -> Vec<PathBuf> {
 /// generations, so the sidecars read after the world file always contain the generation of the world file in the
 /// archive. Restore with the server stopped: `tar -xzf <backup> -C <dir>`.
 pub fn backup(inst: &Instance) -> Result<PathBuf> {
+    backup_with(inst, true)
+}
+
+/// `needs_save` false: the backup before an update. A server whose save folder holds no save yet is updated too.
+fn backup_with(inst: &Instance, needs_save: bool) -> Result<PathBuf> {
     // one with another prefix too (a host's panel started it): a restore is never taken back under a running server
     let stopped = || {
         kiln_manage::proc::check_local_programs()?;
@@ -623,7 +633,7 @@ pub fn backup(inst: &Instance) -> Result<PathBuf> {
             Err(e) => return Err(e.into()),
         }
     }
-    let save = save_dir(inst);
+    let save = checked_save_dir(inst)?;
     if !save.is_dir() {
         bail!("no savegame folder yet ({})", save.display());
     }
@@ -656,6 +666,8 @@ pub fn backup(inst: &Instance) -> Result<PathBuf> {
                     }
                     println!("note: {}", kiln_manage::saves::TRANSIENT_KEPT_CHANGING);
                 }
+                kiln_manage::server::backup::check_tarball(&kiln_manage::server::instance::from_kilnctl(inst), &save, &file, needs_save)
+                    .inspect_err(|_| { let _ = std::fs::remove_file(&file); })?;
                 kiln_manage::saves::flush_backup(&file)?;
                 let len = file.metadata().map(|m| m.len()).unwrap_or(0);
                 let what = if with_data { "savegame + kiln/data" } else { "savegame" };
@@ -752,6 +764,8 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
     let via_systemd = unit_busy(state.as_deref());
     // Finish a pending stop before touching files, but respect the host's request to stay down.
     let restart = (was_running || via_systemd) && state.as_deref() != Some("deactivating") && !a.no_start;
+    // A config that names no usable save folder refuses the backup and the start: say so while the server still runs.
+    checked_save_dir(inst)?;
     if was_running || via_systemd {
         println!("== stop");
         stop(inst, None)?;
@@ -787,10 +801,10 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
         }
     }
     // the one step of an update that may use the launcher's data root (a backup_dir inside it): the lock for that step
-    let backup = if save_dir(inst).is_dir() {
+    let backup = if checked_save_dir(inst).map_err(|e| failed("the backup", e))?.is_dir() {
         Some({
             let _held = crate::lock::hold().map_err(|e| failed("the backup", e))?;
-            backup(inst).map_err(|e| failed("the backup", e))?
+            backup_with(inst, false).map_err(|e| failed("the backup", e))?
         })
     } else {
         println!("no savegame yet; nothing to back up");
@@ -1098,6 +1112,32 @@ pub fn list() -> Result<()> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_backup_checks_the_config_even_without_a_port() {
+        let root = std::env::temp_dir().join(format!("kilnctl-backup-config-{}", kiln_manage::util::uuid_v4().unwrap()));
+        let server = root.join("server");
+        let inst = config::parse("backup-config", &root.join("instance.toml"), &format!("dir = {:?}\nwine = \"system\"\n",
+            server.to_str().unwrap()), &root).unwrap();
+        std::fs::create_dir_all(server.join("savegame")).unwrap();
+        std::fs::write(server.join("savegame/old"), "old").unwrap();
+        std::fs::write(inst.server_json(), b"{").unwrap();
+        assert!(backup(&inst).is_err());
+        assert!(backup_with(&inst, false).is_err());
+        std::fs::write(inst.server_json(), br#"{"saveDirectory":"./new"}"#).unwrap();
+        std::fs::create_dir_all(server.join("new")).unwrap();
+        assert!(backup(&inst).is_err());
+        // An update can keep the empty folder. It must still use the configured one.
+        let safety = backup_with(&inst, false).unwrap();
+        let out = Command::new("tar").arg("-tzf").arg(safety).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "new/");
+        std::fs::write(server.join("new/world"), "current").unwrap();
+        let tar = backup(&inst).unwrap();
+        let out = Command::new("tar").arg("-tzf").arg(tar).output().unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).contains("new/world"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     /// A host's panel starts the server's exe itself, with a prefix of its own, after a launcher's restore was cut short:
     /// `kilnctl backup` (a cron job) must not exchange the save folder under it.

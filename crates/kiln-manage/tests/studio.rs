@@ -803,3 +803,56 @@ fn a_settings_part_taken_out_of_a_pack_stays_out() {
     built.index.mods.sort_by(|a, b| a.id.cmp(&b.id));
     assert_eq!(built.index.mods.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["alpha", "alpha-controls"]);
 }
+
+/// Two writers of one kiln-pack.json at once (a publish recording where it stands while the test instance is recorded, or
+/// the creator saves): each keeps what the other wrote, and neither fails on the other's temporary file.
+#[test]
+fn two_writers_of_one_pack_source_keep_each_others_fields() {
+    let t = tmp("two-writers");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let dir = st.dir.clone();
+    let rounds = 150;
+    std::thread::scope(|scope| {
+        let tests = scope.spawn(|| {
+            (0..rounds).map(|i| studio::record_test(&dir, Some(format!("test-{i}"))).err()).find_map(|e| e)
+        });
+        let pending = scope.spawn(|| {
+            (0..rounds).map(|i| studio::record_pending(&dir, studio::Published { pack: format!("pck_{i}"), ..Default::default() }).err()).find_map(|e| e)
+        });
+        assert_eq!(tests.join().unwrap().map(|e| e.message), None, "recording the test instance failed");
+        assert_eq!(pending.join().unwrap().map(|e| e.message), None, "recording the publish failed");
+    });
+    let s = studio::read_source(&dir).unwrap();
+    assert_eq!(s.test_profile.as_deref(), Some(format!("test-{}", rounds - 1).as_str()), "the test instance's last record was lost");
+    assert_eq!(s.published.map(|p| p.pack), Some(format!("pck_{}", rounds - 1)), "the publish's last record was lost");
+}
+
+#[cfg(unix)]
+#[test]
+fn review_pack_init_preserves_an_existing_source_link() {
+    let t = tmp("init-link");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let dir = t.0.join("pack");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(studio::SOURCE_FILE);
+    std::os::unix::fs::symlink(dir.join("missing"), &path).unwrap();
+    let result = studio::init(&dirs, &dir, &NewPack { name: "Existing".into(), from: None, id: None });
+    assert!(result.is_err());
+    assert!(path.is_symlink());
+}
+
+/// A new pack source that fails part way (here its layer folder cannot be made) leaves no kiln-pack.json behind: the
+/// folder can hold a pack again, and no pack is listed that names the empty profile made for it and then deleted.
+#[test]
+fn a_pack_that_fails_to_start_leaves_no_source_behind() {
+    let t = tmp("init-fails");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let dir = t.0.join("my-pack");
+    put(&dir, "layer", b"a file where the layer folder goes");
+    let before: Vec<String> = profile::list(&dirs).unwrap().into_iter().map(|p| p.id).collect();
+    assert!(studio::init(&dirs, &dir, &NewPack { name: "Half made".into(), from: None, id: None }).is_err());
+    assert!(!dir.join(studio::SOURCE_FILE).exists(), "kiln-pack.json stayed, naming a profile that was deleted");
+    assert_eq!(profile::list(&dirs).unwrap().into_iter().map(|p| p.id).collect::<Vec<_>>(), before, "the empty profile made for it stayed");
+    assert_eq!(std::fs::read(dir.join("layer")).unwrap(), b"a file where the layer folder goes", "the folder's own file stays");
+}

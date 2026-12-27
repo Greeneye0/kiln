@@ -92,7 +92,13 @@ fn file_name_of(url: &str, fallback: &str) -> String {
     let pick = if decoded.contains('.') { decoded } else { fallback.to_string() };
     let clean: String = pick.chars().map(|c| if c.is_alphanumeric() || "._-+() ".contains(c) { c } else { '_' }).collect();
     let clean = clean.trim_matches(|c| c == '.' || c == ' ').chars().take(120).collect::<String>();
-    if clean.is_empty() { "download".into() } else { clean }
+    if clean.is_empty() {
+        "download".into()
+    } else if crate::modpack::pack::windows_device(&clean) {
+        format!("_{clean}")  // CON.zip, NUL, COM1.dll: on Windows the write would go to the device
+    } else {
+        clean
+    }
 }
 
 enum Format {
@@ -371,25 +377,36 @@ pub fn fetch_checked(catalog: &Catalog, mod_id: &str, file_id: &str, key: Option
         }
     }
     let (path, sha, size) = got.ok_or_else(|| last_err.unwrap_or_else(|| Error::new(ErrorCode::Network, "no download link worked")))?;
-    progress.report(Some(0.82), "Checking the file");
-    let mut check = if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) {
-        let manifest = version.manifest_url.as_deref().map(|u| client.manifest(u)).transpose()?.unwrap_or_default();
-        #[cfg(feature = "zip")]
-        let result = check_with(&path, &manifest, MAX_UNPACKED, MAX_ARCHIVE_ENTRIES, progress);
-        #[cfg(not(feature = "zip"))]
-        let result = check_zip(&path, &manifest);
-        result?
-    } else {
-        CheckReport { files: 1, no_manifest: true, ..Default::default() }
-    };
-    check.sha256 = sha;
-    check.size = size;
-    let detected = crate::library::detect_progress(&path, None, dir, progress)?;
-    let loadable = |d: &crate::library::Detected| d.kind.importable();
-    if !loadable(&detected) && !detected.items.iter().any(loadable) {
-        return Err(Error::new(ErrorCode::Unsupported, format!("{name}: {}. Kiln can't load it.", detected.reason)));
+    // a download the checks refuse is not kept: up to 2 GB each try, and nothing else deletes it (download() made its
+    // own folder for it, download-<random>)
+    let attempt = path.parent().map(Path::to_path_buf);
+    let checked = (|| -> Result<Downloaded> {
+        progress.report(Some(0.82), "Checking the file");
+        let mut check = if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) {
+            let manifest = version.manifest_url.as_deref().map(|u| client.manifest(u)).transpose()?.unwrap_or_default();
+            #[cfg(feature = "zip")]
+            let result = check_with(&path, &manifest, MAX_UNPACKED, MAX_ARCHIVE_ENTRIES, progress);
+            #[cfg(not(feature = "zip"))]
+            let result = check_zip(&path, &manifest);
+            result?
+        } else {
+            CheckReport { files: 1, no_manifest: true, ..Default::default() }
+        };
+        check.sha256 = sha;
+        check.size = size;
+        let detected = crate::library::detect_progress(&path, None, dir, progress)?;
+        let loadable = |d: &crate::library::Detected| d.kind.importable();
+        if !loadable(&detected) && !detected.items.iter().any(loadable) {
+            return Err(Error::new(ErrorCode::Unsupported, format!("{name}: {}. Kiln can't load it.", detected.reason)));
+        }
+        Ok(Downloaded { version, name, path: path.clone(), check })
+    })();
+    if checked.is_err()
+        && let Some(a) = attempt.filter(|a| a.starts_with(dir) && a.file_name().is_some_and(|n| n.to_string_lossy().starts_with("download-")))
+    {
+        let _ = std::fs::remove_dir_all(a);
     }
-    Ok(Downloaded { version, name, path, check })
+    checked
 }
 
 /// What Kiln remembers of a Nexus Mods install: the catalog's record, and the same facts as update-check receipts.
@@ -476,6 +493,21 @@ mod tests {
         }
         writer.finish().unwrap();
         path
+    }
+
+    /// A name the link gives that Windows keeps for a device (CON, NUL, COM1...) is never the saved file's name: the write
+    /// would go to the device, or fail, on Windows.
+    #[test]
+    fn a_download_named_as_a_windows_device_is_saved_under_another_name() {
+        for (url, want) in [
+            ("https://cdn.example/files/con.zip?md5=1", "_con.zip"),
+            ("https://cdn.example/files/AUX.dll", "_AUX.dll"),
+            ("https://cdn.example/files/com1.tar.gz", "_com1.tar.gz"),
+            ("https://cdn.example/files/console.zip", "console.zip"),
+            ("https://cdn.example/files/lantern%20glow-1.2.zip", "lantern glow-1.2.zip"),
+        ] {
+            assert_eq!(super::file_name_of(url, "fallback"), want, "{url}");
+        }
     }
 
     #[test]

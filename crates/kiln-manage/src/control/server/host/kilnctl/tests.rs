@@ -131,6 +131,20 @@ async fn a_restore_without_its_safety_backup_replaces_nothing() {
     assert!(calls(&s).iter().all(|l| !l.contains(" stop") && !l.contains(" start")), "a stopped server is left alone: {:?}", calls(&s));
 }
 
+/// The world is gone and only its empty folder is left: the safety backup has no save to keep, and must not stop the restore.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restore_over_an_empty_save_folder_brings_the_world_back() {
+    let s = setup("restore-empty", "not-found", false);
+    let server = s.dir.join("server");
+    std::fs::write(server.join("enshrouded_server.json"), r#"{"name": "x", "saveDirectory": "./savegame", "logDirectory": "./logs", "queryPort": 15637}"#).unwrap();
+    std::fs::create_dir_all(server.join("savegame")).unwrap();
+    std::fs::write(server.join("savegame/3ad85aea"), b"the world").unwrap();
+    let kept = crate::server::backup::create(&s.b.si, &mut crate::task::NoProgress).unwrap().name;
+    std::fs::remove_file(server.join("savegame/3ad85aea")).unwrap();
+    s.b.backup_restore(kept, "ann (control port)".into()).await.unwrap();
+    assert_eq!(std::fs::read(server.join("savegame/3ad85aea")).unwrap(), b"the world");
+}
+
 /// Restoring the `before-restore-` folder a cut restore left behind settles it cleanly over the control port
 /// instead of failing NotFound after the pre-restore safety backup settles it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

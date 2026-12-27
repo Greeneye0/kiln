@@ -243,6 +243,16 @@ fn admin(instance: &ServerInstance) -> Option<crate::admin::client::AdminClient>
 
 /// Running with Kiln.Admin: a Kiln.Saves backup (consistent, right after a save). Otherwise a tarball.
 pub fn create(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<ServerBackup> {
+    create_with(instance, true, progress)
+}
+
+/// The backup before something replaces what is there. A save folder without a save must not stop it: that is when a
+/// restore is needed most. It holds Kiln's records and whatever else is there.
+pub fn create_safety(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<ServerBackup> {
+    create_with(instance, false, progress)
+}
+
+fn create_with(instance: &ServerInstance, needs_save: bool, progress: &mut dyn Progress) -> Result<ServerBackup> {
     if let Some(c) = admin(instance).filter(|c| c.session().ops.iter().any(|o| o == "backup_create")) {
         let name = format!("launcher-{}", crate::util::ts_compact(crate::util::now_unix()));
         progress.report(None, &format!("Kiln.Saves backup {name} (after a fresh save)"));
@@ -268,11 +278,12 @@ pub fn create(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<
     }
     // no restore, reset or settling of a cut restore moves the world while it is read; a start is not refused
     let _world = crate::saves::server_backup_lock(&backup_dir(instance)?, mods_off_id(instance))?;
-    tarball(instance, &super::run::save_dir(instance)?, false, progress)
+    // the save folder as a restore finds it: a config that cannot be read refuses the backup, never one of ./savegame
+    tarball(instance, &super::run::save_dir(instance)?, false, needs_save, progress)
 }
 
 /// A reset passes the exact save folder it checked and needs even the temporary files it will delete.
-pub(super) fn tarball(instance: &ServerInstance, save: &Path, for_reset: bool, progress: &mut dyn Progress) -> Result<ServerBackup> {
+pub(super) fn tarball(instance: &ServerInstance, save: &Path, for_reset: bool, needs_save: bool, progress: &mut dyn Progress) -> Result<ServerBackup> {
     let server = instance.local_dir()?;
     if !save.is_dir() {
         return Err(Error::not_found(format!("no savegame folder yet ({})", save.display())));
@@ -321,6 +332,9 @@ pub(super) fn tarball(instance: &ServerInstance, save: &Path, for_reset: bool, p
                     }
                     progress.report(None, crate::saves::TRANSIENT_KEPT_CHANGING);
                 }
+                if !for_reset {
+                    check_tarball(instance, save, &file, needs_save).inspect_err(|_| { let _ = std::fs::remove_file(&file); })?;
+                }
                 crate::saves::flush_backup(&file)?;
                 let md = std::fs::metadata(&file)?;
                 progress.report(Some(1.0), &format!("backup {} ({})", file.display(), crate::util::human_size(md.len())));
@@ -337,6 +351,24 @@ pub(super) fn tarball(instance: &ServerInstance, save: &Path, for_reset: bool, p
     }
     let _ = std::fs::remove_file(&file);
     Err(Error::new(ErrorCode::Io, "the save kept changing during the backup"))
+}
+
+/// Check the actual tarball before reporting success. A directory can
+/// contain only excluded files, and Kiln's records alone are not the save.
+/// A reset verifies its snapshot separately, including records-only worlds.
+/// `needs_save` false: the backup before an update or a restore, where a save folder without a save is fine.
+pub fn check_tarball(instance: &ServerInstance, save: &Path, file: &Path, needs_save: bool) -> Result<()> {
+    if super::reset::world_save_dir(instance)? != save {
+        return Err(Error::new(ErrorCode::Conflict, "saveDirectory changed during the backup. Try again."));
+    }
+    let name = save.file_name().ok_or_else(|| Error::invalid("savegame folder name"))?;
+    let mut list = crate::hostenv::command("tar");
+    list.arg("-tvzf").arg(file).arg("--").arg(name);
+    let lines = tar_output(list, "the save could not be checked")?;
+    if needs_save && !lines.split(|&b| b == b'\n').any(|l| l.starts_with(b"-")) {
+        return Err(Error::not_found(format!("no save files to back up in {}", save.display())));
+    }
+    Ok(())
 }
 
 fn safe_name(name: &str) -> Result<()> {
@@ -381,7 +413,13 @@ pub fn restore(instance: &ServerInstance, name: &str, progress: &mut dyn Progres
             return Ok(());
         }
     }
-    let save = super::run::save_dir(instance)?;
+    // never a guessed folder: with an unreadable enshrouded_server.json the save would go into one (every kind of
+    // restore: the file-by-file ones below copy the world into it as well); saveDirectory alone says where it is
+    let save = super::reset::world_save_dir(instance).map_err(|e| Error::new(e.code, format!("{}; nothing was changed", e.message)))?;
+    if b.source == "mods-off" || b.by_core() {
+        super::reset::check_save_dir(&server, &save, &backup_dir(instance)?)
+            .map_err(|_| Error::invalid(format!("the savegame folder {} is not a folder of its own; nothing was changed", save.display())))?;
+    }
     if b.source == "mods-off" {
         let id = name.strip_prefix(MODS_OFF).or_else(|| name.strip_prefix(MODS_OFF_RESTORE)).unwrap_or(name);
         let dir = backup_dir(instance)?;
@@ -412,8 +450,6 @@ pub fn restore(instance: &ServerInstance, name: &str, progress: &mut dyn Progres
             crate::saves::new_build_dir(&server).join(&out.before.id).display()));
         return Ok(());
     }
-    // as a reset: with an unreadable enshrouded_server.json the save would go into a guessed folder
-    let save = super::reset::save_dir(instance).map_err(|e| Error::new(e.code, format!("{}; nothing was changed", e.message)))?;
     let folder = backup_dir(instance)?;
     let source = match b.source.as_str() {
         "kilnctl" => Source::Tarball(folder.join(name)),

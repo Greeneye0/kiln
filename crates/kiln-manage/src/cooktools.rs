@@ -265,7 +265,7 @@ fn parse_probe(stdout: &str) -> Option<((u32, u32), Option<String>)> {
 fn on_path(path: Option<&OsString>, names: &[&str]) -> Vec<PathBuf> {
     let Some(path) = path else { return Vec::new() };
     let mut found = Vec::new();
-    for dir in std::env::split_paths(path) {
+    for dir in crate::util::path_dirs(path) {
         for n in names {
             let p = dir.join(n);
             if crate::util::is_executable(&p) && !found.contains(&p) {

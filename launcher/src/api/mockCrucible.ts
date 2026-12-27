@@ -340,6 +340,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
     return { p, v, plan };
   };
   // updates asked for while the game ran with the profile (kiln_manage pack::queue): the next Play applies them
+  let thinAttempt = 0;
   const queuedUpdates = new Map<string, { req: CrucibleUpdateRequest; queued: PackQueued }>();
   /** An update as it stands (kiln_manage pack::update_with): the profile takes the newest version's mods. */
   const applyUpdate = (req: CrucibleUpdateRequest): CrucibleUpdateResult => {
@@ -389,7 +390,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       if (open.length) err("conflict", open.length + " setting(s) need your choice.", plan);
       if (held) {
         d.importPaths(v.mods.filter((x) => !inLibrary(x.kind, x.id, x.version)).map(fileName));
-        queuedUpdates.set(req.profile, { req, queued: { version: v.version, source: { path: "crucible/packs/" + v.id + ".update.kilnpack" }, versionId: v.id, queued: now() } });
+        queuedUpdates.set(req.profile, { req, queued: { version: v.version, source: { path: "crucible/packs/" + v.id + "." + (++thinAttempt) + ".update.kilnpack" }, versionId: v.id, queued: now() } });
         return { waiting: { game: gameId, version: v.version, imported: [] }, activated: [], notActivated: [], downloaded: download, tookMs: 1800 };
       }
       queuedUpdates.delete(req.profile);

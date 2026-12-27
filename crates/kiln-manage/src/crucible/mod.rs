@@ -40,6 +40,7 @@ use serde_json::Value;
 use sign::PublicKey;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// Crucible's API.
 pub const API: &str = "https://frostdev.io/kiln/crucible/api/v1";
@@ -480,7 +481,7 @@ impl<'a> Crucible<'a> {
         Ok(url)
     }
 
-    /// Downloads one stored file into `dest` (through a .part file), checking its size and sha256.
+    /// Downloads one stored file into `dest` (through a .part file of its own), checking its size and sha256.
     pub fn download(&self, given_url: Option<&str>, role: &str, f: &StoredFile, dest: &Path, progress: &mut dyn FnMut(u64)) -> Result<()> {
         use sha2::Digest;
         use std::io::Write;
@@ -491,7 +492,10 @@ impl<'a> Crucible<'a> {
         if let Some(d) = dest.parent() {
             std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
         }
-        let part = crate::util::with_suffix(dest, ".part");
+        // a partial file of this download's own: the cache is shared by every launcher process and kilnctl (the data
+        // folder's lock is shared), and one fixed name let a second download of the same file truncate, take or delete
+        // the first one's bytes
+        let part = crate::util::with_suffix(dest, &format!(".{}.part", crate::util::uuid_v4()?));
         struct Sink<'p> {
             file: std::fs::File,
             h: sha2::Sha256,
@@ -510,7 +514,7 @@ impl<'a> Crucible<'a> {
                 self.file.flush()
             }
         }
-        let file = std::fs::File::create(&part).map_err(crate::util::io_at(&part, "writing"))?;
+        let file = std::fs::File::create_new(&part).map_err(crate::util::io_at(&part, "writing"))?;
         let mut sink = Sink { file, h: sha2::Sha256::new(), n: 0, progress };
         let result = (|| -> Result<()> {
             let resp = self.cdn_client()?.download(Request::get(url).max_response(f.size), &mut sink).map_err(|e| if e.code == ErrorCode::Network { offline() } else { e })?;
@@ -525,13 +529,9 @@ impl<'a> Crucible<'a> {
             Ok(())
         })();
         drop(sink);
-        match result {
-            Ok(()) => crate::util::rename_replace(&part, dest),
-            Err(e) => {
-                let _ = std::fs::remove_file(&part);
-                Err(e)
-            }
-        }
+        result.and_then(|_| crate::util::rename_replace(&part, dest)).inspect_err(|_| {
+            let _ = std::fs::remove_file(&part);
+        })
     }
 
     /// Puts one file where Crucible's upload URL says, then tells Crucible it is done.
@@ -562,9 +562,17 @@ impl<'a> Crucible<'a> {
         };
         let mut parts = Vec::new();
         if u.multipart {
-            let part_size = u.part_size.max(1);
+            // the parts 1 to n, each once, cover the file: Crucible's numbers make the offsets, so a plan that does not is
+            // refused before a byte goes out (a part 0 or past the end, a gap, a part twice)
+            let part_size = u.part_size;
+            let mut numbers: Vec<u64> = u.parts.iter().map(|p| u64::from(p.part_number)).collect();
+            numbers.sort_unstable();
+            let covers = part_size > 0 && numbers.iter().copied().eq(1..=size.div_ceil(part_size).max(1));
+            if !covers {
+                return Err(err(ErrorCode::Network, "Crucible sent an upload in parts that do not make up the file. Nothing was sent. Try again."));
+            }
             for p in &u.parts {
-                let offset = (p.part_number as u64 - 1) * part_size;
+                let offset = (u64::from(p.part_number) - 1) * part_size;
                 let len = part_size.min(size.saturating_sub(offset));
                 let mut f = std::fs::File::open(path).map_err(crate::util::io_at(path, "reading"))?;
                 f.seek(SeekFrom::Start(offset))?;
@@ -603,6 +611,31 @@ fn progress_of(v: &Value) -> Option<f64> {
 
 fn root(dirs: &DataDirs) -> PathBuf {
     dirs.root.join("crucible")
+}
+
+/// Deletes what a run that was killed left behind: partial downloads (`cache/{f,l,b}/*.part`) and put-together updates
+/// (`packs/*.update.kilnpack`, `.plan.kilnpack`) that no profile waits for. Every attempt has a name of its own, so no
+/// later one writes over them. Only files nobody wrote to for a day: another process may be at work on a newer one.
+fn drop_leftovers(dirs: &DataDirs, now: SystemTime) {
+    let old = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()
+        && m.modified().is_ok_and(|t| now.duration_since(t).is_ok_and(|d| d.as_secs() > 24 * 3600)));
+    let files = |dir: PathBuf| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+    let cache = root(dirs).join("cache");
+    for p in ["f", "l", "b"].into_iter().flat_map(|d| files(cache.join(d))) {
+        if p.extension().is_some_and(|e| e == "part") && old(&p) {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
+    let Ok(queued) = pack::queued(dirs) else { return };
+    let waits = |p: &Path| queued.iter().any(|(_, q)| matches!(&q.source,
+        ModpackSource::Path { path, .. } if path.file_name() == p.file_name()));
+    for p in files(root(dirs).join("packs")) {
+        let thin = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| ["update", "plan"].iter()
+            .any(|k| n.ends_with(&format!(".{k}.{}", pack::EXTENSION))));
+        if thin && old(&p) && !waits(&p) {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
 }
 
 /// What a profile was shared as (`<data>/crucible/shared.json`).
@@ -944,8 +977,9 @@ pub struct Thin {
     pub to_download: u64,
 }
 
-/// What an update needs of a version, put together as a thin pack (`<data>/crucible/packs/<vid>.update.kilnpack`, or
-/// `.plan.kilnpack` for the update screen): the signed index, the layer and the overrides, and the client mods the
+/// What an update needs of a version, put together as a thin pack. Every attempt has its own
+/// `<data>/crucible/packs/<vid>.<uuid>.update.kilnpack` (or `.plan.kilnpack` for the update screen),
+/// so a retry or a second profile leaves a queued file alone. Includes the signed index, layer, overrides and client mods the
 /// Library lacks (downloaded, [`PARALLEL_DOWNLOADS`] at once). A mod the Library has as imported is left out (no copy of
 /// it, no second hash of its files: the update takes it from the Library, [`pack::update_with`]). `mods: false` (the
 /// screen's plan): no mod at all, only the layer and overrides downloaded; `to_download` says what the update will.
@@ -974,7 +1008,7 @@ pub fn fetch_update(dirs: &DataDirs, c: &Crucible, version_id: &str, mods: bool,
     progress.report(Some(0.85), "checking the pack");
     // in the thin pack: the mods just downloaded (by their stored file: two kinds of mod may share an id)
     let carried = |m: &pack::PackMod| mods && m.file.as_ref().is_some_and(|f| now.iter().any(|(id, x)| id == &m.id && x.sha256 == f.sha256));
-    let out = root(dirs).join("packs").join(format!("{version_id}.{}.{}", if mods { "update" } else { "plan" }, pack::EXTENSION));
+    let out = root(dirs).join("packs").join(format!("{version_id}.{}.{}.{}", crate::util::uuid_v4()?, if mods { "update" } else { "plan" }, pack::EXTENSION));
     let file = pack::assemble_with(dirs, &ix, &|m| !carried(m), &archives, &blobs, &out, progress)?;
     progress.report(Some(0.9), "pack checked");
     Ok(Thin { index: ix, file, downloaded, to_download: if mods { 0 } else { to_download } })
@@ -993,6 +1027,7 @@ const PARALLEL_DOWNLOADS: usize = 4;
 fn download_parts(dirs: &DataDirs, c: &Crucible, ix: &PackIndex, raw: &Value, parts: &[(String, StoredFile)], total: u64, got: &mut u64, progress: &mut dyn Progress)
     -> Result<(BTreeMap<String, PathBuf>, u64)> {
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    drop_leftovers(dirs, SystemTime::now());
     let mut archives = BTreeMap::new();
     // the part with this id AND this stored file: two kinds of mod may share an id (each has its own file)
     let urls = |id: &str, sha: &str| -> Option<String> {
@@ -1416,7 +1451,7 @@ pub fn update_now(dirs: &DataDirs, c: &Crucible, req: &UpdateRequest, running: &
         pack::queue(dirs, &req.profile, &pack::Queued {
             version: ix.version.clone(), source, version_id: Some(req.version_id.clone()), optional: req.optional.clone(), resolve: req.resolve.clone(),
             all: req.all, drop: req.drop.clone(), queued: crate::util::now_rfc3339(),
-        })?;
+        }).inspect_err(|_| { let _ = std::fs::remove_file(&file); })?;
         rest.report(Some(1.0), &format!("{} {} is downloaded: it finishes at your next Play", ix.name, ix.version));
         return Ok(pack::UpdateOutcome { waiting: Some(pack::Waiting { game: g.id, version: ix.version, imported }), downloaded: thin.downloaded,
             took_ms: t0.elapsed().as_millis() as u64, ..pack::empty_outcome() });

@@ -430,6 +430,29 @@ fn a_packs_kiln_range_takes_the_betas_of_its_release() {
     }
 }
 
+/// A multipart upload whose parts do not cover the file once each (a part 0, a gap, a part twice, one past the end, no
+/// part size, no parts) is refused before anything is sent: Crucible's numbers are not trusted to make the offsets.
+#[test]
+fn an_upload_plan_that_does_not_cover_the_file_sends_nothing() {
+    let t = tmp("plan");
+    std::fs::create_dir_all(&t.0).unwrap();
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let c = Crucible::new(&ep, &fake, "0").with_session(Some(KEY.into()));
+    let path = t.0.join("f.bin");
+    let data = vec![7u8; 25];
+    std::fs::write(&path, &data).unwrap();
+    let sha = crate::hash::sha256_hex(&data);
+    fake.s.lock().unwrap().uploads.insert("u1".into(), ("mod".into(), sha.clone(), 25, None));
+    for (part_size, numbers) in [(10, vec![0, 1, 2]), (10, vec![1, 3]), (10, vec![1, 2, 2, 3]), (10, vec![1, 2, 3, 4]), (0, vec![1]), (10, vec![])] {
+        let u = Upload { id: "u1".into(), sha256: sha.clone(), size: 25, multipart: true, part_size,
+            parts: numbers.iter().map(|&n| UploadPart { part_number: n, url: "https://up.crucible.test/up/u1".into() }).collect(), ..Default::default() };
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.upload(&u, &path, &mut |_| {})));
+        assert!(matches!(got, Ok(Err(_))), "{part_size} {numbers:?}: refused, not sent or a panic");
+        assert!(fake.s.lock().unwrap().puts.is_empty(), "{part_size} {numbers:?}: nothing sent");
+    }
+}
+
 #[test]
 fn share_receive_update_and_undo() {
     let t = tmp("flow");
@@ -1486,6 +1509,16 @@ fn install_error(dirs: &DataDirs, c: &Crucible, req: &InstallRequest) -> String 
     install(dirs, c, None, req, None, false, &mut NoProgress).unwrap_err().message
 }
 
+fn has_thin_pack(dirs: &DataDirs, vid: &str, purpose: &str) -> bool {
+    let prefix = format!("{vid}.");
+    let suffix = format!(".{purpose}.{}", pack::EXTENSION);
+    root(dirs).join("packs").read_dir().unwrap().any(|entry| {
+        let name = entry.unwrap().file_name();
+        let name = name.to_string_lossy();
+        name.starts_with(&prefix) && name.ends_with(&suffix)
+    })
+}
+
 /// (owner 12-06) Update with the game closed: the screen downloads no mod, Update downloads only the new one (the
 /// others come from the Library, never copied or imported again), the profile is written into the game it is loaded
 /// on, and Play finds nothing left to do.
@@ -1501,7 +1534,7 @@ fn an_update_downloads_only_what_changed_and_leaves_play_nothing_to_do() {
     assert_eq!(mod_downloads(&fake).len(), before, "the update screen downloads no mod");
     assert_eq!(plan.plan.mods.added.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["gamma"]);
     assert!(plan.download > 0 && plan.download < 10_000, "only gamma's archive: {}", plan.download);
-    assert!(!root(&b).join("packs").join(format!("{vid}.plan.{}", pack::EXTENSION)).exists(), "the plan's pack is not kept");
+    assert!(!has_thin_pack(&b, &vid, "plan"), "the plan's pack is not kept");
 
     let mut stages = Stages::default();
     let done = update_now(&b, &cb, &UpdateRequest { profile: pid.clone(), version_id: vid.clone(), consent: true, ..Default::default() }, &mut |_| Ok(false), &mut stages).unwrap();
@@ -1519,7 +1552,7 @@ fn an_update_downloads_only_what_changed_and_leaves_play_nothing_to_do() {
     assert!(game_profile(&g).contains("gamma"));
     assert!(crate::profile::refresh_active(&b, &g).unwrap().is_none());
     assert!(pack::queued(&b).unwrap().is_empty());
-    assert!(!root(&b).join("packs").join(format!("{vid}.update.{}", pack::EXTENSION)).exists(), "the thin pack is not kept");
+    assert!(!has_thin_pack(&b, &vid, "update"), "the thin pack is not kept");
     assert!(updates(&b, &cb).unwrap().is_empty());
     // undo still brings version 1 back
     let back = pack::undo(&b, &pid).unwrap();
@@ -1578,7 +1611,7 @@ fn an_update_while_the_game_runs_waits_and_the_next_play_applies_it() {
     assert_eq!(applied.activated.len(), 1);
     assert!(game_profile(&g).contains("gamma"));
     assert!(pack::queued(&b).unwrap().is_empty());
-    assert!(!root(&b).join("packs").join(format!("{vid}.update.{}", pack::EXTENSION)).exists(), "the thin pack goes once applied");
+    assert!(!has_thin_pack(&b, &vid, "update"), "the thin pack goes once applied");
 }
 
 /// A download that fails part way (one of several at once is corrupted) leaves the version the player had, loaded and
@@ -1670,17 +1703,18 @@ fn a_waiting_update_that_can_never_apply_stops_waiting() {
     let second = thin(&b);
     assert_ne!(first, second);
     assert!(!first.exists() && second.is_file(), "the replaced update's thin pack goes");
-    // the same version again: the new thin pack is kept (it has the same name)
+    // A completed retry replaces its predecessor only after its own file is ready.
     update_now(&b, &cb, &req(&v3), &mut |x: &GameInstall| Ok(x.id == gid), &mut NoProgress).unwrap();
-    assert_eq!(thin(&b), second);
-    assert!(second.is_file());
+    let retry = thin(&b);
+    assert_ne!(retry, second);
+    assert!(!second.exists() && retry.is_file());
     // its file changed since: Play says so once, the update stops waiting, the old version stays as it was
-    std::fs::write(&second, b"not that pack").unwrap();
+    std::fs::write(&retry, b"not that pack").unwrap();
     let e = pack::apply_queued(&b, &pid, &mut |_| Ok(false), &mut NoProgress).unwrap_err();
     assert_eq!(e.code, ErrorCode::HashMismatch, "{e:?}");
     assert!(e.message.contains("stopped waiting") && e.message.contains("press Update again"), "{}", e.message);
     assert!(pack::queued_of(&b, &pid).is_none());
-    assert!(!second.exists());
+    assert!(!retry.exists());
     assert_eq!(pack::instance(&b, &pid).unwrap().unwrap().version, "1.0.0");
     assert_eq!(game_profile(&g), game_file);
     // its file gone: the same
@@ -1894,4 +1928,126 @@ fn walk_size(p: &Path) -> u64 {
         let m = e.metadata().unwrap();
         if m.is_dir() { walk_size(&e.path()) } else { m.len() }
     }).sum()
+}
+
+#[test]
+fn review_refused_download_rename_cleans_its_partial() {
+    let t = tmp("download-existing-folder");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let bytes = b"file".to_vec();
+    let sha = crate::hash::sha256_hex(&bytes);
+    fake.s.lock().unwrap().files.insert(format!("blob:{sha}"), bytes.clone());
+    let c = Crucible::new(&ep, &fake, "0");
+    let dest = t.0.join("cache").join(&sha);
+    std::fs::create_dir_all(&dest).unwrap();
+    let f = StoredFile { sha256: sha, size: bytes.len() as u64, url: None };
+    assert!(c.download(None, "blob", &f, &dest, &mut |_| {}).is_err());
+    assert_eq!(std::fs::read_dir(dest.parent().unwrap()).unwrap().count(), 1);
+    assert!(dest.is_dir());
+}
+
+/// Two downloads of one file into the content-addressed cache (two launcher processes, or the launcher and kilnctl, share
+/// the data folder): neither truncates, takes or deletes the other's partial file. One fixed `<file>.part` let the second
+/// download truncate the first one's bytes, rename them away when it finished, or delete them when it failed.
+#[test]
+fn a_download_leaves_another_download_of_the_same_file_alone() {
+    use sha2::Digest;
+    let t = tmp("download-part");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let bytes = b"the blob's own bytes, as Crucible's CDN serves them".to_vec();
+    let sha = crate::hash::hex(sha2::Sha256::digest(&bytes).as_slice());
+    fake.s.lock().unwrap().files.insert(format!("blob:{sha}"), bytes.clone());
+    let c = Crucible::new(&ep, &fake, "0");
+    let dest = t.0.join("cache").join("b").join(&sha);
+    std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    // the other download, half way: its partial file under the name a download used to take
+    let other = crate::util::with_suffix(&dest, ".part");
+    std::fs::write(&other, b"the other download's first half").unwrap();
+    let f = StoredFile { sha256: sha.clone(), size: bytes.len() as u64, url: None };
+    c.download(None, "blob", &f, &dest, &mut |_| {}).unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), bytes);
+    assert_eq!(std::fs::read(&other).ok().as_deref(), Some(&b"the other download's first half"[..]), "the other download's partial file was taken");
+    // a failed download cleans up its own partial file only
+    std::fs::remove_file(&dest).unwrap();
+    fake.s.lock().unwrap().tamper = Some(sha.clone());
+    assert_eq!(c.download(None, "blob", &f, &dest, &mut |_| {}).unwrap_err().code, ErrorCode::HashMismatch);
+    assert_eq!(std::fs::read(&other).ok().as_deref(), Some(&b"the other download's first half"[..]), "a failed download deleted the other's partial file");
+    let left: Vec<_> = std::fs::read_dir(dest.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left.len(), 1, "a download left its own partial file behind: {left:?}");
+}
+
+#[test]
+fn review_failed_retry_keeps_the_same_profiles_queued_file() {
+    let t = tmp("same-queued");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (dirs, c, pid, g, vid) = loaded_friend(&t, &fake, &ep, &[]);
+    let req = UpdateRequest { profile: pid.clone(), version_id: vid, consent: true, ..Default::default() };
+    let first = update_now(&dirs, &c, &req, &mut |x| Ok(x.id == g.id), &mut NoProgress).unwrap();
+    assert!(first.waiting.is_some());
+    let retry = update_now(&dirs, &c, &req, &mut |_| Err(Error::invalid("could not check the game")), &mut NoProgress);
+    assert!(retry.is_err());
+    let applied = pack::apply_queued(&dirs, &pid, &mut |_| Ok(false), &mut NoProgress).unwrap();
+    assert_eq!(applied.updated.unwrap().instance.version, "1.0.1");
+}
+
+/// A launcher that is killed leaves a partial download or a put-together update under a name nothing uses again. They go
+/// after a day; a newer one (another process may be writing it), a stored file and an update a profile waits for stay.
+#[test]
+fn leftovers_of_a_killed_run_go_after_a_day() {
+    let t = tmp("leftovers");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (dirs, c, pid, g, vid) = loaded_friend(&t, &fake, &ep, &[]);
+    let waiting = update_now(&dirs, &c, &UpdateRequest { profile: pid.clone(), version_id: vid, consent: true, ..Default::default() },
+        &mut |x| Ok(x.id == g.id), &mut NoProgress).unwrap();
+    assert!(waiting.waiting.is_some());
+    let day = std::time::Duration::from_secs(24 * 3600 + 60);
+    let make = |rel: &str, old: bool| {
+        let p = root(&dirs).join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, b"half").unwrap();
+        if old {
+            std::fs::File::options().write(true).open(&p).unwrap().set_modified(SystemTime::now() - day).unwrap();
+        }
+        p
+    };
+    let gone = [make("cache/f/a.zip.1.part", true), make("cache/l/a.zip.2.part", true), make("cache/b/a.3.part", true),
+        make("packs/v.4.update.kilnpack", true), make("packs/v.5.plan.kilnpack", true)];
+    let stay = [make("cache/f/b.zip.6.part", false), make("cache/f/b.zip", true), make("packs/v.7.update.kilnpack", false),
+        make("packs/v.client.kilnpack", true)];
+    drop_leftovers(&dirs, SystemTime::now());
+    assert!(gone.iter().all(|p| !p.exists()), "{gone:?}");
+    assert!(stay.iter().all(|p| p.is_file()), "{stay:?}");
+    // the update that waits is days old by now, and still there for the next Play
+    drop_leftovers(&dirs, SystemTime::now() + day);
+    let applied = pack::apply_queued(&dirs, &pid, &mut |_| Ok(false), &mut NoProgress).unwrap();
+    assert_eq!(applied.updated.unwrap().instance.version, "1.0.1");
+}
+
+/// Two profiles of one pack (a pack installed twice): an update of the second to the version the first waits for (its game
+/// runs) leaves the first's waiting update alone. Both used `<version>.update.kilnpack`: the second's update wrote over the
+/// first's thin pack and deleted it when done, and the first's next Play found its update gone.
+#[test]
+fn an_update_of_another_profile_to_the_same_version_leaves_a_waiting_update_alone() {
+    let t = tmp("upqueue-two");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (b, cb, pid, g, vid) = loaded_friend(&t, &fake, &ep, &[]);
+    let v1 = pack::instance(&b, &pid).unwrap().unwrap().crucible.and_then(|c| c.version).expect("the installed version");
+    let second = install(&b, &cb, None, &InstallRequest { target: v1, consent: true, play: Some(false), ..Default::default() }, None, false, &mut NoProgress)
+        .unwrap().profile.id;
+    assert_ne!(second, pid);
+    let gid = g.id.clone();
+    let waiting = update_now(&b, &cb, &UpdateRequest { profile: pid.clone(), version_id: vid.clone(), consent: true, ..Default::default() },
+        &mut |x| Ok(x.id == gid), &mut NoProgress).unwrap();
+    assert!(waiting.waiting.is_some(), "the first profile's game runs: its update waits");
+    let now = update_now(&b, &cb, &UpdateRequest { profile: second.clone(), version_id: vid.clone(), consent: true, ..Default::default() },
+        &mut |_| Ok(false), &mut NoProgress).unwrap();
+    assert_eq!(now.updated.as_ref().unwrap().instance.version, "1.0.1");
+    let applied = pack::apply_queued(&b, &pid, &mut |_| Ok(false), &mut NoProgress).unwrap();
+    assert_eq!(applied.updated.as_ref().unwrap().instance.version, "1.0.1");
+    assert!(pack::queued(&b).unwrap().is_empty());
 }
