@@ -1,0 +1,11 @@
+{
+  "id": "adopt-probe",
+  "name": "adopt probe (lab only)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "AdoptProbe.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only: dumps adopted front-end registry entries and refusals, verifies late bot give/buff, live edit/revert, and mod unload/load."
+}
