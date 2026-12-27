@@ -1652,6 +1652,20 @@
       ],
       "confidence": "checked"
     },
+    "gamedata.buff_slots_layout": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/server.d/buff-slots.json#gamedata.buff_slots_layout"
+      ],
+      "confidence": "checked",
+      "note": "BuffContainer layout, BuffType fields, CaptureOne isSaved check and the 9 mid-hook sites on server and hosted client builds: what Kiln needs for 128 player Buff slots (gamedata.expanded_buff_slots)"
+    },
     "gamedata.template_table_layout": {
       "kind": "sigdb-feature",
       "sides": [
