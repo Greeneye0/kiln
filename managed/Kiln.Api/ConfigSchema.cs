@@ -340,7 +340,12 @@ internal static class ConfigSchema
             case bool or string:
                 return false;
             case Enum e:
-                return value is string name && Enum.TryParse(e.GetType(), name, ignoreCase: true, out var option) && Equals(option, need);
+                // Enum.TryParse also accepts numbers and comma-separated combinations, even on non-flags enums.
+                // The editor and ParseText accept one option name, including an alias with the same value.
+                if (value is not string name) return false;
+                var choice = name.AsSpan().Trim();
+                return !choice.IsEmpty && choice[0] is not ('+' or '-') && !char.IsAsciiDigit(choice[0]) && !choice.Contains(',')
+                    && Enum.TryParse(e.GetType(), choice, ignoreCase: true, out var option) && Equals(option, need);
             case TimeSpan t:
                 return value is string text && Durations.TryParse(text, out var duration) && duration == t;
         }
