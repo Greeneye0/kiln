@@ -8,22 +8,9 @@
 #include <cstdint>
 
 #include "crash.h"
+#include "page_fault.h"
 
 namespace kiln::guard {
-
-namespace {
-// A fault on a guard page takes the guard away: put it back, so a wrong pointer into a stack guard leaves it intact.
-int memory_fault(const EXCEPTION_POINTERS* e) noexcept {
-    const EXCEPTION_RECORD& r = *e->ExceptionRecord;
-    if (r.ExceptionCode == STATUS_GUARD_PAGE_VIOLATION && r.NumberParameters >= 2) {
-        auto* at = reinterpret_cast<void*>(r.ExceptionInformation[1]);
-        MEMORY_BASIC_INFORMATION mbi{};
-        DWORD old = 0;
-        if (VirtualQuery(at, &mbi, sizeof mbi)) VirtualProtect(at, 1, mbi.Protect | PAGE_GUARD, &old);
-    }
-    return EXCEPTION_EXECUTE_HANDLER;
-}
-}  // namespace
 
 bool tick(KilnTickFn fn, const KilnTickInfo* info, void* user, unsigned long* code) {
     crash::Capture cap{};
@@ -75,7 +62,7 @@ bool copy(void* dst, uintptr_t src, size_t n) {
     __try {
         __movsb(static_cast<unsigned char*>(dst), reinterpret_cast<const unsigned char*>(src), n);
         return true;
-    } __except (memory_fault(GetExceptionInformation())) {
+    } __except (pages::memory_fault(GetExceptionInformation())) {
         return false;
     }
 }

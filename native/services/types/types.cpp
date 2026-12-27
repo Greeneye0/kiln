@@ -36,6 +36,7 @@
 #include "services/kiln_caps.h"
 #include "ecs_registry.h"
 #include "../../core/src/gate_actions.h"
+#include "../../core/src/page_fault.h"
 #include "../../plugins/set/src/coexist.h"
 
 namespace {
@@ -154,23 +155,11 @@ bool process_range(uint64_t address, uint64_t size) {
 // Game memory under a structured-exception guard: false instead of a crash for a wrong pointer. No system call and no
 // cost while nothing faults, whatever the size of the heap around the address. No object with a destructor lives in the
 // guarded frames.
-// A fault on a guard page takes the guard away: it is put back, so a wrong pointer into a thread's stack guard leaves
-// that stack as it was.
-int memory_fault(const EXCEPTION_POINTERS* e) noexcept {
-    const EXCEPTION_RECORD& r = *e->ExceptionRecord;
-    if (r.ExceptionCode == STATUS_GUARD_PAGE_VIOLATION && r.NumberParameters >= 2) {
-        auto* at = reinterpret_cast<void*>(r.ExceptionInformation[1]);
-        MEMORY_BASIC_INFORMATION mbi{};
-        DWORD old = 0;
-        if (VirtualQuery(at, &mbi, sizeof mbi)) VirtualProtect(at, 1, mbi.Protect | PAGE_GUARD, &old);
-    }
-    return EXCEPTION_EXECUTE_HANDLER;
-}
 bool guarded_copy(void* dst, const void* src, size_t n) noexcept {
     __try {
         std::memcpy(dst, src, n);
         return true;
-    } __except (memory_fault(GetExceptionInformation())) {
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) {
         return false;
     }
 }
@@ -179,7 +168,7 @@ bool guarded_probe(uint64_t address) noexcept {
     __try {
         _InterlockedCompareExchange8(reinterpret_cast<volatile char*>(address), 0, 0);
         return true;
-    } __except (memory_fault(GetExceptionInformation())) {
+    } __except (kiln::pages::memory_fault(GetExceptionInformation())) {
         return false;
     }
 }

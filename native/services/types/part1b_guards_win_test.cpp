@@ -137,6 +137,8 @@ void test_emf_write_memory(size_t page) {
           "emf: guard page second write still refused");
     check(!api.write_memory(block + 6 * page - 4, &val1, sizeof val1) && is_guard(block + 6 * page),
           "emf: write spanning RW into guard refused, guard stays");
+    check(!api.write_memory(mid, block + 6 * page, sizeof val1) && is_guard(block + 6 * page),
+          "emf: a guard on the source also stays");
 
     // Reuse the exact range with a dirtied copy-on-write section. Its working-set page
     // may now be RW and unshared, while its allocation is still MEM_MAPPED.
@@ -202,6 +204,8 @@ void test_set_res_write(size_t page) {
     check(!res::write(m + 2 * page - 4, &val1, sizeof val1, prot) && is_guard(m + 2 * page) &&
               (page_protect(m + page) & 0xff) == PAGE_READONLY,
           "set: write spanning RO into guard refused, both protections restored");
+    check(!res::write(m, m + 2 * page, sizeof val1, prot) && is_guard(m + 2 * page),
+          "set: a guard on the source also stays");
 
     VirtualProtect(m + 3 * page, page, PAGE_NOACCESS, &old);
     check(!res::write(m + 3 * page, &val1, sizeof val1, prot) && (page_protect(m + 3 * page) & 0xff) == PAGE_NOACCESS,

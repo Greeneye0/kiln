@@ -8,6 +8,9 @@
 #include "lua_budget.h"
 
 #include <windows.h>
+#ifdef _WIN32
+#include "../../../core/src/page_fault.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -608,7 +611,7 @@ res::Scan res::scanned() { return g_res_state.load(std::memory_order_acquire); }
 namespace {
 bool copyGuarded(void* dst, const void* src, size_t n) {
     __try { std::memcpy(dst, src, n); return true; }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    __except (kiln::pages::memory_fault(GetExceptionInformation())) { return false; }
 }
 }
 bool res::read(void* dst, const void* src, size_t n) { return dst && src && n && copyGuarded(dst, src, n); }
