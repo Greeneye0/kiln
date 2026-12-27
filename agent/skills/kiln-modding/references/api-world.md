@@ -128,6 +128,9 @@ Offers.Add(creature, "Ride", OfferVerbs.Sit, accepted =>
 });
 ```
 A rider gets off with one press; `RideSeats.End(ride.Id)` ends a ride from code.
+**A tamed pet as a mount** ([api-pets.md](api-pets.md)): its body is `Pets.Get(petId)?.Body` (an `EntityRef`: capture that
+one; `Offers.Add` takes its `Id`). The ride pauses the pet's following and fighting, which start again after it; an order
+given during the ride waits.
 
 ## Damage and attack speed (dev.31.30+, dev.32.9)
 Kiln.Combat. Server or host only; read the page `docs/kiln/services/combat.md` ("Damage calculation", "Usage costs and
