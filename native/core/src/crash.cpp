@@ -128,26 +128,28 @@ int filter(EXCEPTION_POINTERS* ep, Capture* cap, unsigned long* code) {
     cap->nparams = rec->NumberParameters < 2 ? rec->NumberParameters : 2;
     for (uint32_t i = 0; i < cap->nparams; ++i) cap->info[i] = rec->ExceptionInformation[i];
     cap->rsp = ep->ContextRecord->Rsp;
-    walk(ep->ContextRecord, cap);
+    // The filter still runs on the exhausted stack. Even the CONTEXT copy in walk can cost another page.
+    cap->frames = 0;
+    if (cap->code != EXCEPTION_STACK_OVERFLOW) walk(ep->ContextRecord, cap);
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
 // Moves a written report from `tmp` to `*file`, or, when a report of the same millisecond holds that name (two threads
-// that faulted at once), to <name>-2.txt ... <name>-9.txt: never over another report. False, with `tmp` removed, when
+// that faulted at once), to a numbered name up to the report limit. False, with `tmp` removed, when
 // it cannot.
 static bool place_report(const std::filesystem::path& tmp, std::filesystem::path* file) {
     const std::wstring name = file->wstring();
     const std::wstring stem = name.substr(0, name.size() - 4);  // without ".txt"
-    for (int i = 1; i <= 9; ++i) {
+    DWORD error = 0;
+    for (int i = 1; i <= kMaxReports; ++i) {
         const std::wstring to = i == 1 ? name : stem + L"-" + std::to_wstring(i) + L".txt";
         if (MoveFileExW(tmp.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH)) {
             *file = to;
             return true;
         }
-        const DWORD error = GetLastError();
+        error = GetLastError();
         if (error != ERROR_ALREADY_EXISTS && error != ERROR_FILE_EXISTS) break;
     }
-    const DWORD error = GetLastError();  // the move's, for the caller's log line
     DeleteFileW(tmp.c_str());
     SetLastError(error);
     return false;
@@ -157,8 +159,7 @@ void stack_back(unsigned long code) {
     if (code == EXCEPTION_STACK_OVERFLOW) _resetstkoflw();
 }
 
-void report(const Capture& cap, const char* where, const void* callback) {
-    stack_back(cap.code);  // first, also past the report limit: the thread runs on
+static __declspec(noinline) void write_report(const Capture& cap, const char* where, const void* callback) {
     if (g_reports.fetch_add(1) >= kMaxReports) return;
     try {
         SYSTEMTIME t;
@@ -243,13 +244,21 @@ void report(const Capture& cap, const char* where, const void* callback) {
             DeleteFileW(tmp.c_str());
             KLOG_E("crash report could not be written (%s)", to_utf8(tmp.wstring()).c_str());
         } else if (!place_report(tmp, &placed)) {
-            KLOG_E("crash report could not be written (%s: error %lu)", to_utf8(file.wstring()).c_str(), GetLastError());
+            const DWORD error = GetLastError();
+            KLOG_E("crash report could not be written (%s: error %lu)", to_utf8(file.wstring()).c_str(), error);
         } else {
             KLOG_E("crash report: %s", to_utf8(placed.wstring()).c_str());
         }
     } catch (...) {
         KLOG_E("crash report could not be written");
     }
+}
+
+void report(const Capture& cap, const char* where, const void* callback) {
+    // The original guard frame is back on this thread. Restore the guard even past the report limit,
+    // before entering the larger reporting frame.
+    stack_back(cap.code);
+    write_report(cap, where, callback);
 }
 
 }  // namespace kiln::crash
