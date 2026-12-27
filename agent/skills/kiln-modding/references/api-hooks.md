@@ -5,6 +5,14 @@ inside another mod's DLL, native plugin rows, typed hooks, closed-source DLL mod
 to yours. Signatures are the common ones; the XML docs and the generated API reference ([docs-map.md](docs-map.md)) have the
 rest.
 
+## Hooks on the player's PC (client hooks, dev.30+)
+A mod may hook `enshrouded.exe` the same way it hooks the server: `Kiln.Sigs`, `Hooks.Detour` / `Hooks.Mid`, on Kiln's
+symbols or on those of its own `sigdb/client.json` (`KilnServices` `Hooks;Sigs`, `"side": "client"`). Look for a Kiln
+API first. The effect stays in that player's game: the server still decides items, damage, loot and positions. A hook
+runs on the thread that calls the function, so call no server-world API from it. Mid hooks have been seen working in a
+real game client (one mod author's report on 33.36); typed client hooks have not been seen yet. Rules and Sample
+`ClientHookSample`: `docs/kiln/modding/client-hooks.md`.
+
 ## Hooks (Native tier only) and other DLL mods
 dev.33.7+: to share a function or an API between C# mods, look at community libraries first (experimental `KILNX036`),
 and `GameFunctions.Observe` / `Override` / `Before` (33.8+, `KILNX035`) for a game function somebody already named. A

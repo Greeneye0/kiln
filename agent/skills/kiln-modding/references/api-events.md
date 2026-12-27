@@ -61,6 +61,8 @@ var n = _cfg.Value.MaxHomes;                   // always current
 `[Range(0, 1, 0.1, SoftMax = true)]` (API 0.2.26): slider 0..1 in 0.1 steps, a typed or file value above 1 is kept
 (`SoftMin` likewise); the step is the third argument (`Step = 0.1` does not compile).
 Commented JSONC, validated, clamped, hot-reloaded on edit. Never build the config path yourself: `Config.Directory`.
+**Settings page** (dev.32.2+): a registered config is a form in Kiln's menu with no code. Don't draw your own for it
+([api-ui.md](api-ui.md#mod-windows-in-the-games-look-and-uikit-dev322-uikit-dev329), "Your mod in Kiln's menu").
 dev.28+: `ConfigFile.TrySet` returns false with the reason when the file cannot be written (`ConfigFile.LastWriteError`);
 before, it returned true. `Config.Register<T>()` and `.Value` also work in `OnBoot`.
 **dev.20+:** `Config.RegisterWorld<T>()` keeps one config per world in its sidecar; values switch before `WorldLoadedEvent`
