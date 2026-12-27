@@ -13,6 +13,25 @@ public sealed class RespawnPointCacheTests
     private static readonly WorldPosition Altar = new(100, 0, 100), Start = new(0, 0, 0);
 
     [Fact]
+    public void The_first_lookup_in_a_new_hosted_world_never_reuses_the_previous_scan()
+    {
+        var now = Environment.TickCount64;
+        Assert.True(Players.ScanDue(now, -1, false));
+        Assert.False(Players.ScanDue(now + 1, -1, false));
+        Assert.True(Players.ScanDue(now + 2, -2, false));
+    }
+
+    [Fact]
+    public void Between_scans_an_unloaded_point_is_kept_but_a_changed_point_is_not_returned()
+    {
+        var point = new RespawnPoint(RespawnKind.Base, 77, new EntityId(5000), Altar);
+        Assert.Same(point, Players.CheckedPoint(point, _ => false, _ => null));
+        Assert.Null(Players.CheckedPoint(point, _ => true, _ => null));
+        Assert.Null(Players.CheckedPoint(point, _ => true, _ => point with { SceneId = 88 }));
+        Assert.Equal(Start, Players.CheckedPoint(point, _ => true, _ => point with { Position = Start })!.Position);
+    }
+
+    [Fact]
     public void A_pass_drops_reused_ids_and_older_entries_of_a_scene_found_again()
     {
         var known = new Dictionary<uint, (uint Scene, RespawnKind Kind, WorldPosition At)>

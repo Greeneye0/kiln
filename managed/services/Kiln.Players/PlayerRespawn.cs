@@ -47,8 +47,9 @@ public static partial class Players
     private static readonly ReflectedEnum<RespawnKind> SpawnTypes = new("keen::ecs::PlayerSpawnType", sizeof(byte));
     // Spawn points seen, by entity (they do not move): a respawn point far away is found again by its scene id after its
     // entity was unloaded. A start location may carry no StoredSceneId (scene 0).
-    private static readonly Dictionary<uint, (uint Scene, RespawnKind Kind, WorldPosition At)> SpawnPoints = new();
+    private static Dictionary<uint, (uint Scene, RespawnKind Kind, WorldPosition At)> SpawnPoints = new();
     private static long? _spawnPointsScanned;
+    private static long _spawnWorld;
 
     /// <summary>Where <paramref name="player"/> respawns (since 0.2.0-dev.32.37): the respawn point the game keeps for the
     /// character (a Flame Altar of a base, a save point), or the world's start location when the character has none (the
@@ -71,11 +72,13 @@ public static partial class Players
         if (player.IsNone || Find(player) is not { InGame: true } p) return null;
         if (PlayerCharacters.RespawnSceneOf(p) is not { } scene) return null;
         ScanSpawnPoints(force: false);
-        var found = PickRespawn(scene, World.Position(player), SnapshotSpawnPoints());
+        var near = World.Position(player);
+        RespawnPoint? FindPoint() => CheckedPoint(PickRespawn(scene, near, SnapshotSpawnPoints()), World.Exists, ReadPoint);
+        var found = FindPoint();
         if (found is null && scene != 0)
         {
             ScanSpawnPoints(force: true);  // a point that came into the world since the last pass
-            found = PickRespawn(scene, World.Position(player), SnapshotSpawnPoints());
+            found = FindPoint();
         }
         return found;
     }
@@ -96,6 +99,23 @@ public static partial class Players
         return result;
     }
 
+    // A scene can be far away, but an id already in use again must still be that very point.
+    internal static RespawnPoint? CheckedPoint(RespawnPoint? point, Func<EntityId, bool> exists, Func<EntityId, RespawnPoint?> read)
+    {
+        if (point == null || !exists(point.SpawnPoint)) return point;
+        var live = read(point.SpawnPoint);
+        return live != null && live.Kind == point.Kind && (point.SceneId == 0 || point.SceneId == live.SceneId)
+            ? point with { Position = live.Position } : null;
+    }
+
+    private static RespawnPoint? ReadPoint(EntityId e)
+    {
+        if (!World.TryRead<byte>(e, "PlayerSpawnPoint", out var target) || World.Position(e) is not { } at ||
+            !SpawnTypes.TryFrom(target, out var kind, out _)) return null;
+        var scene = World.TryRead<uint>(e, "StoredSceneId", out var id) ? id : 0;
+        return new RespawnPoint(kind, scene, e, at);
+    }
+
     private static List<(uint Scene, RespawnKind Kind, EntityId Entity, WorldPosition At)> SnapshotSpawnPoints()
     {
         lock (RespawnGate) return SpawnPoints.Select(kv => (kv.Value.Scene, kv.Value.Kind, new EntityId(kv.Key), kv.Value.At)).ToList();
@@ -103,23 +123,32 @@ public static partial class Players
 
     // A pass every 5 s at most; a forced one (a scene id not seen yet) once a second at most, so an id that names no spawn
     // point in the world (a far altar, or a record offset a game update moved) does not cost a full pass every call.
-    private static void ScanSpawnPoints(bool force)
+    internal static bool ScanDue(long now, long session, bool force)
     {
-        var now = Environment.TickCount64;
         lock (RespawnGate)
         {
-            if (_spawnPointsScanned is { } last && now - last < (force ? 1000 : 5000)) return;
+            if (_spawnWorld != session)
+            {
+                SpawnPoints.Clear();
+                _spawnWorld = session;
+            }
+            else if (_spawnPointsScanned is { } last && now - last < (force ? 1000 : 5000)) return false;
             _spawnPointsScanned = now;
+            return true;
         }
+    }
+
+    private static void ScanSpawnPoints(bool force)
+    {
+        if (!ScanDue(Environment.TickCount64, Lifecycle.ServerSession, force)) return;
         var found = new List<(uint Id, uint Scene, RespawnKind Kind, WorldPosition At)>();
         foreach (var e in World.Find("PlayerSpawnPoint"))
-        {
-            if (!World.TryRead<byte>(e, "PlayerSpawnPoint", out var target) || World.Position(e) is not { } at) continue;
-            if (!SpawnTypes.TryFrom(target, out var kind, out _)) continue;  // a spawn type this build names otherwise
-            var scene = World.TryRead<uint>(e, "StoredSceneId", out var id) ? id : 0;
-            found.Add((e.Value, scene, kind, at));
-        }
-        lock (RespawnGate) MergeSpawnPoints(SpawnPoints, found, id => World.Exists(new EntityId(id)));
+            if (ReadPoint(e) is { } p) found.Add((e.Value, p.SceneId, p.Kind, p.Position));
+        // Only the tick thread writes the cache. Keep calls into the game outside the gate.
+        Dictionary<uint, (uint Scene, RespawnKind Kind, WorldPosition At)> updated;
+        lock (RespawnGate) updated = new(SpawnPoints);
+        MergeSpawnPoints(updated, found, id => World.Exists(new EntityId(id)));
+        lock (RespawnGate) SpawnPoints = updated;
     }
 
     /// <summary>A pass's spawn points into the known ones. Kept: the ones not found whose entity is gone (an unloaded area:
@@ -129,15 +158,16 @@ public static partial class Players
         IReadOnlyList<(uint Id, uint Scene, RespawnKind Kind, WorldPosition At)> found, Func<uint, bool> exists)
     {
         var seen = new HashSet<uint>();
+        var scenes = new Dictionary<uint, uint>();
         foreach (var f in found)
         {
             seen.Add(f.Id);
-            if (f.Scene != 0)
-                foreach (var old in known.Where(kv => kv.Key != f.Id && kv.Value.Scene == f.Scene).Select(kv => kv.Key).ToList())
-                    known.Remove(old);
+            if (f.Scene != 0) scenes[f.Scene] = f.Id;
             known[f.Id] = (f.Scene, f.Kind, f.At);
         }
-        foreach (var id in known.Keys.Where(id => !seen.Contains(id) && exists(id)).ToList()) known.Remove(id);
+        foreach (var (id, point) in known.ToArray())
+            if (scenes.TryGetValue(point.Scene, out var current) && current != id || !seen.Contains(id) && exists(id))
+                known.Remove(id);
     }
 
     /// <summary>The respawn point for a scene id among the spawn points known: the one with that id, or for 0 the start
