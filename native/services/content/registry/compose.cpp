@@ -2623,7 +2623,7 @@ bool compose_adopt(const Schema& schema, const BaseModel& base, const std::vecto
         if (const auto r = base.registries.find(reg); r != base.registries.end()) {
             auto& m = base_idx[reg];
             m.reserve(r->second.size() * 2);
-            for (const BaseModel::Entry& be : r->second) m.emplace(be.id, &be);
+            for (const BaseModel::Entry& be : r->second) m.insert_or_assign(be.id, &be);  // last row wins, as in State::add_entry
         }
     }
 

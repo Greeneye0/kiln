@@ -675,6 +675,18 @@ void test_targeted(const std::shared_ptr<const registry::Schema>& schema) {
         verify_adopt("T9 raw + map_key + same_as", in, defs, 1);
     }
 
+    // A repeated game id uses the same last row as State::add_entry, including for inherited fields.
+    {
+        RegistryLive in = make_base_live(schema);
+        auto& rows = in.base.registries["items"];
+        auto last = rows.front();
+        last.fields["maxStack"] = Value::integer(88);
+        rows.push_back(last);
+        init_stage_result(in);
+        verify_adopt("repeated like id", in,
+                     {{false, KILN_CONTENT_ITEMS, mk_guid(0xf1, 1), "fe.copy", "wood", "fe", "NewContent.Register"}}, 1);
+    }
+
     // T10: Verified fallback cases (must take fallback AND still equal full compose!)
     {
         // T10a: existing edit references adopted entry (check_references un-refuses it!)
