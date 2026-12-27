@@ -22,6 +22,7 @@ struct Request {
     Address app{};
     uint32_t used{};
     unsigned count{};
+    uint8_t initial = KILN_ACCESS_UNKNOWN, wish = KILN_ACCESS_UNKNOWN;
 };
 
 inline bool posted(gf::CallResult<bool> r) { return r.ok() && r.value; }
@@ -53,19 +54,51 @@ struct Requests {
     uint8_t worlds{}, characters{};
     std::unordered_map<KilnOwner, Outcome> outcomes;
     Request pending;
+    uint8_t access = KILN_ACCESS_UNKNOWN, candidate_access = KILN_ACCESS_UNKNOWN;
+    struct Change {
+        uint8_t before = KILN_ACCESS_UNKNOWN, after = KILN_ACCESS_UNKNOWN;
+        bool pending() const { return before != KILN_ACCESS_UNKNOWN; }
+    } change;
+
+    // Called only on the menu thread with an empty queue. The game's poster borrows no arguments.
+    bool save_access(const Menu& m, uint8_t value) {
+        if (!layout.can_save() || !ui::postSaveSettings::is_resolved() || !m.capacity || !m.count_is(0)) return false;
+        const auto byte = m.access_byte();
+        if (!byte || !put(byte, value)) return false;
+        if (!posted(ui::postSaveSettings::call(g_owner, m.context())) ||
+            !m.count_is(1) || !m.command(0, layout.save_settings)) {
+            m.rewind(1);
+            put(byte, access);
+            return false;
+        }
+        access = value;
+        return true;
+    }
+
+    // After an asynchronous failure the old menu may already be gone. Reopen on its next draw.
+    // A player edit takes precedence, even if the request's owner has since unloaded.
+    void restore(const Menu& m) {
+        if (!change.pending() || pending.step == Step::Starting || access == KILN_ACCESS_UNKNOWN) return;
+        if (access != change.after || save_access(m, change.before)) change = {};
+    }
 
     void finish(uint8_t result, uint8_t reason = 0) {
+        if (result == KILN_MENU_STARTED) change = {};
         if (pending.owner && !owner_gone(pending.owner)) outcomes[pending.owner] = {result, reason};
         pending = {};
         candidate = {};
+        candidate_access = KILN_ACCESS_UNKNOWN;
         destination = {};
     }
-    bool occupied() const { return busy || pending.step != Step::Idle; }
-    uint32_t start(KilnOwner owner, Selection selected) {
-        if (!selected.valid()) return KILN_MENU_INVALID;
+    bool occupied() const { return busy || pending.step != Step::Idle || change.pending(); }
+    uint32_t start(KilnOwner owner, Selection selected, uint8_t wish = KILN_ACCESS_UNKNOWN) {
+        if (!selected.valid() || (wish != KILN_ACCESS_UNKNOWN &&
+            (wish < KILN_ACCESS_INVITE_ONLY || wish > KILN_ACCESS_PUBLIC))) return KILN_MENU_INVALID;
         if (occupied()) return KILN_MENU_BUSY;
         if (!ready || error) return KILN_MENU_NOT_READY;
         pending = {Step::Selecting, owner, selected, now_ms()};
+        pending.initial = access;
+        pending.wish = wish;
         outcomes[owner] = {KILN_MENU_PENDING};
         return KILN_MENU_PENDING;
     }
@@ -125,6 +158,9 @@ struct Requests {
         auto& p = pending;
         if (p.step != Step::Selecting) return;
         if (!ready || busy || error || owner_gone(p.owner) || now - p.since > 15000) return finish(KILN_MENU_NOT_READY);
+        const bool hosted = p.want.mode == KILN_MENU_HOSTED;
+        if (hosted && p.initial != access) return finish(KILN_MENU_CHANGED);
+        if (hosted && layout.access_offset && access == KILN_ACCESS_UNKNOWN) return finish(KILN_MENU_ACCESS_UNAVAILABLE);
         if (!saves.loaded() || !m.count_is(0) || m.capacity < 2) return;
         KilnMenuSlot tmp;
         if (!saves.record(layout.worlds, p.want.world, tmp) || !saves.record(layout.characters, p.want.character, tmp))
@@ -150,15 +186,33 @@ struct Requests {
         if (now - p.since < 1000) return;
         uint8_t original{};
         if (!get(m.data + layout.option, original)) return finish(KILN_MENU_NOT_READY);
+        unsigned prefix = 0;
+        if (hosted) {
+            uint8_t desired = p.wish;
+            if (desired == KILN_ACCESS_UNKNOWN)
+                desired = access == KILN_ACCESS_OFFLINE ? uint8_t{KILN_ACCESS_FRIENDS} : access;
+            if (desired != access) {
+                if (access == KILN_ACCESS_UNKNOWN || !layout.can_save()) return finish(KILN_MENU_ACCESS_UNAVAILABLE);
+                if (m.capacity < 3) return;
+                if (!save_access(m, desired)) return finish(KILN_MENU_ACCESS_UNAVAILABLE);
+                change = {p.initial, desired};
+                prefix = 1;
+            }
+        }
         if (!posted(ui::postSessionArea::call(g_owner, m.context(), p.want.mode)) ||
-            !m.count_is(1) || !m.command(0, layout.area) || !posted(ui::postStart::call(g_owner, m.context())) ||
-            !m.count_is(2) || !m.command(1, layout.play) ||
+            !m.count_is(prefix + 1) || !m.command(prefix, layout.area) || !posted(ui::postStart::call(g_owner, m.context())) ||
+            !m.count_is(prefix + 2) || !m.command(prefix + 1, layout.play) ||
             !put(m.data + layout.option, have_option ? option : original) || !put(m.data + layout.starting, uint8_t{1})) {
-            m.rewind(2);
+            // The save is queued, not consumed. Withdraw the whole batch and undo the in-memory edit.
+            if (m.rewind(prefix + 2) && change.pending() && put(m.access_byte(), change.before)) {
+                access = change.before;
+                change = {};
+            }
             put(m.data + layout.option, original);
             return finish(KILN_MENU_UNAVAILABLE);
         }
         candidate = p.want;
+        candidate_access = access;
         p.step = Step::Starting;
         p.since = now;
         p.app = saves.app;
@@ -171,6 +225,10 @@ struct Requests {
         Saves s;
         const auto now = now_ms();
         const bool open = session() == KILN_SESSION_NONE && m.open() && layout.verified();
+        if (open) {
+            access = m.access();
+            restore(m);
+        }
         const bool loaded = open && s.open(pregame) && s.lobby() && s.loaded();
         if (!m.latch) dismissed_latch = false;
         busy = open && m.latch && !dismissed_latch;
@@ -187,7 +245,10 @@ struct Requests {
             refresh = now + 2000;
         }
         if (pending.step == Step::Selecting) advance(m, s, now);
-        else if (pending.owner && !busy && now - pending.since > 30000) finish(KILN_MENU_NOT_READY);
+        else if (pending.owner && !busy && now - pending.since > 30000) {
+            finish(KILN_MENU_NOT_READY);
+            if (open) restore(m);
+        }
     }
 
     void frame() {
@@ -204,6 +265,7 @@ struct Requests {
             const bool own = state == KILN_SESSION_HOST && candidate.valid();
             const bool remote = state == KILN_SESSION_REMOTE && (destination.ip || destination.steam);
             if (own) history.last = candidate;
+            if (own && candidate.mode == KILN_MENU_HOSTED) history.last_access = candidate_access;
             if (remote) history.server = destination;
             if (own || remote) history.store();
             if (pending.owner || own || remote)

@@ -29298,6 +29298,27 @@
       "returns": "bool"
     },
     {
+      "id": "ui.postSaveSettings",
+      "displayName": "Save Menu Settings",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PostSaveSettings",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Queues the Session Mode screen's settings save on the client UI thread. Use Client.Sessions.StartWorld to set access when hosting.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
       "id": "ui.playSelectTile",
       "displayName": "Play Screen Tile",
       "side": "client",

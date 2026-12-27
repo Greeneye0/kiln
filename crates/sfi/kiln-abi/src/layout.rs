@@ -11926,7 +11926,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnMenuSlot, slot) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnMenuSlot, length) == 2);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnMenuSlot, name) == 4);
-    assert!(core::mem::size_of::<crate::services::kiln_ui_sessions::KilnMenuState>() == 88);
+    assert!(core::mem::size_of::<crate::services::kiln_ui_sessions::KilnMenuState>() == 96);
     assert!(core::mem::align_of::<crate::services::kiln_ui_sessions::KilnMenuState>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnMenuState, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnMenuState, ready) == 4);
@@ -11941,6 +11941,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnMenuState, reserved) == 15);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnMenuState, server) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnMenuState, slots) == 80);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnMenuState, access) == 88);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnMenuState, last_access) == 89);
     assert!(core::mem::size_of::<crate::services::kiln_ui_sessions::KilnMenuItem>() == 64);
     assert!(core::mem::align_of::<crate::services::kiln_ui_sessions::KilnMenuItem>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnMenuItem, size) == 0);
@@ -11951,7 +11953,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnMenuItem, title) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnMenuItem, description) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnMenuItem, run) == 56);
-    assert!(core::mem::size_of::<crate::services::kiln_ui_sessions::KilnUiSessionsApi>() == 56);
+    assert!(core::mem::size_of::<crate::services::kiln_ui_sessions::KilnUiSessionsApi>() == 64);
     assert!(core::mem::align_of::<crate::services::kiln_ui_sessions::KilnUiSessionsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnUiSessionsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnUiSessionsApi, read) == 8);
@@ -11960,6 +11962,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnUiSessionsApi, cancel) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnUiSessionsApi, add) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnUiSessionsApi, remove) == 48);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_sessions::KilnUiSessionsApi, start_with_access) == 56);
     assert!(core::mem::size_of::<crate::services::kiln_ui_slots::KilnUiSlotsApi>() == 16);
     assert!(core::mem::align_of::<crate::services::kiln_ui_slots::KilnUiSlotsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_slots::KilnUiSlotsApi, header) == 0);

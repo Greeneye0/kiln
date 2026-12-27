@@ -19,7 +19,7 @@ static struct Hooks {
 } hooks;
 
 static bool active() {
-    return drawing || !items.empty() || !readers.empty() || requests.pending.owner;
+    return drawing || !items.empty() || !readers.empty() || requests.pending.owner || requests.change.pending();
 }
 static void idle() {
     if (active()) return;
@@ -73,6 +73,8 @@ static void command(ui::pregameCommand::BeforeEvent& e) {
             if (get(a + 1, selected.mode) && selected.valid()) requests.candidate = selected;
         }
     } else if (op == layout.play) {
+        Menu m;
+        if (m.open()) requests.candidate_access = requests.access = m.access();
         requests.destination = {};
         requests.busy = true;
     }
@@ -92,8 +94,11 @@ static void check(gf::emf::characterSelected::AfterEvent& e) {
 
 static void start_options(ui::startWorld::BeforeEvent& e) {
     std::lock_guard lock(mu);
-    if (observing && e.options)
+    if (observing && e.options) {
+        Menu m;
+        if (m.open()) requests.candidate_access = requests.access = m.access();
         requests.have_option = get(reinterpret_cast<Address>(e.options) + layout.start_option, requests.option);
+    }
 }
 
 static void error(ui::errorWindow::BeforeEvent& e) {
@@ -202,15 +207,20 @@ static bool observe(KilnOwner owner) {
 }
 
 static KilnResult KILN_CALL read(KilnOwner owner, KilnMenuState* out) {
-    if (!owner || !out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner || !out || out->size < offsetof(KilnMenuState, access)) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(mu);
     if (owner_gone(owner)) return KILN_ERR_REVOKED;
     if (!observe(owner)) { idle(); return KILN_ERR_UNAVAILABLE; }
     const auto it = requests.outcomes.find(owner);
     const Outcome result = it != requests.outcomes.end() ? it->second : Outcome{};
     auto* dest = out->slots;
-    *out = {};
-    out->size = sizeof *out;
+    const auto size = (std::min)(size_t(out->size), sizeof *out);
+    std::memset(out, 0, size);
+    out->size = static_cast<uint32_t>(size);
+    if (size == sizeof *out) {
+        out->access = requests.access;
+        out->last_access = requests.history.last_access;
+    }
     out->ready = requests.ready && !requests.occupied();
     out->busy = requests.occupied();
     out->result = result.result;
@@ -243,10 +253,13 @@ static uint32_t KILN_CALL join(KilnOwner owner, KilnStr address, KilnStr passwor
     const uint32_t status = admission(owner);
     return status == KILN_MENU_IDLE ? requests.join(owner, address, password) : status;
 }
-static uint32_t KILN_CALL start(KilnOwner owner, uint16_t world, uint16_t character, uint8_t mode) {
+static uint32_t KILN_CALL start_with_access(KilnOwner owner, uint16_t world, uint16_t character, uint8_t mode, uint8_t access) {
     std::lock_guard lock(mu);
     const uint32_t status = admission(owner);
-    return status == KILN_MENU_IDLE ? requests.start(owner, {world, character, mode}) : status;
+    return status == KILN_MENU_IDLE ? requests.start(owner, {world, character, mode}, access) : status;
+}
+static uint32_t KILN_CALL start(KilnOwner owner, uint16_t world, uint16_t character, uint8_t mode) {
+    return start_with_access(owner, world, character, mode, KILN_ACCESS_UNKNOWN);
 }
 static uint32_t KILN_CALL cancel(KilnOwner owner) {
     std::lock_guard lock(mu);
@@ -322,11 +335,13 @@ void sessions_unload() {
     sessions::items.clear();
     sessions::readers.clear();
     sessions::requests.pending = {};
+    sessions::requests.change = {};
     sessions::idle();
 }
 const KilnUiSessionsApi* sessions_table() {
     static const KilnUiSessionsApi table{{sizeof(KilnUiSessionsApi), KILN_UI_SESSIONS_VERSION},
-        sessions::read, sessions::join, sessions::start, sessions::cancel, sessions::add, sessions::remove};
+        sessions::read, sessions::join, sessions::start, sessions::cancel, sessions::add, sessions::remove,
+        sessions::start_with_access};
     return &table;
 }
 }  // namespace kui

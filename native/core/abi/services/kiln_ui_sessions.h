@@ -10,10 +10,15 @@
 enum {
     KILN_MENU_UNAVAILABLE, KILN_MENU_IDLE, KILN_MENU_PENDING, KILN_MENU_STARTED, KILN_MENU_CANCELLED,
     KILN_MENU_BUSY, KILN_MENU_IN_WORLD, KILN_MENU_NOT_READY, KILN_MENU_INVALID, KILN_MENU_CHANGED,
-    KILN_MENU_GAME_ERROR, KILN_MENU_TOO_LATE, KILN_MENU_UNLOADED, KILN_MENU_WRONG_THREAD
+    KILN_MENU_GAME_ERROR, KILN_MENU_TOO_LATE, KILN_MENU_UNLOADED, KILN_MENU_WRONG_THREAD,
+    KILN_MENU_ACCESS_UNAVAILABLE
 };
 enum { KILN_MENU_BEFORE_PLAY = 1, KILN_MENU_TILE = 2, KILN_MENU_FRAME = 3 };
 enum { KILN_MENU_OFFLINE = 0, KILN_MENU_HOSTED = 2 };
+enum {
+    KILN_ACCESS_OFFLINE, KILN_ACCESS_INVITE_ONLY, KILN_ACCESS_FRIENDS, KILN_ACCESS_PUBLIC,
+    KILN_ACCESS_UNKNOWN = 255
+};
 
 typedef struct KilnMenuSlot {
     uint16_t slot;
@@ -28,6 +33,7 @@ typedef struct KilnMenuState {
     uint8_t mode, worlds, characters, reserved;
     char server[64]; /* nul terminated endpoint, empty if unknown */
     KilnMenuSlot* slots; /* optional caller buffer of 52 records */ /* worlds first, then characters, both storage areas */
+    uint8_t access, last_access; /* KILN_ACCESS_* observed on the menu and at the last successful hosted start */
 } KilnMenuState;
 
 typedef void(KILN_CALL* KilnMenuAction)(KilnHandle entry);
@@ -52,4 +58,6 @@ typedef struct KilnUiSessionsApi {
     /* Copies texts. run is called on the client main thread while the menu can take commands. */
     KilnResult(KILN_CALL* add)(KilnOwner owner, const KilnMenuItem* item, KilnHandle* out);
     KilnResult(KILN_CALL* remove)(KilnOwner owner, KilnHandle entry);
+    /* UNKNOWN keeps the player's choice, or Friends if Offline. Offline starts ignore access. */
+    uint32_t(KILN_CALL* start_with_access)(KilnOwner owner, uint16_t world, uint16_t character, uint8_t mode, uint8_t access);
 } KilnUiSessionsApi;

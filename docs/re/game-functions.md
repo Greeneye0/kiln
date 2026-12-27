@@ -787,6 +787,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.postSelectWorld` | Select World | client | clientMain | internal | call | `-` | `emf/PostSelectWorld` | - |
 | `ui.postSessionArea` | Set Session Mode | client | clientMain | internal | call | `-` | `emf/PostSessionArea` | - |
 | `ui.postStart` | Start Play | client | clientMain | internal | call | `-` | `emf/PostStart` | - |
+| `ui.postSaveSettings` | Save Menu Settings | client | clientMain | internal | call | `-` | `ui/PostSaveSettings` | - |
 | `ui.playSelectTile` | Play Screen Tile | client | clientMain | internal | call | `-` | `ui/PlaySelectTile` | - |
 | `ui.playSelectTileTexts` | Play Screen Tile Texts | client | clientMain | internal | call | `-` | `ui/PlaySelectTileTexts` | - |
 | `ui.pushTextCommand` | Push Text Command | client | clientMain | internal | call | `-` | `ui/PushTextCommand` | - |
@@ -9483,6 +9484,16 @@ Asks the menu to start the selected session. Use Client.Sessions for the checked
 
 - Stable id: `0x003603cd`
 - Symbol: `emf/PostStart` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx)
+- Returns: `bool`
+
+### `ui.postSaveSettings`
+
+Queues the Session Mode screen's settings save on the client UI thread. Use Client.Sessions.StartWorld to set access when hosting.
+
+- Stable id: `0x003604fd`
+- Symbol: `ui/PostSaveSettings` (client, clientMain, win64)
 - Stability: internal; capability: `-`
 - Parameters: uiRoot: opaquePtr (rcx)
 - Returns: `bool`
