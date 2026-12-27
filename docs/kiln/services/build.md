@@ -1160,11 +1160,11 @@ resets about 30 minutes later and more than 100 of its 8 m water squares lie ins
 ([RE notes](../../re/world.md#the-water-store-world-capacity-water-since-020-dev3317)). Kiln empties that waiting list
 when it passes 100, the way the game itself empties it when it loads a world, so the game tries all of them again: at
 once the first time, then at most once a second, so wakes that keep failing cannot keep the game busy. No water is moved,
-added or removed, and worlds that never pass 100 run exactly as before. Both were seen in a lab on a dedicated server (174
+added or removed, and worlds that never pass 100 run exactly as before. Both were seen on a test dedicated server (174
 pits of water in 8 bases, the game's own 30 minutes): without the fix 128 chunks stayed still and 124 pits refused water;
-with it all of them flowed again within seconds and every pit took water. That lab ran the fix before it was limited to
-once a second; the limit is checked in Kiln's tests, and its lab check runs before 33.23 is released. A hosted game was
-not tested.
+with it all of them flowed again within seconds and every pit took water. That run had the fix before it was limited to
+once a second; the limit is checked in Kiln's tests, and was not yet run on a server when 0.2.0-dev.33.23 came out. A
+hosted game was not tested.
 
 It is always on where the world runs (a dedicated server, or the host of a hosted game), with or without the growth above,
 and has no setting. Players who join need nothing. kiln.log says `water: N sleeping water chunks could not start to flow
