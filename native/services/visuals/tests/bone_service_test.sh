@@ -33,7 +33,7 @@ PY
 # GetTickCount64 stands two hours from the steady clock here: whoever mixes the two up is seen
 base=(-std=c++20 -g -Wall -Wextra -Werror -pthread '-D__try=try' '-D__except(...)=catch (...)' -D__fastcall= -DKILN_TEST_TICK_OFFSET=7200000
       -I"$out" -I"$here/stubs" -I"$abi" -I"$here/..")
-sources=("$here/bone_service_test.cpp" "$here/../own_pose.cpp" "$here/../bone_layer.cpp")
+sources=("$here/bone_service_test.cpp" "$here/../own_pose.cpp" "$here/../bone_layer.cpp" "$here/../seh.cpp")
 build() {  # name, flags...
     local name=$1; shift
     "$cxx" "${base[@]}" "$@" "${sources[@]}" -o "$out/$name"
@@ -70,7 +70,7 @@ run threads-tsan "$out/service-tsan" threads
 run files "$out/files-asan" "$out/cooked/line.kbones" "$out/cooked/line.kbclip" "${KILN_FUZZ_SECONDS:-3}"
 run hips "$out/service-asan" hips
 all_done
-for scenario in unused drawn late stopped refused threads fault_create fault_submit fault_joints fault_instance fault_release fault_layer_instance; do
+for scenario in unused drawn lengths lengths_rejected lengths_wrong_pass lengths_unreached lengths_unavailable late stopped refused threads fault_create fault_submit fault_joints fault_instance fault_release fault_layer_instance; do
     run "$scenario" "$out/service-asan" "$scenario"
     [[ ${#pids[@]} -lt 4 ]] || all_done
 done

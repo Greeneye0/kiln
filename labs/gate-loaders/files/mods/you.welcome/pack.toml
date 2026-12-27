@@ -1,0 +1,19 @@
+id = "you.welcome"
+version = "0.1.0"
+name = "Welcome"
+description = "Greets each player who joins, counts their visits to the world, and says how many are online."
+authors = ["Enshwick"]
+license = "MIT"
+side = "server"
+
+[[setting]]
+key = "greeting"
+default = "Welcome"
+doc = "What a player who joins reads before their name."
+
+[[setting]]
+key = "announce_minutes"
+default = 30
+min = 1
+max = 1440
+doc = "How often the log counts the players online, in minutes."

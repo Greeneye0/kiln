@@ -252,6 +252,7 @@ struct SubRecord {
     void* account = nullptr;  // env.subscriber_account: this subscription's handler time (null: on the link)
     std::atomic<bool> active{true};
     std::atomic<bool> faulted{false};
+    bool suspended = false;  // under mu: paused during native-mod reload
 
     ~SubRecord() {
         if (destroy_user) destroy_user(user);
@@ -275,6 +276,7 @@ struct TapSubRecord {
     void* account = nullptr;  // env.subscriber_account: this subscription's handler time (null: on the link)
     std::atomic<bool> active{true};
     std::atomic<bool> faulted{false};
+    bool suspended = false;  // under mu: paused during native-mod reload
 
     ~TapSubRecord() {
         if (destroy_user) destroy_user(user);
@@ -1108,6 +1110,7 @@ struct GameFunctionsCore::Impl {
 
     std::mutex install_mu;  // lock order: install_mu < mu
     std::mutex mu;
+    game_functions::NonAdvancedUseLog use_log;
     uint64_t next_handle = 1;
     uint64_t next_seq = 1;
     std::unordered_map<KilnHandle, HandleEntry> handles;
@@ -1222,17 +1225,21 @@ struct GameFunctionsCore::Impl {
         if (why.empty() && env.call_blocker) why = env.call_blocker(env.ctx, site, callee);
         const uint32_t to = find_func_idx(cc.desc.callee_id);
         const uint32_t count = static_cast<uint32_t>(call_wraps(call_idx).size());
-        *out = KilnGameCallPointInfo{};
-        out->size = sizeof(KilnGameCallPointInfo);
-        out->func_id = cold_funcs[cc.func_idx].desc.stable_id;
-        out->call_index = call_idx - cold_funcs[cc.func_idx].call_offset;
-        out->callee_id = cc.desc.callee_id;
-        out->available = why.empty() ? 1u : 0u;
-        out->wrappers = count;
-        copy_field(out->name, cc.name);
-        copy_field(out->display_name, cc.display_name);
-        if (to != kNoIndex) copy_field(out->callee, cold_funcs[to].id);
-        copy_field(out->reason, why);
+        KilnGameCallPointInfo full{};
+        // a caller built before 1.0 has no room for symbol: it gets what it knows and nothing past it
+        full.size = out->size >= sizeof full ? static_cast<uint32_t>(sizeof full)
+                                             : static_cast<uint32_t>(offsetof(KilnGameCallPointInfo, symbol));
+        full.func_id = cold_funcs[cc.func_idx].desc.stable_id;
+        full.call_index = call_idx - cold_funcs[cc.func_idx].call_offset;
+        full.callee_id = cc.desc.callee_id;
+        full.available = why.empty() ? 1u : 0u;
+        full.wrappers = count;
+        copy_field(full.name, cc.name);
+        copy_field(full.display_name, cc.display_name);
+        if (to != kNoIndex) copy_field(full.callee, cold_funcs[to].id);
+        copy_field(full.reason, why);
+        copy_field(full.symbol, cc.symbol);
+        std::memcpy(out, &full, full.size);
     }
 
     // Host-admitted dynamic community functions (cold miss path only; never touches built-in HotFunc/LUT).
@@ -1567,16 +1574,16 @@ struct GameFunctionsCore::Impl {
             if (cf.desc.stability == KILN_GF_STABILITY_ADVANCED) return;
             const std::string owner_label =
                 known_name.empty() ? name_of_owner(owner) : std::string(known_name);
-            bool first = false;
+            using Notice = game_functions::NonAdvancedUseLog::Notice;
+            Notice notice = Notice::Repeat;
             {
                 std::lock_guard l(mu);
+                if (!owner_is_alive(owner)) return;  // a call begun before retirement must not reopen the count
                 const bool seen =
                     std::find(cf.non_adv_users.begin(), cf.non_adv_users.end(), owner_label) != cf.non_adv_users.end();
-                if (!seen) {
-                    if (cf.non_adv_users.size() < kMaxNonAdvUsersPerFunc) {
-                        cf.non_adv_users.push_back(owner_label);
-                        first = true;
-                    }
+                if (seen || cf.non_adv_users.size() < kMaxNonAdvUsersPerFunc) {
+                    if (!seen) cf.non_adv_users.push_back(owner_label);
+                    notice = use_log.note(owner, owner_label, func_idx);
                 }
                 if (owner != 0 && !mod_use_noted(cf, owner)) {
                     if (!cf.noted_store) {
@@ -1587,8 +1594,8 @@ struct GameFunctionsCore::Impl {
                         cf.noted_store[cf.noted_next++ % kMaxNonAdvUsersPerFunc].store(owner, std::memory_order_relaxed);
                 }
             }
-            if (first) {
-                if (env.report_non_advanced_use) {
+            if (notice != Notice::Repeat) {
+                if (notice == Notice::Individual && env.report_non_advanced_use) {
                     env.report_non_advanced_use(env.ctx, owner, owner_label, cf.id, cf.desc.stability);
                 }
                 if (notify_hooks && env.notify_changed) {
@@ -4414,7 +4421,7 @@ KilnResult GameFunctionsCore::wrap_call(KilnOwner owner, KilnStr name, const Kil
 }
 
 KilnResult GameFunctionsCore::find_call(KilnStr name, KilnGameCallPointInfo* out) {
-    if (!out || out->size < sizeof(KilnGameCallPointInfo) || !str_valid(name)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || out->size < offsetof(KilnGameCallPointInfo, symbol) || !str_valid(name)) return KILN_ERR_INVALID_ARGUMENT;
     const auto found = impl_->call_by_name.find(std::string(sv(name)));
     if (found == impl_->call_by_name.end()) return KILN_ERR_NOT_FOUND;
     impl_->fill_call_info(found->second, out);
@@ -4422,7 +4429,7 @@ KilnResult GameFunctionsCore::find_call(KilnStr name, KilnGameCallPointInfo* out
 }
 
 KilnResult GameFunctionsCore::call_at(uint32_t stable_id, uint32_t index, KilnGameCallPointInfo* out) {
-    if (!out || out->size < sizeof(KilnGameCallPointInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || out->size < offsetof(KilnGameCallPointInfo, symbol)) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t idx = impl_->find_func_idx(stable_id);
     if (idx == kNoIndex || index >= impl_->cold_funcs[idx].call_count) return KILN_ERR_NOT_FOUND;
     impl_->fill_call_info(impl_->cold_funcs[idx].call_offset + index, out);
@@ -4560,6 +4567,7 @@ uint32_t GameFunctionsCore::revoke_owner(KilnOwner owner) {
 
     {
         std::lock_guard l(impl_->mu);
+        impl_->use_log.retire(owner);
         for (Impl::ColdCall& cc : impl_->calls) {  // what was refused to a mod that is gone is no conflict any more
             const auto gone = std::remove_if(cc.refused.begin(), cc.refused.end(),
                                              [owner](const auto& r) { return r.owner == owner; });
@@ -4673,6 +4681,129 @@ uint32_t GameFunctionsCore::revoke_owner(KilnOwner owner) {
     if ((removed > 0 || dyn_changed || refusals_changed) && impl_->env.notify_changed)
         impl_->env.notify_changed(impl_->env.ctx);
     return removed;
+}
+
+uint32_t GameFunctionsCore::suspend_owner(KilnOwner owner) {
+    if (owner == 0) return 0;
+    std::vector<std::shared_ptr<const EntryPlan>> old_entry_plans;
+    std::vector<std::shared_ptr<const TapPlan>> old_tap_plans;
+    uint32_t paused = 0;
+    {
+        std::lock_guard l(impl_->mu);
+        // Dynamic providers keep their own handle list. Leave it in place for rollback,
+        // but close dispatch through invoke_dynamic_sub under the same lock as its lookup.
+        for (const auto& dyn : impl_->dyn_list) {
+            for (const auto& s : dyn->native_subs) {
+                if (s->owner == owner && s->active.exchange(false, std::memory_order_acq_rel)) {
+                    s->suspended = true;
+                    ++paused;
+                }
+            }
+        }
+        for (uint32_t fi = 0; fi < impl_->num_funcs; ++fi) {
+            auto& hf = impl_->hot_funcs[fi];
+            auto& cf = impl_->cold_funcs[fi];
+            bool fn_changed = false;
+            for (const auto& s : cf.subs) {
+                if (s->owner == owner && s->active.load(std::memory_order_acquire)) {
+                    s->suspended = true;
+                    s->active.store(false, std::memory_order_release);
+                    fn_changed = true;
+                    ++paused;
+                }
+            }
+            if (fn_changed) {
+                std::shared_ptr<const EntryPlan> old;
+                Impl::publish_entry_plan(hf, cf, old, true);
+                old_entry_plans.push_back(std::move(old));
+            }
+            for (uint32_t ti = 0; ti < cf.tap_count; ++ti) {
+                const uint32_t flat = cf.tap_offset + ti;
+                auto& ht = impl_->hot_taps[flat];
+                auto& ct = impl_->cold_taps[flat];
+                bool tap_changed = false;
+                for (const auto& s : ct.subs) {
+                    if (s->owner == owner && s->active.load(std::memory_order_acquire)) {
+                        s->suspended = true;
+                        s->active.store(false, std::memory_order_release);
+                        tap_changed = true;
+                        ++paused;
+                    }
+                }
+                if (tap_changed) {
+                    std::shared_ptr<const TapPlan> old;
+                    Impl::publish_tap_plan(ht, ct, old, true);
+                    old_tap_plans.push_back(std::move(old));
+                }
+            }
+        }
+    }
+    for (auto& p : old_entry_plans) ebr::retire(std::move(p));
+    for (auto& p : old_tap_plans) ebr::retire(std::move(p));
+    ebr::reclaim();
+    if (paused > 0 && impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+    return paused;
+}
+
+uint32_t GameFunctionsCore::resume_owner(KilnOwner owner) {
+    if (owner == 0) return 0;
+    std::vector<std::shared_ptr<const EntryPlan>> old_entry_plans;
+    std::vector<std::shared_ptr<const TapPlan>> old_tap_plans;
+    uint32_t restored = 0;
+    {
+        std::lock_guard l(impl_->mu);
+        for (const auto& dyn : impl_->dyn_list) {
+            for (const auto& s : dyn->native_subs) {
+                if (s->owner == owner && s->suspended) {
+                    s->suspended = false;
+                    s->active.store(true, std::memory_order_release);
+                    ++restored;
+                }
+            }
+        }
+        for (uint32_t fi = 0; fi < impl_->num_funcs; ++fi) {
+            auto& hf = impl_->hot_funcs[fi];
+            auto& cf = impl_->cold_funcs[fi];
+            bool fn_changed = false;
+            for (const auto& s : cf.subs) {
+                if (s->owner == owner && s->suspended) {
+                    s->suspended = false;
+                    s->active.store(true, std::memory_order_release);
+                    fn_changed = true;
+                    ++restored;
+                }
+            }
+            if (fn_changed) {
+                std::shared_ptr<const EntryPlan> old;
+                Impl::publish_entry_plan(hf, cf, old, false);
+                old_entry_plans.push_back(std::move(old));
+            }
+            for (uint32_t ti = 0; ti < cf.tap_count; ++ti) {
+                const uint32_t flat = cf.tap_offset + ti;
+                auto& ht = impl_->hot_taps[flat];
+                auto& ct = impl_->cold_taps[flat];
+                bool tap_changed = false;
+                for (const auto& s : ct.subs) {
+                    if (s->owner == owner && s->suspended) {
+                        s->suspended = false;
+                        s->active.store(true, std::memory_order_release);
+                        tap_changed = true;
+                        ++restored;
+                    }
+                }
+                if (tap_changed) {
+                    std::shared_ptr<const TapPlan> old;
+                    Impl::publish_tap_plan(ht, ct, old, false);
+                    old_tap_plans.push_back(std::move(old));
+                }
+            }
+        }
+    }
+    for (auto& p : old_entry_plans) ebr::retire(std::move(p));
+    for (auto& p : old_tap_plans) ebr::retire(std::move(p));
+    ebr::reclaim();
+    if (restored > 0 && impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+    return restored;
 }
 
 // ---- Private Managed-Host Dynamic Community Functions ---------------------------------------------------------------
@@ -5531,7 +5662,7 @@ KilnResult GameFunctionsCore::resolve_address(uintptr_t addr, char* buf, size_t 
     return copy_out(label, buf, cap, out_len);
 }
 
-std::string GameFunctionsCore::report_json_string() {
+std::string GameFunctionsCore::report_json_string(std::vector<game_functions::NonAdvancedUseSummary>* summaries) {
     using ojson = nlohmann::ordered_json;
 
     // Evaluate capability flags and dynamic provider liveness outside mu_ so env callbacks never run under lock.
@@ -5651,6 +5782,7 @@ std::string GameFunctionsCore::report_json_string() {
 
     {
         std::lock_guard l(impl_->mu);
+        if (summaries) impl_->use_log.drain_summaries(*summaries);
         for (uint32_t i = 0; i < impl_->num_funcs; ++i) {
             const auto& cf = impl_->cold_funcs[i];
             if (!cf.non_adv_users.empty()) {

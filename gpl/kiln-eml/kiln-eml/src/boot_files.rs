@@ -168,7 +168,7 @@ impl BootFiles {
         let too_large = || "the value is over 4 MiB".to_string();
         match Walker::new(&self.graph, configs).value(ty, &blob, at, nodes) {
             Ok(value @ Value::Object(_)) => {
-                let text = serde_json::to_string(&value).map_err(|e| e.to_string())?;
+                let text = walk::json_text(&value)?;
                 if text.len() > walk::VALUE_MAX { Err(too_large()) } else { Ok(text) }
             }
             Ok(_) => Err("the resource is not a JSON object".into()),

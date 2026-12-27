@@ -110,7 +110,7 @@ namespace DocSnippets.docs_modding_game_input_6
 {
     using System.Numerics;
     using Kiln;
-#line 103 "docs/kiln/modding/game-input.md"
+#line 109 "docs/kiln/modding/game-input.md"
 
 
 
@@ -160,7 +160,7 @@ namespace DocSnippets.docs_modding_game_input_7
 {
     public sealed partial class Snippet : Mod
     {
-#line 162 "docs/kiln/modding/game-input.md"
+#line 168 "docs/kiln/modding/game-input.md"
 public async Task CastOnce(GameInputPlayer player, TimeSpan charge)
 {
     var aim = player.Hold(GameAction.SecondaryAttack);
@@ -180,7 +180,7 @@ namespace DocSnippets.docs_modding_game_input_8
 {
     public sealed partial class Snippet : Mod
     {
-#line 179 "docs/kiln/modding/game-input.md"
+#line 185 "docs/kiln/modding/game-input.md"
 public async Task<bool> ThirdSpell(GameInputPlayer player) => (await player.SelectAmmo(2)).Ok;
 public async Task<bool> NextSpell(GameInputPlayer player) => (await player.StepAmmo(1)).Ok;  // while aiming only
 #line default
@@ -191,7 +191,7 @@ namespace DocSnippets.docs_modding_game_input_9
 {
     public sealed partial class Snippet : Mod
     {
-#line 196 "docs/kiln/modding/game-input.md"
+#line 202 "docs/kiln/modding/game-input.md"
 // what is nocked, and everything this bow can shoot, in the game's order
 public void ShowArrows()
 {
@@ -234,7 +234,7 @@ namespace DocSnippets.docs_modding_game_input_10
     {
         public async Task Run()
         {
-#line 244 "docs/kiln/modding/game-input.md"
+#line 250 "docs/kiln/modding/game-input.md"
 // a fire arrow: two more per shot and half again the damage; nobody may choose the cursed one
 if (Capabilities.Is("combat.release"))  // off on a joined client or a build without the shot's hook
     Combat.OnRelease((ref ReleaseEvent e) =>

@@ -174,7 +174,8 @@ consumers run under a structured-exception guard: a faulting subscriber is remov
   8, 4 or 2.5 GB through `DOTNET_GCRegionRange` before .NET starts and says so in `kiln.log` (`native/core/src/clr_gc.h`).
   An admin's cap: `DOTNET_GCHeapHardLimit` ([dedicated-servers.md](dedicated-servers.md#memory)).
   A mod package's bytes are kept outside the managed heap. `kiln.log` gets a `memory:` line, at most once in ten
-  minutes, when an out-of-memory error reaches Kiln or the machine's memory gets nearly full.
+  minutes, when an out-of-memory error reaches Kiln or the machine's memory gets nearly full, and since 0.2.0-dev.33.35 a line a
+  minute of the memory in use ([dedicated-servers.md](dedicated-servers.md#memory)).
 - Control folder `kiln/control/<name>.cmd` → `<name>.result.json`: `mods`, `load <folder>`, `unload <id>`,
   `refresh-metadata <id>` or `refresh-metadata --all` (re-read Installed Mods details on a worker),
   `reload <id>`, `reload-test <id> <n>` (one reload per step, then a leak check), `gc`, and since 0.2.0-dev.32 `gate show <ref>`
@@ -204,7 +205,7 @@ in a new load context, after the mods that stay loaded (documented, and its refu
 | `assets/assets.json` | not read again: what it registered at the start stays served, also after `unload`, and a change applies at the next start. What the mod's code registered through `Assets` comes off, and the new code registers its own ([mods of data only](modding/manifest.md#mods-of-data-only)) |
 | `blocks/*.json`, `quests/*.json` | apply again (Kiln.Blocks, Kiln.Quests) |
 | registry entry points (`[RegistryEntryPoints]`) | `HotReload` runs; `ModLoad` runs again when there is no `HotReload`; `WorldLoad` runs for the world that exists; `GameStart` does not run again: its edits stay as the start composed them, and when the reloaded code differs the reply says `RestartRequired: <id>'s OnRegistry runs at GameStart only ...` |
-| native mods (`native.json`, `kiln/native/<id>/`) | refused, `RestartRequired: <id> is a native mod ...`: kiln-core loads their DLLs at start and never unloads them |
+| native mods (`native.json`, `kiln/native/<id>/`) | Since 1.0, [opt-in native mods](native-mods.md) with `"reload": true` can replace their DLLs at Pre. The manifest stays as discovered at startup. Other native mods answer `RestartRequired`. |
 
 **The reply says what waits for a restart** (since 0.2.0-dev.31.17). `reload <id>`'s result waits for the reload's
 registry work (the mod's runtime pass, its data packs' application at kiln.content's next Pre; a few steps, at most 5 s),

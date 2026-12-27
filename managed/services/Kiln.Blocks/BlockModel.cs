@@ -538,6 +538,10 @@ public sealed record StatusBlock : IBlock, ITweakable
     /// Since 0.2.0-dev.32.37.</summary>
     public bool Invisible { get; init; }
 
+    /// <summary>With <see cref="Invisible"/>, outline the player on their own screen only.
+    /// Use #rrggbbaa, where alpha is the strength, for example #92c9ff40. Since 1.0.</summary>
+    public string? InvisibleOutline { get; init; }
+
     /// <summary>A player who has it is no one's target while it lasts: <c>Combat.Shelter</c> (enemies lose track of them and pick another
     /// target, and no creature's hit or debuff lands on them). It ends as <see cref="Invisible"/> does. A creature is not touched.
     /// Since 0.2.0-dev.32.37.</summary>

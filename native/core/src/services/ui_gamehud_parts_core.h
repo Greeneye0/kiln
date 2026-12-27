@@ -81,6 +81,7 @@ inline constexpr std::array<PartDef, KILN_UI_GAMEHUD_PART_COUNT> kParts = {{
     make("chat", "chatParent"),
     make("notifications", "notificationParent"),
     make("multitool", "multiToolRoot"),
+    make("stamina_ring", "floatingResourceWidgetRoot"),
 }};
 static_assert(kParts.size() == KILN_UI_GAMEHUD_PART_COUNT);
 
@@ -861,6 +862,135 @@ private:
     std::mutex set_mu_;
     uint64_t serial_ = 0;
     SnapshotBox<EditSnapshot> box_;
+};
+
+// The map edge is visible to readers but never indexes the play scope table, live state or edit mask.
+static_assert(KILN_UI_GAMEHUD_PART_COUNT == KILN_UI_GAMEHUD_PART_MAP_EDGE);
+inline KilnResult copy_rows(const Engine& engine, KilnUiGameHudPart* out, uint32_t cap, uint32_t* count, bool edge_hidden,
+                            const uint32_t* message_flags = nullptr) {
+    const EditSnapshot* snap = engine.snapshot();
+    const uint32_t n = cap < KILN_UI_GAMEHUD_PART_COUNT ? cap : KILN_UI_GAMEHUD_PART_COUNT;
+    for (uint32_t i = 0; i < n; ++i) {
+        const PartLive v = engine.live(i);
+        KilnUiGameHudPart& p = out[i];
+        p = KilnUiGameHudPart{};
+        p.size = sizeof(KilnUiGameHudPart);
+        p.id = i;
+        p.flags = (v.seen ? KILN_UI_GAMEHUD_PART_SEEN : 0u) | (v.drawn ? KILN_UI_GAMEHUD_PART_DRAWN : 0u) |
+                  (snap->edits[i].edited() ? KILN_UI_GAMEHUD_PART_EDITED : 0u);
+        p.x = v.rect[0];
+        p.y = v.rect[1];
+        p.w = v.rect[2];
+        p.h = v.rect[3];
+        p.name = KilnStr{kParts[i].id, std::strlen(kParts[i].id)};
+    }
+    *count = n;
+    if (cap > KILN_UI_GAMEHUD_PART_MAP_EDGE) {
+        auto& p = out[(*count)++];
+        p = {};
+        p.size = sizeof p;
+        p.id = KILN_UI_GAMEHUD_PART_MAP_EDGE;
+        p.name = KilnStr{"mapEdge", 7};
+        if (edge_hidden) p.flags = KILN_UI_GAMEHUD_PART_EDITED;
+    }
+    if (message_flags && cap > KILN_UI_GAMEHUD_PART_SHROUD_MESSAGE) {
+        auto& p = out[(*count)++];
+        p = {};
+        p.size = sizeof p;
+        p.id = KILN_UI_GAMEHUD_PART_SHROUD_MESSAGE;
+        p.name = KilnStr{"shroudMessage", 13};
+        p.flags = *message_flags;
+    }
+    return cap < KILN_UI_GAMEHUD_PART_STAMINA_RING ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;  // 33.x reads 13
+}
+
+// ---- whole play-display opacity hold (ui.game_hud_play_hide, since 1.0) ----
+
+struct PlayHideLayout {
+    uintptr_t ui_app = 0;
+    int64_t ui_data = -1;
+    int64_t state_ui_state = -1;
+    int64_t state_play = -1;
+    int64_t play_hud_screen = -1;
+    uint8_t ui_state_play = 7;  // KILN_UI_STATE_PLAY
+    uint8_t hud_ingame = 1;     // keen::HudScreenType::InGame
+};
+
+inline bool fits_play_hide(const PlayHideLayout& l) {
+    return l.ui_app != 0 && l.ui_data >= 0 && l.ui_data < detail::kBlock && l.state_ui_state >= 0 &&
+           l.state_ui_state < detail::kBlock && l.state_play >= 0 && l.state_play < detail::kBlock &&
+           l.play_hud_screen >= 0 && l.play_hud_screen < detail::kBlock;
+}
+
+// Pure host-testable rule behind the PlayStateUi outer opacity tap:
+//  - When hide_game is false (the common case): returns false immediately with ZERO memory reads.
+//  - When hide_game is true: reads UiApp -> ui.data -> *data -> state.ui_state / state.play -> play.hud_screen through
+//    the guarded Mem. Only when ui_state == ui_state_play AND hud_screen == hud_ingame does it zero *opacity.
+//    Menus, dialogs, pause menu, chat and death screen (drawn outside PlayStateUi) stay visible.
+//  - Any guarded read failure turns play-hide off for the session and surfaces one notice for kiln.log.
+class PlayHideEngine {
+public:
+    bool configure(const PlayHideLayout& l, const Mem& mem) {
+        on_.store(false, std::memory_order_relaxed);
+        if (!mem.read || !fits_play_hide(l)) return false;
+        l_ = l;
+        mem_ = mem;
+        faulted_.store(false, std::memory_order_relaxed);
+        noticed_fault_.store(false, std::memory_order_relaxed);
+        hide_game_.store(false, std::memory_order_relaxed);
+        hide_kiln_.store(false, std::memory_order_relaxed);
+        on_.store(true, std::memory_order_release);
+        return true;
+    }
+
+    bool on() const noexcept { return on_.load(std::memory_order_acquire) && !faulted_.load(std::memory_order_relaxed); }
+
+    void set_hidden(bool hide_game, bool hide_kiln_overlay) noexcept {
+        hide_game_.store(hide_game, std::memory_order_release);
+        hide_kiln_.store(hide_kiln_overlay, std::memory_order_release);
+    }
+
+    bool hide_game() const noexcept { return on() && hide_game_.load(std::memory_order_acquire); }
+    bool hide_kiln_overlay() const noexcept { return on() && hide_kiln_.load(std::memory_order_acquire); }
+
+    bool take_fault_notice() noexcept {
+        return faulted_.load(std::memory_order_relaxed) && !noticed_fault_.exchange(true, std::memory_order_relaxed);
+    }
+
+    // Returns true iff *opacity was overwritten with 0.0f.
+    bool apply(float* opacity) noexcept {
+        if (!opacity || !hide_game_.load(std::memory_order_acquire) || !on()) return false;
+        uintptr_t app = 0, data = 0, state = 0, play = 0;
+        uint8_t ui_state = 0, hud = 0;
+        if (!rd(mem_, l_.ui_app, &app)) return fail(), false;
+        if (!app) return false;
+        if (!rd(mem_, app + static_cast<uintptr_t>(l_.ui_data), &data)) return fail(), false;
+        if (!data) return false;
+        if (!rd(mem_, data, &state)) return fail(), false;
+        if (!state) return false;
+        if (!rd(mem_, state + static_cast<uintptr_t>(l_.state_ui_state), &ui_state)) return fail(), false;
+        if (ui_state != l_.ui_state_play) return false;
+        if (!rd(mem_, state + static_cast<uintptr_t>(l_.state_play), &play)) return fail(), false;
+        if (!play) return false;
+        if (!rd(mem_, play + static_cast<uintptr_t>(l_.play_hud_screen), &hud)) return fail(), false;
+        if (hud != l_.hud_ingame) return false;
+        *opacity = 0.0f;
+        return true;
+    }
+
+private:
+    void fail() noexcept {
+        faulted_.store(true, std::memory_order_relaxed);
+        on_.store(false, std::memory_order_release);
+    }
+
+    PlayHideLayout l_{};
+    Mem mem_{};
+    std::atomic<bool> on_{false};
+    std::atomic<bool> faulted_{false};
+    std::atomic<bool> noticed_fault_{false};
+    std::atomic<bool> hide_game_{false};
+    std::atomic<bool> hide_kiln_{false};
 };
 
 }  // namespace kiln::uivalues::gamehud::parts

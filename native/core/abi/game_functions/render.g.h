@@ -2017,7 +2017,7 @@ namespace render::instanceBind {
 
 inline constexpr const char* kId = "render.instanceBind";
 inline constexpr uint32_t kStableId = 0x003602d4u;
-inline constexpr const char* kSymbol = "render/InstanceBind";
+inline constexpr const char* kSymbol = "body/InstanceBindPose";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
 inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;
@@ -4082,7 +4082,7 @@ namespace render::groupPose {
 
 inline constexpr const char* kId = "render.groupPose";
 inline constexpr uint32_t kStableId = 0x00360322u;
-inline constexpr const char* kSymbol = "render/GroupPose";
+inline constexpr const char* kSymbol = "anim/PoseSubmit";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_RENDER;
 inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;
@@ -4285,7 +4285,7 @@ namespace render::skeletonSubmit {
 
 inline constexpr const char* kId = "render.skeletonSubmit";
 inline constexpr uint32_t kStableId = 0x00360325u;
-inline constexpr const char* kSymbol = "render/SkeletonSubmit";
+inline constexpr const char* kSymbol = "ownpose/Submit";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_RENDER;
 inline constexpr uint32_t kModes = KILN_GF_MODE_OBSERVE;
@@ -5907,6 +5907,427 @@ inline CallResult<void*> invoke_for_test(void* graphics, const void* entries, ui
 
 }  // namespace render::vertexLayoutCreate
 
+namespace render::meshBuffer {
+
+inline constexpr const char* kId = "render.meshBuffer";
+inline constexpr uint32_t kStableId = 0x003603eau;
+inline constexpr const char* kSymbol = "render/MeshBuffer";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_RENDER;
+inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    const void* const range;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    void* result() const noexcept { return result_; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : range(detail::read_arg<const void*, 0>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags), result_(detail::read_ret<void*>(kiln_call_->frame)) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+    void* result_;
+};
+
+inline CallResult<void*> call(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, const void* range) noexcept {
+    return detail::call_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, std::index_sequence<0>{}, range);
+}
+inline CallResult<void*> call(KilnOwner kiln_owner_, const void* range) noexcept {
+    return call(bound(), kiln_owner_, range);
+}
+inline CallResult<void*> call_unhooked(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, const void* range) noexcept {
+    return detail::call_ex_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, 0, KILN_GF_CALL_EX_BYPASS_ALL, std::index_sequence<0>{}, range);
+}
+inline CallResult<void*> call_unhooked(KilnOwner kiln_owner_, const void* range) noexcept {
+    return call_unhooked(bound(), kiln_owner_, range);
+}
+inline CallResult<void*> call_downstream(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, int32_t kiln_below_priority_, const void* range) noexcept {
+    return detail::call_ex_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, kiln_below_priority_, KILN_GF_CALL_EX_DOWNSTREAM, std::index_sequence<0>{}, range);
+}
+inline CallResult<void*> call_downstream(KilnOwner kiln_owner_, int32_t kiln_below_priority_, const void* range) noexcept {
+    return call_downstream(bound(), kiln_owner_, kiln_below_priority_, range);
+}
+
+template <typename Fn> requires std::invocable<Fn&, const void*>
+inline ScopedFake set_fake(const KilnGateFunctionsApi* api, Fn&& fn) {
+    return detail::set_fake_impl<void*>(api, kStableId, detail::TypeList<const void*>{}, std::index_sequence<0>{}, std::forward<Fn>(fn));
+}
+template <typename Fn> requires std::invocable<Fn&, const void*>
+inline ScopedFake set_fake(Fn&& fn) {
+    return set_fake(bound(), std::forward<Fn>(fn));
+}
+
+inline CallResult<void*> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, const void* range, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void*, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0>{}, range);
+}
+inline CallResult<void*> invoke_for_test(const void* range, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), range, kiln_caller_);
+}
+
+}  // namespace render::meshBuffer
+
+namespace render::meshLayoutCreate {
+
+inline constexpr const char* kId = "render.meshLayoutCreate";
+inline constexpr uint32_t kStableId = 0x003603ebu;
+inline constexpr const char* kSymbol = "render/MeshLayoutCreate";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_RENDER;
+inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    void* const backend;
+    const void* const description;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    void* result() const noexcept { return result_; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : backend(detail::read_arg<void*, 0>(kiln_call_->frame)), description(detail::read_arg<const void*, 1>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags), result_(detail::read_ret<void*>(kiln_call_->frame)) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+    void* result_;
+};
+
+inline CallResult<void*> call(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* backend, const void* description) noexcept {
+    return detail::call_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, std::index_sequence<0, 1>{}, backend, description);
+}
+inline CallResult<void*> call(KilnOwner kiln_owner_, void* backend, const void* description) noexcept {
+    return call(bound(), kiln_owner_, backend, description);
+}
+inline CallResult<void*> call_unhooked(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* backend, const void* description) noexcept {
+    return detail::call_ex_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, 0, KILN_GF_CALL_EX_BYPASS_ALL, std::index_sequence<0, 1>{}, backend, description);
+}
+inline CallResult<void*> call_unhooked(KilnOwner kiln_owner_, void* backend, const void* description) noexcept {
+    return call_unhooked(bound(), kiln_owner_, backend, description);
+}
+inline CallResult<void*> call_downstream(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* backend, const void* description) noexcept {
+    return detail::call_ex_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, kiln_below_priority_, KILN_GF_CALL_EX_DOWNSTREAM, std::index_sequence<0, 1>{}, backend, description);
+}
+inline CallResult<void*> call_downstream(KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* backend, const void* description) noexcept {
+    return call_downstream(bound(), kiln_owner_, kiln_below_priority_, backend, description);
+}
+
+template <typename Fn> requires std::invocable<Fn&, void*, const void*>
+inline ScopedFake set_fake(const KilnGateFunctionsApi* api, Fn&& fn) {
+    return detail::set_fake_impl<void*>(api, kStableId, detail::TypeList<void*, const void*>{}, std::index_sequence<0, 1>{}, std::forward<Fn>(fn));
+}
+template <typename Fn> requires std::invocable<Fn&, void*, const void*>
+inline ScopedFake set_fake(Fn&& fn) {
+    return set_fake(bound(), std::forward<Fn>(fn));
+}
+
+inline CallResult<void*> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, void* backend, const void* description, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void*, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0, 1>{}, backend, description);
+}
+inline CallResult<void*> invoke_for_test(void* backend, const void* description, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), backend, description, kiln_caller_);
+}
+
+}  // namespace render::meshLayoutCreate
+
+namespace render::meshPipelineCreate {
+
+inline constexpr const char* kId = "render.meshPipelineCreate";
+inline constexpr uint32_t kStableId = 0x003603ecu;
+inline constexpr const char* kSymbol = "render/MeshPipelineCreate";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_RENDER;
+inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    void* const backend;
+    const void* const description;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    void* result() const noexcept { return result_; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : backend(detail::read_arg<void*, 0>(kiln_call_->frame)), description(detail::read_arg<const void*, 1>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags), result_(detail::read_ret<void*>(kiln_call_->frame)) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+    void* result_;
+};
+
+inline CallResult<void*> call(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* backend, const void* description) noexcept {
+    return detail::call_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, std::index_sequence<0, 1>{}, backend, description);
+}
+inline CallResult<void*> call(KilnOwner kiln_owner_, void* backend, const void* description) noexcept {
+    return call(bound(), kiln_owner_, backend, description);
+}
+inline CallResult<void*> call_unhooked(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* backend, const void* description) noexcept {
+    return detail::call_ex_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, 0, KILN_GF_CALL_EX_BYPASS_ALL, std::index_sequence<0, 1>{}, backend, description);
+}
+inline CallResult<void*> call_unhooked(KilnOwner kiln_owner_, void* backend, const void* description) noexcept {
+    return call_unhooked(bound(), kiln_owner_, backend, description);
+}
+inline CallResult<void*> call_downstream(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* backend, const void* description) noexcept {
+    return detail::call_ex_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, kiln_below_priority_, KILN_GF_CALL_EX_DOWNSTREAM, std::index_sequence<0, 1>{}, backend, description);
+}
+inline CallResult<void*> call_downstream(KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* backend, const void* description) noexcept {
+    return call_downstream(bound(), kiln_owner_, kiln_below_priority_, backend, description);
+}
+
+template <typename Fn> requires std::invocable<Fn&, void*, const void*>
+inline ScopedFake set_fake(const KilnGateFunctionsApi* api, Fn&& fn) {
+    return detail::set_fake_impl<void*>(api, kStableId, detail::TypeList<void*, const void*>{}, std::index_sequence<0, 1>{}, std::forward<Fn>(fn));
+}
+template <typename Fn> requires std::invocable<Fn&, void*, const void*>
+inline ScopedFake set_fake(Fn&& fn) {
+    return set_fake(bound(), std::forward<Fn>(fn));
+}
+
+inline CallResult<void*> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, void* backend, const void* description, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void*, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0, 1>{}, backend, description);
+}
+inline CallResult<void*> invoke_for_test(void* backend, const void* description, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), backend, description, kiln_caller_);
+}
+
+}  // namespace render::meshPipelineCreate
+
+namespace render::meshObjectRelease {
+
+inline constexpr const char* kId = "render.meshObjectRelease";
+inline constexpr uint32_t kStableId = 0x003603edu;
+inline constexpr const char* kSymbol = "render/MeshObjectRelease";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_RENDER;
+inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    void* const graphics;
+    void* const object;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : graphics(detail::read_arg<void*, 0>(kiln_call_->frame)), object(detail::read_arg<void*, 1>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> call(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* graphics, void* object) noexcept {
+    return detail::call_impl<void, 0, true>(kiln_api_, kiln_owner_, kStableId, std::index_sequence<0, 1>{}, graphics, object);
+}
+inline CallResult<void> call(KilnOwner kiln_owner_, void* graphics, void* object) noexcept {
+    return call(bound(), kiln_owner_, graphics, object);
+}
+inline CallResult<void> call_unhooked(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* graphics, void* object) noexcept {
+    return detail::call_ex_impl<void, 0, true>(kiln_api_, kiln_owner_, kStableId, 0, KILN_GF_CALL_EX_BYPASS_ALL, std::index_sequence<0, 1>{}, graphics, object);
+}
+inline CallResult<void> call_unhooked(KilnOwner kiln_owner_, void* graphics, void* object) noexcept {
+    return call_unhooked(bound(), kiln_owner_, graphics, object);
+}
+inline CallResult<void> call_downstream(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* graphics, void* object) noexcept {
+    return detail::call_ex_impl<void, 0, true>(kiln_api_, kiln_owner_, kStableId, kiln_below_priority_, KILN_GF_CALL_EX_DOWNSTREAM, std::index_sequence<0, 1>{}, graphics, object);
+}
+inline CallResult<void> call_downstream(KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* graphics, void* object) noexcept {
+    return call_downstream(bound(), kiln_owner_, kiln_below_priority_, graphics, object);
+}
+
+template <typename Fn> requires std::invocable<Fn&, void*, void*>
+inline ScopedFake set_fake(const KilnGateFunctionsApi* api, Fn&& fn) {
+    return detail::set_fake_impl<void>(api, kStableId, detail::TypeList<void*, void*>{}, std::index_sequence<0, 1>{}, std::forward<Fn>(fn));
+}
+template <typename Fn> requires std::invocable<Fn&, void*, void*>
+inline ScopedFake set_fake(Fn&& fn) {
+    return set_fake(bound(), std::forward<Fn>(fn));
+}
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, void* graphics, void* object, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0, 1>{}, graphics, object);
+}
+inline CallResult<void> invoke_for_test(void* graphics, void* object, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), graphics, object, kiln_caller_);
+}
+
+}  // namespace render::meshObjectRelease
+
+namespace render::graphClose {
+
+inline constexpr const char* kId = "render.graphClose";
+inline constexpr uint32_t kStableId = 0x003603eeu;
+inline constexpr const char* kSymbol = "render/GraphClose";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
+inline constexpr uint32_t kModes = KILN_GF_MODE_BEFORE;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    void* const ownerSlot;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : ownerSlot(detail::read_arg<void*, 0>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+struct BeforeEvent {
+    void* ownerSlot;
+    uintptr_t caller() const noexcept { return call_->caller; }
+    bool cancelled() const noexcept { return (call_->flags & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit BeforeEvent(KilnGameFuncCall* kiln_call_) noexcept
+        : ownerSlot(detail::read_arg<void*, 0>(kiln_call_->frame)), call_(kiln_call_), orig_ownerSlot_(ownerSlot) {}
+    void flush_() const noexcept {
+        if (detail::value_changed(ownerSlot, orig_ownerSlot_)) detail::write_arg<0>(call_->frame, ownerSlot);
+    }
+
+private:
+    KilnGameFuncCall* call_;
+    void* orig_ownerSlot_;
+};
+
+template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, BeforeEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription before(const KilnGateFunctionsApi* api, KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return detail::subscribe_impl<BeforeEvent, false, true>(api, owner, kStableId, KILN_GF_PHASE_BEFORE, priority, flags, detail::resolve_label(label, kId, 17u), std::forward<Fn>(cb), std::forward<OnDisabled>(on_disabled));
+}
+template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, BeforeEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription before(KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return before(bound(), owner, std::forward<Fn>(cb), priority, flags, label, std::forward<OnDisabled>(on_disabled));
+}
+template <auto Fn, typename OnDisabled = std::nullptr_t, detail::api_ptr ApiPtr = const KilnGateFunctionsApi*> requires std::invocable<decltype(Fn), BeforeEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription before(ApiPtr api, KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return detail::subscribe_nttp_impl<BeforeEvent, false, true, Fn>(static_cast<const KilnGateFunctionsApi*>(api), owner, kStableId, KILN_GF_PHASE_BEFORE, priority, flags, detail::resolve_label(label, kId, 17u), std::forward<OnDisabled>(on_disabled));
+}
+template <auto Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<decltype(Fn), BeforeEvent&> && detail::disabled_callback<OnDisabled>
+inline Subscription before(KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return before<Fn>(bound(), owner, priority, flags, label, std::forward<OnDisabled>(on_disabled));
+}
+
+template <typename Fn> requires std::invocable<Fn&, void*>
+inline ScopedFake set_fake(const KilnGateFunctionsApi* api, Fn&& fn) {
+    return detail::set_fake_impl<void>(api, kStableId, detail::TypeList<void*>{}, std::index_sequence<0>{}, std::forward<Fn>(fn));
+}
+template <typename Fn> requires std::invocable<Fn&, void*>
+inline ScopedFake set_fake(Fn&& fn) {
+    return set_fake(bound(), std::forward<Fn>(fn));
+}
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, void* ownerSlot, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0>{}, ownerSlot);
+}
+inline CallResult<void> invoke_for_test(void* ownerSlot, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), ownerSlot, kiln_caller_);
+}
+
+}  // namespace render::graphClose
+
+namespace render::meshDepth {
+
+inline constexpr const char* kId = "render.meshDepth";
+inline constexpr uint32_t kStableId = 0x003603efu;
+inline constexpr const char* kSymbol = "render/MeshDepth";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_RENDER;
+inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    void* const destination;
+    const void* const state;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    void* result() const noexcept { return result_; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : destination(detail::read_arg<void*, 0>(kiln_call_->frame)), state(detail::read_arg<const void*, 1>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags), result_(detail::read_ret<void*>(kiln_call_->frame)) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+    void* result_;
+};
+
+inline CallResult<void*> call(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* destination, const void* state) noexcept {
+    return detail::call_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, std::index_sequence<0, 1>{}, destination, state);
+}
+inline CallResult<void*> call(KilnOwner kiln_owner_, void* destination, const void* state) noexcept {
+    return call(bound(), kiln_owner_, destination, state);
+}
+inline CallResult<void*> call_unhooked(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* destination, const void* state) noexcept {
+    return detail::call_ex_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, 0, KILN_GF_CALL_EX_BYPASS_ALL, std::index_sequence<0, 1>{}, destination, state);
+}
+inline CallResult<void*> call_unhooked(KilnOwner kiln_owner_, void* destination, const void* state) noexcept {
+    return call_unhooked(bound(), kiln_owner_, destination, state);
+}
+inline CallResult<void*> call_downstream(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* destination, const void* state) noexcept {
+    return detail::call_ex_impl<void*, 0, true>(kiln_api_, kiln_owner_, kStableId, kiln_below_priority_, KILN_GF_CALL_EX_DOWNSTREAM, std::index_sequence<0, 1>{}, destination, state);
+}
+inline CallResult<void*> call_downstream(KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* destination, const void* state) noexcept {
+    return call_downstream(bound(), kiln_owner_, kiln_below_priority_, destination, state);
+}
+
+template <typename Fn> requires std::invocable<Fn&, void*, const void*>
+inline ScopedFake set_fake(const KilnGateFunctionsApi* api, Fn&& fn) {
+    return detail::set_fake_impl<void*>(api, kStableId, detail::TypeList<void*, const void*>{}, std::index_sequence<0, 1>{}, std::forward<Fn>(fn));
+}
+template <typename Fn> requires std::invocable<Fn&, void*, const void*>
+inline ScopedFake set_fake(Fn&& fn) {
+    return set_fake(bound(), std::forward<Fn>(fn));
+}
+
+inline CallResult<void*> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, void* destination, const void* state, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void*, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0, 1>{}, destination, state);
+}
+inline CallResult<void*> invoke_for_test(void* destination, const void* state, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), destination, state, kiln_caller_);
+}
+
+}  // namespace render::meshDepth
+
 namespace render::markerBegin {
 
 inline constexpr const char* kId = "render.markerBegin";
@@ -6921,7 +7342,7 @@ namespace render::sceneInstanceTransform {
 
 inline constexpr const char* kId = "render.sceneInstanceTransform";
 inline constexpr uint32_t kStableId = 0x0036040eu;
-inline constexpr const char* kSymbol = "render/SceneInstanceTransform";
+inline constexpr const char* kSymbol = "body/InstanceSetTransformsThunk";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
 inline constexpr uint32_t kModes = 0u;
@@ -8629,6 +9050,136 @@ struct call_viewProjection {
 };
 
 }  // namespace render::graphFrameView
+
+namespace render::fogModelLoad {
+
+inline constexpr const char* kId = "render.fogModelLoad";
+inline constexpr uint32_t kStableId = 0x003604e8u;
+inline constexpr const char* kSymbol = "render/FogModelLoad";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_RENDER;
+inline constexpr uint32_t kModes = KILN_GF_MODE_OBSERVE;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    void* const manager;
+    const void* const handle;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : manager(detail::read_arg<void*, 0>(kiln_call_->frame)), handle(detail::read_arg<const void*, 1>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, const Event&> && detail::disabled_callback<OnDisabled>
+inline Subscription observe(const KilnGateFunctionsApi* api, KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return detail::subscribe_impl<const Event, false, false>(api, owner, kStableId, KILN_GF_PHASE_OBSERVE, priority, flags, detail::resolve_label(label, kId, 19u), std::forward<Fn>(cb), std::forward<OnDisabled>(on_disabled));
+}
+template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, const Event&> && detail::disabled_callback<OnDisabled>
+inline Subscription observe(KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return observe(bound(), owner, std::forward<Fn>(cb), priority, flags, label, std::forward<OnDisabled>(on_disabled));
+}
+template <auto Fn, typename OnDisabled = std::nullptr_t, detail::api_ptr ApiPtr = const KilnGateFunctionsApi*> requires std::invocable<decltype(Fn), const Event&> && detail::disabled_callback<OnDisabled>
+inline Subscription observe(ApiPtr api, KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return detail::subscribe_nttp_impl<const Event, false, false, Fn>(static_cast<const KilnGateFunctionsApi*>(api), owner, kStableId, KILN_GF_PHASE_OBSERVE, priority, flags, detail::resolve_label(label, kId, 19u), std::forward<OnDisabled>(on_disabled));
+}
+template <auto Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<decltype(Fn), const Event&> && detail::disabled_callback<OnDisabled>
+inline Subscription observe(KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return observe<Fn>(bound(), owner, priority, flags, label, std::forward<OnDisabled>(on_disabled));
+}
+
+template <typename Fn> requires std::invocable<Fn&, void*, const void*>
+inline ScopedFake set_fake(const KilnGateFunctionsApi* api, Fn&& fn) {
+    return detail::set_fake_impl<void>(api, kStableId, detail::TypeList<void*, const void*>{}, std::index_sequence<0, 1>{}, std::forward<Fn>(fn));
+}
+template <typename Fn> requires std::invocable<Fn&, void*, const void*>
+inline ScopedFake set_fake(Fn&& fn) {
+    return set_fake(bound(), std::forward<Fn>(fn));
+}
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, void* manager, const void* handle, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0, 1>{}, manager, handle);
+}
+inline CallResult<void> invoke_for_test(void* manager, const void* handle, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), manager, handle, kiln_caller_);
+}
+
+}  // namespace render::fogModelLoad
+
+namespace render::fogModelUpdate {
+
+inline constexpr const char* kId = "render.fogModelUpdate";
+inline constexpr uint32_t kStableId = 0x003604e9u;
+inline constexpr const char* kSymbol = "render/FogModelUpdate";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_RENDER;
+inline constexpr uint32_t kModes = KILN_GF_MODE_OBSERVE;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    void* const scene;
+    const void* const level;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : scene(detail::read_arg<void*, 0>(kiln_call_->frame)), level(detail::read_arg<const void*, 1>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, const Event&> && detail::disabled_callback<OnDisabled>
+inline Subscription observe(const KilnGateFunctionsApi* api, KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return detail::subscribe_impl<const Event, false, false>(api, owner, kStableId, KILN_GF_PHASE_OBSERVE, priority, flags, detail::resolve_label(label, kId, 21u), std::forward<Fn>(cb), std::forward<OnDisabled>(on_disabled));
+}
+template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, const Event&> && detail::disabled_callback<OnDisabled>
+inline Subscription observe(KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return observe(bound(), owner, std::forward<Fn>(cb), priority, flags, label, std::forward<OnDisabled>(on_disabled));
+}
+template <auto Fn, typename OnDisabled = std::nullptr_t, detail::api_ptr ApiPtr = const KilnGateFunctionsApi*> requires std::invocable<decltype(Fn), const Event&> && detail::disabled_callback<OnDisabled>
+inline Subscription observe(ApiPtr api, KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return detail::subscribe_nttp_impl<const Event, false, false, Fn>(static_cast<const KilnGateFunctionsApi*>(api), owner, kStableId, KILN_GF_PHASE_OBSERVE, priority, flags, detail::resolve_label(label, kId, 21u), std::forward<OnDisabled>(on_disabled));
+}
+template <auto Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<decltype(Fn), const Event&> && detail::disabled_callback<OnDisabled>
+inline Subscription observe(KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+    return observe<Fn>(bound(), owner, priority, flags, label, std::forward<OnDisabled>(on_disabled));
+}
+
+template <typename Fn> requires std::invocable<Fn&, void*, const void*>
+inline ScopedFake set_fake(const KilnGateFunctionsApi* api, Fn&& fn) {
+    return detail::set_fake_impl<void>(api, kStableId, detail::TypeList<void*, const void*>{}, std::index_sequence<0, 1>{}, std::forward<Fn>(fn));
+}
+template <typename Fn> requires std::invocable<Fn&, void*, const void*>
+inline ScopedFake set_fake(Fn&& fn) {
+    return set_fake(bound(), std::forward<Fn>(fn));
+}
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, void* scene, const void* level, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0, 1>{}, scene, level);
+}
+inline CallResult<void> invoke_for_test(void* scene, const void* level, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), scene, level, kiln_caller_);
+}
+
+}  // namespace render::fogModelUpdate
 
 }  // namespace kiln::gate::functions
 

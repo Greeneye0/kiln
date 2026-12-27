@@ -1,0 +1,141 @@
+schema  = 1
+id      = "gate-weapon-hits"
+about   = "A blow with each kind of weapon, and a blow against a guard, lands while a mod listens to hits, as it does without one"
+level   = "server"
+gate    = true
+smoke   = true
+touches = ["managed/services/Kiln.Combat/**", "native/services/combat/**", "mods/tests/lab-agent/**", "mods/tests/hit-listener/**"]
+limit_s = 300
+
+# 0.2.0-dev.33.31 lost most hits as soon as a mod listened to hits
+[server]
+new  = true
+mods = ["lab-agent", "hit-listener"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "items.equip", "combat.hits"]
+
+# four at a time, each at a doll of its own, so that eleven weapons take the time of three
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Bea"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Cleo"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Dan"
+kind  = "bot"
+ready = "intro_over"
+
+# the game's own training dolls: they stand still and have health for hundreds of blows. The game puts the players on one line, Cleo 8 m from Ada:
+# nothing may stand on it between Cleo and the far doll, or a shot ends there, and a doll within 2 m of another player pushes them off their own
+[[step]]
+do       = "spawn"
+template = "Prop_Castle_TargetDummy_TrainingDoll_01"
+at       = { near = "Ada", by = [1.6, 0.2, 0] }
+as       = "doll_a"
+
+[[step]]
+do       = "spawn"
+template = "Prop_Castle_TargetDummy_TrainingDoll_01"
+at       = { near = "Bea", by = [1.6, 0.2, 0] }
+as       = "doll_b"
+
+[[step]]
+do       = "spawn"
+template = "Prop_Castle_TargetDummy_TrainingDoll_01"
+at       = { near = "Cleo", by = [0, 0.2, -5] }
+as       = "far_doll"
+
+[[step]]
+do       = "spawn"
+template = "Prop_Castle_TargetDummy_TrainingDoll_01"
+at       = { near = "Dan", by = [-1.6, 0.2, 0] }
+as       = "doll_d"
+
+# each weapon: two blows while no mod listens, then two while one does; a bow and a staff one each, a new character has mana for three shots.
+# No pickaxe: a bot's button begins no blow with it (docs/re/labbot.md)
+[[step]]
+do      = "blows"
+times   = 2
+once    = ["bow", "staff"]
+needs   = { Cleo = ["Ammo_T1_Arrow_Flint_lvl5", "Ammo_T1_Spell_Fire_Bolt_lvl5"] }
+targets = { Ada = "doll_a", Bea = "doll_b", Cleo = "far_doll", Dan = "doll_d" }
+as      = "struck"
+[step.weapons]
+Ada  = { sword = "Weapon_T1_1H_Sword_01", axe = "Weapon_T1_1H_Axe_01", mace = "Weapon_T1_1H_Mace_Craft" }
+Bea  = { greatsword = "Weapon_T1_2H_GreatSword_01", greataxe = "Weapon_T1_2H_GreatAxe_01", hammer = "Weapon_T1_2H_Hammer_01" }
+Cleo = { bow = "Weapon_T1_2H_Bow_01", staff = "Weapon_T1_2H_Staff_01" }
+Dan  = { daggers = "Weapon_T1_2H_Daggers_01_DPS", wand = "Weapon_T1_1H_Wand_01_Fire", felling_axe = "Tool_T1_Axe_Scrap_Grassland" }
+
+[[step]]
+who = "Bea"
+do  = "leave"
+
+[[step]]
+who = "Cleo"
+do  = "leave"
+
+[[step]]
+who = "Dan"
+do  = "leave"
+
+[[step]]
+do   = "destroy"
+what = "doll_a"
+
+[[step]]
+do   = "destroy"
+what = "far_doll"
+
+# a creature strikes at a raised shield, again without a listener and with one
+[[step]]
+who      = "Ada"
+do       = "guard"
+weapon   = "Weapon_T1_1H_Sword_01"
+shield   = "Shield_T1_DPS"
+attacker = "Enemy_Vukah_Melee"
+as       = "guarded"
+
+[[fact]]
+id     = "one-handed weapons land beside a listener"
+expect = 'landed("beside", struck, "sword", "axe", "mace")'
+
+[[fact]]
+id     = "two-handed weapons land beside a listener"
+expect = 'landed("beside", struck, "greatsword", "greataxe", "hammer", "daggers")'
+
+[[fact]]
+id     = "a wand lands beside a listener"
+expect = 'landed("beside", struck, "wand")'
+
+[[fact]]
+id     = "a tool lands beside a listener"
+expect = 'landed("beside", struck, "felling_axe")'
+
+[[fact]]
+id     = "a bow's and a staff's shots land beside a listener"
+expect = 'landed("beside", struck, "bow", "staff")'
+
+[[fact]]
+id     = "a guard takes a creature's blow beside a listener"
+expect = "guarded.beside >= 1"
+
+[[control]]
+id     = "every weapon lands while no mod listens"
+expect = 'landed("alone", struck)'
+
+[[control]]
+id     = "the guard takes a blow while no mod listens"
+expect = "guarded.alone >= 1"
+
+[[control]]
+id     = "a mod listened in the second half of each round and of the guard, and none in the first"
+expect = 'count("hit-listener.listening", "on == true") == 4 and count("hit-listener.listening", "on == false") == 4'

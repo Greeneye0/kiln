@@ -21,6 +21,6 @@
     <ProjectReference Include="../../../services/Kiln.Abilities/Kiln.Abilities.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <AssemblyMetadata Include="KilnImpactSnapshots" Value="$(MSBuildThisFileDirectory)Snapshots" />
+    <AssemblyMetadata Include="KilnImpactSnapshots" Value="$(KilnTestRepository)managed/Kiln.Analyzers/tests/Kiln.ImpactNatives.Tests/Snapshots" />
   </ItemGroup>
 </Project>

@@ -19,7 +19,7 @@
         "Kiln.Attachments"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_attachments.h:1-11"
+        "native/core/abi/services/kiln_attachments.h"
       ],
       "confidence": "checked",
       "note": "The public table lives in kiln-world.dll. Its root operation requires a verified server world."
@@ -59,7 +59,7 @@
             "keen::ecs::Actor@size",
             "keen::ecs::Actor.currentState"
           ],
-          "at": "native/services/world/attachments.cpp:371",
+          "at": "native/services/world/attachments.cpp#update_program",
           "enums": [
             "keen::actor::StateFlag.Dead"
           ]
@@ -69,10 +69,10 @@
         "Kiln.Attachments"
       ],
       "evidence": [
-        "docs/re/mounts.md:12-45",
-        "native/services/world/attachments.cpp:437-443",
-        "native/services/world/attachments.cpp:720-726",
-        "native/services/world/attachments.cpp:867-872"
+        "docs/re/mounts.md#carry-transforms-and-scale-static-refl-lab",
+        "native/services/world/attachments.cpp#qualified_root_program",
+        "native/services/world/attachments.cpp#open",
+        "native/services/world/attachments.cpp#attachments_ready"
       ],
       "confidence": "checked",
       "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite (attachments.player). dev.33: both attachment rows stay unavailable unless kiln.world's entity lifetime ledger covers the server world (world.entity_incarnation), and a capture refuses an entity without an incarnation."
@@ -94,10 +94,10 @@
         "Kiln.AttachmentTarget"
       ],
       "evidence": [
-        "docs/re/mounts.md:24-39",
-        "native/services/world/attachments.cpp:688-709",
-        "native/services/world/attachment_lab_rider.h:23-65",
-        "native/services/world/attachment_rider.h:107-135"
+        "docs/re/mounts.md#carry-transforms-and-scale-static-refl-lab",
+        "native/services/world/attachments.cpp#point_layout",
+        "native/services/world/attachment_lab_rider.h#lab_rider",
+        "native/services/world/attachment_rider.h#admitted_rider"
       ],
       "confidence": "checked",
       "note": "Server animated slot for a non-player child with a live initialized slot on the exact parent. A player child must be an admitted mortal rider (attachments.player): the exact in-game player, or a protected synthetic rider matched to its lab session. Hosted or joined client presentation requires separate qualification.",
@@ -113,7 +113,7 @@
             "keen::ecs::ServerSlotAttachment.ignoreOrientation",
             "keen::ecs::ServerAnimationGraphSlotComponent.slotsInitialized"
           ],
-          "at": "native/services/world/attachments.cpp:369"
+          "at": "native/services/world/attachments.cpp#update_program"
         }
       ]
     },
@@ -141,7 +141,7 @@
       "writes": [
         {
           "what": "Chooses whether a player child is carried: kiln.attachments' root and slot writes, the rider fall hold and bounded recovery run for an admitted rider only",
-          "at": "native/services/world/attachments.cpp:143-146"
+          "at": "native/services/world/attachments.cpp#LiveGame::rider_ready"
         },
         {
           "what": "In the step in which the game has teleported a seated player away, gives their seat's component a parent that no entity has, so the seat programs leave them at the target; the game's own return home is known by its countdown",
@@ -153,17 +153,17 @@
             "keen::ecs::EntityAttachment.attachedToEntityId",
             "keen::ecs::SlotAttachmentBase.attachedToEntityId"
           ],
-          "at": "native/services/world/rider_departures.cpp:46"
+          "at": "native/services/world/rider_departures.cpp#let_go"
         }
       ],
       "api": [
         "Kiln.RideSeats.Board"
       ],
       "evidence": [
-        "native/services/world/rider_recovery.cpp:295-313",
-        "native/services/world/attachment_rider.h:37-87",
-        "native/services/world/rider_carry_settings.h:33-63",
-        "native/services/world/tests/rider_recovery_test.cpp:574-686"
+        "native/services/world/rider_recovery.cpp#report_admission",
+        "native/services/world/attachment_rider.h#player_rider",
+        "native/services/world/rider_carry_settings.h#carry",
+        "native/services/world/tests/rider_recovery_test.cpp#player_service_path"
       ],
       "confidence": "checked",
       "note": "Session row: pending until a server world decides it, and again when it stops or while the stock teleport guard installs. Available when a new mortal rider can be admitted now: a rider source is open (player carry, on by default since 0.2.0-dev.33.21; or a marked lab's kiln.labbot bots), fall protection and the recovery provider are present, the guard is installed and no recovery fault is held. A teleport that is not the return home ends the seat (since 0.2.0-dev.33.28). A player is admitted only as the exact in-game record of its slot (connection, machine and join), never while a live lab bot holds the slot. kiln.json \"riding\": {\"playerCarry\": false} turns player carry off on that server (policy). Flying on a creature has a row of its own, creature_control.flight.ridden."
@@ -183,7 +183,7 @@
       },
       "api": [],
       "evidence": [
-        "native/core/abi/services/kiln_attachments.h:134-138"
+        "native/core/abi/services/kiln_attachments.h#KilnAttachmentsApi"
       ],
       "confidence": "checked",
       "note": "Read-only native observation table for the optional Kiln point transport."
@@ -237,13 +237,13 @@
             "keen::ecs::ScaleComponent.uniformScale",
             "keen::ecs::ModelResource.model"
           ],
-          "at": "native/services/world/attachments.cpp:318"
+          "at": "native/services/world/attachments.cpp#VisualHost::create"
         }
       ],
       "evidence": [
-        "native/services/world/attachments.cpp:273-301",
-        "native/services/world/attachments.cpp:831-844",
-        "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96"
+        "native/services/world/attachments.cpp#VisualHost::rig",
+        "native/services/world/attachments.cpp#visual_layout",
+        "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs#Compiler.DefineCreatureVisual"
       ],
       "confidence": "checked",
       "note": "Requires qualified server incarnations, a live rig and an initialized slot. The client renders the synced template with its own slot program. Hosted creation uses the server storage on qualified client build 27234833. An earlier hosted test on that build showed a visible marker following a moving wolf. Rendering for joining and late-joining clients remains unverified."
@@ -263,8 +263,8 @@
       },
       "api": [],
       "evidence": [
-        "native/services/world/creature_visual.h:20-27",
-        "native/core/src/api.cpp:444-451"
+        "native/services/world/creature_visual.h#VisualApi",
+        "native/core/src/api.cpp#kOverlayHostService"
       ],
       "confidence": "checked",
       "note": "Private table for the managed host. Requests use the attachments.visuals gate. Ordinary plugins cannot resolve it.",
@@ -288,7 +288,7 @@
             "keen::ecs::ScaleComponent.uniformScale",
             "keen::ecs::ModelResource.model"
           ],
-          "at": "native/services/world/attachments.cpp:318"
+          "at": "native/services/world/attachments.cpp#VisualHost::create"
         }
       ]
     }

@@ -14,7 +14,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 
 | Id | Display name | Side | Thread | Stability | Modes | Capability | Symbol | Taps |
 |---|---|---|---|---|---|---|---|---|
-| `ui.gameUiFrame` | Game UI Frame | client | clientMain | service | observe, before, after | `-` | `ui/GameUiFrame` | slotLoaded, confirmInsert |
+| `ui.gameUiFrame` | Game UI Frame | client | clientMain | service | observe, before, after | `-` | `ui/GameUiFrame` | slotLoaded, confirmInsert, screenBegin |
 | `ui.recordFrame` | Render Frame Recording | client | render | internal | taps only | `-` | `preview/RecordFrame` | entry, recordHook |
 | `ui.dispatchCommand` | UI Command Dispatch | client | clientMain | service | call, observe, before, after | `-` | `clientitems/UiDispatch` | - |
 | `ui.commandLoop` | UI Command Loop | client | clientMain | internal | observe, before, after | `-` | `clientitems/UiCommandLoop` | - |
@@ -57,7 +57,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.systemMenuEntry` | System Menu Entry | client | clientMain | service | call, before, after | `-` | `ui/SystemMenuEntry` | - |
 | `ui.craftingMenu` | Crafting Menu Draw | client | clientMain | service | before, after | `ui.crafting` | `ui/CraftingMenu` | - |
 | `chat.chatLogAdd` | Chat Log Add | both | any | service | call, observe, before, after, cancel, override | `-` | `chat/ChatLogAdd` | - |
-| `chat.textInputProcess` | Chat Text Input Process | client | clientMain | internal | before, after | `-` | `chatui/TextInputProcess` | - |
+| `chat.textInputProcess` | Chat Text Input Process | client | clientMain | internal | call, before, after | `-` | `chatui/TextInputProcess` | - |
 | `chat.textInputState` | Chat Text Input State | client | clientMain | internal | call | `-` | `chatui/TextInputState` | - |
 | `chat.editSetText` | Chat Edit Set Text | client | clientMain | internal | call | `-` | `chatui/EditSetText` | - |
 | `chat.textInputFocus` | Chat Text Input Focus | client | clientMain | internal | call | `chat.ui.padkeyboard` | `chatui/TextInputFocus` | - |
@@ -381,6 +381,15 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `audio.voiceoverUpdate` | Audio: Voiceover Update | client | clientMain | service | observe, before, after | `-` | `audio/VoiceoverUpdate` | - |
 | `audio.voiceoverLorePush` | Audio: Voiceover Lore Push | client | clientMain | service | call | `audio.narration` | `audio/VoiceoverLorePush` | - |
 | `audio.voiceSetPitch` | Audio: Voice Set Pitch | client | clientMain | service | call | `audio.pitch` | `audio/VoiceSetPitch` | - |
+| `audio.mixVoice` | Audio Mix Voice | client | any | internal | before, cancel | `audio.mixer` | `audio/MixVoice` | - |
+| `audio.updateLoads` | Audio Update Loads | client | any | internal | after | `audio.mixer` | `audio/UpdateLoads` | - |
+| `audio.queueAudio` | Audio Queue Audio | client | any | internal | before | `audio.mixer` | `audio/QueueAudio` | - |
+| `audio.sceneLookup` | Audio Scene Lookup | client | clientMain | internal | call | `audio.mixer` | `audio/SceneLookup` | - |
+| `audio.busLookup` | Audio Bus Lookup | client | any | internal | call | `audio.mixer` | `audio/BusLookup` | - |
+| `audio.cacheIndex` | Audio Cache Index | client | any | internal | call | `audio.mixer` | `audio/CacheIndex` | - |
+| `audio.retainSample` | Audio Retain Sample | client | any | internal | call | `audio.mixer` | `audio/RetainSample` | - |
+| `audio.releaseSample` | Audio Release Sample | client | any | internal | call | `audio.mixer` | `audio/ReleaseSample` | - |
+| `audio.soundClock` | Audio Sound Clock | client | any | internal | call | `audio.mixer` | `audio/SoundClock` | - |
 | `audio.instanceLookup` | Audio: Instance Lookup | client | clientMain | service | call | `audio.play` | `audio/InstanceLookup` | - |
 | `audio.fxSoundAt` | Audio: FX Sound At A Place | client | clientMain | service | before, after | `audio.game_sounds` | `audio/FxSoundAt` | - |
 | `audio.fxSoundAttached` | Audio: FX Sound On An Entity | client | clientMain | service | before, after | `audio.game_sounds` | `audio/FxSoundAttached` | - |
@@ -725,7 +734,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.errorWindow` | Error Window | client | clientMain | internal | observe, before, after | `-` | `ui/ErrorWindow` | - |
 | `vfx.destroyInstance` | Destroy Effect Instance | client | any | internal | call | `-` | `vfx/DestroyInstance` | - |
 | `vfx.setSettings` | Set Effect Settings | client | any | internal | call | `-` | `vfx/SetSettings` | - |
-| `render.instanceBind` | Bind Render Instances | client | any | internal | call | `-` | `render/InstanceBind` | - |
+| `render.instanceBind` | Bind Render Instances | client | any | internal | call | `-` | `body/InstanceBindPose` | - |
 | `render.instanceTransform` | Move Render Instances | client | any | internal | call | `-` | `render/InstanceTransform` | - |
 | `render.instanceStage` | Stage Render Instances | client | render | internal | call, observe, before | `-` | `render/InstanceStage` | - |
 | `render.sdfDelete` | Delete Distance Field Instance | client | any | internal | call | `-` | `render/SdfDelete` | - |
@@ -760,7 +769,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `players.writeMotion` | Write Motion | both | jobWorker | internal | call | `-` | `players/WriteMotion` | - |
 | `ui.hintDivider` | Hint Divider | client | clientMain | internal | call | `-` | `ui/HintDivider` | - |
 | `ui.mapInput` | World Map Input | client | clientMain | internal | observe, before, override | `-` | `ui/MapInput` | - |
-| `ui.mapFilterMenu` | Map Filter Menu | client | clientMain | internal | observe, before, override | `-` | `ui/MapFilterMenu` | - |
+| `ui.mapFilterMenu` | Map Filter Menu | client | clientMain | internal | observe, before, after, override | `-` | `ui/MapFilterMenu` | - |
 | `ui.mapMarkerMenu` | Map Marker Menu | client | clientMain | internal | observe, before, after | `-` | `ui/MapMarkerMenu` | - |
 | `markers.mapPlayers` | Map Player Markers | client | clientMain | internal | observe, before, after | `-` | `markers/MapPlayers` | - |
 | `markers.mapPinDraw` | Map Pin Draw | client | clientMain | internal | observe, before, after, override | `-` | `markers/MapPinDraw` | - |
@@ -771,6 +780,12 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.drawImageRef` | Draw Image By Reference | client | clientMain | internal | call | `-` | `ui/DrawImageRef` | - |
 | `ui.errorRespond` | Error Window Respond | client | clientMain | internal | call | `-` | `ui/ErrorRespond` | - |
 | `ui.focusGroupBegin` | Focus Group Begin | client | clientMain | internal | observe | `-` | `ui/FocusGroupBegin` | - |
+| `ui.tileRowBegin` | Play Tile Row | client | clientMain | internal | observe | `-` | `ui/TileRowBegin` | - |
+| `ui.postListWorlds` | List Saved Worlds | client | clientMain | internal | call | `-` | `ui/PostListWorlds` | - |
+| `ui.postSelectCharacter` | Select Character | client | clientMain | internal | call | `-` | `emf/PostSelectCharacter` | - |
+| `ui.postSelectWorld` | Select World | client | clientMain | internal | call | `-` | `emf/PostSelectWorld` | - |
+| `ui.postSessionArea` | Set Session Mode | client | clientMain | internal | call | `-` | `emf/PostSessionArea` | - |
+| `ui.postStart` | Start Play | client | clientMain | internal | call | `-` | `emf/PostStart` | - |
 | `ui.playSelectTile` | Play Screen Tile | client | clientMain | internal | call | `-` | `ui/PlaySelectTile` | - |
 | `ui.playSelectTileTexts` | Play Screen Tile Texts | client | clientMain | internal | call | `-` | `ui/PlaySelectTileTexts` | - |
 | `ui.pushTextCommand` | Push Text Command | client | clientMain | internal | call | `-` | `ui/PushTextCommand` | - |
@@ -780,12 +795,12 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.shroudClear` | Shroud Sample Clear | both | jobWorker | internal | observe, after, override | `-` | `world/ShroudClear` | - |
 | `players.jumpStep` | Jump Step | both | jobWorker | internal | observe | `-` | `players/JumpStep` | - |
 | `players.terminalFallSpeed` | Terminal Fall Speed | both | jobWorker | internal | observe | `-` | `players/TerminalFallSpeed` | - |
-| `players.buttonHeld` | Player Button Test | both | any | internal | observe | `-` | `players/ButtonHeld` | - |
+| `players.buttonHeld` | Player Button Test | both | any | internal | call, observe | `-` | `players/ButtonHeld` | - |
 | `abilities.abilityTest` | Ability Test | both | jobWorker | internal | observe | `-` | `abilities/AbilityTest` | - |
 | `abilities.startSequence` | Start Sequence | both | jobWorker | internal | observe | `-` | `abilities/StartSequence` | - |
 | `world.collectEvents` | Collect Events | both | jobWorker | internal | observe | `-` | `world/CollectEvents` | - |
 | `world.entityComponent` | Entity Component | both | any | service | call | `-` | `items/ReadOtherImpl` | - |
-| `world.guardedTeleportUpdate` | Teleport System | both | jobWorker | service | observe | `-` | `world/GuardedTeleportUpdate` | - |
+| `world.guardedTeleportUpdate` | Teleport System | both | jobWorker | service | observe | `-` | `world/GuardedTeleportUpdate` | hold |
 | `world.despawnCheck` | Despawn Check | both | jobWorker | service | observe | `-` | `world/DespawnCheck` | - |
 | `render.outlineColour` | Outline Colour | client | render | service | observe, before, after, override | `-` | `outline/ColorConvert` | - |
 | `camera.transform` | Player Camera Transform | client | any | service | observe, before, after | `-` | `rules/client.CameraTransform` | - |
@@ -803,10 +818,10 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.projectionDescription` | Projection Description | client | render | internal | call, observe, after | `-` | `render/ProjectionDescription` | - |
 | `render.projectionMatrix` | Projection Matrix | both | any | internal | call, observe, after | `-` | `render/ProjectionMatrix` | - |
 | `render.groupCreate` | Skeleton Group Create | client | render | internal | call | `-` | `render/GroupCreate` | - |
-| `render.groupPose` | Skeleton Group Pose | client | render | internal | call | `-` | `render/GroupPose` | - |
+| `render.groupPose` | Skeleton Group Pose | client | render | internal | call | `-` | `anim/PoseSubmit` | - |
 | `render.groupDestroy` | Skeleton Group Destroy | client | render | internal | call | `-` | `render/GroupDestroy` | - |
 | `render.instanceFlag` | Render Instance Flag | client | any | internal | call | `-` | `visuals/SetUnanimated` | - |
-| `render.skeletonSubmit` | Skeleton Pose Submit | client | render | internal | observe | `-` | `render/SkeletonSubmit` | - |
+| `render.skeletonSubmit` | Skeleton Pose Submit | client | render | internal | observe | `-` | `ownpose/Submit` | - |
 | `render.brickTreeCreate` | Terrain Brick Tree Create | client | render | internal | call, observe, before, after | `-` | `render/BrickTreeCreate` | - |
 | `render.brickTreeDestroy` | Terrain Brick Tree Destroy | client | any | internal | observe | `-` | `render/BrickTreeDestroy` | - |
 | `render.fogTilesCreate` | Fog Tile Pool Create | client | clientMain | internal | observe, before | `-` | `render/FogTilesCreate` | - |
@@ -828,6 +843,12 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.bindingLayoutCreate` | Binding Layout Create | client | render | internal | call | `-` | `render/BindingLayoutCreate` | - |
 | `render.bindingLayoutRelease` | Binding Layout Release | client | render | internal | call | `-` | `render/BindingLayoutRelease` | - |
 | `render.vertexLayoutCreate` | Vertex Layout Create | client | render | internal | call | `-` | `render/VertexLayoutCreate` | - |
+| `render.meshBuffer` | Mesh Buffer | client | render | internal | call | `-` | `render/MeshBuffer` | - |
+| `render.meshLayoutCreate` | Mesh Pipeline Layout Create | client | render | internal | call | `-` | `render/MeshLayoutCreate` | - |
+| `render.meshPipelineCreate` | Mesh Pipeline Create | client | render | internal | call | `-` | `render/MeshPipelineCreate` | - |
+| `render.meshObjectRelease` | Mesh Graphics Object Release | client | render | internal | call | `-` | `render/MeshObjectRelease` | - |
+| `render.graphClose` | Render Graph Owner Closing | client | any | internal | before | `-` | `render/GraphClose` | - |
+| `render.meshDepth` | Current Scene Depth | client | render | internal | call | `-` | `render/MeshDepth` | - |
 | `render.markerBegin` | Render Marker Begin | client | render | internal | call | `-` | `render/MarkerBegin` | - |
 | `render.markerEnd` | Render Marker End | client | render | internal | call | `-` | `render/MarkerEnd` | - |
 | `render.importImage` | Import Image | client | any | internal | call | `-` | `render/ImportImage` | - |
@@ -852,7 +873,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.bufferFill` | Buffer Range Fill | client | render | internal | taps only | `-` | `render/BufferFill` | - |
 | `render.cullPixelScale` | Cull Pixel Scale | client | any | internal | taps only | `-` | `render/CullPixelScale` | - |
 | `render.cullViewCopy` | Cull View Copy | client | any | internal | taps only | `-` | `render/CullViewCopy` | - |
-| `render.sceneInstanceTransform` | Scene Instance Transform | client | any | internal | taps only | `-` | `render/SceneInstanceTransform` | - |
+| `render.sceneInstanceTransform` | Scene Instance Transform | client | any | internal | taps only | `-` | `body/InstanceSetTransformsThunk` | - |
 | `render.matrixClear` | Matrix Clear | client | any | internal | taps only | `-` | `render/MatrixClear` | - |
 | `render.vfxPass` | Effect Pass | client | render | internal | taps only | `-` | `render/VfxPass` | - |
 | `client.inputDigital` | Input Buttons | client | clientMain | internal | taps only | `-` | `client/InputDigital` | - |
@@ -901,11 +922,46 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.materialCatalog` | Material Catalog | client | clientMain | internal | taps only | `-` | `ui/MaterialCatalog` | - |
 | `ui.playSelectMenu` | Play Menu | client | clientMain | internal | taps only | `-` | `ui/PlaySelectMenu` | - |
 | `ui.savedWorldInspector` | Saved World Inspector | client | clientMain | internal | taps only | `-` | `ui/SavedWorldInspector` | - |
-| `ui.textInputDialog` | Text Input Dialog | client | clientMain | internal | taps only | `-` | `ui/TextInputDialog` | - |
+| `ui.textInputDialog` | Text Input Dialog | client | clientMain | internal | call, before, after | `-` | `ui/TextInputDialog` | - |
 | `players.localTravelRefusal` | Local Travel Refusal | client | clientMain | internal | taps only | `-` | `players/LocalTravelRefusal` | - |
 | `world.travelChecks` | World: Travel Checks | both | jobWorker | internal | taps only | `world.travel_rules` | `world/TravelGateRet` | gate, stateTest |
 | `world.travelCasts` | World: Travel Casts | both | jobWorker | internal | taps only | `world.travel_casts` | `world/TravelAsk` | ask, started, passEnd |
-| `world.teleportLanding` | World: Teleport Landing | both | jobWorker | internal | taps only | `world.teleport_wait` | `world/TeleportApply` | hold |
+| `client.cursor` | Cursor System | client | jobWorker | internal | taps only | `-` | `client/CursorSystem` | - |
+| `items.actionbarSetup` | Action Bar Setup System | both | jobWorker | internal | taps only | `-` | `items/ActionbarSetupSystem` | - |
+| `visuals.collectionModels` | Collection Models System | client | jobWorker | internal | taps only | `-` | `visuals/CollectionModelsSystem` | - |
+| `items.inventorySetup` | Inventory Setup System | both | jobWorker | internal | taps only | `-` | `items/InventorySetupSystem` | - |
+| `items.inventorySetupInit` | Inventory Setup Init System | both | jobWorker | internal | taps only | `-` | `items/InventorySetupInitSystem` | - |
+| `ui.unlockedRecipes` | Unlocked Recipes UI System | client | jobWorker | internal | taps only | `-` | `ui/UnlockedRecipesSystem` | - |
+| `ui.adaptiveTriggers` | Player Adaptive Triggers | client | clientMain | service | observe | `ui.pad_triggers.game` | `triggers/AdaptiveTriggers` | picked |
+| `ui.settingOptionBool` | Setting Option Widget (Bool) | client | clientMain | internal | call | `ui.native_pass.option` | `ui/SettingOptionBool` | - |
+| `ui.playStateUiOpacity` | Play State UI Opacity Scope | client | clientMain | internal | taps only | `ui.game_hud_play_hide` | `ui/PlayStateUiOpacity` | opacity |
+| `gameplay.offerDistance` | Interaction Offer Distance | both | jobWorker | internal | after | `gameplay.offer_reach` | `gameplay/OfferDistance` | - |
+| `world.shroudSet` | Set Shroud Patch | both | any | internal | call, observe | `-` | `world/ShroudSet` | - |
+| `world.shroudUpdate` | Update Shroud Mapping | both | any | internal | observe | `-` | `world/ShroudUpdate` | - |
+| `saves.checkHeader` | Check Save Header | both | any | internal | observe | `-` | `saves/CheckHeader` | - |
+| `saves.start` | Start Save | both | any | internal | observe | `-` | `saves/Start` | - |
+| `build.tilePoll` | Poll Tile Read | both | any | internal | observe | `-` | `build/TilePoll` | - |
+| `build.tileReads` | Finished Tile Reads | both | any | internal | taps only | `-` | `build/TileReads` | - |
+| `render.fogModelLoad` | Load Fog Model | client | render | internal | observe | `-` | `render/FogModelLoad` | - |
+| `render.fogModelUpdate` | Update Fog Models | client | render | internal | observe | `-` | `render/FogModelUpdate` | - |
+| `ui.mapPictureJob` | Map Picture Loading Job | client | jobWorker | internal | taps only | `-` | `ui/MapPictureJob` | - |
+| `ui.mapPictureCopy` | Copy Map Picture | client | jobWorker | internal | observe | `-` | `ui/MapPictureCopy` | - |
+| `ui.mapPicture` | Map Picture | client | clientMain | internal | observe | `-` | `ui/MapPicture` | - |
+| `ui.hudShroudMessage` | Shroud Message | client | clientMain | internal | observe | `-` | `ui/HudShroudMessage` | - |
+| `ui.shroudSounds` | Shroud Sounds | client | clientMain | internal | taps only | `-` | `ui/ShroudSounds` | - |
+| `ui.playSoundPaused` | Play Sound with Delay | client | clientMain | internal | observe | `-` | `ui/PlaySoundPaused` | - |
+| `quests.playerHas` | Test Player Knowledge | both | any | internal | call, observe | `-` | `quests/PlayerHas` | - |
+| `assets.resourceGet` | Hold Loaded Resource | both | any | internal | call, observe | `-` | `assets/ResourceGet` | - |
+| `assets.resourceRelease` | Release Resource | both | any | internal | call, observe | `-` | `assets/ResourceRelease` | - |
+| `ui.pinEditor` | Pin Name Editor | client | clientMain | internal | observe | `-` | `ui/PinEditor` | - |
+| `ui.altarRename` | Rename Flame Altar | client | clientMain | internal | call, observe | `-` | `ui/AltarRename` | - |
+| `ui.lootHud` | Loot Window | client | clientMain | internal | taps only | `-` | `ui/LootHud` | - |
+| `ui.itemView` | Item View | client | clientMain | internal | observe | `-` | `ui/ItemView` | - |
+| `world.shroudStep` | World Shroud Step | both | serverTick | internal | taps only | `-` | `world/ShroudStep` | - |
+| `world.shroudCreate` | Create Shroud Mapping | both | any | internal | taps only | `-` | `world/ShroudCreate` | - |
+| `world.shroudClientStep` | Client Shroud Step | client | clientMain | internal | taps only | `-` | `world/ShroudClientStep` | - |
+| `world.shroudRootGone` | World Shroud Root Gone | both | jobWorker | internal | taps only | `-` | `world/ShroudRootGone` | - |
+| `world.shroudClientRootGone` | Client Shroud Root Gone | client | jobWorker | internal | taps only | `-` | `world/ShroudClientRootGone` | - |
 
 ## Signatures and taps
 
@@ -923,6 +979,7 @@ Client per-frame game UI update pass (native/services/ui/game.cpp). Runs on the 
 |---|---|---|---|---|---|---|
 | `slotLoaded` | `preview/UiSlotHook` | observe | no | `ui.character_preview_backend` | uiSlot:opaquePtr (rcx) | - |
 | `confirmInsert` | `ui/ConfirmFrameInsert` | observe | no | `-` | - | - |
+| `screenBegin` | `ui/NativeScreenBegin` | observe | no | `-` | - | - |
 
 ### `ui.recordFrame`
 
@@ -1820,6 +1877,10 @@ Draws the interactive world map canvas; Kiln captures zoom/pan/cursor view state
 - Parameters: scope: opaquePtr (rcx), view: constOpaquePtr (rdx)
 - Returns: `void`
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.mapCanvasDraw#picture` | Map Canvas Draw: Look up a map tile | `ui.mapPicture` | client | `ui/MapCanvasDraw.PictureCall` | Look up a map tile. |
+
 ### `ui.entityScreenToggle`
 
 Toggles or opens a HUD screen (used by map control to open the map tab).
@@ -2027,6 +2088,10 @@ Draws an item tooltip/detail panel; hooked to maintain a per-thread detail stack
 | `afterStats` | `ui/DetailAfterStats` | observe | no | `-` | itemInfo:opaquePtr (r15) | - |
 | `contentEnd` | `ui/DetailContentEnd` | observe | no | `ui.tooltip.lines` | itemInfo:opaquePtr (r15), frameBase:opaquePtr (rbp) | - |
 | `linesAppend` | `ui/DetailLinesAppend` | observe | no | `-` | itemInfo:opaquePtr (r15), frameBase:opaquePtr (rbp) | - |
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.itemDetail#textColumnEnd` | Item Detail Tooltip Draw: Close the text column | `ui.frameEnd` | client | `ui/ItemDetail.TextColumnEndCall` | Close the text column. |
 
 ### `ui.statValueDraw`
 
@@ -4732,6 +4797,96 @@ Sets the playback speed of one playing voice (1 = as recorded).
 - Parameters: soundSystem: opaquePtr (rcx), voice: u32 (edx), pitch: f32 (xmm2)
 - Returns: `void`
 
+### `audio.mixVoice`
+
+Mix one voice into an output block. False skips the voice without advancing it.
+
+- Stable id: `0x003604a6`
+- Symbol: `audio/MixVoice` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: output: opaquePtr (rcx), source: opaquePtr (rdx), voice: opaquePtr (r8), mixer: opaquePtr (r9), send: opaquePtr (stack0), listener: opaquePtr (stack1), gain: f32 (stack2)
+- Returns: `bool`
+
+### `audio.updateLoads`
+
+Finish pending sample reads between command processing and rendering.
+
+- Stable id: `0x003604a7`
+- Symbol: `audio/UpdateLoads` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: mixer: opaquePtr (rcx)
+- Returns: `void`
+
+### `audio.queueAudio`
+
+Submit a mixer command.
+
+- Stable id: `0x003604a8`
+- Symbol: `audio/QueueAudio` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: queue: opaquePtr (rcx), command: opaquePtr (rdx), timeout: s64 (r8)
+- Returns: `bool`
+
+### `audio.sceneLookup`
+
+Look up a sound scene on the client thread.
+
+- Stable id: `0x003604a9`
+- Symbol: `audio/SceneLookup` (client, clientMain, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: system: opaquePtr (rcx), scene: u32 (edx)
+- Returns: `opaquePtr`
+
+### `audio.busLookup`
+
+Look up a mixer bus on the sound thread.
+
+- Stable id: `0x003604aa`
+- Symbol: `audio/BusLookup` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: mixer: opaquePtr (rcx), bus: u32 (edx)
+- Returns: `opaquePtr`
+
+### `audio.cacheIndex`
+
+Find a sample in the mixer cache.
+
+- Stable id: `0x003604ab`
+- Symbol: `audio/CacheIndex` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: cache: opaquePtr (rcx), handle: opaquePtr (rdx)
+- Returns: `u64`
+
+### `audio.retainSample`
+
+Acquire a sample on the mixer thread.
+
+- Stable id: `0x003604ac`
+- Symbol: `audio/RetainSample` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: mixer: opaquePtr (rcx), handle: u32 (edx)
+- Returns: `void`
+
+### `audio.releaseSample`
+
+Release a sample on the mixer thread.
+
+- Stable id: `0x003604ad`
+- Symbol: `audio/ReleaseSample` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: mixer: opaquePtr (rcx), handle: u32 (edx)
+- Returns: `void`
+
+### `audio.soundClock`
+
+Read the clock used for voice start times.
+
+- Stable id: `0x003604ae`
+- Symbol: `audio/SoundClock` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: none
+- Returns: `s64`
+
 ### `audio.instanceLookup`
 
 Finds a sound instance by its id (null when it has ended).
@@ -6453,6 +6608,10 @@ Render-graph local producer gating whether the character preview pass executes.
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `predicateResult` | `preview/PredicateResult` | modify | no | `ui.character_preview_backend` | active:u8 (al) | active:u8 (al) |
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `preview.localProducer#rowsBegin` | Character Preview Local Producer: Rows Begin | `world.iterBegin` | client | `preview/LocalProducer.RowsBeginCall` | Starts the walk over the rows of the game's program local_player_ui_render_setup. |
 
 ### `preview.clientTeardown`
 
@@ -8749,7 +8908,7 @@ Copies a 0x40-byte settings block (colour, size, brightness; same layout as vfx.
 Binds render instances in handles ({u32* pointer, usize count}) on scene to skeleton group handle group (stored at instance +0x130) so they follow its animated pose. Watch out: not internally locked; call only when the scene is not concurrently staging or rendering, with a live skeleton group handle. Kiln's own way: CreatureAttachments and Visuals.
 
 - Stable id: `0x003602d4`
-- Symbol: `render/InstanceBind` (client, any, win64)
+- Symbol: `body/InstanceBindPose` (client, any, win64)
 - Stability: internal; capability: `-`
 - Parameters: scene: opaquePtr (rcx), handles: constOpaquePtr (rdx), group: u32 (r8d)
 - Returns: `void`
@@ -9139,6 +9298,10 @@ Handles the mouse, the keys and the controller on the open world map for one fra
 - Parameters: widget: opaquePtr (rcx), mapState: opaquePtr (rdx)
 - Returns: `void`
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.mapInput#pinEditor` | World Map Input: Edit a custom pin name | `ui.pinEditor` | client | `ui/MapInput.PinEditorCall` | Edit a custom pin name. |
+
 ### `ui.mapFilterMenu`
 
 Draws the box with the marker filters on the world map for one frame. Watch out: a hook that skips it also takes the clicks on the filters away. Kiln's own way: MapGameMarkers.SetRules and Map.AddLayer.
@@ -9253,6 +9416,66 @@ Opens a group of widgets the controller moves between and returns the group. con
 - Parameters: group: opaquePtr (rcx), config: opaquePtr (rdx)
 - Returns: `opaquePtr`
 
+### `ui.tileRowBegin`
+
+Opens the named horizontal row on the Play screen. The game closes this scope after drawing both tiles.
+
+- Stable id: `0x003603cf`
+- Symbol: `ui/TileRowBegin` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: scope: opaquePtr (rcx), name: constOpaquePtr (rdx), spacing: f32 (xmm2)
+- Returns: `opaquePtr`
+
+### `ui.postListWorlds`
+
+Requests a page of saved worlds in the main menu. Use Client.Sessions.Worlds for the list.
+
+- Stable id: `0x003603ce`
+- Symbol: `ui/PostListWorlds` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx), first: u32 (edx), count: u32 (r8d)
+- Returns: `bool`
+
+### `ui.postSelectCharacter`
+
+Selects a character for a local player in the menu. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.
+
+- Stable id: `0x003603ca`
+- Symbol: `emf/PostSelectCharacter` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx), player: u32 (edx), slot: u16 (r8w)
+- Returns: `bool`
+
+### `ui.postSelectWorld`
+
+Selects an existing save slot in the menu. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.
+
+- Stable id: `0x003603cb`
+- Symbol: `emf/PostSelectWorld` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx), slot: u16 (dx)
+- Returns: `bool`
+
+### `ui.postSessionArea`
+
+Chooses the session mode in the menu. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.
+
+- Stable id: `0x003603cc`
+- Symbol: `emf/PostSessionArea` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx), mode: u8 (dl)
+- Returns: `bool`
+
+### `ui.postStart`
+
+Asks the menu to start the selected session. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.
+
+- Stable id: `0x003603cd`
+- Symbol: `emf/PostStart` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx)
+- Returns: `bool`
+
 ### `ui.playSelectTile`
 
 Draws a picture tile like the ones of the Play screen in the current widget and returns true in the frame it was clicked. scale is a factor (1 is the picture's own size), interactive lets the tile take the click, hint shows the key hint. Watch out: call it only while a widget of the interface is open. Kiln's own way: Ui.Window and UiDraw.
@@ -9262,6 +9485,10 @@ Draws a picture tile like the ones of the Play screen in the current widget and 
 - Stability: internal; capability: `-`
 - Parameters: picture: constOpaquePtr (rcx), scale: f32 (xmm1), interactive: bool (r8b), hint: bool (r9b)
 - Returns: `bool`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.playSelectTile#picture` | Play Tile Picture | `ui.image` | client | `ui/PlaySelectTile.PictureCall` | Resolves the background image inside a Play tile. |
 
 ### `ui.playSelectTileTexts`
 
@@ -9349,7 +9576,7 @@ Returns the speed a fall ends at, in metres a second (20 for a player). Watch ou
 
 ### `players.buttonHeld`
 
-Tells whether a button of the player's input changed in this step: input holds two u64 bit masks, and it returns true when the button's bit is set in the one at 8 and not in the one at 0. button is the bit's number (32 jump, 37 glide). Watch out: despite its name it isn't true for as long as the button is held, and it runs many times in every step. Kiln's own way: PlayerStates.InputOf.
+Tests a button in the input passed by the caller. Its bit must be set in the u64 mask at 8 and clear in the mask at 0. The loot system uses this test for AreaLoot when choosing the player's pickup radius. For a player's input use PlayerStates.InputOf.
 
 - Stable id: `0x0036030b`
 - Symbol: `players/ButtonHeld` (both, any, win64)
@@ -9399,13 +9626,17 @@ Finds a component of an entity by the component's type. type points to the type'
 
 ### `world.guardedTeleportUpdate`
 
-Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, and GameSystems.Hook to run code around the system.
+Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround to land only where the ground is loaded, and GameSystems.Hook to run code around the system.
 
 - Stable id: `0x00360310`
 - Symbol: `world/GuardedTeleportUpdate` (both, jobWorker, win64)
 - Stability: service; capability: `-`
 - Parameters: context: opaquePtr (rcx)
 - Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `hold` | `world/TeleportApplyHold` | modify | yes | `world.teleport_wait` | programCtx:opaquePtr (rsi), frameBase:opaquePtr (rbp), stack:opaquePtr (rsp) | nextIp:u64 (rip) |
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
@@ -9587,7 +9818,7 @@ Makes a group of instances that share one skeleton (skeleton points to its 16-by
 Gives a skeleton group its joints for the frame. pose is {pointer to the joints, u64 count}. Watch out: the count has to be the one of the skeleton the group was made with. Kiln's own way: Abilities.PlaySequence plays an animation of the game.
 
 - Stable id: `0x00360322`
-- Symbol: `render/GroupPose` (client, render, win64)
+- Symbol: `anim/PoseSubmit` (client, render, win64)
 - Stability: internal; capability: `-`
 - Parameters: scene: opaquePtr (rcx), group: u32 (edx), pose: constOpaquePtr (r8)
 - Returns: `void`
@@ -9617,7 +9848,7 @@ Sets the one-byte switch at 0x13c of a render instance and marks the instance fo
 Gives a skeleton group of a view its joints for the frame: render.groupPose on the scene of the view. Watch out: it runs for every animated model in every frame, so keep a hook short. Kiln's own way: Abilities.PlaySequence plays an animation of the game.
 
 - Stable id: `0x00360325`
-- Symbol: `render/SkeletonSubmit` (client, render, win64)
+- Symbol: `ownpose/Submit` (client, render, win64)
 - Stability: internal; capability: `-`
 - Parameters: view: opaquePtr (rcx), group: u32 (edx), pose: constOpaquePtr (r8)
 - Returns: `void`
@@ -9830,6 +10061,66 @@ Makes a vertex layout from {pointer to the entries, u64 count} and returns it. W
 - Symbol: `render/VertexLayoutCreate` (client, render, win64)
 - Stability: internal; capability: `-`
 - Parameters: graphics: opaquePtr (rcx), entries: constOpaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `render.meshBuffer`
+
+Finds the buffer of a range returned by render.uploadRange. The texture resolver uses a different table. The range belongs to the current frame.
+
+- Stable id: `0x003603ea`
+- Symbol: `render/MeshBuffer` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: range: constOpaquePtr (rcx)
+- Returns: `opaquePtr`
+
+### `render.meshLayoutCreate`
+
+Creates a pipeline layout on the Vulkan backend from the frame renderer's layout record. Check the actual backend vtable before calling. Return a non-null result with render.meshObjectRelease.
+
+- Stable id: `0x003603eb`
+- Symbol: `render/MeshLayoutCreate` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: backend: opaquePtr (rcx), description: constOpaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `render.meshPipelineCreate`
+
+Creates a graphics pipeline on the Vulkan backend. The pipeline description, program and fixed outputs must agree. Return a non-null result with render.meshObjectRelease.
+
+- Stable id: `0x003603ec`
+- Symbol: `render/MeshPipelineCreate` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: backend: opaquePtr (rcx), description: constOpaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `render.meshObjectRelease`
+
+Drops a pipeline or pipeline layout reference under the graphics lock and clears its pointer. The game queues the last reference for deferred deletion. A binding layout has its own cache and needs render.bindingLayoutRelease.
+
+- Stable id: `0x003603ed`
+- Symbol: `render/MeshObjectRelease` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: graphics: opaquePtr (rcx), object: opaquePtr (rdx)
+- Returns: `void`
+
+### `render.graphClose`
+
+The renderer is about to release the graph owner's last stock images and destroy its tables. The argument points to the owning slot. Observe the beginning to release graph images before the slot goes away. Never submit work or wait for a later frame here.
+
+- Stable id: `0x003603ee`
+- Symbol: `render/GraphClose` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: ownerSlot: opaquePtr (rcx)
+- Returns: `void`
+
+### `render.meshDepth`
+
+Copies the current scene depth reference to a caller-owned pair of words. Check the active view, selector index, reference and texture before use. The result belongs to this frame.
+
+- Stable id: `0x003603ef`
+- Symbol: `render/MeshDepth` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: destination: opaquePtr (rcx), state: constOpaquePtr (rdx)
 - Returns: `opaquePtr`
 
 ### `render.markerBegin`
@@ -10097,7 +10388,7 @@ Copies a culling view's 0x60 bytes from view to viewOut.
 The render scene's way to render.instanceTransform: it passes scene's renderer and no teleport on. handles and transforms are slices {pointer, count}.
 
 - Stable id: `0x0036040e`
-- Symbol: `render/SceneInstanceTransform` (client, any, win64)
+- Symbol: `body/InstanceSetTransformsThunk` (client, any, win64)
 - Stability: internal; capability: `-`
 - Parameters: scene: opaquePtr (rcx), handles: constOpaquePtr (rdx), transforms: constOpaquePtr (r8)
 - Returns: `void`
@@ -10600,6 +10891,7 @@ Draws the survival meters and their warnings. Listed for the named calls inside 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
 | `ui.survivalMeters#shroudTimer` | Survival Meters: Shroud Timer | `ui.hudShroudTimer` | client | `ui/SurvivalMeters.ShroudTimerCall` | Draws the Shroud timer: the first of the two places. |
+| `ui.survivalMeters#shroudMessage` | Survival Meters: Draw the message below the timer | `ui.hudShroudMessage` | client | `ui/SurvivalMeters.ShroudMessageCall` | Draw the message below the timer. |
 
 ### `ui.itemDetailFooter`
 
@@ -10712,6 +11004,7 @@ Draws the menu in which a game is picked. Listed for the named calls inside it.
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
 | `ui.playSelectMenu#tileFocus` | Play Menu: Tile Focus Group | `ui.focusGroupBegin` | client | `ui/PlaySelectMenu.TileFocusCall` | Starts the focus group of the tiles. |
+| `ui.playSelectMenu#tileRow` | Play Menu: Space Between Tiles | `ui.tileRowBegin` | client | `ui/PlaySelectMenu.TileRowCall` | Opens the row containing Start and Join. |
 | `ui.playSelectMenu#tileSize` | Play Menu: Tile Size | `ui.frameSetSize` | client | `ui/PlaySelectMenu.TileSizeCall` | Sets the size of the tile the game calls sessionStarterTile. |
 | `ui.playSelectMenu#joinTileSize` | Play Menu: Join Tile Size | `ui.frameSetSize` | client | `ui/PlaySelectMenu.JoinTileSizeCall` | Sets the size of the Join tile. |
 | `ui.playSelectMenu#sessionStarterTile` | Play Menu: Session Starter Tile | `ui.uiScopeOpen` | client | `ui/PlaySelectMenu.SessionStarterTileCall` | Opens the box of the tile the game calls sessionStarterTile. |
@@ -10732,13 +11025,13 @@ Draws the window with a saved world's details. Listed for the named calls inside
 
 ### `ui.textInputDialog`
 
-Draws the dialog that asks for a text. Listed for the named calls inside it.
+Draws the dialog that asks for a text (0 open, 1 cancel, 2 confirm). Also lists the named calls inside it.
 
 - Stable id: `0x0036043f`
 - Symbol: `ui/TextInputDialog` (client, clientMain, win64)
 - Stability: internal; capability: `-`
-- Parameters: none
-- Returns: `void`
+- Parameters: desc: opaquePtr (rcx)
+- Returns: `s32`
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
@@ -10794,17 +11087,433 @@ Scope anchor for the three places in the player system where a travel request is
 | `started` | `world/TravelStarted` | observe | yes | `world.travel_casts` | input:opaquePtr (rdi), programCtx:opaquePtr (rsi) | - |
 | `passEnd` | `world/TravelPassEnd` | observe (mutates memory) | yes | `world.travel_casts` | frameBase:opaquePtr (rbp) | - |
 
-### `world.teleportLanding`
+### `client.cursor`
 
-Scope anchor for the place in the game's teleport apply system where a traveller can be left for the next step. Kiln's own way: TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround.
+The game's program client_cursor. Listed for the named calls inside it.
 
-- Stable id: `0x00360386`
-- Symbol: `world/TeleportApply` (both, jobWorker, win64)
-- Stability: internal; capability: `world.teleport_wait`
+- Stable id: `0x00360474`
+- Symbol: `client/CursorSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `client.cursor#rowsBegin` | Cursor System: Rows Begin | `world.iterBegin` | client | `client/CursorSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `items.actionbarSetup`
+
+The game's program setup_actionbar. Listed for the named calls inside it.
+
+- Stable id: `0x00360475`
+- Symbol: `items/ActionbarSetupSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.actionbarSetup#rowsBegin` | Action Bar Setup System: Rows Begin | `world.iterBegin` | both | `items/ActionbarSetupSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `visuals.collectionModels`
+
+The game's program render_collection_models. Listed for the named calls inside it.
+
+- Stable id: `0x00360476`
+- Symbol: `visuals/CollectionModelsSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `visuals.collectionModels#rowsBegin` | Collection Models System: Rows Begin | `world.iterBegin` | client | `visuals/CollectionModelsSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `items.inventorySetup`
+
+The game's program inventory_setup. Listed for the named calls inside it.
+
+- Stable id: `0x00360477`
+- Symbol: `items/InventorySetupSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.inventorySetup#rowsBegin` | Inventory Setup System: Rows Begin | `world.iterBegin` | both | `items/InventorySetupSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `items.inventorySetupInit`
+
+The game's program inventory_setup_init. Listed for the named calls inside it.
+
+- Stable id: `0x00360478`
+- Symbol: `items/InventorySetupInitSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.inventorySetupInit#rowsBegin` | Inventory Setup Init System: Rows Begin | `world.iterBegin` | both | `items/InventorySetupInitSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `ui.unlockedRecipes`
+
+The game's program unlocked_recipes_ui. Listed for the named calls inside it.
+
+- Stable id: `0x00360479`
+- Symbol: `ui/UnlockedRecipesSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.unlockedRecipes#rowsBegin` | Unlocked Recipes UI System: Rows Begin | `world.iterBegin` | client | `ui/UnlockedRecipesSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `ui.adaptiveTriggers`
+
+The effect that the game requests in each step for the controller's adaptive triggers, for the local player (weapon, spell and fishing actions). On PC the game passes the effect to a function that does nothing. Scope anchor for its picked tap. Kiln's own way: PadTriggers.
+
+- Stable id: `0x00360441`
+- Symbol: `triggers/AdaptiveTriggers` (client, clientMain, win64)
+- Stability: service; capability: `ui.pad_triggers.game`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `picked` | `triggers/AdaptiveTriggersPicked` | observe | no | `ui.pad_triggers.game` | effect:u64 (rbx), settings:opaquePtr (rdi) | - |
+
+### `ui.settingOptionBool`
+
+Draws a Settings-style two-choice option row (doSettingOptionWidget<bool>) into the current widget; reads and writes the u8 choice value and returns true when changed.
+
+- Stable id: `0x003603b1`
+- Symbol: `ui/SettingOptionBool` (client, clientMain, win64)
+- Stability: internal; capability: `ui.native_pass.option`
+- Parameters: desc: opaquePtr (rcx), value: opaquePtr (rdx)
+- Returns: `bool`
+
+### `ui.playStateUiOpacity`
+
+Scope anchor for PlayStateUi's outer opacity scope push used by Ui.GameHud.HidePlayDisplay to hide the whole in-game play display without affecting menus, dialogs, chat, or the death screen.
+
+- Stable id: `0x00360492`
+- Symbol: `ui/PlayStateUiOpacity` (client, clientMain, win64)
+- Stability: internal; capability: `ui.game_hud_play_hide`
 - Parameters: none
 - Returns: `void`
 
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
-| `hold` | `world/TeleportApplyHold` | modify | yes | `world.teleport_wait` | programCtx:opaquePtr (rsi), frameBase:opaquePtr (rbp), stack:opaquePtr (rsp) | nextIp:u64 (rip) |
+| `opacity` | `ui/PlayStateUiOpacity` | modify | no | `ui.game_hud_play_hide` | - | opacity:f32 (xmm0) |
+
+### `gameplay.offerDistance`
+
+Squared collider distance in the game's interaction picker. Only the call from its range and angle check takes an offer's own reach.
+
+- Stable id: `0x00360493`
+- Symbol: `gameplay/OfferDistance` (both, jobWorker, win64)
+- Stability: internal; capability: `gameplay.offer_reach`
+- Parameters: query: opaquePtr (rcx), hits: opaquePtr (rdx), root: u32 (r8), feet: opaquePtr (r9)
+- Returns: `f32`
+
+### `world.shroudSet`
+
+Changes one patch in the mapping's removed set. Zero clears it. Only on the thread updating this mapping.
+
+- Stable id: `0x003604e2`
+- Symbol: `world/ShroudSet` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: mapping: opaquePtr (rcx), patch: u32 (edx), shroudOn: u8 (r8b)
+- Returns: `void`
+
+### `world.shroudUpdate`
+
+Applies removed patches to the Shroud levels and cleared bits of one mapping.
+
+- Stable id: `0x003604e3`
+- Symbol: `world/ShroudUpdate` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: mapping: opaquePtr (rcx)
+- Returns: `void`
+
+### `saves.checkHeader`
+
+Checks the header of a save being read. The returned header belongs to the game.
+
+- Stable id: `0x003604e4`
+- Symbol: `saves/CheckHeader` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: bytes: opaquePtr (rcx)
+- Returns: `opaquePtr`
+
+### `saves.start`
+
+Starts writing a save, including its key and world or character id.
+
+- Stable id: `0x003604e5`
+- Symbol: `saves/Start` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: output: opaquePtr (rcx), writer: opaquePtr (rdx), key: constOpaquePtr (r8), id: constOpaquePtr (r9), name: opaquePtr (stack0), account: u64 (stack1)
+- Returns: `opaquePtr`
+
+### `build.tilePoll`
+
+Takes one finished read from the queue. The output is valid only on success.
+
+- Stable id: `0x003604e6`
+- Symbol: `build/TilePoll` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: output: opaquePtr (rcx), queue: opaquePtr (rdx)
+- Returns: `bool`
+
+### `build.tileReads`
+
+Collects finished voxel tile reads, from the first poll through the end of the queue.
+
+- Stable id: `0x003604e7`
+- Symbol: `build/TileReads` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `build.tileReads#firstPoll` | Finished Tile Reads: First finished tile | `build.tilePoll` | both | `build/TileReads.FirstPollCall` | First finished tile. |
+| `build.tileReads#nextPoll` | Finished Tile Reads: Next finished tile | `build.tilePoll` | both | `build/TileReads.NextPollCall` | Next finished tile. |
+
+### `render.fogModelLoad`
+
+Loads a fog model for drawing. The handle is borrowed.
+
+- Stable id: `0x003604e8`
+- Symbol: `render/FogModelLoad` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: manager: opaquePtr (rcx), handle: constOpaquePtr (rdx)
+- Returns: `void`
+
+### `render.fogModelUpdate`
+
+Updates the fog models of the scene for one level.
+
+- Stable id: `0x003604e9`
+- Symbol: `render/FogModelUpdate` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: scene: opaquePtr (rcx), level: constOpaquePtr (rdx)
+- Returns: `void`
+
+### `ui.mapPictureJob`
+
+Loads pictures for the map. Listed for the copy inside the job.
+
+- Stable id: `0x003604ea`
+- Symbol: `ui/MapPictureJob` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.mapPictureJob#copy` | Map Picture Loading Job: Copy the loaded picture | `ui.mapPictureCopy` | client | `ui/MapPictureJob.CopyCall` | Copy the loaded picture. |
+
+### `ui.mapPictureCopy`
+
+Copies picture data in a loading job.
+
+- Stable id: `0x003604eb`
+- Symbol: `ui/MapPictureCopy` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: job: opaquePtr (rcx)
+- Returns: `void`
+
+### `ui.mapPicture`
+
+Looks up one picture for the map canvas.
+
+- Stable id: `0x003604ec`
+- Symbol: `ui/MapPicture` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: ui: opaquePtr (rcx), image: opaquePtr (rdx), key: constOpaquePtr (r8)
+- Returns: `opaquePtr`
+
+### `ui.hudShroudMessage`
+
+Draws the message below the Shroud timer.
+
+- Stable id: `0x003604ed`
+- Symbol: `ui/HudShroudMessage` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: state: opaquePtr (rcx), animation: opaquePtr (rdx)
+- Returns: `void`
+
+### `ui.shroudSounds`
+
+Plays the sounds on entering normal or deadly Shroud.
+
+- Stable id: `0x003604ee`
+- Symbol: `ui/ShroudSounds` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.shroudSounds#deadly` | Shroud Sounds: Enter deadly Shroud | `ui.playSound` | client | `ui/ShroudSounds.DeadlyCall` | Enter deadly Shroud. |
+| `ui.shroudSounds#enter` | Shroud Sounds: Enter normal Shroud | `ui.playSoundPaused` | client | `ui/ShroudSounds.EnterCall` | Enter normal Shroud. |
+
+### `ui.playSoundPaused`
+
+Plays a UI sound with a wait before it may play again.
+
+- Stable id: `0x003604ef`
+- Symbol: `ui/PlaySoundPaused` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: last: opaquePtr (rcx), sound: opaquePtr (rdx), wait: s64 (r8)
+- Returns: `u64`
+
+### `quests.playerHas`
+
+Tests one knowledge entry for a player in the current registry.
+
+- Stable id: `0x003604f0`
+- Symbol: `quests/PlayerHas` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: registry: opaquePtr (rcx), knowledge: constOpaquePtr (rdx), player: s32 (r8d)
+- Returns: `bool`
+
+### `assets.resourceGet`
+
+Holds a loaded resource. Release a successful result with assets.resourceRelease on the same registry.
+
+- Stable id: `0x003604f1`
+- Symbol: `assets/ResourceGet` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: output: opaquePtr (rcx), registry: opaquePtr (rdx), handle: u32 (r8d)
+- Returns: `opaquePtr`
+
+### `assets.resourceRelease`
+
+Releases one hold returned by assets.resourceGet.
+
+- Stable id: `0x003604f2`
+- Symbol: `assets/ResourceRelease` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: registry: opaquePtr (rcx), handle: u32 (edx)
+- Returns: `void`
+
+### `ui.pinEditor`
+
+Draws the name editor for a custom map pin. Returns true while open.
+
+- Stable id: `0x003604f3`
+- Symbol: `ui/PinEditor` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: anchor: opaquePtr (rcx), pin: opaquePtr (rdx)
+- Returns: `bool`
+
+### `ui.altarRename`
+
+Draws the game’s rename window for one Flame Altar. Returns true while open.
+
+- Stable id: `0x003604f4`
+- Symbol: `ui/AltarRename` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: unused: opaquePtr (rcx), entity: u32 (edx), name: constOpaquePtr (r8)
+- Returns: `bool`
+
+### `ui.lootHud`
+
+Draws the loot window, including the pointed item.
+
+- Stable id: `0x003604f5`
+- Symbol: `ui/LootHud` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.lootHud#itemView` | Loot Window: Show the selected item | `ui.itemView` | client | `ui/LootHud.ItemViewCall` | Show the selected item. |
+
+### `ui.itemView`
+
+Prepares and draws the details of one item.
+
+- Stable id: `0x003604f6`
+- Symbol: `ui/ItemView` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: request: opaquePtr (rcx), b: u64 (rdx), c: u64 (r8), d: u64 (r9)
+- Returns: `u64`
+
+### `world.shroudStep`
+
+Updates the server world’s Shroud mapping.
+
+- Stable id: `0x003604f7`
+- Symbol: `world/ShroudStep` (both, serverTick, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.shroudStep#update` | World Shroud Step: Apply the world mapping | `world.shroudUpdate` | both | `world/ShroudStep.UpdateCall` | Apply the world mapping. |
+
+### `world.shroudCreate`
+
+Creates a new Shroud mapping for a world or a player.
+
+- Stable id: `0x003604f8`
+- Symbol: `world/ShroudCreate` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.shroudCreate#update` | Create Shroud Mapping: First update of a new mapping | `world.shroudUpdate` | both | `world/ShroudCreate.UpdateCall` | First update of a new mapping. |
+
+### `world.shroudClientStep`
+
+Updates the player’s own Shroud mapping.
+
+- Stable id: `0x003604f9`
+- Symbol: `world/ShroudClientStep` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.shroudClientStep#update` | Client Shroud Step: Apply the client mapping | `world.shroudUpdate` | client | `world/ShroudClientStep.UpdateCall` | Apply the client mapping. |
+
+### `world.shroudRootGone`
+
+The game's program server_remove_fog_init. Listed for the named call that clears a Shroud Root's patch.
+
+- Stable id: `0x003604fa`
+- Symbol: `world/ShroudRootGone` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.shroudRootGone#clear` | World Shroud Root Gone: Clear Patch | `world.shroudSet` | both | `world/ShroudRootGone.ClearCall` | Clear the root's patch in the server world. |
+
+### `world.shroudClientRootGone`
+
+The game's program client_remove_fog_init. Listed for the named call that clears a Shroud Root's patch.
+
+- Stable id: `0x003604fb`
+- Symbol: `world/ShroudClientRootGone` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.shroudClientRootGone#clear` | Client Shroud Root Gone: Clear Patch | `world.shroudSet` | client | `world/ShroudClientRootGone.ClearCall` | Clear the root's patch in the player's own world. |
 

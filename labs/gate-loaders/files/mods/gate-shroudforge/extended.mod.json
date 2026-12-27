@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "enabled": true,
+  "targets": ["server"],
+  "settings": {
+    "noWear": { "value": true, "label": "No wear", "description": "Writes ecs::GameSettings.enableDurability = false while on." }
+  },
+  "groups": [{ "label": "Lab", "settings": ["noWear"] }]
+}

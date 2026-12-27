@@ -1037,6 +1037,36 @@ void guide_item_icons_are_the_blocks_items() {
     CHECK(none.size() == 2);
 }
 
+
+// A boot generation's log line counts what it names: the mods with quests or NPCs of their own, from their files or their OnBoot
+// (a mod with only Kiln's recipe record is in the plan and has none). With none there is nothing to say.
+void boot_prepared_line() {
+    const std::string owners = R"({"owners":[{"id":"alpha","owner":11},{"id":"recipes-only","owner":12}])";
+    enum From { File, Code, None };
+    for (const From from : {File, Code, None}) {
+        start(from == File   ? "boot generation: the log counts the mods with quest files"
+              : from == Code ? "boot generation: the log counts a mod whose quests come from its OnBoot, without a word of files"
+                             : "boot generation with no quests: no count line");
+        const std::string env = owners + (from == Code ? R"(,"collectors":{"knowledge":[{"owner":"alpha","key":"alpha","document":)" + std::string(kGood) + "}]}}" : "}");
+        const KilnBootPrepareInputV1 in{sizeof in, KILN_BOOT_VERSION, 1, KilnStr{env.data(), env.size()}};
+        mod("recipes-only", "");
+        write(t_root / "data" / "kiln-quests" / "native" / "recipes-only.recipes.json", kiln::recipe_knowledge::serialize({0x10}));
+        if (from != None) mod("alpha", from == File ? kGood : "");
+        t_boot = true;
+        native_pack_install();
+        native_pack_boot();
+        KilnBootPreparedV1 out{sizeof out};
+        KilnBootIssueV1 issue{sizeof issue};
+        CHECK(t_prepare && t_prepare(nullptr, &in, &out, &issue) == KILN_OK && out.ok == 1);
+        const auto* plan = static_cast<const BootPlan*>(out.plan);
+        CHECK(plan && plan->mods.size() == (from != None ? 2u : 1u));
+        CHECK(logged("prepared: 1 mod(s) bring quests or NPCs of their own") == (from != None));
+        CHECK(logged(" prepared: ") == (from != None));
+        if (out.ok && out.destroy) out.destroy(out.plan);
+        dump();
+    }
+}
+
 int main(int argc, char** argv) {
     quest_fixture::use();  // the game's quest layouts, as every supported build has them
     t_root = fs::path(argc > 1 ? argv[1] : "/tmp") / "native-pack-test";
@@ -1053,6 +1083,7 @@ int main(int argc, char** argv) {
     whole_hook();
     late();
     boot_generation();
+    boot_prepared_line();
     texts();
     recipe_records();
     npc_blocks_own_workshop_and_preview_model();

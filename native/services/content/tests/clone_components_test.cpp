@@ -39,6 +39,7 @@
 
 #include "../gamedata.h"
 #include "services/kiln_capacity_util.hpp"
+#include "services/kiln_hit_shapes_internal.h"
 #include "services/kiln_spawn.h"
 #undef __try
 #define __try if (true)
@@ -2408,6 +2409,10 @@ void test_strip_combat_colliders() {
     static KilnSpawnApi s_spawn_ok{};
     s_spawn_ok.header = {sizeof(KilnSpawnApi), 1};
     s_spawn_ok.capabilities = []() -> uint32_t { return KILN_SPAWN_CAP_COMPONENTS; };
+    static uint8_t s_can_run = 1;
+    static KilnHitShapesInternalApi s_shapes_ok{};
+    s_shapes_ok.header = {sizeof(KilnHitShapesInternalApi), KILN_HIT_SHAPES_INTERNAL_VERSION};
+    s_shapes_ok.can_run = []() -> uint8_t { return s_can_run; };
 
     auto prev_svc = kc::g_fake_api.service;
     auto use_ready_services = []() {
@@ -2417,6 +2422,7 @@ void test_strip_combat_colliders() {
             if (sv == "kiln.world") return &s_world_ok;
             if (sv == "kiln.creatures") return &s_creatures_ok;
             if (sv == "kiln.spawn") return &s_spawn_ok;
+            if (sv == KILN_HIT_SHAPES_INTERNAL_SERVICE) return &s_shapes_ok;
             return nullptr;
         };
     };
@@ -2563,6 +2569,17 @@ void test_strip_combat_colliders() {
           "define clone when kiln.spawn lacks components: " + err);
     check(read_u32_field(kNoSpawnCompsGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
           "kiln.spawn without components keeps root Combat colliders");
+
+    // 5. Every service is there, but kiln.world refused the program that moves the shapes (its table is full, or the world
+    // lacks a component): nothing would ever follow the body, so it keeps its own colliders.
+    use_ready_services();
+    s_can_run = 0;
+    const char* kRefusedGuid = "70000000-0000-4000-8000-00000000009b";
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kRefusedGuid}, {"name", "RefusedProgram_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define clone when the hit shape program was refused: " + err);
+    check(read_u32_field(kRefusedGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
+          "a refused hit shape program keeps root Combat colliders");
+    s_can_run = 1;
     kc::g_fake_api.service = prev_svc;
 }
 

@@ -91,10 +91,9 @@
 #           report carries (the mods' own logs and their .log.old, the overlay start guard, the game's GPU lines, XHL-Core's host
 #           log, which compresses 100:1 and more) with the launcher's own builder, and runs the relay's zip check on its zip with
 #           node, so a file kind the relay would refuse fails here, not as "frostdev.io isn't answering" for players (12-06/12-07)
-#   crates  kiln-manage and kilnctl compile with the features the release builds them with, each alone (`cargo check`): the
-#           library without features, the runtime-pack example, kilnctl. A build of several packages at once turns every
-#           package's features on for all of them, which hides a module that needs a feature it does not ask for (12-23,
-#           cook_ahead). About two minutes; no cargo on this machine = SKIPPED
+#   crates  Check the release crates one at a time (`cargo check`) and compare the library features of both launcher programs.
+#           Building packages together unifies features and can hide a missing dependency (12-23, cook_ahead).
+#           About two minutes. Skipped when cargo is unavailable.
 #   native  NEVER RUN HERE, said on its own line so a PASSED is not read as covering them: the native host suites
 #           (native/**/tests/*_test.sh, test-*.sh and the run.sh drivers, a few CPU hours in all; a test-*.sh marked
 #           "kiln-suite: off" is not one of them) and the Rust tests (cargo test; kiln-manage
@@ -482,17 +481,17 @@ if ! command -v cargo >/dev/null; then
   result crates SKIPPED 0 "no cargo on this machine: kiln-manage was not compiled feature by feature"
 else
   t=$SECONDS bad=()
-  : >"$work/crates.log"
-  for args in "-p kiln-manage --lib" "-p kiln-manage --features runtime-pack --example runtime-pack" "-p kilnctl"; do
+  python3 -I "$repo/tools/launcher/test_one_library.py" >"$work/crates.log" 2>&1 || bad+=("tools/launcher/test_one_library.py")
+  for args in "-p kiln-manage --lib" "-p kiln-mod-updates" "-p kiln-runtime-fetch --example runtime-pack" "-p kilnctl"; do
     read -ra argv <<<"$args"
     (cd "$repo" && cargo check --locked "${argv[@]}") >>"$work/crates.log" 2>&1 || bad+=("cargo check --locked $args")
   done
   if ((${#bad[@]})); then
-    grep -E '^error' "$work/crates.log" | sort | uniq -c | head -10
+    grep -E '^(error|AssertionError)' "$work/crates.log" | sort | uniq -c | head -10
     result crates FAILED $((SECONDS - t)) "does not compile on its own features: $(printf '%s; ' "${bad[@]}")(log: $work/crates.log)"
     failed+=(crates)
   else
-    result crates OK $((SECONDS - t)) "kiln-manage without features and with runtime-pack, kilnctl"
+    result crates OK $((SECONDS - t)) "kiln-manage without features, kiln-mod-updates, runtime-pack, kilnctl, one launcher library"
   fi
 fi
 

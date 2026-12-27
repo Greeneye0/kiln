@@ -230,7 +230,11 @@ internal static class UiModCalls
         }
         catch (Exception e)
         {
-            if (mod is not null) mod.Log.Error(e, $"{what} threw");
+            if (mod is not null)
+            {
+                mod.NotifyCallbackFault();
+                mod.Log.Error(e, $"{what} threw");
+            }
             else UiEngine.Log(LogLevel.Error, $"{what} threw: {e}");
             return false;
         }
@@ -317,6 +321,7 @@ internal static unsafe partial class UiEngine
             KilnText.Changed += () => commands.Description = KilnText.T("menu.sections.commands");  // the Keys page in Kiln's language
             ChatLogKey.Register();  // #44 S4.2: the chat log panel's key in the chat field (default PageUp)
             HudArrange.RegisterKey();  // the HUD editor's arrange mode in play (kiln.hud, unbound until the player gives it a key)
+            HudMouseKey.Register();
         }
         finally { ModContext.CurrentMod = bindingOwner; }
         ApplyMenuKey(KeyBindings.MenuKey);
@@ -663,6 +668,7 @@ internal static unsafe partial class UiEngine
 
     internal static string? HudUnloadStarting(ModContext mod)
     {
+        GameHudPlayHide.RemoveOwnedBy(mod);
         lock (Lock)
             if (_hud.Length > 0) HudPanels.SyncLines(_hud);
         return HudPanels.UnloadStarting(mod);
@@ -728,14 +734,18 @@ internal static unsafe partial class UiEngine
         GameHintsRuntime.RemoveOwnedBy(mod);  // its entries leave the game's key-hint bar on the next UI frame
         GameCompassRuntime.RemoveOwnedBy(mod);  // its marks leave the game's compass
         GameHudParts.RemoveOwnedBy(mod);  // its hide handles release: the parts it hid are back at the next UI frame
+        GameHudPlayHide.RemoveOwnedBy(mod);  // its whole play-display holds release immediately
         GameScreenRowsRuntime.RemoveOwnedBy(mod);  // its rows leave the game's screens (kiln-core drops its owner's too)
         DamageNumbersRuntime.RemoveOwnedBy(mod);   // its handlers and global hide leave damage numbers
         EnemyBarsRuntime.RemoveOwnedBy(mod);       // its global/per-entity enemy bar hides clear
         PlayerBarsRuntime.RemoveOwnedBy(mod);      // its player bar tick spacings clear
         ShieldBarsRuntime.RemoveOwnedBy(mod);      // its shields leave the health bars
+        NativeUiRuntime.RemoveOwnedBy(mod);        // its native UI passes and recorded lists leave the game's UI
         KeyBindings.RemoveOwnedBy(mod);
         KeyInput.RemoveOwnedBy(mod);
         FrameHandlers.RemoveOwnedBy(mod);
+        HudMouseKey.Changed.RemoveOwnedBy(mod);
+        HudMouseKey.PanelClosed();
         Recount();
         UiPlacements.Flush();  // a remembered placement changed under a second ago is not lost with the unload (or the game's quit)
         HudLayouts.Flush();
@@ -832,12 +842,13 @@ internal static unsafe partial class UiEngine
         UiLanguage.Frame();     // Kiln's own texts follow the game's language (setting auto)
         while (ModStartNotice.NextPackageNotice() is { } packageNotice) AddToast(packageNotice, ToastKind.Warning, 12, HudAnchor.BottomRight, dismiss: true);
         var screen = HudPanels.PlanFrame(f);
-        RenderDispatch.Frame(ui, screen);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
-        HudPanels.DrawPreviews(ui);
         // the Kiln menu: inside the game's main menu (the game page), or the full-display mod manager over the game; an
         // older kiln.ui without the layout calls keeps the small window
         var page = _pageHost ? GamePageHost.Read() ?? default : default;
         var host = MenuHosts.Choose(f.MenuOpen != 0, page);
+        var hideKiln = GameHudPlayHide.ShouldHideKilnOverlay(screen, host);
+        if (!hideKiln) RenderDispatch.Frame(ui, screen);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
+        HudPanels.DrawPreviews(ui);
         ToastFrame(host != MenuHost.None, ui.ButtonHeld(UiMouseButton.Left), screen.Kind, DateTime.UtcNow);
         // the world behind Kiln's menu and windows, before anything is drawn; the shell draws full-screen for every way in (its closing
         // motion included), so it asks for the backdrop over the game page too, but not over the game's error popup there
@@ -878,7 +889,7 @@ internal static unsafe partial class UiEngine
             windows = _windows;
             hud = _hud;
         }
-        DrawWindows(ui, windows);
+        DrawWindows(ui, windows, hideNonInteractive: hideKiln);
         Ui.Crafting.DrawPanels(ui);
         EquipmentPanel.Draw(ui);
         EquipmentBoxes.Draw(ui);  // the same slots as boxes on the Character page, while the Equipment Manager is on
@@ -908,18 +919,21 @@ internal static unsafe partial class UiEngine
         }
         DrawScreens(ui);
         ConfirmPanel.Frame(ui);  // which Kiln surface shows confirmations; the panel over a full-screen screen (ConfirmPanel.cs)
-        foreach (var (h, owner) in FrameHandlers.Snapshot())
+        if (!hideKiln)
         {
-            var looks = ui.LookDepth;
-            if (!UiModCalls.Invoke(owner, h, ui, "Ui.Frame handler") && Fault(h, owner, "a frame handler")) FrameHandlers.Remove(h);
-            ui.RestoreLooks(looks);  // a look the handler left on never reaches the next one
+            foreach (var (h, owner) in FrameHandlers.Snapshot())
+            {
+                var looks = ui.LookDepth;
+                if (!UiModCalls.Invoke(owner, h, ui, "Ui.Frame handler") && Fault(h, owner, "a frame handler")) FrameHandlers.Remove(h);
+                ui.RestoreLooks(looks);  // a look the handler left on never reaches the next one
+            }
         }
         var hudLooks = ui.LookDepth;
         ui.PushStyleRaw(UiStyle.Player);  // Kiln's HUD lines and toasts: the player's look and its font
         try
         {
-            if (!earlyLines) DrawHud(ui, hud, screen);
-            DrawToasts(ui);
+            if (!earlyLines && !hideKiln) DrawHud(ui, hud, screen);
+            DrawToasts(ui, hideEveryday: hideKiln);
             SfiSafetyNotice.Draw(ui);  // the do-not-save banner and footer line (only in a kiln-sfi start with warnings)
         }
         finally
@@ -1089,11 +1103,13 @@ internal static unsafe partial class UiEngine
 
     /// <summary>The open windows of this frame, in their docking order (UiDock.cs): each group of docked windows from
     /// the one that leads it this frame, every other window in its own order as before.</summary>
-    internal static void DrawWindows(UiDraw ui) => DrawWindows(ui, Windows);
+    internal static void DrawWindows(UiDraw ui) => DrawWindows(ui, Windows, hideNonInteractive: false);
 
-    private static void DrawWindows(UiDraw ui, UiWindow[] windows)
+    private static void DrawWindows(UiDraw ui, UiWindow[] windows, bool hideNonInteractive)
     {
-        var open = windows.Where(w => w.Open && !w.Disposed).ToArray();
+        var open = hideNonInteractive
+            ? windows.Where(static w => w.Open && !w.Disposed && (w.Options.Interactive || w.InputShare is { Panel: true })).ToArray()
+            : windows.Where(static w => w.Open && !w.Disposed).ToArray();
         if (open.Length == 0) return;
         var frame = UiDockFrame.Plan(open, UiViewport.Of(ui), ui.HeldMods, UiDocking.Live, UiDocking.Clock());
         try
@@ -1141,7 +1157,14 @@ internal static unsafe partial class UiEngine
         if (!o.Movable) flags |= ImGuiFlags.NoMove;
         if (!o.Resizable) flags |= ImGuiFlags.NoResize;
         // no mouse, no keyboard or pad focus: unless something captures, or the window holds a panel share (GameInput.Share)
-        if (!o.Interactive && !ui.Capturing && w.InputShare is not { Panel: true }) flags |= ImGuiFlags.NoInputs;
+        if (!o.Interactive && !ui.Capturing)
+        {
+            if (o.HudMouse && HudMouseKey.AcceptsInput(w))
+            {
+                if (HudMouseKey.TakeFocus()) ui.FocusNextWindow();
+            }
+            else if (w.InputShare is not { Panel: true }) flags |= ImGuiFlags.NoInputs;
+        }
         var open = true;
         bool shown;
         var titles = w.Titles;  // one title for the whole frame (UiWindow.Title / TitleNote may change it on any thread)
@@ -1172,6 +1195,8 @@ internal static unsafe partial class UiEngine
             }
             ui.ClassicHere = false;
             ui.RestoreLooks(inner);  // a look the callback left on goes before the window ends
+            if (o.HudMouse && !o.Interactive && !ui.Capturing && open && w.Open && !w.Disposed)
+                HudMouseKey.DrawHint(ui, rx, ry, rw, rh);
         }
         if (chrome) UiWindowChrome.End();
         else ui.EndWindow();
@@ -1375,7 +1400,7 @@ internal static unsafe partial class UiEngine
         }
     }
 
-    private static void DrawToasts(UiDraw ui)
+    private static void DrawToasts(UiDraw ui, bool hideEveryday = false)
     {
         List<ToastItem> list;
         var now = DateTime.UtcNow;
@@ -1384,6 +1409,8 @@ internal static unsafe partial class UiEngine
         {
             // the game look: kiln.ui.chrome times, staggers and stacks them, and says when each is gone (UiToastsLook.cs)
             lock (Toasts) list = Toasts.ToList();
+            if (list.Count == 0) return;
+            if (hideEveryday) list = list.Where(static t => t.Dismiss).ToList();
             if (list.Count == 0) return;
             var gone = UiToastsLook.Draw(list, now, HudPanels.Boxes(includeLines: false));
             if (gone.Count == 0) return;
@@ -1399,6 +1426,7 @@ internal static unsafe partial class UiEngine
             list = Toasts.ToList();
         }
         if (changed) Recount();
+        if (hideEveryday) list = list.Where(static t => t.Dismiss).ToList();
         if (list.Count == 0) return;
         var s = ui.Scale;
         var stack = new UiToastsLook.FallbackStack(HudPanels.Boxes(includeLines: true), ui.Width, ui.Height, s);
@@ -1517,7 +1545,8 @@ internal static unsafe partial class UiEngine
         // a Kiln screen has the mouse (the Keys page had its chance above): the wheel scrolls it, and no mouse press fires
         // a binding there; a button's release still ends a hold that began in play
         // a pad's button there navigates the screen (0.2.0-dev.30.5): no pad binding fires while a Kiln screen has the input
-        if ((wheel || MouseKeys.IsButton(k.Vk) || pad) && k.Captured != 0 && down) return false;
+        if ((wheel || MouseKeys.IsButton(k.Vk) || pad) && k.Captured != 0 && down)
+            return MouseKeys.IsButton(k.Vk) && HudMouseKey.ToggleOffFromMouse(k.Vk, mods);
         var physical = pad ? k.Vk | ((uint)Math.Max(controller, 0) << 16) : KeyNames.Sided(k.Vk, k.Scan);
         Dictionary<KeyContext, string?>? contexts = null;
         foreach (var b in KeyBindings.All)
@@ -1534,6 +1563,7 @@ internal static unsafe partial class UiEngine
                 continue;
             }
             if (!b.Enabled || !b.Matches(k.Vk, k.Scan, mods, pad)) continue;
+            if (b == HudMouseKey.Binding && (k.Captured != 0 || wheel || !HudMouseKey.CanPress())) continue;
             if (EquipmentOverlayInput.TryPress(b, k.Vk, k.Scan, mods, pad, k.Captured != 0 || consumed,
                 k.Repeat != 0, physical) is bool handled)
             {
@@ -1569,7 +1599,8 @@ internal static unsafe partial class UiEngine
             {
                 if (pad)
                 {
-                    var press = EquipmentLauncher.IsBinding(b) ? EquipmentManager.GuardPad(p) : p;
+                    Action press = b == HudMouseKey.Binding ? HudMouseKey.PadPress :
+                        EquipmentLauncher.IsBinding(b) ? EquipmentManager.GuardPad(p) : p;
                     if (!UiKeyDispatch.Post(() => { if (!b.Disposed) UiModCalls.Invoke(b.Owner, static a => a(), press, $"key {b.Id}"); }))
                     {
                         b.LetGo(physical);
@@ -1917,6 +1948,7 @@ internal static unsafe partial class UiEngine
         ui.NextColumn();
         ui.Text(what);
         ui.Tooltip(id);
+        if (id == HudMouseKey.Id && ui.SmallButton(HudMouseKey.ModeLabel + "###hudmouse")) HudMouseKey.SwitchMode();
         // a pressed key waits for the player's answer; another key from elsewhere meanwhile (a mod's code) ends the question
         var asked = _tabAsked is { } q && q.Id == id ? q : null;
         if (asked is not null && KeyOn(keys, asked.New.IsPad) != asked.Old)

@@ -1388,7 +1388,7 @@ pub fn restore_to(dirs: &DataDirs, install: &GameInstall, saves: &[SaveDir], bac
 
 /// Like [`restore_to`], also returning the pre-restore backup and whether the restored backup omitted `worldFiles`.
 pub fn restore_to_outcome(dirs: &DataDirs, install: &GameInstall, saves: &[SaveDir], backup_id: &str) -> Result<RestoreOutcome> {
-    restore_to_outcome_checked(dirs, install, saves, backup_id, &|| Ok(crate::proc::find_game(install)?.is_some()))
+    restore_to_outcome_checked(dirs, install, saves, backup_id, &|| Ok(crate::proc::check_game(install)?.is_some()))
 }
 
 pub(super) fn restore_to_outcome_checked(
@@ -2514,7 +2514,7 @@ pub mod editor {
 
     /// Backs up first; refuses while the game runs.
     pub fn write_save(path: &str, data: &[u8]) -> Result<()> {
-        if game_running()? {
+        if crate::proc::for_change(game_running())? {
             return Err(running_refusal("saving"));
         }
         let p = target_path(&is_save(path)?)?;
@@ -2664,7 +2664,7 @@ pub mod editor {
     }
 
     pub fn restore_backup(src: &str, target: &str) -> Result<()> {
-        if game_running()? {
+        if crate::proc::for_change(game_running())? {
             return Err(running_refusal("restoring"));
         }
         let t = target_path(&is_save(target)?)?;

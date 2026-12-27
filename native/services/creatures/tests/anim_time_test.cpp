@@ -586,6 +586,15 @@ void clips() {
     t = ask();
     CHECK(t.status == KILN_CLIP_TIME_KNOWN && t.share == 1.0f);
 
+    // a part that ends with the clip is held a millionth before it (kiln.playeranim's clip_part.h): that is the end
+    put(c.state(2) + 0x18, 2.0f * (1 - 1e-6f));
+    CHECK(ask().share == 1.0f);
+    put(c.state(2) + 0x18, 2.0f * (1 - 1e-5f));
+    CHECK(ask().share < 1.0f && near(ask().share, 1.0f));
+    put(c.def(2) + 0x94, 0u);  // a clip that runs by itself says what it is
+    put(c.state(2) + 0x18, 2.0f * (1 - 1e-6f));
+    CHECK(ask().share < 1.0f);
+
     // a still picture has nothing to be far into
     put(c.def(2) + 0xc, 0.0f);
     t = ask();

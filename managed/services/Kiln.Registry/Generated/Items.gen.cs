@@ -79,7 +79,7 @@ public sealed partial class ItemEntry : IRegistryEntry
     [RegistryField("items.manaCost", RegistryApplies.Now, JoinedClient = "now")]
     public double ManaCost { get => RegistryCells.Double(_c, ItemFields.ManaCost, _i); set => RegistryCells.Set(_c, ItemFields.ManaCost, _i, value); }
 
-    /// <summary>What the item gives as fuel. No game code reads the burn time on this game build (only whether an item is a fuel), so edits of it stay refused.</summary>
+    /// <summary>What the item gives as fuel. No game code reads the burn time on this game build (only whether an item is a fuel); Kiln accepts edits of it and logs a notice once per field in kiln.log.</summary>
     public ItemFuel Fuel => new(_c, _i);
 
     /// <summary>The comfort the item gives while a player plays it (the game's instruments). The game reads it at every pass, so an edit applies at once.</summary>
@@ -334,7 +334,7 @@ public sealed partial class ItemArmor
     public int Lightning { get => RegistryCells.Int(_c, ItemFields.ArmorLightning, _i); set => RegistryCells.Set(_c, ItemFields.ArmorLightning, _i, value); }
 }
 
-/// <summary>What the item gives as fuel. No game code reads the burn time on this game build (only whether an item is a fuel), so edits of it stay refused.</summary>
+/// <summary>What the item gives as fuel. No game code reads the burn time on this game build (only whether an item is a fuel); Kiln accepts edits of it and logs a notice once per field in kiln.log.</summary>
 public sealed partial class ItemFuel
 {
     private readonly IRegistryCells _c;

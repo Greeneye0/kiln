@@ -20,11 +20,11 @@
           "via": [
             "audio/VoiceoverUpdate"
           ],
-          "at": "native/services/audio/game.cpp:301"
+          "at": "native/services/audio/game.cpp#game_init"
         }
       ],
       "evidence": [
-        "native/services/audio/game.cpp:293-312"
+        "native/services/audio/game.cpp#game_init"
       ],
       "confidence": "guess",
       "note": "narration on the lore queue"
@@ -40,12 +40,12 @@
         {
           "symbol": "audio/SoundScenesInit",
           "mode": "steer",
-          "at": "native/services/audio/game.cpp:261"
+          "at": "native/services/audio/game.cpp#game_init"
         },
         {
           "symbol": "audio/SoundStart",
           "mode": "steer",
-          "at": "native/services/audio/game.cpp:272"
+          "at": "native/services/audio/game.cpp#game_init"
         }
       ],
       "writes": [
@@ -54,11 +54,11 @@
           "via": [
             "audio/SoundStart"
           ],
-          "at": "native/services/audio/game.cpp:272"
+          "at": "native/services/audio/game.cpp#game_init"
         }
       ],
       "evidence": [
-        "native/services/audio/game.cpp:251-275"
+        "native/services/audio/game.cpp#game_init"
       ],
       "confidence": "guess",
       "note": "Kiln's sounds started through the game's sound scenes"
@@ -77,7 +77,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Audio/AudioCapabilities.cs:13"
+        "managed/services/Kiln.Audio/AudioCapabilities.cs#AudioCaps.RelayRow"
       ],
       "confidence": "guess",
       "note": "sound requests relayed over Kiln's channel"
@@ -102,11 +102,11 @@
         {
           "symbol": "audio/SoundPlayVibration",
           "mode": "observe",
-          "at": "native/services/audio/vibration.cpp:341"
+          "at": "native/services/audio/vibration.cpp#vibration_subscribe"
         }
       ],
       "evidence": [
-        "native/services/audio/vibration.cpp:322-330"
+        "native/services/audio/vibration.cpp#vibration_init"
       ],
       "confidence": "checked",
       "note": "the game's vibration sounds reported to subscribers (kiln#251); reads only"
@@ -122,7 +122,7 @@
         {
           "symbol": "audio/VoiceoverUpdate",
           "mode": "steer",
-          "at": "native/services/audio/game.cpp:313"
+          "at": "native/services/audio/game.cpp#game_init"
         }
       ],
       "writes": [
@@ -131,11 +131,11 @@
           "via": [
             "audio/VoiceoverUpdate"
           ],
-          "at": "native/services/audio/game.cpp:313"
+          "at": "native/services/audio/game.cpp#game_init"
         }
       ],
       "evidence": [
-        "native/services/audio/game.cpp:293-312"
+        "native/services/audio/game.cpp#game_init"
       ],
       "confidence": "guess",
       "note": "voice-overs played on the dialogue channel"
@@ -159,11 +159,11 @@
           "via": [
             "audio/SoundStart"
           ],
-          "at": "native/services/audio/game.cpp:272"
+          "at": "native/services/audio/game.cpp#game_init"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_audio.h:36"
+        "native/core/abi/services/kiln_audio.h#KILN_AUDIO_SERVICE"
       ],
       "confidence": "guess",
       "note": "sounds and voice-overs (see the rows)"

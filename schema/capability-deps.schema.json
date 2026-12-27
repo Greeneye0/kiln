@@ -42,10 +42,10 @@
       },
       "uniqueItems": true
     },
-    "fileLine": {
+    "citation": {
       "type": "string",
-      "pattern": "^[^:\\s]+:[0-9]+(-[0-9]+)?$",
-      "description": "A repository path and a line (or a range) a reviewer opens."
+      "pattern": "^[^#:\\s]+(#[^\\s\"\\\\]+)?$",
+      "description": "A repository path and the function, type, key or heading of it that a reviewer opens: <path>#<name> (tools/capdeps/scopes.py); the path alone for a whole file. Never a line: lines move."
     },
     "typeMember": {
       "type": "string",
@@ -155,9 +155,9 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "pattern": "^[^:\\s]+:[0-9]+(-[0-9]+)? \\S"
+                "pattern": "^[^#:\\s]+(#[^\\s\"\\\\]+)? \\S"
               },
-              "description": "\"<file>:<line> <value>\": a game value compiled into Kiln that a read (or the row's decision) relies on, with no per-build source. Such a row reports wrong data on a build where the value moved. In a class 3/4 row these block the automatic path like writes[].literals: its writes or its choice of them rest on them."
+              "description": "\"<file>#<name> <value>\": a game value compiled into Kiln that a read (or the row's decision) relies on, with no per-build source. Such a row reports wrong data on a build where the value moved. In a class 3/4 row these block the automatic path like writes[].literals: its writes or its choice of them rest on them."
             }
           }
         },
@@ -199,7 +199,7 @@
                 "description": "observe: records only. steer: changes arguments, results or control flow."
               },
               "at": {
-                "$ref": "#/$defs/fileLine"
+                "$ref": "#/$defs/citation"
               }
             }
           }
@@ -244,9 +244,9 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^[^:\\s]+:[0-9]+(-[0-9]+)? \\S"
+                  "pattern": "^[^#:\\s]+(#[^\\s\"\\\\]+)? \\S"
                 },
-                "description": "\"<file>:<line> <value>\": a game offset, size, enum number or build list compiled into Kiln, with no per-build source."
+                "description": "\"<file>#<name> <value>\": a game offset, size, enum number or build list compiled into Kiln, with no per-build source."
               },
               "engineProfile": {
                 "type": "array",
@@ -257,7 +257,7 @@
                 "description": "Runtime engine-profile sections the write depends on, validated for the exact executable; since 0.2.0-dev.32.15."
               },
               "at": {
-                "$ref": "#/$defs/fileLine"
+                "$ref": "#/$defs/citation"
               }
             }
           }
@@ -272,7 +272,7 @@
         "evidence": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/fileLine"
+            "$ref": "#/$defs/citation"
           },
           "description": "Where a reviewer checks the entry."
         },
@@ -281,7 +281,7 @@
             "checked",
             "guess"
           ],
-          "description": "checked: read in the code at the evidence lines. guess: not fully traced; the note says what is open. A guess row's class is not known (unknown means 3): no automatic port turns it on (sigdb/capabilities/README.md)."
+          "description": "checked: read in the code the evidence names. guess: not fully traced; the note says what is open. A guess row's class is not known (unknown means 3): no automatic port turns it on (sigdb/capabilities/README.md)."
         },
         "note": {
           "type": "string"

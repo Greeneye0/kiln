@@ -45,6 +45,7 @@
 #include <string>
 #include <vector>
 
+#include "../core_version.h"
 #include "../hook_owner.h"
 #include "../log.h"
 #include "nlohmann/json.hpp"
@@ -172,6 +173,7 @@ struct Target {
     std::unique_ptr<CallSite> call;      // a wrapped call (State::calls), never a detour (State::targets)
     std::vector<Link*> order;                // the live links in chain order (what the map, stats and lookups walk)
     std::vector<Link*> dead;                 // revoked links: never freed, their cells still forward (rebuild only)
+    std::vector<Link*> suspended;            // paused during native-mod reload: still forward, restorable on rollback
     std::map<KilnOwner, std::unique_ptr<HandlerAccount>> handler_accounts;
     std::map<std::string, std::unique_ptr<HandlerAccount>> subscriber_accounts;  // gameFunctions subscribers, by owner name
     std::string label_cache;
@@ -549,25 +551,29 @@ Plan plan_chain(Target& t) {
         following = reinterpret_cast<uintptr_t>(p.live[i]->entry);
     }
     p.head = following;
-    // A dead link forwards to what follows its place: the link after its (nearest live) anchor, else the head. A dead
-    // raw link whose handler has a live raw link on this target (it was replaced or re-installed) forwards to what
-    // follows that link instead: both share one handler, and the handler reads one continuation variable, so a call
-    // that already ran the handler goes on after the live link's place and never enters the handler again.
-    p.dead.reserve(t.dead.size());
-    for (Link* d : t.dead) {
-        uintptr_t to = 0;
-        if (d->kind == Kind::Raw)
-            for (size_t i = 0; i < p.live.size() && !to; ++i)
-                if (p.live[i]->kind == Kind::Raw && p.live[i]->fn == d->fn) to = p.next[i];
-        if (!to) {
-            Link* a = d->anchor;
-            while (a && !a->live.load(std::memory_order_acquire)) a = a->anchor;
-            d->anchor = a;  // path compression (same meaning)
-            to = a ? p.next_of(a) : p.head;
-            if (!to) to = p.head;  // cannot happen: a live anchor is in the plan
+    // A dead or suspended link forwards to what follows its place: the link after its (nearest live) anchor, else the
+    // head. A dead raw link whose handler has a live raw link on this target (it was replaced or re-installed) forwards
+    // to what follows that link instead: both share one handler, and the handler reads one continuation variable, so a
+    // call that already ran the handler goes on after the live link's place and never enters the handler again.
+    p.dead.reserve(t.dead.size() + t.suspended.size());
+    auto add_forwarding = [&](const std::vector<Link*>& list) {
+        for (Link* d : list) {
+            uintptr_t to = 0;
+            if (d->kind == Kind::Raw)
+                for (size_t i = 0; i < p.live.size() && !to; ++i)
+                    if (p.live[i]->kind == Kind::Raw && p.live[i]->fn == d->fn) to = p.next[i];
+            if (!to) {
+                Link* a = d->anchor;
+                while (a && !a->live.load(std::memory_order_acquire)) a = a->anchor;
+                d->anchor = a;  // path compression (same meaning)
+                to = a ? p.next_of(a) : p.head;
+                if (!to) to = p.head;  // cannot happen: a live anchor is in the plan
+            }
+            p.dead.emplace_back(d, to);
         }
-        p.dead.emplace_back(d, to);
-    }
+    };
+    add_forwarding(t.dead);
+    add_forwarding(t.suspended);
     return p;
 }
 
@@ -1302,7 +1308,7 @@ bool take_off(Target& t) {
     if (!t.written) return true;
     CallSite* under = nullptr;
     if (const auto it = s.calls.find(t.addr); it != s.calls.end()) {
-        if (!it->second->order.empty()) return false;
+        if (!it->second->order.empty() || !it->second->suspended.empty()) return false;
         under = it->second->call.get();
     }
     PatchBytes pb;
@@ -1311,7 +1317,7 @@ bool take_off(Target& t) {
     const bool over_call = under && under->written && original.size() == sizeof under->patched &&
                            std::memcmp(original.data(), under->patched, sizeof under->patched) == 0;
     const uint8_t* const game = over_call ? under->original : original.data();  // what goes back over the function
-    if (!t.order.empty() || outside_exe(t.addr) || !make_patch(t, pb) || pb.len != original.size() || !s.env.file_bytes ||
+    if (!t.order.empty() || !t.suspended.empty() || outside_exe(t.addr) || !make_patch(t, pb) || pb.len != original.size() || !s.env.file_bytes ||
         !s.env.file_bytes(t.addr, file, pb.len) || std::memcmp(file, game, pb.len) != 0 ||
         !read_guarded(t.addr, now, pb.len) || std::memcmp(now, pb.b, pb.len) != 0)
         return false;
@@ -1341,7 +1347,7 @@ bool take_off(Target& t) {
 // g_mutex and the code lock held, after a rebuild. A mod's own first instructions (raw_detour_ex) run only while somebody
 // hooks the function: they are not Kiln's, and the mod that knew them may be gone. An ordinary detour stays, as ever.
 void let_go(Target& t) {
-    if (!t.is_brought() || !t.written || !t.order.empty() || take_off(t)) return;
+    if (!t.is_brought() || !t.written || !t.order.empty() || !t.suspended.empty() || take_off(t)) return;
     KLOG_W("hooks: %s: nobody hooks it any more, but the detour with %s's own first instructions stays: another module "
            "changed the same bytes, or the threads could not be listed", t.where.text.c_str(), t.brought_by.c_str());
 }
@@ -1351,7 +1357,8 @@ void let_go(Target& t) {
 void end_in_call(Target& t) {
     State& s = S();
     const auto it = s.calls.find(t.addr);
-    const bool wrapped = it != s.calls.end() && !it->second->order.empty() && !t.is_brought() &&
+    const bool wrapped = it != s.calls.end() && (!it->second->order.empty() || !it->second->suspended.empty()) &&
+                         !t.is_brought() &&
                          t.hook.original_bytes().size() == sizeof it->second->call->patched;
     t.tail.store(wrapped ? reinterpret_cast<uintptr_t>(it->second->call->moved) : 0, std::memory_order_release);
 }
@@ -2097,10 +2104,10 @@ void release_call(Target& t) {
 
 // After a call point's links changed: give the call back when none is left, and tell the other writers of game code.
 void settle_call(Target& t) {
-    if (t.order.empty()) {
+    if (t.order.empty() && t.suspended.empty()) {
         release_call(t);
         code::registry().unwrap_call_locked(t.addr);
-    } else {
+    } else if (!t.order.empty()) {
         code::registry().wrap_call_locked(t.addr, link_owners(t));
     }
 }
@@ -2783,13 +2790,15 @@ std::string take_off_idle(uintptr_t address, size_t size) {
         const size_t len = make_patch(*t, pb) ? pb.len : kFootprint;
         if (address >= t->addr + len || t->addr >= address + size) continue;
         if (t->dirty.exchange(false, std::memory_order_acq_rel)) rebuild(*t);  // a link that faulted hooks nothing
-        if (t->order.empty()) {
-            if (const auto call = s.calls.find(t->addr); call != s.calls.end() && !call->second->order.empty())
+        if (t->order.empty() && t->suspended.empty()) {
+            if (const auto call = s.calls.find(t->addr);
+                call != s.calls.end() && (!call->second->order.empty() || !call->second->suspended.empty()))
                 return t->where.text + " (the call there is wrapped by " + link_owners(*call->second) + ")";
             if (take_off(*t)) continue;
             return t->where.text + " (no mod's any more, but it cannot be taken off: another module changed the same bytes, "
                                    "or the threads could not be listed)";
         }
+        if (t->order.empty()) return t->where.text + " (paused for reload)";
         std::vector<std::string> seen;
         std::string owners;
         for (const Link* l : t->order) {
@@ -2811,7 +2820,18 @@ KilnResult revoke(KilnHandle h) {
     std::lock_guard lock(s.mutex);
     auto code_guard = code::registry().lock();
     if (l->h() != h) return KILN_ERR_NOT_FOUND;  // revived meanwhile under a new handle
-    if (!l->live.exchange(false, std::memory_order_acq_rel)) return KILN_ERR_NOT_FOUND;
+    if (!l->live.exchange(false, std::memory_order_acq_rel)) {
+        auto& susp = l->target->suspended;
+        const auto it = std::find(susp.begin(), susp.end(), l);
+        if (it == susp.end()) return KILN_ERR_NOT_FOUND;
+        susp.erase(it);
+        l->target->dead.push_back(l);
+        rebuild(*l->target);
+        let_go(*l->target);
+        if (l->target->call) settle_call(*l->target);
+        notify_changed();
+        return KILN_OK;
+    }
     rebuild(*l->target);
     let_go(*l->target);
     if (l->target->call) settle_call(*l->target);
@@ -2826,22 +2846,135 @@ size_t revoke_owner(KilnOwner owner) {
     std::lock_guard lock(s.mutex);
     auto code_guard = code::registry().lock();
     size_t removed = 0;
+    auto drop_suspended = [&](Target& t) {
+        bool any = false;
+        for (size_t i = 0; i < t.suspended.size();) {
+            Link* l = t.suspended[i];
+            if (l->owner != owner) {
+                ++i;
+                continue;
+            }
+            t.suspended.erase(t.suspended.begin() + static_cast<std::ptrdiff_t>(i));
+            t.dead.push_back(l);
+            any = true;
+            ++removed;
+        }
+        return any;
+    };
     for (Target* t : s.targets) {
         bool any = false;
         for (Link* l : t->order)  // live links only (a faulted one is retired by the rebuild either way)
             if (l->owner == owner && l->live.exchange(false, std::memory_order_acq_rel)) any = true, ++removed;
+        any |= drop_suspended(*t);
         if (any) rebuild(*t), let_go(*t);
     }
     for (const auto& [site, t] : s.calls) {
         bool any = false;
         for (Link* l : t->order)
             if (l->owner == owner && l->live.exchange(false, std::memory_order_acq_rel)) any = true, ++removed;
+        any |= drop_suspended(*t);
         if (!any) continue;
         rebuild(*t);
         settle_call(*t);
     }
     if (removed) notify_changed();
     return removed;
+}
+
+size_t suspend_owner(KilnOwner owner) {
+    if (owner == 0) return 0;
+    State& s = S();
+    std::lock_guard lock(s.mutex);
+    auto code_guard = code::registry().lock();
+    size_t paused = 0;
+    auto pause_target = [&](Target& t) {
+        normalize(t);
+        bool any = false;
+        for (size_t i = 0; i < t.order.size();) {
+            Link* l = t.order[i];
+            if (l->owner != owner) {
+                ++i;
+                continue;
+            }
+            l->live.store(false, std::memory_order_release);
+            l->anchor = i == 0 ? nullptr : t.order[i - 1];
+            t.order.erase(t.order.begin() + static_cast<std::ptrdiff_t>(i));
+            t.suspended.push_back(l);
+            any = true;
+            ++paused;
+        }
+        // Only atomic 8-byte cells are rewritten; never waits for in-flight calls and never takes detours off.
+        if (any) rebuild(t);
+    };
+    for (Target* t : s.targets) pause_target(*t);
+    for (const auto& [site, t] : s.calls) pause_target(*t);
+    if (paused) notify_changed();
+    return paused;
+}
+
+size_t resume_owner(KilnOwner owner) {
+    if (owner == 0) return 0;
+    State& s = S();
+    std::lock_guard lock(s.mutex);
+    auto code_guard = code::registry().lock();
+    size_t restored = 0;
+    auto restore_target = [&](Target& t, bool is_call) {
+        normalize(t);
+        std::vector<Link*> back;
+        for (size_t i = 0; i < t.suspended.size();) {
+            Link* l = t.suspended[i];
+            if (l->owner != owner) {
+                ++i;
+                continue;
+            }
+            t.suspended.erase(t.suspended.begin() + static_cast<std::ptrdiff_t>(i));
+            l->anchor = nullptr;
+            t.order.push_back(l);
+            back.push_back(l);
+            ++restored;
+        }
+        if (back.empty()) return;
+        // Fill each restored link's next cell before flipping live=true and before publishing the head cell.
+        Plan plan = plan_chain(t);
+        for (Link* l : back) l->next->store(plan.next_of(l), std::memory_order_release);
+        for (Link* l : back) l->live.store(true, std::memory_order_release);
+        apply_plan(t, plan);
+        if (is_call) settle_call(t);
+    };
+    for (Target* t : s.targets) restore_target(*t, false);
+    for (const auto& [site, t] : s.calls) restore_target(*t, true);
+    if (restored) notify_changed();
+    return restored;
+}
+
+size_t commit_suspended_owner(KilnOwner owner) {
+    if (owner == 0) return 0;
+    State& s = S();
+    std::lock_guard lock(s.mutex);
+    auto code_guard = code::registry().lock();
+    size_t committed = 0;
+    auto commit_target = [&](Target& t, bool is_call) {
+        bool any = false;
+        for (size_t i = 0; i < t.suspended.size();) {
+            Link* l = t.suspended[i];
+            if (l->owner != owner) {
+                ++i;
+                continue;
+            }
+            t.suspended.erase(t.suspended.begin() + static_cast<std::ptrdiff_t>(i));
+            t.dead.push_back(l);
+            any = true;
+            ++committed;
+        }
+        if (!any) return;
+        rebuild(t);
+        if (is_call) settle_call(t);
+        else let_go(t);
+    };
+    for (Target* t : s.targets) commit_target(*t, false);
+    for (const auto& [site, t] : s.calls) commit_target(*t, true);
+    if (committed) notify_changed();
+    return committed;
 }
 
 KilnResult add_alias(KilnHandle h, std::string_view owner_name) {
@@ -2928,7 +3061,7 @@ void sweep() {
     for (Target* t : s.targets)
         if (t->dirty.exchange(false, std::memory_order_acq_rel)) rebuild(*t), let_go(*t);
     for (const auto& [site, t] : s.calls)
-        if (t->call->written && t->order.empty()) release_call(*t);  // it could not go back when the last wrapper left
+        if (t->call->written && t->order.empty() && t->suspended.empty()) release_call(*t);
 }
 
 size_t check_foreign() {

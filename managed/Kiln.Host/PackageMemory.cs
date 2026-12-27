@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Kiln.Host;
 
-/// <summary>A mod package's bytes, outside the managed heap: a package can be hundreds of MB, and the heap is every mod's.
+/// <summary>A snapshot of a small mod package outside the managed heap, up to one processing block.
 /// Freed once nothing holds it (the <see cref="ModPackage"/>, or a stream it handed out, which keeps this handle alive, so
 /// a stream left open across a reload or an unload never reads freed memory), or at once by Dispose for a package that did
 /// not read. The GC is told the size (AddMemoryPressure): the small handle alone would never ask for the collection that
@@ -15,8 +15,13 @@ internal sealed unsafe class PackageMemory : SafeBuffer
         SetHandle((nint)NativeMemory.Alloc((nuint)length));
         Initialize((ulong)length);
         Length = length;
+        Interlocked.Add(ref _held, length);
         if (length > 0) GC.AddMemoryPressure(length);
     }
+
+    private static long _held;
+    /// <summary>The bytes of every package snapshot not yet freed, for the memory line.</summary>
+    internal static long Held => Interlocked.Read(ref _held);
 
     public int Length { get; }
     /// <summary>Tests: the native memory is back.</summary>
@@ -29,6 +34,7 @@ internal sealed unsafe class PackageMemory : SafeBuffer
     protected override bool ReleaseHandle()
     {
         NativeMemory.Free((void*)handle);
+        Interlocked.Add(ref _held, -Length);
         if (Length > 0) GC.RemoveMemoryPressure(Length);
         Freed = true;
         return true;

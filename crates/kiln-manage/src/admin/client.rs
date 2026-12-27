@@ -192,7 +192,7 @@ impl TcpLink {
         let mac = protocol::mac(&t.token, protocol::AUTH_LABEL, &nonce, &cnonce);
         protocol::write_frame(
             &mut s,
-            &Frame::Auth { proto: protocol::PROTOCOL.into(), cnonce: cnonce.clone(), mac, client: Some(format!("kiln-launcher/{}", crate::VERSION)) },
+            &Frame::Auth { proto: protocol::PROTOCOL.into(), cnonce: cnonce.clone(), mac, client: Some(format!("kiln-launcher/{}", crate::version())) },
         )?;
         let (session, ops, topics, limits) = match read_frame(&mut s, protocol::MAX_SERVER_FRAME)? {
             Frame::Ready { session, mac, ops, topics, limits } => {

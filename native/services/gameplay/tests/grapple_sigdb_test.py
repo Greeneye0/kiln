@@ -5,8 +5,8 @@
     python3 -I native/services/gameplay/tests/grapple_sigdb_test.py [--server <enshrouded_server.exe>] \
         [--client <enshrouded.exe>] ...
 
-With no executable given it checks the pinned pair from the runners' read-only cache (server 27235125, client
-27234833; `tools/run exec --need game-exes`). On every exe: sigdb/symbols/server.d/grapple.json resolves (the client
+With no executable given it checks the pinned pair from the runners' read-only cache (server 27410843, client
+27410447; `tools/run exec --need game-exes`). On every exe: sigdb/symbols/server.d/grapple.json resolves (the client
 composes the same file); gameplay/GrapplePullSite is a call of gameplay/GrapplePullCheck inside gameplay/GrappleSelect,
 followed by `test al, al; je`; between the candidate loop's id loads and the site nothing writes edi or r13 except the
 loads themselves and nothing jumps into that stretch from outside it; rbp is set once by the prologue and the program
@@ -17,20 +17,22 @@ flying-enemy fact. Requires Capstone. No executable is launched or modified.
 """
 import argparse
 from pathlib import Path
+import struct
 import sys
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools" / "sigport"))
-
+sys.path.insert(0, str(ROOT / "tools" / "typegen"))
+import catalog  # noqa: E402
 from capstone import Cs, CS_ARCH_X86, CS_MODE_64  # noqa: E402
 from peimg import Image  # noqa: E402
 from sides import compose  # noqa: E402
 from sigdb_check import Resolver  # noqa: E402
 
 CACHE = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
-PINNED = (("server", CACHE / "server-27235125" / "enshrouded_server.exe"),
-          ("client", CACHE / "client-27234833" / "enshrouded.exe"))
+PINNED = (("server", CACHE / "server-27410843" / "enshrouded_server.exe"),
+          ("client", CACHE / "client-27410447" / "enshrouded.exe"))
 SELECT, CHECK, SITE = "gameplay/GrappleSelect", "gameplay/GrapplePullCheck", "gameplay/GrapplePullSite"
 SELECT_SIZE = 0x1498  # the selector's body on 27235125 / 27234833 (its .pdata chunks end there)
 TYPES = {1: "PullToggleEntity", 2: "PullTarget", 3: "PullSelf", 4: "SwingSelf", 5: "Auto"}
@@ -170,7 +172,19 @@ def side_check(label, side, path):
 
     # The updater uses the very same accessor for currentEntityId and for the selector's third argument.
     # Check both call sites, rather than inferring what that home slot holds from the selector alone.
-    update = 0xd70c0 if side == "server" else 0x2ec770
+    # Server 27410843 moved this function. Follow the registered descriptor,
+    # as the program catalog does, so the first instruction really is its entry.
+    updates = set()
+    for registration, _ in catalog.registrations(image, syms["world/RegisterProgram"]["rva"]):
+        descriptor = catalog.descriptor_at(image, registration)
+        if descriptor is None:
+            continue
+        program = catalog.read_descriptor(image, descriptor)
+        if program["name"] == "player_update_hookshot_targeting" and program["update"]:
+            updates.add(struct.unpack_from("<Q", image.img, descriptor + 0x10)[0] - image.base)
+    if not check(len(updates) == 1, f"{label}: one registered player_update_hookshot_targeting update"):
+        return
+    update, = updates
     caller = list(md.disasm(bytes(image.img[update:update + 0x510]), update))
     current = syms["world/CurrentEntityId"]["rva"]
     calls = {int(i.op_str, 16): n for n, i in enumerate(caller)
@@ -220,6 +234,7 @@ def side_check(label, side, path):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--if-cached", action="store_true", help="skip the default pair when the cache is absent")
     ap.add_argument("--server", action="append", default=[])
     ap.add_argument("--client", action="append", default=[])
     args = ap.parse_args()
@@ -227,6 +242,9 @@ def main():
     if not runs:
         runs = [(s, p) for s, p in PINNED]
         missing = [str(p) for _, p in runs if not p.is_file()]
+        if len(missing) == len(runs) and args.if_cached:
+            print("SKIP grapple_sigdb_test.py: no pinned pair in the read-only cache (run with --need game-exes)")
+            return 0
         if missing:
             print("FAIL the pinned executables are not in the read-only cache (run with --need game-exes): " +
                   ", ".join(missing))

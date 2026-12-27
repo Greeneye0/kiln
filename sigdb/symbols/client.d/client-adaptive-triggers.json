@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The effect that the game requests for the controller's adaptive triggers (kiln.ui game_triggers.cpp, issue 401): the ECS system client_player_adaptive_triggers, 0x2B78A0 on 27410447. Once a client step it requests one of 16 effects for the local player (0: none) from a function that is empty on PC. triggers/AdaptiveTriggersPicked is where every path that selected one meets, before that call: bl = the effect, rdi = the player's settings, whose byte at triggers/settings.strength is adaptiveTriggerStrength (0 off, 1 normal).",
+  "symbols": {
+    "triggers/AdaptiveTriggers": {
+      "find": [
+        {
+          "pattern": "40 55 56 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 41 B8 70 00 00 00 48 8D 54 24 ?? 48 8B F1 E8 ?? ?? ?? ?? 41 B8 70 00 00 00 48 8D 54 24 ?? 48 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 89 9C 24 ?? ?? ?? ?? 4C 89 A4 24"
+        }
+      ]
+    },
+    "triggers/AdaptiveTriggersPicked": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "triggers/AdaptiveTriggers",
+            "size": 1024
+          },
+          "pattern": "F3 0F 10 9F ?? ?? ?? ?? 0F B6 D3 44 0F B6 87 {triggers/settings.strength:d32} 48 8B 4D ?? E8"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "triggers/settings.strength": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "ui.pad_triggers.game": {
+      "symbols": [
+        "triggers/AdaptiveTriggers",
+        "triggers/AdaptiveTriggersPicked"
+      ],
+      "constants": [
+        "triggers/settings.strength"
+      ]
+    }
+  }
+}

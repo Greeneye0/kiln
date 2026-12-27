@@ -404,6 +404,12 @@ public sealed class GameNodeDefinition
     public Guid? Icon { get; init; }
     /// <summary>A PNG for the icon (absolute, or relative to the kiln folder); kiln.assets serves it on clients.</summary>
     public string? IconFile { get; init; }
+    /// <summary>UiTexture GUID before learning this node. Without a separate picture, <see cref="Icon"/> or
+    /// <see cref="IconFile"/> supplies both states. Since 1.0.</summary>
+    public Guid? IconInactive { get; init; }
+    /// <summary>PNG before learning this node, with the same path rules as <see cref="IconFile"/>.
+    /// If the cache cannot serve it, the original unlearned picture is used. Since 1.0.</summary>
+    public string? IconInactiveFile { get; init; }
     /// <summary>language ("en", "de", "*") -> (name, description, perLevel).</summary>
     public IReadOnlyDictionary<string, (string Name, string Description, string? PerLevel)>? Texts { get; init; }
     /// <summary>One entry per <c>%k</c>, in order, in each translated description or per-level line that uses them.
@@ -477,6 +483,8 @@ public sealed class GameNodeDefinition
         if (!string.IsNullOrWhiteSpace(Pool)) j["pool"] = Pool.Trim();
         if (Icon is { } ic) j["icon"] = ic.ToString();
         if (IconFile is not null) j["iconFile"] = IconFile;
+        if (IconInactive is { } inactive) j["iconInactive"] = inactive.ToString();
+        if (IconInactiveFile is not null) j["iconInactiveFile"] = IconInactiveFile;
         if (Texts is { Count: > 0 }) j["texts"] = TextsJson(Texts);
         if (TooltipValues is { } values)
         {

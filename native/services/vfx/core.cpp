@@ -139,23 +139,50 @@ std::atomic<uint64_t> g_refused{0};
 std::mutex g_usage_mu;
 KilnVfxUsage g_usage{};
 uint64_t g_usage_ms = 0;
+constexpr uint32_t kUnreadSaid = 600;
+uint32_t g_unread = 0;  // consecutive misses, capped at kUnreadSaid once this world has warned
 constexpr uint64_t kUsageStaleMs = 2000;
 
-void sample_usage(Game& game, void* fxc, bool new_world) {
-    PoolUse u;
-    const bool read = game.usage(fxc, &u);
+}  // namespace
+
+bool pool_use(const PoolRead& r, PoolUse* out) {
+    constexpr uint64_t kMost = 1u << 20;
+    if (!r.chunks || r.chunks > kMost || !r.chunk || r.chunk > kMost || r.chunks * r.chunk > kMost || r.live > r.chunks * r.chunk ||
+        !r.inst_cap || r.inst_cap > kMost || r.inst > r.inst_cap || !r.sim_cap || r.sim_cap > r.inst_cap || r.sim > r.sim_cap)
+        return false;
+    out->effects = static_cast<uint32_t>(r.live);
+    out->effects_max = static_cast<uint32_t>(r.chunks * r.chunk);
+    out->instances = r.inst;
+    out->instances_max = static_cast<uint32_t>(r.inst_cap);
+    out->simulating = r.sim;
+    out->simulating_max = static_cast<uint32_t>(r.sim_cap);
+    return true;
+}
+
+namespace {
+void* sample_usage(Game& game, void* fxc) {
+    // A world end must clear the controller and its sample together, even when the next world reuses the address.
     std::lock_guard lk(g_usage_mu);
-    if (new_world) g_usage = KilnVfxUsage{};
+    void* prev = g_fxc.exchange(fxc, std::memory_order_acq_rel);
+    if (prev != fxc) {
+        g_usage = KilnVfxUsage{};
+        g_unread = 0;
+    }
+    PoolUse u;
+    const bool read = game.usage(fxc, &u, g_unread == kUnreadSaid - 1);
+    if (g_unread < kUnreadSaid) g_unread = read ? 0 : g_unread + 1;
     if (!read) {
         g_usage_ms = 0;
-        return;
+        return prev;
     }
-    g_usage.effects = u.effects, g_usage.effects_max = u.effects_max, g_usage.effects_peak = u.effects_peak;
+    g_usage.effects = u.effects, g_usage.effects_max = u.effects_max;
+    g_usage.effects_peak = std::max(g_usage.effects_peak, u.effects);
     g_usage.instances = u.instances, g_usage.instances_max = u.instances_max;
     g_usage.instances_peak = std::max(g_usage.instances_peak, u.instances);
     g_usage.simulating = u.simulating, g_usage.simulating_max = u.simulating_max;
     g_usage.simulating_peak = std::max(g_usage.simulating_peak, u.simulating);
     g_usage_ms = std::max<uint64_t>(now_ms(), 1);
+    return prev;
 }
 
 std::mutex g_refusal_mu;
@@ -706,6 +733,117 @@ int64_t m_to_fixed(double m) { return static_cast<int64_t>(std::llround(m * 4294
 double fixed_to_m(int64_t v) { return static_cast<double>(v) / 4294967296.0; }
 
 void core_set_game(Game* game) { g_game.store(game, std::memory_order_release); }
+// One stack per loaded effect. Kiln owns the single write, so removing a mod can reveal another
+// mod's pair without asking the raw writer to restore a possibly unloaded resource by address.
+namespace {
+struct DistanceHold {
+    KilnOwner owner;
+    KilnVfxDistance pair;
+};
+struct DistanceEntry {
+    std::vector<DistanceHold> holds;
+    uintptr_t resource = 0;
+    KilnVfxDistance original{}, last{};
+    bool written = false;
+};
+std::mutex g_distance_lock;
+std::map<std::string, DistanceEntry> g_distances;
+std::set<KilnOwner> g_retired_distances;
+std::atomic<bool> g_distance_work{false};
+
+bool same_pair(const KilnVfxDistance& a, const KilnVfxDistance& b) {
+    return std::memcmp(&a, &b, sizeof a) == 0;
+}
+bool valid_guid(const uint8_t* id) {
+    return id && std::any_of(id, id + 16, [](auto v) { return v != 0; });
+}
+std::string distance_key(const uint8_t* id) { return std::string(reinterpret_cast<const char*>(id), 16); }
+
+void update_distances(Game& game, void* renderer, bool closing) {
+    for (auto it = g_distances.begin(); it != g_distances.end();) {
+        auto& entry = it->second;
+        const auto* id = reinterpret_cast<const uint8_t*>(it->first.data());
+        const bool release = closing || entry.holds.empty();
+        if (entry.written || !release) {
+            KilnVfxDistance now{};
+            // Always resolve again. A new mapping, even at the same address, gets its own baseline.
+            const auto where = game.culling_slot(renderer, id, &now);
+            if (where) {
+                if (where != entry.resource || !same_pair(now, entry.last)) entry.written = false;
+                if (!entry.written) entry.original = now;
+                const auto want = release ? entry.original : entry.holds.back().pair;
+                if (same_pair(now, want) || game.write_culling(where, want)) {
+                    entry.resource = where;
+                    entry.last = want;
+                    entry.written = !release && !same_pair(want, entry.original);
+                }
+            } else if (release) {
+                // Unloaded. Never restore through a pointer the game's table no longer owns.
+                entry.written = false;
+            }
+        }
+        if (closing || (release && !entry.written)) it = g_distances.erase(it);
+        else ++it;
+    }
+    g_distance_work.store(!g_distances.empty(), std::memory_order_release);
+}
+}  // namespace
+
+void core_culling_frame(void* renderer) {
+    if (!g_distance_work.load(std::memory_order_acquire)) return;
+    std::unique_lock lock(g_distance_lock, std::try_to_lock);
+    if (lock.owns_lock()) if (auto* game = core_game()) update_distances(*game, renderer, false);
+}
+
+KilnResult core_get_culling(KilnOwner owner, const uint8_t* id, KilnVfxCullingInfo* out) {
+    if (!valid_guid(id) || !out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    auto* game = core_game();
+    if (!game) return KILN_ERR_UNAVAILABLE;
+    std::lock_guard lock(g_distance_lock);
+    KilnVfxCullingInfo info{};
+    info.size = sizeof info;
+    const auto where = game->culling_slot(nullptr, id, &info.shown);
+    if (!where) return KILN_ERR_NOT_FOUND;
+    info.game = info.shown;
+    const auto it = g_distances.find(distance_key(id));
+    if (it != g_distances.end()) {
+        const auto& e = it->second;
+        if (e.written && where == e.resource && same_pair(info.shown, e.last)) info.game = e.original;
+        if (!e.holds.empty()) info.held = 1, info.wanted = e.holds.back().pair;
+        for (const auto& h : e.holds) if (h.owner == owner) info.own = 1, info.mine = h.pair;
+    }
+    *out = info;
+    return KILN_OK;
+}
+
+KilnResult core_set_culling(KilnOwner owner, const uint8_t* id, float near_m, float far_m) {
+    if (!owner || !valid_guid(id) || !std::isfinite(near_m) || !std::isfinite(far_m) || near_m < 0 || near_m > far_m)
+        return KILN_ERR_INVALID_ARGUMENT;
+    auto* game = core_game();
+    if (!game || !game->enable_culling()) return KILN_ERR_UNAVAILABLE;
+    std::lock_guard lock(g_distance_lock);
+    if (g_retired_distances.contains(owner)) return KILN_ERR_REVOKED;
+    auto& holds = g_distances[distance_key(id)].holds;
+    std::erase_if(holds, [owner](const auto& h) { return h.owner == owner; });
+    holds.push_back({owner, {near_m, far_m}});
+    g_distance_work.store(true, std::memory_order_release);
+    return KILN_OK;
+}
+
+KilnResult core_clear_culling(KilnOwner owner, const uint8_t* id) {
+    if (!owner || !valid_guid(id)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_distance_lock);
+    const auto it = g_distances.find(distance_key(id));
+    if (it == g_distances.end()) return KILN_ERR_NOT_FOUND;
+    return std::erase_if(it->second.holds, [owner](const auto& h) { return h.owner == owner; }) ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+
+void core_culling_retire(KilnOwner owner) {
+    std::lock_guard lock(g_distance_lock);
+    g_retired_distances.insert(owner);
+    for (auto& [_, e] : g_distances)
+        std::erase_if(e.holds, [owner](const auto& h) { return h.owner == owner; });
+}
 
 void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot)(const uint8_t guid[16], float speed),
                           bool (*has_decals)(const uint8_t guid[16]), std::string (*name)(const uint8_t guid[16])) {
@@ -783,7 +921,7 @@ void core_update(void* fxc, int64_t now) {
     g_updates.fetch_add(1, std::memory_order_relaxed);
     const uint32_t tid = thread_id();
     const uint32_t prev_tid = g_thread.exchange(tid, std::memory_order_relaxed);
-    void* prev = g_fxc.exchange(fxc, std::memory_order_acq_rel);
+    void* prev = sample_usage(*game, fxc);
     if (prev != fxc)
         KV_I("vfx: FxController 0x%llx updates on thread %u, game time %lld ns", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(fxc)), tid,
              static_cast<long long>(now));
@@ -795,7 +933,6 @@ void core_update(void* fxc, int64_t now) {
             KV_I("vfx: system ready: %llu VFX registered (map capacity %llu), guard %s", static_cast<unsigned long long>(v.count),
                  static_cast<unsigned long long>(v.capacity), game->has_guard() ? "on" : "OFF");
     }
-    sample_usage(*game, fxc, prev != fxc);
     const Frame f{fxc, now};
     std::lock_guard lk(g_mu);
     g_game_now = now;
@@ -857,12 +994,19 @@ void core_update(void* fxc, int64_t now) {
 
 void core_world_ended() {
     {
+        std::lock_guard lock(g_distance_lock);
+        if (auto* game = core_game()) update_distances(*game, nullptr, true);
+        g_distances.clear();
+        g_distance_work.store(false, std::memory_order_release);
+    }
+    {
         std::lock_guard usage(g_usage_mu);
+        g_fxc.store(nullptr, std::memory_order_release);
         g_usage = KilnVfxUsage{};
+        g_unread = 0;
         g_usage_ms = 0;
     }
     std::lock_guard lk(g_mu);
-    g_fxc.store(nullptr, std::memory_order_release);
     uint32_t n = 0;
     for (auto& [id, e] : g_entries) {
         if (final_state(e.state)) continue;

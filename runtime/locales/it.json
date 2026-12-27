@@ -1,4 +1,7 @@
 {
+  "air_current": {
+    "steps": "Giocatore {0} · La corrente d’aria era diversa in {1} passaggi."
+  },
   "equipment_manager": {
     "right_click_to_unequip": "Clic destro per rimuovere.",
     "more_slots": "Altri slot: {0}",
@@ -1243,13 +1246,9 @@
     "unbind_keyboard": "Togli il tasto della tastiera",
     "unbind_controller": "Togli il pulsante del controller",
     "add_key": "Aggiungi un secondo tasto",
-    "add_key_short": "Altro tasto",
     "add_button": "Aggiungi un secondo pulsante",
-    "add_button_short": "Altro pulsante",
     "remove_key": "Rimuovi questo tasto",
-    "remove_key_short": "Rimuovi tasto",
     "remove_button": "Rimuovi questo pulsante",
-    "remove_button_short": "Rimuovi pulsante",
     "reset": "Ripristina il predefinito",
     "reset_owner": "Ripristina i tasti di {owner}",
     "reset_group_ask": "Riportare ogni tasto di {owner} al suo valore predefinito?",
@@ -1259,7 +1258,8 @@
     "hide_raw": "Nascondi l'ID grezzo",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: tasti riportati ai predefiniti"
+      "reset": "{owner}: tasti riportati ai predefiniti",
+      "unhidden": "{action}: disattivata la ricerca o il filtro che nascondeva l'azione"
     },
     "pad": {
       "up": "Croce su",
@@ -1498,6 +1498,17 @@
       "keep": "Modifica ancora",
       "act": "Scarta"
     }
+  },
+  "hudmouse": {
+    "key": "Usa i pannelli dell’HUD",
+    "mode": "Modalità mouse",
+    "hold": "Tieni premuto {key} · Mouse",
+    "press": "Premi {key} · Mouse",
+    "hold_help": "Tieni premuto per usare il mouse.",
+    "toggle_help": "Premi per attivare o disattivare il mouse.",
+    "sticks": "Tieni premuto lo stick sinistro e premi quello destro.",
+    "use_hold": "Usa pressione prolungata",
+    "use_toggle": "Usa pressione singola"
   },
   "hudarrange": {
     "title": "Disponi l'HUD",
@@ -1993,6 +2004,7 @@
       "empty_hint": "Prova un'altra parola o categoria, oppure cancella la ricerca.",
       "clear": "Mostra tutti gli oggetti",
       "looks_note": "L'aspetto del personaggio si indossa dal barbiere e dalla schermata del personaggio. Se lo prendi qui, resta solo nello zaino.",
+      "skill_point_note": "Concede direttamente punti abilità non spesi (non finisce nulla nello zaino). Solo quanti le ricompense di punti abilità del gioco possono ancora dare; un livello più alto ne porta altri.",
       "pick": "Scegli un oggetto.",
       "take_replaced": "Il gioco è in pausa: solo l'ultimo prelievo si applica quando riprendi.",
       "previous": "Precedente",
@@ -2518,7 +2530,10 @@
       "crosshair": "Mirino",
       "chat": "Chat",
       "notifications": "Notifiche",
-      "multitool": "Multi-attrezzo"
+      "map_edge": "Bordo della mappa",
+      "shroud_message": "Avviso del Manto",
+      "multitool": "Multi-attrezzo",
+      "stamina_ring": "Anello vigore"
     }
   },
   "map_pins": {

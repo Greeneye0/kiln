@@ -3,9 +3,9 @@
 //!
 //! Works in both Direct (`self-update`) and Nexus (`--no-default-features`) builds:
 //! - Both builds receive announcements, channel release metadata, and instant `buildpacks::wake()` on pack updates.
-//! - Direct builds compare `feed.latest[effective_channel]` against the running build and wake `selfupdate::check`
-//!   once per newly discovered release version when automatic update checks are enabled.
-//! - Nexus builds compile zero updater code and zero updater endpoints; the UI shows only a passive link to Nexus Mods.
+//! - Direct builds compare `feed.latest[effective_channel]` against the running build and wake the self-update's check
+//!   (crate::program) once per newly discovered release version when automatic update checks are enabled.
+//! - Nexus builds link zero updater code and zero updater endpoints; the UI shows only a passive link to Nexus Mods.
 
 use kiln_manage::net::{self, Policy, Request, Transport, WireRequest};
 use serde::{Deserialize, Serialize};
@@ -615,8 +615,12 @@ pub fn jittered_interval_secs(poll: PollSeconds, rng_u64: u64) -> u64 {
     min + (rng_u64 % span)
 }
 
-#[cfg(feature = "self-update")]
+/// The self-update's rule (crate::program::SelfUpdate::accepts): is the build `remote` an update for `current` on
+/// `channel`? In that order.
+type Accepts = Box<dyn Fn(&str, &str, &str) -> bool + Send>;
+
 fn should_trigger_self_update(
+    accepts: &Accepts,
     feed: &StatusFeed,
     effective_channel: &str,
     current_build: &str,
@@ -626,12 +630,11 @@ fn should_trigger_self_update(
     if !update_check_enabled {
         return None;
     }
-    let channel = crate::selfupdate::feed::Channel::parse(effective_channel)?;
     let remote = feed.latest.for_channel(effective_channel)?;
     if last_triggered.is_some_and(|(ch, ver)| ch == effective_channel && ver == &remote.version) {
         return None;
     }
-    if crate::selfupdate::feed::accepts(current_build, &remote.version, channel) {
+    if accepts(current_build, &remote.version, effective_channel) {
         Some(remote.version.clone())
     } else {
         None
@@ -650,7 +653,8 @@ struct FeedEngine {
     checking: bool,
     has_seen_feed: bool,
     last_packs_key: Option<(Option<String>, Option<String>)>,
-    #[cfg(feature = "self-update")]
+    /// None: this launcher has no self-update, so no version wakes one.
+    accepts: Option<Accepts>,
     last_triggered_update: Option<(String, String)>,
     last_attempt_at: Option<Instant>,
     last_focus_wake_at: Option<Instant>,
@@ -658,7 +662,7 @@ struct FeedEngine {
 }
 
 impl FeedEngine {
-    fn new(seed: u64) -> Self {
+    fn new(seed: u64, accepts: Option<Accepts>) -> Self {
         Self {
             feed: StatusFeed::empty(),
             etag: None,
@@ -670,7 +674,7 @@ impl FeedEngine {
             checking: false,
             has_seen_feed: false,
             last_packs_key: None,
-            #[cfg(feature = "self-update")]
+            accepts,
             last_triggered_update: None,
             last_attempt_at: None,
             last_focus_wake_at: None,
@@ -735,8 +739,6 @@ impl FeedEngine {
         current_build: &str,
         update_check_enabled: bool,
     ) -> PollEffects {
-        #[cfg(not(feature = "self-update"))]
-        let _ = (effective_channel, current_build, update_check_enabled);
         let mut effects = PollEffects::default();
         self.last_checked_at = Some(now_rfc3339.clone());
         let had_error = self.last_error.is_some();
@@ -761,18 +763,18 @@ impl FeedEngine {
                     self.logged_failure = false;
                     effects.log_line = Some("status feed recovered (304 Not Modified)".to_string());
                 }
-                #[cfg(feature = "self-update")]
-                {
-                    if let Some(ver) = should_trigger_self_update(
+                if let Some(accepts) = &self.accepts
+                    && let Some(ver) = should_trigger_self_update(
+                        accepts,
                         &self.feed,
                         effective_channel,
                         current_build,
                         update_check_enabled,
                         self.last_triggered_update.as_ref(),
-                    ) {
-                        self.last_triggered_update = Some((effective_channel.to_string(), ver.clone()));
-                        effects.trigger_update_version = Some(ver);
-                    }
+                    )
+                {
+                    self.last_triggered_update = Some((effective_channel.to_string(), ver.clone()));
+                    effects.trigger_update_version = Some(ver);
                 }
                 effects.emit_event = had_error;
             }
@@ -790,10 +792,7 @@ impl FeedEngine {
                 }
                 self.has_seen_feed = true;
                 self.last_packs_key = None;
-                #[cfg(feature = "self-update")]
-                {
-                    self.last_triggered_update = None;
-                }
+                self.last_triggered_update = None;
                 effects.emit_event = changed || had_error;
             }
             200 => {
@@ -824,18 +823,18 @@ impl FeedEngine {
                 self.has_seen_feed = true;
                 self.last_packs_key = next_packs;
 
-                #[cfg(feature = "self-update")]
-                {
-                    if let Some(ver) = should_trigger_self_update(
+                if let Some(accepts) = &self.accepts
+                    && let Some(ver) = should_trigger_self_update(
+                        accepts,
                         &next_feed,
                         effective_channel,
                         current_build,
                         update_check_enabled,
                         self.last_triggered_update.as_ref(),
-                    ) {
-                        self.last_triggered_update = Some((effective_channel.to_string(), ver.clone()));
-                        effects.trigger_update_version = Some(ver);
-                    }
+                    )
+                {
+                    self.last_triggered_update = Some((effective_channel.to_string(), ver.clone()));
+                    effects.trigger_update_version = Some(ver);
                 }
 
                 self.feed = next_feed;
@@ -1104,13 +1103,9 @@ fn current_version_string() -> &'static str {
 }
 
 fn current_build_string() -> String {
-    #[cfg(feature = "self-update")]
-    {
-        crate::selfupdate::feed::this_build(current_version_string())
-    }
-    #[cfg(not(feature = "self-update"))]
-    {
-        current_version_string().to_string()
+    match crate::program::get().self_update {
+        Some(update) => update.this_build(current_version_string()),
+        None => current_version_string().to_string(),
     }
 }
 
@@ -1142,7 +1137,11 @@ enum WaitOutcome {
     ResetTimer,
 }
 
-static ENGINE: LazyLock<Mutex<FeedEngine>> = LazyLock::new(|| Mutex::new(FeedEngine::new(seed_entropy())));
+static ENGINE: LazyLock<Mutex<FeedEngine>> = LazyLock::new(|| {
+    let accepts = crate::program::get().self_update
+        .map(|update| Box::new(move |current: &str, remote: &str, channel: &str| update.accepts(current, remote, channel)) as Accepts);
+    Mutex::new(FeedEngine::new(seed_entropy(), accepts))
+});
 static WAKE: LazyLock<(Mutex<WakeSignal>, Condvar)> =
     LazyLock::new(|| (Mutex::new(WakeSignal::default()), Condvar::new()));
 static FETCH_LOCK: Mutex<()> = Mutex::new(());
@@ -1150,7 +1149,7 @@ static STARTED: Once = Once::new();
 
 fn current_context() -> (&'static str, &'static str, String, bool) {
     let channel = crate::game_start::current_channel();
-    let dist = crate::distribution::CURRENT.as_str();
+    let dist = crate::distribution::current().as_str();
     let build = current_build_string();
     let update_check = current_update_check_enabled();
     (channel, dist, build, update_check)
@@ -1222,13 +1221,13 @@ fn run_fetch_cycle(app: Option<&AppHandle>) -> StatusFeedSnapshot {
     if effects.wake_packs {
         crate::buildpacks::wake();
     }
-    #[cfg(feature = "self-update")]
     if effects.trigger_update_version.is_some()
+        && let Some(update) = crate::program::get().self_update
         && let Some(handle) = app
     {
         let handle_for_update = handle.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = crate::selfupdate::check(&handle_for_update, false).await;
+            let _ = update.check(&handle_for_update, false).await;
         });
     }
     if effects.emit_event
@@ -1391,7 +1390,7 @@ mod tests {
 
     #[test]
     fn conditional_etag_304_leaves_feed_untouched_and_zero_event_churn() {
-        let mut engine = FeedEngine::new(42);
+        let mut engine = FeedEngine::new(42, None);
         let t1 = FakeTransport::new();
         t1.reply(
             Method::Get,
@@ -1422,7 +1421,7 @@ mod tests {
 
     #[test]
     fn not_found_404_resets_to_empty_without_error_or_backoff() {
-        let mut engine = FeedEngine::new(9);
+        let mut engine = FeedEngine::new(9, None);
         let t = FakeTransport::new();
         t.reply(Method::Get, FEED_URL, Reply::status(404));
         let r = fetch_with_transport(&t, FEED_URL, "frostdev.io", None, "kiln-launcher/0.2.0-dev.32.32");
@@ -1458,7 +1457,7 @@ mod tests {
 
     #[test]
     fn server_error_backoff_schedule_and_single_failure_log() {
-        let mut engine = FeedEngine::new(7);
+        let mut engine = FeedEngine::new(7, None);
         let t = FakeTransport::new();
         for expected_secs in [60u64, 120, 240, 480, 600, 600] {
             t.reply(Method::Get, FEED_URL, Reply::status(503));
@@ -1495,7 +1494,7 @@ mod tests {
 
     #[test]
     fn packs_change_wakes_only_when_updated_at_or_sha_changes() {
-        let mut engine = FeedEngine::new(1);
+        let mut engine = FeedEngine::new(1, None);
         let t = FakeTransport::new();
         t.reply(
             Method::Get,
@@ -1527,7 +1526,7 @@ mod tests {
         assert!(e3.wake_packs);
 
         // Packs starting as None then appearing after baseline wakes buildpacks.
-        let mut engine2 = FeedEngine::new(2);
+        let mut engine2 = FeedEngine::new(2, None);
         t.reply(
             Method::Get,
             FEED_URL,
@@ -1556,10 +1555,18 @@ mod tests {
         assert!(b2.wake_packs);
     }
 
-    #[cfg(feature = "self-update")]
+    /// A stand-in for the self-update's rule: a higher version. What the real one takes on each channel, test builds
+    /// included, is tested beside it (selfupdate/feed.rs).
+    fn higher() -> Option<Accepts> {
+        use kiln_manage::semver::SemVersion;
+        Some(Box::new(|current, remote, _| {
+            SemVersion::parse(remote).unwrap().compare(&SemVersion::parse(current).unwrap()) == std::cmp::Ordering::Greater
+        }))
+    }
+
     #[test]
     fn direct_build_triggers_self_update_once_per_new_version() {
-        let mut engine = FeedEngine::new(3);
+        let mut engine = FeedEngine::new(3, higher());
         let t = FakeTransport::new();
         t.reply(
             Method::Get,
@@ -1590,7 +1597,7 @@ mod tests {
             }
         })
         .to_string();
-        let mut ch_engine = FeedEngine::new(33);
+        let mut ch_engine = FeedEngine::new(33, higher());
         t.reply(Method::Get, FEED_URL, Reply::json(200, &both_json));
         let c1 = ch_engine.apply_response(
             fetch_with_transport(&t, FEED_URL, "frostdev.io", None, "kiln-launcher/0.2.0-dev.32.32"),
@@ -1610,7 +1617,7 @@ mod tests {
         );
         assert_eq!(c2.trigger_update_version.as_deref(), Some("0.2.0-dev.32.40"));
 
-        // +beta.N comparison: beta.1 -> beta.2 triggers, beta.2 -> final triggers, final -> beta.9 does not.
+        // A test build's beta number and the channel reach the rule as they are, and its answer decides.
         let beta_json = serde_json::json!({
             "format": 1,
             "latest": {
@@ -1618,7 +1625,15 @@ mod tests {
             }
         })
         .to_string();
-        let mut beta_engine = FeedEngine::new(34);
+        let asked = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let answers = |yes: bool| {
+            let asked = asked.clone();
+            Some(Box::new(move |current: &str, remote: &str, channel: &str| {
+                asked.lock().unwrap().push([current, remote, channel].map(String::from));
+                yes
+            }) as Accepts)
+        };
+        let mut beta_engine = FeedEngine::new(34, answers(true));
         t.reply(Method::Get, FEED_URL, Reply::json(200, &beta_json));
         let b_up = beta_engine.apply_response(
             fetch_with_transport(&t, FEED_URL, "frostdev.io", None, "kiln-launcher/0.2.0-dev.32.40"),
@@ -1629,7 +1644,7 @@ mod tests {
         );
         assert_eq!(b_up.trigger_update_version.as_deref(), Some("0.2.0-dev.32.40+beta.2"));
         t.reply(Method::Get, FEED_URL, Reply::json(200, &beta_json));
-        let b_down = FeedEngine::new(35).apply_response(
+        let b_down = FeedEngine::new(35, answers(false)).apply_response(
             fetch_with_transport(&t, FEED_URL, "frostdev.io", None, "kiln-launcher/0.2.0-dev.32.40"),
             "2026-12-09T16:52:00Z".into(),
             "beta",
@@ -1637,10 +1652,14 @@ mod tests {
             true,
         );
         assert_eq!(b_down.trigger_update_version, None);
+        assert_eq!(*asked.lock().unwrap(), [
+            ["0.2.0-dev.32.40+beta.1", "0.2.0-dev.32.40+beta.2", "beta"],
+            ["0.2.0-dev.32.40", "0.2.0-dev.32.40+beta.2", "beta"],
+        ]);
 
         // When update_check setting is disabled, no trigger happens even for newer version,
         // and enabling it later triggers on subsequent 304.
-        let mut engine_off = FeedEngine::new(4);
+        let mut engine_off = FeedEngine::new(4, higher());
         t.reply(
             Method::Get,
             FEED_URL,
@@ -1658,6 +1677,16 @@ mod tests {
             true,
         );
         assert_eq!(e4.trigger_update_version.as_deref(), Some("0.2.0-dev.32.50"));
+
+        // A launcher without a self-update (the Nexus Mods build) hears of the same version and starts nothing.
+        let mut nexus = FeedEngine::new(36, None);
+        for reply in [Reply::json(200, &sample_feed_json("0.2.0-dev.32.50", "2026-12-09T16:49:00Z", None)), Reply::status(304)] {
+            t.reply(Method::Get, FEED_URL, reply);
+            let r = fetch_with_transport(&t, FEED_URL, "frostdev.io", None, "kiln-launcher/0.2.0-dev.32.32");
+            let e = nexus.apply_response(r, "2026-12-09T16:52:00Z".into(), "dev", "0.2.0-dev.32.32", true);
+            assert_eq!(e.trigger_update_version, None);
+        }
+        assert_eq!(nexus.last_success_at.as_deref(), Some("2026-12-09T16:52:00Z"));
     }
 
     #[test]
@@ -1752,7 +1781,7 @@ mod tests {
 
     #[test]
     fn focus_cooldown_and_sleep_wall_clock_jump_detection() {
-        let mut engine = FeedEngine::new(5);
+        let mut engine = FeedEngine::new(5, None);
         let t0 = Instant::now();
         // Startup seeds last_focus_wake_at (suppressing automatic focus wakes for 30s) without setting last_attempt_at.
         engine.last_focus_wake_at = Some(t0);
@@ -1817,7 +1846,7 @@ mod tests {
             panic!("expected loopback endpoint");
         };
         let transport = LoopbackFeedTransport { addr: ep_addr, host_header };
-        let mut engine = FeedEngine::new(11);
+        let mut engine = FeedEngine::new(11, None);
 
         let url = format!("https://status.kiln.test{path_and_query}");
         let r1 = fetch_with_transport(&transport, &url, "status.kiln.test", None, "kiln-launcher/0.2.0-dev.32.32");
@@ -1842,7 +1871,7 @@ mod tests {
 
     #[test]
     fn oversize_response_is_rejected_and_enters_backoff() {
-        let mut engine = FeedEngine::new(13);
+        let mut engine = FeedEngine::new(13, None);
         let t = FakeTransport::new();
         let oversized = vec![b' '; (MAX_FEED_BYTES + 128) as usize];
         t.reply(Method::Get, FEED_URL, Reply::bytes(200, &oversized));
@@ -1973,7 +2002,7 @@ mod tests {
             assert_eq!(feed.announcements.len(), 1, "the notices survive a bad widgets value");
         }
         // through the engine too: a 200 with garbage widgets is a good feed, not a failure
-        let mut engine = FeedEngine::new(7);
+        let mut engine = FeedEngine::new(7, None);
         let t = FakeTransport::new();
         t.reply(Method::Get, FEED_URL, Reply::json(200, &widgets_feed_json(serde_json::json!({ "slides": 3 }))));
         let r = fetch_with_transport(&t, FEED_URL, "frostdev.io", None, "kiln-launcher/test");

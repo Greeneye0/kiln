@@ -1,9 +1,11 @@
 //! Kiln Launcher backend.
 //! Every command is registered here; `commands::NAMES` and launcher/src/api/commands.ts list the same names (tested).
 //! Also: the background watcher (`kiln://game`, `kiln://last-server`, `kiln://log`), the `kiln-asset` protocol that
-//! serves the save editor's local game assets, the self-update (`kiln://update`, selfupdate/; only in builds with the
-//! `self-update` feature, the direct builds: the Nexus Mods build has none, distribution.rs) and the headless
-//! `--selftest` mode.
+//! serves the save editor's local game assets, the self-update's start (`kiln://update`; crate kiln-launcher-update, which
+//! only the direct program links: the Nexus Mods build has none, distribution.rs) and the headless `--selftest` mode.
+//!
+//! One build of this library serves every launcher program and every release: what differs (the version, the channel, the
+//! commit, the self-update) the program says at its start (program.rs).
 
 pub mod assets;
 pub use commands::mod_files;
@@ -18,6 +20,7 @@ pub mod deck;
 #[cfg(target_os = "linux")]
 pub mod dialog;
 pub mod dialog_folder;
+mod process_check;
 /// The window's app id and icon on Linux, the AppImage's app menu entry.
 pub mod desktop;
 pub mod distribution;
@@ -48,12 +51,11 @@ pub mod reveal;
 /// WebKit's process sandbox on Linux: the player's choice, the probe of bwrap (dev.29.18).
 pub mod sandbox;
 pub mod selftest;
-/// The self-update: only in direct builds (feature `self-update`); the Nexus Mods build compiles none of it.
-#[cfg(feature = "self-update")]
-pub mod selfupdate;
 pub mod snapshot;
 pub mod status_feed;
 pub mod peers;
+/// What the program brings to this library: its build's stamps and the capabilities only some programs link.
+pub mod program;
 pub mod state;
 /// (0.2.0-dev.31.31) The launcher as the supervisor of the servers it starts: restarts on Kiln.Admin's marker and after
 /// crashes (kiln_manage::server::supervise), never after a Stop.
@@ -90,12 +92,13 @@ pub fn link_entry(url: &str) {
     commands::crucible::link_entry(url);
 }
 
-/// The app as tauri.conf.json makes it (a release build's version is in there, not in the crate's).
+/// The app as tauri.conf.json makes it (a release build's version is in there, not in the crate's): the program's.
 fn context() -> tauri::Context {
-    tauri::generate_context!()
+    (program::get().context)()
 }
 
-pub fn run() {
+/// The window. `program`: what [`program::set`] gave back, so a program that did not say what it is does not compile.
+pub fn run(program: &'static program::Program) {
     panic_to_log();
     kiln_manage::logs::use_launcher_log(commands::app::launcher_log);
     // (feature sfi: kiln-mode activations run the archive inspector the Kiln installed in each game
@@ -103,13 +106,17 @@ pub fn run() {
     #[cfg(feature = "sfi")]
     kiln_manage::profile::sfi::use_installed_inspector();
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
-    #[cfg(feature = "self-update")]
-    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    // the direct build's updater plugin (crate::program)
+    let builder = match program.self_update {
+        Some(update) => update.plugin(builder),
+        None => builder,
+    };
     builder
         // a restart must not repeat this start's link or file
         .manage(commands::app::restart_env())
         .register_uri_scheme_protocol("kiln-asset", |_ctx, req| assets::serve(req.uri().path()))
         .setup(|app| {
+            process_check::setup(app.handle());
             // the release version the relay hears, as About shows it (commands/community.rs)
             commands::community::set_version(app.handle());
             // the Python a cook runs on, told before anything can wake the background cook
@@ -149,7 +156,7 @@ pub fn run() {
                 webproc::close_requested(tauri::Manager::app_handle(window));
             }
         })
-        .invoke_handler(gated(tauri::generate_handler![
+        .invoke_handler(gated(program.mod_updates, tauri::generate_handler![
             commands::snapshot::snapshot_status,
             commands::snapshot::snapshot_continue,
             commands::snapshot::launcher_peer_show,
@@ -444,26 +451,6 @@ pub fn run() {
             commands::app::app_render_report,
             commands::updates::updates_check,
             commands::updates::updates_crucible_install,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_rows,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_plan,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_update,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_switch,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_apply_queued,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_cancel,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_history,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_undo_preview,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_undo,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_settings,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_set,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_told,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_manage,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_auto,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_news,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_server_told,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_server_preview,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_server_back,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_server_written,
-            #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_server_went_back,
             commands::app::app_desktop_set,
             commands::app::app_locales,
             commands::app::app_usage_last,
@@ -653,7 +640,7 @@ fn after_folder(app: &tauri::AppHandle) {
 }
 
 pub(crate) fn snapshot_channel(version: &str) -> &str {
-    let baked = env!("KILN_LAUNCHER_BUILD_CHANNEL");
+    let baked = program::get().channel;
     if !baked.is_empty() { baked } else if version.contains('-') { "dev" } else { "stable" }
 }
 
@@ -684,8 +671,9 @@ pub(crate) fn after_snapshot(app: &tauri::AppHandle) {
             commands::app::launcher_log("saves", &line);
         }
         // mod updates: a switch or an Undo a stop left half done is finished or taken back before anything uses it
-        #[cfg(feature = "self-update")]
-        commands::mod_updates::startup(app.clone(), &d);
+        if let Some(u) = program::get().mod_updates {
+            u.startup(app.clone(), &d);
+        }
     }
     watch::start(app.clone());
     // the SteamCMD of Settings > Game & Kiln, then the servers this launcher supervises (supervise.rs)
@@ -717,14 +705,14 @@ pub(crate) fn after_snapshot(app: &tauri::AppHandle) {
         mcp::apply(std::sync::Arc::new(mcp::AppHost(app.clone())), &d, on);
     }
 
-    // self-update: the state for this start, then a check after 8 s and every 6 hours (crate::selfupdate)
-    #[cfg(feature = "self-update")]
-    selfupdate::start(app.clone());
-    // the Nexus Mods build never updates itself (crate::distribution); launcher.log says so once
-    #[cfg(not(feature = "self-update"))]
-    commands::app::launcher_log("update", &format!(
-        "Kiln Launcher {} (pid {}), Nexus Mods build: no self-update, no update checks; new versions: {}",
-        app.package_info().version, std::process::id(), distribution::NEXUS_PAGE));
+    match program::get().self_update {
+        // self-update: the state for this start, then a check after 8 s and every 6 hours (crate kiln-launcher-update)
+        Some(update) => update.start(app.clone()),
+        // the Nexus Mods build never updates itself (crate::distribution); launcher.log says so once
+        None => commands::app::launcher_log("update", &format!(
+            "Kiln Launcher {} (pid {}), Nexus Mods build: no self-update, no update checks; new versions: {}",
+            app.package_info().version, std::process::id(), distribution::NEXUS_PAGE)),
+    }
 }
 
 /// Every command passes the data folder's gate first (folder.rs): while the pointer is broken, another launcher moves
@@ -750,13 +738,19 @@ fn panic_to_log() {
     }));
 }
 
-fn gated<R: tauri::Runtime>(handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+fn gated(
+    mod_updates: Option<&'static dyn program::ModUpdates>,
+    handler: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     move |invoke| {
         // the close path's commands always get through: closing never waits for the folder (webproc.rs)
         let cmd = invoke.message.command();
         if let Some(e) = (!webproc::CLOSE_COMMANDS.contains(&cmd)).then(|| folder::current().command_refusal(cmd)).flatten() {
             invoke.resolver.reject(e);
             return true;
+        }
+        if let Some(u) = mod_updates && u.commands().contains(&cmd) {
+            return u.invoke(invoke);
         }
         handler(invoke)
     }
@@ -799,37 +793,10 @@ fn dev_eval(app: tauri::AppHandle, dir: std::path::PathBuf) {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn embedded_updater_config_matches_the_feature() {
-        // test = true: no second copy of the macOS Info.plist section (run()'s context already embeds it; two copies
-        // of the `_EMBED_INFO_PLIST` symbol in this test binary do not link on macOS). The config is the same.
-        let context: tauri::Context<tauri::Wry> = tauri::generate_context!(test = true);
-        assert_eq!(context.config().plugins.0.contains_key("updater"), cfg!(feature = "self-update"));
-        #[cfg(feature = "self-update")]
-        assert!(context.config().plugins.0["updater"].get("pubkey").is_some());
-    }
-
+    // the embedded config (the updater's key, the window's size) and the selftest of both programs: main.rs's tests
     #[test]
     fn selftest_passes() {
         assert_eq!(crate::selftest::run(&["kiln-launcher".into(), "--selftest".into()]), 0);
-    }
-
-    #[test]
-    fn main_window_config_defers_creation_with_expected_defaults() {
-        let context: tauri::Context<tauri::Wry> = tauri::generate_context!(test = true);
-        let cfg = context
-            .config()
-            .app
-            .windows
-            .iter()
-            .find(|w| w.label == "main")
-            .expect("main window config");
-        assert!(!cfg.create, "main window creation must be deferred to setup to avoid a default-size flash");
-        let bounds = crate::window::bounds_from_config(cfg);
-        assert_eq!(
-            (bounds.default_width, bounds.default_height, bounds.min_width, bounds.min_height),
-            (1280, 800, 1024, 640)
-        );
     }
 }
 

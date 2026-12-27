@@ -54,7 +54,11 @@ internal interface IWorldData
     Dictionary<Guid, TemplateData?> Templates(IReadOnlyCollection<Guid> guids)
     {
         var d = new Dictionary<Guid, TemplateData?>();
-        foreach (var g in guids) d[g] = Template(g);
+        foreach (var g in guids)
+        {
+            GameReads.ThrowIfEnded();
+            d[g] = Template(g);
+        }
         return d;
     }
     (Guid[] Templates, List<ScenePlacement> Placements) Chunk(WorldIndex.SceneInfo scene, int part, bool all, Func<Guid, bool>? want, bool withLoot);
@@ -160,6 +164,7 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
         var list = new List<QueryRecord>(queries.Count);
         for (var i = 0; i < queries.Count; i++)
         {
+            GameReads.ThrowIfEnded();
             var q = queries[i] as JsonObject ?? throw new InvalidDataException($"{QueryView}[{id}].queries[{i}] is not an object");
             var acts = q["actions"] as JsonArray ?? Read(QueryView, id, $"queries[{i}].actions") as JsonArray ?? [];
             var actions = new QueryAction[acts.Count];
@@ -210,6 +215,7 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
             var size = Math.Clamp(mapPage, 1, RegistryReads.MaxManyIds);
             for (var at = 0; at < parts.Count; at += size)
             {
+                GameReads.ThrowIfEnded();
                 var page = parts.GetRange(at, Math.Min(size, parts.Count - at));
                 var named = RegistryReads.AdvancedMany(TemplateView, page.ConvertAll(g => "guid:" + g.ToString("D")), [], out why)
                             ?? throw new InvalidDataException($"the {TemplateView} view's entries did not read ({why}{every})");
@@ -272,6 +278,7 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
             else if (result.TryAdd(g, null)) asked.Add(g);
         for (var at = 0; at < asked.Count; at += Page)
         {
+            GameReads.ThrowIfEnded();
             var page = asked.GetRange(at, Math.Min(Page, asked.Count - at));
             var batch = RegistryReads.AdvancedMany(TemplateView, page.ConvertAll(g => ids[g]), TemplateFields, out var why)
                         ?? throw new InvalidDataException($"the {TemplateView} view's templates did not read ({why})");
@@ -448,6 +455,7 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
         var comps = new Dictionary<int, JsonObject>();
         for (var at = 0; at < read.Count; at += RegistryReads.MaxManyFields)
         {
+            GameReads.ThrowIfEnded();
             var page = read.GetRange(at, Math.Min(RegistryReads.MaxManyFields, read.Count - at));
             var c = RegistryReads.AdvancedMany(ChunkView, [id], page.ConvertAll(k => $"spawnData.components[{k}]"), out why)
                     ?? throw new InvalidDataException($"chunk {part} of the world scene: its spawn components did not read ({id}: {why})");

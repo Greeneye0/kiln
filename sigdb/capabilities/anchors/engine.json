@@ -1,38 +1,67 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "engine",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/engine.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/engine.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "native/core/abi/services/kiln_engine.h:11-12": "* This table has data",
-    "native/core/abi/services/kiln_engine.h:18-19": "* engine.attribute_model",
-    "native/services/engine/engine.cpp:55-84": "KilnResult KILN_CALL identity",
-    "native/services/engine/engine.cpp:93-111": "KilnResult KILN_CALL copy",
-    "native/services/engine/engine.cpp:232-282": "constexpr const char",
-    "native/services/engine/engine.cpp:298": "const KilnEngineApi g_table",
-    "native/services/engine/engine.cpp:299-317": "const KilnEngineNativeApi",
-    "native/services/engine/engine.cpp:342-344": "g_state->facts = gather_facts",
-    "native/services/engine/engine.cpp:363": "const bool read = p &&",
-    "native/services/engine/engine.cpp:364": "const bool write = read",
-    "native/services/engine/engine.cpp:365": "report(caps, \"engine.profile",
-    "native/services/engine/engine.cpp:366": "report(caps, \"engine.ecs_read",
-    "native/services/engine/engine.cpp:367-368": "report(caps, \"engine.ecs_write",
-    "native/services/engine/engine.cpp:372-375": "const bool model = p",
-    "native/services/engine/facts_win.cpp:1-74": "// SPDX-License-Identifier",
-    "native/services/engine/gate.cpp:269-277": "if (!mem::add(image,",
-    "native/services/engine/gate.cpp:333-339": "GateWrite gate_write",
-    "native/services/engine/gate.cpp:333-351": "GateWrite gate_write",
-    "native/services/engine/gate.cpp:342-351": "bool gate_track_change",
-    "native/services/engine/invoke.cpp:204": "const call::Return r",
-    "native/services/engine/memory_win.cpp:50-63": "bool try_shared(std::",
-    "native/services/engine/memory_win.cpp:50-94": "bool try_shared(std::",
-    "native/services/engine/memory_win.cpp:56": "if (current < 0 || current",
-    "native/services/engine/memory_win.cpp:68": "return InterlockedCompareExchange",
-    "native/services/engine/memory_win.cpp:92": "reinterpret_cast<Callback",
-    "native/services/engine/profile_image.cpp:1": "// SPDX-License-Identifier",
-    "native/services/engine/profiles.cpp:1": "// SPDX-License-Identifier",
-    "native/services/engine/resolve.cpp:125-140": "Reason resolve_owners",
-    "native/services/engine/resolve.cpp:128-140": "if (layout.dedicated_server) {",
-    "native/services/engine/resolve.cpp:226": "Reason ecs_view(const",
-    "native/services/engine/resource_guard.cpp:126": "if (!mem::try_shared"
+    "native/core/abi/services/kiln_engine.h": [
+      "* This table has data",
+      "* engine.attribute_model"
+    ],
+    "native/services/engine/engine.cpp#g_native": [
+      "const KilnEngineNativeApi"
+    ],
+    "native/services/engine/engine.cpp#g_table": [
+      "const KilnEngineApi g_table"
+    ],
+    "native/services/engine/engine.cpp#gate_stats": [
+      "KilnResult KILN_CALL gate_stats"
+    ],
+    "native/services/engine/engine.cpp#kiln_plugin_main": [
+      "g_state->facts = gather_facts",
+      "const bool read = p &&",
+      "const bool write = read",
+      "report(caps, \"engine.profile",
+      "report(caps, \"engine.ecs_read",
+      "report(caps, \"engine.ecs_write",
+      "const bool model = p"
+    ],
+    "native/services/engine/engine.cpp#read_raise_switch": [
+      "RaiseSwitch read_raise_switch"
+    ],
+    "native/services/engine/engine.cpp#view": [
+      "KilnResult KILN_CALL view"
+    ],
+    "native/services/engine/gate.cpp#gate_acquire": [
+      "if (!mem::add(image,"
+    ],
+    "native/services/engine/gate.cpp#gate_track_change": [
+      "bool gate_track_change"
+    ],
+    "native/services/engine/gate.cpp#gate_write": [
+      "GateWrite gate_write"
+    ],
+    "native/services/engine/invoke.cpp#gate_invoke": [
+      "const call::Return r"
+    ],
+    "native/services/engine/memory_win.cpp#call_tracker": [
+      "reinterpret_cast<Callback"
+    ],
+    "native/services/engine/memory_win.cpp#try_exclusive": [
+      "return InterlockedCompareExchange"
+    ],
+    "native/services/engine/memory_win.cpp#try_shared": [
+      "bool try_shared(std::",
+      "if (current < 0 || current"
+    ],
+    "native/services/engine/resolve.cpp#ecs_view": [
+      "Reason ecs_view(const"
+    ],
+    "native/services/engine/resolve.cpp#resolve_owners": [
+      "Reason resolve_owners",
+      "if (layout.dedicated_server) {"
+    ],
+    "native/services/engine/resource_guard.cpp#guard_acquire": [
+      "if (!mem::try_shared"
+    ]
   }
 }

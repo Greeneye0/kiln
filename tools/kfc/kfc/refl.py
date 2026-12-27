@@ -122,6 +122,7 @@ class TypeDb:
         self.dump = dump
         self.by_name = {t["name"]: t for t in dump["types"]}
         self.by_hash = {t["hash"]: t for t in dump["types"]}
+        self._field_types = {}
 
     @classmethod
     def load(cls, path):
@@ -197,6 +198,18 @@ class TypeDb:
         for c in reversed(chain):
             out.extend(c.get("fields", []))
         return out
+
+    def field_types(self, t):
+        """Base-first blob layout, resolved once per struct in this reflection snapshot.
+        A caller may also pass a private record with the same name. Never cache or substitute it."""
+        name = t.get("name")
+        own = self.by_name.get(name) is t
+        if own and name in self._field_types:
+            return self._field_types[name]
+        fields = tuple((f["name"], self.get(f["type"]), f["offset"]) for f in self.all_fields(t))
+        if own:
+            self._field_types[name] = fields
+        return fields
 
     def closure(self, names):
         """Every type reachable from `names` (fields, inner types, enum underlying types): a small TypeDb dump for

@@ -25,6 +25,11 @@ is unavailable, the teleport guard is starting or recovery has paused new rides.
 boarding distance. Root carry requires explicit scale inheritance. Call `RideSeats.Board` on the server tick,
 usually from the owning mod's verified offer callback.
 
+A ride needs a few code hooks, and each holds every thread for a moment (about 1 ms on Windows, 20 to 45 ms under Wine).
+When an installed mod calls `RideSeats.Board`, Kiln puts them in while the server starts, so the first ride after a start
+should not hold a server step (not yet seen in a real game). There is nothing to declare. A mod that reaches `Board` only
+by reflection, or seats a player with `Attachments.Attach`, gets them when its first rider sits.
+
 The four-argument `RideSeat` constructor selects a ground root seat (`Flight = null`). A named point can be made explicit with
 `Target = AttachmentTarget.Point(serverSlot)` and `InheritScale = false`. [Resolve the server slot by name](../modding/controlled-creatures.md#attach-a-cosmetic-prop-to-a-joint)
 from the cooked point that matches the live body and use `point.OffsetMetres(parentScale)` for the offset. A point seat
@@ -610,3 +615,30 @@ When Kiln closes a ride by itself, kiln.log has one line with the reason and whe
 Operators with the existing `kiln.command.rides` Admin permission can use `rides list`, then
 `rides end <world/body/generation/sequence>`. A new server process chooses a fresh starting sequence.
 Ending the old ID again leaves any replacement alone.
+
+## Catching a falling player
+
+Since 1.0, a flying creature can catch a falling player and draw them settling into the saddle over a third of a second.
+
+```csharp
+private RideSnapshot Catch(AttachmentEntity flyer, EntityId falling, AttachmentOffset saddle)
+{
+    var seat = new RideSeat(flyer, saddle, BoardingRange: 5, InheritScale: true)
+    {
+        Flight = new RideFlight(RideFlightMode.Hover),
+        EaseIn = new AttachmentEase(TimeSpan.FromSeconds(0.35)),
+    };
+    return RideSeats.Board(seat, falling);
+}
+```
+
+The server seats the rider at once. Hits, distance, protection and getting off all go by the seat. Each screen starts
+from its own last picture of the rider, position and turn, then follows the moving creature as the rider settles.
+This works with a root and with a root that follows a `RideSlot`. A server point has no attachment on the screen.
+`End` and `EndAs` keep their usual timing and never wait for this effect.
+
+`RideSeats.Inspect(ride).EaseIn` gives the request. Its `Arrival` gives the rider's last report, including `Easing`,
+`Progress` from 0 to 1 and `State`. A joined player's answer arrives late and in tenths. For the picture here, even
+as a spectator, call `Attachments.ScreenArrival(falling)`. See [the curves and fallbacks](attachments.md#easing-in).
+Beyond `MaxDistance`, 16 m by default, the rider sits at once. [How to choose it](attachments.md#easing-in) for a fast creature.
+Nobody has checked a catch, the camera or held items in a running game yet.

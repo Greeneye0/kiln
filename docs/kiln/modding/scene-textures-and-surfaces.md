@@ -9,7 +9,8 @@ Three pieces:
 
 1. **A render texture** (`Render.CreateTexture`) holds the picture.
 2. **A capture** fills it. `Capture` / `CaptureEvery` copy the presented frame, HUD and mod windows included.
-   `CaptureWorld` / `CaptureWorldEvery` copy the world *before* the HUD: no hotbar, compass or windows in it.
+   `CaptureWorld` / `CaptureWorldEvery` copy the world *before* the HUD: no hotbar, compass or windows in it. Since 1.0
+   your own PNG or pixels can go there instead: see [A picture of your own](#a-picture-of-your-own-since-10).
 3. **A scene surface** (`Render.DrawSurface`) shows the texture on a rectangle in the world, tested against the scene
    depth by default: terrain, walls and characters in front of it cover it.
 
@@ -67,6 +68,245 @@ public sealed class BillboardMod : Mod
 }
 ```
 
+## A picture of your own (since 1.0)
+
+A picture frame, a poster or a slideshow: `Render.CreateTextureFromPng` makes the texture, `SetPng` swaps its picture.
+
+```csharp
+using System.IO;
+using System.Numerics;
+using System.Threading.Tasks;
+using Kiln;
+
+public sealed class PosterMod : Mod
+{
+    private RenderTexture? _picture;
+    private SurfaceDraw? _poster;
+
+    // right points to the right as the player looks at the wall
+    public async Task Hang(string pngFile, WorldPosition at, Vector3 right)
+    {
+        if (!Render.TexturesUploadAvailable || !Render.SurfacesAvailable) return;
+        // on a worker: a big PNG takes a part of a second to read, and the game goes on meanwhile
+        var picture = await Task.Run(() => Render.CreateTextureFromPng(File.ReadAllBytes(pngFile), "Poster"));
+        _picture?.Dispose();
+        _picture = picture;
+        var wall = new SceneSurface(at, right, Vector3.UnitY, 2, 2f * picture.Height / picture.Width, picture, "Poster");
+        if (_poster is null) _poster = Render.DrawSurface(wall, SurfacePass.Default);
+        else _poster.Update(wall, SurfacePass.Default);
+    }
+
+    // the next slide: a file of the same size. The old one stays on the wall until the new one is ready
+    public async Task Next(string pngFile)
+    {
+        if (_picture is not { } picture) return;
+        var refused = await Task.Run(() => picture.SetPng(File.ReadAllBytes(pngFile)));
+        if (refused != RenderTextureReason.None) Log.Warn($"the next slide was refused: {refused.DisplayName()}, {picture.Detail}");
+    }
+
+    public override void OnUnload()
+    {
+        _poster?.Dispose();
+        _picture?.Dispose();
+    }
+}
+```
+
+Far posters stay calm because the picture has mipmaps. Its transparent parts stay transparent. After another world is loaded
+the texture and the surface have ended: call `Hang` again.
+
+## Hang a picture on a rough wall (since 1.0)
+
+Start with [Crosshair.TryGet](../services/client-crosshair.md) for the point and normal on the wall or prop.
+The collider may be flat even where stones stick out. Ask once with the whole proposed picture in view, then call
+`Hang` on later ticks until the answer leaves `Pending`. Keep the returned draw and dispose the probe when done.
+
+```csharp
+using System.Numerics;
+
+public SurfaceProbe? Aim(RenderTexture photo)
+{
+    if (!Crosshair.TryGet(out var hit) || !hit.IsHit || hit.Position is not { } at || hit.Normal is not { } n) return null;
+    var right = Vector3.Cross(n, Vector3.UnitY);
+    if (right.LengthSquared() < 0.001f) return null;
+    return Render.ProbeSurface(new SceneSurface(at, right, Vector3.Cross(right, n), 2, 1, photo, "Wall picture"));
+}
+public SurfaceDraw? Hang(SurfaceProbe probe)
+{
+    var wall = probe.Read();
+    if (wall.State != SurfaceProbeState.Hit || wall.DepthBias > 0.25f) return null;
+    return Render.DrawSurface(probe.Area, SurfacePass.Default with { DepthBias = wall.DepthBias + 0.01f });
+}
+```
+
+Here 1 cm gives a little room between samples. The example leaves a gap above 25 cm alone because it might be
+a person or a pillar. Pick your own distance. A larger bias paints over anything closer to the picture than that.
+If you change the rectangle or view, measure again. A miss means sky. For `Unknown`, check `Detail`.
+
+## Dim a picture with the wall (since 1.0)
+
+Use one small world capture for all your pictures. Keep the capture and draws while they are on screen.
+Dispose them when done. This example takes a new reading four times a second.
+
+```csharp
+public SurfaceDraw HangWithLight(SceneSurface picture, RenderTexture light)
+{
+    if (!light.Repeating)
+    {
+        var reason = light.CaptureWorldEvery(TimeSpan.FromMilliseconds(250), readBack: true);
+        if (reason != RenderTextureReason.None) return Render.DrawSurface(picture, SurfacePass.Default);
+    }
+    return Render.DrawSurface(picture, SurfacePass.Default with { LightFrom = light });
+}
+```
+
+Make `light` with `Render.CreateTexture(128, 72)`. Check `draw.Brightness` for the multiplier, or null while
+there is no estimate. The camera sees a darker wall at night, so the picture darkens too. Dark wood or a
+person walking in front can have the same effect. This estimate gives the whole picture one brightness.
+It adds no game material, shadows or highlights.
+
+## Draw your model before the HUD (since 1.0)
+
+Use `Render.DrawMesh` for triangles in the player's finished world picture. At
+`MeshStage.AfterScene` the model is unlit and visible through walls. Local positions
+are in metres. Use a row-vector model matrix and UV coordinates from zero at the
+top left to one at the bottom right. Kiln copies the vertices, indices and picture.
+Keep the handle and dispose it when done. A change of world ends the draw.
+
+```csharp
+using System.Numerics;
+
+static MeshVertex[] Flag() => [
+    new(Vector3.Zero, Vector2.Zero, Vector4.One),
+    new(Vector3.UnitX, Vector2.UnitX, Vector4.One),
+    new(-Vector3.UnitY, Vector2.UnitY, Vector4.One)];
+public SceneMesh FlagAt(Vector3 point, byte[] png) =>
+    Render.DrawMesh(Flag(), [0, 1, 2], Matrix4x4.CreateTranslation(point), png,
+        displayName: "Flag", stage: MeshStage.BeforeAA, depth: MeshDepth.Test);
+public bool Repaint(SceneMesh flag, Vector3 point) =>
+    flag.Update(Flag(), [0, 1, 2], Matrix4x4.CreateTranslation(point), [255, 128, 0, 255], 1, 1,
+        stage: MeshStage.BeforeAA, depth: MeshDepth.Test);
+```
+
+Call `FlagAt` twice and pass just the first handle to `Repaint`. Only its picture
+changes. A PNG has no width or height arguments. Raw pixels are tightly packed
+RGBA8 with sRGB colour and straight alpha, up to 4096 pixels on a side. Without a
+picture you get white multiplied by each vertex's linear tint. Kiln draws lower
+priorities first, then older models. An invalid update returns false and preserves
+the previous revision. After a valid update the new picture can take several frames
+to upload. Read `flag.Read().Detail` for a skipped draw. A drawn triangle may be
+outside the camera. The GPU test checked one triangle and two pictures. More
+triangles can take more upload space and defer a frame. Kiln warns above 131,072
+triangles, 16 models for one mod or 64 overall. Those are warning levels. A draw
+still needs room for every triangle in one upload chunk.
+
+Use `MeshStage.BeforeAA` with `MeshDepth.Test` to hide the flag behind walls.
+The other strict stages are `BeforeWater`, `BeforeEffects` and `BeforeGlow`.
+They need exposure from the preceding frame, so allow one frame to warm up.
+`Auto` takes the first compatible early stage, including BeforeAA. It never falls
+back to `AfterScene`, the default, which ignores walls and requires `MeshDepth.Off`.
+An update replaces all options. Use `flag.Move(matrix)` to change just the pose.
+
+`TestAndWrite` also writes the depth of opaque pixels for later effects.
+With a depth test, `motion: true` requests motion vectors for opaque pixels.
+Call `Move(matrix, cut: true)` on a teleport or camera cut. Missing history,
+a resize, a sharp camera change or a gap of 200 ms skips motion. Check
+`Read().Effective`, `EffectiveDepth`, `HalfDepth`, `Motion` and `Detail` separately.
+Half depth applies only before the second effects pass. Missing contributions
+leave the model's colour in place.
+
+This is local to each client. Either side can run an older Kiln. A dedicated server
+or a client without the mesh calls returns an inert handle and sends nothing.
+
+### Project light or animate a material
+
+Use a separate horizontal mesh just above the ground, with `MeshDepth.Test`,
+an early stage and motion off. Call `patch.ProjectLight(new Vector3(1, .3f, 0), .5f)`
+to brighten visible surfaces behind its triangles. The picture masks the light.
+The gain fades to zero over half a unit along the camera's view axis. A nearer
+wall blocks the projection. Sky receives nothing. This screen-space effect
+cannot cast shadows or light a surface off screen. For a point light in the
+world use a [VFX light block](vfx.md#lights-and-fog).
+
+For a custom material on the flag, pass elapsed seconds each tick. This moves
+the UVs left and right and mixes the picture with a changing colour.
+
+```csharp
+public string? AnimateFlag(SceneMesh flag, float seconds)
+{
+    float wave = System.MathF.Sin(seconds);
+    return flag.SetMaterial([MeshUvOp.Offset], [MeshRgbOp.Mix],
+        new System.Numerics.Vector4(.05f * wave, 0, 1, .25f + .2f * wave));
+}
+```
+
+Each program has four vertex slots for UV operations and four fragment slots
+for colour operations. Both read the same four finite parameters. Kiln keeps
+the program when only the values change. Use depth Off or Test and turn motion
+off. An operation that needs scene depth requires Test. These calls return null
+on acceptance and a reason on refusal. Check `Read().Detail` for a later driver
+rejection. The previous working program stays available. `Move` keeps the
+material. `ClearMaterial` and full model replacement restore the stock program.
+See the [stage interface](../services/scene-textures-and-surfaces.md#mesh-materials-since-10).
+
+## Take a photo without your character (since 1.0)
+
+Ask once from a client mod. The player will see their body and carried equipment
+disappear on their own screen for up to three seconds. The camera stays where it
+is. Other players remain in the picture. Models that mods draw with `DrawMesh`
+are not in it and disappear from the player's view meanwhile too. The photo uses the same pre-HUD source,
+rectangle and optional pixel readback as `CaptureWorld`.
+
+```csharp
+private RenderTexture? _photo;
+
+public PhotoState TakePhoto()
+{
+    _photo ??= Render.CreateTexture(1280, 720);
+    return _photo.CapturePhoto(readBack: true).State;
+}
+
+public bool PhotoReady() => _photo?.ReadPhoto().State == PhotoState.Ready;
+public void CancelPhoto() => _photo?.CancelPhoto();
+```
+
+Keep the texture alive. After `Ready`, draw its `Image` or wait for
+`PixelsReady` to read back pixels. Dispose it when done and make a new texture
+in a new world. `Busy` means another photo is in progress or this texture already
+has work pending. Other textures' regular captures wait. Writes to the photo
+texture return `PhotoBusy`. Use `CancelPhoto` to stop the photo.
+
+`ReadPhoto()` gives the frame count, times in milliseconds and the last body
+and equipment observations. Kiln waits for 24 ready frames and 400 ms with
+the area loaded. Observations older than 500 ms break the run. Without the
+equipment call, Kiln needs half a second and confirmation that no equipment
+is linked. A timeout, cancellation or missing source keeps the last picture.
+The view never falls back to a HUD screenshot. The server and other clients,
+including older versions, receive nothing. Visibility in a live game still
+needs checking.
+
+## Watch for a drawing stage (native, since 1.0)
+
+For a native mod with the client's `KilnRenderApi`, keep a watch across frames.
+Pass zero in `handle` on the first call. See the [stage list](../services/scene-textures-and-surfaces.md#primary-frame-stages-native-since-10)
+for what each bit means. Pass `end = true` when done.
+
+```cpp
+bool hasGlow(const KilnRenderApi* api, KilnOwner owner, KilnHandle& handle, bool end) {
+    if (!api || api->header.size < offsetof(KilnRenderApi, stages_read) + sizeof(api->stages_read)
+        || !api->stages_watch || !api->stages_read) return false;
+    if (end) {
+        if (handle) api->stages_read(owner, handle, nullptr);
+        handle = 0;
+        return false;
+    }
+    if (!handle && api->stages_watch(owner, KILN_RENDER_BEFORE_GLOW, &handle) != KILN_OK) return false;
+    KilnRenderStages frame{};
+    frame.size = sizeof frame;
+    return api->stages_read(owner, handle, &frame) == KILN_OK && frame.available != 0;
+}
+```
+
 ## Good to know
 
 - **Never null.** `DrawSurface` always returns a `SurfaceDraw`. Where surfaces cannot work (a dedicated server, Kiln's
@@ -78,6 +318,15 @@ public sealed class BillboardMod : Mod
   menus, loading, an anti-aliasing mode that does not upscale), the surface is not drawn. Use `TestedOrPlain` to draw it
   untested then, or `Plain` to draw it over everything. `DepthBias` (0.02 m) and `DepthBiasPerMetre` (0.001) keep a
   surface on a wall from flickering into it.
+- **Placing on walls and pillars (`Crosshair.TryGet`).** `Crosshair.TryGet` gives the game's own ray hit on terrain,
+  building blocks and props (not yet seen in a real game; unlike `Queries.RaycastVoxels`, which sees voxels only, or
+  `Build.PropBounds`, which gives an entity's bounding box). Its `Position` lies on the flat voxel or physics collider surface, whereas
+  drawn stone relief protrudes by about 0.1 m and a pillar or trim away from the centre ray can stand further forward.
+  Raising `SurfacePass.DepthBias` (for example to `0.15f`) keeps a picture clear of displaced stone rows; anything
+  standing closer than that bias in front of the picture is painted over by it.
+- **Moving with the camera.** Surfaces project with the camera that drew the frame (including shake and aiming field of
+  view; not yet seen in a real game). Upscalers (DLSS, FSR) add no delay; with forced-on external frame generation,
+  interpolated frames can still be off by up to half a frame.
 - **World changes.** A surface ends when the client world it was made in stops (`Reason = WorldChanged`): leaving to the
   menu, joining another world. Call `Update` (or `DrawSurface`) again in the new world. Its render texture ends with the
   world too (`RenderTextureState.Ended`): make a new one first, as the example does, or the surface shows `NoTexture`. A
@@ -88,7 +337,6 @@ public sealed class BillboardMod : Mod
   keeps the picture it has. Ask again later, as `Place` does.
 - **Overrides.** An edit runs on the thread that draws or updates, never inside the game's frame. It must not draw,
   update or override surfaces itself. One that throws or returns a bad value is skipped for that surface and logged once.
-- **Not here yet.** A surface program of your own (surfaces always draw with Kiln's stock pass), a second camera
-  rendering another place into a texture, and a texture on one creature's or prop's material are held in this build (see
-  the service page's Held table). Use a world capture of what the player sees.
-- **No feedback.** A world capture is taken before any surface is drawn, so a billboard never shows itself.
+- **Scope.** Use `SceneMesh.SetMaterial` for your own triangles. Overlay surfaces still use Kiln's stock pass.
+  A second camera and a picture on a creature's or prop's shared game material remain in the service page's Held table.
+- **No overlay feedback.** A world capture precedes overlay surfaces. It may include models drawn in the game frame.

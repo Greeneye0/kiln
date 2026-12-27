@@ -193,7 +193,7 @@ impl Front {
         }
         if path == format!("{base}/health") || path == "/healthz" {
             let b = self.data.current();
-            let v = serde_json::json!({"ok": true, "kiln": kiln_manage::VERSION, "bundle": b.meta.kiln, "modApi": b.meta.mod_api, "commit": b.meta.commit, "built": b.meta.built});
+            let v = serde_json::json!({"ok": true, "kiln": kiln_manage::version(), "bundle": b.meta.kiln, "modApi": b.meta.mod_api, "commit": b.meta.commit, "built": b.meta.built});
             return cors(full(StatusCode::OK, "application/json", v.to_string()));
         }
         if path == format!("{base}/data.zip") && req.method() == Method::GET {

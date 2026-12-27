@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.camera's render transaction (S5) without a game: the math on the reference model's vectors
 // (out/camera/evidence/test_camera_contract.py), the timeline, and the LOCAL_VISUAL backend on a fake renderer and a
-// fake clock with the real lease model: only the 52 pose bytes and xmm6 are written, Applied comes after the frame
+// fake clock with the real lease model: only the pose, clip pair and xmm6 are written, Applied comes after the frame
 // showed it, the limits and refusals, blends, expiry, End, a later writer, a fault, the world and the owner going.
 #include <cmath>
 #include <cstdio>
@@ -265,6 +265,7 @@ struct Rig {
     }
     // The game's frame: extraction copies the stock pose, the selection hook runs (fov in xmm6), the store, frame
     // preparation copies the lens, the capture hook runs.
+    bool copy_planes = false, foreign_planes = false;
     void frame(double advance_ms = 16) {
         clock.ms(advance_ms);
         std::memcpy(&mem.bytes[layout.pose], &stock, kPoseValueBytes);
@@ -273,6 +274,13 @@ struct Rig {
         if (const uint64_t sel = frames.select(r)) backend.on_select(r, sel, &fov_reg);
         std::memcpy(&mem.bytes[layout.sel_fov()], &fov_reg, 4);  // the original movss
         std::memcpy(&mem.bytes[layout.proj_fov()], &fov_reg, 4);  // frame preparation's copy
+        if (copy_planes) {
+            std::memcpy(&mem.bytes[layout.proj_aspect + 4], &mem.bytes[layout.sel_near], 8);
+            if (foreign_planes) {
+                const float other[] = {2, 250};
+                std::memcpy(&mem.bytes[layout.sel_near], other, sizeof other);
+            }
+        }
         if (other_writer) mem.bytes[layout.pose] ^= 1;
         frames.capture(r);
     }
@@ -338,6 +346,42 @@ struct Rig {
         return true;
     }
 };
+
+void test_clip_planes() {
+    Rig g(KILN_CAMERA_CAP_LOCAL_FOV);
+    const float natural[] = {0.1f, 1000.f};
+    std::memcpy(&g.mem.bytes[g.layout.sel_near], natural, sizeof natural);
+    g.copy_planes = true;
+    g.frame();
+    CHECK(g.mem.writes.empty());
+    auto q = g.lens(50);
+    q.parts = KILN_CAMERA_CLIP;
+    q.lens_source = KILN_CAMERA_LENS_NONE;
+    q.fov_y_degrees = 0;
+    q.near_plane = 3;
+    q.far_plane = 240;
+    Result r;
+    CHECK(g.apply(30, q, &r));
+    g.pre();
+    g.frame();
+    float projection[2]{};
+    std::memcpy(projection, &g.mem.bytes[g.layout.proj_aspect + 4], sizeof projection);
+    CHECK(projection[0] == 3 && projection[1] == 240);
+    CHECK(!std::memcmp(&g.mem.bytes[g.layout.sel_near], natural, sizeof natural));
+    CHECK(g.mem.writes.size() == 2);
+    for (auto w : g.mem.writes) CHECK(w.first == g.layout.sel_near && w.second == 8);
+    g.pre();
+    CHECK(r.seen && r.r.ok);
+    g.foreign_planes = true;
+    g.frame();
+    const float foreign[] = {2, 250};
+    CHECK(!std::memcmp(&g.mem.bytes[g.layout.sel_near], foreign, sizeof foreign));
+    g.core.owner_retiring(30);
+    g.foreign_planes = false;
+    g.pre();
+    g.frame();
+    CHECK(g.mem.writes.size() == 3);
+}
 
 void test_lens_only() {
     // camera.local_pose off: a lens alone still works, writes only xmm6, needs no sample
@@ -3708,6 +3752,7 @@ int main(int argc, char** argv) {
     }
     test_math();
     test_timeline();
+    test_clip_planes();
     test_lens_only();
     test_path_writes_only_the_pose();
     test_frame_must_confirm();

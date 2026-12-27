@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: MIT
+// The kit's render textures (Fakes/Render/RenderTextureFake.cs, 1.0, GitHub issue #440): a mod's test sets a picture, sees it
+// after the next step and reads it back, on Kiln.Ui's own RenderTexture.
+using TkFakes;
+using System.Numerics;
+using Xunit;
+
+namespace Kiln.TestKit.Tests;
+
+[Collection("RenderFake")]
+public sealed class RenderTextureFakeTests
+{
+    [Fact]
+    public void SceneMeshReplacementIsIndependentAndOwned()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkFakesMod>();
+        kiln.Step();
+        MeshVertex[] vertices = [new(Vector3.Zero, Vector2.Zero, Vector4.One),
+            new(Vector3.UnitX, Vector2.UnitX, Vector4.One), new(Vector3.UnitY, Vector2.UnitY, Vector4.One)];
+        SceneMesh Draw() => Render.DrawMesh(vertices, [0, 1, 2], Matrix4x4.Identity);
+        var one = kiln.As(mod, Draw);
+        var two = kiln.As(mod, Draw);
+        Assert.False(kiln.As(mod, one.Read).Drawn);
+        kiln.Step();
+        Assert.True(kiln.As(mod, one.Read).Drawn);
+        Assert.False(kiln.Run(() => one.Update(vertices, [0, 1, 2], Matrix4x4.Identity)));
+        Assert.False(kiln.As(mod, () => one.Update(vertices, [0, 1, 2], Matrix4x4.Identity, [1, 2, 3])));
+        Assert.True(kiln.As(mod, () => one.Update(vertices, [0, 1, 2], Matrix4x4.Identity, Png(2, 2, 10))));
+        Assert.False(kiln.As(mod, one.Read).Drawn);
+        Assert.Equal(2ul, kiln.As(mod, one.Read).Generation);
+        Assert.Equal(1ul, kiln.As(mod, two.Read).Generation);
+        Assert.True(kiln.As(mod, two.Read).Drawn);
+        Assert.False(kiln.As(mod, () => two.Update(vertices, [0, 1, 2], Matrix4x4.Identity, depth: MeshDepth.Test)));
+        Assert.False(kiln.As(mod, () => two.Update(vertices, [0, 1, 2], Matrix4x4.Identity,
+            stage: MeshStage.BeforeAA, motion: true)));
+        Assert.True(kiln.As(mod, () => two.Update(vertices, [0, 1, 2], Matrix4x4.Identity,
+            priority: -5, stage: MeshStage.Auto, depth: MeshDepth.TestAndWrite, motion: true)));
+        Assert.True(kiln.As(mod, () => two.Move(Matrix4x4.CreateTranslation(4, 1, 0), cut: true)));
+        Assert.False(kiln.As(mod, () => two.Move(Matrix4x4.CreateTranslation(float.NaN, 1, 0))));
+        kiln.Step();
+        var moved = kiln.As(mod, two.Read);
+        Assert.Equal(3ul, moved.Generation);
+        Assert.Equal(MeshStage.Auto, moved.Requested);
+        Assert.Equal(MeshStage.BeforeWater, moved.Effective);
+        Assert.Equal(MeshDepth.TestAndWrite, moved.EffectiveDepth);
+        Assert.Equal(-5, moved.Priority);
+        Assert.True(moved.MotionRequested);
+        Assert.NotNull(kiln.As(mod, () => two.ProjectLight(Vector3.One, 1)));
+        Assert.NotNull(kiln.Run(() => one.SetMaterial([], [MeshRgbOp.Mix], Vector4.One)));
+        Assert.NotNull(kiln.As(mod, () => one.SetMaterial([(MeshUvOp)16], [], Vector4.Zero)));
+        Assert.NotNull(kiln.As(mod, () => one.SetMaterial([], [MeshRgbOp.DepthFade], Vector4.One)));
+        Assert.NotNull(kiln.As(mod, () => one.ProjectLight(Vector3.One, 1)));
+        Assert.Equal(2ul, kiln.As(mod, one.Read).Generation);
+        Assert.Null(kiln.As(mod, () => one.SetMaterial([MeshUvOp.Offset], [MeshRgbOp.Mix], Vector4.One)));
+        Assert.Equal(3ul, kiln.As(mod, one.Read).Generation);
+        Assert.True(kiln.As(mod, () => one.Update(vertices, [0, 1, 2], Matrix4x4.Identity,
+            stage: MeshStage.BeforeAA, depth: MeshDepth.Test)));
+        Assert.Null(kiln.As(mod, () => one.ProjectLight(Vector3.One, 1)));
+        Assert.NotNull(kiln.As(mod, () => one.ProjectLight(Vector3.One, float.NaN)));
+        Assert.Null(kiln.As(mod, one.ClearMaterial));
+        Assert.Equal(6ul, kiln.As(mod, one.Read).Generation);
+        Assert.Equal(3ul, kiln.As(mod, two.Read).Generation);
+        kiln.As(mod, one.Dispose);
+        Assert.NotNull(kiln.As(mod, one.ClearMaterial));
+        kiln.As(mod, one.Dispose);
+        Assert.Equal(0ul, kiln.As(mod, one.Read).Generation);
+        kiln.As(mod, two.Dispose);
+    }
+
+    private static byte[] Rgba(int w, int h, byte value) =>
+        [.. Enumerable.Range(0, w * h * 4).Select(i => (byte)(i % 4 == 3 ? 128 : value + i % 4))];
+
+    private static byte[] Png(int w, int h, byte value) => DataImage.FromRgba8(Rgba(w, h, value), w, h).EncodePng();
+
+    // docs/kiln/modding/unit-tests.md's example
+    [Fact]
+    public void TheNextSlideIsOnTheTexture()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        using var slides = kiln.Run(() => Render.CreateTexture(1, 1, "Slides"));
+        slides.SetPixels([255, 0, 0, 255]);     // one red pixel
+        kiln.Step();                            // the overlay's next frame shows it
+        Assert.Equal(RenderTextureContent.Pixels, slides.Content);
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, kiln.RenderTextures.Pixels(slides));
+    }
+
+    [Fact]
+    public void APictureShowsAfterTheNextStepAndComesBackAsItWasSet()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkFakesMod>();
+        kiln.Step();
+        var texture = kiln.As(mod, () =>
+        {
+            Assert.True(Render.TexturesUploadAvailable);
+            Assert.False(Render.TexturesAvailable);  // no picture of the game to capture
+            return Render.CreateTextureFromPng(Png(8, 4, 10), "Poster", readBack: true);
+        });
+        Assert.Equal((8, 4, RenderTextureState.Waiting, true, false, 0),
+            (texture.Width, texture.Height, texture.State, texture.Pending, texture.PixelsReady, texture.MipLevels));
+        Assert.Empty(kiln.RenderTextures.Pixels(texture));
+
+        kiln.Step();
+        Assert.Equal((RenderTextureState.Ready, RenderTextureReason.None, RenderTextureContent.Pixels, 4),
+            (texture.State, texture.Reason, texture.Content, texture.MipLevels));
+        Assert.Equal((false, true, ""), (texture.Pending, texture.PixelsReady, texture.Detail));
+        Assert.Equal(Rgba(8, 4, 10), texture.ReadPixels());
+        Assert.Equal(Rgba(8, 4, 10), kiln.RenderTextures.Pixels(texture));
+        Assert.NotEqual(0UL, texture.Image.Handle);
+        Assert.Equal(new FakeRenderTexture(8, 4, RenderTextureState.Ready, RenderTextureReason.None, RenderTextureContent.Pixels, 4, false,
+            mod.Id), kiln.RenderTextures.Of(texture));
+        Assert.Equal(kiln.RenderTextures.Of(texture), Assert.Single(kiln.RenderTextures.Live));
+    }
+
+    [Fact]
+    public void TheOldPictureStaysUntilTheNextStepAndWhenANewOneIsRefused()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        using var slides = kiln.Run(() => Render.CreateTexture(2, 2));
+        Assert.Equal(RenderTextureReason.None, slides.SetPixels(Rgba(2, 2, 1), mipmaps: false));
+        kiln.Step();
+        Assert.Equal(1, slides.MipLevels);
+        Assert.False(slides.PixelsReady);  // the mod did not ask to read it back
+        var once = slides.MemoryBytes;
+
+        Assert.Equal(RenderTextureReason.None, slides.SetPng(Png(2, 2, 50), mipmaps: false));
+        Assert.Equal(Rgba(2, 2, 1), kiln.RenderTextures.Pixels(slides));
+        kiln.Step();
+        Assert.Equal(Rgba(2, 2, 50), kiln.RenderTextures.Pixels(slides));
+        Assert.Equal(2 * once, slides.MemoryBytes);
+
+        kiln.RenderTextures.RefuseNext = RenderTextureReason.MemoryLimit;
+        Assert.Equal(RenderTextureReason.MemoryLimit, slides.SetPixels(Rgba(2, 2, 90)));
+        kiln.RenderTextures.RefuseNext = RenderTextureReason.GpuMemory;
+        Assert.Equal(RenderTextureReason.None, slides.SetPixels(Rgba(2, 2, 90)));  // the graphics card says it a frame later
+        kiln.Step();
+        Assert.Equal((RenderTextureState.Ready, RenderTextureReason.GpuMemory), (slides.State, slides.LastRefusal));
+        Assert.Contains("memory", slides.Detail);
+        Assert.Equal(Rgba(2, 2, 50), kiln.RenderTextures.Pixels(slides));
+        Assert.Equal(RenderTextureReason.None, kiln.RenderTextures.RefuseNext);  // once
+        Assert.Throws<ArgumentOutOfRangeException>(() => kiln.RenderTextures.RefuseNext = RenderTextureReason.Format);
+    }
+
+    [Fact]
+    public void BadPicturesThrowAndCapturesAreRefused()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        using var texture = kiln.Run(() => Render.CreateTexture(4, 4));
+        Assert.Throws<ArgumentException>(() => texture.SetPixels(new byte[4]));
+        Assert.Contains("2x2", Assert.Throws<ArgumentException>(() => texture.SetPng(Png(2, 2, 0))).Message);
+        var broken = Png(4, 4, 0);
+        broken[^20] ^= 0xFF;
+        Assert.Throws<ArgumentException>(() => texture.SetPng(broken));
+        Assert.Equal(RenderTextureReason.Unreadable, texture.Capture());
+        Assert.Equal(RenderTextureReason.NoWorldSource, texture.CaptureWorld());
+        Assert.NotEqual("", texture.Detail);
+    }
+
+    [Fact]
+    public void TexturesEndWithTheWorldTheDeviceAndTheirMod()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkFakesMod>();
+        kiln.Step();
+        RenderTexture Make() => kiln.As(mod, () => Render.CreateTextureFromPng(Png(2, 2, 7)));
+        var world = Make();
+        Assert.Equal(PhotoState.Idle, kiln.As(mod, () => world.ReadPhoto().State));
+        Assert.Equal(PhotoState.NoWorldSource, kiln.As(mod, () => world.CapturePhoto().State));
+        Assert.Equal(PhotoState.NoWorldSource, kiln.As(mod, () => world.CancelPhoto().State));
+        kiln.Step();
+        kiln.RenderTextures.EndWorld();
+        Assert.Equal((RenderTextureState.Ended, RenderTextureReason.WorldChanged, RenderTextureContent.Empty), (world.State, world.Reason, world.Content));
+        Assert.Equal(RenderTextureReason.WorldChanged, world.SetPixels(Rgba(2, 2, 1)));
+        var device = Make();
+        kiln.RenderTextures.EndDevice();
+        Assert.Equal((RenderTextureState.Ended, RenderTextureReason.DeviceChanged), (device.State, device.Reason));
+
+        var own = Make();
+        Assert.Single(kiln.RenderTextures.Live);
+        kiln.Unload(mod);
+        Assert.Empty(kiln.RenderTextures.Live);
+        Assert.Equal(RenderTextureState.Ended, own.State);
+        Assert.Equal(3, kiln.RenderTextures.All.Count);
+        Assert.Null(kiln.RenderTextures.Of(own));
+    }
+
+    [Fact]
+    public void ATestCanSwitchPicturesOff()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        kiln.Capabilities.Override(Render.TextureUploadCapability, false);
+        using var texture = kiln.Run(() =>
+        {
+            Assert.False(Render.TexturesUploadAvailable);
+            return Render.CreateTextureFromPng(Png(2, 2, 7));
+        });
+        Assert.Equal((RenderTextureState.Unavailable, RenderTextureReason.OverlayOff), (texture.State, texture.Reason));
+        Assert.Equal(RenderTextureReason.OverlayOff, texture.LastRefusal);
+        Assert.Contains("switched off", texture.Detail);
+    }
+}

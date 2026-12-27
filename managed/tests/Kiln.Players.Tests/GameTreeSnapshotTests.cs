@@ -20,6 +20,22 @@ public sealed class GameTreeSnapshotTests
         """;
 
     [Fact]
+    public void Snapshot_reads_each_picture_and_accepts_an_older_report()
+    {
+        var doc = JsonNode.Parse(SampleSnapshotJson)!;
+        var node = doc["nodes"]![1]!;
+        var active = Guid.NewGuid();
+        var grey = Guid.NewGuid();
+        node["icon"] = active.ToString();
+        node["iconInactive"] = grey.ToString();
+        var tree = GameTreeSnapshot.Parse(doc.ToJsonString());
+        Assert.Equal(active, tree.Nodes[1].Icon);
+        Assert.Equal(grey, tree.Nodes[1].IconInactive);
+        Assert.Null(tree.Nodes[0].Icon);
+        Assert.Null(tree.Nodes[0].IconInactive);
+    }
+
+    [Fact]
     public void Parse_reads_nodes_links_roots_and_positions()
     {
         var snap = GameTreeSnapshot.Parse(SampleSnapshotJson);

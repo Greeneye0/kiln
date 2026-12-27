@@ -5,6 +5,7 @@ Run a Kiln-modded Enshrouded dedicated server in Docker with coordinated SteamCM
 - Image: `registry.frostdev.io/kiln/server:latest`
 - Tags: `latest`, `dev`, `beta`, and pinned release tags such as `0.2.0-dev.32.33`
 - Base stack: Ubuntu 24.04, SteamCMD, pinned `GE-Proton11-11` Wine (`Graphics=null`), [`kilnctl`](kilnctl.md), and the Kiln server runtime
+- Wine comes unmodified from [GE-Proton11-11](https://github.com/GloriousEggroll/proton-ge-custom/tree/GE-Proton11-11), which has its source and build steps (LGPL 2.1 or later). Parts that a server without graphics doesn't need are left out. The image says the same in `/usr/share/doc/ge-proton/README`
 
 Enshrouded's own game files (`enshrouded_server.exe` and `.kfc`) are never baked into the container image. SteamCMD downloads and updates app `2278520` inside your persistent `/data` mount at runtime.
 
@@ -446,7 +447,7 @@ Run multiple independent modded servers on the same host by copying the Compose 
 | `KILN_POLICY`, `KILN_SAMPLES`, `KILN_ENABLE` | `ask` (`any` if unverified allowed), `false`, `true` | `kilnctl` build policy, sample mod deployment, and Kiln enable switch |
 | `WINEFSYNC` | `1` | `0` runs Wine without fsync ([server speed](#server-speed-fsync-and-ntsync)) |
 | `REQUIRE_NTSYNC` | `auto` | Read only by a `kilnctl` older than 0.2.0-dev.33.34 (a pinned `KILN_VERSION`): `true` refuses a start without `/dev/ntsync` |
-| `WINEDEBUG`, `STOP_TIMEOUT` | `-all`, `90` | Wine debug flags and graceful stop timeout in seconds |
+| `WINEDEBUG`, `STOP_TIMEOUT` | `-all`, `90` | Wine debug flags and graceful stop timeout in seconds. A game that hangs after its save is complete on disk is ended earlier, and the log then says "the world is saved" ([A stop that hangs](kilnctl.md#a-stop-that-hangs), since 0.2.0-dev.33.35) |
 | `SERVER_CONFIG_MODE` | `merge` | `merge`, `env`, or `file` |
 | `SERVER_NAME`, `SERVER_IP`, `SERVER_SLOT_COUNT`, `QUERY_PORT` | `Kiln Enshrouded Server`, `0.0.0.0`, `16`, `15637` | Core server metadata, bind IP, slots (`MAX_PLAYERS`/`SERVER_SLOTS` aliases), and single UDP game/query port |
 | `SERVER_PASSWORD`, `USER_GROUPS`, `GAME_SETTINGS_*` | unset | Password (`Friend` group), custom JSON `userGroups`, and game rule overrides |

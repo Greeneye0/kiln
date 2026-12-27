@@ -27,6 +27,15 @@ inline bool visual_from_args(const kiln::gate::actions::Args& a, uint32_t endpoi
     r.blend_in_ms = static_cast<uint32_t>(a.integer("blendInMs", 0));
     r.blend_out_ms = static_cast<uint32_t>(a.integer("blendOutMs", 0));
     r.priority = static_cast<int32_t>(a.integer("priority", 0));
+    if (a.has("near") || a.has("far")) {
+        if (endpoint != KILN_CAMERA_LOCAL_VISUAL || !a.has("near") || !a.has("far"))
+            return *why = "gate:range: both planes belong to the local camera", false;
+        r.near_plane = static_cast<float>(a.number("near"));
+        r.far_plane = static_cast<float>(a.number("far"));
+        if (!(r.near_plane > 0 && r.near_plane < r.far_plane))
+            return *why = "gate:range: clip planes need 0 < near < far", false;
+        r.parts |= KILN_CAMERA_CLIP;
+    }
     if (a.has("fov")) {
         r.parts |= KILN_CAMERA_LENS;
         r.lens_source = KILN_CAMERA_LENS_CONSTANT;

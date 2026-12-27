@@ -69,6 +69,7 @@ struct Engine {
     // (sigdb @items/CommitGuards): flags byte (bit 0x40 = roll back), the InventoryEmptyState accessor's slot, the touched
     // inventories' count. A set refuses before the commit when either would make the commit roll back by itself.
     int64_t tx_guard_flags = 0, tx_empty_state = 0, tx_touched_count = 0;
+    bool commit_guards_ok = false; // chest moves and equipment sets both need the commit's two rollback tests
     // 0.2.0-dev.32.11, items received and moves like a pickup (docs/re/items.md section 25): the op record's fields and the
     // kinds the commit's event step (items/CommitEvents) counts, the transaction's flags byte, pickup bit, source word and
     // knowledge-queue word. received_ok: feature items.received (kiln.items.received, received.cpp); pickup_move_ok:
@@ -341,7 +342,7 @@ struct MoveOutcome {
 // (moves.h DestRules): a person or not, the action bars, SlotSelection.equipment. Not guarded.
 void dest_rules_for(const Access& a, KilnEntity to, const PageSet& tp, bool actionbar, const uint8_t* info, DestRules* r);
 uint32_t move_stack_in(const Access& a, void* tx, KilnEntity from, uint64_t slot, KilnEntity to, uint32_t count,
-                       uint64_t to_slot, bool allow_equipped, bool actionbar, MoveOutcome* out);
+                       uint64_t to_slot, bool allow_equipped, bool actionbar, MoveOutcome* out, uint32_t rule_kind = 0);
 
 // The slots of an entity's inventories as KilnItemsSlot rows (what a transfer handler's `read` returns).
 uint32_t read_slots(const Access& a, KilnEntity e, KilnItemsSlot* out, uint32_t capacity);
@@ -364,7 +365,9 @@ bool access_from_tx_reads(void* tx, Access* a, TxWhy* why);  // with why it did 
 struct MoveJob {
     KilnItemsMoveRequest r{};
     KilnItemsSlotWitness source{}, destination{};
+    KilnItemsChestWitness chest{};
 };
+int32_t check_chest_move(const KilnItemsChestWitness& witness, KilnEntity chest, const char** why);
 bool run_move(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res, unsigned long* code);
 
 // ---- kiln.component_changes (since 0.2.0-dev.29, chapter 07 S7) ----

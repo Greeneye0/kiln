@@ -1035,12 +1035,13 @@ def s_late_swap_realcore():
 def s_late_realcore():
     """The real core loads the proxy's late entries after Kiln's native phases, with the same SEH guard and reports:
     state/native.json chain.late, a dllmain native mod finishing late, boot.json chain[] with the final status and
-    "late": true, kiln.log lines. Safe idle (no sigdb): the player's chain DLLs still load."""
+    "late": true, kiln.log lines. No sigdb, an unverified exe that kiln.json allows: the player's chain DLLs load."""
     g, lib, profile = realcore_game("late-real")
     for n in ("chain-a", "chain-b", "chain-d", "failing", "fake-sf"):
         g.dll(n, f"kiln/chain/{n}.dll")
     dllmain = winpath(os.path.join(lib, "native", "native-test-dllmain", "native-test-dllmain.dll"))
     json.dump(profile, open(os.path.join(g.kiln, "profile.json"), "w"))
+    g.write("kiln/kiln.json", '{"policy": "any"}')  # no build record of this exe: an idle start skips the chain
     g.write("kiln/chain.ini", f"""[chain]
 chain/chain-a.dll
 chain/chain-b.dll
@@ -1063,7 +1064,7 @@ chain/chain-b.dll
     def at(prefix):
         return next((i for i, line in enumerate(log) if prefix in line), -1)
 
-    check(g, has(g.lines, "probe chain-a kiln-core=0 native-test-boot=0"), "chain-a (not late) loaded before the core")
+    check(g, has(g.lines, "probe chain-a kiln-core=1 native-test-boot=0"), "chain-a (not late) loaded before Kiln's native mods")
     check(g, has(g.lines, "probe chain-b kiln-core=1 native-test-boot=1") and has(g.lines, "probe chain-d kiln-core=1 native-test-boot=1"),
           "late DLLs load with the core and the boot-phase native mods already in the process")
     check(g, ordered(g.lines, ["dll chain-a attach", "dll chain-b attach", "dll failing attach", "dll chain-d attach"]),
@@ -1098,6 +1099,29 @@ chain/chain-b.dll
     passes = [l for l in log if "native-test" in l and " PASS" in l]
     fails = [l for l in log if "native-test" in l and " FAIL" in l]
     check(g, len(passes) >= 8 and not fails, f"native-test lines: {len(passes)} PASS, {len(fails)} FAIL")
+    return g
+
+
+def s_late_ends_realcore():
+    """A [late] DLL that ends the game in its start: kiln.log and state/progress.json, as they lie on the disk afterwards, name it. A late
+    DLL that loads leaves the step's own text."""
+    for name, code in (("ends-game", 77), ("chain-b", 0)):
+        g, lib, profile = realcore_game("late-" + name)
+        g.dll(name, f"kiln/chain/{name}.dll")
+        g.write("kiln/kiln.json", '{"policy": "any"}')  # no build record of this exe: an idle start skips the chain
+        g.write("kiln/chain.ini", f"[chain]\nchain/{name}.dll\n[late]\nchain/{name}.dll\n")
+        g.run()
+        log, step = kiln_log(g), state(g, "progress.json").get("steps", [{}])[-1]
+        print(f"[late {name}] rc {g.rc}; last step {step}")
+        named = [i for i, line in enumerate(log) if "late: loading " in line and f"{name}.dll" in line]
+        check(g, has(g.lines, f"dll {name} attach") and len(named) == 1, "the DLL was started, and kiln.log names it once before that")
+        if code:
+            check(g, g.rc == code and named == [len(log) - 1], f"the process ended in the DLL's start, with its name as kiln.log's last line (rc {g.rc})")
+            check(g, step.get("label") == f"Loading {name}.dll" and step.get("detail") == "named in kiln/chain.ini [late]" and "tookMs" not in step,
+                  "progress.json: the running step names the DLL")
+        else:
+            check(g, any("late: " in line and f"{name}.dll loaded at" in line for line in log[(named or [0])[0]:]), "then kiln.log says that it loaded")
+            check(g, not any("Loading " + name in s["label"] for s in state(g, "progress.json")["steps"]), "progress.json: the step has its own text again")
     return g
 
 
@@ -1687,7 +1711,7 @@ def s_native_hosts_fixture():
 
 SCENARIOS = {f.__name__[2:]: f for f in (s_chain, s_emf, s_engine_bounds, s_emf_limits, s_vanilla, s_nomods, s_profile, s_profile_rules, s_expired, s_future, s_invalid,
                                           s_server, s_undeletable, s_disabled, s_crash_reporter, s_corrupt, s_fixtures, s_semver,
-                                          s_realcore, s_late, s_late_modes, s_late_realcore, s_late_swap_realcore, s_rules_realcore, s_late_native_realcore, s_late_policy_realcore,
+                                          s_realcore, s_late, s_late_modes, s_late_realcore, s_late_ends_realcore, s_late_swap_realcore, s_rules_realcore, s_late_native_realcore, s_late_policy_realcore,
                                           s_late_requires_realcore, s_late_already_loaded_realcore, s_late_loader_and_entry, s_overlap_refused_realcore,
                                           s_late_oldproxy, s_entry_gate_held, s_addon_log, s_bootinfo_v2proxy, s_xhl_name, s_native_hosts_realcore, s_native_hosts_fixture)}
 

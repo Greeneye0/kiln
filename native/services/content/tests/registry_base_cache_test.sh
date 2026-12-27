@@ -24,7 +24,7 @@ def copy_rel(rel):
     src = os.path.join(repo, rel)
     dst = os.path.join(tmp, rel)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    shutil.copy2(src, dst)
+    shutil.copyfile(src, dst)  # the text alone: the sources may be read only, and this copy is changed below
 
 # Copy all required inputs into temp mirror.
 sys.path.insert(0, os.path.dirname(fp_script))

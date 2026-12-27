@@ -75,7 +75,8 @@ sigdb `saves/container.buffer`). The whole container is built in it, then writte
   (a player, or a dedicated server).
 - **What fills it:** the container is `"SV2C"` (`+0x08` u32 file size, `+0x28` u32 directory offset, `+0x2C` u32 blob
   count), the blobs, then a directory at the end: 40 bytes, 20 bytes a blob {name offset from the entry, name length,
-  blob offset, size, checksum}, the names. The blobs `base00`, `base01`, ... are one per base record (terrain and
+  blob offset, size, checksum}, the names. (The directory offset counts from its own field, which gives these 40 bytes: the
+  blobs lie end to end from `+0x30` and can reach into them; the entries begin at the next multiple of 16.) The blobs `base00`, `base01`, ... are one per base record (terrain and
   water). In two world files looked at (13.7 and 31.2 MB) they were 98-99 % of the file. kiln.saves reads this
   directory after a save to say how full the buffer is (`save_budget.h`).
 

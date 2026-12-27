@@ -9,6 +9,7 @@
 //   content.cpp    boot, tick, the C table
 // Evidence and layouts: docs/re/content.md.
 #pragma once
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -931,6 +932,11 @@ KilnResult KILN_CALL nc_own_text_api(uint32_t loca_id, KilnStr language, char* b
 const KilnAssetsApi* assets_api();
 uintptr_t active_world();  // content.cpp: the world whose registries kiln.content serves (0 = none / not ready)
 uint32_t active_kind();
+// content.cpp: a joined (CLIENT) world's ready check ran and its content-ready callbacks wait for the next step, so the game reads the
+// server's messages between the two (ready_now). Until they run the world is not ready for anybody else, on any thread: status() says so
+// and the table calls refuse, as before the ready check. Never in a server world (dedicated and hosted).
+inline std::atomic<bool> g_ready_waits{false};
+inline bool content_held() { return g_ready_waits.load(); }
 // Stock game entry texts (items, perks, buffs): world-scoped gamedata bridge between newcontent.cpp and gamedata_clones.cpp.
 // Keeps host tests standalone while letting kiln-content.dll (KC_GAMEDATA) resolve live PerkRegistry and BuffRegistry
 // records, handle BuffMirror table relocation and preserve unmodified stock tags when cloning perks or buffs.

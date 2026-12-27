@@ -24,7 +24,7 @@ if [[ -z $game ]]; then
 fi
 
 # The service's header is C: it compiles as C11, and its structs have the sizes x64 gives them.
-printf '#include "services/kiln_playeranim.h"\n_Static_assert(sizeof(KilnPaGameState) == 48, "KilnPaGameState");\n_Static_assert(sizeof(KilnPaState) == 144, "KilnPaState");\n_Static_assert(sizeof(KilnPaGraphInfo) == 40, "KilnPaGraphInfo");\n' |
+printf '#include "services/kiln_playeranim.h"\n_Static_assert(sizeof(KilnPaGameState) == 48, "KilnPaGameState");\n_Static_assert(sizeof(KilnPaState) == 160, "KilnPaState");\n_Static_assert(sizeof(KilnPaGraphInfo) == 40, "KilnPaGraphInfo");\n' |
   gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$here/../../../core/abi" -x c -
 echo "PASS kiln_playeranim.h compiles as C11"
 
@@ -48,7 +48,13 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 # the villager merge's cases (above), byte for byte
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined "${inc[@]}" "$here/test_villager.cpp" "${src[@]:1}" \
   -o "$out/test_villager"
+if [[ -n $game && -n $vgraph && -n $graph ]]; then
+  python3 -I "$here/crafter_cases.py" prepare "$out/villager-cases" "$game"
+fi
 "$out/test_villager" "$out/villager-cases"
+if [[ -n $game && -n $vgraph && -n $graph ]]; then
+  python3 -I "$here/crafter_cases.py" check "$out/villager-cases"
+fi
 
 # The service lifecycle with an assets table that calls ready synchronously (a lock regression fails within the timeout), the
 # villager merge's lifecycle on the synthetic graphs, and PlayerAnimStates.Define's OnBoot states through the boot merge of the

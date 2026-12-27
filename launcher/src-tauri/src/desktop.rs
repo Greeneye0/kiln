@@ -1463,7 +1463,7 @@ mod tests {
         }
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let list: Vec<&str> = conf["bundle"]["icon"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
         let mut sizes = vec![];
         for f in list.iter().filter(|f| f.ends_with(".png")) {
             let (w, h) = png_size(&std::fs::read(dir.join(f)).unwrap()).unwrap();
@@ -1491,7 +1491,7 @@ mod tests {
     /// same template.
     #[test]
     fn the_packages_ship_the_types_icons_and_an_entry_that_takes_the_file() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let assoc = conf["bundle"]["fileAssociations"].as_array().unwrap();
         let mimes: Vec<&str> = assoc.iter().map(|a| a["mimeType"].as_str().unwrap()).collect();
@@ -1549,7 +1549,7 @@ mod tests {
     /// install and uninstall, and the player's own choice (UserChoice) is never written.
     #[test]
     fn the_installer_gives_each_package_type_its_own_icon() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(conf["bundle"]["windows"]["nsis"]["installerHooks"], "nsis/hooks.nsh");
         let hooks = std::fs::read_to_string(dir.join("nsis/hooks.nsh")).unwrap();

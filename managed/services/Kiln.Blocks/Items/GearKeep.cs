@@ -41,9 +41,10 @@ internal static class GearKeepRuntime
 {
     internal const string DataMod = "kiln-gear";
     internal const string DataKey = "values";
-    internal const ulong PassEverySteps = 25;   // about once a second
+    // All in steps, not time: they space work that looks after the game's own steps, so a slower server does it less often.
+    internal const ulong PassEverySteps = 25;   // 0.4 s with players, about a second on an empty server
     internal const ulong GearPhase = 7, PerkPhase = 13, ConfigPhase = 19;  // staggered off step % 25 == 0
-    internal const ulong SafetySweepSteps = 250;  // ~4.5 s conservative safety re-check for unchanged items
+    internal const ulong SafetySweepSteps = 250;  // conservative safety re-check of unchanged items: 4 s, empty 10 s
     internal const ulong RetrySteps = 50;       // a write of one value of one item is not asked again sooner
 
     private static readonly object Gate = new();

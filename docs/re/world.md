@@ -844,9 +844,9 @@ stayed where it stood. Why, from the client's program catalog (`sigdb/programs/c
   registering and running were seen (`14-client-world-programs`, client 27410447, 0.2.0-dev.33.22); no guided check
   writes `SlotAttachment` yet: `programs.client-visual` writes a placed barrel's `RenderTransform`, which is not drawn
   (section above).
-- That a prediction wrap's stages run there (no guided check yet; a client-world wrap's ran on client 27410447 with
-  0.2.0-dev.33.22, `06a-wraps.client`) and that a prediction `EquipmentAnimationSets` write is what the local player's
-  animation uses.
+- That a prediction `EquipmentAnimationSets` write is what the local player's animation uses. (A prediction wrap's After
+  stage and its writes work on a joined client: a mod author's report of 2026-12-26, client 27410447, 0.2.0-dev.33.36,
+  `NetworkRangedWeapon` in `server_player_ranged_weapon`, seen on the reticle's charge circle. No guided check yet.)
 - That the entity ids match on a joined client in practice (one log line: a character's id in the server's
   `players:` line and in a joined client's program), and what `attachedToEntityId` resolves to for dagger children.
 
@@ -1604,15 +1604,17 @@ fails) and unsubscribes them again once the last custom range is removed. In `Ob
 (`+0x745810`, `HashMap<Guid[16], TemplateInfo*>`, distinct from `world/registry.templates` at `+0x30` which maps
 component hashes to `uint16_t` type indices), then refreshes an 8-slot lock-free `(entityId -> custom_range_m)`
 snapshot (8,192-bit atomic Bloom filter + open-addressed table, per-slot seqlock, and idle-slot table reclamation)
-from the live entity map so entity id reuse is tracked automatically. In `RelevanceScalar` / `RelevanceAvx2`, Before
-checks the zero-RMW Bloom filter once per entity and saves the pre-call `RelMasks.cur_main_inv` and matched range in a
-thread-local slot only on hits (non-custom entities return from After in one TLS check); After — only for matched
-entities with `!(track_flags & 1)` —
-recomputes `RelMasks.cur_main_inv` using `r = floor(custom_range_m * (normalRadius / 100.0))`, `enter = max(0, r - 2)`,
-`leave = r + 2`, 128-bit squared distance against both `(posX, posZ)` and `(hotX, hotZ)`, preserving the prior bit in
-the hysteresis deadband and leaving `RelMasks.pred_inv` untouched. Every pattern and offset capture is verified across
-all 12 recorded exes by `native/services/world/tests/relevance_range_sigdb_test.py` and exercised under ASan/UBSan +
-TSan by `native/services/world/tests/relevance_range_test.sh`.
+from the live entity map (`storage_entities`, 2^20 slots on a dedicated server): each step it reads a sixteenth of the
+map's occupancy bits and records for new entities and looks the known ones up by id, template included, so a reused
+entity id is right in the same step; another range, template map, world or map array reads all of it at once. In
+`RelevanceScalar` / `RelevanceAvx2`, Before checks the zero-RMW Bloom filter once per entity and saves the pre-call
+`RelMasks.cur_main_inv` and matched range in a thread-local slot only on hits (non-custom entities return from After
+in one TLS check); After — only for matched entities with `!(track_flags & 1)` — recomputes `RelMasks.cur_main_inv`
+using `r = floor(custom_range_m * (normalRadius / 100.0))`, `enter = max(0, r - 2)`, `leave = r + 2`, 128-bit squared
+distance against both `(posX, posZ)` and `(hotX, hotZ)`, preserving the prior bit in the hysteresis deadband and
+leaving `RelMasks.pred_inv` untouched. Every pattern and offset capture is verified across all recorded exes by
+`native/services/world/tests/relevance_range_sigdb_test.py` and exercised under ASan/UBSan + TSan by
+`native/services/world/tests/relevance_range_test.sh`.
 
 ### Flight when a 256 m cell unloads (~258–620 m depending on position in the cell) [dis / source check]
 
@@ -1626,10 +1628,11 @@ depending on where the creature stands in its cell): **no, not on its own**.
   256 m scene cells and prevents despawn; it never pins or loads 128 m voxel tiles. With `playerSlot`,
   `KeepAreaParts.Relevance` moves that player's single hot point (one lease per player slot, conflicts with teleports,
   skipped when `send_state.factor < 1`, covers one stationary point rather than a 300 m orbit).
-- In `native/services/creature_control/flight.cpp`, when bit 50 clears, `Body::NotReady` (`line 315–327`) triggers; the
-  engine holds the body in place while `NotReady`, and `goes_on` (`line 53, 1304–1324`) holds the flight waiting
-  (`f.waits = true`) for `kReadyPatience = 30 s` before terminating the lease with `LostAuthority`. Although velocity
-  orders with an infinite ceiling do not depend on ground rays (`line 1815, 1851`), keeping an open-air creature flying
+- In `native/services/creature_control/flight.cpp`, `read_body` answers `Body::NotReady` when bit 50 or the collider's
+  `isWorldColliderReady` clears; the engine holds the body in place meanwhile, a read of the flight says `Suspended`, and
+  `goes_on` holds the flight waiting (`f.waits = true`) for `kReadyPatience = 30 s` before it ends the flight with
+  `LostAuthority` (the lease stays its owner's). Although velocity
+  orders with an infinite ceiling do not depend on ground rays, keeping an open-air creature flying
   after cell unload requires a separate future lane: verifying live whether `FlyingStep` (`0x1d48b0`) halts on bit 50 clear
   (and if so adding a narrow airborne-only readiness override for Kiln-controlled flying bodies high above terrain) plus
   an opt-in open-air cruise flag in `flight.cpp` that suspends the 30 s `kReadyPatience` drop when ceiling is infinite
@@ -1685,8 +1688,8 @@ mods ask at once. A request the player made in the same step is left alone.
 Client 27410447 and server 27410843 [static, not yet seen in the game]. Embervale Teleport, Town Portals and Hollow
 Halls Progression (Greeneye0, MIT) showed that a pending teleport can be left for a later step.
 
-The game's apply step for `keen::ecs::Teleport` (`world/TeleportApply`: client `0x282120`, server `0x92880`) takes one
-pending traveller at a time: it skips an applied one (queued for removal), copies the component to its stack, works out
+The game's apply step for `keen::ecs::Teleport` (`world/GuardedTeleportUpdate`: client `0x282120`, server `0x92880`)
+takes one pending traveller at a time: it skips an applied one (queued for removal), copies the component to its stack, works out
 the target (with the target entity, if any) and, for a player's entity (ids 1 to 1023), makes the destination that
 player's second streaming point, so the server starts to load it. Then it looks at the ground-search flag. While its own
 ground search has no answer it goes straight on to the next traveller and comes back the next step.

@@ -98,26 +98,37 @@ check(all(fns[k]['symbol'] in tap_syms for k in ('ui.uiScopeClose', 'ui.uiPushTr
       'the gate functions are on symbols the features list')
 
 part_src = (root / 'native/core/src/services/ui_gamehud_parts_core.h').read_text()
-scopes = re.findall(r'make\("([a-z]+)", "([A-Za-z]+)"(?:, (k[A-Za-z]+Home))?\)', part_src)
+scopes = re.findall(r'make\("([a-z_]+)", "([A-Za-z]+)"(?:, (k[A-Za-z]+Home))?\)', part_src)
 check([i for i, _, _ in scopes] == ['vitals', 'buffs', 'hotbar', 'compass', 'shroud', 'quests', 'oxygen', 'loot', 'boss',
-                                    'crosshair', 'chat', 'notifications', 'multitool'], 'the part table has the 13 ids in order')
+                                    'crosshair', 'chat', 'notifications', 'multitool', 'stamina_ring'], 'the part table has the 14 ids in order')
 home_index = {k: int(v) for k, v in re.findall(r'(k[A-Za-z]+Home) = (\d+)', part_src)}
 homes = re.findall(r'\{"([^"]+)", fnv1a64\("\1"\)\}', part_src)
 part_home = {scope: homes[home_index[h]] for _, scope, h in scopes if h}
 check(homes == ['doActionbarHudLayer()'] and part_home == {'doActionbar': 'doActionbarHudLayer()',
                                                            'headDiveAndGliderParent': 'doActionbarHudLayer()'},
       'the hotbar and the oxygen meter have the home doActionbarHudLayer(); no other part has one')
-check(fnv64('playerStatusParent') == 0x9f1a106062b445da and fnv64('doPlayStateUi()') == 0xf5139eefe5b90316,
-      'the FNV-1a 64 helper matches EMF\'s hashes')
+check(fnv64('playerStatusParent') == 0x9f1a106062b445da and fnv64('doPlayStateUi()') == 0xf5139eefe5b90316 and
+      fnv64('floatingResourceWidgetRoot') == 0xf85144829c77c063,
+      'the FNV-1a 64 helper matches the part hashes')
+
+play_hide_doc = parts['ui-game-hud-play-hide.json']
+play_hide_feat = play_hide_doc['features']['ui.game_hud_play_hide']
+play_taps = {t['name']: t for t in fns['ui.playStateUiOpacity'].get('taps', [])}
+check('opacity' in play_taps and play_taps['opacity']['symbol'] == 'ui/PlayStateUiOpacity' and
+      play_taps['opacity'].get('capability') == 'ui.game_hud_play_hide' and play_taps['opacity'].get('mode') == 'modify',
+      'gate function ui.playStateUiOpacity has opacity modify tap on ui/PlayStateUiOpacity for ui.game_hud_play_hide')
+check('ui/PlayStateUiOpacity' in play_hide_feat['symbols'] and 'ui/UiApp' in play_hide_feat['symbols'],
+      'ui.game_hud_play_hide lists ui/PlayStateUiOpacity and ui/UiApp')
 
 # 2. every client build with an exe here
 SERVICE = 'ui-game-hud-parts'
-NEWEST = 27234833
+NEWEST = 27234833  # fixed-address checks below are pinned to this build
 BINARIES = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
+RUNNER_BINARIES = Path.home() / 'kiln-runner/game-exes/sfi-binaries'
 EXE_CACHE = Path.home() / '.local/state/kiln/exe-cache'
 NAMES = ['playerStatusParent', 'buffRow', 'doActionbar', 'compassSurvivalMeterParent', 'meterParent', 'journalInfo',
          'headDiveAndGliderParent', 'lootLogRoot', 'bossRoot', 'crosshairAligner', 'chatParent', 'notificationParent',
-         'multiToolRoot', 'doPlayStateUi()', 'doActionbarHudLayer()']
+         'multiToolRoot', 'floatingResourceWidgetRoot', 'doPlayStateUi()', 'doActionbarHudLayer()']
 
 records = {}
 for f in sorted((root / 'sigdb/builds/client').glob('*.json')):
@@ -147,7 +158,9 @@ if os.environ.get('KILN_CLIENT_EXE'):
         exes[sha256(given)] = given
 else:
     for sha, r in records.items():
-        for c in (BINARIES / f'client-{r["steam_build"]}/enshrouded.exe', EXE_CACHE / f'{sha}.exe'):
+        for c in (BINARIES / f'client-{r["steam_build"]}/enshrouded.exe',
+                  RUNNER_BINARIES / f'client-{r["steam_build"]}/enshrouded.exe',
+                  EXE_CACHE / f'{sha}.exe'):
             if c.is_file():
                 check(sha256(c) == sha, f'{c} is client {r["steam_build"]}')
                 exes[sha] = c
@@ -231,6 +244,11 @@ for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build'])
     resolved[b] = (image, found, consts)
     check(feats['ui.game_hud_parts'] and feats['ui.game_hud_scale'] and r['features'].get('ui.game_hud_parts') is True and
           r['features'].get('ui.game_hud_scale') is True, f'{b}: features ui.game_hud_parts and ui.game_hud_scale resolve, as its record says')
+    check(feats['ui.game_hud_play_hide'] and found['ui/PlayStateUiOpacity']['ok'],
+          f'{b}: feature ui.game_hud_play_hide and ui/PlayStateUiOpacity resolve ({hex(found["ui/PlayStateUiOpacity"]["rva"])})')
+    op_rva = found['ui/PlayStateUiOpacity']['rva']
+    check(image.img[op_rva:op_rva + 3] == bytes.fromhex('0F28C8') and image.img[op_rva + 3:op_rva + 6] == bytes.fromhex('488D8D'),
+          f'{b}: ui/PlayStateUiOpacity lands on movaps xmm1, xmm0; lea rcx, [rbp+disp32]')
     for n in doc['symbols']:
         if n.startswith('@'):  # a probe: a pattern that must match, with no address of its own
             check(found[n]['ok'], f'{b}: {n} matches exactly once')
@@ -244,7 +262,7 @@ for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build'])
     bimg = bytes(img)
     lo, hi = image.text_va, image.text_va + len(image.text)
     OPEN = found['ui/UiScopeOpen']['rva']
-    check(all(bimg.find(b'\0' + n.encode() + b'\0') > 0 for n in NAMES), f'{b}: the exe holds all 13 scope names, the UI space\'s and the home\'s as strings')
+    check(all(bimg.find(b'\0' + n.encode() + b'\0') > 0 for n in NAMES), f'{b}: the exe holds all 14 scope names, the UI space\'s and the home\'s as strings')
 
     def opens_scope(at):
         """a call within 150 bytes after the hash constant that is UiScopeOpen or a function that calls it in its first 64 bytes"""
@@ -309,6 +327,16 @@ for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build'])
             continue
         reach = set().union(*(roots(callers, f, {hud: 'hud'}) for f in fns))
         check(reach == {'hud'}, f'{b}: "{n}" is opened only by the play HUD (its callers lead nowhere else: {sorted(reach)})')
+    # The ring sits beside the ordinary play HUD in PlayStateUi, inside the opacity scope.
+    play = found['ui/PlayStateUi']['rva']
+    ring = {f for _, f in holders('floatingResourceWidgetRoot')}
+    check(len(ring) == 1 and roots(callers, next(iter(ring)), {play: 'play'}) == {'play'},
+          f'{b}: only PlayStateUi reaches the stamina ring')
+    world = callers[next(iter(ring))]
+    close = found['ui/PlayHudClose']['rva']
+    check(len(world) == 1 and all(calls(play, target) and all(op_rva < c < close for c in calls(play, target))
+                                  for target in (hud, next(iter(world)))),
+          f'{b}: the game draws its status bars and world HUD inside the opacity scope')
     # the hotbar and the oxygen meter: one function each, the meter's called only by the hotbar's, inside its scope. The play
     # HUD draws them only inside the home, the menu screens only outside it.
     sites = {n: holders(n) for n in ('doActionbar', 'headDiveAndGliderParent', homes[0])}

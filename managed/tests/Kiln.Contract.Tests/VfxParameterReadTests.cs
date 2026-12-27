@@ -18,7 +18,8 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
     private static readonly Dictionary<(uint H, uint Hash, uint Type), byte[]> Values = [];
     private static readonly Dictionary<uint, uint[]> Blocks = [];
     private static readonly List<(uint H, uint Hash, uint Type, nuint Size)> Reads = [];
-    private static int _blockCalls;
+    private static int _blockCalls, _stateCalls;
+    private static uint _nextHandle, _liveFrom;
 
     private static readonly VfxId Fx = VfxId.Of("3f0d2a1e-5b6c-4d7e-8f90-a1b2c3d4e5f6");
     private static readonly WorldPosition Here = new(10, 20, 30);
@@ -29,6 +30,23 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
     {
         s->Flags = 0;  // no play: nothing here should ask kiln.vfx anything but the reads
         return VfxNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakePlayStatus(VfxNative.Status* s)
+    {
+        s->Flags = VfxNative.HasGuard | VfxNative.HasPlay;
+        return VfxNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakePlay(ulong owner, VfxNative.Play* p) => ++_nextHandle;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeState(uint h)
+    {
+        _stateCalls++;
+        return h >= _liveFrom ? 2u : 3u;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -362,10 +380,56 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         for (var i = 0; i <= 2 * VfxRelay.KeepNewest; i++) handles.Add(Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped));
         Assert.False(Vfx.TryGet(handles[0], "Duration", out float _));  // past twice the bound the oldest went
         Assert.True(Vfx.TryGet(handles[^1], "Duration", out float _));
-        Assert.True(Vfx.TryGet(handles[^VfxRelay.KeepNewest], "Duration", out float _));  // the newest 1024 are kept
+        Assert.True(Vfx.TryGet(handles[^VfxRelay.KeepNewest], "Duration", out float _));  // the newest 16,384 are kept
         Assert.True(VfxRelay.Recorded <= 2 * VfxRelay.KeepNewest);
         foreach (var h in handles) Vfx.Stop(h);
         Assert.False(Vfx.TryGet(handles[^1], "Duration", out float _));
+    }
+
+    [Fact]
+    public void A_client_relay_does_not_walk_every_live_handle_for_each_message_past_1024()
+    {
+        var t = Alloc<VfxNative.Table>();
+        t->Header = new ServiceHeader { Size = (uint)sizeof(VfxNative.Table), Version = 1 };
+        t->GetStatus = &FakePlayStatus;
+        t->Play = &FakePlay;
+        t->State = &FakeState;
+        Swap(typeof(VfxNative), "_table", Box(t));
+        _nextHandle = 0;
+        _stateCalls = 0;
+        _liveFrom = 1;
+        var received = (Dictionary<uint, VfxHandle>)typeof(VfxRelay).GetField("Received", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var pruneField = typeof(VfxRelay).GetField("_pruneReceived", BindingFlags.Static | BindingFlags.NonPublic);
+        var onPlay = typeof(VfxRelay).GetMethod("OnPlay", BindingFlags.Static | BindingFlags.NonPublic)!;
+        received.Clear();
+        pruneField?.SetValue(null, 1024);
+        try
+        {
+            for (var i = 0; i < 1200; i++)
+            {
+                var msg = new VfxRelay.PlayMsg(VfxRelay.KindAt, Fx.Guid, Here, Quaternion.Identity, 1f, EntityId.None, 0,
+                    default, default, Quaternion.Identity, -1, VfxCore.RemoteBit | (uint)(i + 1), []);
+                onPlay.Invoke(null, [msg, default(NetContext)]);
+            }
+            Assert.Equal(1200, received.Count);
+            // Prune ran once past 1,024 (1,025 live checks), then raised its threshold instead of walking every handle per message.
+            Assert.Equal(1025, _stateCalls);
+
+            // Once those handles end and more messages push past the raised threshold, Prune drops the ended ones.
+            _liveFrom = 2052;
+            for (var i = 1200; i < 2052; i++)
+            {
+                var msg = new VfxRelay.PlayMsg(VfxRelay.KindAt, Fx.Guid, Here, Quaternion.Identity, 1f, EntityId.None, 0,
+                    default, default, Quaternion.Identity, -1, VfxCore.RemoteBit | (uint)(i + 1), []);
+                onPlay.Invoke(null, [msg, default(NetContext)]);
+            }
+            Assert.Equal(1, received.Count);
+        }
+        finally
+        {
+            received.Clear();
+            pruneField?.SetValue(null, 1024);
+        }
     }
 
     [Fact]

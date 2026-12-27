@@ -307,6 +307,9 @@ used. How it works: `docs/re/labbot.md`.
    reason (`saved character refused (missing | incomplete | stale | refused): ...`); it never becomes a new character.
    Needs the server-characters symbols on a verified build (`docs/re/labbot.md`, "Saved rejoins"). From Python:
    `lab.spawn(name, keep=True)`, then `lab.spawn(name, saved=True)`.
+7. Fighting, and waiting for what happens: with `mods/tests/lab-agent` in place of `labbot-test`, a bot strikes, shoots and
+   blocks through its input as a player does, and a script waits for events (`hit.done`, `swing.done`, `world.saved`, ...)
+   instead of sleeping: `tools/labbot/labagent.py`; see `tools/lab/README.md`, "The lab agent".
 
 The bot's name picks its character and account, so the same name is the same character on a world: its per-character
 data (pets, quests) is there when it joins again, in this server session or a later one. Each bot needs a machine index

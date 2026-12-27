@@ -183,6 +183,31 @@ class GateCheck(unittest.TestCase):
                     os.remove(os.path.join(self.root, path))
                     subprocess.run(['git', '-C', self.root, 'rm', '-q', '--cached', path], check=True)
 
+    def test_a_new_file_nobody_added_is_seen(self):
+        self.put('native/services/x/clean.cpp', 'int f() { return 1; }\n')
+        self.put('.gitignore', 'build/\n')
+        raw = 'static kiln::RawHook g_new_hook;\n'
+        for path in ('native/services/x/new_file.cpp', 'native/build/made.cpp'):
+            os.makedirs(os.path.join(self.root, os.path.dirname(path)), exist_ok=True)
+            with open(os.path.join(self.root, path), 'w') as f:
+                f.write(raw)
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn('native/services/x/new_file.cpp', out)
+        self.assertNotIn('native/build/made.cpp', out)
+
+    def test_an_exported_tree_without_git_is_judged_too(self):
+        self.put('native/services/x/raw.cpp', 'static kiln::RawHook g_new_hook;\n')
+        shutil.rmtree(os.path.join(self.root, '.git'))
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn('native/services/x/raw.cpp', out)
+
+    def test_a_folder_without_sources_is_no_pass(self):
+        rc, out = self.run_check()
+        self.assertEqual(rc, 2, out)
+        self.assertIn('no file under native', out)
+
     def test_game_functions_registry_usage_passes_cleanly(self):
         self.put(
             'native/services/x/clean_gf.cpp',

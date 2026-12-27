@@ -414,6 +414,7 @@ enum: Derived, Game, Catalog, Mod
 - `Invoke(EcsProgramContext context) -> void`
 
 ## EcsProgramContext — Access declared by this program.
+- `ClientIncarnation { get; } -> uint` `1.0.0` — As `EcsPrograms.ClientIncarnation` for this row.
 - `EmitEvent(string name, ReadOnlySpan<byte> data) -> bool` — Sends an exact event payload through a declared output stream.
 - `Entity { get; } -> EntityId` — The entity the callback runs for; none for a system program.
 - `QueueAdd(EntityId entity, string component, ReadOnlySpan<byte> data) -> bool` — Adds component bytes at the end of this step.
@@ -440,6 +441,7 @@ enum: Derived, Game, Catalog, Mod
 ## EcsPrograms — Callbacks bound to scheduler declarations in the mod's kiln.programs.json.
 - `static Available { get; } -> bool` — Whether boot declarations and callback binding work on this build.
 - `static Bind(string key, EcsProgramCallback callback) -> IDisposable` — Binds one declaration belonging to the calling mod.
+- `static ClientIncarnation(EntityId entity) -> uint` `1.0.0` — The current life of an id in this PC's client world.
 - `const ClientWorldCapability = "world.programs.client" -> string` `0.2.4` — The capability of `EcsPrograms.TryBind` for a client's worlds.
 - `static SupportsOtherWrites { get; } -> bool` — Whether tracked other-entity writes work on this build.
 - `static TryBind(string key, EcsProgramCallback callback, WorldKind world) -> EcsProgramBinding` `0.2.4` — Binds the calling mod's declaration `key` of its kiln.programs.json to `callback` for the world of `world`.

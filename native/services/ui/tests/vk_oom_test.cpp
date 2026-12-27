@@ -310,8 +310,11 @@ struct Gpu {
     VkFormat format; VkColorSpaceKHR colorspace; uint64_t ext;
     bool world = false;  // a world capture's texture (0.2.0-dev.33.3): it samples the shown slot's external texture
     int shown = -1;
-    struct Slot { uint64_t ext = 0; } slots[2];
-    Gpu* held = nullptr;  // the presented record a world record replaced, shown until its first copy is published
+    struct Slot { uint64_t ext = 0; } slots[2], pix[2];
+    Gpu* held = nullptr;  // the record it replaced, shown until this one has a picture
+    VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    bool pixels = false;  // a mod's own pictures (1.0)
+    int pix_shown = -1;
 };
 namespace krtex { struct Texture { uint32_t state = KILN_RENDER_TEXTURE_READY; void* gpu = nullptr; }; }
 struct Core {
@@ -368,6 +371,20 @@ void captured_output() {
           "a world texture with no copy published yet samples the presented picture it replaced");
     world.shown = 1;
     check(captured_source::texture_sample(1, &world_id) && world_id == 101, "a world texture samples its shown slot's external texture");
+    // a mod's own pictures over the world's: that one draws until the first of them is in, and a capture over them alike
+    captured_source::Gpu pixels{VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, 0};
+    pixels.pixels = true;
+    pixels.pix[0].ext = 103, pixels.pix[1].ext = 104;
+    pixels.held = &world;
+    captured_source::g_core.texture.gpu = &pixels;
+    check(captured_source::texture_sample(1, &world_id) && world_id == 101, "a mod's picture on its way leaves the old one on the screen");
+    pixels.pix_shown = 1;
+    check(captured_source::texture_sample(1, &world_id) && world_id == 104, "a mod's picture samples the image it was last copied to");
+    captured_source::Gpu again{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, 102};
+    again.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    again.held = &pixels;
+    captured_source::g_core.texture.gpu = &again;
+    check(captured_source::texture_sample(1, &world_id) && world_id == 104, "a capture on its way leaves the mod's picture on the screen");
     ImGui_ImplVulkan_RemoveTexture(capture);
     captured_source::g_core.texture.gpu = nullptr;
     finish();
@@ -626,6 +643,21 @@ void budget_tests() {
     tex.DestroyPixels(); finish();
     check(allow(UINT64_MAX, 0), "missing budget extension leaves normal allocation checks in control");
 }
+// What the host's memory line says of the card: the device-local heaps together, none without a budget.
+void usage_total() {
+    using namespace kui::vkmem;
+    VkPhysicalDeviceMemoryProperties p{};
+    p.memoryHeapCount = 3;
+    p.memoryHeaps[0] = {12288, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT};
+    p.memoryHeaps[1] = {16384, 0};
+    p.memoryHeaps[2] = {256, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT};  // the host-visible window of a card without resizable BAR
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT b{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+    b.heapUsage[0] = 7000, b.heapBudget[0] = 11000, b.heapUsage[1] = 999, b.heapBudget[1] = 999, b.heapUsage[2] = 10, b.heapBudget[2] = 200;
+    uint64_t used = 1, budget = 1;
+    check(local_usage(p, b, used, budget) && used == 7010 && budget == 11200, "video memory: the device-local heaps together");
+    b.heapBudget[0] = b.heapBudget[2] = 0;
+    check(!local_usage(p, b, used, budget) && !used && !budget, "video memory: no budget reported, no numbers");
+}
 // The overlay may go over the driver's budget by max(256 MiB, heap / 8) (the 4 GB cards of 0.2.0-dev.32.28: the game fills
 // the budget, headroom is 0, and every Kiln window was gone). Exact edges, no overflow.
 void budget_slack() {
@@ -779,7 +811,7 @@ int main() {
         check(ImGui::GetIO().BackendRendererUserData == nullptr, "failed HDR init releases both pipelines and detaches backend");
         finish();
     }
-    successful_upload(); budget_allocation_requests(); budget_tests(); budget_slack(); external_failure(); draw_buffer_failure(); swap_teardown();
+    successful_upload(); budget_allocation_requests(); budget_tests(); budget_slack(); usage_total(); external_failure(); draw_buffer_failure(); swap_teardown();
     for (VkResult r : {VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_VALIDATION_FAILED_EXT, VK_ERROR_DEVICE_LOST, VK_ERROR_UNKNOWN}) {
         injected_result = r; texture_failure(2);
     }

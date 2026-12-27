@@ -583,6 +583,30 @@ void test_placed_part_masks() {
     resolve(elsewhere, &hide, &blend);
     CHECK_EQ(hide, 0x1u | 0x2u);
 
+    // As the hook does it, in two goes: whoever pictures the character in between reads the masks without the parts'.
+    const auto in_two = [&](uint32_t pictured_hide, uint32_t pictured_blend) {
+        kvis::EquipmentPending first{}, second{};
+        hide = 0x1u;
+        blend = 0x8u;
+        parts.added = 0;
+        CHECK(store.prepare_equipment_visuals(layout, mem, &span, &hide, &blend, &params, &first));
+        fake_orig_resolve(&span, &hide, &blend, &params, &world);
+        CHECK(first.take_placed(&second));
+        store.finish_equipment_visuals(layout, mem, &span, &hide, &blend, &params, first);
+        CHECK_EQ(hide, pictured_hide);
+        CHECK_EQ(blend, pictured_blend);
+        CHECK_EQ(parts.added, 0u);
+        store.finish_equipment_visuals(layout, mem, &span, &hide, &blend, &params, second);
+        CHECK_EQ(hide, pictured_hide | parts.hides);
+        CHECK_EQ(blend, pictured_blend | parts.fits);
+        CHECK_EQ(parts.added, parts.hides & ~pictured_hide);
+        CHECK(!first.take_placed(&second) && !second.active);
+    };
+    in_two(0x1u | 0x4u, 0x8u | 0x2u);  // beside the override
+    CHECK_EQ(out_buf[15].item_info, &helm_xmog);
+    CHECK_EQ(store.clear_owner(5), KILN_OK);
+    in_two(0x1u | 0x2u, 0x8u | 0x1u);  // the parts alone
+
     store.set_placed_masks(nullptr, nullptr);
     CHECK_EQ(store.clear_owner(5), KILN_OK);
     resolve(params, &hide, &blend);
@@ -1789,7 +1813,7 @@ void test_preview_colors() {
     fill_records(records, /*empty=*/18);
     resolve(&ctx_a, layout);
     CHECK(out[16].dye_item_info != &dye_red.base);  // the world still draws the copy
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 3u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 3u);
     CHECK(record_has(records[15], green));
     CHECK(record_has(records[16], pink));
     CHECK(record_has(records[22], yellow));
@@ -1799,22 +1823,22 @@ void test_preview_colors() {
     CHECK(records[15].guid[3] == 0x40 + 15);   // the bytes between are the producer's
     // Used once: the next AppearancePrefix on this thread starts clean.
     fill_records(records, 18);
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     CHECK(record_untouched(records[15], 15));
 
     // Another array (a different preview's call) is not ours: nothing patched, and the stash is gone.
     kvis::GameVisualSlot other[24]{};
     resolve(&ctx_a, layout);
     std::memcpy(other, out, sizeof(out));  // the same contents at another address: only the address tells them apart
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), other), 0u);
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), other), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     CHECK(record_untouched(records[16], 16));
 
     // A slot whose item or dye pointer is no longer what was drawn (something changed the array in between) is skipped.
     resolve(&ctx_a, layout);
     out[16].item_info = &helm.base;
     out[22].dye_item_info = &dye_red.base;
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 1u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 1u);
     CHECK(record_has(records[15], green));
     CHECK(record_untouched(records[16], 16));
     CHECK(record_untouched(records[22], 22));
@@ -1824,7 +1848,7 @@ void test_preview_colors() {
     // stash a preview could pick up).
     resolve(&ctx_a, layout);
     resolve(&ctx_c, layout);
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     CHECK(record_untouched(records[15], 15));
     // ... even when that later resolve hands back exactly the pointers the coloured one did (so only the clear, not the
     // per-slot comparison, can tell).
@@ -1835,7 +1859,7 @@ void test_preview_colors() {
     world.base_slots[22].dye_item_info = keep_dye[2];
     resolve(&ctx_c, layout);
     CHECK(out[16].dye_item_info == keep_dye[1]);
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     world.base_slots[15].dye_item_info = nullptr;
     world.base_slots[16].dye_item_info = &dye_red.base;
     world.base_slots[22].dye_item_info = nullptr;
@@ -1845,51 +1869,51 @@ void test_preview_colors() {
     resolve(&ctx_a, layout);
     uint32_t other_thread = 99;
     std::thread th([&] {
-        other_thread = kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out);
+        other_thread = kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out);
     });
     th.join();
     CHECK_EQ(other_thread, 0u);
     CHECK(record_untouched(records[15], 15));
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 3u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 3u);
     fill_records(records, 18);
 
     // discard drops the stash without writing (AppearancePrefix is not the call that follows).
     resolve(&ctx_a, layout);
     kvis::discard_preview_colors();
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
 
     // Safe fallbacks: layout not valid (no stash is made), geometry that does not fit a record, a null buffer, unreadable
     // memory. The preview then shows the dye, as before.
     kvis::VisualLayout off = layout;
     off.preview_valid = false;
     resolve(&ctx_a, off);
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
-    CHECK_EQ(kvis::apply_preview_colors(off, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, off, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     CHECK(record_untouched(records[15], 15));
 
     kvis::VisualLayout bad = layout;
     bad.preview_flag_off = bad.preview_record_stride;  // the byte would be outside the record
     resolve(&ctx_a, bad);
-    CHECK_EQ(kvis::apply_preview_colors(bad, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, bad, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     bad = layout;
     bad.preview_color_off[2] = bad.preview_record_stride - 2;
     resolve(&ctx_a, bad);
-    CHECK_EQ(kvis::apply_preview_colors(bad, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, bad, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     bad = layout;
     bad.preview_guid_off = bad.preview_record_stride - 8;
     resolve(&ctx_a, bad);
-    CHECK_EQ(kvis::apply_preview_colors(bad, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, bad, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     bad = layout;
     bad.preview_record_stride = kvis::kMaxPreviewRecordBytes + 1;
     resolve(&ctx_a, bad);
-    CHECK_EQ(kvis::apply_preview_colors(bad, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, bad, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     CHECK(record_untouched(records[16], 16));
 
     resolve(&ctx_a, layout);
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, 0, out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, 0, out), 0u);
     resolve(&ctx_a, layout);
     world.fail_mem = true;
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     world.fail_mem = false;
     CHECK(record_untouched(records[16], 16));
 
@@ -1897,7 +1921,7 @@ void test_preview_colors() {
     kvis::VisualLayout few = layout;
     few.preview_record_count = 16;
     resolve(&ctx_a, few);
-    CHECK_EQ(kvis::apply_preview_colors(few, mem, reinterpret_cast<uintptr_t>(records), out), 1u);
+    CHECK_EQ(kvis::apply_preview_colors(store, few, mem, reinterpret_cast<uintptr_t>(records), out), 1u);
     CHECK(record_has(records[15], green));
     CHECK(record_untouched(records[22], 22));
     fill_records(records, 18);
@@ -1911,7 +1935,7 @@ void test_preview_colors() {
     }
     resolve(&ctx_a, layout);
     CHECK(out[15].dye_item_info == nullptr);  // refused: the head keeps its (no) dye
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 2u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 2u);
     CHECK(record_untouched(records[15], 15));
     CHECK(record_has(records[16], pink));
     CHECK(record_has(records[22], yellow));
@@ -1926,11 +1950,29 @@ void test_preview_colors() {
     g_count_allocs.store(true);
     for (int i = 0; i < 100; ++i) {
         resolve(&ctx_a, layout);
-        (void)kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out);
+        (void)kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out);
         fill_records(records, 18);
     }
     g_count_allocs.store(false);
     CHECK_EQ(g_alloc_count.load(), 0u);
+
+    // Clear can run on the tick thread after the preview resolved its slots but before AppearancePrefix.
+    base(23, arms);
+    records[23].guid[3] = 1; // the fixture normally has no main-hand model
+    auto ov_main = make_ov(ent_a, KILN_VISUAL_MAIN_HAND, KILN_VISUAL_KEEP, 0, 0, KILN_VISUAL_FLAG_COLORS);
+    CHECK_EQ(store.set_ex(owner, &ov_main, &blue), KILN_OK);
+    resolve(&ctx_a, layout);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 4u);
+    CHECK(record_has(records[23], blue));
+    CHECK(record_has(records[22], yellow));
+    fill_records(records, 18);
+    records[23].guid[3] = 1;
+    resolve(&ctx_a, layout);
+    CHECK_EQ(store.clear_owner(owner), KILN_OK);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK(record_untouched(records[16], 16));
+    CHECK(record_untouched(records[22], 22));
+    CHECK(record_untouched(records[23], 23));
 }
 
 // Body slots (since 0.2.0-dev.33.17): validation, the arming counts, hair and beard through the equipment hook, and the render
@@ -2038,7 +2080,7 @@ void test_preview_body_tints() {
         fake_orig_resolve(&sb, &hide, &blend, &params, &world);
     }
     CHECK(std::memcmp(out, before, sizeof(out)) == 0);
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 13u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 13u);
     for (uint32_t j = 0; j < 15; ++j) {
         if (j == no_model || j == no_flag) {
             CHECK(game_colours(j));
@@ -2053,14 +2095,14 @@ void test_preview_body_tints() {
     for (uint32_t j = 15; j < 24; ++j) CHECK(record_untouched(records[j], j));
     // Used once.
     fill_body();
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     CHECK(game_colours(0));
 
     // B: the equipment path stashes the body tints too; the helmet record takes its own colours.
     fill_body();
     records[15].guid[3] = 0x4f;
     resolve(&ctx_b, layout);
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 14u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 14u);
     CHECK(record_has(records[15], helm_c));
     CHECK_EQ(records[0].color1, brow_c.color0);
     CHECK_EQ(records[0].color0, kSentinel + 0u);
@@ -2070,23 +2112,23 @@ void test_preview_body_tints() {
     // C: KEEP without colours leaves nothing for the preview; neither does a later resolve of an untouched entity.
     fill_body();
     resolve(&ctx_c, layout);
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     resolve(&ctx_a, layout);
     resolve(&ctx_c, layout);
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     for (uint32_t j = 0; j < 15; ++j) CHECK(game_colours(j));
 
     // Another array is not ours; discard drops the tints; another thread cannot take them.
     kvis::GameVisualSlot other[24]{};
     resolve(&ctx_a, layout);
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), other), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), other), 0u);
     resolve(&ctx_a, layout);
     kvis::discard_preview_colors();
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     resolve(&ctx_a, layout);
     uint32_t other_thread = 99;
     std::thread th([&] {
-        other_thread = kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out);
+        other_thread = kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out);
     });
     th.join();
     CHECK_EQ(other_thread, 0u);
@@ -2098,11 +2140,11 @@ void test_preview_body_tints() {
     kvis::VisualLayout no_body = layout;
     no_body.preview_body_count = 0;
     resolve(&ctx_a, no_body);
-    CHECK_EQ(kvis::apply_preview_colors(no_body, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, no_body, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     kvis::VisualLayout no_preview = layout;
     no_preview.preview_valid = false;
     resolve(&ctx_a, no_preview);
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     for (uint32_t j = 0; j < 15; ++j) CHECK(game_colours(j));
     // A body range past the record count is clamped to it: records 0..9 only (minus the one without a model and the one
     // without colours).
@@ -2111,7 +2153,7 @@ void test_preview_body_tints() {
     wide.preview_record_count = 10;
     fill_body();
     resolve(&ctx_a, wide);
-    CHECK_EQ(kvis::apply_preview_colors(wide, mem, reinterpret_cast<uintptr_t>(records), out), 8u);
+    CHECK_EQ(kvis::apply_preview_colors(store, wide, mem, reinterpret_cast<uintptr_t>(records), out), 8u);
     CHECK_EQ(records[9].color0, skin_c.color0);
     for (uint32_t j = 10; j < 15; ++j) CHECK(game_colours(j));
 
@@ -2119,7 +2161,7 @@ void test_preview_body_tints() {
     fill_body();
     resolve(&ctx_a, layout);
     world.fail_mem = true;
-    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK_EQ(kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
     world.fail_mem = false;
     for (uint32_t j = 0; j < 15; ++j) CHECK(game_colours(j));
 
@@ -2129,7 +2171,7 @@ void test_preview_body_tints() {
     g_alloc_count.store(0);
     g_count_allocs.store(true);
     resolve(&ctx_a, layout);
-    (void)kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out);
+    (void)kvis::apply_preview_colors(store, layout, mem, reinterpret_cast<uintptr_t>(records), out);
     g_count_allocs.store(false);
     CHECK_EQ(g_alloc_count.load(), 0u);
 }

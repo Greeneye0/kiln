@@ -3,7 +3,7 @@
 use kiln_manage::*;
 use std::path::{Path, PathBuf};
 
-// The rule behind VERSION below: the build.rs function itself (tools/release/version.sh build is the same rule).
+// The rule behind version() below, which kiln_stamp puts into each program (tools/release/version.sh build is the same rule).
 #[path = "../build_version.rs"]
 mod build_version;
 
@@ -59,7 +59,7 @@ fn example<T: serde::de::DeserializeOwned>(name: &str) -> T {
 fn workspace_version_is_the_version_file() {
     // a release's VERSION as it is; a committed tree's working version (0.2.0-dev) as "<current release>.local", so a
     // mod's `kiln: ">=0.2.0-dev.32.36"` accepts a local build (build_version.rs)
-    assert_eq!(VERSION, build_version::effective(&read("VERSION"), &read("agent/skills/kiln-modding/references/versions.md")));
+    assert_eq!(version(), build_version::effective(&read("VERSION"), &read("agent/skills/kiln-modding/references/versions.md")));
 }
 
 /// The cases tools/release/test_version.py runs through version.sh, kiln_version.cmake and KilnVersion.props.
@@ -71,8 +71,13 @@ fn the_build_version_rule_gives_the_shared_cases() {
     for c in cases {
         let (name, version, page) = (c["name"].as_str().unwrap(), c["version"].as_str().unwrap(), c["page"].as_str().unwrap());
         assert_eq!(build_version::effective(version, page), c["expect"].as_str().unwrap(), "{name}");
-        // the warning a missing or unreadable Current line gives (build.rs prints it as a cargo warning)
+        // the warning a missing or unreadable Current line gives (kiln_stamp prints it when a program is built)
         assert_eq!(build_version::warning(version, page).is_some(), c["warn"].as_bool().unwrap(), "{name}: warning");
+        // a program of crates with this X.Y.Z carries exactly that, whatever X.Y.Z the rule itself gives
+        let x_y_z = version.trim().split(['-', '+']).next().unwrap();
+        if !x_y_z.is_empty() && !c["expect"].as_str().unwrap().contains(char::is_whitespace) {
+            assert_eq!(build_version::stamp(version, page, &format!("{x_y_z}-dev")), c["expect"].as_str().unwrap(), "{name}: a program's stamp");
+        }
     }
 }
 

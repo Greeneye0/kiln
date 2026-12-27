@@ -50,6 +50,10 @@ pub struct KilnPaState {
     pub villagers: u32,
     pub villager_status: u32,
     pub villager_reason: KilnStr,
+    pub clip_from: f32,
+    pub clip_to: f32,
+    pub clip_speed: f32,
+    pub playback_flags: u32,
 }
 
 #[repr(C)]
@@ -134,4 +138,6 @@ pub struct KilnPlayerAnimApi {
     pub clock: Option<unsafe extern "C" fn(*mut i64) -> KilnResult>,
     pub graph_info: Option<unsafe extern "C" fn(*const u8, *mut KilnPaGraphInfo) -> KilnResult>,
     pub graph_enters: Option<unsafe extern "C" fn(*const u8, u32, *mut u32) -> KilnResult>,
+    pub villager_legacy_hash: Option<unsafe extern "C" fn() -> KilnStr>,
+    pub villager_crafter_hash: Option<unsafe extern "C" fn() -> KilnStr>,
 }

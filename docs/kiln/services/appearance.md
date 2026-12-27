@@ -111,7 +111,7 @@ void OnLook(CharacterLookChangingEvent e)
 
 | `Source` | When | Cancel |
 |---|---|---|
-| `Join` | Kiln first reads a player's look in the world (`Old` is null); again when the player's carried layer arrives after the look (`Old` is the look before it) | first read: the character keeps the look it came with (an edit is dropped; `CharacterLookChangedEvent` is still raised, with that look). Late layer: the character keeps the layer it had |
+| `Join` | Kiln first reads a player's look in the world (`Old` is null); again when the player's carried layer arrives after the look (`Old` is the look before it) | first read: the character keeps the look it came with (an edit is dropped; `CharacterLookChangedEvent` is still raised, with that look). Late layer: the character keeps the layer it had, for this visit. The one that arrived stays saved, and at the next join it is part of the look the character comes with |
 | `Barber` | the game's bytes changed and Kiln didn't change them: the barber, or anything outside Kiln. A hosted barber draft staged with `CharacterEditor.SetDraft` is one change, raised when the editor finishes ([character-editor.md](character-editor.md)) | the old bytes go back; the player's game may show the barber's pick for a moment |
 | `Mod` | `Appearance.Set`, `Barber.Wear` | `Set` returns false |
 | `Creator` | reserved: not raised yet (the creator runs on a client with no world) | |
@@ -313,11 +313,27 @@ on join unless the layer already has a preset or parts, or its unlock rule refus
 
 If the game refuses a write, `Appearance.GameLook` shows the bytes that remain. Kiln keeps the accepted
 preset and its parts for subsequent edits in that session. An unrelated slot edit cannot restore a
-refused preset. If Kiln cannot read the carried layer on join or after an import, `Appearance.Of`
+refused preset. If the character's saved data cannot be read right now, on join or after an import, `Appearance.Of`
 returns null and edits return false. Kiln retries on the next appearance access, import or visit.
-A profile edit that needs the previous layer also fails if the layer is unreadable.
+A profile edit that needs the previous layer fails then too.
 Changing one part preserves unknown item ids, unrecognized slot names and other saved fields.
 Kiln draws only the slots it recognizes.
+
+**A character's saved layer is only replaced by a change made after it was read.** Reading it writes
+nothing.
+
+- While the world's saved data isn't read yet, and before the character's id has arrived, the character
+  isn't known: a change lasts for the session and is joined with the saved layer once the character is.
+  Where both have something, the saved layer wins; of two presets, the saved one stays with its own
+  parts.
+- A handler that cancels the `Join` change of a late layer keeps what shows. The saved one stays, and a
+  later change puts only what it changes into it.
+- A saved layer that can be read and holds no look Kiln understands (another Kiln's format, an edited
+  file) isn't shown and isn't written over. When another look has to be saved, the old text is kept
+  beside it in the character's carried data first, as `look-unreadable` (then `look-unreadable-2` to
+  `-4`; Kiln 33.x uses the same names). With all four taken, a new look lasts for that visit only.
+  `kiln.log` says each of these once. A server profile that names part of a look builds on nothing then, and
+  the old text is kept the same way.
 
 ## Places and parts
 
@@ -345,6 +361,13 @@ BodyRegions.Show(player.Entity, "my-mod:ears");
 var hidden = BodyRegions.HiddenOn(player.Entity);              // each with who asks for it
 ```
 
+- **Undo one try-on.** Since 1.0, `BodyPlaces.EndTryOnAt(player.Entity, "my-mod:back")` removes just your mod's
+  choice for that place. It returns true if there was one. `TryOn` with a null part shows the place empty.
+  Each mod keeps its latest choice per place. The last mod to choose wins, and `TriedOn` shows those visible
+  choices. Undoing a choice or unloading that mod reveals the next one, or what the character wears now.
+  `EndTryOn(player.Entity)` still clears all mods' choices on that character. Changing worlds clears them too.
+  Try-ons stay on this PC. A 1.0 client can undo one place with a 33.x server. A 33.x client keeps its old
+  controls with a 1.0 server. The new behaviour has been tested with a simulated client and still needs a game check.
 - **Saved and sent.** What a character wears is in Kiln's look layer: saved with the character, restored on join and
   respawn, sent to players who have Kiln. The game's own bytes don't change, so players without Kiln, and an older Kiln,
   see the plain character. A layer without places is saved byte for byte as before. The parts of a mod that isn't loaded
@@ -355,9 +378,40 @@ var hidden = BodyRegions.HiddenOn(player.Entity);              // each with who 
   takes the places' parts off; `WithPreset` with a mod's preset puts that preset's own `Places` on. Hidden regions asked
   for with `BodyRegions.Hide` stay until `Show`.
 - **On a client**, `BodyPartsShownEvent` says when what a character shows on this PC changed: the server's list, or a
-  `TryOn`.
+  `TryOn`. Taking off a part keeps the try-on. It ends when the character leaves this client's world, even if the
+  game later reuses its id. [Try-ons and turns](../modding/player-body.md) follow the same rule at a distance.
 - **Capabilities:** `visuals.body_places` (drawing parts) and `visuals.body_regions` (hiding regions). `Capabilities.Why`
   tells why one is off on a given game build. Saving and sending work without them.
+
+### Hide a bow preview while a weapon is in hand
+
+Since 1.0, a client mod can follow [the ranged hand](players.md#the-ranged-hand) on its own
+player and everyone it has loaded. This example gives everyone the same decorative bow.
+Run it once on the client thread when the world and player list are ready, for example in
+a one-time `Client.Tick` handler. The mod supplies the place and part. Body places still
+use the experimental opt-in `KILNX037`.
+
+```csharp
+if (!Capabilities.Is(Client.RangedWeaponCapability) || !Capabilities.Is(BodyPlaces.Capability)) return;
+if (BodyPlaces.FindPart("my-mod:bow") is not { } bow) return;
+void UpdateBow(EntityId who, RangedWeapon hand)
+{
+    if (!hand.Known || hand.InHand)
+    {
+        if (BodyPlaces.EndTryOnAt(who, "my-mod:back")) Log.Info($"Removed the bow preview for {who}");
+    }
+    else if (!BodyPlaces.TryOn(who, "my-mod:back", bow.Id)) Log.Warn($"Cannot show the bow for {who}");
+}
+Client.RangedWeaponChanged += UpdateBow;
+UpdateBow(Client.LocalPlayer, Client.GetRangedWeapon(Client.LocalPlayer));
+if (Client.TryGetOtherPlayers(out var others))
+    foreach (var p in others)
+        if (p.IsLoaded) UpdateBow(p.Entity, Client.GetRangedWeapon(p.Entity));
+```
+
+This removes only this mod's preview in that place. It leaves equipment and saved looks
+alone. The preview returns on a known empty hand. The event runs before the client builds
+the frame's equipment models. Nobody has timed the visible change in a game yet.
 
 ## Server characters
 

@@ -140,11 +140,9 @@
         "damageModifier.distribution.explosionDamage"
       ],
       "conv": "int",
-      "read": "unknown",
+      "read": "never",
       "backend": "live",
-      "state": "unproven",
-      "reason": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
-      "evidence": "docs/re/creatures.md section 16 (G11): the damage writer 0x192250, the only server reader of a perk's damageModifier, adds eight of its shares and never this one (healing +0x78, wood, stone, metal, explosion +0x80..+0x8c); the client's tooltip 0xc4d8b5 shows healing's share"
+      "evidence": "docs/re/creatures.md section 16 (G11): the hit damage writer 0x192250 adds eight float shares and never reads wood, stone, metal or explosion (+0x80..+0x8c) from a perk (layout rechecked on 27410843/27410447: Perk.damageModifier +0x5c, distribution +0x24..+0x30)"
     },
     "damage.fire": {
       "paths": [
@@ -160,11 +158,10 @@
         "damageModifier.distribution.healing"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "now",
       "backend": "live",
-      "state": "unproven",
-      "reason": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
-      "evidence": "docs/re/creatures.md section 16 (G11): the damage writer 0x192250, the only server reader of a perk's damageModifier, adds eight of its shares and never this one (healing +0x78, wood, stone, metal, explosion +0x80..+0x8c); the client's tooltip 0xc4d8b5 shows healing's share"
+      "clientNeeds": true,
+      "evidence": "docs/re/creatures.md section 16 (G11): the client's perk tooltip (C 0xc4d8b5 on 26430625; C 0xc5c2bf..0xc5c2f4 on 27410447) reads damageModifier.distribution.healing (+0x78, all nine float shares summed when isSet +0x90); the server hit damage writer 0x192250 adds the other eight float shares"
     },
     "damage.ice": {
       "paths": [
@@ -189,11 +186,9 @@
         "damageModifier.distribution.metalDamage"
       ],
       "conv": "int",
-      "read": "unknown",
+      "read": "never",
       "backend": "live",
-      "state": "unproven",
-      "reason": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
-      "evidence": "docs/re/creatures.md section 16 (G11): the damage writer 0x192250, the only server reader of a perk's damageModifier, adds eight of its shares and never this one (healing +0x78, wood, stone, metal, explosion +0x80..+0x8c); the client's tooltip 0xc4d8b5 shows healing's share"
+      "evidence": "docs/re/creatures.md section 16 (G11): the hit damage writer 0x192250 adds eight float shares and never reads wood, stone, metal or explosion (+0x80..+0x8c) from a perk (layout rechecked on 27410843/27410447: Perk.damageModifier +0x5c, distribution +0x24..+0x30)"
     },
     "damage.pierce": {
       "paths": [
@@ -227,22 +222,18 @@
         "damageModifier.distribution.stoneDamage"
       ],
       "conv": "int",
-      "read": "unknown",
+      "read": "never",
       "backend": "live",
-      "state": "unproven",
-      "reason": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
-      "evidence": "docs/re/creatures.md section 16 (G11): the damage writer 0x192250, the only server reader of a perk's damageModifier, adds eight of its shares and never this one (healing +0x78, wood, stone, metal, explosion +0x80..+0x8c); the client's tooltip 0xc4d8b5 shows healing's share"
+      "evidence": "docs/re/creatures.md section 16 (G11): the hit damage writer 0x192250 adds eight float shares and never reads wood, stone, metal or explosion (+0x80..+0x8c) from a perk (layout rechecked on 27410843/27410447: Perk.damageModifier +0x5c, distribution +0x24..+0x30)"
     },
     "damage.wood": {
       "paths": [
         "damageModifier.distribution.woodDamage"
       ],
       "conv": "int",
-      "read": "unknown",
+      "read": "never",
       "backend": "live",
-      "state": "unproven",
-      "reason": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
-      "evidence": "docs/re/creatures.md section 16 (G11): the damage writer 0x192250, the only server reader of a perk's damageModifier, adds eight of its shares and never this one (healing +0x78, wood, stone, metal, explosion +0x80..+0x8c); the client's tooltip 0xc4d8b5 shows healing's share"
+      "evidence": "docs/re/creatures.md section 16 (G11): the hit damage writer 0x192250 adds eight float shares and never reads wood, stone, metal or explosion (+0x80..+0x8c) from a perk (layout rechecked on 27410843/27410447: Perk.damageModifier +0x5c, distribution +0x24..+0x30)"
     },
     "value": {
       "paths": [

@@ -6,7 +6,11 @@ namespace Kiln;
 /// <summary>A mod's read-only content, whether installed as a folder or a <c>.kiln</c> package.
 /// Paths are relative to the mod root and use <c>/</c>; lexical traversal is refused. Folder mods follow
 /// links made by the user or mod manager, including targets outside the folder. Write persistent files to
-/// <see cref="ModContext.DataDirectory"/> instead. A package view is an immutable snapshot until reload.</summary>
+/// <see cref="ModContext.DataDirectory"/> instead. A package view shows the package as it was loaded until a reload.
+/// Since 0.2.0-dev.33.35 its files are read from the folder Kiln unpacked it into; one that was changed or removed there
+/// (a DLL and a file up to 1 MiB are checked by content, a bigger one by size) is read from the <c>.kiln</c> itself, and
+/// a read throws <see cref="IOException"/> when that has changed too. A view of a version that a reload replaced cannot
+/// open files any more.</summary>
 public sealed class ModFiles
 {
     private readonly string _directory;
@@ -17,11 +21,13 @@ public sealed class ModFiles
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     internal ModFiles(string directory, string name, Func<string, Stream>? open = null,
-        Func<string, bool>? exists = null, Func<IEnumerable<string>>? names = null)
+        Func<string, bool>? exists = null, Func<IEnumerable<string>>? names = null,
+        Func<string, (long Size, byte[] Sha256)>? recorded = null)
     {
         _directory = directory;
         DisplayName = name.Length > 0 ? name + " files" : "Mod files";
         _open = open; _exists = exists; _names = names;
+        Recorded = recorded;
         PhysicalDirectory = directory;
 
     }
@@ -41,10 +47,20 @@ public sealed class ModFiles
         return parent?.Read(path[(slash + 1)..]) ?? throw new FileNotFoundException("no mod file", path);
     }
 
-    /// <summary>Reads a file into a new byte array. The same path rules as <see cref="Open"/> apply.</summary>
+    /// <summary>Reads a file into a new byte array. For files larger than <see cref="Array.MaxLength"/>, use <see cref="Open"/>.</summary>
     public byte[] ReadAllBytes(string path)
     {
+        path = Relative(path);
+        if (Recorded is { } recorded && recorded(path).Size > Array.MaxLength)
+            throw new IOException("File is too large for a byte array. Use Open to read it in pieces.");
         using var stream = Open(path);
+        if (stream.CanSeek)
+        {
+            if (stream.Length > Array.MaxLength) throw new IOException("File is too large for a byte array. Use Open to read it in pieces.");
+            var bytes = GC.AllocateUninitializedArray<byte>((int)stream.Length);
+            stream.ReadExactly(bytes);
+            return bytes;
+        }
         using var output = new MemoryStream();
         stream.CopyTo(output);
         return output.ToArray();
@@ -141,6 +157,8 @@ public sealed class ModFiles
     }
 
     internal bool IsPackage => _open is not null;
+    /// <summary>A package's own record of an entry: its size and SHA-256, known without reading the file.</summary>
+    internal Func<string, (long Size, byte[] Sha256)>? Recorded { get; }
     // Only the host sets this: native APIs need real files, never a fictitious path inside a zip.
     internal string PhysicalDirectory { get; set; }
     internal string ReadText(string path) { using var reader = new StreamReader(Open(path)); return reader.ReadToEnd(); }

@@ -1,96 +1,213 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "repl",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/repl.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/repl.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "native/services/repl/client.cpp:170-231": "void on_store_before",
-    "native/services/repl/client.cpp:333-350": {"text": "// the message store", "offset": 2},
-    "native/services/repl/client.cpp:339": "subs.store_after = gf",
-    "native/services/repl/client.cpp:360": "subs.decode = gf::repl",
-    "native/services/repl/client.cpp:415-425": "bool client_init() {",
-    "native/services/repl/filter.cpp:1-20": "// SPDX-License-Identifier",
-    "native/services/repl/filter.cpp:232-257": "if (en.filter->faulted",
-    "native/services/repl/filter.cpp:255": "std::memcpy(data, t_scratch",
-    "native/services/repl/filter.cpp:302-307": "void on_snapshot_after",
-    "native/services/repl/filter.cpp:396": "sub = gf::repl::snapshot",
-    "native/services/repl/filter.cpp:534-552": "void filter_start() {",
-    "native/services/repl/layout.h:16": "#pragma pack(push, 1",
-    "native/services/repl/layout.h:50": "static_assert(sizeof(Batch",
-    "native/services/repl/layout.h:81-154": {"text": "// ---- EntityWriter", "offset": 3},
-    "native/services/repl/layout.h:103": "constexpr uintptr_t kCtxNewList",
-    "native/services/repl/layout.h:104": "constexpr uintptr_t kCtxNewCount",
-    "native/services/repl/layout.h:105": "constexpr uint32_t kCtxNewEntry",
-    "native/services/repl/layout.h:106": "constexpr uint32_t kCtxNewMax",
-    "native/services/repl/layout.h:109": "constexpr uintptr_t kObjActive",
-    "native/services/repl/layout.h:113": "constexpr uintptr_t kMachineSlotStride",
-    "native/services/repl/layout.h:119": "constexpr uintptr_t kStoragePlayersMask",
-    "native/services/repl/layout.h:122": "constexpr uintptr_t kRegDescriptors",
-    "native/services/repl/layout.h:123": "constexpr uintptr_t kRegCount",
-    "native/services/repl/layout.h:124": "constexpr uintptr_t kRegSizes",
-    "native/services/repl/layout.h:125": "constexpr uintptr_t kRegCodecs",
-    "native/services/repl/layout.h:126": "constexpr uintptr_t kRegReplicated",
-    "native/services/repl/layout.h:127": "constexpr uintptr_t kRegVersioned",
-    "native/services/repl/layout.h:128": "constexpr uintptr_t kDescStride",
-    "native/services/repl/layout.h:131": "constexpr uintptr_t kDescHash",
-    "native/services/repl/layout.h:132": "constexpr uintptr_t kDescUsage",
-    "native/services/repl/layout.h:133": "constexpr uintptr_t kCodecStride",
-    "native/services/repl/layout.h:151": "constexpr size_t kStateHeader",
-    "native/services/repl/layout.h:152": "constexpr size_t kIndexBytes",
-    "native/services/repl/loopback.cpp:1-22": "// SPDX-License-Identifier",
-    "native/services/repl/loopback.cpp:58": "constexpr uint32_t kFakeMax",
-    "native/services/repl/loopback.cpp:236-262": "Item12 items[40];",
-    "native/services/repl/loopback.cpp:295": "void on_reset_before",
-    "native/services/repl/loopback.cpp:344-352": "auto* count = reinterpret_cast",
-    "native/services/repl/loopback.cpp:344-392": "auto* count = reinterpret_cast",
-    "native/services/repl/loopback.cpp:383-391": "void on_callback_before",
-    "native/services/repl/loopback.cpp:787-812": {"text": "bool hook(std::string", "offset": 3},
-    "native/services/repl/loopback.cpp:800": "subs.prepare_after =",
-    "native/services/repl/loopback.cpp:804": "subs.reset = gf::repl",
-    "native/services/repl/loopback.cpp:806": "subs.reldriver = gf::",
-    "native/services/repl/loopback.cpp:808": "subs.relstep = gf::net",
-    "native/services/repl/loopback.cpp:810": "subs.callback = gf::",
-    "native/services/repl/loopback.cpp:812": "subs.writer_after = gf",
-    "native/services/repl/loopback.cpp:816": "subs.delta = gf::repl",
-    "native/services/repl/loopback.cpp:876-926": "g_vtbl[1] = reinterpret_cast",
-    "native/services/repl/loopback.cpp:903": "cap == L.reg_template_map",
-    "native/services/repl/messages.cpp:1-17": "// SPDX-License-Identifier",
-    "native/services/repl/messages.cpp:182-217": "void on_alloc_after(",
-    "native/services/repl/messages.cpp:271-289": "const uint8_t* data =",
-    "native/services/repl/messages.cpp:282": "msg::rx_drop(&r, site",
-    "native/services/repl/messages.cpp:372": "subs.mid[i] = subscribe_rx_site",
-    "native/services/repl/messages.cpp:400": "subs.commit = gf::net",
-    "native/services/repl/messages.cpp:401": "subs.alloc = subs.commit",
-    "native/services/repl/messages.cpp:439-461": "bool seh_send(uintptr_t",
-    "native/services/repl/messages.cpp:460": "r->size = length;",
-    "native/services/repl/messages.cpp:477-531": "auto sym = [](const char",
-    "native/services/repl/messages.cpp:490-500": "g_site_at[0] = gf::net",
-    "native/services/repl/messages.cpp:496": "g_sites[0] = msg::RxSite",
-    "native/services/repl/messages.cpp:502-512": "g_site_at[2] = gf::net",
-    "native/services/repl/messages.cpp:508": "g_sites[2] = msg::RxSite",
-    "native/services/repl/msgcore.h:232-237": {"text": "inline void rx_set_size", "offset": 2},
-    "native/services/repl/msgcore.h:250": "constexpr uint32_t kRxJumpRoom",
-    "native/services/repl/net.cpp:34-55": "const KilnReplNetApi",
-    "native/services/repl/remap.cpp:133": "void remap_component",
-    "native/services/repl/repl.cpp:95-123": "SendStepSubs& send_step_subs",
-    "native/services/repl/repl.cpp:179-220": "bool read_registry_raw",
-    "native/services/repl/repl.cpp:336-339": "const KilnReplApi kTable",
-    "native/services/repl/repl.cpp:341": "const KilnReplLabApi",
-    "native/services/repl/repl.cpp:497-512": "bool resolve_observe",
-    "native/services/repl/repl.cpp:580-641": "g_api = api;",
-    "native/services/repl/repl.cpp:601": "subs.after = gf::repl",
-    "native/services/repl/repl.cpp:646-648": "if (g_side == KILN_SIDE_SERVER &&",
-    "native/services/repl/schema.cpp:1-10": "// SPDX-License-Identifier",
-    "native/services/repl/schema.cpp:27": "struct BitCursor { //",
-    "native/services/repl/schema.cpp:84": "for (uintptr_t p = data",
-    "native/services/repl/schema.cpp:169-173": "void schema_start() {",
-    "native/services/repl/stats.cpp:125-227": "void on_cb_after(gf::",
-    "native/services/repl/stats.cpp:246-273": "subs.cb = gf::repl::",
-    "native/services/repl/touch.cpp:1-12": "// SPDX-License-Identifier",
-    "native/services/repl/touch.cpp:36-50": "std::vector<uint32_t> g_batch",
-    "native/services/repl/touch.cpp:48": "p = g_world_api->write_other",
-    "native/services/repl/touch.cpp:64-95": "void touch_start() {}",
-    "native/services/repl/watch.cpp:191-194": "void on_delta_before",
-    "native/services/repl/watch.cpp:698": "sub = gf::repl::deltaWriter",
-    "native/services/repl/wire.h:125-150": "// index(buf, state)"
+    "native/services/repl/client.cpp#apply": [
+      "// the message store",
+      "subs.store_after = gf",
+      "subs.decode = gf::repl"
+    ],
+    "native/services/repl/client.cpp#client_init": [
+      "bool client_init() {"
+    ],
+    "native/services/repl/client.cpp#decode_after": [
+      "void decode_after(void"
+    ],
+    "native/services/repl/filter.cpp#filter_after": [
+      "if (en.filter->faulted",
+      "std::memcpy(data, t_scratch"
+    ],
+    "native/services/repl/filter.cpp#filter_start": [
+      "void filter_start() {"
+    ],
+    "native/services/repl/filter.cpp#on_snapshot_after": [
+      "void on_snapshot_after"
+    ],
+    "native/services/repl/filter.cpp#rebuild": [
+      "sub = gf::repl::snapshot"
+    ],
+    "native/services/repl/layout.h": [
+      "#pragma pack(push, 1",
+      "// ---- EntityWriter"
+    ],
+    "native/services/repl/layout.h#kCodecStride": [
+      "constexpr uintptr_t kCodecStride"
+    ],
+    "native/services/repl/layout.h#kCtxNewCount": [
+      "constexpr uintptr_t kCtxNewCount"
+    ],
+    "native/services/repl/layout.h#kCtxNewEntry": [
+      "constexpr uint32_t kCtxNewEntry"
+    ],
+    "native/services/repl/layout.h#kCtxNewList": [
+      "constexpr uintptr_t kCtxNewList"
+    ],
+    "native/services/repl/layout.h#kCtxNewMax": [
+      "constexpr uint32_t kCtxNewMax"
+    ],
+    "native/services/repl/layout.h#kDescHash": [
+      "constexpr uintptr_t kDescHash"
+    ],
+    "native/services/repl/layout.h#kDescStride": [
+      "constexpr uintptr_t kDescStride"
+    ],
+    "native/services/repl/layout.h#kDescUsage": [
+      "constexpr uintptr_t kDescUsage"
+    ],
+    "native/services/repl/layout.h#kIndexBytes": [
+      "constexpr size_t kIndexBytes"
+    ],
+    "native/services/repl/layout.h#kMachineSlotStride": [
+      "constexpr uintptr_t kMachineSlotStride"
+    ],
+    "native/services/repl/layout.h#kObjActive": [
+      "constexpr uintptr_t kObjActive"
+    ],
+    "native/services/repl/layout.h#kRegCodecs": [
+      "constexpr uintptr_t kRegCodecs"
+    ],
+    "native/services/repl/layout.h#kRegCount": [
+      "constexpr uintptr_t kRegCount"
+    ],
+    "native/services/repl/layout.h#kRegDescriptors": [
+      "constexpr uintptr_t kRegDescriptors"
+    ],
+    "native/services/repl/layout.h#kRegReplicated": [
+      "constexpr uintptr_t kRegReplicated"
+    ],
+    "native/services/repl/layout.h#kRegSizes": [
+      "constexpr uintptr_t kRegSizes"
+    ],
+    "native/services/repl/layout.h#kRegVersioned": [
+      "constexpr uintptr_t kRegVersioned"
+    ],
+    "native/services/repl/layout.h#kStateHeader": [
+      "constexpr size_t kStateHeader"
+    ],
+    "native/services/repl/layout.h#kStoragePlayersMask": [
+      "constexpr uintptr_t kStoragePlayersMask"
+    ],
+    "native/services/repl/layout.h#static_assert": [
+      "static_assert(sizeof(Batch"
+    ],
+    "native/services/repl/loopback.cpp#capture_batch": [
+      "void capture_batch(void"
+    ],
+    "native/services/repl/loopback.cpp#force_relevant": [
+      "auto* count = reinterpret_cast"
+    ],
+    "native/services/repl/loopback.cpp#hook": [
+      "bool hook(std::string",
+      "subs.prepare_after =",
+      "subs.reset = gf::repl",
+      "subs.reldriver = gf::",
+      "subs.relstep = gf::net",
+      "subs.callback = gf::",
+      "subs.writer_after = gf",
+      "subs.delta = gf::repl"
+    ],
+    "native/services/repl/loopback.cpp#kFakeMax": [
+      "constexpr uint32_t kFakeMax"
+    ],
+    "native/services/repl/loopback.cpp#lab_init": [
+      "g_vtbl[1] = reinterpret_cast",
+      "cap == L.reg_template_map"
+    ],
+    "native/services/repl/loopback.cpp#on_callback_before": [
+      "void on_callback_before"
+    ],
+    "native/services/repl/loopback.cpp#on_reset_before": [
+      "void on_reset_before"
+    ],
+    "native/services/repl/loopback.cpp#prepare_items": [
+      "void prepare_items(void"
+    ],
+    "native/services/repl/messages.cpp#apply_hooks": [
+      "subs.mid[i] = subscribe_rx_site",
+      "subs.commit = gf::net",
+      "subs.alloc = subs.commit"
+    ],
+    "native/services/repl/messages.cpp#messages_start": [
+      "auto sym = [](const char",
+      "g_site_at[0] = gf::net",
+      "g_sites[0] = msg::RxSite",
+      "g_site_at[2] = gf::net",
+      "g_sites[2] = msg::RxSite"
+    ],
+    "native/services/repl/messages.cpp#on_commit_before": [
+      "void on_commit_before"
+    ],
+    "native/services/repl/messages.cpp#rx_dispatch": [
+      "const uint8_t* data =",
+      "msg::rx_drop(&r, site"
+    ],
+    "native/services/repl/messages.cpp#seh_send": [
+      "bool seh_send(uintptr_t",
+      "r->size = length;"
+    ],
+    "native/services/repl/msgcore.h#kRxJumpRoom": [
+      "constexpr uint32_t kRxJumpRoom"
+    ],
+    "native/services/repl/msgcore.h#rx_peer_key": [
+      "if (s.peer_kind == kPeerInEdi"
+    ],
+    "native/services/repl/net.cpp#kNetTable": [
+      "const KilnReplNetApi"
+    ],
+    "native/services/repl/remap.cpp#remap_component": [
+      "void remap_component"
+    ],
+    "native/services/repl/repl.cpp#kLabTable": [
+      "const KilnReplLabApi"
+    ],
+    "native/services/repl/repl.cpp#kTable": [
+      "const KilnReplApi kTable"
+    ],
+    "native/services/repl/repl.cpp#kiln_plugin_main": [
+      "g_api = api;",
+      "subs.after = gf::repl",
+      "if (g_side == KILN_SIDE_SERVER &&"
+    ],
+    "native/services/repl/repl.cpp#on_send_step_before": [
+      "void on_send_step_before"
+    ],
+    "native/services/repl/repl.cpp#read_registry_raw": [
+      "bool read_registry_raw"
+    ],
+    "native/services/repl/repl.cpp#resolve_observe": [
+      "bool resolve_observe"
+    ],
+    "native/services/repl/schema.cpp#BitCursor::parent": [
+      "struct BitCursor { //"
+    ],
+    "native/services/repl/schema.cpp#schema_start": [
+      "void schema_start() {"
+    ],
+    "native/services/repl/schema.cpp#seh_scan": [
+      "for (uintptr_t p = data"
+    ],
+    "native/services/repl/stats.cpp": [
+      "void on_cb_after(gf::"
+    ],
+    "native/services/repl/stats.cpp#stats_apply_hooks": [
+      "subs.cb = gf::repl::"
+    ],
+    "native/services/repl/touch.cpp#touch_each": [
+      "void KILN_CALL touch_each",
+      "p = g_world_api->write_other"
+    ],
+    "native/services/repl/touch.cpp#touch_ready": [
+      "void touch_ready() {"
+    ],
+    "native/services/repl/watch.cpp#on_delta_before": [
+      "void on_delta_before"
+    ],
+    "native/services/repl/watch.cpp#watch_apply": [
+      "sub = gf::repl::deltaWriter"
+    ],
+    "native/services/repl/wire.h#state_parts": [
+      "template <class Reg,"
+    ]
   }
 }

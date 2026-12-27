@@ -95,7 +95,7 @@ public static partial class Creative
         var now = RulesRuntime.Fresh(player);
         PredictionHistory.AddForHost(HistoryKind.Mode, player, "(creative on)");
         CreativeServer.Push(player);
-        Tell(player, $"Creative mode is on: {Describe(player, now)}. For throwaway or creative worlds: it grants no levels, XP, skill points or unlocks." +
+        Tell(player, $"Creative mode is on: {Describe(player, now)}. For throwaway or creative worlds: turning it on grants no levels, XP or unlocks (taking Skill Point in the menu grants skill points)." +
                      (flame is not null ? " " + flame : ""));
         return new(true, true, $"Creative mode on for {name}: {Describe(player, now, name + "'s")}" +
                                (now.Denied.Count > 0 ? $" (this server's rules.json denies {string.Join(", ", now.Denied)})" : "") +

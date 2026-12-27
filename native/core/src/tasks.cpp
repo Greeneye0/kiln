@@ -347,7 +347,7 @@ void Pool::Core::deliver_body(Worker& self, Work& work) {
     const std::string desc = model.owner_name(work.owner) + "/" + (m ? m->name : std::string());
     platform.set_description(desc.c_str());
     Segment seg{};
-    seg.header.callback = reinterpret_cast<uintptr_t>(work.payload.body);
+    seg.header.callback = work.payload.body;
     seg.run.size = sizeof(TaskRun);
     seg.run.task = work.task;
     seg.run.owner = work.owner;

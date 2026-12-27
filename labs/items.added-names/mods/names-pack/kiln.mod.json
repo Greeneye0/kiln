@@ -1,0 +1,11 @@
+{
+  "id": "names-pack",
+  "name": "names pack (lab only)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "NamesPack.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only: two items from data files, which names-probe renames and then takes away."
+}

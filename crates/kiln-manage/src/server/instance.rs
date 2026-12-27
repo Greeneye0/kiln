@@ -315,7 +315,7 @@ pub(crate) fn resumable(existing: &ServerInstance, spec: &ServerSpec) -> Result<
         let at = existing.dir.as_deref().map(|d| d.display().to_string()).unwrap_or_default();
         return Err(Error::new(ErrorCode::AlreadyExists, format!("a server '{id}' exists in {at}; trying again finishes one in the same folder only")));
     }
-    if let Some(p) = super::run::pid(existing) {
+    if let Some(p) = super::run::pid_for_change(existing)? {
         return Err(Error::new(ErrorCode::Conflict, format!("{id} is running (pid {p})")));
     }
     Ok(())
@@ -556,6 +556,7 @@ pub fn remove(id: &str, delete_files: bool) -> Result<()> {
         }
         super::control_record::forget_files(id)?;
     }
+    super::run::check_local(&s)?;
     if super::run::status(&s).map(|st| st.pid.is_some()).unwrap_or(false) {
         return Err(Error::new(ErrorCode::Conflict, format!("{id} is running; stop it first")));
     }

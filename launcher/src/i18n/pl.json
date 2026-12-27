@@ -1,4 +1,9 @@
 {
+  "processCheck": {
+    "storageQuestion": "Kiln nie może sprawdzić, które programy są uruchomione. Przed odebraniem przedmiotów z magazynu zamknij Enshrouded i Steam. Czy oba programy są zamknięte?",
+    "question": "Kiln nie może sprawdzić, które programy są uruchomione. Aby chronić pliki, zamknij Enshrouded i wszystkie serwery na tym komputerze. Czy są już zamknięte?",
+    "confirm": "Tak, kontynuuj"
+  },
   "companions": {
     "off": "Obsługa GreenEye jest wyłączona w Środowisku",
     "missing": "Brakuje pliku kiln-greeneye.dll",
@@ -6981,6 +6986,7 @@
       "emfBackedUp": "Kiln zachował kopię programu ładującego EMF. Twoje mody EMF i ustawienia pozostały na miejscu.",
       "emfListDisabled": "Kiln wyłączył program ładujący EMF w pliku {file}, nie usuwając jego plików. Aby przywrócić wpis dla innego programu, usuń dodany komentarz na początku wiersza.",
       "emfListFull": "Kiln nie zmienił pliku {file}, aby inne mody nadal mogły się wczytać. Przy uruchamianiu gry pomija program ładujący EMF.",
+      "longModPath": "Mod {id} może mieć problem z otwarciem tego pliku ze względu na długość ścieżki (znaków: {units}). Jeśli gra się zawiesza lub zamyka, spróbuj wybrać krótszą ścieżkę do folderu danych Kiln. {path}",
       "shroudforgeTwice": "{id} jest w tym profilu włączony dwa razy, jako mod Kiln i jako mod ShroudForge, więc działa podwójnie. Wyłącz jego wpis ShroudForge."
     },
     "dataFolderText": {
@@ -11355,6 +11361,13 @@
         "sequence": "Sekwencje akcji: wolne {sequenceLeft} z {sequenceOf}.",
         "sequenceUsers": "Najwięcej sekwencji akcji używają: {sequenceUsers}."
       },
+      "model-room": {
+        "title": "Brakuje modeli: w grze zabrakło na nie miejsca",
+        "text": "Gra trzyma wczytane modele, własne i z modów, w jednym bloku pamięci graficznej. Jego rozmiar ustala przy starcie według pamięci karty graficznej (od 400 do 600 MB). Na któryś model zabrakło miejsca, więc nie ma go w grze.",
+        "model": "Pierwszy, który się nie zmieścił: {model}.",
+        "mod": "Należy do moda {mod}.",
+        "models": "Modele bez miejsca do tej pory: {models}."
+      },
       "effect-textures": {
         "title": "Niewidzialne efekty: brak miejsca na ich tekstury",
         "text": "Gra trzyma tekstury wszystkich efektów w jednym bloku pamięci graficznej i nie wszystkie się zmieściły. Część efektów, z gry lub z moda, pozostaje niewidzialna.",
@@ -11451,7 +11464,8 @@
         "shroudforgeOffServer": "Usuń ręcznie umieszczony folder dla {mods} z mods/ na serwerze.\nDodaj mod przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię, a następnie uruchom serwer ponownie."
       },
       "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie.",
-      "creature-room": "Aby zobaczyć, ile używa każdy mod, administrator wpisuje na czacie /kiln.templates.\nJeśli brakuje stworzeń z moda lub nie reagują, wyłącz albo usuń jeden z modów, które używają najwięcej, i uruchom ponownie.",
+      "creature-room": "Aby zobaczyć, ile używa każdy mod, administrator wpisuje na czacie /kiln.templates.\nJeśli brakuje stworzeń z moda lub nie reagują, zaktualizuj Kiln i mody, a potem uruchom ponownie. Jeśli to nie pomoże, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
+      "model-room": "Zamknij grę i uruchom ją ponownie: blok zaczyna pusty.\nMoże pomóc, gdy w pobliżu jest naraz mniej różnych wierzchowców, stworzeń i elementów budowli.\nZaktualizuj mody: nowsza wersja może mieć mniejsze modele.\nJeśli modeli nadal brakuje, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "effect-textures": "Zamknij grę i uruchom ją ponownie. To, co się nie zmieściło, wczyta się od nowa.\nZaktualizuj mody: nowsza wersja może mieć mniejsze tekstury.\nJeśli efekty nadal są niewidzialne, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "effect-data": "Zamknij grę i uruchom ją ponownie.\nZaktualizuj Kiln i mody.\nJeśli efekty nadal są niewidzialne, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "missing-content": {
@@ -12172,6 +12186,7 @@
       "changed": "W międzyczasie mody się zmieniły.",
       "gone": "Profilu albo nowej wersji już nie ma.",
       "disk": "Kiln nie mógł zapisać swoich plików. Sprawdź, czy dysk nie jest pełny.",
+      "space": "Kiln potrzebuje {needed} wolnego miejsca na dysku, a dostępne jest tylko {free}.",
       "canceled": "Anulowano.",
       "unknown": "Nie udało się zainstalować.",
       "stops": "Mod {other} przestałby działać, więc nic się nie zmieniło."

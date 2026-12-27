@@ -181,6 +181,36 @@ enum: None, Build, Break, Terraform, Interact, Loot, Craft, Spawn, Transfer `0.2
 - `WorldRunning { get; init; } -> bool` — True when a server world is stepping.
 - `Zones { get; init; } -> int` — How many protection zones are registered.
 
+## GrappleAnchor `1.0.0` — An owned pull-self point.
+- `Active { get; } -> bool` — True while this point is registered.
+- `DisplayName { get; } -> string` — A short name for logs.
+- `Dispose() -> void` — Ends this mod's point and releases everyone on it.
+- `Entity { get; } -> EntityRef` — The attached body, or none for a free point.
+- `Live { get; } -> bool` — Whether the point was read where it is now.
+- `Move(WorldPosition position) -> bool` — Moves a free point.
+- `Options { get; } -> GrappleAnchorOptions` — The settings this point was made with.
+- `Players { get; } -> IReadOnlyList<EntityId>` — Players currently on the line.
+- `Position { get; } -> WorldPosition` — Current world point in metres.
+- `Range { get; } -> double` — The starting range in metres.
+- `TimeLeft { get; } -> TimeSpan?` — Time left on the server's game clock.
+- `Velocity { get; } -> Vector3` — How fast the point went over the last step, in metres a second.
+
+## GrappleAnchorOptions `1.0.0` — Settings for a collisionless pull-self point.
+- `ArrivalDistance { get; init; } -> double` — How close the player's feet must come, in metres.
+- `From { get; init; } -> OfferOrigin` — On an entity, a named joint or, by default, the entity root.
+- `GameRope { get; init; } -> bool` — On an entity, whether the game draws its own rope to that body, on every screen and also for players without Kiln.
+- `Lifetime { get; init; } -> TimeSpan?` — Time in the server's game clock.
+- `Offset { get; init; } -> Vector3` — On an entity, metres from the root, joint or slot.
+- `Players { get; init; } -> IReadOnlyList<EntityId>?` — Only these current player sessions.
+- `Range { get; init; } -> double` — Maximum distance in metres to start a shot.
+- `Slot { get; init; } -> RideSlot?` — On an entity, one slot of its body as it is animated on the server now, never at rest.
+
+## GrappleAnchors `1.0.0` — Points the game's own hook can pull a player to.
+- `static Add(WorldPosition position, Action<GrappleChange> changed, GrappleAnchorOptions? options = null) -> GrappleAnchor` — Adds a free point.
+- `static Attach(EntityRef entity, Action<GrappleChange> changed, GrappleAnchorOptions? options = null) -> GrappleAnchor` — Follows a captured entity, a joint or a slot.
+- `static CanUse(EntityId player) -> bool` — Whether this session's game supports moving points.
+- `static Own() -> IReadOnlyList<GrappleAnchor>` — A snapshot of your mod's active points, oldest first.
+
 ## GrappleCandidate `0.2.61` — One pull-target candidate, as the game's eligibility check sees it.
 - `GrappleCandidate(EntityId Player, EntityId Target, bool Original, bool HasPullAnchor, bool? FlyingEnemy, string DisplayName)`
 - `DisplayName { get; init; } -> string` — A never-empty label (a derived one when null or empty was given).
@@ -191,11 +221,38 @@ enum: None, Build, Break, Terraform, Interact, Loot, Craft, Spawn, Transfer `0.2
 - `Player { get; init; } -> EntityId` — The player the game picks a hook target for.
 - `Target { get; init; } -> EntityId` — The candidate's actor (the root of the anchor the game found).
 
+## GrappleChange `1.0.0` — A change for one player at one point, on the server tick thread.
+- `AimedAt { get; } -> WorldPosition` — Where the point was when this step began, which is where the game pulled the player to.
+- `Anchor { get; } -> GrappleAnchor` — The point that owns this pull.
+- `DisplayName { get; } -> string` — A short name for logs.
+- `Kind { get; } -> GrappleChangeKind` — What happened, including the reason for an early end.
+- `Player { get; } -> EntityId` — The player in the session that took hold.
+- `Position { get; } -> WorldPosition` — The player's feet on this step, or their last known position on loss.
+- `Target { get; } -> WorldPosition` — Where the point is now, after this step's movement.
+
+## GrappleChangeKind `1.0.0` — One hook taking hold, arriving or ending without arrival.
+enum: Held, Arrived, Cancelled, Died, Travel, Disconnected, TargetGone, Expired, Removed
+
 ## GrappleDecision `0.2.61` — A mod's answer about one Grounding Hook pull-target candidate (`GrappleTargets.Subscribe`).
 enum: Original, Accept, Reject
 
 ## GrappleFacts `0.2.61` — The facts a subscriber needs about a candidate.
 enum: None, FlyingEnemy
+
+## GrappleLine `1.0.0` — A player on the line to a moving point, as this screen sees it.
+- `Body { get; init; } -> EntityId` — The body the point is on, or none for a free point.
+- `DisplayName { get; } -> string` — A short name for logs.
+- `Drawn { get; init; } -> bool` — True: `GrappleLine.Point` goes with the body as this screen draws it, in every frame.
+- `Equals(GrappleLine other) -> bool`
+- `GameRope { get; init; } -> bool` — Whether the game was asked to draw its own rope to the body (`GrappleAnchorOptions.GameRope`).
+- `static operator !=(GrappleLine left, GrappleLine right) -> bool`
+- `static operator ==(GrappleLine left, GrappleLine right) -> bool`
+- `Player { get; init; } -> EntityId` — The player on the line.
+- `Point { get; init; } -> WorldPosition` — Where the point is now, in metres.
+
+## GrappleLines `1.0.0` — The players on a line to a moving point, on this player's screen: for a rope, a sound or a picture of your own.
+- `static All { get; } -> IReadOnlyList<GrappleLine>` — Everyone on a line now.
+- `static Of(EntityId player) -> GrappleLine?` — The line this player is on, or null.
 
 ## GrappleNames `0.2.61` — Display names of the grapple values.
 - `static DisplayName(this GrappleDecision decision) -> string` — A never-empty name of `decision`.
@@ -334,16 +391,28 @@ enum: None, Container, Door, Station, Altar, Bed, Switch, Portal, Npc, Creature,
 
 ## OfferOptions — Optional settings of an offer.
 - `BuildMode { get; init; } -> bool` — Usable in build mode too (allowedAsBuildingSpark).
+- `From { get; init; } -> OfferOrigin` `1.0.0` — Where to measure `OfferOptions.Reach`.
 - `LowPriority { get; init; } -> bool` — Other offers nearby win the prompt (the game's reduceInteractionWeight).
 - `RangeMeters { get; init; } -> byte` — How close the player must be to the entity's position, in metres (1..255); 0 = 32.
+- `Reach { get; init; } -> double?` `1.0.0` — Metres from `OfferOptions.From` to the player's feet.
 - `Sequence { get; init; } -> uint` — The interaction sequence (`OfferSequences`); 0 = Touch.
+
+## OfferOrigin `1.0.0` — Where a creature's own prompt reach starts.
+- `Equals(OfferOrigin other) -> bool`
+- `static Joint(string name) -> OfferOrigin` — A named joint of the creature's skeleton.
+- `JointName { get; } -> string?` — The requested joint, or null for the skin.
+- `static operator !=(OfferOrigin left, OfferOrigin right) -> bool`
+- `static operator ==(OfferOrigin left, OfferOrigin right) -> bool`
+- `static Skin { get; } -> OfferOrigin` — The creature's oriented body envelope.
 
 ## Offers — Interaction offers on any entity: the prompt a player accepts with E, and your handler when they do.
 - `static Add(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, OfferOptions? options = null) -> void` — Puts an offer on `entity`: players near it see a prompt; `handler` runs (tick thread, as your mod) each time one...
 - `static Available { get; } -> bool` — True when the server can change offer components, intercept interactions, and read positions.
 - `static CustomVerbId(string text) -> uint` — The prompt-word id `Offers.Add` uses for a custom text (EMF's: FNV-1a-32 of "emf.verb:" + text, UTF-8).
+- `static Get(EntityId entity) -> OfferOptions?` `1.0.0` — Effective options of the caller's active or pending offer, including a queued replacement.
 - `static IsActive(EntityId entity) -> bool` — The calling mod has an offer on `entity` (pending or active; EMF's offer_active).
 - `static List() -> IReadOnlyList<(EntityId Entity, string Owner, uint Verb, long Accepts)>` — The offers of every mod: entity, owner mod id ("kiln" for none), verb id, accepts (for admin tools).
+- `static PickOf(EntityId player) -> EntityId` `1.0.0` — The interaction root the server picked for this player's next press, or None if empty or unreadable.
 - `static Remove(EntityId entity) -> bool` — Takes your offer off `entity`: Kiln removes only the components it added (within a step or two).
 - `static Replace(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, OfferOptions? options = null) -> void` `0.2.77` — Takes your offer off `entity` and puts this one on as soon as the game lets it, a step or two later, without your...
 - `static SpawnWithOffer(string template, WorldPosition position, string? text, uint verb, Action<OfferAccepted> handler, OfferOptions? options = null, SpawnOptions? spawn = null) -> Task<EntityId>` — Spawns `template` (as `Spawn.Entity`) and puts an offer on it.
@@ -436,6 +505,7 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 - `RideSeat(AttachmentEntity Body, AttachmentOffset Offset, float BoardingRange, bool InheritScale)`
 - `BoardingRange { get; init; } -> float` — The maximum distance in metres from the rider to the body during boarding.
 - `Body { get; init; } -> AttachmentEntity` — The captured server entity that carries the rider.
+- `EaseIn { get; init; } -> AttachmentEase?` `1.0.0` — Draw the rider going from their last picture to the seat on each screen.
 - `Flight { get; init; } -> RideFlight?` — Optional flight controller selection, defaulting to null for an ordinary ground seat.
 - `GroundBlows { get; init; } -> bool` `0.2.77` — The rider strikes with their weapon as on the ground.
 - `InheritScale { get; init; } -> bool` — Whether the rider inherits the body's scale.
@@ -467,6 +537,8 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 ## RideSnapshot `0.2.58` — The current state of a seat session.
 - `RideSnapshot()`
 - `RideSnapshot(RideSessionId Id, EntityId Rider, string Owner, RideStatus Status, RideReason Reason)`
+- `Arrival { get; init; } -> AttachmentArrival` `1.0.0` — The rider's own last reported picture.
+- `EaseIn { get; init; } -> AttachmentEase?` `1.0.0` — The start requested on the seat.
 - `GroundBlows { get; init; } -> bool` `0.2.77` — The seat has its rider strike as on the ground (`RideSeat.GroundBlows`).
 - `Id { get; init; } -> RideSessionId` — The exact session identifier, or the default value for a request without a session.
 - `Owner { get; init; } -> string` — The ID of the mod that owns or requested the session, when known.

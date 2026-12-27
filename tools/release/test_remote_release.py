@@ -4,7 +4,8 @@
 the whole way of a request with a stand-in for SSH, the signer and tools/run's folders, and how the folder comes back. No key,
 no network.
 Run: python3 -I tools/release/test_remote_release.py"""
-import contextlib, fcntl, io, json, os, struct, subprocess, sys, tarfile, tempfile, textwrap, time, unittest, zipfile
+import contextlib, fcntl, io, json, os, re, shutil, struct, subprocess, sys, tarfile, tempfile, textwrap, time, unittest, zipfile
+from pathlib import Path
 from unittest import mock
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, "lib"))
@@ -37,6 +38,62 @@ REL = W + "/cargo/x86_64-pc-windows-msvc/release/"
 
 def policy(foreign=()):
     return sr.Policy(W, O, "1.0.0", {"kiln/core/kiln-core.dll", "dxgi.dll"}, {sr.sha(sr.content(b)) for b in foreign})
+
+
+class NewRuntimeFilesTest(unittest.TestCase):
+    """remote-build.sh's preflight: a program the runtime will hold that the last release's did not have is named before
+    anything is built (the relay would refuse it in the middle of the build)."""
+    def tree(self, d):
+        def write(path, text=""):
+            os.makedirs(os.path.dirname(f"{d}/{path}"), exist_ok=True)
+            with open(f"{d}/{path}", "w") as f:
+                f.write(text)
+        write("native/services/items/CMakeLists.txt", "kiln_service(items a.cpp)\n")
+        write("native/services/creature_control/CMakeLists.txt", "# x\nkiln_service(creature-control b.cpp)\n")
+        write("native/services/labbot/CMakeLists.txt", "kiln_service(labbot c.cpp)\n")   # never in a runtime
+        write("native/services/notes/README.md")                                          # no target
+        write("native/plugins/flame/CMakeLists.txt", "add_library(kiln-flame SHARED f.cpp)\n")
+        write("native/plugins/compat/CMakeLists.txt", "# Builds no plugin\n")
+        write("native/plugins/emf/lua/CMakeLists.txt")
+        write("managed/services/Kiln.Items/Kiln.Items.csproj", "<Project/>")
+        for sha, verified in (("a" * 64, True), ("b" * 64, False)):
+            write(f"sigdb/types/client/{sha}.json", json.dumps({"schema": 2, "side": "client", "exe_sha256": sha}))
+            write(f"sigdb/builds/client/{sha}.json", json.dumps({"verified": verified}))
+
+    def run_it(self, d, held, *allowed):
+        with zipfile.ZipFile(d + "/last.zip", "w") as z:
+            for n in held:
+                z.writestr(n, b"x")
+        return subprocess.run([sys.executable, "-I", here + "/lib/sign_relay.py", "new-files", d, d + "/last.zip", *allowed],
+                              capture_output=True, text=True)
+
+    HELD = ["kiln/services/kiln-items.dll", "kiln/services/kiln-creature-control.dll", "kiln/plugins/kiln-flame.dll",
+            "kiln/plugins/emf-lua/lua.dll", "kiln/host/Kiln.Items.dll", "kiln/host/game/client-aaaaaaaaaaaa/Kiln.Game.dll"]
+
+    def test_nothing_new(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.tree(d)
+            r = self.run_it(d, self.HELD)
+            self.assertEqual((0, ""), (r.returncode, r.stderr))
+
+    def test_what_is_new_is_named_with_the_setting_to_give(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.tree(d)
+            held = [n for n in self.HELD if "flame" not in n and "Items.dll" not in n and "Game" not in n]
+            r = self.run_it(d, held)
+            self.assertEqual(1, r.returncode, r.stderr)
+            self.assertIn('KILN_REMOTE_SIGN_NEW="kiln/host/Kiln.Items.dll kiln/host/game/client-aaaaaaaaaaaa/Kiln.Game.dll '
+                          'kiln/plugins/kiln-flame.dll"', r.stderr)
+
+    def test_what_is_allowed_already_is_not_asked_again_and_stays_in_the_setting(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.tree(d)
+            held = [n for n in self.HELD if "flame" not in n and "Items.dll" not in n]
+            r = self.run_it(d, held, "kiln/plugins/kiln-flame.dll", "kiln/host/Kiln.Items.dll")
+            self.assertEqual(0, r.returncode, r.stderr)
+            r = self.run_it(d, held, "kiln/plugins/kiln-flame.dll")
+            self.assertEqual(1, r.returncode, r.stderr)
+            self.assertIn('KILN_REMOTE_SIGN_NEW="kiln/host/Kiln.Items.dll kiln/plugins/kiln-flame.dll"', r.stderr)
 
 
 class PolicyTest(unittest.TestCase):
@@ -270,6 +327,77 @@ class RelayTest(unittest.TestCase):
         self.assertRegex(said, r"not a file the updater key signs\nrefused\n$")
         for f in (app, exe):
             self.assertEqual(f"sig of {os.path.basename(f)} for 1.0.0+beta.3\n", open(f + ".sig").read())
+    def test_the_updater_key_and_a_file_that_came_early(self):
+        """KILN_PIPE_STAGES with the word files: the copy here is signed when it is the file that the machine asks for, and only then."""
+        name = "kiln-launcher_1.0.0_amd64.AppImage"
+        there, here_ = f"{self.out}/linux/{name}", f"{self.d}/pc/out/linux/{name}"
+        self.more = {"early": True}
+        self.file("bin/ssh", f'shift\nexport HOME={self.d}/home\necho "$*" >>{self.d}/asked\nexec bash -c "$*"\n')
+        os.makedirs(os.path.dirname(here_))
+        for what, copy, fetched in (("the same file", APP + b"app", 0), ("half of it", APP, 1), ("no file", None, 1)):
+            with self.subTest(what):
+                for f in ("go", "asked", "pc/signed.jsonl"):
+                    if os.path.exists(f"{self.d}/{f}"):
+                        os.unlink(f"{self.d}/{f}")
+                shutil.rmtree(self.d + "/vm/relay")
+                os.makedirs(self.d + "/vm/relay/req")
+                os.makedirs(self.d + "/vm/relay/resp")
+                os.makedirs(self.d + "/tmp", exist_ok=True)
+                open(there, "wb").write(APP + b"app")
+                if copy is None:
+                    os.unlink(here_)
+                else:
+                    open(here_, "wb").write(copy)
+                job, relay = self.start(f'relay_sign updater "{there}" && echo signed')
+                self.assertEqual("signed\n", job.communicate(timeout=40)[0])
+                self.assertEqual(0, relay.wait(timeout=20), self.log())
+                self.assertEqual(f"sig of {name} for 1.0.0\n", open(there + ".sig").read())
+                asked = [l for l in open(self.d + "/asked") if l.startswith("rsync --server --sender") and l.rstrip().endswith(f"{self.out}/linux/")]
+                self.assertEqual(fetched, len(asked), open(self.d + "/asked").read())
+                self.assertEqual([{"path": there, "updater": sr.sha(APP + b"app")}],
+                                 [{k: json.loads(l)[k] for k in ("path", "updater")} for l in open(self.d + "/pc/signed.jsonl")])
+                # the folder is not the relay's then: what came early stays as it is, and nothing gets a name that is not checked yet
+                self.assertEqual(copy, open(here_, "rb").read() if os.path.exists(here_) else None)
+
+    def test_only_what_was_asked_for_is_signed(self):
+        """The signature is over the bytes that release.sh asked for, whatever becomes of the copy here or of the file there meanwhile."""
+        name, mine, other = "kiln-launcher_1.0.0_amd64.AppImage", APP + b"app", APP + b"another"
+        there, here_ = f"{self.out}/linux/{name}", f"{self.d}/pc/out/linux/{name}"
+        self.more = {"early": True}
+        os.makedirs(os.path.dirname(here_))
+        self.file("bin/tauri", f'f=${{@: -1}}\n[[ ! -e {self.d}/swap ]] || cp {self.d}/swap {here_}.part && mv {here_}.part {here_}\n'
+                               'sha256sum <"$f" | cut -d" " -f1 >"$f.sig"\n')
+        ask = f'relay_sign updater "{there}"'
+        once = f"{ask} && echo signed"
+        # the hash is asked for, and the file is another one when the PC fetches it
+        late = f'sha256sum() {{ command sha256sum; cp {self.d}/other "{there}"; }}; {ask}'
+        for what, copy, swap, script, said, why in (
+                ("the copy here changes while the key signs", "file", True, once, "signed", ""),
+                ("a link to another file lies here", "link", False, once, "signed", ""),
+                ("another file lies here", "other", False, once, "signed", ""),
+                ("the file there changes after it was asked for", None, False, f"{late} || echo refused", "refused", "not the file any more that was asked for"),
+                ("nobody says which bytes are meant", None, False, f"sha256sum() {{ :; }}; {ask} || echo refused", "refused", "asked for without its sha256"),
+                ("it changes there, and is here as it was asked for", "file", False, f"{late} && echo signed", "signed", ""),
+                ("a second one under the same name", "file", False,
+                 f'{ask} && echo signed; cp {self.d}/other "{there}"; {ask} || echo refused', "signed refused", "in this run already")):
+            with self.subTest(what):
+                subprocess.run(["rm", "-rf", *(f"{self.d}/{f}" for f in ("go", "swap", "pc/signed.jsonl", "vm/relay")), here_, there + ".sig"], check=True)
+                for f in ("vm/relay/req", "vm/relay/resp", "tmp"):
+                    os.makedirs(f"{self.d}/{f}", exist_ok=True)
+                for f, data in ((there, mine), (self.d + "/other", other), *([(self.d + "/swap", other)] if swap else [])):
+                    open(f, "wb").write(data)
+                if copy == "link":
+                    os.symlink(self.d + "/other", here_)
+                elif copy:
+                    open(here_, "wb").write(mine if copy == "file" else other)
+                job, relay = self.start(script + "; true")
+                self.assertEqual(said.split(), [x for x in job.communicate(timeout=40)[0].splitlines() if x in ("signed", "refused")], self.log())
+                self.assertEqual(3 if why else 0, relay.wait(timeout=20), self.log())
+                self.assertIn(why, self.log())
+                rows = [json.loads(l)["updater"] for l in open(self.d + "/pc/signed.jsonl")]
+                self.assertEqual([sr.sha(mine)] if "signed" in said else [], rows)
+                if "signed" in said:
+                    self.assertEqual(sr.sha(mine), open(there + ".sig").read().strip())
 
     def others(self):
         """Python's file here and there, asked for by authenticode.sh as in release.sh, twice; then Kiln's own file."""
@@ -503,6 +631,36 @@ class FetchTest(unittest.TestCase):
                                  ("sleep 0.3", "sleep 0.6; exit 0", "0 0"), ("sleep 50", "sleep 0.5; exit 1", "143 1")):   # (setsid has made the group by then)
             r = self.sh(f"setsid bash -c '{job}' & a=$!\nbash -c '{relay}' & b=$!\nwatch_build $a $b\necho $rc $rrc")
             self.assertEqual((0, want + "\n"), (r.returncode, r.stdout), (job, relay, r.stderr))
+
+
+class BeforeTheMachine(unittest.TestCase):
+    """What remote-build.sh says before it asks for a machine. The runner that is named does not exist: it ends there at the latest."""
+
+    def test_a_gate_against_an_older_release_than_the_last_one(self):
+        top = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            shutil.copytree(top / "tools/release", repo / "tools/release", ignore=shutil.ignore_patterns("__pycache__", "test_*"))
+            for f in ("pipeline/run/last-release.py", "pipeline/checks/last-release.toml"):
+                (repo / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(top / f, repo / f)
+            (repo / "tools/pipe").mkdir()
+            (repo / "tools/pipe/pipe").write_text("")
+            (repo / "tools/pipe/pipe").chmod(0o755)
+            (Path(tmp) / "notes.md").write_text("x")
+
+            def said(words):
+                r = subprocess.run(["bash", str(repo / "tools/release/remote-build.sh"), "9.9.9-dev.9", "--commit", "HEAD", "--out", f"{tmp}/o", "--work", f"{tmp}/w", "--notes",
+                                    f"{tmp}/notes.md"], capture_output=True, text=True, timeout=60, env={
+                                        "PATH": os.environ["PATH"], "HOME": tmp, "KILN_GLIBC_DIR": "x", "KILN_API_BASELINE": "x", "KILN_SITE_DIR": "x", "KILN_NEXUS_ENABLED": "0",
+                                        "KILN_REMOTE": "hz9", "KILN_PIPE_STAGES": words})
+                self.assertEqual(1, r.returncode, r.stderr)
+                return r.stderr.strip()
+            self.assertEqual("remote-build: no runner hz9", said("checks gate files"))
+            pin = repo / "pipeline/checks/last-release.toml"
+            pin.write_text(re.sub(r"(0\.2\.0-dev\.33)\.\d+", r"\1.1", pin.read_text(encoding="utf-8")), encoding="utf-8")
+            self.assertRegex(said("checks gate files"), "(?s)holds a new Kiln against the last one: .*last-release.py --set")
+            self.assertEqual("remote-build: no runner hz9", said("checks files"))
 
 
 if __name__ == "__main__":

@@ -122,6 +122,7 @@ enum {
     KILN_RULES_EXT_AIR_JUMP_SPEED = 1u << 19,
     KILN_RULES_EXT_UPDRAFTS = 1u << 20,
     KILN_RULES_EXT_NO_LANDING_ROLL = 1u << 21,
+    KILN_RULES_EXT_GLIDE_TURN = 1u << 22,
 };
 
 /* Server policy limits mirrored from Kiln.Rules' rules.json (RulesLimits). */
@@ -140,7 +141,7 @@ typedef struct KilnRulesPolicyNative {
 
 /* External (Native + Gate) contribution for one entity, read by Kiln.Rules during Combine(). */
 typedef struct KilnRulesExternal {
-    uint32_t size;              /* sizeof(KilnRulesExternal) (160) */
+    uint32_t size;              /* sizeof(KilnRulesExternal) (164) */
     uint32_t present_flags;     /* KILN_RULES_* bits (among the 20 bool rules) present in Native or Gate */
     uint32_t flag_values;       /* effective external values for bits in present_flags */
     uint32_t gate_bool_mask;    /* subset of present_flags coming from the Gate layer (can override managed true to false) */
@@ -163,7 +164,7 @@ typedef struct KilnRulesGateLayer {
 
 typedef struct KilnRulesInternalApi {
     KilnServiceHeader header; /* { sizeof(KilnRulesInternalApi), KILN_RULES_INTERNAL_VERSION } */
-    uint32_t layout_size;     /* sizeof(KilnRulesInternalApi) (104) */
+    uint32_t layout_size;     /* sizeof(KilnRulesInternalApi) (112) */
     uint32_t reserved;
     /* Managed Kiln.Rules pushes its combined RuleSets (before Gate/native overlay and before client prediction
      * stripping) and the entity's current client prediction / NoClip-restore mask. managed == NULL clears the managed
@@ -196,6 +197,10 @@ typedef struct KilnRulesInternalApi {
     KilnResult(KILN_CALL* set_gate_layer)(KilnEntity entity, const KilnRulesGateLayer* layer);
     /* Gate binder reads back `entity`'s current projected Gate layer (e.g. before detaching on leave). */
     KilnResult(KILN_CALL* get_gate_layer)(KilnEntity entity, KilnRulesGateLayer* out);
+    /* Null context: probe (null clock), or current server clock on its tick thread. Otherwise only
+     * from a resolve_actor_collider stage. Zero connection on prediction. No pointers retained. */
+    KilnResult(KILN_CALL* air_step)(void* ctx, void* actor, uint32_t entity, uint32_t connection, uint64_t step,
+                                  uint32_t* clock, uint32_t* ticks);
 } KilnRulesInternalApi;
 
 #ifdef __cplusplus
@@ -204,13 +209,13 @@ typedef struct KilnRulesInternalApi {
 static_assert(sizeof(KilnRulesPolicyNative) == 40 && offsetof(KilnRulesPolicyNative, min_build_cost) == 8 &&
                   offsetof(KilnRulesPolicyNative, allow_extra) == 32,
               "KilnRulesPolicyNative v1 (Kiln-internal)");
-static_assert(sizeof(KilnRulesExternal) == 160 && offsetof(KilnRulesExternal, values) == 24,
+static_assert(sizeof(KilnRulesExternal) == 164 && offsetof(KilnRulesExternal, values) == 24,
               "KilnRulesExternal v1 (Kiln-internal)");
 static_assert(sizeof(KilnRulesGateLayer) == 48 && offsetof(KilnRulesGateLayer, floats) == 20 &&
                   offsetof(KilnRulesGateLayer, saved_float_below) == 32 &&
                   offsetof(KilnRulesGateLayer, owner_handle) == 44,
               "KilnRulesGateLayer v1 (Kiln-internal)");
-static_assert(sizeof(KilnRulesInternalApi) == 104 && offsetof(KilnRulesInternalApi, set_managed) == 16 &&
+static_assert(sizeof(KilnRulesInternalApi) == 112 && offsetof(KilnRulesInternalApi, set_managed) == 16 &&
                   offsetof(KilnRulesInternalApi, get_gate_layer) == 96,
               "KilnRulesInternalApi v1 (Kiln-internal)");
 #endif

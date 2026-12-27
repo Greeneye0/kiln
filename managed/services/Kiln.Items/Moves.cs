@@ -54,13 +54,13 @@ public static unsafe partial class Items
 
     // kiln.items' own answer (status2): its moves run, and it sets KILN_ITEMS_HAS_CHECKED_MOVE (an older runtime leaves
     // status2's reserved word 0, and its move refuses KILN_ITEMS_MOVE_CHECKED)
-    private static bool CheckedMovesReported()
+    private static bool CheckedMovesReported(uint bit = ItemsNative.HasCheckedMove)
     {
         var t = V3;
         if (t == null) return false;
         ItemsNative.Status2 status = default;
         status.Size = (uint)sizeof(ItemsNative.Status2);
-        return t->GetStatus2(&status) == ItemsNative.Ok && status.Moves != 0 && (status.Reserved & ItemsNative.HasCheckedMove) != 0;
+        return t->GetStatus2(&status) == ItemsNative.Ok && status.Moves != 0 && (status.Reserved & bit) != 0;
     }
 
     // Why MoveChecked cannot run now, in words (its status is Unavailable either way).
@@ -356,8 +356,12 @@ public static unsafe partial class Items
     private static readonly HashSet<ModContext> MovesWatched = new();
     private static long _nextMove;
 
-    private static Task<MoveResult> SubmitMove(ItemsNative.MoveRequest r, string api, bool unseen = false)
+    private static Task<MoveResult> SubmitMove(ItemsNative.MoveRequest r, string api, bool unseen = false) =>
+        SubmitMoveCore(&r, api, unseen);
+
+    private static Task<MoveResult> SubmitMoveCore(ItemsNative.MoveRequest* request, string api, bool unseen = false)
     {
+        var r = *request;
         var t = Require3(api, Caps.Move);
         var kind = (MoveKind)r.Kind;
         var from = new EntityId(r.From);
@@ -379,7 +383,7 @@ public static unsafe partial class Items
             if (mod != null && MovesWatched.Add(mod)) mod.Retiring += () => RetireMoves(mod);
         }
         ulong ticket = 0;
-        var rc = t->Move(Services.CallerOwner, &r, &OnMoveDone, (void*)key, &ticket);
+        var rc = t->Move(Services.CallerOwner, request, &OnMoveDone, (void*)key, &ticket);
         if (rc != ItemsNative.Ok)
         {
             lock (MoveGate) MovesInFlight.Remove(key);
@@ -523,6 +527,45 @@ public static unsafe partial class Items
             {
                 Type = ItemsNative.RuleKeepItem, Kinds = (uint)kinds, Item = item.Value, Entity = owner.Value,
             }, $"keep {item}");
+        }
+
+        private static ItemsNative.WithKeptAmount* AmountTable
+        {
+            get
+            {
+                var t = T;
+                return t != null && t->Header.Version >= 9 && t->Header.Size >= sizeof(ItemsNative.WithKeptAmount) &&
+                    ((ItemsNative.WithKeptAmount*)t)->KeptAmount != null ? (ItemsNative.WithKeptAmount*)t : null;
+            }
+        }
+
+        /// <summary>Since 1.0.0. Keep at least <paramref name="amount"/> of this item across the source's bag pages.
+        /// The largest amount wins. A locked stack counts toward it. Quick Stack includes area deposits, Move All
+        /// includes individual Kiln stack moves. A sort keeps the same total. Dispose to release the rule.</summary>
+        [RequiresCapability(Caps.Transfer)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+        public static TransferRule KeepAmount(ItemId item, int amount, EntityId owner = default, TransferKinds kinds = TransferKinds.Any)
+        {
+            const string api = "Items.Transfers.KeepAmount";
+            if (!ModContext.TryCallerOrRetired(api, System.Reflection.Assembly.GetCallingAssembly(), out var mod) ||
+                (mod is not null && ModContext.LateCall(api, mod)))
+                return new TransferRule(0, $"keep {amount} of {item}");
+            if (item.IsNone) throw new ArgumentException("no item", nameof(item));
+            if (amount <= 0) throw new ArgumentOutOfRangeException(nameof(amount));
+            if (kinds == TransferKinds.Sort) throw new ArgumentException("a sort keeps the total", nameof(kinds));
+            if (AmountTable == null) throw ServiceCaps.Unavailable(Caps.Transfer, "This Kiln has no amount rules.");
+            return Add(mod, api, new ItemsNative.TransferRule
+            {
+                Type = ItemsNative.RuleKeepAmount, Kinds = (uint)kinds, Item = item.Value, Entity = owner.Value, Reserved = (uint)amount,
+            }, $"keep {amount} of {item}");
+        }
+
+        /// <summary>Since 1.0.0. Largest active amount rule for this item, source and transfer kind. With no owner
+        /// reads only global rules. Zero if none is set or this Kiln has no amount rules. Excludes whole-item and slot locks.</summary>
+        public static uint KeptAmount(ItemId item, EntityId owner = default, TransferKinds kinds = TransferKinds.Any)
+        {
+            var t = AmountTable;
+            return t == null ? 0 : t->KeptAmount(owner.Value, item.Value, (uint)kinds);
         }
 
         /// <summary>A transfer into or out of <paramref name="container"/> does not run (the caller is told it moved

@@ -323,6 +323,9 @@ struct World {
     Ops ops;
     std::unique_ptr<Pager> pager;
     std::vector<std::string> faults;
+    // another DLL's hook on skills/TreePageUpdate (empty: none): under Kiln's (it hooked first: Kiln's original runs
+    // it), or over it
+    std::function<void(uintptr_t)> hook_under, hook_over;
 
     World(const Tree& t, const PageLayout* kiln, bool enabled = true, BridgePolicy policy = {}) : tree(t) {
         mem.a = &arena;
@@ -405,7 +408,14 @@ struct World {
 
     // ---- dispatch: the hooked functions' entries ----
     void d_init(uintptr_t s, uintptr_t r) { pager ? pager->on_init(s, r) : g_init(s, r); }
-    void d_update(uintptr_t s) { pager ? pager->on_update(s) : g_update(s); }
+    void d_update(uintptr_t s) {
+        if (hook_over) hook_over(s);
+        pager ? pager->on_update(s) : under_update(s);
+    }
+    void under_update(uintptr_t s) {  // what Kiln's hook calls
+        if (hook_under) hook_under(s);
+        g_update(s);
+    }
     void d_root_walk(uintptr_t s, uintptr_t e, uint32_t skip, uint16_t depth) {
         pager ? pager->on_root_walk(s, e, skip, depth) : g_root_walk(s, e, skip, depth);
     }
@@ -754,7 +764,7 @@ struct World {
 };
 
 void Ops::init(uintptr_t s, uintptr_t r) { w->g_init(s, r); }
-void Ops::update(uintptr_t s) { w->g_update(s); }
+void Ops::update(uintptr_t s) { w->under_update(s); }
 void Ops::root_walk(uintptr_t s, uintptr_t e, uint32_t skip, uint16_t depth) { w->g_root_walk(s, e, skip, depth); }
 uint8_t Ops::can_unlearn(uintptr_t s, uintptr_t e) { return w->g_can_unlearn(s, e); }
 void Ops::draw_nodes(uintptr_t s, void* off, uint8_t allow) { w->g_draw_nodes(s, off, allow); }
@@ -1365,6 +1375,63 @@ void test_changes() {
         const Frame g1 = k.frame();
         CHECK(g1.nodes.size() == 264 && g1.active == x && k.pager->served() == 1);
     }
+    // The map can grow into another allocation between Init and Update. Keep the old storage readable
+    // for the game's earlier projection, but never show it to the Update chain or use it as a foreign tree.
+    for (size_t n : {220u, 264u}) {
+        const Tree t = tree_264();
+        World k(t, &l);
+        k.in.view_half = 1e9f;
+        for (size_t i = 200; i < t.nodes.size(); ++i) k.remove_node(t.nodes[i].id);
+        k.in.mouse = t.nodes[150].id;
+        k.frame();
+        CHECK(k.frame().active == k.in.mouse);
+        k.values = k.arena.alloc(G::R_SIZE * t.map_cap);
+        put<uintptr_t>(k.records + G::M_VALS, k.values);
+        for (size_t i = 0; i < n; ++i) k.write_node(t.nodes[i]);
+        k.hud_badge();  // the HUD sees the new map before the open page
+        bool stale = false;
+        k.hook_under = [&](uintptr_t s) {
+            for (uint16_t i = 0; i < get<uint16_t>(s + G::NCOUNT); ++i)
+                stale |= World::rec(World::entry(s, i)) < k.values;
+        };
+        const Frame f = k.frame();
+        CHECK(!stale && f.nodes.size() == n && f.r13 == k.in.mouse && drawn_where_projected(k, f));
+        CHECK(k.frame().nodes.size() == n && !k.pager->faulted());
+    }
+    {  // Even on the first update, the icon list must come from the current allocation.
+        World k(tree_264(), &l);
+        k.d_init(k.page, k.records);
+        k.mem.bad_read = k.values + k.tree.nodes.front().slot * G::R_SIZE + G::R_TYPE;
+        k.values = k.arena.alloc(G::R_SIZE * k.tree.map_cap);
+        put<uintptr_t>(k.records + G::M_VALS, k.values);
+        for (const auto& nd : k.tree.nodes) k.write_node(nd);
+        k.hook_under = [&](uintptr_t s) {
+            CHECK(World::rec(World::entry(s, 0)) >= k.values && !get<uint16_t>(s + G::LCOUNT));
+        };
+        k.d_update(k.page);
+        CHECK(k.pager->served() == 1 && !k.pager->faulted());
+    }
+    {  // An empty slot is never evidence that a DLL owns the tree.
+        World k(tree_264(), &l);
+        k.d_init(k.page, k.records);
+        put<uintptr_t>(World::entry(k.page, 255) + G::E_REC, 0);
+        k.hook_under = [&](uintptr_t s) {
+            CHECK(!get<uint16_t>(s + G::LCOUNT));
+            put<uint16_t>(s + G::LCOUNT, 0);  // keep the emulated game from dereferencing null on failure
+        };
+        k.d_update(k.page);
+        CHECK(k.pager->served() == 1 && !k.pager->faulted());
+    }
+    {  // A shrink returns the page to the game. The chain sees the rebuilt block once, with its links.
+        World k(tree_264(), &l);
+        k.frame();
+        for (size_t i = 256; i < k.tree.nodes.size(); ++i) k.remove_node(k.tree.nodes[i].id);
+        std::vector<uint16_t> seen;
+        k.hook_under = [&](uintptr_t s) { seen.push_back(get<uint16_t>(s + G::LCOUNT)); };
+        k.in.respec = true;
+        const Frame f = k.frame();
+        CHECK(f.nodes.size() == 256 && !f.int3 && seen.size() == 1 && seen.front() == get<uint16_t>(k.page + G::LCOUNT));
+    }
     for (uint32_t n : {4096u, 4097u}) {
         Tree t = make_tree(n, 3, 0, 274);
         World k(t, &l);
@@ -1703,6 +1770,251 @@ void test_bridge_policy() {
     }
 }
 
+// ---- 4. another DLL's tree in the page ----
+
+// A client addon's behaviour on the page (public source, mod/client/src/skilltree.rs frame_hook, 0.9.0):
+// its hook on skills/TreePageUpdate. While a mod's tab is open it puts that tree's lists into the block, with nodes in
+// its own memory; when the tab closes it rebuilds the game's lists with the page's builder; it learns the looks of the
+// game's nodes (the icons its mods' trees borrow) from what the block lists, until it has seen a skill, and again each
+// time it puts a tree in.
+struct Addon {
+    World& w;
+    static constexpr uint32_t kNodes = 7;
+    uintptr_t nodes = 0;  // its runtime nodes
+    const std::pair<uint16_t, uint16_t> links[6] = {{0, 1}, {1, 2}, {2, 3}, {0, 4}, {4, 5}, {5, 6}};
+    bool tab = false, catalog = false;
+    uintptr_t installed = 0;
+    std::set<uint32_t> looks;
+    int calls = 0;
+
+    static uint32_t id(uint32_t i) { return 0x7a000001u + i * 0x1010u; }
+
+    explicit Addon(World& world) : w(world) {
+        nodes = w.arena.alloc(G::R_SIZE * kNodes);
+        for (uint32_t i = 0; i < kNodes; ++i) {
+            const uintptr_t r = nodes + i * G::R_SIZE;
+            put<uint32_t>(r, id(i));
+            put<uint8_t>(r + G::R_TYPE, i ? 1 : 0);
+            put<float>(r + G::R_POS, 300.0f + 110.0f * static_cast<float>(i));
+            put<float>(r + G::R_POS + 4, 400.0f + (i > 3 ? 130.0f : 0.0f));
+            put<uint16_t>(r + G::R_COST, static_cast<uint16_t>(i));
+            put<uint8_t>(r + G::R_MAXL, 1);
+            put<uint8_t>(r + G::R_UNL, i == 1 ? 1 : 0);
+            put<uint8_t>(r + G::R_LVL, i == 1 ? 1 : 0);
+        }
+    }
+    bool ours(uintptr_t s) const {
+        const uintptr_t r = get<uintptr_t>(World::entry(s, 0) + G::E_REC);
+        return get<uint16_t>(s + G::NCOUNT) && r >= nodes && r < nodes + G::R_SIZE * kNodes;
+    }
+    void learn(uintptr_t s) {
+        for (uint16_t i = 0; i < std::min<uint16_t>(get<uint16_t>(s + G::NCOUNT), G::NODE_CAP); ++i) {
+            const uintptr_t r = get<uintptr_t>(World::entry(s, i) + G::E_REC);
+            if (!r) continue;
+            looks.insert(get<uint32_t>(r));
+            catalog = catalog || get<uint8_t>(r + G::R_TYPE) == 2;
+        }
+    }
+    void put_lists(uintptr_t s) {
+        std::memset(reinterpret_cast<void*>(s + G::ENT), 0, G::NODE_CAP * G::ESZ);
+        uint8_t starts = 0;
+        for (uint32_t i = 0; i < kNodes; ++i) {
+            const uintptr_t e = World::entry(s, i), r = nodes + i * G::R_SIZE;
+            put<uint32_t>(e, id(i));
+            put<float>(e + G::E_DIST, FLT_MAX);
+            put<uint16_t>(e + G::E_REACH, 0xff00);
+            put<uintptr_t>(e + G::E_REC, r);
+            if (!get<uint8_t>(r + G::R_TYPE)) put<uintptr_t>(s + G::ROOTS + 8 * starts++, e);
+        }
+        put<uint16_t>(s + G::NCOUNT, kNodes);
+        put<uint8_t>(s + G::RCOUNT, starts);
+        uint16_t n = 0;
+        for (auto [a, b] : links) {
+            put<uint16_t>(s + G::LINKS + 4 * n, a);
+            put<uint16_t>(s + G::LINKS + 4 * n + 2, b);
+            ++n;
+            for (auto [from, to] : {std::make_pair(a, b), std::make_pair(b, a)}) {
+                const uintptr_t e = World::entry(s, from);
+                const uint8_t c = get<uint8_t>(e + G::E_NBC);
+                put<uint16_t>(e + G::E_NB + 2 * c, to);
+                put<uint8_t>(e + G::E_NBC, static_cast<uint8_t>(c + 1));
+            }
+        }
+        put<uint16_t>(s + G::LCOUNT, n);
+        for (auto at_ : {G::HOVERED, G::ACTIVE, G::SELECTED}) put<uint64_t>(s + at_, G::NONE);
+        put<uint16_t>(s + G::VCOUNT, 0);
+    }
+    void frame(uintptr_t s) {
+        ++calls;
+        if (tab) {
+            if (installed != s || !ours(s)) {
+                if (installed != s) learn(s);
+                put_lists(s);
+                installed = s;
+            }
+        } else if (installed) {
+            if (installed == s && get<uintptr_t>(s + G::UIREC)) w.d_init(s, get<uintptr_t>(s + G::UIREC));
+            installed = 0;
+        } else if (!catalog) {
+            learn(s);
+        }
+    }
+    bool drew_only_its_tree(const Frame& f) const {
+        if (f.nodes.size() != kNodes || f.links.size() != 6) return false;
+        for (uint32_t i = 0; i < kNodes; ++i)
+            if (f.nodes[i].id != id(i)) return false;
+        for (size_t i = 0; i < 6; ++i)
+            if (f.links[i] != std::make_pair(id(links[i].first), id(links[i].second))) return false;
+        return true;
+    }
+};
+
+// 264 nodes with skills (type 2: the nodes with an icon) on both sides of the page's 256
+Tree tree_skills() {
+    Tree t = tree_264();
+    for (size_t i : {5u, 90u, 255u, 257u, 259u, 262u}) t.nodes[i].type = 2;
+    return t;
+}
+
+bool knows_every_skill(const Addon& a, const Tree& t) {
+    for (const Node& nd : t.nodes)
+        if (nd.type == 2 && !a.looks.count(nd.id)) return false;
+    return true;
+}
+
+void test_foreign_tree() {
+    std::puts("== another DLL's tree in the page over a tree past the page's caps");
+    if (g_vanilla_only) return;
+    const PageLayout l = client_layout();
+    const Tree t = tree_skills();
+    for (bool under : {true, false}) {  // the addon loaded first (its hook under Kiln's), and loaded late (over it)
+        for (bool open_at_first : {false, true}) {
+            World k(t, &l), v(t, nullptr);  // v: the game and the addon, no Kiln
+            Addon ak(k), av(v);
+            const auto load = [&](World& w, Addon& a) {
+                w.in.view_half = 1e9f;
+                (under ? w.hook_under : w.hook_over) = [&a](uintptr_t s) { a.frame(s); };
+                a.tab = open_at_first;
+            };
+            load(k, ak);
+            load(v, av);
+            Diff diff;
+            auto same = [&](const char* tag) {
+                const Frame fk = k.frame(), fv = v.frame();
+                CHECK(ak.drew_only_its_tree(fk));
+                compare(fv, fk, tag, diff.frames, false, &diff);
+                return fk;
+            };
+            if (!open_at_first) {
+                for (int i = 0; i < 3; ++i) CHECK(k.frame().nodes.size() == 264);
+                v.frame();
+                CHECK(k.pager->served() == 1 && ak.calls >= 3);  // the hook under Kiln's runs on a served page too
+                if (under) CHECK(knows_every_skill(ak, t));      // every icon there is to borrow
+                ak.tab = av.tab = true;
+            }
+            for (int round = 0; round < 2; ++round) {
+                for (int i = 0; i < 4; ++i) same("the mod's tree");
+                k.in.mouse = v.in.mouse = Addon::id(2);
+                for (int i = 0; i < 3; ++i) same("hovering its node");
+                CHECK(k.frame().active == Addon::id(2) && v.frame().active == Addon::id(2));
+                k.in.mouse = v.in.mouse = 0;
+                CHECK(k.pager->served() == 0 && !k.pager->faulted());
+                ak.tab = av.tab = false;  // back to the SKILLS tab: the game's tree, with all of Kiln's nodes, at once
+                const Frame back = k.frame();
+                v.frame();
+                CHECK(back.nodes.size() == 264 && drawn_where_projected(k, back) && k.pager->served() == 1);
+                CHECK(!back.r13 && !back.active && !back.selected && !back.tip);
+                CHECK(k.frame().nodes.size() == 264 && k.faults.empty());
+                v.frame();
+                ak.tab = av.tab = true;
+            }
+        }
+    }
+    for (bool under : {true, false}) {  // The game tree shrinks while the other tab is open in respec mode.
+        World k(t, &l);
+        Addon a(k);
+        (under ? k.hook_under : k.hook_over) = [&](uintptr_t s) { a.frame(s); };
+        k.in.respec = true;
+        k.in.view_half = 1e9f;
+        a.tab = true;
+        k.in.mouse = Addon::id(2);
+        k.in.click = true;
+        k.frame();
+        CHECK(k.frame().active == Addon::id(2));
+        for (size_t i = 200; i < t.nodes.size(); ++i) k.remove_node(t.nodes[i].id);
+        a.tab = false;
+        k.in.mouse = 0;
+        const auto back = k.frame();
+        CHECK(!back.r13 && !back.selected && !back.active && !back.int3);
+        CHECK(back.nodes.size() == 200 && drawn_where_projected(k, back) && !k.pager->served());
+        k.page_new = true;
+        for (size_t i = 200; i < t.nodes.size(); ++i) k.write_node(t.nodes[i]);
+        CHECK(k.frame().nodes.size() == 264 && !k.pager->faulted());
+    }
+    {  // One 400-node page, including the first frame and reopening. Only the icon list needs all 256 slots.
+        World k(make_tree(400, 6, 100, 274), &l);
+        k.in.view_half = 1e9f;
+        std::vector<uint16_t> seen;
+        k.hook_under = [&](uintptr_t s) {
+            CHECK(!get<uint16_t>(s + G::LCOUNT));
+            seen.push_back(get<uint16_t>(s + G::NCOUNT));
+        };
+        for (int i = 0; i < 5; ++i) {
+            k.page_new = i == 0 || i == 4;
+            k.in.mouse = k.tree.nodes[390 + i].id;
+            CHECK(k.frame().nodes.size() == 400);
+        }
+        CHECK(seen.size() == 5 && seen.front() == 256 && seen.back() == 256 &&
+              seen[1] <= 5 && seen[2] <= 5 && seen[3] <= 5);
+    }
+    for (bool links : {false, true}) {  // A failed write midway through setup must not expose a partial list.
+        World k(t, &l), v(t, nullptr);
+        k.in.view_half = v.in.view_half = 1e9f;
+        k.mem.bad_write = links ? k.page + G::LCOUNT : World::entry(k.page, 100);
+        const Frame f = k.frame(), vanilla = v.frame();
+        CHECK(k.pager->faulted() && !k.pager->served());
+        CHECK(f.nodes == vanilla.nodes && f.links == vanilla.links && drawn_where_projected(k, f));
+    }
+    {  // A world ends during the ownership check after the other hook filled the block.
+        World k(t, &l);
+        Addon a(k);
+        k.d_init(k.page, k.records);
+        k.hook_under = [&](uintptr_t s) {
+            a.put_lists(s);
+            k.mem.clear_at = s + G::ENT + G::E_REC;
+            k.mem.clear_on_read = k.pager.get();
+        };
+        k.d_update(k.page);
+        CHECK(!get<uint16_t>(k.page + G::NCOUNT) && !get<uint16_t>(k.page + G::LCOUNT));
+        k.hook_under = {};
+        k.page_new = false;
+        put<uintptr_t>(k.page + G::CANVAS, k.canvas);
+        CHECK(k.frame().nodes.size() == 264 && !k.pager->faulted());
+    }
+    {  // The HUD's badge check (Init, Update, BestNode on its own block) reaches it too: the addon's first look
+        World k(t, &l);
+        Addon a(k);
+        k.hook_under = [&](uintptr_t s) { a.frame(s); };
+        const uint16_t badge = k.hud_badge();
+        CHECK(a.calls == 1 && knows_every_skill(a, t));
+        World plain(t, &l);
+        CHECK(plain.hud_badge() == badge);  // and counts the same
+    }
+    {  // What runs under Kiln's hook gets a served block with no links: the game's own Update does nothing with it
+        World k(t, &l), plain(t, &l);
+        std::vector<uint16_t> links_seen;
+        k.hook_under = [&](uintptr_t s) { links_seen.push_back(get<uint16_t>(s + G::LCOUNT)); };
+        for (World* w : {&k, &plain}) w->in.view_half = 1e9f;
+        Diff diff;
+        for (int i = 0; i < 6; ++i) {
+            k.in.mouse = plain.in.mouse = t.nodes[static_cast<size_t>(40 + 40 * i)].id;
+            compare(plain.frame(), k.frame(), "with a hook under Kiln's", i, false, &diff);
+        }
+        CHECK(links_seen.size() == 6 && std::count(links_seen.begin(), links_seen.end(), 0) == 6);
+        CHECK(!k.pager->faulted() && k.pager->served() == 1);
+    }
+}
+
 void test_layout() {
     std::puts("== the layout's checks");
     const PageLayout l = client_layout();
@@ -1739,6 +2051,7 @@ int main(int argc, char** argv) {
     test_274();
     test_changes();
     test_bridge_policy();
+    test_foreign_tree();
     if (g_failed) {
         std::printf("FAIL test_page_overflow%s: %d of %d checks failed\n", g_vanilla_only ? " --vanilla" : "", g_failed,
                     g_checks);

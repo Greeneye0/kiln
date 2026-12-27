@@ -1819,7 +1819,7 @@ pub fn build(game_dir: &Path, dest: &Path, opts: &BuildOptions, p: &mut dyn Prog
     let mut cat = Catalog {
         format: FORMAT,
         kind: KIND.into(),
-        generator: Some(format!("kiln-manage {} catalog", crate::VERSION)),
+        generator: Some(format!("kiln-manage {} catalog", crate::version())),
         generated: Some(crate::util::now_rfc3339()),
         recipe: Some(RECIPE),
         game: game.clone(),

@@ -14,6 +14,7 @@ import re
 import subprocess
 import tempfile
 import time
+import tomllib
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -294,6 +295,9 @@ class NewCommit(Scratch):
 
     def test_each_path_rebuilds_from_its_earliest_stage(self):
         for path, first in (("docs/kiln/guide.md", "folder"), ("tools/release/checks.sh", "folder"),
+                            ("pipeline/run/check-scan.sh", "folder"), ("tools/pipe/report.py", "folder"),
+                            ("labs/gate-start/scenario.toml", "folder"), ("pipeline/run/gate-lab.sh", "folder"),
+                            ("tools/release/lib/pipe_checks.py", "folder"), ("tools/release/linux-build/start-test.sh", "folder"),
                             ("tools/vscode/package.json", "sdk"), ("launcher/src/App.tsx", "launcher-linux"),
                             ("launcher/src/i18n/en.json", "cli"), ("managed/Kiln.Api/Mods.cs", "runtime"),
                             ("crates/kiln-cli/src/main.rs", "cli"), ("tools/soundcook/soundcook.py", "cook-tools"),
@@ -320,14 +324,26 @@ class NewCommit(Scratch):
         self.assertEqual(rows[-1], ("run", "checks", "-", "after folder"))
 
     def test_a_path_no_stage_lists_rebuilds_everything(self):
-        for path in ("tools/ui-preview/index.html", "a-new-top-level-file", "tools/release/release.sh",
-                     "tools/release/lib/resume.py"):
+        for path in ("tools/ui-preview/index.html", "a-new-top-level-file", "tools/release/release.sh", "tools/release/lib/resume.py",
+                     "pipeline/run/build-something.sh", "pipeline/image/Dockerfile", "tools/release/linux-build/Dockerfile"):
             with self.subTest(path=path):
                 c = self.commit(path)
                 rows = self.plan(c, repo=self.repo)
                 self.assertEqual([a for a, *_ in rows], ["run"] * len(resume.NAMES))
                 self.assertIn("in no stage's input list: everything is rebuilt", rows[0][3])
                 git(self.repo, "reset", "-q", "--hard", self.c1)
+
+    def test_every_script_of_the_checks_side_by_side_is_the_folders(self):
+        """A script that pipeline/checks/release.toml or the target's steps read and that no stage lists would rebuild the whole release."""
+        names = set()
+        for f in ("pipeline/steps.toml", "pipeline/checks/release.toml"):
+            d = tomllib.loads((REPO / f).read_text())
+            for e in (*d.get("step", {}).values(), *d.get("check", {}).values()):
+                if e.get("tier") == "release":
+                    names |= {x for x in (e["run"].split()[0], *e["src"]) if x.startswith("pipeline/")}
+        names.discard("pipeline/image/lock.toml")  # the build image's own: a change there is another compiler
+        self.assertLess(20, len(names))
+        self.assertEqual([], [n for n in sorted(names) if resume.first_stage(n) != resume.NAMES.index("folder")])
 
     def test_soundcook_vendored_sources_and_toolchain_rebuild_the_helper_first(self):
         for path in ("native/third_party/dr_libs/dr_flac.h", "native/third_party/stb_vorbis/stb_vorbis.c",
@@ -391,6 +407,8 @@ class InputMap(unittest.TestCase):
         carries: such a file listed for a later stage (or none) would leave a reused kilnctl, kiln or launcher stale."""
         lit = re.compile(r'include_(?:str|bytes)!\s*\(\s*(concat!\s*\(\s*env!\s*\(\s*"([A-Z_]+)"\s*\)\s*,\s*)?"([^"]+)"', re.S)
         rerun = re.compile(r'cargo:rerun-if-changed=([^"{}]+)"')
+        # a test module inside a source file is in no program either. It ends at the first brace in column 0: a text in it that has one ends it too early, and what follows is looked at
+        tests = re.compile(r'^#\[cfg\(test\)\]\n(?:#\[[^\n]*\]\n)*mod \w+ \{\n.*?^\}', re.S | re.M)
         checked, bad = 0, []
         for top in ("crates", "runner", "launcher/src-tauri", "gpl"):
             for f in sorted((REPO / top).rglob("*.rs")):
@@ -403,7 +421,7 @@ class InputMap(unittest.TestCase):
                 # a crate's integration tests, benches and examples are never in its binary (cargo builds them on their own)
                 if f.relative_to(manifest).parts[0] in ("tests", "benches", "examples"):
                     continue
-                text = f.read_text(encoding="utf-8", errors="replace")
+                text = tests.sub("", f.read_text(encoding="utf-8", errors="replace"))
                 targets = []
                 for m in lit.finditer(text):
                     if m.group(1) and m.group(2) != "CARGO_MANIFEST_DIR":
@@ -560,6 +578,7 @@ class StageGlue(Scratch):
             "stage_keys=()",
             "declare -A plan=([cli]=run [runtime]=reuse) plan_from=([cli]=- [runtime]=c0ffee1)",
             "resume_py() { python3 -I \"$lib/resume.py\" \"$@\"; }",
+            'early_stage() { echo "$1" >>"$work/early"; }',
             extract("die"), extract("stage_run"), extract("stage_done"), body])
         return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
 
@@ -570,17 +589,20 @@ class StageGlue(Scratch):
         self.assertIn("cur=[]", r.stdout)
         s = resume.read_stamp(self.work, "cli")
         self.assertEqual((s["commit"], s["key"], list(s["outputs"])), ("c1", {"version": "9"}, [str(out)]))
+        self.assertEqual("cli\n", (self.work / "early").read_text(), "given out once it is stamped")
         r = self.bash('if stage_run cli; then die "broken"; fi')
         self.assertEqual(r.returncode, 1)
         self.assertIn("release: broken", r.stderr)
         self.assertIsNone(resume.read_stamp(self.work, "cli"))
         self.assertTrue((self.work / "stamps" / "cli.failed").exists())
+        self.assertEqual("cli\n", (self.work / "early").read_text(), "a stage that died gives nothing out")
 
     def test_a_reused_stage_is_skipped_and_said_so(self):
         r = self.bash('if stage_run runtime; then echo BUILT; fi; echo "cur=[$cur_stage]"')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("BUILT", r.stdout)
         self.assertIn("== runtime: reused, built from c0ffee1", r.stdout)
+        self.assertEqual("runtime\n", (self.work / "early").read_text(), "a resumed release gives out what it keeps")
         self.assertFalse((self.work / "stamps" / "runtime.started").exists())
 
     def test_a_stage_cut_off_stays_started(self):
@@ -657,6 +679,16 @@ class ReleaseKeys(Scratch):
                 after = self.keys(env_overrides={name: "0"})
                 self.assertEqual([stage], [s for s in resume.NAMES if before[s] != after[s]])
                 self.assertEqual(before, self.keys(env_overrides={name: "1"}))   # on is what it is without a word
+
+    def test_checks_that_passed_without_the_labs_run_again_when_the_labs_are_asked_for(self):
+        """Also in a release that an older release.sh began. Nothing else is built again, and without the word nothing is asked."""
+        before = self.keys()
+        self.assertEqual(before, self.keys(env_overrides={"KILN_PIPE_STAGES": "checks files"}))
+        for st in resume.NAMES:
+            resume.write_stamp(self.work, st, "c1", before[st], [self.output(st + ".bin")])
+        after = self.keys(env_overrides={"KILN_PIPE_STAGES": "checks files gate"})
+        rows = resume.plan(self.work, self.root, "c1", resume.NAMES, after, True)
+        self.assertEqual((["reuse"] * (len(resume.NAMES) - 1) + ["run"], "other options or environment: gate"), ([a for a, *_ in rows], rows[-1][3]))
 
     def test_an_unset_nexus_capability_is_not_an_explicit_empty_value(self):
         before = self.keys()

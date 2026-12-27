@@ -253,7 +253,7 @@ pub fn create(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<
         let folder = r.get("folder").and_then(|f| f.as_str()).unwrap_or_default().to_string();
         return list(instance)?.into_iter().find(|b| b.name == folder).ok_or_else(|| Error::new(ErrorCode::Internal, format!("backup {folder} not found after creating it")));
     }
-    let stopped = || match super::run::pid(instance) {
+    let stopped = || match super::run::pid_for_change(instance)? {
         Some(p) => Err(Error::new(ErrorCode::Conflict, format!("the server is running (pid {p})"))),
         None => Ok(()),
     };
@@ -352,7 +352,7 @@ pub fn restore(instance: &ServerInstance, name: &str, progress: &mut dyn Progres
     let server = instance.local_dir()?.to_path_buf();
     let backups = list(instance)?;
     let b = backups.iter().find(|b| b.name == name).ok_or_else(|| Error::not_found(format!("no backup {name}")))?;
-    if super::run::pid(instance).is_some() {
+    if super::run::pid_for_change(instance)?.is_some() {
         if matches!(b.source.as_str(), "mods-off" | "replaced") || b.by_core() {
             return Err(Error::new(ErrorCode::Conflict, "stop the server to restore this backup"));
         }
@@ -367,7 +367,7 @@ pub fn restore(instance: &ServerInstance, name: &str, progress: &mut dyn Progres
         progress.report(Some(1.0), "staged: restart the server to restore it");
         return Ok(());
     }
-    let stopped = || match super::run::pid(instance) {
+    let stopped = || match super::run::pid_for_change(instance)? {
         Some(p) => Err(Error::new(ErrorCode::Conflict, format!("stop the server to restore this backup (it runs again, pid {p})"))),
         None => Ok(()),
     };
@@ -1173,6 +1173,7 @@ pub(super) fn check_no_native_restore_active(server: &Path) -> Result<()> {
 }
 
 fn dir_stopped(server: &Path) -> Result<()> {
+    crate::proc::check_local_programs()?;
     #[cfg(unix)]
     if let Some(pid) = super::procs::servers_in_dir(server).into_iter().next() {
         return Err(Error::new(ErrorCode::Conflict, format!("the server is running (pid {pid})")));
@@ -1753,3 +1754,12 @@ fn remove_entry(p: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 #[path = "backup_restore_tests.rs"]
 mod restore_tests;
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_stops_changes() {
+    crate::proc::without_table(|g| {
+        let error = dir_stopped(&g.path).err().expect("the game could still be running");
+        assert_eq!(error.code, crate::ErrorCode::ConsentRequired);
+    });
+}

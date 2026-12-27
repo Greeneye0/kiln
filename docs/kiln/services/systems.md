@@ -10,7 +10,7 @@ world. Since 0.2.0-dev.29.
 | `systems.wraps` | wraps work on this build; unavailable while native SET is loaded (reason `policy`) |
 | `systems.wraps.typed` | typed wraps (`Systems.Wrap<T>` with a view of Kiln.Game's `Ecs.Programs`); follows `systems.wraps` (each wrap checks its view's contract against the live descriptor) |
 | `systems.wraps.client` | wraps on the client world's programs (`WrapOptions.World = WorldKind.Client`), in a game client; `wrong-side` on a dedicated server. On since 0.2.0-dev.29 (held in dev.28); run in a real game on client 27410447 with 0.2.0-dev.33.22, where `06a-wraps.client-exit` passed; `06a-wraps.client` and `-client-stop` failed there on the first slice's budget only and pass since 0.2.0-dev.33.24, which compiles a stage before its first slice ([Limits](#limits)) |
-| `systems.wraps.prediction` | wraps on the programs the prediction storage runs (`WrapOptions.World = WorldKind.Prediction`, since 0.2.0-dev.29.18, mod API 0.2.10): on where `systems.wraps.client` is, off where it is off, with the same reason. Not yet run in a real game ([below](#the-prediction-storage-worldkindprediction-since-020-dev2918)) |
+| `systems.wraps.prediction` | wraps on the programs the prediction storage runs (`WrapOptions.World = WorldKind.Prediction`, since 0.2.0-dev.29.18, mod API 0.2.10): on where `systems.wraps.client` is, off where it is off, with the same reason. Runs in a real game: a mod author's report from a joined client (client 27410447, 0.2.0-dev.33.36, [below](#the-prediction-storage-worldkindprediction-since-020-dev2918)) |
 | `systems.define` | `Systems.Define`: a program of the mod's own over a `[Query]` struct, reserved at boot (kiln.world's own programs, `world.programs`) |
 | `systems.threads` | the server world's players mask can be read (what puts program slices on the game's workers) |
 | `world.systems` | the sigdb feature behind them: the program scheduler and the players mask |
@@ -143,8 +143,13 @@ if (made is { Ok: true, Wrap: { } predicted })
   predicted entity can put the game's value back until your stage runs again; write in every step you mean it.
 - **WhenArchetype** reads the slice's archetype from the engine's slice record and the prediction storage's own
   component indices (no entity-map read, as for the client world).
-- Not run in a game yet. What a real client shows: the local player's stance follows a write in an After of
-  `equipment_visuals` there, with no flicker against the server's state.
+- **Seen in a real game** (a mod author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36, joined to a dedicated
+  server): an `AfterEach` on `server_player_ranged_weapon` for the local player, made from `Context.Tick` once the client
+  world ran, that writes `NetworkRangedWeapon.stateStartTime` and `weaponParameters.chargeDuration` in every prediction
+  step while the values differ. The charge circle on the reticle follows, with no visible flicker against the server's
+  state.
+- No separate report yet of: the local player's stance following a write in an After of `equipment_visuals` (the example
+  above), a `Before` stage there, and a hosting player's own screen.
 
 ## Threads, budget, faults
 

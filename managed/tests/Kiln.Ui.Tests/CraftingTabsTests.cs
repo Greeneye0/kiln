@@ -196,6 +196,17 @@ public sealed unsafe class CraftingTabsTests : IDisposable
     }
 
     [Fact]
+    public void AddTab_takes_a_recipe_id_0_and_hands_it_on()
+    {
+        // the game skips that id while it fills a list; a mod may give its tab's own list only that
+        var tab = As(Mod("spell-mod", 42), () => Ui.Crafting.AddTab(Alchemist, "Spells", [0u]));
+        Assert.NotNull(tab);
+        Assert.Equal([0u], Assert.Single(FakeCraft.Calls).Recipes);
+        Assert.Equal([0u], tab!.Recipes);
+        Assert.Empty(_backend.Warnings);
+    }
+
+    [Fact]
     public void A_subcategory_or_a_disposed_tab_as_the_target_is_refused_with_one_warning_naming_the_mod_and_the_tab()
     {
         var mod = Mod("more-spells", 42);

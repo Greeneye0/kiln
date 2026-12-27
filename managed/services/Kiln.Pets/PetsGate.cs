@@ -53,6 +53,11 @@ internal static unsafe class PetsGate
     internal static void Attempt(Guid attempt, int progress, int steps, bool ended)
     {
         if (attempt == Guid.Empty) return;
+        if (PetsRuntime.Roster is { InWorld: true } roster)
+        {
+            if (ended) roster.GateAttempts.Remove(attempt);
+            else roster.GateAttempts.Add(attempt);
+        }
         Publish(AttemptDocument(attempt, progress, steps, ended));
     }
 
@@ -85,6 +90,66 @@ internal static unsafe class PetsGate
     }
 
     // ---- Gate requests (since 1.0) ----
+
+    // pet_state.h: the two little-endian words of the GUID, with 0 reserved for no key.
+    internal static ulong Fold(Guid id)
+    {
+        var words = PetsNative.Id(id);
+        var key = words.Lo ^ unchecked(words.Hi * 0x9E3779B97F4A7C15UL);
+        return key == 0 ? 1 : key;
+    }
+
+    // Called on the server tick only for a pet key. Read the loaded roster without opening anyone's save.
+    internal static GatePetTarget? Target(string key, string? args)
+    {
+        if (!Backend.Current.IsTickThread || PetsRuntime.Roster is not { InWorld: true } roster ||
+            roster.World.WorldEpoch == 0 || !key.StartsWith("pet:", StringComparison.Ordinal)) return null;
+        var text = key.AsSpan(4);
+        if (!ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var word) || word == 0 || text.Length > 20)
+        {
+            if (text.Length != 36 || !Guid.TryParseExact(text, "D", out var id) || id == Guid.Empty) return null;
+            word = Fold(id);
+        }
+
+        Guid named = default, requestId = default;
+        if (args is not null)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(args);
+                var obj = doc.RootElement;
+                if (obj.ValueKind != JsonValueKind.Object) return null;
+                if (obj.TryGetProperty("request", out var request) && request.ValueKind != JsonValueKind.Null)
+                {
+                    if (request.ValueKind != JsonValueKind.Object) return null;
+                    if (request.TryGetProperty("pet", out var pet) &&
+                        (pet.ValueKind != JsonValueKind.String || !pet.TryGetGuid(out named) || named == Guid.Empty || Fold(named) != word))
+                        return null;
+                    if (request.TryGetProperty("requestId", out var id) &&
+                        (id.ValueKind != JsonValueKind.String || !id.TryGetGuid(out requestId) || requestId == Guid.Empty))
+                        return null;
+                }
+            }
+            catch (Exception e) when (e is JsonException or InvalidOperationException) { return null; }
+        }
+
+        PetRecord? match = null;
+        var count = 0;
+        foreach (var pet in roster.AllStates)
+        {
+            if (pet.Life == PetLife.Released || Fold(pet.Id.Value) != word) continue;
+            count++;
+            if (named == Guid.Empty || named == pet.Id.Value) match = pet;
+        }
+        var unique = count == 1 && !roster.GateAttempts.Any(id => Fold(id) == word);
+        if (match is not null && !match.Owner.IsNone && !match.Owner.IsAccountOnly && (unique || named != Guid.Empty))
+            return new(match.Id.Value, match.Owner.Text, roster.World.WorldEpoch, unique);
+
+        // A release can be retried by full id even after its tombstone is gone. It no longer targets a live pet.
+        if (named != Guid.Empty && requestId != Guid.Empty && roster.RetainedOwner(new PetId(named), requestId) is { } owner)
+            return new(named, owner.Text, roster.World.WorldEpoch, false);
+        return null;
+    }
 
     /// <summary>A taken Gate request's answer: its ticket, the Gate's outcome (applied, refused, dropped), the receipt (a JSON
     /// object) and the reason (a gate: token first; empty when applied).</summary>
@@ -154,7 +219,7 @@ internal static unsafe class PetsGate
     /// <summary>One taken request ({"ticket", "action", "owner", "pet", "request": {...}}, as kiln.pets checked it at its
     /// turn) run as the Pets request it names, for the pet's owner in game. The task gives its answer once the request
     /// settles (a revive: when its channel ends). Tick thread.</summary>
-    internal static Task<GateAnswer> Run(PetRoster roster, JsonElement e)
+    internal static Task<GateAnswer> Run(PetRoster roster, JsonElement e, Func<ulong, GatePetTarget?>? acceptedPet = null)
     {
         if (e.ValueKind != JsonValueKind.Object || !ulong.TryParse(Text(e, "ticket"), NumberStyles.None, CultureInfo.InvariantCulture, out var ticket) || ticket == 0)
             return Task.FromResult(new GateAnswer(0, PetsNative.GateRefused, "", ""));  // no ticket: nothing to answer
@@ -174,6 +239,13 @@ internal static unsafe class PetsGate
             // whose record a save already dropped: the owner of the retained request asked again (its first answer)
             if ((roster.Get(pet)?.Owner ?? roster.RetainedOwner(pet, requestId)) is not { } key)
                 return Refused(ticket, $"gate:no_key: Kiln.Pets has no pet {g:D} in this world");
+            if (e.TryGetProperty("client", out var client) && client.ValueKind == JsonValueKind.True)
+            {
+                // The server ticket, never the client's request id, carries the decision through the Gate turn.
+                var target = acceptedPet is null ? GateNet.Server?.AcceptedPet(ticket) : acceptedPet(ticket);
+                if (target is null || !roster.InWorld || target.World != roster.World.WorldEpoch || target.Pet != g || target.Owner != key.Text)
+                    return Refused(ticket, "gate:stale_key: the accepted pet, owner or world is no longer current");
+            }
             if (roster.World.OnlineOwner(key) is not { } owner) return Refused(ticket, "gate:refused: OwnerOffline: the pet's owner is not in game");
             var who = new PlayerRef(owner.Key.Account, owner.Key.Id, owner.Entity);
             repeat = roster.Retains(owner.Key, requestId);

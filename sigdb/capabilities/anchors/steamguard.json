@@ -1,22 +1,42 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "steamguard",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/steamguard.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/steamguard.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Client/SteamGuard.cs:56-61": "/// <summary>Capability",
-    "managed/services/Kiln.Client/SteamGuard.cs:59-61": "/// <summary>The capability",
-    "managed/services/Kiln.Client/SteamGuard.cs:218-225": "/// is not there or its",
-    "native/core/abi/services/kiln_steamguard.h:20-30": "* with `size` covering",
-    "native/core/abi/services/kiln_steamguard.h:26-29": "* Capability rows: `",
-    "native/services/steamguard/steamguard.cpp:1-20": "// SPDX-License-Identifier",
-    "native/services/steamguard/steamguard.cpp:19-21": "// no \"off\" call: a latch",
-    "native/services/steamguard/steamguard.cpp:57": "constexpr uint64_t kDropReturn",
-    "native/services/steamguard/steamguard.cpp:64": "constexpr uint8_t kEntry[]",
-    "native/services/steamguard/steamguard.cpp:70": "const char kUnlockTextPrefix",
-    "native/services/steamguard/steamguard.cpp:136-144": "// guard is on the call",
-    "native/services/steamguard/steamguard.cpp:169-194": "// Runs once, before",
-    "native/services/steamguard/steamguard.cpp:325": "const KilnSteamGuardApi",
-    "native/services/steamguard/steamguard.cpp:367-377": "bool bk_install(uintptr_t target) {",
-    "native/services/steamguard/steamguard.cpp:369": "auto sub = gf::steamguard::reportAchievements::before(g_owner, &on_report_before, kGuardPriority"
+    "managed/services/Kiln.Client/SteamGuard.cs#SteamGuard.Hold": [
+      "/// is not there or its"
+    ],
+    "managed/services/Kiln.Client/SteamGuard.cs#SteamGuard.ProtectingCapability": [
+      "/// <summary>The capability"
+    ],
+    "native/core/abi/services/kiln_steamguard.h": [
+      "* with `size` covering",
+      "* Capability rows: `"
+    ],
+    "native/services/steamguard/steamguard.cpp": [
+      "// no \"off\" call: a latch"
+    ],
+    "native/services/steamguard/steamguard.cpp#bk_install": [
+      "bool bk_install(uintptr_t target) {",
+      "auto sub = gf::steamguard::reportAchievements::before(g_owner, &on_report_before, kGuardPriority"
+    ],
+    "native/services/steamguard/steamguard.cpp#kDropReturn": [
+      "constexpr uint64_t kDropReturn"
+    ],
+    "native/services/steamguard/steamguard.cpp#kEntry": [
+      "constexpr uint8_t kEntry[]"
+    ],
+    "native/services/steamguard/steamguard.cpp#kTable": [
+      "const KilnSteamGuardApi"
+    ],
+    "native/services/steamguard/steamguard.cpp#kUnlockTextPrefix": [
+      "const char kUnlockTextPrefix"
+    ],
+    "native/services/steamguard/steamguard.cpp#on_report_before": [
+      "// guard is on the call"
+    ],
+    "native/services/steamguard/steamguard.cpp#verify_at_boot": [
+      "// Runs once, before"
+    ]
   }
 }

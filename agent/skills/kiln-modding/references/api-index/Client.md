@@ -43,6 +43,7 @@ enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 - `static ClipboardAvailable { get; } -> bool` `0.2.40` — `Client.CopyToClipboard` can copy here: a game client on a system with a clipboard Kiln writes (Windows, and Proton...
 - `const ClipboardMaxBytes = 4096 -> int` `0.2.40` — The most UTF-8 bytes `Client.CopyToClipboard` takes (the limit of a chat line's Copy action).
 - `static CopyToClipboard(string text) -> ClipboardResult` `0.2.40` — Puts `text` on the player's system clipboard, as Kiln's own Copy buttons do.
+- `static GetRangedWeapon(EntityId player) -> RangedWeapon` `1.0.0` — Reads a loaded player's ranged weapon now, including your own predicted hand.
 - `static HasLocalPlayer { get; } -> bool` — Whether `Client.LocalPlayer` can be known on this game build.
 - `static InGame { get; } -> bool` — In game (hosting or joined).
 - `static IsClient { get; } -> bool` — True in the game client (enshrouded.exe), false on a dedicated server.
@@ -55,6 +56,8 @@ enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 - `static OpenUrl(string url) -> Task<UrlOpenResult>` `0.2.30` — Asks the player (a Kiln dialog showing the full host and "Open" / "Copy" / "Cancel") and opens `url` in the system...
 - `const PlayersCapability = "characters.client_players" -> string` `1.0.0` — The capability row: the other players of the world can be listed on a game client (a measured build; off on a...
 - `static Post(Action work) -> void` — Runs `work` on the game's main thread before the client world's next step.
+- `const RangedWeaponCapability = "characters.ranged" -> string` `1.0.0` — The game client can read ranged weapons.
+- `static RangedWeaponChanged -> Action<EntityId, RangedWeapon>?` `1.0.0` — A loaded player's hand, item or ranged action changed.
 - `static ServerWorldSession { get; } -> uint` — Server worlds since the game started (one per hosted game).
 - `static State { get; } -> ClientState` — What runs right now.
 - `static Tick -> TickHandler?` — One client-world step (about 60 a second while in game; nothing in the menu), on the game's main thread.
@@ -69,6 +72,21 @@ enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 - `IsCompleted { get; } -> bool` — Always false: the continuation never runs inline.
 - `OnCompleted(Action continuation) -> void` — Queues `continuation` to run on the main thread at the next client-world step.
 - `UnsafeOnCompleted(Action continuation) -> void` — The same as `Awaiter.OnCompleted`: queues `continuation` for the next client-world step.
+
+## Client.Sessions `1.0.0` — The game client's main menu.
+- `static Busy { get; } -> bool` — A start or join is underway, including one the player requested.
+- `static Cancel() -> MenuResult` — Cancel your own pending selection, or retract Join in the same menu callback.
+- `static Characters { get; } -> IReadOnlyList<MenuSave>` — Existing local and cloud characters.
+- `static GameError { get; } -> byte?` — The game's own error window kind for GameError.
+- `static Join(string address, ReadOnlySpan<char> password = default(ReadOnlySpan<char>)) -> MenuResult` — Join from a menu callback.
+- `static LastCharacter { get; } -> ushort?` — Character slot used for LastWorld.
+- `static LastMode { get; } -> WorldMode?` — How LastWorld was opened.
+- `static LastServer { get; } -> string?` — Last successful server observed, as an endpoint for Join.
+- `static LastWorld { get; } -> ushort?` — Slot of the last own world observed, or null.
+- `static Ready { get; } -> bool` — The main menu or Play Selection is drawn and able to take a request.
+- `static Result { get; } -> MenuResult` — The outcome of your latest accepted request.
+- `static StartWorld(ushort world, ushort character, WorldMode mode) -> MenuResult` — Start an existing world with a character from the lists.
+- `static Worlds { get; } -> IReadOnlyList<MenuSave>` — Existing local and cloud worlds.
 
 ## ClientActivity `1.0.0` — One answer to "what is the player doing" (`Client.Activity`).
 - `ClientActivity()`
@@ -116,7 +134,7 @@ enum: Copied, Refused, Busy, Unavailable
 - `Normal { get; init; } -> Vector3?` — The surface normal at the hit, unit length.
 - `static operator !=(CrosshairHit left, CrosshairHit right) -> bool`
 - `static operator ==(CrosshairHit left, CrosshairHit right) -> bool`
-- `Position { get; init; } -> WorldPosition?` — The hit point in world metres: the game's own point, moved 1 cm either against the surface normal (into the surface...
+- `Position { get; init; } -> WorldPosition?` — The hit point in world metres: the game's own ray hit on the voxel or physics collider surface, moved 1 cm either...
 - `Sequence { get; init; } -> ulong` — Game traces copied since the game started; never 0 for a sample.
 - `VoxelMaterial { get; init; } -> byte?` — The voxel material id the game reports for the hit surface (terrain and voxel building cells; some colliders carry...
 
@@ -124,7 +142,7 @@ enum: Copied, Refused, Busy, Unavailable
 enum: None, NoSample, Busy, Stale, Faulted
 
 ## GameAction `0.2.28` — The game's own digital actions, after its rebinding and controller mapping, decoded from the local player's input record.
-enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact, Sneak `0.2.56`, Sprint `0.2.62`, Special `0.2.68`, Glide `1.0.0`
+enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact, Sneak `0.2.56`, Sprint `0.2.62`, Special `0.2.68`, Glide `1.0.0`, SecondaryButton `1.0.0`
 
 ## GameInput `0.2.28` — Reads and changes the local player's game actions where the game has resolved its own input (rebinding, controllers, menus and focus included).
 - `static Available { get; } -> bool` — A client with a local player, and the game's input sites resolved here (capability `client.game_input`).
@@ -211,5 +229,31 @@ enum: Tap, Hold
 - `Id { get; init; } -> Guid` — The game's CharacterId: the same for this character on every server and world, across restarts and a rename, so it...
 - `Name { get; init; } -> string` — Its name as the game's character list shows it (not the platform's user name); "" when the game has none.
 
+## MenuResult `1.0.0` — A menu request's immediate answer, or its latest outcome in `Sessions.Result`.
+enum: Unavailable, Idle, Pending, Started, Cancelled, Busy, InWorld, NotReady, Invalid, SelectionChanged, GameError, TooLate, ModUnloaded, WrongThread
+
+## MenuSave `1.0.0` — A world or character in the game's save list.
+- `Cloud { get; } -> bool` — True for a cloud save.
+- `DisplayName { get; } -> string` — The name in the save list, or a slot number if unnamed.
+- `Slot { get; } -> ushort` — Pass this identifier to StartWorld.
+
+## RangedWeapon `1.0.0` — One player's hand as this client sees it.
+- `RangedWeapon()`
+- `RangedWeapon(RangedWeaponStep Step, RangedWeaponKind Kind, ItemId Item)`
+- `InHand { get; } -> bool` — True while the player holds a bow, staff or wand, even before aiming.
+- `Item { get; init; } -> ItemId` — The item type in hand, or `ItemId.None`.
+- `Kind { get; init; } -> RangedWeaponKind` — Which kind is in hand, or None.
+- `Known { get; } -> bool` — False while unloaded, unreadable or outside a client world.
+- `Step { get; init; } -> RangedWeaponStep` — The ranged action, independent of a weapon selected on the bar.
+
+## RangedWeaponKind `1.0.0` — The ranged weapon in a player's hand on this client.
+enum: None, Bow, Staff, Wand
+
+## RangedWeaponStep `1.0.0` — The game's ranged action on this client.
+enum: Unknown, Holster, Aim, AimAndCharge, Fire, FireEaseOut
+
 ## UrlOpenResult `0.2.30` — What `Client.OpenUrl` did.
 enum: Opened, Declined, Refused, Unavailable
+
+## WorldMode `1.0.0` — How to open an existing world from the main menu.
+enum: Offline, Hosted

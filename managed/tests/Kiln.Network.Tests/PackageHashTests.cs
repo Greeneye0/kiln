@@ -56,6 +56,15 @@ public sealed class PackageHashTests
                 Assert.True(NetAdvertise.Counts(ModState.Loaded, null, source), "a file inside an active package cannot disable its advertisement");
                 Assert.Equal(expected, DirHash.ModIdentity(source));
                 GC.KeepAlive(files);
+
+                // unpacked, the identity still comes from the package's record: no file is read, none needs to be there
+                var released = ModPackage.Read(source);
+                released.ReadFrom(Path.Combine(root, "gone"));
+                var view = released.CreateFiles(source, "Package");
+                view.PhysicalDirectory = Path.Combine(root, "gone");
+                view.Register();
+                Assert.Equal(expected, DirHash.ModIdentity(source));
+                GC.KeepAlive(view);
             }
             finally { Directory.Delete(root, true); }
         }

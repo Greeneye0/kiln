@@ -92,8 +92,8 @@ containers (`InventoryOwnerKind.BaseStorage` in this base's list) and the contai
 position lookup (`Bases.Of`) puts in this base; never a player, an NPC, a player's storage or a production station. Empty for
 an id no base has now. No component of the game tells a chest from another plain container and Kiln does not guess from
 names, so a non-chest container with an inventory would be listed too, as are the base's refilling fruit trees (in its
-crafting stock). Being listed grants nothing: check the player's permission yourself before taking from or depositing into
-a chest for them. It reads every container of the world and looks up each one's base: poll it every few seconds. Needs
+crafting stock). Being listed grants nothing. Since 1.0 use [`Items.MayAccessChest`](../modding/inventory.md#one-item-between-a-player-and-a-chest)
+to check one chest for a player. The list reads every container in the world and looks up each one's base. Poll it every few seconds. Needs
 `stations.read` and `items.inventory_kinds`; server only, tick thread.
 
 ```csharp

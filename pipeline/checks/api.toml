@@ -1,0 +1,110 @@
+# The public API that mods are built against. Everything here reads the one managed build (step managed-check): its folder api/
+# has every library with its XML docs and the list of its source files. Nothing here builds.
+schema = 1
+
+# After a release: pipeline/run/api-baseline.py --set VERSION writes the address and the SHA-256.
+[step.api-baseline]
+kind   = "fetch"
+run    = "pipeline/run/fetch.py file https://github.com/frostdev-ops/kiln/releases/download/v0.2.0-dev.33.36/Kiln.Api.0.2.0-dev.33.36.nupkg"
+net    = true
+sha256 = "351da36b599f7eda5dfe1cdc479b82a71e9eb1eea93d4b807b57e4e45973d958"
+out    = ["*.nupkg"]
+why    = "Kiln.Api of the last release"
+
+[step.apicompat-tool]
+kind   = "fetch"
+run    = "pipeline/run/fetch.py file https://api.nuget.org/v3-flatcontainer/microsoft.dotnet.apicompat.tool/10.0.113/microsoft.dotnet.apicompat.tool.10.0.113.nupkg"
+net    = true
+sha256 = "2ac3042591309328f8cfc6f845638a6408b2bb8132a6d572abfe7eca109aeb93"
+out    = ["*.nupkg"]
+why    = "Microsoft's tool that compares two assemblies' API (APICOMPAT_VERSION in tools/release/apicompat.sh)"
+
+[step.docfx]
+kind   = "fetch"
+run    = "pipeline/run/fetch.py file https://api.nuget.org/v3-flatcontainer/docfx/2.78.3/docfx.2.78.3.nupkg"
+net    = true
+sha256 = "84b6fa3a6c6a5ce3b115aabf37e699d2c0331188d4d20897ddcd52590b4a0dbb"
+out    = ["*.nupkg"]
+why    = "docfx, which reads assemblies and their XML docs (version in tools/docs-site/build.sh)"
+
+[check.api-baseline-current]
+run      = "pipeline/run/rule.py pipeline/run/api-baseline.py"
+src      = ["pipeline/checks/api.toml", "pipeline/run/api-baseline.py", "tools/release/roadmap/roadmap.json"]
+tier     = "edit"
+class    = "pure"
+est_s    = 1
+owner    = "release"
+protects = "that the comparison with the last release is one with the last release"
+why      = "the API is compared with the last release"
+
+[check.api-table]
+run      = "pipeline/run/rule.py --message STALE --find '^[-+][^-+]' --warn 'compile error' pipeline/run/api-table.sh --check"
+fix      = "pipeline/run/generate.py pipeline/run/api-table.sh"
+fixes    = ["managed/Kiln.Analyzers/src/Kiln.Analyzers/KilnApis.g.cs"]
+covers   = ["managed/Kiln.Analyzers/tools/gen-apis.sh"]
+src      = ["pipeline/run/api-table.sh", "pipeline/run/dotnet-env.sh", "pipeline/run/generate.py", "managed/Kiln.Analyzers/tools/gen-apis.sh",
+            "managed/Kiln.Analyzers/src/Kiln.Analyzers/KilnApis.g.cs", "managed/Kiln.Api/**", "managed/Kiln.Testing/**", "managed/services/**", "managed/Kiln.Host/SemVer.cs"]
+deps     = ["managed-check:api/*", "managed-check:bin/ApiScan/release/**"]
+needs    = ["dotnet"]
+cores    = 8
+ram_gb   = 8
+tier     = "full"
+class    = "pure"
+est_s    = 15
+owner    = "framework"
+protects = "that the analyzers warn mod authors about what Kiln really refuses"
+why      = "the analyzers' API tables (KilnApis.g.cs) are what the sources give"
+
+[check.api-index]
+run      = "pipeline/run/rule.py --message 'index is stale' --find '^  [^ ]' tools/docs-site/api_index.py --check --xml $PIPE_DEP/managed-check/api"
+fix      = "pipeline/run/generate.py tools/docs-site/api_index.py --xml $PIPE_DEP/managed-check/api"
+fixes    = ["agent/skills/kiln-modding/references/api-index/*.md"]
+src      = ["pipeline/run/generate.py", "tools/docs-site/*.py", "agent/skills/kiln-modding/**", "managed/**", "native/core/abi/**", "crates/sfi/kiln-abi/abi-manifest.json", "schema/registry/ids.lock.json"]
+deps     = ["managed-check:api/*"]
+ram_gb   = 3
+tier     = "full"
+class    = "pure"
+est_s    = 15
+owner    = "docs"
+protects = "what agents that write mods look the API up in"
+why      = "the agents' API index is what the sources and their docs give"
+
+[check.api-record-params]
+run      = "pipeline/run/rule.py tools/docs-site/record_params.py --xml $PIPE_DEP/managed-check/api"
+src      = ["tools/docs-site/*.py", "managed/**", "schema/registry/ids.lock.json"]
+deps     = ["managed-check:api/*"]
+ram_gb   = 3
+tier     = "full"
+class    = "pure"
+est_s    = 5
+owner    = "docs"
+protects = "that every public name says what it is"
+why      = "every property of a positional record has its text"
+
+[check.api-docs]
+run      = "pipeline/run/rule.py --message '^undocumented: ' --find '^Kiln' pipeline/run/api-docs.sh"
+src      = ["pipeline/run/api-docs.sh", "pipeline/run/dotnet-env.sh", "pipeline/run/tool-package.sh", "tools/docs-site/*"]
+deps     = ["managed-check:api/*", "docfx"]
+needs    = ["dotnet"]
+cores    = 4
+ram_gb   = 6
+tier     = "full"
+class    = "pure"
+est_s    = 45
+owner    = "docs"
+protects = "that every public name says what it is"
+why      = "no public type or member without a summary"
+
+[check.api-compat]
+run      = "pipeline/run/rule.py --find '^apicompat: BREAK' --warn '^apicompat: (NEW|WARNING|EXPERIMENTAL)' pipeline/run/api-compat.sh"
+src      = ["pipeline/run/api-compat.sh", "pipeline/run/dotnet-env.sh", "pipeline/run/tool-package.sh", "tools/release/apicompat.sh", "tools/release/apicompat-report/*"]
+deps     = ["managed-check:api/*", "managed-check:bin/ApiCompatReport/release/**", "api-baseline", "apicompat-tool"]
+needs    = ["dotnet"]
+cores    = 4
+ram_gb   = 6
+tier     = "full"
+class    = "pure"
+est_s    = 30
+owner    = "framework"
+protects = "mods that players have installed"
+why      = "nothing that the last release's API had is gone or changed"

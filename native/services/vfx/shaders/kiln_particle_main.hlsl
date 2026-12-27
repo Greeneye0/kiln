@@ -71,7 +71,7 @@ void cs_main(uint3 id : SV_DispatchThreadID)
         float speed = kRandomRange(p.rng, kParamF(p.params + KS_SPEED_MIN), kParamF(p.params + KS_SPEED_MAX)) * c.play.speed;
         // A start point on the spawn shape, and the way out of it.
         float3 outward;
-        float3 offset = kSpawnOffset(p.params, p.rng, outward) * c.scale;
+        float3 offset = kSpawnOffset(p.params, p.rng, outward);
         // A direction: y up, then spread.
         uint  kind = kParamU(p.params + KS_SPREAD_KIND);
         float3 dir;
@@ -84,8 +84,13 @@ void cs_main(uint3 id : SV_DispatchThreadID)
             float phi  = kRandomRange(p.rng, 0.0f, 6.28318548f);
             dir = float3(sinT * cos(phi), cosT, sinT * sin(phi));
         }
-        s.position = c.origin + kQuatRotate(c.rotation, offset);
+#ifdef KILN_LOCAL_SPACE
+        s.position = offset;
+        s.velocity = dir * speed;
+#else
+        s.position = c.origin + kQuatRotate(c.rotation, offset * c.scale);
         s.velocity = kQuatRotate(c.rotation, dir) * speed * c.scale;
+#endif
         s.roll = kRandomRange(p.rng, kParamF(p.params + KS_ROLL_MIN), kParamF(p.params + KS_ROLL_MAX));
         s.spin = kRandomRange(p.rng, kParamF(p.params + KS_SPIN_MIN), kParamF(p.params + KS_SPIN_MAX));
         s.age  = 0.0f;
@@ -107,6 +112,9 @@ void cs_main(uint3 id : SV_DispatchThreadID)
         s.aux      = kStateF(p.state + KS_S_AUX);
     }
 
+#ifdef KILN_LOCAL_SPACE
+    if (p.phase == KP_DRAW_ONLY) c.dt = 0.0f;
+#endif
     s.age += c.dt;
     s.velocity += kParamF3(p.params + KS_ACCEL_X) * c.dt;
     s.velocity *= exp(-max(kParamF(p.params + KS_DRAG), 0.0f) * c.dt);
@@ -124,11 +132,20 @@ void cs_main(uint3 id : SV_DispatchThreadID)
 #endif
 
     // Particles outlive a stopped instance, so an effect's end looks natural. The game frees all of them at the kill time.
-    // Whatever a hook did, a particle that isn't finite or has left the world dies and never draws.
-    bool alive = s.alive && s.age < s.life && kFinite(s.position) && kFinite(s.velocity) && all(abs(s.position) < (float)KILN_VFX_MAX_WORLD);
+    bool alive = s.alive && s.age < s.life && kFinite(s.position) && kFinite(s.velocity);
+#ifndef KILN_LOCAL_SPACE
+    alive = alive && all(abs(s.position) < (float)KILN_VFX_MAX_WORLD);
+#endif
 
     uint instFlags = kInstU(p.instance, KI_FLAGS);
     if (alive && p.phase != KP_UPDATE_ONLY && (instFlags & KI_FLAG_HIDDEN) == 0) {
+        float3 world = s.position;
+        float3 motion = s.velocity;
+#ifdef KILN_LOCAL_SPACE
+        // Only the draw uses the current slot transform. Leave the state in local metres for the next tick.
+        world = c.origin + kQuatRotate(c.rotation, s.position * c.scale);
+        motion = kQuatRotate(c.rotation, s.velocity * c.scale);
+#endif
         uint mesh = kParamU(p.params + KS_MESH);
         float t = c.t;
         float size = kCurve(p.params + KS_SIZE_CURVE, t) * c.scale * c.play.size;
@@ -143,10 +160,10 @@ void cs_main(uint3 id : SV_DispatchThreadID)
         if (faceCamera && (spriteFlags & KS_FLAG_ALIGN_VELOCITY) != 0) {
             // The velocity in the camera's own axes; the quad's +y turns onto its projection, and grows with the speed.
             float4 camera = kUpdateF4(KU_CAMERA_ORIENTATION);
-            float3 v = kQuatRotate(float4(-camera.xyz, camera.w), s.velocity);
+            float3 v = kQuatRotate(float4(-camera.xyz, camera.w), motion);
             if (v.x * v.x + v.y * v.y > 1.0e-8f)
                 look.roll = atan2(-v.x, v.y);
-            look.scale.y = size + max(kParamF(p.params + KS_STRETCH), 0.0f) * length(s.velocity);
+            look.scale.y = size + max(kParamF(p.params + KS_STRETCH), 0.0f) * length(motion);
         }
 #ifdef KILN_DRAW
         KILN_DRAW(look, s, c);
@@ -155,12 +172,15 @@ void cs_main(uint3 id : SV_DispatchThreadID)
         float3 scale = clamp(look.scale, float3(0.0f, 0.0f, 0.0f), float3(KILN_VFX_MAX_SCALE, KILN_VFX_MAX_SCALE, KILN_VFX_MAX_SCALE));
         float alpha = saturate(look.alpha);
         float3 color = look.color;
+#ifdef KILN_LOCAL_SPACE
+        look.visible = kFinite(world) && kFinite(motion) && all(abs(world) < (float)KILN_VFX_MAX_WORLD);
+#endif
         if (look.visible && mesh != 0 && max(scale.x, max(scale.y, scale.z)) > 0.0f && alpha > 0.0f && kFinite(color) && kFinite(scale) &&
             kFinite1(look.roll) && g_vfxMeshes.Load(mesh * 32 + 12) != 0) {
             // VfxMeshLayout.boundingSphere sizes the cull. Its centre counts as extra radius: conservative, never culls too much.
             float3 sphereCenter = float3(asfloat(g_vfxMeshes.Load(mesh * 32 + 16)), asfloat(g_vfxMeshes.Load(mesh * 32 + 20)), asfloat(g_vfxMeshes.Load(mesh * 32 + 24)));
             float cullRadius = (length(sphereCenter) + asfloat(g_vfxMeshes.Load(mesh * 32 + 28))) * max(scale.x, max(scale.y, scale.z));
-            if (!kCulled(s.position, cullRadius)) {
+            if (!kCulled(world, cullRadius)) {
                 float4 base = faceCamera ? kUpdateF4(KU_CAMERA_ORIENTATION) : c.rotation;
                 float4 turn = kQuatRollZ(look.roll);
                 // KS_FLAG_SPIN_AXIS (since 33.28): a quad that doesn't face the camera turns about the axis its block names
@@ -174,14 +194,14 @@ void cs_main(uint3 id : SV_DispatchThreadID)
                     float3 normal = float3(0.0f, 1.0f, 0.0f);                          // the ground's
                     float3 top = kQuatRotate(c.rotation, float3(0.0f, 0.0f, 1.0f));    // the picture points where the effect does
                     if (aligned == KS_FLAG_ALIGN_ACROSS) {
-                        normal = s.velocity;
+                        normal = motion;
                         // not a ?: — that reads both sides, and a block without the flag ends before KS_SPIN_AXIS
                         if ((spriteFlags & KS_FLAG_SPIN_AXIS) != 0) normal = kQuatRotate(c.rotation, kParamF3(p.params + KS_SPIN_AXIS));
                         if (dot(normal, normal) < 1.0e-30f) normal = top;              // no speed: across the effect's forward (one that drag slows keeps its way)
                         normal = normalize(normal);
                         top = float3(0.0f, 1.0f, 0.0f);
                     }
-                    rotation = kAlignedRotation(normal, top, kUpdateF3(KU_CAMERA_POSITION) - s.position, look.roll);
+                    rotation = kAlignedRotation(normal, top, kUpdateF3(KU_CAMERA_POSITION) - world, look.roll);
                 }
                 float emissive = saturate(kParamF(p.params + KS_EMISSIVE));
                 color *= lerp(1.0f, kUpdateF(KU_EXPOSURE_CORRECTION), emissive);
@@ -191,7 +211,7 @@ void cs_main(uint3 id : SV_DispatchThreadID)
                 float flipTime = fps > 0.0f ? s.age * fps / frames : t * 0.999f;
                 // Finite hook outputs can still overflow in these later calculations (notably age * fps). Check the final record.
                 if (kFinite(rotation.xyz) && kFinite1(rotation.w) && kFinite(color) && kFinite1(flipTime))
-                    kAppendDraw(p, kParamU(p.params + KS_DRAW_FLAGS), mesh, s.position, rotation, scale, color, alpha, flipTime);
+                    kAppendDraw(p, kParamU(p.params + KS_DRAW_FLAGS), mesh, world, rotation, scale, color, alpha, flipTime);
             }
         }
     }

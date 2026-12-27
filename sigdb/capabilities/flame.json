@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "flame rules applied",
-          "at": "native/plugins/flame/include/kiln_flame.h:5-14"
+          "at": "native/plugins/flame/include/kiln_flame.h"
         }
       ],
       "evidence": [
-        "native/plugins/flame/include/kiln_flame.h:5-14",
-        "managed/services/Kiln.Rules/CreativeFlame.cs:23"
+        "native/plugins/flame/include/kiln_flame.h",
+        "managed/services/Kiln.Rules/CreativeFlame.cs#CreativeFlame.Service"
       ],
       "confidence": "guess",
       "note": "the flame plugin (creative flame rules)"

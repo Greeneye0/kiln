@@ -2,13 +2,37 @@
 // tools/docs-site/snippets.json and run python3 -I tools/docs-site/snippets.py
 #pragma warning disable CS1591
 
+namespace DocSnippets.docs_modding_item_blocks_3
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 56 "docs/kiln/modding/item-blocks.md"
+Blocks.Define("glow-daggers", new WeaponBlock
+{
+    Name = "Glow Daggers", Class = WeaponClass.Daggers,
+    Visual = new VisualBlock
+    {
+        Vfx = VfxRef.Game("Prop_Castle_Chandelier_01_On") with
+        {
+            Slot = VfxSlot.LeftHand, Offset = System.Numerics.Vector3.Zero,
+            Tint = "#ff8833", Size = 0.5f, Parameters = new() { ["light_radius"] = 2f }
+        }
+    }
+});
+#line default
+        }
+    }
+}
+
 namespace DocSnippets.docs_modding_item_blocks_4
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 54 "docs/kiln/modding/item-blocks.md"
+#line 78 "docs/kiln/modding/item-blocks.md"
 Blocks.Define("war-horn", new ItemBlock
 {
     Name = "War Horn",
@@ -26,7 +50,7 @@ namespace DocSnippets.docs_modding_item_blocks_16
     {
         public async Task Run()
         {
-#line 448 "docs/kiln/modding/item-blocks.md"
+#line 472 "docs/kiln/modding/item-blocks.md"
 Blocks.Define("war-saddle", new ItemBlock { Name = "War Saddle" });
 Blocks.Define("make-war-saddle", new RecipeBlock
 {

@@ -1,24 +1,58 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "playeranim",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/playeranim.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/playeranim.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "docs/re/npc-internals.md:258": "| `0x168af2e0` | `DynamicLocomotion",
-    "native/core/abi/services/kiln_playeranim.h:38": "#define KILN_PLAYERANIM_SERVICE",
-    "native/services/playeranim/numbers.cpp:173-190": "uint32_t KILN_CALL request_one",
-    "native/services/playeranim/numbers.cpp:194-218": "void creature_one(const",
-    "native/services/playeranim/numbers.cpp:260-270": "uint32_t KILN_CALL sending_one",
-    "native/services/playeranim/numbers.cpp:274-281": "int64_t drawn_at(const",
-    "native/services/playeranim/numbers.cpp:285-289": "uint32_t KILN_CALL client_one",
-    "native/services/playeranim/numbers.cpp:328-339": "Part parts[] = {",
-    "native/services/playeranim/numbers.cpp:417-443": "void follow(Part& part",
-    "native/services/playeranim/numbers.cpp:610-637": "void put_in(uint8_t*",
-    "native/services/playeranim/numbers.cpp:717-729": "void use(Ids of) {",
-    "native/services/playeranim/playback.cpp:60-90": "// Nonplayer actors:",
-    "native/services/playeranim/playback.cpp:435-451": {"text": "KilnResult KILN_CALL capture", "offset": 1},
-    "native/services/playeranim/playeranim.cpp:117": "constexpr const char* kVillagerRow",
-    "native/services/playeranim/playeranim.cpp:404": "const char* name = \"",
-    "native/services/playeranim/playeranim.cpp:450": "o[\"capability\"] = {{\"",
-    "sigdb/symbols/client.d/playeranim.json:6": "\"playeranim/ViewTime\":"
+    "docs/re/npc-internals.md#25-the-engines-contract-with-a-graph-dis-data-rt": [
+      "| `0x168af2e0` | `DynamicLocomotion"
+    ],
+    "native/core/abi/services/kiln_playeranim.h#KILN_PLAYERANIM_SERVICE": [
+      "#define KILN_PLAYERANIM_SERVICE"
+    ],
+    "native/services/playeranim/numbers.cpp#client_one": [
+      "uint32_t KILN_CALL client_one"
+    ],
+    "native/services/playeranim/numbers.cpp#creature_one": [
+      "void creature_one(const"
+    ],
+    "native/services/playeranim/numbers.cpp#drawn_at": [
+      "int64_t drawn_at(const"
+    ],
+    "native/services/playeranim/numbers.cpp#follow": [
+      "void follow(Part& part"
+    ],
+    "native/services/playeranim/numbers.cpp#parts": [
+      "Part parts[] = {"
+    ],
+    "native/services/playeranim/numbers.cpp#put_in": [
+      "void put_in(uint8_t*"
+    ],
+    "native/services/playeranim/numbers.cpp#request_one": [
+      "uint32_t KILN_CALL request_one"
+    ],
+    "native/services/playeranim/numbers.cpp#sending_one": [
+      "uint32_t KILN_CALL sending_one"
+    ],
+    "native/services/playeranim/numbers.cpp#use": [
+      "void use(Ids of) {"
+    ],
+    "native/services/playeranim/playback.cpp#capture": [
+      "KilnResult KILN_CALL capture"
+    ],
+    "native/services/playeranim/playback.cpp#lifetime_table": [
+      "// Nonplayer actors:"
+    ],
+    "native/services/playeranim/playeranim.cpp#kVillagerRow": [
+      "constexpr const char* kVillagerRow"
+    ],
+    "native/services/playeranim/playeranim.cpp#report_row": [
+      "const char* name = \""
+    ],
+    "native/services/playeranim/playeranim.cpp#status_text": [
+      "o[\"capability\"] = {{\""
+    ],
+    "sigdb/symbols/client.d/playeranim.json#playeranim/ViewTime": [
+      "\"playeranim/ViewTime\":"
+    ]
   }
 }

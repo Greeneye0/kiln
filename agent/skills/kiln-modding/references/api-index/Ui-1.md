@@ -305,13 +305,14 @@ enum: Star, Diamond, Dot
 - `DisplayName { get; } -> string` — The label in the game's language now; never null.
 - `Key { get; init; } -> KeyChord` — The keyboard key or mouse button the game draws while the player uses the keyboard and mouse: a key with Ctrl, Shift...
 - `Label { get; } -> UiText` — The text beside the glyph: literal (not a localization key), one per game language if you like (`UiText.Of`).
+- `OnItemCard { get; init; } -> bool` `1.0.0` — Also show this hint on the item's card and chest rows while a nonempty inventory slot is pointed at.
 - `Order { get; init; } -> int` — Kiln's entries are ordered by this (lower first, then in the order they were set).
 - `Pad { get; init; } -> KeyChord` — The controller button the game draws while the player uses a controller ("Pad:A", "Pad:LB+X": at most three held...
 - `Screens { get; init; } -> IReadOnlyList<HudScreen>?` — The game's screens the entry shows on (`GameScreen.Hud`); null or empty: every screen with a hint bar.
 - `When { get; init; } -> Func<GameScreen, bool>?` — Shows the entry only while this answers true (called on the game's UI thread once a UI frame while the screen...
 
-## GameHudPart `0.2.59` — The pieces of the game's own HUD that Kiln can move, hide and scale (`GameHud`).
-enum: Vitals, Buffs, Hotbar, Compass, Shroud, Quests, Oxygen, Loot, Boss, Crosshair, Chat, Notifications, Multitool
+## GameHudPart `0.2.59` — The game's play HUD parts and the hide-only map edge (`GameHud`).
+enum: Vitals, Buffs, Hotbar, Compass, Shroud, Quests, Oxygen, Loot, Boss, Crosshair, Chat, Notifications, Multitool, StaminaRing `1.0.0`, MapEdge `1.0.0`
 
 ## GameHudPartInfo `0.2.59` — One of the game's own HUD parts as `GameHud.Parts` reports it.
 - `DisplayName { get; } -> string` — The part's name for players, in Kiln's language: "Hotbar", "Quest tracker".
@@ -448,6 +449,18 @@ enum: After, Before
 ## GameTextStyle `0.2.35` — Named game text appearances for `RenderDraw.GameText`.
 enum: None, PlayerName, MapPlayerName, MapLabel, PlaceName, BossName, Title, Notice, Hint, UiScreenTitle `1.0.0`, UiWindowTitle `1.0.0`, UiSubsection `1.0.0`, UiListName `1.0.0`, UiBody `1.0.0`, UiControl `1.0.0`, UiSecondary `1.0.0`, UiCaption `1.0.0`, UiMark `1.0.0`, UiTab `1.0.0`, UiButton `1.0.0`, UiKeycap `1.0.0`, UiPlaceholder `1.0.0`
 
+## GameTriggerChange `1.0.0` — A change of the game's requested trigger effect or of the player's setting, for `PadTriggers.OnGameEffect`.
+- `GameTriggerChange(GameTriggerEffect Effect, bool Enabled)`
+- `DisplayName { get; } -> string` — The change as text, for example "game trigger effect: BowFire".
+- `Effect { get; init; } -> GameTriggerEffect` — The effect that the game requests from now on.
+- `Enabled { get; init; } -> bool` — False: the player turned adaptive triggers off in the game's settings.
+- `Gap { get; init; } -> bool` — True: changes before this one were lost, because more than 64 came since the last call.
+- `Sequence { get; init; } -> ulong` — The number of this change.
+- `TimeMs { get; init; } -> ulong` — When Kiln saw the change, in milliseconds since Windows started (GetTickCount64).
+
+## GameTriggerEffect `1.0.0` — An adaptive trigger effect that the game requests (`PadTriggers.OnGameEffect`), with the game's own names.
+enum: None, BowCharging, BowChargingComplete, BowFire, SpellCharging, SpellChargingComplete, SpellFire, SpellChannelling, SpecialAbilityIdle, SpecialAbilityCharging, SpecialAbilityFire, FishingIdle, FishingCharging, FishingCasting, FishingFishHooked, FishingReelIn
+
 ## GameUiState — keen::UiState: the game's top-level UI state.
 enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 
@@ -504,6 +517,9 @@ enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 - `static BeginArrangement() -> HudArrangement?` `0.2.57` — Start an exclusive layout preview as the calling mod.
 - `static Find(string id) -> HudLine?` `0.2.71` — The line `Hud.Show` made with `id`, or null when there is none (never shown, or removed).
 - `static IsArranging { get; } -> bool` `0.2.57` — Whether an editor currently has the exclusive arrangement lease.
+- `static MouseActive { get; } -> bool` `1.0.0` — True while the player has freed the mouse for the open `UiWindowOptions.HudMouse` panels, including in toggle mode.
+- `static MouseChanged -> Action<bool>?` `1.0.0` — True when the shared HUD key frees the mouse, false when the game gets it back.
+- `static MousePanels { get; } -> IReadOnlyList<HudMousePanel>` `1.0.0` — All open panels that use the shared HUD key, even between presses, in registration order.
 - `static Panel(string id, HudPanelOptions options) -> HudPanel` `0.2.57` — Register a self-drawn HUD panel from live mod code.
 - `static Panels { get; } -> IReadOnlyList<HudPanelSnapshot>` `0.2.57` — Detached snapshots of registered panels and measured shared HUD-line boxes, including hidden ones.
 - `static Remove(HudLine line) -> void` — Removes `line` from the screen.
@@ -514,3 +530,73 @@ enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 
 ## HudAnchor — Where HUD text sits.
 enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft, BottomCenter, BottomRight
+
+## HudArrangement `0.2.57` — One mod's exclusive layout preview.
+- `Apply() -> bool` — Commit pending changes to the active profile and end the lease.
+- `Cancel() -> bool` — Discard pending edits and end the lease.
+- `Dispose() -> void` — Cancel an unfinished lease.
+- `IsActive { get; } -> bool` — Whether the lease is still active.
+- `MoveTo(HudPanelSnapshot panel, float x, float y) -> bool` — Move the top left to display pixels, keeping the current anchor.
+- `Reset(HudPanelSnapshot panel) -> bool` — Preview the owner's defaults for one panel.
+- `ResetAll() -> bool` — Preview defaults for all currently registered panels and line boxes.
+- `Resize(HudPanelSnapshot panel, float scale) -> bool` — Set an absolute uniform multiplier.
+- `SetHidden(HudPanelSnapshot panel, bool hidden) -> bool` — Change whether this panel is hidden in ordinary play.
+- `SetLayout(HudPanelSnapshot panel, HudPanelLayout layout) -> bool` — Set the whole layout.
+
+## HudLine — A HUD line created by `Hud.Show`.
+- `Anchor { get; set; } -> HudAnchor` — Where on the screen the line sits.
+- `Color { get; set; } -> Color` — The text colour.
+- `Dispose() -> void` — Removes the line from the screen (`Hud.Remove`).
+- `Icon { get; set; } -> UiImage?` `1.0.0` — A picture before the text (`Ui.LoadImage`, `Ui.ItemImage`), drawn as it is, 23 units square, in the game's look (the...
+- `Id { get; } -> string` — The line's id, as given to `Hud.Show`.
+- `PlayHudOnly { get; set; } -> bool` `0.2.35` — Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world...
+- `Provider { get; set; } -> Func<string>?` — When set, called every frame for the text instead of `HudLine.Text` (render thread).
+- `Text { get; set; } -> string` — Text shown (any thread).
+- `Value { get; set; } -> string?` `1.0.0` — A value drawn bold after the text and a dot ("Cinderwatch .
+
+## HudMousePanel `1.0.0` — An open window that takes part in the shared HUD key.
+- `HudMousePanel(string ModId, string DisplayName)`
+- `DisplayName { get; init; } -> string` — The window's visible title, or "Window" if it has none.
+- `ModId { get; init; } -> string` — The mod that opened it.
+
+## HudPanel `0.2.57` — A panel the registering mod draws itself.
+- `Available { get; } -> bool` — False for an inert, removed or retired handle.
+- `Dispose() -> void` — Unregister this handle.
+- `Id { get; } -> string` — The local registration id.
+- `IsArranging { get; } -> bool` — An editor is arranging panels.
+- `IsVisible { get; } -> bool` — Draw the ordinary panel only when true.
+- `OccupiedRect { get; set; } -> UiRect?` `1.0.0` — Optional live occupied rectangle in display pixels for a collapsible or animating panel that currently occupies a...
+- `Placement { get; } -> UiPlacement?` — Last measured placement in window units, or null before measurement or after removal.
+- `Rect { get; } -> UiRect` — The measured rectangle in display pixels, also available to a preview.
+- `Reset() -> void` — Restore this panel's defaults in the active profile and discard its pending edit.
+- `Scale { get; } -> float` — Effective display pixels per authored unit including user scaling and fitting.
+- `Visible { get; set; } -> bool` — Whether the owner has content to show.
+
+## HudPanelLayout `0.2.57` — A player's layout for one panel in the active profile, before fitting to the current display.
+- `HudPanelLayout()`
+- `HudPanelLayout(HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false)`
+- `Anchor { get; init; } -> HudAnchor` — Viewport anchor for this panel.
+- `Deconstruct(out HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void`
+- `Equals(HudPanelLayout other) -> bool`
+- `Hidden { get; init; } -> bool` — Hide this panel during ordinary play.
+- `OffsetX { get; init; } -> float` — Signed horizontal offset from the anchor, in the panel's units.
+- `OffsetY { get; init; } -> float` — Signed vertical offset from the anchor, in the panel's units.
+- `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.
+
+## HudPanelOptions `0.2.57` — The default placement and drawing options of a mod's own HUD panel.
+- `Anchor { get; init; } -> HudAnchor` — Where the panel's pivot sits on the viewport before adding the offsets.
+- `Height { get; init; } -> float` — Height at scale 1, in `HudPanelOptions.Units`.
+- `MaxScale { get; init; } -> float` — Largest player scale.
+- `MinScale { get; init; } -> float` — Smallest player scale.
+- `OffsetX { get; init; } -> float` — Distance right of the anchor in `HudPanelOptions.Units`.
+- `OffsetY { get; init; } -> float` — Distance below the anchor in `HudPanelOptions.Units`.
+- `PivotX { get; init; } -> float?` — Horizontal pivot on the panel, from 0 (left) to 1 (right).
+- `PivotY { get; init; } -> float?` — Vertical pivot on the panel, from 0 (top) to 1 (bottom).
+- `PlayHudOnly { get; init; } -> bool` — Hide during play when `GameScreen.CoversWorld` is true.
+- `Preview { get; init; } -> Action<UiDraw>?` — Optional sample drawn on the render thread during arrangement.
+- `Resizable { get; init; } -> bool` — Whether a player can change the uniform scale.
+- `Title { get; init; } -> string?` — Label for a layout editor.
+- `Units { get; init; } -> HudPanelUnits` — Units for both dimensions and offsets.
+- `Width { get; init; } -> float` — Width at scale 1, in `HudPanelOptions.Units`.

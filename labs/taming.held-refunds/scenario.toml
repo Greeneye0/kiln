@@ -1,0 +1,250 @@
+schema  = 1
+id      = "taming.held-refunds"
+about   = "A taming refund that is held for an absent owner comes back once after a restart, to its owner, and never again"
+level   = "server"
+touches = ["managed/services/Kiln.Taming/**", "managed/services/Kiln.Items/**"]
+limit_s = 700
+
+[server]
+new  = true
+mods = ["labbot-test", "hold-taming"]
+rows = ["kiln.labbot", "labbot.join", "kiln.taming", "taming.steps", "items.costs.exact", "kiln.items", "items.read", "items.transaction",
+        "spawn.create"]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Bea"
+kind  = "bot"
+ready = "intro_over"
+
+# ---- start 1: each pays one of two meals into a taming of their own and leaves. Both attempts fail, and Kiln holds both refunds
+[[step]]
+do = "wait"
+line = "hold-taming: DEFINED"
+within_s = 60
+
+[[step]]
+who = "Ada"
+do = "command"
+line = "hold who"
+
+[[step]]
+who = "Bea"
+do = "command"
+line = "hold who"
+
+[[step]]
+who = "Bea"
+do = "move"
+to = { near = "Ada", by = [0, 0, 10] }
+
+[[step]]
+do = "pause"
+seconds = 8
+why = "Bea falls to the ground; no event tells when a bot stands"
+
+[[step]]
+who = "Ada"
+do = "pay_one"
+as = "ada"
+
+[[step]]
+who = "Bea"
+do = "pay_one"
+as = "bea"
+
+[[step]]
+who = "Ada"
+do = "leave"
+until = { line = "hold-taming: FAILED_ATTEMPT", within_s = 60 }
+
+[[step]]
+who = "Bea"
+do = "leave"
+until = { line = "hold-taming: FAILED_ATTEMPT", within_s = 60 }
+
+[[step]]
+do = "pause"
+seconds = 5
+why = "the held refunds reach Kiln's records, which the stop saves; no event tells it"
+
+[[step]]
+do = "restart"
+
+# ---- start 2: Bea first, and only Bea's comes back. Then Ada. The meals are taken away, and both log in a third time
+[[step]]
+who = "Bea"
+do = "join"
+until = { line = "hold-taming: RETURNED", within_s = 90 }
+
+[[step]]
+who = "Bea"
+do = "command"
+line = "hold who"
+
+[[step]]
+do = "pause"
+seconds = 10
+why = "a second refund would come now"
+
+[[step]]
+who = "Bea"
+do = "inventory"
+as = "bea_back"
+
+[[step]]
+who = "Bea"
+do = "command"
+line = "hold mark"
+until = { line = "hold-taming: MARK", within_s = 20 }
+
+[[step]]
+who = "Ada"
+do = "join"
+until = { line = "hold-taming: RETURNED", within_s = 90 }
+
+[[step]]
+who = "Ada"
+do = "command"
+line = "hold who"
+
+[[step]]
+do = "pause"
+seconds = 10
+why = "a second refund would come now"
+
+[[step]]
+who = "Ada"
+do = "inventory"
+as = "ada_back"
+
+[[step]]
+who = "Bea"
+do = "inventory"
+as = "bea_still"
+
+[[step]]
+who = "Ada"
+do = "command"
+line = "hold take"
+until = { line = "hold-taming: TOOK", within_s = 20 }
+
+[[step]]
+who = "Bea"
+do = "command"
+line = "hold take"
+until = { line = "hold-taming: TOOK", within_s = 20 }
+
+[[step]]
+who = "Ada"
+do = "leave"
+
+[[step]]
+who = "Bea"
+do = "leave"
+
+[[step]]
+who = "Ada"
+do = "join"
+
+[[step]]
+who = "Bea"
+do = "join"
+
+[[step]]
+do = "pause"
+seconds = 40
+why = "a refund that came again would come now"
+
+[[step]]
+who = "Ada"
+do = "inventory"
+as = "ada_third"
+
+[[step]]
+who = "Bea"
+do = "inventory"
+as = "bea_third"
+
+[[step]]
+who = "Ada"
+do = "leave"
+
+[[step]]
+who = "Bea"
+do = "leave"
+
+[[step]]
+do = "restart"
+
+# ---- start 3: nothing comes again
+[[step]]
+who = "Ada"
+do = "join"
+
+[[step]]
+who = "Bea"
+do = "join"
+
+[[step]]
+do = "pause"
+seconds = 45
+why = "a refund that came again would come now"
+
+[[step]]
+who = "Ada"
+do = "inventory"
+as = "ada_later"
+
+[[step]]
+who = "Bea"
+do = "inventory"
+as = "bea_later"
+
+[[fact]]
+id = "each attempt failed because its owner left, and its one meal is held"
+expect = "held()"
+
+[[fact]]
+id = "nothing comes back before the restart"
+expect = 'len(lines("hold-taming", "RETURNED", 1)) == 0'
+
+[[fact]]
+id = "after the restart each refund comes back once, whole and to its owner, Bea's before Ada is there"
+expect = "returned()"
+
+[[fact]]
+id = "each owner has one meal again"
+expect = 'item_count(bea_back, "Food_T1_raw_bad_meat_LeanMeat") == 1 and item_count(ada_back, "Food_T1_raw_bad_meat_LeanMeat") == 1'
+
+[[fact]]
+id = "Ada's return gives Bea nothing"
+expect = 'item_count(bea_still, "Food_T1_raw_bad_meat_LeanMeat") == 1'
+
+[[fact]]
+id = "nothing comes again at the third login"
+expect = 'item_count(ada_third, "Food_T1_raw_bad_meat_LeanMeat") == 0 and item_count(bea_third, "Food_T1_raw_bad_meat_LeanMeat") == 0'
+
+[[fact]]
+id = "nothing comes again after a second restart"
+expect = 'item_count(ada_later, "Food_T1_raw_bad_meat_LeanMeat") == 0 and item_count(bea_later, "Food_T1_raw_bad_meat_LeanMeat") == 0 and len(lines("hold-taming", "RETURNED", 3)) == 0'
+
+[[fact]]
+id = "no refund is forfeited"
+expect = 'len(lines("hold-taming", "FORFEITED")) == 0'
+
+[[fact]]
+id = "each start loaded the world that the last one saved"
+expect = 'world(2).id == world(1).id and world(2).revision == last(saved(1)) and world(3).revision == last(saved(2))'
+
+[[control]]
+id = "each had two meals and paid one"
+expect = "ada.given == 2 and ada.left == 1 and bea.given == 2 and bea.left == 1"
+
+[[control]]
+id = "the two bots are two characters, the same ones after the restart"
+expect = "two_characters()"

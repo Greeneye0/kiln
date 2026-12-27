@@ -29,6 +29,7 @@
 #include "kiln_mod_files.hpp"
 #include "compat.h"
 #include "config.h"
+#include "core_version.h"
 #include "debug_descriptor.h"
 #include "image.h"
 #include "log.h"
@@ -498,11 +499,9 @@ void exit_call(uint32_t code) {
 // Wherever the link is placed, Kiln's own exit steps run first: the task pool refuses new tasks, kiln.engine closes its
 // write gate and the pool parks, before the process ends the pool's threads (ntdll!RtlExitUserProcess runs the link
 // before the loader lock and before it ends the other threads, on Windows as under Wine); then the plugins' handlers.
-// Those are proven under Wine only (Linux servers, Proton clients, the Steam Deck); on native Windows they are off by
-// default in this release (dev.24 called no handler there either), and the link runs Kiln's own steps only.
-// kiln.json "unloadAtExit": "auto" (the default: every handler under Wine, Kiln's own steps on native Windows), "on"
-// (every handler) or "off" (no link at all, also no step of Kiln's own); case does not matter, and any other value
-// counts as "auto" and is warned about. The block between the markers is pure (no Windows, no Kiln calls):
+// On Windows, Wine and Proton, "unloadAtExit" defaults to "auto". Both "auto" and "on" call the plugins after the park.
+// "off" skips the entire link, including Kiln's own steps. Case does not matter. Any other value gives a warning
+// and counts as "auto". The block between the markers is pure (no Windows, no Kiln calls):
 // native/core/tests/test-unload.sh cuts it out of this file and runs its decision table.
 // unload-policy:begin
 struct UnloadPolicy {
@@ -525,17 +524,10 @@ inline UnloadPolicy unload_policy(std::string_view wine, const std::string* sett
                                      : "kiln.json \"unloadAtExit\": " + (v == "auto" ? v : "\"" + v + "\"");
     if (v == "off") {
         p.says = "off (" + key + ")";
-    } else if (v == "on") {
-        p.armed = p.plugins = true;
-        p.says = wine.empty() ? "on on native Windows (" + key + "; proven under Wine only)"
-                              : "on (Wine " + std::string(wine) + "; " + key + ")";
-    } else if (!wine.empty()) {
-        p.armed = p.plugins = true;
-        p.says = "on (Wine " + std::string(wine) + "; " + key + ")";
     } else {
-        p.armed = true;
-        p.says = "Kiln's own exit steps only on native Windows (plugin on_unload handlers are off there by default, not "
-                 "yet proven; " + key + "); kiln.json \"unloadAtExit\": \"on\" calls them too, \"off\" places no link";
+        p.armed = p.plugins = true;
+        const std::string platform = wine.empty() ? "native Windows" : "Wine " + std::string(wine);
+        p.says = "on (" + platform + "; " + key + ")";
     }
     return p;
 }
@@ -1180,6 +1172,11 @@ void boot() {
         progress_state::step("dotnet", {}, "Preparing mod package files");
         if (!clr::prepare_mod_files(api())) KLOG_E("packages: native file views could not be prepared before plugins");
     }
+    if (side == KILN_SIDE_SERVER && allow_mods && config().clr && clr::server_cook_candidates_present()) {
+        progress_state::step("dotnet", {}, "Checking mod cooks");
+        if (!clr::prepare_server_cook(api()))
+            KLOG_E("cook: Could not check server cooks. Using the ordinary mod list and existing files. Check kiln.log and write access to kiln/state.");
+    }
     // A boot profile (an enabled mod with "boot": true) defers the six collectors' definitions to one generation that
     // is published after OnBoot: decided here, so the collectors know it in kiln_plugin_main and on_ready.
     boot_svc::decide(hooks, f.safe_idle);
@@ -1260,10 +1257,15 @@ KilnStr KILN_CALL internal_boot_id() {
     return g_boot_id.empty() ? KilnStr{nullptr, 0} : KilnStr{g_boot_id.data(), g_boot_id.size()};
 }
 
+KilnResult KILN_CALL internal_after_late(void(KILN_CALL* fn)(void*), void* user) {
+    return native_mods::after_late(fn, user) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+}
+
 const KilnBootInternalApi g_boot_internal_api = {
     {sizeof(KilnBootInternalApi), KILN_BOOT_INTERNAL_VERSION},
     &internal_boot_id,
     &internal_copy_world,
+    &internal_after_late,
 };
 
 }  // namespace

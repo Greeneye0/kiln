@@ -17,6 +17,7 @@
 
 #include "common.h"
 #include "config.h"
+#include "core_version.h"
 #include "gates.h"
 #include "image.h"
 #include "launch.h"

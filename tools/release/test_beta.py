@@ -212,6 +212,53 @@ class Scripts(Folders):
         self.assertIn("v0.2.0-dev.29 ", r.stdout)
         self.assertIn("Kiln.Sdk.0.2.0-dev.29.nupkg", sorted(p.name for p in Path(str(d) + ".github").iterdir()))
 
+    def gh(self):
+        """A `gh` that only writes down what it is asked, and knows no release."""
+        log = self.tmp / "gh.log"
+        tool = self.tmp / "bin/gh"
+        tool.parent.mkdir()
+        tool.write_text(f'#!/bin/sh\necho "$*" >>"{log}"\n[ "$2" != view ]\n')
+        tool.chmod(0o755)
+        self.env["PATH"] = f"{tool.parent}:{self.env['PATH']}"
+        return log
+
+    def test_stage_only_lays_the_files_out_and_never_asks_github(self):
+        d, log, new = self.folder("0.2.0-dev.29", beta=3), self.gh(), self.tmp / "staged"
+        receipt = self.tmp / "receipt.json"
+        receipt.write_text("{}")
+        r = self.script("github-draft.sh", d, "--stage-only", new, "--add", f"{receipt}=kiln-receipt.json")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        names = sorted(p.name for p in new.iterdir())
+        for name in ("SHA256SUMS", "kiln-receipt.json", "latest.json", "kiln-launcher_0.2.0-dev.29-beta.3_amd64.AppImage"):
+            self.assertIn(name, names)
+        # DIR left empty (an unset variable of the caller) must not go on and make the draft
+        for args in (("--stage-only", ""), ("--stage-only",), ("--stage-only", self.tmp / "other", "--add", receipt),
+                     ("--stage-only", d / "linux/staged")):
+            r = self.script("github-draft.sh", d, *args)
+            self.assertEqual(r.returncode, 2, (args, r.stdout + r.stderr))
+        self.assertFalse(log.exists(), "GitHub was asked")
+        self.assertFalse(Path(str(d) + ".github").exists())
+
+    def test_stage_only_deletes_nothing(self):
+        d, mine = self.folder("0.2.0-dev.29", beta=3), self.tmp / "mine"
+        mine.mkdir()
+        (mine / "file").write_text("keep")
+        for there in (mine, mine / "file", d, d.parent):
+            r = self.script("github-draft.sh", d, "--stage-only", there)
+            self.assertEqual(r.returncode, 2, (there, r.stdout + r.stderr))
+        self.assertEqual((mine / "file").read_text(), "keep")
+        self.assertTrue((d / "README.txt").exists())
+        (mine / "file").unlink()
+        r = self.script("github-draft.sh", d, "--stage-only", mine)  # an empty folder is fine
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    @unittest.skipUnless(shutil.which("zip"), "no zip (github-draft.sh packs the samples with it; the release PC has it)")
+    def test_stage_only_takes_a_relative_folder(self):
+        d = self.folder("0.2.0-dev.29")
+        r = self.script("github-draft.sh", d, "--stage-only", "staged")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((self.repo / "staged/kiln-samples-0.2.0-dev.29.zip").exists())
+
     def test_another_site_takes_the_links_of_a_release_and_leaves_the_downloads(self):
         d = self.folder("0.2.0-dev.29")
         site = self.tmp / "my site"

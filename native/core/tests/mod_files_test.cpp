@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "kiln_mod_files.hpp"
+#include "../src/server_cook_scan.h"
 #include <cassert>
+#include <chrono>
 #include <iostream>
 
 int main(int argc, char** argv) {
@@ -55,6 +57,24 @@ int main(int argc, char** argv) {
     std::filesystem::rename(cache, state / "elsewhere");
     std::filesystem::create_directory_symlink(state / "elsewhere", cache);
     assert(!kiln::mod_files::plain_package_path(hash, hash / "plain"));
+    namespace fs = std::filesystem;
+    const auto mods = state / "mods";
+    for (int i = 0; i < 50; ++i) {
+        const auto p = mods / std::to_string(i);
+        fs::create_directories(p / "assets");
+        fs::create_directories(p / "blocks");
+        std::ofstream(p / "kiln.mod.json") << "{}";
+        std::ofstream(p / "blocks/items.json") << R"({"format":1,"items":{"flower":{}}})";
+    }
+    const auto before = std::chrono::steady_clock::now();
+    for (int i = 0; i < 50; ++i) assert(!kiln::clr::dir_may_need_server_cook(mods / std::to_string(i)));
+    const auto elapsed = std::chrono::steady_clock::now() - before;
+    std::cout << "server cook check for 50 ordinary mods with blocks: "
+              << std::chrono::duration<double, std::milli>(elapsed).count() << " ms\n";
+    std::ofstream(mods / "0/blocks/items.json") << R"({"anim\u0061tions":{"walk":{"clips":"a.glb"}}})";
+    assert(kiln::clr::dir_may_need_server_cook(mods / "0"));
+    std::ofstream(mods / "1/assets/cook.json") << "{}";
+    assert(kiln::clr::dir_may_need_server_cook(mods / "1"));
     std::filesystem::remove_all(state);
-    std::cout << "mod file index and preflight selection: 25 checks passed\n";
+    std::cout << "mod file index and preflight selection: 77 checks passed\n";
 }

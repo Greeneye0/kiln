@@ -445,7 +445,7 @@ internal static unsafe class DecisionBroker
     // next Pre's pump does it.
     private static void OnSubscriptionAdded()
     {
-        if (_pumping || !Backend.Current.IsTickThread) return;
+        if (_pumping || !Backend.Current.IsTickThread || Idle) return;
         try
         {
             if (!StopIfFaulted() && Bind(_step) && !StopIfFaulted()) SyncInterest();
@@ -623,14 +623,17 @@ internal static unsafe class DecisionBroker
 
     // ---------------------------------------------------------------------------------------------------- the pump ----
 
+    // Nobody produces a decision's events here: the service keeps its consumer's place free and nothing is asked. Tick
+    // thread.
+    private static bool Idle => LabOpen.Count == 0 && !Array.Exists(Volatile.Read(ref _producers), p => p is not null);
+
     /// <summary>One Pre: interests, outcomes, requests, and the outcomes of what was just answered. Tick thread. A call
     /// from inside a dispatch (a handler that reaches an adapter) does nothing: the outer pump takes the next batch.</summary>
     internal static void Pump(ulong step)
     {
         if (_pumping) return;
         _step = step;
-        // nobody produces a decision's events here: the service keeps its consumer's place free and nothing is asked
-        if (LabOpen.Count == 0 && !Array.Exists(Volatile.Read(ref _producers), p => p is not null)) return;
+        if (Idle) return;
         _pumping = true;
         try
         {

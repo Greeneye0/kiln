@@ -69,7 +69,9 @@ bool RenderLayout::readable(uint64_t offset, size_t n) const {
            inside(offset, n, proj_aspect - 4u, 20);
 }
 
-bool RenderLayout::writable(uint64_t offset, size_t n) const { return pose && n && inside(offset, n, pose, kPoseValueBytes); }
+bool RenderLayout::writable(uint64_t offset, size_t n) const {
+    return pose && n && (inside(offset, n, pose, kPoseValueBytes) || (offset == sel_near && n == 8));
+}
 
 bool Renderer::read(uint32_t offset, void* dst, size_t n, bool* fault) const {
     if (!layout_.readable(offset, n)) return false;
@@ -260,6 +262,16 @@ void Frames::capture(const Renderer& r) {
             for (int i = 0; i < 4; ++i) same = same && std::fabs(pose.rotation[i] - e.rotation[i]) <= 1e-5f;
         }
         if (same && (e.wrote & kWroteFov)) same = std::fabs(lens[3] - e.fov) <= 1e-5f;
+        if (e.wrote & kWroteClip) {
+            // Projection has copied the selected pair. Give the game's source back even when
+            // a different projection won. A later writer's source always takes precedence.
+            same = same && lens[1] == e.clip[0] && lens[2] == e.clip[1];
+            float now[2]{};
+            if (r.read(l.sel_near, now, sizeof now, &fault) && !std::memcmp(now, e.clip, sizeof now) &&
+                std::memcmp(now, e.original_clip, sizeof now))
+                r.write(l.sel_near, e.original_clip, sizeof now, &fault);
+            if (fault) same = false;
+        }
         Outcome o;
         o.gen = e.gen;
         o.frame = frame;

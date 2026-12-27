@@ -43,6 +43,43 @@ class Refused(Exception):
     pass
 
 
+def _server_files():
+    """In an automatic cook, keep recipe sources (including nested glTF and patch inputs) in the
+    private mod copy. Dispatched tools import this same module. The only other inputs are the
+    interpreter, these tools and the server archive. No mod code is imported or evaluated."""
+    import sys
+    work = Path(os.environ["KILN_SERVER_WORK"]).resolve()
+    game = Path(os.environ["KILN_SERVER_GAME"]).resolve()
+    read = [Path(__file__).resolve().parents[2], *(Path(p).resolve() for p in sys.path if p)]
+    write = [work]
+    for key in ("KILN_OUT", "KILN_COOK_PLACES", "KILN_COOK_REPLACED", "KILN_SERVER_RECEIPTS"):
+        if os.environ.get(key):
+            write.append(Path(os.environ[key]).resolve())
+    archive = re.compile(r"enshrouded_server(?:\.exe|\.kfc(?:_resources)?(?:\.bak)?|_[0-9]+\.dat)", re.I)
+    def check(event, args):
+        if event != "open" or isinstance(args[0], int):
+            return
+        raw = os.fsdecode(args[0])
+        if os.name == "nt":
+            raw = raw.removeprefix("\\\\?\\")
+            if raw.startswith(("\\\\", "//")) or ":" in os.path.splitdrive(raw)[1]:
+                raise PermissionError("a cook cannot use a network or device path")
+        path = Path(raw).resolve()
+        if any(path.is_relative_to(root) for root in write):
+            return
+        if not (args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND)):
+            if path.parent == game and archive.fullmatch(path.name):
+                return
+            if any(path.is_relative_to(root) for root in read) or str(path) in (os.devnull, "/proc/meminfo", "/proc/self/cgroup"):
+                return
+        raise PermissionError("this file is outside the mod's cook folder")
+    sys.addaudithook(check)
+
+
+if os.environ.get("KILN_SERVER_COOK") == "1":
+    _server_files()
+
+
 def fs_path(path):
     """Use Windows' extended spelling only for disk access. Keep receipts and relative asset names portable."""
     p = Path(path)
@@ -120,14 +157,16 @@ def _spelled(mod, parts):
     """`parts` below the mod's folder as the disk spells them (a part that is not there yet as written); refuses a link at any of them."""
     cur, out = Path(mod), []
     for part in parts:
-        try:
-            names = os.listdir(fs_path(cur))
-        except OSError:
-            names = []
         actual = part
-        if part not in names and os.path.lexists(fs_path(cur / part)):
-            # names ignore case here: the entry is there under another spelling, and that spelling is the folder's
-            actual = next((n for n in names if n.lower() == part.lower()), part)
+        # A new output has no on-disk spelling. In particular, don't list every sibling
+        # of every new clip. lexists includes dangling links. Never reuse an earlier lookup.
+        if os.path.lexists(fs_path(cur / part)):
+            try:
+                names = os.listdir(fs_path(cur))
+            except OSError:
+                names = []
+            if part not in names:
+                actual = next((n for n in names if n.lower() == part.lower()), part)
         cur = cur / actual
         if os.path.islink(fs_path(cur)):
             raise Refused(f"{cur} is a link. A cook writes into the mod's own folders only, never through a link")
@@ -363,7 +402,23 @@ def tool_id():
     return v or None
 
 
-def receipt(game, recipe_path, tool, written):
+def output_hasher():
+    """Share report and receipt hashes of the same immutable output buffers for one cook.
+    Keep the object alive while its id is a key. Never reuse a hash by file name or timestamp."""
+    seen = {}
+
+    def digest(data):
+        if type(data) is not bytes:
+            return hashlib.sha256(data).hexdigest()
+        key = id(data)
+        if key not in seen:
+            seen[key] = data, hashlib.sha256(data).hexdigest()
+        return seen[key][1]
+
+    return digest
+
+
+def receipt(game, recipe_path, tool, written, digest=None):
     """Records what one cook wrote into the mod's assets/cooked, in the game's kiln/state/cook-receipts (one file per mod folder, recipe
     and tool, replaced by that recipe's next cook): each file by its path below the mod's assets folder (as assets.json names it) and
     its SHA-256. kiln.assets of that game loads a cooked file only when a receipt lists its bytes; the launcher checks the files of the
@@ -380,14 +435,18 @@ def receipt(game, recipe_path, tool, written):
     files = {}
     for f, data in written.items():
         rel = Path(os.path.normpath(os.path.abspath(f))).relative_to(os.path.normpath(os.path.abspath(assets))).as_posix()
-        files[rel] = hashlib.sha256(data).hexdigest()
+        files[rel] = digest(data) if digest is not None else hashlib.sha256(data).hexdigest()
     try:
         recipe = Path(os.path.abspath(recipe_path)).relative_to(os.path.abspath(mod)).as_posix()
     except ValueError:
         recipe = Path(recipe_path).name
+    if os.environ.get("KILN_SERVER_COOK") == "1":
+        # Stamp the actual destination and keep the receipts private until the entire mod succeeds.
+        mod = Path(os.environ["KILN_SERVER_MOD"])
     where = os.path.normcase(os.path.normpath(os.path.abspath(mod)))
     key = hashlib.sha256(f"{where}\n{recipe}\n{tool}".encode()).hexdigest()[:24]
-    folder = kiln.joinpath(*RECEIPTS[1:])
+    folder = (Path(os.environ["KILN_SERVER_RECEIPTS"]) if os.environ.get("KILN_SERVER_COOK") == "1"
+              else kiln.joinpath(*RECEIPTS[1:]))
     for d in (kiln / RECEIPTS[1], folder):
         if fs_path(d).is_symlink():
             raise Refused(f"{d} is a link: the cook's receipt is not written through one")

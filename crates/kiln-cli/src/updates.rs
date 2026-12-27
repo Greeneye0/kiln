@@ -70,7 +70,7 @@ pub fn check(dirs: &DataDirs, transport: &dyn Transport, opts: &CheckOptions) ->
 pub fn check_with(dirs: &DataDirs, transport: &dyn Transport, opts: &CheckOptions, crucible: Option<&dyn UpdateProvider>) -> kiln_manage::Result<CheckReport> {
     let github = GithubProvider::new(dirs, transport, &github::user_agent());
     // signed out by construction: no token, and a transport that sends nothing
-    let app = nexus_api::AppId::kiln_launcher(kiln_manage::VERSION);
+    let app = nexus_api::AppId::kiln_launcher(kiln_manage::version());
     let catalog = Catalog::new(kiln_manage::nexus::catalog::root_of(dirs), nexus_api::Client::new(Arc::new(NoNexus), None, app));
     let nexus = NexusProvider::new(dirs, Some(&catalog));
     let mut providers: Vec<&dyn UpdateProvider> = vec![&github, &nexus];
@@ -163,7 +163,7 @@ pub fn run(a: UpdatesArgs, json: bool) -> Result<i32> {
     let transport: Box<dyn Transport> = if offline { Box::new(NoNetwork) } else { Box::new(net::UreqTransport::with_timeouts(github::REQUEST_TIMEOUT, github::REQUEST_TIMEOUT)) };
     // Crucible's packs, for the mods with no source of their own (nothing when Crucible is off in this build)
     let ep = kiln_manage::crucible::Endpoints::production();
-    let packs = CrucibleProvider::new(&dirs, kiln_manage::crucible::Crucible::new(&ep, transport.as_ref(), kiln_manage::VERSION));
+    let packs = CrucibleProvider::new(&dirs, kiln_manage::crucible::Crucible::new(&ep, transport.as_ref(), kiln_manage::version()));
     let report = check_with(&dirs, transport.as_ref(), &opts, packs.enabled().then_some(&packs as &dyn UpdateProvider))?;
     if json {
         crate::out::print_json(&document(&report));

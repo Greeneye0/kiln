@@ -102,25 +102,10 @@ fn bombs() {
     // a small repetitive file is no bomb
     let small = vec![b'a'; 32 * 1024];
     assert!(reason(&d, &managed(&[("good-mod/assets/small.txt", Box::leak(small.into_boxed_slice()))])).starts_with("PASSED"));
-    // a member over the size limit: incompressible enough to get past the ratio rule first
-    let mut big = vec![0u8; (policy::MAX_MEMBER_BYTES + 1) as usize];
-    let mut x = 0x9E3779B97F4A7C15u64;
-    for chunk in big.chunks_mut(8) {
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        let b = x.to_le_bytes();
-        chunk.copy_from_slice(&b[..chunk.len()]);
-    }
-    let path = d.0.join("huge.zip");
-    let mut w = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    w.start_file("good-mod/kiln.mod.json", stored).unwrap();
-    w.write_all(MANIFEST.as_bytes()).unwrap();
-    w.start_file("good-mod/assets/huge.bin", stored).unwrap();
-    w.write_all(&big).unwrap();
-    w.finish().unwrap();
-    assert_eq!(reason_of(&audit(&path, &AuditInput::default()).unwrap_err()), Some("member-too-large"));
+    // Exercise the counter used for declared and actual sizes without allocating tens of GiB.
+    let name = "good-mod/assets/huge.bin";
+    check_member_size(name, policy::MAX_MEMBER_BYTES).unwrap();
+    assert_eq!(reason_of(&check_member_size(name, policy::MAX_MEMBER_BYTES + 1).unwrap_err()), Some("member-too-large"));
 }
 
 #[test]
@@ -330,12 +315,17 @@ fn nested_native_manifests_and_case_insensitive_file_parents_are_refused() {
     assert_eq!(reason(&d, &managed(&[("good-mod/LOCALE", b"file collides with locale folder")])), "duplicate-name");
 }
 
+#[cfg(unix)] // Extending the empty fixture makes a hole. Avoid writing 2 GiB on Windows.
 #[test]
 fn an_oversized_source_is_refused_before_normalization_or_copy() {
     let d = Dir::new();
     let path = d.0.join("oversized.zip");
     std::fs::File::create(&path).unwrap().set_len(policy::MAX_ZIP_BYTES + 1).unwrap();
-    assert_eq!(reason_of(&normalize_root(&path, &d.0.join("normalized.zip")).unwrap_err()), Some("too-large"));
+    use std::os::unix::fs::MetadataExt;
+    assert_eq!(path.metadata().unwrap().blocks(), 0);
+    let err = normalize_root(&path, &d.0.join("normalized.zip")).unwrap_err();
+    assert_eq!(reason_of(&err), Some("too-large"));
+    assert!(err.message.contains("GitHub") && err.message.contains("under 2 GiB"));
     assert!(!d.0.join("normalized.zip").exists());
 }
 

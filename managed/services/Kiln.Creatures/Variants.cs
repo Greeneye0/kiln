@@ -47,7 +47,8 @@ public sealed class CreatureVariant
     /// <summary>How many loot slots are rolled, as (min, max) (<see cref="CreatureRef.LootAccess.Slots"/>); null keeps the base template's.</summary>
     public (int Min, int Max)? LootSlots { get; init; }
 
-    /// <summary>True switches random loot off, false switches it on (<see cref="CreatureRef.LootAccess.Disabled"/>); null keeps the base template's.</summary>
+    /// <summary>True switches random loot off, false switches it on (<see cref="CreatureRef.LootAccess.Disabled"/>: the random
+    /// part only, the creature's own drop table still gives); null keeps the base template's.</summary>
     public bool? LootDisabled { get; init; }
 
     /// <summary>Enemy AI features to switch on for each creature (<see cref="CreatureRef.FeatureAccess.Enable(EnemyFeatures)"/>).

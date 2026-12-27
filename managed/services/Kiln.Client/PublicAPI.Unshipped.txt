@@ -41,6 +41,7 @@ static Kiln.Client.TryGetOtherPlayers(out System.Collections.Generic.IReadOnlyLi
 static Kiln.ClientPlayer.operator !=(Kiln.ClientPlayer? left, Kiln.ClientPlayer? right) -> bool
 static Kiln.ClientPlayer.operator ==(Kiln.ClientPlayer? left, Kiln.ClientPlayer? right) -> bool
 Kiln.GameAction.Glide = 9 -> Kiln.GameAction
+Kiln.GameAction.SecondaryButton = 10 -> Kiln.GameAction
 Kiln.GameMovement
 Kiln.GameMovement.Deconstruct(out System.Numerics.Vector2 Player, out System.Numerics.Vector2 Game, out bool Shared) -> void
 Kiln.GameMovement.Equals(Kiln.GameMovement other) -> bool
@@ -103,3 +104,72 @@ override Kiln.ClientActivity.GetHashCode() -> int
 static Kiln.Client.Activity.get -> Kiln.ClientActivity
 static Kiln.ClientActivity.operator !=(Kiln.ClientActivity left, Kiln.ClientActivity right) -> bool
 static Kiln.ClientActivity.operator ==(Kiln.ClientActivity left, Kiln.ClientActivity right) -> bool
+Kiln.RangedWeapon
+Kiln.RangedWeapon.Deconstruct(out Kiln.RangedWeaponStep Step, out Kiln.RangedWeaponKind Kind, out Kiln.ItemId Item) -> void
+Kiln.RangedWeapon.Equals(Kiln.RangedWeapon other) -> bool
+Kiln.RangedWeapon.InHand.get -> bool
+Kiln.RangedWeapon.Item.get -> Kiln.ItemId
+Kiln.RangedWeapon.Item.init -> void
+Kiln.RangedWeapon.Kind.get -> Kiln.RangedWeaponKind
+Kiln.RangedWeapon.Kind.init -> void
+Kiln.RangedWeapon.Known.get -> bool
+Kiln.RangedWeapon.RangedWeapon() -> void
+Kiln.RangedWeapon.RangedWeapon(Kiln.RangedWeaponStep Step, Kiln.RangedWeaponKind Kind, Kiln.ItemId Item) -> void
+Kiln.RangedWeapon.Step.get -> Kiln.RangedWeaponStep
+Kiln.RangedWeapon.Step.init -> void
+Kiln.RangedWeaponKind
+Kiln.RangedWeaponKind.Bow = 1 -> Kiln.RangedWeaponKind
+Kiln.RangedWeaponKind.None = 0 -> Kiln.RangedWeaponKind
+Kiln.RangedWeaponKind.Staff = 2 -> Kiln.RangedWeaponKind
+Kiln.RangedWeaponKind.Wand = 3 -> Kiln.RangedWeaponKind
+Kiln.RangedWeaponStep
+Kiln.RangedWeaponStep.Aim = 2 -> Kiln.RangedWeaponStep
+Kiln.RangedWeaponStep.AimAndCharge = 3 -> Kiln.RangedWeaponStep
+Kiln.RangedWeaponStep.Fire = 4 -> Kiln.RangedWeaponStep
+Kiln.RangedWeaponStep.FireEaseOut = 5 -> Kiln.RangedWeaponStep
+Kiln.RangedWeaponStep.Holster = 1 -> Kiln.RangedWeaponStep
+Kiln.RangedWeaponStep.Unknown = 0 -> Kiln.RangedWeaponStep
+const Kiln.Client.RangedWeaponCapability = "characters.ranged" -> string!
+override Kiln.RangedWeapon.GetHashCode() -> int
+static Kiln.Client.GetRangedWeapon(Kiln.EntityId player) -> Kiln.RangedWeapon
+static Kiln.Client.RangedWeaponChanged -> System.Action<Kiln.EntityId, Kiln.RangedWeapon>?
+static Kiln.RangedWeapon.operator !=(Kiln.RangedWeapon left, Kiln.RangedWeapon right) -> bool
+static Kiln.RangedWeapon.operator ==(Kiln.RangedWeapon left, Kiln.RangedWeapon right) -> bool
+~override Kiln.RangedWeapon.Equals(object obj) -> bool
+~override Kiln.RangedWeapon.ToString() -> string
+Kiln.WorldMode
+Kiln.WorldMode.Offline = 0 -> Kiln.WorldMode
+Kiln.WorldMode.Hosted = 2 -> Kiln.WorldMode
+Kiln.MenuResult
+Kiln.MenuResult.Unavailable = 0 -> Kiln.MenuResult
+Kiln.MenuResult.Idle = 1 -> Kiln.MenuResult
+Kiln.MenuResult.Pending = 2 -> Kiln.MenuResult
+Kiln.MenuResult.Started = 3 -> Kiln.MenuResult
+Kiln.MenuResult.Cancelled = 4 -> Kiln.MenuResult
+Kiln.MenuResult.Busy = 5 -> Kiln.MenuResult
+Kiln.MenuResult.InWorld = 6 -> Kiln.MenuResult
+Kiln.MenuResult.NotReady = 7 -> Kiln.MenuResult
+Kiln.MenuResult.Invalid = 8 -> Kiln.MenuResult
+Kiln.MenuResult.SelectionChanged = 9 -> Kiln.MenuResult
+Kiln.MenuResult.GameError = 10 -> Kiln.MenuResult
+Kiln.MenuResult.TooLate = 11 -> Kiln.MenuResult
+Kiln.MenuResult.ModUnloaded = 12 -> Kiln.MenuResult
+Kiln.MenuResult.WrongThread = 13 -> Kiln.MenuResult
+Kiln.MenuSave
+Kiln.MenuSave.Cloud.get -> bool
+Kiln.MenuSave.DisplayName.get -> string!
+Kiln.MenuSave.Slot.get -> ushort
+Kiln.Client.Sessions
+static Kiln.Client.Sessions.Ready.get -> bool
+static Kiln.Client.Sessions.Busy.get -> bool
+static Kiln.Client.Sessions.Result.get -> Kiln.MenuResult
+static Kiln.Client.Sessions.GameError.get -> byte?
+static Kiln.Client.Sessions.LastServer.get -> string?
+static Kiln.Client.Sessions.LastWorld.get -> ushort?
+static Kiln.Client.Sessions.LastCharacter.get -> ushort?
+static Kiln.Client.Sessions.LastMode.get -> Kiln.WorldMode?
+static Kiln.Client.Sessions.Worlds.get -> System.Collections.Generic.IReadOnlyList<Kiln.MenuSave!>!
+static Kiln.Client.Sessions.Characters.get -> System.Collections.Generic.IReadOnlyList<Kiln.MenuSave!>!
+static Kiln.Client.Sessions.Join(string! address, System.ReadOnlySpan<char> password = default(System.ReadOnlySpan<char>)) -> Kiln.MenuResult
+static Kiln.Client.Sessions.StartWorld(ushort world, ushort character, Kiln.WorldMode mode) -> Kiln.MenuResult
+static Kiln.Client.Sessions.Cancel() -> Kiln.MenuResult

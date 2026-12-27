@@ -501,6 +501,21 @@ public sealed unsafe class DecisionBrokerTests : IDisposable
         Assert.Equal(2, _completed.Count);
     }
 
+    // A subscription made on the tick thread brings the kinds' interest up to date at once, and must not take the
+    // consumer's place for it either. Kiln's services subscribe there in the middle of a step: a test that is its own
+    // consumer was red now and then, when one of them did so in its first steps.
+    [Fact]
+    public void Without_any_producer_a_subscription_leaves_the_consumers_place_free()
+    {
+        DecisionBroker.Unregister(_death);
+        DecisionBroker.Unregister(_input);
+        using var kiln = new KilnHarness();
+        kiln.Step(2);
+        Assert.False(kiln.Decisions.Model.Attached);
+        kiln.Run(() => _subs.Add(Events.On<DecisionCompletedEvent>(_ => { })));
+        Assert.False(kiln.Decisions.Model.Attached);
+    }
+
     [Fact]
     public void A_producer_that_throws_lets_the_game_go_on()
     {

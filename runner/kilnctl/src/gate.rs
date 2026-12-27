@@ -408,6 +408,7 @@ pub fn prepare(inst: &Instance, o: &GateOpts) -> Result<Instance> {
         text.push_str(&format!("{} = {}\n", toml_str(k), toml_str(v)));
     }
     let g = config::parse(&name, &file, &text, &util::home())?;
+    kiln_manage::proc::check_local_programs()?;
     if let Some(p) = procs::find_server(&g.prefix) {
         println!("gate: {name} is still running (pid {p}); stopping it");
         ops::stop(&g, None)?;
@@ -558,8 +559,10 @@ pub fn run(inst: &Instance, o: &GateOpts) -> Result<GateResult> {
     };
     let base = load_baseline(inst);
     let (green, mut why) = verdict(&r, base.as_ref());
-    if let Err(e) = &stopped {
-        why.push(format!("{UNCLEAN_STOP}: {e:#}"));
+    match &stopped {
+        Ok(None) => {}
+        Ok(Some(_)) => why.push(format!("{UNCLEAN_STOP}: the game hung after its save")),
+        Err(e) => why.push(format!("{UNCLEAN_STOP}: {e:#}")),
     }
     std::fs::create_dir_all(results_dir(inst))?;
     let stem = format!("{}-{}", &sha[..12], util::stamp(SystemTime::now()));

@@ -1433,6 +1433,13 @@ async fn a_removed_tokens_upload_stops() {
     u.tls.write_all(head.as_bytes()).await.unwrap();
     u.tls.write_all(&[0u8; 20 * 1024]).await.unwrap();
     u.tls.flush().await.unwrap();
+    // under way first: a token removed before the server read the head is only an unknown one
+    let parts = || std::fs::read_dir(f.dir.join("state/uploads")).unwrap().count();
+    let end = std::time::Instant::now() + Duration::from_secs(5);
+    while parts() == 0 && std::time::Instant::now() < end {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(parts(), 1, "the upload began");
     assert_eq!(c.op(&owner, "host.token_remove", json!({"id": id})).await.status, 200);
     let mut buf = Vec::new();
     let _ = tokio::time::timeout(Duration::from_secs(5), u.tls.read_to_end(&mut buf)).await.expect("an answer and a close in time");

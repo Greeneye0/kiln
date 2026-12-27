@@ -1,185 +1,456 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "visuals",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/visuals.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/visuals.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "docs/re/character-editor-body.md:37": "| R4: `UiOffsets` readers",
-    "docs/re/character-editor-body.md:38": "| R4: hand `visualEntity",
-    "docs/re/character-editor-body.md:48": "### 2.1 The world path",
-    "docs/re/character-editor-body.md:287": "### 3.8 Held items under",
-    "docs/re/models.md:226": "- **The visual template",
-    "docs/re/npc-internals.md:111": "- **Weak spots and limb",
-    "managed/services/Kiln.Visuals/AttachmentVisibility.cs:119": "private static void PumpAttachments",
-    "managed/services/Kiln.Visuals/Bones/OwnBonesNative.cs:13": "public const string Service",
-    "managed/services/Kiln.Visuals/CreatureModelNative.cs:10": "public const string Service",
-    "managed/services/Kiln.Visuals/Looks/BodyPhysicsNative.cs:10": "public const string Service",
-    "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:494": "public bool Native(IReadOnlyList",
-    "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:506": "public bool NativePhysics",
-    "managed/services/Kiln.Visuals/ModelColors.cs:78": "public static void SetModelColors",
-    "managed/services/Kiln.Visuals/ModelColorsRuntime.cs:1": "// SPDX-License-Identifier",
-    "managed/services/Kiln.Visuals/ModelColorsRuntime.cs:604": "_colorsHost.NativeSet",
-    "managed/services/Kiln.Visuals/ModelColorsWire.cs:1": "// SPDX-License-Identifier",
-    "managed/services/Kiln.Visuals/Visuals.cs:64": "public const string EquipmentCapability",
-    "managed/services/Kiln.Visuals/Visuals.cs:67": "public const string GliderCapability",
-    "managed/services/Kiln.Visuals/Visuals.cs:99": "public const string BodyPartsCapability",
-    "managed/services/Kiln.Visuals/Visuals.cs:318": "public static void SetHeldGlow",
-    "managed/services/Kiln.Visuals/Visuals.cs:391": "public static void SetOverlay",
-    "managed/services/Kiln.Visuals/VisualsCapabilities.cs:13": "public const string Sync",
-    "managed/services/Kiln.Visuals/VisualsCapabilities.cs:15": "public const string HeldGlow",
-    "managed/services/Kiln.Visuals/VisualsCapabilities.cs:16": "public const string Overlay",
-    "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:356": "SyncNativeGlowForEntityLocked(entity.Value);\n}\n\nif (delta is { } d) BroadcastGlowDeltas([d]);\nRaiseHeldGlowChanged(changedEvents);\n}",
-    "managed/services/Kiln.Visuals/VisualsGlowWire.cs:1": "// SPDX-License-Identifier: MIT",
-    "managed/services/Kiln.Visuals/VisualsNative.cs:11": "{\npublic const string Service = \"kiln.visuals\";",
-    "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:333": "internal static void Set(",
-    "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:1124": "var rc = _host.Set(_clientOwner",
-    "managed/services/Kiln.Visuals/VisualsOverlayWire.cs:1": "// SPDX-License-Identifier",
-    "managed/services/Kiln.Visuals/VisualsRuntime.cs:388": "\nif (Network.Available)",
-    "managed/services/Kiln.Visuals/VisualsRuntime.cs:1317": "_host.NativeSetBatch(syncOwner, CollectionsMarshal.AsSpan(entries), default",
-    "managed/services/Kiln.Visuals/VisualsWire.cs:26": "public const string ChannelName =",
-    "native/core/abi/services/kiln_body_physics.h:59": "* All or nothing. KILN_ERR_INVALID_ARGUMENT",
-    "native/core/abi/services/kiln_bone_layer.h:30": "#define KILN_BONE_LAYER_SERVICE",
-    "native/core/abi/services/kiln_creature_model.h:18": "typedef struct KilnCreatureModelApi",
-    "native/core/abi/services/kiln_model_ref.h:128": "typedef struct KilnModelRefApi",
-    "native/core/abi/services/kiln_own_bones.h:92": "KilnResult (KILN_CALL* set_sets",
-    "native/core/abi/services/kiln_visuals.h:43": "#define KILN_VISUALS_SERVICE",
-    "native/core/src/api.cpp:462-472": "constexpr std::string_view kBodyPhysicsService",
-    "native/core/src/api.cpp:485": "constexpr std::string_view kCreatureModelService",
-    "native/services/visuals/attachment_visibility.h:97": "if (snapshot() == rows",
-    "native/services/visuals/body_attach.cpp:143": "void KILN_CALL scan_update",
-    "native/services/visuals/body_attach.cpp:212": "g_link = slot_attach",
-    "native/services/visuals/body_attach.cpp:288": "const KilnResult rc =",
-    "native/services/visuals/body_attach_core.h:149": "std::memcpy(wt + orient",
-    "native/services/visuals/body_masks.cpp:230": "__try {\nauto* bytes = static_cast<uint8_t*>(out);",
-    "native/services/visuals/body_masks.cpp:316": "g_caps = caps;",
-    "native/services/visuals/body_masks.cpp:395": "const KilnResult rc1",
-    "native/services/visuals/body_masks.cpp:408": "const KilnResult rc2",
-    "native/services/visuals/body_masks_core.h:66": "// original choice untouched",
-    "native/services/visuals/body_physics.cpp:299": "void on_shape_builder_before",
-    "native/services/visuals/body_physics.cpp:327": "const int rc = guarded_plan_collider",
-    "native/services/visuals/body_physics.cpp:335": "void on_resolve_actor_before",
-    "native/services/visuals/body_physics.cpp:350": "const int rc = guarded_prepare_move",
-    "native/services/visuals/body_physics.cpp:358": "void on_camera_eval_after",
-    "native/services/visuals/body_physics.cpp:364": "if (guarded_scale_camera",
-    "native/services/visuals/body_physics.cpp:386": "void try_resolve_move_layout_locked",
-    "native/services/visuals/body_physics.cpp:436": "g_hooks.sub_collider =",
-    "native/services/visuals/body_physics.cpp:468": "g_hooks.sub_step = gf",
-    "native/services/visuals/body_physics.cpp:502": "g_hooks.sub_camera =",
-    "native/services/visuals/body_physics.cpp:606": "KilnResult physics_register",
-    "native/services/visuals/body_physics.cpp:624": "// 1. visuals.body_colliders",
-    "native/services/visuals/body_physics.cpp:658": "// 2. visuals.body_step",
-    "native/services/visuals/body_physics.cpp:672": "// 3. visuals.body_camera",
-    "native/services/visuals/body_physics_core.h:383": "// CurrentTransform.",
-    "native/services/visuals/body_physics_core.h:478": "if (!valid(f.colliders",
-    "native/services/visuals/body_physics_core.h:506": "uint32_t distance = 0",
-    "native/services/visuals/body_places.cpp:223": "return g_calls.create",
-    "native/services/visuals/body_places.cpp:730": "void places_ready(const",
-    "native/services/visuals/body_proportions_core.h:111": "inline void apply_lengths",
-    "native/services/visuals/body_proportions_core.h:144": "set_place(p, c, {v.x",
-    "native/services/visuals/body_proportions_core.h:193": "inline void thicken(",
-    "native/services/visuals/body_proportions_core.h:199": "for (uint32_t i = 0; i < 3",
-    "native/services/visuals/body_regions.cpp:328": "rc = g_assets->blob_add",
-    "native/services/visuals/body_regions.cpp:418": "void regions_ready(const",
-    "native/services/visuals/body_regions.cpp:534": "g_calls.blend(renderer",
-    "native/services/visuals/body_scale.cpp:146": "std::memcpy(rt + ra,",
-    "native/services/visuals/body_scale.cpp:150": "void KILN_CALL stage_scale",
-    "native/services/visuals/body_scale.cpp:160": "void KILN_CALL labels_update",
-    "native/services/visuals/body_scale.cpp:255": "g_world->game_program_wrap",
-    "native/services/visuals/body_scale_core.h:313": "scale_labels(m.orig.data(), cur",
-    "native/services/visuals/body_scale_core.h:330": "if (std::memcmp(want",
-    "native/services/visuals/bone_layer.cpp:195": "void on_pose_ready(const",
-    "native/services/visuals/bone_layer.cpp:426": "if (instance && !guarded",
-    "native/services/visuals/bone_layer.cpp:443": "// After update_animation_graph_pose_2",
-    "native/services/visuals/bone_layer.cpp:617": "g_tap = PoseTap::observe",
-    "native/services/visuals/bone_layer.cpp:642": "const KilnResult rc = g_hooks",
-    "native/services/visuals/bone_layer.cpp:959": "const KilnBoneLayerApi",
-    "native/services/visuals/bone_layer_core.h:253": "kbc::blend(pose.turns",
-    "native/services/visuals/bone_layer_core.h:321": "inline Posed on_pose",
-    "native/services/visuals/creature_attachments.cpp:83": "const KilnWorldBoundedFindApi* world_api",
-    "native/services/visuals/creature_attachments.cpp:198": "int slot_of(const KilnWorldApi",
-    "native/services/visuals/creature_attachments.cpp:251": "bool slotted(const KilnWorldBoundedFindApi",
-    "native/services/visuals/creature_attachments.cpp:402": "KilnResult KILN_CALL creature_attachments",
-    "native/services/visuals/creature_attachments.cpp:407": "KilnResult KILN_CALL creature_drawables",
-    "native/services/visuals/creature_attachments.cpp:414": "KilnResult KILN_CALL attachment_current",
-    "native/services/visuals/creature_attachments.cpp:481": "bool draw_matches(uint32_t",
-    "native/services/visuals/creature_attachments.cpp:511": "void attachments_ready",
-    "native/services/visuals/creature_attachments.cpp:545": "report(\"visuals.attachment_visibility\", KILN_CAP_AVAILABLE",
-    "native/services/visuals/creature_attachments_core.h:43": "inline Classified classify",
-    "native/services/visuals/creature_model.cpp:201": "bool ready(void* models",
-    "native/services/visuals/creature_model.cpp:230": "const auto taken = gf",
-    "native/services/visuals/creature_model.cpp:234": "if (!gf::visuals::releaseModel",
-    "native/services/visuals/creature_model.cpp:279": "const auto made = gf",
-    "native/services/visuals/creature_model.cpp:294": "if (!gf::render::removeInstances",
-    "native/services/visuals/creature_model.cpp:423": "const KilnResult rc = g_world->game_program_wrap",
-    "native/services/visuals/creature_model.cpp:480": "g_hook = Tap::modify",
-    "native/services/visuals/creature_model.cpp:561": "g_can_wait = g_api->",
-    "native/services/visuals/creature_model.cpp:566": "g_stages_supported = draw",
-    "native/services/visuals/creature_model.cpp:588": "KilnResult KILN_CALL why",
-    "native/services/visuals/creature_model.cpp:677": "if (!g_api->feature ||",
-    "native/services/visuals/creature_model_core.h:366": "event.modelLo = target",
-    "native/services/visuals/creature_model_core.h:467": "event.nextIp = game.",
-    "native/services/visuals/model_ref.cpp:84": "bool xyz_layout(const",
-    "native/services/visuals/model_ref.cpp:165": "KilnResult template_model",
-    "native/services/visuals/model_ref.cpp:240": "void model_data(KilnModelDescriptor",
-    "native/services/visuals/model_ref.cpp:251": "KilnResult KILN_CALL t_resolve",
-    "native/services/visuals/model_ref.cpp:268": "if (ref->kind == KILN_MODEL_REF_LIVE)",
-    "native/services/visuals/model_ref.cpp:346": "rc = gd->get(KILN_GD_ITEMS",
-    "native/services/visuals/model_ref.cpp:415": "const KilnModelRefApi",
-    "native/services/visuals/model_ref.cpp:497": "void model_ref_report",
-    "native/services/visuals/model_ref_core.h:70": "inline bool read_model",
-    "native/services/visuals/model_ref_core.h:141": "inline bool template_evidence",
-    "native/services/visuals/own_pose.cpp:159-164": "uint32_t create(const",
-    "native/services/visuals/own_pose.cpp:312": "const KilnResult rc = g_world->game_program_wrap",
-    "native/services/visuals/own_pose.cpp:585": "return api->register_service",
-    "native/services/visuals/own_pose.cpp:588": "void ready(const KilnCapsApi",
-    "native/services/visuals/visuals.cpp:249": "bool resolve_preview_layout",
-    "native/services/visuals/visuals.cpp:555": "void KILN_CALL visual_entities_program",
-    "native/services/visuals/visuals.cpp:650": "g_store.finish_equipment_visuals",
-    "native/services/visuals/visuals.cpp:662": "void on_appearance_prefix_after",
-    "native/services/visuals/visuals.cpp:675": "g_store.apply_glider_spawn",
-    "native/services/visuals/visuals.cpp:727": "g_subs.body_colors =",
-    "native/services/visuals/visuals.cpp:742": "g_subs.hair_gradient =",
-    "native/services/visuals/visuals.cpp:777": "g_subs.preview_after =",
-    "native/services/visuals/visuals.cpp:789": "g_subs.eq_after = gf",
-    "native/services/visuals/visuals.cpp:820": "g_subs.glider_mid = gf",
-    "native/services/visuals/visuals.cpp:904": "g_draw.hook = AttachmentDraw",
-    "native/services/visuals/visuals.cpp:1028": "&kav::creature_attachments",
-    "native/services/visuals/visuals.cpp:1096": "kmr::model_ref_report",
-    "native/services/visuals/visuals.cpp:1113": "} else if (!feat(\"qualified",
-    "native/services/visuals/visuals.cpp:1239": "const int64_t v_hair",
-    "native/services/visuals/visuals.cpp:1283": "g_layout.body_parts_valid =",
-    "native/services/visuals/visuals.cpp:1387": "if (body_colors_ok &&",
-    "native/services/visuals/visuals.cpp:1492": "report_cap(\"visuals.body\", KILN_CAP_AVAILABLE",
-    "native/services/visuals/visuals.cpp:1502": "report_cap(\"visuals.body_parts\", KILN_CAP_AVAILABLE",
-    "native/services/visuals/visuals.cpp:1512": "report_cap(\"visuals.body_colors\", KILN_CAP_AVAILABLE",
-    "native/services/visuals/visuals.cpp:1519": "report_cap(\"visuals.hair_colors\", KILN_CAP_AVAILABLE",
-    "native/services/visuals/visuals.cpp:1559": "extern \"C\" KILN_EXPORT KilnResult",
-    "native/services/visuals/visuals.cpp:1588": "const KilnResult rc = api",
-    "native/services/visuals/visuals.cpp:1592": "if (kmr::model_ref_register",
-    "native/services/visuals/visuals.cpp:1594": "if (kbp::physics_register",
-    "native/services/visuals/visuals.cpp:1598": "if (kop::pose_register",
-    "native/services/visuals/visuals_core.cpp:196": "void stash_preview_color",
-    "native/services/visuals/visuals_core.cpp:897": "// Hair and beard (since 0.2.0-dev.33.17):",
-    "native/services/visuals/visuals_core.cpp:918": "if (layout.body_parts_valid",
-    "native/services/visuals/visuals_core.cpp:962": "hide |= pending.placed_hides",
-    "native/services/visuals/visuals_core.cpp:970": "uint32_t Store::apply_body_colors",
-    "native/services/visuals/visuals_core.cpp:1002": "bool Store::apply_hair_gradient",
-    "native/services/visuals/visuals_core.cpp:1042": "void Store::apply_equipment_visuals",
-    "native/services/visuals/visuals_core.cpp:1057": "uint32_t apply_preview_colors",
-    "native/services/visuals/visuals_core.cpp:1102": "for (uint32_t j = 0; body_mask",
-    "native/services/visuals/visuals_core.cpp:1125": "void Store::apply_glider_spawn",
-    "native/services/visuals/visuals_core.cpp:1251": "void EntityVisualTracker::reconcile",
-    "sigdb/symbols/client.d/body-attach.json:1": "{\n\"format\": 1,",
-    "sigdb/symbols/client.d/body-camera.json:1": "{\n\"format\": 1,",
-    "sigdb/symbols/client.d/body-places.json:1": "{\n\"format\": 1,",
-    "sigdb/symbols/client.d/bone-layer.json:1": "{\n\"format\": 1,",
-    "sigdb/symbols/client.d/character-looks.json:1": "{\n\"format\": 1,",
-    "sigdb/symbols/client.d/own-pose.json:1": "{\n\"format\": 1,",
-    "sigdb/symbols/client.d/visual-attachments.json:14": "\"visuals/AttachmentHideCall\":",
-    "sigdb/symbols/client.d/visual-attachments.json:179": "\"visuals/CreateInstance\":",
-    "sigdb/symbols/client.d/visual-attachments.json:275": "\"visuals.creature_model\":",
-    "sigdb/symbols/client.d/visual-attachments.json:335": "\"visuals.creature_model_loading",
-    "sigdb/symbols/client.d/visuals-body-masks.json:1": "{\n\"format\": 1,",
-    "sigdb/symbols/server.d/body-physics.json:1": "{\n\"format\": 1,",
-    "sigdb/symbols/server.d/bone-layer.json:1": "{\n\"format\": 1,"
+    "docs/re/character-editor-body.md#1-answers": [
+      "| R4: `UiOffsets` readers",
+      "| R4: hand `visualEntity"
+    ],
+    "docs/re/character-editor-body.md#21-the-world-path-render_equipment_models_ag2s-worker-read-c-27410447": [
+      "### 2.1 The world path"
+    ],
+    "docs/re/character-editor-body.md#38-held-items-under-unequal-scale-axes-read-c-27410447-the-same-code-on-all-6-measured-clients": [
+      "### 3.8 Held items under"
+    ],
+    "docs/re/models.md#4-attachment-to-the-hand-data-refl": [
+      "- **The visual template"
+    ],
+    "docs/re/npc-internals.md#13-colliders-hit-zones-ragdoll-scale-data-refl": [
+      "- **Weak spots and limb"
+    ],
+    "managed/services/Kiln.Visuals/AttachmentVisibility.cs#VisualsRuntime.PumpAttachments": [
+      "private static void PumpAttachments"
+    ],
+    "managed/services/Kiln.Visuals/Bones/OwnBonesNative.cs#OwnBonesNative.Service": [
+      "public const string Service"
+    ],
+    "managed/services/Kiln.Visuals/CreatureModelNative.cs#CreatureModelNative.Service": [
+      "public const string Service"
+    ],
+    "managed/services/Kiln.Visuals/Looks/BodyPhysicsNative.cs#BodyPhysicsNative.Service": [
+      "public const string Service"
+    ],
+    "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs#BodyShapeSync.LiveHost.Native": [
+      "public bool Native(IReadOnlyList"
+    ],
+    "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs#BodyShapeSync.LiveHost.NativePhysics": [
+      "public bool NativePhysics"
+    ],
+    "managed/services/Kiln.Visuals/ModelColors.cs#Visuals.SetModelColors": [
+      "public static void SetModelColors"
+    ],
+    "managed/services/Kiln.Visuals/ModelColorsRuntime.cs#VisualsRuntime.DrawColorsLocked": [
+      "_colorsHost.NativeSet"
+    ],
+    "managed/services/Kiln.Visuals/Visuals.cs#Visuals.BodyPartsCapability": [
+      "public const string BodyPartsCapability"
+    ],
+    "managed/services/Kiln.Visuals/Visuals.cs#Visuals.EquipmentCapability": [
+      "public const string EquipmentCapability"
+    ],
+    "managed/services/Kiln.Visuals/Visuals.cs#Visuals.GliderCapability": [
+      "public const string GliderCapability"
+    ],
+    "managed/services/Kiln.Visuals/Visuals.cs#Visuals.SetHeldGlow": [
+      "public static void SetHeldGlow"
+    ],
+    "managed/services/Kiln.Visuals/Visuals.cs#Visuals.SetOverlay": [
+      "public static void SetOverlay"
+    ],
+    "managed/services/Kiln.Visuals/VisualsCapabilities.cs#VisualsCaps.HeldGlow": [
+      "public const string HeldGlow"
+    ],
+    "managed/services/Kiln.Visuals/VisualsCapabilities.cs#VisualsCaps.Overlay": [
+      "public const string Overlay"
+    ],
+    "managed/services/Kiln.Visuals/VisualsCapabilities.cs#VisualsCaps.Sync": [
+      "public const string Sync"
+    ],
+    "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs#VisualsRuntime.SetHeldGlow": [
+      "SyncNativeGlowForEntityLocked(entity.Value);\n}\n\nif (delta is { } d) BroadcastGlowDeltas([d]);\nRaiseHeldGlowChanged(changedEvents);\n}"
+    ],
+    "managed/services/Kiln.Visuals/VisualsNative.cs#VisualsNative": [
+      "{\npublic const string Service = \"kiln.visuals\";"
+    ],
+    "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs#VisualsOverlayRuntime.PushEntityLocked": [
+      "var rc = _host.Set(_clientOwner"
+    ],
+    "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs#VisualsOverlayRuntime.Set": [
+      "internal static void Set("
+    ],
+    "managed/services/Kiln.Visuals/VisualsRuntime.cs#VisualsRuntime.ApplySyncedBatch": [
+      "_host.NativeSetBatch(syncOwner, CollectionsMarshal.AsSpan(entries), default"
+    ],
+    "managed/services/Kiln.Visuals/VisualsRuntime.cs#VisualsRuntime.StartLiveInfrastructure": [
+      "\nif (Network.Available)"
+    ],
+    "managed/services/Kiln.Visuals/VisualsWire.cs#VisualsWire.ChannelName": [
+      "public const string ChannelName ="
+    ],
+    "native/core/abi/services/kiln_body_physics.h#KilnBodyPhysicsApi::set_shapes": [
+      "* All or nothing. KILN_ERR_INVALID_ARGUMENT"
+    ],
+    "native/core/abi/services/kiln_bone_layer.h#KILN_BONE_LAYER_SERVICE": [
+      "#define KILN_BONE_LAYER_SERVICE"
+    ],
+    "native/core/abi/services/kiln_creature_model.h#KilnCreatureModelApi": [
+      "typedef struct KilnCreatureModelApi"
+    ],
+    "native/core/abi/services/kiln_model_ref.h#KilnModelRefApi": [
+      "typedef struct KilnModelRefApi"
+    ],
+    "native/core/abi/services/kiln_own_bones.h#KilnOwnBonesApi::set_sets": [
+      "KilnResult (KILN_CALL* set_sets"
+    ],
+    "native/core/abi/services/kiln_visuals.h#KILN_VISUALS_SERVICE": [
+      "#define KILN_VISUALS_SERVICE"
+    ],
+    "native/core/src/api.cpp#kCreatureModelService": [
+      "constexpr std::string_view kCreatureModelService"
+    ],
+    "native/core/src/api.cpp#kZoneBoxService": [
+      "// kiln-gameplay's exact"
+    ],
+    "native/services/visuals/attachment_visibility.h#VisibilityPlan::apply": [
+      "if (snapshot() == rows"
+    ],
+    "native/services/visuals/body_attach.cpp#attach_ready": [
+      "const KilnResult rc ="
+    ],
+    "native/services/visuals/body_attach.cpp#scan_update": [
+      "void KILN_CALL scan_update"
+    ],
+    "native/services/visuals/body_attach.cpp#sync_link_locked": [
+      "g_link = slot_attach"
+    ],
+    "native/services/visuals/body_attach_core.h#fix_slot_world": [
+      "std::memcpy(wt + orient"
+    ],
+    "native/services/visuals/body_masks.cpp#body_masks_ready": [
+      "g_caps = caps;"
+    ],
+    "native/services/visuals/body_masks.cpp#body_masks_sync": [
+      "const KilnResult rc1",
+      "const KilnResult rc2"
+    ],
+    "native/services/visuals/body_masks.cpp#guarded_select_post": [
+      "__try {\nauto* bytes = static_cast<uint8_t*>(out);"
+    ],
+    "native/services/visuals/body_masks_core.h#select_jaw_variant": [
+      "// original choice untouched"
+    ],
+    "native/services/visuals/body_physics.cpp#on_camera_eval_after": [
+      "void on_camera_eval_after",
+      "if (guarded_scale_camera"
+    ],
+    "native/services/visuals/body_physics.cpp#on_resolve_actor_before": [
+      "void on_resolve_actor_before",
+      "const int rc = guarded_prepare_move"
+    ],
+    "native/services/visuals/body_physics.cpp#on_shape_builder_before": [
+      "void on_shape_builder_before",
+      "const int rc = guarded_plan_collider"
+    ],
+    "native/services/visuals/body_physics.cpp#physics_ready": [
+      "// 1. visuals.body_colliders",
+      "// 2. visuals.body_step",
+      "// 3. visuals.body_camera"
+    ],
+    "native/services/visuals/body_physics.cpp#physics_register": [
+      "KilnResult physics_register"
+    ],
+    "native/services/visuals/body_physics.cpp#sync_hooks": [
+      "g_hooks.sub_collider =",
+      "g_hooks.sub_step = gf",
+      "g_hooks.sub_camera ="
+    ],
+    "native/services/visuals/body_physics.cpp#try_resolve_move_layout_locked": [
+      "void try_resolve_move_layout_locked"
+    ],
+    "native/services/visuals/body_physics_core.h#CameraProfileLayout::distance": [
+      "uint32_t distance = 0"
+    ],
+    "native/services/visuals/body_physics_core.h#prepare_collider_pose": [
+      "// CurrentTransform."
+    ],
+    "native/services/visuals/body_physics_core.h#scale_move_collider": [
+      "if (!valid(f.colliders"
+    ],
+    "native/services/visuals/body_places.cpp#Live::create": [
+      "h = g_calls.create"
+    ],
+    "native/services/visuals/body_places.cpp#places_ready": [
+      "void places_ready(const"
+    ],
+    "native/services/visuals/body_proportions_core.h#apply_lengths": [
+      "inline void apply_lengths",
+      "set_place(p, c, {v.x"
+    ],
+    "native/services/visuals/body_proportions_core.h#thicken": [
+      "inline void thicken(",
+      "for (uint32_t i = 0; i < 3"
+    ],
+    "native/services/visuals/body_regions.cpp#join_model": [
+      "rc = g_assets->blob_add"
+    ],
+    "native/services/visuals/body_regions.cpp#regions_apply": [
+      "g_calls.blend(renderer"
+    ],
+    "native/services/visuals/body_regions.cpp#regions_ready": [
+      "void regions_ready(const"
+    ],
+    "native/services/visuals/body_scale.cpp#labels_update": [
+      "void KILN_CALL labels_update"
+    ],
+    "native/services/visuals/body_scale.cpp#scale_one": [
+      "std::memcpy(rt + ra,"
+    ],
+    "native/services/visuals/body_scale.cpp#stage_scale": [
+      "void KILN_CALL stage_scale"
+    ],
+    "native/services/visuals/body_scale.cpp#wrap": [
+      "g_world->game_program_wrap"
+    ],
+    "native/services/visuals/body_scale_core.h#LabelMemos::visit": [
+      "scale_labels(m.orig.data(), cur",
+      "if (std::memcmp(want"
+    ],
+    "native/services/visuals/bone_layer.cpp#arm_link": [
+      "const KilnResult rc = g_hooks"
+    ],
+    "native/services/visuals/bone_layer.cpp#arm_tap": [
+      "g_tap = PoseTap::observe"
+    ],
+    "native/services/visuals/bone_layer.cpp#graph_one": [
+      "if (instance && !guarded"
+    ],
+    "native/services/visuals/bone_layer.cpp#kTable": [
+      "const KilnBoneLayerApi"
+    ],
+    "native/services/visuals/bone_layer.cpp#on_pose_ready": [
+      "void on_pose_ready(const"
+    ],
+    "native/services/visuals/bone_layer.cpp#pose_one": [
+      "// After update_animation_graph_pose_2"
+    ],
+    "native/services/visuals/bone_layer_core.h#apply": [
+      "kbc::blend(pose.turns"
+    ],
+    "native/services/visuals/bone_layer_core.h#on_pose": [
+      "inline Posed on_pose"
+    ],
+    "native/services/visuals/creature_attachments.cpp#attachment_current": [
+      "KilnResult KILN_CALL attachment_current"
+    ],
+    "native/services/visuals/creature_attachments.cpp#attachments_ready": [
+      "void attachments_ready",
+      "report(\"visuals.attachment_visibility\", KILN_CAP_AVAILABLE"
+    ],
+    "native/services/visuals/creature_attachments.cpp#creature_attachments": [
+      "KilnResult KILN_CALL creature_attachments"
+    ],
+    "native/services/visuals/creature_attachments.cpp#creature_drawables": [
+      "KilnResult KILN_CALL creature_drawables"
+    ],
+    "native/services/visuals/creature_attachments.cpp#draw_matches": [
+      "bool draw_matches(uint32_t"
+    ],
+    "native/services/visuals/creature_attachments.cpp#slot_of": [
+      "int slot_of(const KilnWorldApi"
+    ],
+    "native/services/visuals/creature_attachments.cpp#slotted": [
+      "bool slotted(const KilnWorldBoundedFindApi"
+    ],
+    "native/services/visuals/creature_attachments.cpp#world_api": [
+      "const KilnWorldBoundedFindApi* world_api"
+    ],
+    "native/services/visuals/creature_attachments_core.h#classify": [
+      "inline Classified classify"
+    ],
+    "native/services/visuals/creature_model.cpp#Game::acquire": [
+      "const auto taken = gf"
+    ],
+    "native/services/visuals/creature_model.cpp#Game::ready": [
+      "bool ready(void* models"
+    ],
+    "native/services/visuals/creature_model.cpp#Game::release": [
+      "if (!gf::visuals::releaseModel"
+    ],
+    "native/services/visuals/creature_model.cpp#add_stages": [
+      "const KilnResult rc = g_world->game_program_wrap"
+    ],
+    "native/services/visuals/creature_model.cpp#creatures_ready": [
+      "if (!g_api->feature ||"
+    ],
+    "native/services/visuals/creature_model.cpp#offsets": [
+      "g_can_wait = g_api->",
+      "g_stages_supported = draw"
+    ],
+    "native/services/visuals/creature_model.cpp#swap_body": [
+      "const auto made = gf",
+      "if (!gf::render::removeInstances"
+    ],
+    "native/services/visuals/creature_model.cpp#sync_hook": [
+      "g_hook = Tap::modify"
+    ],
+    "native/services/visuals/creature_model.cpp#why": [
+      "KilnResult KILN_CALL why"
+    ],
+    "native/services/visuals/creature_model_core.h#Table::step": [
+      "event.modelLo = target",
+      "event.nextIp = game."
+    ],
+    "native/services/visuals/model_ref.cpp#kTable": [
+      "const KilnModelRefApi"
+    ],
+    "native/services/visuals/model_ref.cpp#model_data": [
+      "void model_data(KilnModelDescriptor"
+    ],
+    "native/services/visuals/model_ref.cpp#model_ref_report": [
+      "void model_ref_report"
+    ],
+    "native/services/visuals/model_ref.cpp#t_resolve": [
+      "KilnResult KILN_CALL t_resolve",
+      "if (ref->kind == KILN_MODEL_REF_LIVE)",
+      "rc = gd->get(KILN_GD_ITEMS"
+    ],
+    "native/services/visuals/model_ref.cpp#template_model": [
+      "KilnResult template_model"
+    ],
+    "native/services/visuals/model_ref.cpp#xyz_layout": [
+      "bool xyz_layout(const"
+    ],
+    "native/services/visuals/model_ref_core.h#read_model": [
+      "inline bool read_model"
+    ],
+    "native/services/visuals/model_ref_core.h#template_evidence": [
+      "inline bool template_evidence"
+    ],
+    "native/services/visuals/own_pose.cpp#Game::create": [
+      "uint32_t create(const"
+    ],
+    "native/services/visuals/own_pose.cpp#install": [
+      "const KilnResult rc = g_world->game_program_wrap"
+    ],
+    "native/services/visuals/own_pose.cpp#pose_register": [
+      "return api->register_service"
+    ],
+    "native/services/visuals/own_pose.cpp#ready": [
+      "void ready(const KilnCapsApi"
+    ],
+    "native/services/visuals/visuals.cpp#api_hide_attachments": [
+      "g_draw.hook = AttachmentDraw"
+    ],
+    "native/services/visuals/visuals.cpp#kVisualsTable": [
+      "&kav::creature_attachments"
+    ],
+    "native/services/visuals/visuals.cpp#kiln_plugin_main": [
+      "extern \"C\" KILN_EXPORT KilnResult",
+      "const KilnResult rc = api",
+      "if (kmr::model_ref_register",
+      "if (kbp::physics_register"
+    ],
+    "native/services/visuals/visuals.cpp#on_appearance_prefix_after": [
+      "void on_appearance_prefix_after"
+    ],
+    "native/services/visuals/visuals.cpp#on_equipment_after": [
+      "g_store.finish_equipment_visuals"
+    ],
+    "native/services/visuals/visuals.cpp#on_ready": [
+      "kmr::model_ref_report",
+      "} else if (!feat(\"qualified",
+      "const int64_t v_hair",
+      "g_layout.body_parts_valid =",
+      "if (body_colors_ok &&",
+      "report_cap(\"visuals.body\", KILN_CAP_AVAILABLE",
+      "report_cap(\"visuals.body_parts\", KILN_CAP_AVAILABLE",
+      "report_cap(\"visuals.body_colors\", KILN_CAP_AVAILABLE",
+      "report_cap(\"visuals.hair_colors\", KILN_CAP_AVAILABLE"
+    ],
+    "native/services/visuals/visuals.cpp#on_resolve_spawn_entity_mid": [
+      "g_store.apply_glider_spawn"
+    ],
+    "native/services/visuals/visuals.cpp#resolve_preview_layout": [
+      "bool resolve_preview_layout"
+    ],
+    "native/services/visuals/visuals.cpp#sync_body_hooks_locked": [
+      "g_subs.body_colors =",
+      "g_subs.hair_gradient ="
+    ],
+    "native/services/visuals/visuals.cpp#sync_visual_hooks": [
+      "g_subs.preview_after =",
+      "g_subs.eq_after = gf",
+      "g_subs.glider_mid = gf"
+    ],
+    "native/services/visuals/visuals.cpp#visual_entities_program": [
+      "void KILN_CALL visual_entities_program"
+    ],
+    "native/services/visuals/visuals_core.cpp#EntityVisualTracker::reconcile": [
+      "void EntityVisualTracker::reconcile"
+    ],
+    "native/services/visuals/visuals_core.cpp#Store::apply_body_colors": [
+      "uint32_t Store::apply_body_colors"
+    ],
+    "native/services/visuals/visuals_core.cpp#Store::apply_equipment_visuals": [
+      "void Store::apply_equipment_visuals"
+    ],
+    "native/services/visuals/visuals_core.cpp#Store::apply_glider_spawn": [
+      "void Store::apply_glider_spawn"
+    ],
+    "native/services/visuals/visuals_core.cpp#Store::apply_hair_gradient": [
+      "bool Store::apply_hair_gradient"
+    ],
+    "native/services/visuals/visuals_core.cpp#Store::finish_equipment_visuals": [
+      "// Hair and beard (since 0.2.0-dev.33.17):",
+      "if (layout.body_parts_valid",
+      "hide |= pending.placed_hides"
+    ],
+    "native/services/visuals/visuals_core.cpp#apply_preview_colors": [
+      "uint32_t apply_preview_colors",
+      "for (uint32_t j = 0; body_mask"
+    ],
+    "native/services/visuals/visuals_core.cpp#stash_preview_color": [
+      "void stash_preview_color"
+    ],
+    "sigdb/symbols/client.d/body-attach.json": [
+      "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/client.d/body-camera.json": [
+      "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/client.d/body-places.json": [
+      "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/client.d/bone-layer.json": [
+      "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/client.d/character-looks.json": [
+      "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/client.d/own-pose.json": [
+      "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/client.d/visual-attachments.json#visuals.creature_model": [
+      "\"visuals.creature_model\":"
+    ],
+    "sigdb/symbols/client.d/visual-attachments.json#visuals.creature_model_loading": [
+      "\"visuals.creature_model_loading"
+    ],
+    "sigdb/symbols/client.d/visual-attachments.json#visuals/AttachmentHideCall": [
+      "\"visuals/AttachmentHideCall\":"
+    ],
+    "sigdb/symbols/client.d/visual-attachments.json#visuals/CreateInstance": [
+      "\"visuals/CreateInstance\":"
+    ],
+    "sigdb/symbols/client.d/visuals-body-masks.json": [
+      "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/server.d/body-physics.json": [
+      "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/server.d/bone-layer.json": [
+      "{\n\"format\": 1,"
+    ]
   }
 }

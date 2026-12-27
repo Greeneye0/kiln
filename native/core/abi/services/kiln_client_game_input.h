@@ -38,8 +38,11 @@
  * SNEAK Sneak (55; the key as held: the game's sneak toggle setting is evaluated after it); since 0.2.0-dev.33.4 SPRINT
  * Sprint (53; the key as held); since 0.2.0-dev.33.18 SPECIAL the weapon's special SpecialAbility (9), family adds
  * SpecialAbility_Tap/_Hold (10, 11); since 1.0 GLIDE the glider's Glider (37; with the game's own bindings the jump key
- * gives JUMP and GLIDE together). The bit numbers are the build's, read by name from its reflection (client 26430625's
- * above; 27054636: RangedCombatArm 51, Shoot 52, _Tap 53, Sprint 54, Sneak 56). A build without an action's names has
+ * gives JUMP and GLIDE together) and SECONDARY_BUTTON, the right mouse button and the pad's aim trigger as themselves:
+ * with keyboard and mouse (the record's inputMode) Block (30, the right mouse button unless the player bound Block
+ * elsewhere), with a controller RangedCombatArm (the trigger), whatever is in hand; decided at each sample. A build whose
+ * reflection lacks inputMode has no bits for it. The bit numbers are the build's, read by name from its reflection
+ * (client 26430625's above; 27054636: RangedCombatArm 51, Shoot 52, _Tap 53, Sprint 54, Sneak 56). A build without an action's names has
  * none of its bits: it is never held there, and pressing it changes nothing (a play refuses it: UNSUPPORTED). Append
  * only.
  *
@@ -89,6 +92,10 @@
  *    next slot, the mouse wheel by default, as a relative step; a slot key as an absolute slot); after the input message
  *    the client frame's input action writer turns it into the slot change it sends. Kiln writes the game's own zero there at
  *    the sample, so the selected slot does not change from the wheel, the slot keys or a pad, whatever the player bound.
+ *    Since 1.0.0 the hold also covers the bar's page: the game's swap to the other bar does not go through that field, so
+ *    the action-bar update's question about it is answered "no" while a hold asks, and a swap key held past the hold's end
+ *    stays without effect until it is let go. That part is the row client.actionbar_page_hold (sigdb
+ *    client.actionbar_page); off, only the page can still change.
  *    Its row is client.actionbar_hold: client.game_input, sigdb client.actionbar_input (the field captured from the fill's
  *    call and the writer's read), and the capture equal to the build's reflection (checked at the first use).
  * Holds count toward the 64 subscriptions. On a closed gate nothing is held (the game's menus, Kiln's UI, focus).
@@ -192,7 +199,8 @@ enum {
     KILN_GAME_ACTION_SPRINT = 7, /* since 0.2.0-dev.33.4 */
     KILN_GAME_ACTION_SPECIAL = 8, /* since 0.2.0-dev.33.18: the weapon's special (SpecialAbility) */
     KILN_GAME_ACTION_GLIDE = 9,   /* since 1.0: the glider (Glider) */
-    KILN_GAME_ACTION_COUNT = 10,
+    KILN_GAME_ACTION_SECONDARY_BUTTON = 10, /* since 1.0: Block's input with keyboard and mouse, the pad's aim trigger */
+    KILN_GAME_ACTION_COUNT = 11,
 };
 
 /* KilnGameInputSample.held_kind: Kiln.ActionKind's numbers (kiln.combat's action speed uses the same), or NONE. */

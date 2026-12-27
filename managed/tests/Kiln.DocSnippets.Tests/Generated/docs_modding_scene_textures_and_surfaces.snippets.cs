@@ -7,7 +7,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_1
     using System;
     using System.Numerics;
     using Kiln;
-#line 17 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 18 "docs/kiln/modding/scene-textures-and-surfaces.md"
 
 
 
@@ -60,4 +60,150 @@ public sealed class BillboardMod : Mod
     }
 }
 #line default
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_2
+{
+    using System.IO;
+    using System.Numerics;
+    using System.Threading.Tasks;
+    using Kiln;
+#line 76 "docs/kiln/modding/scene-textures-and-surfaces.md"
+
+
+
+
+
+public sealed class PosterMod : Mod
+{
+    private RenderTexture? _picture;
+    private SurfaceDraw? _poster;
+
+    // right points to the right as the player looks at the wall
+    public async Task Hang(string pngFile, WorldPosition at, Vector3 right)
+    {
+        if (!Render.TexturesUploadAvailable || !Render.SurfacesAvailable) return;
+        // on a worker: a big PNG takes a part of a second to read, and the game goes on meanwhile
+        var picture = await Task.Run(() => Render.CreateTextureFromPng(File.ReadAllBytes(pngFile), "Poster"));
+        _picture?.Dispose();
+        _picture = picture;
+        var wall = new SceneSurface(at, right, Vector3.UnitY, 2, 2f * picture.Height / picture.Width, picture, "Poster");
+        if (_poster is null) _poster = Render.DrawSurface(wall, SurfacePass.Default);
+        else _poster.Update(wall, SurfacePass.Default);
+    }
+
+    // the next slide: a file of the same size. The old one stays on the wall until the new one is ready
+    public async Task Next(string pngFile)
+    {
+        if (_picture is not { } picture) return;
+        var refused = await Task.Run(() => picture.SetPng(File.ReadAllBytes(pngFile)));
+        if (refused != RenderTextureReason.None) Log.Warn($"the next slide was refused: {refused.DisplayName()}, {picture.Detail}");
+    }
+
+    public override void OnUnload()
+    {
+        _poster?.Dispose();
+        _picture?.Dispose();
+    }
+}
+#line default
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_3
+{
+    using System.Numerics;
+    public sealed partial class Snippet : Mod
+    {
+#line 125 "docs/kiln/modding/scene-textures-and-surfaces.md"
+
+
+public SurfaceProbe? Aim(RenderTexture photo)
+{
+    if (!Crosshair.TryGet(out var hit) || !hit.IsHit || hit.Position is not { } at || hit.Normal is not { } n) return null;
+    var right = Vector3.Cross(n, Vector3.UnitY);
+    if (right.LengthSquared() < 0.001f) return null;
+    return Render.ProbeSurface(new SceneSurface(at, right, Vector3.Cross(right, n), 2, 1, photo, "Wall picture"));
+}
+public SurfaceDraw? Hang(SurfaceProbe probe)
+{
+    var wall = probe.Read();
+    if (wall.State != SurfaceProbeState.Hit || wall.DepthBias > 0.25f) return null;
+    return Render.DrawSurface(probe.Area, SurfacePass.Default with { DepthBias = wall.DepthBias + 0.01f });
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_4
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 152 "docs/kiln/modding/scene-textures-and-surfaces.md"
+public SurfaceDraw HangWithLight(SceneSurface picture, RenderTexture light)
+{
+    if (!light.Repeating)
+    {
+        var reason = light.CaptureWorldEvery(TimeSpan.FromMilliseconds(250), readBack: true);
+        if (reason != RenderTextureReason.None) return Render.DrawSurface(picture, SurfacePass.Default);
+    }
+    return Render.DrawSurface(picture, SurfacePass.Default with { LightFrom = light });
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_5
+{
+    using System.Numerics;
+    public sealed partial class Snippet : Mod
+    {
+#line 177 "docs/kiln/modding/scene-textures-and-surfaces.md"
+
+
+static MeshVertex[] Flag() => [
+    new(Vector3.Zero, Vector2.Zero, Vector4.One),
+    new(Vector3.UnitX, Vector2.UnitX, Vector4.One),
+    new(-Vector3.UnitY, Vector2.UnitY, Vector4.One)];
+public SceneMesh FlagAt(Vector3 point, byte[] png) =>
+    Render.DrawMesh(Flag(), [0, 1, 2], Matrix4x4.CreateTranslation(point), png,
+        displayName: "Flag", stage: MeshStage.BeforeAA, depth: MeshDepth.Test);
+public bool Repaint(SceneMesh flag, Vector3 point) =>
+    flag.Update(Flag(), [0, 1, 2], Matrix4x4.CreateTranslation(point), [255, 128, 0, 255], 1, 1,
+        stage: MeshStage.BeforeAA, depth: MeshDepth.Test);
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_6
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 235 "docs/kiln/modding/scene-textures-and-surfaces.md"
+public string? AnimateFlag(SceneMesh flag, float seconds)
+{
+    float wave = System.MathF.Sin(seconds);
+    return flag.SetMaterial([MeshUvOp.Offset], [MeshRgbOp.Mix],
+        new System.Numerics.Vector4(.05f * wave, 0, 1, .25f + .2f * wave));
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_7
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 261 "docs/kiln/modding/scene-textures-and-surfaces.md"
+private RenderTexture? _photo;
+
+public PhotoState TakePhoto()
+{
+    _photo ??= Render.CreateTexture(1280, 720);
+    return _photo.CapturePhoto(readBack: true).State;
+}
+
+public bool PhotoReady() => _photo?.ReadPhoto().State == PhotoState.Ready;
+public void CancelPhoto() => _photo?.CancelPhoto();
+#line default
+    }
 }

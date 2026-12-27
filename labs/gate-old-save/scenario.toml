@@ -1,0 +1,119 @@
+schema  = 1
+id      = "gate-old-save"
+about   = "A world and a character of the last release open in this one, and again in the last one, and nothing is lost on the way"
+level   = "server"
+gate    = true
+touches = ["managed/services/Kiln.Saves/**", "native/services/saves/**", "managed/services/Kiln.Items/**", "native/services/items/**", "labs/mods/gate-keeper/**"]
+limit_s = 300
+
+[server]
+new  = true
+kiln = "last"
+mods = ["lab-agent", "gate-keeper"]
+rows = ["kiln.labbot", "labbot.join", "saves.player_storage", "saves.request"]
+
+[[player]]
+name = "Ada"
+kind = "bot"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+# each change is saved before the stop: a stop drops the bots before the game's last save (gate-stop is about stops)
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep chest, ready, put 0 6, save, look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "old"
+
+[[step]]
+do   = "restart"
+kiln = "this"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep ready, look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "opened"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep put 6 3, take 0 1, fill Material_T1_Wood_Logs 10, save, look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "added"
+
+# somebody goes back to the last release
+[[step]]
+do   = "restart"
+kiln = "last"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep ready, look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "back"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep put 9 2, fill Material_T1_Metal_Scraps 4, save, look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "more"
+
+[[step]]
+do   = "restart"
+kiln = "this"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep ready, look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "again"
+
+[[fact]]
+id     = "this release has what the last one saved"
+expect = "opened.LOOK.chest == old.LOOK.chest and opened.LOOK.storage == old.LOOK.storage"
+
+[[fact]]
+id     = "the last release has what this one saved"
+expect = "back.LOOK.chest == added.LOOK.chest and back.LOOK.storage == added.LOOK.storage"
+
+[[fact]]
+id     = "this release has it after the way there and back"
+expect = "again.LOOK.chest == more.LOOK.chest and again.LOOK.storage == more.LOOK.storage"
+
+[[fact]]
+id     = "it is the same world in each start, and the newest save of it"
+expect = "again.LOOK.world == old.LOOK.world and world(2).revision == last(saved(1)) and world(3).revision == last(saved(2)) and world(4).revision == last(saved(3))"
+
+[[fact]]
+id     = "this release writes no error line about them"
+expect = "len(errors(2)) == 0 and len(errors(4)) == 0"
+
+[[control]]
+id     = "there was something in the first save, and something else in the second and third"
+expect = "old.LOOK.chest.Material_T1_Wood_Logs == 23 and len(old.LOOK.storage) == 6 and added.LOOK.chest != opened.LOOK.chest and added.LOOK.storage != opened.LOOK.storage and more.LOOK.chest != back.LOOK.chest and more.LOOK.storage != back.LOOK.storage"

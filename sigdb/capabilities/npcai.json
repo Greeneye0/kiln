@@ -14,12 +14,12 @@
         {
           "symbol": "npcai/FactionHostile",
           "mode": "steer",
-          "at": "native/services/npcai/npcai.cpp:365"
+          "at": "native/services/npcai/npcai.cpp#resolve"
         },
         {
           "symbol": "npcai/FactionFriend",
           "mode": "steer",
-          "at": "native/services/npcai/npcai.cpp:367"
+          "at": "native/services/npcai/npcai.cpp#resolve"
         }
       ],
       "writes": [
@@ -32,7 +32,7 @@
             "npcai/FactionFriendOpt",
             "npcai/FactionFriendValue"
           ],
-          "at": "native/services/npcai/npcai.cpp:354-367"
+          "at": "native/services/npcai/npcai.cpp#unsub"
         }
       ],
       "api": [
@@ -40,8 +40,8 @@
         "Factions"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_npcai.h:1-10",
-        "native/services/npcai/npcai.cpp:354-367"
+        "native/core/abi/services/kiln_npcai.h",
+        "native/services/npcai/npcai.cpp#unsub"
       ],
       "confidence": "checked"
     },
@@ -57,7 +57,7 @@
         {
           "symbol": "npcai/SightRange",
           "mode": "steer",
-          "at": "native/services/npcai/npcai.cpp:478"
+          "at": "native/services/npcai/npcai.cpp#sight_step"
         }
       ],
       "writes": [
@@ -69,16 +69,16 @@
           "constants": [
             "npcai/sight.context"
           ],
-          "at": "native/services/npcai/npcai.cpp:461"
+          "at": "native/services/npcai/npcai.cpp#on_sight"
         }
       ],
       "api": [
         "FoeSight"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/npcai-sight.json:6",
-        "native/services/npcai/npcai.cpp:455",
-        "native/services/npcai/npcai.cpp:883"
+        "sigdb/symbols/server.d/npcai-sight.json#npcai/SightRange",
+        "native/services/npcai/npcai.cpp#on_sight",
+        "native/services/npcai/npcai.cpp#sight_set"
       ],
       "confidence": "checked"
     }

@@ -10,7 +10,7 @@ From mod API 0.2.64, both C# views and the native registry also list [community 
 - C ABI service: `kiln.gate.functions` (`kiln_gate_functions.h`)
 - C++20 typed bindings: `game_functions/<area>.g.h` or `game_functions.g.h` (`namespace kiln::gate::functions`)
 - C#: `Kiln.GameFunctions` (Kiln.Hooks) and `Registries.GameFunctions` (Kiln.Registry)
-- Listed: the service and advanced tiers (336 functions). Internal-tier functions are not listed on this page, though mods can still reach them by name through `kiln.gate.functions` and `Kiln.GameFunctions`.
+- Listed: the service and advanced tiers (337 functions). Internal-tier functions are not listed on this page, though mods can still reach them by name through `kiln.gate.functions` and `Kiln.GameFunctions`.
 
 **Stability tiers (information only):** mods (native, hosted, and C#) may call, subscribe to and tap any listed function whose **Stages**, side, thread and capability allow it, regardless of tier. Kiln logs one information line per mod and function on first use of a **service** or **internal** entry and records it in `state/hooks.json`:
 - **advanced**: kept through 1.x like the rest of the API.
@@ -29,7 +29,7 @@ A before that cancels (where the function allows it) skips the rest of the befor
 
 | Id | Display name | Side | Thread | Tier | Stages | Capability | Taps |
 |---|---|---|---|---|---|---|---|
-| `ui.gameUiFrame` | Game UI Frame | client | clientMain | service | observe, before, after | `-` | slotLoaded, confirmInsert |
+| `ui.gameUiFrame` | Game UI Frame | client | clientMain | service | observe, before, after | `-` | slotLoaded, confirmInsert, screenBegin |
 | `ui.dispatchCommand` | UI Command Dispatch | client | clientMain | service | call, observe, before, after | `-` | - |
 | `items.equipItem` | Equip Item | both | jobWorker | advanced | call, observe, before, after, cancel | `-` | - |
 | `combat.applyDamage` | Apply Damage | both | jobWorker | service | taps only | `combat.damage_calc` | damageRaw, damageHit, damageTarget, damageFinal, damageQueued, damageQueuedFallback |
@@ -358,13 +358,14 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `ui.clipPush` | Push UI Clip Rectangle | client | clientMain | service | call | `-` | - |
 | `creatureFlight.writeVelocity` | Write Velocity Record | both | jobWorker | service | call | `-` | - |
 | `world.entityComponent` | Entity Component | both | any | service | call | `-` | - |
-| `world.guardedTeleportUpdate` | Teleport System | both | jobWorker | service | observe | `-` | - |
+| `world.guardedTeleportUpdate` | Teleport System | both | jobWorker | service | observe | `-` | hold |
 | `world.despawnCheck` | Despawn Check | both | jobWorker | service | observe | `-` | - |
 | `render.outlineColour` | Outline Colour | client | render | service | observe, before, after, override | `-` | - |
 | `camera.transform` | Player Camera Transform | client | any | service | observe, before, after | `-` | - |
 | `render.view` | Render View | client | render | service | observe, before, after | `-` | - |
 | `build.tlsfAllocate` | Pool Allocate | both | any | service | observe, after | `-` | - |
 | `ui.clipPop` | Pop UI Clip Rectangle | client | clientMain | service | call | `-` | - |
+| `ui.adaptiveTriggers` | Player Adaptive Triggers | client | clientMain | service | observe | `ui.pad_triggers.game` | picked |
 
 ## Named calls
 
@@ -372,10 +373,13 @@ One place where a function calls another. A native mod wraps just that call by i
 
 | Named call | Display name | Goes to | Side | Thread | What it is |
 |---|---|---|---|---|---|
+| `ui.mapCanvasDraw#picture` | Map Canvas Draw: Look up a map tile | `ui.mapPicture` | client | clientMain | Look up a map tile. |
 | `ui.chestFooter#hintBar` | Chest Footer Draw: Hint Bar | `ui.actionHints` | client | clientMain | Draws the chest window's key hints. |
+| `ui.itemDetail#textColumnEnd` | Item Detail Tooltip Draw: Close the text column | `ui.frameEnd` | client | clientMain | Close the text column. |
 | `combat.graphEval#nodeEval` | Animation Graph Evaluator: Node Evaluation | `combat.graphNodeEval` | client | jobWorker | Evaluates a node of the animation graph. |
 | `ui.actionHints#hint` | Action Hints Bar: Hint | `ui.actionHint` | client | clientMain | Draws one key hint of the bar; runs once per hint. |
 | `client.inputWriter#cameraView` | Client Input Writer: Camera View | `camera.transform` | client | clientMain | Reads where the camera looks, for the input sent with this frame. |
+| `preview.localProducer#rowsBegin` | Character Preview Local Producer: Rows Begin | `world.iterBegin` | client | render | - |
 | `render.outlinePalette0#group1Colour` | Outline Colour Palette Pass 0: Group 1 Colour | `render.outlineColour` | client | render | Converts the colour of outline group 1 of this palette. |
 | `render.outlinePalette0#group2Colour` | Outline Colour Palette Pass 0: Group 2 Colour | `render.outlineColour` | client | render | Converts the colour of outline group 2 of this palette. |
 | `render.outlinePalette0#group3Colour` | Outline Colour Palette Pass 0: Group 3 Colour | `render.outlineColour` | client | render | Converts the colour of outline group 3 of this palette. |
@@ -408,7 +412,9 @@ One place where a function calls another. A native mod wraps just that call by i
 | `players.motion#nextRow` | Player Motion System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
 | `players.glider#firstRow` | Glider System: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
 | `players.glider#nextRow` | Glider System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
+| `ui.mapInput#pinEditor` | World Map Input: Edit a custom pin name | `ui.pinEditor` | client | clientMain | Edit a custom pin name. |
 | `ui.mapMarkerMenu#travelCheck` | Map Marker Menu: Travel Check | `players.travelRefusal` | client | clientMain | Whether the marker menu's fast travel may be used now. |
+| `ui.playSelectTile#picture` | Play Tile Picture | `ui.image` | client | clientMain | Resolves the background image inside a Play tile. |
 | `players.jumpStep#jumpLearned` | Jump Step: Jump Skill Check | `skills.isUnlocked` | both | jobWorker | Whether the player has learned the skill this jump needs. |
 | `world.guardedTeleportUpdate#firstRow` | Teleport System: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
 | `world.guardedTeleportUpdate#nextRow` | Teleport System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
@@ -454,6 +460,7 @@ One place where a function calls another. A native mod wraps just that call by i
 | `ui.airborneHints#cancelHint` | Airborne Action Hints: Cancel Hint | `ui.hintRow` | client | clientMain | Draws the second of the four key hints: cancel. |
 | `ui.collectionMenu#hintBar` | Collection Menu: Hint Bar | `ui.actionHints` | client | clientMain | Draws the window's key hints. |
 | `ui.survivalMeters#shroudTimer` | Survival Meters: Shroud Timer | `ui.hudShroudTimer` | client | clientMain | Draws the Shroud timer: the first of the two places. |
+| `ui.survivalMeters#shroudMessage` | Survival Meters: Draw the message below the timer | `ui.hudShroudMessage` | client | clientMain | Draw the message below the timer. |
 | `ui.itemDetailFooter#hintBar` | Item Detail Footer: Hint Bar | `ui.actionHints` | client | clientMain | Draws the window's key hints. |
 | `ui.travelPrompt#travelCheck` | Travel Prompt: Travel Check | `players.travelRefusal` | client | clientMain | Whether the player may fast travel now. |
 | `ui.loreMenu#hintBar` | Lore Menu: Hint Bar | `ui.actionHints` | client | clientMain | Draws the window's key hints. |
@@ -462,6 +469,7 @@ One place where a function calls another. A native mod wraps just that call by i
 | `ui.mapTravelNote#travelCheck` | Map Travel Note: Travel Check | `players.travelRefusal` | client | clientMain | Whether the player may fast travel now. |
 | `ui.materialCatalog#hintBar` | Material Catalog: Hint Bar | `ui.actionHints` | client | clientMain | Draws the window's key hints. |
 | `ui.playSelectMenu#tileFocus` | Play Menu: Tile Focus Group | `ui.focusGroupBegin` | client | clientMain | Starts the focus group of the tiles. |
+| `ui.playSelectMenu#tileRow` | Play Menu: Space Between Tiles | `ui.tileRowBegin` | client | clientMain | Opens the row containing Start and Join. |
 | `ui.playSelectMenu#tileSize` | Play Menu: Tile Size | `ui.frameSetSize` | client | clientMain | Sets the size of the tile the game calls sessionStarterTile. |
 | `ui.playSelectMenu#joinTileSize` | Play Menu: Join Tile Size | `ui.frameSetSize` | client | clientMain | Sets the size of the Join tile. |
 | `ui.playSelectMenu#sessionStarterTile` | Play Menu: Session Starter Tile | `ui.uiScopeOpen` | client | clientMain | Opens the box of the tile the game calls sessionStarterTile. |
@@ -473,6 +481,23 @@ One place where a function calls another. A native mod wraps just that call by i
 | `ui.textInputDialog#fourthFieldState` | Text Input Dialog: Fourth Field State | `chat.textInputState` | client | clientMain | Fetches the text field's state, the fourth of five places in the dialog that do. |
 | `ui.textInputDialog#fifthFieldState` | Text Input Dialog: Fifth Field State | `chat.textInputState` | client | clientMain | Fetches the text field's state, the fifth of five places in the dialog that do. |
 | `players.localTravelRefusal#travelCheck` | Local Travel Refusal: Travel Check | `players.travelRefusal` | client | clientMain | Whether the player may fast travel now. |
+| `client.cursor#rowsBegin` | Cursor System: Rows Begin | `world.iterBegin` | client | jobWorker | Starts the walk over the program's rows. |
+| `items.actionbarSetup#rowsBegin` | Action Bar Setup System: Rows Begin | `world.iterBegin` | both | jobWorker | Starts the walk over the program's rows. |
+| `visuals.collectionModels#rowsBegin` | Collection Models System: Rows Begin | `world.iterBegin` | client | jobWorker | Starts the walk over the program's rows. |
+| `items.inventorySetup#rowsBegin` | Inventory Setup System: Rows Begin | `world.iterBegin` | both | jobWorker | Starts the walk over the program's rows. |
+| `items.inventorySetupInit#rowsBegin` | Inventory Setup Init System: Rows Begin | `world.iterBegin` | both | jobWorker | Starts the walk over the program's rows. |
+| `ui.unlockedRecipes#rowsBegin` | Unlocked Recipes UI System: Rows Begin | `world.iterBegin` | client | jobWorker | Starts the walk over the program's rows. |
+| `build.tileReads#firstPoll` | Finished Tile Reads: First finished tile | `build.tilePoll` | both | any | First finished tile. |
+| `build.tileReads#nextPoll` | Finished Tile Reads: Next finished tile | `build.tilePoll` | both | any | Next finished tile. |
+| `ui.mapPictureJob#copy` | Map Picture Loading Job: Copy the loaded picture | `ui.mapPictureCopy` | client | jobWorker | Copy the loaded picture. |
+| `ui.shroudSounds#deadly` | Shroud Sounds: Enter deadly Shroud | `ui.playSound` | client | clientMain | Enter deadly Shroud. |
+| `ui.shroudSounds#enter` | Shroud Sounds: Enter normal Shroud | `ui.playSoundPaused` | client | clientMain | Enter normal Shroud. |
+| `ui.lootHud#itemView` | Loot Window: Show the selected item | `ui.itemView` | client | clientMain | Show the selected item. |
+| `world.shroudStep#update` | World Shroud Step: Apply the world mapping | `world.shroudUpdate` | both | serverTick | Apply the world mapping. |
+| `world.shroudCreate#update` | Create Shroud Mapping: First update of a new mapping | `world.shroudUpdate` | both | any | First update of a new mapping. |
+| `world.shroudClientStep#update` | Client Shroud Step: Apply the client mapping | `world.shroudUpdate` | client | clientMain | Apply the client mapping. |
+| `world.shroudRootGone#clear` | World Shroud Root Gone: Clear Patch | `world.shroudSet` | both | jobWorker | Clear the root's patch in the server world. |
+| `world.shroudClientRootGone#clear` | Client Shroud Root Gone: Clear Patch | `world.shroudSet` | client | jobWorker | Clear the root's patch in the player's own world. |
 
 ## Functions in detail
 
@@ -491,6 +516,7 @@ Client per-frame game UI update pass. Runs on the client main UI thread once per
 |---|---|---|---|---|---|---|
 | `slotLoaded` | observe | no | `ui.character_preview_backend` | uiSlot | - | `0x0` |
 | `confirmInsert` | observe | no | `-` | - | - | `0x0` |
+| `screenBegin` | observe | no | `-` | - | - | `0x0` |
 
 ### `ui.dispatchCommand`
 
@@ -4205,7 +4231,7 @@ Finds a component of an entity by the component's type. type points to the type'
 
 ### `world.guardedTeleportUpdate`
 
-Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, and GameSystems.Hook to run code around the system.
+Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround to land only where the ground is loaded, and GameSystems.Hook to run code around the system.
 
 - Stable id: `0x00360310`
 - Side and thread: both, jobWorker
@@ -4213,6 +4239,10 @@ Carries out the queued teleports: it moves each entity and puts its state right.
 - Stages: observe
 - Arguments: 0 `context`: pointer (ArgInt)
 - Returns: nothing
+
+| Tap | Mode | Checked | Capability | Reads | Writes | write_mask |
+|---|---|---|---|---|---|---|
+| `hold` | modify | yes | `world.teleport_wait` | programCtx, frameBase, stack | nextIp | `0x400000000` |
 
 ### `world.despawnCheck`
 
@@ -4279,4 +4309,19 @@ Takes back the clip rectangle set last with ui.clipPush, so the drawing that fol
 - Stages: call
 - Arguments: 0 `uiContext`: pointer (ArgInt)
 - Returns: nothing
+
+### `ui.adaptiveTriggers`
+
+The effect that the game requests in each step for the controller's adaptive triggers, for the local player (weapon, spell and fishing actions). On PC the game passes the effect to a function that does nothing. Scope anchor for its picked tap. Kiln's own way: PadTriggers.
+
+- Stable id: `0x00360441`
+- Side and thread: client, clientMain
+- Tier: service; capability: `ui.pad_triggers.game`
+- Stages: observe
+- Arguments: 0 `context`: pointer (ArgInt)
+- Returns: nothing
+
+| Tap | Mode | Checked | Capability | Reads | Writes | write_mask |
+|---|---|---|---|---|---|---|
+| `picked` | observe | no | `ui.pad_triggers.game` | effect, settings | - | `0x0` |
 

@@ -145,6 +145,29 @@ thresholds, by pattern) is in all 5 server and 6 client builds kept, from 264302
   (1983), 32 (604), 5 (40), 4 (22) or 255 (21), never 0. 362 of the 1724 looks a prop can start from have neither. A component
   Kiln adds to a template starts zeroed, so a placed block's offer gets 32 there.
 
+### OfferDistance in interaction_query_new (1.0, static)
+
+On server 27410843 and client 27410447 the range and angle routine at S `0xa50f0`,
+C `0x2a8de0` saves the candidate root from r9d. It passes that id in r8d and a pointer to
+three floats in metres in r9 to S `0xa44a0`, C `0x2a8190` (`gameplay/OfferDistance`).
+The return addresses S `0xa5258`, C `0x2a8f48` are `gameplay/OfferDistanceRet`. At that
+point the caller copies xmm0 to xmm13 and compares it with the square of the ordinary or
+build reach. The distance is used again to score the candidate. On client 26430625 an earlier
+rejection clears eax but jumps to the epilogue before reaching the distance call.
+
+The first custom reach installs an after hook on that distance routine. For this caller and
+a matching root only, it maps the distance to the server's oriented box or joint onto the
+ordinary 1.25 m interval and returns its square. Outside the requested reach or range plus
+2 m it returns a miss even in build mode. The surrounding search (about 10 m), angle,
+occlusion, ranking and offer id checks still belong to the game. Prediction gets the server's
+geometry on an optional channel. A moving target can advance between messages.
+
+`Offers.PickOf` reads `SelectedTargets.targets[Interaction].targetRootEntityId` on the
+server. On this pair that is target 2 of 16, stride 136, root at byte 96 within the target.
+The lab bot checks this result before queuing a request. No target slots are overwritten.
+See `native/services/gameplay/tests/offer_reach_sigdb_test.py` for the call site checks.
+Player-visible timing remains to be checked in game.
+
 ## 5. Building and terraforming (hooks; no player in the lab, so installed-and-silent only)
 
 | Function | 1285601 | 1273043 | Signature / refusal |

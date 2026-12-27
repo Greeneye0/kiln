@@ -11,6 +11,18 @@ inline VkDeviceSize local_size(const VkPhysicalDeviceMemoryProperties& p) {
         if (p.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) total += p.memoryHeaps[i].size;
     return total;
 }
+// The device-local heaps together: what this process holds of them and what the driver says it may hold. False, with both
+// zero, when the driver reports no budget for any of them.
+inline bool local_usage(const VkPhysicalDeviceMemoryProperties& p, const VkPhysicalDeviceMemoryBudgetPropertiesEXT& b,
+                        uint64_t& used, uint64_t& budget) {
+    used = budget = 0;
+    for (uint32_t i = 0; i < p.memoryHeapCount && i < VK_MAX_MEMORY_HEAPS; ++i)
+        if ((p.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) && b.heapBudget[i]) {
+            used += b.heapUsage[i];
+            budget += b.heapBudget[i];
+        }
+    return budget != 0;
+}
 // Check the heap of the memory type the backend actually selected: on discrete GPUs staging/draw buffers normally
 // use host memory, not VRAM. Unknown/zero budget data must fail open; the allocator remains authoritative.
 inline VkDeviceSize headroom(const VkPhysicalDeviceMemoryProperties& p, const VkPhysicalDeviceMemoryBudgetPropertiesEXT& b,

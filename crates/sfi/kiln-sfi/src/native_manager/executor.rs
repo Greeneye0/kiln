@@ -682,7 +682,7 @@ fn load_one<B: Backend, S: Sink + Send + 'static>(
             actual,
         );
     }
-    let dependencies = match closure(&entry, &dll.path) {
+    let dependencies = match closure(&entry, dll) {
         Ok(dependencies) => dependencies,
         Err(error) => return (Outcome::Refused(error), actual),
     };
@@ -703,7 +703,9 @@ fn load_one<B: Backend, S: Sink + Send + 'static>(
 /// forwarded), from the entry's own folder only, as ShroudForge's load flags search. System and
 /// API-set names are left to the OS resolver; an unparseable entry gets no dependencies, so
 /// the permit reports its structural refusal.
-fn closure(entry: &Snapshot, name: &str) -> Result<Vec<Snapshot>, String> {
+fn closure(entry: &Snapshot, dll: &PlannedDll) -> Result<Vec<Snapshot>, String> {
+    let name = dll.path.as_str();
+    let mut remaining = dll.imports.clone();
     let folder = entry
         .path()
         .parent()
@@ -734,10 +736,7 @@ fn closure(entry: &Snapshot, name: &str) -> Result<Vec<Snapshot>, String> {
             } else {
                 format!("{module}.dll")
             };
-            if module.starts_with("api-")
-                || module.starts_with("ext-")
-                || !seen.insert(module.clone())
-            {
+            if pe_gate::api_set(&module) || !seen.insert(module.clone()) {
                 continue;
             }
             let Some(file) = files.get(&module) else {
@@ -748,9 +747,26 @@ fn closure(entry: &Snapshot, name: &str) -> Result<Vec<Snapshot>, String> {
             }
             let logical = format!("{}{file}", prefix.as_deref().unwrap_or(""));
             let snapshot = Snapshot::capture(&folder.join(file), &logical)?;
+            // Compare the held bytes before following any further imports. A v1 plan uses snapshots alone.
+            if let Some(pins) = &mut remaining {
+                let expected = pins.remove(&logical.to_ascii_lowercase()).ok_or_else(|| {
+                    format!("{logical} is not an import pinned by the launch plan")
+                })?;
+                if snapshot.digest() != expected {
+                    return Err(format!(
+                        "{logical} changed since the launch plan pinned it (SHA-256 {} instead of {expected})",
+                        snapshot.digest()
+                    ));
+                }
+            }
             pending.push(snapshot.bytes().to_vec());
             out.push(snapshot);
         }
+    }
+    if let Some((missing, _)) = remaining.and_then(|pins| pins.into_iter().next()) {
+        return Err(format!(
+            "{missing} is missing from the planned imports of {name}"
+        ));
     }
     Ok(out)
 }

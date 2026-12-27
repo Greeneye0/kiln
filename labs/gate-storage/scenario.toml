@@ -1,0 +1,180 @@
+schema  = 1
+id      = "gate-storage"
+about   = "A chest and a player's extra storage keep everything over a crash, a visit to another server and the way back"
+level   = "server"
+gate    = true
+smoke   = true
+touches = ["managed/services/Kiln.Saves/**", "native/services/saves/**", "managed/services/Kiln.Items/**", "native/services/items/**", "labs/mods/gate-keeper/**"]
+limit_s = 300
+
+# 0.2.0-dev.33.32 lost 40 stacks here: what only this server knew of, because it was killed before the player's game heard of it, was gone when
+# the player came back from another server with a newer copy
+[server]
+new  = true
+mods = ["lab-agent", "gate-keeper"]
+rows = ["kiln.labbot", "labbot.join", "saves.player_storage", "saves.request"]
+
+[[player]]
+name = "Ada"
+kind = "bot"
+
+[[step]]
+who = "Ada"
+do  = "meet"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep chest, ready, put 0 6"
+mod      = "gate-keeper"
+within_s = 60
+as       = "first"
+
+[[step]]
+who = "Ada"
+do  = "stored"
+as  = "a_first"
+
+# from here on the player's game hears nothing more, and then the server is killed
+[[step]]
+do = "deaf"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep put 6 40"
+mod      = "gate-keeper"
+within_s = 60
+as       = "only_a"
+
+[[step]]
+who = "Ada"
+do  = "stored"
+as  = "a_last"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "a_look"
+
+# another server, with a world of its own
+[[step]]
+do  = "restart"
+end = "kill"
+new = true
+
+[[step]]
+who = "Ada"
+do  = "meet"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep ready, look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "b_came"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep take 1 1, put 46 3"
+mod      = "gate-keeper"
+within_s = 60
+as       = "b_changed"
+
+[[step]]
+who  = "Ada"
+do   = "newer"
+than = "a_last"
+item = 49
+
+[[step]]
+who = "Ada"
+do  = "stored"
+as  = "b_saved"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "b_look"
+
+[[step]]
+who = "Ada"
+do  = "leave"
+
+# and back to the first server
+[[step]]
+do      = "restart"
+back_to = 1
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+who = "Ada"
+do  = "meet"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep ready, look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "a_again"
+
+[[step]]
+who = "Ada"
+do  = "stored"
+as  = "a_back"
+
+[[fact]]
+id     = "the player's game got a copy of what was put in"
+expect = "a_first.copy == first.PUT.items and a_first.storage == first.PUT.items"
+
+[[fact]]
+id     = "the other server gets what the player's copy has"
+expect = "b_came.LOOK.storage == first.PUT.items"
+
+[[fact]]
+id     = "back on the first server the player has what they had last"
+expect = "a_again.LOOK.storage == b_look.LOOK.storage"
+
+[[fact]]
+id     = "what only the first server knew of is set aside there and not lost"
+expect = "a_back.aside == only_a.PUT.items"
+
+[[fact]]
+id     = "the player is told about it"
+expect = "len(a_back.told) >= 1"
+
+[[fact]]
+id     = "no stack is in two places"
+expect = "nowhere_twice(a_again.LOOK.storage, a_back.aside) and a_back.refused == 0"
+
+[[fact]]
+id     = "the world of the first server and its chest are as they were"
+expect = "a_again.LOOK.world == a_look.LOOK.world and a_again.LOOK.chest == a_look.LOOK.chest"
+
+[[control]]
+id     = "the player's game never heard of the last 40 stacks, and the server had saved them"
+expect = "a_last.copy == first.PUT.items and a_last.lost >= 1 and len(a_last.storage) == 46 and len(a_look.LOOK.storage) == 46"
+
+[[control]]
+id     = "the player changed something on the other server, and their copy has it and is the newer one"
+expect = "b_look.LOOK.storage != b_came.LOOK.storage and b_saved.copy == b_look.LOOK.storage and b_saved.copy_number > a_last.number"
+
+[[control]]
+id     = "the other server has a world of its own"
+expect = "b_look.LOOK.world != a_look.LOOK.world"
+
+[[control]]
+id     = "the chest was full"
+expect = "a_look.LOOK.chest.Material_T1_Wood_Logs == 23"

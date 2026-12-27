@@ -37,6 +37,8 @@ pub mod rented;
 /// (0.2.0-dev.33.2) Remote Kiln servers' records: the control port's connection (the client: crate::control::client).
 pub mod control_record;
 pub mod run;
+/// (0.2.0-dev.33.35) Whether a stop's save is on disk, for a game that hangs after it.
+pub mod save_proof;
 pub mod settings;
 pub mod steamcmd;
 /// (0.2.0-dev.31.31) What brings a server back: restarts on Kiln.Admin's marker, crash restarts, the update first.

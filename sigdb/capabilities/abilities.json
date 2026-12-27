@@ -18,7 +18,7 @@
       "writes": [
         {
           "what": "buffs applied and removed through the game's natives (Abilities.ApplyBuff)",
-          "at": "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:27-30"
+          "at": "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs#AbilitiesCaps.Buffs"
         }
       ],
       "api": [
@@ -26,7 +26,7 @@
         "Abilities.RemoveBuff"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:27-30"
+        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs#AbilitiesCaps.Buffs"
       ],
       "confidence": "checked"
     },
@@ -50,17 +50,17 @@
       "writes": [
         {
           "what": "an owned transient impact runs the game's registered five-argument applyBuff native with a catalog ItemId; no synthetic inventory use or consuming event",
-          "at": "native/services/abilities/abilities.cpp:3918"
+          "at": "native/services/abilities/abilities.cpp#buff_item_caps"
         }
       ],
       "api": [
         "Abilities.ApplyBuffWithItem"
       ],
       "evidence": [
-        "native/services/abilities/buff_item.h:1",
-        "native/services/abilities/tests/buff_item_test.cpp:1",
-        "tools/impact/data/natives.json:5298",
-        "docs/re/abilities.md:1177-1188"
+        "native/services/abilities/buff_item.h",
+        "native/services/abilities/tests/buff_item_test.cpp",
+        "tools/impact/data/natives.json#natives",
+        "docs/re/abilities.md#13-who-applies-a-buff-applybuff-its-source-and-the-shelter-dev32shelter-buffs-server-f0d824be-build-26430253-client-5d9ef2f1-build-26430625-dis-data"
       ],
       "confidence": "checked",
       "note": "requires existing qualified VM hooks, spawn-time components, reflected 4-byte ItemId, native argc 5 and loaded server Impact registry; host verifies VM arguments/request handling, not in-game food stats or replication"
@@ -84,16 +84,16 @@
           "constants": [
             "abilities/impact.pin"
           ],
-          "at": "native/services/abilities/abilities.cpp:1120-1130"
+          "at": "native/services/abilities/abilities.cpp#lab_unpin"
         }
       ],
       "api": [
         "Abilities.Natives (ECS bridge)"
       ],
       "evidence": [
-        "native/services/abilities/abilities.cpp:1118-1130",
-        "native/services/abilities/abilities.cpp:1204-1205",
-        "native/services/abilities/abilities.cpp:4256-4262"
+        "native/services/abilities/abilities.cpp#lab_unpin",
+        "native/services/abilities/abilities.cpp#ecs_serial_now",
+        "native/services/abilities/abilities.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",
       "note": "outside the lab the pin byte is only read (the ECS bridge's serial condition); the write runs only when g_lab_unpin is set"
@@ -134,11 +134,11 @@
           "enums": [
             "keen::WeaponCategoryType.Skill"
           ],
-          "at": "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:234-249"
+          "at": "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs#KilnHarvestWorld.Hit"
         },
         {
           "what": "a creature's or nobody's blow (Harvesting.HitWith): a raw true-damage hit through kiln.combat (its own row; refused while hits are off) whose root is 65 (Combat.NoPlayer): the node program counts a killing blow only from the player range 1..1023, a player's entity is 1..64 at most and allocated ids start at 1024, so nothing ever has it",
-          "at": "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:198"
+          "at": "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs#KilnHarvestWorld.Strike"
         },
         {
           "what": "HarvestDrops.None: the node's DynamicMiningNode is set up with no drops left before the blow, and given its count back 25 steps later when the node still stands",
@@ -146,7 +146,7 @@
             "keen::ecs::DynamicMiningNode.isInitialized",
             "keen::ecs::DynamicMiningNode.remainingDropCount"
           ],
-          "at": "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:217-225"
+          "at": "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs#KilnHarvestWorld.WriteDrops"
         }
       ],
       "api": [
@@ -155,8 +155,8 @@
         "Harvesting.TargetOf"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:302-322",
-        "managed/services/Kiln.Abilities/Harvest/Harvesting.cs:175"
+        "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs#HarvestCaps.Decide",
+        "managed/services/Kiln.Abilities/Harvest/Harvesting.cs#Harvesting.Capability"
       ],
       "confidence": "checked"
     },
@@ -177,12 +177,12 @@
         {
           "symbol": "abilities/CreateInstance",
           "mode": "steer",
-          "at": "native/services/abilities/abilities.cpp:4304"
+          "at": "native/services/abilities/abilities.cpp#kiln_plugin_main"
         },
         {
           "symbol": "abilities/RunImpact",
           "mode": "steer",
-          "at": "native/services/abilities/abilities.cpp:4305"
+          "at": "native/services/abilities/abilities.cpp#kiln_plugin_main"
         }
       ],
       "writes": [
@@ -199,9 +199,9 @@
             "abilities/inst.flags"
           ],
           "literals": [
-            "native/services/abilities/abilities.cpp:1026 iter_ctx+0x110 the native registry pointer (read, not captured)"
+            "native/services/abilities/abilities.cpp#on_run_before iter_ctx+0x110 the native registry pointer (read, not captured)"
           ],
-          "at": "native/services/abilities/abilities.cpp:1020-1046"
+          "at": "native/services/abilities/abilities.cpp#on_run_before"
         }
       ],
       "api": [
@@ -210,9 +210,9 @@
         "Abilities.Cancel"
       ],
       "evidence": [
-        "native/services/abilities/abilities.cpp:935-954",
-        "native/services/abilities/abilities.cpp:1020-1046",
-        "native/services/abilities/abilities.cpp:4298-4308"
+        "native/services/abilities/abilities.cpp#on_create_after",
+        "native/services/abilities/abilities.cpp#on_run_before",
+        "native/services/abilities/abilities.cpp#kiln_plugin_main"
       ],
       "confidence": "checked"
     },
@@ -228,7 +228,7 @@
         {
           "symbol": "abilities/RegisterNative",
           "mode": "observe",
-          "at": "native/services/abilities/abilities.cpp:4288"
+          "at": "native/services/abilities/abilities.cpp#kiln_plugin_main"
         }
       ],
       "writes": [
@@ -241,16 +241,15 @@
             "abilities/natives.name_cap",
             "abilities/natives.map"
           ],
-          "at": "native/services/abilities/abilities.cpp:4329"
+          "at": "native/services/abilities/abilities.cpp#kiln_plugin_main"
         }
       ],
       "api": [
         "Abilities.Natives.Register"
       ],
       "evidence": [
-        "native/services/abilities/abilities.cpp:905-922",
-        "native/services/abilities/abilities.cpp:4285-4295",
-        "native/services/abilities/abilities.cpp:4326-4332"
+        "native/services/abilities/abilities.cpp#on_register_after",
+        "native/services/abilities/abilities.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",
       "note": "the RegisterNative detour calls on unchanged and captures the game's own registrations; the write is Kiln's own registration. native/services/abilities/abilities.cpp:3199-3202 cst(name, default): the natives/programs/instances/sequences constants fall back to compiled-in values (0x20, 0xbc, 0x78, 0x70, 0x90, 0xa8, 8, 4, 8, 0x1f2, 0x178) when sigdb has none; each feature only resolves with all its constants, so the defaults are unused while the feature is on"
@@ -272,14 +271,14 @@
         {
           "site": "a vanilla native's call in one program (Before/After attachment)",
           "mode": "steer",
-          "at": "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:41-44"
+          "at": "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs#AbilitiesCaps.NativesAttach"
         }
       ],
       "api": [
         "Abilities.Natives.Attach"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:41-44"
+        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs#AbilitiesCaps.NativesAttach"
       ],
       "confidence": "checked",
       "note": "handlers attached to a vanilla native may change its answer (combat.pvp, combat.shelter.buffs use it)"
@@ -301,14 +300,14 @@
       "writes": [
         {
           "what": "a native's call reads and writes other entities' components through the ECS bridge",
-          "at": "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:46-53"
+          "at": "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs#AbilitiesCaps.NativesEcs"
         }
       ],
       "api": [
         "Abilities.Natives (ECS)"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:46-53"
+        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs#AbilitiesCaps.NativesEcs"
       ],
       "confidence": "guess",
       "note": "component writes go through the bridge; the per-component layouts were not traced"
@@ -332,14 +331,14 @@
           "via": [
             "abilities/RegisterNative"
           ],
-          "at": "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:36-39"
+          "at": "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs#AbilitiesCaps.NativesSync"
         }
       ],
       "api": [
         "Abilities.Natives.RegisterSync"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:36-39"
+        "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs#AbilitiesCaps.NativesSync"
       ],
       "confidence": "checked"
     },
@@ -355,8 +354,7 @@
         "Abilities.Programs"
       ],
       "evidence": [
-        "native/services/abilities/abilities.cpp:4275-4280",
-        "native/services/abilities/abilities.cpp:4294-4297"
+        "native/services/abilities/abilities.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",
       "note": "GetProgram and the program map read (lookups)"
@@ -394,14 +392,14 @@
           "enums": [
             "keen::ecs::PlayerInputType.Count"
           ],
-          "at": "native/services/abilities/abilities.cpp:3515-3519"
+          "at": "native/services/abilities/abilities.cpp#t_sequence_play"
         },
         {
           "what": "a held sequence (sequence_play's hold flag): while it plays, each Pre sets the bits of the actor's setStateMask its KeepAlive/Loop events need and takes back only Kiln's own bits",
           "literals": [
-            "native/services/abilities/abilities.cpp:3352 the held-sequence resource parser still uses its compiled ActorSequenceResource/subsequence/event blob format; actor playback and runtime-id offsets now come from sequence_layout.h"
+            "native/services/abilities/abilities.cpp#parse_holds the held-sequence resource parser still uses its compiled ActorSequenceResource/subsequence/event blob format; actor playback and runtime-id offsets now come from sequence_layout.h"
           ],
-          "at": "native/services/abilities/abilities.cpp:3452-3496",
+          "at": "native/services/abilities/abilities.cpp#holds_pre",
           "layouts": [
             "keen::ecs::BaseActor@size",
             "keen::ecs::Actor.currentAction",
@@ -420,10 +418,10 @@
         "Abilities.PlaySequence"
       ],
       "evidence": [
-        "native/services/abilities/abilities.cpp:4318-4324",
-        "native/services/abilities/abilities.cpp:3508-3529",
-        "native/services/abilities/abilities.cpp:3452-3496",
-        "native/services/abilities/abilities.cpp:4197-4202"
+        "native/services/abilities/abilities.cpp#kiln_plugin_main",
+        "native/services/abilities/abilities.cpp#t_sequence_play",
+        "native/services/abilities/abilities.cpp#holds_pre",
+        "native/services/abilities/abilities.cpp#on_ready"
       ],
       "confidence": "checked",
       "note": "g_have_sequences (this feature, GetComponent, world.storage, and PlayerInputType.Count from kiln.types) gates sequence_play, so it gates the hold too. A hold needs a sequence whose events kiln.assets can read (resource_read); without kiln.assets there is no hold, the trigger still works. Since 0.2.0-dev.32.16, only the hold option checks the reflected playback layout, after its own feature check. Missing playback fields do not disable ordinary triggers or any other ability. The state reader checks callIndex separately; the hold never requires it."
@@ -451,9 +449,9 @@
         "SpellCombatPreview.ExpectedDamagePerCycle"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/combat-preview.json:113",
-        "managed/services/Kiln.Abilities/CombatPreview.cs:332",
-        "managed/services/Kiln.Abilities/CombatPreview.cs:498-499"
+        "sigdb/symbols/server.d/combat-preview.json#combat.preview_hit",
+        "managed/services/Kiln.Abilities/CombatPreview.cs#CombatPreview.HitCapability",
+        "managed/services/Kiln.Abilities/CombatPreview.cs#CombatPreview.PreviewCore"
       ],
       "confidence": "checked",
       "note": "no hook and no write: the preview repeats the game's hit arithmetic in C# (Preview/PreviewNumbers.cs) and gives those numbers only while this feature says the code it repeats is this build's (else a named gap)"
@@ -473,9 +471,9 @@
         "SpellCombatPreview.DamagePerSecond"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/combat-preview.json:129",
-        "managed/services/Kiln.Abilities/CombatPreview.cs:332",
-        "managed/services/Kiln.Abilities/CombatPreview.cs:500-501"
+        "sigdb/symbols/server.d/combat-preview.json#combat.preview_cast",
+        "managed/services/Kiln.Abilities/CombatPreview.cs#CombatPreview.HitCapability",
+        "managed/services/Kiln.Abilities/CombatPreview.cs#CombatPreview.PreviewCore"
       ],
       "confidence": "checked",
       "note": "no hook and no write: the cast builder's charge/fire times and non-channelled Fire->AimAndCharge re-entry check repeated in C#, given only while this feature is on (else a named gap)"
@@ -495,11 +493,11 @@
             "emf/AttrAdd",
             "combat/AttrFind"
           ],
-          "at": "sigdb/symbols/server.d/emf.json:39"
+          "at": "sigdb/symbols/server.d/emf.json#emf.attributes"
         }
       ],
       "evidence": [
-        "sigdb/symbols/server.d/emf.json:39"
+        "sigdb/symbols/server.d/emf.json#emf.attributes"
       ],
       "confidence": "guess",
       "note": "the EMF plugin's own use was not traced (no Kiln code names emf/AttrAdd)"
@@ -524,8 +522,8 @@
         "Gems.Socket"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Gems/GemCaps.cs:10",
-        "managed/services/Kiln.Abilities/Gems/GemCaps.cs:49-60"
+        "managed/services/Kiln.Abilities/Gems/GemCaps.cs#GemsCaps.Read",
+        "managed/services/Kiln.Abilities/Gems/GemCaps.cs#GemsCaps.DecideRead"
       ],
       "confidence": "checked"
     },
@@ -546,7 +544,7 @@
       "writes": [
         {
           "what": "offered chest gems placed into the gem forge (Gems.OfferChestGems)",
-          "at": "managed/services/Kiln.Abilities/Gems/GemSources.cs:143"
+          "at": "managed/services/Kiln.Abilities/Gems/GemSources.cs#Gems.SourcesCapability"
         }
       ],
       "api": [
@@ -554,7 +552,7 @@
         "GemForgeOpenedEvent"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Gems/GemSources.cs:143"
+        "managed/services/Kiln.Abilities/Gems/GemSources.cs#Gems.SourcesCapability"
       ],
       "confidence": "guess",
       "note": "server-side offer path not walked"
@@ -576,15 +574,15 @@
       "writes": [
         {
           "what": "gems with their own effects run through kiln.abilities' natives on GemTriggeredEvent",
-          "at": "managed/services/Kiln.Abilities/Gems/GemRegistry.cs:329"
+          "at": "managed/services/Kiln.Abilities/Gems/GemRegistry.cs#GemRegistry.Row"
         }
       ],
       "api": [
         "GemTriggeredEvent"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Gems/GemCaps.cs:13",
-        "managed/services/Kiln.Abilities/Gems/GemCaps.cs:70-80"
+        "managed/services/Kiln.Abilities/Gems/GemCaps.cs#GemsCaps.Triggers",
+        "managed/services/Kiln.Abilities/Gems/GemCaps.cs#GemsCaps.DecideTriggers"
       ],
       "confidence": "guess",
       "note": "effect execution path not walked"
@@ -612,16 +610,16 @@
             "impact/comp.instance"
           ],
           "literals": [
-            "native/services/abilities/impact_watch.cpp:1237 comp.instance must be 0x14 (keen::ecs::Impact.impactId)"
+            "native/services/abilities/impact_watch.cpp#init comp.instance must be 0x14 (keen::ecs::Impact.impactId)"
           ],
-          "at": "native/services/abilities/impact_watch.cpp:565"
+          "at": "native/services/abilities/impact_watch.cpp#schedule_end"
         },
         {
           "what": "a mod's orphaned impact instance whose entity is gone put on the game's own end list (Abilities.Impacts.Release, a track's AutoRelease; since 0.2.0-dev.32.37), with ImpactDestroyed's own check, again in the next Pre",
           "via": [
             "impact/ScheduleEnd"
           ],
-          "at": "native/services/abilities/impact_watch.cpp:730"
+          "at": "native/services/abilities/impact_watch.cpp#watch_check"
         }
       ],
       "api": [
@@ -631,9 +629,9 @@
         "ImpactInstanceInfo.Release"
       ],
       "evidence": [
-        "native/services/abilities/impact_watch.cpp:1235-1248",
-        "native/services/abilities/impact_watch.cpp:565",
-        "native/services/abilities/impact_watch.cpp:1355-1371"
+        "native/services/abilities/impact_watch.cpp#init",
+        "native/services/abilities/impact_watch.cpp#schedule_end",
+        "native/services/abilities/impact_watch.cpp#t_impact_release"
       ],
       "confidence": "checked"
     },
@@ -663,9 +661,9 @@
         "Abilities.Impacts.WatchPressure"
       ],
       "evidence": [
-        "native/services/abilities/impact_watch.cpp:1214-1233",
-        "native/core/src/tick.cpp:292-294",
-        "native/services/abilities/impact_watch.cpp:1296-1311"
+        "native/services/abilities/impact_watch.cpp#init",
+        "native/core/src/tick.cpp#read_impact_pool",
+        "native/services/abilities/impact_watch.cpp#t_impact_pool"
       ],
       "confidence": "checked",
       "note": "the impact pool's usage and blocks read for the watch and the tick's counters"
@@ -695,15 +693,15 @@
           "constants": [
             "abilities/actor.trigger_counter"
           ],
-          "at": "native/services/abilities/abilities.cpp:3515-3519"
+          "at": "native/services/abilities/abilities.cpp#t_sequence_play"
         }
       ],
       "api": [
         "Abilities"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_abilities.h:28",
-        "native/services/abilities/abilities.cpp:4255-4330"
+        "native/core/abi/services/kiln_abilities.h#KILN_ABILITIES_SERVICE",
+        "native/services/abilities/abilities.cpp#kiln_plugin_main"
       ],
       "confidence": "checked"
     },
@@ -725,7 +723,7 @@
       "writes": [
         {
           "what": "ExplosionSpec.Blockable on the exact path: Kiln's program explosion_guard gets CanBeBlocked in this blast's own instance (Abilities.RunProgram configs), so its applyDamage call passes canBeBlocked in args[19]; unset, the original call with args[19] unconnected runs",
-          "at": "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs:319"
+          "at": "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs#ExplosionCore.ProgramConfigs"
         }
       ],
       "api": [
@@ -733,12 +731,12 @@
         "Explosions.Explode"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:29-46",
-        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:62-70",
-        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:298-314",
-        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:198-220",
-        "managed/services/Kiln.Abilities/Explosions/programs/explosion_guard.kimp:85-89",
-        "tools/impact/tests/test_explosion_program.py:283-332"
+        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs#ExplosionGuard.ExactProgram",
+        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs#ExplosionGuard.ExactInput",
+        "managed/services/Kiln.Abilities/Explosions/Explosions.cs#ExplosionProgram.VerifyBytes",
+        "managed/services/Kiln.Abilities/Explosions/Explosions.cs#ExplosionWorld.GuardInput",
+        "managed/services/Kiln.Abilities/Explosions/programs/explosion_guard.kimp",
+        "tools/impact/tests/test_explosion_program.py#ExplosionGuard"
       ],
       "confidence": "checked",
       "note": "applyDamage args[19] canBeBlocked: a guarding target may block when it is unconnected or not 0 (server 27235125 0x180c08, client 27234833 0x3e1c48; docs/kiln/services/blast-and-grapple.md 'Guard input evidence'); the row needs the registered applyDamage with 25 arguments and, once registered, the program's shipped variable layout. An explicit choice also verifies the registered bytes. If a visual carrier is selected, it must support the hit delay and any required crater suppression"
@@ -764,7 +762,7 @@
       "writes": [
         {
           "what": "ExplosionSpec.Blockable on the carrier path: the game's explosion program 80a2448f's CanBeBlocked variable (config 0xae79ac62, wired to applyDamage args[19]) set in this blast's own impact instance (Abilities.RunImpact configs); unset, the template's own value (no carrier sets it: unblockable)",
-          "at": "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs:284"
+          "at": "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs#ExplosionCore.CarrierConfigs"
         }
       ],
       "api": [
@@ -772,9 +770,9 @@
         "Explosions.Explode"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:50-60",
-        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:72-119",
-        "managed/services/Kiln.Abilities/Explosions/Explosions.cs:198-220"
+        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs#ExplosionGuard.CarrierProgram",
+        "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs#ExplosionGuard",
+        "managed/services/Kiln.Abilities/Explosions/Explosions.cs#ExplosionWorld.GuardInput"
       ],
       "confidence": "checked",
       "note": "all 21 carrier templates run program 80a2448f (kfc template decode, servers 27235125 / clients 27234833); decided apart from abilities.explosion_guard.exact"

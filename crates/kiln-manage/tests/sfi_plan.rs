@@ -1520,6 +1520,50 @@ fn pe() -> Vec<u8> {
 }
 
 #[test]
+fn a_native_plan_pins_only_the_imported_package_dlls_including_nested_imports() {
+    let importing = |name: &str| {
+        let mut b = pe();
+        put(&mut b, 0x98 + 120, 0x1000, 4);
+        put(&mut b, 0x98 + 124, 40, 4);
+        put(&mut b, 0x200, 0x1100, 4);
+        put(&mut b, 0x20c, 0x1060, 4);
+        put(&mut b, 0x210, 0x1100, 4);
+        b[0x260..0x260 + name.len()].copy_from_slice(name.as_bytes());
+        put(&mut b, 0x300, (1u64 << 63) | 1, 8);
+        b
+    };
+    let g = kiln_game("native-imports", KILN);
+    g.simple("nat", "nat", &["runtime"], json!([]));
+    g.file(
+        "nat",
+        "native-plugin.ini",
+        "[Plugin]\nEnabled=true\nDll=bin/entry.dll\n",
+    );
+    let helper = importing("other");
+    let other = importing("entry.dll");
+    g.file("nat", "bin/entry.dll", importing("HELPER.dll"));
+    g.file("nat", "bin/helper.dll", &helper);
+    g.file("nat", "bin/other.dll", &other);
+    g.file("nat", "bin/unused.dll", pe());
+    g.file("nat", "helper.dll", pe());
+    let w = written(produce(&g, &Fake::new(&first_managed())));
+    let v = plan_json(&g, &w);
+    let p = package(&v, "nat");
+    assert_eq!(p["decision"], "candidate", "{p}");
+    assert_eq!(
+        p["dlls"][0]["imports"],
+        json!([
+            {"path":"bin/helper.dll","sha256":kiln_manage::hash::sha256_hex(&helper)},
+            {"path":"bin/other.dll","sha256":kiln_manage::hash::sha256_hex(&other)}
+        ])
+    );
+    assert_eq!(
+        (v["format"].as_u64(), v["minReader"].as_u64()),
+        (Some(2), Some(2))
+    );
+}
+
+#[test]
 fn a_candidates_dlls_are_pinned_and_native_policy_never_skips_them() {
     let g = kiln_game("native", KILN);
     g.simple("nat", "nat", &["runtime"], json!([]));
@@ -1541,6 +1585,7 @@ fn a_candidates_dlls_are_pinned_and_native_policy_never_skips_them() {
     let p = package(&v, "nat");
     assert_eq!(p["decision"], "candidate", "{p}");
     let rec = &p["dlls"][0];
+    assert_eq!(rec["imports"], json!([]));
     assert_eq!(
         (
             rec["path"].as_str(),

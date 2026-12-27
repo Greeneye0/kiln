@@ -42,6 +42,7 @@ mod libraries;
 pub(crate) mod loader_read;
 pub(crate) mod lua_host;
 pub mod missing_content;
+pub mod model_room;
 pub mod quick;
 pub mod server;
 mod mixed;
@@ -117,6 +118,8 @@ pub enum Check {
     EffectTextures,
     /// Effects turned invisible: the game had no room for their data (0.2.0-dev.33.28).
     EffectData,
+    /// Models missing: the game had no room for them (0.2.0-dev.33.35).
+    ModelRoom,
     /// Windows compatibility layers (RUNASADMIN, RUNASHIGHEST, ELEVATECREATEPROCESS, older OS modes) in HKCU/HKLM (0.2.0-dev.33.17).
     CompatLayers,
     /// The Embervale Toolkit next to the game: named, never touched.
@@ -217,7 +220,7 @@ pub struct Fix {
 pub struct DoctorFinding {
     /// Stable IDs include `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `greeneye-support`, `unlisted-mods`,
     /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`, `startup-loader-ual`, `mixed-components`,
-    /// `mod-cook`, `runtime-in-library`, `voxel-store-capped`, `voxel-store-over-vanilla`, `missing-content`, `creature-room-low`, `effect-textures-full`, `effect-data-full`, `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
+    /// `mod-cook`, `runtime-in-library`, `voxel-store-capped`, `voxel-store-over-vanilla`, `missing-content`, `creature-room-low`, `effect-textures-full`, `effect-data-full`, `model-room-full`, `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
     pub id: String,
     pub check: Check,
     pub level: Level,
@@ -388,7 +391,8 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
 
     let mut verified = false;
     let log_boot = (!running && install.kind == GameKind::Client).then(|| read_kiln_log_boot(game)).flatten();
-    let unavailable = process.err().or_else(|| steam.err()).map(|e| e.message);
+    // A missing process reader is handled at the repair itself. Keep the read-only scan usable.
+    let unavailable = process.err().filter(|e| !crate::proc::table_unavailable(e)).or_else(|| steam.err()).map(|e| e.message);
     if let Some(why) = &unavailable {
         skipped.push(why.clone());
     }
@@ -451,6 +455,7 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
     findings.extend(creature_room::check(game));
     findings.extend(effect_textures::check(game));
     findings.extend(effect_data::check(game));
+    findings.extend(model_room::check(game));
     findings.extend(toolkit::check(game));
     findings.extend(lua_host::check(input, profile_file.as_ref()));
     let history = read_history(game);
@@ -1027,7 +1032,10 @@ fn loader_plans_with_found(
         if !hosted_engine(l.engine) || l.delivery == crate::own_loaders::Delivery::None {
             continue;
         }
-        let name = l.file.replace('\\', "/");
+        let name = match l.file.strip_prefix("kiln/") {
+            Some(line) if l.via == Via::Chain => chain_file(&line.replace('/', "\\")),
+            _ => l.file.replace('\\', "/"),
+        };
         // Classify and hash the same bytes, including chained DLLs. A cached scan is only a hint.
         if l.via == Via::Proxy && !movable(&name) {
             continue;
@@ -1284,6 +1292,15 @@ fn game_file(game: &Path, rel: &str) -> Result<Option<PathBuf>> {
         dir = path;
     }
     Ok(Some(dir))
+}
+
+/// The game-relative file of a relative `kiln/chain.ini` line. `..\x.dll` is a DLL next to the game, as Kiln writes the line for a
+/// loader that was there before it (`install::chain_line`). Any other `..` stays in the name, and [`game_file`] refuses it.
+fn chain_file(line: &str) -> String {
+    match line.strip_prefix("..\\") {
+        Some(beside_the_game) => beside_the_game.to_string(),
+        None => format!("kiln/{line}"),
+    }
 }
 
 fn chain_bytes(game: &Path) -> Result<Option<Vec<u8>>> {
@@ -2890,6 +2907,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::MissingContent => "restore a world's copy",
                 Check::CreatureRoom => "make room for mod creatures",
                 Check::EffectTextures | Check::EffectData => "bring invisible effects back",
+                Check::ModelRoom => "explain missing models",
                 Check::CompatLayers => "clear Windows compatibility settings",
                 Check::EmbervaleToolkit => "name the Embervale Toolkit",
                 Check::EmfLuaHost => "review separate EMF Lua host",

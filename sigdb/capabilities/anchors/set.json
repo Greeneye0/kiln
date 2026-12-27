@@ -1,9 +1,13 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "set",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/set.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/set.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Ui/SetTools.cs:24": "var table = Services",
-    "native/plugins/set/src/plugin.cpp:485": "if (api->register_service"
+    "managed/services/Kiln.Ui/SetTools.cs#SetTools.Draw": [
+      "var table = Services"
+    ],
+    "native/plugins/set/src/plugin.cpp#kiln_plugin_main": [
+      "if (api->register_service"
+    ]
   }
 }

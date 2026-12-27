@@ -253,6 +253,68 @@ for an entity whose template is the favourite food (`0x65bc10`), with an angle c
 alerted ones), and why a dog that sensed the bait did not eat it (the bot next to it; `foodBaitEatAdaptFleeRadiusDistance`
 6 m). Next lab steps for TAME: alert the dog first (or find that state), throw, back off, then the pet sequence.
 
+## Blows and guards (server 27410843)
+
+What a player's button does on the server, and so what a bot has to be given to strike, shoot and block as a player does.
+`mods/tests/lab-agent` does it with the public API alone (`World.WriteRaw` on `PlayerInput` in `Tick.Pre`,
+`LabBots.SetCamera`); kiln.labbot needed nothing new. Addresses are RVAs of that build. **[static]** unless marked.
+
+**The way of a button.** A client's input message holds the bits of its input actions (`PlayerInputType`) and its camera.
+The step copies them into `PlayerInput.fromClient` (`players/InputApply`), and the game's own programs do the
+rest. No message ever comes for a bot, so what is written there before the step is what the step sees. There is no call
+to a damage function anywhere in this: the blow, its hit volume, its armour and stamina sums and its `HitEvent` are the
+game's.
+
+**A weapon in hand.** The main hand is no equipment slot, so the game's equip refuses a sword. A weapon is in hand when its slot
+of the action bar is chosen: the bars are the two inventories of `SlotSelection.actionbarEntityIds` (slots 0 to 7 and 8 to 15),
+and a player's choice is `PlayerInput.fromClient.actionbarSelectionAction`, a slot number and a version that is one higher than
+the last. Written before a step, it is chosen a few steps later (`PlayerStates.EquipmentOf(player).HotbarIndex`) **[lab]**.
+
+**Which blow a button gives.** The start of a hand use (`0xb7470`, called only by the players' update at `0xccde6`) goes by
+the input that began it (jump table `0xb7f64`, its byte table `0xb7f78`):
+
+| Input | The blow |
+|---|---|
+| `MainhandAction` (the press) | the item's primary blow, only when the item has **no** heavy one |
+| `MainhandAction_Tap` (let go early) | the primary blow |
+| `MainhandAction_Hold` (held) | the heavy blow |
+| the eight quick uses (14 to 21) | the primary one |
+| any other | none |
+
+So a bot that only presses the button strikes nothing with a sword or any other weapon that has a heavy blow. The tap and
+hold bits are the client's work, by its input mapper's rule (`docs/re/game-input.md`): the hold bit after 250 ms for the
+main hand and 600 ms for the others; once the button is up, the release bits for 0.25 s, with the tap bit when it was not
+held longer than that time. `mods/tests/lab-agent/Buttons.cs` is that rule, with one edge per server step, so a tap on a
+slow server is still a tap.
+
+**Where a blow goes** (`0x72b20`, by the sequence's `RotationLerpType`). To the selected target when there is one; else along
+the camera (`fromClient.camera.orientation`, `PlayerInput` +0x40) when `attackDirectionInput` (+0x5b5) is `UseCamera`, the
+value a player's input starts with, or along the movement (`ActorInput.desiredWorldMoveInput`) for `UseMovement`. A bot has
+no selected target, so turning its camera is enough and its body is never written.
+
+**Bows and staves** (`0x2131a0`). The weapon in hand is aimed with `Block` and drawn with `MainhandAction` or its hold; the
+one in the `RangedWeapon` slot is aimed with `RangedCombatArm` and drawn with `RangedCombatShoot`. (`Block` aims only while
+`PlayerInput` +0x5b1 says keyboard and mouse, 0, which is a bot's.) A staff casts while the button is held, once it is charged. A
+bow is drawn by the aim alone, and the button lets its arrow go: the state machine queues the shot only at a new press (its
+last input is at +0x12) that comes in the last 250 ms of `chargeDuration` (in `NetworkRangedWeapon.weaponParameters`) or later
+(`0x2130c0`, `0x210be0` on server 27235125) **[dis]**. A button pressed earlier and held (8 s), or let go at full draw, shoots
+nothing **[lab]**. A new character has mana for three fire bolts **[lab]**.
+
+**Two blows that never begin [lab, server 27410843, 5 of 5 each].** The first tap of a new character after its first scene, although
+its states say `AbilityCanTriggerPrimary`; the next one, two seconds later, does begin a blow. So the lab agent presses up to three times and
+says how often (`presses`). And any tap with a pickaxe in hand; why is open.
+
+**Blocking.** `Block` held with a shield worn gives the state `Blocking` **[lab]**. The guard takes a blow only from within
+80 degrees of the camera's direction, so the camera is kept on the attacker.
+
+**Counting hits.** From the game's own `HitEvent` of the step (`rootSourceId`, `rootTargetId`, `impactId`, `healthChange`,
+`staminaChange`, `flags`: blocked 0, killing 13, healing 14, terrain 15, building 16), read after the step, not from Kiln's
+hit events: the count has to be right when it is Kiln that loses the hit.
+
+**Against an earlier note.** `docs/re/player-state.md` has a character without a client whose main hand and quick use did
+not start, behind an untraced gate (`0xb1410` on server 26430253). For the main hand the table above is one reason: a press
+alone starts no blow with a weapon that has a heavy one. It does not explain the quick use, which stays open there.
+
 ## The voxel store's 16 machines (server 27054986, gu-altarcrash)
 
 **Symptom [lab].** On server 27054986 every lab where a bot was in game and Kiln spawned `Home_Base_FlameAltar` ended

@@ -65,6 +65,7 @@ python3 -I "$here/difficulty_ui_steps_sigdb_test.py"
 echo "== fog_live_sigdb_test.py"
 python3 -I "$here/fog_live_sigdb_test.py"
 bash "$here/bootpatch_test.sh"
+bash "$here/resource_copy_test.sh"
 bash "$here/baserules_test.sh"
 bash "$here/altar_ui_guard_test.sh"
 bash "$here/gamedata_span_arena_test.sh"
@@ -105,6 +106,7 @@ bash "$here/lateref_test.sh"
 bash "$here/shown_self_test.sh"  # the game's shown-item swap: a copy of a building tool shows as itself (shown_self.h)
 bash "$here/droptable_test.sh"
 bash "$here/packreload_test.sh"
+bash "$here/join_steps_test.sh"  # a joined world's content-ready callbacks one step after a long ready check; a server world's in it
 bash "$here/packundo_test.sh"
 bash "$here/drop_appends_test.sh"  # G6b: the drops registry's appended stacks (newcontent.cpp, drop_walk.h)
 bash "$here/gdundo_test.sh"

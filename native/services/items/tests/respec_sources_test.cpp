@@ -7,6 +7,7 @@
 #include "gf_test_shim.h"
 #include "../stations.cpp"
 #include "station_layout_fixture.h"
+#include "../../world/kiln_world_lifetime_internal.h"
 #include <cstdarg>
 #include <map>
 #include <string>
@@ -90,9 +91,22 @@ PayOut* __fastcall pay(PayOut* out,void* tx,uint32_t entity,uint32_t item,uint32
     if(take)fixture::paid.push_back(entity);
     *out={};out->left=n-take;return out;
 }
-PtrSize* __fastcall component(PtrSize* out,uintptr_t,uint32_t,uint32_t) { *out={}; return out; }
+uint8_t dynamic_lock[2]{}, lock_value[256]{};
+uint8_t wet[1]{}, toggle[2]{};
+bool toggle_present = false, buffs_present = false;
+bool has_lock = false, factory = false;
+PtrSize* __fastcall component(PtrSize* out,uintptr_t,uint32_t hash,uint32_t) {
+    *out={};
+    if (factory && hash == H_FACTORY) *out = {lock_value, sizeof lock_value};
+    if (has_lock && hash == comp_hash("DynamicInteractionLock")) *out = {dynamic_lock, sizeof dynamic_lock};
+    if (has_lock && hash == comp_hash("DynamicIsInWaterCheck")) *out = {wet, sizeof wet};
+    if (toggle_present && hash == comp_hash("ServerToggleState")) *out = {toggle, sizeof toggle};
+    if (buffs_present && hash == comp_hash("BuffContainer")) *out = {toggle, sizeof toggle};
+    return out;
+}
 bool KILN_CALL tick_thread() {return true;}
 uintptr_t KILN_CALL singleton(uintptr_t,KilnStr name) {
+    if (has_lock && std::string_view(name.ptr,name.len)=="g38_daytime::Daytime") return reinterpret_cast<uintptr_t>(wet);
     return std::string_view(name.ptr,name.len)=="PlayerBasesSystemServer"?reinterpret_cast<uintptr_t>(fixture::bases):0;
 }
 KilnResult KILN_CALL session(KilnSessionInfo* info) {info->state=KILN_SESSION_DEDICATED;return KILN_OK;}
@@ -135,7 +149,10 @@ KilnResult KILN_CALL constant(KilnStr name, int64_t* out) {
     if (it == constants.end()) return KILN_ERR_NOT_FOUND;
     *out = it->second; return KILN_OK;
 }
-bool KILN_CALL feature(KilnStr name) { return respec_feature && std::string_view(name.ptr, name.len) == "crafting.respec_sources"; }
+bool KILN_CALL feature(KilnStr name) {
+    const auto f = std::string_view(name.ptr, name.len);
+    return f == "qualified/ui.entity_check" || f == "ui.entity_check" || (respec_feature && f == "crafting.respec_sources");
+}
 // a code page with direct calls: put_call(at, to) writes an E8 whose return is code + at + 5
 alignas(16) uint8_t code[0x400] = {};
 uintptr_t put_call(size_t at, uintptr_t to) {
@@ -192,6 +209,89 @@ int main() {
     uint8_t bases[0x400]={};wr(bases,0x10,infos);g_srv_bases.store(bases);fixture::bases=bases;
     constexpr uint32_t PLAYER=1, RUNE=0x41a792dc, CHEST=2100, LINK=2000, CRAFT_ONLY=2200, OTHER=0x77;
     KilnWorldApi world{};world.position=&position;g_w=&world;
+    {
+        // The same source_container, player_may_access_impl and login as a payment, plus the server-world ledger.
+        static uint32_t generation = 3;
+        static uint64_t session_id = 7;
+        static KilnPlayer who{};
+        who.entity = PLAYER; who.state = KILN_PLAYER_IN_GAME; who.handle = 64; who.joined_step = 20;
+        who.flags = KILN_PLAYER_FROM_RECORDS | KILN_PLAYER_HAS_PERMISSIONS;
+        who.permissions = KILN_PLAYER_CAN_ACCESS_INVENTORIES;
+        KilnPlayersApi players{};
+        players.get = [](KilnEntity, KilnPlayer* p) -> KilnResult { *p = who; return KILN_OK; };
+        g_players = &players;
+        KilnWorldLifetimeInternalApi ledger{};
+        ledger.current = [](KilnEntity e, uint32_t* g) -> KilnResult {
+            if (e != CHEST || !generation) return KILN_ERR_UNAVAILABLE;
+            *g = generation;
+            return KILN_OK;
+        };
+        g_chest_lifetime = &ledger;
+        KilnWorldTemplateReadApi extended{};
+        auto* w = &extended.base.base;
+        g_w = w;
+        w->header.size = sizeof extended;
+        w->game_world_session = [](uint32_t kind) -> uint64_t { return kind == KILN_WORLD_SERVER ? session_id : 0; };
+        extended.template_read = [](KilnEntity e, uint32_t hash, void* out, uint32_t capacity, uint32_t* n) -> KilnResult {
+            if (!has_lock || e != CHEST || hash != comp_hash("InteractionLock")) return KILN_ERR_NOT_FOUND;
+            *n = sizeof lock_value;
+            if (capacity) std::memcpy(out, lock_value, std::min(*n, capacity));
+            return KILN_OK;
+        };
+        fixture::inventory[CHEST][RUNE] = 7;
+        wr(infos,4,who.handle);
+        const KilnItemsChestWitness seen{PLAYER, 64, 20, 0x4000000700000003ull};
+        const char* why = nullptr;
+        auto check_move = [&] { return check_chest_move(seen, CHEST, &why); };
+        CHECK(check_move() == KILN_ITEMS_DONE);
+        infos[0x9d] = 0; CHECK(check_move() == KILN_ITEMS_REFUSED && why && *why); infos[0x9d] = 2;
+        wr(infos,4,uint32_t{128}); CHECK(check_move() == KILN_ITEMS_REFUSED); wr(infos,4,who.handle);
+        who.state = 0; CHECK(check_move() == KILN_ITEMS_REFUSED); who.state = KILN_PLAYER_IN_GAME;
+        ++who.joined_step; CHECK(check_move() == KILN_ITEMS_REFUSED); --who.joined_step;
+        ++generation; CHECK(check_move() == KILN_ITEMS_SLOT_CHANGED); generation = 0;
+        CHECK(check_move() == KILN_ITEMS_UNAVAILABLE); generation = 3;
+        ++session_id; CHECK(check_move() == KILN_ITEMS_DROPPED); session_id = 0;
+        CHECK(check_move() == KILN_ITEMS_DROPPED); session_id = 7;
+        factory = true; CHECK(check_move() == KILN_ITEMS_REFUSED); factory = false;
+        uint32_t answer = 0;
+        auto read = [&](bool locks) { return check_chest(PLAYER, CHEST, who.permissions, locks, &answer); };
+        E.read_ok = false; CHECK(read(false) == KILN_ERR_UNAVAILABLE && !answer);
+        E.read_ok = true;
+        CHECK(read(true) == KILN_OK && answer == KILN_CHEST_ALLOWED);
+        factory = true; CHECK(read(false) == KILN_OK && answer == KILN_CHEST_NOT_STORAGE); factory = false;
+        constants = {{"ui/entity_check.lock_item",16}, {"ui/entity_check.dyn_used",1}, {"ui/entity_check.lock_permission",20},
+                     {"ui/entity_check.lock_water",25}, {"ui/entity_check.toggle_extinguished",1},
+                     {"ui/entity_check.buff_enable",100}, {"ui/entity_check.daytime_enable",160},
+                     {"ui/entity_check.lock_success",224}};
+        has_lock = true;
+        wr(lock_value,16,RUNE);
+        CHECK(read(false) == KILN_OK && answer == KILN_CHEST_ALLOWED);
+        CHECK(read(true) == KILN_OK && answer == KILN_CHEST_LOCKED);
+        CHECK(check_move() == KILN_ITEMS_DONE); // no lock policy on moves
+        dynamic_lock[1] = 1; CHECK(read(true) == KILN_OK && answer == KILN_CHEST_ALLOWED);
+        lock_value[20] = 4; CHECK(read(true) == KILN_OK && answer == KILN_CHEST_LOCKED);
+        dynamic_lock[0] = 1; CHECK(read(true) == KILN_OK && answer == KILN_CHEST_ALLOWED);
+        dynamic_lock[0] = 0; lock_value[20] = 0;
+        lock_value[25] = wet[0] = 1; CHECK(read(true) == KILN_OK && answer == KILN_CHEST_LOCKED);
+        wet[0] = 0; CHECK(read(true) == KILN_OK && answer == KILN_CHEST_ALLOWED);
+        auto buff = gf::ui::entityCheckBuffLock::set_fake([](const void* lock, const void* buffs) {
+            return lock != lock_value && buffs == toggle; // checked copy
+        });
+        auto time = gf::ui::entityCheckDaytimeLock::set_fake([](const void*, const void* day) { return day == wet; });
+        auto state = gf::ui::entityCheckToggleLock::set_fake([](const void*, uint64_t on) { return !on; });
+        lock_value[100] = 1; CHECK(read(true) == KILN_ERR_UNAVAILABLE && !answer);
+        buffs_present = true; CHECK(read(true) == KILN_OK && answer == KILN_CHEST_LOCKED);
+        buffs_present = false; lock_value[100] = 0;
+        lock_value[160] = 1; CHECK(read(true) == KILN_OK && answer == KILN_CHEST_LOCKED);
+        lock_value[160] = 0; toggle_present = true; toggle[0] = 1;
+        CHECK(read(true) == KILN_OK && answer == KILN_CHEST_ALLOWED);
+        toggle[1] = 1; CHECK(read(true) == KILN_OK && answer == KILN_CHEST_LOCKED);
+        toggle_present = false; constants["ui/entity_check.lock_success"] = sizeof lock_value + 1;
+        CHECK(read(true) == KILN_ERR_UNAVAILABLE && !answer);
+        constants.clear(); CHECK(read(true) == KILN_ERR_UNAVAILABLE);
+        has_lock = false; fixture::inventory.clear(); wr(infos,4,uint32_t{0});
+        g_players = nullptr; g_chest_lifetime = nullptr; g_w = &world;
+    }
     G.stock_items=0x20;G.stock_items_count=0x28;G.stock_water=0x30;G.stock_water_count=0x38;G.aabb_y=0x80;G.zone_mask_rel=0x20;
 
     // ---- resolve: every symbol, each call checked; a client adds the two checks and the display row ----

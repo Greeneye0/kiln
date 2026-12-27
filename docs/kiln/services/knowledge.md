@@ -696,7 +696,9 @@ after the world loads. This is a process-wide snapshot of static source data, no
 worlds does not re-read it; a Partial or Off result is retained too. Restart after a game update or changes to the source
 registries/resources. `WhenCategorized`'s timeout ends only that caller's wait and returns the current report (which can
 still be Reading); it does not cancel or restart the shared read. There is no cancellation token, and completion does not
-marshal back to the tick thread. The worker gives up waiting for object lists after 30 minutes.
+marshal back to the tick thread. The worker gives up waiting for object lists after 30 minutes. A server that stops before
+the read ended ends it, before the game closes its data: `WhenCategorized` completes then, still Reading, and a later ask
+(another world of a player's own) reads again.
 
 ```csharp
 using Kiln;

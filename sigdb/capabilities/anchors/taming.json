@@ -1,22 +1,39 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "taming",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/taming.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/taming.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Taming/AnimalProduce.cs:150": "public const string Capability",
-    "managed/services/Kiln.Taming/AnimalProduce.cs:540": "return World.SetTimer(e, ns);",
-    "managed/services/Kiln.Taming/NativeTaming.cs:233-245": {"text": "/// <summary>The capability of <", "offset": 1},
-    "managed/services/Kiln.Taming/NativeTaming.cs:236": "public const string BaitCapability",
-    "managed/services/Kiln.Taming/NativeTaming.cs:749-762": "private static readonly ReflectedShape ActorShape",
-    "managed/services/Kiln.Taming/NativeTaming.cs:935-995": "private static Dictionary",
-    "managed/services/Kiln.Taming/Taming.cs:71": "/// <summary>The capability of Kiln.",
-    "managed/services/Kiln.Taming/Taming.cs:71-73": "/// <summary>The capability of Kiln.",
-    "managed/services/Kiln.Taming/TamingStartup.cs:37": "if (d.Pet is not null",
-    "managed/services/Kiln.Taming/TamingStartup.cs:40-42": "private static void Report",
-    "managed/services/Kiln.Taming/TamingStartup.cs:52-54": "if (server && net) ServiceCaps",
-    "managed/services/Kiln.Taming/TamingStartup.cs:55-56": "if (net) ServiceCaps",
-    "managed/services/Kiln.Taming/TamingStartup.cs:57-76": "// who made a step: the",
-    "managed/services/Kiln.Taming/TamingStartup.cs:69-72": "ServiceCaps.Report(AnimalProduce",
-    "managed/services/Kiln.Taming/TamingStartup.cs:86-90": "var waitingFor = server ? NativeBaitRuntime.Needs"
+    "managed/services/Kiln.Taming/AnimalProduce.cs#AnimalProduce.Capability": [
+      "public const string Capability"
+    ],
+    "managed/services/Kiln.Taming/AnimalProduce.cs#ProduceRuntime.SetTimeLeft": [
+      "return World.SetTimer(e, ns);"
+    ],
+    "managed/services/Kiln.Taming/NativeTaming.cs#NativeTaming": [
+      "/// <summary>The capability of <"
+    ],
+    "managed/services/Kiln.Taming/NativeTaming.cs#NativeTaming.BaitCapability": [
+      "public const string BaitCapability"
+    ],
+    "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime": [
+      "private static readonly ReflectedShape ActorShape"
+    ],
+    "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.Observe": [
+      "// the animal's petter"
+    ],
+    "managed/services/Kiln.Taming/Taming.cs#Taming.ServiceCapability": [
+      "/// <summary>The capability of Kiln."
+    ],
+    "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.Report": [
+      "private static void Report",
+      "if (server && net) ServiceCaps",
+      "if (net) ServiceCaps",
+      "// who made a step: the",
+      "ServiceCaps.Report(AnimalProduce",
+      "var waitingFor = server ? NativeBaitRuntime.Needs"
+    ],
+    "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.RequireFor": [
+      "if (d.Pet is not null"
+    ]
   }
 }

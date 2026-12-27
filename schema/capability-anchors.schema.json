@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "capability-anchors.schema.json",
-  "title": "Capability citation anchors (sigdb/capabilities/anchors/<area>.json), format 1",
-  "description": "For each code citation of sigdb/capabilities/<area>.json (evidence, hooks[].at, writes[].at, the <file>:<line> a literal starts with): a snippet of the code it cites. tools/capdeps/capdeps.py fails a citation whose snippet is no longer on its line and names the line it moved to (--fix rewrites it); --anchor writes this file. A file next to the manifest, which keeps its format: readers of the manifest alone are unaffected. sigdb/capabilities/README.md, Anchors.",
+  "title": "Snippets of the code that the capability manifest cites (sigdb/capabilities/anchors/<area>.json), format 2",
+  "description": "For each code citation of sigdb/capabilities/<area>.json (evidence, hooks[].at, writes[].at, the first word of a literal): snippets of the code it was written for. tools/capdeps/capdeps.py fails a citation when one is no longer inside the function, type, key or heading it names; --fix writes this file. A file next to the manifest: readers of the manifest alone are unaffected. sigdb/capabilities/README.md, Snippets.",
   "type": "object",
   "required": [
     "format",
@@ -12,46 +12,28 @@
   "additionalProperties": false,
   "properties": {
     "format": {
-      "const": 1
+      "const": 2
     },
     "area": {
       "type": "string",
       "pattern": "^[a-z0-9_]+$",
-      "description": "The file's stem, the stem of the manifest whose citations it anchors."
+      "description": "The file's stem, the stem of the manifest whose citations these are."
     },
     "comment": {
       "type": "string"
     },
     "anchors": {
       "type": "object",
-      "description": "Citation, as the manifest writes it -> its anchor.",
+      "description": "Citation, as the manifest writes it -> its snippets.",
       "propertyNames": {
-        "pattern": "^[^:\\s]+:[0-9]+(-[0-9]+)?$"
+        "pattern": "^[^#:\\s]+(#[^\\s\"\\\\]+)?$"
       },
       "additionalProperties": {
-        "oneOf": [
-          {
-            "$ref": "#/$defs/snippet"
-          },
-          {
-            "type": "object",
-            "required": [
-              "text",
-              "offset"
-            ],
-            "additionalProperties": false,
-            "properties": {
-              "text": {
-                "$ref": "#/$defs/snippet"
-              },
-              "offset": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "The snippet's line minus the citation's first line (at most its last minus its first). capdeps.py writes 0 as the bare snippet."
-              }
-            }
-          }
-        ]
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "$ref": "#/$defs/snippet"
+        }
       }
     }
   },
@@ -60,7 +42,7 @@
       "type": "string",
       "minLength": 1,
       "pattern": "\\S",
-      "description": "Text of the cited line with its whitespace collapsed (runs of blanks to one, none at the ends), found anywhere in the line; usually the shortest prefix of whole tokens, at least 20 characters, that no other line of the file has. Several lines joined by \\n (each collapsed) are found from the start of the first: for cited lines none of which is unique on its own."
+      "description": "Text of a cited line with its whitespace collapsed (runs of blanks to one, none at the ends), found anywhere in a line; usually the shortest prefix of whole tokens, at least 20 characters, that no other line of the file has. Several lines joined by \\n (each collapsed) are found from the start of the first: for cited lines none of which is unique on its own."
     }
   }
 }

@@ -120,7 +120,9 @@ JSON, the same definition (`Taming.DefineJson`; one object or an array):
 The schema is [`schema/kiln-taming.schema.json`](../../../schema/kiln-taming.schema.json) (page:
 [schemas/kiln-taming.md](schemas/kiln-taming.md)): keep your tamings in `tamings/*.json` and `kiln lint` and the editor
 check them (comments and trailing commas allowed, as `DefineJson` reads them); read the file and pass its text to
-`Taming.DefineJson` in `OnLoad`.
+`Taming.DefineJson`. Its item ids are looked up right then, so call it once `Items.All` has items (the game's items are
+read a few seconds after a world starts): in `OnLoad` they are not read yet, and a JSON that names one is refused
+(`ItemUnknown`, saying so).
 
 **A refund for a player who left** is your choice too: with `RefundOnFail` or `Escrow`, `holdRefundsSeconds` (C#
 `HoldRefunds`, a `TimeSpan`; default zero: none) is how long Kiln holds the refund of an owner who is not in game when

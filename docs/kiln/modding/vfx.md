@@ -52,6 +52,49 @@ var burst = Blocks.Define("frost_burst", new VfxBlock
 - **Renames.** Ids come from your mod's id and the block's name. After a rename say `"was": "old_name"`.
 - **A light** is one point light for the life of the effect: `color`, `radius`, `brightness`, `lifetime`, `fadeIn`, `fadeOut`, `flicker`, `offset`, and `fog`, which says how much it lights the game's fog ([Lights and fog](#lights-and-fog)).
 
+### Keep a particle on a joint
+
+Since 1.0, set `"space": "local"` on a model or sprite to carry it with the effect for its whole life.
+For example, keep a lantern on a player's hip and leave a trail of sparks behind it.
+
+```jsonc
+{ "format": 1, "vfx": { "hip_lantern": { "particles": [
+  { "burst": 1, "speed": 0, "lifetime": 30, "space": "local", "model": "prop:Prop_Lantern_01" },
+  { "rate": 4, "duration": 30, "speed": 0.3, "lifetime": 0.5, "size": 0.04, "color": "#ffbf70" }
+] } } }
+```
+
+In C#, define the block once and play it on `Slot.Pelvis` or `Slot.HandR`. Use a rigid model key from your game or mod.
+
+```csharp
+var lantern = Blocks.Define("hip_lantern", new VfxBlock
+{
+    Particles = [
+        new ParticleBlock { Burst = 1, Speed = 0, Lifetime = 30, Space = ParticleSpace.Local,
+                            Model = GameModelRef.Prop("Prop_Lantern_01") },
+        new ParticleBlock { Rate = 4, Duration = 30, Speed = 0.3f, Lifetime = 0.5f, Size = 0.04f, Color = "#ffbf70" }
+    ]
+});
+var handle = Vfx.PlayOn(lantern, player, Slot.Pelvis, lifetime: TimeSpan.FromSeconds(30));
+```
+
+- **Local** uses the current slot and offset, even after a turn or teleport. Speed zero keeps the particle at its spawn point
+  relative to the slot unless a force moves it. Gravity acts on the effect's own y axis. Acceleration uses its axes too.
+  The effect's current scale stretches the path and orbit. The play's `size` changes only the picture. A model's
+  [fallback sprite](../services/model-presentation.md#model-particles) follows the same path without the orbit.
+- **World** (`"space": "world"`, or leave it out) keeps the path in world coordinates after birth. A model still turns with
+  the effect. Neither space adds ground collisions. A ground-aligned sprite stays level in both.
+- A paused draw follows the current pose without advancing a local particle. Hidden instances draw nothing. Removing the
+  entity stops its attached effect as usual. Existing particles can finish their lives after emission stops.
+- Lights and decals already follow the effect. Only particles take `space`. Custom particle `shader` hooks and the
+  `gameSpriteModule` diagnostic need world space.
+
+**Co-op.** The server sends the same effect id and slot as before. Each client uses its own block. To support 33.x,
+keep the same mod id, version and block name and omit `space` in the 33.x build. That client sees the world-space
+effect from a 1.0 server. A 1.0 client with a local layer follows the joint even on a 33.x server. A 33.x reader
+rejects JSON with the new field. The server cannot supply a missing block. The usual [attachment checks](../services/vfx.md)
+still apply. Local motion has been tested in the shader simulator and still needs a two-player game check.
+
 ### Where particles start, and which way they go
 `"shape"` places each new particle in the effect's space (its scale and rotation apply): `{"sphere": 2}` (add `"inner": 1` for a hollow
 one), `{"shell": 2}`, `{"hemisphere": 2}`, `{"box": [2, 1, 2]}`, `{"disc": 1.5}`, `{"ring": 1.5}`, `{"line": 4}`. `"spread": "outward"` sends them
@@ -158,10 +201,12 @@ the field. The game's own VFX take their own parameters the same way ([blocks.md
 
 ### Model particles
 
-Give a particle a [rigid model](model-presentation.md) with `"model": "prop:Prop_Lantern_01"`. On the first start
-and after a game update it shows a soft round glow. Set `"fallbackTexture": "vfx/lantern.png"` on the particle
-to show your own sprite instead. Once the client has learned the model in a world, it draws the model from the
-next game start. Use `FallbackTexture` in C#.
+Give a particle a [rigid model](model-presentation.md) with `"model": "prop:Prop_Lantern_01"`. Your mod's own
+template or item with a model your mod ships ([a shape of your own](model-presentation.md#a-shape-of-your-own)) draws
+from the first start (since 0.2.0-dev.33.35; not yet seen in a real game). Any other model, the game's among them, shows
+a soft round glow on the first start and after a game update: once the client has learned it in a world, it draws it from
+the next game start. Set `"fallbackTexture": "vfx/lantern.png"` on the particle to show your own sprite until then. Use
+`FallbackTexture` in C#.
 
 ### Your own particle code
 Advanced: `"shader": {"file": "shaders/build/swirl.spv", "constants": [...]}` runs your own HLSL hooks on spawn, every tick and before drawing,
@@ -380,7 +425,7 @@ The game's store also has room for only 2,048 effects at once. Where Kiln made t
 VFX](#limits)), a store it makes bigger has room for 4,096, and the line ends `with room for 4096 effects at once`. The
 4 MiB stay: past about 3.5 MiB of the mods' effect data not all stays loaded, the rest loads when it first plays, and the line says how much.
 
-You don't have to do anything. An effect's block covers all of it: its particles, lights and ground decals. A parameter set while the effect plays takes nothing here. The cook's report gives your mod's own figure (`budget.effectData`, [below](#check-your-work)). An effect you register yourself as a raw asset, or a game effect you replace with one that has more data, isn't counted: when Kiln makes the store bigger, 64 KiB of it are to spare for those. Where Kiln cannot make the store bigger (for example on a game build it doesn't know yet), it holds at most 128 KiB, and the other effects load when they first play; where the mods' effect textures don't all fit their pool, it holds nothing. While you play, kiln.log says how full the store is (`effect data: in use 431 of 1024 KiB by 283 effects (most so far 290)`), and an effect that is wanted and not ready after 1.5 s is named there: as a warning when there is no room for its data (`effect data: no room for`), else as information, since it only waits for its shaders or textures. All of this comes from reading the game's code: nobody has seen a full store or the bigger one in a running game yet.
+You don't have to do anything. An effect's block covers all of it: its particles, lights and ground decals. A parameter set while the effect plays takes nothing here. The cook's report gives your mod's own figure (`budget.effectData`, [below](#check-your-work)). A [boot copy of a game effect](resource-patches.md#resource-copies-since-10) (`resourceCopies` / `ResourceCopyBlock`) takes one VFX table slot and is counted in this effect data store too, while sharing the base effect's textures with no second texture slot. An effect you register yourself as a raw asset, or a game effect you replace with one that has more data, isn't counted: when Kiln makes the store bigger, 64 KiB of it are to spare for those. Where Kiln cannot make the store bigger (for example on a game build it doesn't know yet), it holds at most 128 KiB, and the other effects load when they first play; where the mods' effect textures don't all fit their pool, it holds nothing. While you play, kiln.log says how full the store is (`effect data: in use 431 of 1024 KiB by 283 effects (most so far 290)`), and an effect that is wanted and not ready after 1.5 s is named there: as a warning when there is no room for its data (`effect data: no room for`), else as information, since it only waits for its shaders or textures. All of this comes from reading the game's code: nobody has seen a full store or the bigger one in a running game yet.
 
 ### Lights and fog
 The game lights its volumetric fog (the haze and mist in the air) with every point light, Kiln's included, so each light shows as a soft glow, brightest at the light itself. A light's `fog` (C#: `LightBlock.Fog`) says how much of that glow it makes, from 0 to 1. The default, 1, is how every game light behaves. `"fog": 0` makes no glow in fog or mist, and the light still lights the room and everything in it the same. `"fog": 0.5` makes a glow about half as strong.

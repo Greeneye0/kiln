@@ -54,6 +54,7 @@ inline constexpr uint64_t extent_span(uint64_t size) { return size ? align_up(si
 
 // A container file (Windows: container_disk_win.cpp; tests: FakeFile, PosixFile). Both calls are positional and
 // complete: a short transfer is a failure. `err` gets the OS error (0 when the call itself succeeded but was short).
+// read_at may run on any thread, beside another read_at or a write_at.
 struct File {
     virtual ~File() = default;
     virtual bool write_at(uint64_t off, const uint8_t* data, size_t n, uint32_t* err) = 0;
@@ -170,6 +171,29 @@ public:
             failures_.fetch_add(1, std::memory_order_relaxed);
         }
         return r;
+    }
+
+    // Kiln's own readers after admission (blob_read, a sound's hash): the store keeps no RAM copy of a published blob. The
+    // `len` bytes published at `off` are read into `dst`. Any thread, beside publish(): its own buffer, and a published
+    // extent is never written again. The game's queue state does not matter, this is Kiln's own handle.
+    Result read(uint64_t off, uint8_t* dst, size_t len) const {
+        if (!file_) return {Why::NotOpen, 0};
+        if (off % kAlign) return {Why::Offset, 0};
+        if (off > kMaxOffset || len > kMaxOffset - off + 1) return {Why::Range, 0};
+        if (!len) return {};
+        const size_t align = std::max<size_t>(file_->buffer_alignment(), 16);
+        const uint64_t span = extent_span(len);  // unbuffered: whole steps
+        const size_t chunk = static_cast<size_t>(std::min<uint64_t>(kChunk, span));
+        Staging in;
+        if (!in.reserve(chunk, align)) return {Why::NoMemory, 0};
+        for (uint64_t done = 0; done < len;) {
+            const size_t n = static_cast<size_t>(std::min<uint64_t>(chunk, span - done));
+            uint32_t err = 0;
+            if (!file_->read_at(off + done, in.data(), n, &err)) return {Why::Read, err};
+            std::memcpy(dst + done, in.data(), static_cast<size_t>(std::min<uint64_t>(n, len - done)));
+            done += n;
+        }
+        return {};
     }
 
 private:

@@ -1,0 +1,75 @@
+schema  = 1
+id      = "gate-own-mods"
+about   = "All our published mods on one server: they load, a player strikes and walks beside them, and a villager does what a mod asks or it is said why not yet"
+level   = "server"
+gate    = true
+touches = ["managed/Kiln.Host/**", "managed/Kiln.Api/**", "managed/services/**", "native/services/**", "labs/mods/gate-villager/**"]
+limit_s = 300
+
+# The mods come from outside, as players get them: run --also own-mods=FOLDER, with kiln/mods/<id>.kiln or kiln/mods/<id>/ in it. The release's own steps fetch them
+[server]
+new  = true
+mods = ["lab-agent", "gate-villager"]
+also = ["own-mods"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "items.equip", "combat.hits"]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Bea"
+kind  = "bot"
+ready = "intro_over"
+
+[[step]]
+do = "brought"
+as = "brought"
+
+[[step]]
+do       = "spawn"
+template = "Prop_Castle_TargetDummy_TrainingDoll_01"
+at       = { near = "Ada", by = [0, 0.2, 1.6] }
+as       = "doll"
+
+[[step]]
+who  = "Ada"
+do   = "arm"
+item = "Weapon_T1_1H_Sword_01"
+
+# Ada plays for as long as Bea's villager is asked, and at least fourteen rounds, about a minute
+[[step]]
+do     = "plays"
+player = "Ada"
+at     = "doll"
+rounds = 14
+asks   = "Bea"
+line   = "villagers ask"
+mod    = "gate-villager"
+as     = "played"
+
+[[fact]]
+id     = "every one of the mods is loaded"
+expect = "are_loaded(brought)"
+
+[[fact]]
+id     = "no mod fails or is left out"
+expect = 'count("mods.done", "failed == 0 and skipped == 0") == 1'
+
+[[fact]]
+id     = "the player's blows land beside them"
+expect = "hits(doll, Ada) >= 0.7 * swings(Ada)"
+
+# 0.2.0-dev.33.33: a new townsfolk was busy and stood still for 36 to 51 s, and all that a mod could see was "Waiting"
+[[fact]]
+id     = "a villager does what a mod asks, and a request that waits says for what"
+expect = "answered()"
+
+[[fact]]
+id     = "no error line"
+expect = "len(errors()) == 0"
+
+[[control]]
+id     = "there were mods, and the player played beside them"
+expect = "len(brought) >= 1 and played.rounds >= 14 and swings(Ada) >= 24"

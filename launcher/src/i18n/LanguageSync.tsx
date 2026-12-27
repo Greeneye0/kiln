@@ -3,10 +3,11 @@
 // files in the data folder's locales/ (app_locales), read at the start and again from Settings.
 import { useQuery } from "@tanstack/react-query";
 import { parse, type ParseError } from "jsonc-parser";
+import { emit } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 import * as api from "../api/commands";
 import { useSettings } from "../api/hooks";
-import { setLanguage, setUserLocales, type LanguagePref } from "./index";
+import { setLanguage, setUserLocales, useT, type LanguagePref } from "./index";
 
 const STORE = "kiln.language";
 
@@ -61,6 +62,15 @@ export const useUserLocales = () => useQuery({ queryKey: userLocalesKey, queryFn
 
 /** Mounted once under the QueryClientProvider (main.tsx). */
 export function LanguageSync() {
+  const t = useT();
+  // Only the wording travels to the native process check. The player answers
+  // in the system dialog, even if the web page is waiting for the command.
+  useEffect(() => {
+    if (api.isTauri()) void emit("kiln://process-check-words", {
+      question: t("processCheck.question"), storageQuestion: t("processCheck.storageQuestion"),
+      confirm: t("processCheck.confirm"), cancel: t("common.cancel"),
+    }).catch(() => { /* without a question the worker refuses the change */ });
+  }, [t]);
   const s = useSettings();
   const loaded = !!s.data;
   const pref = s.data?.language ?? null;

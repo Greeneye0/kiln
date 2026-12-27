@@ -22,7 +22,7 @@ xwin=${XWIN_ROOT:-$HOME/.cache/cargo-xwin/xwin}
 inc=(-imsvc "$xwin/crt/include" -imsvc "$xwin/sdk/include/ucrt" -imsvc "$xwin/sdk/include/um" -imsvc "$xwin/sdk/include/shared")
 libdirs=(-libpath:"$xwin/crt/lib/x86_64" -libpath:"$xwin/sdk/lib/um/x86_64" -libpath:"$xwin/sdk/lib/ucrt/x86_64")
 # /EHa as native/CMakeLists.txt: with /EHsc clang may drop a __try around an inlined copy
-# common.h wants the generated kiln_version.h: the host tests' stub, copied alone (tests/stubs also has a windows.h stub)
+# guard.cpp (crash.cpp's core_version.h) wants the generated kiln_version.h: the host tests' stub, copied alone (tests/stubs also has a windows.h stub)
 cp "$here/stubs/kiln_version.h" "$out/kiln_version.h"
 cl=(clang-cl --target=x86_64-pc-windows-msvc /std:c++20 /EHa /W4 /WX /O1 /MT -Wno-msvc-not-found -fuse-ld=lld "${inc[@]}"
     -DWIN32_LEAN_AND_MEAN -DNOMINMAX -I"$out" -I"$src" -I"$abi")

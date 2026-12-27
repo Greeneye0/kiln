@@ -382,9 +382,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_grapple.h `KilnGameplayGrappleApi.status` @24 `0.2.61` — A copy of the state and counters.
 
 ## services/kiln_hit_shapes_internal.h — service `kiln.internal.hit_shapes`
-### KilnHitShapesInternalApi — 24 bytes
+### KilnHitShapesInternalApi — 32 bytes
 - kiln_hit_shapes_internal.h `KilnHitShapesInternalApi.lookup_part` @8 `1.0.0` — Any thread.
 - kiln_hit_shapes_internal.h `KilnHitShapesInternalApi.any_active` @16 `1.0.0` — Any thread.
+- kiln_hit_shapes_internal.h `KilnHitShapesInternalApi.can_run` @24 `1.0.0` — Any thread, after on_ready.
 
 ## services/kiln_hooks.h — service `kiln.hooks`
 ### KilnHooksApi — 392 bytes
@@ -447,7 +448,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_item_costs.h `KilnItemCostsApi.import_settled` @48 `0.2.54` — A world's saved list comes back: it replaces every entry this owner restored before (count 0: none is kept).
 
 ## services/kiln_items.h — service `kiln.items`
-### KilnItemsApi — 440 bytes
+### KilnItemsApi — 576 bytes
 - kiln_items.h `KilnItemsApi.give` @8 — Queues a give / take. *out_ticket (optional) = the request's ticket (never 0).
 - kiln_items.h `KilnItemsApi.take` @16
 - kiln_items.h `KilnItemsApi.cancel` @24 — Drops a request's callback (the transaction may still run if it already started).
@@ -502,3 +503,20 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items.h `KilnItemsApi.perk_slots_write` @416 `0.2.57`
 - kiln_items.h `KilnItemsApi.item_configs_read` @424 `0.2.63` — Appended to v9 after perk_slots_write (offsets 424 and 432; check header.size >= 440).
 - kiln_items.h `KilnItemsApi.item_configs_write` @432 `0.2.63`
+- kiln_items.h `KilnItemsApi.loot_status` @440 `1.0.0` — Appended to v9 (1.0): the loot of the server world (check header.size >= offsetof(loot_knowledge_take) + 8).
+- kiln_items.h `KilnItemsApi.loot_filter_add` @448 `1.0.0`
+- kiln_items.h `KilnItemsApi.loot_filter_end` @456 `1.0.0`
+- kiln_items.h `KilnItemsApi.loot_player_set` @464 `1.0.0`
+- kiln_items.h `KilnItemsApi.loot_left` @472 `1.0.0`
+- kiln_items.h `KilnItemsApi.loot_judge_container` @480 `1.0.0`
+- kiln_items.h `KilnItemsApi.loot_knowledge_ask` @488 `1.0.0`
+- kiln_items.h `KilnItemsApi.loot_knowledge_take` @496 `1.0.0`
+- kiln_items.h `KilnItemsApi.salvage_status` @504 `1.0.0` — Since 1.0, after the loot members: salvage (check header.size first).
+- kiln_items.h `KilnItemsApi.salvage` @512 `1.0.0` — Queues the salvage of the gear in 'slot' (inventory entity in the low 32 bits, index 0-7 from bit 32) of...
+- kiln_items.h `KilnItemsApi.salvage_take` @520 `1.0.0` — The answer of one request (state KILN_SALVAGE_PENDING while it waits); taking a final state forgets the...
+- kiln_items.h `KilnItemsApi.transfer_kept_amount` @528 `1.0.0` — Since 1.0.
+- kiln_items.h `KilnItemsApi.deposit_targets` @536 `1.0.0` — Tick thread, server world.
+- kiln_items.h `KilnItemsApi.deposit_area` @544 `1.0.0`
+- kiln_items.h `KilnItemsApi.deposit_take` @552 `1.0.0` — A short buffer leaves the answer in place.
+- kiln_items.h `KilnItemsApi.station_listen` @560 `1.0.0` — Since 1.0.
+- kiln_items.h `KilnItemsApi.station_listening` @568 `1.0.0`

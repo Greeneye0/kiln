@@ -72,6 +72,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `rarityRolls` | object |  | Rarity at creation: which item types roll which rarity (Common to Legendary, by weight) when the game crafts them, loot makes them or a Kiln give asks for none. The game then makes the item at that rarity. Server; asks nothing of players' games. A later definition wins an item type an earlier one also names. |
 | `rarityUpgrades` | object |  | Rarity upgrades: which items an upgrade takes, up to which rarity, and what each step costs (items, a chance, what a failed roll costs). Items.UpgradeRarity(player, item, "name") runs one; an upgraded item gets its next enhancement slot in place, which the player unlocks at the workbench as usual. Server; asks nothing of players' games. |
 | `recipes` | object |  | Recipes of their own: one more way to make any item at a station, such as a game item at the game's workbench. |
+| `resourceCopies` | object |  | A mod's own changed copies of game resources, served under new GUIDs before the game reads its resources while leaving the originals untouched (a mod with "boot": true; docs/kiln/modding/resource-patches.md, Resource copies). Not blocks: kiln.content makes and serves them. |
 | `resourcePatches` | object |  | Changes to the game's own resources, made before the game reads them: fields, a template's components, a list's length (a mod with "boot": true; docs/kiln/modding/resource-patches.md). Not blocks: kiln.content applies them. |
 | `routines` | object |  | A villager's day plan can schedule ordinary tasks, walks to named places and jobs at stations. An NPC block or Routines.Assign binds the plan on the server. |
 | `rules` | object |  | Rules, for behaviours to name. |
@@ -2019,6 +2020,28 @@ What it takes to use it. item, count, uses and time are the game's own lock, sho
 | `uses` | boolean |  | The use takes item from the bag, as a lockpick goes. |
 | `when` | [states](#states) |  | Only while the player is in one of these. |
 
+## resourceCopy
+
+A mod's own changed copy of one game resource, served under a new GUID while leaving the original untouched (since 1.0). Takes the same edits as resourcePatch (optional: leaving edits out serves an unmodified copy). If a field moved in a new game build, Kiln warns and serves the plain unmodified base resource instead.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `addComponents` | [addComponents](#resourcepatch) |  |  |
+| `append` | [append](#resourcepatch) |  |  |
+| `clear` | [clear](#resourcepatch) |  |  |
+| `copyComponents` | [copyComponents](#resourcepatch) |  |  |
+| `format` | `1` |  |  |
+| `guid` | string |  | Optional GUID for the copy. When omitted, Kiln derives a deterministic GUID from the mod id, copy name and type (for keen::VfxResource, matching VfxId.Named). |
+| `omitVfxLayers` | array of integer |  | For keen::VfxResource, skip these zero-based particle indices after other edits. An emitter and its child are one layer. |
+| `part` | integer |  | The part index; 0 when left out. min 0 max 2147483647 |
+| `personal` | boolean |  | Declares this copy client-local. Dedicated server processes skip it; clients, including hosts, apply it normally. Default `false`. |
+| `remove` | [remove](#resourcepatch) |  |  |
+| `removeComponents` | [removeComponents](#resourcepatch) |  |  |
+| `replace` | [replace](#resourcepatch) |  |  |
+| `resource` | string | yes | The base game resource's GUID to copy from. |
+| `set` | [set](#resourcepatch) |  |  |
+| `type` | string | yes | The resource's qualified type name, such as keen::VfxResource. min length 1 |
+
 ## resourcePatch
 
 One resource and what to change in it: fields to set, a template's components, lists cleared, with elements removed, replaced or appended to. At least one of set, append, replace, remove, clear, addComponents, removeComponents, copyComponents. Made in the order removeComponents, addComponents, copyComponents, clear, remove, replace, append, set. A patch is applied whole or not at all.
@@ -2288,6 +2311,7 @@ A buff or debuff, shown in the game's buff bar. It lasts its seconds, or while a
 | `description` | string |  |  |
 | `icon` | string |  | The icon, when it is not the look's: a game status by its id, whose icon it takes, or a PNG in the mod's folder (square, 256x256 as the game's; then clients "mod"). |
 | `invisible` | boolean |  | Since 0.2.0-dev.32.37. Hides the player on every client, including their own, for the duration of the status. Add shelter to prevent enemies from targeting them. |
+| `invisibleOutline` | string |  | Since 1.0. With invisible enabled, outline the player on their own screen. Use #rrggbbaa, where alpha controls strength, for example #92c9ff40. |
 | `kind` | `"debuff"` \| `"buff"` |  |  |
 | `look` | `"frost"` \| `"poison"` \| `"fire"` |  | Its icon and body effect. Default: a timer's icon for a debuff, a blessing's for a buff, and no body effect. |
 | `modifies` | object |  | Stats changed for as long as it runs. Whole-number stats take whole numbers; the rest are shares, 0.1 being 10%. A premade's key, any of the game's attributes by its GameAttributes name ("CritChance_Adder_Melee"; ":points", ":share" or ":resist" picks the kind) or id ("0xaca624c1"), a mod attribute by its key ("mymod:spell-echo", "mymod:spell-echo:base", ":multiplier" or ":adder"), or a GUID (as a share). |
@@ -2881,7 +2905,7 @@ What an item looks like. Empty: its starter's look.
 | `like` | [itemRef](#itemref) |  | An item whose whole look this takes: held or worn model, dropped model, collection model and icon. |
 | `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). A potion or food with a GUID here and a "carry" shows it in the right hand too ("None": held plainly); without "carry" the hand stays as it was. Every other item keeps its starter's held model. |
 | `tint` | string |  | The colour of the parts the game lets you tint. Pattern `^#[0-9a-fA-F]{6}$`. |
-| `vfx` | [vfx](#vfx) |  | A VFX on the thing itself while it is there: in the hand while held (right hand, at the grip, by default), or on what stands there for a placed thing. |
+| `vfx` | [vfx](#vfx) |  | An effect on the held model or placed prop. Since 1.0 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. For worn armor use look.vfx. Armor loads without this effect and warns once. |
 
 ## visualRef
 

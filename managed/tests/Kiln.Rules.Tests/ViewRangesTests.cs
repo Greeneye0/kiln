@@ -130,8 +130,8 @@ public class ViewRangesTests
     {
         var e = Combine(new PlayerRules { PlayerCompassDistance = 500, PlayerNameplateDistance = 120, PlayerNearDistance = 80 });
         var n = RulesNative.Of(e.Native);
-        Assert.Equal(136, Marshal.SizeOf<RulesNative.Player>());
-        Assert.Equal(136u, n.Size);  // 0.2.0-dev.32.16 appended the tool radii, 0.2.0-dev.33.23 the flight's vertical speeds, 1.0 the jumps in the air and updrafts
+        Assert.Equal(140, Marshal.SizeOf<RulesNative.Player>());
+        Assert.Equal(140u, n.Size);  // 0.2.0-dev.32.16 appended the tool radii, 0.2.0-dev.33.23 the flight's vertical speeds, 1.0 the jumps in the air, updrafts and glide turn back
         Assert.Equal(56, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.PlayerCompassDistance)));
         Assert.Equal(60, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.PlayerNameplateDistance)));
         Assert.Equal(64, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.PlayerNearDistance)));

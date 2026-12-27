@@ -102,4 +102,22 @@ public sealed class ItemSearchTests
         Assert.Equal("9", json["rarity"]!.GetValue<string>());
         Assert.IsType<JsonObject>(json);
     }
+
+    [Fact]
+    public void Give_item_json_keeps_reason_for_skill_points_and_omits_it_for_normal_items()
+    {
+        const string noMore = "The game has no more skill points to give. A higher level brings more.";
+        var sp = new ItemsResult(ItemsStatus.Partial, new EntityId(1), new ItemId(4071457557u), 5, 2, [], noMore, 0, 2, false);
+        var spJson = Ops.GiveItemJson(sp, includeMessage: true, GuardOutcome.Protected);
+        Assert.Equal(2, spJson["given"]!.GetValue<int>());
+        Assert.Equal(5, spJson["requested"]!.GetValue<int>());
+        Assert.Equal("Partial", spJson["status"]!.GetValue<string>());
+        Assert.Equal(noMore, spJson["message"]!.GetValue<string>());
+        Assert.Equal("Protected", spJson["steamGuard"]!.GetValue<string>());
+
+        var wood = new ItemsResult(ItemsStatus.Partial, new EntityId(1), new ItemId(7), 500, 250, [], "only 250 of 500 fit", 0, 1, false);
+        var woodJson = Ops.GiveItemJson(wood, includeMessage: false);
+        Assert.Null(woodJson["message"]);
+        Assert.Null(woodJson["steamGuard"]);
+    }
 }

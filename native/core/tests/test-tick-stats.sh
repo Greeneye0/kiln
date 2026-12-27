@@ -11,7 +11,7 @@ out=${KILN_OUT:-$here/../../build}/core-tests
 mkdir -p "$out"
 cxx=${CXX:-$(command -v clang++ || command -v g++)}
 # Headers must compile standalone.
-for h in tick_hold.h tickstats_internal.h; do
+for h in tick_hold.h tick_corrections.h tickstats_internal.h; do
     echo "#include \"$h\"" | "$cxx" -std=c++20 -Wall -Wextra -Werror -I"$here/../abi" -I"$here/../src" -fsyntax-only -x c++ -
 done
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \

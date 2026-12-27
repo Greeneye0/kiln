@@ -1,116 +1,269 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "queries",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/queries.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/queries.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Blocks/Npc/NpcPerception.cs:61": "internal const string",
-    "managed/services/Kiln.Queries/BodyPlacement.cs:166": "if ((!request.Body.IsNone",
-    "managed/services/Kiln.Queries/CropEvents.cs:167-225": "private static void Poll",
-    "managed/services/Kiln.Queries/CropReads.cs:127-151": "internal static CropResult Of",
-    "managed/services/Kiln.Queries/CropWorld.cs:55-70": "private static (CropLayout",
-    "managed/services/Kiln.Queries/CropWorld.cs:102-114": "public CropsOff? Unavailable",
-    "managed/services/Kiln.Queries/DoorSight.cs:71-184": "internal static Answer",
-    "managed/services/Kiln.Queries/Doors.cs:125-138": "private static (DoorLayout",
-    "managed/services/Kiln.Queries/Doors.cs:161-181": "internal static string?",
-    "managed/services/Kiln.Queries/Paths.cs:63-74": "[ServerOnly, TickThreadOnly, RequiresCapability(\"queries.reachability",
-    "managed/services/Kiln.Queries/Queries.cs:39-43": "[ServerOnly, TickThreadOnly, RequiresCapability(\"queries.ground",
-    "managed/services/Kiln.Queries/Queries.cs:58-92": "[ServerOnly, TickThreadOnly, RequiresCapability(\"queries.line_of_sight",
-    "managed/services/Kiln.Queries/Queries.cs:108-121": "private static VoxelSightResult",
-    "managed/services/Kiln.Queries/QueriesCapabilities.cs:65": "ServiceCaps.Static(LineOfSight",
-    "managed/services/Kiln.Queries/QueriesCapabilities.cs:66": "ServiceCaps.Static(Reachability",
-    "managed/services/Kiln.Queries/QueriesCapabilities.cs:67": "ServiceCaps.Static(OverlapOrigins",
-    "managed/services/Kiln.Queries/QueriesCapabilities.cs:68-73": "ServiceCaps.Static(Doors",
-    "managed/services/Kiln.Queries/QueriesCapabilities.cs:69-75": "var crops = CropsUnavailable",
-    "native/services/queries/cells.cpp:37": "constexpr int32_t kVerticalCells",
-    "native/services/queries/cells.cpp:52": "static_assert(sizeof(ReadRequest",
-    "native/services/queries/cells.cpp:120-149": "class GameCells final",
-    "native/services/queries/cells.cpp:157-189": "bool resolve_world(uintptr_t",
-    "native/services/queries/cells.cpp:223-252": "bool setup(std::string",
-    "native/services/queries/doors.cpp:1": "// SPDX-License-Identifier",
-    "native/services/queries/ground.cpp:74-116": "void note_source(const",
-    "native/services/queries/ground.cpp:88-90": "void on_reset_bounds_after",
-    "native/services/queries/ground.cpp:221-240": "KilnResult KILN_CALL t_playable_bounds",
-    "native/services/queries/ground.cpp:242-288": "KilnResult KILN_CALL t_shroud_sample",
-    "native/services/queries/ground.cpp:276": "alignas(16) const int64_t",
-    "native/services/queries/ground.cpp:277": "const auto res = gf::",
-    "native/services/queries/ground.cpp:287": "out->loaded = answer",
-    "native/services/queries/ground_core.h:31-37": "inline bool fog_layout_ok",
-    "native/services/queries/ground_core.h:53-87": "inline bool bounds_layout_ok",
-    "native/services/queries/path.cpp:33": "constexpr size_t kQuerySize",
-    "native/services/queries/path.cpp:60-63": "void report_path_off",
-    "native/services/queries/path.cpp:121": "if (realm != 0) {",
-    "native/services/queries/path.cpp:137-157": "alignas(16) unsigned char q",
-    "native/services/queries/path.cpp:137-190": "alignas(16) unsigned char q",
-    "native/services/queries/path.cpp:138-213": "if (!gf::queries::pathQueryDefaults::call",
-    "native/services/queries/path.cpp:142": "put<uint32_t>(q, 0, w",
-    "native/services/queries/path.cpp:145": "q[c_target_type] = w",
-    "native/services/queries/path.cpp:147": "put<uint16_t>(q, c_moves",
-    "native/services/queries/path.cpp:166-167": "put<uint32_t>(q, c_start_search_v, w",
-    "native/services/queries/path.cpp:189": "std::memcpy(&points,",
-    "native/services/queries/path.cpp:195": "if (result == 1 && count",
-    "native/services/queries/path.cpp:212-219": "case PathQueue::Op::Destroy",
-    "native/services/queries/path.cpp:256-290": "void path_resolve() {",
-    "native/services/queries/path.cpp:302-317": "if (!g_world || !g_world",
-    "native/services/queries/path_core.h:29-53": "inline bool path_layout_supported",
-    "native/services/queries/path_core.h:32": "return fields == std",
-    "native/services/queries/path_core.h:47": "if (count != 8 || counter",
-    "native/services/queries/path_core.h:55": "struct RawPoint { //",
-    "native/services/queries/placement_colliders.cpp:35-55": "void resolve_collider_volume",
-    "native/services/queries/placement_colliders.cpp:78-97": "const PosePair pair{",
-    "native/services/queries/queries.cpp:103": "for (const char* name",
-    "native/services/queries/queries.cpp:116-135": "bool resolve_ray(const",
-    "native/services/queries/queries.cpp:253": "const uint8_t options",
-    "native/services/queries/queries.cpp:253-258": "const uint8_t options",
-    "native/services/queries/queries.cpp:257": "const auto res = gf::",
-    "native/services/queries/queries.cpp:337-361": "if (!g_world || !g_transform_hash ||",
-    "native/services/queries/queries.cpp:427-435": "// Exclusions name entities",
-    "native/services/queries/queries.cpp:452": "if (!req || !out || req->size < sizeof *",
-    "native/services/queries/queries.cpp:536": "if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;\nif (!g_world || g_world->header.size < offsetof(KilnWorldApi, in_program) + sizeof g_world->in_program || !g_world->in_program)",
-    "native/services/queries/queries.cpp:567-575": "const bool resident =",
-    "native/services/queries/queries.cpp:596": "KilnResult KILN_CALL t_coverage",
-    "native/services/queries/queries.cpp:739-752": "if (g_api->path(KILN_PATH_CONFIG",
-    "native/services/queries/queries.cpp:783-786": "if (kiln_caps_held(g_caps",
-    "native/services/queries/queries.cpp:806-832": "QueryPerformanceFrequency",
-    "native/services/queries/ray.h:13": "inline constexpr uint32_t",
-    "native/services/queries/ray.h:13-14": "inline constexpr uint32_t",
-    "native/services/queries/ray.h:14": "inline constexpr size_t",
-    "native/services/queries/ray.h:64-75": "inline RayOutcome read_hit",
-    "native/services/queries/ray.h:65": "const bool available",
-    "native/services/queries/ray.h:70": "std::memcpy(&out->material",
-    "native/services/queries/residency.cpp:57-95": "Profile resolve_profile",
-    "native/services/queries/residency.cpp:135-153": "bool try_read_lock(uintptr_t",
-    "native/services/queries/residency.cpp:140": "return value >= 0 &&",
-    "native/services/queries/residency.cpp:167-173": "const uintptr_t record",
-    "native/services/queries/residency.cpp:177-179": "bool terrain_loaded(",
-    "native/services/queries/residency.cpp:214-229": "bool check_collider_residency",
-    "native/services/queries/tests/doors_test.cpp:1": "// SPDX-License-Identifier",
-    "native/services/queries/water.cpp:41": "constexpr uint8_t kKeepLakeDispenserType",
-    "native/services/queries/water.cpp:94-99": "// The GameServer's update",
-    "native/services/queries/water.cpp:95-101": "void on_update_before",
-    "native/services/queries/water.cpp:244": "if (!seh_copy(reinterpret_cast<uintptr_t>(handle), &sim",
-    "native/services/queries/water.cpp:277": "if (!seh_copy(lake_ptr,",
-    "native/services/queries/water.cpp:347-415": "bool stage_lake_dispensers",
-    "native/services/queries/water.cpp:661-702": "KilnResult KILN_CALL t_water(",
-    "native/services/queries/water.cpp:687": "const auto res = gf::queries::waterInside",
-    "native/services/queries/water.cpp:708-761": "KilnResult KILN_CALL t_water_add",
-    "native/services/queries/water.cpp:718": "if (const auto res = gf::queries::waterAdd",
-    "native/services/queries/water.cpp:718-758": "if (const auto res = gf::queries::waterAdd",
-    "native/services/queries/water.cpp:741": "const auto res = gf::queries::waterRemove",
-    "native/services/queries/water.cpp:758": "if (const auto res = gf::queries::waterClearBox",
-    "native/services/queries/water.cpp:793-853": "KilnResult KILN_CALL t_water_lake_set",
-    "native/services/queries/water.cpp:827-842": "if (!edit.stage(match",
-    "native/services/queries/water_core.h:28": "inline int64_t water_fixed",
-    "native/services/queries/water_core.h:79": "constexpr size_t kWaterAddResultBytes",
-    "native/services/queries/water_core.h:106": "struct WaterArea {",
-    "native/services/queries/water_core.h:119": "alignas(16) float box",
-    "native/services/queries/water_core.h:128-155": "inline bool water_clamp_box",
-    "native/services/queries/water_core.h:163": "inline uint32_t water_add_status",
-    "sigdb/symbols/server.d/placement-colliders.json:82-96": "\"queries.collider_volume",
-    "sigdb/symbols/server.d/placement-colliders.json:146-176": "\"queries.collider_residency",
-    "sigdb/symbols/server.d/queries-ground.json:6-11": "\"queries/ResetBoundsSet\":",
-    "sigdb/symbols/server.d/queries-ground.json:12-31": "\"queries/FogSample\":",
-    "sigdb/symbols/server.d/queries-water.json:5-32": "\"symbols\": {",
-    "sigdb/symbols/server.d/water-lakes.json:167-180": "\"queries.water_lakes",
-    "sigdb/symbols/server.d/water-write.json:5-97": "\"symbols\": {"
+    "managed/services/Kiln.Blocks/Npc/NpcPerception.cs#NpcPerception.Capability": [
+      "internal const string"
+    ],
+    "managed/services/Kiln.Queries/BodyPlacement.cs#Queries.CheckBodyPlacementCore": [
+      "if ((!request.Body.IsNone"
+    ],
+    "managed/services/Kiln.Queries/CropEvents.cs#CropWatch.Poll": [
+      "private static void Poll"
+    ],
+    "managed/services/Kiln.Queries/CropReads.cs#CropReads.Of": [
+      "internal static CropResult Of"
+    ],
+    "managed/services/Kiln.Queries/CropWorld.cs#CropLayouts.Resolve": [
+      "private static (CropLayout"
+    ],
+    "managed/services/Kiln.Queries/CropWorld.cs#KilnCropWorld.Unavailable": [
+      "public CropsOff? Unavailable"
+    ],
+    "managed/services/Kiln.Queries/DoorSight.cs#DoorSight": [
+      "internal static Answer"
+    ],
+    "managed/services/Kiln.Queries/Doors.cs#DoorReads.ReadState": [
+      "/// <summary>The door"
+    ],
+    "managed/services/Kiln.Queries/Doors.cs#DoorReads.Resolve": [
+      "private static (DoorLayout"
+    ],
+    "managed/services/Kiln.Queries/Paths.cs#Queries.CanReach": [
+      "[ServerOnly, TickThreadOnly, RequiresCapability(\"queries.reachability"
+    ],
+    "managed/services/Kiln.Queries/Queries.cs#Queries.GroundBelow": [
+      "[ServerOnly, TickThreadOnly, RequiresCapability(\"queries.ground"
+    ],
+    "managed/services/Kiln.Queries/Queries.cs#Queries.SightWithDoors": [
+      "private static VoxelSightResult"
+    ],
+    "managed/services/Kiln.Queries/Queries.cs#Queries.VoxelLineOfSight": [
+      "[ServerOnly, TickThreadOnly, RequiresCapability(\"queries.line_of_sight"
+    ],
+    "managed/services/Kiln.Queries/QueriesCapabilities.cs#QueriesCaps": [
+      "var crops = CropsUnavailable"
+    ],
+    "managed/services/Kiln.Queries/QueriesCapabilities.cs#QueriesCaps.Report": [
+      "ServiceCaps.Static(LineOfSight",
+      "ServiceCaps.Static(Reachability",
+      "ServiceCaps.Static(OverlapOrigins",
+      "ServiceCaps.Static(Doors"
+    ],
+    "native/services/queries/cells.cpp#GameCells": [
+      "class GameCells final"
+    ],
+    "native/services/queries/cells.cpp#kVerticalCells": [
+      "constexpr int32_t kVerticalCells"
+    ],
+    "native/services/queries/cells.cpp#resolve_world": [
+      "bool resolve_world(uintptr_t"
+    ],
+    "native/services/queries/cells.cpp#setup": [
+      "bool setup(std::string"
+    ],
+    "native/services/queries/cells.cpp#static_assert": [
+      "static_assert(sizeof(ReadRequest"
+    ],
+    "native/services/queries/ground.cpp#on_reset_bounds_after": [
+      "void on_reset_bounds_after"
+    ],
+    "native/services/queries/ground.cpp#reflect_bounds": [
+      "// kiln.types' layout"
+    ],
+    "native/services/queries/ground.cpp#t_playable_bounds": [
+      "KilnResult KILN_CALL t_playable_bounds"
+    ],
+    "native/services/queries/ground.cpp#t_shroud_sample": [
+      "KilnResult KILN_CALL t_shroud_sample",
+      "alignas(16) const int64_t",
+      "const auto res = gf::",
+      "out->loaded = answer"
+    ],
+    "native/services/queries/ground_core.h#box_from_source": [
+      "// `source` is a copy"
+    ],
+    "native/services/queries/ground_core.h#fog_layout_ok": [
+      "inline bool fog_layout_ok"
+    ],
+    "native/services/queries/path.cpp#each": [
+      "if (realm != 0) {",
+      "alignas(16) unsigned char q",
+      "if (!gf::queries::pathQueryDefaults::call",
+      "put<uint32_t>(q, 0, w",
+      "q[c_target_type] = w",
+      "put<uint16_t>(q, c_moves",
+      "put<uint32_t>(q, c_start_search_v, w",
+      "std::memcpy(&points,",
+      "if (result == 1 && count",
+      "case PathQueue::Op::Destroy"
+    ],
+    "native/services/queries/path.cpp#kQuerySize": [
+      "constexpr size_t kQuerySize"
+    ],
+    "native/services/queries/path.cpp#path_ready": [
+      "if (!g_world || !g_world"
+    ],
+    "native/services/queries/path.cpp#path_resolve": [
+      "void path_resolve() {"
+    ],
+    "native/services/queries/path.cpp#report_path_off": [
+      "void report_path_off"
+    ],
+    "native/services/queries/path_core.h#PathResultLayout": [
+      "// What GetPathQueryResult"
+    ],
+    "native/services/queries/path_core.h#RawPoint::z": [
+      "struct RawPoint { //"
+    ],
+    "native/services/queries/path_core.h#path_layout_supported": [
+      "return fields == std"
+    ],
+    "native/services/queries/path_core.h#path_result_layout": [
+      "if (count != 8 || counter"
+    ],
+    "native/services/queries/placement_colliders.cpp#check_collider_volume": [
+      "const PosePair pair{"
+    ],
+    "native/services/queries/placement_colliders.cpp#resolve_collider_volume": [
+      "void resolve_collider_volume"
+    ],
+    "native/services/queries/queries.cpp#entities_listed": [
+      "if (!g_world || !g_transform_hash ||"
+    ],
+    "native/services/queries/queries.cpp#kPlacementExclusions": [
+      "// Exclusions name entities"
+    ],
+    "native/services/queries/queries.cpp#kiln_plugin_main": [
+      "QueryPerformanceFrequency"
+    ],
+    "native/services/queries/queries.cpp#on_ready": [
+      "if (kiln_caps_held(g_caps"
+    ],
+    "native/services/queries/queries.cpp#ray_voxels": [
+      "const uint8_t options",
+      "const auto res = gf::"
+    ],
+    "native/services/queries/queries.cpp#read_config": [
+      "if (g_api->path(KILN_PATH_CONFIG"
+    ],
+    "native/services/queries/queries.cpp#report_ray_off": [
+      "for (const char* name"
+    ],
+    "native/services/queries/queries.cpp#resolve_ray": [
+      "bool resolve_ray(const"
+    ],
+    "native/services/queries/queries.cpp#t_coverage": [
+      "KilnResult KILN_CALL t_coverage"
+    ],
+    "native/services/queries/queries.cpp#t_placement_origins_by": [
+      "if (!req || !out || req->size < sizeof *"
+    ],
+    "native/services/queries/queries.cpp#t_placement_volume_by": [
+      "if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;\nif (!g_world || g_world->header.size < offsetof(KilnWorldApi, in_program) + sizeof g_world->in_program || !g_world->in_program)",
+      "const bool resident ="
+    ],
+    "native/services/queries/ray.h#kHitBytes": [
+      "inline constexpr size_t"
+    ],
+    "native/services/queries/ray.h#kRayMinLengthBits": [
+      "inline constexpr uint32_t"
+    ],
+    "native/services/queries/ray.h#read_hit": [
+      "inline RayOutcome read_hit",
+      "const bool available",
+      "std::memcpy(&out->material"
+    ],
+    "native/services/queries/residency.cpp#check_collider_residency": [
+      "bool check_collider_residency"
+    ],
+    "native/services/queries/residency.cpp#resolve_profile": [
+      "Profile resolve_profile"
+    ],
+    "native/services/queries/residency.cpp#resource_loaded": [
+      "const uintptr_t record"
+    ],
+    "native/services/queries/residency.cpp#terrain_loaded": [
+      "bool terrain_loaded("
+    ],
+    "native/services/queries/residency.cpp#try_read_lock": [
+      "bool try_read_lock(uintptr_t",
+      "return value >= 0 &&"
+    ],
+    "native/services/queries/water.cpp#kKeepLakeDispenserType": [
+      "constexpr uint8_t kKeepLakeDispenserType"
+    ],
+    "native/services/queries/water.cpp#on_update_before": [
+      "// The GameServer's update",
+      "void on_update_before"
+    ],
+    "native/services/queries/water.cpp#read_area": [
+      "if (!seh_copy(reinterpret_cast<uintptr_t>(handle), &sim"
+    ],
+    "native/services/queries/water.cpp#read_lake_record": [
+      "if (!seh_copy(lake_ptr,"
+    ],
+    "native/services/queries/water.cpp#stage_lake_dispensers": [
+      "bool stage_lake_dispensers"
+    ],
+    "native/services/queries/water.cpp#t_water": [
+      "KilnResult KILN_CALL t_water(",
+      "const auto res = gf::queries::waterInside"
+    ],
+    "native/services/queries/water.cpp#t_water_add": [
+      "KilnResult KILN_CALL t_water_add",
+      "if (const auto res = gf::queries::waterAdd"
+    ],
+    "native/services/queries/water.cpp#t_water_clear_box": [
+      "if (const auto res = gf::queries::waterClearBox"
+    ],
+    "native/services/queries/water.cpp#t_water_lake_set": [
+      "KilnResult KILN_CALL t_water_lake_set",
+      "if (!edit.stage(match"
+    ],
+    "native/services/queries/water.cpp#t_water_remove": [
+      "KilnResult KILN_CALL t_water_remove",
+      "const auto res = gf::queries::waterRemove"
+    ],
+    "native/services/queries/water_core.h#WaterArea": [
+      "struct WaterArea {"
+    ],
+    "native/services/queries/water_core.h#WaterClamp::box": [
+      "alignas(16) float box"
+    ],
+    "native/services/queries/water_core.h#kWaterAddResultBytes": [
+      "constexpr size_t kWaterAddResultBytes"
+    ],
+    "native/services/queries/water_core.h#water_add_status": [
+      "inline uint32_t water_add_status"
+    ],
+    "native/services/queries/water_core.h#water_clamp_box": [
+      "inline bool water_clamp_box"
+    ],
+    "native/services/queries/water_core.h#water_fixed": [
+      "inline int64_t water_fixed"
+    ],
+    "sigdb/symbols/server.d/placement-colliders.json#queries.collider_residency": [
+      "\"queries.collider_residency"
+    ],
+    "sigdb/symbols/server.d/placement-colliders.json#queries.collider_volume": [
+      "\"queries.collider_volume"
+    ],
+    "sigdb/symbols/server.d/queries-ground.json#queries/ResetBoundsSet": [
+      "\"queries/ResetBoundsSet\":"
+    ],
+    "sigdb/symbols/server.d/queries-ground.json#symbols": [
+      "\"queries/FogSample\":"
+    ],
+    "sigdb/symbols/server.d/queries-water.json": [
+      "\"symbols\": {"
+    ],
+    "sigdb/symbols/server.d/water-lakes.json#queries.water_lakes": [
+      "\"queries.water_lakes"
+    ],
+    "sigdb/symbols/server.d/water-write.json": [
+      "\"symbols\": {"
+    ]
   }
 }

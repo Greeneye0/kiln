@@ -1,0 +1,229 @@
+# The native host suites: every tests/**/*_test.sh, tests/run.sh and test-*.sh below native/, one step each.
+# Not here: scripts with the line "# kiln-suite: off (why)"; another suite runs them, or
+# not-a-check.toml says what they need. The *_sigdb_test.py files beside them are run by the suites that name them.
+# All of them are compiled by g++ 16 through tools/pipe/cc.py (pipeline/run/host-compilers.sh): the suites always run, and of what they compile
+# only what changed is compiled again. A suite that exits with 77 says why it cannot run here, and `pipe status` lists it.
+# Each sees native/, the game data and the signature tools, and the ones in native-wide the rest too: so a change of the docs or of C# starts 22 of
+# them, not all. `native-inputs` reads the suites and says which one names a place that its entry leaves out.
+schema = 1
+
+[check.native-inputs]
+discover = "pipeline/run/tests/native_*.py"
+run      = "pipeline/run/runtime-tests.sh {name}"
+src      = ["pipeline/run/tests/native_*.py", "pipeline/checks/native.toml", "native/**", "tools/**", "mods/**", "managed/**", "crates/**", "gpl/**",
+            "runtime/**", "templates/**", "launcher/src/**", "launcher/src-tauri/**"]
+cores    = 1
+ram_gb   = 1
+tier     = "merge"
+class    = "pure"
+limit_s  = 120
+est_s    = 5
+owner    = "pipeline"
+protects = "that a native suite runs again when anything changes that it reads"
+why      = "the inputs of the native suites: {name}"
+
+[check.native-suites]
+discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native/**/test-*.sh", "native/services/ui/tests/run-game-retire-host.sh",
+            "!native/third_party/**", "!native/core/tests/test-caps-lab.sh", "!native/core/tests/test-sfi-stamp.sh",
+            "!native/core/tests/test-unload-lab.sh", "!native/services/tools/tests/test-tool-content.sh",
+            "!native/services/tools/tests/test-tool-itemdata.sh", "!native/services/types/test-system-hooks.sh",
+            "!native/services/ui/tests/test-hud-panels.sh", "!native/services/world/tests/test-gate-ai-target.sh",
+            "!native/services/items/tests/windows_runtime_test.sh",
+            "!native/services/tools/tests/test-ammo.sh", "!native/services/tools/tests/test-impact.sh",
+            "!native/services/tools/tests/test-service-presentation.sh", "!native/services/content/tests/gate_writes_cost_test.sh",
+            "!native/**/test-*-wine.sh",
+            "!native/plugins/set/test-wine.sh", "!native/core/tests/test-clr-wine-apc.sh", "!native/core/tests/test-compat.sh",
+            "!native/core/tests/test-hooks-gate.sh", "!native/core/tests/test-hooks-typed.sh", "!native/core/tests/test-hooks-v2.sh",
+            "!native/core/tests/test-progress-window.sh", "!native/plugins/shroudforge/tests/test-host-chain.sh", "!native/proxy/tests/test-chain.sh",
+            "!native/proxy/tests/test-staged-gate.sh", "!native/services/chat/tests/run.sh", "!native/services/content/tests/run.sh",
+            "!native/services/items/tests/run.sh", "!native/services/net/tests/steam_standin/run.sh", "!native/services/repl/tests/run.sh",
+            "!native/services/skills/tests/run.sh", "!native/services/ui/tests/run.sh",
+            # they read more than native/, the game data and the signature tools: native-wide
+            "!native/core/tests/test-eml-values.sh", "!native/core/tests/test-hooks-fingerprint.sh", "!native/core/tests/test-service-access.sh",
+            "!native/core/tests/test-mod-files.sh", "!native/core/tests/test-sigdisk.sh", "!native/services/abilities/tests/run.sh",
+            "!native/services/combat/tests/max_health_test.sh", "!native/services/combat/tests/run.sh",
+            "!native/services/content/tests/itemfind_test.sh",
+            "!native/services/content/tests/missing_item_texts_test.sh", "!native/services/content/tests/registry_model_test.sh",
+            "!native/services/engine/tests/run.sh",
+            "!native/services/items/tests/storage_logic_test.sh", "!native/services/markers/tests/run.sh",
+            "!native/services/playeranim/tests/run.sh", "!native/services/players/tests/run.sh",
+            "!native/services/ui/tests/chat_privacy_test.sh",
+            "!native/services/ui/tests/render_harness/run.sh", "!native/services/vfx/tests/bindings_test.sh",
+            "!native/services/vfx/tests/run.sh", "!native/services/visuals/tests/bone_service_test.sh",
+            "!native/services/visuals/tests/run.sh",
+            # they measure time: native-timing
+            "!native/core/tests/test-gate-net.sh", "!native/core/tests/test-gate-perf.sh", "!native/plugins/emf/tests/run.sh",
+            "!native/services/content/tests/gdundo_test.sh", "!native/services/content/tests/packundo_test.sh",
+            "!native/services/content/tests/registry_live_transactions_test.sh", "!native/services/content/tests/registry_review_test.sh",
+            "!native/services/content/tests/registry_review2_test.sh", "!native/services/engine/tests/native_test.sh",
+            "!native/services/gameplay/tests/grapple_test.sh", "!native/services/spawn/tests/run.sh",
+            "!native/services/world/tests/test-gate-frame.sh"]
+name     = "path"
+run      = "pipeline/run/native-suite.sh {path}"
+src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/sigport/*", "tools/pipe/cc.py", "pipeline/run/host-compilers.sh"]
+needs    = ["g++-16", "clang++", "cmake", "ninja", "python3"]
+env      = ["KILN_PLAIN_COMPILERS"]
+cache    = ["cc-tests"]
+cores    = 2
+ram_gb   = 6
+limit_s  = 2700
+est_s    = 40
+tier     = "full"
+class    = "pure"
+owner    = "framework"
+protects = "the native services, run on the host without a game"
+why      = "native suite {name}"
+
+# The suites that read more of the repository: the tools whose C++ they build, or files that C# or a tool has to agree with.
+[check.native-wide]
+discover = [
+    "native/core/tests/test-eml-values.sh",                                    # every header of gpl/
+    "native/core/tests/test-hooks-fingerprint.sh",                             # tools/sigport
+    "native/core/tests/test-mod-files.sh",                                     # managed/Kiln.Host
+    "native/core/tests/test-service-access.sh",                                # every name of managed/**/*.cs
+    "native/core/tests/test-sigdisk.sh",                                       # tools/sigport
+    "native/services/abilities/tests/run.sh",                                  # tools/impact
+    "native/services/combat/tests/max_health_test.sh",                         # tools/kfc
+    "native/services/combat/tests/run.sh",                                     # tools/kfc
+    "native/services/content/tests/itemfind_test.sh",                          # runtime/
+    "native/services/content/tests/missing_item_texts_test.sh",                # runtime/locales
+    "native/services/content/tests/registry_model_test.sh",                    # mods/samples/SkillCosts
+    "native/services/engine/tests/run.sh",                                     # tools/engine
+    "native/services/items/tests/storage_logic_test.sh",                       # tests/fixtures
+    "native/services/markers/tests/run.sh",                                    # tools/sigport
+    "native/services/playeranim/tests/run.sh",                                 # tools/animcook
+    "native/services/players/tests/run.sh",                                    # mods/tests/players-test
+    "native/services/ui/tests/chat_privacy_test.sh",                           # tools/sigport
+    "native/services/ui/tests/render_harness/run.sh",                          # tools/kfc
+    "native/services/vfx/tests/bindings_test.sh",                              # tools/vfxcook
+    "native/services/vfx/tests/run_shader.sh",                                 # tools/vfxcook
+    "native/services/vfx/tests/run.sh",                                        # tools/vfxcook, mods/samples/VfxSample
+    "native/services/visuals/tests/bone_service_test.sh",                      # tools/modelcook
+    "native/services/visuals/tests/run.sh",                                    # tools/modelcook
+]
+name     = "path"
+run      = "pipeline/run/native-suite.sh {path}"
+src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "tools/**", "managed/**", "crates/**", "gpl/**", "mods/**", "docs/**", "runtime/**", "tests/**",
+            "launcher/src/**", "launcher/src-tauri/**", "VERSION", "pipeline/run/host-compilers.sh"]
+needs    = ["g++-16", "clang++", "cmake", "ninja", "python3"]
+env      = ["KILN_PLAIN_COMPILERS"]
+cache    = ["cc-tests"]
+cores    = 2
+ram_gb   = 6
+limit_s  = 2700
+est_s    = 60
+tier     = "full"
+class    = "pure"
+owner    = "framework"
+protects = "the native services, and that they agree with the tools and C# beside them"
+why      = "native suite {name}"
+
+# The suites that hold a stretch of real time against a limit: one at a time, when nothing else runs any more. Each has the limit it is here for.
+# What only counts the work of one thread is measured in that thread's CPU time instead, and needs no quiet machine.
+[check.native-timing]
+discover = [
+    "native/core/tests/test-gate-net.sh",                                      # 50 ms of CPU for staging a big change
+    "native/core/tests/test-gate-perf.sh",                                     # 1.5 ms of CPU for 2,000 writes
+    "native/plugins/emf/tests/run.sh",                                         # a write returns within 150 ms while the disk takes 300; one scan against the other
+    "native/services/content/tests/gdundo_test.sh",                            # one look over every clone in 5 ms
+    "native/services/content/tests/packundo_test.sh",                          # one look over every definition in 5 ms
+    "native/services/content/tests/registry_live_transactions_test.sh",        # a commit over 20,000 entries in 1 s
+    "native/services/content/tests/registry_review_test.sh",                   # 20 mods over 4,000 entries in 3 s
+    "native/services/content/tests/registry_review2_test.sh",                  # a list too long is refused in 200 ms
+    "native/services/engine/tests/native_test.sh",                             # an exit with a holder gives up within 50 ms
+    "native/services/gameplay/tests/grapple_test.sh",                          # clearing from inside a decider returns within 50 ms
+    "native/services/spawn/tests/run.sh",                                      # saves return within 100 ms while the disk takes 400
+    "native/services/world/tests/test-gate-frame.sh",                          # 1 ms of CPU for 512 writes of a frame
+]
+name     = "path"
+run      = "pipeline/run/native-suite.sh {path}"
+src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/sigport/*", "mods/tests/emf-client-test/probe.cpp", "tools/pipe/cc.py",
+            "pipeline/run/host-compilers.sh"]
+needs    = ["g++-16", "python3"]
+env      = ["KILN_PLAIN_COMPILERS"]
+cache    = ["cc-tests"]
+cores    = 16          # for compiling: nothing else runs beside it
+ram_gb   = 8
+limit_s  = 2700
+est_s    = 20
+tier     = "full"
+class    = "timing"
+owner    = "framework"
+protects = "that nothing of the native services makes a frame or a tick long"
+why      = "native suite with a time limit, alone: {name}"
+
+# The suites that build DLLs and programs for Windows and run them under Wine. `windows-sdk` promises Microsoft's CRT and SDK in the folder
+# $XWIN_ROOT, as cargo-xwin lays them out: pipe check native-windows --has windows-sdk. A machine without them answers 3, "not run".
+[check.native-windows]
+discover = ["native/**/test-*-wine.sh", "native/plugins/set/test-wine.sh", "native/core/tests/test-clr-wine-apc.sh",
+            "native/core/tests/test-compat.sh", "native/core/tests/test-hooks-gate.sh", "native/core/tests/test-hooks-typed.sh",
+            "native/core/tests/test-hooks-v2.sh", "native/core/tests/test-progress-window.sh", "native/plugins/shroudforge/tests/test-host-chain.sh",
+            "native/proxy/tests/test-chain.sh", "native/proxy/tests/test-staged-gate.sh", "native/services/chat/tests/run.sh",
+            "native/services/content/tests/run.sh", "native/services/items/tests/run.sh", "native/services/net/tests/steam_standin/run.sh",
+            "native/services/repl/tests/run.sh", "native/services/skills/tests/run.sh", "native/services/ui/tests/run.sh",
+            "!native/services/ui/tests/test-addon-wine.sh"]
+name     = "path"
+run      = "pipeline/run/native-suite.sh {path}"
+src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "tools/**", "managed/**", "crates/**", "gpl/**", "mods/**", "docs/**", "runtime/**",
+            "launcher/src/**", "launcher/src-tauri/**", "VERSION", "pipeline/run/host-compilers.sh"]
+needs    = ["g++-16", "clang-cl", "lld-link", "cmake", "ninja", "dotnet", "python3", "wine", "windows-sdk"]
+env      = ["XWIN_ROOT", "KILN_PLAIN_COMPILERS"]
+cache    = ["cc-tests"]
+cores    = 4
+ram_gb   = 6
+limit_s  = 2700
+est_s    = 120
+tier     = "nightly"
+class    = "pure"
+owner    = "framework"
+protects = "the native services as Windows runs them"
+why      = "native suite under Wine {name}"
+
+# The same kind of tests, written in Python.
+[check.native-python]
+discover = ["native/services/npcai/tests/schema_test.py", "native/services/vfx/shaders/test/test_*.py", "!native/services/vfx/shaders/test/test_gpu.py",
+            "!native/services/vfx/shaders/test/test_layouts.py",
+            "native/plugins/shroudtopia/tests/run.py", "native/plugins/shroudtopia/tests/runtime.py", "crates/sfi/kiln-sfi/tests/run-native-sanitizers.py",
+            "native/core/tests/test-native-defer-locks.py", "native/core/tests/test-native-defer-scheduler.py"]
+name     = "path"
+run      = "pipeline/run/with-compilers.sh pipeline/run/script-test.sh {path}"
+src      = ["native/**", "schema/**", "sigdb/**", "tools/**", "crates/sfi/kiln-sfi/**", "pipeline/run/script-test.sh", "pipeline/run/python-test.py",
+            "pipeline/run/host-compilers.sh", "mods/samples/ShaderSample/shaders/**", "docs/kiln/modding/shaders.md"]
+needs    = ["g++-16", "clang", "cmake", "ninja", "python3"]
+env      = ["KILN_PLAIN_COMPILERS"]
+cache    = ["cc-tests"]
+cores    = 2
+ram_gb   = 4
+limit_s  = 900
+est_s    = 20
+tier     = "full"
+class    = "pure"
+owner    = "framework"
+protects = "the native services, run on the host without a game"
+why      = "native test in Python {name}"
+
+# Tests of the signature data that hold the code and the data against each other. Most of their kind only resolve signatures in copies of the
+# game's executables (not-a-check.toml); these check something without one too, and that part runs here.
+[check.native-sigdb]
+discover = ["native/services/assets/tests/svc_reader_sigdb_test.py", "native/services/items/tests/storage_sigdb_test.py",
+            "native/services/markers/tests/map_identity_sigdb_test.py", "native/services/players/tests/gear_visibility_sigdb_test.py",
+            "native/services/players/tests/respawn_choice_sigdb_test.py", "native/services/players/tests/special_full_sigdb_test.py",
+            "native/services/repl/tests/players_sigdb_test.py", "native/services/ui/tests/chat_click_sigdb_test.py",
+            "native/services/ui/tests/chat_colors_sigdb_test.py", "native/services/ui/tests/chat_offline_sigdb_test.py",
+            "native/services/ui/tests/chat_pad_sigdb_test.py", "native/services/ui/tests/chat_rich_sigdb_test.py",
+            "native/services/ui/tests/game_triggers_sigdb_test.py",
+            "native/services/ui/tests/native_pass_sigdb_test.py",
+            "native/services/ui/tests/render_sigdb_test.py", "native/services/ui/tests/ui_damagenumbers_sigdb_test.py",
+            "native/services/ui/tests/ui_enemybars_sigdb_test.py", "native/services/ui/tests/ui_playerbars_sigdb_test.py",
+            "native/services/ui/tests/ui_screen_rows_sigdb_test.py", "native/services/world/tests/entity_lifetime_sigdb_test.py",
+            "native/services/world/tests/rider_sigdb_test.py"]
+name     = "path"
+run      = "pipeline/run/python-test.py {path}"
+src      = ["native/**", "schema/**", "sigdb/**", "tools/kfc/**", "tools/sigport/**", "tools/typegen/**"]
+limit_s  = 300
+est_s    = 2
+tier     = "full"
+class    = "pure"
+owner    = "framework"
+protects = "that the native services use the signatures and offsets that sigdb declares"
+why      = "code and signature data agree: {name}"

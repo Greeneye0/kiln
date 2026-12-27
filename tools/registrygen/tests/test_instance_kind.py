@@ -493,7 +493,7 @@ class InstanceKind(unittest.TestCase):
                           f"        return global::Kiln.GateActions.Of(Name, key, \"{action}\", a);\n    }}\n", cs)
             self.assertIn(f"    public static global::Kiln.GateAction {new_name}(global::Kiln.GateKey key, ", cs)
             spec = real.registries[cls[0].lower() + cls[1:]].doc["actions"][action]
-            self.assertEqual(spec.get("state"), "unproven")
+            self.assertNotEqual(spec.get("state"), "unproven", action)  # on since 1.0: nothing ships switched off
             self.assertTrue(all(a.get("required") is False for a in spec["arguments"].values()), action)
 
     def test_play_input_stands_beside_the_published_input(self):

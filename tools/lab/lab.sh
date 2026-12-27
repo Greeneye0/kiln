@@ -65,6 +65,9 @@ keep_priority() {
   if [[ $cur == unlimited ]] || ((cur > want)); then ulimit -e "$want"; fi
 }
 
+# In a driver (tools/pipe/lab/driver.py) somebody else holds the server: KILN_LAB_CTL asks them. A start from here would be a second one.
+if [[ -n ${KILN_LAB_CTL:-} && $name == "${KILN_LAB_NAME:-}" && $cmd =~ ^(start|stop|pid|status)$ ]]; then exec "$KILN_LAB_CTL" "$cmd"; fi
+
 case $cmd in
   new)
     port=${3:?usage: lab.sh new <name> <queryPort> [--save dir]}

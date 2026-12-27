@@ -13,11 +13,11 @@
       "writes": [
         {
           "what": "a quest marker shown on an NPC",
-          "at": "native/services/questmark/kiln_questmark.h:16"
+          "at": "native/services/questmark/kiln_questmark.h#KILN_QUESTMARK_SERVICE"
         }
       ],
       "evidence": [
-        "native/services/questmark/kiln_questmark.h:16"
+        "native/services/questmark/kiln_questmark.h#KILN_QUESTMARK_SERVICE"
       ],
       "confidence": "guess",
       "note": "quest markers placed on NPCs"

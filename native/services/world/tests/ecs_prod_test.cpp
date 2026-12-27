@@ -17,6 +17,7 @@
 #include "../wraps.h"
 
 namespace kw {
+void client_lifetime_retire(KilnOwner) {}
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 Layout L{};

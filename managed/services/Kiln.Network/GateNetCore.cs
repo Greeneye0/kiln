@@ -14,6 +14,9 @@ internal interface IGateNetSend
     void Resync();                 // client -> server: start me over
 }
 
+// Unique is false when an explicit pet disambiguates a shared key. The mod can still accept that action.
+internal sealed record GatePetTarget(Guid Pet, string Owner, ulong World, bool Unique);
+
 /// <summary>Where things are and whose they are (Kiln.Saves sets the full one: entity positions, characters).</summary>
 internal interface IGateIdentity
 {
@@ -21,6 +24,7 @@ internal interface IGateIdentity
     IReadOnlyDictionary<EntityRef, EntityId>? HoldersOf(IReadOnlyList<EntityId> items) => null;
     (ulong A, ulong B)? CharacterWordsOf(EntityId player);  // the player's character as the Gate's key words
     string? CharacterTextOf(EntityId player);             // ... and as key text ("0110000100abcdef.<id>")
+    GatePetTarget? PetOf(string key, string? args) => GateNet.PetOf?.Invoke(key, args);
     ulong SteamIdOf(EntityId player);                      // the player's Steam id (0: unknown), for reports' "client:<id>"
 }
 
@@ -47,9 +51,11 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
     }
 
     private readonly Dictionary<uint, PeerState> _peers = [];
-    private readonly Dictionary<ulong, (NetPeer Peer, ulong ClientTicket, long Since)> _pending = [];
+    private readonly Dictionary<ulong, (NetPeer Peer, ulong ClientTicket, long Since, GatePetTarget? Pet)> _pending = [];
     private long _lastView = long.MinValue / 2;
 
+    // Both sides run on the server tick. A disconnect or timeout drops the binding along with the reply.
+    internal GatePetTarget? AcceptedPet(ulong ticket) => _pending.GetValueOrDefault(ticket).Pet;
     internal int Pending => _pending.Count;
     internal long Requests, Accepted, RefusedCount, Updates, UpdateBytes;
 
@@ -82,10 +88,14 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
             return;
         }
         var ident = identity();
-        var (_, key, _) = GateRequestEvent.Split(parsed.Ref);
+        var (registry, key, _) = GateRequestEvent.Split(parsed.Ref);
+        var pet = registry == "petState" && key.StartsWith("pet:", StringComparison.Ordinal)
+            ? ident.PetOf(key, parsed.Kind == GateRequestKind.Action ? parsed.Json : null) : null;
         var targets = !sender.Player.IsNone &&
-                      (key == $"e:{sender.Player.Value}" || key.StartsWith($"e:{sender.Player.Value}.", StringComparison.Ordinal) ||
-                       (ident.CharacterTextOf(sender.Player) is { } c && key == "c:" + c));
+                      (registry == "petState"
+                          ? pet is { Unique: true } && ident.CharacterTextOf(sender.Player) == pet.Owner
+                          : key == $"e:{sender.Player.Value}" || key.StartsWith($"e:{sender.Player.Value}.", StringComparison.Ordinal) ||
+                            (ident.CharacterTextOf(sender.Player) is { } c && key == "c:" + c));
         var ev = post(new GateRequestEvent(sender, parsed.Mod, parsed.Ref, parsed.Kind, parsed.Op, parsed.Value, parsed.Json, parsed.Source, targets));
         if (ev.Refusal is { } veto)
         {
@@ -106,7 +116,7 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
             return;
         }
         Accepted++;
-        _pending[ticket] = (sender, parsed.Ticket, now);
+        _pending[ticket] = (sender, parsed.Ticket, now, pet);
     }
 
     private void Refuse(NetPeer peer, ulong ticket, long now, string reason)
@@ -143,7 +153,7 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
     /// <summary>One step: outcomes of accepted requests, and (every 250 ms) the peers' view updates.</summary>
     internal void Pass(IReadOnlyList<NetPeer> peers, long now)
     {
-        foreach (var (ticket, (peer, clientTicket, since)) in _pending.ToList())
+        foreach (var (ticket, (peer, clientTicket, since, _)) in _pending.ToList())
         {
             if (!native.Result(ticket, out var outcome, out var reason)) outcome = PendingOutcome;
             if (outcome is Queued or PendingOutcome)

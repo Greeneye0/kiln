@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "items": {
+    "Material_T1_Wood_Logs": { "maxStackSize": 1000 },
+    "Material_T1_Twigs": { "maxStackSize": 1000 },
+    "Material_T1_Charcoal": { "maxStackSize": 1000 },
+    "Material_T1_Metal_Scraps": { "maxStackSize": 1000 },
+    "Material_T1_String": { "maxStackSize": 1000 },
+    "Material_T1_Resin": { "maxStackSize": 1000 }
+  }
+}

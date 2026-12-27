@@ -101,14 +101,23 @@ def summary_of(project_text):
     return s[:1].upper() + s[1:]
 
 
-def assemblies(repo, tracked):
+def by_folder(repo, tracked):
+    """{folder: every tracked file at any depth below it, sorted}."""
+    out = {}
+    for p in sorted(tracked):
+        for folder in p.relative_to(repo).parents:
+            out.setdefault(folder.as_posix(), []).append(p)
+    return out
+
+
+def assemblies(repo, tracked, below):
     """[(assembly, KilnServices name, source folder)] of the reference."""
     out = list(CORE)
     for p in sorted(tracked):
         rel = p.relative_to(repo).parts
         if len(rel) == 4 and rel[:2] == ("managed", "services") and rel[3].endswith(".csproj") and rel[3][:-7] == rel[2]:
             out.append((rel[2], rel[2][len("Kiln."):], "/".join(rel[:3])))
-    return [a for a in out if any(q.is_relative_to(repo / a[2]) for q in tracked)]
+    return [a for a in out if a[2] in below]
 
 
 # Mask comments and literals before following braces: neither XML docs nor a string's braces open a C# scope.
@@ -158,10 +167,10 @@ def capability_name(arg, scope, constants):
     return matches[0] if len(matches) == 1 else None
 
 
-def capabilities(repo, tracked, folder, constants):
+def capabilities(files, constants):
     rows = {}
-    for p in sorted(tracked):
-        if p.suffix == ".cs" and p.is_relative_to(repo / folder) and not {"obj", "bin", "tests"} & set(p.parts):
+    for p in files:
+        if p.suffix == ".cs" and not {"obj", "bin", "tests"} & set(p.parts):
             text = p.read_text(encoding="utf-8", errors="replace")
             for m, scope in scoped_matches(text, ATTRIBUTE):
                 arg = m.group(1).strip()
@@ -201,8 +210,9 @@ def generate(repo, previous=None):
             del aliases[key]
     known = {s["assembly"]: s for s in (previous or {}).get("services", [])}
     services = []
-    for assembly, name, folder in assemblies(repo, tracked):
-        project = next((p for p in tracked if p.parent == repo / folder and p.suffix == ".csproj"), None)
+    below = by_folder(repo, tracked)
+    for assembly, name, folder in assemblies(repo, tracked, below):
+        project = next((p for p in below[folder] if p.parent == repo / folder and p.suffix == ".csproj"), None)
         text = project.read_text(encoding="utf-8", errors="replace") if project else ""
         guides = [g for g in ([f"docs/kiln/services/{name.lower()}.md", f"docs/kiln/modding/{name.lower()}.md"] if name else [])
                   + GUIDES.get(assembly, []) if g in names]
@@ -213,7 +223,7 @@ def generate(repo, previous=None):
             "summary": known.get(assembly, {}).get("summary") or summary_of(text),
             **({"start": known[assembly]["start"]} if known.get(assembly, {}).get("start") else {}),
             "guides": list(dict.fromkeys(guides)),
-            "capabilities": capabilities(repo, tracked, folder, constants),
+            "capabilities": capabilities(below[folder], constants),
             "samples": samples,
         })
     return {"format": 1, "services": services}

@@ -226,19 +226,18 @@ std::string manifest_id(const fs::path& dir, std::string* version = nullptr) {
     return j.is_object() && j.contains("id") && j["id"].is_string() ? j["id"].get<std::string>() : std::string();
 }
 
-// Registers an icon PNG (client) under the node's icon GUID; true when kiln.assets took it.
-bool icon_from_file(KilnOwner owner, NodeDef& d, const fs::path& base) {
-    if (d.icon_file.empty() || !A) return false;
-    fs::path p = widen(d.icon_file);
+// Both PNGs use the same owner and base directory but separate cache keys.
+void icon_from_file(KilnOwner owner, NodeIcon& icon, const uint8_t seed[16], bool inactive, const fs::path& base) {
+    if (icon.file.empty() || !A) return;
+    fs::path p = widen(icon.file);
     if (p.is_relative()) p = base / p;
     uint8_t g[16];
-    icon_guid(d.guid, g);
+    icon_guid(seed, g, inactive);
     const std::string ps = narrow(p.wstring());
-    const KilnResult r = A->icon_register_file(owner, g, kstr(ps));
-    if (r != KILN_OK) return false;
-    std::memcpy(d.icon, g, 16);
-    d.has_icon = true;
-    return true;
+    if (A->icon_register_file(owner, g, kstr(ps)) != KILN_OK) return;
+    std::memcpy(icon.guid, g, 16);
+    icon.registered = true;
+    icon.ready = false;  // guard_icons checks again just before building the tree
 }
 
 // Adds (or replaces) one definition; caller holds g_mu. Returns the state text for the report.
@@ -306,7 +305,8 @@ int load_nodes(KilnOwner owner, const std::string& owner_id, const std::string& 
             d->owner = owner;
             d->owner_id = owner_id;
             d->source = source;
-            icon_from_file(owner, d->node, base);
+            icon_from_file(owner, d->node.icon, d->node.guid, false, base);
+            icon_from_file(owner, d->node.icon_inactive, d->node.guid, true, base);
             r["guid"] = guid_str(d->node.guid);
             r["id"] = hex32(d->node.id);
             r["name"] = d->node.name;
@@ -323,26 +323,14 @@ int load_nodes(KilnOwner owner, const std::string& owner_id, const std::string& 
 
 // kiln#236: the icon GUID of a mod's edit of a game node: one per node and mod, so two mods' PNGs of one node never share a key
 // (the one whose edit wins is drawn, whichever registered last)
-void edit_icon_guid(uint32_t node, const std::string& owner_id, uint8_t out[16]) {
+void edit_icons_from_files(KilnOwner owner, EditDef& e, const fs::path& base) {
+    if (e.icon.file.empty() && e.icon_inactive.file.empty()) return;
     uint8_t g[16];
-    edit_guid(node, g);
-    const uint32_t h = fnv1a(owner_id.data(), owner_id.size());
+    edit_guid(e.node, g);
+    const uint32_t h = fnv1a(e.owner_id.data(), e.owner_id.size());
     for (int i = 0; i < 4; ++i) g[i] ^= static_cast<uint8_t>(h >> (8 * i));
-    icon_guid(g, out);
-}
-
-// kiln#236: an edit's icon PNG, under its node's and mod's icon GUID
-bool edit_icon_from_file(KilnOwner owner, EditDef& e, const fs::path& base) {
-    if (e.icon_file.empty() || !A) return false;
-    fs::path p = widen(e.icon_file);
-    if (p.is_relative()) p = base / p;
-    uint8_t ig[16];
-    edit_icon_guid(e.node, e.owner_id, ig);
-    const std::string ps = narrow(p.wstring());
-    if (A->icon_register_file(owner, ig, kstr(ps)) != KILN_OK) return false;
-    std::memcpy(e.icon, ig, 16);
-    e.has_icon = true;
-    return true;
+    icon_from_file(owner, e.icon, g, false, base);
+    icon_from_file(owner, e.icon_inactive, g, true, base);
 }
 
 bool code_source(const std::string& source) { return source == "code" || source.rfind("cache:", 0) == 0; }
@@ -375,7 +363,7 @@ int load_edits(KilnOwner owner, const std::string& owner_id, const std::string& 
             SW("%s: an edit of a game node is refused: %s", source.c_str(), why.c_str());
         } else {
             d->owner = owner, d->owner_id = owner_id, d->source = source, d->seq = ++g_edit_seq;
-            edit_icon_from_file(owner, *d, base);
+            edit_icons_from_files(owner, *d, base);
             r["node"] = hex32(d->node);
             bool replaced = false;
             if (code_source(source))
@@ -798,21 +786,13 @@ void register_texts(tooltip::Descriptions& descriptions) {
 
 // Icons the UI cache does not serve (yet) would stop the game's UI ("corrupted game ui texture"): such a node draws
 // its like node's icon instead.
-void guard_icons() {
-    for (auto& d : g_defs) {
-        if (!d->node.has_icon || !A) continue;
-        uint8_t g[16];
-        icon_guid(d->node.guid, g);
-        if (std::memcmp(g, d->node.icon, 16) != 0) continue;  // a GUID given directly: the mod's own concern
-        if (A->icon_state(g) != KILN_ICON_SERVED) d->node.has_icon = false;
-    }
-    for (auto& e : g_edits) {  // kiln#236: an edit's own icon file the cache does not serve: the node keeps its icon
-        if (!e->has_icon || !A) continue;
-        uint8_t ig[16];
-        edit_icon_guid(e->node, e->owner_id, ig);
-        if (std::memcmp(ig, e->icon, 16) != 0) continue;
-        if (A->icon_state(ig) != KILN_ICON_SERVED) e->has_icon = false;
-    }
+void guard_icons(const std::vector<Def*>& defs, const std::vector<EditDef*>& edits) {
+    if (!A) return;
+    auto guard = [](NodeIcon& icon) {
+        if (icon.registered || icon.ready) icon.check_cache(A->icon_state(icon.guid));
+    };
+    for (auto* d : defs) guard(d->node.icon), guard(d->node.icon_inactive);
+    for (auto* e : edits) guard(e->icon), guard(e->icon_inactive);
 }
 
 // kiln.assets' calls for Kiln's own services (composed_by, serves); null: none here.
@@ -849,7 +829,7 @@ void rebuild_locked(const char* why) {
     for (auto& l : g_links) ls.push_back(l.get());
     std::vector<EditDef*> es;
     for (auto& e : g_edits) es.push_back(e.get());
-    guard_icons();
+    guard_icons(ds, es);
     const uint32_t need = g_api->side() == KILN_SIDE_CLIENT ? 2u : 1u;  // a client also needs the screen part
     // Shadow nodes only once their hooks are in: prepare_tree arms them before the build (set_tree below keeps or drops
     // them), so a hook that does not install leaves this build without shadow nodes instead of serving a tree whose
@@ -1967,6 +1947,8 @@ KilnResult KILN_CALL t_tree(uint32_t flags, char* buf, size_t cap, size_t* out_l
             e["out"] = out;
             uint8_t zero[16] = {};
             e["program"] = std::memcmp(b + F::impact, zero, 16) ? guid_str(b + F::impact) : "";
+            e["icon"] = guid_str(b + F::icon_act);
+            e["iconInactive"] = guid_str(b + F::icon_in);
             e["name"] = hex32(rd32le(b + F::name));
         } else {
             e["missing"] = true;  // the game's NodeById did not find it
@@ -2181,6 +2163,7 @@ KilnResult KILN_CALL t_resource(uint32_t which, void* buffer, size_t cap, size_t
             for (auto& l : lcopy) ls.push_back(&l);
             std::vector<EditDef*> es;
             for (auto& e : ecopy) es.push_back(&e);
+            guard_icons(ds, es);
             const uint32_t need = g_api->side() == KILN_SIDE_CLIENT ? 2u : 1u;
             Built b = build(g_vanilla.data(), g_vanilla.size(), ds, which == 2, g_set_texts != nullptr, shadow::level() >= need, &ls, &es);
             bytes = std::move(b.bytes);

@@ -1,0 +1,27 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# The versions of the image's tools, one "name version" a line. Kept in the image as /etc/kiln-image/versions.txt; every
+# sealed step's record carries them.
+set -e
+first() { sed -n "1s/[^0-9]*\([0-9][0-9A-Za-z.+-]*\).*/\1/p"; }
+say() { v=$(cat); [ -n "$v" ] || { echo "versions: $1 does not say its version" >&2; exit 1; }; echo "$1 $v"; }
+ldd --version | sed -n '1s/.* //p' | say glibc
+gcc -dumpfullversion | say gcc
+clang-cl --version | first | say clang-cl
+ld.lld --version | first | say lld
+while read -r p v c; do
+  got=$(cd / && KILN_RUST=$p rustc -vV | sed -n 's/^release: //p; s/^commit-hash: //p' | sort | tr '\n' ' ')
+  [ "$got" = "$(printf '%s\n' "$v" "$c" | sort | tr '\n' ' ')" ] || { echo "versions: the part $p is $v $c in lock.toml, rustc says $got" >&2; exit 1; }
+  echo "rust-$p $v"
+done </etc/kiln-image/rust-parts.txt
+cargo-xwin --version | first | say cargo-xwin
+sed -n 's/^.*VC\.\([0-9.]*\)\.CRT\.Headers.*/\1/p' /opt/xwin/DONE | say msvc-crt
+sed -n 's/^Win11SDK_\([0-9.]*\)_headers\.msi$/\1/p' /opt/xwin/DONE | say windows-sdk
+dotnet --version | first | say dotnet
+cmake --version | first | say cmake
+ninja --version | first | say ninja
+node --version | first | say node
+npm --version | first | say npm
+bun --version | first | say bun
+makensis -VERSION | first | say nsis
+python3 --version | first | say python

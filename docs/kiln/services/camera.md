@@ -627,3 +627,26 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
   force or null. Any mod's lease reads; a refused request, an ended lease and a lease of a mod that unloaded (at once,
   before kiln.camera's next step ends it) read null. Where kiln.camera is older than 1.0 every read is null or empty.
   Native: `lease_info` and `leases_of`, appended to `KilnCameraApi` (at 88 and 96; the version stays 1).
+
+## Clip planes on this client (since 1.0)
+
+Set both distances in metres, with a positive near distance and a larger far
+distance. The local camera lease can change just the planes or include a field
+of view. The usual lease priority, duration and owner cleanup apply. The game
+keeps its own planes outside the frame, and other players keep their own views.
+
+```csharp
+var key = GateKey.World;
+var near = Gate.Read(LocalCamera.Near, key);
+var far = Gate.Read(LocalCamera.Far, key);
+if (near < 2 && far > 2)
+{
+    var result = await Gate.Act(LocalCamera.Clip(key, 2, far, 5000, fov: 55)).ResultWithReceipt();
+    if (!result.Ok) Log.Info($"Could not set clip planes. {result.Reason}");
+}
+```
+
+The reads give the most recent rendered frame. Use the lease number in the
+receipt with `LocalCamera.End` to stop early. `Camera.SetLocal` accepts the
+same pair as `CameraOverride.NearPlane` and `FarPlane`. Remote requests
+cannot change another player's clip planes.

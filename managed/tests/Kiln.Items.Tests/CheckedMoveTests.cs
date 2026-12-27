@@ -27,6 +27,7 @@ public sealed unsafe class CheckedMoveTests : IDisposable
 
     private static int _calls;
     private static ItemsNative.MoveRequest _last;
+    private static ItemsNative.ChestMoveRequest _chest;
     private static byte _moves = 1;
     private static uint _reserved = 1;
     private static string _detail = "";
@@ -37,6 +38,7 @@ public sealed unsafe class CheckedMoveTests : IDisposable
     {
         _calls++;
         _last = *request;
+        if (request->Size == sizeof(ItemsNative.ChestMoveRequest)) _chest = *(ItemsNative.ChestMoveRequest*)request;
         return ItemsNative.InvalidArgument;  // completes at once: the request is what these tests look at
     }
 
@@ -87,6 +89,120 @@ public sealed unsafe class CheckedMoveTests : IDisposable
         new(slot, Sword, 1, new EntityId(pide), 3, ItemRarity.Rare, InventoryCategory.Generic, 0, true, false, false, 0) { Ref = itemRef };
 
     // ---- what the call refuses itself ----
+
+    private static readonly Player Actor = new()
+    {
+        Entity = Player, State = PlayerState.InGame, Handle = 66, JoinedStep = 20,
+        PermissionsKnown = true, Permissions = PlayerPermissions.AccessInventories,
+    };
+
+    [Fact]
+    public void Chest_moves_are_never_downgraded_to_checked_moves()
+    {
+        var chest = new EntityRef(Chest, IdentitySources.IncarnationStamp(7, 3));
+        var player = ((PlayerRef)Actor).Entity;
+        var source = Plain(ChestSlot, Wood, 7);
+        var target = Plain(BagSlot, ItemId.None, 0);
+        Assert.True(Items.CheckedMovesAvailable);
+        Assert.False(Items.ChestMovesAvailable);
+        Assert.Equal(ItemsStatus.Unavailable, Items.MoveChestItem(Actor, chest, source, player, target).Result.Status);
+        Assert.Equal(0, _calls);
+
+        _reserved |= 0x200;
+        Assert.True(Items.ChestMovesAvailable);
+        _ = Items.MoveChestItem(Actor, chest, source, player, target).Result;
+        Assert.Equal(1, _calls);
+        Assert.Equal(96, sizeof(ItemsNative.ChestMoveRequest));
+        Assert.Equal((96u, 0x90u, 1u), (_last.Size, _last.Flags, _last.Count));
+        Assert.Equal((Chest.Value, Player.Value, ChestSlot.Value, BagSlot.Value), (_last.From, _last.To, _last.Slot, _last.ToSlot));
+        Assert.Equal((Wood.Value, 7u), (_last.Source.Item, _last.Source.Count));
+        Assert.Equal(default, _last.Destination);
+        Assert.Equal((Player.Value, Actor.Handle, Actor.JoinedStep, chest.Serial),
+            (_chest.Player, _chest.Handle, _chest.JoinedStep, _chest.ChestSerial));
+        _ = Items.MoveChestItem(Actor, player, Plain(BagSlot, Wood, 1), chest, source).Result;
+        Assert.Equal(2, _calls);
+        Assert.Equal((1u, 7u, chest.Serial), (_last.Source.Count, _last.Destination.Count, _chest.ChestSerial));
+    }
+
+    [Fact]
+    public void Chest_moves_require_the_two_owners_the_login_and_both_slots()
+    {
+        _reserved |= 0x200;
+        var chest = new EntityRef(Chest, IdentitySources.IncarnationStamp(7, 3));
+        var player = ((PlayerRef)Actor).Entity;
+        var source = Plain(ChestSlot, Wood, 7);
+        var target = Plain(BagSlot, ItemId.None, 0);
+        foreach (var r in new[] {
+            Items.MoveChestItem(Actor, chest with { Serial = 0 }, source, player, target),
+            Items.MoveChestItem(Actor, chest, source, player with { Serial = 0 }, target),
+            Items.MoveChestItem(Actor, chest, source, chest, target),
+            Items.MoveChestItem(Actor with { JoinedStep = 21 }, chest, source, player, target),
+            Items.MoveChestItem(Actor with { State = PlayerState.Leaving }, chest, source, player, target),
+            Items.MoveChestItem(Actor, chest, source, player, target with { Slot = default }),
+            Items.MoveChestItem(Actor, chest, Gear(ChestSlot, 3077, ItemInstanceRef.None), player, target),
+        })
+        {
+            Assert.False(r.Result.Succeeded);
+            Assert.NotEmpty(r.Result.Message);
+            Assert.Empty(r.Result.Changes);
+        }
+        Assert.Equal(0, _calls);
+    }
+
+    [Fact]
+    public void Chest_read_requires_the_extension_and_a_known_answer()
+    {
+        InventoryKindsNative.ChestTable t = default;
+        t.Base.Header.Size = (uint)sizeof(InventoryKindsNative.Table);
+        t.CheckChest = &CheckStorage;
+        InventoryKindsNative.UseForTests(&t.Base);
+        try
+        {
+            Assert.Equal(ChestAccessAnswer.Unknown, Items.ReadChest(Actor, Chest, false));
+            t.Base.Header.Size = (uint)sizeof(InventoryKindsNative.ChestTable);
+            Assert.Equal(ChestAccessAnswer.Allowed, Items.ReadChest(Actor, Chest, false));
+            Assert.Equal(ChestAccessAnswer.Locked, Items.ReadChest(Actor, Chest, true));
+            Assert.Equal(ChestAccessAnswer.Unknown, Items.ReadChest(Actor, new(5001), false));
+            Assert.Equal(ChestAccessAnswer.Unknown, Items.ReadChest(Actor, new(5002), false));
+        }
+        finally { InventoryKindsNative.ResetForTests(); }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CheckStorage(uint player, uint chest, uint permissions, uint locks, uint* answer)
+    {
+        *answer = chest == 5001 ? 99u : locks != 0 ? 3u : 1u;
+        return player == Player.Value && permissions == (uint)Actor.Permissions && chest != 5002
+            ? ItemsNative.Ok : ItemsNative.InvalidArgument;
+    }
+
+    [Fact]
+    public void The_chest_read_uses_the_current_login_and_only_counts_locks_when_asked()
+    {
+        var reads = 0;
+        ChestAccessCheck Read(Player? current, bool locks = false, ChestAccessAnswer storage = ChestAccessAnswer.Allowed) =>
+            Items.CheckChest(Actor, current, Chest, locks, (p, e, check) =>
+            {
+                reads++;
+                Assert.Equal((Actor.Entity, Chest), (p.Entity, e));
+                return check ? ChestAccessAnswer.Locked : storage;
+            });
+        Assert.Equal(ChestAccessAnswer.Unknown, Read(null).Answer);
+        Assert.False(Read(Actor with { Handle = 130 }).Allowed);
+        Assert.False(Read(Actor with { State = PlayerState.Leaving }).Allowed);
+        Assert.Equal(ChestAccessAnswer.Unknown, Read(Actor with { PermissionsKnown = false }).Answer);
+        Assert.Equal(ChestAccessAnswer.NoGroupRight, Read(Actor with { Permissions = PlayerPermissions.None }).Answer);
+        Assert.Equal(0, reads);
+        Assert.Equal(ChestAccessAnswer.NotStorage, Read(Actor, storage: ChestAccessAnswer.NotStorage).Answer);
+        Assert.False(Read(Actor, storage: ChestAccessAnswer.Unknown).Allowed);
+        Assert.True(Read(Actor).Allowed);
+        var locked = Read(Actor, true);
+        Assert.False(locked.Allowed);
+        Assert.Equal(ChestAccessAnswer.Locked, locked.Answer);
+        Assert.NotEmpty(locked.Reason);
+        Assert.NotEmpty(locked.DisplayName);
+        Assert.Equal(4, reads);
+    }
 
     [Fact]
     public void A_null_expected_slot_throws_ArgumentNullException()
@@ -192,6 +308,67 @@ public sealed unsafe class CheckedMoveTests : IDisposable
 /// unavailable, as an answer, not an exception (docs/kiln/modding/inventory.md, "Checked moves").</summary>
 public sealed class CheckedMoveKitTests
 {
+    private sealed class Lives : IEntityIncarnationSource
+    {
+        public uint Life = 3;
+        public ulong Session() => 7;
+        public ulong StampOf(EntityId entity) =>
+            entity.Value == 5000 && Life != 0 ? IdentitySources.IncarnationStamp(Session(), Life) : 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int Storage(uint actor, uint id, uint rights, uint locks, uint* answer)
+    {
+        *answer = 1;
+        return actor == 1 && id == 5000 && rights == (uint)PlayerPermissions.AccessInventories && locks == 1
+            ? ItemsNative.Ok : ItemsNative.InvalidArgument;
+    }
+
+    [Fact]
+    public unsafe void Public_read_ties_the_chest_to_the_view_and_rereads_the_login()
+    {
+        using var kiln = new KilnHarness();
+        var joined = kiln.Players.Join("Ada", rights: PlayerPermissions.AccessInventories);
+        var guest = kiln.Players.Join("Guest");
+        kiln.Step();
+        var actor = Players.Find(joined.Entity)!;
+        var chest = new EntityId(5000);
+        ChestAccessCheck Check(Player who) => kiln.Run(() => Items.MayAccessChest(who, chest, checkLocks: true));
+        Assert.Equal(ChestAccessAnswer.Unknown, Check(actor).Answer); // original 16-byte table
+        Assert.Equal(ChestAccessAnswer.NoGroupRight,
+            Check(Players.Find(guest.Entity)! with { Permissions = PlayerPermissions.AccessInventories }).Answer);
+
+        var saved = IdentitySources.Incarnations;
+        var lives = new Lives();
+        InventoryKindsNative.ChestTable t = default;
+        t.Base.Header.Size = (uint)sizeof(InventoryKindsNative.ChestTable);
+        t.CheckChest = &Storage;
+        InventoryKindsNative.UseForTests(&t.Base);
+        IdentitySources.Incarnations = lives;
+        try
+        {
+            var seen = Check(actor);
+            Assert.True(seen.Allowed);
+            Assert.Equal(new EntityRef(chest, IdentitySources.IncarnationStamp(7, 3)), seen.Chest);
+            lives.Life++;
+            Assert.NotEqual(seen.Chest, Check(actor).Chest);
+            lives.Life = 0;
+            Assert.False(Check(actor).Chest.HasSerial);
+            joined.Leave();
+            kiln.Step();
+            Assert.Equal(ChestAccessAnswer.Unknown, Check(actor).Answer);
+            var next = kiln.Players.Join("Bo", rights: PlayerPermissions.AccessInventories);
+            kiln.Step();
+            Assert.Equal(actor.Entity, next.Entity);
+            Assert.Equal(ChestAccessAnswer.Unknown, Check(actor).Answer);
+        }
+        finally
+        {
+            IdentitySources.Incarnations = saved;
+            InventoryKindsNative.ResetForTests();
+        }
+    }
+
     [Fact]
     public void In_the_test_kit_checked_moves_are_unavailable()
     {

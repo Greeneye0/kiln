@@ -17,11 +17,11 @@
       "writes": [
         {
           "what": "actions run from the map menu (teleport and others)",
-          "at": "managed/services/Kiln.Map/MapCapabilities.cs:17"
+          "at": "managed/services/Kiln.Map/MapCapabilities.cs#MapCaps.Actions"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Map/MapCapabilities.cs:17"
+        "managed/services/Kiln.Map/MapCapabilities.cs#MapCaps.Actions"
       ],
       "confidence": "guess",
       "note": "actions run from the map menu (teleport and others)"
@@ -39,7 +39,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Map/MapCapabilities.cs:15"
+        "managed/services/Kiln.Map/MapCapabilities.cs#MapCaps.Clicks"
       ],
       "confidence": "guess",
       "note": "clicks on the game's map read"
@@ -59,11 +59,11 @@
       "writes": [
         {
           "what": "the map's right-click menu (a generic API)",
-          "at": "managed/services/Kiln.Map/MapCapabilities.cs:16"
+          "at": "managed/services/Kiln.Map/MapCapabilities.cs#MapCaps.Menu"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Map/MapCapabilities.cs:16"
+        "managed/services/Kiln.Map/MapCapabilities.cs#MapCaps.Menu"
       ],
       "confidence": "guess",
       "note": "the map's right-click menu (a generic API)"
@@ -88,12 +88,12 @@
       "writes": [
         {
           "what": "opens or switches a tab of the game's menu, only through map.open and map.tabs",
-          "at": "managed/services/Kiln.Map/MenuRoutes.cs:124"
+          "at": "managed/services/Kiln.Map/MenuRoutes.cs#MenuRoutes.Request"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Map/MenuRoutes.cs:51",
-        "managed/services/Kiln.Map/MenuRoutes.cs:73"
+        "managed/services/Kiln.Map/MenuRoutes.cs#MenuRoutes.Refresh",
+        "managed/services/Kiln.Map/MenuRoutes.cs#MenuRoutes.Look"
       ],
       "confidence": "checked",
       "note": "the player's full-screen Equipment Manager (Settings > Kiln, off by default): Kiln's own page over the game's menu. It moves items only by asking the server (kiln:storage), whose checks decide; without this row the panel on the Character page stays"
@@ -174,17 +174,17 @@
         {
           "symbol": "ui/MapFogLayer",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map_canvas.cpp:1003"
+          "at": "native/core/src/services/ui_map_canvas.cpp#map_canvas_hook"
         },
         {
           "symbol": "ui/MapCanvasGridGate",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map_canvas.cpp:1006"
+          "at": "native/core/src/services/ui_map_canvas.cpp#map_canvas_hook"
         },
         {
           "symbol": "ui/PlayHudClose",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map_canvas.cpp:1007"
+          "at": "native/core/src/services/ui_map_canvas.cpp#map_canvas_hook"
         }
       ],
       "writes": [
@@ -199,7 +199,7 @@
             "map/canvas.layer",
             "map/canvas.active_command"
           ],
-          "at": "native/core/src/services/ui_map_canvas.cpp:541-569"
+          "at": "native/core/src/services/ui_map_canvas.cpp#CanvasBindings::restore"
         },
         {
           "what": "the canvas widget node's rectangle (the map's projection into the canvas) for the length of its own draw, put back before the scope closes",
@@ -207,7 +207,7 @@
             "ui/scope.node",
             "ui/node.rect"
           ],
-          "at": "native/core/src/services/ui_map_canvas.cpp:646"
+          "at": "native/core/src/services/ui_map_canvas.cpp#canvas_draw_one"
         },
         {
           "what": "the play state's UI draw list: one scope per drawn canvas, inside it the clip rectangle pushed, the game's map drawn with a view block of Kiln's (zoom, world size, fit), the clip popped and the scope closed, before the play state's root frame closes",
@@ -227,7 +227,7 @@
             "map/view.size",
             "map/view.fit"
           ],
-          "at": "native/core/src/services/ui_map_canvas.cpp:575-669"
+          "at": "native/core/src/services/ui_map_canvas.cpp#canvas_draw_one"
         }
       ],
       "api": [
@@ -240,14 +240,14 @@
         "kiln.map canvas_info"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/map-canvas.json:211",
-        "native/core/src/services/ui_map_canvas.cpp:79-87",
-        "native/core/src/services/ui_map_canvas.cpp:104-116",
-        "native/core/src/services/ui_map_canvas.cpp:247-266",
-        "native/core/src/services/ui_map_canvas.cpp:751-833",
-        "native/core/src/services/ui_map_canvas.cpp:933-994",
-        "native/core/tests/map_canvas_pan_sigdb_test.py:243",
-        "native/core/tests/ui_map_canvas_test.inc:647"
+        "sigdb/symbols/client.d/map-canvas.json#map.canvas",
+        "native/core/src/services/ui_map_canvas.cpp#on_canvas_grid",
+        "native/core/src/services/ui_map_canvas.cpp#on_terrain_submitted",
+        "native/core/src/services/ui_map_canvas.cpp#canvas_lod_ready",
+        "native/core/src/services/ui_map_canvas.cpp#on_canvas_close_impl",
+        "native/core/src/services/ui_map_canvas.cpp#map_canvas_plan",
+        "native/core/tests/map_canvas_pan_sigdb_test.py#run",
+        "native/core/tests/ui_map_canvas_test.inc#draws"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.33.3: a mod's clipped view of the game's world map (a HUD minimap): kiln.map's link before the play HUD visibility scope closes draws each canvas with the game's own MapCanvasDraw inside the canvas's clip, on the plain in-game HUD or opted-in HUD menus, never the two full-screen paths. The game's calls under structured-exception guards; a fault turns the row off for the process. Kiln's map layers and markers are not drawn on canvases. Qualified static for client 27234833 only; not yet seen on a real client."
@@ -278,12 +278,12 @@
         {
           "symbol": "ui/MapQuadTurn",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map_canvas.cpp:1025"
+          "at": "native/core/src/services/ui_map_canvas.cpp#map_canvas_turn_tick"
         },
         {
           "symbol": "ui/MapCanvasEdgeGate",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map_canvas.cpp:1002"
+          "at": "native/core/src/services/ui_map_canvas.cpp#map_canvas_hook"
         }
       ],
       "writes": [
@@ -293,7 +293,7 @@
             "map/turn.angle",
             "map/turn.rect"
           ],
-          "at": "native/core/src/services/ui_map_canvas.cpp:120-136"
+          "at": "native/core/src/services/ui_map_canvas.cpp#on_quad_turn"
         },
         {
           "what": "the active window node's rectangle, widened for the length of a turned canvas's draw so the game loads the tiles the turned view shows, then put back",
@@ -302,7 +302,7 @@
             "map/canvas.window_node",
             "ui/node.rect"
           ],
-          "at": "native/core/src/services/ui_map_canvas.cpp:636-697"
+          "at": "native/core/src/services/ui_map_canvas.cpp#canvas_draw_one"
         }
       ],
       "api": [
@@ -310,9 +310,9 @@
         "MapCanvasView.Rotation"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/map-canvas.json:25",
-        "native/core/tests/map_canvas_pan_sigdb_test.py:66",
-        "native/core/tests/ui_map_canvas_test.inc:1283"
+        "sigdb/symbols/client.d/map-canvas.json#ui/MapQuadTurn",
+        "native/core/tests/map_canvas_pan_sigdb_test.py#TURN",
+        "native/core/tests/ui_map_canvas_test.inc#turned"
       ],
       "confidence": "checked",
       "note": "Since 1.0 (kiln#329): a map canvas turned by a compass bearing, for a minimap that turns with the player. The terrain and fog quads turn about the canvas's centre through the game's own quad angle; the frame art past the map's edges is not drawn on a turned canvas. Qualified static for clients 27234833 and 27410447; not yet seen on a real client."
@@ -348,7 +348,7 @@
         {
           "symbol": "ui/MapViewUpdateMerge",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map_pan.cpp:226"
+          "at": "native/core/src/services/ui_map_pan.cpp#map_pan_hook"
         }
       ],
       "writes": [
@@ -358,7 +358,7 @@
             "map/view.centre",
             "map/view.base"
           ],
-          "at": "native/core/src/services/ui_map_pan.cpp:131-136"
+          "at": "native/core/src/services/ui_map_pan.cpp#on_pan_merge_impl"
         }
       ],
       "api": [
@@ -368,12 +368,12 @@
         "kiln.map pan_info"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/map-pan.json:51",
-        "native/core/src/services/ui_map_pan.cpp:93-150",
-        "native/core/src/services/ui_map_pan.cpp:164-186",
-        "native/core/src/services/ui_map_pan.cpp:190-220",
-        "native/core/tests/map_canvas_pan_sigdb_test.py:555",
-        "native/core/tests/ui_map_canvas_test.inc:1075"
+        "sigdb/symbols/client.d/map-pan.json#map.pan_bounds",
+        "native/core/src/services/ui_map_pan.cpp#on_pan_merge_impl",
+        "native/core/src/services/ui_map_pan.cpp#map_world_event",
+        "native/core/src/services/ui_map_pan.cpp#map_pan_plan",
+        "native/core/tests/map_canvas_pan_sigdb_test.py#run",
+        "native/core/tests/ui_map_canvas_test.inc#pan"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.33.3: temporary pan bounds for the world map menu: a mid link where MapViewUpdate's paths merge, taken only when the call returns into the map menu (other map views, such as the skill tree's, are left alone). A limit lasts for the client world it was set in and ends with its owner. Qualified static for client 27234833 only; not yet seen on a real client."

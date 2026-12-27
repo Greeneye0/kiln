@@ -385,7 +385,7 @@ impl fmt::Display for VersionRange {
 /// bumps the mod API to 1.0.0 and never again. None while the API is 0.x: the cutoff is then [`crate::profile::KILN_API`],
 /// so each patch train's bump-api moves it. schema/fixtures/semver/api-requirement.json "finalZeroApi" is the recorded
 /// value; tests/parity.rs keeps this, the C# constant and that file equal.
-pub const FINAL_ZERO_API: Option<&str> = Some("0.2.79");
+pub const FINAL_ZERO_API: Option<&str> = Some("0.2.80");
 
 /// ApiRequirement.Cutoff: the recorded final 0.x API when it is a 0.x release, else the API stamp while it is 0.x. None
 /// when neither: a 1.x stamp with nothing recorded, or a recorded value that is not a 0.x release.
@@ -484,7 +484,8 @@ impl ApiRequirement {
 /// Of a mod that names `range` and that `loads` refuses on `has`: an update of Kiln would bring one that loads it. An
 /// update brings this launcher's own version, `own`, or a later one, so it is no help to a mod whose range ends before
 /// that: "0.2.x" on 1.0, and also "~0.2.70" on 0.2.60 once the launcher brings 1.0.
-pub(crate) fn update_helps(range: &VersionRange, has: &SemVersion, own: &str, loads: impl Fn(&SemVersion) -> bool) -> bool {
+#[doc(hidden)]
+pub fn update_helps(range: &VersionRange, has: &SemVersion, own: &str, loads: impl Fn(&SemVersion) -> bool) -> bool {
     if loads(has) {
         return false;
     }

@@ -341,11 +341,13 @@ byte[]? off = Assets.ReadResidentBlob(hash);               // the same from a wo
   `blob_read_resident`), which never asks the game for anything. It reads a **resident** blob: a live registration
   (`assets.json`, `AddBlob`/`OverrideBlob`, a native caller), resident from the moment it is made, or a game blob the
   content index the game has already opened lists. Resident is not "in memory": a game blob's bytes (that blob's only)
-  are read from its container file on the calling thread, which on a hard disk the game is loading from can take a
-  while, so keep it off a frame. Once the game has opened its index the answer is `ReadBlob`'s; before that a game blob
-  is not resident and the answer is **null**, as for a hash no blob has: try again later (the `AssetsCatalogChangedEvent`
-  with reason `Ready` says the index became readable). It throws `KilnUnavailableException("assets.content")` without
-  kiln.assets or with one older than 0.2.0-dev.29.15. The test kit models it: `KilnHarness.Assets.IndexReady = false`
+  are read from its container file on the calling thread, and a registration's from
+  [Kiln's content file](windows-content-and-controller.md) where that is in use (Windows 11). On a hard disk the game
+  is loading from that can take a while, so keep either read off a frame and don't repeat it every tick. Once the game
+  has opened its index the answer is `ReadBlob`'s; before that a game blob is not resident and the answer is **null**,
+  as for a hash no blob has: try again later (the `AssetsCatalogChangedEvent` with reason `Ready` says the index
+  became readable). It throws `KilnUnavailableException("assets.content")` without kiln.assets or with one older than
+  0.2.0-dev.29.15. The test kit models it: `KilnHarness.Assets.IndexReady = false`
   hides the game's blobs from it, not from `ReadBlob`.
 - **Budgets.** 1,000,000 entries and 64 MiB per snapshot, 128 MiB for every snapshot held, 64 open at once. Over a budget
   the result is `Ok = false` with `Info.Status = LimitExceeded` and the reason; nothing is opened. The server build

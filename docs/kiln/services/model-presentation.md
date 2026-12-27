@@ -14,9 +14,9 @@ The shared model reference is geometry's `GameModelRef` ([prop-geometry-and-atta
 Model particles are VFX blocks: a play on the server is relayed (`vfx.relay`) and each game client draws it, a host once.
 A dedicated server builds the blocks without models, because it draws nothing. There is no dedicated-only hold.
 
-**Held parts have no API.** A public member that can only refuse is permanent API debt, so the held parts of this plan (a
-model per play and the local silhouette) ship no member, no data-file key and no capability row,
-as the scene lane's held parts don't. Each arrives with its evidence.
+**The held part has no API.** A public member that can only refuse is permanent API debt, so the held part of this plan (a
+model per play) ships no member, no data-file key and no capability row,
+as the scene lane's held parts don't. It arrives with its evidence.
 
 ## Model particles
 
@@ -31,6 +31,8 @@ as the scene lane's held parts don't. Each arrives with its evidence.
   `"fallbackTexture": "vfx/spark.png"` or `"fallbackTexture": {"file": "vfx/spark.png", "linear": true}`.
   The sprite faces the camera. Size is in metres (omitted `size` uses the model's default of 1, so 1 m across), spin is in
   the plane of the sprite and the model's orbit is inactive.
+- Since 1.0, [`ParticleBlock.Space`](../modding/vfx.md#keep-a-particle-on-a-joint) selects the coordinates of the path.
+  A model's fallback sprite uses the same space.
 - `ParticleBlock.SpinAxis : Vector3?`: JSON `"spinAxis": [x, y, z]`, normalized by the builder. A zero or non-finite axis is an
   error.
 - `ParticleBlock.Orbit : ParticleOrbit?`: JSON `"orbit": {"axis": [x, y, z], "radius": m, "degreesPerSecond": n | [min, max],
@@ -53,8 +55,10 @@ orbit rate are drawn from their ranges with the particle's seed, and the orbit a
 1. The simulation is the sprite's: acceleration, drag, then position.
 2. `roll += spin * dt` and `orbitAngle += orbitRate * dt`, both wrapped to [0, 2π) with `a - 2π·floor(a / 2π)`.
 3. Orientation = `instanceRotation * axisAngle(spinAxis, roll)`: the model turns about its own centre first.
-4. Position = `simulated + instanceRotation * (axisAngle(orbitAxis, orbitAngle) * start(orbitAxis)) * radius * instanceScale`,
-   where `start(a)` is +x projected onto the orbit's plane (+z when the axis is ±x).
+4. The orbit arm is `axisAngle(orbitAxis, orbitAngle) * start(orbitAxis) * radius`, where `start(a)` is +x projected
+   onto the orbit's plane (+z when the axis is ±x). In world space the position is `simulated + instanceRotation * arm * instanceScale`.
+   In local space it is `instancePosition + instanceRotation * (simulated + arm) * instanceScale`. The stored path stays in
+   unscaled local metres. A local draw outside ±16,000 m on any axis is skipped until it comes back inside.
 5. Scale = `sizeCurve(t) * instanceScale * play.size`, clamped to `KILN_VFX_MAX_SCALE`. `size` defaults to 1 (the model's own
    size) for a model particle and 0.25 for a quad.
 
@@ -66,8 +70,8 @@ A material without `CanDissolve` is expected to ignore it and draw whole. That i
 
 ### How it draws
 
-`kiln_model` (`native/services/vfx/shaders/kiln_model.hlsl`) is a fourth starter module beside the emitter, the sprite and the
-light. It is served only to a build that has a model particle, so a quads-only build's blobs are as before. For each live,
+`kiln_model` and `kiln_model_local` are built from `native/services/vfx/shaders/kiln_model.hlsl`. Each is served only
+when a model particle uses it. For each live,
 shown particle it appends one `keen::RenderInstanceData` (128 B) as the game's own model modules do (`KR_*` in
 `kiln_vfx_params.h`):
 
@@ -92,11 +96,28 @@ The game lists VFX once, at boot, before a world exists. Resolving a `GameModelR
 `kiln.internal.model_ref`, and that answers only once kiln.gamedata is ready in a world, on a server or a client world.
 So:
 
-1. At boot a game client's cook asks `model_of(key)` for each model particle. The answer comes from the carried table
-   `<data>/vfx/cache/model-particles.json`: `{"format":1,"game":<exe SHA-256>,"side":…,"models":{key:{"model":<GUID hex>} |
-   {"refused":<why>}}}`, at most 1 MiB and 4096 keys. A table for another exe or side is ignored. A dedicated server has no
-   model source: it builds the particle without a model and doesn't warn.
-2. For a key missing from the table, the client builds the normal sprite emitter and child, with one shared quad
+1. At boot a game client's cook asks `model_of(key)` for each model particle. Two sources answer it:
+   - The carried table `<data>/vfx/cache/model-particles.json`: `{"format":1,"game":<exe SHA-256>,"side":…,"models":{key:
+     {"model":<GUID hex>} | {"refused":<why>}},"named":{key:<GUID hex>},"late":[key]}`, at most 1 MiB and 4096 keys. A table for
+     another exe or side is ignored. A dedicated server has no model source: it builds the particle without a model and doesn't warn.
+   - Since 0.2.0-dev.33.35 the installed mods' own files (`model_claims.h`), read at the first key asked: a `templates.add`
+     with `fields."ModelResource.model"`, an `items.add` with its own `iconModel`, a `props` block's `visual.model`, and the
+     cooked `keen::RenderModel` files `assets/assets.json` ships. A named model is judged by its own cooked bytes
+     (`kiln.internal.model_ref` `describe`), by the rules a world's answer is (rigid, with geometry). A definition with no model
+     of its own, one two definitions answer differently and a game model (nothing of it is loaded yet) say nothing.
+
+   `start_answer` (model_particle_core.h) picks: the table's answer while the files name what they named when it was learned
+   (`named`), or name its very model; else what the files name now. So a world's answer wins over the files, and a model a
+   mod's update replaced is not drawn again.
+
+   Both sources can name a model that is not there in this session. The game starts an effect only when every model it names is
+   loaded, and it waits without an end for one that is not there: the effect never shows, and by the client's code the next
+   world would not finish loading (read in client 27410447, not seen in a game). So when the game's resources start, before the
+   game lists its VFX, `model_missing.cpp` asks kiln.assets for each model the served effects name. One that neither the game nor
+   Kiln has is taken out of those effects and named in kiln.log: its particles draw nothing in this session, the rest of the
+   effect plays, and the next start uses the fallback sprite unless a world had the model after all. That one was put later, by a
+   mod's code: its key goes into `late`, and from the next start on it stays in.
+2. For a key neither answers, the client builds the normal sprite emitter and child, with one shared quad
    and the particle's fallback PNG or the default soft glow. A missing or unreadable PNG warns and uses the glow.
    The block keeps the same identity. A known rigid model needs no fallback texture lookup. Once learned, the model
    can draw at the next game start. There is no change to the active effect in a running world.
@@ -154,19 +175,19 @@ stage without fresh equipment, Kiln hides the image and queues its meshes and ta
 their last use. The same character can resume with the requested size and rotation. It never shows the
 local player as a fallback.
 
-## Local silhouette (not built)
+## Local silhouette
 
-A faint, tinted copy of the local player's animated pose that only this player sees while the body is hidden (the plan's
-`LocalSilhouette(Color tint) -> IDisposable` on `Ui.World` and `ui.local_silhouette`) has no API and no capability row in this
-release. `ui.self_invisible` is unchanged. The plan's design stays for when the evidence exists: leases composed in mod load
-order (newest on top within a mod), ended by disposal, mod retirement and a new client world; no lease, no extra pass; no
-write to the game's Hide, state flags, materials or dissolve, and no network message. A first implementation of those leases
-is in the history (`0031cd8bd`).
+Since 1.0 a player can see a faint outline of their own body and gear while the game hides them for invisibility. The members,
+the status field and the limits: [See your own outline while invisible](../modding/model-presentation.md#see-your-own-outline-while-invisible).
 
-Held because a pass needs four things that aren't proved: the hidden local body's evaluated pose and skin palette before the
-game's visibility discard, a material-independent mask drawn at that pose, a per-frame match of the local body, and scene
-occlusion. kiln.render's mesh silhouette reads a model instance's pose only for a shown instance, as a projected hull. An
-unverified pass is withheld.
+- **What it reads.** The hidden local body's evaluated joints, its world transform and its equipped skinned models, copied under
+  the tick lock from `kiln.preview`'s `local_silhouette`. That call answers only while somebody asks for the outline and a fresh
+  pose is there.
+- **What it draws.** Kiln skins the meshes on the processor, joins their triangles to one shape and draws its edge as faces of its
+  own, behind what is nearer when the scene's depth is known. The game's hiding, state flags, materials and
+  dissolve stay as they are.
+- **Who asks.** `Ui.World.LocalSilhouette` on the player's own PC, or the server for one player (`Visuals.SetInvisibleOutline`, a
+  status with `invisibleOutline`). Requests stack, the newest on top. With none there is no pose read and no drawing.
 
 ## Renderer lifetime and frame facts these rely on
 

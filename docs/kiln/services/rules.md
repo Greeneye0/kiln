@@ -4,7 +4,7 @@ Per-player rules for things the game decides itself: where a player may fly and 
 tools dig, and what never runs out (health, stamina, mana, water). Mods apply **rule sets** to a scope (one player,
 everyone, an area) for a while or until they stop them; Kiln combines every rule set that applies to a player and
 applies the result where the game makes each decision. `/creative` is one preset of these rules; it and its command
-belong to this service, so they work wherever a world runs (a dedicated server, or a game hosting or playing offline).
+work on dedicated servers, hosts and offline. See [Air currents](air-currents.md) for columns that lift an open glider.
 
 | Layer | Where |
 |---|---|
@@ -84,17 +84,20 @@ Every member is optional (null: no opinion).
 | `Invulnerable` | switch | no damage from hits | server |
 | `NoFallDamage` | switch | no damage and no hard-landing stagger from falls, from any height (Kiln.Combat's fall event, canceled); `Invulnerable` already covers falls | server |
 | `MinHealth`, `MinStamina`, `MinMana` | fraction 0..1 | kept at least this full (1 = locked full) | server |
-| `FreezeShroudTimer` | switch | the Shroud timer does not go down in the Shroud, and the Shroud cannot kill; when the rule ends it counts down from where it stands | server |
-| `MinShroudTime` | fraction 0..1 | the Shroud timer is kept at least this full (below it, it recovers at the game's 25 s per second) | server |
+| `FreezeShroudTimer` | switch | the Shroud timer does not go down in the Shroud, and the Shroud cannot kill; when the rule ends it counts down from where it stands. The red ground takes seconds off the timer by itself, past this rule: it can run down to 0 there, and the player still does not die | server + client |
+| `MinShroudTime` | fraction 0..1 | the Shroud timer is kept at least this full (below it, it recovers at the game's 25 s per second) | server + client |
 | `UnlimitedGliding` | switch | gliding costs no stamina, so the glider is never forced down for lack of it | server + client |
 | `GlideSink` | multiplier | how fast the glider sinks (0 = holds altitude unless it points down) | server + client |
 | `GlideBoost` | `GlideBoostRule` | gliding like a plane: S pitches up, W pitches down (the mouse stays free), climbing trades speed for height and diving height for speed, holding sprint pushes along the path: `Thrust` (m/s², 15), `MaxSpeed` (m/s, 35), `Lift` (m/s² up, 0), `Coast` (m/s² of slow-down after letting go, 8), `Climb` (the highest climb rate, m/s, 15; 0 never climbs). With `GlideSteer` in effect: no path, sprint speeds the glider up along its nose ("Gliding"). Since 1.0 `MinSpeed`, `DiveThrust` and `DiveMaxSpeed` (all 0; "A lowest speed, and more speed in a dive"). `MaxStrength` (since 0.2.0-dev.32.17): in the server's creative preset only, the highest boost strength its players may pick (1-50; left out = 50; see "Glider boost strength") | server + client |
-| `GlideSteer` | `GlideSteerRule` | the glider's own nose follows the movement keys: S raises it (up to `MaxClimbAngle` degrees above level, 85; 0 = level at most), a centred stick holds the pitch, W dives as in the game. Since 1.0 `PullUpFactor` (x the pull-up rate; unset = 1), `TurnFactor` (x the turn rate; unset = 1) and `DiveOnHeldForward` (a Forward held through the take-off dives at once). Only for a player whose game confirms it steers too; others glide as before | server + client |
+| `GlideSteer` | `GlideSteerRule` | the glider's own nose follows the movement keys: S raises it (up to `MaxClimbAngle` degrees above level, 85; 0 = level at most), a centred stick holds the pitch, W dives as in the game. Since 1.0 `PullUpFactor` (x the pull-up rate; unset = 1). Only for a player whose game confirms it steers too; others glide as before | server + client |
+| `GlideTurn` | `GlideTurnRule` | turns this player's glider faster without changing pitch (with or without `GlideSteer`): `Factor` (x the turn rate; unset = 1), `FactorWhileBack` (x the turn rate while Back is held in normal stick mode; takes the place of `Factor`, unset = `Factor`) and `DiveOnHeldForward` (a Forward held through the take-off dives at once). Also `kiln:playerRules` (`glideTurn.factor`, `glideTurn.factorWhileBack`, `glideTurn.diveOnHeldForward`). Only for a player whose game confirms each hook; others keep the game's way. Since 1.0 | server + client |
 | `NoGlider` | switch | the glider cannot be opened: the game's own "may the glider open" check answers no each step (one already open ends as in the game). The server's answer holds for every game; a game with Kiln's hook also keeps it closed on the player's screen (see "No glider, fall speed"). Since 0.2.0-dev.32.12 | server + client |
 | `FallSpeed` | multiplier | how fast the character falls outside a glide: the falling gravity and the top falling speed both scaled (0.5 floats down at half speed, 0 does not fall, at most 10); a jump still rises as before. Only for a player whose game confirmed the hook (see "No glider, fall speed"). Since 0.2.0-dev.32.12 | server + client |
 | `AirJumps` | whole number | how many jumps the character may take in one time in the air, also out of a fall; no skill needed; 0 = none; 250 or more never runs out. Only for a player whose game confirmed the hook (see "Jumps in the air"). Since 1.0 | server + client |
 | `UpdraftsPerFlight` | whole number | how many updrafts the glider gives in one flight; 1 = the game's own, 0 = none. Only for a player whose game confirmed the hook (see "Updrafts per flight"). Since 1.0 | server + client |
 | `NoLandingRoll` | switch | the character does not roll on its own when a glide ends on the ground; the landing is the game's. Only for a player whose game confirmed the hook (see "No landing roll"). Since 1.0 | server + client |
+| `LootReach` | `LootReachRule` | how far this player collects, in metres (any distance above 0; above 50 a line in the log), each left out = the game's: `Loose` (the game's own pickup), `Corpses`, `Chests`, `Plants` (Kiln collects those by itself; see "Loot reach and instant pickup"). Works for a player without Kiln. Since 1.0 | server |
+| `InstantPickup` | switch | a drop within pickup distance is in the bags at once instead of flying to the player. Works for a player without Kiln. Since 1.0 | server |
 | `AirJumpSpeed` | m/s | the least upward speed a jump in the air leaves a falling character with (null or 0: the game's). Since 1.0 | server + client |
 | `Water` | `WaterRule` | the player's water containers refilled: `WaterRule.KeepFull(items)`, `WaterRule.Rate(chargesPerSecond, items)`; no items = every container | server |
 | `CharacterFlight` | `Off`, `Unlimited`, `BuildingArea` | the character itself flies (see "Character flight"); only when the server's rules.json allows it | server + client |
@@ -114,10 +117,13 @@ Every member is optional (null: no opinion).
 - `GlideBoost` takes the most generous of each value (the server's `maxGlideSpeed` holds `MaxSpeed`, `Climb`, `MinSpeed` and `DiveMaxSpeed`; a
   Creative player's boost strength then multiplies the boost, and a `maxGlideSpeed` the server set itself holds the
   result too, see "Glider boost strength");
-- `GlideSteer` takes the largest `MaxClimbAngle` (the server's `maxGlideSteerAngle` holds it), the largest `PullUpFactor` and the
-  largest `TurnFactor` any set names (a set that names none says nothing), and `DiveOnHeldForward` if any set asks;
+- `GlideSteer` takes the largest `MaxClimbAngle` (the server's `maxGlideSteerAngle` holds it) and the largest `PullUpFactor`
+  any set names (a set that names none says nothing);
+- `GlideTurn` takes the largest `Factor` and the largest `FactorWhileBack` separately (a set that names none says nothing),
+  and `DiveOnHeldForward` if any set asks;
 - `AirJumps`, `AirJumpSpeed` and `UpdraftsPerFlight` take the largest of each (a set that says 0 jumps or 0 updrafts loses to one
   that says 2; a speed of 0 says nothing);
+- `LootReach` takes the largest of each of its four numbers; `InstantPickup` is a switch (an explicit false wins);
 - `CharacterFlight`: an explicit `Off` wins, then the widest mode;
 - `FlightPose`: the rule set set last that names one wins (a look, not a permission);
 - `FlightVerticalSpeed` and `FlightVerticalSprintFactor`: the same, each value on its own (the rule set set last that
@@ -462,12 +468,15 @@ hints of the device you use at the foot. It lays itself out in the room it has (
 any Kiln size and text size; lists and the inspector scroll on their own. On a controller LB / RB change the page, LT / RT
 the category, the d-pad reaches everything and the inspector follows the focus.
 - **Items**: the server's item catalogue (every item of the world, mods' items included, without the game's debug, test
-  and retired entries, nor since 0.2.0-dev.33.4 its unfinished *Fake Stair Passage*,
+  and retired entries, internal non-items such as colour swatch icons, ability descriptors, quest reward icons and empty
+  stubs, nor since 0.2.0-dev.33.4 its unfinished *Fake Stair Passage*,
   [below](#a-placed-object-that-will-not-go-the-red-x-fake-stair-passage-report-of-2026-12-08)) as tiles with the item's icon, name and stack size (gear: its levels), in pages of 100 with
   **Previous** / **Next**. A search, **Found only** (journey, below) and the categories as chips: **All**, **Without
   equipment** (weapons, armour, rings and gems left out), each category, and **Character looks** last. Character looks
   (hair, beards, body parts: the game's customization items) are never in All: a character wears them through the barber
-  and the character screen, and one taken here only sits in the backpack. Pick an item and the inspector names it (its
+  and the character screen, and one taken here only sits in the backpack. Taking *Skill Point* (`Token_SkillPoint`)
+  grants unspent skill points directly via `Progression.GiveSkillPoints` instead of putting an item in the backpack (no
+  backpack space needed, no **Place...** button; not yet seen in a real game). Pick an item and the inspector names it (its
   internal name and id only on hover), and offers gear's **Level**, **Rarity**, **Upgrades** and **Gem slot**, the
   **Count** (1, 10, 100 or a stack, or the slider; 9,999 at most), **Take** and **Place...**. Items go where the game puts
   picked-up items, with its "+N" popup; a double click takes once. Needs creative mode; the inspector says so where the
@@ -738,11 +747,12 @@ after the placement. `tools/kfc` reads the placed template's model and collider 
 | Part | Where it runs |
 |---|---|
 | Combining, scopes, vitals, water, invulnerability, moving the character, keeping builds, `/creative` | the server (a dedicated server, or the game hosting a world) |
-| Building costs and refunds, mining damage, the Shroud timer | the server's hooks (the Shroud countdown on the HUD is the server's replicated value) |
+| Building costs and refunds, mining damage | the server's hooks |
+| The Shroud timer | The server sends the countdown on the HUD. A joined player's game can also predict a death before the server replies. It needs a client with the updated Shroud hook to apply the rule during prediction. This has not yet been seen in a joined game. |
 | Tool radii and `MineAnyMaterial` (since 0.2.0-dev.32.16) | the server's hooks; the player's game sees the edited terrain the server replicates (not sent over `kiln:rules`) |
 | "Near a building zone" (the hammer's altar hint, the cursor, the fly gate) | the server's hook; the player's game gets the result through the game's own replicated cursor |
 | The fly-mode gate | the server's hook **and** the player's game (its prediction runs the same decision) |
-| Gliding (stamina, sink, boost, steering) | the server's hooks **and** the player's game: the glide is predicted, and the same rules on both sides give the same motion |
+| Gliding (stamina, sink, boost, steering, turning and held dive) | the server and the player's game apply the same rules so the player's game can predict the glide |
 | `NoGlider`, `FallSpeed` (since 0.2.0-dev.32.12) | the server's hooks **and** the player's game (both programs run in its prediction); `FallSpeed` only once that game confirmed its hook, `NoGlider` for everyone |
 | The build cursor and removal inhibitors | the server's hooks **and** the player's game (its cursor tells the player what is allowed and starts the action) |
 
@@ -758,9 +768,10 @@ game (an older Kiln, a game build without `rules.glide_steer`) keeps the legacy 
 server and in its prediction alike. kiln.log on the server says which, once per change: `kiln.rules: player <id>: glider steering
 on (their game steers too)` or `… held back until their game confirms its steering hook …`; for such a player
 `/creative` (its chat line and its reply) and the creative menu add `(glider steering held back: … game has no steering
-hook, so the glide flies as before)` to the rules they list. The rules message carries the
-steering limit at its end: an older client reads the fields it knows (Kiln's channels ignore trailing bytes), a newer client
-reads 0 from an older server; an older server drops message 2 unread. The channel version stays 4.
+hook, so the glide flies as before)` to the rules they list. A missing steering limit reads as 0.
+Since 1.0, message 2 confirms turn and held dive separately. A 33.x client confirms neither, so a 1.0 server
+leaves both changes out for that player. A 33.x server ignores the new bits and sends no turn or dive settings
+to a 1.0 client. Both combinations keep the game's turning and dive controls. The channel version stays 4.
 
 ## Fast travel
 The game refuses a fast travel while the character is in the Shroud, falling, under water, or gliding. Since 1.0 four
@@ -972,36 +983,22 @@ nose down. `GlideSteer` changes that one step for the player (`native/services/r
   T1 to T4), in proportion for an analog stick, up to `MaxClimbAngle` (85 by default; never straight up). A nose above a
   lowered limit comes back to it at the same rate.
 - **`PullUpFactor`** (since 1.0; unset or 1: the game's) multiplies that rate while S raises the nose: 2 pulls up twice
-  as fast, 0.5 half as fast. Only what S does: the dive and letting go stay the game's. Any finite number is taken: with 0
-  S holds the nose where it is, below 0 S lowers it (to the game's 80 degrees nose down at most), and past 10 the nose
-  rises faster than a stick can follow; for these Kiln logs one line. The server's world and the player's prediction use
-  the same number; a player whose Kiln is older (33.x) steers at the game's rate. Not seen in a running game yet.
-- **`TurnFactor`** (since 1.0; unset or 1: the game's) multiplies how fast this player's glider turns: 2 twice as fast,
-  0.5 half as fast, the stick's proportion unchanged. The glider item, which every player shares, is not touched; only
-  this player's turn step is (`rules.glide_turn`). It applies in both stick modes. Any finite number is taken: 0 does not
-  turn, a number below 0 turns the other way, and past 10 the glider turns faster than a stick can follow; for these
-  Kiln logs one line. A player whose game has not confirmed the hook turns as the game does, on both sides. Not seen in
-  a running game yet.
-- **`DiveOnHeldForward`** (since 1.0; false): the game ignores a Forward that is held from before the glider opens,
-  until the player lets go and presses again, so a running take-off does not dive. True: it dives as soon as the glider
-  is open (`rules.glide_dive`). Kiln sets what the game itself sets when the stick is let go, nothing else; the dive
-  that follows is the game's. A player whose game has not confirmed the hook keeps the game's way, on both sides. Not
-  seen in a running game yet.
+  as fast, 0.5 half as fast. Only what S does (turning and a held-forward dive live on `GlideTurn` below): the dive and
+  letting go stay the game's. Any finite number is taken: with 0 S holds the nose where it is, below 0 S lowers it (to
+  the game's 80 degrees nose down at most), and past 10 the nose rises faster than a stick can follow; for these Kiln
+  logs one line. The server's world and the player's prediction use the same number; a player whose Kiln is older (33.x)
+  steers at the game's rate. Not seen in a running game yet.
 - Letting go (a stick within 0.1 of centre) **holds** the pitch: the game's own step back toward 5 degrees nose down is
   dropped while the nose is above it; any other correction of the game stands.
 - **W** is the game's own: back through level into its dive (at most 80 degrees down). From a climb an analog stick
   lowers the nose in proportion, as S raises it (the game would take its full rate for any forward stick there); a
   keyboard's W is exactly the game's. A W held from before the glider opened is ignored until released once, as in the
-  game (`DiveOnHeldForward` changes that).
+  game (`GlideTurnRule.DiveOnHeldForward` changes that).
 - Input mode 1 (the game's pitch-to-an-angle stick mode) keeps the game's step, and the whole glide is then as without
   `GlideSteer` (`GlideBoost`'s plane path, sink 0's altitude hold), in the server's world and the player's prediction
   alike (both read the same replicated mode byte). A glider whose `pitchAngleSpeed` another mod set to 0 or less (SF
   Unlimited Flight does that while it steers) keeps the game's step too: that mod steers, Kiln does not as well.
 - There are no loops: the game's pitch measure folds over at straight up, and steering past it has not been worked out.
-- `TurnFactor` and `DiveOnHeldForward` each have a hook of their own (docs/re/rules.md 7.7), in only while some rule set
-  asks for that value. A server build without one of them leaves that value out for its players' games too and keeps the
-  rest of the steering (`EffectiveRules.Denied`: `glideTurnUnavailable`, `glideDiveUnavailable`);
-  `Rules.Status().GlideTurn` and `.GlideDive` say which of them this build has.
 - The hook itself goes into `actor_rotation` only when a rule set first asks for `GlideSteer` (Kiln's Creative Mode
   glider included), on the tick after the first world (0.2.0-dev.30.1; before, at boot). Until then the code stays the
   game's, so another loader that reads it can patch the same function: ShroudForge 1.8.1's `runtime.patch.glider_pitch`
@@ -1009,9 +1006,9 @@ nose down. `GlideSteer` changes that one step for the player (`native/services/r
   says `GlideSteer` (steering is available), and a game reports the steering hook to the server as before. kiln.log:
   `glider steering: actor_rotation's pitch step at rva 0x... hooked (a rule set asked for GlideSteer)`; a hook that
   fails then turns `GlideSteer` off in `Hooks` and `Detail`. In a game that joined a server it goes in on that game's own
-  world's step, once the server's rules carry the steering (since 1.0; before, such a game confirmed the hook and never
+  world's step, once the server's rules carry the steering (since 0.2.0-dev.33.36, unseen in a real game so far. Before, such a game confirmed the hook and never
   placed it, so its prediction kept the game's pitch while the server steered).
-- A hook that fails when a server places it (this one, `TurnFactor`'s, `DiveOnHeldForward`'s and every other rule's) takes
+- A hook that fails when a server places it (this one, `GlideTurn`'s and every other rule's) takes
   its value out of every player's rules at once: they are combined again in that step or the next, and the player's game
   is told (since 1.0; before, up to 24 steps later).
 - The game's own glide follows the real pitch: its thrust along the nose and its drag. With a sink above 0 a steep
@@ -1031,6 +1028,42 @@ nose down. `GlideSteer` changes that one step for the player (`native/services/r
 kiln.log: `kiln-rules.dll] glider steering: actor_rotation's pitch step at rva 0x818f1 …` at start (client `0x26f7f1`),
 `hooks: … gliding on, glider steering on`, and once a glider is steered `glider steering: first steered step (pitch …)`.
 `Rules.Status().GlideSteered` counts the steered steps.
+
+### Turning and diving with `GlideTurn`
+Since 1.0 a mod can change the turn rate or let a player dive by holding Forward through take-off.
+Leave `GlideSteer` unset to keep the game's pitch controls, or set both rules together. Presets and data packs
+can use the same three fields in `kiln:playerRules` (`glideTurn.factor`, `glideTurn.factorWhileBack`,
+`glideTurn.diveOnHeldForward`).
+
+```csharp
+Rules.Apply(player.Entity.Id, new PlayerRules
+{
+    GlideTurn = new GlideTurnRule
+    {
+        FactorWhileBack = 2.5,     // turn 2.5x faster while Back is held, pitch stays the game's
+        DiveOnHeldForward = true,  // a Forward held through the take-off dives at once
+    },
+});
+```
+
+- **`Factor`** (unset or 1: the game's) multiplies how fast this player's glider turns: 2 twice as fast, 0.5 half as
+  fast, the stick's proportion unchanged. The glider item, which every player shares, is not touched; only this player's
+  turn step is (`rules.glide_turn`). It applies in both stick modes.
+- **`FactorWhileBack`** replaces `Factor` while the player holds Back (S, or `-1.01 <= y < -0.24` on the movement
+  stick in mode 0). Leave it unset to use `Factor` throughout. In mode 1, `y` is a target pitch angle and `Factor`
+  still applies. The server and the player's game check the same replicated input on the same step.
+- For a separate brake key, use `RuleSet.Update` to change `Factor` when the key goes down and restore it on release.
+- Any finite number is taken for `Factor` and `FactorWhileBack`: 0 does not turn, a number below 0 turns the other way,
+  and past 10 the glider turns faster than a stick can follow; for these Kiln logs one line. Only NaN and infinity are
+  refused. Among rule sets, the largest `Factor` and the largest `FactorWhileBack` win separately.
+- **`DiveOnHeldForward`** (false: the game's): the game ignores a Forward that is held from before the glider opens,
+  until the player lets go and presses again, so a running take-off does not dive. True: it dives as soon as the glider
+  is open (`rules.glide_dive`). Kiln sets what the game itself sets when the stick is let go, nothing else; the dive
+  that follows is the game's.
+- The two factors share one hook. Held dive has its own. Kiln installs each hook only while a rule needs it.
+  `Rules.Status().GlideTurn`, `.GlideDive` and `.Detail` report which hooks are available. If the server lacks a hook,
+  `EffectiveRules.Denied` lists `glideTurnUnavailable` or `glideDiveUnavailable`. A joined player keeps the game's
+  controls on both sides until their game confirms the matching hook. Not seen in a running game yet.
 
 Channel versions must match exactly: a v2 or v3 peer still joins, but receives no v4 rules messages and gets no server-side
 predicted movement changes. Character flight also waits for that connection to confirm its flight hooks are available;
@@ -1222,6 +1255,25 @@ The roll is started in the player's own game too, so the rule applies to a playe
 hooks; until then, and for a player without Kiln, the game rolls as usual, on the server too. A server without the places
 denies the rule (`EffectiveRules.Denied`: `noLandingRollUnavailable`), and `Rules.Status().NoLandingRoll` is false. The
 two hooks are in only while some rule set carries the rule. Not yet seen in a running game.
+
+## Loot reach and instant pickup
+Since 1.0 (`managed/services/Kiln.Rules/LootCollector.cs`, `native/services/items/loot.cpp`). `PlayerRules` members
+`LootReach` and `InstantPickup`, in a preset `"lootReach": { "loose": 10, "corpses": 20 }` and `"instantPickup": true`.
+The registry `kiln:playerRules` has the switch (`instantPickup`); the reach, four numbers in one, is set by a mod or a
+preset. Server side; a player's game needs no Kiln.
+
+`LootReach.Loose` and `InstantPickup` change the game's own loot pass for that one player: each player's pass runs on
+its own, so two players in one step each get their own numbers. `Corpses`, `Chests` and `Plants` make Kiln collect by
+itself, which the game never does: the nearest ones in reach, with the game's own offer and loot request and its
+interaction and lock checks. It leaves what a quest, a collection or the map counts, player storage, lost backpacks,
+locked chests, planted crops and a chest another player has just opened by hand. What `Loot.SetFilter` leaves stays
+behind ([items.md](items.md), "Loot"). Collecting goes on only for a living player who may edit the world.
+
+Any distance is taken as asked. Auto Loot, where the method comes from, goes up to 50 m; a farther one gets a line in the
+log, because every step searches that much of the world.
+
+A server build without the places denies the rule (`EffectiveRules.Denied`: `lootReachUnavailable`,
+`lootCollectUnavailable`, `instantPickupUnavailable`). Not yet seen in a running game.
 
 ## Tool tuning
 Since 0.2.0-dev.32.16 (`native/services/rules/tuning.cpp`, the math in `tool_tuning.h`; docs/re/rules.md 4.1). Five more

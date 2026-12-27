@@ -14,10 +14,12 @@ struct KilnType { uint32_t kind, size, count; };
 
 namespace {
 constexpr uint64_t Jump = 1ull << 32, Sprint = 1ull << 33, Glide = 1ull << 34, Other = 1ull << 35;
+constexpr uint64_t Block = 1ull << 40, Arm = 1ull << 41;
 constexpr uint32_t Buttons = KILN_PLAYER_INPUT_JUMP | KILN_PLAYER_INPUT_SPRINT;
 struct Controls {
     float move[2]{0.5f, 0};
     uint64_t digital{};
+    uint8_t mode{};  // keen::InputMode: 0 keyboard and mouse, 1 a controller
 } controls[2];
 struct Storage { uint8_t kind = KILN_WORLD_SERVER; uint32_t clock = 100; };
 struct World { uintptr_t pad{}; Storage storage; } world;
@@ -108,11 +110,12 @@ void setup() {
 }
 
 void reflected_buttons() {
-    static KilnType raw{KILN_TYPE_STRUCT, 32, 1}, client{KILN_TYPE_STRUCT, 32, 3};
+    static KilnType raw{KILN_TYPE_STRUCT, 40, 2}, client{KILN_TYPE_STRUCT, 32, 3};
+    static KilnType input_mode{KILN_TYPE_ENUM, 1, 2};
     static KilnType camera{KILN_TYPE_STRUCT, 16, 1}, quat{KILN_TYPE_STRUCT, 16, 0}, stick{KILN_TYPE_STRUCT, 8, 0};
     static KilnType digital{KILN_TYPE_TYPEDEF, 8, 0}, mask{KILN_TYPE_BITMASK64, 8, 0}, other{KILN_TYPE_ENUM, 1, 9};
     static KilnType consumed{KILN_TYPE_STRUCT, 8, 1}, consumer{KILN_TYPE_STRUCT, 8, 1};
-    static KilnType word{KILN_TYPE_U64, 8, 0}, buttons{KILN_TYPE_ENUM, 1, 9};
+    static KilnType word{KILN_TYPE_U64, 8, 0}, buttons{KILN_TYPE_ENUM, 1, 11};
     static const KilnType *raw_bits = &digital, *logical_bits = &digital, *mask_enum = &buttons;
     static const KilnType *axes = &stick, *rotation = &quat, *from = &client;
     static bool alias = false;
@@ -128,6 +131,7 @@ void reflected_buttons() {
         if (view(name) == "keen::float2") return &stick;
         if (view(name) == "keen::ecs::PlayerDigitalInput") return &digital;
         if (view(name) == "keen::ecs::ServerConsumedPlayerInput") return &consumed;
+        if (view(name) == "keen::InputMode") return &input_mode;
         return nullptr;
     };
     types.type_info = [](const KilnType* type, KilnTypeInfo* info) -> KilnResult {
@@ -139,7 +143,8 @@ void reflected_buttons() {
         return KILN_OK;
     };
     types.type_field = [](const KilnType* type, uint32_t i, KilnTypeField* out) -> KilnResult {
-        if (type == &raw) { out->name = input::str("fromClient"); out->type = from; }
+        if (type == &raw && !i) { out->name = input::str("fromClient"); out->type = from; }
+        else if (type == &raw) { out->name = input::str("fromClientInputMode"); out->offset = 32; out->type = &input_mode; }
         else if (type == &client) {
             out->name = input::str(i == 2 ? "camera" : i ? "digitalInput" : "movementStick");
             out->offset = i == 2 ? 16 : i ? digital_offset : 0;
@@ -150,8 +155,15 @@ void reflected_buttons() {
         else return KILN_ERR_NOT_FOUND;
         return KILN_OK;
     };
-    types.type_enum = [](const KilnType*, uint32_t i, KilnStr* name, int64_t* value) -> KilnResult {
-        constexpr const char* names[]{"Jump", "Sprint", "Sneak", "Evade", "Glider", "DiveAscend", "DiveDescend", "Walk", "Other"};
+    types.type_enum = [](const KilnType* type, uint32_t i, KilnStr* name, int64_t* value) -> KilnResult {
+        if (type == &input_mode) {
+            if (i >= 2) return KILN_ERR_NOT_FOUND;
+            *name = input::str(i ? "Gamepad" : "KeyboardMouse");
+            *value = i;
+            return KILN_OK;
+        }
+        constexpr const char* names[]{"Jump", "Sprint", "Sneak", "Evade", "Glider", "DiveAscend", "DiveDescend", "Walk", "Other",
+                                      "Block", "RangedCombatArm"};
         if (i >= std::size(names)) return KILN_ERR_NOT_FOUND;
         *name = input::str(names[i]);
         *value = alias && i == 8 ? 0 : i;
@@ -219,6 +231,30 @@ void reflected_buttons() {
     assert(!holds::bind_frame_layout(overlapping));
     input::g_layout = {};
     input::g_api = holds::g_api = &api;
+}
+
+// The server's read of the second button: Block with keyboard and mouse, the aim trigger on a controller.
+void second_button() {
+    constexpr uint32_t Second = KILN_PLAYER_INPUT_SECONDARY_BUTTON;
+    input::g_layout.fields |= Second;
+    input::g_fields.store(input::g_layout.fields);
+    input::g_layout.mode = offsetof(Controls, mode);
+    input::g_layout.keyboard_mouse = 0;
+    input::g_layout.block_bit = Block;
+    input::g_layout.arm_bit = Arm;
+    for (const uint8_t mode : {uint8_t{0}, uint8_t{1}})
+        for (const uint64_t keys : {uint64_t{0}, Block, Arm, Block | Arm}) {
+            controls[0].mode = mode;
+            controls[0].digital = keys;
+            kiln::playerstate::InputValues got{};
+            assert(input::component_input(1, 0, got));
+            const bool down = keys & (mode ? Arm : Block);
+            if (!(got.fields & Second) || bool(got.held & Second) != down) {
+                std::fprintf(stderr, "second button: mode %u keys %llx: held %u\n", mode,
+                             static_cast<unsigned long long>(keys), got.held);
+                std::abort();
+            }
+        }
 }
 
 void capture() {
@@ -612,5 +648,6 @@ int main() {
     reflected_buttons();
     consumers();
     capture();
+    second_button();
     std::puts("input callback checks passed");
 }

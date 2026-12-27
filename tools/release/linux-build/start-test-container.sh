@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Internal half of start-test.sh. Root installs packages; player (the host UID/GID) owns every result file.
+# PART (start-test.sh --kept): bare = only what is looked at on the bare image; desktop = only the rest, in an image that has the desktop
+# already. Without it: everything in one container, which installs the desktop itself.
 set -euo pipefail
 export LC_ALL=C
+PART=${PART:-all}
 app="" xvfb=""
 cleanup() {
   [[ -z $app ]] || { kill "$app" 2>/dev/null || true; wait "$app" 2>/dev/null || true; }
@@ -17,6 +20,7 @@ install -d -o "$OWNER_UID" -g "$OWNER_GID" -m 700 /tmp/xdg /tmp/p
 as() { runuser -u player -- env -i PATH=/usr/bin:/bin HOME=/home/player TMPDIR=/tmp XDG_RUNTIME_DIR=/tmp/xdg \
   KILN_DATA_DIR=/tmp/kiln-data KILN_STEAM_ROOTS=/tmp/no-steam "$@"; }
 cd /tmp/p
+if [[ $PART != desktop ]]; then
 step "bare image: kilnctl and kiln --version"
 for name in kilnctl kiln; do
   file=/r/runtime/kilnctl; [[ $name == kilnctl ]] || file=/r/sdk/kiln
@@ -24,6 +28,7 @@ for name in kilnctl kiln; do
   echo "$v"
   [[ $v == "$name "* ]] || bad "unexpected $name --version output"
 done
+fi
 step "unpack exactly one AppImage (--appimage-extract), as the player"
 shopt -s nullglob
 image_dir=/r/linux
@@ -57,11 +62,15 @@ lddall() {
     fi
   done
 }
+if [[ $PART != desktop ]]; then
 step "glibc diagnostics on the bare image"
 lddall >/tmp/ldd.txt || { cat /tmp/ldd.txt; bad "ldd"; }
 if grep -E 'version .GLIBC_[A-Z0-9_.]*. not found' /tmp/ldd.txt; then bad "glibc too old"; fi
 step "libraries expected from the system on the bare image"
 awk '/=> not found/ {print $1}' /tmp/ldd.txt | sort -u
+fi
+[[ $PART != bare ]] || { echo "RESULT: OK (the bare image)"; exit 0; }
+if [[ $PART == all ]]; then
 step "install a minimal desktop and probe tools"
 case $DISTRO in
   ubuntu22)
@@ -76,6 +85,7 @@ case $DISTRO in
       freetype2 harfbuzz fribidi expat >/tmp/install.log 2>&1; then tail -20 /tmp/install.log; bad "pacman"; fi ;;
   *) bad "unknown distro" ;;
 esac
+fi
 step "no unresolved libraries after installing the desktop"
 lddall >/tmp/ldd.txt || { cat /tmp/ldd.txt; bad "ldd"; }
 if grep -E '=> not found|version .* not found' /tmp/ldd.txt; then bad "unresolved libraries"; fi

@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "items": {
+    "add": [
+      {
+        "guid": "7b0a6c52-3f0e-4d55-9d0e-6a2f4b1c9e11",
+        "name": "Kiln_Lab_Names_Jar",
+        "base": "Material_T1_Resin",
+        "displayName": "Pack Jar",
+        "description": "A jar from a data pack."
+      }
+    ]
+  }
+}

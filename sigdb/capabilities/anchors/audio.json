@@ -1,17 +1,27 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "audio",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/audio.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/audio.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Audio/AudioCapabilities.cs:13": "public const string RelayRow",
-    "native/core/abi/services/kiln_audio.h:36": "#define KILN_AUDIO_SERVICE",
-    "native/services/audio/game.cpp:251-275": "if (!feat(\"audio.play",
-    "native/services/audio/game.cpp:261": "auto scenes_sub = gf",
-    "native/services/audio/game.cpp:272": "auto probe_sub = gf::",
-    "native/services/audio/game.cpp:293-312": "// Voice-over manager",
-    "native/services/audio/game.cpp:301": "const bool lore = vo",
-    "native/services/audio/game.cpp:313": "auto vo_after = gf::",
-    "native/services/audio/vibration.cpp:322-330": "bool vibration_init()",
-    "native/services/audio/vibration.cpp:341": "g_tap = gf::audio::soundPlay"
+    "managed/services/Kiln.Audio/AudioCapabilities.cs#AudioCaps.RelayRow": [
+      "public const string RelayRow"
+    ],
+    "native/core/abi/services/kiln_audio.h#KILN_AUDIO_SERVICE": [
+      "#define KILN_AUDIO_SERVICE"
+    ],
+    "native/services/audio/game.cpp#game_init": [
+      "if (!feat(\"audio.play",
+      "auto scenes_sub = gf",
+      "auto probe_sub = gf::",
+      "// Voice-over manager",
+      "const bool lore = vo",
+      "auto vo_after = gf::"
+    ],
+    "native/services/audio/vibration.cpp#vibration_init": [
+      "bool vibration_init()"
+    ],
+    "native/services/audio/vibration.cpp#vibration_subscribe": [
+      "g_tap = gf::audio::soundPlay"
+    ]
   }
 }

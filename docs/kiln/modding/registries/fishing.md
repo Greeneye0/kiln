@@ -73,9 +73,8 @@ Selectors ask for these with `has` / `hasNot`.
 
 ## Edit it from a data pack
 
-**Off for now:** Kiln has not proven these fields on any game build yet, so no edit of them is applied. Each edit gets one line in
-kiln.log ("Unproven: fishing.wait.min is not proven for ...; this edit was not applied"), and the game fishes as it does without
-the pack. To give more fish per catch today, use [`Fishing.SetCatchRule`](../../services/fishing.md) from a mod.
+The fishing fields are enabled on client 27410447 and server 27410843. Their effects still need a check in a game.
+A mod can also change the catch size with [`Fishing.SetCatchRule`](../../services/fishing.md).
 
 The `fishing` registry holds three kinds of entries. Select by trait, beside the id or pattern every `select` needs
 (`{ "id": "*", "has": ["fish"] }`), so your edit reaches only the entries that have those fields:
@@ -90,7 +89,7 @@ The `fishing` registry holds three kinds of entries. Select by trait, beside the
   weight boosts continue to match every fish entry.
 
 Fishing rod and bait item tuning lives on the [items](items.md) registry (`fishingRod.shoeWeightFactor`,
-`fishingRod.trashWeightFactor`, and `fishingBait.boosts`), off for now in the same way.
+`fishingRod.trashWeightFactor`, and `fishingBait.boosts`).
 
 ## Edit it from C#
 

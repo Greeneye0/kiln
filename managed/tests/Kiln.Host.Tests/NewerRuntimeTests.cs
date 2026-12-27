@@ -164,6 +164,14 @@ public sealed class NewerRuntimeTests : ModsFixture
     public void A_beta_builds_stamp_names_its_number(string version, int? beta) => Assert.Equal(beta, KilnBuild.From(version, null)!.Beta);
 
     [Theory]
+    [InlineData("1.0.0+20261222.abc1234.beta.2", "1.0.0+20261222.abc1234")]
+    [InlineData("1.0.0+20261222.abc1234.beta.12", "1.0.0+20261222.abc1234")]
+    [InlineData("1.0.0+beta.3", "1.0.0")]
+    [InlineData("1.0.0+20261222.abc1234", "1.0.0+20261222.abc1234")]
+    [InlineData("1.0.0+20261222.abc1234.beta.2.more", "1.0.0+20261222.abc1234.beta.2.more")]
+    public void The_native_stamp_has_no_beta_number(string version, string native) => Assert.Equal(native, KilnBuild.Native(version));
+
+    [Theory]
     // the same beta: nothing to say
     [InlineData("1.0.0+20261222.a.beta.2", "1.0.0+20261223.b.beta.2", null)]
     // the release the betas led to, a later beta, a later release

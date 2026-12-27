@@ -14,7 +14,7 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
     private sealed record Given(bool GameNight, float Moon, float Sky, float Ambient, float FogGlow, float EyeLimit, float Fade);
 
     private static readonly List<Given> Set = [];
-    private static byte _hooked = 1, _available = 1;
+    private static byte _hooked = 1, _available = 1, _source = 2;
     private static int _setRc;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -34,6 +34,7 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
         (s->Available, s->FogAvailable, s->Hooked, s->Drawing) = (_available, _available, _hooked, 1);
         (s->EyeKnown, s->EyeBrightness, s->EyeExposure, s->EyeUsed, s->EyeLimit, s->EyeShare, s->Night) = (1, -5f, 4f, 2.5f, 2.25f, 1f, 1f);
         (s->Moon, s->Sky, s->Ambient, s->FogGlow, s->EyeBlack) = (0.5f, 0.6f, 0.7f, 0.8f, 0.4f);  // half way there
+        (s->LimitSource, s->SkyPercent) = (_source, 40);
         if (_available == 0) "not this game build"u8.CopyTo(new Span<byte>(s->Reason, 160));
         return 0;
     }
@@ -43,7 +44,7 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
     public NightLightContractTests()
     {
         Set.Clear();
-        (_hooked, _available, _setRc) = (1, 1, 0);
+        (_hooked, _available, _setRc, _source) = (1, 1, 0, 2);
         NightLightRelay.ResetForTests();
         var table = Alloc<NightLightNative.Table>();
         table->Header = new ServiceHeader { Size = (uint)sizeof(NightLightNative.Table), Version = NightLightNative.Version };
@@ -115,6 +116,47 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
         var none = new NightLightState();
         Assert.Equal(none, ClientNightLight.State);
         Assert.Equal((false, "", "The game's night"), (none.Held, none.HeldBy, none.DisplayName));
+    }
+
+    /// <summary>Seen in a real game (2026-12-25): a hold from a System.Threading.Timer had no mod. It was called Kiln's, would have
+    /// outlived the mod, and was one with every other mod's hold made that way.</summary>
+    [Fact]
+    public void A_hold_from_a_mods_own_thread_is_the_mods()
+    {
+        void OnThreadOf(ModContext mod, Action work)
+        {
+            // as a timer or a task made in a mod's handler runs: the flow is the mod's, CurrentMod is empty
+            Exception? failed = null;
+            var before = ModAttribution.Enter(mod);
+            Backend.TickThread = false;  // as a timer's thread in the game (unless told, the fake says every thread ticks)
+            try
+            {
+                var t = new Thread(() => { try { work(); } catch (Exception e) { failed = e; } });
+                t.Start();
+                t.Join();
+            }
+            finally
+            {
+                Backend.TickThread = true;
+                ModAttribution.Restore(before);
+            }
+            if (failed is not null) throw failed;
+        }
+
+        NightLightRelay.LocalState = static () => (true, EntityId.None);
+        OnThreadOf(_other, () => ClientNightLight.Hold(0.25f));
+        Assert.Equal(("second", "Second Mod"), (ClientNightLight.State.HeldBy, ClientNightLight.State.DisplayName));
+        OnThreadOf(_other, () => Assert.Equal(0.25f, ClientNightLight.State.OwnHold!.Moon));
+        OnThreadOf(Mod, () => ClientNightLight.Hold(0.5f));  // beside it, not in its place
+        OnThreadOf(Mod, ClientNightLight.Release);
+        Assert.Equal((0.25f, "second"), (ClientNightLight.State.Moon, ClientNightLight.State.HeldBy));
+
+        OnThreadOf(_other, () => NightLight.Hold(0.1f));
+        Assert.Equal((0.1f, "second"), (NightLight.State.Moon, NightLight.State.HeldBy));
+        OnThreadOf(_other, () => Assert.Equal(0.1f, NightLight.State.OwnHold!.Moon));
+        _other.Retire();
+        Assert.False(NightLight.State.Held);
+        Assert.True(Set[^1].GameNight);
     }
 
     [Fact]
@@ -229,6 +271,15 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
         Assert.Equal((true, -5f, 4f, 2.5f, 2.25f, 1f, 1f, true),
             (eye.Known, eye.Brightness, eye.Exposure, eye.Used, eye.Limit, eye.LimitShare, eye.Night, eye.Drawing));
         Assert.Equal(0.4f, eye.Black);
+        Assert.Equal(NightLightLimitSource.Sky, eye.LimitSource);
+        Assert.Equal(0.4f, eye.OpenSky);
+        foreach (var source in new[] { NightLightLimitSource.None, NightLightLimitSource.Mod, NightLightLimitSource.Default })
+        {
+            _source = (byte)source;
+            eye = ClientNightLight.Eye;
+            Assert.Equal(source, eye.LimitSource);
+            Assert.Null(eye.OpenSky);
+        }
     }
 
     [Fact]

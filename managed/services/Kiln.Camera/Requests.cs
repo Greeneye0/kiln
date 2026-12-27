@@ -36,7 +36,17 @@ internal static class CameraRequests
         if (request.Profile is not null) r.Parts |= CameraNative.PartProfile;
         if (request.Shake is not null) r.Parts |= CameraNative.PartShake;
         if (request.Lens is not null) r.Parts |= CameraNative.PartLens;
-        if (r.Parts == 0) throw Bad("the request has no part (Mode, Path, Profile, Lens or Shake)");
+        if (request.NearPlane.HasValue || request.FarPlane.HasValue)
+        {
+            if (endpoint != CameraEndpoint.Local) throw Bad("clip planes belong to the local camera only");
+            if (request.NearPlane is not { } near || request.FarPlane is not { } far ||
+                !float.IsFinite(near) || !float.IsFinite(far) || near <= 0 || far <= near)
+                throw Bad("clip planes need finite distances with 0 < NearPlane < FarPlane");
+            r.Parts |= CameraNative.PartClip;
+            r.NearPlane = near;
+            r.FarPlane = far;
+        }
+        if (r.Parts == 0) throw Bad("the request has no part (Mode, Path, Profile, Lens, clip planes or Shake)");
         if (!Enum.IsDefined(request.InputPolicy)) throw Bad($"InputPolicy {request.InputPolicy} is not a policy");
         r.InputPolicy = (uint)request.InputPolicy;
         if (request.Priority is < -1000 or > 1000) throw Bad($"Priority {request.Priority} is not -1000 to 1000");
@@ -178,7 +188,11 @@ internal static class CameraRequests
             : null;
         var blend = r.BlendInMs == 0 && r.BlendOutMs == 0 ? null : new CameraBlend(TimeSpan.FromMilliseconds(r.BlendInMs), TimeSpan.FromMilliseconds(r.BlendOutMs));
         return new CameraOverride(Profile: profile, Path: path, Lens: lens && !keyedLens ? new CameraLens(r.FovDegrees) : null, Shake: shake,
-            Duration: duration, Priority: r.Priority, Blend: blend, InputPolicy: policy);
+            Duration: duration, Priority: r.Priority, Blend: blend, InputPolicy: policy)
+        {
+            NearPlane = (r.Parts & CameraNative.PartClip) != 0 ? r.NearPlane : null,
+            FarPlane = (r.Parts & CameraNative.PartClip) != 0 ? r.FarPlane : null,
+        };
     }
 
     // The inverse of Motion: what has no part in the request (no rows, nothing that trembles, no lead) reads as the record's default.

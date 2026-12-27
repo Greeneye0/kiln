@@ -25,6 +25,10 @@ public enum PlayerInputFields : uint
 
     /// <summary>The game's Sneak action state is available.</summary>
     Sneak = 1 << 4,
+
+    /// <summary>The second button's state is available (see <see cref="PlayerInputButtons.SecondaryButton"/>). Since Kiln
+    /// 1.0.</summary>
+    SecondaryButton = 1 << 5,
 }
 
 /// <summary>Typed action bits. Look at the corresponding field of <see cref="PlayerInputSample.Fields"/> before
@@ -43,6 +47,11 @@ public enum PlayerInputButtons : uint
 
     /// <summary>The game's Sneak action.</summary>
     Sneak = (uint)PlayerInputFields.Sneak,
+
+    /// <summary>The player's right mouse button (the input of the game's <c>Block</c> binding) with keyboard and mouse, or
+    /// the controller's aim trigger (<c>RangedCombatArm</c>), whatever is in the hand: the server's read of
+    /// <c>GameAction.SecondaryButton</c>. Since Kiln 1.0.</summary>
+    SecondaryButton = (uint)PlayerInputFields.SecondaryButton,
 }
 
 /// <summary>Usability of the sample at the time of the read.</summary>

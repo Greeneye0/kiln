@@ -1,0 +1,40 @@
+# Unit tests that may be skipped in the full check (pipeline/checks/managed.toml): PROJECT  TEST   # why
+# TEST is Namespace.Class.Method, or the shown name without its values (for the tests of a mod in a suite of the test kit).
+# Any other test that is skipped there counts as a red one: a test that no longer finds its file must not turn green.
+
+# they need the game's own data, which is never committed:
+Kiln.Abilities.Tests  Kiln.AbilitiesTests.SpellPreviewHostTests.ThePreviewsAttributesAreInTheGamesTableWithTheirTypes
+Kiln.Abilities.Tests  Kiln.AbilitiesTests.SpellPreviewHostTests.TheRealSpellProgramsControlFlowHasTheShapeTheShapeAnalysisReads
+Kiln.Abilities.Tests  Kiln.AbilitiesTests.SpellPreviewHostTests.RealLightningBallAndShockWispProgramsResolveToSingleDamageSite
+Kiln.Abilities.Tests  Kiln.AbilitiesTests.SpellPreviewHostTests.TheStaffCategorysDamageModIsTheFnvOfItsGuid
+Kiln.Blocks.Tests     Kiln.Blocks.Tests.ToolBlocksTests.Real_root_has_no_action_slots_and_only_brush_clones_receive_actions
+Kiln.Blocks.Tests     Kiln.Blocks.Tests.PlacesTests.TheGamesOwnBytesWhenGiven
+Kiln.Blocks.Tests     Kiln.BlockTests.CreatureRigGameDataTests.ACopyOfEachOfTheGamesGraphsHasThePointsOfTheTable
+Kiln.Items.Tests      Kiln.VoxelMaterialsTests.RealGameData
+
+# they need Windows:
+Kiln.Admin.Tests      Kiln.Admin.Tests.ConsoleStopTests.Raising_the_stop_runs_the_ctrl_c_handlers
+Kiln.Host.Tests       Kiln.Host.Tests.PackageFilesTests.An_identity_only_handle_does_not_block_a_rename
+Kiln.Ui.Tests         Kiln.ModCatalogTests.ModCatalogTests.Extended_length_paths_keep_one_row_and_a_readable_folder
+
+# they need packages or an addon that somebody builds by hand and names in a variable:
+Kiln.Ui.Tests         Kiln.ShroudlinkMenuTests.BridgeTests.ActualAddonExportTableWhenSupplied
+Kiln.Ui.Tests         Kiln.ShroudlinkMenuTests.BridgeTests.ActualAddonSnapshotWhenSupplied
+Kiln.Host.Tests       Kiln.Host.Tests.LibraryLocalBlockPackageTests.PreflightAndRuntimeHostSelectLocalBlockPackagesAndEnforceLiveAvailability
+Kiln.Host.Tests       Kiln.Host.Tests.LibraryLocalBlockPackageTests.LocalBlockPackagesRejectPrivateBlocksDllVanillaClientsAndUnverifiedPreflight
+Kiln.TestKit.Tests    Kiln.TestKit.Tests.OrchardGameFunctionTests.PackedArchivesContainNoProviderDllInConsumersAndNoFixturePin
+Kiln.TestKit.Tests    Kiln.TestKit.Tests.OrchardGameFunctionTests.BothSourceDispatchAndConsumerTryCallFlowThroughHooksAndRestoreExactOutputsAfterUnload
+Kiln.TestKit.Tests    Kiln.TestKit.Tests.OrchardGameFunctionTests.DynamicHookAdditionAndRemovalUpdatesBothPathsWithoutReloadingProvider
+Kiln.TestKit.Tests    Kiln.TestKit.Tests.OrchardGameFunctionTests.RequiredConsumerFailsWithoutOrchardAndBlocksProviderUnloadUntilRemoved
+Kiln.TestKit.Tests    Kiln.TestKit.Tests.OrchardGameFunctionTests.OptionalObserverSurvivesMissingAndUnloadedProvider
+Kiln.TestKit.Tests    Kiln.TestKit.Tests.OrchardGameFunctionTests.JoinedClientDoesNotRunAuthorityGameFunction
+Kiln.TestKit.Tests    Kiln.TestKit.Tests.OrchardGameFunctionTests.DisabledCommunityLibrariesHostRefusesOrchardPackage
+
+# they are skipped on purpose: what a skip looks like is what they show
+Kiln.TestKit.Tests    TkOrderedMod.D_skipped
+Kiln.TestKit.Tests    SampleTestsMod.Skipped_example
+
+# they need the game's network, which the test kit does not have (the same tests run in a server):
+Kiln.TestKit.Tests    NetworkParity.A_channel_opens_and_closes
+Kiln.TestKit.Tests    NetworkParity.A_message_round_trips_through_the_codec
+Kiln.TestKit.Tests    NetworkParity.A_second_version_of_a_channel_is_refused

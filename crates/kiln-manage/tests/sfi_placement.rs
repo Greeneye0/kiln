@@ -354,7 +354,7 @@ fn kiln_mode_places_switches_sets_takes_over_and_removes_in_game_mods_without_re
         "settings, a second activation or a take-over read below <game>/shroudforge"
     );
 
-    // the player edits Kiln's copy, then switches the mod off: the copy stays, named, and is not switched
+    // the player edits Kiln's copy, then switches the mod off: the copy stays, named, and is switched off
     put(&mods, "sfpack/src/mod.lua", b"-- the player's edit");
     let mut off = p.clone();
     off.mods.shroudforge[0].enabled = false;
@@ -365,7 +365,12 @@ fn kiln_mode_places_switches_sets_takes_over_and_removes_in_game_mods_without_re
             .any(|r| r.path == mods.join("sfpack") && r.may_run),
         "{rep:#?}"
     );
-    assert!(on("sfpack"), "a copy the player changed is never switched");
+    // (its files stay the player's, only ShroudForge's switch in it follows the profile: docs/kiln/engines.md, KR-64BE)
+    assert!(!on("sfpack"), "the switch in a kept copy follows the profile");
+    assert_eq!(
+        std::fs::read(mods.join("sfpack/src/mod.lua")).unwrap(),
+        b"-- the player's edit"
+    );
 
     // removal: Kiln's unchanged copies go, a copy with the player's values or edits stays
     let cleanup = engine_mods::unplace(&w.dirs, &w.game).unwrap();

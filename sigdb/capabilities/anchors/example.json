@@ -1,8 +1,10 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "example",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/example.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/example.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "native/core/abi/services/kiln_example.h:10": "#define KILN_EXAMPLE_SERVICE"
+    "native/core/abi/services/kiln_example.h#KILN_EXAMPLE_SERVICE": [
+      "#define KILN_EXAMPLE_SERVICE"
+    ]
   }
 }

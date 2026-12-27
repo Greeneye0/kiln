@@ -187,6 +187,8 @@ KilnResult copy_refresh(KilnEntity e, uint32_t* out_count);
 uint32_t release_owner_now(KilnOwner owner);
 void layers_pre();  // tick: despawn checks, deferred frees, deferred owner releases, marks
 void layers_info(KilnEntity e, KilnCreatureInfo* io);
+// The run speed (m/s) from before the first speed change held on the creature; false: none is held.
+bool layers_own_run(KilnEntity e, float* out);
 void layers_stats(uint32_t* entities, uint32_t* layers, uint32_t* copies, uint32_t* pending_free);
 void request_release(KilnOwner owner);  // any thread
 // Components the marks program should mark for an entity this step (bit per MarkComp); consumes the request.

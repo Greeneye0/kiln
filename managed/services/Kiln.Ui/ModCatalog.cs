@@ -2425,7 +2425,10 @@ internal static class ModCatalog
     /// <see cref="Sources"/> drops it). A second read after one that already landed would be a read nobody asked for.</summary>
     internal static CatalogSnapshot WaitForSnapshot()
     {
-        if (_cache is null || Volatile.Read(ref _cacheGeneration) < Volatile.Read(ref _invalidatedGeneration)) Snapshot(TimeSpan.Zero);
+        bool none;
+        lock (RefreshLock)  // with the running refresh: it lands before it ends, so one that ended since is not taken for none
+            none = _refresh is null && (_cache is null || Volatile.Read(ref _cacheGeneration) < Volatile.Read(ref _invalidatedGeneration));
+        if (none) Snapshot(TimeSpan.Zero);
         while (true)
         {
             Task? t;

@@ -470,7 +470,8 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
         // "side": "client" (soundcook's sounds and cues): a dedicated server has no sound system: not an error
         if (!g_client && e.value("side", "") == "client") {
             ++icons_server;
-            if (kind == "resource" && clients_only[i]) ++marked_models;
+            bool ok = false;
+            if (kind == "resource" && client_only_render_type(type_hash(e.value("type", "0x0"), &ok))) ++marked_models;
             continue;
         }
         if (!g_client && clients_only[i]) { ++icons_server; continue; }
@@ -1229,9 +1230,60 @@ KilnResult KILN_CALL t_registry_entry(const KilnAssetKey* key, char* out, size_t
         return KILN_ERR_INTERNAL;
     }
 }
+// The buffer protocol of registry_json: *out_len without the 0 at the end; KILN_ERR_BUFFER_TOO_SMALL when cap is not above it.
+KilnResult copy_out(const std::string& text, char* out, size_t cap, size_t* out_len) {
+    if (out_len) *out_len = text.size();
+    if (cap < text.size() + 1) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(out, text.c_str(), text.size() + 1);
+    return KILN_OK;
+}
+KilnResult KILN_CALL t_memory(char* out, size_t cap, size_t* out_len) {
+    if (!out && cap) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        return copy_out(store_memory_json(), out, cap, out_len);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+KilnResult KILN_CALL t_model_mods(KilnStr name, char* out, size_t cap, size_t* out_len) {
+    if ((!out && cap) || (!name.ptr && name.len)) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        return copy_out(store_model_mods(name.len ? std::string_view(name.ptr, name.len) : std::string_view{}), out, cap, out_len);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+void KILN_CALL t_blob_for(KilnOwner owner, KilnStr mod, const KilnContentHash* hash) {
+    if (!hash || !mod.ptr || !mod.len) return;
+    try {
+        store_blob_for(owner, std::string_view(mod.ptr, mod.len), *hash);
+    } catch (...) {  // the blob is served either way: only the account does not know whose it is
+    }
+}
+uint32_t KILN_CALL t_vfx_need_room(uint32_t extra_vfx) {
+    try {
+        return store_vfx_need_room(extra_vfx);
+    } catch (...) {
+        return vfx_capacity();
+    }
+}
+void KILN_CALL t_vfx_data_notify(KilnStr mod, KilnStr id, uint32_t bytes) {
+    try {
+        store_vfx_data_notify(mod.ptr && mod.len ? std::string_view(mod.ptr, mod.len) : std::string_view{},
+                              id.ptr && id.len ? std::string_view(id.ptr, id.len) : std::string_view{}, bytes);
+    } catch (...) {
+    }
+}
+void KILN_CALL t_vfx_set_data_sink(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, uint32_t bytes, void* user), void* user) {
+    try {
+        store_vfx_set_data_sink(fn, user);
+    } catch (...) {
+    }
+}
 const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation,
-                                              &t_carry_now, &t_carry_scalars, &t_sound_take, &t_resource_late, &t_resource_block,
-                                              &t_composed_by, &t_serves, &t_registry_entry};
+                                              &t_carry_now, &t_carry_scalars, &t_sound_take, &t_composed_by, &t_serves, &t_registry_entry,
+                                              &t_memory, &t_model_mods, &t_blob_for, &t_resource_late, &t_resource_block,
+                                              &t_vfx_need_room, &t_vfx_data_notify, &t_vfx_set_data_sink};
 
 // The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
 void KILN_CALL on_unload(void*) { carry_unload(); }

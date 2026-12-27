@@ -121,7 +121,8 @@ public static class Appearance
 /// the barber the old look goes back (the player's game may show the new one for a moment), <see cref="Appearance.Set"/>
 /// returns false, at a join the character keeps the look it came with (edits are dropped; the
 /// <see cref="CharacterLookChangedEvent"/> of the join is still raised, with that look), and when the carried look layer
-/// arrives late the character keeps the layer it had. While it is raised, <see cref="Appearance.Of"/> gives
+/// arrives late the character keeps the layer it had, for this visit: the one that arrived stays saved, and at the next
+/// join it is part of the look the character comes with. While it is raised, <see cref="Appearance.Of"/> gives
 /// <see cref="Old"/>. Since 0.2.0-dev.33.17 (experimental).</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class CharacterLookChangingEvent : CancelableEvent

@@ -2,6 +2,7 @@
 """Compile the production shim/Win32 adapter with host I/O mocks, then call it through a synthetic mod's IAT."""
 import os
 from pathlib import Path
+import re
 import subprocess
 root = Path(__file__).resolve().parents[4]
 source = (root/'native/plugins/shroudtopia/src/original_memcmp.cpp').read_text()
@@ -9,7 +10,12 @@ production = source[source.index('namespace kshroud::original {'):]
 core = (root/'native/core/src/compat.cpp').read_text()
 core_read = core[core.index('bool KILN_CALL original_read('):core.index('const OriginalCodeApi kOriginalCodeTable')]
 api = (root/'native/core/src/api.cpp').read_text()
-lookup = api[api.index('const void* KILN_CALL api_service('):api.index('    // kiln.profile works')] + '    return nullptr;\n}\n'
+# the lookup up to the names that only Kiln's own services may ask for, and what the plugins call
+lookup = api[api.index('const void* lookup_service('):api.index('    if (internal_name(sv(name)) && !services)')] + '    (void)services;\n    return nullptr;\n}\n'
+start = api.index('const void* KILN_CALL api_service(')
+lookup += api[start:api.index('\n', start)] + '\n'
+# the oldest version of Kiln's table that the plugin takes, as its own header says
+needed = re.search(r'^constexpr uint32_t kOriginalCodeNeeded = \d+;$', (root/'native/plugins/shroudtopia/src/shroudtopia_internal.h').read_text(), re.M)[0]
 
 out = Path(os.environ['KILN_OUT'])/'original-runtime'
 out.mkdir(parents=True, exist_ok=True)
@@ -145,7 +151,7 @@ int main(int,char** argv){
  kiln::compat::selected=&rules;
  const char service[]="kiln.internal.original-code";
  check(kiln::api_service({service,sizeof(service)-1},2)==&rules,"any KilnApi caller can reach the private table by name");
- check(!kiln::api_service({service,sizeof(service)-1},3),"private lookup refuses a newer version");
+ check(!kiln::api_service({service,sizeof(service)-1},kiln::compat::kOriginalCodeVersion+1),"private lookup refuses a newer version");
  const auto reads=kiln::sigdb::read_calls;
  uint8_t probe=0;
  check(!rules.read(base+0x1000,&probe,4131) && !rules.read(base+0x1000,nullptr,1) && !rules.read(base+0x1000,&probe,0) && kiln::sigdb::read_calls==reads,"core callback rejects oversized, null and empty reads before sigdb");
@@ -199,7 +205,7 @@ int main(int,char** argv){
 }
 '''
 cpp=out/'test.cpp'
-cpp.write_text(preamble+core_adapter+production+main)
+cpp.write_text(preamble+core_adapter+'namespace kshroud { '+needed+' }\n'+production+main)
 subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra','-pthread','-fsanitize=address,undefined',
     '-I'+str(root/'native/plugins/shroudtopia/src'),'-I'+str(root/'native/plugins/compat'),str(cpp),'-o',str(out/'test')],check=True)
 failed=False

@@ -1,6 +1,6 @@
 //! (0.2.0-dev.32.3) The game-start count: one request per game start this launcher hands to Steam or starts directly,
 //! in every build (direct and Nexus Mods alike), so frostdev.io can count how often Kiln is played: Cloudflare counts the
-//! requests to the path, nothing more. The request carries no more than the update check (crate::selfupdate) already
+//! requests to the path, nothing more. The request carries no more than the update check (kiln-launcher-update) already
 //! sends: `GET`, the channel in the path, a user agent that names the program and no version, no query, no body, no
 //! cookie, no install id, no mod list, no game id. The address is fixed in the binary; a server never chooses it.
 //!
@@ -39,9 +39,9 @@ pub fn url(channel: &str) -> String {
     URL.replace("{channel}", channel)
 }
 
-/// The update check's channel without the updater (the Nexus build compiles no crate::selfupdate): the
+/// The update check's channel without the updater (the Nexus build links no kiln-launcher-update): the
 /// `updateChannel` setting, else the channel baked into the build, else the version's (a pre-release is dev).
-/// Equal to `selfupdate::feed::Channel::effective` (a test in the direct build keeps them equal).
+/// Equal to that crate's `feed::Channel::effective` (a test there keeps them equal).
 pub fn channel(setting: Option<&str>, baked: &str, version: &str) -> &'static str {
     fn known(s: &str) -> Option<&'static str> {
         ["stable", "dev", "beta"].into_iter().find(|c| *c == s)
@@ -57,8 +57,8 @@ pub fn channel(setting: Option<&str>, baked: &str, version: &str) -> &'static st
 /// reads it; the `updateChannel` setting counts only in a build that follows a channel (the Nexus build follows none,
 /// as commands/logs.rs `report_channel` has it: a settings file a direct build left does not move its count).
 pub(crate) fn current_channel() -> &'static str {
-    let setting = if crate::distribution::CURRENT.self_updates() { crate::state::read_settings().ok().and_then(|s| s.update_channel) } else { None };
-    channel(setting.as_deref(), env!("KILN_LAUNCHER_BUILD_CHANNEL"), crate::commands::community::version())
+    let setting = if crate::distribution::current().self_updates() { crate::state::read_settings().ok().and_then(|s| s.update_channel) } else { None };
+    channel(setting.as_deref(), crate::program::get().channel, crate::commands::community::version())
 }
 
 /// What one count came to.
@@ -287,18 +287,6 @@ mod tests {
         assert_eq!(channel(None, "", "0.2.0-dev.32"), "dev");
         assert_eq!(channel(None, "", "1.0.0"), "stable");
         assert_eq!(channel(None, "", "not a version"), "dev");
-        #[cfg(feature = "self-update")]
-        {
-            use crate::selfupdate::feed::Channel;
-            for setting in [None, Some("stable"), Some("dev"), Some("beta"), Some("x")] {
-                for baked in [None, Some(Channel::Stable), Some(Channel::Dev), Some(Channel::Beta)] {
-                    for version in ["0.2.0-dev.32", "1.0.0", "0.2.0-dev"] {
-                        let want = setting.and_then(Channel::parse).unwrap_or_else(|| Channel::of_build_with(baked, version));
-                        assert_eq!(channel(setting, baked.map_or("", Channel::as_str), version), want.as_str(), "{setting:?} {baked:?} {version}");
-                    }
-                }
-            }
-        }
     }
 
     /// A transport that takes its time: the thread waits, the caller does not.

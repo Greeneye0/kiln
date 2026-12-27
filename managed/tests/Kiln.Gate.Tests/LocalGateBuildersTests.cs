@@ -11,6 +11,15 @@ namespace Kiln.GateTests;
 public sealed class LocalGateBuildersTests
 {
     [Fact]
+    public void LightReachUsesAWorldKeyAndBothDistances()
+    {
+        Assert.Equal(new GateAction("localRender[world].setLightReach", """{"min":42,"max":64}"""),
+            LocalRender.SetLightReach(GateKey.World, 42, 64));
+        Assert.Equal(new GateAction("localRender[world].clearLightReach", "{}"),
+            LocalRender.ClearLightReach(GateKey.World));
+    }
+
+    [Fact]
     public void GameUiRemainsKeyOnly()
     {
         var inferred = LocalRender.GameUi;

@@ -20,8 +20,8 @@
         ]
       },
       "evidence": [
-        "native/services/engine/engine.cpp:372-375",
-        "native/core/abi/services/kiln_engine.h:18-19"
+        "native/services/engine/engine.cpp#kiln_plugin_main",
+        "native/core/abi/services/kiln_engine.h"
       ],
       "confidence": "checked",
       "note": "Reports the profile's published model name (data only). No code at cb12eff7 reads the row or Profile.attribute_calculation_model outside kiln.engine; the ABI says ShroudForge-format attribute writes rely on it, so a future consumer that picks a write path from it is class 3 there."
@@ -49,9 +49,9 @@
         {
           "what": "the engine's thread-registry lock word taken Shared by CAS (current + 1) and released (InterlockedDecrement) around the dedicated server's view of the registered Scene (ecs_view, resolve_owners); a client's view takes no lock",
           "literals": [
-            "native/services/engine/memory_win.cpp:56 0x7fffffff (the shared-count bound of the lock word)"
+            "native/services/engine/memory_win.cpp#try_shared 0x7fffffff (the shared-count bound of the lock word)"
           ],
-          "at": "native/services/engine/resolve.cpp:128-140",
+          "at": "native/services/engine/resolve.cpp#resolve_owners",
           "engineProfile": [
             "ecsWriteLayout"
           ]
@@ -62,12 +62,11 @@
         "KilnEngineNativeApi.ecs_view"
       ],
       "evidence": [
-        "native/services/engine/engine.cpp:363",
-        "native/services/engine/engine.cpp:366",
-        "native/services/engine/engine.cpp:93-111",
-        "native/services/engine/resolve.cpp:125-140",
-        "native/services/engine/resolve.cpp:226",
-        "native/services/engine/memory_win.cpp:50-63"
+        "native/services/engine/engine.cpp#kiln_plugin_main",
+        "native/services/engine/engine.cpp#view",
+        "native/services/engine/resolve.cpp#resolve_owners",
+        "native/services/engine/resolve.cpp#ecs_view",
+        "native/services/engine/memory_win.cpp#try_shared"
       ],
       "confidence": "checked",
       "note": "Available when the matched profile has the owners and ECS read sections. copy() only reads (SEH). ecs_view() on the dedicated server is not a pure read: resolve_owners takes the game's registry lock word Shared by CAS at a profile offset for the traversal and releases it, so the row is a layout-dependent write (the same lock word kiln.internal.engine's gate takes). Every value comes from the exact-exe profile, so no automatic port enables it."
@@ -93,9 +92,9 @@
         {
           "what": "the Scene write gate: registry/Scene lock words, gated copies to engine memory, the engine's change tracker (kiln.internal.engine ecs_gate_*)",
           "literals": [
-            "native/services/engine/memory_win.cpp:68 0x80000000 (the engine lock word's exclusive value)"
+            "native/services/engine/memory_win.cpp#try_exclusive 0x80000000 (the engine lock word's exclusive value)"
           ],
-          "at": "native/services/engine/gate.cpp:333-339",
+          "at": "native/services/engine/gate.cpp#gate_write",
           "engineProfile": [
             "ecsWriteLayout"
           ]
@@ -106,10 +105,9 @@
         "KilnEngineNativeApi.ecs_gate_write"
       ],
       "evidence": [
-        "native/services/engine/engine.cpp:364",
-        "native/services/engine/engine.cpp:367-368",
-        "native/services/engine/gate.cpp:269-277",
-        "native/services/engine/gate.cpp:333-339"
+        "native/services/engine/engine.cpp#kiln_plugin_main",
+        "native/services/engine/gate.cpp#gate_acquire",
+        "native/services/engine/gate.cpp#gate_write"
       ],
       "confidence": "checked"
     },
@@ -123,7 +121,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/engine/engine.cpp:232-282"
+        "native/services/engine/engine.cpp#read_raise_switch"
       ],
       "confidence": "checked",
       "note": "Reads a Kiln data file (kiln/data/kiln.engine/gate-priority-raise) and sets Kiln's own holder-thread priority policy; touches no game memory or code."
@@ -148,10 +146,9 @@
         ]
       },
       "evidence": [
-        "native/services/engine/engine.cpp:342-344",
-        "native/services/engine/engine.cpp:365",
-        "native/services/engine/profiles.cpp:1",
-        "native/services/engine/profile_image.cpp:1"
+        "native/services/engine/engine.cpp#kiln_plugin_main",
+        "native/services/engine/profiles.cpp",
+        "native/services/engine/profile_image.cpp"
       ],
       "confidence": "checked",
       "note": "Available when the bounded runtime JSON catalog contains exactly one normal profile matching sha256, TimeDateStamp, SizeOfImage, target and KFC4, and schema/layout plus cheap PE witnesses pass. Any failed or ambiguous check holds the engine with a readable reason. No compiled fallback; since 0.2.0-dev.32.15."
@@ -177,10 +174,10 @@
         "KilnEngineApi.gate_stats"
       ],
       "evidence": [
-        "native/services/engine/engine.cpp:55-84",
-        "native/services/engine/engine.cpp:298",
-        "native/core/abi/services/kiln_engine.h:11-12",
-        "native/services/engine/facts_win.cpp:1-74"
+        "native/services/engine/engine.cpp#gate_stats",
+        "native/services/engine/engine.cpp#g_table",
+        "native/core/abi/services/kiln_engine.h",
+        "native/services/engine/facts_win.cpp"
       ],
       "confidence": "checked",
       "note": "The public table is data only: identity() describes the exe facts (file sha256, PE TimeDateStamp/SizeOfImage, KFC header) against the matched profile; gate_stats() copies Kiln's own counters. No hook, no write. The engine-memory primitives are kiln.internal.engine."
@@ -212,17 +209,17 @@
         {
           "what": "the engine's thread-registry lock word (taken Shared by CAS) and the server Scene lock word (taken Exclusive by CAS to 0x80000000), at profile offsets from the image and the Scene owner (ecs_gate_acquire; released in gate_release)",
           "literals": [
-            "native/services/engine/memory_win.cpp:68 0x80000000 (the engine lock word's exclusive value)",
-            "native/services/engine/memory_win.cpp:56 0x7fffffff (the shared-count bound of the lock word)"
+            "native/services/engine/memory_win.cpp#try_exclusive 0x80000000 (the engine lock word's exclusive value)",
+            "native/services/engine/memory_win.cpp#try_shared 0x7fffffff (the shared-count bound of the lock word)"
           ],
-          "at": "native/services/engine/gate.cpp:269-277",
+          "at": "native/services/engine/gate.cpp#gate_acquire",
           "engineProfile": [
             "ecsWriteLayout"
           ]
         },
         {
           "what": "caller bytes copied to any engine address under a held gate (ecs_gate_write, bounded by the profile's maximumBytes)",
-          "at": "native/services/engine/gate.cpp:333-339",
+          "at": "native/services/engine/gate.cpp#gate_write",
           "engineProfile": [
             "ecsWriteLayout"
           ]
@@ -230,16 +227,16 @@
         {
           "what": "the engine's own ECS change tracker called for an entity/component (image + tracker RVA, guard bytes compared first; ecs_gate_track_change)",
           "literals": [
-            "native/services/engine/memory_win.cpp:92 tracker-call-shape (manager, context, entity, index, 0)"
+            "native/services/engine/memory_win.cpp#call_tracker tracker-call-shape (manager, context, entity, index, 0)"
           ],
-          "at": "native/services/engine/gate.cpp:342-351",
+          "at": "native/services/engine/gate.cpp#gate_track_change",
           "engineProfile": [
             "ecsWriteLayout"
           ]
         },
         {
           "what": "the thread-registry lock word taken Shared by the content worker's lifetime guard (owned mode, outside a gate)",
-          "at": "native/services/engine/resource_guard.cpp:126",
+          "at": "native/services/engine/resource_guard.cpp#guard_acquire",
           "engineProfile": [
             "resourceLayout",
             "resourceWriteLayout"
@@ -247,7 +244,7 @@
         },
         {
           "what": "a reviewed engine function (profile call recipe) called inside the gate's hold (ecs_gate_invoke); the shipped profiles carry no recipe yet, so every Invoke is refused engine-call-recipe-unavailable",
-          "at": "native/services/engine/invoke.cpp:204"
+          "at": "native/services/engine/invoke.cpp#gate_invoke"
         }
       ],
       "api": [
@@ -260,12 +257,12 @@
         "KilnEngineNativeApi.resource_guard_acquire"
       ],
       "evidence": [
-        "native/services/engine/engine.cpp:299-317",
-        "native/services/engine/gate.cpp:269-277",
-        "native/services/engine/gate.cpp:333-351",
-        "native/services/engine/memory_win.cpp:50-94",
-        "native/services/engine/resource_guard.cpp:126",
-        "native/services/engine/invoke.cpp:204"
+        "native/services/engine/engine.cpp#g_native",
+        "native/services/engine/gate.cpp#gate_acquire",
+        "native/services/engine/gate.cpp#gate_track_change",
+        "native/services/engine/memory_win.cpp#try_shared",
+        "native/services/engine/resource_guard.cpp#guard_acquire",
+        "native/services/engine/invoke.cpp#gate_invoke"
       ],
       "confidence": "checked",
       "note": "Every build value comes from the runtime JSON catalog (sigdb/engine/<side>/<build>.json), validated at load. Without one exact sha256/timestamp/size/target/KFC4 match and its cheap PE witnesses, layout() is NULL and every member refuses. These values are engineProfile data, not compiled literals; the remaining literals describe the unchanged lock/call ABI. No hooks."

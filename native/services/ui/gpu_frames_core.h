@@ -120,7 +120,8 @@ inline void unavailable(KilnRenderGpuFrames* out, const char* detail) {
 // keeps loads in order, so that order gives completed <= submitted <= next with no retry; a sample that breaks it read
 // fields that are not the counters. Fills `out` (available 1 and the numbers, or 0 and why) and returns what it found.
 template <class Read>
-Got sample(const Layout& L, uintptr_t app, Read&& read, KilnRenderGpuFrames* out) {
+Got sample(const Layout& L, uintptr_t app, Read&& read, KilnRenderGpuFrames* out,
+           uintptr_t* graph = nullptr, uintptr_t* graphics = nullptr) {
     const auto fail = [&](Got g) {
         unavailable(out, text_of(g));
         return g;
@@ -152,6 +153,8 @@ Got sample(const Layout& L, uintptr_t app, Read&& read, KilnRenderGpuFrames* out
     out->submitted = submitted;
     out->completed = completed;
     out->frames_in_flight = fif;
+    if (graph) *graph = owner;
+    if (graphics) *graphics = device;
     return Got::ok;
 }
 

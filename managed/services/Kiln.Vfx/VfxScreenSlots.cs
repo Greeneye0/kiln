@@ -2,7 +2,6 @@
 // Where a slot of a body is drawn on this screen (docs/kiln/modding/vfx.md, "Where a joint is drawn"). kiln.world copies the
 // slots of the bodies asked about at the start of each client step (native: drawn_slots.h); an ask reads the copies.
 using System.Numerics;
-using System.Runtime.InteropServices;
 
 namespace Kiln;
 
@@ -49,33 +48,7 @@ public readonly record struct ScreenSlot
     public Vector3 Forward => Vector3.Transform(Vector3.UnitZ, Rotation);
 }
 
-// native/services/world/drawn_slots.h
-internal static unsafe class ScreenSlotsNative
-{
-    internal const string Service = "kiln.internal.drawn_slots";
-
-    [StructLayout(LayoutKind.Explicit, Size = 64)]
-    internal struct Answer
-    {
-        [FieldOffset(0)] public uint Size;
-        [FieldOffset(4)] public int State;
-        [FieldOffset(8)] public double X;
-        [FieldOffset(16)] public double Y;
-        [FieldOffset(24)] public double Z;
-        [FieldOffset(32)] public Quaternion Turn;
-        [FieldOffset(48)] public Vector3 Velocity;
-        [FieldOffset(60)] public float Age;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct Table
-    {
-        public ServiceHeader Header;
-        public delegate* unmanaged[Cdecl]<uint, uint, float*, Answer*, int> Read;
-    }
-}
-
-public static unsafe partial class Vfx
+public static partial class Vfx
 {
     /// <summary>Where a slot of a body is drawn on this screen, and how fast it goes: for what a mod draws or plays there
     /// itself, such as hoof dust only where a hoof is low, or a trail at a wingtip with the wingtip's own speed. (To have an
@@ -95,8 +68,7 @@ public static unsafe partial class Vfx
     {
         state = ScreenSlotState.Unavailable;
         if (!VfxCore.ReadsFor("Vfx.ScreenSlotOf")) return null;  // a late call: a gone mod's ask would keep the body watched
-        var table = (ScreenSlotsNative.Table*)Backend.Current.Service(ScreenSlotsNative.Service, 1);
-        if (table == null || table->Read == null) return null;
+        if (!ScreenSlotsNative.Here) return null;
         if (body.IsNone)
         {
             state = ScreenSlotState.NotOnScreen;
@@ -109,8 +81,7 @@ public static unsafe partial class Vfx
         }
         if (!float.IsFinite(offset.X) || !float.IsFinite(offset.Y) || !float.IsFinite(offset.Z))
             throw new ArgumentException("an offset is three finite numbers", nameof(offset));
-        ScreenSlotsNative.Answer a = new() { Size = (uint)sizeof(ScreenSlotsNative.Answer) };
-        if (table->Read(body.Value, number, (float*)&offset, &a) != 0) return null;
+        if (!ScreenSlotsNative.Read(body, number, offset, out var a)) return null;
         state = (ScreenSlotState)a.State;
         if (state != ScreenSlotState.Drawn) return null;
         return new ScreenSlot

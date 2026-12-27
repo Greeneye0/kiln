@@ -87,6 +87,9 @@ struct QueueIdleFlags {
 #include "gate_items_live.h"   // the Gate: itemState and inventoryState (lane G8)
 #include "scale.h"
 #include "item_configs.h"
+#include "loot.h"
+#include "deposit.h"
+#include "salvage.h"
 #include "perks.h"
 #include "gems.h"
 #include "stations.h"
@@ -148,6 +151,8 @@ static_assert(sizeof(KilnItemsSlotWitness) == 16 && offsetof(KilnItemsSlotWitnes
               sizeof(KilnItemsCheckedMoveRequest) == 72 && offsetof(KilnItemsCheckedMoveRequest, source) == 40 &&
               offsetof(KilnItemsCheckedMoveRequest, destination) == 56);
 static_assert(KILN_ITEMS_MOVE_CHECKED == 0x10u && KILN_ITEMS_HAS_CHECKED_MOVE == 0x01u);
+static_assert(sizeof(KilnItemsChestMoveRequest) == 96 && offsetof(KilnItemsChestMoveRequest, chest) == 72);
+static_assert(KILN_ITEMS_MOVE_CHEST == 0x80u && KILN_ITEMS_HAS_CHEST_MOVE == 0x200u);
 static_assert(sizeof(KilnItemsMoveChange) == 32);
 static_assert(sizeof(KilnItemsMoveResult) == 736 && offsetof(KilnItemsMoveResult, changes) == 64 &&
               offsetof(KilnItemsMoveResult, message) == 576);
@@ -184,7 +189,8 @@ static_assert(offsetof(KilnItemsApi, gear_scale_by) == 392);
 // 0.2.0-dev.32.12 (take-unchanged): read_marked appended (a table before it ends at 400)
 static_assert(offsetof(KilnItemsApi, read_marked) == 400 && offsetof(KilnItemsApi, perk_slots_read) == 408 &&
               offsetof(KilnItemsApi, perk_slots_write) == 416 && offsetof(KilnItemsApi, item_configs_read) == 424 &&
-              offsetof(KilnItemsApi, item_configs_write) == 432 && sizeof(KilnItemsApi) == 440);
+              offsetof(KilnItemsApi, item_configs_write) == 432 && offsetof(KilnItemsApi, loot_status) == 440 &&
+              offsetof(KilnItemsApi, loot_knowledge_take) == 496 && sizeof(KilnItemsApi) == 576);
 static_assert(sizeof(KilnItemsUnmovedTakeRequest) == 56 && offsetof(KilnItemsUnmovedTakeRequest, mark) == 48);
 static_assert(KILN_ITEMS_TAKE_UNMOVED == 0x10000u && KILN_ITEMS_HAS_MOVE_MARKS == 0x40u);
 static_assert(sizeof(KilnItemsGiveEquipRequest) == 24 && offsetof(KilnItemsEquipResult, reserved) == 80);
@@ -608,7 +614,7 @@ void run_move_jobs(const Access& a) {
             note.begin(a, holders, 2);
         }
         if (!run_move(a, batch[i].job, g_tx, &res, &code)) {
-            abandon_tx(g_tx);
+            if (!(res.flags & KILN_ITEMS_MOVE_CHEST)) abandon_tx(g_tx); // the chest path owns its fault cleanup
             res.status = KILN_ITEMS_UNAVAILABLE;
             res.done = 0;
             res.change_count = 0;
@@ -1262,6 +1268,13 @@ void poll_world_program() {
 // The game closes the server world (a client leaving its hosted game). Requests queued for it end as dropped; the
 // next server world's program run verifies its accessors and registry again (kiln.world, or the RegisterAllPrograms
 // hook, registers kiln_items into each new server world).
+void drop_moves_locked(uint64_t step) {
+    while (!g_move_pending.empty()) {
+        g_move_done.push_back(move_failure(g_move_pending.front(), KILN_ITEMS_DROPPED, "the server world closed", step));
+        g_move_pending.pop_front();
+    }
+}
+
 void drop_world(const char* why) {
     received_world_closed();  // 0.2.0-dev.32.11: rows of the closed world are not delivered
     {
@@ -1286,10 +1299,7 @@ void drop_world(const char* why) {
             g_fuel_done.push_back(fuel_failure(g_fuel_pending.front(), KILN_ITEMS_DROPPED, "the server world closed", step));
             g_fuel_pending.pop_front();
         }
-        while (!g_move_pending.empty()) {
-            g_move_done.push_back(move_failure(g_move_pending.front(), KILN_ITEMS_DROPPED, "the server world closed", step));
-            g_move_pending.pop_front();
-        }
+        drop_moves_locked(step);
         if (!g_keeps.empty()) LOGI("server world closed: %zu keep-full entr%s ended", g_keeps.size(), g_keeps.size() == 1 ? "y" : "ies");
         g_keeps.clear();
         g_keep_count.store(0);
@@ -1311,6 +1321,9 @@ void drop_world(const char* why) {
     rename_world_closed();    // v9: waiting renames end as dropped
     perks_world_reset();
     item_configs_world_reset();
+    loot_game::world_reset();  // loot rules and asks named entities of the world that went
+    deposit::world_reset();
+    salvage::world_reset();
     scale_world_reset();      // v8 (P7): power and armour scales named entities of the world that went
     sets_world_closed();      // v6: every set snapshot named this world
     int expected = KILN_ITEMS_PROGRAM_RUNNING;
@@ -1614,7 +1627,7 @@ KilnResult KILN_CALL t_fuel_keep_end(uint64_t handle) {
 KilnResult move_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItemsMoveDoneFn done, void* user,
                        uint64_t* out_ticket, bool* caller_pending) {
     constexpr uint32_t kAllowed = KILN_ITEMS_MOVE_DRY_RUN | KILN_ITEMS_MOVE_EQUIPPED | KILN_ITEMS_MOVE_ACTIONBAR |
-                                  KILN_ITEMS_MOVE_SILENT | KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_AS_PICKUP;
+                                  KILN_ITEMS_MOVE_SILENT | KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_AS_PICKUP | KILN_ITEMS_MOVE_CHEST;
     if (!r || r->size < sizeof(KilnItemsMoveRequest) || r->from == 0 || r->to == 0 || r->from == r->to ||
         r->kind > KILN_MOVE_ALL || (r->flags & ~kAllowed))
         return KILN_ERR_INVALID_ARGUMENT;
@@ -1635,6 +1648,20 @@ KilnResult move_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItems
     MoveRequest q{};
     q.ticket = g_next_ticket.fetch_add(1);
     q.owner = owner;
+    if (r->flags & KILN_ITEMS_MOVE_CHEST) {
+        if (r->flags != (KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_CHEST) || r->size < sizeof(KilnItemsChestMoveRequest) ||
+            r->kind != KILN_MOVE_STACK || r->count != 1 || !r->to_slot)
+            return KILN_ERR_INVALID_ARGUMENT;
+        const auto& request = *reinterpret_cast<const KilnItemsChestMoveRequest*>(r);
+        const auto& c = request.chest;
+        if (!c.player || c.player > kMaxPlayer || !c.handle || (c.player != r->from && c.player != r->to) ||
+            (c.player == r->from ? r->to : r->from) <= kMaxPlayer ||
+            (c.chest_serial >> 60) != 4 || !static_cast<uint32_t>(c.chest_serial) ||
+            (request.checked.source.pide && request.checked.source.count != 1))
+            return KILN_ERR_INVALID_ARGUMENT;
+        q.job.chest = c;
+        if (!E.commit_guards_ok) return KILN_ERR_UNAVAILABLE;
+    }
     if (r->flags & KILN_ITEMS_MOVE_CHECKED) {
         if (r->kind != KILN_MOVE_STACK || r->size < sizeof(KilnItemsCheckedMoveRequest))
             return KILN_ERR_INVALID_ARGUMENT;
@@ -1747,6 +1774,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
     out->reserved |= KILN_ITEMS_HAS_MOVE_WITHIN;  // moves within one owner (0.2.0-dev.32.11); xfer_status ORs its own bits
     xfer_status(out);
     out->reserved |= KILN_ITEMS_HAS_CHECKED_MOVE;  // xfer_status may have set KILN_ITEMS_HAS_SORT_KEEP
+    if (E.commit_guards_ok) out->reserved |= KILN_ITEMS_HAS_CHEST_MOVE;
     if (E.move_ok && E.pickup_move_ok) out->reserved |= KILN_ITEMS_HAS_PICKUP_MOVE;  // 0.2.0-dev.32.11
     if (instances_on()) out->reserved |= KILN_ITEMS_HAS_REPLACE_LINKED;  // 0.2.0-dev.32.11: give takes the declared replacement
     out->reserved |= KILN_ITEMS_HAS_CHECKED_TAKE;  // 0.2.0-dev.32.11: take takes KILN_ITEMS_TAKE_CHECKED (gear needs the gem accessor)
@@ -1764,6 +1792,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
 }
 
 KilnResult KILN_CALL t_cancel(uint64_t ticket) {
+    if (deposit::cancel_ticket(ticket)) return KILN_OK;
     if (equip_cancel(ticket)) return KILN_OK;
     if (gear_cancel(ticket)) return KILN_OK;  // v8
     if (rename_cancel(ticket)) return KILN_OK;  // v9
@@ -1792,6 +1821,9 @@ void KILN_CALL t_cancel_owner(KilnOwner owner) {
     pide_rarity_rolls(owner, nullptr, 0, 0);  // v8 (P5): the owner's rarity rolls
     // Draining a running transfer callback must not hold the request mutex: that callback may queue a request.
     xfer_end_owner(owner);
+    loot_game::end_owner(owner);
+    deposit::end_owner(owner);
+    salvage::end_owner(owner);
     craft_sources_cancel_owner(owner);
     storage_cancel_owner(owner);
     fishing_cancel_owner(owner);
@@ -2139,9 +2171,9 @@ const KilnItemsLayoutApiV1 kLayoutTable = {
     sizeof(KilnLayoutRequestV1),
 };
 
-const KilnItemsInventoryKindsApi kKindsTable = {
-    {sizeof(KilnItemsInventoryKindsApi), KILN_ITEMS_INVENTORY_KINDS_VERSION},
-    &t_kinds_find,
+const KilnItemsChestApi kKindsTable = {
+    {{sizeof(KilnItemsChestApi), KILN_ITEMS_INVENTORY_KINDS_VERSION}, &t_kinds_find},
+    &check_chest,
 };
 
 const KilnItemsApi kTable = {
@@ -2165,6 +2197,12 @@ const KilnItemsApi kTable = {
     &t_read_marked,  // 0.2.0-dev.32.12 (take-unchanged)
     &perk_slots_read, &perk_slots_write,
     &item_configs_read, &item_configs_write,
+    &loot_game::t_status, &loot_game::t_filter_add, &loot_game::t_filter_end, &loot_game::t_player_set, &loot_game::t_left,
+    &loot_game::t_judge_container, &loot_game::t_knowledge_ask, &loot_game::t_knowledge_take,
+    &salvage::t_status, &salvage::t_salvage, &salvage::t_salvage_take,
+    &xfer_kept_amount,
+    &deposit::targets, &deposit::area, &deposit::take,
+    &deposit::station_listen, &deposit::station_listening,
 };
 
 // ============================================================================================= self-test =======
@@ -2652,11 +2690,12 @@ void resolve() {
     // sigdb already has: the flags byte is tx.flags, the touched count follows the touched array's pointer.
     {
         int64_t flags = 0, touched = 0;
-        E.sets_ok = E.equip_ok && E.instances_ok && feat("items.equip_sets") && cst("items/tx.guard_flags", &E.tx_guard_flags) &&
+        E.commit_guards_ok = (E.move_ok || E.equip_ok) && cst("items/tx.guard_flags", &E.tx_guard_flags) &&
                     cst("items/tx.empty_state", &E.tx_empty_state) && cst("items/tx.touched_count", &E.tx_touched_count) &&
                     cst("items/tx.flags", &flags) && cst("items/tx.touched", &touched) && E.tx_guard_flags == flags &&
                     E.tx_touched_count == touched + 8 && E.tx_empty_state > 0 && E.tx_empty_state < 0x100 &&
                     (E.tx_empty_state & 7) == 0 && E.tx_touched_count + 8 <= E.tx_size;
+        E.sets_ok = E.equip_ok && E.instances_ok && feat("items.equip_sets") && E.commit_guards_ok;
         if (!E.sets_ok && E.equip_ok && feat("items.equip_sets"))
             LOGW("equipment sets off: the commit's guards (0x%llx, 0x%llx, 0x%llx) do not agree with the transaction layout",
                  static_cast<unsigned long long>(E.tx_guard_flags), static_cast<unsigned long long>(E.tx_empty_state),
@@ -2709,6 +2748,8 @@ void resolve() {
     gear_resolve();      // v8: gear writes (after the tracked writes and the item instances)
     perks_resolve(g_api, g_owner);
     item_configs_resolve(g_api, g_owner);
+    loot_game::resolve(g_api, g_owner);
+    salvage::resolve(g_api, g_owner);
     scale_resolve(g_api, g_owner);  // v8 (P7): power and armour scales (hooks only at the first scale)
     fishing_resolve();              // 1.0 (kiln#331): fishing.catch_count (lazy mid-hook on WaitForLootFish)
 }

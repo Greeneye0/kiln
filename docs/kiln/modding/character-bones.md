@@ -222,9 +222,10 @@ CharacterBones.ClearAll(me);                                            // all o
 ```
 
 A swinging bone is the game's: a turn on it does nothing (`Set` returns false), and a clip that names one is refused when it
-loads. Turns go when your mod unloads or the world is left. They belong to the character's entity id, which the game gives to
-the next player when one leaves. A host can clear them on `PlayerLeftEvent`; a joined client has no such event, so turn only
-the characters you have a reason to turn right now, and clear the others.
+loads. Turns go when your mod unloads, you leave the world, or the character leaves this client's world. Turning the camera
+away keeps the turns. If the game unloads a distant character and later creates it again, apply the turns again, even if you
+see the same entity id. A respawn with a new id also ends the old character's turns. See
+[Try-ons and turns](player-body.md) for local respawns and gaps in the client's entity events.
 
 **Events** (server and clients, tick thread): `BoneClipStartedEvent` and `BoneClipEndedEvent`, with `Character`, `Clip` and
 `DisplayName`. A joined client also gets a start for clips that already played when it learned of them. **Ended is raised when a
@@ -278,5 +279,8 @@ Clips and turns are never saved. Removing the mod leaves nothing behind in a sav
 costs nothing.
 
 **Not covered:** a whole skeleton of your own with the game's animations; springs of your own (more than 8 bones in a line, wind,
-changes while running); the glider's wing, which is a model of its own without bones; clips, turns and swinging in the game's
+changes while running); clips, turns and swinging in the game's
 character previews (inventory, creator, barber) and in the launcher's 3D preview. See [limits.md](limits.md).
+
+The glider wing has its own model. Use [GliderWing](player-body.md#turn-a-glider) to turn it.
+For a one-shot cast on the player's arms, see [a casting clip](player-body.md#cast-with-an-animation-of-your-own).

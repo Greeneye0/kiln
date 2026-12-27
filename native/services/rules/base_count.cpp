@@ -61,7 +61,8 @@ struct Layout {
     int64_t abandoned = 0, count = 0, highest = 0, level = 0, hard = 0;
 };
 Layout L;
-std::string g_off;  // non-empty: rules.base_count cannot work in this process (resolve() said why)
+std::string g_off;  // non-empty: rules.base_count cannot work in this process (resolve() or ready() said why)
+bool g_ready = false;  // ready() has checked kiln.world and subscribed (or logged OFF)
 
 bool sym(const char* name, uintptr_t* out) { return g_api->symbol(ks(name), out) == KILN_OK && *out; }
 bool cst(const char* name, int64_t* out, int64_t lo, int64_t hi) {
@@ -448,6 +449,7 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
 KilnResult KILN_CALL t_set(const KilnEntity* entities, uint32_t count) {
     if (count > KILN_BASE_COUNT_MAX || (count && !entities)) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!g_ready) kiln_rules_base_count::ready();
     if (!g_off.empty()) return KILN_ERR_UNAVAILABLE;
     publish_named(entities, count);
     if (count && !g_want) {
@@ -464,6 +466,7 @@ KilnResult KILN_CALL t_set(const KilnEntity* entities, uint32_t count) {
 KilnResult KILN_CALL t_state(KilnBaseCountState* out) {
     if (!out || out->size < sizeof(KilnBaseCountState)) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!g_ready) kiln_rules_base_count::ready();
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof *out);
     out->size = size;
@@ -508,23 +511,33 @@ const KilnBaseCountApi kTable = {{sizeof(KilnBaseCountApi), KILN_BASE_COUNT_VERS
 
 }  // namespace
 
-KilnResult publish(const KilnApi* api, KilnOwner owner) {
-    g_api = api;
-    g_owner = owner;
-    if (!gf::bound() && api) gf::bind_from(api);
-    W = static_cast<const KilnWorldApi*>(api->service(ks(KILN_WORLD_SERVICE), 4));
-    g_off = resolve();
+void ready() {
+    if (g_ready || !g_api) return;
+    g_ready = true;
+    W = static_cast<const KilnWorldApi*>(g_api->service(ks(KILN_WORLD_SERVICE), 4));
     if (g_off.empty() && !wraps_api()) g_off = "kiln.world has no program wraps here";
     if (g_off.empty()) {
         KilnHandle h = 0;
-        api->subscribe_world(owner, &on_world, nullptr, &h);
-        api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
-        api->subscribe_tick(owner, KILN_TICK_POST, &on_post, nullptr, &h);
+        g_api->subscribe_world(g_owner, &on_world, nullptr, &h);
+        g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
+        g_api->subscribe_tick(g_owner, KILN_TICK_POST, &on_post, nullptr, &h);
         logf(KILN_LOG_INFO, "base count: altars can be left out of the game's count (%lld base structures; stages made on demand)",
              static_cast<long long>(L.hard));
     } else {
         logf(KILN_LOG_INFO, "base count: OFF: %s", g_off.c_str());
     }
+}
+
+KilnResult publish(const KilnApi* api, KilnOwner owner) {
+    g_api = api;
+    g_owner = owner;
+    g_ready = false;
+    W = nullptr;
+    if (!gf::bound() && api) gf::bind_from(api);
+    g_off = resolve();
+    // kiln-rules.dll loads alphabetically before kiln-world.dll; only finish here if kiln.world is already registered
+    // (or sigdb already ruled this build out), otherwise on_ready() calls ready() once every service has loaded.
+    if (!g_off.empty() || api->service(ks(KILN_WORLD_SERVICE), 4) != nullptr) ready();
     return api->register_service(owner, ks(KILN_BASE_COUNT_SERVICE), &kTable);
 }
 

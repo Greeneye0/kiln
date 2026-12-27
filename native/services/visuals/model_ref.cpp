@@ -248,6 +248,30 @@ void model_data(KilnModelDescriptor* out) {
     read_model(copy.data(), copy.size(), l, out);
 }
 
+// The facts of a RenderModel's bytes the game has not loaded: kiln.vfx judges a mod's own cooked file with it at start.
+KilnResult KILN_CALL t_describe(const void* bytes, size_t len, KilnModelDescriptor* out) {
+    if (!bytes || !out || out->size < sizeof(KilnModelDescriptor)) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t size = out->size;
+    std::memset(out, 0, sizeof *out);
+    out->size = size;
+    if (!ensure_layout()) {
+        out->reason = g_layout_state.load() == 2 ? KILN_MODEL_REASON_LAYOUT : KILN_MODEL_REASON_NOT_READY;
+        return KILN_ERR_UNAVAILABLE;
+    }
+    if (len > kMaxModelBytes) {
+        out->reason = KILN_MODEL_REASON_LAYOUT;
+        return KILN_OK;
+    }
+    ModelLayout l;
+    {
+        std::lock_guard lock(g_mu);
+        l = g_layout;
+    }
+    out->flags |= KILN_MODEL_HAS_MODEL;
+    read_model(static_cast<const uint8_t*>(bytes), len, l, out);
+    return KILN_OK;
+}
+
 KilnResult KILN_CALL t_resolve(const KilnModelRef* ref, KilnModelDescriptor* out) {
     if (!ref || !out || ref->size < sizeof(KilnModelRef) || out->size < sizeof(KilnModelDescriptor))
         return KILN_ERR_INVALID_ARGUMENT;
@@ -412,7 +436,7 @@ KilnResult KILN_CALL t_status(KilnModelRefStatus* out) {
     return KILN_OK;
 }
 
-const KilnModelRefApi kTable = {{sizeof(KilnModelRefApi), KILN_MODEL_REF_VERSION}, &t_resolve, &t_generation, &t_status};
+const KilnModelRefApi kTable = {{sizeof(KilnModelRefApi), KILN_MODEL_REF_VERSION}, &t_resolve, &t_generation, &t_status, &t_describe};
 
 }  // namespace
 

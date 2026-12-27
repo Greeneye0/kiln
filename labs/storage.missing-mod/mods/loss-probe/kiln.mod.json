@@ -1,0 +1,11 @@
+{
+  "id": "loss-probe",
+  "name": "loss probe (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "LossProbe.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only. Places the chest of the mod loss-chest and a game chest side by side once, and says at every start what stands there and what is in it. It does not need loss-chest."
+}

@@ -191,6 +191,12 @@ int main(int argc, char** argv) {
         close(rd);
         std::remove(path.c_str());
         check(all && same && c.published() == 40, "disk.posix: 40 random blobs (one of 3 MiB) read back byte for byte from another handle");
+        bool own = true;
+        for (const auto& [off, b] : blobs) {
+            std::vector<uint8_t> got(b.size() + 1, 0xEE);
+            own &= c.read(off, got.data(), b.size()).ok() && std::equal(b.begin(), b.end(), got.begin()) && got.back() == 0xEE;
+        }
+        check(own, "disk.read: the container reads its own blobs back (one over three chunks), never past a blob's length");
     }
 
     // 3. Offsets past 4 GiB, the last step under the content map's 48-bit limit, and past it (refused, nothing written).

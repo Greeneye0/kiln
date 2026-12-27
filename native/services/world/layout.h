@@ -53,6 +53,8 @@ struct ProgramLayout {
     List lists[L_LISTS];  // the public KILN_GAME_LIST_* lists, then other_write_unser, all_write, all_read
     uint64_t sread_opt = 0, swrite_opt = 0;
     uint32_t T = 0, R = 0, W = 0, S = 0, OT = 0, O = 0, EI = 0, EO = 0, iter_size = 0;
+    std::string said;  // how a line about a problem names it, when not by `name`: a C# mod's declaration by "<mod>/<key>"
+    const std::string& shown() const { return said.empty() ? name : said; }
 };
 
 inline std::string qualified(const std::string& n) { return "keen::ecs::" + n; }
@@ -147,7 +149,7 @@ inline bool resolve_indices(ProgramLayout& p, uintptr_t world, std::string& why)
                 if (!(opt >> i & 1))
                     KW_W("program %s: singleton '%s' is not registered yet; if it is still missing when the world "
                          "starts, the engine skips the program",
-                         p.name.c_str(), n.c_str());
+                         p.shown().c_str(), n.c_str());
                 continue;
             }
             why = std::string(kListName[id]) + ": unknown " +

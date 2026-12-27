@@ -32,8 +32,11 @@
 // feature bit FeatureAirJumps to message 2 (this game has the jump's hooks). A server sends neither to a game that did not
 // confirm them. The updrafts per flight follow the jumps the same way (feature bit FeatureUpdrafts), then the glide's
 // shape: lowest speed, dive thrust, dive speed, pull-up factor (feature bit FeatureGlideShape). NoLandingRoll is a bit of
-// message 0's flags: a server sends it only to a game that confirmed FeatureLandingRoll. What comes next goes behind the
-// pull-up factor, and whoever writes it writes everything before it too.
+// message 0's flags sent only to a game that confirmed FeatureLandingRoll.
+// The turn factor and options follow the pull-up factor. Only GlideTurnBackSet adds a final Back
+// factor. A joined game confirms turning and held dive independently with FeatureGlideTurn and FeatureGlideDive.
+// FeatureAirCurrents permits timed edits (6) to that game. It confirms its active prediction stage and reports
+// per-clock contributions (7) for that session. No air enters the server movement step before this confirmation.
 namespace Kiln;
 
 internal static unsafe class RulesNet
@@ -43,6 +46,18 @@ internal static unsafe class RulesNet
     internal const string ChannelVersion = "4";  // character flight needs matching prediction hooks, including on older Kiln clients
     private static readonly object Lock = new();
     private static NetChannel? _channel;
+    internal static NetChannel? AirChannel => _channel;
+    internal static bool AirAvailable;
+    internal const uint FeatureAirCurrents = 0x80;  // kiln-game-value: not a game value: Kiln's own kiln:rules wire bit
+    private static readonly Dictionary<NetPeer, bool> AirPeers = [];
+
+    internal static AirSupport AirSupportOf(NetPeer? peer)
+    {
+        if (peer is null || peer.State == NetPeerState.Connecting) return AirSupport.Pending;
+        if (peer.State != NetPeerState.Ready || !peer.HasChannel(Rules.ChannelName)) return AirSupport.Unavailable;
+        lock (Lock) return !AirPeers.TryGetValue(peer, out var has) ? AirSupport.Pending :
+            has ? AirSupport.Ready : AirSupport.Unavailable;
+    }
     private static RulesNativePart _local = RulesNativePart.Default;
     private readonly record struct FlightCapability(bool Enabled);
     private static readonly HashSet<NetPeer> FlightPeers = new();
@@ -70,7 +85,7 @@ internal static unsafe class RulesNet
     /// <summary>Message 2's second word (since 1.0): this game's glide reads the boost's shape (with KILN_RULES_HOOK_GLIDE).</summary>
     internal const uint FeatureGlideShape = 0x10;  // kiln-game-value: not a game value: Kiln's own kiln:rules wire bit (message 2's features word)
     private static readonly HashSet<NetPeer> GlideShapePeers = new();  // since 1.0: games that fly the boost's shape
-    /// <summary>Message 2's second word (since 1.0): this game has the steered glider's turn hook (KILN_RULES_HOOK2_GLIDE_TURN).</summary>
+    /// <summary>Message 2's second word (since 1.0): this game has the glider's turn hook (KILN_RULES_HOOK2_GLIDE_TURN).</summary>
     internal const uint FeatureGlideTurn = 0x20;  // kiln-game-value: not a game value: Kiln's own kiln:rules wire bit (message 2's features word)
     private static readonly HashSet<NetPeer> GlideTurnPeers = new();  // since 1.0: games that turn by a rule's factor
     /// <summary>Message 2's second word (since 1.0): this game has the held dive's hook (KILN_RULES_HOOK2_GLIDE_DIVE).</summary>
@@ -277,6 +292,8 @@ internal static unsafe class RulesNet
     {
         lock (Lock)
         {
+            if (peer.State == NetPeerState.Ready) AirPeers[peer] = (features & FeatureAirCurrents) != 0;
+            else AirPeers.Remove(peer);
             if ((features & FeatureFlightSpeeds) != 0 && peer.State == NetPeerState.Ready) FlightSpeedPeers.Add(peer);
             else FlightSpeedPeers.Remove(peer);
             if ((features & FeatureAirJumps) != 0 && peer.State == NetPeerState.Ready) AirJumpPeers.Add(peer);
@@ -322,7 +339,12 @@ internal static unsafe class RulesNet
     }
 
     // kiln.net may pad a frame by up to 3 zero bytes: the features are read only when all 4 bytes are there
-    internal static ClientHooks ReadClientHooks(ref NetReader r) => new(r.UInt32(), r.Remaining >= 4 ? r.UInt32() : 0u);
+    internal static ClientHooks ReadClientHooks(ref NetReader r)
+    {
+        var hooks = new ClientHooks(r.UInt32(), r.Remaining >= 4 ? r.UInt32() : 0u);
+        if (!TransportPadding.Is(r.Rest())) throw new NetFormatException("trailing client hooks data");
+        return hooks;
+    }
 
     /// <summary>Message 2's features for this game's hooks: the flight speeds with the flight hook (the native flight and
     /// this Kiln.Rules ship together), and the jumps in the air, the updrafts and the landing roll with their hooks (hooks2).</summary>
@@ -407,7 +429,8 @@ internal static unsafe class RulesNet
             // the first world. ClientFlight read the status this tick already (it costs a lock per slot).
             if (Client.IsHosting) return;
             var m = new ClientHooks(PredictionHooks(_clientHooks, Capabilities.Is(RulesNative.LevitateCapability)),
-                ClientFeatures(_clientHooks, _clientHooks2));
+                ClientFeatures(_clientHooks, _clientHooks2) |
+                (AirAvailable ? FeatureAirCurrents : 0u));
             if (_hooksSent != m && _channel?.SendToServer(m) == true) _hooksSent = m;
         }
         catch (Exception) { } // no client world or channel yet; retry next client tick
@@ -452,7 +475,7 @@ internal static unsafe class RulesNet
         float FlightVerticalSpeed = RulesNativePart.DefaultFlightVerticalSpeed,
         float FlightVerticalSprint = RulesNativePart.DefaultFlightVerticalSprint, int AirJumps = 0, float AirJumpSpeed = 0f,
         int Updrafts = 0, float GlideMinSpeed = 0f, float GlideDiveThrust = 0f, float GlideDiveMax = 0f,
-        float GlidePullUp = 0f, float GlideTurn = 0f, uint GlideOptions = 0);
+        float GlidePullUp = 0f, float GlideTurn = 0f, uint GlideOptions = 0, float GlideTurnBack = 0f);
 
     internal static void WriteRules(RulesMsg m, NetWriter w)
     {
@@ -464,7 +487,8 @@ internal static unsafe class RulesNet
         // since 0.2.0-dev.33.23 the flight's vertical speeds come last: the fields before them are written to keep their places
         // since 1.0 the jumps in the air follow them, the same way
         // since 1.0 the glide's lowest speed, dive speed and pull-up factor follow the updrafts
-        // since 1.0 the steered glider's turn factor and options are last of all, after those
+        // since 1.0 the glider's turn factor, options and back-held turn factor are last of all, after those
+        var back = (m.GlideOptions & RulesNative.GlideTurnBackSet) != 0;
         var feel = m.GlideOptions != 0;  // a set factor has its bit there, whatever the number
         var shape = feel || m.GlideMinSpeed > 0f || m.GlideDiveThrust > 0f || m.GlideDiveMax > 0f || m.GlidePullUp > 0f;
         var updrafts = shape || (m.Flags & RulesNative.Updrafts) != 0;
@@ -478,20 +502,54 @@ internal static unsafe class RulesNet
         if (updrafts) w.UInt32((uint)Math.Max(m.Updrafts, 0));
         if (shape) w.Single(m.GlideMinSpeed).Single(m.GlideDiveThrust).Single(m.GlideDiveMax).Single(m.GlidePullUp);
         if (feel) w.Single(m.GlideTurn).UInt32(m.GlideOptions);
+        if (back) w.Single(m.GlideTurnBack);
     }
 
     // kiln.net may pad a frame by up to 3 zero bytes: a field is read only when all 4 of its bytes are there
-    internal static RulesMsg ReadRules(ref NetReader r) => new(r.UInt32(), r.Single(), r.Single(), r.Single(), r.Single(), r.Single(),
-        r.Single(), r.Single(), r.Single(), r.Single(), r.Single(), r.Remaining >= 4 ? r.Single() : 0f,
-        r.Remaining >= 4 ? r.Single() : 1f, r.Remaining >= 4 ? r.Int32() : 0,
-        ReadDistance(ref r), ReadDistance(ref r), ReadDistance(ref r), r.Remaining >= 4 ? r.Single() : 1f,
-        r.Remaining >= 4 ? (ActiveAltarPlacementRules)r.UInt32() : ActiveAltarPlacementRules.None, r.Remaining >= 4 ? r.UInt32() : 0u,
-        r.Remaining >= 4 ? r.Single() : RulesNativePart.DefaultFlightVerticalSpeed,
-        r.Remaining >= 4 ? r.Single() : RulesNativePart.DefaultFlightVerticalSprint,
-        r.Remaining >= 4 ? (int)Math.Min(r.UInt32(), int.MaxValue) : 0, r.Remaining >= 4 ? r.Single() : 0f,
-        r.Remaining >= 4 ? (int)Math.Min(r.UInt32(), int.MaxValue) : 0,
-        r.Remaining >= 4 ? r.Single() : 0f, r.Remaining >= 4 ? r.Single() : 0f, r.Remaining >= 4 ? r.Single() : 0f,
-        r.Remaining >= 4 ? r.Single() : 0f, r.Remaining >= 4 ? r.Single() : 0f, r.Remaining >= 4 ? r.UInt32() : 0u);
+    internal static RulesMsg ReadRules(ref NetReader r)
+    {
+        var flags = r.UInt32();
+        var buildCost = r.Single();
+        var buildRefund = r.Single();
+        var digDamage = r.Single();
+        var shroudFloor = r.Single();
+        var glideSink = r.Single();
+        var glideThrust = r.Single();
+        var glideMaxSpeed = r.Single();
+        var glideLift = r.Single();
+        var glideCoast = r.Single();
+        var glideClimb = r.Single();
+        var glideSteerLimit = r.Remaining >= 4 ? r.Single() : 0f;
+        var skillCost = r.Remaining >= 4 ? r.Single() : 1f;
+        var skillDiscount = r.Remaining >= 4 ? r.Int32() : 0;
+        var compass = ReadDistance(ref r);
+        var nameplate = ReadDistance(ref r);
+        var near = ReadDistance(ref r);
+        var fallSpeed = r.Remaining >= 4 ? r.Single() : 1f;
+        var altar = r.Remaining >= 4 ? (ActiveAltarPlacementRules)r.UInt32() : ActiveAltarPlacementRules.None;
+        var landing = r.Remaining >= 4 ? r.UInt32() : 0u;
+        var vSpeed = r.Remaining >= 4 ? r.Single() : RulesNativePart.DefaultFlightVerticalSpeed;
+        var vSprint = r.Remaining >= 4 ? r.Single() : RulesNativePart.DefaultFlightVerticalSprint;
+        var airJumps = r.Remaining >= 4 ? (int)Math.Min(r.UInt32(), int.MaxValue) : 0;
+        var airJumpSpeed = r.Remaining >= 4 ? r.Single() : 0f;
+        var updrafts = r.Remaining >= 4 ? (int)Math.Min(r.UInt32(), int.MaxValue) : 0;
+        var minSpeed = r.Remaining >= 4 ? r.Single() : 0f;
+        var diveThrust = r.Remaining >= 4 ? r.Single() : 0f;
+        var diveMax = r.Remaining >= 4 ? r.Single() : 0f;
+        var pullUp = r.Remaining >= 4 ? r.Single() : 0f;
+        var turn = r.Remaining >= 4 ? r.Single() : 0f;
+        var hasOptions = r.Remaining >= 4;
+        var options = hasOptions ? r.UInt32() : 0u;
+        var hasTurnBack = (options & RulesNative.GlideTurnBackSet) != 0 && r.Remaining >= 4;
+        var turnBack = hasTurnBack ? r.Single() : 0f;
+        if (!hasTurnBack) options &= ~RulesNative.GlideTurnBackSet;
+        // Before the options word, legacy readers tolerate incomplete fields such as view distances.
+        if (hasOptions && !TransportPadding.Is(r.Rest())) throw new NetFormatException("trailing glide rules data");
+        return new(flags, buildCost, buildRefund, digDamage, shroudFloor, glideSink, glideThrust, glideMaxSpeed, glideLift,
+            glideCoast, glideClimb, glideSteerLimit, skillCost, skillDiscount, compass, nameplate, near, fallSpeed, altar,
+            landing, vSpeed, vSprint, airJumps, airJumpSpeed, updrafts, minSpeed, diveThrust, diveMax, pullUp, turn,
+            options, turnBack);
+    }
 
     private static float? ReadDistance(ref NetReader r) => r.Remaining >= 4 ? PlayerRules.CleanViewDistance(r.Single()) : null;
 
@@ -499,7 +557,7 @@ internal static unsafe class RulesNet
         p.GlideSink, p.GlideThrust, p.GlideMaxSpeed, p.GlideLift, p.GlideCoast, p.GlideClimb, p.GlideSteerLimit, p.SkillCost,
         p.SkillDiscount, p.PlayerCompassDistance, p.PlayerNameplateDistance, p.PlayerNearDistance, p.FallSpeed, p.ActiveAltarPlacement,
         p.Landing, p.FlightVerticalSpeed, p.FlightVerticalSprint, p.AirJumps, p.AirJumpSpeed, p.Updrafts, p.GlideMinSpeed,
-        p.GlideDiveThrust, p.GlideDiveMax, p.GlidePullUp, p.GlideTurn, p.GlideOptions);
+        p.GlideDiveThrust, p.GlideDiveMax, p.GlidePullUp, p.GlideTurn, p.GlideOptions, p.GlideTurnBack);
 
     internal static RulesNativePart PartOf(RulesMsg m) => new(m.Flags, Clean(m.BuildCost), Clean(m.BuildRefund), Clean(m.DigDamage),
         Clean(m.ShroudFloor, 0f), Clean(m.GlideSink), Clean(m.GlideThrust, 0f), Clean(m.GlideMaxSpeed, 0f), Clean(m.GlideLift, 0f),
@@ -512,9 +570,13 @@ internal static unsafe class RulesNet
         FlightVerticalSprint: Clean(m.FlightVerticalSprint, RulesNativePart.DefaultFlightVerticalSprint),
         AirJumps: Math.Max(m.AirJumps, 0), AirJumpSpeed: Clean(m.AirJumpSpeed, 0f), Updrafts: Math.Max(m.Updrafts, 0),
         GlideMinSpeed: Clean(m.GlideMinSpeed, 0f), GlideDiveThrust: Clean(m.GlideDiveThrust, 0f), GlideDiveMax: Clean(m.GlideDiveMax, 0f),
-        GlidePullUp: Factor(m.GlidePullUp, m.GlideOptions & RulesNative.GlidePullUpSet), GlideTurn: Factor(m.GlideTurn, m.GlideOptions & RulesNative.GlideTurnSet),
-        GlideOptions: m.GlideOptions & (RulesNative.GlideDiveOnHeld | (float.IsFinite(m.GlideTurn) ? RulesNative.GlideTurnSet : 0u) |
-            (float.IsFinite(m.GlidePullUp) ? RulesNative.GlidePullUpSet : 0u)));
+        GlidePullUp: Factor(m.GlidePullUp, m.GlideOptions & RulesNative.GlidePullUpSet),
+        GlideTurn: Factor(m.GlideTurn, m.GlideOptions & RulesNative.GlideTurnSet),
+        GlideOptions: m.GlideOptions & (RulesNative.GlideDiveOnHeld |
+            (float.IsFinite(m.GlideTurn) ? RulesNative.GlideTurnSet : 0u) |
+            (float.IsFinite(m.GlidePullUp) ? RulesNative.GlidePullUpSet : 0u) |
+            (float.IsFinite(m.GlideTurnBack) ? RulesNative.GlideTurnBackSet : 0u)),
+        GlideTurnBack: Factor(m.GlideTurnBack, m.GlideOptions & RulesNative.GlideTurnBackSet));
 
     // 0 and below are factors too; what is no number, or is not marked as set, is none
     private static float Factor(float v, uint set) => set != 0 && float.IsFinite(v) ? v : 0f;
@@ -537,6 +599,7 @@ internal static unsafe class RulesNet
             try
             {
                 using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
+                Network.SetHandshakeProperty(AirCurrents.Capability, static () => AirAvailable ? "1" : "0");
                 _channel = Network.Channel(Rules.ChannelName, ChannelVersion, required: false)
                     .Register<RulesMsg>(MsgRules, static (m, w) => WriteRules(m, w), static (ref NetReader r) => ReadRules(ref r),
                         static (m, _) => OnRules(m), NetDirection.ToClient)
@@ -554,9 +617,14 @@ internal static unsafe class RulesNet
                         static (m, c) => FlightInputFrom(c.Sender, m), NetDirection.ToServer)
                     .Register<RulesTravel.TravelMsg>(RulesTravel.MsgTravel, static (m, w) => RulesTravel.Write(m, w),
                         static (ref NetReader r) => RulesTravel.Read(ref r),
-                        static (m, _) => RulesTravel.OnMessage(m), NetDirection.ToClient);
+                        static (m, _) => RulesTravel.OnMessage(m), NetDirection.ToClient)
+                    .Register<AirMessage>(6, AirWire.Write, AirWire.Read,
+                        static (m, _) => AirRuntime.Receive(m), NetDirection.ToClient)
+                    .Register<AirReport>(7, AirWire.WriteReport, AirWire.ReadReport,
+                        static (m, c) => AirRuntime.Receive(c.Sender, m), NetDirection.ToServer);
                 Network.Disconnected += _ =>
                 {
+                    AirRuntime.Disconnected();
                     _flightSent = null;
                     _hooksSent = null;
                     _landingSent = null;
@@ -573,6 +641,7 @@ internal static unsafe class RulesNet
                     {
                         FlightPeers.Clear(); SteerPeers.Clear(); NoClipPeers.Clear(); FallPeers.Clear(); LandingPeers.Clear(); Reports.Clear();
                         FlightKeyPeers.Clear(); LevitatePeers.Clear(); FlightSpeedPeers.Clear(); AirJumpPeers.Clear(); UpdraftPeers.Clear(); LandingRollPeers.Clear(); GlideShapePeers.Clear(); GlideTurnPeers.Clear(); GlideDivePeers.Clear();
+                        AirPeers.Clear();
                         Inputs.Clear();
                         _hostReport = null;
                         _hostInput = default;
@@ -631,7 +700,9 @@ internal static unsafe class RulesNet
                     : "") +
                 ((part.Flags & RulesNative.GlideSteer) != 0 ? $", glider steering up to {part.GlideSteerLimit}°" : "") +
                 (part.HasGlidePullUp ? $", pull-up x{part.GlidePullUp}" : "") +
-                (part.HasGlideTurn ? $", turn x{part.GlideTurn}" : "") + (part.HasGlideDive ? ", a held forward dives" : "") +
+                (part.HasGlideTurnFactor ? $", turn x{part.GlideTurn}" : "") +
+                (part.HasGlideTurnBack ? $", turn while back x{part.GlideTurnBack}" : "") +
+                (part.HasGlideDive ? ", a held forward dives" : "") +
                 ((part.Flags & RulesNative.NoClip) != 0 ? ", NoClip" : "") +
                 ((part.Flags & RulesNative.NoGlider) != 0 ? ", no glider" : "") +
                 (part.FallSpeed != 1f ? $", fall speed x{part.FallSpeed}" : "") +
@@ -681,6 +752,7 @@ internal static class RulesStartup
         RulesCaps.Rows.Ensure();  // the rules.* features lowered when kiln.rules is missing (never throws)
         try
         {
+            Events.On<ServerStoppingEvent>(_ => AirRuntime.Close(), EventPriority.Lowest);
             RulesNet.Start();
             RulesSkillCost.Start();
             RulesRuntime.StartExternalWatch();

@@ -106,13 +106,14 @@ KILN_GF_TEST_ASSERT(offsetof(KilnGameFuncTapDesc, size) == 0 && offsetof(KilnGam
                     "KilnGameFuncTapDesc offsets");
 
 /* KilnGameCallPointInfo */
-KILN_GF_TEST_ASSERT(sizeof(KilnGameCallPointInfo) == 592 && KILN_GF_TEST_ALIGNOF(KilnGameCallPointInfo) == 4,
+KILN_GF_TEST_ASSERT(sizeof(KilnGameCallPointInfo) == 688 && KILN_GF_TEST_ALIGNOF(KilnGameCallPointInfo) == 4,
                     "KilnGameCallPointInfo");
 KILN_GF_TEST_ASSERT(offsetof(KilnGameCallPointInfo, size) == 0 && offsetof(KilnGameCallPointInfo, func_id) == 4 &&
                     offsetof(KilnGameCallPointInfo, call_index) == 8 && offsetof(KilnGameCallPointInfo, callee_id) == 12 &&
                     offsetof(KilnGameCallPointInfo, available) == 16 && offsetof(KilnGameCallPointInfo, wrappers) == 20 &&
                     offsetof(KilnGameCallPointInfo, name) == 24 && offsetof(KilnGameCallPointInfo, display_name) == 152 &&
-                    offsetof(KilnGameCallPointInfo, callee) == 248 && offsetof(KilnGameCallPointInfo, reason) == 344,
+                    offsetof(KilnGameCallPointInfo, callee) == 248 && offsetof(KilnGameCallPointInfo, reason) == 344 &&
+                    offsetof(KilnGameCallPointInfo, symbol) == 592,
                     "KilnGameCallPointInfo offsets");
 
 /* KilnGameCallPointLink */

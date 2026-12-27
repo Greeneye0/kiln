@@ -1319,7 +1319,8 @@ PacksReport apply_all_packs(const std::vector<PackFile>& files) {
             if (auto k = g_kept.find(mod); k != g_kept.end() && !kept_mods.count(mod)) next[mod] = std::move(k->second);
         g_kept = std::move(next);
     }
-    registry_live_publish();  // registry.json with the store's lock released (review finding 10)
+    // registry.json with the store's lock released (review finding 10); a joined world's load leaves it to content.cpp's ready_now
+    if (!content_held()) registry_live_publish();
     return rep;
 }
 

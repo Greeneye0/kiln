@@ -14,7 +14,7 @@
 #                               plate's plates.json "input", e.g. plate 12 is drawn with an Xbox pad)
 #   --check-nav                 test keyboard and gamepad focus in the real shell, with placeholder assets and no game
 #   --build-only                build the shim and the preview app (a missing symbol stops the link with its name), no render
-#   tools/ui-preview/preview.sh --shell-scene NAME|all [--no-game] [--size WxH]
+#   tools/ui-preview/preview.sh --shell-scene NAME[,NAME...]|all [--no-game] [--size WxH]
 #                               a scene of the redesign's Kiln shell that is no plate (Kiln.Ui.Preview/ShellScenes.cs: a
 #                               mod's own menu sections, ...), drawn like the plates and not scored: $KILN_OUT/preview/shell/
 # (--no-game-font also leaves the game's colours out: the game look is then its neutral stand-in)
@@ -218,8 +218,14 @@ if [[ -n $shellscene ]]; then
   theme_data
   sout=$out/shell
   mkdir -p "$sout"
-  exec dotnet "$app" --shim "$b/libkiln_ui_preview.so" --out "$sout" --size "${size:-1920x1080}" --shell-scenes "$shellscene" \
-    "${data[@]}" "${input[@]}" 9>&-
+  # Give each named still the same empty font atlas and ImGui state as a standalone render.
+  # The order in which earlier scenes added glyphs must not change a pixel comparison.
+  IFS=, read -r -a names <<< "$shellscene"
+  for name in "${names[@]}"; do
+    dotnet "$app" --shim "$b/libkiln_ui_preview.so" --out "$sout" --size "${size:-1920x1080}" --shell-scenes "$name" \
+      "${data[@]}" "${input[@]}" 9>&-
+  done
+  exit 0
 fi
 
 if ((plates)); then

@@ -361,7 +361,7 @@ fn a_component_downloads_is_checked_and_gets_a_receipt() {
         "/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/v2.4.0/Kits/FidelityFX/signedbin/b.dll"]);
     for s in &seen {
         assert_eq!(s.host, "raw.githubusercontent.com");
-        assert_eq!(s.header("user-agent").unwrap(), format!("kiln/{}", kiln_manage::VERSION));
+        assert_eq!(s.header("user-agent").unwrap(), format!("kiln/{}", kiln_manage::version()));
         let names: Vec<String> = s.headers.iter().map(|(k, _)| k.to_ascii_lowercase()).collect();
         assert_eq!(names, ["host", "accept-encoding", "user-agent", "connection"], "only what a plain request needs");
         assert_eq!(s.header("accept-encoding"), Some("identity"), "the file's own bytes, never a compressed answer");

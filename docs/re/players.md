@@ -166,8 +166,14 @@ players: BasicPlayerInfos[0] 00000000FC6733D8 non-zero qwords: +0x18=b41f388 +0x
   messages call it `accountIdHash`) needs a joined client (client checklist).
 - SteamID64 appears only in the online layer's log: format strings `"[online] Added peer %k (%llu)"` (`0x132f380`) and
   `"[online] Added peer %k (%s)"` (`0x132f5f0`), the latter printing `steamid:<id64>`, then `"[online] Client '%k'
-  authenticated by steam"`. kiln.players takes it from the mirrored log and pairs it with the next
-  `[session] Remote player added. Player handle: N(g)`.
+  authenticated by steam"`. kiln.players takes it from the mirrored log.
+- Which player a SteamID64 belongs to: the handler of a join request (server 27410843: `0xa161d0`) looks up the
+  connection's machine first (`0xa12de0`, which logs `[session] Unable to find machine for peer P(g).`), then either
+  refuses the client or adds machine and player in the same call (`0xa0a090`: `Add remote machine index`, `Remote player
+  added. Player handle: N(g)`). So the peer named last before `Remote player added` is that player's connection, and
+  `Added peer P(g) (steamid:...)` gave its id. Pairing by the order of the `authenticated` lines alone is wrong once a
+  connection ends before its player is added (kiln#465). Machine numbers are no key: the game swaps them
+  (`[session] Swap machine index`).
 
 ## Join and leave in the game log
 
@@ -177,6 +183,7 @@ Real lines (live server, svn 1285601; names and Steam ids replaced; full files i
 [I 00:53:09,031] [online] Session accepted with peer (steamid:76561190000000001)
 [I 00:53:09,031] [online] Added peer 0(1) (steamid:76561190000000001)
 [I 00:53:10,483] [online] Client '76561190000000001' authenticated by steam
+[W 00:53:10,749] [session] Unable to find machine for peer 0(1).
 [I 00:53:10,749] [session] Add remote machine index 1 (id: 3282338659).
 [I 00:53:10,750] [session] Remote player added. Player handle: 0(0)
 [I 00:53:10,924] [Server] Creating player knowledge replication state for player index 0

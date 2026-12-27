@@ -29,6 +29,14 @@ add_executable(assets-loaded-test EXCLUDE_FROM_ALL tests/test_loaded.cpp loaded.
 target_include_directories(assets-loaded-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/services/engine/include"
                                                       "${CMAKE_CURRENT_SOURCE_DIR}")
 set_target_properties(assets-loaded-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
+# The content file on real Windows (tests/content_file_win.cpp): the store and the file as shipped, an I/O ring as the game.
+# Built explicitly into bin/tests/ and started by hand; never a game target or a bundle file.
+add_executable(assets-content-file-test EXCLUDE_FROM_ALL tests/content_file_win.cpp container_disk_win.cpp store.cpp carry.cpp
+    catalog.cpp util.cpp registry.cpp ${CMAKE_SOURCE_DIR}/services/vfx/cook/contenthash.cpp)
+target_include_directories(assets-content-file-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party"
+                                                            "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(assets-content-file-test PRIVATE bcrypt)
+set_target_properties(assets-content-file-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
 set_source_files_properties(
     ${CMAKE_SOURCE_DIR}/third_party/bc7enc/bc7enc.cpp
     ${CMAKE_SOURCE_DIR}/third_party/bc7enc/rgbcx.cpp

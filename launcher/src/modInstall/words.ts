@@ -2,6 +2,7 @@
 // are under `modInstall.` in the locale files; the engine's own sentence is shown only where it says more than ours.
 import { toKilnError, type KilnError } from "../api/commands";
 import type { TFunction } from "../i18n";
+import { fmtBytes } from "../ui/format";
 import type { Blocked, Failed, PlanMod, Rule, ServerProblem, Waiting, Why } from "./api";
 
 /** Reasons only a server has: their words are under `modInstall.server`. */
@@ -118,7 +119,12 @@ export function failedSentence(t: TFunction, f: Failed): { text: string; detail:
     }
     case "conflict": return say("changed", true);
     case "not_found": return say("gone", true);
-    case "permission": case "io": return say("disk", true);
+    case "permission": case "io": {
+      const d = f.error.detail as { neededBytes?: unknown; freeBytes?: unknown } | null | undefined;
+      if (typeof d?.neededBytes === "number" && typeof d.freeBytes === "number")
+        return { text: t("modInstall.fail.space", { needed: fmtBytes(d.neededBytes), free: fmtBytes(d.freeBytes) }), detail: null };
+      return say("disk", true);
+    }
     case "canceled": return say("canceled");
     default: return say("unknown", true);
   }

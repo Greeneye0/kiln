@@ -25,6 +25,9 @@
 #include "resource_read.h"
 #include "texture_pool_hook.h"
 #include "game_functions/vfx.g.h"
+#include "game_functions/render.g.h"
+#include "services/kiln_hooks.h"
+#include <mutex>
 #include "game_functions/world.g.h"
 
 namespace kvx {
@@ -43,7 +46,7 @@ struct Layout {
     int64_t fx_guid = -1, fx_vfx_handle = -1, fx_has_end = -1, fx_end_time = -1, fx_has_finish = -1, fx_finish_time = -1;
     int64_t reg_map = -1, reg_limit = -1, init_state = -1;  // the resource budget's reads (sigdb client.d/vfx.json)
     // Vfx.Usage's reads (feature vfx.usage): the FxController's pool, the scene's instances, the graphics card's simulations
-    int64_t pool_live = -1, pool_peak = -1, pool_chunks = -1, pool_chunk = -1, inst_cap = -1, inst_live = -1, sim = -1,
+    int64_t pool_live = -1, pool_chunks = -1, pool_chunk = -1, inst_cap = -1, inst_live = -1, sim = -1,
             sim_cap = -1, sim_live = -1;
     // the watch's reads of the effects' data store (feature vfx.data_use, data_store.h)
     int64_t data_store = -1, idle_count = -1, pending = -1, pending_bits = -1;
@@ -316,6 +319,27 @@ void on_fx_update_before(gf::vfx::fxUpdate::BeforeEvent& ev) {
 }
 
 // ---- the Game interface ----
+// The renderer owns the current scene. Never keep a resource pointer across a table lookup.
+// Only the actual renderer callback (or the final world teardown) can write the pair.
+const KilnHooksApi* g_distance_hooks = nullptr;
+void KILN_CALL retire_distances(KilnOwner owner, void*) { core_culling_retire(owner); }
+void before_instance_stage(gf::render::instanceStage::BeforeEvent& ev) {
+    if (ev.scene) core_culling_frame(ev.scene);
+}
+
+uintptr_t seh_distance(uintptr_t sys, const MapView* v, const uint8_t* id, KilnVfxDistance* value) {
+    __try {
+        uintptr_t ptr = 0;
+        if (L.slot_resource < 0 || L.slot_resource > 0xc0 - sizeof(uintptr_t) ||
+            !resource_pointer(*v, id, sizeof *value, 0xc0, static_cast<uint32_t>(L.slot_resource),
+                [sys](ResourceTable* t) { return read_table(sys, t); }, &seh_read, &ptr) ||
+            !seh_read(ptr, value, sizeof *value)) return 0;
+        return ptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
 class RealGame final : public Game {
 public:
     bool can_play() const override { return g_play_on.load(std::memory_order_relaxed); }
@@ -355,6 +379,35 @@ public:
         if (!sys && !fxc) sys = g_sys.load(std::memory_order_relaxed);
         MapView v;
         return sys && L.sys_table >= 0 && read_view(sys, &v) && seh_resource(sys, &v, guid, out, n);
+    }
+
+    bool enable_culling() override {
+        static std::mutex install;
+        static bool installed = false;
+        std::lock_guard lock(install);
+        if (installed) return true;
+        if (!g_distance_hooks || bytes_missing() || L.holder_scene < 0 || L.scene_sys < 0) return false;
+        auto stage = gf::render::instanceStage::before(g_owner, &before_instance_stage, 0, 0, "vfx/draw distance");
+        if (!stage) return false;
+        stage.detach();
+        installed = true;
+        return true;
+    }
+
+    uintptr_t culling_slot(void* renderer, const uint8_t* id, KilnVfxDistance* value) override {
+        uintptr_t sys = g_sys.load(std::memory_order_relaxed);
+        if (renderer) {
+            uintptr_t scene = 0;
+            if (!seh_read(reinterpret_cast<uintptr_t>(renderer) + L.holder_scene, &scene, sizeof scene)) return 0;
+            sys = sys_of_scene(scene);
+        }
+        MapView view;
+        return sys && !bytes_missing() && read_view(sys, &view) ? seh_distance(sys, &view, id, value) : 0;
+    }
+    bool write_culling(uintptr_t where, const KilnVfxDistance& value) override {
+        // The service holds one physical write for the whole stack. A withdrawing mod must not
+        // revert a newer mod's hold, or try to write into an unloaded resource.
+        return g_distance_hooks && g_distance_hooks->write_owned(g_owner, where, &value, sizeof value) == KILN_OK;
     }
 
     struct PlayGuard {
@@ -552,32 +605,29 @@ public:
 
     const char* registry_missing() const override { return g_reg_missing; }
 
-    bool usage(void* fxc, PoolUse* out) override {
+    bool usage(void* fxc, PoolUse* out, bool warn_on_miss) override {
         if (!g_can_count || !fxc) return false;
         const uintptr_t pool = reinterpret_cast<uintptr_t>(fxc) + L.fxc_pool;
         const uintptr_t scene = scene_of(reinterpret_cast<uintptr_t>(fxc));
-        uint64_t live = 0, peak = 0, chunks = 0, chunk = 0, inst_cap = 0, sim_cap = 0;
-        uint32_t inst = 0, sim = 0;
-        if (!scene || !seh_read(pool + L.pool_live, &live, sizeof live) || !seh_read(pool + L.pool_peak, &peak, sizeof peak) ||
-            !seh_read(pool + L.pool_chunks, &chunks, sizeof chunks) || !seh_read(pool + L.pool_chunk, &chunk, sizeof chunk) ||
-            !seh_read(scene + L.inst_cap, &inst_cap, sizeof inst_cap) || !seh_read(scene + L.inst_live, &inst, sizeof inst) ||
-            !seh_read(scene + L.sim + L.sim_cap, &sim_cap, sizeof sim_cap) ||
-            !seh_read(scene + L.sim + L.sim_live, &sim, sizeof sim))
-            return false;
-        // a layout that is not the expected one answers nothing rather than nonsense
-        constexpr uint64_t kMost = 1u << 20;
-        if (!chunks || chunks > kMost || !chunk || chunk > kMost || chunks * chunk > kMost || live > chunks * chunk ||
-            peak > chunks * chunk || !inst_cap || inst_cap > kMost || inst > inst_cap || !sim_cap || sim_cap > inst_cap ||
-            sim > sim_cap)
-            return false;
-        out->effects = static_cast<uint32_t>(live);
-        out->effects_max = static_cast<uint32_t>(chunks * chunk);
-        out->effects_peak = static_cast<uint32_t>(peak);
-        out->instances = inst;
-        out->instances_max = static_cast<uint32_t>(inst_cap);
-        out->simulating = sim;
-        out->simulating_max = static_cast<uint32_t>(sim_cap);
-        return true;
+        PoolRead r;
+        const bool read =
+            scene && seh_read(pool + L.pool_live, &r.live, sizeof r.live) && seh_read(pool + L.pool_chunks, &r.chunks, sizeof r.chunks) &&
+            seh_read(pool + L.pool_chunk, &r.chunk, sizeof r.chunk) && seh_read(scene + L.inst_cap, &r.inst_cap, sizeof r.inst_cap) &&
+            seh_read(scene + L.inst_live, &r.inst, sizeof r.inst) &&
+            seh_read(scene + L.sim + L.sim_cap, &r.sim_cap, sizeof r.sim_cap) &&
+            seh_read(scene + L.sim + L.sim_live, &r.sim, sizeof r.sim);
+        if (read && pool_use(r, out)) return true;
+        // said only when it stays so: a world that is still loading may miss a few updates
+        if (warn_on_miss) {
+            if (!read)
+                KV_W("vfx: the game's effect pools could not be read (scene 0x%llx): Vfx.Usage answers nothing", static_cast<unsigned long long>(scene));
+            else
+                KV_W("vfx: the game's effect pools do not look as expected (effects %llu of %llu x %llu, instances %u of %llu, simulating %u of "
+                     "%llu): Vfx.Usage answers nothing",
+                     static_cast<unsigned long long>(r.live), static_cast<unsigned long long>(r.chunks), static_cast<unsigned long long>(r.chunk),
+                     r.inst, static_cast<unsigned long long>(r.inst_cap), r.sim, static_cast<unsigned long long>(r.sim_cap));
+        }
+        return false;
     }
 
     const char* bytes_missing() const override {
@@ -609,6 +659,13 @@ void real_game_trace(double seconds) {
 Game* real_game(const KilnApi* api, KilnOwner owner) {
     g_api = api;
     g_owner = owner;
+    const auto* hooks = static_cast<const KilnHooksApi*>(api->service(
+        KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 2));
+    KilnHandle observer = 0;
+    if (hooks && hooks->header.size >= offsetof(KilnHooksApi, write_owned) + sizeof(void*) &&
+        hooks->write_owned && hooks->subscribe_owner_retiring &&
+        hooks->subscribe_owner_retiring(owner, &retire_distances, nullptr, &observer) == KILN_OK)
+        g_distance_hooks = hooks;
     gf::bind_from(api);
     if (!feat("vfx.guard")) {
         KV_W("vfx: the guard's signatures did not resolve on this game build (sigdb client.d/vfx.json): kiln.vfx is off, mods play nothing");
@@ -666,7 +723,7 @@ Game* real_game(const KilnApi* api, KilnOwner owner) {
     // moving a live instance has its own feature: without it only Vfx.Move is off (capability vfx.move)
     g_can_move = feat("vfx.move") && gf::vfx::setTransform::is_resolved();
     if (!g_can_move) KV_W("vfx: feature vfx.move is off on this game build (sigdb client.d/vfx.json): effects play, Vfx.Move answers Unavailable");
-    g_can_count = feat("vfx.usage") && cst("vfx/pool.live", &L.pool_live) && cst("vfx/pool.peak", &L.pool_peak) &&
+    g_can_count = feat("vfx.usage") && cst("vfx/pool.live", &L.pool_live) &&
                   cst("vfx/pool.chunks", &L.pool_chunks) && cst("vfx/pool.chunk_capacity", &L.pool_chunk) &&
                   cst("vfx/scene.instance_capacity", &L.inst_cap) && cst("vfx/scene.instance_live", &L.inst_live) &&
                   cst("vfx/scene.sim", &L.sim) && cst("vfx/sim.capacity", &L.sim_cap) && cst("vfx/sim.live", &L.sim_live);

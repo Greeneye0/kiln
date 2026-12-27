@@ -1,0 +1,29 @@
+schema  = 1
+id      = "smoke.start"
+about   = "Kiln knows this build of the game and boots to its end, without a mod"
+level   = "server"
+smoke   = true
+touches = ["native/core/**", "native/proxy/**", "managed/Kiln.Host/**", "sigdb/builds/server/**"]
+limit_s = 90
+
+[server]
+new  = true
+mods = []
+
+# Not stopped before Kiln has read where the bosses stand, which it does in the background and does not leave off at a stop: labs/gate-loaders says more
+[[step]]
+do    = "mark"
+name  = "up"
+until = { line = "boss placements", within_s = 60 }
+
+[[fact]]
+id     = "Kiln boots to its end"
+expect = 'said("boot complete; handing control to the game") == 1'
+
+[[fact]]
+id     = "Kiln has a verified record of this build of the game"
+expect = 'said(": verified") >= 1'
+
+[[control]]
+id     = "the world ran"
+expect = 'count("world.running") == 1'

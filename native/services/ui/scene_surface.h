@@ -25,6 +25,11 @@ KilnResult KILN_CALL info(KilnHandle surface, KilnRenderSurfaceInfo* out);
 KilnResult KILN_CALL release(KilnHandle surface);
 KilnResult KILN_CALL clear(KilnOwner owner);
 KilnResult KILN_CALL status(KilnRenderSurfaceStatus* out);
+KilnResult KILN_CALL probe(KilnOwner owner, const KilnRenderSurface* area, KilnHandle* out);
+KilnResult KILN_CALL probe_read(KilnOwner owner, KilnHandle handle, KilnRenderProbe* out);
+bool probes_due();
+bool record_probes(const kui::faces::Frame& f);
+void probes_submitted(uint64_t serial, bool submitted);
 
 void ready(const KilnApi* api, KilnOwner owner);  // on_ready: owner retirement, the client world, the rows
 

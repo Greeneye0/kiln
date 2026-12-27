@@ -207,6 +207,7 @@ public static class Arg
     }
 
     internal static Func<string, ItemInfo?> FindItem = s => Items.Lookup(s);
+    internal static Func<bool> ItemsUnread = () => Items.Available && Items.All.Count == 0;   // no name can be looked up yet
     internal static Func<string, int, IReadOnlyList<ItemInfo>> SearchItems = (s, n) => Items.Search(s, n);
 }
 
@@ -744,6 +745,8 @@ internal sealed class ItemArg : ArgumentType
         try
         {
             value = Arg.FindItem(s);
+            error = value is not null ? "" : Arg.ItemsUnread() ? $"the game's items are not read yet, so '{s}' cannot be looked up" : $"no item '{s}'";
+            return value is not null;
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or FileNotFoundException)
         {
@@ -751,8 +754,6 @@ internal sealed class ItemArg : ArgumentType
             error = "items are not available on this server";
             return false;
         }
-        error = value is null ? $"no item '{s}'" : "";
-        return value is not null;
     }
 
     internal override IEnumerable<string> Suggest(string prefix, CommandSource source)

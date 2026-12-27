@@ -32,6 +32,9 @@ Path(sys.argv[2]).write_text(s[start:end])
 PYCODE
 g++ "${flags[@]}" -I"$out" "$here/item_use_test.cpp" -o "$out/item_use_test"
 "$out/item_use_test"
+# 1.0: harvest-swing state assistance (Grounded / MineOre) and synchronous + post-step sequence drop detection
+g++ "${flags[@]}" "$here/sequence_assist_test.cpp" -o "$out/sequence_assist_test"
+"$out/sequence_assist_test"
 # kiln#339 (0.2.0-dev.33.17): a used item's entity tags (item_tags.h) on synthetic items and sequences; with
 # KILN_ITEMTAGS_DIR (<guid>.item / <guid>.seq extracted with tools/kfc) also on the game's own sword, bow and arrow
 g++ "${flags[@]}" "$here/item_tags_test.cpp" -o "$out/item_tags_test"

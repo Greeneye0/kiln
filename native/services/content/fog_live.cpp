@@ -36,6 +36,13 @@ constexpr const char* kConstants[] = {
     "fog/live.blizzard", "fog/res.barrier_dangerous", "fog/live.barrier_dangerous", "fog/res.barrier_deadly",
     "fog/live.barrier_deadly", "fog/res.height", "fog/live.height", "fog/res.height_density", "fog/live.height_density",
     "fog/live.store1.from", "fog/live.store1.to", "fog/live.store2.from", "fog/live.store2.to",
+    "fog/res.camera_fade_scale", "fog/res.camera_fade_end", "fog/res.camera_fade_power",
+    "fog/live.camera_fade_slope", "fog/live.camera_fade_offset", "fog/live.camera_fade_power",
+    "fog/res.detail_noise_xy", "fog/live.detail_noise_xy", "fog/res.detail_noise_z", "fog/live.detail_noise_z",
+    "fog/res.detail_noise_morph", "fog/live.detail_noise_morph", "fog/res.cloud_noise_tiling",
+    "fog/live.cloud_noise_inv_tiling", "fog/res.cloud_noise_wind", "fog/live.cloud_noise_wind_scale",
+    "fog/res.barrier_noise_scale", "fog/live.barrier_noise_scale", "fog/res.barrier_noise_morph",
+    "fog/live.barrier_noise_morph",
 };
 
 // ---- the render side ----
@@ -61,8 +68,10 @@ uintptr_t pointer_at(uintptr_t p) {
 
 void KILN_CALL on_fog_frame(KilnRegisters* r, void*) {
     if (!g_fog_ready.load(std::memory_order_acquire)) return;
-    // The regular frame's direct call, with its primary renderer in rcx. No writes via this pointer.
+    // Zero-cost when unused: once no mod owns a fog field and restoration has settled, do not even read renderer memory.
     const uint64_t seq = g_channel.seq();
+    if (g_renderer.is_idle(seq)) return;
+    // The regular frame's direct call, with its primary renderer in rcx. No writes via this pointer.
     g_frame = {r->rcx ? pointer_at(r->rcx + g_object_offset) : 0, ++g_frame_id, seq};
     if (g_expected.exchange(g_frame.object) != g_frame.object)
         g_selected_after.store(g_renderer.board().updates());  // reselecting the old object also needs a new sample
@@ -77,28 +86,29 @@ void KILN_CALL on_fog_retire(KilnRegisters* r, void*) {
 
 void KILN_CALL on_fog_updated(KilnRegisters* r, void*) {
     if (!g_fog_ready.load(std::memory_order_acquire)) return;
+    if (g_renderer.is_idle(g_channel.seq())) return;
     const uintptr_t object = r->r14;
     uint64_t id = g_frame.id;
     if (!object || object != g_frame.object || object != g_expected.load() ||
         !g_frame_id.compare_exchange_strong(id, id + 1)) return;
     auto* fog = reinterpret_cast<uint8_t*>(object);
     uint32_t handle = 0;
-    if (g_layout.materials) std::memcpy(&handle, fog + g_handle_offset, sizeof handle);
+    if (g_layout.materials || g_layout.fade || g_layout.noise) std::memcpy(&handle, fog + g_handle_offset, sizeof handle);
     g_renderer.update(fog, g_layout, handle, g_frame.seq);
 }
 
 // ---- the tick side (the store's lock held by every caller) ----
 struct Tick {
     bool decided = false;
-    std::string why_live, why_height;  // a part that is off, why (empty: on)
+    std::string why_live, why_height, why_fade, why_noise;  // a part that is off, why (empty: on)
     size_t installed = 0;
     std::string link_failed;  // a permanent failure (empty: none)
     std::shared_ptr<const fr::Snapshot> last;
 } T;
 
 #ifdef KILN_FOG_LIVE_REFLECTION
-// A member path ("materials[0].densityScale", "heightFogMaterial.extinction") below `t` as an offset: false unless it names a
-// 32-bit float through exact field names and in-range static array indices.
+// A member path ("materials[0].densityScale", "heightFogMaterial.extinction", "detailNoiseScale.x") below `t` as an offset:
+// false unless it names a 32-bit float through exact field names and in-range static array indices.
 bool place_of(const gd::TType* t, const std::string& path, uint32_t* at) {
     uint64_t off = 0;
     const gd::TType* cur = t ? t->resolved() : nullptr;
@@ -145,7 +155,7 @@ bool decide(const registry::map::RegMap* rm, std::string* not_yet) {
         return false;
     }
     if (g_api->side() != KILN_SIDE_CLIENT) {
-        T.why_live = T.why_height = "the fog is drawn by the client; this process is not one";
+        T.why_live = T.why_height = T.why_fade = T.why_noise = "the fog is drawn by the client; this process is not one";
         T.decided = true;
         return true;
     }
@@ -160,8 +170,10 @@ bool decide(const registry::map::RegMap* rm, std::string* not_yet) {
     }
     const bool live = g_api->feature(ks("qualified/render.fog_live"));
     const bool height = g_api->feature(ks("qualified/render.fog_height"));
+    const bool fade = g_api->feature(ks("qualified/render.fog_fade"));
+    const bool noise = g_api->feature(ks("qualified/render.fog_noise"));
     fr::Places places;
-    if (live || height) {
+    if (live || height || fade || noise) {
 #ifdef KILN_FOG_LIVE_REFLECTION
         const gd::TType* t = gd::type_named(kResourceType);
         if (!t) {
@@ -172,25 +184,28 @@ bool decide(const registry::map::RegMap* rm, std::string* not_yet) {
             if (const auto reg = rm->registries.find("fog"); reg != rm->registries.end())
                 for (size_t f = 0; f < fr::kFields; ++f) {
                     const auto row = reg->second.rows.find(fr::field_name(f));
-                    if (row != reg->second.rows.end() && row->second.paths.size() == 1)
+                    if (row != reg->second.rows.end() && !row->second.paths.empty())
                         places.ok[f] = place_of(t, row->second.paths.front(), &places.at[f]);
                 }
 #endif
     }
-    g_layout = fr::derive(c, live, height, places, &T.why_live, &T.why_height);
+    g_layout = fr::derive(c, live, height, places, &T.why_live, &T.why_height, fade, noise, &T.why_fade, &T.why_noise);
     const int64_t object = c["fog/renderer.object"], handle = c["fog/live.handle"];
     if (object <= 0 || object % sizeof(uintptr_t) || object > UINT32_MAX) {
-        g_layout.materials = g_layout.height = false;
-        T.why_live = T.why_height = "the primary renderer's fog object is not qualified";
+        g_layout.materials = g_layout.has_noise_blend = g_layout.height = g_layout.fade = g_layout.noise = false;
+        T.why_live = T.why_height = T.why_fade = T.why_noise = "the primary renderer's fog object is not qualified";
     } else g_object_offset = static_cast<uint32_t>(object);
-    if (g_layout.materials && (handle <= 0 || handle % 4 || handle > static_cast<int64_t>(g_layout.generation) - 4)) {
-        g_layout.materials = false;
-        T.why_live = "the fog resource handle is not qualified";
-    } else if (g_layout.materials) g_handle_offset = static_cast<uint32_t>(handle);
+    if ((g_layout.materials || g_layout.fade || g_layout.noise) &&
+        (handle <= 0 || handle % 4 || handle > static_cast<int64_t>(g_layout.generation) - 4)) {
+        g_layout.materials = g_layout.has_noise_blend = g_layout.fade = g_layout.noise = false;
+        T.why_live = T.why_fade = T.why_noise = "the fog resource handle is not qualified";
+    } else if (g_layout.materials || g_layout.fade || g_layout.noise) g_handle_offset = static_cast<uint32_t>(handle);
     T.decided = true;
-    LOGI("live fog: on this game build the 15 resource fields are %s%s%s; the height pair is %s%s%s", g_layout.materials ? "live" : "off",
-         T.why_live.empty() ? "" : ": ", T.why_live.c_str(), g_layout.height ? "live" : "off", T.why_height.empty() ? "" : ": ",
-         T.why_height.c_str());
+    LOGI("live fog: materials %s%s%s; height %s%s%s; cameraFade %s%s%s; noise %s%s%s",
+         g_layout.materials ? "live" : "off", T.why_live.empty() ? "" : ": ", T.why_live.c_str(),
+         g_layout.height ? "live" : "off", T.why_height.empty() ? "" : ": ", T.why_height.c_str(),
+         g_layout.fade ? "live" : "off", T.why_fade.empty() ? "" : ": ", T.why_fade.c_str(),
+         g_layout.noise ? "live" : "off", T.why_noise.empty() ? "" : ": ", T.why_noise.c_str());
     return true;
 }
 
@@ -236,9 +251,7 @@ bool same_steps(const fr::Step& a, const fr::Step& b) {
            a.band_end == b.band_end;
 }
 bool owns_any(const fr::Snapshot& s) {
-    for (const auto& slot : s.fields)
-        if (slot.owned) return true;
-    return false;
+    return s.owns_any;
 }
 // Whether publishing `n` after `o` changes nothing the render side does.
 bool same(const fr::Snapshot* o, const fr::Snapshot& n) {
@@ -275,8 +288,12 @@ std::string t_refusal(const std::string& field, const registry::map::RegMap* rm)
     std::string not_yet;
     if (!decide(rm, &not_yet)) return not_yet;
     if (!T.link_failed.empty()) return T.link_failed;
-    if (fr::available(g_layout, static_cast<size_t>(f))) return {};
-    const std::string& why = fr::is_height(static_cast<size_t>(f)) ? T.why_height : T.why_live;
+    const size_t fi = static_cast<size_t>(f);
+    if (fr::available(g_layout, fi)) return {};
+    const std::string& why = fr::is_height(fi) ? T.why_height
+                           : fr::is_fade(fi)   ? T.why_fade
+                           : fr::is_noise(fi)  ? T.why_noise
+                                               : T.why_live;
     return why.empty() ? "this game build's layout does not prove the field's place" : why;
 }
 

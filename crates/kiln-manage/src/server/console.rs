@@ -100,6 +100,7 @@ pub fn open_capture(instance: &ServerInstance, notes: &[String]) -> crate::Resul
         std::fs::rename(&path, &old).map_err(crate::util::io_at(&path, "rotating"))?;
     }
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path).map_err(crate::util::io_at(&path, "opening"))?;
+    super::save_proof::clear_note(&path);
     let mut head = format!("{}{} at {}\n", MARKERS[0], instance.id, crate::util::now_rfc3339());
     for n in notes {
         head += &format!("kiln-launcher: {n}\n");

@@ -56,6 +56,7 @@
 #include "dinput_pad.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
+#include "services/kiln_gate_functions.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_client_game_input.h"
 #include "services/kiln_playerstate.h"
@@ -131,6 +132,8 @@ void frame_owner_retired(KilnOwner o) { g_retired.push_back("frame " + std::to_s
 void game_owner_retired(KilnOwner o) { g_retired.push_back("game " + std::to_string(o)); }
 void render_owner_retired(KilnOwner o) { g_retired.push_back("render " + std::to_string(o)); }
 void wheel_owner_retired(KilnOwner o) { g_retired.push_back("wheel " + std::to_string(o)); }
+void native_pass_owner_retired(KilnOwner o) { g_retired.push_back("native_pass " + std::to_string(o)); }
+void sessions_owner_retired(KilnOwner o) { g_retired.push_back("sessions " + std::to_string(o)); }
 KilnResult KILN_CALL outline_clear(KilnOwner o) {
     g_retired.push_back("outline " + std::to_string(o));
     return KILN_OK;
@@ -1810,6 +1813,20 @@ void replay_pointer_cases() {
     // pointer-api end
 }
 
+// A window closes with its text field in use and nothing else is drawn: no frame builds ImGui's flag again, so the end of the
+// capture lets go of it. A capture that goes on keeps it.
+void replay_typing() {
+    kui::g_interactive = 1;
+    kui::input_capture_changed();
+    kui::g_text_input = true;  // the last drawn frame's io.WantTextInput
+    kui::input_capture_changed();
+    check(kui::g_text_input.load(), "a text field keeps the keyboard while its window is open");
+    kui::g_interactive = 0;
+    kui::input_capture_changed();  // the present that draws nothing (vk.cpp)
+    check(!kui::g_text_input.load(), "no text field has the keyboard once the last window closed");
+    pump();
+}
+
 // The system arrow: hidden on Windows as a capture starts (Kiln draws its cursor; Windows sends no WM_SETCURSOR while a
 // window holds the mouse capture), shown under Wine (it ends XWayland's pointer lock), the window's cursor back after.
 void replay_arrow() {
@@ -2099,6 +2116,7 @@ void replay_screen_opens() {
     send(WM_SIZE, SIZE_RESTORED, MAKELPARAM(1920, 1080));
     // pointer-api end
     replay_arrow();
+    replay_typing();
     replay_pointer_frames();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
@@ -2420,11 +2438,13 @@ std::vector<unsigned long long> wparams(const Run& r, UINT msg) {
 
 // a fake kiln.client for the world poll: its generation is the test's
 uint32_t g_generation = 1;
+uint64_t g_client_steps = 0;
 KilnResult KILN_CALL fake_client_state(KilnClientState* out) {
     if (!out || out->size < sizeof(KilnClientState)) return KILN_ERR_INVALID_ARGUMENT;
     *out = KilnClientState{};
     out->size = sizeof *out;
     out->generation = g_generation;
+    out->client_steps = g_client_steps;
     return KILN_OK;
 }
 KilnClientApi g_fake_client{};
@@ -3149,7 +3169,7 @@ void owner_retirement() {
 
     kui::g_retired.clear();
     kui::owner_retiring(dead, nullptr);  // as kiln.hooks calls it when the core revokes the owner
-    check(kui::g_retired == std::vector<std::string>{"frame 901", "game 901", "render 901", "wheel 901", "outline 901"},
+    check(kui::g_retired == std::vector<std::string>{"frame 901", "game 901", "render 901", "wheel 901", "native_pass 901", "sessions 901", "outline 901"},
           "retire: the observer also drops its frame callbacks, game-UI subscriptions and menu entries, render-frame "
           "demand, wheel and outlines:%s", join(kui::g_retired).c_str());
     r = run(play, nullptr);
@@ -3263,6 +3283,28 @@ void pad_rumble() {
     bad.size = 8;
     check(t->rumble_play(11, &bad, &h) == KILN_ERR_INVALID_ARGUMENT, "rumble: a short record refused");
     check(t->rumble_play(11, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT, "rumble: NULL refused");
+    // kiln#401: the adaptive triggers through the real table; Wine has no DualSense backend, so nothing plays
+    KilnUiTrigger pull{sizeof(KilnUiTrigger), 0, KILN_UI_TRIGGER_R2, KILN_UI_TRIGGER_RESISTANCE, 0, 0, 8, 0, 100};
+    check(t->trigger_play(11, &pull, &h) == KILN_ERR_UNAVAILABLE && h == 0, "triggers: no DualSense backend: UNAVAILABLE");
+    pull.strength = 9;
+    check(t->trigger_play(11, &pull, &h) == KILN_ERR_INVALID_ARGUMENT, "triggers: strength 9 refused");
+    check(t->trigger_stop(1) == KILN_ERR_NOT_FOUND && t->trigger_stop_owner(11) == 0, "triggers: nothing to stop");
+    check(t->trigger_get(1, &pull) == KILN_ERR_NOT_FOUND, "triggers: no active effect to read");
+    KilnUiTriggerState pulled{};
+    pulled.size = sizeof pulled;
+    check(t->trigger_state(0, &pulled) == KILN_ERR_UNAVAILABLE && pulled.effects == 0 && pulled.playing == 0 &&
+              pulled.backend == KILN_UI_PAD_BACKEND_NONE,
+          "triggers: the state says that none can be reached");
+    // the effect the game requests: this process is not the game, so there is nothing to tap
+    KilnUiGameTrigger change{};
+    uint32_t changes = 7;
+    check(t->game_trigger_listen(11, &h) == KILN_ERR_UNAVAILABLE && h == 0, "game triggers: not on this build: UNAVAILABLE");
+    check(t->game_trigger_listen(11, nullptr) == KILN_ERR_INVALID_ARGUMENT, "game triggers: no handle to fill refused");
+    check(t->game_trigger_unlisten(1) == KILN_ERR_NOT_FOUND, "game triggers: nobody listens");
+    check(t->game_trigger_read(0, &change, sizeof change, 1, &changes) == KILN_OK && changes == 0, "game triggers: no change yet");
+    check(t->game_trigger_read(0, &change, sizeof change - 1, 1, &changes) == KILN_ERR_INVALID_ARGUMENT &&
+              t->game_trigger_read(0, nullptr, sizeof change, 1, &changes) == KILN_ERR_INVALID_ARGUMENT,
+          "game triggers: a short record and no record refused");
     flushed();
     check(fake_motors(0).sets == 0, "rumble: nothing refused reached XInput");
     {
@@ -4554,6 +4596,121 @@ void pad_shares() {
     share_teardown(before);
 }
 
+// A fake Kiln core for game_triggers.cpp: the feature, the settings offset, the tap, and kiln.client.
+struct TapCore {
+    bool feature = true;
+    KilnResult answer = KILN_OK;
+    KilnGameTapFn fn = nullptr;  // null: no tap is installed
+    void* user = nullptr;
+    int installs = 0;
+} g_tap;
+KilnGateFunctionsApi g_tap_functions{};
+uint32_t KILN_CALL tap_core_state(uint32_t, uint32_t) { return KILN_GF_STATE_RESOLVED; }
+KilnResult KILN_CALL tap_core_subscribe(KilnOwner, const KilnGameFuncTapDesc*, KilnGameTapFn fn, void* user, KilnHandle* out) {
+    if (g_tap.answer != KILN_OK) return g_tap.answer;
+    ++g_tap.installs;
+    g_tap.fn = fn, g_tap.user = user, *out = 77;
+    return KILN_OK;
+}
+KilnResult KILN_CALL tap_core_unsubscribe(KilnHandle) { return g_tap.fn = nullptr, KILN_OK; }
+bool KILN_CALL tap_core_feature(KilnStr name) {
+    return g_tap.feature && std::string(name.ptr, name.len) == "ui.pad_triggers.game";
+}
+KilnResult KILN_CALL tap_core_constant(KilnStr name, int64_t* out) {
+    *out = 0xD0;
+    return std::string(name.ptr, name.len) == "triggers/settings.strength" ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+const void* KILN_CALL tap_core_service(KilnStr name, uint32_t version) {
+    return std::string(name.ptr, name.len) == KILN_GATE_FUNCTIONS_SERVICE ? &g_tap_functions : fake_service(name, version);
+}
+
+// The effect the game requests, read through the public table ("game-triggers"). The tap must be installed only while there
+// is a listener.
+void game_triggers() {
+    g_fake_client.header = {sizeof g_fake_client, KILN_CLIENT_VERSION};
+    g_fake_client.state = &fake_client_state;
+    g_tap_functions.header = {sizeof g_tap_functions, KILN_GATE_FUNCTIONS_VERSION};
+    g_tap_functions.tap_state = &tap_core_state;
+    g_tap_functions.subscribe_tap = &tap_core_subscribe;
+    g_tap_functions.unsubscribe = &tap_core_unsubscribe;
+    g_fake_api = {};
+    g_fake_api.size = sizeof g_fake_api;
+    g_fake_api.service = &tap_core_service;
+    g_fake_api.feature = &tap_core_feature;
+    g_fake_api.constant = &tap_core_constant;
+    kui::g_api = &g_fake_api;
+    const KilnUiInputApi* t = kui::input_table();
+    uint8_t settings[0x100] = {};
+    settings[0xD0] = 1;
+    // one step of the world with a request for `effect`. The game sets only the low byte of rbx, so the rest is noise.
+    const auto step = [&](uint8_t effect) {
+        ++g_client_steps;
+        KilnRegisters regs{};
+        regs.rbx = 0xABCDEF00u | effect;
+        regs.rdi = reinterpret_cast<uintptr_t>(settings);
+        if (g_tap.fn) g_tap.fn(&regs, 0, g_tap.user);
+        kui::own_world_poll();
+    };
+    struct Item {
+        KilnUiGameTrigger t;
+        uint64_t beyond;  // makes item_size larger than Kiln's record; Kiln must not write here
+    } got[8];
+    const auto read = [&](uint64_t after) {
+        uint32_t n = 0;
+        std::memset(got, 0xEE, sizeof got);
+        return t->game_trigger_read(after, &got[0].t, sizeof got[0], 8, &n) == KILN_OK ? n : ~0u;
+    };
+
+    KilnHandle a = 0, b = 0;
+    g_tap.feature = false;
+    kui::own_world_poll();
+    check(!g_tap.fn && !g_tap.installs, "game triggers: idle without a listener");
+    check(t->game_trigger_listen(701, &a) == KILN_ERR_UNAVAILABLE && !g_tap.installs, "game triggers: no feature: no tap");
+    g_tap.feature = true, g_tap.answer = KILN_ERR_UNAVAILABLE;
+    check(t->game_trigger_listen(701, &a) == KILN_ERR_UNAVAILABLE && !a, "game triggers: the tap can't be installed: UNAVAILABLE");
+    g_tap.answer = KILN_OK;
+    check(t->game_trigger_listen(701, &a) == KILN_OK && a && g_tap.fn, "game triggers: the first listener installs the tap");
+    check(t->game_trigger_listen(702, &b) == KILN_OK && b != a && g_tap.installs == 1, "game triggers: the second one uses it too");
+    step(5);
+    step(5);
+    check(read(0) == 1 && got[0].t.size == sizeof(KilnUiGameTrigger) && got[0].t.effect == 5 && got[0].t.setting == 1 &&
+              got[0].t.flags == 0 && got[0].beyond == 0xEEEEEEEEEEEEEEEEull,
+          "game triggers: a held effect is one change, with the player's setting");
+    const uint64_t first = got[0].t.seq;
+    settings[0xD0] = 0;
+    step(5);
+    check(read(first) == 1 && got[0].t.effect == 5 && got[0].t.setting == 0, "game triggers: the setting changes");
+    check(t->game_trigger_unlisten(a) == KILN_OK && t->game_trigger_unlisten(a) == KILN_ERR_NOT_FOUND, "game triggers: unlisten, once");
+    kui::own_world_poll();
+    check(g_tap.fn != nullptr, "game triggers: the tap stays for the other listener");
+    kui::owner_retiring(702, nullptr);
+    kui::own_world_poll();
+    check(!g_tap.fn && t->game_trigger_unlisten(b) == KILN_ERR_NOT_FOUND, "game triggers: its owner retired: the tap is out");
+    check(t->game_trigger_listen(702, &b) == KILN_ERR_REVOKED && !g_tap.fn, "game triggers: a retired owner can't listen");
+    check(read(first + 1) == 1 && got[0].t.effect == 0, "game triggers: nobody listens: the effect ended");
+    check(t->game_trigger_listen(701, &a) == KILN_OK && g_tap.fn && g_tap.installs == 2, "game triggers: listen again");
+    step(7);
+    check(read(first + 2) == 1 && got[0].t.effect == 7, "game triggers: and the next effect comes");
+    g_client_steps += 2;  // steps without a request
+    kui::own_world_poll();
+    check(read(first + 3) == 1 && got[0].t.effect == 0, "game triggers: two steps without a request end the effect");
+    // the last listener leaves and another one comes before the next frame: the tap stays
+    check(t->game_trigger_unlisten(a) == KILN_OK && t->game_trigger_listen(701, &a) == KILN_OK, "game triggers: leave and come back");
+    kui::own_world_poll();
+    check(g_tap.fn && g_tap.installs == 2, "game triggers: the tap did not go out in between");
+    step(4);
+    ++g_generation;
+    kui::own_world_poll();
+    check(read(first + 5) == 1 && !got[0].t.effect, "game triggers: the world ended, even without a step");
+    check(read(UINT64_MAX) == 0, "game triggers: a cursor beyond the latest change never replays history");
+    step(4);
+    check(read(first + 6) == 1 && got[0].t.effect == 4, "game triggers: same request in a new world is fresh");
+    t->game_trigger_unlisten(a);
+    kui::own_world_poll();
+    check(!g_tap.fn, "game triggers: out after the last one");
+    kui::g_api = nullptr;
+}
+
 int main(int argc, char** argv) {
     if (!patch_import("GetRawInputData", reinterpret_cast<void*>(&fake_raw), reinterpret_cast<void**>(&g_real_raw))) {
         std::printf("FAIL this exe imports no GetRawInputData to stand in for\n");
@@ -4584,6 +4741,12 @@ int main(int argc, char** argv) {
         pad_rumble();
         DestroyWindow(g_win);
         std::printf("pad_rumble: %d checks, %d failed\n", g_checks, g_fails);
+        return g_fails ? 1 : 0;
+    }
+    if (argc == 2 && std::strcmp(argv[1], "game-triggers") == 0) {
+        game_triggers();
+        DestroyWindow(g_win);
+        std::printf("game_triggers: %d checks, %d failed\n", g_checks, g_fails);
         return g_fails ? 1 : 0;
     }
     if (argc == 2 && std::strcmp(argv[1], "pad-dinput-off") == 0) {

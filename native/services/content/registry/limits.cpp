@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// UI texture budget from The Worst Map Mod, Copyright (c) 2026 Greeneye0.
 // gate: binder definitions (the hooks registry's back-end: the limits kind's layers answer the game through these hooks)
 // kiln.content registry stage: the limits registry's back-end (limits.h).
 #include "limits.h"
@@ -46,6 +47,19 @@ uint32_t bits_of(float f) {
     return b;
 }
 
+// kiln-game-value: sigdb limits/UiTextureBudget. Verify the complete original instruction including the immediate.
+constexpr uint8_t kBudgetCode[] = {0x48, 0xc7, 0x85, 0xa8, 0, 0, 0, 0, 0, 0, 8};
+constexpr size_t kImmediate = sizeof kBudgetCode - sizeof(uint32_t);
+bool budget_site(uintptr_t* out, std::string* why) {
+    uintptr_t addr = 0;
+    uint8_t current[sizeof kBudgetCode]{};
+    if (!g_env.fn_address || !g_env.fn_address("limits/UiTextureBudget", &addr) || !addr || !g_env.read ||
+        !g_env.read(addr, current, sizeof current) || std::memcmp(current, kBudgetCode, sizeof current))
+        return *why = "the client's original UI picture budget was not found", false;
+    *out = addr + kImmediate;
+    return true;
+}
+
 // The game's value of a hook value from its code (under g_mu), read once and kept.
 bool read_game_value(const std::string& name, double* out, std::string* why);
 bool game_value(const std::string& name, double* out, std::string* why) {
@@ -55,6 +69,13 @@ bool game_value(const std::string& name, double* out, std::string* why) {
     return true;
 }
 bool read_game_value(const std::string& name, double* out, std::string* why) {
+    if (name == "uiTextureBytes") {
+        uintptr_t at = 0;
+        if (!budget_site(&at, why)) return false;
+        uint32_t base = 0;
+        std::memcpy(&base, kBudgetCode + kImmediate, sizeof base);
+        return *out = base, true;
+    }
     if (name == "altarCap") {
         uintptr_t fn = 0;
         int64_t cap = 0, table = 0, registry = 0;
@@ -151,7 +172,7 @@ bool base_value(const std::string& name, json* out, std::string* why) {
     std::lock_guard lk(g_mu);
     double v = 0;
     if (!game_value(name, &v, why)) return false;
-    *out = name == "altarCap" ? json(static_cast<int64_t>(v)) : json(v);
+    *out = name == "giftRange" ? json(v) : json(static_cast<int64_t>(v));
     return true;
 }
 
@@ -180,7 +201,7 @@ size_t apply(const stage::BootResource& rb, std::vector<stage::BootOutcome>* out
             outcomes->push_back(std::move(o));
             continue;
         }
-        const Value base = name == "altarCap" ? Value::integer(static_cast<int64_t>(game)) : Value::number(game);
+        const Value base = name == "giftRange" ? Value::number(game) : Value::integer(static_cast<int64_t>(game));
         Value v;
         if (!evaluate(f.rows, base, f.spec, &v, &o.why)) {
             outcomes->push_back(std::move(o));
@@ -192,7 +213,25 @@ size_t apply(const stage::BootResource& rb, std::vector<stage::BootOutcome>* out
             continue;
         }
         const bool differs = v.as_double() != game;
-        if (differs && !ensure_hook(name, &why)) {
+        if (name == "uiTextureBytes") {
+            // MOV r/m64, imm32 sign-extends. Never overwrite another writer or repatch on reload.
+            uintptr_t at = 0;
+            const double bytes = v.as_double();
+            if (bytes < game || bytes > INT32_MAX || std::trunc(bytes) != bytes)
+                why = "the UI picture budget must fit a positive signed 32-bit byte count and cannot shrink";
+            else if (g_hooked.count(name)) {
+                if (g_taken.at(name).value != bytes) why = "the UI picture budget was already set at startup";
+            } else if (differs && budget_site(&at, &why)) {
+                if (!g_env.patch_budget || !g_env.patch_budget(at, static_cast<uint32_t>(bytes)))
+                    why = "kiln.hooks refused the UI picture budget at startup";
+                else g_hooked.insert(name);
+            }
+            if (!why.empty()) {
+                o.why = why;
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+        } else if (differs && !ensure_hook(name, &why)) {
             o.why = "Kiln's hook of the game's code could not go in (" + why + ")";
             outcomes->push_back(std::move(o));
             continue;
@@ -202,7 +241,8 @@ size_t apply(const stage::BootResource& rb, std::vector<stage::BootOutcome>* out
         o.written = v;
         ++taken;
         notes->push_back("registry: limits." + field_of(name) + " = " + v.text_of() +
-                         (differs ? " (Kiln's hook answers the game's check with it; the game's own is " + base.text_of() + ")"
+                         (differs && name == "uiTextureBytes" ? " (client startup budget in bytes)" :
+                          differs ? " (Kiln's hook answers the game's check with it; the game's own is " + base.text_of() + ")"
                                   : " (the game's own: no hook)"));
         outcomes->push_back(std::move(o));
     }
@@ -251,6 +291,7 @@ std::vector<std::string> altar_notes(const std::vector<stage::BootOutcome>& outc
 }
 
 bool probe_set(const std::string& name, double value, std::string* why) {
+    if (name == "uiTextureBytes") return *why = "the game's UI heap is allocated only at startup", false;
     std::lock_guard lk(g_mu);
     double game = 0;
     if (!known(name) || !game_value(name, &game, why)) return false;
@@ -351,7 +392,7 @@ std::map<std::string, std::pair<double, double>> answering() {
     std::lock_guard lk(g_mu);
     std::map<std::string, std::pair<double, double>> out;
     for (const auto& [name, t] : g_taken)
-        if (t.have && t.value != t.game && g_hooked.count(name)) out[name] = {t.value, t.game};
+        if (name != "uiTextureBytes" && t.have && t.value != t.game && g_hooked.count(name)) out[name] = {t.value, t.game};
     return out;
 }
 

@@ -37,8 +37,14 @@ public sealed partial class LibraryIntegrationTests
         // installs all of Kiln's unrelated services inside the first mod.
         var old = ServiceTick.HostDriven;
         ServiceTick.HostDriven = true;
+        // A busy machine can hold a step for 250 ms, and the warning about a slow one is a text: not what is measured here.
+        PreTiming.WarnTicks = PreTiming.NoteTicks = long.MaxValue;
         try { MeasureSteps(); }
-        finally { ServiceTick.HostDriven = old; }
+        finally
+        {
+            ServiceTick.HostDriven = old;
+            PreTiming.ResetForTests();
+        }
     }
 
     private void MeasureSteps()

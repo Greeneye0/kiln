@@ -70,6 +70,17 @@ What Kiln names, read by name from the build's own reflection (kiln.types) at th
 | `Interact` | 5 `ContextualAction` | + 6 `_Tap`, 7 `_Hold` | building's dismantle uses 5 and 7 |
 | `Special` (since 0.2.0-dev.33.18) | 9 `SpecialAbility` | + 10 `_Tap`, 11 `_Hold` | the held weapon's special; optional: a build without the three names has no `Special` |
 
+`SecondaryButton` (since 1.0) is not a bit of its own: 30 `Block` when the record's `inputMode` is `KeyboardMouse`, 50
+`RangedCombatArm` otherwise, with anything in hand ("Aiming" says what writes each). The server has the same device
+byte beside the word (`keen::ecs::PlayerInput.fromClientInputMode`), so kiln.playerstate reads the button for a player
+without anything new on the wire. Not checked in a running game.
+
+The fill looks at the mapper and the consumed mask only, never at the item, a mount or the glider. Two places of the
+client's `player_control_action_sequence` (`0x2dfe60`) mark bit 30 as consumed, and the fill then keeps it clear while the
+key stays down: `0x2e154e`, where a press of `CancelAction` (13, on the right mouse button by default) ends a running
+action that allows it (30, 51 and 13 together), and `0x2c955c`, when the step at `0x2c8eb0` starts an action with
+`Block` down (which one was not traced). **[dis]**
+
 `_Tap`, `_Hold` and `_Release` are separate input actions of the game (their own jump-table entries), not derived by the
 server: a press Kiln writes for one sample carries no `_Hold`, so a held button turned into one-sample presses gives
 light attacks instead of the heavy attack the game's own hold would give. Which server program reads which bit was not
@@ -171,6 +182,35 @@ The same on all six:
   the game as raw input records and window messages only, which kiln.ui edits before the game reads them
   (docs/re/input-ownership.md): a notch a `KeyInput` listener keeps never cycles the hotbar. The hold covers the slot keys,
   a pad, and a mixed raw record kiln.ui could not edit.
+
+## The action bar's page (since 1.0.0)
+
+The game's swap to the other bar (`ActionbarSwapPage`, Alt in the default preset) does **not** go through
+`actionbarSelection`, so the hold above never stopped it. Read statically on client 27410447 (sigdb
+`client.d/client-actionbar.json`, feature `client.actionbar_page`); `test_client_actionbar_input.py` says which of the
+other clients resolve it.
+
+- **The question.** The action-bar update (`0x3b4200`) asks, at `0x3b43ac` (`xor edx, edx; lea rcx, [r12 + 0x28]; call
+  0x479e00`), whether its local action 0 fired: the global action `0x52` `ActionbarSwapPage` (locals 1 and 2 are
+  `ActionbarPreviousSlot` and `ActionbarNextSlot`). The answer is "triggered and not consumed". If true, it submits the
+  current slot minus 8, wrapped in 16 (`sub bl, 8; and bl, 0Fh`), and consumes the action (`0x479da0`). All of this is
+  **before** the read of the selection at `0x3b43e8`.
+- **Press or release** is the binding's own rule in the input mapper, not the update's: trigger type 0 is "down", 1 "let go
+  after a short tap", 2 "held long enough", 3 "on release"; 1 and 3 stay true for 250 ms after the release. So the page can
+  change on Alt's release (the older reading in docs/re/input-ownership.md).
+- **The mapper.** `context + 0x18` points at it; the record of global action `i` is `mapper + 8 + i * 0x118` (0x8e
+  actions), its keyboard/mouse block at `+0` and the controller's at `+0x88`, and in each block `+8` says a binding of
+  this action is physically down.
+- **What Kiln does.** One link on the `test al, al` after the call (`client/ActionbarPageQuery`), installed at the first
+  action-bar hold. While a hold asks and the gate is open, the answer is no: the swap is not submitted. A press that was
+  down (or firing) during the hold is **latched**: it stays without effect until the binding is up and the action has
+  stopped firing, so a release after the hold's end changes nothing. A press that begins after the hold is the player's
+  own: tap and release fire only while the key is up, so a new press ends what an older release still fires. Kiln writes only the answer's register, no game memory, and reads the
+  mapper only while a hold asks or a latched press is not over. While the gate is closed (a menu, Kiln's UI, no focus)
+  nothing is held and the page is the game's, like the slot keys.
+- **Not a `GameAction`.** `GameAction` reads the record's digital input (`PlayerInputType`), which has no page bit; this
+  action exists only in the input mapper.
+- **Not checked in a real game yet**, nor on a controller.
 
 ## The ammunition's selection (since 0.2.0-dev.33.22)
 How the game chooses the spell of a staff (its spell wheel and number keys), for a play's `KILN_GAME_STEP_SELECT_AMMO`

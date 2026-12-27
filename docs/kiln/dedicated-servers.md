@@ -195,6 +195,14 @@ The process then exits with a code that says so; restarting gives the same stop,
 - Kiln's own tools never restart on it: `kilnctl run` passes the status on and starts nothing again, `kilnctl start`
   waits for the world and reports the failed start, and the Kiln Launcher restarts a server only when you press Restart.
 
+### A stop that hangs after the save
+
+On Linux a server now and then hangs at the very end of its shutdown, after its world was saved. Since 0.2.0-dev.33.35
+`kilnctl`, the server image and the Kiln Launcher look whether this stop's save is complete on disk (this needs Kiln in the
+server). If it is, they end the game once it has written nothing for 30 s, say "the world is saved", and report a clean stop
+(exit status 0). If it can't be proven they wait the full time and warn, as before. What counts as proof:
+[kilnctl.md](kilnctl.md#a-stop-that-hangs).
+
 ### Restarts from an admin tool
 
 Since 0.2.0-dev.30.9 an admin tool (Kilnwarden, through Kiln.Admin's `server_restart`) can restart the server: a
@@ -257,6 +265,26 @@ the machine's memory gets nearly full. To cap it anyway, start the server with t
 `DOTNET_GCHeapHardLimit`, a number of bytes in hexadecimal (`0x100000000` is 4 GB); too low a cap makes saves of mod
 data fail. In a container with a memory limit, Wine shows .NET the whole machine's memory, not the container's limit, so
 the `memory:` line does not know about it: give the container room for the game and its mods, or set the cap.
+
+Since 0.2.0-dev.33.35 `kiln.log` also says what is in use: when the server starts, once its mods are loaded and then once
+a minute; on a client also in the menu and when a world starts (not yet seen in a real game):
+
+```
+memory use: process 10.0 GB (peak 10.4 GB, committed 14.1 GB), .NET 160 MB, Kiln 1.3 GB (packages 0 MB, cooked files 1.2 GB, effects 140 MB), RAM free 5.9 GB of 31.2 GB, commit free 20.1 GB
+```
+
+The process is its working set, now and at its highest; committed is what Windows has promised it in RAM and page file,
+and commit free what Windows can still promise. .NET is Kiln's managed code and every mod's, as of its last collection
+(left out before the first). Kiln's packages are mod packages it holds while it reads and unpacks them, close to 0 in
+play; cooked files and effects are the files it serves to the game, as far as it keeps them in memory. A client adds the card's memory the process uses and
+its budget, the game's own total from its log, and the models and textures the game had no room for. A value that cannot
+be read is left out: under Wine there is no commit, and a dedicated server has no video memory. Once per start, when the
+mods are loaded, `memory by mod, largest first:` names what Kiln holds for each mod. The support report shows the latest line, and holds
+the file below.
+
+`kiln/state/memory.json` keeps the peaks of the latest session that wrote it, in bytes, without a mod's name:
+`{"format":1,"side":"server","started":…,"updated":…,"peaks":{"process":…,"commit":…,"dotnet":…,"kiln":…,"video":…,"gameVideo":…},"ramTotal":…,"videoBudget":…}`
+(a value never read is left out; times are UTC).
 
 .NET also reserves 16 GB of address space, which takes no memory; the mods' memory can grow to that. On a server with a
 virtual memory limit (`ulimit -v`, `LimitAS=`) that would not leave the game 16 GB beside it, Kiln reserves 8, 4 or
@@ -324,9 +352,40 @@ Restart the server. Since 0.2.0-dev.30.3, `kiln/logs/kiln.log` warns at the star
 `kiln/eml/mods` do not run either (ShroudForge reads only its own folder): move them to `mods/`. Without ShroudForge,
 Kiln runs the EML mods in `mods/` and `kiln/eml/mods` itself; the file does no harm there.
 
-**Mods with a cook recipe** (`assets/cook.json`: player animations, models, sounds) are made from the game's files on each
-machine; a mod archive doesn't carry them. A mod with player animation states needs its cooked clips on the server too:
-without them the server refuses those states, and then refuses every player whose game has them. Cook it on the server:
+**Mods with a cook recipe (since 1.0).** Copy the mod into `kiln/mods/` and restart the server. Kiln
+uses the tools in `kiln/cooktools/` to make the files the server needs before it opens the world. These include
+player animation clips, creature bodies, Impact programs and voice-overs. The server skips client meshes and textures.
+A missing player animation clip can keep players with that animation from joining.
+
+**FTP only, no Python installed?** Download
+[python-3.14.10-embed-amd64.zip](https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip)
+(12,619,664 bytes) to your PC. Upload that zip in binary mode as `kiln/cook/python.zip` and restart. Create the
+`cook` folder if needed. Leave the zip intact. Kiln checks its SHA-256 before unpacking a private copy for that start.
+Use the same Windows package under Wine. Your host must allow the server to start Python.
+The automatic workflow has been tested with synthetic server files. A live game under Wine and a rented FTP host
+still need testing.
+
+The server makes no download by default. To have it fetch the same zip from python.org and keep it for future cooks,
+put `{"download": true}` in `kiln/config/cook.json`. You can also give an absolute path to an installed Python
+3.10 or newer with zstd in `KILN_PYTHON` or the `"python"` setting. Kiln checks those paths first, then
+`kiln/python/python.exe`, the uploaded or saved zip, and system `PATH` outside game and mod folders.
+Set `{"enabled": false}` to turn off automatic cooking.
+
+Kiln starts no cook process for an up-to-date mod. For a due cook, leave free space for a working copy of the mod
+and its new outputs. Kiln checks the results before replacing the old files. If it stops during replacement, the next
+start restores the previous files first. If recovery is blocked, Kiln keeps its recovery record and tries again
+on the next start.
+
+**If the server cannot cook a mod, the mod and its dependents stay enabled.** Kiln uses the files already there,
+including files you copied from a PC, under the same rules as in 33.x. Only things that need a missing or refused
+file may be unavailable. A missing block can affect [placed things and their contents](#a-world-that-misses-a-mod-is-copied-first-020-dev3323).
+Check `kiln/logs/kiln.log` for the mod name, the problem and what to do. The same message appears in the loaded
+mod's `reason` in `kiln/state/mods.json`. After fixing the problem, change the mod or save `kiln/config/cook.json`
+again and restart to retry. The usual mod version and dependency checks still apply.
+
+Earlier servers still need the manual step. Players keep using their own version's normal launcher cook.
+
+You can still cook a mod by hand with the `kiln` CLI whenever you have shell access:
 
 ```
 kiln cook <server folder>/kiln/mods/<mod> --game <server folder>
@@ -343,7 +402,7 @@ cook tools itself and unpacks them on first use into Kiln's data folder (`cookto
 needs from the machine is Python 3.10 or newer (`python3`). Python 3.14 reads the game's archives by itself; an older
 one uses the system's zstd library (libzstd, which nearly every Linux has) or the `zstandard` package, and `kiln cook`
 says in one sentence what is missing. On Windows, set `KILN_PYTHON` to a `python.exe`, or cook with the launcher, which
-brings its own Python. So this works on your own server, not on a rented one with only FTP. A developer's checkout
+brings its own Python. This manual command requires shell access. A developer's checkout
 still wins when `KILN_REPO` names one. The cook makes what the server uses
 (animations, skeletons, graphs, templates) and skips what only a player's game draws (models), one line each:
 `step 5 model moves_blade_anim: skipped on a dedicated server: only a game client draws it`. Cook again after every game
@@ -353,17 +412,16 @@ update.
 `kiln/state/cook-receipts`, and Kiln compares every cooked file it loads with those receipts
 ([modding/cooking.md](modding/cooking.md)). A cooked file no receipt lists (copied from your PC, from a download, or
 cooked by Kiln 0.2.0-dev.26 or older) is loaded with a warning by default (`… cooked files loaded that were not cooked
-on this machine …`); with `"cooked": "local"` in `kiln/kiln.json` it is not loaded. You do not have to do anything after
-updating Kiln: the server keeps running as before. You should run the `kiln cook` line above once more for each mod with
-a recipe all the same: it writes the receipts for what is there (it cooks each recipe that has none), the warnings go,
-and the default may change to `"local"` in a later release, which does not load cooked files without one. `"cooked": "any"` loads every cooked file without a
+on this machine …`); with `"cooked": "local"` in `kiln/kiln.json` it is not loaded.
+On 1.0, Kiln tries to cook a due recipe. If it cannot, it still uses the copied files unless you chose `"cooked": "local"`.
+A successful automatic or manual cook writes the receipts. `"cooked": "any"` loads every cooked file without a
 word (development servers).
 
 **A cooked mod is the same mod on the server and in a player's game.** Everything the cook makes from the game goes into
 the mod's `assets/cooked` folder, and that folder does not count as the mod: the hash the server advertises for the mod,
 the hash a modpack names and the one a player's game compares all leave it out (the mod's identity,
-[launcher/contracts.md](launcher/contracts.md) 5.11). Nothing else in the mod's folder changes: the server reads the
-shipped `assets/assets.json` as it is and skips a model's entries by what they are, with one line in `kiln/logs/kiln.log`:
+[launcher/contracts.md](launcher/contracts.md) 5.11). Ship the manifest the author’s cook writes. The server keeps a matching
+`assets/assets.json` and skips a model’s entries by what they are, with one line in `kiln/logs/kiln.log`:
 `assets: …/kiln/mods/<mod>: icons 0 (4 entries for clients only, skipped on this server), …`. So the launcher no longer
 lists a cooked mod as missing or changed after a join, and a modpack built from the server's folder (which leaves
 `assets/cooked` out) is the mod your players have, cooked or not.
@@ -422,6 +480,7 @@ the default applies. (On a player's own game the folder is often another one: [f
 | `characters.json` | `importProgress`, `storage`: whether the server takes the progress and storage a character brings | [services/character-data.md](services/character-data.md) |
 | `combat.json` | `meleeSampling: false` turns melee hit sampling off (read at start) | [services/combat.md](services/combat.md) |
 | `build.json` | `fixBaseWaterSave` (default `true`): with Kiln's save regions on (`build.persist`), base water saved from then on comes back where it was after a restart (water a base edge cuts in half may still be lost); `false` leaves the game's own save, which moves it half a metre at each restart (read at start, since 0.2.0-dev.32.17) | [services/build.md](services/build.md#water-since-020-dev3217) |
+| `cook.json` | `enabled` (default `true`), `download` (default `false`: opt in to fetch pinned Python 3.14.10 from `python.org` by SHA-256), `python`, `timeoutSeconds` (default `600`), `quietTimeoutSeconds` (default `300`), `memoryLimitMb` (default `0` auto), `maxJobs` (default `0` auto) (read at start, since 1.0) | [modding/cooking.md](modding/cooking.md#who-cooks-and-when) |
 
 ```json
 { "fixBaseWaterSave": false }
@@ -571,9 +630,11 @@ By hand: stop the server and copy the backup's `savegame/` into the savegame fol
 
 ### A world that misses a mod is copied first (0.2.0-dev.33.23)
 
-When a mod is missing for one start (removed, failed to load, or one of its blocks was refused), the server drops that mod's
-placed things as it loads the world, with everything inside them, and its next save makes that final. Kiln copies the world
-first, before that save, whoever started the server:
+A mod can be missing for one start: removed, failed to load, or one of its blocks was refused. Since 1.0 its chests,
+stations, decor, beds, signs, doors, levers and teleporters then stay as plain ones of the game, with what they hold, until
+the mod is back ([what stays](client.md#what-stays-as-a-plain-thing-since-10)). Other things, such as a mod's villagers, and all of
+them before 1.0, are dropped as the server loads the world, and its next save makes that final. Kiln copies the world first,
+before that save, whoever started the server:
 
 - Kiln compares every loaded world with its own record of the world's last save. If a placeable thing of a mod is missing, it
   copies the world file and Kiln's records of that world to `kiln/backups/new-build/<UTC time>-missing-mods/`. The copy runs beside
@@ -592,7 +653,7 @@ first, before that save, whoever started the server:
 
 The Backups page lists these copies as "safety copy for mod content" (named `missing-content-<UTC time>-...`) and restores them
 like those above. Install the mod again first, then restore: a start
-without it loses the things again. Limits and settings are the client's
+without it leaves out the things that have no plain stand-in again. Limits and settings are the client's
 ([client.md](client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
 
 Players' games are separate: their Kiln needs to know their game build too. Players with the launcher get that from

@@ -4,12 +4,12 @@ Every capability row (`kiln/state/capabilities.json`, [docs/kiln/services/caps.m
 says here what it rests on in the game and how far it reaches into it. This is the data the core will need to decide
 each row from the proof levels of its inputs after a game update, instead of from the one `verified` bit of the build
 record (design: option C of the modular gates study, 2026-12-01). **Nothing reads this yet:** the core, the launcher and
-the gate ignore it. `tools/capdeps/capdeps.py` checks it, as a warning stage of `tools/check.sh`.
+the gate ignore it. `tools/capdeps/capdeps.py` checks it: `pipe check capdeps`, part of the full check (`tools/check.sh` shows it as a warning).
 
 One file per producing area: `<area>.json` holds the rows whose state that area's code decides (`items.json`: kiln-items
 and Kiln.Items; `core.json`: caps.cpp, kiln.boot, the in-core services). Format: `schema/capability-deps.schema.json`.
 `not-rows.json` lists row-shaped string literals that are not rows (the checker's coverage scan finds them).
-`anchors/<area>.json` holds what each code citation of `<area>.json` cites (below, Anchors).
+`anchors/<area>.json` holds what each code citation of `<area>.json` was written for (below, Snippets).
 
 ```json
 "items.fuel": {
@@ -31,11 +31,11 @@ and Kiln.Items; `core.json`: caps.cpp, kiln.boot, the in-core services). Format:
 | `producer` | the service, plugin or `core` whose code decides the row |
 | `class` | the safety class, below |
 | `game` | `false` when the row touches nothing of the game (`kiln.log`); no proof level applies to it, so it is always on: such a row names no game input, write or hook on a sigdb symbol (the checker refuses one) |
-| `inputs` | what the row rests on beyond a feature's own declaration: sigdb `features`, `symbols`, `constants`; kiln.types `enums` and `layouts` by name (`keen::ecs::PlayerInputType.Sprint`, `keen::ItemInfo.itemLevelRange`, `keen::ecs::DynamicAggro@size`); `regmap` rows (`items` or `items.maxStack`); `engineProfile` sections (`ecsWriteLayout`); other `capabilities`; `literals` a read relies on (`"<file>:<line> <value>"`, as in `writes`) |
-| `hooks` | each detour: the sigdb `symbol` (or a `site` sigdb does not name), `mode` `observe` or `steer`, `at` file:line |
-| `writes` | each write path and exactly what it relies on: `via` (sigdb symbols called or detoured on the way: their code must be byte-identical), `constants` (sigdb offsets, sizes), `layouts` and `enums` (kiln.types names), `engineProfile` (since 0.2.0-dev.32.15: runtime JSON sections checked for the exact executable), `literals` (`"<file>:<line> <value>"`: a game value compiled into Kiln with no per-build source), `at` |
+| `inputs` | what the row rests on beyond a feature's own declaration: sigdb `features`, `symbols`, `constants`; kiln.types `enums` and `layouts` by name (`keen::ecs::PlayerInputType.Sprint`, `keen::ItemInfo.itemLevelRange`, `keen::ecs::DynamicAggro@size`); `regmap` rows (`items` or `items.maxStack`); `engineProfile` sections (`ecsWriteLayout`); other `capabilities`; `literals` a read relies on (`"<file>#<function> <value>"`, as in `writes`) |
+| `hooks` | each detour: the sigdb `symbol` (or a `site` sigdb does not name), `mode` `observe` or `steer`, `at` file#function |
+| `writes` | each write path and exactly what it relies on: `via` (sigdb symbols called or detoured on the way: their code must be byte-identical), `constants` (sigdb offsets, sizes), `layouts` and `enums` (kiln.types names), `engineProfile` (since 0.2.0-dev.32.15: runtime JSON sections checked for the exact executable), `literals` (`"<file>#<function> <value>"`: a game value compiled into Kiln with no per-build source), `at` |
 | `api` | C# members (or native table functions) that depend on the row |
-| `evidence` | `file:line` a reviewer opens to check the entry |
+| `evidence` | `file#function` a reviewer opens to check the entry |
 | `confidence` | `checked` (read in the code at the evidence) or `guess` (the `note` says what is open) |
 
 ## Safety classes
@@ -77,39 +77,39 @@ Since 0.2.0-dev.32.15, engine-profile-backed writes name their `engineProfile` s
 those JSON values are compiled literals. They still require the new build's validated, exact-image runtime profile;
 moving the data neither qualifies a new build nor enables an automatic port by itself.
 
-## Anchors
+## Snippets
 
-A citation (`evidence`, `hooks[].at`, `writes[].at`, the `<file>:<line>` a literal starts with) names lines, and a merge
-that moves the code leaves it naming other lines, which still exist. So each citation has an anchor in
-`anchors/<area>.json` (written by `capdeps.py --anchor`; format `schema/capability-anchors.schema.json`): a snippet of
-the code it cites. That is the shortest prefix of whole tokens of a cited line, at least 20 characters, that no other line
-of the file has, taken from the first cited line that has one (`{"text": ..., "offset": <line - first>}` when that is not
-the first). Whitespace is collapsed, so re-indenting changes nothing. Cited lines none of which is unique on its own (a
-brace, a statement the file repeats) get several whole lines from the first one on. The manifest's format is unchanged:
-a reader of the manifest alone never sees the anchors.
+A citation (`evidence`, `hooks[].at`, `writes[].at`, the first word of a literal) names code: `<file>#<name>`, where the
+name is a function, a type, a member, a key of a JSON file, a macro or a heading (`native/services/items/dyes.cpp#guards`,
+`managed/services/Kiln.Rules/AltarClasses.cs#AltarClasses.Capability`, `sigdb/symbols/server.d/hooks.json#hooks.typed`);
+the path alone means the whole file. `tools/capdeps/scopes.py` says which names there are. Never a line: lines move with
+every merge.
 
-The check fails a citation whose snippet is not on its line:
+`anchors/<area>.json` (format `schema/capability-anchors.schema.json`) holds, for each citation, snippets of the code it was
+written for: the beginning of a cited line, at least 20 characters, that no other line of the file has, or several whole
+lines. Whitespace is collapsed. The manifest itself does not show them.
 
-- on exactly one other line: the code moved. The error names the citation's new lines, and `capdeps.py --fix` rewrites
-  every such citation and its anchor (nothing else in the manifest);
-- on no line, or on several: the code changed. Check the citation by hand, drop its anchor and run `--anchor`.
+The check fails a citation when its file or its name is not there, or when a snippet is no longer inside what it names: the
+cited code changed. Look whether the entry still holds, correct it if not, and then:
 
-A citation with no anchor, and an anchor of a citation no entry has, are warnings.
+- `pipe fix capdeps` (or `capdeps.py --fix`) follows a renamed function, gives new citations their snippet and drops
+  snippets no citation needs. You may also write a new citation as `<file>:<line>`: it becomes the name of the function
+  around that line, a range the name of what holds most of it, or the whole file;
+- `capdeps.py --accept '<file>#<name>'` says that the code changed and the entry still holds.
 
-`capdeps.py --anchor` anchors every citation that has none. A citation written before a merge moved its code first
-follows it from the commit that wrote it to where those lines are now. That commit is git blame's for its manifest line,
-past commits that only edited the rest of the line; for a lane that committed its manifest before the code, the lane's
-later commits count too. So `--anchor` is safe after merging manifests written without anchors. A citation not committed
-yet is taken as written against the working tree. It prints each citation it moved (`FOLLOW`), those to look at
-(`CHECK`: the cited lines went far apart, so the citation kept its length) and those it left unanchored (`LEFT`: none of
-the cited lines is in the file any more).
+A branch that still has line citations gets the same names as every other branch, in one of two ways:
+
+- it has few of its own: merge, resolve the manifests (its own citations may stay lines), leave the files in `anchors/` as the
+  merge made them, and run `capdeps.py --fix` in that working tree. It finds each line by the snippets of both sides, which it
+  reads from git, so it does not matter that the code moved. (`pipe fix` works on a copy without git: not for this.)
+- it has many: before the merge `git checkout origin/main -- tools/capdeps`, `capdeps.py --fix`, commit, then merge. Only what
+  both sides really changed is left as a conflict.
 
 ## Check
 
 ```sh
-python3 -I tools/capdeps/capdeps.py                    # errors exit 1; warnings (rows with no entry, unanchored citations) exit 0
-python3 -I tools/capdeps/capdeps.py --anchor           # after adding citations, or merging manifests without anchors
-python3 -I tools/capdeps/capdeps.py --fix              # after a merge moved cited code: the check's errors name the new lines
+python3 -I tools/capdeps/capdeps.py                    # errors exit 1; warnings (rows with no entry) exit 0
+python3 -I tools/capdeps/capdeps.py --fix              # after adding citations or renaming a cited function
 python3 -I tools/capdeps/capdeps.py --caps-json <a lab's state/capabilities.json>   # rows a real run wrote
 python3 -I -m unittest discover -s tools/capdeps -p 'test_*.py'
 ```

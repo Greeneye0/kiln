@@ -41,6 +41,20 @@ pub struct KilnPreviewStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnPreviewSilhouette {
+    pub size: u32,
+    pub player: u32,
+    pub position: [f64; 3],
+    pub rotation: [f32; 4],
+    pub scale: [f32; 3],
+    pub joint_count: u32,
+    pub model_count: u32,
+    pub models: [[u8; 16]; 64],
+    pub matrices: [f32; 4096],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnPreviewApi {
     pub header: KilnServiceHeader,
     pub create: Option<unsafe extern "C" fn(KilnOwner, u32, u32, *mut KilnHandle) -> KilnResult>,
@@ -51,4 +65,5 @@ pub struct KilnPreviewApi {
     pub status: Option<unsafe extern "C" fn(*mut KilnPreviewStatus) -> KilnResult>,
     pub set_rotation: Option<unsafe extern "C" fn(KilnHandle, f32) -> KilnResult>,
     pub create_entity: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, u32, *mut KilnHandle) -> KilnResult>,
+    pub local_silhouette: Option<unsafe extern "C" fn(*mut KilnPreviewSilhouette) -> KilnResult>,
 }

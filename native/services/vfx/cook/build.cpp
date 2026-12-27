@@ -321,7 +321,7 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
 
         if (p.is_model()) {
             Entry kid;
-            kid.module = Module::Model;
+            kid.module = p.module();
             kid.depth = 1;
             kid.state = KMP_STATE_SIZE;
             kid.parent = root_index;
@@ -336,7 +336,7 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
             continue;
         }
         Entry kid;
-        kid.module = Module::Sprite;
+        kid.module = p.module();
         kid.game_module = def.game_sprite;
         if (!def.game_sprite) kid.mod_module = p.shader_hash;
         kid.depth = 1;

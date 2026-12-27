@@ -59,6 +59,8 @@ An edit of a node of the game's own tree, in place (kiln#236). Every field but "
 | `hidden` | boolean |  | true: the node leaves the tree (saved unlocks of it, and of what no root reaches without it, come back at the next join); false: shown again. |
 | `icon` | [guid](#guid) |  | A UiTexture GUID ("iconFile" takes a PNG). Names a **resources** entry (checked against the catalog). |
 | `iconFile` | string |  | Pattern `\.[pP][nN][gG]$`. A file that must exist. |
+| `iconInactive` | [guid](#guid) |  | A UiTexture GUID ("iconInactiveFile" takes a PNG). Names a **resources** entry (checked against the catalog). |
+| `iconInactiveFile` | string |  | Pattern `\.[pP][nN][gG]$`. A file that must exist. |
 | `like` | [nodeRef](#noderef) |  | Another node whose effect (program, configs, tooltip values, icon, texts) to take. |
 | `linkColor` | [color](#color) |  | Tint the SKILLS page links leading to this game node. RGB keeps the game's own alpha. RGBA replaces it. |
 | `links` | array of [nodeRef](#noderef) |  | Its links in the game's tree become exactly these ([]: none). |
@@ -113,6 +115,8 @@ A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of
 | `guid` |  | yes |  |
 | `icon` | [guid](#guid) |  | A UiTexture GUID ("iconFile" takes a PNG). Names a **resources** entry (checked against the catalog). |
 | `iconFile` | string |  | Pattern `\.[pP][nN][gG]$`. A file that must exist. |
+| `iconInactive` | [guid](#guid) |  | A UiTexture GUID ("iconInactiveFile" takes a PNG). Names a **resources** entry (checked against the catalog). |
+| `iconInactiveFile` | string |  | Pattern `\.[pP][nN][gG]$`. A file that must exist. |
 | `like` | [nodeRef](#noderef) |  | A node to copy (type, look, configs). |
 | `linkColor` | [color](#color) |  | Tint links leading to this node on the SKILLS page. An entry gives its section a default. The game keeps the link state and intensity. |
 | `maxLevel` | integer |  | 0: one unlock; 1..7 (the game keeps a level in 3 bits). min 0 max 7 |

@@ -343,7 +343,11 @@ bool item_arg(act::Call& c, const char* name, KilnItemId* out) {
     const std::string id = c.args.text(name);
     if (id.empty()) return *out = 0, true;
     if (!S->be.item_of || !S->be.item_of(S->be.user, id, out) || !*out) {
-        c.refuse("gate:range: " + std::string(act::sv(c.action.name)) + ": no item " + id + " in this game");
+        const std::string action(act::sv(c.action.name));
+        if (S->be.items_read && !S->be.items_read(S->be.user))  // the id was not looked up at all
+            c.refuse("gate:unavailable: " + action + ": the game's items are not read yet (a few seconds after a world starts), so " +
+                     id + " cannot be looked up: nothing happened");
+        else c.refuse("gate:range: " + action + ": no item " + id + " in this game");
         return false;
     }
     return true;

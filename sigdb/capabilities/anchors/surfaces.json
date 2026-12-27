@@ -1,20 +1,40 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "surfaces",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/surfaces.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/surfaces.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "native/services/surfaces/cook/surface.cpp:588-609": "const std::vector<kvb::LayoutExpect>&",
-    "native/services/surfaces/cook/surface.cpp:591": "{\"keen::BuildingMaterialBlendingResource",
-    "native/services/surfaces/cook/tables.cpp:74": "put32(at + 0x10, r.category",
-    "native/services/surfaces/cook/tables.cpp:90": "constexpr size_t kRdbName",
-    "native/services/surfaces/cook/tables.cpp:90-93": "constexpr size_t kRdbName",
-    "native/services/surfaces/cook/tables.cpp:93": "constexpr size_t kTexContent",
-    "native/services/surfaces/cook/tables.cpp:263": "constexpr size_t kRuleLists",
-    "native/services/surfaces/cook/tables.cpp:292": "t.material_count = rd32",
-    "native/services/surfaces/cook/tables.cpp:389": "constexpr uint32_t kLayerEmInt",
-    "native/services/surfaces/cook/tables.cpp:389-391": "constexpr uint32_t kLayerEmInt",
-    "native/services/surfaces/surfaces.cpp:188-320": "void KILN_CALL write_tables",
-    "native/services/surfaces/surfaces.cpp:214": "if (wt->material_at(",
-    "native/services/surfaces/surfaces.cpp:380-402": "void KILN_CALL on_ready"
+    "native/services/surfaces/cook/surface.cpp#surface_layouts": [
+      "const std::vector<kvb::LayoutExpect>&",
+      "{\"keen::BuildingMaterialBlendingResource"
+    ],
+    "native/services/surfaces/cook/tables.cpp#Out::reference": [
+      "put32(at + 0x10, r.category"
+    ],
+    "native/services/surfaces/cook/tables.cpp#kLayerEmInt": [
+      "constexpr uint32_t kLayerEmInt"
+    ],
+    "native/services/surfaces/cook/tables.cpp#kRdbName": [
+      "constexpr size_t kRdbName"
+    ],
+    "native/services/surfaces/cook/tables.cpp#kRuleLists": [
+      "constexpr size_t kRuleLists"
+    ],
+    "native/services/surfaces/cook/tables.cpp#kSlotHeightBlend": [
+      "constexpr uint32_t kSlotHeightBlend"
+    ],
+    "native/services/surfaces/cook/tables.cpp#kTexContent": [
+      "// keen::RenderStreamedTexture",
+      "constexpr size_t kTexContent"
+    ],
+    "native/services/surfaces/cook/tables.cpp#read_gi": [
+      "t.material_count = rd32"
+    ],
+    "native/services/surfaces/surfaces.cpp#on_ready": [
+      "void KILN_CALL on_ready"
+    ],
+    "native/services/surfaces/surfaces.cpp#write_tables": [
+      "void KILN_CALL write_tables",
+      "if (wt->material_at("
+    ]
   }
 }

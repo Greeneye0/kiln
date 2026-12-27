@@ -25,7 +25,7 @@ pub fn run(a: ReportArgs) -> Result<i32> {
             other mods' files by their path in the zip (game/BuildingTools.log; see --contents) or {}", report::EXCLUDE_OTHER_MODS);
     }
     let mut input = ReportInput {
-        tool: format!("kilnctl {}", kiln_manage::VERSION),
+        tool: format!("kilnctl {}", kiln_manage::version()),
         dirs: data_dirs().ok(),
         exclude: a.exclude.clone(),
         ..Default::default()
@@ -36,6 +36,11 @@ pub fn run(a: ReportArgs) -> Result<i32> {
         input.facts.push(("Wine".into(), inst.wine.to_config()));
         if let Some(sync) = sync_line(&inst) {
             input.facts.push(("Wine sync".into(), sync));
+        }
+        if crate::procs::find_server(&inst.prefix).is_none()
+            && let Some(n) = kiln_manage::server::save_proof::read_note(&inst.run_log(), &crate::ops::log_path(&inst))
+        {
+            input.facts.push(("Last stop".into(), n.text()));
         }
         input.facts.push(("Policy".into(), inst.kiln.policy.as_str().to_string()));
         match kiln_manage::game::inspect(&inst.dir) {

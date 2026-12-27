@@ -69,7 +69,7 @@ if (WorldProgress.Chest(new WorldPosition(3800, 833, 1434)) is { } c) Log.Info(c
 | Member | Threads | Notes |
 |---|---|---|
 | `WorldProgress.Available`, `Status` | any | `WorldProgressStatus`: the services in use, the index state (`Places`, `Bosses`: NotStarted, Building, Ready, Failed), counts, seconds, problems |
-| `PlacesReady`, `BossesReady`, `WhenReady(bosses, timeout)` | any | the lists are read once per process in the background, from a moment after the first use (places about a second, bosses and [chests](#chests) 6 to 23 s in our labs). `WhenReady`'s timeout defaults to 2 minutes; since 0.2.0-dev.32.18 `TimeSpan.MaxValue` (its task faulted with `ArgumentOutOfRangeException` before) and `Timeout.InfiniteTimeSpan` (`false` at once before) wait without an end |
+| `PlacesReady`, `BossesReady`, `WhenReady(bosses, timeout)` | any | the lists are read once per process in the background, from a moment after the first use (places about a second, bosses and [chests](#chests) 6 to 23 s in our labs). `WhenReady`'s timeout defaults to 2 minutes; since 0.2.0-dev.32.18 `TimeSpan.MaxValue` (its task faulted with `ArgumentOutOfRangeException` before) and `Timeout.InfiniteTimeSpan` (`false` at once before) wait without an end. A server that stops first ends the read before the game closes its data: `WhenReady` is `false` at once, and another world of a player's own reads again |
 | `Flame`, `FlameLevel` | tick | `FlameStatus {Level, Altars, HighestAltarLevel, WaterSources, Entity}`; null before the world runs |
 | `Flame.Stored`, `Flame.Max`, `Flame.SystemLevel` | tick | the authoritative Level attribute, its maximum, and the level the game's rules read; null when unavailable |
 | `SetFlameLevel(level)` | any | `Task<FlameChange>`; writes the world's Level attribute, marks it for saving, runs the game's formula and waits for its replicated copy |
@@ -156,6 +156,24 @@ null when kiln.knowledge is not loaded, the player is not in game, or a `Charact
   as done). World quests read the world's knowledge in shared progression, so a new character sees the world's quests.
 - Kiln: the engine's status (`Locked`, `Available`, `Active`, `Done`, `Failed`) and step. Hidden quests only once started.
 
+## A Shroud Root's patch (since 1.0)
+
+On the server tick thread, pass a `ShroudRoot.Id` to `ShroudPatches.Read(id)`. A missing root or a world whose
+mapping is still loading gives null. `GameCleared` says whether the game currently clears that patch. `Cleared`
+includes mods' choices. `ModId` names the deciding mod (null when the game decides), and `MyChoice` shows your
+choice even if another mod wins.
+A native mod that edits the game's list of cleared patches directly changes `GameCleared` without registering a choice.
+
+Once `Saves.WorldDataReady` is true, `ShroudPatches.Set(id, true)` keeps the patch clear, `Set(id, false)` brings
+back the Shroud and `Set(id, null)` withdraws your choice. Check the return value. False means Kiln could not take
+the request. The first mod id in ordinal order wins. Each choice belongs to that mod's world data, under
+`kiln.shroud.patches`. Unloading a mod leaves the next choice in force, or the game's own state. Loading it again
+restores its saved choices. Kiln leaves the game's own save alone.
+
+Each game applies the choices at its next Shroud update. A host applies them in both worlds and a joining player
+gets the current list. A player with an older client or server sees the game's own Shroud. This still needs a
+multiplayer game check. These calls concern the root's patch alone, with no change to character knowledge or map art.
+
 ## Events
 All on the tick thread, built only while someone subscribes, none cancelable (they report what already happened).
 
@@ -165,6 +183,7 @@ All on the tick thread, built only while someone subscribes, none cancelable (th
 | `SpireUnlockedEvent {Spire, TopReached, Target, IsWorld, Player}` | a spire's unlock was set in the world (`IsWorld`) or a character's twin, or a character's top reached (`TopReached`) | from `KnowledgeChangedEvent`, one step after the game's step |
 | `ShrineFoundEvent {Shrine, Target, Player}` | a character found a Flame Shrine or Sanctum | |
 | `ShroudRootDestroyedEvent {Root, Target, Player}` | a character destroyed a root (`Root.ElixirWell`: a well cleared) | |
+| `ShroudPatchChangedEvent {Before, After}` | a patch cleared or returned in this world, even for a character who destroyed the root before | sampled once per server step while subscribed, after a first reading. Check `After.Root.Id`, `Cleared` and `GameCleared`. The latter can change under a mod's hold. |
 | `BossKilledEvent {Boss, Template, Entity, Killer, KillerPlayer, Position, Recorded}` | a boss (a creature with a boss health bar) died | from the game's death (`Entity`, `Killer`); `Recorded` when its kill record changed too. A kill Kiln did not see dying (the record alone) comes ~2 s after the record with `Entity` None. One event per kill |
 | `ChestLootedEvent {Chest, NearestPlayer}` | a loaded chest was emptied after it was opened | sampled every 30 steps (a chest emptied before the scan came to its area is told once it has); `NearestPlayer` is a guess |
 | `QuestStatusChangedEvent {PlayerEntity, Player, Quest, OldStatus, NewStatus, OldStep, NewStep}` | a quest's status or step changed for a player | Kiln quests right after the engine's change (`PlayerEntity` None for world and synthetic holders); vanilla quests re-evaluated within a quarter second of the knowledge change. A character's journal at join is not a change (10 s baseline) |

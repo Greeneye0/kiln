@@ -38,6 +38,7 @@
 #include "gate_players_live.h"
 #include "services/kiln_players.h"
 #include "services/kiln_caps.h"
+#include "../../core/src/reload_subscriptions.h"
 #include "services/kiln_world.h"
 
 namespace {
@@ -233,6 +234,7 @@ struct SlotState {
     uint32_t handle = 0, peer = 0;
     std::string name;
     uint64_t joined_step = 0, account = 0;
+    uint64_t steam_id = 0;  // of this session: the log frees its slot a moment before the record goes
     KilnPlayer last{};  // as last seen in game
 };
 
@@ -262,6 +264,12 @@ struct Sub {
 std::mutex g_sub_mutex;
 std::vector<Sub> g_subs;
 uint64_t g_next_handle = 1;
+
+void KILN_CALL on_native_reload(KilnOwner owner, uint32_t event, void*) {
+    static std::vector<Sub> paused;
+    std::lock_guard lock(g_sub_mutex);
+    kiln::reload_subscriptions(g_subs, paused, owner, event);
+}
 
 double to_m(int64_t v) { return static_cast<double>(v) / 4294967296.0; }
 
@@ -569,6 +577,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
                 s.handle = p->handle;
                 s.peer = peers[i];
                 s.account = p->account_id;
+                s.steam_id = p->steam_id;
                 s.name.assign(name_of(*p));
                 s.joined_step = step;
                 KilnPlayer j = *p;
@@ -579,8 +588,14 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         uint32_t in = 0;
         for (KilnPlayer& p : now) {
             if (p.slot < g_slot_state.size() && g_slot_state[p.slot].in_game) {
-                p.joined_step = g_slot_state[p.slot].joined_step;
-                g_slot_state[p.slot].last = p;
+                SlotState& s = g_slot_state[p.slot];
+                p.joined_step = s.joined_step;
+                if (!s.steam_id) s.steam_id = p.steam_id;
+                if (s.steam_id) {
+                    p.steam_id = s.steam_id;
+                    p.flags |= KILN_PLAYER_HAS_STEAM_ID;
+                }
+                s.last = p;
             }
             if (p.state == KILN_PLAYER_IN_GAME) ++in;
         }
@@ -1109,6 +1124,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         logf(KILN_LOG_WARN, "players: no tick on this build; service unavailable");
         return KILN_ERR_UNAVAILABLE;
     }
+    if (const auto* owners = static_cast<const KilnOwnersInternalApi*>(api->service(
+            KilnStr{KILN_OWNERS_INTERNAL_SERVICE, sizeof(KILN_OWNERS_INTERNAL_SERVICE) - 1}, KILN_OWNERS_INTERNAL_VERSION));
+        owners && owners->header.size >= sizeof *owners && owners->watch_reload)
+        (void)owners->watch_reload(owner, &on_native_reload, nullptr);
     if (!L.records && !g_log_ok && !g_sim) {
         logf(KILN_LOG_WARN, "players: neither the player records nor the game log work on this build; unavailable");
         return KILN_ERR_UNAVAILABLE;

@@ -1,0 +1,15 @@
+# What these tests read of the repository, besides their own build folder (pipeline/checks/managed.toml).
+schema = 1
+reads = [
+    "docs/kiln/modding/community-libraries.md",
+    "docs/kiln/modding/libraries/*.md",
+    "managed/Kiln.Sdk/Sdk/Kiln.Version.props",
+    "mods/samples/Community/*/kiln.mod.json",
+    "mods/samples/Community/contracts/**",
+    "schema/fixtures/libraries/**",
+    "templates/kiln-library/**",
+]
+deps = [
+    "managed-check:bin/BakeFixtures/**",
+    "managed-check:bin/BakeTest/**",
+]

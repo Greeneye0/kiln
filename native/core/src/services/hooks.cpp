@@ -28,6 +28,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -68,12 +69,17 @@ struct Patch {
     KilnOwner owner = 0;
     uintptr_t addr = 0;
     std::vector<uint8_t> original;
+    std::vector<uint8_t> installed;
     uint64_t code_token = 0;
     bool via_gate = false;  // made by kiln.gate's raw tier (a RAW_PATCH): restored when its owner retires
 };
 
 // Process lifetime, just like the installed detours.
 std::vector<Patch>& patches() {
+    static auto& p = *new std::vector<Patch>;
+    return p;
+}
+std::vector<Patch>& suspended_patches() {
     static auto& p = *new std::vector<Patch>;
     return p;
 }
@@ -364,7 +370,7 @@ KilnResult patch_bytes(KilnOwner owner, uintptr_t addr, const void* bytes, size_
         if (!reg::owner_alive(owner)) return KILN_ERR_REVOKED;
         auto code_guard = code::registry().lock();
         if (protected_refusal("patch", owner, addr, n)) return KILN_ERR_UNAVAILABLE;
-        if (const auto* held = code::registry().reserved_overlap_locked(addr, n)) {  // a patch group's place (1.0)
+        if (const auto* held = code::registry().reserved_overlap_locked(addr, n, owner)) {
             refusal_text() = "a patch group of " + held->holder + " holds some of the bytes at " + place_text(addr);
             static std::set<uintptr_t> logged;  // under g_mutex
             if (logged.size() < 4096 && logged.insert(addr).second)
@@ -392,7 +398,7 @@ KilnResult patch_bytes(KilnOwner owner, uintptr_t addr, const void* bytes, size_
         }
         const KilnHandle handle = g_next_handle.fetch_add(1);
         if (original_out) *original_out = original;
-        patches().push_back(Patch{handle, owner, addr, std::move(original), token, via_gate});
+        patches().push_back(Patch{handle, owner, addr, std::move(original), std::move(installed), token, via_gate});
         if (out) *out = handle;
         KLOG_I("hooks: patch %zu bytes at rva 0x%llx (handle %llu, owner %llu)", n,
                static_cast<unsigned long long>(addr - image().base), static_cast<unsigned long long>(handle),
@@ -454,6 +460,8 @@ struct Group {
     std::vector<KilnHandle> rows;        // the Native tier's rows, while on
     bool on = false, want = false;
     bool removed = false;                // revoked: turned off, then dropped
+    bool suspended = false;              // paused for native-mod reload
+    bool saved_want = false;             // want before suspension (restored on rollback)
     const char* outcome = "unpatched";   // what the Native tier is told when it is turned off
     uint32_t tries = 0;                  // tries in a row that could not switch it
     ULONGLONG due = 0;                   // GetTickCount64 of the next one, while it waits
@@ -521,6 +529,16 @@ Switched switch_locked(Group& g, bool even_unchecked, std::vector<TierNote>& not
     notes.reserve(notes.size() + n);
 
     auto code_guard = code::registry().lock();
+    // A failed candidate must be able to release the old owner's bytes immediately. A group
+    // switched on here might have a thread inside it at rollback, preventing restoration.
+    // The outgoing reservation precedes the candidate's. Let the existing group timer retry
+    // until commit releases it. A failed start just removes the still-off group.
+    if (on && g.owner) {
+        for (const auto& place : g.places) {
+            const auto* reservation = code::registry().reserved_overlap_locked(place.address, place.installed.size());
+            if (reservation && reservation->replacement == g.owner) return Switched::busy;
+        }
+    }
     // Places that touch are written as one span, so no thread is let stand between two of them. On: only what was there
     // when the group was made is written over (a later writer's bytes are not lost). Off: the game's code gets its own
     // bytes back whatever is there now, or the group would stay half on; memory outside the exe that is gone or holds
@@ -632,7 +650,7 @@ bool try_group_locked(Group& g, std::vector<TierNote>& notes) {
 
 // g_mutex held. Forgets a removed group whose places are the game's own again.
 void drop_group_locked(const Group* g) {
-    {
+    if (g->hold) {
         auto code_guard = code::registry().lock();
         code::registry().release_reservations_locked(g->hold);
     }
@@ -704,6 +722,7 @@ bool remove_group(KilnHandle h) {
         std::lock_guard lock(g_mutex);
         Group* g = find_group_locked(h);
         if (!g || g->removed) return false;
+        g->suspended = false;
         remove_group_locked(*g, "unpatched", notes);
     }
     tell_tier(notes);
@@ -721,6 +740,76 @@ size_t remove_groups_of(KilnOwner owner) {
         for (size_t i = groups().size(); i-- > 0;) {
             Group& g = *groups()[i];
             if (g.owner != owner || g.removed) continue;
+            g.suspended = false;
+            ++n;
+            remove_group_locked(g, "restored", notes);
+        }
+    }
+    tell_tier(notes);
+    if (n) mark_map_dirty();
+    return n;
+}
+
+size_t suspend_groups_of(KilnOwner owner) {
+    std::vector<TierNote> notes;
+    size_t n = 0;
+    std::lock_guard order(g_group_order);
+    {
+        std::lock_guard lock(g_mutex);
+        for (size_t i = groups().size(); i-- > 0;) {
+            Group& g = *groups()[i];
+            if (g.owner != owner || g.removed || g.suspended) continue;
+            g.suspended = true;
+            g.saved_want = g.want;
+            ++n;
+            if (g.on || g.want) {
+                g.want = false;
+                g.tries = 0;
+                g.outcome = "restored";
+                if (!try_group_locked(g, notes)) arm_group_timer_locked(g.due);
+            }
+        }
+    }
+    tell_tier(notes);
+    if (n) mark_map_dirty();
+    return n;
+}
+
+size_t resume_groups_of(KilnOwner owner) {
+    std::vector<TierNote> notes;
+    size_t n = 0;
+    std::lock_guard order(g_group_order);
+    {
+        std::lock_guard lock(g_mutex);
+        for (auto& ptr : groups()) {
+            Group& g = *ptr;
+            if (g.owner != owner || g.removed || !g.suspended) continue;
+            g.suspended = false;
+            {
+                auto code_guard = code::registry().lock();
+                code::registry().allow_replacement_locked(g.hold, 0);
+            }
+            g.want = g.saved_want;
+            g.tries = 0;
+            if (g.want != g.on && !try_group_locked(g, notes)) arm_group_timer_locked(g.due);
+            ++n;
+        }
+    }
+    tell_tier(notes);
+    if (n) mark_map_dirty();
+    return n;
+}
+
+size_t commit_suspended_groups_of(KilnOwner owner) {
+    std::vector<TierNote> notes;
+    size_t n = 0;
+    std::lock_guard order(g_group_order);
+    {
+        std::lock_guard lock(g_mutex);
+        for (size_t i = groups().size(); i-- > 0;) {
+            Group& g = *groups()[i];
+            if (g.owner != owner || g.removed || !g.suspended) continue;
+            g.suspended = false;
             ++n;
             remove_group_locked(g, "restored", notes);
         }
@@ -736,7 +825,7 @@ void let_leaving_groups_finish(const std::vector<std::pair<uintptr_t, size_t>>& 
     const auto leaving = [&] {
         std::lock_guard lock(g_mutex);
         for (const auto& g : groups()) {
-            if (!g->removed) continue;
+            if (!g->removed && !(g->suspended && g->on)) continue;
             for (const GroupPlace& p : g->places)
                 for (const auto& [address, n] : at)
                     if (address < p.address + p.original.size() && p.address < address + n) return true;
@@ -814,7 +903,7 @@ KilnResult patch_group(KilnOwner owner, const KilnPatchItem* items, uint32_t cou
         const std::string at = place_text(p.address);
         if (protected_refusal("patch_group", owner, p.address, n))
             return refuse(KILN_ERR_UNAVAILABLE, at + " is code a Kiln service protects for an engine call");
-        if (const auto* held = registry.reserved_overlap_locked(p.address, n)) {
+        if (const auto* held = registry.reserved_overlap_locked(p.address, n, owner)) {
             const bool leaving = std::any_of(groups().begin(), groups().end(), [&](const auto& other) {
                 return other->hold == held->token && other->removed;
             });
@@ -866,7 +955,7 @@ KilnResult group_set(KilnHandle h, bool on) {
     {
         std::lock_guard lock(g_mutex);
         Group* g = find_group_locked(h);
-        if (!g || g->removed) {
+        if (!g || g->removed || g->suspended) {
             why = "there is no such patch group";
             return KILN_ERR_NOT_FOUND;
         }
@@ -1383,6 +1472,14 @@ KilnResult KILN_CALL h_revoke_owner(KilnOwner owner) {
             restore_patch_locked(patches().begin() + static_cast<std::ptrdiff_t>(i));
             ++removed;
         }
+        for (size_t i = suspended_patches().size(); i-- > 0;) {
+            if (suspended_patches()[i].owner != owner) continue;
+            restored.push_back(suspended_patches()[i].handle);
+            auto code_guard = code::registry().lock();
+            code::registry().release_reservations_locked(suspended_patches()[i].code_token);
+            suspended_patches().erase(suspended_patches().begin() + static_cast<std::ptrdiff_t>(i));
+            ++removed;
+        }
     }
     static std::atomic<bool> once_groups{false};
     removed += guarded("revoke_owner's patch groups", once_groups, size_t{0}, [&] { return remove_groups_of(owner); });
@@ -1615,6 +1712,107 @@ bool init() {
 }  // namespace
 
 // ---- the rest of the core ----
+size_t suspend_owner(KilnOwner owner) {
+    if (owner == 0) return 0;
+    static std::atomic<bool> once{false};
+    size_t n = guarded("suspend_owner", once, size_t{0}, [&] { return chain::suspend_owner(owner); });
+    {
+        std::lock_guard lock(g_mutex);
+        // Newest first (same order as h_revoke_owner); stored in reverse so resume re-applies oldest first.
+        suspended_patches().reserve(suspended_patches().size() + patches().size());
+        for (size_t i = patches().size(); i-- > 0;) {
+            if (patches()[i].owner != owner) continue;
+            Patch& p = patches()[i];
+            {
+                std::vector<uint8_t> now(p.installed.size());
+                auto code_guard = code::registry().lock();
+                if (!copy_bytes(now.data(), p.addr, now.size()) || now != p.installed)
+                    throw std::runtime_error("a patch changed before reload");
+                code::registry().reserve_locked(p.code_token, p.addr, p.original.size(), reg::owner_name(owner));
+                if (!poke(p.addr, p.original.data(), p.original.size())) {
+                    code::registry().release_reservations_locked(p.code_token);
+                    throw std::runtime_error("a patch could not be paused");
+                }
+                code::registry().remove_locked(p.code_token);
+            }
+            suspended_patches().push_back(std::move(p));
+            patches().erase(patches().begin() + static_cast<std::ptrdiff_t>(i));
+            ++n;
+        }
+    }
+    static std::atomic<bool> once_groups{false};
+    n += guarded("suspend_owner's patch groups", once_groups, size_t{0}, [&] { return suspend_groups_of(owner); });
+    return n;
+}
+
+bool allow_replacement(KilnOwner owner, KilnOwner candidate) {
+    if (!owner || !candidate) return false;
+    std::lock_guard lock(g_mutex);
+    for (const auto& g : groups())
+        if (g->owner == owner && g->suspended && g->on) return false;
+    auto code_guard = code::registry().lock();
+    for (const auto& g : groups())
+        if (g->owner == owner && g->suspended) code::registry().allow_replacement_locked(g->hold, candidate);
+    for (const auto& p : suspended_patches())
+        if (p.owner == owner) code::registry().allow_replacement_locked(p.code_token, candidate);
+    return true;
+}
+
+size_t resume_owner(KilnOwner owner) {
+    if (owner == 0) return 0;
+    static std::atomic<bool> once{false};
+    size_t n = guarded("resume_owner", once, size_t{0}, [&] { return chain::resume_owner(owner); });
+    {
+        std::lock_guard lock(g_mutex);
+        // Reverse order of suspension = oldest-first installation order.
+        for (size_t i = suspended_patches().size(); i-- > 0;) {
+            if (suspended_patches()[i].owner != owner) continue;
+            Patch p = std::move(suspended_patches()[i]);
+            suspended_patches().erase(suspended_patches().begin() + static_cast<std::ptrdiff_t>(i));
+            {
+                auto code_guard = code::registry().lock();
+                code::registry().release_reservations_locked(p.code_token);
+                p.code_token = code::registry().add_locked(p.addr, p.original, p.installed, true);
+                if (!poke(p.addr, p.installed.data(), p.installed.size())) {
+                    code::registry().remove_locked(p.code_token);
+                    p.code_token = 0;
+                }
+            }
+            if (p.code_token != 0) patches().push_back(std::move(p));
+            else KLOG_E("hooks: a patch of %s at %s could not be put back after a failed reload; the game's own code stays there",
+                        reg::owner_name(owner).c_str(), place_text(p.addr).c_str());
+            ++n;
+        }
+    }
+    static std::atomic<bool> once_groups{false};
+    n += guarded("resume_owner's patch groups", once_groups, size_t{0}, [&] { return resume_groups_of(owner); });
+    return n;
+}
+
+size_t commit_suspended_owner(KilnOwner owner) {
+    if (owner == 0) return 0;
+    static std::atomic<bool> once{false};
+    size_t n = guarded("commit_suspended_owner", once, size_t{0}, [&] { return chain::commit_suspended_owner(owner); });
+    std::vector<KilnHandle> restored;
+    {
+        std::lock_guard lock(g_mutex);
+        for (size_t i = suspended_patches().size(); i-- > 0;) {
+            if (suspended_patches()[i].owner != owner) continue;
+            restored.push_back(suspended_patches()[i].handle);
+            auto code_guard = code::registry().lock();
+            code::registry().release_reservations_locked(suspended_patches()[i].code_token);
+            suspended_patches().erase(suspended_patches().begin() + static_cast<std::ptrdiff_t>(i));
+            ++n;
+        }
+    }
+    static std::atomic<bool> once_groups{false};
+    n += guarded("commit_suspended_owner's patch groups", once_groups, size_t{0},
+                 [&] { return commit_suspended_groups_of(owner); });
+    if (const NativeTier* t = tier())
+        for (KilnHandle h : restored) t->restored(h, "restored");
+    return n;
+}
+
 bool ensure_ready() {
     std::lock_guard lock(g_ready_mutex);
     if (chain::ready()) return true;

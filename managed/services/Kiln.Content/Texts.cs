@@ -435,7 +435,7 @@ public static partial class Texts
 
     private static IEnumerable<string> KilnFolders()
     {
-        if (ModContext.CurrentMod?.DataDirectory is { Length: > 0 } data &&
+        if (ModContext.CurrentMod?.DataDirectoryPath is { Length: > 0 } data &&
             Path.GetDirectoryName(Path.GetDirectoryName(data.TrimEnd('/', '\\'))) is { Length: > 0 } fromData)
             yield return fromData;  // <kiln>/data/<mod id>
         string? host = null;

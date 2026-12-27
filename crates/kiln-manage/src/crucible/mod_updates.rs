@@ -607,7 +607,8 @@ pub struct InstallResult {
 
 /// Authors as a manifest names them (`authors`, a list or one name, or `author`), compared without case. None: the
 /// manifest names nobody (or there is none).
-pub(crate) fn authors_of(v: &Value) -> Option<Vec<String>> {
+#[doc(hidden)]
+pub fn authors_of(v: &Value) -> Option<Vec<String>> {
     let mut out: Vec<String> = Vec::new();
     for k in ["authors", "author"] {
         match v.get(k) {
@@ -656,6 +657,7 @@ fn archive_authors(dirs: &DataDirs, path: &Path, kind: ModKind, id: &str, cap: u
     if e.is_dir() || size > cap {
         return None;
     }
+    crate::mod_size::room(&root(dirs), size, 0, false, 1).ok()?;
     let tmp = crate::library::TempDir::new(&root(dirs), "mod-update-package").ok()?;
     let package = tmp.path().join(&name);
     let mut out = std::fs::File::create_new(&package).ok()?;
@@ -708,7 +710,7 @@ pub fn install(dirs: &DataDirs, c: &Crucible, req: &InstallRequest, progress: &m
     let installed = crate::library::list(dirs, Some(req.kind))?.into_iter().find(|e| e.id == req.id)
         .and_then(|e| e.versions.into_iter().find(|v| v.version == target.library_ref.version && v.hash == target.library_ref.hash))
         .and_then(|v| v.manifest).as_ref().and_then(authors_of);
-    let candidate = archive_authors(dirs, &archive, req.kind, &req.id, crate::publish::policy::MAX_ZIP_BYTES);
+    let candidate = archive_authors(dirs, &archive, req.kind, &req.id, crate::mod_size::FILE);
     // (0.2.0-dev.32.37) whether the player installed this pack: from their instances and the pack the signed index
     // names, never from the request (or the notice)
     let pack_id = ix.crucible.as_ref().and_then(|c| c.pack.clone());

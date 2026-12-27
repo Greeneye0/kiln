@@ -81,7 +81,8 @@ pub fn status(dir: Option<PathBuf>) -> Result<i32> {
         }
     }
     println!("profile   {}", st.active_profile.as_deref().unwrap_or("none (legacy layout: kiln/mods)"));
-    println!("running   {}{}", yes_no(st.running), st.pid.map(|p| format!(" (pid {p})")).unwrap_or_default());
+    let unknown = !st.running && kiln_manage::proc::local_programs().is_err();
+    println!("running   {}{}", if unknown { "unknown" } else { yes_no(st.running) }, st.pid.map(|p| format!(" (pid {p})")).unwrap_or_default());
     if st.steam_updating {
         println!("steam     updating or validating the game");
     }
@@ -97,7 +98,7 @@ pub fn status(dir: Option<PathBuf>) -> Result<i32> {
             b.profile.mode, b.profile.id.as_deref().map(|i| format!(" {i} gen {}", b.profile.generation)).unwrap_or_default(),
             b.play_once.as_ref().map(|p| p.mode.as_str()).unwrap_or("none"));
     }
-    Ok(if st.running { 0 } else { 3 })
+    Ok(if unknown { 4 } else if st.running { 0 } else { 3 })
 }
 
 pub fn install(bundle: &Path, dir: Option<PathBuf>, components: Option<Vec<String>>, without: Vec<String>, sf: bool, real: bool) -> Result<i32> {
@@ -172,7 +173,10 @@ pub fn play_once(mode: &str, profile: Option<String>, dir: Option<PathBuf>, real
     if mode == PlayOnceMode::Profile {
         let Some(pid) = &profile else { bail!("play-once profile needs --profile <id>") };
         let dirs = data_dirs()?;
-        kiln_manage::profile::write_once(&dirs, pid, &g).km()?;
+        let file = kiln_manage::profile::write_once(&dirs, pid, &g).km()?;
+        for line in kiln_manage::profile::native_path_warnings(&dirs, &g, &file) {
+            println!("  note: {line}");
+        }
     } else if profile.is_some() {
         bail!("--profile only goes with mode profile");
     }

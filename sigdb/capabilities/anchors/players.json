@@ -1,150 +1,351 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "players",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/players.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/players.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "docs/re/player-state.md:154-166": "**How a client's input",
-    "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:34": "public const string BuffList",
-    "managed/services/Kiln.Abilities/Revive/PlayerRevives.cs:140-159": "internal static Task",
-    "managed/services/Kiln.Abilities/Revive/PlayerRevives.cs:308-320": "internal static (CapabilityState",
-    "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:30": "var $IsDead::state actor",
-    "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:31": "var $Health::attributeRef",
-    "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:32": "var $HealthMax::attributeRef",
-    "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:33": "var $FogResistance::",
-    "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:34": "var $BodyHeat::attributeRef",
-    "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:35": "var $Oxygen::attributeRef",
-    "managed/services/Kiln.Gameplay/RespawnChoiceVeto.cs:36-43": "var denied = Gameplay",
-    "managed/services/Kiln.Players/JumpTypes.cs:6": "// Public JumpType ids",
-    "managed/services/Kiln.Players/PlayerAdmin.cs:1-5": "// SPDX-License-Identifier",
-    "managed/services/Kiln.Players/PlayerAdmin.cs:194-206": "/// Kiln data (<c>kiln",
-    "managed/services/Kiln.Players/PlayerAim.cs:24": "internal const string",
-    "managed/services/Kiln.Players/PlayerAim.cs:59-68": "/// <summary>Reports",
-    "managed/services/Kiln.Players/PlayerGearVisibility.cs:145-146": "public bool Ok => (Status",
-    "managed/services/Kiln.Players/PlayerGearVisibility.cs:987-1059": "internal static void CompletePending",
-    "managed/services/Kiln.Players/PlayerGearVisibility.cs:1062-1136": "private static bool RecordPersisted",
-    "managed/services/Kiln.Players/PlayerInvisible.cs:37": "internal const string",
-    "managed/services/Kiln.Players/PlayerInvisible.cs:142": "internal static void ReportInvisibleCapability",
-    "managed/services/Kiln.Players/PlayerInvisible.cs:364": "World.WriteRaw(e, \"Actor\", l.DefaultVisible, (byte)0",
-    "managed/services/Kiln.Players/PlayerInvisible.cs:459": "var answer = WorldWrites",
-    "managed/services/Kiln.Players/PlayerRevive.cs:105": "public static Task<PlayerReviveResult",
-    "managed/services/Kiln.Players/PlayerStates.cs:717": "if (t == null) throw",
-    "managed/services/Kiln.Players/PlayersCapabilities.cs:19-21": "/// <summary>Kiln.Players",
-    "managed/services/Kiln.Players/PlayersCapabilities.cs:27-28": "/// <summary>The synchronous",
-    "managed/services/Kiln.Players/RespawnChoice.cs:118-123": "if (w.Player(player)",
-    "managed/services/Kiln.Players/RespawnChoice.cs:124-148": "if (w.Altar(altar) is",
-    "managed/services/Kiln.Players/RespawnChoice.cs:171-185": "RespawnChoiceResult Confirm",
-    "managed/services/Kiln.Players/RespawnChoice.cs:236": "return World.TryReadAt",
-    "managed/services/Kiln.Players/RespawnChoice.cs:275": "return WorldWrites.Submit",
-    "managed/services/Kiln.Players/RespawnChoice.cs:405": "if (RespawnChoiceLayoutNow",
-    "managed/services/Kiln.Skills/TreeNet.cs:302": "internal static bool MayGrant",
-    "managed/services/Kiln.Skills/TreeNet.cs:331": "if (MayGrant(c.Source",
-    "mods/tests/action-holds-test/ActionHoldsTestMod.cs:342-471": {"text": "Write(entity, \"PlayerInput\", bits, keepDown", "offset": 1},
-    "native/core/abi/services/kiln_jump.h:27": "#define KILN_JUMP_SERVICE",
-    "native/core/abi/services/kiln_players.h:35": "#define KILN_PLAYERS_SERVICE",
-    "native/core/abi/services/kiln_playerstate.h:19": "#define KILN_PLAYERSTATE_SERVICE",
-    "native/core/abi/services/kiln_playerstate.h:395-400": "KilnResult(KILN_CALL* gear_visibility",
-    "native/core/abi/services/kiln_special_ability.h:30": "#define KILN_SPECIAL_ABILITY_SERVICE",
-    "native/core/abi/services/kiln_special_ability.h:67": "typedef struct KilnSpecialAbilityApi",
-    "native/plugins/emf/src/api_net.cpp:314": "return commands_is_admin",
-    "native/plugins/emf/src/commands.cpp:288": "bool admin_rights_on",
-    "native/plugins/emf/src/commands.cpp:295": "bool game_admin(uint32_t",
-    "native/plugins/emf/src/commands.cpp:505": "run->sender.admin = (",
-    "native/plugins/emf/src/commands.cpp:721": "return game_admin(entity",
-    "native/plugins/emf/src/net/net_service.cpp:270": "from.admin = d_.is_admin",
-    "native/services/items/names.cpp:68-139": "// 0 found, 1 no such",
-    "native/services/players/action_holds.cpp:382-384": "uint64_t suppressed_inputs",
-    "native/services/players/action_holds.cpp:394": "void on_frame(KilnRegisters",
-    "native/services/players/action_holds.cpp:426": "if (filtered != logical",
-    "native/services/players/action_holds.cpp:429": "void on_movement(KilnRegisters",
-    "native/services/players/action_holds.cpp:439": "void on_glider(KilnRegisters",
-    "native/services/players/action_holds.cpp:454": "if (mask(p) & Build)",
-    "native/services/players/action_holds.cpp:475": "actions = mask(p);\ncut = cut_mask(p);\n}",
-    "native/services/players/action_holds.cpp:495": "\nvoid on_weapon_start(KilnRegisters& r) {",
-    "native/services/players/action_holds.cpp:540": "g_actor_slot_get(reinterpret_cast<void*>(r.rbp + g_layout.pcas_actor",
-    "native/services/players/action_holds.cpp:560": "}\n}\nrunning = classify_running_action(trigger, item_slot, has_item, last_ranged, g_layout.trigger_ids,",
-    "native/services/players/action_holds.cpp:758": "KilnResult KILN_CALL acquire_ex(",
-    "native/services/players/character_name.h:1": "// SPDX-License-Identifier",
-    "native/services/players/gear_visibility.cpp:162-238": "const uint32_t comp_size",
-    "native/services/players/gear_visibility.cpp:409-432": "bool KILN_CALL on_world_change",
-    "native/services/players/gear_visibility.cpp:487-522": "out.status = wr ? map_write_status",
-    "native/services/players/gear_visibility.cpp:544-545": "g_owners = static_cast",
-    "native/services/players/gear_visibility.cpp:602": "if (!layout.valid ||",
-    "native/services/players/gear_visibility.cpp:668": "const KilnResult rc = g_world",
-    "native/services/players/gear_visibility.cpp:846": "if (!patch_settings_guarded",
-    "native/services/players/jump.cpp:1-13": "// SPDX-License-Identifier",
-    "native/services/players/jump.cpp:11": "// No game layout offset",
-    "native/services/players/jump.cpp:11-12": "// No game layout offset",
-    "native/services/players/jump.cpp:125-154": "void install() {",
-    "native/services/players/jump.cpp:151": "auto sub = tap::observe",
-    "native/services/players/kiln_players_gate_internal.h:1-27": "/* SPDX-License-Identifier",
-    "native/services/players/kiln_players_gate_internal.h:4": "* kiln.internal.players",
-    "native/services/players/kiln_progression.h:41": "#define KILN_PROGRESSION_SERVICE",
-    "native/services/players/player_input.cpp:31": "std::string_view row;",
-    "native/services/players/player_input.cpp:32": "} Buttons[] = {{\"Jump",
-    "native/services/players/player_input.cpp:33": "{\"Sprint\", KILN_PLAYER_INPUT_SPRINT",
-    "native/services/players/player_input.cpp:280-282": "KilnHandle lifecycle",
-    "native/services/players/player_input.cpp:312-315": "resolve_layout();",
-    "native/services/players/player_input.cpp:316-317": "const bool capture_mapped",
-    "native/services/players/player_input.cpp:322": "g_layout.fields ? \"no",
-    "native/services/players/player_input.cpp:323": "auto field = [&](std",
-    "native/services/players/players.cpp:223-228": "void on_register_singleton_after",
-    "native/services/players/players.cpp:351": "uint8_t entry[0xA0];",
-    "native/services/players/players.cpp:355": "if (rd<uint32_t>(entry",
-    "native/services/players/players.cpp:356": "p.is_admin = rd<uint8_t",
-    "native/services/players/players.cpp:371-383": "std::atomic<bool> g_gameplay_on",
-    "native/services/players/players.cpp:531-532": "if (g_gameplay_on &&",
-    "native/services/players/players.cpp:921-936": "void load_layout() {",
-    "native/services/players/players.cpp:921-948": "void load_layout() {",
-    "native/services/players/players.cpp:938-941": "L.admin = g_api->feature",
-    "native/services/players/players.cpp:942-946": "L.map = g_api->feature",
-    "native/services/players/players.cpp:962": "{\"PlayerState\", 11},",
-    "native/services/players/players.cpp:971": "const KilnStr progress",
-    "native/services/players/players.cpp:1035": "void report_admin_rights",
-    "native/services/players/players.cpp:1090-1097": "if (gf::core::registerSingleton",
-    "native/services/players/players.cpp:1091": "auto sub = gf::core::",
-    "native/services/players/players.cpp:1103": "report_admin_rights();",
-    "native/services/players/playerstate.cpp:529-534": "// kiln.players' gameplay flag:",
-    "native/services/players/playerstate.cpp:545": "g_cancel = F.action_reset",
-    "native/services/players/playerstate.cpp:634-642": "int gameplay_of(uintptr_t",
-    "native/services/players/playerstate.cpp:1083": "const auto res = gf::players",
-    "native/services/players/playerstate.cpp:1164": "return F.action_reset",
-    "native/services/players/playerstate.cpp:1164-1183": "return F.action_reset",
-    "native/services/players/playerstate.cpp:1222": "return F.trigger && gf",
-    "native/services/players/playerstate.cpp:1565-1580": "g_owner = owner;",
-    "native/services/players/playerstate.cpp:1581-1597": "F.get_component = gf",
-    "native/services/players/playerstate.cpp:1585": "if (api->feature(kstr(\"players.action_cancel",
-    "native/services/players/playerstate.cpp:1586": "if (api->feature(kstr(\"players.sequence_names",
-    "native/services/players/progression.cpp:249": "const auto r = gf::skills::reachable",
-    "native/services/players/progression.cpp:289": "const uint64_t cap = *reinterpret_cast<const uint64_t*>(block + L.know_cap);\nif (i >= cap) return 0;",
-    "native/services/players/progression.cpp:298": "const auto ctx_r = gf",
-    "native/services/players/progression.cpp:331-398": "// The player's knowledge",
-    "native/services/players/progression.cpp:338": "!g_memcpy(&blocks, reinterpret_cast",
-    "native/services/players/progression.cpp:975-1020": {"text": "// ------------------------------------------------------------------------------------------------ events", "offset": 2},
-    "native/services/players/progression.cpp:1280-1304": "if (is_shadow && last_level",
-    "native/services/players/progression.cpp:1583-1639": "// ---- the game's XP",
-    "native/services/players/progression.cpp:2114-2118": "struct PlanOps {",
-    "native/services/players/progression.cpp:2114-2158": "struct PlanOps {",
-    "native/services/players/progression.cpp:2119-2123": "KilnEntity e;",
-    "native/services/players/progression.cpp:2124-2136": "uint8_t type = 0;",
-    "native/services/players/progression.cpp:2137-2140": "int reachable(uint32_t",
-    "native/services/players/progression.cpp:2375-2378": "g_xp_seen_ok = feat(\"",
-    "native/services/players/progression_internal.h:1-12": "// SPDX-License-Identifier",
-    "native/services/players/special_full.cpp:72": "ev.value = kForcedValue",
-    "native/services/players/special_full.cpp:98": "auto sub = tap::modify",
-    "native/services/players/special_full.cpp:156": "void check_available",
-    "native/services/players/special_full.cpp:207": "api->register_service",
-    "native/services/players/tests/action_holds_sigdb_test.py:83-167": "pattern.append(token",
-    "native/services/players/tests/action_holds_sigdb_test.py:87-240": "if rva is not None:",
-    "native/services/players/tests/action_holds_sigdb_test.py:104-195": "def test(side, exe):",
-    "native/services/players/tests/action_holds_sigdb_test.py:185-213": "assert bytes.fromhex(\"4c 8b",
-    "native/services/players/tests/action_holds_test.cpp:8-183": "int main() {",
-    "native/services/players/tests/respawn_choice_sigdb_test.py:74": "def test_programs(self",
-    "native/services/players/tests/respawn_choice_sigdb_test.py:165": "def test_resolves_once",
-    "sigdb/symbols/server.d/abilities-special-full.json:1": "{\n\"format\": 1,",
-    "sigdb/symbols/server.d/players.json:154": "\"players.input_capture",
-    "sigdb/symbols/server.d/progression.json:119": "\"find\": [\n{\n\"scope\": {\n\"symbol\": \"players/KnowledgePoints\",",
-    "sigdb/symbols/server.d/progression.json:129-135": "\"@players/XpGained.fields",
-    "sigdb/symbols/server.d/progression.json:300-308": "\"players.xp_gained\":",
-    "sigdb/symbols/server.d/respawn-choice.json:9": "\"pattern\": \"48 8B 0E"
+    "docs/re/player-state.md#what-a-client-sends-refl-dis": [
+      "**How a client's input"
+    ],
+    "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs#AbilitiesCaps.BuffList": [
+      "public const string BuffList"
+    ],
+    "managed/services/Kiln.Abilities/Revive/PlayerRevives.cs#Abilities.RunRevive": [
+      "internal static Task"
+    ],
+    "managed/services/Kiln.Abilities/Revive/PlayerRevives.cs#ReviveConnect.Decide": [
+      "internal static (CapabilityState"
+    ],
+    "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp#1": [
+      "var $IsDead::state actor"
+    ],
+    "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp#AttributeReference": [
+      "var $Health::attributeRef",
+      "var $HealthMax::attributeRef",
+      "var $FogResistance::",
+      "var $BodyHeat::attributeRef",
+      "var $Oxygen::attributeRef"
+    ],
+    "managed/services/Kiln.Gameplay/RespawnChoiceVeto.cs#RespawnChoiceVeto.Check": [
+      "var denied = Gameplay"
+    ],
+    "managed/services/Kiln.Players/JumpTypes.cs#JumpTypes": [
+      "// Public JumpType ids"
+    ],
+    "managed/services/Kiln.Players/PlayerAdmin.cs#Bans.Add": [
+      "/// <summary>Bans a player"
+    ],
+    "managed/services/Kiln.Players/PlayerAim.cs#PlayerAim.Capability": [
+      "internal const string"
+    ],
+    "managed/services/Kiln.Players/PlayerAim.cs#PlayerAim.ReportCapability": [
+      "/// <summary>Reports"
+    ],
+    "managed/services/Kiln.Players/PlayerGearVisibility.cs#PlayerGearVisibilityResult.Ok": [
+      "public bool Ok => (Status"
+    ],
+    "managed/services/Kiln.Players/PlayerGearVisibility.cs#PlayerGearVisibilityRuntime": [
+      "private static bool RecordPersisted"
+    ],
+    "managed/services/Kiln.Players/PlayerGearVisibility.cs#PlayerGearVisibilityRuntime.CompletePending": [
+      "internal static void CompletePending"
+    ],
+    "managed/services/Kiln.Players/PlayerInvisible.cs#Players.InvisibleCapability": [
+      "internal const string"
+    ],
+    "managed/services/Kiln.Players/PlayerInvisible.cs#Players.InvisibleTick": [
+      "World.WriteRaw(e, \"Actor\", l.DefaultVisible, (byte)0"
+    ],
+    "managed/services/Kiln.Players/PlayerInvisible.cs#Players.ReportInvisibleCapability": [
+      "internal static void ReportInvisibleCapability"
+    ],
+    "managed/services/Kiln.Players/PlayerInvisible.cs#Players.WriteHidden": [
+      "var answer = WorldWrites"
+    ],
+    "managed/services/Kiln.Players/PlayerRevive.cs#Players.Revive": [
+      "public static Task<PlayerReviveResult"
+    ],
+    "managed/services/Kiln.Players/PlayerStates.cs#PlayerStates.BuffEntityOf": [
+      "if (t == null) throw"
+    ],
+    "managed/services/Kiln.Players/PlayersCapabilities.cs#PlayersCaps.JumpSelection": [
+      "/// <summary>The synchronous"
+    ],
+    "managed/services/Kiln.Players/PlayersCapabilities.cs#PlayersCaps.Positions": [
+      "/// <summary>Kiln.Players"
+    ],
+    "managed/services/Kiln.Players/RespawnChoice.cs#GameRespawnChoiceWorld.Progress": [
+      "return World.TryReadAt"
+    ],
+    "managed/services/Kiln.Players/RespawnChoice.cs#GameRespawnChoiceWorld.Submit": [
+      "return WorldWrites.Submit"
+    ],
+    "managed/services/Kiln.Players/RespawnChoice.cs#Players.ReportRespawnChoiceCapability": [
+      "if (RespawnChoiceLayoutNow"
+    ],
+    "managed/services/Kiln.Players/RespawnChoice.cs#RespawnChoiceCore.Set": [
+      "if (w.Player(player)",
+      "if (w.Altar(altar) is",
+      "RespawnChoiceResult Confirm"
+    ],
+    "managed/services/Kiln.Skills/TreeNet.cs#TalentCommands.MayGrant": [
+      "internal static bool MayGrant"
+    ],
+    "managed/services/Kiln.Skills/TreeNet.cs#TalentCommands.Run": [
+      "if (MayGrant(c.Source"
+    ],
+    "mods/tests/action-holds-test/ActionHoldsTestMod.cs#ActionHoldsTestMod.BuildingProbe": [
+      "Write(entity, \"PlayerInput\", bits, keepDown"
+    ],
+    "native/core/abi/services/kiln_jump.h#KILN_JUMP_SERVICE": [
+      "#define KILN_JUMP_SERVICE"
+    ],
+    "native/core/abi/services/kiln_players.h#KILN_PLAYERS_SERVICE": [
+      "#define KILN_PLAYERS_SERVICE"
+    ],
+    "native/core/abi/services/kiln_playerstate.h#KILN_PLAYERSTATE_SERVICE": [
+      "#define KILN_PLAYERSTATE_SERVICE"
+    ],
+    "native/core/abi/services/kiln_playerstate.h#KilnPlayerStateApi::set_gear_visibility": [
+      "KilnResult(KILN_CALL* set_gear_visibility"
+    ],
+    "native/core/abi/services/kiln_special_ability.h#KILN_SPECIAL_ABILITY_SERVICE": [
+      "#define KILN_SPECIAL_ABILITY_SERVICE"
+    ],
+    "native/core/abi/services/kiln_special_ability.h#KilnSpecialAbilityApi": [
+      "typedef struct KilnSpecialAbilityApi"
+    ],
+    "native/plugins/emf/src/api_net.cpp#make_service": [
+      "return commands_is_admin"
+    ],
+    "native/plugins/emf/src/commands.cpp#admin_rights_on": [
+      "bool admin_rights_on"
+    ],
+    "native/plugins/emf/src/commands.cpp#commands_is_admin": [
+      "return game_admin(entity"
+    ],
+    "native/plugins/emf/src/commands.cpp#game_admin": [
+      "bool game_admin(uint32_t"
+    ],
+    "native/plugins/emf/src/commands.cpp#on_chat_line": [
+      "run->sender.admin = ("
+    ],
+    "native/plugins/emf/src/net/net_service.cpp#NetService::remote_to_server": [
+      "from.admin = d_.is_admin"
+    ],
+    "native/services/items/names.cpp#lookup_impl": [
+      "// 0 found, 1 no such"
+    ],
+    "native/services/players/action_holds.cpp": [
+      "\nvoid on_weapon_start(KilnRegisters& r) {"
+    ],
+    "native/services/players/action_holds.cpp#acquire_ex": [
+      "KilnResult KILN_CALL acquire_ex("
+    ],
+    "native/services/players/action_holds.cpp#on_action_cut": [
+      "g_actor_slot_get(reinterpret_cast<void*>(r.rbp + g_layout.pcas_actor",
+      "}\n}\nrunning = classify_running_action(trigger, item_slot, has_item, last_ranged, g_layout.trigger_ids,"
+    ],
+    "native/services/players/action_holds.cpp#on_building": [
+      "if (mask(p) & Build)"
+    ],
+    "native/services/players/action_holds.cpp#on_frame": [
+      "void on_frame(KilnRegisters",
+      "if (filtered != logical"
+    ],
+    "native/services/players/action_holds.cpp#on_glider": [
+      "void on_glider(KilnRegisters"
+    ],
+    "native/services/players/action_holds.cpp#on_movement": [
+      "void on_movement(KilnRegisters"
+    ],
+    "native/services/players/action_holds.cpp#on_ranged": [
+      "actions = mask(p);\ncut = cut_mask(p);\n}"
+    ],
+    "native/services/players/action_holds.cpp#suppressed_inputs": [
+      "uint64_t suppressed_inputs"
+    ],
+    "native/services/players/gear_visibility.cpp#hold_point": [
+      "if (!patch_settings_guarded"
+    ],
+    "native/services/players/gear_visibility.cpp#on_world_change": [
+      "bool KILN_CALL on_world_change"
+    ],
+    "native/services/players/gear_visibility.cpp#on_world_result": [
+      "out.status = wr ? map_write_status"
+    ],
+    "native/services/players/gear_visibility.cpp#ready": [
+      "g_owners = static_cast"
+    ],
+    "native/services/players/gear_visibility.cpp#resolve_layout_locked": [
+      "const uint32_t comp_size"
+    ],
+    "native/services/players/gear_visibility.cpp#write": [
+      "if (!layout.valid ||",
+      "const KilnResult rc = g_world"
+    ],
+    "native/services/players/jump.cpp": [
+      "// No game layout offset"
+    ],
+    "native/services/players/jump.cpp#install": [
+      "void install() {",
+      "auto sub = tap::observe"
+    ],
+    "native/services/players/kiln_players_gate_internal.h": [
+      "* kiln.internal.players"
+    ],
+    "native/services/players/kiln_progression.h#KILN_PROGRESSION_SERVICE": [
+      "#define KILN_PROGRESSION_SERVICE"
+    ],
+    "native/services/players/player_input.cpp#Button::row": [
+      "std::string_view row;"
+    ],
+    "native/services/players/player_input.cpp#Buttons": [
+      "} Buttons[] = {{\"Jump",
+      "{\"Sprint\", KILN_PLAYER_INPUT_SPRINT"
+    ],
+    "native/services/players/player_input.cpp#install": [
+      "KilnHandle lifecycle"
+    ],
+    "native/services/players/player_input.cpp#ready": [
+      "resolve_layout();",
+      "const bool capture_mapped",
+      "g_layout.fields ? \"no",
+      "auto field = [&](std"
+    ],
+    "native/services/players/players.cpp#declare_invisible_writes": [
+      "{\"PlayerState\", 11},",
+      "const KilnStr progress"
+    ],
+    "native/services/players/players.cpp#kiln_plugin_main": [
+      "if (gf::core::registerSingleton",
+      "auto sub = gf::core::",
+      "report_admin_rights();"
+    ],
+    "native/services/players/players.cpp#load_layout": [
+      "void load_layout() {",
+      "L.admin = g_api->feature",
+      "L.map = g_api->feature"
+    ],
+    "native/services/players/players.cpp#on_pre": [
+      "if (g_gameplay_on &&"
+    ],
+    "native/services/players/players.cpp#on_register_singleton_after": [
+      "void on_register_singleton_after"
+    ],
+    "native/services/players/players.cpp#read_admin": [
+      "uint8_t entry[0xA0];",
+      "if (rd<uint32_t>(entry",
+      "p.is_admin = rd<uint8_t"
+    ],
+    "native/services/players/players.cpp#report_admin_rights": [
+      "void report_admin_rights"
+    ],
+    "native/services/players/players.cpp#report_gameplay": [
+      "void report_gameplay"
+    ],
+    "native/services/players/playerstate.cpp#gameplay_of": [
+      "int gameplay_of(uintptr_t"
+    ],
+    "native/services/players/playerstate.cpp#guarded_reset": [
+      "return F.action_reset"
+    ],
+    "native/services/players/playerstate.cpp#guarded_sub": [
+      "const auto res = gf::players"
+    ],
+    "native/services/players/playerstate.cpp#guarded_trigger": [
+      "return F.trigger && gf"
+    ],
+    "native/services/players/playerstate.cpp#main": [
+      "g_owner = owner;",
+      "F.get_component = gf",
+      "if (api->feature(kstr(\"players.action_cancel",
+      "if (api->feature(kstr(\"players.sequence_names"
+    ],
+    "native/services/players/playerstate.cpp#resolve_all": [
+      "// kiln.players' gameplay flag:",
+      "g_cancel = F.action_reset"
+    ],
+    "native/services/players/playerstate.cpp#t_cancel_action": [
+      "KilnResult KILN_CALL t_cancel_action"
+    ],
+    "native/services/players/progression.cpp#PlanOps": [
+      "struct PlanOps {",
+      "KilnEntity e;",
+      "uint8_t type = 0;",
+      "int reachable(uint32_t"
+    ],
+    "native/services/players/progression.cpp#apply_skill": [
+      "if (is_shadow && last_level"
+    ],
+    "native/services/players/progression.cpp#g_know_owned": [
+      "const uint64_t cap = *reinterpret_cast<const uint64_t*>(block + L.know_cap);\nif (i >= cap) return 0;"
+    ],
+    "native/services/players/progression.cpp#g_know_push": [
+      "const auto ctx_r = gf"
+    ],
+    "native/services/players/progression.cpp#g_reachable": [
+      "const auto r = gf::skills::reachable"
+    ],
+    "native/services/players/progression.cpp#hk_knowledge_points": [
+      "void* hk_knowledge_points"
+    ],
+    "native/services/players/progression.cpp#know_block": [
+      "!g_memcpy(&blocks, reinterpret_cast"
+    ],
+    "native/services/players/progression.cpp#main": [
+      "g_xp_seen_ok = feat(\""
+    ],
+    "native/services/players/progression.cpp#observe": [
+      "// Diff against what"
+    ],
+    "native/services/players/progression.cpp#register_xp_program": [
+      "void register_xp_program"
+    ],
+    "native/services/players/special_full.cpp#body": [
+      "ev.value = kForcedValue"
+    ],
+    "native/services/players/special_full.cpp#check_available": [
+      "void check_available"
+    ],
+    "native/services/players/special_full.cpp#ensure_installed": [
+      "auto sub = tap::modify"
+    ],
+    "native/services/players/special_full.cpp#main": [
+      "api->register_service"
+    ],
+    "native/services/players/tests/action_holds_sigdb_test.py": [
+      "if rva is not None:"
+    ],
+    "native/services/players/tests/action_holds_sigdb_test.py#test": [
+      "def test(side, exe):",
+      "assert bytes.fromhex(\"4c 8b"
+    ],
+    "native/services/players/tests/action_holds_test.cpp#main": [
+      "int main() {"
+    ],
+    "native/services/players/tests/respawn_choice_sigdb_test.py#OfflineRecords.test_programs": [
+      "def test_programs(self"
+    ],
+    "native/services/players/tests/respawn_choice_sigdb_test.py#exe_cases": [
+      "def test_resolves_once"
+    ],
+    "sigdb/symbols/server.d/abilities-special-full.json": [
+      "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/server.d/players.json#players.input_capture": [
+      "\"players.input_capture"
+    ],
+    "sigdb/symbols/server.d/progression.json#@players/KnowledgePoints.rewards": [
+      "\"find\": [\n{\n\"scope\": {\n\"symbol\": \"players/KnowledgePoints\","
+    ],
+    "sigdb/symbols/server.d/progression.json#@players/XpGained.fields": [
+      "\"@players/XpGained.fields"
+    ],
+    "sigdb/symbols/server.d/progression.json#players.xp_gained": [
+      "\"players.xp_gained\":"
+    ],
+    "sigdb/symbols/server.d/respawn-choice.json#@players/PreferredSpawnAltarWrite": [
+      "\"pattern\": \"48 8B 0E"
+    ]
   }
 }

@@ -203,6 +203,7 @@ public sealed class PreTimingTests : KilnTest
     public void Timing_a_call_allocates_nothing()
     {
         PreTiming.ResetForTests();  // the real clock
+        PreTiming.WarnTicks = long.MaxValue;  // a busy machine can hold a call for 250 ms, and a warning is a text
         var label = new PreTiming.Label("kiln probe");
         var t = PreTiming.Now();
         for (var i = 0; i < 100; i++) t = PreTiming.Lap(label, t);  // warm up
@@ -259,5 +260,27 @@ public sealed class PreTimingTests : KilnTest
         PreTiming.Account(label, PreTiming.TicksOf(400));
         Assert.Equal(2, _warned.Count);
         Assert.Equal("mod slow-post took 400 ms in Post", _warned[1]);
+    }
+
+    [Fact]
+    public void StepTop_tracks_the_slowest_handler_below_50ms_across_Pre_and_Post()
+    {
+        var pre = new PreTiming.Label("mod pre-heavy");
+        var post = new PreTiming.Label("mod post-heavy (Post)", "Post", "mod post-heavy");
+        PreTiming.BeginStep();
+        Assert.Null(PreTiming.StepTop(out _));
+
+        PreTiming.Account(pre, PreTiming.TicksOf(12));
+        Assert.Null(PreTiming.Worst(out _));  // still below 50 ms worst.hostSlow mark
+        Assert.Equal("mod pre-heavy", PreTiming.StepTop(out var ms)?.Name);
+        Assert.Equal(12, ms, 3);
+
+        PreTiming.Account(post, PreTiming.TicksOf(38));
+        Assert.Null(PreTiming.Worst(out _));
+        Assert.Equal("mod post-heavy (Post)", PreTiming.StepTop(out ms)?.Name);
+        Assert.Equal(38, ms, 3);
+
+        PreTiming.BeginStep();
+        Assert.Null(PreTiming.StepTop(out _));
     }
 }

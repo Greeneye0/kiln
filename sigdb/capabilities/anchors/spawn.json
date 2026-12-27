@@ -1,47 +1,100 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "spawn",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/spawn.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/spawn.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Spawn/Spawn.cs:1053": "public static bool WorldRunning",
-    "managed/services/Kiln.Spawn/SpawnCapabilities.cs:48-49": "ServiceCaps.Static(Caps",
-    "managed/services/Kiln.Spawn/SpawnCapabilities.cs:50": "ServiceCaps.Session(",
-    "native/services/spawn/catalog_data.inc:3": "{\"1a2d46a7-cdc5-4592",
-    "native/services/spawn/game.cpp:80": "int64_t rec_id = 0x10",
-    "native/services/spawn/game.cpp:87": "constexpr int64_t kMapBits",
-    "native/services/spawn/game.cpp:135-136": {"text": "*out = *static_cast<const WorldTransform", "offset": 1},
-    "native/services/spawn/game.cpp:195": "*impact_id = ctx ? *",
-    "native/services/spawn/game.cpp:323": "uint32_t x = ((k >> 16",
-    "native/services/spawn/game.cpp:408": "const uint64_t cap = *reinterpret_cast<const uint64_t*>(map",
-    "native/services/spawn/game.cpp:462": "for (int k = 0; k < 16; ++k) r",
-    "native/services/spawn/game.cpp:512-527": "if (!api->feature(KilnStr",
-    "native/services/spawn/game.cpp:532": "gf::spawn::actorSpawnEntity::after",
-    "native/services/spawn/game.cpp:538": "gf::abilities::spawnFromImpact::after",
-    "native/services/spawn/game.cpp:544": "gf::items::commandCreateEntity::after",
-    "native/services/spawn/game.cpp:554-592": {"text": "bool init(const KilnApi", "offset": 2},
-    "native/services/spawn/game.cpp:592": "gf::Subscription cap_sub",
-    "native/services/spawn/game.cpp:646": "const auto res = gf::spawn::destroyEntity",
-    "native/services/spawn/game.h:27": "#pragma pack(push, 8",
-    "native/services/spawn/game.h:33": "};\nstruct SpawnComponent { // createEntity spawn component, 0x18 bytes",
-    "native/services/spawn/pickup.h:95-108": "if (!l.ok() || l.item_id",
-    "native/services/spawn/spawn.cpp:55": "constexpr const char* kPickupGuid",
-    "native/services/spawn/spawn.cpp:227-235": "uint32_t world_state",
-    "native/services/spawn/spawn.cpp:233": "return steps > (g_have_log",
-    "native/services/spawn/spawn.cpp:517-587": "KilnResult do_spawn(",
-    "native/services/spawn/spawn.cpp:524-530": "if (!finite_pos(p) ||",
-    "native/services/spawn/spawn.cpp:557": "comps[n++] = {kSpawnTime",
-    "native/services/spawn/spawn.cpp:558": "if (level > 0) comps",
-    "native/services/spawn/spawn.cpp:559": "if (flags & KILN_SPAWN_TRANSIENT",
-    "native/services/spawn/spawn.cpp:585-591": "// Extra components (",
-    "native/services/spawn/spawn.cpp:854-859": "void KILN_CALL on_game_log",
-    "native/services/spawn/spawn.cpp:855": "if (sv(text).find(\"Switching",
-    "native/services/spawn/spawn.cpp:1098-1126": "KilnResult i_spawn_item",
-    "native/services/spawn/spawn.cpp:1098-1144": "KilnResult i_spawn_item",
-    "native/services/spawn/spawn.cpp:1136": "if (entity >= 1 && entity",
-    "native/services/spawn/spawn.cpp:1307-1349": "KilnResult i_cleanup",
-    "native/services/spawn/spawn.cpp:1914": "(game::can_track_owner",
-    "native/services/spawn/spawn.cpp:1916": "\nconst KilnSpawnApi kTable = {",
-    "native/services/spawn/spawn_owner.h:29": "constexpr uint32_t kCompImpactHierarchy",
-    "native/services/spawn/tests/spawn_owner_sigdb_test.py:26-27": "FEATURE = \"spawn.owner"
+    "managed/services/Kiln.Spawn/Spawn.cs#Spawn.WorldRunning": [
+      "public static bool WorldRunning"
+    ],
+    "managed/services/Kiln.Spawn/SpawnCapabilities.cs#Spawn.ReportCapabilities": [
+      "ServiceCaps.Static(Caps",
+      "ServiceCaps.Session("
+    ],
+    "native/services/spawn/catalog_data.inc": [
+      "{\"1a2d46a7-cdc5-4592"
+    ],
+    "native/services/spawn/game.cpp#Offsets::rec_id": [
+      "int64_t rec_id = 0x10"
+    ],
+    "native/services/spawn/game.cpp#destroy": [
+      "const auto res = gf::spawn::destroyEntity"
+    ],
+    "native/services/spawn/game.cpp#entity_hash": [
+      "uint32_t x = ((k >> 16"
+    ],
+    "native/services/spawn/game.cpp#init": [
+      "bool init(const KilnApi",
+      "gf::Subscription cap_sub"
+    ],
+    "native/services/spawn/game.cpp#init_owner_hooks": [
+      "if (!api->feature(KilnStr",
+      "gf::spawn::actorSpawnEntity::after",
+      "gf::abilities::spawnFromImpact::after",
+      "gf::items::commandCreateEntity::after"
+    ],
+    "native/services/spawn/game.cpp#kMapBits": [
+      "constexpr int64_t kMapBits"
+    ],
+    "native/services/spawn/game.cpp#seh_copy_transform": [
+      "*out = *static_cast<const WorldTransform"
+    ],
+    "native/services/spawn/game.cpp#seh_impact_params": [
+      "*impact_id = ctx ? *"
+    ],
+    "native/services/spawn/game.cpp#seh_templates": [
+      "for (int k = 0; k < 16; ++k) r"
+    ],
+    "native/services/spawn/game.cpp#seh_type_index": [
+      "const uint64_t cap = *reinterpret_cast<const uint64_t*>(map"
+    ],
+    "native/services/spawn/game.h": [
+      "#pragma pack(push, 8"
+    ],
+    "native/services/spawn/game.h#WorldTransform": [
+      "float scale[3];"
+    ],
+    "native/services/spawn/pickup.h#component": [
+      "if (!l.ok() || l.item_id"
+    ],
+    "native/services/spawn/spawn.cpp": [
+      "\nconst KilnSpawnApi kTable = {"
+    ],
+    "native/services/spawn/spawn.cpp#do_spawn": [
+      "KilnResult do_spawn(",
+      "if (!finite_pos(p) ||",
+      "comps[n++] = {kSpawnTime",
+      "if (level > 0) comps",
+      "if (flags & KILN_SPAWN_TRANSIENT",
+      "// Extra components ("
+    ],
+    "native/services/spawn/spawn.cpp#i_cleanup": [
+      "KilnResult i_cleanup"
+    ],
+    "native/services/spawn/spawn.cpp#i_destroy": [
+      "if (entity >= 1 && entity"
+    ],
+    "native/services/spawn/spawn.cpp#i_spawn_item": [
+      "KilnResult i_spawn_item"
+    ],
+    "native/services/spawn/spawn.cpp#kPickupGuid": [
+      "constexpr const char* kPickupGuid"
+    ],
+    "native/services/spawn/spawn.cpp#on_game_log": [
+      "void KILN_CALL on_game_log",
+      "if (sv(text).find(\"Switching"
+    ],
+    "native/services/spawn/spawn.cpp#t_capabilities": [
+      "(game::can_track_owner"
+    ],
+    "native/services/spawn/spawn.cpp#world_state": [
+      "uint32_t world_state",
+      "return steps > (g_have_log"
+    ],
+    "native/services/spawn/spawn_owner.h#kCompImpactHierarchy": [
+      "constexpr uint32_t kCompImpactHierarchy"
+    ],
+    "native/services/spawn/tests/spawn_owner_sigdb_test.py#FEATURE": [
+      "FEATURE = \"spawn.owner"
+    ]
   }
 }

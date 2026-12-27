@@ -17,8 +17,8 @@
         ]
       },
       "evidence": [
-        "native/services/playeranim/playback.cpp:60-90",
-        "native/services/playeranim/playback.cpp:435-451"
+        "native/services/playeranim/playback.cpp#lifetime_table",
+        "native/services/playeranim/playback.cpp#capture"
       ],
       "confidence": "checked",
       "note": "Nonplayer animation capture and recapture run only while kiln.internal.world.lifetime covers the server world (world.entity_incarnation): a capture without an incarnation refuses, and every write recaptures and compares it."
@@ -34,12 +34,12 @@
       "writes": [
         {
           "what": "a player's animation state set",
-          "at": "native/services/playeranim/playeranim.cpp:450"
+          "at": "native/services/playeranim/playeranim.cpp#status_text"
         }
       ],
       "evidence": [
-        "native/services/playeranim/playeranim.cpp:404",
-        "native/services/playeranim/playeranim.cpp:450"
+        "native/services/playeranim/playeranim.cpp#report_row",
+        "native/services/playeranim/playeranim.cpp#status_text"
       ],
       "confidence": "guess",
       "note": "players' animation states played by Kiln"
@@ -67,7 +67,7 @@
             "keen::ecs::ServerActionSequenceData.animationFloatInputRequests",
             "keen::ecs::ActionSequenceAnimationFloatInputRequest.value"
           ],
-          "at": "native/services/playeranim/numbers.cpp:173-190"
+          "at": "native/services/playeranim/numbers.cpp#request_one"
         },
         {
           "what": "the same numbers in the graph's float places, over one no node reads or into an empty one; for a start the seconds since then, under the id the graph reads",
@@ -76,7 +76,7 @@
             "keen::AnimationGraphFloatInput.hash",
             "keen::AnimationGraphFloatInput.value"
           ],
-          "at": "native/services/playeranim/numbers.cpp:610-637"
+          "at": "native/services/playeranim/numbers.cpp#put_in"
         },
         {
           "what": "the seconds since a creature's sequence on the server's clock began, in the graph's float places after the game's: over its own id, else into an empty one",
@@ -85,7 +85,7 @@
             "keen::AnimationGraphFloatInput.hash",
             "keen::AnimationGraphFloatInput.value"
           ],
-          "at": "native/services/playeranim/numbers.cpp:194-218"
+          "at": "native/services/playeranim/numbers.cpp#creature_one"
         },
         {
           "what": "the copy that goes over the network has a start in the place of its seconds, so that it does not change in every step",
@@ -94,7 +94,7 @@
             "keen::AnimationGraphFloatInput.hash",
             "keen::AnimationGraphFloatInput.value"
           ],
-          "at": "native/services/playeranim/numbers.cpp:260-270"
+          "at": "native/services/playeranim/numbers.cpp#sending_one"
         },
         {
           "what": "the seconds since a start in the copy a client's picture is made from, in the place the start came in",
@@ -103,7 +103,7 @@
             "keen::AnimationGraphFloatInput.hash",
             "keen::AnimationGraphFloatInput.value"
           ],
-          "at": "native/services/playeranim/numbers.cpp:285-289"
+          "at": "native/services/playeranim/numbers.cpp#client_one"
         }
       ],
       "api": [
@@ -116,9 +116,9 @@
         "KilnPlayerAnimApi.pose_numbers"
       ],
       "evidence": [
-        "native/services/playeranim/numbers.cpp:328-339",
-        "native/services/playeranim/numbers.cpp:417-443",
-        "docs/re/npc-internals.md:258"
+        "native/services/playeranim/numbers.cpp#parts",
+        "native/services/playeranim/numbers.cpp#follow",
+        "docs/re/npc-internals.md#25-the-engines-contract-with-a-graph-dis-data-rt"
       ],
       "confidence": "checked",
       "note": "stages after actor_animation, around locomotion_animation and around server_to_network_animation_graph_input in the server world, around the last two in the player's own prediction, after network_to_client_animation_graph_input in a client's world (for creatures only those after locomotion_animation and around the sending in the server world, and the client's), each held to the program's contract. An absent program or field in the server world makes the row unavailable with its name. Without the prediction's stages the numbers are still right there; without those around the sending a start's seconds are sent in every step; without the client's, what plays on the server's clock stands at its first picture on that client and the row says so."
@@ -133,11 +133,11 @@
       "writes": [
         {
           "what": "a villager's animation state set",
-          "at": "native/services/playeranim/playeranim.cpp:117"
+          "at": "native/services/playeranim/playeranim.cpp#kVillagerRow"
         }
       ],
       "evidence": [
-        "native/services/playeranim/playeranim.cpp:117"
+        "native/services/playeranim/playeranim.cpp#kVillagerRow"
       ],
       "confidence": "guess",
       "note": "villagers' animation states played by Kiln"
@@ -158,11 +158,11 @@
       "writes": [
         {
           "what": "see anim.player_states",
-          "at": "native/services/playeranim/playeranim.cpp:450"
+          "at": "native/services/playeranim/playeranim.cpp#status_text"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_playeranim.h:38"
+        "native/core/abi/services/kiln_playeranim.h#KILN_PLAYERANIM_SERVICE"
       ],
       "confidence": "guess",
       "note": "animation states (see the rows)"
@@ -179,9 +179,9 @@
         "ActorAnimations.DefineTimedSequence"
       ],
       "evidence": [
-        "native/services/playeranim/numbers.cpp:274-281",
-        "native/services/playeranim/numbers.cpp:717-729",
-        "sigdb/symbols/client.d/playeranim.json:6"
+        "native/services/playeranim/numbers.cpp#drawn_at",
+        "native/services/playeranim/numbers.cpp#use",
+        "sigdb/symbols/client.d/playeranim.json#playeranim/ViewTime"
       ],
       "confidence": "checked",
       "note": "the time of the picture a client draws, read through the program's context by two offsets; nothing is hooked, called or written. Without it a pose or a creature's sequence on the server's clock moves with the client's clock, 60 times a second, instead of with every picture."

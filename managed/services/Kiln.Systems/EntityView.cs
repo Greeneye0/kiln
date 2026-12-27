@@ -43,6 +43,9 @@ public unsafe ref struct EntityView
     /// <summary>The world's step.</summary>
     public readonly ulong Step => _slice->Step;
 
+    // Kiln.Rules reads the movement job's own time during the stage, including on replay.
+    internal readonly void* ProgramContext => _slice->ProgramCtx;
+
     /// <summary>True when the program lists <paramref name="component"/> (any read or write list, or a singleton) and the
     /// entity has it now: an optional slot may be absent. Never throws for a name the program does not list.</summary>
     public readonly bool Has(string component)
@@ -167,6 +170,14 @@ public unsafe ref struct EntityView
         var p = Slot(list, index, component, false, 8, out var size);
         return new Attribute32(p, size, _slice, _iter, list, index, component).Values;
     }
+
+    // A reflected layout with no generated T still has to fit the actual slot,
+    // including in prediction storage. Keep the normal access and tracking checks.
+    internal readonly ReadOnlySpan<byte> ReadBytes(string component, int length) =>
+        new(Need(component, false, length, out _, out _, out _), length);
+
+    internal readonly Span<byte> WriteBytesUnmarked(string component, int length) =>
+        new(Need(component, true, length, out _, out _, out _, mark: false), length);
 
     private readonly byte* Need(string component, bool write, int want, out int list, out int index, out int size, bool mark = true)
     {

@@ -17,15 +17,15 @@
       "writes": [
         {
           "what": "every mod's base rules composed into one raise-only change of the game's balancing table (Flame Altar count, build zone size)",
-          "at": "native/services/content/gamedata_bootpatch.cpp:96"
+          "at": "native/services/content/gamedata_bootpatch.cpp#kBaseRulesRow"
         }
       ],
       "api": [
         "Build.BaseRules"
       ],
       "evidence": [
-        "native/services/content/gamedata_bootpatch.cpp:95-98",
-        "native/core/abi/services/kiln_base_rules.h:1-12"
+        "native/services/content/gamedata_bootpatch.cpp#kRow",
+        "native/core/abi/services/kiln_base_rules.h"
       ],
       "confidence": "guess",
       "note": "written as resource patches of the BalancingTable (fields by name); not walked into baserules.hpp"
@@ -38,7 +38,7 @@
       "producer": "kiln.content",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/client.d/altar-ui-guard.json:5"
+        "sigdb/symbols/client.d/altar-ui-guard.json#symbols"
       ],
       "confidence": "checked"
     },
@@ -63,12 +63,12 @@
         {
           "symbol": "limits/AltarUiFill",
           "mode": "steer",
-          "at": "native/services/content/registry/altar_ui_guard.cpp:125"
+          "at": "native/services/content/registry/altar_ui_guard.cpp#install"
         }
       ],
       "evidence": [
-        "native/services/content/registry/altar_ui_guard.h:30",
-        "native/services/content/registry/altar_ui_guard.cpp:35"
+        "native/services/content/registry/altar_ui_guard.h#checked_base",
+        "native/services/content/registry/altar_ui_guard.cpp#fill"
       ],
       "confidence": "checked",
       "note": "redirects the existing base-index comparison to skip an altar when the fixed UI vector is full"
@@ -90,7 +90,7 @@
         {
           "symbol": "content/DefaultInventoryAcquire",
           "mode": "observe",
-          "at": "native/services/content/content.cpp:1530"
+          "at": "native/services/content/content.cpp#resolve"
         }
       ],
       "writes": [
@@ -99,16 +99,15 @@
           "via": [
             "content/DefaultInventoryAcquire"
           ],
-          "at": "native/services/content/content.cpp:715-726"
+          "at": "native/services/content/content.cpp#note_table"
         }
       ],
       "api": [
         "Content.Drops"
       ],
       "evidence": [
-        "native/services/content/content.cpp:728-752",
-        "native/services/content/content.cpp:1509",
-        "native/services/content/content.cpp:1528-1534"
+        "native/services/content/content.cpp#on_acquire_after",
+        "native/services/content/content.cpp#resolve"
       ],
       "confidence": "checked",
       "note": "the detour itself only records the table the game acquired (calls on unchanged); the drop-table writes happen in store_flush after it"
@@ -128,7 +127,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Content/ContentGameTexts.cs:100-105"
+        "managed/services/Kiln.Content/ContentGameTexts.cs#Content.GameTextsCapability"
       ],
       "confidence": "checked",
       "note": "the game's texts read (wrong-side on a dedicated server)"
@@ -149,7 +148,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Content/ContentGameTexts.cs:225-229"
+        "managed/services/Kiln.Content/ContentGameTexts.cs#LookupCaps.Report"
       ],
       "confidence": "guess",
       "note": "the game's category and rarity words read from its UI configuration (keen::FbUiBundle locatags, by member name) and texts (wrong-side on a dedicated server)"
@@ -170,15 +169,15 @@
       "writes": [
         {
           "what": "typed gear values (Content.Gear, the data packs' gear section) written as kiln.content field edits; gearRules as boot resource patches",
-          "at": "managed/services/Kiln.Content/GearStats.cs:120"
+          "at": "managed/services/Kiln.Content/GearStats.cs#GearStats.SetLevels"
         }
       ],
       "api": [
         "Content.Gear"
       ],
       "evidence": [
-        "managed/services/Kiln.Content/ContentCapabilities.cs:23-26",
-        "managed/services/Kiln.Content/GearStats.cs:110-165"
+        "managed/services/Kiln.Content/ContentCapabilities.cs#ContentCaps.Gear",
+        "managed/services/Kiln.Content/GearStats.cs#GearStats"
       ],
       "confidence": "guess",
       "note": "off only without kiln.content; writes are kiln.content's set_field (by reflected name)"
@@ -211,7 +210,7 @@
           "layouts": [
             "keen::ItemInfo@size"
           ],
-          "at": "native/services/content/store.cpp:1800-1812"
+          "at": "native/services/content/store.cpp#set_field"
         }
       ],
       "api": [
@@ -219,8 +218,8 @@
         "ContentEntry.Set"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1487-1491",
-        "native/services/content/store.cpp:1800-1812"
+        "native/services/content/content.cpp#resolve",
+        "native/services/content/store.cpp#set_field"
       ],
       "confidence": "checked",
       "note": "the item hash map is read through the hmap.* layout; every field written is found by name in the game's reflection (content.reflection), so a port proves the layout by name; the map itself is located by sigdb constants"
@@ -252,17 +251,17 @@
             "keen::ItemInfo.itemLevelRange"
           ],
           "literals": [
-            "native/services/content/store.cpp:1975 opcode bytes 0xC8 / 0xC9"
+            "native/services/content/store.cpp#level_guard_set opcode bytes 0xC8 / 0xC9"
           ],
-          "at": "native/services/content/store.cpp:1975"
+          "at": "native/services/content/store.cpp#level_guard_set"
         }
       ],
       "api": [
         "Content.LevelGuard"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1517-1527",
-        "native/services/content/store.cpp:1968-1983"
+        "native/services/content/content.cpp#resolve",
+        "native/services/content/store.cpp#level_guard_set"
       ],
       "confidence": "checked",
       "note": "the captured clamp offsets must equal ItemInfo.itemLevelRange read by name (reflected_level_range)"
@@ -283,7 +282,7 @@
         {
           "symbol": "content/LocaRecord",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:9278"
+          "at": "native/services/content/newcontent.cpp#install_loca_hooks"
         }
       ],
       "writes": [
@@ -296,19 +295,19 @@
           "constants": [
             "content/loca.special"
           ],
-          "at": "native/services/content/newcontent.cpp:5793"
+          "at": "native/services/content/newcontent.cpp#on_loca_before"
         }
       ],
       "api": [
         "Content.Text"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:9311-9315",
-        "native/services/content/newcontent.cpp:9276-9291",
-        "native/services/content/newcontent.cpp:5755",
-        "native/services/content/newcontent.cpp:5793",
-        "native/services/content/newcontent.cpp:5774-5783",
-        "native/services/content/newcontent.cpp:5819-5829"
+        "native/services/content/newcontent.cpp#nc_boot",
+        "native/services/content/newcontent.cpp#install_loca_hooks",
+        "native/services/content/newcontent.cpp#on_locarec_before",
+        "native/services/content/newcontent.cpp#on_loca_before",
+        "native/services/content/newcontent.cpp#on_locarec_after",
+        "native/services/content/newcontent.cpp#on_loca_after"
       ],
       "confidence": "checked"
     },
@@ -328,8 +327,7 @@
         "Content.Text"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:9315-9317",
-        "native/services/content/newcontent.cpp:9315-9317"
+        "native/services/content/newcontent.cpp#nc_boot"
       ],
       "confidence": "checked",
       "note": "reads the LocaPool's current language id (bounded 0x20..0x400) so the loca hooks pick a definition's text; the hooks themselves are content.loca's"
@@ -352,13 +350,9 @@
         "KilnContentApi.item_name"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:9333-9355",
-        "native/services/content/newcontent.cpp:6194-6203",
-        "native/services/content/newcontent.cpp:6310",
-        "native/services/content/newcontent.cpp:6300-6307",
-        "native/services/content/newcontent.cpp:9333-9355",
-        "native/services/content/newcontent.cpp:6194-6203",
-        "native/services/content/newcontent.cpp:6300-6307"
+        "native/services/content/newcontent.cpp#nc_boot",
+        "native/services/content/newcontent.cpp#read_pool",
+        "native/services/content/newcontent.cpp#fallback_text"
       ],
       "confidence": "checked",
       "note": "reads the LocaPool's selected and fallback languages and both slots' table pointers, and calls the game's per-slot search content/LocaSlotFind (a read of one table) on the fallback slot; nothing is written or hooked"
@@ -387,15 +381,15 @@
             "content/lootreg.values",
             "content/lootreg.keys"
           ],
-          "at": "native/services/content/store.cpp:1800-1812"
+          "at": "native/services/content/store.cpp#set_field"
         }
       ],
       "api": [
         "Content.Loot"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1500-1508",
-        "native/services/content/store.cpp:1800-1812"
+        "native/services/content/content.cpp#resolve",
+        "native/services/content/store.cpp#set_field"
       ],
       "confidence": "guess",
       "note": "the write path is the shared store (set_field); which loot fields packs reach was not walked entry by entry"
@@ -417,7 +411,7 @@
         {
           "symbol": "content/LootItems",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:9408"
+          "at": "native/services/content/newcontent.cpp#nc_boot"
         }
       ],
       "writes": [
@@ -431,19 +425,18 @@
             "content/loot.items"
           ],
           "literals": [
-            "native/services/content/newcontent.cpp:9403 loot.items must be 0x14",
-            "native/services/content/newcontent.cpp:9403 loot.items must be 0x14"
+            "native/services/content/newcontent.cpp#nc_boot loot.items must be 0x14",
+            "native/services/content/newcontent.cpp#nc_boot loot.items must be 0x14"
           ],
-          "at": "native/services/content/newcontent.cpp:3067"
+          "at": "native/services/content/newcontent.cpp#on_lootitems_after"
         }
       ],
       "api": [
         "NewContent"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:9400-9409",
-        "native/services/content/newcontent.cpp:3067",
-        "native/services/content/newcontent.cpp:9400-9409"
+        "native/services/content/newcontent.cpp#nc_boot",
+        "native/services/content/newcontent.cpp#on_lootitems_after"
       ],
       "confidence": "checked"
     },
@@ -467,7 +460,7 @@
         {
           "symbol": "content/LootContextBuilt",
           "mode": "steer",
-          "at": "native/services/content/loot_roll.cpp:203"
+          "at": "native/services/content/loot_roll.cpp#install"
         }
       ],
       "writes": [
@@ -484,15 +477,15 @@
             "content/loot.level.range_min",
             "content/loot.level.range_max"
           ],
-          "at": "native/services/content/loot_roll.cpp:86-88"
+          "at": "native/services/content/loot_roll.cpp#body"
         }
       ],
       "api": [
         "LootRoll"
       ],
       "evidence": [
-        "native/services/content/loot_roll.cpp:73-89",
-        "native/services/content/loot_roll.cpp:162-211"
+        "native/services/content/loot_roll.cpp#body",
+        "native/services/content/loot_roll.cpp#install"
       ],
       "confidence": "checked"
     },
@@ -522,7 +515,7 @@
             "content/loot.inputs.cap",
             "content/loot.inputs.players"
           ],
-          "at": "native/services/content/loot_roll.cpp:87-89"
+          "at": "native/services/content/loot_roll.cpp#body"
         }
       ],
       "api": [
@@ -533,8 +526,8 @@
         "LootRoll.HasSlots"
       ],
       "evidence": [
-        "native/services/content/loot_roll.cpp:146-158",
-        "sigdb/symbols/server.d/loot.json:30-41"
+        "native/services/content/loot_roll.cpp#resolve_slots",
+        "sigdb/symbols/server.d/loot.json#@content/LootContextBuilt.fill"
       ],
       "confidence": "checked"
     },
@@ -563,17 +556,17 @@
         {
           "symbol": "RegisterSingleton",
           "mode": "observe",
-          "at": "native/services/content/newcontent.cpp:9209"
+          "at": "native/services/content/newcontent.cpp#early_boot"
         },
         {
           "symbol": "content/ItemRegistryUpdate",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:9210"
+          "at": "native/services/content/newcontent.cpp#early_boot"
         },
         {
           "symbol": "content/ItemRegistryFind",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:5423"
+          "at": "native/services/content/newcontent.cpp#on_itemfind_after"
         }
       ],
       "writes": [
@@ -594,7 +587,7 @@
           "layouts": [
             "keen::ItemInfo@size"
           ],
-          "at": "native/services/content/newcontent.cpp:5673"
+          "at": "native/services/content/newcontent.cpp#on_itemupdate_after"
         }
       ],
       "api": [
@@ -602,11 +595,10 @@
         "Content.Define"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:9201-9215",
-        "native/services/content/newcontent.cpp:9300-9304",
-        "native/services/content/newcontent.cpp:5423-5434",
-        "native/services/content/newcontent.cpp:5673",
-        "native/services/content/newcontent.cpp:9300-9304"
+        "native/services/content/newcontent.cpp#early_boot",
+        "native/services/content/newcontent.cpp#nc_boot",
+        "native/services/content/newcontent.cpp#on_itemfind_after",
+        "native/services/content/newcontent.cpp#on_itemupdate_after"
       ],
       "confidence": "checked"
     },
@@ -627,8 +619,8 @@
         "Content.Ready"
       ],
       "evidence": [
-        "managed/services/Kiln.Content/ContentCapabilities.cs:28-30",
-        "managed/services/Kiln.Content/Content.cs:68"
+        "managed/services/Kiln.Content/ContentCapabilities.cs#ContentCaps.Ready",
+        "managed/services/Kiln.Content/Content.cs#Content.Ready"
       ],
       "confidence": "checked",
       "note": "session row: the registries are loaded and the data packs applied (a status read)"
@@ -652,7 +644,7 @@
         {
           "symbol": "content/CraftMenuCategories",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:9390"
+          "at": "native/services/content/newcontent.cpp#nc_boot"
         }
       ],
       "writes": [
@@ -670,9 +662,9 @@
             "content/ui.menu_sub_recipes"
           ],
           "literals": [
-            "native/services/content/menulayout.h:133-134 FbUiCraftingRecipeGroup 0x38 / FbUiCraftingRecipeSet 0x28 strides and BlobArray headers +0x30 / +0x20, checked against the reflection before drawing"
+            "native/services/content/menulayout.h#Geometry FbUiCraftingRecipeGroup 0x38 / FbUiCraftingRecipeSet 0x28 strides and BlobArray headers +0x30 / +0x20, checked against the reflection before drawing"
           ],
-          "at": "native/services/content/newcontent.cpp:4926"
+          "at": "native/services/content/newcontent.cpp#on_menu_before"
         }
       ],
       "api": [
@@ -680,13 +672,9 @@
         "StationMenus"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:9319-9323",
-        "native/services/content/newcontent.cpp:9389-9393",
-        "native/services/content/newcontent.cpp:4926",
-        "native/services/content/newcontent.cpp:9233-9269",
-        "native/services/content/newcontent.cpp:9319-9323",
-        "native/services/content/newcontent.cpp:9389-9393",
-        "native/services/content/newcontent.cpp:9233-9269"
+        "native/services/content/newcontent.cpp#nc_boot",
+        "native/services/content/newcontent.cpp#on_menu_before",
+        "native/services/content/newcontent.cpp#nc_menu_render"
       ],
       "confidence": "checked",
       "note": "nc_menu_render compares the reflected tab and set sizes with what Kiln knows before stationmenus.render says available"
@@ -707,7 +695,7 @@
         {
           "symbol": "content/RecipeAll",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:9396"
+          "at": "native/services/content/newcontent.cpp#nc_boot"
         }
       ],
       "writes": [
@@ -720,18 +708,15 @@
             "content/recipes.all_array",
             "content/recipes.resource"
           ],
-          "at": "native/services/content/newcontent.cpp:6582"
+          "at": "native/services/content/newcontent.cpp#on_all_after"
         }
       ],
       "api": [
         "NewContent"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:9328-9330",
-        "native/services/content/newcontent.cpp:9395-9397",
-        "native/services/content/newcontent.cpp:6582",
-        "native/services/content/newcontent.cpp:9328-9330",
-        "native/services/content/newcontent.cpp:9395-9397"
+        "native/services/content/newcontent.cpp#nc_boot",
+        "native/services/content/newcontent.cpp#on_all_after"
       ],
       "confidence": "checked"
     },
@@ -750,22 +735,19 @@
             "content/ui.version_b"
           ],
           "literals": [
-            "native/services/content/newcontent.cpp:2909 singleton name G38UiPlayData",
-            "native/services/content/newcontent.cpp:2909 singleton name G38UiPlayData"
+            "native/services/content/newcontent.cpp#sync_world_pass singleton name G38UiPlayData",
+            "native/services/content/newcontent.cpp#sync_world_pass singleton name G38UiPlayData"
           ],
-          "at": "native/services/content/newcontent.cpp:2909"
+          "at": "native/services/content/newcontent.cpp#sync_world_pass"
         }
       ],
       "api": [
         "NewContent"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:9326-9327",
-        "native/services/content/newcontent.cpp:2909",
-        "native/services/content/newcontent.cpp:5006-5007",
-        "native/services/content/newcontent.cpp:9326-9327",
-        "native/services/content/newcontent.cpp:2909",
-        "native/services/content/newcontent.cpp:5006-5007"
+        "native/services/content/newcontent.cpp#nc_boot",
+        "native/services/content/newcontent.cpp#sync_world_pass",
+        "native/services/content/newcontent.cpp#client_diag"
       ],
       "confidence": "checked"
     },
@@ -796,15 +778,15 @@
           "layouts": [
             "keen::RecipeData@size"
           ],
-          "at": "native/services/content/store.cpp:1814-1887"
+          "at": "native/services/content/store.cpp#recipe_list_header"
         }
       ],
       "api": [
         "Content.Recipes"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1492-1499",
-        "native/services/content/store.cpp:1814-1887"
+        "native/services/content/content.cpp#resolve",
+        "native/services/content/store.cpp#recipe_list_header"
       ],
       "confidence": "guess",
       "note": "the recipe map members must sit at the item map's distances (checked); the recipe record type name (keen::RecipeData) is not confirmed against the reflection catalog here"
@@ -828,7 +810,7 @@
           "layouts": [
             "keen::ItemInfo.perkReferences"
           ],
-          "at": "managed/services/Kiln.Content/Content.cs:1034-1049"
+          "at": "managed/services/Kiln.Content/Content.cs#ContentEntry"
         }
       ],
       "api": [
@@ -837,8 +819,8 @@
         "ContentEntry.SetRefJson"
       ],
       "evidence": [
-        "managed/services/Kiln.Content/ContentCapabilities.cs:20-21",
-        "managed/services/Kiln.Content/Content.cs:1027-1049"
+        "managed/services/Kiln.Content/ContentCapabilities.cs#ContentCaps.References",
+        "managed/services/Kiln.Content/Content.cs#ContentEntry"
       ],
       "confidence": "checked"
     },
@@ -854,7 +836,7 @@
         "Content.Reflection"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1479-1486"
+        "native/services/content/content.cpp#resolve"
       ],
       "confidence": "checked",
       "note": "the game's own type reflection (TypeByHash and the type/field/enum records) read to name fields; every kiln.content write uses offsets found by name through it"
@@ -875,7 +857,7 @@
         {
           "symbol": "content/ItemShown",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:9373"
+          "at": "native/services/content/newcontent.cpp#nc_boot"
         }
       ],
       "writes": [
@@ -884,7 +866,7 @@
           "via": [
             "content/ItemShown"
           ],
-          "at": "native/services/content/newcontent.cpp:5863"
+          "at": "native/services/content/newcontent.cpp#item_shown_after"
         }
       ],
       "api": [
@@ -892,12 +874,10 @@
         "Items.ShownAs"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:9373",
-        "native/services/content/newcontent.cpp:5863",
-        "native/services/content/newcontent.cpp:2737",
-        "native/services/content/shown_self.h:97",
-        "native/services/content/newcontent.cpp:5863",
-        "native/services/content/newcontent.cpp:2737"
+        "native/services/content/newcontent.cpp#nc_boot",
+        "native/services/content/newcontent.cpp#item_shown_after",
+        "native/services/content/newcontent.cpp#sync_world_pass",
+        "native/services/content/shown_self.h#fix_identity"
       ],
       "confidence": "checked",
       "note": "a copy of a building tool (the Construction Hammer) shows as itself in the item view helper's callers; the game's own items keep the game's answer"
@@ -918,7 +898,7 @@
         {
           "symbol": "content/ItemShownTooltip",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:9380"
+          "at": "native/services/content/newcontent.cpp#nc_boot"
         }
       ],
       "writes": [
@@ -927,7 +907,7 @@
           "via": [
             "content/ItemShownTooltip"
           ],
-          "at": "native/services/content/newcontent.cpp:5877"
+          "at": "native/services/content/newcontent.cpp#on_shown_tooltip"
         }
       ],
       "api": [
@@ -935,11 +915,10 @@
         "Items.ShownAs"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:9380",
-        "native/services/content/newcontent.cpp:5877",
-        "native/services/content/newcontent.cpp:2737",
-        "native/services/content/shown_self.h:108",
-        "native/services/content/newcontent.cpp:2737"
+        "native/services/content/newcontent.cpp#nc_boot",
+        "native/services/content/newcontent.cpp#on_shown_tooltip",
+        "native/services/content/newcontent.cpp#sync_world_pass",
+        "native/services/content/shown_self.h#fix_shown"
       ],
       "confidence": "checked",
       "note": "a copy of a building tool keeps its own name in the item tooltip; registers pinned by the sigdb pattern"
@@ -960,7 +939,7 @@
         {
           "symbol": "content/ItemShownPresentation",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:9384"
+          "at": "native/services/content/newcontent.cpp#nc_boot"
         }
       ],
       "writes": [
@@ -969,7 +948,7 @@
           "via": [
             "content/ItemShownPresentation"
           ],
-          "at": "native/services/content/newcontent.cpp:5886"
+          "at": "native/services/content/newcontent.cpp#on_shown_presentation"
         }
       ],
       "api": [
@@ -977,11 +956,10 @@
         "Items.ShownAs"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:9384",
-        "native/services/content/newcontent.cpp:5886",
-        "native/services/content/newcontent.cpp:2737",
-        "native/services/content/shown_self.h:108",
-        "native/services/content/newcontent.cpp:2737"
+        "native/services/content/newcontent.cpp#nc_boot",
+        "native/services/content/newcontent.cpp#on_shown_presentation",
+        "native/services/content/newcontent.cpp#sync_world_pass",
+        "native/services/content/shown_self.h#fix_shown"
       ],
       "confidence": "checked",
       "note": "a copy of a building tool keeps its own name in the item presentation (bag, workbench); registers pinned by the sigdb pattern"
@@ -1004,18 +982,18 @@
             "content/clamp.max_stack"
           ],
           "literals": [
-            "native/services/content/content.cpp:1513 clamp.max_stack must be 0x14",
-            "native/services/content/store.cpp:1955 opcode bytes 0x76 / 0xEB"
+            "native/services/content/content.cpp#resolve clamp.max_stack must be 0x14",
+            "native/services/content/store.cpp#guard_set opcode bytes 0x76 / 0xEB"
           ],
-          "at": "native/services/content/store.cpp:1955"
+          "at": "native/services/content/store.cpp#guard_set"
         }
       ],
       "api": [
         "Content.StackGuard"
       ],
       "evidence": [
-        "native/services/content/content.cpp:1510-1516",
-        "native/services/content/store.cpp:1949-1964"
+        "native/services/content/content.cpp#resolve",
+        "native/services/content/store.cpp#guard_set"
       ],
       "confidence": "checked"
     },
@@ -1036,10 +1014,8 @@
         "Content.Text"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:5894-5913",
-        "native/services/content/newcontent.cpp:9357-9361",
-        "native/services/content/newcontent.cpp:5894-5913",
-        "native/services/content/newcontent.cpp:9331-9335"
+        "native/services/content/newcontent.cpp#g_loca_pool",
+        "native/services/content/newcontent.cpp#nc_boot"
       ],
       "confidence": "checked",
       "note": "text(): the game's own text of a loca id, read through the loca lookup; on only when content.loca's hooks went in"
@@ -1064,10 +1040,8 @@
         "KilnContentApi.text_language"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6426-6450",
-        "native/services/content/newcontent.cpp:6410-6424",
-        "native/services/content/newcontent.cpp:6426-6450",
-        "native/services/content/newcontent.cpp:6410-6424"
+        "native/services/content/newcontent.cpp#nc_text_language_api",
+        "native/services/content/newcontent.cpp#text_language_boot"
       ],
       "confidence": "checked",
       "note": "text_language(): the pool's languages read under SEH from any thread; refused (faulted) when the values are not languages of the build's reflection"
@@ -1093,10 +1067,8 @@
         "KilnContentApi.item_name"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6345-6408",
-        "native/services/content/newcontent.cpp:6452-6466",
-        "native/services/content/newcontent.cpp:6345-6408",
-        "native/services/content/newcontent.cpp:6452-6466"
+        "native/services/content/newcontent.cpp#item_names_step",
+        "native/services/content/newcontent.cpp#nc_item_name_api"
       ],
       "confidence": "checked",
       "note": "item_name(): a copy of every client-world item's name tag text made in the client world's Pre through the game's lookup (the hook's continuation) and per-slot search, answered from any thread; reads only. This row signals the native C ABI (KilnContentApi.item_name()), which answers KILN_ERR_UNAVAILABLE until the copy lands and flips the row once per process (g_names_announced); it is not the ready signal of C#'s DisplayNames.Item, which lazily warms the game's item name-tag index and the client's text table instead (docs/kiln/modding/display-names.md)"
@@ -1117,7 +1089,7 @@
         {
           "symbol": "content/UiTextureGet",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:9364"
+          "at": "native/services/content/newcontent.cpp#nc_boot"
         }
       ],
       "writes": [
@@ -1126,18 +1098,15 @@
           "via": [
             "content/UiTextureGet"
           ],
-          "at": "native/services/content/newcontent.cpp:6544"
+          "at": "native/services/content/newcontent.cpp#on_uitex_override"
         }
       ],
       "api": [
         "NewContent"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:9318",
-        "native/services/content/newcontent.cpp:9363-9365",
-        "native/services/content/newcontent.cpp:6544",
-        "native/services/content/newcontent.cpp:9318",
-        "native/services/content/newcontent.cpp:9363-9365"
+        "native/services/content/newcontent.cpp#nc_boot",
+        "native/services/content/newcontent.cpp#on_uitex_override"
       ],
       "confidence": "checked"
     },
@@ -1155,7 +1124,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Content/ContentVoxelMaterials.cs:500-504"
+        "managed/services/Kiln.Content/ContentVoxelMaterials.cs#Content.VoxelMaterialsCapability"
       ],
       "confidence": "guess",
       "note": "voxel material names read (the game's texts except English, which Kiln ships)"
@@ -1172,7 +1141,7 @@
         "GameData.Balance"
       ],
       "evidence": [
-        "native/services/content/gamedata_res.cpp:358-370"
+        "native/services/content/gamedata_res.cpp#build_balance"
       ],
       "confidence": "checked",
       "note": "reads the BalancingRegistry singleton's resident table pointer; writes to the balancing table go through registry.balance.* and mods.boot.resource_patches"
@@ -1194,7 +1163,7 @@
         "GameDataRegistry.GetBudget"
       ],
       "evidence": [
-        "native/services/content/gamedata_api.cpp:603-608"
+        "native/services/content/gamedata_api.cpp#gd_boot"
       ],
       "confidence": "checked",
       "note": "reported available with the table; answers how many buff clones fit (a read)"
@@ -1219,8 +1188,8 @@
         "GameDataRegistry.GetCreatureBudget"
       ],
       "evidence": [
-        "native/services/content/gamedata_api.cpp:609-610",
-        "native/services/content/gamedata_creature_room.cpp:328-338"
+        "native/services/content/gamedata_api.cpp#gd_boot",
+        "native/services/content/gamedata_creature_room.cpp#creature_budget"
       ],
       "confidence": "checked",
       "note": "reported available when the template table is resolved; answers how much of the world's template table and action sequence map is left (a read; its own readiness says when a table was not counted)"
@@ -1237,11 +1206,10 @@
         "GameDataRegistry.GetBuff"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:4625",
-        "native/services/content/gamedata_clones.cpp:3586-3611",
-        "native/services/players/playerstate.cpp:1075-1081",
-        "native/services/players/playerstate.cpp:1584",
-        "native/services/content/gamedata_clones.cpp:3586-3611"
+        "native/services/content/gamedata_clones.cpp#clones_boot",
+        "native/services/content/gamedata_clones.cpp#probe_buff",
+        "native/services/players/playerstate.cpp#guarded_buff",
+        "native/services/players/playerstate.cpp#main"
       ],
       "confidence": "checked",
       "note": "GetBuffType is called only as a lookup: kiln.gamedata's self-check that the game finds a clone's record (probe_buff: log lines and a found flag) and kiln.playerstate's guarded buff lookup by id. Neither picks a write; the code asks the symbol, not this row."
@@ -1271,7 +1239,7 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:4619-4624"
+          "at": "native/services/content/gamedata_clones.cpp#clones_boot"
         }
       ],
       "api": [
@@ -1279,9 +1247,8 @@
         "GameDataRegistry.GetRegistration"
       ],
       "evidence": [
-        "native/services/content/gamedata_api.cpp:603-608",
-        "native/services/content/gamedata_clones.cpp:3262-3270",
-        "native/services/content/gamedata_clones.cpp:3262-3270"
+        "native/services/content/gamedata_api.cpp#gd_boot",
+        "native/services/content/gamedata_clones.cpp#report_buff_room"
       ],
       "confidence": "checked"
     },
@@ -1307,12 +1274,11 @@
           "constants": [
             "gamedata/buffreg.collection"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:3266"
+          "at": "native/services/content/gamedata_clones.cpp#report_buff_room"
         }
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:3262-3273",
-        "native/services/content/gamedata_clones.cpp:3262-3273"
+        "native/services/content/gamedata_clones.cpp#report_buff_room"
       ],
       "confidence": "guess",
       "note": "the reservation code was not walked line by line; class 4 because it grows a game collection through a captured slot"
@@ -1337,15 +1303,15 @@
             "gamedata/perkmap.values",
             "gamedata/perkmap.limit"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2970"
+          "at": "native/services/content/gamedata_clones.cpp#map_old_release"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:2668-2675",
-        "native/services/content/gamedata_clones.cpp:2957-3005"
+        "native/services/content/gamedata_clones.cpp#perk_free_ready",
+        "native/services/content/gamedata_clones.cpp#map_old_free"
       ],
       "confidence": "checked",
       "note": "the destroy is the create's first call (server 0x93a630 / client 0xea2c10 on Patch #2): it frees the three arrays through their own allocators and zeroes the header it is given; without this feature the replaced table stays allocated (a few KB per growth), docs/re/gamedata.md \"Perk room\""
@@ -1359,8 +1325,8 @@
       "producer": "kiln.gamedata",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/gamedata.json:648",
-        "sigdb/symbols/client.d/gamedata.json:648"
+        "sigdb/symbols/server.d/gamedata.json#gamedata.perk_map_layout",
+        "sigdb/symbols/client.d/gamedata.json#gamedata.perk_map_layout"
       ],
       "confidence": "checked",
       "note": "the PerkRegistry loader's call of the engine's HashMap create, the create itself and the header it writes (bits, keys, values, limit): what Kiln needs to grow a world's perk id map (gamedata.perk_room)"
@@ -1394,16 +1360,16 @@
             "gamedata/perkmap.values",
             "gamedata/perkmap.limit"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2899"
+          "at": "native/services/content/gamedata_clones.cpp#map_room"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:2635-2663",
-        "native/services/content/gamedata_clones.cpp:2945-3011",
-        "native/services/content/gamedata_clones.cpp:3017-3053"
+        "native/services/content/gamedata_clones.cpp#perk_grow_ready",
+        "native/services/content/gamedata_clones.cpp#map_old_release",
+        "native/services/content/gamedata_clones.cpp#ensure_perk"
       ],
       "confidence": "checked",
       "note": "reported by perk_grow_ready at boot; off (symbol-missing) on a build whose map layout sigdb did not verify, and then a perk past the game's own room is refused with that reason"
@@ -1417,8 +1383,8 @@
       "producer": "kiln.gamedata",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/gamedata.json:678",
-        "sigdb/symbols/client.d/gamedata.json:678"
+        "sigdb/symbols/server.d/gamedata.json#gamedata.sequence_map_layout",
+        "sigdb/symbols/client.d/gamedata.json#gamedata.sequence_map_layout"
       ],
       "confidence": "checked",
       "note": "the ActionSequenceRegistry loader's call of the engine's HashMap create, and that create's and destroy's bodies on this registry's own copy: the same bytes and offsets as the perk map's, so the perk map's game functions serve both (gamedata.sequence_room)"
@@ -1453,16 +1419,16 @@
             "gamedata/perkmap.values",
             "gamedata/perkmap.limit"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2917"
+          "at": "native/services/content/gamedata_clones.cpp#map_room"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:2695-2709",
-        "native/services/content/gamedata_clones.cpp:2835-2849",
-        "native/services/content/gamedata_clones.cpp:2853-2938"
+        "native/services/content/gamedata_clones.cpp#seq_grow_ready",
+        "native/services/content/gamedata_clones.cpp#map_strange",
+        "native/services/content/gamedata_clones.cpp#map_room"
       ],
       "confidence": "checked",
       "note": "reported by seq_grow_ready at boot; off (symbol-missing) on a build whose map layout sigdb did not verify, off (policy) with the player's expandedRoom false, and then a sequence past the game's own room is refused with that reason"
@@ -1487,15 +1453,14 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:4619-4624"
+          "at": "native/services/content/gamedata_clones.cpp#clones_boot"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:4614-4624",
-        "native/services/content/gamedata_clones.cpp:4614-4624"
+        "native/services/content/gamedata_clones.cpp#clones_boot"
       ],
       "confidence": "checked"
     },
@@ -1522,16 +1487,16 @@
             "keen::ecs::DynamicFlying@size",
             "keen::ecs::DynamicFlying.state"
           ],
-          "at": "native/services/content/ground_start.h:350-354"
+          "at": "native/services/content/ground_start.h#Controller::apply"
         }
       ],
       "api": [
         "GameDataClone.StartsOnGround"
       ],
       "evidence": [
-        "native/services/content/ground_start.cpp:39-43",
-        "native/services/content/ground_start.h:350-354",
-        "native/services/content/tests/ground_start_test.cpp:1"
+        "native/services/content/ground_start.cpp#arm_impl",
+        "native/services/content/ground_start.h#Controller::apply",
+        "native/services/content/tests/ground_start_test.cpp"
       ],
       "confidence": "checked",
       "note": "Only a clone whose definition says startsOnGround is touched, and only when its list holds exactly one entry of that type whose default has the state None. Otherwise nothing is written and kiln.log says once that creatures that can fly may start in the air."
@@ -1545,8 +1510,8 @@
       "producer": "kiln.gamedata",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/gamedata.json:561",
-        "sigdb/symbols/client.d/gamedata.json:561"
+        "sigdb/symbols/server.d/gamedata.json#gamedata.template_records",
+        "sigdb/symbols/client.d/gamedata.json#gamedata.template_records"
       ],
       "confidence": "checked",
       "note": "where a world's TemplateInfo array is, its count and capacity, and the size of a record: what Kiln needs to read the table (gamedata.creature_budget)"
@@ -1586,7 +1551,7 @@
             "keen::ecs::TemplateResource.farCulling",
             "keen::ecs::TemplateResource.omitTransformReplication"
           ],
-          "at": "native/services/content/template_flags.h:216-267"
+          "at": "native/services/content/template_flags.h#Manager::sync_world"
         }
       ],
       "api": [
@@ -1594,10 +1559,10 @@
         "CreatureBlock.Tweak"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/gamedata.json:27-37",
-        "sigdb/symbols/client.d/gamedata.json:27-37",
-        "native/services/content/template_flags.cpp:47-105",
-        "native/services/content/tests/template_flags_test.cpp:1"
+        "sigdb/symbols/server.d/gamedata.json#@gamedata/RegisterTemplateInfo.entry",
+        "sigdb/symbols/client.d/gamedata.json#@gamedata/RegisterTemplateInfo.entry",
+        "native/services/content/template_flags.cpp",
+        "native/services/content/tests/template_flags_test.cpp"
       ],
       "confidence": "checked",
       "note": "RegisterTemplateInfo copies farCulling and omitTransformReplication once at registration; without this mirror, post-registration edits on TemplateResource never reach the server replication checks"
@@ -1623,12 +1588,12 @@
         {
           "symbol": "gamedata/RegisterTemplateInfo",
           "mode": "steer",
-          "at": "native/services/content/gamedata_span_arena.cpp:214"
+          "at": "native/services/content/gamedata_span_arena.cpp#on_register_template"
         },
         {
           "symbol": "gamedata/DestroyTemplateStorage",
           "mode": "steer",
-          "at": "native/services/content/gamedata_span_arena.cpp:237"
+          "at": "native/services/content/gamedata_span_arena.cpp#on_destroy_storage"
         }
       ],
       "writes": [
@@ -1658,17 +1623,17 @@
             "gamedata/tmap.slots_abs",
             "gamedata/tmap.count_abs"
           ],
-          "at": "native/services/content/gamedata_template_room.h:100-140"
+          "at": "native/services/content/gamedata_template_room.h#Manager::first_template"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_template_room.h:100-140",
-        "native/services/content/gamedata_template_room.h:165-178",
-        "native/services/content/gamedata_template_room.cpp:146",
-        "native/services/content/gamedata_template_room.cpp:238"
+        "native/services/content/gamedata_template_room.h#Manager::first_template",
+        "native/services/content/gamedata_template_room.h#Manager::before_destroy",
+        "native/services/content/gamedata_template_room.cpp#count_need",
+        "native/services/content/gamedata_template_room.cpp#on_before_register"
       ],
       "confidence": "checked",
       "note": "off (symbol-missing) on a build whose table layout sigdb did not verify, (service-missing) without the span arena's hooks, (policy) with expandedRoom false; the game's limit of 13,000 then stays, and a template past it is left out instead of crashing the game"
@@ -1682,8 +1647,8 @@
       "producer": "kiln.gamedata",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/client.d/gamedata.json:74",
-        "sigdb/symbols/server.d/gamedata.json:74"
+        "sigdb/symbols/client.d/gamedata.json#@gamedata/RegisterTemplateInfo.span1",
+        "sigdb/symbols/server.d/gamedata.json#@gamedata/RegisterTemplateInfo.span1"
       ],
       "confidence": "checked"
     },
@@ -1696,8 +1661,8 @@
       "producer": "kiln.gamedata",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/client.d/gamedata.json:605",
-        "sigdb/symbols/server.d/gamedata.json:605"
+        "sigdb/symbols/client.d/gamedata.json#gamedata.template_table_layout",
+        "sigdb/symbols/server.d/gamedata.json#gamedata.template_table_layout"
       ],
       "confidence": "checked",
       "note": "where a world's template table and its GUID map are, the two limits in the map (it cannot grow) and what the storage's destructor does with a table above its inline capacity: what Kiln needs to give a world a larger table (gamedata.template_room)"
@@ -1724,12 +1689,12 @@
         {
           "symbol": "gamedata/RegisterTemplateInfo",
           "mode": "steer",
-          "at": "native/services/content/gamedata_span_arena.cpp:403"
+          "at": "native/services/content/gamedata_span_arena.cpp#install"
         },
         {
           "symbol": "gamedata/DestroyTemplateStorage",
           "mode": "observe",
-          "at": "native/services/content/gamedata_span_arena.cpp:395"
+          "at": "native/services/content/gamedata_span_arena.cpp#install"
         }
       ],
       "writes": [
@@ -1754,12 +1719,12 @@
             "gamedata/ts.span_grow",
             "gamedata/ts.span_alloc"
           ],
-          "at": "native/services/content/gamedata_span_arena.h:341-344"
+          "at": "native/services/content/gamedata_span_arena.h#Manager::ensure_room"
         }
       ],
       "evidence": [
-        "native/services/content/gamedata_span_arena.h:182-187",
-        "native/services/content/gamedata_span_arena.cpp:103-188"
+        "native/services/content/gamedata_span_arena.h#Manager",
+        "native/services/content/gamedata_span_arena.cpp#verify_original_code"
       ],
       "confidence": "checked",
       "note": "prevents the 340,000-entry BaseDynamicArray fatal on world load with template-heavy packs without moving earlier TemplateInfo spans (#272)"
@@ -1780,8 +1745,8 @@
         "BaseLimits"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_base_rules.h:1-12",
-        "native/core/abi/services/kiln_base_rules.h:44"
+        "native/core/abi/services/kiln_base_rules.h",
+        "native/core/abi/services/kiln_base_rules.h#KILN_BASE_RULES_SERVICE"
       ],
       "confidence": "checked",
       "note": "the read side of the base rules; the balancing-table write is build.base_rules (mods.boot.resource_patches)"
@@ -1813,16 +1778,16 @@
           "layouts": [
             "keen::ItemInfo@size"
           ],
-          "at": "native/services/content/store.cpp:1800-1812"
+          "at": "native/services/content/store.cpp#set_field"
         }
       ],
       "api": [
         "Content"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_content.h:69",
-        "native/services/content/content.cpp:1478-1542",
-        "native/services/content/store.cpp:1800-1812"
+        "native/core/abi/services/kiln_content.h#KILN_CONTENT_SERVICE",
+        "native/services/content/content.cpp#resolve",
+        "native/services/content/store.cpp#set_field"
       ],
       "confidence": "checked",
       "note": "highest class of its table: content.items/recipes/loot field writes"
@@ -1849,7 +1814,7 @@
           "constants": [
             "gamedata/tmpl.array"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:4619-4624"
+          "at": "native/services/content/gamedata_clones.cpp#clones_boot"
         }
       ],
       "api": [
@@ -1857,8 +1822,8 @@
         "GameDataRegistry"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_gamedata.h:55",
-        "native/services/content/gamedata_api.cpp:595"
+        "native/core/abi/services/kiln_gamedata.h#KILN_GAMEDATA_SERVICE",
+        "native/services/content/gamedata_api.cpp#gd_boot"
       ],
       "confidence": "checked"
     },
@@ -1878,15 +1843,15 @@
       "writes": [
         {
           "what": "the host side of the registry stage (set_mode, run at resources-ready over the live bytes)",
-          "at": "native/services/content/include/kiln_registry_host.h:32-37"
+          "at": "native/services/content/include/kiln_registry_host.h"
         }
       ],
       "api": [
         "RegistryHost"
       ],
       "evidence": [
-        "native/services/content/include/kiln_registry_host.h:32-37",
-        "native/core/src/api.cpp:408"
+        "native/services/content/include/kiln_registry_host.h",
+        "native/core/src/api.cpp#api_register_service_services"
       ],
       "confidence": "guess",
       "note": "internal table the managed host drives; its writes are kiln.registry's"
@@ -1912,15 +1877,15 @@
           "constants": [
             "content/loot.level.base"
           ],
-          "at": "native/services/content/loot_roll.cpp:86-88"
+          "at": "native/services/content/loot_roll.cpp#body"
         }
       ],
       "api": [
         "LootRoll"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_loot.h:1-12",
-        "native/services/content/loot_roll.cpp:115-141"
+        "native/core/abi/services/kiln_loot.h",
+        "native/services/content/loot_roll.cpp#t_status"
       ],
       "confidence": "checked"
     },
@@ -1945,7 +1910,7 @@
           "layouts": [
             "keen::ItemInfo@size"
           ],
-          "at": "native/core/abi/services/kiln_registry.h:1-12"
+          "at": "native/core/abi/services/kiln_registry.h"
         }
       ],
       "api": [
@@ -1953,8 +1918,8 @@
         "RegistryNative"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_registry.h:1-12",
-        "native/core/abi/services/kiln_registry.h:75"
+        "native/core/abi/services/kiln_registry.h",
+        "native/core/abi/services/kiln_registry.h#KILN_REGISTRY_SERVICE"
       ],
       "confidence": "guess",
       "note": "the per-field detail is in the registry.<registry>.* families; regmap gates every field (a build without a verified regmap record refuses every field)"
@@ -1971,8 +1936,8 @@
         "RegistryDeclared"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_registry_declared.h:1-12",
-        "native/services/content/registry/declared_table.cpp:33"
+        "native/core/abi/services/kiln_registry_declared.h",
+        "native/services/content/registry/declared_table.cpp#owner_mod"
       ],
       "confidence": "guess",
       "note": "registries mods declare themselves (Kiln data); a declared registry's binder may still touch the game (e.g. stationMenus feeds the crafting-menu hook), which is that binder's row"
@@ -1998,15 +1963,15 @@
           "layouts": [
             "keen::ItemInfo@size"
           ],
-          "at": "native/core/abi/services/kiln_registry_live.h:1-12"
+          "at": "native/core/abi/services/kiln_registry_live.h"
         }
       ],
       "api": [
         "RegistryLive"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_registry_live.h:1-12",
-        "native/core/abi/services/kiln_registry_live.h:63"
+        "native/core/abi/services/kiln_registry_live.h",
+        "native/core/abi/services/kiln_registry_live.h#KILN_REGISTRY_LIVE_SERVICE"
       ],
       "confidence": "guess",
       "note": "same backends as kiln.registry; not walked past the header"
@@ -2028,7 +1993,7 @@
         "RegistryViews"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_registry_view.h:1-12"
+        "native/core/abi/services/kiln_registry_view.h"
       ],
       "confidence": "checked",
       "note": "read-only views; writes go through kiln.registry / kiln.registry.live only (the header says so)"
@@ -2045,17 +2010,17 @@
         {
           "symbol": "RegisterSingleton",
           "mode": "observe",
-          "at": "native/services/content/newcontent.cpp:9209"
+          "at": "native/services/content/newcontent.cpp#early_boot"
         },
         {
           "symbol": "content/ItemRegistryUpdate",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:9210"
+          "at": "native/services/content/newcontent.cpp#early_boot"
         },
         {
           "symbol": "assets/ResourceInit",
           "mode": "steer",
-          "at": "native/services/quests/native_pack.cpp:1539"
+          "at": "native/services/quests/native_pack.cpp#native_pack_install"
         }
       ],
       "writes": [
@@ -2065,7 +2030,7 @@
             "content/ItemRegistryUpdate",
             "assets/ResourceInit"
           ],
-          "at": "native/core/src/services/boot_service.cpp:1452-1453"
+          "at": "native/core/src/services/boot_service.cpp#decide"
         }
       ],
       "api": [
@@ -2073,10 +2038,10 @@
         "BootPhase"
       ],
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1452-1453",
-        "native/core/src/services/boot_service.cpp:1577",
-        "native/services/content/newcontent.cpp:9202-9215",
-        "native/services/quests/native_pack.cpp:1527-1540"
+        "native/core/src/services/boot_service.cpp#decide",
+        "native/core/src/services/boot_service.cpp#bound",
+        "native/services/content/newcontent.cpp#early_boot",
+        "native/services/quests/native_pack.cpp#native_pack_install"
       ],
       "confidence": "guess",
       "note": "the boot row of the onboot feature; the writes are those of content.new and mods.boot.resource_patches run at this point"
@@ -2101,9 +2066,9 @@
         {
           "what": "data packs' boot resource patches: field writes, list appends, components added or removed in loaded resources (up to 4096 changes per generation, 64 MiB per resource)",
           "literals": [
-            "native/services/content/gamedata_bootpatch.cpp:99-100 4096 changes / 64 MiB caps (Kiln's, not game values)"
+            "native/services/content/gamedata_bootpatch.cpp#kMaxSets 4096 changes / 64 MiB caps (Kiln's, not game values)"
           ],
-          "at": "native/services/content/gamedata_bootpatch.cpp:95"
+          "at": "native/services/content/gamedata_bootpatch.cpp#kRow"
         }
       ],
       "api": [
@@ -2111,7 +2076,7 @@
         "GearRules"
       ],
       "evidence": [
-        "native/services/content/gamedata_bootpatch.cpp:83-102"
+        "native/services/content/gamedata_bootpatch.cpp"
       ],
       "confidence": "guess",
       "note": "fields are found by name in the reflection; the caps literals are Kiln limits, kept only so the write is listed"
@@ -2148,8 +2113,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/abilities.json:1-445",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/abilities.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2181,8 +2146,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/arsenals.json:1-68",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/arsenals.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2243,8 +2208,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/balance.json:1-686",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/balance.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2278,8 +2243,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/buffs.json:1-104",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/buffs.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2321,8 +2286,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/creatures.json:1-454",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/creatures.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2354,8 +2319,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/difficulty.json:1-525",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/difficulty.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2386,8 +2351,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/difficultyPresets.json:1-411",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/difficultyPresets.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2418,8 +2383,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/difficultyUi.json:1-336",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/difficultyUi.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2454,8 +2419,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/drops.json:1-62",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/drops.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2492,8 +2457,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/fog.json:1-187",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/fog.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2527,8 +2492,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/impacts.json:1-77",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/impacts.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2559,8 +2524,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/intro.json:1-53",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/intro.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2611,8 +2576,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/items.json:1-884",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/items.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2641,8 +2606,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/limits.json:1-30",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/limits.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "guess",
       "note": "the registry's values are Kiln hooks, not game resource members (entries kind \"hooks\"); which hook steers what is not traced here"
@@ -2679,8 +2644,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/loot.json:1-84",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/loot.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2711,8 +2676,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/lootRules.json:1-57",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/lootRules.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2732,8 +2697,8 @@
         ]
       },
       "evidence": [
-        "native/services/content/registry/regmap.cpp:562",
-        "native/services/content/newcontent.cpp:6957"
+        "native/services/content/registry/regmap.cpp#load_dir",
+        "native/services/content/newcontent.cpp#rebuild_lore_texts"
       ],
       "confidence": "checked",
       "note": "registry.lore.game_texts: a lore note's title and body answer the game's loca tag lookup (kiln.content's loca hooks) for that note's tags; nothing is written into game memory. The notes are read by name through the running game's reflection."
@@ -2764,8 +2729,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/mapMarkerLooks.json:1-24",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/mapMarkerLooks.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2797,8 +2762,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/mapZoom.json:1-33",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/mapZoom.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2832,8 +2797,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/materials.json:1-72",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/materials.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2868,8 +2833,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/movement.json:1-162",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/movement.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2902,8 +2867,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/perks.json:1-259",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/perks.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2935,8 +2900,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/randomLoot.json:1-213",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/randomLoot.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2975,8 +2940,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/recipes.json:1-114",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/recipes.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -3010,8 +2975,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/skills.json:1-102",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/skills.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -3042,8 +3007,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/spawns.json:1-106",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/spawns.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -3066,8 +3031,8 @@
         ]
       },
       "evidence": [
-        "regmap/common/stations.json:1-35",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/stations.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "every row of regmap/common/stations.json has backend \"none\" on this tree: nothing is written into the game, the rows only report. one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -3098,8 +3063,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/storage.json:1-57",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/storage.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -3133,8 +3098,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/terrainMaterials.json:1-72",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/terrainMaterials.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -3170,8 +3135,8 @@
         }
       ],
       "evidence": [
-        "regmap/common/world.json:1-142",
-        "native/services/content/registry/regmap.cpp:732-739"
+        "regmap/common/world.json",
+        "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -3198,16 +3163,15 @@
             "content/ui.menu_category_stride",
             "content/ui.menu_sub_stride"
           ],
-          "at": "native/services/content/newcontent.cpp:4926"
+          "at": "native/services/content/newcontent.cpp#on_menu_before"
         }
       ],
       "api": [
         "StationMenus"
       ],
       "evidence": [
-        "managed/services/Kiln.Content/StationMenuCaps.cs:16-26",
-        "native/services/content/newcontent.cpp:9233-9269",
-        "native/services/content/newcontent.cpp:9233-9269"
+        "managed/services/Kiln.Content/StationMenuCaps.cs#StationMenuCaps.Report",
+        "native/services/content/newcontent.cpp#nc_menu_render"
       ],
       "confidence": "checked",
       "note": "game client only (a dedicated server reports WrongSide); the client side only"
@@ -3224,8 +3188,8 @@
         "StationMenus"
       ],
       "evidence": [
-        "managed/services/Kiln.Content/StationMenuCaps.cs:13-15",
-        "native/services/content/stationmenus_registry.cpp:1-3"
+        "managed/services/Kiln.Content/StationMenuCaps.cs#StationMenuCaps.Report",
+        "native/services/content/stationmenus_registry.cpp"
       ],
       "confidence": "checked",
       "note": "kiln.stationmenus' store of menu layouts: Kiln data, no game memory (the declared registry kiln:stationMenus)"
@@ -3246,7 +3210,7 @@
         "StationMenus"
       ],
       "evidence": [
-        "managed/services/Kiln.Content/StationMenuCaps.cs:27-33"
+        "managed/services/Kiln.Content/StationMenuCaps.cs#StationMenuCaps.Report"
       ],
       "confidence": "checked",
       "note": "the kiln:station-menu channel is open (and on a server kiln.net can hold joining Kiln clients); moves Kiln data only"
@@ -3271,17 +3235,17 @@
         {
           "symbol": "fog/client.FogFrame",
           "mode": "observe",
-          "at": "native/services/content/fog_live.cpp:62"
+          "at": "native/services/content/fog_live.cpp#on_fog_frame"
         },
         {
           "symbol": "fog/client.FogRetire",
           "mode": "observe",
-          "at": "native/services/content/fog_live.cpp:71"
+          "at": "native/services/content/fog_live.cpp#on_fog_retire"
         },
         {
           "symbol": "fog/client.FogUpdated",
           "mode": "steer",
-          "at": "native/services/content/fog_live.cpp:78"
+          "at": "native/services/content/fog_live.cpp#on_fog_updated"
         }
       ],
       "writes": [
@@ -3325,21 +3289,21 @@
             "keen::VolumetricFog3Material.densityScale",
             "keen::VolumetricFog3BarrierMaterial.extinction"
           ],
-          "at": "native/services/content/registry/fog_render.cpp:314-345"
+          "at": "native/services/content/registry/fog_render.cpp#Renderer::update"
         }
       ],
       "api": [
         "RegistryLive"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/fog-live.json:176-242",
-        "native/services/content/content.cpp:1763",
-        "native/services/content/registry_live.cpp:8972-8997",
-        "native/services/content/fog_live.cpp:141-195",
-        "native/services/content/fog_live.cpp:198-231",
-        "native/services/content/registry/fog_render.cpp:406-491",
-        "native/services/content/registry_live.cpp:7111-7122",
-        "native/services/content/tests/fog_live_sigdb_test.py:231-302"
+        "sigdb/symbols/client.d/fog-live.json#render.fog_live",
+        "native/services/content/content.cpp#kiln_plugin_main",
+        "native/services/content/registry_live.cpp#fog_client_event",
+        "native/services/content/fog_live.cpp#decide",
+        "native/services/content/fog_live.cpp#link",
+        "native/services/content/registry/fog_render.cpp#derive",
+        "native/services/content/registry_live.cpp#fog_route",
+        "native/services/content/tests/fog_live_sigdb_test.py#qualified_consumers"
       ],
       "confidence": "checked",
       "note": "Live fog. Each resource offset is the game's reflection of keen::VolumetricFog3Resource mapped through the captured copy that moves it into the renderer's object (fog_render.cpp derive); qualified statically for client 27410447 only (native/services/content/tests/fog_live_sigdb_test.py). Not yet seen in a running client."
@@ -3364,17 +3328,17 @@
         {
           "symbol": "fog/client.FogFrame",
           "mode": "observe",
-          "at": "native/services/content/fog_live.cpp:62"
+          "at": "native/services/content/fog_live.cpp#on_fog_frame"
         },
         {
           "symbol": "fog/client.FogRetire",
           "mode": "observe",
-          "at": "native/services/content/fog_live.cpp:71"
+          "at": "native/services/content/fog_live.cpp#on_fog_retire"
         },
         {
           "symbol": "fog/client.FogUpdated",
           "mode": "steer",
-          "at": "native/services/content/fog_live.cpp:78"
+          "at": "native/services/content/fog_live.cpp#on_fog_updated"
         }
       ],
       "writes": [
@@ -3403,21 +3367,21 @@
             "keen::VolumetricFog3Material.extinction",
             "keen::VolumetricFog3Material.densityScale"
           ],
-          "at": "native/services/content/registry/fog_render.cpp:348-376"
+          "at": "native/services/content/registry/fog_render.cpp#Renderer::update"
         }
       ],
       "api": [
         "RegistryLive"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/fog-live.json:243-285",
-        "native/services/content/content.cpp:1763",
-        "native/services/content/registry_live.cpp:8972-8997",
-        "native/services/content/fog_live.cpp:141-195",
-        "native/services/content/fog_live.cpp:198-231",
-        "native/services/content/registry/fog_render.cpp:406-491",
-        "native/services/content/registry_live.cpp:7123-7127",
-        "native/services/content/tests/fog_live_sigdb_test.py:231-302"
+        "sigdb/symbols/client.d/fog-live.json#render.fog_height",
+        "native/services/content/content.cpp#kiln_plugin_main",
+        "native/services/content/registry_live.cpp#fog_client_event",
+        "native/services/content/fog_live.cpp#decide",
+        "native/services/content/fog_live.cpp#link",
+        "native/services/content/registry/fog_render.cpp#derive",
+        "native/services/content/registry_live.cpp#fog_height_routed",
+        "native/services/content/tests/fog_live_sigdb_test.py#qualified_consumers"
       ],
       "confidence": "checked",
       "note": "Live fog. The height pair has no boot mapping (regmap/common: the game replaces it every frame); its places are the tail's stores captured in fog-live.json, paired with the reflection's heightFogMaterial. Qualified statically for client 27410447 only. Not yet seen in a running client."

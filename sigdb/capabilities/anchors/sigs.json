@@ -1,8 +1,10 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "sigs",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/sigs.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/sigs.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "sigdb/symbols/server.d/items.json:1722": "\"items.volume\": {"
+    "sigdb/symbols/server.d/items.json#items.volume": [
+      "\"items.volume\": {"
+    ]
   }
 }

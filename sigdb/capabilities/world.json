@@ -24,7 +24,7 @@
             "items/JobWriteFlag",
             "world/ReadOther"
           ],
-          "at": "native/services/world/gate_ai_target.h:735-738",
+          "at": "native/services/world/gate_ai_target.h#Backend::write_now",
           "layouts": [
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::DynamicAggro.targets",
@@ -49,13 +49,13 @@
         "KilnWorldAiTargetInternalApi.prefer"
       ],
       "evidence": [
-        "native/services/world/kiln_world_aitarget_internal.h:1-15",
-        "native/services/world/ai_target_codec.h:1-6",
-        "native/services/world/ai_target_codec.h:96-125",
-        "native/services/world/ai_target_layout.h:81-131",
-        "native/services/world/gate_ai_target.h:235-247",
-        "native/services/world/gate_ai_target.h:735-738",
-        "native/services/world/gate_frame.cpp:202"
+        "native/services/world/kiln_world_aitarget_internal.h",
+        "native/services/world/ai_target_codec.h",
+        "native/services/world/ai_target_codec.h#slot_of",
+        "native/services/world/ai_target_layout.h#read_layout",
+        "native/services/world/gate_ai_target.h#Backend::Backend",
+        "native/services/world/gate_ai_target.h#Backend::write_now",
+        "native/services/world/gate_frame.cpp#gate_frame_init"
       ],
       "confidence": "checked",
       "note": "Since 4c25571a (game update 27054986: AggroTarget 0x1b0 -> 0x1a8, DynamicAggro 0xb20 -> 0xaf0) the layout is read from kiln.types by name at kiln.world's on_ready; an unknown or broken layout refuses every operation from ready() with the reason (no more silent 'available while off'). The element types (AggroTarget, AggroTargetPathQuery, TargetInfo) are reached through the StaticArray fields, not by name. kiln.combat (shelter) and kiln.creatures (PreferTarget) write through it."
@@ -74,9 +74,9 @@
         "KilnWorldAirborneInternalApi.riding"
       ],
       "evidence": [
-        "native/services/world/kiln_world_airborne_internal.h:1-11",
-        "native/services/world/rider_airborne.cpp:27-32",
-        "native/services/world/rider_airborne.cpp:42-46"
+        "native/services/world/kiln_world_airborne_internal.h",
+        "native/services/world/rider_airborne.cpp#set",
+        "native/services/world/rider_airborne.cpp#publish"
       ],
       "confidence": "checked",
       "note": "Kiln's own notes, no game memory: kiln.creature_control says which creatures are in the air, and kiln.world answers the riding switches it read from kiln.json. The rider rescue reads the notes when a ride ends. Without the table creature_control.flight.ridden stays off and a ride that ends in the air is placed as on the ground."
@@ -100,12 +100,12 @@
         {
           "symbol": "world/RegisterAllPrograms",
           "mode": "steer",
-          "at": "native/services/world/programs.cpp:1089"
+          "at": "native/services/world/programs.cpp#programs_init"
         },
         {
           "symbol": "types/ProgramRunner",
           "mode": "observe",
-          "at": "native/services/world/wraps.cpp:1019"
+          "at": "native/services/world/wraps.cpp#record_install"
         }
       ],
       "writes": [
@@ -123,11 +123,11 @@
             "world/programs.table"
           ],
           "literals": [
-            "native/services/world/world_internal.h:62 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
-            "native/services/world/teleport.cpp:39 Teleport size 80"
+            "native/services/world/world_internal.h#static_assert EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
+            "native/services/world/wraps.h#kEntryUpdateAt kEntryUpdateAt 0x28",
+            "native/services/world/teleport.cpp#kTeleportSize Teleport size 80"
           ],
-          "at": "native/services/world/world.cpp:578",
+          "at": "native/services/world/world.cpp#kiln_plugin_main",
           "layouts": [
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::SelectedTargets@size"
@@ -138,8 +138,8 @@
         "KilnWorldApi"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_world.h:48",
-        "native/services/world/world.cpp:535-584"
+        "native/core/abi/services/kiln_world.h#KILN_WORLD_SERVICE",
+        "native/services/world/world.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",
       "note": "The highest class of its table: an available table admits every member; the per-path detail is in the rows (world.programs, world.queue, world.teleport, systems.wraps, world.tracked_writes, world.ecs_write, world.named_write, kiln.internal.world.aitarget). It does not register at all when neither world.entities nor world.programs resolved."
@@ -162,9 +162,9 @@
         "KilnWorldBudgetApi.program_reservation"
       ],
       "evidence": [
-        "native/services/world/program_budget.cpp:1-6",
-        "native/services/world/program_budget.cpp:113-114",
-        "native/core/abi/services/kiln_world_budget.h:27"
+        "native/services/world/program_budget.cpp",
+        "native/services/world/program_budget.cpp#program_budget",
+        "native/core/abi/services/kiln_world_budget.h#KILN_WORLD_BUDGET_SERVICE"
       ],
       "confidence": "checked",
       "note": "Answered from kiln.world's own ledger and its program-table directory (read under world.programs' constants); no write, no hook."
@@ -197,18 +197,18 @@
             "world/programs.table"
           ],
           "literals": [
-            "native/services/world/world_internal.h:62 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)"
+            "native/services/world/world_internal.h#static_assert EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)"
           ],
-          "at": "native/services/world/programs.cpp:999-1008"
+          "at": "native/services/world/programs.cpp#on_register_all_after"
         }
       ],
       "api": [
         "Systems.Define"
       ],
       "evidence": [
-        "native/services/world/wraps.cpp:941-949",
-        "native/services/world/world.cpp:546",
-        "managed/services/Kiln.Systems/Define.cs:155-180"
+        "native/services/world/wraps.cpp#wraps_define_row",
+        "native/services/world/world.cpp#kiln_plugin_main",
+        "managed/services/Kiln.Systems/Define.cs#Systems.Define"
       ],
       "confidence": "checked"
     },
@@ -232,15 +232,15 @@
             "world/storage.players_mask"
           ],
           "literals": [
-            "native/services/world/game_programs.cpp:29 kForcedBit 0x8000"
+            "native/services/world/game_programs.cpp#kForcedBit kForcedBit 0x8000"
           ],
-          "at": "native/services/world/game_programs.cpp:257-266"
+          "at": "native/services/world/game_programs.cpp#mask_pre"
         }
       ],
       "evidence": [
-        "native/services/world/game_programs.cpp:327-328",
-        "native/services/world/game_programs.cpp:340-345",
-        "native/services/world/game_programs.cpp:516-523"
+        "native/services/world/game_programs.cpp#game_programs_resolve",
+        "native/services/world/game_programs.cpp#game_programs_init",
+        "native/services/world/game_programs.cpp#lab_parallel"
       ],
       "confidence": "checked",
       "note": "The row says the players mask can be read (thread facts); the same flag admits the lab parallel switch's write."
@@ -266,20 +266,20 @@
             "world/programs.stride"
           ],
           "literals": [
-            "native/services/world/wraps.h:14 kEntryUpdateAt 0x28 (the entry's update pointer)",
-            "native/services/world/game_programs.cpp:31 kEntryName 0x10"
+            "native/services/world/wraps.h#kEntryUpdateAt kEntryUpdateAt 0x28 (the entry's update pointer)",
+            "native/services/world/game_programs.cpp#kEntryName kEntryName 0x10"
           ],
-          "at": "native/services/world/wraps.cpp:750-770"
+          "at": "native/services/world/wraps.cpp#settle"
         }
       ],
       "api": [
         "Systems.Wrap"
       ],
       "evidence": [
-        "native/services/world/wraps.cpp:7-11",
-        "native/services/world/wraps.cpp:750-770",
-        "native/services/world/wraps.cpp:916-924",
-        "native/services/world/wraps.h:14"
+        "native/services/world/wraps.cpp",
+        "native/services/world/wraps.cpp#settle",
+        "native/services/world/wraps.cpp#wraps_init",
+        "native/services/world/wraps.h#kEntryUpdateAt"
       ],
       "confidence": "checked",
       "note": "No detour: a data write of the engine's program table entry (entry+0x28 compiled in, the table from sigdb). Replace stages skip the game's update."
@@ -308,16 +308,16 @@
             "world/programs.stride"
           ],
           "literals": [
-            "native/services/world/wraps.h:14 kEntryUpdateAt 0x28 (the entry's update pointer)",
-            "native/services/world/game_programs.cpp:31 kEntryName 0x10"
+            "native/services/world/wraps.h#kEntryUpdateAt kEntryUpdateAt 0x28 (the entry's update pointer)",
+            "native/services/world/game_programs.cpp#kEntryName kEntryName 0x10"
           ],
-          "at": "native/services/world/wraps.cpp:750-770"
+          "at": "native/services/world/wraps.cpp#settle"
         }
       ],
       "evidence": [
-        "native/services/world/wraps.cpp:533-539",
-        "native/services/world/wraps.cpp:926-938",
-        "native/services/world/wraps.cpp:1336-1343"
+        "native/services/world/wraps.cpp#report_client_rows",
+        "native/services/world/wraps.cpp#wraps_init",
+        "native/services/world/wraps.cpp#game_program_wrap"
       ],
       "confidence": "checked",
       "note": "Unavailable (wrong side) on a dedicated server."
@@ -343,19 +343,19 @@
             "world/programs.stride"
           ],
           "literals": [
-            "native/services/world/wraps.h:14 kEntryUpdateAt 0x28 (the entry's update pointer)",
-            "native/services/world/game_programs.cpp:31 kEntryName 0x10",
-            "native/services/world/wraps.cpp:140 prediction StepPrograms skips engine bits 0x1, 0x10, 0x40"
+            "native/services/world/wraps.h#kEntryUpdateAt kEntryUpdateAt 0x28 (the entry's update pointer)",
+            "native/services/world/game_programs.cpp#kEntryName kEntryName 0x10",
+            "native/services/world/wraps.cpp#kNotPredicted prediction StepPrograms skips engine bits 0x1, 0x10, 0x40"
           ],
-          "at": "native/services/world/wraps.cpp:750-770"
+          "at": "native/services/world/wraps.cpp#settle"
         }
       ],
       "api": [
         "Systems.PredictionCapability"
       ],
       "evidence": [
-        "native/services/world/wraps.cpp:531-539",
-        "native/services/world/wraps.cpp:1311-1317"
+        "native/services/world/wraps.cpp#report_client_rows",
+        "native/services/world/wraps.cpp#prediction_wraps_on"
       ],
       "confidence": "checked"
     },
@@ -380,19 +380,19 @@
             "world/programs.stride"
           ],
           "literals": [
-            "native/services/world/wraps.h:14 kEntryUpdateAt 0x28 (the entry's update pointer)",
-            "native/services/world/game_programs.cpp:31 kEntryName 0x10"
+            "native/services/world/wraps.h#kEntryUpdateAt kEntryUpdateAt 0x28 (the entry's update pointer)",
+            "native/services/world/game_programs.cpp#kEntryName kEntryName 0x10"
           ],
-          "at": "native/services/world/wraps.cpp:750-770"
+          "at": "native/services/world/wraps.cpp#settle"
         }
       ],
       "api": [
         "Systems.WrapTyped"
       ],
       "evidence": [
-        "native/services/world/wraps.cpp:516",
-        "native/services/world/wraps.cpp:916-924",
-        "managed/services/Kiln.Systems/Systems.cs:191-203"
+        "native/services/world/wraps.cpp#kTypedText",
+        "native/services/world/wraps.cpp#wraps_init",
+        "managed/services/Kiln.Systems/Systems.cs#Systems.Wrap"
       ],
       "confidence": "checked",
       "note": "Same wrap mechanism; each typed view checks its contract against the live descriptor."
@@ -406,10 +406,10 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:675",
-        "native/services/world/writes.cpp:587-592",
-        "native/services/world/writes.cpp:472-484",
-        "native/services/world/writes.cpp:885"
+        "sigdb/symbols/server.d/world.json#world.component_bits",
+        "native/services/world/writes.cpp#writes_resolve",
+        "native/services/world/writes.cpp#facts_of",
+        "native/services/world/writes.cpp#write_status"
       ],
       "confidence": "checked",
       "note": "Reads the registry's saved and replicated bit sets for a component index; only reported back as KILN_WORLD_WROTE_SAVED/REPLICATED flags on a tracked write's result, never used to choose a write."
@@ -427,7 +427,7 @@
           "world.teleport"
         ],
         "literals": [
-          "native/services/world/teleport.cpp:303 actor state bit 7 = dead"
+          "native/services/world/teleport.cpp#stage actor state bit 7 = dead"
         ]
       },
       "writes": [
@@ -440,15 +440,14 @@
             "world/actor.state"
           ],
           "literals": [
-            "native/services/world/teleport.cpp:303 actor state bit 7 = dead"
+            "native/services/world/teleport.cpp#stage actor state bit 7 = dead"
           ],
-          "at": "native/services/world/teleport.cpp:299-306"
+          "at": "native/services/world/teleport.cpp#stage"
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:88",
-        "native/services/world/world.cpp:194",
-        "native/services/world/teleport.cpp:299-306"
+        "native/services/world/world.cpp#resolve",
+        "native/services/world/teleport.cpp#stage"
       ],
       "confidence": "checked",
       "note": "A read that picks a write path: it gates world.teleport's write. The dead bit is compiled in."
@@ -486,9 +485,9 @@
         {
           "what": "on a dedicated server each view takes the engine's thread-registry lock word Shared (CAS increment, then decrement) for its traversal (kiln.internal.engine ecs_view)",
           "literals": [
-            "native/services/engine/memory_win.cpp:56 0x7fffffff (shared-count bound of the lock word)"
+            "native/services/engine/memory_win.cpp#try_shared 0x7fffffff (shared-count bound of the lock word)"
           ],
-          "at": "native/services/engine/resolve.cpp:130-140",
+          "at": "native/services/engine/resolve.cpp#resolve_owners",
           "engineProfile": [
             "ecsWriteLayout"
           ]
@@ -498,10 +497,9 @@
         "WorldConcurrent"
       ],
       "evidence": [
-        "native/services/world/ecs_prod.cpp:163-201",
-        "native/services/world/ecs_prod.cpp:227-240",
-        "native/services/engine/resolve.cpp:125-140",
-        "managed/services/Kiln.World/WorldConcurrent.cs:302"
+        "native/services/world/ecs_prod.cpp#ecs_prod_ready",
+        "native/services/engine/resolve.cpp#resolve_owners",
+        "managed/services/Kiln.World/WorldConcurrent.cs#WorldConcurrent.Capability"
       ],
       "confidence": "checked",
       "note": "Reads are SEH copies through the exact profile's ECS layout, on only when the profile's entity table agrees with kiln.world's own sigdb resolution. Class 4 only because the dedicated server's view CASes the registry lock word at a profile offset; otherwise read only."
@@ -530,9 +528,9 @@
         {
           "what": "compare-exchange of bytes of an untracked plain component of the server world, under the engine's Scene write gate, restored on fault; the component's location comes from the profile's ECS layout, its size must equal kiln.types' reflected size and every reflected field must be plain",
           "literals": [
-            "native/services/engine/memory_win.cpp:68 0x80000000 (Scene lock word exclusive value)"
+            "native/services/engine/memory_win.cpp#try_exclusive 0x80000000 (Scene lock word exclusive value)"
           ],
-          "at": "native/services/world/ecs_write_hold.cpp:127",
+          "at": "native/services/world/ecs_write_hold.cpp#hold",
           "engineProfile": [
             "ecsReadLayout",
             "ecsWriteLayout"
@@ -544,12 +542,11 @@
         "KilnWorldApi.ecs_compare_exchange"
       ],
       "evidence": [
-        "native/services/world/ecs_prod.cpp:207-231",
-        "native/services/world/ecs_writes.cpp:152-163",
-        "native/services/world/ecs_write_policy.cpp:41-100",
-        "native/services/world/ecs_write_policy.cpp:136-138",
-        "native/services/world/ecs_write_hold.cpp:127",
-        "native/services/world/ecs_write_hold.cpp:159"
+        "native/services/world/ecs_prod.cpp#ecs_prod_ready",
+        "native/services/world/ecs_writes.cpp#Writer::unavailable_reason",
+        "native/services/world/ecs_write_policy.cpp#classify_plain",
+        "native/services/world/ecs_write_policy.cpp#decide",
+        "native/services/world/ecs_write_hold.cpp#hold"
       ],
       "confidence": "checked",
       "note": "Which component and which bytes is the caller's choice: the layout check is kiln.types' reflection of that component by hash at run time (size and plainness), so no fixed kiln.types member can be named here; the engine side is the exact-exe profile."
@@ -572,10 +569,9 @@
         "EntitySet"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:643",
-        "native/services/world/world.cpp:125",
-        "native/services/world/world.cpp:192",
-        "native/services/queries/queries.cpp:348"
+        "sigdb/symbols/server.d/world.json#world.find",
+        "native/services/world/world.cpp#resolve",
+        "native/services/queries/queries.cpp#entities_listed"
       ],
       "confidence": "checked",
       "note": "Walks the storage's entity map and the components registry for a component hash; read only."
@@ -602,9 +598,9 @@
         {
           "what": "a view or snapshot of a named plain-data service is taken inside the engine's write gate: the registry lock word Shared and the Scene lock word Exclusive (CAS) for the hold",
           "literals": [
-            "native/services/engine/memory_win.cpp:68 0x80000000 (Scene lock word exclusive value)"
+            "native/services/engine/memory_win.cpp#try_exclusive 0x80000000 (Scene lock word exclusive value)"
           ],
-          "at": "native/services/engine/gate.cpp:269-277",
+          "at": "native/services/engine/gate.cpp#gate_acquire",
           "engineProfile": [
             "ecsWriteLayout",
             "serviceLayout"
@@ -616,9 +612,9 @@
         "KilnWorldApi.named_service_snapshot"
       ],
       "evidence": [
-        "native/services/world/named_prod.cpp:83-120",
-        "native/services/world/named_services.cpp:86",
-        "native/services/world/named_services.cpp:268"
+        "native/services/world/named_prod.cpp#named_services_ready",
+        "native/services/world/named_services.cpp#Services::unavailable_reason",
+        "native/services/world/named_services.cpp#Services::open"
       ],
       "confidence": "checked",
       "note": "The data itself is only read (contracts from the profile; the service's reflected type hash and size must equal the contract's). Class 4 because every read holds the engine's write gate (lock-word CAS at profile offsets)."
@@ -646,9 +642,9 @@
         {
           "what": "compare-exchange of a named plain-data service's bytes (a contract of the profile's serviceLayout: key, type hash, size) under the engine's write gate",
           "literals": [
-            "native/services/engine/memory_win.cpp:68 0x80000000 (Scene lock word exclusive value)"
+            "native/services/engine/memory_win.cpp#try_exclusive 0x80000000 (Scene lock word exclusive value)"
           ],
-          "at": "native/services/world/named_services.cpp:326-354",
+          "at": "native/services/world/named_services.cpp#Services::compare_exchange",
           "engineProfile": [
             "serviceLayout"
           ]
@@ -658,9 +654,9 @@
         "KilnWorldApi.named_service_compare_exchange"
       ],
       "evidence": [
-        "native/services/world/named_prod.cpp:100-115",
-        "native/services/world/named_services.cpp:268",
-        "native/services/world/named_services.cpp:326-354"
+        "native/services/world/named_prod.cpp#named_services_ready",
+        "native/services/world/named_services.cpp#Services::open",
+        "native/services/world/named_services.cpp#Services::compare_exchange"
       ],
       "confidence": "checked",
       "note": "The type check is kiln.types by the contract's type hash and size (reflection), but the contract and the record offsets are the exact-exe profile's."
@@ -677,9 +673,8 @@
         "KilnWorldApi.component_hash"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:575",
-        "native/services/world/world.cpp:85",
-        "native/services/world/world.cpp:123-125"
+        "sigdb/symbols/server.d/world.json#world.names",
+        "native/services/world/world.cpp#resolve"
       ],
       "confidence": "checked",
       "note": "Reads the components/templates registries and the entity map to name components; read only."
@@ -693,9 +688,9 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:598",
-        "native/services/world/world.cpp:85",
-        "native/services/world/programs.cpp:1045-1056"
+        "sigdb/symbols/server.d/world.json#world.names.events",
+        "native/services/world/world.cpp#resolve",
+        "native/services/world/programs.cpp#dump_event_map"
       ],
       "confidence": "checked",
       "note": "Reads the event type map of a world to list its event types; read only."
@@ -709,9 +704,8 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:589",
-        "native/services/world/world.cpp:85",
-        "native/services/world/world.cpp:153-161"
+        "sigdb/symbols/server.d/world.json#world.names.singletons",
+        "native/services/world/world.cpp#resolve"
       ],
       "confidence": "checked",
       "note": "Reads the singleton name map (generic keen hash map fields); read only."
@@ -733,9 +727,9 @@
         "ProgramBudget"
       ],
       "evidence": [
-        "native/services/world/program_budget.cpp:1-6",
-        "native/services/world/program_budget.cpp:120-134",
-        "managed/services/Kiln.World/ProgramBudget.cs:44"
+        "native/services/world/program_budget.cpp",
+        "native/services/world/program_budget.cpp#program_budget_register",
+        "managed/services/Kiln.World/ProgramBudget.cs#ProgramBudgetNative.Capability"
       ],
       "confidence": "checked",
       "note": "Says kiln.world.budget is published; its answers count Kiln's slot ledger and the program-table directory kiln.world read in each world's Pre (no game memory read for it)."
@@ -764,7 +758,7 @@
         {
           "symbol": "world/RegisterAllPrograms",
           "mode": "steer",
-          "at": "native/services/world/programs.cpp:1089"
+          "at": "native/services/world/programs.cpp#programs_init"
         }
       ],
       "writes": [
@@ -781,10 +775,10 @@
             "world/programs.max"
           ],
           "literals": [
-            "native/services/world/world_internal.h:62 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/programs.cpp:924 world+0 finalized byte (table closed)"
+            "native/services/world/world_internal.h#static_assert EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
+            "native/services/world/programs.cpp#table_closed world+0 finalized byte (table closed)"
           ],
-          "at": "native/services/world/programs.cpp:999-1008"
+          "at": "native/services/world/programs.cpp#on_register_all_after"
         }
       ],
       "api": [
@@ -792,11 +786,10 @@
         "EcsPrograms"
       ],
       "evidence": [
-        "native/services/world/world.cpp:189",
-        "native/services/world/world.cpp:142-149",
-        "native/services/world/programs.cpp:917-1006",
-        "native/services/world/programs.cpp:1089",
-        "native/services/world/world_internal.h:48-65"
+        "native/services/world/world.cpp#resolve",
+        "native/services/world/programs.cpp#on_world",
+        "native/services/world/programs.cpp#programs_init",
+        "native/services/world/world_internal.h#EngineDesc"
       ],
       "confidence": "checked",
       "note": "The detour calls the original first and then registers Kiln's programs into the same table (a steering hook: it adds programs the game then runs). The descriptor struct is Kiln's compiled 0x188-byte copy of the engine's; resolve() turns programs off when world/desc.flags, world/desc.interval or world/programs.names disagree with it."
@@ -829,19 +822,19 @@
             "storage.kind"
           ],
           "literals": [
-            "native/services/world/world_internal.h:62 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/programs.cpp:924 world+0 finalized byte"
+            "native/services/world/world_internal.h#static_assert EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
+            "native/services/world/programs.cpp#table_closed world+0 finalized byte"
           ],
-          "at": "native/services/world/programs.cpp:954-964"
+          "at": "native/services/world/programs.cpp#on_world"
         }
       ],
       "api": [
         "EcsPrograms.ClientWorldCapability"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1869-1873",
-        "native/services/world/programs.cpp:954-964",
-        "managed/Kiln.Api/EcsPrograms.cs:63"
+        "native/services/world/programs.cpp#report_client_row",
+        "native/services/world/programs.cpp#on_world",
+        "managed/Kiln.Api/EcsPrograms.cs#EcsPrograms.ClientWorldCapability"
       ],
       "confidence": "checked"
     },
@@ -873,11 +866,11 @@
             "world/record.remove_size"
           ],
           "literals": [
-            "native/services/world/programs.cpp:1492 command kind 3 = add component",
-            "native/services/world/programs.cpp:1505 command kind 4 = remove component",
-            "native/services/world/programs.cpp:1476 kind 0x11 fatal, record size 16..0x8000"
+            "native/services/world/programs.cpp#queue_add command kind 3 = add component",
+            "native/services/world/programs.cpp#queue_remove command kind 4 = remove component",
+            "native/services/world/programs.cpp#queue_push kind 0x11 fatal, record size 16..0x8000"
           ],
-          "at": "native/services/world/programs.cpp:1488-1510"
+          "at": "native/services/world/programs.cpp#queue_add"
         }
       ],
       "api": [
@@ -886,10 +879,8 @@
         "KilnWorldApi.queue_remove"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1479",
-        "native/services/world/world.cpp:117-122",
-        "native/services/world/programs.cpp:1474-1510",
-        "native/services/world/programs.cpp:1479"
+        "native/services/world/programs.cpp#queue_push",
+        "native/services/world/world.cpp#resolve"
       ],
       "confidence": "checked",
       "note": "Record bytes Kiln fills at captured offsets; the command kind numbers are compiled in."
@@ -911,8 +902,8 @@
         ]
       },
       "evidence": [
-        "docs/re/rider-realm.md:5-42",
-        "native/services/world/tests/rider_realm_test.cpp:279-330"
+        "docs/re/rider-realm.md",
+        "native/services/world/tests/rider_realm_test.cpp#main"
       ],
       "confidence": "checked"
     },
@@ -930,8 +921,8 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/rider_realm.h:9-19",
-        "docs/re/rider-realm.md:28-42"
+        "native/core/src/services/rider_realm.h#KilnRiderRealmApi",
+        "docs/re/rider-realm.md#the-recovery-input"
       ],
       "confidence": "checked"
     },
@@ -951,14 +942,14 @@
           "kiln.players"
         ],
         "literals": [
-          "native/services/world/wraps.h:14 program update pointer at 0x28"
+          "native/services/world/wraps.h#kEntryUpdateAt program update pointer at 0x28"
         ]
       },
       "hooks": [
         {
           "symbol": "world/GuardedTeleportUpdate",
           "mode": "steer",
-          "at": "native/services/world/teleport.cpp:218-220"
+          "at": "native/services/world/teleport.cpp#guarded_ready"
         }
       ],
       "writes": [
@@ -994,20 +985,20 @@
             "keen::ecs::PlayerSpawnType.Base"
           ],
           "literals": [
-            "native/services/world/teleport.cpp:39 Teleport size 80",
-            "native/services/world/rider_teleport_permit.h:16-21 two four-byte serial halves in padding after targetEntityId and searchBestSpawnPosition"
+            "native/services/world/teleport.cpp#kTeleportSize Teleport size 80",
+            "native/services/world/rider_teleport_permit.h#seal two four-byte serial halves in padding after targetEntityId and searchBestSpawnPosition"
           ],
-          "at": "native/services/world/teleport.cpp:170-176"
+          "at": "native/services/world/teleport.cpp#run_authorized"
         }
       ],
       "evidence": [
-        "sigdb/symbols/server.d/rider-teleport.json:21-24",
-        "native/services/world/teleport.cpp:143-149",
-        "native/services/world/teleport.cpp:179-194",
-        "native/services/world/teleport.cpp:226-239",
-        "native/services/world/teleport.cpp:348",
-        "native/services/world/teleport.cpp:371-386",
-        "native/services/world/teleport.cpp:447-460"
+        "sigdb/symbols/server.d/rider-teleport.json#world.rider_teleport",
+        "native/services/world/teleport.cpp#open_rider",
+        "native/services/world/teleport.cpp#guarded_teleport_slice",
+        "native/services/world/teleport.cpp#publish_guard",
+        "native/services/world/teleport.cpp#stage",
+        "native/services/world/teleport.cpp#guarded_layout",
+        "native/services/world/teleport.cpp#rider_teleport_ready"
       ],
       "confidence": "checked",
       "note": "The declaration is shared. Only a qualified hosted or dedicated server world with the expected stock program, writable Teleport slot and matching layout can publish the private recovery service. Rider admission is checked separately."
@@ -1029,9 +1020,9 @@
         "KilnWorldApi.read_other"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1537-1546",
-        "native/services/world/world.cpp:119",
-        "native/services/world/writes.cpp:107-121"
+        "native/services/world/programs.cpp#read_other",
+        "native/services/world/world.cpp#resolve",
+        "native/services/world/writes.cpp#EngineStore::read"
       ],
       "confidence": "checked",
       "note": "The game's ReadOther returns a slice of another entity's component from a program's job; read only. The tracked writes also call it, but their write is WriteOther (world.tracked_writes)."
@@ -1056,7 +1047,7 @@
         {
           "symbol": "types/ProgramRunner",
           "mode": "observe",
-          "at": "native/services/world/wraps.cpp:1019"
+          "at": "native/services/world/wraps.cpp#record_install"
         }
       ],
       "writes": [
@@ -1071,14 +1062,14 @@
             "world/slice.first",
             "world/slice.end"
           ],
-          "at": "native/services/world/wraps.cpp:212-234"
+          "at": "native/services/world/wraps.cpp#on_runner_before"
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:137-140",
-        "native/services/world/wraps.cpp:898-910",
-        "native/services/world/wraps.cpp:212-234",
-        "native/services/world/wraps.cpp:995-1018"
+        "native/services/world/world.cpp#resolve",
+        "native/services/world/wraps.cpp#wraps_init",
+        "native/services/world/wraps.cpp#on_runner_before",
+        "native/services/world/wraps.cpp#record_install"
       ],
       "confidence": "checked",
       "note": "The detour itself only records the slice and calls the original (observe). Its record then chooses whether a mod's Replace stage stands in for the game's update on that slice: a read that picks a steering path, so class 3."
@@ -1099,15 +1090,15 @@
             "world.storage"
           ],
           "literals": [
-            "native/services/world/game_programs.cpp:29 kForcedBit 0x8000 (player 16's bit of the u16 mask)"
+            "native/services/world/game_programs.cpp#kForcedBit kForcedBit 0x8000 (player 16's bit of the u16 mask)"
           ],
-          "at": "native/services/world/game_programs.cpp:257-266"
+          "at": "native/services/world/game_programs.cpp#mask_pre"
         }
       ],
       "evidence": [
-        "native/services/world/game_programs.cpp:327-336",
-        "native/services/world/game_programs.cpp:222-270",
-        "native/services/world/game_programs.cpp:516-523"
+        "native/services/world/game_programs.cpp#game_programs_resolve",
+        "native/services/world/game_programs.cpp#mask_pre",
+        "native/services/world/game_programs.cpp#lab_parallel"
       ],
       "confidence": "checked",
       "note": "Normally read only (the players mask, systems.threads); the only write is the lab switch, which needs the control file. world/StepPrograms, RunInitPrograms and SliceTaskFn are not called by Kiln; they anchor the drain analysis (native/core/src/tick_drain.h)."
@@ -1147,12 +1138,12 @@
             "world/record.data"
           ],
           "literals": [
-            "native/services/world/teleport.cpp:33 keen::ecs::Teleport hash 0x23384d40",
-            "native/services/world/teleport.cpp:39 Teleport size 80",
-            "native/services/world/teleport.cpp:775 checkpoint record kind 0x10, size 0x10, entity at +0xC",
-            "native/services/world/teleport.cpp:294 CurrentTransform at least 52 bytes"
+            "native/services/world/teleport.cpp#kTeleport keen::ecs::Teleport hash 0x23384d40",
+            "native/services/world/teleport.cpp#kTeleportSize Teleport size 80",
+            "native/services/world/teleport.cpp#teleport_in_program checkpoint record kind 0x10, size 0x10, entity at +0xC",
+            "native/services/world/teleport.cpp#stage CurrentTransform at least 52 bytes"
           ],
-          "at": "native/services/world/teleport.cpp:758-774",
+          "at": "native/services/world/teleport.cpp#teleport_in_program",
           "layouts": [
             "keen::ecs::CurrentTransform.transform",
             "keen::ecs::Teleport.targetTransform",
@@ -1170,11 +1161,10 @@
         "World.Teleport"
       ],
       "evidence": [
-        "native/services/world/world.cpp:87",
-        "native/services/world/world.cpp:131-135",
-        "native/services/world/teleport.cpp:327-345",
-        "native/services/world/teleport.cpp:758-774",
-        "native/services/world/transform_layout.h:20-100"
+        "native/services/world/world.cpp#resolve",
+        "native/services/world/teleport.cpp#stage",
+        "native/services/world/teleport.cpp#teleport_in_program",
+        "native/services/world/transform_layout.h"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.15 the transform fields are read by name through kiln.types, including their scalar kinds, widths and enclosing component bounds. Missing transform fields refuse only teleport/transform operations that read them; position reads and scale writes remain independent. The existing bounded byte codecs refuse fields outside their capacity. Trailing Teleport fields remain sigdb constants."
@@ -1188,8 +1178,8 @@
       "producer": "kiln.world",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/gamedata.json:725",
-        "sigdb/symbols/client.d/gamedata.json:725"
+        "sigdb/symbols/server.d/gamedata.json#world.template_values",
+        "sigdb/symbols/client.d/gamedata.json#world.template_values"
       ],
       "confidence": "checked",
       "note": "where a TemplateInfo lists the values it gives (entry: u16 component number, pointer at +8): the condition kiln.world's template_component and template_read ask before they trust GetTemplateComponent's slot (docs/re/world.md, Template values)"
@@ -1224,7 +1214,7 @@
             "items/JobWriteFlag",
             "world/ReadOther"
           ],
-          "at": "native/services/world/writes.cpp:123-142"
+          "at": "native/services/world/writes.cpp#EngineStore::mark"
         },
         {
           "what": "for an attribute block whose 'has values' flag (byte 6 bit 0) is set, the game's AttrChanged recalculation is called after the write",
@@ -1232,9 +1222,9 @@
             "items/AttrChanged"
           ],
           "literals": [
-            "native/services/world/writes.cpp:157 attribute block 'has values' flag at byte 6 bit 0"
+            "native/services/world/writes.cpp#EngineStore::formulas attribute block 'has values' flag at byte 6 bit 0"
           ],
-          "at": "native/services/world/writes.cpp:152-162"
+          "at": "native/services/world/writes.cpp#EngineStore::formulas"
         }
       ],
       "api": [
@@ -1242,10 +1232,10 @@
         "World.WriteAt"
       ],
       "evidence": [
-        "managed/services/Kiln.World/WorldCapabilities.cs:50-86",
-        "native/services/world/writes.cpp:95-155",
-        "native/services/world/programs.cpp:1568-1572",
-        "native/services/world/world.cpp:91-95"
+        "managed/services/Kiln.World/WorldCapabilities.cs#WorldCapabilities",
+        "native/services/world/writes.cpp#EngineStore",
+        "native/services/world/programs.cpp#write_other",
+        "native/services/world/world.cpp#resolve"
       ],
       "confidence": "checked",
       "note": "Needs world.programs, items.fuel's captured WriteOther/JobTracker/JobWriteFlag, world.read_other and world.names (WorldCapabilities.Needs). Which bytes are written is the caller's (its type and offsets); kiln.world only bounds them by the slice the game returns."
@@ -1283,15 +1273,15 @@
             "keen::WorldTransform.scale",
             "keen::ecs::CurrentTransform@size"
           ],
-          "at": "managed/services/Kiln.World/TransformScale.cs:181"
+          "at": "managed/services/Kiln.World/TransformScale.cs#World.SetTransformScale"
         }
       ],
       "api": [
         "World.SetTransformScale"
       ],
       "evidence": [
-        "managed/services/Kiln.World/TransformScale.cs:189-250",
-        "managed/services/Kiln.World/TransformScale.cs:261-285"
+        "managed/services/Kiln.World/TransformScale.cs#TransformScale",
+        "managed/services/Kiln.World/TransformScale.cs#TransformScale.Resolve"
       ],
       "confidence": "checked",
       "note": "Fully by name: the field 'transform' of keen::ecs::CurrentTransform, its field 'scale', of an accepted shape (three contiguous float32, 4-aligned, inside the component)."
@@ -1315,23 +1305,22 @@
           "via": [
             "world/MarkWritten"
           ],
-          "at": "native/services/world/programs.cpp:1529"
+          "at": "native/services/world/programs.cpp#mark_written"
         },
         {
           "what": "the same mark from a wrap stage's typed view",
           "via": [
             "world/MarkWritten"
           ],
-          "at": "native/services/world/wraps.cpp:1647"
+          "at": "native/services/world/wraps.cpp#game_slice_mark"
         }
       ],
       "api": [
         "KilnWorldApi.mark_written"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1519-1526",
-        "native/services/world/programs.cpp:1513-1528",
-        "native/services/world/wraps.cpp:1640-1649"
+        "native/services/world/programs.cpp#mark_written",
+        "native/services/world/wraps.cpp#game_slice_mark"
       ],
       "confidence": "checked",
       "note": "Kiln calls the game's change mark; the component bytes themselves are written by the mod's program through its own slot pointer (the mod's layout, not Kiln's), so no layout is named here."
@@ -1377,7 +1366,7 @@
             "keen::WorldTransform.scale",
             "keen::Quaternion.w"
           ],
-          "at": "native/services/world/area.cpp:330-355"
+          "at": "native/services/world/area.cpp#hook_parts"
         }
       ],
       "api": [
@@ -1392,10 +1381,10 @@
         "World.KeepAreaLoaded"
       ],
       "evidence": [
-        "native/services/world/area.cpp:395-430",
-        "native/services/world/area.cpp:527-529",
-        "native/services/world/area.cpp:657-659",
-        "native/core/abi/services/kiln_world_area.h:1-30"
+        "native/services/world/area.cpp#a_keep",
+        "native/services/world/area.cpp#kAreaTable",
+        "native/services/world/area.cpp#area_register",
+        "native/core/abi/services/kiln_world_area.h"
       ],
       "confidence": "checked",
       "note": "The table's keep hooks the parts a lease asks for (lazily, on the tick thread); each part checks its own feature and fault latch in code, so the table carries the highest class of the three (relevance and creatures write through captured offsets). Leases are Kiln's own records. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
@@ -1438,7 +1427,7 @@
             "keen::WorldTransform.scale",
             "keen::Quaternion.w"
           ],
-          "at": "native/services/world/area.cpp:361-387"
+          "at": "native/services/world/area.cpp#report_row"
         }
       ],
       "api": [
@@ -1447,9 +1436,9 @@
         "AreaLease"
       ],
       "evidence": [
-        "native/services/world/area.cpp:361-387",
-        "managed/services/Kiln.World/KeepArea.cs:186-231",
-        "managed/services/Kiln.World/WorldRows.cs:39-42"
+        "native/services/world/area.cpp#report_row",
+        "managed/services/Kiln.World/KeepArea.cs#World",
+        "managed/services/Kiln.World/WorldRows.cs#WorldRows.Report"
       ],
       "confidence": "checked",
       "note": "Reported by kiln-world.dll at on_ready and whenever a part turns off: available while any of the three parts is (its text lists which); faulted when every part this build had turned off. Kiln.World reports it unavailable when kiln.world.area is not loaded. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
@@ -1477,7 +1466,7 @@
         {
           "symbol": "world/SceneCellUnload",
           "mode": "steer",
-          "at": "native/services/world/area.cpp:296-313"
+          "at": "native/services/world/area.cpp#on_unload"
         }
       ],
       "writes": [
@@ -1492,17 +1481,17 @@
             "world/cell.index",
             "world/scene_cell.size"
           ],
-          "at": "native/services/world/area.cpp:309"
+          "at": "native/services/world/area.cpp#on_unload"
         }
       ],
       "api": [
         "World.KeepAreaLoaded (KeepAreaParts.Cells)"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world-area.json:60-71",
-        "sigdb/symbols/server.d/world-area.json:147-157",
-        "native/services/world/area.cpp:284-312",
-        "native/services/world/area_core.h:308-327"
+        "sigdb/symbols/server.d/world-area.json#world/SceneCellUnload",
+        "sigdb/symbols/server.d/world-area.json#world.keep_area.cells",
+        "native/services/world/area.cpp#on_unload",
+        "native/services/world/area_core.h#cell_corner"
       ],
       "confidence": "checked",
       "note": "Hooked only when the first lease asks for it. Server world only (the storage is compared with kiln.world's server world). Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
@@ -1531,7 +1520,7 @@
         {
           "symbol": "world/DespawnGather",
           "mode": "steer",
-          "at": "native/services/world/area.cpp:261-275"
+          "at": "native/services/world/area.cpp#on_gather"
         }
       ],
       "writes": [
@@ -1556,19 +1545,19 @@
             "keen::Quaternion.w"
           ],
           "literals": [
-            "native/services/world/area.cpp:250 the list's data pointer at +0, before its captured count and capacity (area_core.h:285-296 creatures_layout_ok: off unless count and capacity are the second and third fields)"
+            "native/services/world/area.cpp#creature_body the list's data pointer at +0, before its captured count and capacity (area_core.h:285-296 creatures_layout_ok: off unless count and capacity are the second and third fields)"
           ],
-          "at": "native/services/world/area_core.h:480-493"
+          "at": "native/services/world/area_core.h#append_creature_point"
         }
       ],
       "api": [
         "World.KeepAreaLoaded (KeepAreaParts.Creatures)"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world-area.json:30-59",
-        "sigdb/symbols/server.d/world-area.json:133-146",
-        "native/services/world/area.cpp:240-277",
-        "native/services/world/area.cpp:597-625"
+        "sigdb/symbols/server.d/world-area.json#symbols",
+        "sigdb/symbols/server.d/world-area.json#world.keep_area.creatures",
+        "native/services/world/area.cpp#creature_body",
+        "native/services/world/area.cpp#area_ready"
       ],
       "confidence": "checked",
       "note": "The transform's fields come from kiln.types by name at on_ready; without them the part is off. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
@@ -1598,7 +1587,7 @@
         {
           "symbol": "world/ObserverList",
           "mode": "steer",
-          "at": "native/services/world/area.cpp:210-226"
+          "at": "native/services/world/area.cpp#on_observers"
         }
       ],
       "writes": [
@@ -1621,20 +1610,20 @@
             "world/send_state.factor"
           ],
           "literals": [
-            "native/services/world/area_core.h:473 the set byte's value 1 (as the game and Town Portals 2.0.4 write it)",
-            "native/services/world/area_core.h:338 a send state's in-use byte at +0"
+            "native/services/world/area_core.h#set_hot_point the set byte's value 1 (as the game and Town Portals 2.0.4 write it)",
+            "native/services/world/area_core.h#send_factor a send state's in-use byte at +0"
           ],
-          "at": "native/services/world/area_core.h:467-475"
+          "at": "native/services/world/area_core.h#set_hot_point"
         }
       ],
       "api": [
         "World.KeepAreaLoaded (KeepAreaParts.Relevance, with a player slot)"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world-area.json:6-23",
-        "sigdb/symbols/server.d/world-area.json:115-132",
-        "native/services/world/area.cpp:136-183",
-        "native/services/world/area_core.h:333-351"
+        "sigdb/symbols/server.d/world-area.json#symbols",
+        "sigdb/symbols/server.d/world-area.json#world.keep_area.relevance",
+        "native/services/world/area.cpp#relevance_body",
+        "native/services/world/area_core.h#send_factor"
       ],
       "confidence": "checked",
       "note": "Reads each lease's player send state in place (a state is over a megabyte); a slot seen with a player and then without ends the lease (PlayerLeft). Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
@@ -1660,22 +1649,22 @@
         {
           "symbol": "world/EntityRetire",
           "mode": "observe",
-          "at": "native/services/world/lifetime.cpp:105"
+          "at": "native/services/world/lifetime.cpp#before_retire"
         },
         {
           "symbol": "world/EntityMapEmplace",
           "mode": "observe",
-          "at": "native/services/world/lifetime.cpp:135"
+          "at": "native/services/world/lifetime.cpp#before_emplace"
         },
         {
           "symbol": "spawn/DestroyEntity",
           "mode": "observe",
-          "at": "native/services/world/lifetime.cpp:242"
+          "at": "native/services/world/lifetime.cpp#observe_destroys"
         },
         {
           "symbol": "spawn/DestroyEntity",
           "mode": "observe",
-          "at": "native/services/world/lifetime.cpp:244"
+          "at": "native/services/world/lifetime.cpp#observe_destroys"
         }
       ],
       "api": [
@@ -1688,14 +1677,14 @@
         "OwnedEntityEngine.EntityIncarnation"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/entity-lifetime.json:1",
-        "native/services/world/lifetime.cpp:160-179",
-        "native/services/world/lifetime.cpp:277-318",
-        "native/services/world/lifetime.cpp:331-338",
-        "native/services/world/lifetime_ledger.h:1",
-        "native/services/world/lifetime_retired.h:1",
-        "native/services/world/tests/entity_lifetime_sigdb_test.py:1",
-        "docs/re/entity-lifetime.md:1"
+        "sigdb/symbols/server.d/entity-lifetime.json",
+        "native/services/world/lifetime.cpp#after_emplace",
+        "native/services/world/lifetime.cpp#lifetime_init",
+        "native/services/world/lifetime.cpp#lifetime_ready",
+        "native/services/world/lifetime_ledger.h",
+        "native/services/world/lifetime_retired.h",
+        "native/services/world/tests/entity_lifetime_sigdb_test.py",
+        "docs/re/entity-lifetime.md#entity-lifetime-where-entities-are-born-and-retired-dev33-worldentity_incarnation"
       ],
       "confidence": "checked",
       "note": "kiln.world's entity lifetime ledger: an incarnation per numeric entity ID from two gameFunctions entries (paired observers on entity map emplace and a before observer on the lower retirement routine), installed only where sigdb qualifies world.entity_incarnation on the exact build (dedicated 27054986, 27235125 and 27410843, hosted 27234833 and 27410447). Only server storage contributes identities. Entities from before coverage have no incarnation and refuse identity-bound writes; a storage stop forgets its incarnations. An unreadable point or capacity failure invalidates coverage. Since 1.0 it also observes spawn/DestroyEntity (no change to what the game does) to tell a world object the game destroyed from one its area unloaded; SimStep's destroy list is told by the call's return address, and without it, or without the observers, such a retirement stays unknown. Consumers: kiln.world's entity reads (KilnObjectRef.generation), ecs_compare_exchange, tracked writes, the Gate frame, attachments, kiln.creature_control's bodies, kiln.playeranim's actors, kiln.queries' placement exclusions, Kiln.Saves' owned restores."
@@ -1721,9 +1710,9 @@
         "KilnWorldLifetimeInternalApi.retired"
       ],
       "evidence": [
-        "native/services/world/kiln_world_lifetime_internal.h:1",
-        "native/services/world/lifetime.cpp:189-216",
-        "native/services/world/lifetime.cpp:326-329"
+        "native/services/world/kiln_world_lifetime_internal.h",
+        "native/services/world/lifetime.cpp#t_current",
+        "native/services/world/lifetime.cpp#lifetime_publish"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). retired() hands Kiln.Saves (through kiln.saves' gate table) the world objects the server retired and why, with a count of what a reader missed. Published on both sides; ready() refuses wherever the ledger does not cover the server world (including unqualified builds), and its consumers then keep their nonplayer identity rows held."
@@ -1738,8 +1727,8 @@
       "class": 3,
       "inputs": {
         "literals": [
-          "native/services/world/rider_mount_contact.cpp:27 actor state flag 39 = flying",
-          "native/services/world/rider_mount_contact.cpp:89 metres above the step height that the movement shape takes at least: 0.25"
+          "native/services/world/rider_mount_contact.cpp#kFlying actor state flag 39 = flying",
+          "native/services/world/rider_mount_contact.cpp#low_line metres above the step height that the movement shape takes at least: 0.25"
         ],
         "layouts": [
           "keen::ecs::MovementColliderConfig.height",
@@ -1765,21 +1754,21 @@
         {
           "symbol": "rules/ResolveActorCollider",
           "mode": "observe",
-          "at": "native/services/world/rider_mount_contact.cpp:166-167"
+          "at": "native/services/world/rider_mount_contact.cpp#arm_collision"
         },
         {
           "symbol": "world/RiderContactId",
           "mode": "steer",
-          "at": "native/services/world/rider_mount_contact.cpp:176"
+          "at": "native/services/world/rider_mount_contact.cpp#arm_collision"
         }
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:408",
-        "native/services/world/rider_mount_contact.cpp:113-117",
-        "docs/re/rider-mount-contact.md:67"
+        "sigdb/symbols/server.d/world.json#world/RiderContactId",
+        "native/services/world/rider_mount_contact.cpp#second_entity",
+        "docs/re/rider-mount-contact.md#the-collision"
       ],
       "confidence": "checked",
-      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a mount collides with its riders as before, apart from what world.rider_mount_sweep removes. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
+      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits, or at the server's start when a mod calls RideSeats.Board. Without the feature a mount collides with its riders as before, apart from what world.rider_mount_sweep removes. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
     },
     "world.rider_mount_sweep": {
       "kind": "sigdb-feature",
@@ -1791,8 +1780,8 @@
       "class": 3,
       "inputs": {
         "literals": [
-          "native/services/world/rider_mount_contact.cpp:27 actor state flag 39 = flying",
-          "native/services/world/rider_mount_contact.cpp:89 metres above the step height that the movement shape takes at least: 0.25"
+          "native/services/world/rider_mount_contact.cpp#kFlying actor state flag 39 = flying",
+          "native/services/world/rider_mount_contact.cpp#low_line metres above the step height that the movement shape takes at least: 0.25"
         ],
         "layouts": [
           "keen::ecs::MovementColliderConfig.height",
@@ -1821,18 +1810,18 @@
         {
           "symbol": "rules/ResolveActorCollider",
           "mode": "observe",
-          "at": "native/services/world/rider_mount_contact.cpp:166-167"
+          "at": "native/services/world/rider_mount_contact.cpp#arm_collision"
         },
         {
           "symbol": "world/RiderContactSweep",
           "mode": "steer",
-          "at": "native/services/world/rider_mount_contact.cpp:182"
+          "at": "native/services/world/rider_mount_contact.cpp#arm_collision"
         }
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:421",
-        "native/services/world/rider_mount_contact.cpp:125-142",
-        "docs/re/rider-mount-contact.md:67"
+        "sigdb/symbols/server.d/world.json#world/RiderContactSweep",
+        "native/services/world/rider_mount_contact.cpp#sweep_hits",
+        "docs/re/rider-mount-contact.md#the-collision"
       ],
       "confidence": "checked",
       "note": "Server world only. Only inside the ridden creature's own movement step. Without the feature only one rider is left out, through world.rider_mount_ids. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
@@ -1862,16 +1851,16 @@
         {
           "symbol": "world/RiderContactPush",
           "mode": "steer",
-          "at": "native/services/world/rider_mount_contact.cpp:200"
+          "at": "native/services/world/rider_mount_contact.cpp#arm"
         }
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:434",
-        "native/services/world/rider_mount_contact.cpp:147-159",
-        "docs/re/rider-mount-contact.md:50-64"
+        "sigdb/symbols/server.d/world.json#world/RiderContactPush",
+        "native/services/world/rider_mount_contact.cpp#push_lookup",
+        "docs/re/rider-mount-contact.md#the-push"
       ],
       "confidence": "checked",
-      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a ridden creature is pushed away from its own rider as before: up to 2 m/s off its ordered speed. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
+      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits, or at the server's start when a mod calls RideSeats.Board. Without the feature a ridden creature is pushed away from its own rider as before: up to 2 m/s off its ordered speed. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
     },
     "world.rider_rock_check": {
       "kind": "sigdb-feature",
@@ -1899,17 +1888,17 @@
         {
           "symbol": "world/InsideVoxelCollision",
           "mode": "steer",
-          "at": "native/services/world/rider_rock_check.cpp:37"
+          "at": "native/services/world/rider_rock_check.cpp#arm"
         }
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:452",
-        "native/services/world/rider_rock_check.cpp:21-26",
-        "native/services/world/rider_recovery.h:154-158",
-        "docs/re/rider-recovery.md:281"
+        "sigdb/symbols/server.d/world.json#world/InsideVoxelCollision",
+        "native/services/world/rider_rock_check.cpp#before",
+        "native/services/world/rider_recovery.h#Recovery::cared_for",
+        "docs/re/rider-recovery.md#stock-emergency-return"
       ],
       "confidence": "checked",
-      "note": "Server world only (a hosted server's too). Hooked the first time somebody boards. Without the feature a rider whose head is in rock is teleported to their respawn point by the game, on every seat. kiln.world lowers the row itself when the check cannot be hooked (rider_recovery.cpp rock_check_missing())."
+      "note": "Server world only (a hosted server's too). Hooked the first time somebody boards, or at the server's start when a mod calls RideSeats.Board. Without the feature a rider whose head is in rock is teleported to their respawn point by the game, on every seat. kiln.world lowers the row itself when the check cannot be hooked (rider_recovery.cpp rock_check_missing())."
     },
     "kiln.world.relevance": {
       "kind": "service",
@@ -1950,7 +1939,7 @@
             "gamedata/tinfo.always_relevant",
             "gamedata/tinfo.far_culling"
           ],
-          "at": "native/services/world/relevance_range_core.h:245"
+          "at": "native/services/world/relevance_range_core.h#apply_custom_range"
         }
       ],
       "api": [
@@ -1965,9 +1954,9 @@
         "World.GetEntityVisibilityRange"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_world_relevance.h:1-30",
-        "native/services/world/relevance_range.cpp:703-712",
-        "native/services/world/relevance_range.cpp:813-816"
+        "native/core/abi/services/kiln_world_relevance.h",
+        "native/services/world/relevance_range.cpp#kRelevanceTable",
+        "native/services/world/relevance_range.cpp#relevance_range_register"
       ],
       "confidence": "checked",
       "note": "Server-only per-template visibility range service table published by kiln-world.dll; nothing is hooked until a mod sets a non-zero range. See docs/re/world.md 'Per-template visibility range'."
@@ -2006,17 +1995,17 @@
         {
           "symbol": "world/ObserverList",
           "mode": "observe",
-          "at": "native/services/world/relevance_range.cpp:536"
+          "at": "native/services/world/relevance_range.cpp#ensure_hooked"
         },
         {
           "symbol": "world/RelevanceScalar",
           "mode": "steer",
-          "at": "native/services/world/relevance_range.cpp:537-538"
+          "at": "native/services/world/relevance_range.cpp#ensure_hooked"
         },
         {
           "symbol": "world/RelevanceAvx2",
           "mode": "steer",
-          "at": "native/services/world/relevance_range.cpp:539-540"
+          "at": "native/services/world/relevance_range.cpp#ensure_hooked"
         }
       ],
       "writes": [
@@ -2039,11 +2028,11 @@
             "world/observer.normal_radius"
           ],
           "literals": [
-            "native/services/world/relevance_range_core.h:186 EntityTrack.flags bit 0 = alwaysRelevant",
-            "native/services/world/relevance_range_core.h:217-218 +-2 m enter/leave hysteresis deadband",
-            "native/services/world/relevance_range_core.h:245 RelMasks.cur_main_inv at +0"
+            "native/services/world/relevance_range_core.h#apply_custom_range EntityTrack.flags bit 0 = alwaysRelevant",
+            "native/services/world/relevance_range_core.h#apply_custom_range +-2 m enter/leave hysteresis deadband",
+            "native/services/world/relevance_range_core.h#apply_custom_range RelMasks.cur_main_inv at +0"
           ],
-          "at": "native/services/world/relevance_range_core.h:245"
+          "at": "native/services/world/relevance_range_core.h#apply_custom_range"
         }
       ],
       "api": [
@@ -2056,12 +2045,12 @@
         "CreatureBlock.VisibilityRange"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world-relevance.json:1-76",
-        "native/services/world/relevance_range.cpp:536-540",
-        "native/services/world/relevance_range.cpp:716-764",
-        "native/services/world/relevance_range_core.h:182-241",
-        "managed/services/Kiln.World/RelevanceRange.cs:66-140",
-        "managed/services/Kiln.World/WorldRows.cs:42-46"
+        "sigdb/symbols/server.d/world-relevance.json",
+        "native/services/world/relevance_range.cpp#ensure_hooked",
+        "native/services/world/relevance_range.cpp#relevance_range_resolve",
+        "native/services/world/relevance_range_core.h#apply_custom_range",
+        "managed/services/Kiln.World/RelevanceRange.cs#World",
+        "managed/services/Kiln.World/WorldRows.cs#WorldRows.Report"
       ],
       "confidence": "checked",
       "note": "Server world only (dedicated server and hosted client server world); hooks install lazily on the first non-zero visibilityRange and fail closed on install failure or SEH fault without affecting other kiln.world features. Docs: docs/re/world.md 'Per-template visibility range'."
@@ -2113,7 +2102,7 @@
         "Teleport.CanTravel"
       ],
       "evidence": [
-        "native/services/world/travel.cpp:223-266"
+        "native/services/world/travel.cpp#t_check"
       ],
       "confidence": "checked",
       "note": "check() reads the player's Actor and EnvironmentSensor and calls the game's travel check without any hook on it; set and set_local only record grants and place world.travel_rules' hooks, whose writes are on those rows (set refuses while the row is off). The cast members drive world.travel_casts, whose hooks and writes are on that row."
@@ -2144,12 +2133,12 @@
         {
           "symbol": "players/TravelRefusal",
           "mode": "steer",
-          "at": "native/services/world/travel.cpp:113-123"
+          "at": "native/services/world/travel.cpp#answer_body"
         },
         {
           "symbol": "world/TravelGateRet",
           "mode": "steer",
-          "at": "native/services/world/travel.cpp:129-140"
+          "at": "native/services/world/travel.cpp#gate_body"
         }
       ],
       "writes": [
@@ -2163,7 +2152,7 @@
             "world/travel.mask",
             "storage.kind"
           ],
-          "at": "native/services/world/travel.cpp:129-133"
+          "at": "native/services/world/travel.cpp#gate_body"
         }
       ],
       "api": [
@@ -2172,9 +2161,9 @@
         "PlayerRules.TravelUnderWater"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world-travel.json:6-24",
-        "native/services/world/travel.cpp:90-134",
-        "native/services/world/travel_core.h:21-42"
+        "sigdb/symbols/server.d/world-travel.json#symbols",
+        "native/services/world/travel.cpp",
+        "native/services/world/travel_core.h#waived"
       ],
       "confidence": "checked",
       "note": "Hooked only when the first grant asks for it. Air Time, Deshrouded and Embervale Teleport (Greeneye0, MIT) showed where the game judges a travel; docs/re/world.md 'When travel is allowed'."
@@ -2204,7 +2193,7 @@
         {
           "symbol": "world/TravelStateTest",
           "mode": "steer",
-          "at": "native/services/world/travel.cpp:148-165"
+          "at": "native/services/world/travel.cpp#start_body"
         }
       ],
       "writes": [
@@ -2217,7 +2206,7 @@
           "constants": [
             "world/travel.actor"
           ],
-          "at": "native/services/world/travel.cpp:148-165"
+          "at": "native/services/world/travel.cpp#start_body"
         }
       ],
       "api": [
@@ -2225,8 +2214,8 @@
         "PlayerRules.TravelWhileFalling"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world-travel.json:42-50",
-        "native/services/world/travel.cpp:148-165"
+        "sigdb/symbols/server.d/world-travel.json#constants",
+        "native/services/world/travel.cpp#start_body"
       ],
       "confidence": "checked",
       "note": "Hooked only when the first grant asks for it."
@@ -2256,7 +2245,7 @@
         {
           "symbol": "world/ObserverList",
           "mode": "steer",
-          "at": "native/services/world/area.cpp:207-220"
+          "at": "native/services/world/area.cpp#on_observers"
         }
       ],
       "writes": [
@@ -2273,7 +2262,7 @@
             "world/send_state.stride",
             "world/send_state.factor"
           ],
-          "at": "native/services/world/area.cpp:174-187"
+          "at": "native/services/world/area.cpp#resend_body"
         }
       ],
       "api": [
@@ -2281,9 +2270,9 @@
         "Players.SendRangeOf"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world-area.json:102-114",
-        "native/services/world/area_core.h:386-448",
-        "native/services/world/area.cpp:484-520"
+        "sigdb/symbols/server.d/world-area.json#world.resend",
+        "native/services/world/area_core.h#Resends",
+        "native/services/world/area.cpp#read_factor"
       ],
       "confidence": "checked",
       "note": "Hooked only at the first resend (or lease with a player); the read hooks nothing. Server world only. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed that a player's factor held at 0 makes the game send everything near again; docs/re/world.md 'Sending a player everything near again'."
@@ -2318,7 +2307,7 @@
         {
           "symbol": "world/TeleportApplyHold",
           "mode": "steer",
-          "at": "native/services/world/wait.cpp:76-118"
+          "at": "native/services/world/wait.cpp#hold_body"
         }
       ],
       "writes": [
@@ -2327,14 +2316,14 @@
           "via": [
             "world/TeleportApplyHold"
           ],
-          "at": "native/services/world/wait.cpp:109"
+          "at": "native/services/world/wait.cpp#hold_body"
         },
         {
           "what": "the applied flag of a pending keen::ecs::Teleport whose wait ran out or whose traveller died, set between two steps, so that the game removes it without moving anybody",
           "constants": [
             "world/teleport.applied"
           ],
-          "at": "native/services/world/wait.cpp:132-135"
+          "at": "native/services/world/wait.cpp#drop_teleport"
         }
       ],
       "api": [
@@ -2343,9 +2332,9 @@
         "PlayerRules.TravelWaitForGround"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world-teleport-wait.json:6-24",
-        "native/services/world/wait_core.h:93-185",
-        "native/services/world/wait.cpp:119-144"
+        "sigdb/symbols/server.d/world-teleport-wait.json#world/TeleportApplyHold",
+        "native/services/world/wait_core.h#Holds",
+        "native/services/world/wait.cpp#pending_teleport"
       ],
       "confidence": "checked",
       "note": "Hooked only when the first travel asks to wait; with nobody waiting the hook reads nothing of the game. PlayerRules.TravelWaitForGround also needs world.travel_casts, whose world/TravelStarted tells a travel from a respawn or a rescue. Embervale Teleport, Town Portals and Hollow Halls Progression (Greeneye0, MIT) showed that a traveller can be left for the next step; docs/re/world.md 'Landing where the ground is loaded'."
@@ -2378,22 +2367,22 @@
         {
           "symbol": "world/TravelAsk",
           "mode": "steer",
-          "at": "native/services/world/cast.cpp:109-140"
+          "at": "native/services/world/cast.cpp#ask_body"
         },
         {
           "symbol": "world/TravelStarted",
           "mode": "observe",
-          "at": "native/services/world/cast.cpp:144-161"
+          "at": "native/services/world/cast.cpp#started_body"
         },
         {
           "symbol": "world/TravelPassEnd",
           "mode": "steer",
-          "at": "native/services/world/cast.cpp:167-179"
+          "at": "native/services/world/cast.cpp#end_body"
         },
         {
           "symbol": "world/TravelGateRet",
           "mode": "steer",
-          "at": "native/services/world/cast.cpp:391-398"
+          "at": "native/services/world/cast.cpp#cast_at_gate"
         }
       ],
       "writes": [
@@ -2403,7 +2392,7 @@
             "world/TravelAsk",
             "world/TravelPassEnd"
           ],
-          "at": "native/services/world/cast_core.h:61-83"
+          "at": "native/services/world/cast_core.h#inject"
         },
         {
           "what": "the travel check's answer byte, in the caller's own frame, in a pass that carries a cast's request: cleared, so a mod's cast starts where the game would refuse a map travel",
@@ -2413,7 +2402,7 @@
           "constants": [
             "world/travel.mask"
           ],
-          "at": "native/services/world/cast.cpp:391-398"
+          "at": "native/services/world/cast.cpp#cast_at_gate"
         },
         {
           "what": "the game's pending Teleport component at the landing: the cast's target (with yaw and ground search), or applied, so nobody is moved",
@@ -2425,7 +2414,7 @@
           "layouts": [
             "keen::ecs::Teleport.targetTransform"
           ],
-          "at": "native/services/world/cast.cpp:262-286"
+          "at": "native/services/world/cast.cpp#apply_body"
         }
       ],
       "api": [
@@ -2435,9 +2424,9 @@
         "PlayerRules.TravelWaitForGround"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world-travel.json:60-63",
-        "native/services/world/cast_core.h:48-83",
-        "native/services/world/cast.cpp:223-250"
+        "sigdb/symbols/server.d/world-travel.json#world.travel_casts",
+        "native/services/world/cast_core.h#inject",
+        "native/services/world/cast.cpp#look"
       ],
       "confidence": "checked",
       "note": "Hooked only when the first cast or watcher asks. A request is in the input only between two places of one player's pass. Embervale Teleport and Town Portals (Greeneye0, MIT) showed the way; docs/re/world.md 'The travel action'."

@@ -23,12 +23,16 @@ public sealed class TkEventsMod : Mod
         Context.Messages.On("await", m => _ = AwaitLoop(3));
         Context.Messages.On("worker", _ => Worker());
         Context.Messages.On("tick", _ => _logTick = true);
+        Context.Messages.On("ranged", _ => Client.RangedWeaponChanged += OnHand);
         Context.Tick.Pre += OnPre;
         Log.Info($"loaded; tick thread {Game.IsTickThread}");
     }
 
     [Subscribe]
     private void OnPing(PingEvent e) => Log.Info($"subscribe: {e.Text}");
+
+    private void OnHand(EntityId player, RangedWeapon hand) =>
+        Log.Info($"ranged: {player.Value} {hand.Kind} {Client.GetRangedWeapon(player) == hand}");
 
     private void OnPre(in TickInfo t)
     {

@@ -141,6 +141,10 @@ def main():
     w = TV.Villager()
     w.value_of(w.n.nid("s.Run"))["debugName"] = "Run_Gone"
     o.case("Run state missing", w.raw(), praw)
+    cyclic = TV.Player()
+    key = cyclic.n.nid("c.melee")
+    cyclic.value_of(key)["entries"][0]["value"] = key
+    assert o.case("cyclic entry", vraw, cyclic.raw())["graph"] == "off"
     w = TV.Villager()
     w.value_of(w.n.nid("sel.Run"))["selectA"] = {"value": w.female}
     o.case("Walk/Run gender mismatch", w.raw(), praw)

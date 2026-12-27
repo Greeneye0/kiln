@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "../src/registry.cpp"
+#include "../src/reload_subscriptions.h"
 
 namespace {
 int g_fail = 0, g_pass = 0;
@@ -101,6 +102,57 @@ void KILN_CALL waiting_observer(KilnOwner, void*) {
 }  // namespace
 
 int main() {
+    {
+        struct Sub { KilnHandle handle; KilnOwner owner; bool fresh; };
+        std::vector<Sub> active{{1, 7, true}, {2, 8, false}, {3, 7, false}}, paused;
+        kiln::reload_subscriptions(active, paused, 7, KILN_OWNER_PAUSE);
+        check(active.size() == 1 && active[0].owner == 8, "pause only the old mod's service handlers");
+        active.push_back({4, 9, true});
+        kiln::reload_subscriptions(active, paused, 9, KILN_OWNER_DISCARD);
+        kiln::reload_subscriptions(active, paused, 7, KILN_OWNER_RESUME);
+        check(paused.empty() && active.size() == 3 && active[0].handle == 1 && active[1].handle == 2 &&
+              active[2].handle == 3 && active[0].fresh && !active[2].fresh, "restore handles, order and peer flags");
+        kiln::reload_subscriptions(active, paused, 7, KILN_OWNER_PAUSE);
+        kiln::reload_subscriptions(active, paused, 7, KILN_OWNER_DISCARD);
+        check(paused.empty() && active.size() == 1, "discard the old generation's service handlers");
+    }
+    {
+        const auto* api = reg::owners_internal_table();
+        check(api->header.version >= 4, "internal services can withdraw and restore handlers during reload");
+        const auto service = reg::owner_create("service:events");
+        const auto mod = reg::owner_create("native:one");
+        std::vector<unsigned> events;
+        auto fn = +[](KilnOwner, uint32_t event, void* user) {
+            static_cast<std::vector<unsigned>*>(user)->push_back(event);
+        };
+        check(api->watch_reload(service, fn, &events) == KILN_OK, "service watches reload");
+        reg::suspend_owner(mod);
+        reg::resume_owner(mod);
+        reg::suspend_owner(mod);
+        reg::commit_suspended_owner(mod);
+        reg::owner_revoke(service);
+        reg::suspend_owner(mod);
+        check(events == std::vector<unsigned>{1, 2, 1, 3}, "pause, rollback and commit delivered once to live services");
+        reg::owner_revoke(mod);
+    }
+    {
+        const auto old = reg::owner_create("native:mod");
+        Seen seen;
+        reg::add_owner_retiring(old, &on_retiring, &seen, nullptr);
+        reg::post(old, &task_fn, nullptr);
+        reg::suspend_owner(old);
+        reg::owner_revoke(reg::owner_create("native:mod"));
+        check(seen.owners.empty(), "failed generation retirement cannot enter paused generation's observer");
+        check(reg::drain_posts() == 0, "paused task waits for rollback");
+        reg::resume_owner(old);
+        reg::owner_revoke(reg::owner_create("native:other"));
+        check(seen.owners.size() == 1 && reg::drain_posts() == 1, "rollback restores observer and task once");
+        reg::post(old, &task_fn, nullptr);
+        reg::suspend_owner(old);
+        reg::commit_suspended_owner(old);
+        check(reg::drain_posts() == 0, "commit discards old posts even before retirement");
+        reg::owner_revoke(old);
+    }
     {
         // A hot positive lookup is keyed by version(). Even while task cleanup
         // waits, it may not outlive a failed owner_alive check.
@@ -225,8 +277,8 @@ int main() {
     // kiln.internal.owners: grants live with the owner and go when it is revoked
     {
         const KilnOwnersInternalApi* t = reg::owners_internal_table();
-        check(t && t->header.size == 40 && t->header.version == 3 && t->grant && t->grants && t->owner_id && t->managed_host,
-              "kiln.internal.owners: the table is v3 (owner_id appended at 24, managed_host at 32) and complete");
+        check(t && t->header.size == 48 && t->header.version == 4 && t->watch_reload && t->grant && t->grants && t->owner_id && t->managed_host,
+              "kiln.internal.owners: the table is v4 (watch_reload appended at 40) and complete");
         {  // v3 managed_host: only owners the managed host made (kiln.world's test of a Kiln.Api binding), for good
             const KilnOwner host_mod = reg::owner_create_managed_host("mod:aggro-order"), host_self = reg::owner_create_managed_host("host");
             const KilnOwner plugin = reg::owner_create("plugin:aggro-native.dll"), named = reg::owner_create("mod:aggro-order");

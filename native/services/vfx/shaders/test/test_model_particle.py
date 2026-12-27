@@ -19,7 +19,7 @@ ROOT = HERE.parents[4]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "tools/kfc"))
 
-from harness import P, UPDATE, Entry, World, emitter_block, sprite_block  # noqa: E402
+from harness import P, STATE, UPDATE, Entry, World, emitter_block, sprite_block  # noqa: E402
 from spvsim import Buffer, Sim  # noqa: E402
 from kfc.spirv import Module  # noqa: E402
 from kfc.vfx import check_module  # noqa: E402
@@ -69,10 +69,10 @@ def model_block(handle=42, spin=(0.0, 0.0), roll=(0.0, 0.0), spin_axis=(0.0, 1.0
 class Models:
     """One VFX instance with one model ParticleBlock, and the game's model buffers around it."""
 
-    def __init__(self, block, burst=1, max_count=8, cap=64, position=(10.0, 20.0, 30.0), orientation=(0.0, 0.0, 0.0, 1.0), seed=3):
+    def __init__(self, block, burst=1, max_count=8, cap=64, position=(10.0, 20.0, 30.0), orientation=(0.0, 0.0, 0.0, 1.0), seed=3, module=MODEL):
         entries = [Entry(sim(EMITTER), depth=0, child=1, state_size=P["KE_STATE_SIZE"],
                          params=emitter_block(burst=burst, child_state=P["KMP_STATE_SIZE"])),
-                   Entry(sim(MODEL), depth=1, parent=0, max_count=max_count, state_size=P["KMP_STATE_SIZE"], params=block)]
+                   Entry(sim(module), depth=1, parent=0, max_count=max_count, state_size=P["KMP_STATE_SIZE"], params=block)]
         self.w = World(entries, seed=seed, position=position)
         self.w.set_instance(orientation=orientation)
         b = self.w.buf
@@ -87,11 +87,11 @@ class Models:
         b[HASH_DST].data[:] = b"\xff" * (8 * HASH_SLOTS)
         b[UPDATE].put_u32(MAX_MODEL_INSTANCES, cap)
 
-    def frame(self):
+    def frame(self, phase=0):
         """One game frame: the model list starts empty, the modules run, and the hash map and transforms flip for the next."""
         b = self.w.buf
         b[COUNTER].put_u32(0, 0)
-        self.w.tick()
+        self.w.tick(phase=phase)
         self.w.check()
         out = [self.record(i) for i in range(b[COUNTER].u32(0))]
         b[HASH_SRC].data[:] = b[HASH_DST].data
@@ -245,6 +245,109 @@ class Motion(unittest.TestCase):
         r = w.frame()[0]   # half a second: a quarter turn of spin, a quarter of orbit
         self.assertVec(r["position"], (0.0, 0.0, -1.0), 3)
         self.assertVec(rotate(r["orientation"], (1.0, 0.0, 0.0)), (0.0, 0.0, -1.0), 3)
+
+
+class LocalSpace(unittest.TestCase):
+    """Move the same instance between ticks, as a slot does. Draw-only steps have a nonzero dt on purpose."""
+
+    turn = (0.0, 0.0, math.sqrt(0.5), math.sqrt(0.5))  # y becomes -x
+
+    def models(self, **kwargs):
+        return Models(model_block(**kwargs), module=(BUILD / "kiln_model_local.spv").read_bytes())
+
+    def sprites(self, **kwargs):
+        return World([Entry(sim(EMITTER), depth=0, child=1, state_size=P["KE_STATE_SIZE"], params=emitter_block(burst=1)),
+                      Entry(sim((BUILD / "kiln_sprite_local.spv").read_bytes()), depth=1, parent=0, max_count=1,
+                            state_size=P["KS_STATE_SIZE"], params=sprite_block(**kwargs))])
+
+    def assertVec(self, a, b):
+        for x, y in zip(a, b):
+            self.assertAlmostEqual(x, y, places=4)
+
+    def state(self, w):
+        chunk = w.chunks[1]
+        return bytes(w.buf[STATE].data[chunk.states:chunk.states + chunk.count * w.entries[1].state_size])
+
+    def test_model_path_orbit_spin_scale_and_pause(self):
+        m = self.models(speed=(30, 30), spin=(math.pi * 30,) * 2, orbit=((0, 1, 0), 2, math.pi * 30, 0))
+        m.w.set_instance(scale=(3,) * 3)
+        m.w.set_play(speed=2, size=4)
+        first = m.frame()[0]
+        self.assertVec(first["position"], (10, 23, 24))
+        before = self.state(m.w)
+        m.w.set_instance(position=(100, 50, -200), orientation=self.turn, scale=(2,) * 3)
+        paused = m.frame(phase=2)[0]
+        self.assertEqual(self.state(m.w), before)
+        self.assertVec(paused["position"], (98, 50, -204))
+        self.assertVec(paused["prev"][0], first["position"])
+        self.assertAlmostEqual(paused["scale"], 4)
+        self.assertVec(rotate(paused["orientation"], (1, 0, 0)), (0, 0, -1))
+        self.assertVec(m.frame()[0]["position"], (96, 46, -200))
+
+    def test_model_hidden_then_teleported_and_stopped(self):
+        m = self.models(speed=(60, 60), life=(0.06, 0.06))
+        m.w.set_instance(flags=3)
+        self.assertEqual(m.frame(), [])
+        m.w.set_instance(flags=1, position=(300, 0, 0))
+        self.assertEqual(m.frame(phase=1), [])
+        m.w.set_instance(flags=0, position=(-300, 0, 0), orientation=self.turn)
+        self.assertVec(m.frame()[0]["position"], (-303, 0, 0))
+        self.assertEqual(m.frame(), [])
+        self.assertEqual(m.w.counter(m.w.active_counter(m.w.chunks[1])), 0)
+
+    def test_model_shape_and_acceleration_use_local_axes(self):
+        block = bytearray(model_block())
+        struct.pack_into("<I", block, P["KS_SHAPE"], P["KS_SHAPE_DISC"])
+        struct.pack_into("<2f", block, P["KS_SHAPE_A"], 2.0, 2.0)  # ring
+        struct.pack_into("<3f", block, P["KS_ACCEL_X"], 0, -360, 0)
+        m = Models(block, module=(BUILD / "kiln_model_local.spv").read_bytes(), orientation=self.turn)
+        first = m.frame()[0]["position"]
+        self.assertAlmostEqual(first[0], 10.1, places=4)
+        self.assertAlmostEqual(math.hypot(first[1] - 20, first[2] - 30), 2, places=4)
+        m.w.set_instance(position=(0, 0, 0), scale=(2,) * 3)
+        self.assertVec(m.frame()[0]["position"], (2 * (first[1] - 20), -0.6, 2 * (first[2] - 30)))
+
+    def test_world_limit_does_not_reject_a_large_local_distance_at_small_scale(self):
+        m = self.models(speed=(60 * 18000,) * 2)
+        m.w.set_instance(position=(0, 0, 0), scale=(0.5,) * 3)
+        self.assertAlmostEqual(m.frame()[0]["position"][1], 9000, delta=0.002)
+
+    def test_world_limit_checks_the_draw_including_the_arm_and_allows_return(self):
+        m = self.models(orbit=((0, 1, 0), 2, 0, 0))
+        m.w.set_instance(position=(15999, 0, 0))
+        self.assertEqual(m.frame(), [])
+        m.w.set_instance(position=(1, 0, 0))
+        self.assertVec(m.frame()[0]["position"], (3, 0, 0))
+        w = self.sprites(speed=(60, 60))
+        w.set_instance(position=(0, -15999, 0), orientation=(1, 0, 0, 0))
+        w.tick()
+        self.assertEqual(w.draws(), [])
+        w.set_instance(position=(0, 2, 0))
+        w.tick()
+        self.assertVec(w.draws()[0]["position"], (0, 4, 0))
+
+    def test_sprite_velocity_gravity_alignment_and_pause(self):
+        w = self.sprites(speed=(60, 60), accel=(0, -600, 0), stretch=0.1,
+                         flags=P["KS_FLAG_FACE_CAMERA"] | P["KS_FLAG_ALIGN_VELOCITY"])
+        w.set_instance(position=(10, 20, 30), scale=(3,) * 3)
+        w.tick()
+        self.assertVec(w.draws()[0]["position"], (10, 22.5, 30))
+        before = self.state(w)
+        w.set_instance(position=(50, 0, 0), orientation=self.turn, scale=(2,) * 3)
+        w.tick(phase=2)
+        self.assertEqual(self.state(w), before)
+        d = w.draws()[0]
+        self.assertVec(d["position"], (50 - 5 / 3, 0, 0))
+        self.assertVec(rotate(d["rotation"], (0, 1, 0)), (-1, 0, 0))
+        self.assertAlmostEqual(d["scale"][1], 11, places=4)
+        w.tick()
+        self.assertVec(w.draws()[0]["position"], (47, 0, 0))
+
+    def test_world_particles_still_leave_a_trail(self):
+        m = Models(model_block())
+        first = m.frame()[0]
+        m.w.set_instance(position=(100, 0, 0), orientation=self.turn)
+        self.assertVec(m.frame()[0]["position"], first["position"])
 
 
 class FallbackSprite(unittest.TestCase):

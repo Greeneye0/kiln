@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder localPlayer (the player's graves and the flame altars from the client's own lists, copied when a mod asks; reads only)
+// gate: binder localPlayer (the player's graves and flame altars, and the client's rename dialog)
 // kiln.places.client (kiln_client_places.h): the player's graves and the flame altars, read from the lists the game's
 // client keeps for its map (client_places_core.h; feature places.client, sigdb/symbols/client.d/client-places.json). The
 // lists are the ones GreeneyeDS's Embervale Teleport and Town Portals read (MIT, Copyright (c) 2026 Greeneye0).
@@ -13,6 +13,7 @@
 
 #include "client_places.h"
 #include "client_places_core.h"
+#include "game_functions/ui.g.h"
 #include "services/kiln_client_places.h"
 
 namespace client_places {
@@ -90,11 +91,48 @@ KilnResult KILN_CALL t_tracked_quest(uint32_t* quest) {
     return KILN_OK;
 }
 
-const KilnClientPlacesApi kTable = {{sizeof(KilnClientPlacesApi), KILN_CLIENT_PLACES_VERSION}, &t_graves, &t_altars, &t_tracked_quest};
-
 bool cst(const char* name, int64_t* out) {
     return g_api->constant && g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK;
 }
+
+// Worst Map Mod 1.5.0 (MIT, Copyright (c) 2026 Greeneye0). The permission and the list are
+// checked on every draw. The game owns the field, its length limit and its save command.
+bool allowed(uintptr_t ui, KilnEntity altar) {
+    int64_t permissions;
+    uint8_t bits;
+    if (!ui || !altar || !cst("places/client.altar_permissions", &permissions) || permissions <= 0 ||
+        permissions >= 0x10000 || !guarded_read(&bits, ui + permissions, 1) || !(bits & 0x10)) return false;
+    std::vector<Place> places;
+    if (altars(g_layout, ui, guarded_read, &places) != Found::Ok) return false;
+    for (const auto& p : places)
+        if (p.entity == altar) return true;
+    return false;
+}
+
+KilnResult KILN_CALL t_rename(KilnEntity altar, const char* name, uint32_t length, uint8_t* open) {
+    namespace dialog = kiln::gate::functions::ui::altarRename;
+    if (open) *open = 0;
+    if (!altar || (length && !name)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_api || !g_known) return KILN_ERR_UNAVAILABLE;
+    if (!g_api->on_world_thread(KILN_WORLD_CLIENT)) return KILN_ERR_WRONG_THREAD;
+    const uintptr_t world = g_api->world(KILN_WORLD_CLIENT);
+    if (!world || !allowed(g_api->singleton(world, KilnStr{"G38UiPlayData", 13}), altar)) return KILN_ERR_NOT_FOUND;
+    if (!dialog::is_resolved()) return KILN_ERR_UNAVAILABLE;
+    if (!open) return KILN_OK;
+    struct Text { const char* ptr; size_t len; uint64_t hash; };
+    Text text{name ? name : "", length, 0xcbf29ce484222325ull};
+    for (size_t i = 0; i < length; ++i) {
+        text.hash ^= static_cast<uint64_t>(static_cast<int64_t>(static_cast<int8_t>(name[i])));
+        text.hash *= 0x100000001b3ull;
+    }
+    auto result = dialog::call(g_owner, nullptr, altar, &text);
+    if (!result.ok()) return result.status;
+    *open = result.value;
+    return KILN_OK;
+}
+
+const KilnClientPlacesApi kTable = {{sizeof(KilnClientPlacesApi), KILN_CLIENT_PLACES_VERSION},
+                                    &t_graves, &t_altars, &t_tracked_quest, &t_rename};
 
 }  // namespace
 

@@ -112,7 +112,8 @@ internal static class CropWatch
         public ulong Serial;  // the root's at the pass that found it (EntityRef); 0: not known
     }
 
-    /// <summary>Steps between two passes over the world's entity map for new growth roots (8 are 0.13 s at 60 steps a second).</summary>
+    /// <summary>Steps between two passes over the world's entity map for new growth roots. In steps, not time: it spreads the
+    /// pass's cost over the steps (8 are 0.13 s with players, 0.33 s on an empty server).</summary>
     internal const int PassEvery = 8;
 
     private static readonly object Lock = new();

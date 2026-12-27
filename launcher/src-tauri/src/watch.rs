@@ -327,8 +327,12 @@ pub fn start(app: AppHandle) {
                         .collect();
                     games_at = Instant::now();
                 }
-                if !games.is_empty() {
-                    processes.look(crate::commands::launch::start_asked());
+                // An unreadable snapshot cannot establish a stop. In particular, don't
+                // copy back saves or reapply a profile until a later look succeeds.
+                if !games.is_empty() && processes.look(crate::commands::launch::start_asked()).is_err() {
+                    drop(writing);
+                    std::thread::sleep(Duration::from_millis(1000));
+                    continue;
                 }
                 for g in &games {
                     let now = Seen::of(g, game_pid(&mut processes, g, seen.get(&g.id).and_then(|s| s.pid)));
@@ -380,8 +384,9 @@ pub fn start(app: AppHandle) {
                             crate::usage_counts::ended(g, last);
                             emit_game(&app, &g.id, GameEventKind::Stopped, None);
                             // mod updates that waited for the game to close
-                            #[cfg(feature = "self-update")]
-                            crate::commands::mod_updates::after_close(app.clone());
+                            if let Some(u) = crate::program::get().mod_updates {
+                                u.after_close(app.clone());
+                            }
                             // what waited for this game to end: its own mods, and a mod folder another game shares
                             crate::commands::cook_ahead::forget_all();
                             for other in &games {

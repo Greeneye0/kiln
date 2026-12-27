@@ -144,7 +144,6 @@ bool canonical_uuid(std::string_view s) {
     }
     return true;
 }
-bool is_one(const json& v) { return v.is_number_unsigned() && v.get<uint64_t>() == 1; }
 // A member's JSON text for a reason, whatever `o` is ("none" when it is not an object or has no such member).
 std::string member_text(const json& o, const char* key) {
     return o.is_object() && o.contains(key) ? brief(o[key]) : std::string("none");
@@ -238,7 +237,7 @@ Reference read_reference(std::string_view profile_text) {
     return r;
 }
 
-// ---- the launch plan (format 1; the checks the selection depends on; kiln-sfi checks the whole plan again) ----
+// ---- the launch plan (formats 1 and 2; the checks the selection depends on; kiln-sfi checks the whole plan again) ----
 Decision check_plan(const Inputs& in, const Reference& ref, const std::string& bytes, Decision d) {
     const std::string name = "the launch plan " + std::string(kPlanFolder) + "/" + ref.uuid + ".json";
     auto invalid = [&](const std::string& why) {
@@ -263,10 +262,11 @@ Decision check_plan(const Inputs& in, const Reference& ref, const std::string& b
     if (!strict_parse(bytes, p, why)) return invalid(why);
     if (!exact_keys(p, {"format", "minReader", "plan_id", "launch_id", "startupDialect", "writer", "profile", "game",
                         "backend", "contract", "fingerprints", "packages", "loadOrder", "warnings"}))
-        return invalid("is not a launch plan object of format 1 (a key is missing or unknown)");
-    if (!is_one(p["format"]) || !is_one(p["minReader"]))
+        return invalid("is not a launch plan object (a key is missing or unknown)");
+    const auto format = p["format"].is_number_unsigned() ? p["format"].get<uint64_t>() : 0;
+    if ((format != 1 && format != 2) || !p["minReader"].is_number_unsigned() || p["minReader"].get<uint64_t>() != format)
         return invalid("has format " + brief(p["format"]) + " / minReader " + brief(p["minReader"]) +
-                       "; this Kiln reads format 1");
+                       "; this Kiln reads formats 1 and 2");
     if (!text(p["plan_id"]) || !canonical_uuid(p["plan_id"].get_ref<const std::string&>()) ||
         p["plan_id"].get_ref<const std::string&>() != ref.uuid)
         return invalid("has the plan id " + brief(p["plan_id"]) + ", not the one its file name carries");
@@ -316,6 +316,8 @@ Decision check_plan(const Inputs& in, const Reference& ref, const std::string& b
         for (const json& dll : pkg["dlls"]) {
             if (!dll.is_object() || !dll.value("bridgeAbi", json()).is_number_unsigned())
                 return invalid("has a package DLL without bridgeAbi");
+            if (format == 2 ? !dll.contains("imports") || !dll["imports"].is_array() : dll.contains("imports"))
+                return invalid("has a DLL import list that does not match the plan format");
             bridge_180 |= dll["bridgeAbi"].get<uint64_t>() == 2;
         }
         if (pkg["decision"].get_ref<const std::string&>() == "candidate" && (pkg["requires180"].get<bool>() || bridge_180) &&

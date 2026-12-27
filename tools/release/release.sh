@@ -186,6 +186,17 @@ if ((to_publish && (worktree || host_build))); then
   echo "release: --to-publish is for the build that goes to players: never with --worktree or --host-build" >&2
   exit 2
 fi
+# KILN_PIPE_STAGES: a word that nobody reads, or checks without the engine that does them, is said here and not after the build
+for w in ${KILN_PIPE_STAGES:-}; do
+  [[ $w == files || (($w == checks || $w == gate) && -x $repo/tools/pipe/pipe) ]] || {
+    echo "release: KILN_PIPE_STAGES: '$w' is not understood here (the words: files; checks and gate, when the checkout has tools/pipe)" >&2; exit 2; }
+done
+[[ " ${KILN_PIPE_STAGES:-} " != *" gate "* || " $KILN_PIPE_STAGES " == *" checks "* ]] || {
+  echo "release: KILN_PIPE_STAGES: the word gate goes with checks" >&2; exit 2; }
+# the labs run the game, mods and the last release as this user, and Wine shows them the whole disk: not where the keys are
+[[ " ${KILN_PIPE_STAGES:-} " != *" gate "* || -n ${KILN_SIGN_RELAY:-} ]] || {
+  echo "release: KILN_PIPE_STAGES: the word gate is for a machine without the release's keys (remote-build.sh). For a folder that was built here:" \
+    "tools/pipe/pipe run release-gate --input release=DIR, on another machine" >&2; exit 2; }
 # a stamp names the commit a stage was built from; a working tree has none to compare with
 if ((resume && worktree)); then
   echo "release: --resume needs a commit: a --worktree test build is not resumable (run it again without --resume)" >&2
@@ -254,6 +265,7 @@ if ((!host_build)); then
   disjoint_dirs "$glibc" "$out"
 fi
 key=$HOME/.config/kiln-release/updater.key
+unset KILN_AUTHENTICODE_CA   # (authenticode.sh verify: a release is held against the root in the repository, whatever this shell has)
 # (the preflight alone signs nothing)
 # (KILN_SIGN_RELAY: this runs on a rented machine, without any key; the PC signs: remote-build.sh, lib/sign-relay.sh)
 ((preflight_only)) || [[ -n ${KILN_SIGN_RELAY:-} ]] || [[ -f $key && -f $key.password ]] || { echo "no updater key at $key (+ .password): see releasing.md" >&2; exit 1; }
@@ -350,9 +362,9 @@ end_tree() {
   kill -9 "${all[@]}" 2>/dev/null || true
 }
 cleanup_release() {
-  # the jobs that work beside the run (kiln-win1's builds, the Windows launchers, the SDK, the gates), when it stops before
+  # the jobs that work beside the run (kiln-win1's builds, the Windows launchers, the SDK, the gates, the early checks), when it stops before
   # they are collected
-  end_tree ${remote_pid:-} ${native_pid:-} ${win_pid:-} ${sdk_pid:-} ${gates_pid:-}
+  end_tree ${remote_pid:-} ${native_pid:-} ${win_pid:-} ${sdk_pid:-} ${gates_pid:-} ${early_pid:-} ${early_gate_pid:-}
   rm -rf -- "$work/appimage-root"
 }
 trap cleanup_release EXIT
@@ -963,6 +975,8 @@ stage_keys+=(--stage-key "launcher-linux-final:compile_once=$([[ ${KILN_LAUNCHER
 stage_keys+=(--stage-key "launcher-windows:store_runtime=$([[ ${KILN_SETUP_STORE_RUNTIME:-} == 0 ]] || echo 1)")
 stage_keys+=(--stage-key "launcher-windows:sign_once=$([[ ${KILN_SIGN_ONCE:-} == 0 ]] || echo 1)")
 stage_keys+=(--stage-key "folder:docs_once=$docs_once")
+# checks that passed without the labs are not done when the labs are asked for (without the word their key is what it always was)
+[[ " ${KILN_PIPE_STAGES:-} " != *" gate "* ]] || stage_keys+=(--stage-key "checks:gate=1")
 order=(cook-tools cli)
 [[ -f $src/gpl/kiln-eml/kiln-eml/src/kiln_eml_inspect.rs ]] && order+=(eml-inspect)
 order+=(runtime launcher-linux)
@@ -1016,6 +1030,7 @@ stage_run() {
     return 0
   fi
   printf '\n== %s: reused, built from %s (%ss)\n' "$1" "${plan_from[$1]:0:7}" $(($(date +%s) - t0)) | tee -a "$log"
+  early_stage "$1"
   return 1
 }
 # stage_done NAME [--data K=V]... [--] OUTPUT...: the stage finished; its outputs (files, folders) are what it made
@@ -1024,7 +1039,22 @@ stage_done() {
   resume_py done --work "$work" --stage "$st" --commit "$full" --key "$stamps/key" "${stage_keys[@]}" "$@" \
     || die "cannot stamp $st (lib/resume.py)"
   [[ $cur_stage != "$st" ]] || cur_stage=""
+  early_stage "$st"
 }
+# KILN_PIPE_STAGES with the word files: a stage's files are given out when it is done, to the PC and to the checks
+early_pid="" early_gate_pid=""
+early_stage() { :; }
+if [[ " ${KILN_PIPE_STAGES:-} " == *" files "* ]]; then
+  # shellcheck source=lib/early-files.sh
+  source "$lib/early-files.sh"
+  early_begin
+  early_stage export
+  if ((checks)) && [[ " $KILN_PIPE_STAGES " == *" checks "* && ${plan[checks]:-run} == run ]]; then
+    # shellcheck source=lib/pipe-checks.sh
+    source "$lib/pipe-checks.sh"
+    pipe_checks_early
+  fi
+fi
 
 # ---------------------------------------------------------------- sample mods: projects, output folders, kiln-win1
 # The sample projects zipped from their output folders (a sample on Kiln.Sdk packs itself, below) and each one's
@@ -1136,7 +1166,7 @@ if stage_run cli; then
   (cd "$src" && quiet linux cargo build --release --locked -p kilnctl -p kiln-cli)
   # the tool that makes the runtime's download and its pin (4. below; not shipped): built alone, so that its cargo
   # features never reach kilnctl and kiln
-  (cd "$src" && quiet linux cargo build --release --locked -p kiln-manage --features runtime-pack --example runtime-pack)
+  (cd "$src" && quiet linux cargo build --release --locked -p kiln-runtime-fetch --example runtime-pack)
   (cd "$src" && quiet low cargo xwin build --release --locked -p kilnctl -p kiln-cli --target $win)
   rm -rf "$linux_bin" "$win_bin" && mkdir -p "$linux_bin" "$win_bin"
   install -m 755 "$lin_target/release/examples/runtime-pack" "$linux_bin/runtime-pack"
@@ -1291,7 +1321,7 @@ if ! python3 -I "$lib/plugins.py" check --src "$src" "$runtime_zip" 2>&1 | tee -
   die "the runtime misses plugins (see above)"
 fi
 # what the direct launchers download: the same runtime as a .tar.zst, proven to give this very zip back, and the pin of
-# both (kiln_manage::runtime_pack) that is baked into those launchers
+# both (kiln_runtime_fetch::runtime_pack) that is baked into those launchers
 step "runtime download (.tar.zst) and its pin"
 quiet "$linux_bin/runtime-pack" make "$runtime_zip" --release "$name" --out "$work/dist"
 install -m 644 "$notices" "$runtime_notices"
@@ -1594,6 +1624,7 @@ for c in "${!older[@]}"; do
   built_from="$built_from; its stages ${older[$c]} as built at $c, since none of their inputs changed"
 done
 gates_seen wait   # no folder, and nothing signed for the updater, without them
+early_stage preflight
 if stage_run folder; then
 step "assemble $out"
 # the folder is made whole: whatever a run before left in it goes
@@ -1744,7 +1775,7 @@ smart="           Windows SmartScreen may warn that the publisher is unknown: th
 rpm_line=""
 [[ -n $rpm ]] && rpm_line=$'\n'"           or linux/$R (Fedora, openSUSE)"
 fill() { # template out: @KEY@ from the R_KEY variables
-  R_VERSION=$name R_CHANNEL=$channel R_DATE=$date_iso R_SOURCE="$built_from" R_RUNTIME_VERSION=$runtime_version R_TESTBUILD=$testbuild \
+  R_RUNTIME_FILE_VERSION=$version R_VERSION=$name R_CHANNEL=$channel R_DATE=$date_iso R_SOURCE="$built_from" R_RUNTIME_VERSION=$runtime_version R_TESTBUILD=$testbuild \
   R_SDK_VERSION=$sdk_version R_APPIMAGE=$A R_DEB=$D R_SETUP=$S R_VSIX=$(basename "$vsix") R_RPM_LINE=$rpm_line \
   R_SMARTSCREEN=$smart R_RULE=$(printf '=%.0s' $(seq 1 $((5 + ${#name})))) python3 - "$1" "$2" <<'PY'
 import os, sys
@@ -1834,15 +1865,23 @@ any_failed() {
 if ((checks)); then
   if stage_run checks; then
     step "checks"
-    # shellcheck source=checks.sh
-    source "$here/checks.sh"
-    run_checks
+    if [[ " ${KILN_PIPE_STAGES:-} " == *" checks "* ]]; then
+      # shellcheck source=lib/pipe-checks.sh
+      source "$lib/pipe-checks.sh"
+      pipe_checks
+    else
+      # shellcheck source=checks.sh
+      source "$here/checks.sh"
+      run_checks
+    fi
+    ((${#results[@]})) || results=("FAIL  no check ran (see $log)")
     printf '%s\n' "${results[@]}" | tee -a "$log"
     # stamped when every check passed (with the results, for a resumed run to show); a failed one runs again
     if any_failed; then resume_py fail --work "$work" --stage checks || true; cur_stage=""
     else stage_done checks --data "results=$(printf '%s\n' "${results[@]}")"; fi
   else
     mapfile -t results < <(resume_py get --work "$work" --stage checks results)
+    ((${#results[@]})) || results=("FAIL  the run before left no results of its checks (see $log)")
     printf '%s\n' "${results[@]}" | tee -a "$log"
   fi
 fi

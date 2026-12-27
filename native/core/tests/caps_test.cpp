@@ -898,6 +898,28 @@ void core_rows(const std::filesystem::path& dir) {
         caps::core_rows(true, true, "");
         CHECK(is("client.actionbar_hold", U, KILN_CAP_REASON_SERVICE_MISSING), "action bar: kiln.client.game_input missing");
         kiln_service_fakegameinput.available = true;
+        // client.actionbar_page_hold (since 1.0): the hold's page swap, a row of its own; the hold works without it
+        gi::reset_for_tests();
+        gi::actionbar_unbound(nullptr);
+        gi::set_installer(+[](gi::Layout* l, const char**) { l->actionbar = 0x5ac; return gi::Install::Bound; });
+        caps::core_rows(true, true, "");
+        CHECK(is("client.actionbar_hold", A, 0) && is("client.actionbar_page_hold", U, KILN_CAP_REASON_SYMBOL_MISSING) &&
+                  get("client.actionbar_page_hold").text.find("page can still change") != std::string::npos &&
+                  get("client.actionbar_page_hold").text.find("client.actionbar_page") != std::string::npos,
+              "action bar page: no sigdb client.actionbar_page: only the page is not held (%s)",
+              get("client.actionbar_page_hold").text.c_str());
+        gi::swap_unbound(nullptr);
+        caps::core_rows(true, true, "");
+        CHECK(is("client.actionbar_page_hold", A, 0) &&
+                  get("client.actionbar_page_hold").text.find("at the first action-bar hold") != std::string::npos,
+              "action bar page: ready, hooked at the first hold (%s)", get("client.actionbar_page_hold").text.c_str());
+        gi::set_swap_installer(+[](const char**) { return gi::Install::Bound; });
+        KilnGameInputHold bar{sizeof(KilnGameInputHold), KILN_GAME_HOLD_ACTIONBAR, 0, 0};
+        KilnHandle h = 0;
+        CHECK(gi::hold({true, true, 0, nullptr}, 7, &bar, &h) == KILN_OK, "action bar page: the hold");
+        CHECK(is("client.actionbar_page_hold", A, 0) &&
+                  get("client.actionbar_page_hold").text.find("is hooked") != std::string::npos,
+              "action bar page: hooked (%s)", get("client.actionbar_page_hold").text.c_str());
         caps::core_rows(false, false, "test idle");
         CHECK(is("client.actionbar_hold", U, KILN_CAP_REASON_POLICY), "action bar: safe idle says policy");
         kiln::test_image.side = KILN_SIDE_SERVER;

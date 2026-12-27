@@ -153,7 +153,7 @@ may ship while approval is pending. Mock-provider tests demonstrate local flow b
    - From the catalog: the file shown in the details as "Add takes this". That is the Kiln file, else the primary
      file, else the newest main file.
    - From an nxm link: the file the link names.
-2. **The download:** download links (4 hours), then the first link that works (https, at most 2 GB) into
+2. **The download:** download links (4 hours), then the first link that works (https, at most 64 GiB) into
    an exclusive random folder under `<data>/nexus/downloads/<mod>-<file>/`. The returned file must belong to the
    requested mod page; IDs are validated before constructing local paths.
 3. **The check:**
@@ -162,8 +162,10 @@ may ship while approval is pending. Mock-provider tests demonstrate local flow b
      the manifest has one. Missing listed files or a failed manifest fetch refuse the install. An upload with no
      manifest URL can still be installed with `noManifest: true`. Paths are matched as they are, then without a top folder.
    - Before import, every ZIP entry is streamed and checked for CRC, unsafe paths, symlinks/special files and
-     duplicates. Both declared and actual expanded contents are limited to 2 GiB total, with at most 100,000 entries.
-   - `library::detect` must find something Kiln loads.
+     duplicates. Kiln checks both declared and actual sizes. The allowance is 128 times the download size,
+     with a minimum of 4 GiB and a maximum of 128 GiB. The download check allows 100,000 entries.
+   - Kiln looks for a loadable mod using scratch space beside the download. The usual Library import limits
+     apply, including 10,000 entries and 512 MiB for a loose DLL.
 4. **Adding it:** `quick::add` imports it into the library and adds it to the active profile ("My mods" for a
    first-time player). It also writes the game's `profile.json`, the same as a dropped file (contracts.md section 7,
    "Add a mod").
@@ -349,8 +351,8 @@ restarts a server for an update.
 - A server that does not answer, is too old, refuses, has no room or may not write its folder gets one sentence with
   what to do.
 
-Code: `crates/kiln-manage/src/updates/` (`apply`, `before`, `history`, `choice`, `auto`), built only with the
-launcher's self-update; the screens are `launcher/src/modInstall/`.
+The direct launcher links `crates/kiln-mod-updates/src/` (`apply`, `before`, `history`, `choice`, `auto`) through
+`launcher/src-tauri/src/selfupdate/mod_updates.rs`. The screens are in `launcher/src/modInstall/`.
 
 ## Rolling back an update (since 0.2.0-dev.29)
 When you update a mod (drop its new version on the launcher, add it from the Catalog, or pick another version with

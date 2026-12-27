@@ -284,6 +284,31 @@ fn block_generated_items_keep_profile_dependency_checks() {
 
 // ------------------------------------------------------------------------------------------- cross-checks ----
 
+#[test]
+fn particle_space_belongs_to_a_sprite_or_model() {
+    let dir = tmp("particle-space");
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    let path = dir.join("blocks/vfx.json");
+    let lint = |body: &str| {
+        let doc = format!(r#"{{"format":1,"vfx":{{"spark":{{{body}}}}}}}"#);
+        std::fs::write(&path, &doc).unwrap();
+        lint::lint_text(&path, &doc, &opts())
+    };
+    let r = lint(r#""particles":[{"burst":1,"space":"world"},{"burst":1,"space":"local","model":"prop:Lantern"}]"#);
+    assert!(refuses(&r, &[]).is_empty(), "{}", r.to_text());
+    for (bad, field) in [
+        (r#""particles":[{"burst":1,"space":"other"}]"#, "particles/0"),
+        (r#""particles":[{"burst":1,"space":"local","shader":"hook.spv"}]"#, "particles/0"),
+        (r#""gameSpriteModule":true,"particles":[{"burst":1,"space":"local"}]"#, "particles/0"),
+        (r#""light":{"space":"local"}"#, "light"),
+        (r#""decals":[{"texture":"t.png","space":"local"}]"#, "decals/0"),
+    ] {
+        let r = lint(bad);
+        let pointer = format!("/vfx/spark/{field}/space");
+        assert!(r.diagnostics.iter().any(|d| d.pointer.as_deref() == Some(pointer.as_str())), "{bad}: {}", r.to_text());
+    }
+}
+
 /// A decal's "flattenGrass" (1.0) is a number from 0 to 1; anything else is refused at the field.
 #[test]
 fn a_decals_flatten_grass_is_zero_to_one() {
@@ -1391,6 +1416,43 @@ fn resource_patch_examples_pass_and_a_patch_needs_a_change() {
         let r = run(&[e], &opts());
         let errors = r.diagnostics.iter().filter(|x| x.severity == Severity::Error).count();
         assert_eq!(errors > 0, *bad, "case {i}: {patch}: {}", r.to_text());
+    }
+}
+
+/// docs/kiln/modding/resource-patches.md: every resourceCopies example passes the schema, a plain copy with no edits
+/// passes, and missing base/type or invalid GUIDs are refused.
+#[test]
+fn resource_copy_examples_pass_and_a_copy_needs_a_base() {
+    let doc = std::fs::read_to_string(repo().join("docs/kiln/modding/resource-patches.md")).unwrap();
+    let examples: Vec<&str> = doc.split("```json").skip(1).filter_map(|b| b.split("```").next()).filter(|b| b.contains("\"resourceCopies\"")).collect();
+    assert!(!examples.is_empty(), "expected at least one resourceCopies example in resource-patches.md");
+    let d = tmp("resource-copy-examples");
+    std::fs::create_dir_all(d.join("blocks")).unwrap();
+    std::fs::write(d.join("kiln.mod.json"), r#"{"id":"copy-docs","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","boot":true,"license":"MIT"}"#).unwrap();
+    for (i, e) in examples.iter().enumerate() {
+        std::fs::write(d.join(format!("blocks/example-{i}.json")), e).unwrap();
+    }
+    let r = run(&[d], &opts());
+    let errors: Vec<String> = r.diagnostics.iter().filter(|x| x.severity == Severity::Error).map(|x| format!("{}:{} {} {}", x.file, x.line, x.code, x.message)).collect();
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let base = "129ddc47-de2b-485d-88fb-79a861718878";
+    let custom = "11111111-2222-3333-4444-555555555555";
+    let cases = [
+        (serde_json::json!({"resource": base, "type": "keen::VfxResource"}), false),
+        (serde_json::json!({"resource": base, "type": "keen::VfxResource", "guid": custom, "set": {"particles[25].maxCount": 64}}), false),
+        (serde_json::json!({"resource": base, "type": "keen::VfxResource", "guid": "not-a-guid"}), true),
+        (serde_json::json!({"resource": "not-a-guid", "type": "keen::VfxResource"}), true),
+        (serde_json::json!({"type": "keen::VfxResource"}), true),
+        (serde_json::json!({"resource": base}), true),
+    ];
+    for (i, (copy, bad)) in cases.iter().enumerate() {
+        let e = tmp(&format!("resource-copy-case-{i}"));
+        std::fs::create_dir_all(e.join("blocks")).unwrap();
+        std::fs::write(e.join("kiln.mod.json"), r#"{"id":"copy-case","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","boot":true,"license":"MIT"}"#).unwrap();
+        std::fs::write(e.join("blocks/c.json"), serde_json::json!({"format": 1, "resourceCopies": {"one": copy}}).to_string()).unwrap();
+        let r = run(&[e], &opts());
+        let errors = r.diagnostics.iter().filter(|x| x.severity == Severity::Error).count();
+        assert_eq!(errors > 0, *bad, "case {i}: {copy}: {}", r.to_text());
     }
 }
 

@@ -16,7 +16,7 @@ A perk's tooltip number is its `Value` only (no guess from `Modifies`/chance; li
 ## Items, loot and templates
 
 `LootTableBlock` / `lootTables` define weighted entries for rewards, container `DefaultLoot` and creature drops.
-When updating dev.19 C# code, an item's `Loot.Tables` entries are now `DropPlace`, not `LootTableBlock`:
+When updating dev.19 C# code, an item's `item.Loot.Tables` entries are now `DropPlace`, not `LootTableBlock`:
 `new DropPlace { DropsLike = GameItems.Material_T1_Twigs }`. Their JSON `loot.tables` shape is unchanged.
 `RecipeBlock` / `recipes` can name a game station. `kiln new item-blocks`, `world-blocks`, `creature-blocks`, `npc`,
 `cosmetic`, `building-material`, `ability-blocks`, `quest` scaffold block projects. `kiln new ui MyUi --set blocks=true`

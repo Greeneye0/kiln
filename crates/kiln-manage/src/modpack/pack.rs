@@ -47,8 +47,8 @@ pub const PLAYER_LAYER_PREFIX: &str = "local.";
 pub const INSTANCE_DIR: &str = "pack";
 pub const INSTANCE_FILE: &str = "instance.json";
 
-pub const MAX_FILE: u64 = 512 * 1024 * 1024;
-pub const MAX_EXPANDED: u64 = 4 * 1024 * 1024 * 1024;
+pub const MAX_FILE: u64 = crate::mod_size::FILE;
+pub const MAX_EXPANDED: u64 = crate::mod_size::PACK;
 pub const MAX_ENTRIES: usize = 50_000;
 pub const MAX_OVERRIDE: u64 = 64 * 1024;
 pub const MAX_OVERRIDES: u64 = 1024 * 1024;
@@ -519,7 +519,11 @@ fn packaged_code(dirs: &DataDirs, zip_file: &Path, r: &ReadPack) -> BTreeSet<Str
         let file = crate::mod_package::filename(&m.id);
         let copy = scratch.path().join(&file);
         let entry = pack.by_name(&format!("{}/{file}", m.path)).ok()?;
-        let n = std::io::copy(&mut entry.take(MAX_FILE + 1), &mut std::fs::File::create_new(&copy).ok()?).ok()?;
+        let size = entry.size();
+        crate::mod_size::file_size(size).ok()?;
+        crate::mod_size::room(scratch.path(), size, 0, false, 1).ok()?;
+        let n = std::io::copy(&mut entry.take(size + 1), &mut std::fs::File::create_new(&copy).ok()?).ok()?;
+        if n != size { return None; }
         let names = (n <= MAX_FILE && super::check::claimed_entries(&copy)? <= MAX_ENTRIES as u64)
             .then(|| std::fs::File::open(&copy).ok().and_then(|f| zip::ZipArchive::new(f).ok()))
             .flatten()
@@ -611,7 +615,7 @@ pub(crate) fn peek_parts(zip_file: &Path) -> Result<(PackIndex, BTreeSet<(ModKin
 
 /// Checks a pack and (with `extract_to`) unpacks its mods and layer there, in the zip's layout: the zip's sha256 when
 /// given, the index's rules, every entry inside a listed mod, the layer or a listed override (no symlinks, no absolute
-/// or `..` paths, no two entries differing in case only), sizes (512 MiB a file, 4 GiB in all, 64 KiB an override, 1 MiB
+/// or `..` paths, no two entries differing in case only), sizes (including 64 KiB an override, 1 MiB
 /// of overrides), each mod's and the layer's kdh1 from the entries, each override's sha256. A Kiln mod carrying cook
 /// outputs (assets/cooked/) is refused: they are made on each machine.
 /// Reads and checks a pack (every check of the docs' "Checks"); with `extract_to`, unpacks it there.
@@ -639,16 +643,19 @@ pub(super) fn missing_mod(id: &str) -> Error {
 /// carry is checked as always.
 #[cfg(feature = "zip")]
 pub fn read_partial(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool) -> Result<ReadPack> {
-    read_inner(zip_file, sha256, extract_to, absent_ok, &|_| true)
+    read_inner(zip_file, sha256, extract_to, absent_ok, &|_| true, &mut crate::task::NoProgress, false)
 }
 
 /// [`read_partial`] that unpacks (into `extract_to`) only the files of the mods `extract` names and the layer's: every
 /// entry is still checked and hashed as always. An update unpacks only what the Library lacks.
 #[cfg(feature = "zip")]
-fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool, extract: &dyn Fn(&PackMod) -> bool)
-    -> Result<ReadPack> {
+fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool, extract: &dyn Fn(&PackMod) -> bool,
+    progress: &mut dyn Progress, importing: bool) -> Result<ReadPack> {
     use std::io::{Read, Write};
-    let (have_sha, size) = crate::hash::sha256_file(zip_file).map_err(|e| e.with_detail(zip_file.display().to_string()))?;
+    if std::fs::metadata(zip_file)?.len() > MAX_EXPANDED {
+        return Err(err(ErrorCode::Refused, format!("The pack is larger than {} GiB.", MAX_EXPANDED >> 30)));
+    }
+    let (have_sha, size) = crate::hash::sha256_file_with(zip_file, progress).map_err(|e| e.with_detail(zip_file.display().to_string()))?;
     if let Some(want) = sha256 && !have_sha.eq_ignore_ascii_case(want) {
         return Err(err(ErrorCode::HashMismatch, format!("{}: sha256 {have_sha}, expected {want}", zip_file.display())));
     }
@@ -670,7 +677,22 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
     check_index(&index)?;
     // which mods' files are unpacked (asked once per mod, not per entry)
     let unpack: Vec<bool> = index.mods.iter().map(|m| extract_to.is_some() && extract(m)).collect();
+    let limit = crate::mod_size::expanded(size);
+    let mut declared = 0u64;
+    let mut selected = 0u64;
+    for i in 0..a.len() {
+        let e = a.by_index_raw(i).map_err(zerr)?;
+        crate::mod_size::file_size(e.size())?;
+        declared = declared.saturating_add(e.size());
+        if declared > limit { return Err(crate::mod_size::too_large(limit)); }
+        let name = e.name().map_err(zerr)?;
+        if name.starts_with("layer/") || index.mods.iter().zip(&unpack).any(|(m, &take)| take
+            && (name == m.path || name.strip_prefix(&m.path).is_some_and(|s| s.starts_with('/')))) {
+            selected += e.size();
+        }
+    }
     if let Some(dir) = extract_to {
+        crate::mod_size::room(dir, if importing { selected } else { 0 }, selected, false, a.len() as u64)?;
         crate::engine_mods::refuse_symlink_path(dir, dir)?;
         std::fs::create_dir_all(dir).map_err(crate::util::io_at(dir, "creating"))?;
     }
@@ -699,9 +721,6 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
         }
         if e.is_dir() || name == super::MANIFEST {
             continue;
-        }
-        if e.size() > MAX_FILE {
-            return Err(err(ErrorCode::Refused, format!("{}: entry {name} is larger than 512 MiB", zip_file.display())));
         }
         if let Some((side, o)) = listed.get(&name) {
             let mut b = Vec::new();
@@ -754,14 +773,16 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
             }
             n_size += n as u64;
             expanded += n as u64;
-            if n_size > MAX_FILE || expanded > MAX_EXPANDED {
-                return Err(err(ErrorCode::Refused, format!("{}: the pack unpacks to more than its limits (512 MiB a file, 4 GiB in all)", zip_file.display())));
+            crate::task::bytes(progress, "Checking pack", n_size, n)?;
+            if n_size > e.size() || expanded > limit {
+                return Err(err(ErrorCode::Refused, "A file in the pack is larger than its listed size."));
             }
             sha2::Digest::update(&mut h, &buf[..n]);
             if let Some((f, to)) = out.as_mut() {
                 f.write_all(&buf[..n]).map_err(crate::util::io_at(to, "writing"))?;
             }
         }
+        if n_size != e.size() { return Err(Error::invalid("A file in the pack is incomplete.")); }
         let rec = crate::hash::Record { path: inner.clone(), size: n_size, sha256: crate::hash::hex(&sha2::Digest::finalize(h)) };
         if is_code(&inner) {
             code.insert(match owner { Some(k) => index.mods[k].id.clone(), None => index.layer_id() });
@@ -822,9 +843,9 @@ pub fn read_partial(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&P
 }
 
 #[cfg(not(feature = "zip"))]
-fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool, extract: &dyn Fn(&PackMod) -> bool)
-    -> Result<ReadPack> {
-    let _ = extract;
+fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool, extract: &dyn Fn(&PackMod) -> bool,
+    progress: &mut dyn Progress, importing: bool) -> Result<ReadPack> {
+    let _ = (extract, progress, importing);
     read_partial(zip_file, sha256, extract_to, absent_ok)
 }
 
@@ -1253,7 +1274,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
             done += 1;
             let r = LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
             let at = crate::library::path_of(dirs, &r)?;
-            let (files, hash) = library_files(dirs, &r, &at)?;
+            let (files, hash) = library_files(dirs, &r, &at, progress)?;
             let path = if kind == ModKind::Plugin {
                 let file = at.file_name().and_then(|n| n.to_str()).ok_or_else(|| Error::invalid(format!("plugin {}: no file name", m.id)))?;
                 format!("{MODS_DIR}/plugin/{file}")
@@ -1381,7 +1402,11 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         .system(zip::System::Unix)
         .large_file(false);
     entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
-    {
+    super::writer_room(&tmp, entries.iter().map(|(_, src)| match src {
+        Src::Disk(p) => std::fs::metadata(p).map(|m| m.len()),
+        Src::Mem(b) => Ok(b.len() as u64),
+    }), index_bytes.len() as u64)?;
+    let written = (|| -> Result<()> {
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
         let zerr = |e: zip::result::ZipError| err(ErrorCode::Io, format!("writing {}: {e}", tmp.display()));
@@ -1394,13 +1419,13 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
                 let _ = std::fs::remove_file(&tmp);
                 return Err(err(ErrorCode::Canceled, "canceled"));
             }
-            let data = match src {
-                Src::Disk(p) => std::fs::read(p).map_err(crate::util::io_at(p, "reading"))?,
-                Src::Mem(b) => b.clone(),
-            };
-            let o = if data.len() as u64 >= 0xFFFF_0000 { opts.large_file(true) } else { opts };
-            w.start_file(name.as_str(), o).map_err(zerr)?;
-            w.write_all(&data)?;
+            match src {
+                Src::Disk(p) => super::write_entry(&mut w, opts, name, p, progress)?,
+                Src::Mem(b) => {
+                    w.start_file(name.as_str(), opts).map_err(zerr)?;
+                    w.write_all(b)?;
+                }
+            }
             if i % 16 == 0 {
                 progress.report(Some(0.5 + i as f32 / n as f32 * 0.45), &format!("packing {name}"));
             }
@@ -1408,12 +1433,18 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         let mut inner = w.finish().map_err(zerr)?;
         inner.flush()?;
         inner.into_inner().map_err(|e| Error::from(e.into_error()))?.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
     }
     drop(asked);
     drop(stage);
-    crate::util::rename_replace(&tmp, &file)?;
     progress.report(Some(0.96), "checking the pack");
-    let checked = read(&file, None, None)?;
+    let checked = read_inner(&tmp, None, None, &|_| false, &|_| true, progress, false)
+        .inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
+    crate::util::rename_replace(&tmp, &file)?;
     progress.report(Some(1.0), &format!("built {} ({} mods, {} bytes)", file.display(), checked.index.mods.len(), checked.size));
     Ok(BuiltPack { file, sha256: checked.sha256, size: checked.size, index: checked.index, notes })
 }
@@ -1439,27 +1470,32 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
 /// more upload). kdh1 recomputed from the entries is the entry's hash (for a plugin, sha256 of its one file).
 #[cfg(feature = "zip")]
 pub fn mod_archive(dirs: &DataDirs, r: &LibraryRef, out: &Path) -> Result<StoredFile> {
+    mod_archive_with(dirs, r, out, &mut crate::task::NoProgress)
+}
+
+#[cfg(feature = "zip")]
+pub(crate) fn mod_archive_with(dirs: &DataDirs, r: &LibraryRef, out: &Path, progress: &mut dyn Progress) -> Result<StoredFile> {
     let _asked = crate::give_way::ask(&dirs.root);
     let at = crate::library::path_of(dirs, r)?;
-    let (files, _) = library_files(dirs, r, &at)?;
-    archive_files(&files, &format!("{} {}", r.kind.as_str(), r.id), out)
+    let (files, _) = library_files(dirs, r, &at, progress)?;
+    archive_files(&files, &format!("{} {}", r.kind.as_str(), r.id), out, progress)
 }
 
 /// Only the files attested by this Library import travel. Reuse the Library's conservative proof of new runtime
 /// output, then hash the actual selection again: a recognized output name must never hide an edit of an imported file.
 #[cfg(feature = "zip")]
-fn library_files(dirs: &DataDirs, r: &LibraryRef, at: &Path) -> Result<(Vec<(String, PathBuf)>, String)> {
+fn library_files(dirs: &DataDirs, r: &LibraryRef, at: &Path, progress: &mut dyn Progress) -> Result<(Vec<(String, PathBuf)>, String)> {
     let (files, hash) = if r.kind == ModKind::Plugin {
         let name = at.file_name().and_then(|n| n.to_str()).ok_or_else(|| Error::invalid(format!("plugin {}: no file name", r.id)))?.to_string();
         (vec![(name, at.to_path_buf())], crate::hash::sha256_file(at)?.0)
     } else {
         let mut files = super::mod_files(r.kind, at)?;
-        let mut hash = crate::hash::of_mod_records(r.kind, records(&files)?)?;
+        let mut hash = crate::hash::of_mod_records(r.kind, super::records_with(&files, progress)?)?;
         if hash != r.hash {
             let rec = crate::library::record(dirs, r)?;
             if let Some(output) = crate::library::own_output(at, &rec)? {
                 files.retain(|(rel, _)| !output.contains(rel));
-                hash = crate::hash::of_mod_records(r.kind, records(&files)?)?;
+                hash = crate::hash::of_mod_records(r.kind, super::records_with(&files, progress)?)?;
             }
         }
         (files, hash)
@@ -1477,12 +1513,12 @@ fn library_files(dirs: &DataDirs, r: &LibraryRef, at: &Path) -> Result<(Vec<(Str
 pub fn folder_archive(kind: ModKind, dir: &Path, out: &Path) -> Result<(StoredFile, String)> {
     let files = super::mod_files(kind, dir)?;
     let hash = crate::hash::of_mod_records(kind, records(&files)?)?;
-    Ok((archive_files(&files, &dir.display().to_string(), out)?, hash))
+    Ok((archive_files(&files, &dir.display().to_string(), out, &mut crate::task::NoProgress)?, hash))
 }
 
 /// The deterministic archive writer of [`mod_archive`] and [`folder_archive`].
 #[cfg(feature = "zip")]
-fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path) -> Result<StoredFile> {
+fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path, progress: &mut dyn Progress) -> Result<StoredFile> {
     use std::io::Write;
     let mut seen = BTreeSet::new();
     for (rel, _) in files {
@@ -1502,15 +1538,13 @@ fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path) -> Result<
         std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
     }
     let tmp = crate::util::with_suffix(out, ".tmp");
+    super::writer_room(&tmp, files.iter().map(|(_, p)| std::fs::metadata(p).map(|m| m.len())), 0)?;
     let written = (|| -> Result<()> {
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
         let zerr = |e: zip::result::ZipError| err(ErrorCode::Io, format!("writing {}: {e}", tmp.display()));
         for (rel, p) in files {
-            let data = std::fs::read(p).map_err(crate::util::io_at(p, "reading"))?;
-            let o = if data.len() as u64 >= 0xFFFF_0000 { opts.large_file(true) } else { opts };
-            w.start_file(rel.as_str(), o).map_err(zerr)?;
-            w.write_all(&data)?;
+            super::write_entry(&mut w, opts, rel, p, progress)?;
         }
         let mut inner = w.finish().map_err(zerr)?;
         inner.flush()?;
@@ -1521,8 +1555,8 @@ fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path) -> Result<
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
+    let (sha256, size) = crate::hash::sha256_file_with(&tmp, progress).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
     crate::util::rename_replace(&tmp, out)?;
-    let (sha256, size) = crate::hash::sha256_file(out)?;
     Ok(StoredFile { sha256, size, url: None })
 }
 
@@ -1629,6 +1663,13 @@ pub fn assemble(dirs: &DataDirs, ix: &PackIndex, archives: &BTreeMap<String, Pat
 #[cfg(feature = "zip")]
 pub fn assemble_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> bool, archives: &BTreeMap<String, PathBuf>, blobs: &BTreeMap<String, Vec<u8>>, out: &Path)
     -> Result<Assembled> {
+    assemble_with(dirs, ix, skip, archives, blobs, out, &mut crate::task::NoProgress)
+}
+
+#[cfg(feature = "zip")]
+pub(crate) fn assemble_with(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> bool,
+    archives: &BTreeMap<String, PathBuf>, blobs: &BTreeMap<String, Vec<u8>>, out: &Path, progress: &mut dyn Progress)
+    -> Result<Assembled> {
     use std::io::Write;
     check_index(ix)?;
     if let Some(d) = out.parent() {
@@ -1636,6 +1677,23 @@ pub fn assemble_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> 
     }
     let tmp = crate::util::with_suffix(out, ".tmp");
     let mut done = Assembled { file: out.to_path_buf(), ..Default::default() };
+    // A downloaded part is copied compressed. Library files are stored without compression.
+    let mut bytes = blobs.values().map(|v| v.len() as u64).sum::<u64>();
+    let mut chosen = Vec::new();
+    for (id, lr, file) in parts(ix) {
+        if ix.mods.iter().any(|m| m.id == id && m.kind == lr.kind && skip(m)) {
+            done.left_out.push(id);
+            continue;
+        }
+        let local = library_part(dirs, &lr);
+        if let Some(files) = &local {
+            for (_, p) in files { bytes = bytes.saturating_add(std::fs::metadata(p)?.len()); }
+        } else if let Some(f) = &file {
+            bytes = bytes.saturating_add(f.size);
+        }
+        chosen.push((id, lr, file, local));
+    }
+    crate::mod_size::room(out, bytes, 0, false, 1)?;
     let opts = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Stored)
         .last_modified_time(zip::DateTime::default_for_write())
@@ -1651,27 +1709,24 @@ pub fn assemble_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> 
         w.start_file(super::MANIFEST, opts).map_err(zerr)?;
         w.write_all(&index_bytes)?;
         let mut expanded = 0u64;
-        for (id, lr, file) in parts(ix) {
+        for (id, lr, file, local) in chosen {
+            if progress.canceled() { return Err(err(ErrorCode::Canceled, "Canceled.")); }
             let zip_path = match ix.mods.iter().find(|m| m.id == id && m.kind == lr.kind) {
-                Some(m) if skip(m) => {
-                    done.left_out.push(id);
-                    continue;
-                }
                 Some(m) => m.path.clone(),
                 None => LAYER_PATH.to_string(),
             };
             let plugin = lr.kind == ModKind::Plugin;
-            if let Some(files) = library_part(dirs, &lr) {
+            if let Some(files) = local {
                 for (rel, p) in files {
                     let name = if plugin { zip_path.clone() } else { format!("{zip_path}/{rel}") };
                     let len = std::fs::metadata(&p).map_err(crate::util::io_at(&p, "reading"))?.len();
-                    expanded += len;
+                    expanded = expanded.saturating_add(len);
                     if len > MAX_FILE || expanded > MAX_EXPANDED {
-                        return Err(err(ErrorCode::Refused, "the pack unpacks to more than its limits (512 MiB a file, 4 GiB in all)"));
+                        return Err(err(ErrorCode::Refused, format!("The pack exceeds {} GiB per file or {} GiB in total.", MAX_FILE >> 30, MAX_EXPANDED >> 30)));
                     }
                     w.start_file(name.as_str(), opts.large_file(len >= 0xFFFF_0000)).map_err(zerr)?;
-                    let mut src = std::fs::File::open(&p).map_err(crate::util::io_at(&p, "reading"))?;
-                    std::io::copy(&mut src, &mut w).map_err(crate::util::io_at(&p, "copying"))?;
+                    let src = std::fs::File::open(&p).map_err(crate::util::io_at(&p, "reading"))?;
+                    crate::task::stream(src, &mut w, len, progress, "Packing")?;
                 }
                 done.from_library.push(id);
                 continue;
@@ -1700,9 +1755,9 @@ pub fn assemble_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> 
                 if !valid_rel(&name) {
                     return Err(err(ErrorCode::Refused, format!("{id}: its archive has an unsafe entry {name:?}")));
                 }
-                expanded += e.size();
+                expanded = expanded.saturating_add(e.size());
                 if e.size() > MAX_FILE || expanded > MAX_EXPANDED {
-                    return Err(err(ErrorCode::Refused, "the pack unpacks to more than its limits (512 MiB a file, 4 GiB in all)"));
+                    return Err(err(ErrorCode::Refused, format!("The pack exceeds {} GiB per file or {} GiB in total.", MAX_FILE >> 30, MAX_EXPANDED >> 30)));
                 }
                 files += 1;
                 if plugin && files > 1 {
@@ -1730,18 +1785,13 @@ pub fn assemble_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> 
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
-    crate::util::rename_replace(&tmp, out)?;
-    let checked = match read_partial(out, None, None, skip) {
-        Ok(r) => r,
-        Err(e) => {
-            let _ = std::fs::remove_file(out);
-            return Err(e);
-        }
-    };
+    let checked = read_inner(&tmp, None, None, skip, &|_| true, progress, false)
+        .inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
     if checked.index != *ix {
-        let _ = std::fs::remove_file(out);
+        let _ = std::fs::remove_file(&tmp);
         return Err(err(ErrorCode::Internal, "the assembled pack's index differs from the one given"));
     }
+    crate::util::rename_replace(&tmp, out)?;
     done.sha256 = checked.sha256;
     done.size = checked.size;
     Ok(done)
@@ -1771,7 +1821,7 @@ pub struct KilnFit {
 }
 
 pub(crate) fn kiln_fit(ix: &PackIndex) -> KilnFit {
-    KilnFit { needs: ix.kiln.clone(), ok: ix.kiln.as_deref().is_none_or(|range| kiln_takes(range, crate::VERSION)) }
+    KilnFit { needs: ix.kiln.clone(), ok: ix.kiln.as_deref().is_none_or(|range| kiln_takes(range, crate::version())) }
 }
 
 /// Refuses a pack whose `kiln` range this Kiln is not in: an install and every update say it in these words. The error's
@@ -1950,7 +2000,7 @@ fn managed_key(kind: ModKind, id: &str) -> String {
 }
 
 /// What a modpack brings to one profile, read once for all of its mods. Empty: the profile is no pack's.
-#[cfg(feature = "mod-updates")]
+#[doc(hidden)]
 #[derive(Debug, Clone, Default)]
 pub struct Pins {
     pack: String,
@@ -1960,7 +2010,6 @@ pub struct Pins {
     managed: BTreeSet<String>,
 }
 
-#[cfg(feature = "mod-updates")]
 impl Pins {
     pub fn of(dirs: &DataDirs, pid: &str) -> Result<Pins> {
         // (a server stands in an update's plan as `@server.<id>`, no profile's id: it has no pack of its own)
@@ -1988,7 +2037,7 @@ impl Pins {
 
 /// "Manage it myself": from now on the player updates this mod, and updates of the pack leave it alone. `false` gives
 /// it back to the pack, whose next update puts the pack's version in again.
-#[cfg(feature = "mod-updates")]
+#[doc(hidden)]
 pub fn set_managed(dirs: &DataDirs, pid: &str, kind: ModKind, id: &str, managed: bool) -> Result<()> {
     let _lock = crate::quick::hold(dirs)?;
     let mut inst = instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;
@@ -2084,7 +2133,7 @@ fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod:
     let staging = dirs.root.join("modpacks").join("staging").join(crate::hash::hex(&crate::util::random_bytes::<6>()?));
     let result = (|| {
         // a mod this side does not take may be left out of the zip (a pack put together for game clients)
-        let r = read_partial(zip_file, sha256, Some(&staging), &|m| !use_mod(m))?;
+        let r = read_inner(zip_file, sha256, Some(&staging), &|m| !use_mod(m), use_mod, progress, true)?;
         fits(&r.index)?;
         let mut paths = Vec::new();
         let mut want: Vec<LibraryRef> = Vec::new();
@@ -2148,7 +2197,7 @@ fn library_entry_there(dirs: &DataDirs, r: &LibraryRef) -> bool {
 /// [`stage_update`]): only entries new to the Library are unpacked and imported. An entry whose folder is there but reads
 /// as changed (a mod wrote into it; on Windows the game runs mods from the Library) is left for the apply with the game
 /// closed: an import would put its files back, and the game holds them.
-fn stage_read(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, may_lack: &dyn Fn(&PackMod) -> bool, game_runs: bool) -> Result<Staged> {
+fn stage_read(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, may_lack: &dyn Fn(&PackMod) -> bool, game_runs: bool, progress: &mut dyn Progress) -> Result<Staged> {
     let dir = dirs.root.join("modpacks").join("staging").join(crate::hash::hex(&crate::util::random_bytes::<6>()?));
     let unpacked = std::cell::RefCell::new(BTreeSet::new());
     let held = |r: &LibraryRef| game_runs && library_entry_there(dirs, r);
@@ -2159,7 +2208,7 @@ fn stage_read(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, may_lack: 
         }
         w
     };
-    let read = read_inner(zip_file, sha256, Some(&dir), &|m| client_skips(m) || may_lack(m), &want);
+    let read = read_inner(zip_file, sha256, Some(&dir), &|m| client_skips(m) || may_lack(m), &want, progress, true);
     let read = match read {
         Ok(r) => r,
         Err(e) => {
@@ -2459,7 +2508,7 @@ fn backup_profile(dirs: &DataDirs, pid: &str) -> Result<PathBuf> {
 /// pack's source of them. The profile stays what it is (no instance record), nothing is activated or started.
 pub fn update_own(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&str>, progress: &mut dyn Progress) -> Result<OwnUpdate> {
     let mut finder = crate::proc::Finder::default();
-    update_own_with(dirs, pid, zip_file, sha256, &mut |dir, exe| finder.find(dir, exe), progress)
+    update_own_with(dirs, pid, zip_file, sha256, &mut |dir, exe| finder.check(dir, exe), progress)
 }
 
 /// [update_own] with the process lookup given (`find(game folder, exe name)`), for tests.
@@ -3052,7 +3101,7 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
     let (zip_file, sha, url) = fetch(dirs, &req.source, req.allow_http, progress)?;
     progress.stage("check");
     progress.report(Some(0.5), "checking the pack");
-    let staged = stage_read(dirs, &zip_file, sha.as_deref(), may_lack, false)?;
+    let staged = stage_read(dirs, &zip_file, sha.as_deref(), may_lack, false, progress)?;
     let r = &staged.read;
     same_pack(&inst, &r.index)?;
     needs_this_kiln(&r.index)?;
@@ -3364,7 +3413,7 @@ pub fn stage_update(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<
     let inst = instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;
     progress.stage("check");
     progress.report(Some(0.5), "checking the pack");
-    let staged = stage_read(dirs, zip_file, sha256, may_lack, true)?;
+    let staged = stage_read(dirs, zip_file, sha256, may_lack, true, progress)?;
     same_pack(&inst, &staged.read.index)?;
     needs_this_kiln(&staged.read.index)?;
     progress.stage("import");
@@ -3859,6 +3908,7 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
     }
     let dir = server.local_dir()?.to_path_buf();
     // the game settings cannot be written while the server runs: refused before any mod moves, not half way
+    if req.settings { crate::server::run::check_local(server)?; }
     if req.settings && crate::server::run::status(server)?.pid.is_some() {
         return Err(err(ErrorCode::Conflict, "the server is running and rewrites its settings file: stop it first (or leave the game settings out)"));
     }
@@ -3989,7 +4039,7 @@ mod tests {
         assert!(!kiln_takes(">=1.0.0-beta", "0.2.0-dev.33.28"), "a Kiln before the betas");
         assert!(!kiln_takes(">=1.1.0-beta", "1.0.5"), "a Kiln of the line before");
         // this very build
-        assert!(kiln_takes(&format!(">={}", kiln_floor(env!("CARGO_PKG_VERSION"))), crate::VERSION));
+        assert!(kiln_takes(&format!(">={}", kiln_floor(env!("CARGO_PKG_VERSION"))), crate::version()));
     }
 
     #[test]

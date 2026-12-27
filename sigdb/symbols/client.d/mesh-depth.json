@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "MIT, Copyright (c) 2026 GreeneyeDS. Current depth selector and early pass images. The selector may choose either member of a pair. It does not use the upscaler's input depth. The two half-depth witnesses are the pre-water and second effect calls.",
+  "symbols": {
+    "render/MeshDepth": {"find":[{"pattern":"8B 42 10 0F BA E0 0B 72 ?? 0F BA E0 11 72 ?? A8 08 75 ?? 84 C0 78 ?? 0F BA E0 15 72 ?? 80 7A 50 00 75 ?? 0F 10 82 20 01 00 00 48 8B C1 0F 11 01 C3 8B 82 {mesh/state.depth_index:d32} 48 83 C0 12 48 03 C0 0F 10 04 C2 48 8B C1 0F 11 01 C3"}]},
+    "@mesh/DepthPair": {"find":[{"pattern":"8B 83 {mesh/state.depth_index:d32} BA 01 00 00 00 48 83 C0 4B 8B CA 48 03 C0 0F 10 04 C3 0F 29 85 ?? ?? ?? ?? 2B 8B ?? ?? ?? ?? 48 83 C1 4B"}]},
+    "@mesh/Viewport": {"find":[{"pattern":"8B B4 CF {mesh/state.viewport:d32} 48 8D 8F ?? ?? ?? ??"}]},
+    "@mesh/SetViewport": {"find":[{"pattern":"89 86 {mesh/state.viewport:d32} 48 89 86 ?? ?? ?? ?? FF 86"}]},
+    "@mesh/WaterHalf": {"find":[{"pattern":"0F 10 8B {mesh/state.half:d32} 0F 11 8D ?? ?? ?? ?? 48 8B 90 ?? ?? ?? ?? E8 ?? ?? ?? ?? F7 43 10 00 00 00 01 C6 44 24 ?? 00"}]},
+    "@mesh/EffectHalf": {"find":[{"pattern":"0F 10 8B {mesh/state.half:d32} 48 89 85 ?? ?? ?? ?? 48 8B 45 ?? 48 89 85 ?? ?? ?? ?? 48 8D 85 ?? ?? ?? ?? 48 89 85 ?? ?? ?? ?? 8B 45 ?? 89 85"}]},
+    "@mesh/Temporal": {"find":[{"pattern":"49 8B 45 10 48 BA FF FF FF FF 07 00 00 00 41 0F 10 4F 20 49 8B CC 48 89 44 24 60 0F 11 44 24 68 41 0F 10 47 {mesh/input.motion:d8} 0F 11 4D 98 41 0F 10 4F 40 0F 11 45 88 F3 41 0F 10 07 F3 0F 11 45 AC F3 41 0F 10 87 {mesh/input.exposure:d32} 0F 11 4C 24 78 F3 41 0F 10 4F 04 F3 0F 11 45 B4 F3 0F 11 4D B0 E8 ?? ?? ?? ??"}]},
+    "@mesh/FsrExposure": {"find":[{"pattern":"F3 41 0F 10 8F {mesh/input.exposure:d32} F3 0F 11 85 ?? ?? ?? ?? F3 0F 11 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 81 C4"}]},
+    "@mesh/FsrMotion": {"find":[{"pattern":"41 0F 10 40 {mesh/input.motion:d8} 89 85 ?? ?? ?? ?? 0F 29 4C 24 70 41 0F 10 48 40 88 85"}]}
+  },
+  "constants": {
+    "mesh/state.depth_index":{"min_votes":2},
+    "mesh/state.viewport":{"min_votes":2},
+    "mesh/input.exposure":{"min_votes":2},
+    "mesh/input.motion":{"min_votes":2},
+    "mesh/state.half":{"min_votes":2}
+  },
+  "features": {
+    "render.mesh_depth":{"symbols":["render/MeshDepth","@mesh/DepthPair","@mesh/Viewport","@mesh/SetViewport","@mesh/Temporal","@mesh/FsrExposure"],"constants":["mesh/state.depth_index","mesh/state.viewport","mesh/input.exposure"]},
+    "render.mesh_half":{"symbols":["@mesh/WaterHalf","@mesh/EffectHalf"],"constants":["mesh/state.half"]},
+    "render.mesh_motion":{"symbols":["@mesh/Temporal","@mesh/FsrMotion"],"constants":["mesh/input.motion"]}
+  }
+}

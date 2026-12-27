@@ -1,0 +1,9 @@
+{
+  "id": "gate-eml",
+  "name": "gate EML (lab only)",
+  "version": "1.0.0",
+  "description": "Lab only: changes one number of the game's data, as an EML mod does.",
+  "authors": ["Kiln contributors"],
+  "license": "MIT",
+  "capabilities": ["patch"]
+}

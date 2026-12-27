@@ -73,7 +73,8 @@ kiln-skills.dll reads these files natively at boot, for every mod in the load or
 | `configs` / `scales` | `{"0x<configId>": number}`: number configs (Float, Sint32, Uint32, Bool) of the like node, or scale factors of its scaled configs. The tooltip value paired with a config follows |
 | `tooltipValues` | Replace `%k` in the node's own description and per-level line. [Show a level total](#showing-a-level-total-without-adding-an-effect) without a donor or program. |
 | `texts` | per language `{name, description, perLevel}`; also `displayName` / `description` for every language. Kiln hands them to the game's loca through kiln.content (`kc_nc_set_texts`); without it, the like node's texts show |
-| `icon` / `iconFile` | a UiTexture GUID (e.g. an icon your `assets/assets.json` registers), or a PNG relative to the mod folder (kiln.assets serves it on clients). An icon that the UI cache doesn't serve when the tree is built falls back to the like node's: the cache stops the game on an unknown key |
+| `icon` / `iconFile` | The learned picture, also shown before learning unless you give a second picture. Use a UiTexture GUID or a PNG relative to the mod folder. |
+| `iconInactive` / `iconInactiveFile` | Since 1.0, a separate UiTexture GUID or PNG to show before learning the node. Supply a grey picture if you want it grey. |
 | `unlocksAbility` | the `Ability_*` item GUID the node unlocks (`activeSkillUnlockRef`; its ItemId follows) |
 | `refs` | `{"0x<configId>": "<GUID>"}`: GUID configs of the effect (since 0.2.0-dev.32.37): an attribute node's AttributeReference `0x36f0ee47` (which attribute it raises), a BuffType or template reference (`0x893d42c6` kinds) |
 | `attribute` / `amount` | shorthands (since 0.2.0-dev.32.37): `attribute` is `refs` `0x36f0ee47` (Strength, Constitution, Intelligence, Spirit, Dexterity, Endurance by name, any other attribute by its GUID); `amount` is `configs` `0x0a0c87e7`. Without `like` or `program`, `attribute` makes the node an attribute node: the game's attribute-node program `937e39f4` (its effect copied from a game node that has both configs) |
@@ -81,6 +82,22 @@ kiln-skills.dll reads these files natively at boot, for every mod in the load or
 
 Kiln's code way is `GameTree.Define(new GameNodeDefinition { ... })` (same fields: `References`, `Attribute`, `Amount`,
 `Entry`, `TooltipValues`), or `GameTree.DefineJson(json)`.
+
+Set `IconInactive` or `IconInactiveFile` on a `GameNodeDefinition` or `GameNodeEdit`. For example, pair
+`"iconFile": "icons/ember.png"` with `"iconInactiveFile": "icons/ember-grey.png"`. In a boot block or data pack
+both paths start at the mod folder. In a direct call to `GameTree.Define` or `GameTree.Edit`, use absolute paths
+or paths from the Kiln folder. Supply a valid game or registered texture when using a GUID.
+
+If the client cache cannot serve a PNG or a registered GUID when the tree is built, that slot keeps the corresponding
+picture from `like` (or the original node for an edit). With no donor that slot stays empty. Kiln passes through game
+textures. It cannot tell a mistyped, unregistered GUID from a game's own texture. `GameTree.ReadBase()` reports the
+original `Icon` and `IconInactive` GUIDs. On a server, `GameTree.Dump()` includes both GUIDs in the loaded tree.
+PNGs are served locally on clients, so the server's pictures can differ. The two slots have been tested on a
+sample tree. Their appearance on the game's SKILLS page still needs a client check.
+
+The client chooses the picture locally. With a 33.x server a 1.0 client can show both pictures. A 33.x client
+uses the one picture on an added node and refuses an edit containing an unknown key, even with a 1.0 server.
+Keep edits that change the tree layout separate when supporting older installs. The usual layout checks still apply.
 
 New config values that the like node doesn't have (e.g. a `BuffType` pointing at a kiln.gamedata buff clone) go
 through kiln.gamedata's `skills` section on the new node's `0x` id. Its registry reads the expanded resource.
@@ -154,6 +171,7 @@ foreach (var e in GameTree.Edits) Log.Info($"{e.DisplayName} 0x{e.Node:x8}: {e.S
 | `attribute` / `amount` (`Attribute`, `Amount`, `SetAttribute(Guid, amount)`) | as in a definition above: which attribute it raises and by how much. A node without the attribute configs gets the attribute program |
 | `texts` / `displayName` / `description` / `perLevel` (`Texts`) | its own texts, through kiln.content as for added nodes (tags derived from the node id). An edit that gives no name (a `description` alone) keeps the node's name |
 | `icon` / `iconFile` (`Icon`, `IconFile`) | a UiTexture GUID or a PNG (a data file's: relative to the mod folder) |
+| `iconInactive` / `iconInactiveFile` (`IconInactive`, `IconInactiveFile`) | Since 1.0, change just the unlearned picture. The learned picture stays as it was. Mods can set the two slots independently. |
 | `unlocksAbility` (`UnlocksAbility`) | the ability item it unlocks; `null` (`Guid.Empty`): none |
 | `links` (`Links`) | its links in the game's tree become exactly these, each linked to the node (`[]`: all cut). A Kiln node that names it in its own `from` / `to` stays linked |
 | `addLinks` / `removeLinks` (`AddLinks`, `RemoveLinks`) | links to add (a pair linked already, either way, stays as it is) or to take away (either way). A link may name a Kiln node, shadow nodes too: a link that touches a shadow node goes only into that node's own lists, as for added nodes |
@@ -495,7 +513,9 @@ to a game node so it gets a slot; learn E, then S, and N is locked.
     (`#286`) keep working. Joined remote clients follow the server's live bridge state via handshake property
     `kiln.skilltree.bridges` and `GameShadowMessage`, defaulting to one-way on vanilla or pre-33.9 servers.
   - **Verification:** host tests (`tests/unlock_cost_test.sh`, `tests/tree_edit_test.sh`, `tests/canvas_test.sh` /
-    `test_page_overflow.cpp`). **Not yet seen in a real game.**
+    `test_page_overflow.cpp`). In a real game, learned nodes of a tree with 69 links to shadow nodes stay over later
+    sessions ([below](#the-skills-page-past-256-nodes-skillspage_overflow-since-020-dev33)); a game node reached only through
+    a shadow node, and the repair after the mod is removed, have not been reported yet.
 - **Per-node `"shadow": true` (option b):** not added. A section is shadow all through now, so there is nothing to opt out of
   there; in a plain mod a forced shadow node would leave its native neighbours waiting for their own native anchors, the shape
   this change keeps out of sections. It can come with a mod that needs it.
@@ -910,6 +930,12 @@ hooks eight of the page's functions (`skills/TreePageInit`, `Update`, `RootWalk`
 `DrawNode`, `DrawLink`, `BestNode` in `sigdb/symbols/client.d/skills-page.json`) and keeps the game's state block the same size.
 
 - **Within the caps** every hook passes straight to the game: the page is the game's own.
+- **Another DLL's tree on the page** should appear even when the game tree exceeds a cap (not yet seen in a real
+  game). Kiln calls the next `skills/TreePageUpdate` hook each frame. While Kiln serves the game tree it passes zero
+  links so the game's update skips its link loop. A DLL can replace the lists with its own nodes and links. The
+  game draws that tree within its usual limits of 256 nodes, 512 links, 32 roots and 8 neighbours per node.
+  When the DLL calls `skills/TreePageInit` to restore the game tree, Kiln clears the old selection and should
+  show the full game tree that frame.
 - **Past any cap** the game's `Init` still runs, then Kiln keeps the whole tree in its own copy: every node's entry,
   the roots, the links and each node's neighbours (up to 4096 nodes and 16384 links). Each frame it projects every node as the game
   does, then runs the game's own per-node code for each of them through a few entries of the block: the hover test and
@@ -928,8 +954,11 @@ hooks eight of the page's functions (`skills/TreePageInit`, `Update`, `RootWalk`
 27410447. We measured hook behaviour on 27093864. On the other four builds the hooked functions and every function they
 call are the same instructions (`native/services/skills/tests/page_overflow_sigdb_test.py`); 26430625 stays off.
 The host emulator (`native/services/skills/tests/test_page_overflow.cpp`) compares frames under the caps, checks all
-264 drawn nodes and their links, and exercises hover, learning and refunds on selected nodes beyond slot 256. In-game
-confirmation is pending. The game's request to centre the page on opening still finds only the first 256 nodes.
+264 drawn nodes and their links, and exercises hover, learning and refunds on selected nodes beyond slot 256.
+**Seen in a real game** (a mod author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36, hosted and joined to a dedicated
+server): a tree of 320 nodes (243 of the game's and 77 shadow nodes, 69 added links) is drawn whole, nodes of both kinds
+can be learned, and they are still there in later sessions. Refunds past 256 nodes have not been reported yet. The
+game's request to centre the page on opening still finds only the first 256 nodes.
 
 **A game tree another mod made bigger than 256 nodes** (kiln#395; not yet seen in a real game). Kiln builds on such a
 tree: every game node goes into Kiln's copy byte for byte, whatever its position, and every node a mod adds is a shadow
@@ -1186,7 +1215,10 @@ restarts: the page draws the game's own, or level-one text for `skills.tooltip_v
 several mods, sections' colours, incoming link tints and tap lifecycle),
 `native/services/skills/tests/tree_edit_test.cpp` (level-scaled description expansion, tag publishing and simulated tap
 selection), `managed/tests/Kiln.Players.Tests/SkillTreeCanvasTests.cs` and
-`managed/tests/Kiln.Players.Tests/GameTreeEditTests.cs`. **Not yet tried in a real game.**
+`managed/tests/Kiln.Players.Tests/GameTreeEditTests.cs`. **Seen in a real game** (a mod
+author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36): all twelve of the game's labels moved with `direction` and
+`distance` are drawn at their new places in the game's font, colour and opening fade, also while the page is zoomed and
+panned. Not yet tried in one: a label's colour, text, `hidden`, new labels, and the node and link colours.
 
 For links a checked tap runs inside `skills/TreePageDrawLink` after the game selects the destination and style.
 That also covers the stand-in entries used by `skills.page_overflow` on trees over 256 nodes. The renderer gets

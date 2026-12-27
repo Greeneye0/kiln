@@ -35,10 +35,25 @@ thread that draws the frame, one after another within one picture; the last wher
 caller each, the frame function `0x12dd40`, which also draws the icon scenes (light mode 2). A hook can take 14 bytes: at every site
 they hold no place another branch jumps to.
 
-Kiln's exposure at night, from the game's `E`: `max(min(E, 3.62), E * s)`, with `s` the lowest of the moon's, the sky's and the bounced
+Kiln's default at full night is `max(min(E, limit), E * s)` for the game's exposure `E`, with `s` the lowest of the moon's, the sky's and the bounced
 light's strength (1 at most). No point of the picture was brighter than `1/s` times what it is now, and `E` never falls faster than the
 average rises (the slope of `EV` over the average is 0.48 to 1), so without the night light it was at least `E * s`. `s` stands for the
 part of the light that is left; a limit named by a mod is `min(E, limit)`.
+
+### Overhead shelter since 1.0
+
+In [kiln#459](https://github.com/frostdev-ops/kiln/issues/459), the starting vault requested 10.4 to 11.1
+at midnight. The old fixed default of 3.62 darkened it even though taking out the moon barely moved its measured
+brightness. Outdoors the change was larger, but the readings overlapped. A brightness threshold cannot tell them apart.
+
+On client 27410447 the reflected `indoorsSkyNormalized` and `outdoorsSkyNormalized` belong to
+`keen::AmbientParameterResource` at +0x40 and +0x44. These are sound settings. The client instead takes the last
+rendered camera position and casts five lines through the client world's loaded terrain and building blocks.
+All rise 32 metres, one vertically and four offset 24 metres in the cardinal directions. The fraction that miss
+is sampled at most every 125 ms and smoothed over 250 ms. The default limit goes from the main eye's maximum
+of 12.4 under a roof to the second eye's maximum of 3.62 outside. The same fraction controls the correction of
+the black bin. No sample for half a second means easing back towards the outdoor rule. A mod's own limit keeps
+the former histogram rule and needs no sample. See `native/services/nightlight/sky.h`.
 
 ## Open
 

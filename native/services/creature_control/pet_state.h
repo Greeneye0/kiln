@@ -390,6 +390,7 @@ private:
         uint32_t index = 0;
         KilnOwner owner = 0;
         KilnGateKey key{};
+        bool client = false;       // Kiln.Network holds the pet and owner the server mod answered for
         std::string pet;           // the full pet id, GUID text
         nlohmann::json request;    // the request's checked members
         std::chrono::steady_clock::time_point taken{};
@@ -399,6 +400,7 @@ private:
             j["action"] = std::string(kiln::gate::actions::sv(kiln::gate::schema::kPetStateActions[index].name));
             j["owner"] = std::to_string(owner);
             j["pet"] = pet;
+            if (client) j["client"] = true;
             j["request"] = request;
             return j.dump();
         }
@@ -866,6 +868,7 @@ private:
         if (!b.check(c, &pet, &request, &why)) return c.refuse(why);
         Wait w;
         w.ticket = c.w.ticket, w.epoch = epoch, w.born = now, w.index = c.index, w.owner = c.w.owner, w.key = c.key;
+        w.client = (c.w.flags & KILN_GATE_BIND_F_ACCEPTED) != 0;
         w.pet = std::move(pet), w.request = std::move(request);
         uint64_t id = 0;
         {

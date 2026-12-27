@@ -92,6 +92,14 @@ internal static unsafe class AudioNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct Track
+    {
+        public fixed byte Cue[16], Clip[16];
+        public ulong AgeNs;
+        public fixed byte Name[64];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
         public ServiceHeader Header;
@@ -118,6 +126,16 @@ internal static unsafe class AudioNative
         // ---- appended in 0.2.0-dev.33.28: the sounds the game starts (header.size >= GameSoundsSize) ----
         public delegate* unmanaged[Cdecl]<ulong, delegate* unmanaged[Cdecl]<GameSound*, void*, void>, void*, ulong*, int> SubscribeGameSound;
         public delegate* unmanaged[Cdecl]<ulong, int> UnsubscribeGameSound;
+        // 1.0.0. Older services end at GameSoundsSize.
+        public delegate* unmanaged[Cdecl]<ulong, float, long, long, long, uint, ulong> HoldMusic;
+        public delegate* unmanaged[Cdecl]<ulong, void> ReleaseMusic;
+        public delegate* unmanaged[Cdecl]<ulong, uint> MusicHeld;
+        public delegate* unmanaged[Cdecl]<float*, Track*, nuint, nuint> MusicRead;
+        public delegate* unmanaged[Cdecl]<ulong, Play*, uint, long, uint*, int> PlayGroup;
+        public delegate* unmanaged[Cdecl]<uint, void> StopGroup;
+        public delegate* unmanaged[Cdecl]<ulong, byte*, ulong> Preload;
+        public delegate* unmanaged[Cdecl]<ulong, void> ReleasePreload;
+        public delegate* unmanaged[Cdecl]<ulong, uint> LoadState;
     }
 
     /// <summary>kiln.audio v1's first slots (through status_json): a table at least this big is taken.</summary>
@@ -186,6 +204,8 @@ internal static unsafe class AudioNative
 
     private static Table* _table;
     private static int _looked;  // 0 not yet, 1 looked up
+    private static int _swaps;   // SetForTests so far
+    private static readonly object LookLock = new();  // what a lookup writes down (never held while it looks)
 
     /// <summary>The kiln.audio table, or null (dedicated server, unsupported build, kiln-audio.dll missing).</summary>
     public static Table* T
@@ -196,10 +216,16 @@ internal static unsafe class AudioNative
             if (Volatile.Read(ref _looked) != 0) return null;
             // looked up by its v1 size: the slots appended since (vibration 0.2.0-dev.32.37, volume 0.2.0-dev.33.28) are checked on their own
             // (HasVibration, HasVolume, HasPitch)
+            var swaps = Volatile.Read(ref _swaps);
             var t = (Table*)Services.Get<TableV1>(Name, Version);
-            _table = t != null && t->Header.Size >= V1Size ? t : null;
-            Volatile.Write(ref _looked, 1);
-            return _table;
+            lock (LookLock)
+            {
+                // another thread found it, or a test put its own in, while this one looked: that answer stands
+                if (_table != null || _swaps != swaps) return _table;
+                _table = t != null && t->Header.Size >= V1Size ? t : null;
+                Volatile.Write(ref _looked, 1);
+                return _table;
+            }
         }
     }
 
@@ -207,15 +233,21 @@ internal static unsafe class AudioNative
     {
         // fail loudly in development when the mirror drifts from the C header
         global::System.Diagnostics.Debug.Assert(sizeof(Play) == 72 && sizeof(Info) == 88 && sizeof(Status) == 144 && sizeof(Vibration) == 160 &&
-                                                sizeof(TableV1) == V1Size && sizeof(Table) == GameSoundsSize &&
+                                                sizeof(TableV1) == V1Size && sizeof(Table) == 232 && sizeof(Track) == 104 &&
                                                 sizeof(GameSound) == 64);
     }
 
-    /// <summary>Tests: a fake kiln.audio (null: look the service up again).</summary>
+    /// <summary>Tests: a fake kiln.audio (null: look the service up again). Its handles are its own: what the last table's
+    /// sounds came to is forgotten.</summary>
     internal static void SetForTests(Table* table)
     {
-        _table = table;
-        Volatile.Write(ref _looked, table != null ? 1 : 0);
+        Lengths.ForgetForTests();
+        lock (LookLock)
+        {
+            _swaps++;
+            _table = table;
+            Volatile.Write(ref _looked, table != null ? 1 : 0);
+        }
     }
 
     public static void WriteGuid(Guid g, byte* dst)

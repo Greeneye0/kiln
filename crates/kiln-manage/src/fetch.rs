@@ -1,5 +1,5 @@
 //! Fetching one pinned file into a folder: what every download of a file whose size and SHA-256 Kiln knows beforehand
-//! shares ([`crate::vendor::download`]; `crate::runtime_fetch`, feature `runtime-fetch`).
+//! shares ([`crate::vendor::download`] and `kiln_runtime_fetch::runtime_fetch`).
 //!
 //! - The file goes to `<name>.part`, never more than the pinned size, and is hashed as it arrives. It becomes `<name>`
 //!   only when its size and SHA-256 are the pinned ones.
@@ -172,6 +172,7 @@ fn fetch_once(part: &Path, f: &PinnedFile, client: &Client, meter: Meter, progre
             }
             hasher.update(&buf[..n]);
             have += n as u64;
+            if crate::task::bytes(progress, "Checking download", have, n).is_err() { return Err(Stop::Canceled); }
         }
     }
     let start = have;
@@ -279,6 +280,23 @@ pub fn with_free_space_for_tests<R>(free: Option<u64>, f: impl FnOnce() -> R) ->
     out
 }
 
+#[cfg(feature = "zip")]
+pub(crate) fn same_volume(dirs: &crate::paths::DataDirs, a: &Path, b: &Path) -> bool {
+    use crate::data_folder::{RealFacts, SystemFacts};
+    existing_folder(a).zip(existing_folder(b)).is_some_and(|(a, b)| RealFacts { dirs }.same_volume(a, b) == Some(true))
+}
+
+fn existing_folder(folder: &Path) -> Option<&Path> {
+    folder.ancestors().map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p }).find(|p| p.is_dir())
+}
+
+pub(crate) fn space(folder: &Path) -> Option<crate::data_folder::Space> {
+    match FREE.with(|c| c.get()) {
+        Some(free) => free.map(|free| crate::data_folder::Space { free, unit: 4096 }),
+        None => existing_folder(folder).and_then(crate::data_folder::space_at),
+    }
+}
+
 /// Whether the disk `folder` is (or will be) on has room for `bytes` in `files` files, with the data folder's margin on
 /// top ([`crate::data_folder::needed_bytes`]: 256 MiB and 5 %), so a download never fills it. `Err((free, needed))` when
 /// it does not. A disk whose free space is not known has room.
@@ -286,11 +304,7 @@ pub fn room(folder: &Path, bytes: u64, files: u64) -> std::result::Result<(), (u
     if bytes == 0 {
         return Ok(());
     }
-    let space = match FREE.with(|c| c.get()) {
-        Some(free) => free.map(|free| crate::data_folder::Space { free, unit: 4096 }),
-        None => folder.ancestors().find(|p| p.is_dir()).and_then(crate::data_folder::space_at),
-    };
-    let Some(s) = space else { return Ok(()) };
+    let Some(s) = space(folder) else { return Ok(()) };
     let need = crate::data_folder::needed_bytes(bytes, files, s.unit);
     if s.free < need { Err((s.free, need)) } else { Ok(()) }
 }

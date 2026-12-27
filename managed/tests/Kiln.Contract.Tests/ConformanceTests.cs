@@ -122,6 +122,7 @@ public sealed class ConformanceTests : ContractTest
     internal static readonly Dictionary<string, string> ThreadBySide = new(StringComparer.Ordinal)
     {
         ["Kiln.Sound"] = "the kiln:audio relay",
+        ["Kiln.SoundGroup"] = "the kiln:audio relay, through Sound.Stop",
         ["Kiln.Voiceover"] = "the kiln:audio relay",
         ["Kiln.Vfx"] = "the kiln:vfx relay",
         ["Kiln.VfxTestSeams"] = "the kiln:vfx relay (lab seams)",

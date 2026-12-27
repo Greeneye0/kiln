@@ -174,6 +174,7 @@ internal static unsafe class BootPhase
                 log(LogLevel.Warn, $"boot: the generation is {Name(st.Status)} already; Kiln.Host does not commit it");
                 return [];
             }
+            using var timed = StartTimes.Measure(log, "the boot phase (the boot mods' files and OnBoot)");
             var session = new BootSession(t, host, st.Generation, mods, log);
             session.RunAuthors();
             session.Commit();
@@ -606,7 +607,11 @@ internal sealed partial class ModManager
     private readonly Dictionary<string, IReadOnlyList<Kiln.Config.BootValues>> _bootConfigs = new(StringComparer.Ordinal);
 
     /// <summary>A boot mod's inputs as they are now: its folder without the folders written while the game runs.</summary>
-    internal BootInputs ReadBootInputs(string directory) => BootInputs.Read(CurrentContentDirectory(_packages.Sources.TryGetValue(directory, out var source) ? source.Directory : directory), _dataDirectory, KilnPaths.Config);
+    internal BootInputs ReadBootInputs(string directory)
+    {
+        var physical = CurrentContentDirectory(_packages.Sources.TryGetValue(directory, out var source) ? source.Directory : directory);
+        return BootInputs.ReadPackage(physical, _packages.Sources.GetValueOrDefault(physical)?.Package, _dataDirectory, KilnPaths.Config);
+    }
 
     /// <summary>A boot mod's frozen inputs (BootInputs.cs): what a later runtime load of it compares, set when its generation commits;
     /// with the configs its OnBoot read.</summary>
@@ -708,6 +713,7 @@ internal sealed partial class ModManager
             var instance = (Kiln.Mod)Activator.CreateInstance(type)!;
             var context = HostAccess.CreateContext(Info(manifest, sourceDirectory), owner, System.IO.Path.Combine(_dataDirectory, manifest.Id));
             if (source is not null) { context.Files = ContentFiles(source); context.Files.Register(); }
+            context.MakesDataDirectory = false;  // reading DataDirectory in OnBoot writes nothing into the game folder
             context.GateGeneration = GateGeneration.Of(manifest);  // G11b: the mod's Gate generation (ModContext.GateGeneration)
             context.BuiltForApi = ModApiBuiltFor.Of(manifest);  // the mod API it was made for (ModContext.BuiltForApi)
             HostAccess.Bind(instance, context);
@@ -742,6 +748,7 @@ internal sealed partial class ModManager
         {
             EndStart(startMark);
             alc.Unload();
+            ModCodeRan();
         }
     }
 
@@ -763,7 +770,7 @@ internal sealed partial class ModManager
                 return $"RestartRequiredBoot: mod {m.Id}'s files changed while this process's boot phase ran, so its boot content matches no version " +
                        "of it; restart the game (or the server) to load it";
             var physical = CurrentContentDirectory(_packages.Sources.TryGetValue(directory, out var source) ? source.Directory : directory);
-            var now = BootInputs.Read(physical, _dataDirectory, KilnPaths.Config);
+            var now = BootInputs.ReadPackage(physical, _packages.Sources.GetValueOrDefault(physical)?.Package, _dataDirectory, KilnPaths.Config);
             if (now.Error != null)
                 return $"RestartRequiredBoot: mod {m.Id}'s files cannot be read to compare them with its boot content ({now.Error}); " +
                        "restart the game (or the server) to load it";

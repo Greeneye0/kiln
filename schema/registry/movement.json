@@ -85,8 +85,8 @@
         "steepFloor": {
           "type": "float",
           "ops": "number",
-          "doc": "With slope.sliding, sets how much the ground slows a moving character. No edit of it has been shown to take effect yet, so edits of it stay refused.",
-          "joinedClient": "unknown",
+          "doc": "Steep-floor angle in degrees; the grounded movement step averages this angle with sliding. The game's own is 45 degrees.",
+          "joinedClient": "restart",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
           "unit": "degrees"
@@ -124,7 +124,7 @@
       "type": "struct",
       "applies": "worldLoad",
       "typeName": "MovementSlide",
-      "doc": "Values the template carries for sliding. No game code reads them on this game build (the game's slide uses fixed numbers of its own), so edits of them stay refused.",
+      "doc": "Values the template carries for sliding. No game code reads them on this game build (the game's slide uses fixed numbers of its own); Kiln accepts edits of them and logs a notice once per field in kiln.log.",
       "fields": {
         "downhillFactor": {
           "type": "float",

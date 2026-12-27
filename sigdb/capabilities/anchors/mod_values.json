@@ -1,11 +1,19 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "mod_values",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/mod_values.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/mod_values.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:10": "public const string Definitions",
-    "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:12": "public const string Own",
-    "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:14": "public const string Sync",
-    "managed/services/Kiln.ModValues/ModValuesCapabilities.cs:16": "public const string Ui"
+    "managed/services/Kiln.ModValues/ModValuesCapabilities.cs#ModValuesCaps.Definitions": [
+      "public const string Definitions"
+    ],
+    "managed/services/Kiln.ModValues/ModValuesCapabilities.cs#ModValuesCaps.Own": [
+      "public const string Own"
+    ],
+    "managed/services/Kiln.ModValues/ModValuesCapabilities.cs#ModValuesCaps.Sync": [
+      "public const string Sync"
+    ],
+    "managed/services/Kiln.ModValues/ModValuesCapabilities.cs#ModValuesCaps.Ui": [
+      "public const string Ui"
+    ]
   }
 }

@@ -198,7 +198,7 @@ internal static unsafe class GameSkillPoolsRuntime
     }
 
     private static string PoolFlagPath() =>
-        Path.Combine(SkillsInternals.DataOwner.DataDirectory, "pool-records.flag");
+        Path.Combine(SkillsInternals.DataOwner.DataDirectoryPath, "pool-records.flag");  // a look for it makes no folder
 
     private static void EnsurePoolWaitOn()
     {

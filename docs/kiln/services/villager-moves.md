@@ -91,8 +91,8 @@ playeranim: villager graph: off: mod <id> replaces the villagers' graph (402df51
 
 **Mods' states for villagers** (since 0.2.0-dev.33.33). A state with `"villagers": true` in `player-states.json` (or
 `Villagers = true` in `PlayerAnimStates.Define` and `DefinePlayerPose`) is merged into the graph above, after the combat merge and
-with the player merge's own rules (`playergraph.py`, `merge.cpp`), judged on this graph: a neighbour is a state of the five
-attack machines or `Block_FullBody` (`SM_Main/...` names the combat machine), and a pose like `Parry_FullBody` goes beside the
+with the player merge's own rules (`playergraph.py`, `merge.cpp`), judged on this graph: neighbours include the five
+melee machines, the supported ranged machines present in the graph since 1.0, and `Block_FullBody` (`SM_Main/...` names the combat machine), and a pose like `Parry_FullBody` goes beside the
 villagers' `Hit_FullBody`. With such a state the merge runs also without a combat body; when every one is refused and no body
 was made, nothing is put. Each state's status in this graph is its own (`VillagerStatus`, `VillagerReason`), the refusals are
 in kiln.log as `playeranim: villager graph: ...` lines, and the graph's room is given out in mod and name order. If this part
@@ -116,6 +116,57 @@ the merge shows the move: a look, nothing else), and the villager's own states a
 with a villager combat mod for his own worlds can still join other servers. Any change to the merge changes the hash: with
 the harvest swing, a 0.2.0-dev.33.2 side and a 0.2.0-dev.33.3 side that both have combat bodies refuse each other.
 
+### The eight crafters
+
+Since 1.0, name one of these villagers in a combat block or use the template for an NPC clone.
+The same fight orders and style limits as for the townsfolk apply. Use unarmed,
+sword and shield, or dual daggers. The game's greatsword and hammer hits still require weapon tags.
+
+| Villager | Registry id | What changes |
+|---|---|---|
+| Oswald | `game:npc_workshop_blacksmith01` | Uses his own 168 joints |
+| Balthazar | `game:npc_workshop_alchemist01` | Uses his own hands for the two empty weapon slots |
+| Cade | `game:npc_workshop_carpenter01` | Uses a separate mapping for his arms, legs, spine, head and hips. His fingers keep their resting pose. |
+| Emily | `game:npc_workshop_farmer01` | Keeps her own model and walk |
+| Athalan | `game:npc_workshop_hunter01` | Keeps her own model and walk |
+| Valory | `game:npc_workshop_bard01` | Keeps her own model and walk |
+| Elio | `game:npc_workshop_barber01` | Keeps his own model and walk |
+| The Collector | `game:npc_workshop_cryptkeeper01` | Keeps the original model and walk |
+
+At startup Kiln converts the built-in combat clips and masks once per requested skeleton. A crafter keeps
+the original graph's civilian states, walk, bindings and model. Run and Sprint share a speed blend. Templates
+that share this graph, including older high-resolution variants, can use the extra states too. Only the requested
+templates get combat bodies. No new ragdoll, equipment renderer or inventory is supplied. A style alone
+does not put a weapon in the crafter's hand. Shots that consume items still need an inventory.
+Clothing and joints without a matching player bone follow their parents in their resting pose.
+Grip, clothing, foot contact and weapon alignment still need checking on a client.
+
+Use `Villager.AnimationGraph` and its `Enters(id)` for that villager. `PlayerAnimStates.VillagerGraph`
+describes the shared graph on the player skeleton. In `data/playeranim/status.json`, look under
+`villager.merge.crafters` for the converted graph hash or a reason the original graph was kept.
+Both sides need 1.0 to request a combat body on one of these skeletons. A 33.x installation rejects that
+body at startup. The normal checks for matching bodies still apply. A 1.0 server also compares the
+converted resources for the requested crafters.
+
+### Playing across versions
+
+Since 1.0, Kiln appends the player's grounded ranged state to Main. The additive ranged layer and the
+upper-body override sit over the villager's existing movement. They can play a shot while he stands or walks.
+
+With the same files and mods, the following applies to both hosted worlds and dedicated servers.
+The 33.x rows describe 0.2.0-dev.33.33 through 33.36.
+
+| Server | Client | What the client sees |
+|---|---|---|
+| 1.0 | 1.0 | Ranged poses, the game's projectiles and the tool swings |
+| 1.0 | 33.x | The game can still show the projectile and the old tool states. For an unknown ranged input the old graph keeps its existing pose. |
+| 33.x | 1.0 | The client can show the new poses when the server sends their inputs. Targeting and swing triggers follow the old server's rules. |
+| 33.x | 33.x | The old poses and trigger rules on both sides |
+
+Kiln builds the older graph hash from the same game files and mods. The old handshake key carries that hash
+when available, and a second key carries the full hash. Two new sides compare both. A different mod graph
+or a missing state still fails the check. See [how the client handles an unknown input](../../re/villager-ranged.md#8-targeting-and-poses-in-10).
+
 ### The harvest swing
 
 `Abilities.HarvestSequenceOf` answers one swing per tool kind, the same at every tier: `Mine_Chop_Tree_Interaction1` for the 8
@@ -130,16 +181,14 @@ state is merged:
 
 `MineOre` picks by the moving bool (`0x0D5E0B74`): standing, the full-body ore swing (`SM_Mining/Mine`); moving, the tools'
 lower-body walk. The player's upper-body ore swing for a moving player (`SM_UpperBodyOverride/MineOre_Overlay`, a root
-machine of his graph) is not merged.
+machine of his graph) is included since 1.0.
 
-**On a villager** (lab 12-14, server 27235125, `mods/tests/villager-harvest-probe`, reading his `ServerAnimationGraphInput`
-every step): `Mine_Chop_Tree_Interaction3` takes his state input to `Mine_Wood_Loop`, then `Mine_Wood_End`, and the served
-graph enters both; when the sequence ends (1.8 s) his state input is `Idle` again and `Main`'s own Idle entry takes him out
-(`SM_Mine_FullBody` has no transition of its own: it is left only on another entry id). `Mine_Chop_Tree_Interaction1`, the
-axe's `HarvestSequenceOf` answer, requires the actor state `Grounded`, which the game did not set on him (standing, idle or
-on Hold): it does not start (`PlaySequence` returns `true`); with `Grounded` written on him it runs and reaches the same two
-states. The pickaxe swing runs (0.9 s) and his state input stays `Idle`, also with `Mining` written on him: the game does not
-write `MineOre` for a villager, so the merged `MineOre` is never reached.
+**On a villager**: `Mine_Chop_Tree_Interaction3` takes his state input to `Mine_Wood_Loop`, then `Mine_Wood_End`, and the served
+graph enters both; when the sequence ends his state input returns to `Idle`. Since 1.0, `PlaySequence` / `TryPlaySequence`
+also handles the tool swings returned directly by `Abilities.HarvestSequenceOf`: for `Mine_Chop_Tree_Interaction1` (and
+`Interaction2`), Kiln temporarily grants `Grounded` to the villager. For
+`Mine_Terraforming_Ore_Interaction_StoneMining`, Kiln holds animation state `MineOre` (`0x6390DE69`, with retrigger) via
+`kiln.creatures` for the duration of the swing and releases it when the swing finishes, drops, or is replaced.
 
 Only `Mine`: the machine's other states (`Sleep`, `Sit` and the rest) are entered on ids the villager's own states already
 compare, which the merge refuses. Not merged either: `Mine_Chop_Tree_Interaction2` (a `SM_Main` state of its own) and the

@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Kiln.Host;
@@ -120,6 +123,105 @@ public sealed unsafe class GameplayDemandTests : ModsFixture
         host.Services["kiln.gameplay"]=(nint)table;
         try { using var mods=NewManager(host); mods.PrepareGameplayHooks(); Assert.Equal(expected,_groups); }
         finally { NativeMemory.Free(table); _host=null; }
+    }
+
+    private static int _boarding;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void ExpectRiders() => ++_boarding;
+
+    // Never run: the preflight only reads the reference this makes to Kiln.RideSeats.Board.
+    internal static RideSnapshot BoardsARider() => RideSeats.Board(default, default);
+
+    // An assembly that uses Kiln.Gameplay and seats nobody.
+    private static void SaveGameplayUser(string path)
+    {
+        var builder = new System.Reflection.Emit.PersistedAssemblyBuilder(new System.Reflection.AssemblyName(Path.GetFileNameWithoutExtension(path)), typeof(object).Assembly);
+        var type = builder.DefineDynamicModule("main").DefineType("Probe");
+        var method = type.DefineMethod("Reference", System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Static, typeof(Gameplay), Type.EmptyTypes);
+        var il = method.GetILGenerator(); il.Emit(System.Reflection.Emit.OpCodes.Ldnull); il.Emit(System.Reflection.Emit.OpCodes.Ret); type.CreateType();
+        builder.Save(path);
+    }
+
+    [Theory]
+    [InlineData("entry", 1)]     // the entry assembly seats a rider
+    [InlineData("helper", 1)]    // a helper does, behind an entry that already needs every group
+    [InlineData("gameplay", 0)]  // Kiln.Gameplay without a ride
+    [InlineData("hello", 0)]     // no gameplay at all
+    public void Preflight_tells_kiln_world_of_riders_only_when_an_admitted_mod_boards_them(string mod, int told)
+    {
+        var host=new FakeHost(); _host=host; _boarding=0;
+        var table=(byte*)NativeMemory.AllocZeroed(16); *(uint*)table=16; *(uint*)(table+4)=1;
+        *(nint*)(table+8)=(nint)(delegate* unmanaged[Cdecl]<void>)&ExpectRiders;
+        host.Services["kiln.internal.world.rides"]=(nint)table;
+        try {
+            if(mod=="hello") InstallHello();
+            else {
+                var dir=WriteManifest("demand", """{"id":"demand","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Demand.dll","entryType":"Kiln.Host.Tests.GameplayDemandMod"}""");
+                if(mod=="entry") File.Copy(typeof(GameplayDemandMod).Assembly.Location, Path.Combine(dir,"Demand.dll"));
+                else SaveGameplayUser(Path.Combine(dir,"Demand.dll"));
+                if(mod=="helper") File.Copy(typeof(GameplayDemandMod).Assembly.Location, Path.Combine(dir,"Riding.dll"));
+            }
+            using var mods=NewManager(host); mods.PrepareGameplayHooks();
+            Assert.Equal(told,_boarding);
+        } finally { NativeMemory.Free(table); _host=null; }
+    }
+
+    // An assembly whose code calls Kiln.Terrain.Damage. A stand-in type of that name: the preflight reads names only.
+    private void SaveTerrainCaller(string path)
+    {
+        const System.Reflection.MethodAttributes open = System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Static;
+        var standIn = new System.Reflection.Emit.PersistedAssemblyBuilder(new System.Reflection.AssemblyName("TerrainStandIn"), typeof(object).Assembly);
+        var terrain = standIn.DefineDynamicModule("main").DefineType("Kiln.Terrain", System.Reflection.TypeAttributes.Public);
+        terrain.DefineMethod("Damage", open).GetILGenerator().Emit(System.Reflection.Emit.OpCodes.Ret); terrain.CreateType();
+        var standInPath = Path.Combine(Root, "TerrainStandIn.dll"); standIn.Save(standInPath);
+        var damage = System.Reflection.Assembly.Load(File.ReadAllBytes(standInPath)).GetType("Kiln.Terrain", true)!.GetMethod("Damage")!;
+        var caller = new System.Reflection.Emit.PersistedAssemblyBuilder(new System.Reflection.AssemblyName(Path.GetFileNameWithoutExtension(path)), typeof(object).Assembly);
+        var probe = caller.DefineDynamicModule("main").DefineType("Probe");
+        var il = probe.DefineMethod("Dig", open).GetILGenerator(); il.Emit(System.Reflection.Emit.OpCodes.Call, damage); il.Emit(System.Reflection.Emit.OpCodes.Ret); probe.CreateType();
+        caller.Save(path);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Preflight_notes_an_admitted_mod_that_damages_terrain(bool digs)
+    {
+        Kiln.FirstUse.TerrainDamage = !digs;  // the preflight says either way
+        try {
+            if(digs) {
+                var dir=WriteManifest("demand", """{"id":"demand","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Demand.dll","entryType":"Kiln.Host.Tests.GameplayDemandMod"}""");
+                SaveTerrainCaller(Path.Combine(dir,"Demand.dll"));
+            } else InstallHello();
+            using var mods=NewManager(new FakeHost()); mods.PrepareGameplayHooks();
+            Assert.Equal(digs, Kiln.FirstUse.TerrainDamage);
+        } finally { Kiln.FirstUse.TerrainDamage = false; }
+    }
+
+    // An obfuscated mod can carry a member reference that points at no type. The names of what it references still read, so
+    // its demand is what they say, as before Kiln looked at the members.
+    [Theory]
+    [InlineData(true)]   // the entry assembly
+    [InlineData(false)]  // a helper of a mod that already needs every group: read only for the first uses
+    public void A_broken_member_reference_changes_neither_the_demand_nor_the_start(bool entry)
+    {
+        var host=new FakeHost(); _host=host; _groups=0;
+        var dir=WriteManifest("demand", """{"id":"demand","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Demand.dll","entryType":"Kiln.Host.Tests.GameplayDemandMod"}""");
+        if(!entry) SaveGameplayUser(Path.Combine(dir,"Demand.dll"));
+        var broken=Path.Combine(dir, entry ? "Demand.dll" : "Helper.dll"); SaveTerrainCaller(broken);
+        var image=File.ReadAllBytes(broken); int row;
+        using(var pe=new PEReader(new MemoryStream(image))) {
+            var metadata=pe.GetMetadataReader(); Assert.True(metadata.GetTableRowCount(TableIndex.MemberRef)>0);
+            row=pe.PEHeaders.MetadataStartOffset+metadata.GetTableMetadataOffset(TableIndex.MemberRef);
+        }
+        image[row]=0xF9; image[row+1]=0xFF;  // the row's parent: type reference 8191
+        File.WriteAllBytes(broken,image);
+        var table=(byte*)NativeMemory.AllocZeroed(144); *(uint*)table=144; *(uint*)(table+4)=1;
+        *(nint*)(table+136)=(nint)(delegate* unmanaged[Cdecl]<ulong,uint,int>)&RequestGroups;
+        host.Services["kiln.gameplay"]=(nint)table;
+        try {
+            using var mods=NewManager(host); mods.PrepareGameplayHooks();
+            Assert.Equal(entry ? 0u : 31u,_groups); Assert.False(host.Has("gameplay preflight"),host.Dump());
+        } finally { NativeMemory.Free(table); _host=null; Kiln.FirstUse.TerrainDamage = false; }
     }
 
     [Fact]

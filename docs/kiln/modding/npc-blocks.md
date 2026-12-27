@@ -249,11 +249,21 @@ or a shelled body whose shell counts differently from its head). A body without 
 Each entry takes `joint`, `shape` (`box`, `capsule`, or `sphere`), optional `center` (metres in unscaled joint-local
 game axes), `halfSize` (box) or `radius` (capsule/sphere) plus optional `halfLength` (capsule), optional `orientation`
 quaternion `[x, y, z, w]`, optional free `name` (multiple shapes may share a name), optional `damageFactor` (default 1,
-any finite value `>= 0`), and optional initial `enabled` (default `true`). Shapes follow both the body's initial scale
+any finite value `>= 0`), and optional initial `enabled` (default `true`). Give a shape that starts disabled a name: it is
+switched on by its name, and Kiln warns when it has none. Shapes follow both the body's initial scale
 and runtime scale changes, sync parent faction changes (such as taming), snap cleanly across teleports, and despawn with
 the creature on death, distance despawn, or world close without ever being saved to the world or counted in spawn tracking
 or creature queries. If the mod unloads while creatures live, their child shapes stay active (and any disabled shapes are
 re-enabled) so those creatures remain hittable; reloading the mod replaces them cleanly.
+
+**What they cost.** Shapes with the same joint, kind, `name`, `damageFactor` and `enabled` are one part, and each part is an
+entity of its own: it moves every step, and the server sends it to every player within 100 m. A moving creature is estimated at
+1.5 to 4.8 KB/s for each player near it; a part should stay below that, but nobody has measured it yet. Above 32 parts on
+one creature Kiln warns once and builds them all the same ([limits](limits.md#known-to-work-and-above-it)). So use as many
+as the body needs, and let shapes of one joint share a name where you don't tell them apart.
+
+**When they are there.** A creature spawned through its `CreatureHandle` has them from its first step. One that comes in
+another way (a scene, a command, another mod) gets them within 40 server steps, and can't be hit until then.
 
 **Damage order and hooks.** `damageFactor` multiplies the hit's damage **after** the creature's resistances
 (`DamageSusceptibility`) and armour, rounded half-away-from-zero, and **before** `EntityHurtEvent` handlers run. When a
@@ -318,6 +328,11 @@ unmodified and older clients. `0` or omitted leaves the game's own rule (100 m n
 infinite with `alwaysRelevant`). A `creatures.visibilityRange` registry edit takes precedence over a block's value.
 Read back the active range for a template with `World.GetTemplateVisibilityRange`, or for a live creature with
 `CreatureRef.VisibilityRange` / `CreatureRef.VisibilityRangeInfo`.
+
+On a body of your own, only your creature gets the range. On a game body your creature is made from the game's own
+template, so every creature of that template on the server gets it, wild ones too, and two blocks on that body share one
+range. A player who rides a creature with a range is still drawn from 100 m at most, and its [hit
+shapes](#joint-attached-hit-shapes-since-10) stay on the server beyond that, where hits count all the same.
 
 Kiln imposes no upper cap: values above 400 m log one warning per owner, and 50+ live custom creatures or 400+
 creature × player pairs log one warning per world, while running as asked. `visibilityRange` does not keep creatures
@@ -653,7 +668,8 @@ An empty `"combat": {}` uses the companion brain and sword and shield. The
 [brain and styles](../services/villager-bodies.md#which-villagers-can-fight) are the same as on a
 `VillagerCombatBlock`. The clone stays a civilian until a mod [orders it](../services/villager-combat.md).
 
-Use a game villager on the player's skeleton, such as `Bodies.Villager` or `Bodies.Fisher`.
+Use a game villager such as `Bodies.Villager` or `Bodies.Fisher`. Since 1.0, you can also use one of
+[the eight crafters](../services/villager-moves.md#the-eight-crafters), for example `"body": { "template": "NPC_Workshop_Blacksmith01" }`.
 An authored `body.model` uses its own graph and cannot take these moves. A clone of an original that already
 has a combat body inherits it once. Omit `combat` in that case or choose the same brain.
 

@@ -13,7 +13,7 @@ namespace DocSnippets.docs_services_time_5
     {
         public async Task Run()
         {
-#line 147 "docs/kiln/services/time.md"
+#line 148 "docs/kiln/services/time.md"
 if (Time.WindAvailable)
 {
     CloudDrift? drift = Time.CloudDrift;                 // the game's own: Direction, Speed (10..35 m/s), Heading
@@ -39,7 +39,7 @@ namespace DocSnippets.docs_services_time_6
     {
         public async Task Run()
         {
-#line 208 "docs/kiln/services/time.md"
+#line 209 "docs/kiln/services/time.md"
 if (Time.WindAvailable && !PlayerStates.Is(player, PlayerStateId.Sheltered) &&
     Time.KilnWindAt(flame) is { Force: >= KilnWindForce.Strong })
     PutOut();
@@ -53,7 +53,7 @@ namespace DocSnippets.docs_services_time_8
     using Kiln;
     public sealed partial class Snippet : Mod
     {
-#line 341 "docs/kiln/services/time.md"
+#line 342 "docs/kiln/services/time.md"
 
 
 uint seen = 0;
@@ -65,5 +65,22 @@ void Watch()
     Console.WriteLine($"{weather.Kind}, {weather.Strength:P0}; rain {weather.Rain:P0}");
 }
 #line default
+    }
+}
+
+namespace DocSnippets.docs_services_time_9
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 407 "docs/kiln/services/time.md"
+using var noon = Time.SetLocal(12);
+if (noon is null) return;
+await Task.Delay(2000);
+if (Time.Local is { } clock)
+    Log.Info($"Here {clock.ShownHours:F2} h, on the server {clock.TrueHours:F2} h");
+#line default
+        }
     }
 }

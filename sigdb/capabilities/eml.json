@@ -13,8 +13,8 @@
       "producer": "kiln-eml",
       "class": 3,
       "evidence": [
-        "native/core/src/services/boot_archive_eml.h:14-18",
-        "crates/sfi/kiln-sfi/tests/support/fake_archive.rs:390-392"
+        "native/core/src/services/boot_archive_eml.h",
+        "crates/sfi/kiln-sfi/tests/support/fake_archive.rs"
       ],
       "confidence": "guess",
       "note": "kiln-eml's tables (eml.archive.*, eml.values.*): its code is vendored as a binary, so its game access is not traced here; eml.values.value_set and the attribute rows suggest writes"

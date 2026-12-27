@@ -118,8 +118,10 @@ modifier of a chord the mod takes later), so Kiln must let its release through (
 hotbar input turns that release into a page change. The site XHL gives checks out on 26430625: in the hotbar input routine
 (`0x3AF670`) the `ActionbarSwapPage` path at `0x3AF7EB` loads the current slot, then `sub bl,8` (`80 EB 08`) at `0x3AF7FB`,
 `and bl,0Fh` (`80 E3 0F`) at `0x3AF806` and `movzx r8d,bl` (`44 0F B6 C3`) at `0x3AF809` before the submit call to
-`0xE980D0`, and the action is consumed at `0x3AF819`. Suppressing one such mapped game action is a follow-up of its own
-(a sigdb site and a "consume this game action once" member), not part of kiln.ui.input.
+`0xE980D0`, and the action is consumed at `0x3AF819`. Since 1.0.0 an action-bar hold (`ToolInputOptions.Hotbar`,
+`KILN_GAME_HOLD_ACTIONBAR`) covers this swap for every binding, the release included
+([game-input.md](game-input.md#the-action-bars-page-since-100)); it is part of kiln.client.game_input, not of
+kiln.ui.input, and there is no member that consumes one game action once.
 
 ## Mods that hook the mouse themselves (Advanced Terrain Edit's Q + wheel, 0.2.0-dev.32.18)
 

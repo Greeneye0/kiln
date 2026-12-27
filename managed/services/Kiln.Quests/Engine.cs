@@ -1206,6 +1206,7 @@ internal static class QuestsStartup
             QuestsCaps.Rows.Ensure();
             Quests.EnsureStarted();
             SurvivorsPump.Start();  // kiln.survivors: results and events from the first tick (dev.31)
+            ShroudPatches.Start();
             var n = 0;
             foreach (var m in Mods.All)
             {

@@ -1,0 +1,23 @@
+[package]
+name = "kiln-runtime-fetch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Pack and fetch the Kiln runtime named by a direct launcher's pin"
+
+[features]
+# Only the release tool writes parallel frames. The launcher needs only the decoder.
+runtime-pack-mt = ["zstd/zstdmt"]
+
+[dependencies]
+kiln-manage = { path = "../kiln-manage", features = ["zip", "http"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tar = { version = "0.4", default-features = false }
+zstd = "0.14"
+
+[dev-dependencies]
+kiln-manage = { path = "../kiln-manage", features = ["test-version"] }
+kiln-stamp = { path = "../kiln-stamp" }
+zip = { version = "9", default-features = false }

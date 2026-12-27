@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Compiled as part of guard.cpp (#include at its end) while native/CMakeLists.txt lists core sources explicitly.
 #include "crash.h"
+#include "core_version.h"
 
 #include <atomic>
 #include <cstdio>

@@ -61,6 +61,24 @@ public sealed partial class PlayerStorageStoreTests
         Assert.Equal(3, GiveNumbers.Read(HolderOf(s.Character), id));
     }
 
+    // One entry this Kiln cannot read (damaged, or a later Kiln's shape) made the whole list read as none: a mod asking again
+    // under a number the character had gave the items twice, and the next give wrote the list back without the others.
+    [Fact]
+    public void An_entry_that_is_not_a_number_leaves_the_characters_other_numbers_known()
+    {
+        using var h = new InstanceHarness();
+        using var s = new HostedSession();
+        var id = Guid.NewGuid();
+        var odd = JsonDocument.Parse($"[\"{id:N}:3\", 5, {{\"later\": true}}]").RootElement.Clone();
+        CharacterSidecar.Apply(s.Character.Id, 7, new() { ["kiln-gives"] = new() { ["given"] = odd } }, "w");
+        Offer(s);
+        Assert.Equal(3, GiveNumbers.Read(HolderOf(s.Character), id));
+        var next = Guid.NewGuid();
+        GiveNumbers.Write(HolderOf(s.Character), next, 1);
+        Assert.Equal(3, GiveNumbers.Read(HolderOf(s.Character), id));
+        Assert.Equal(1, GiveNumbers.Read(HolderOf(s.Character), next));
+    }
+
     [Fact]
     public void A_server_that_keeps_its_own_progress_still_sends_the_number()
     {

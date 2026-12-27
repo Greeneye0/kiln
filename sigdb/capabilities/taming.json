@@ -17,15 +17,15 @@
       "writes": [
         {
           "what": "Kiln.Taming's service: drives the game's taming (NativeTaming) and Kiln's own tame records",
-          "at": "managed/services/Kiln.Taming/Taming.cs:71"
+          "at": "managed/services/Kiln.Taming/Taming.cs#Taming.ServiceCapability"
         }
       ],
       "api": [
         "Taming"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/TamingStartup.cs:40-42",
-        "managed/services/Kiln.Taming/Taming.cs:71-73"
+        "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.Report",
+        "managed/services/Kiln.Taming/Taming.cs#Taming.ServiceCapability"
       ],
       "confidence": "guess",
       "note": "reported available always; its parts are the other taming rows"
@@ -42,7 +42,7 @@
         "Pets.Records"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/TamingStartup.cs:37"
+        "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.RequireFor"
       ],
       "confidence": "guess",
       "note": "tame records are Kiln data"
@@ -70,16 +70,16 @@
       },
       "writes": [
         {
-          "what": "a bait placed that the game senses (PlaceBait), on while a server world runs here: a dedicated server, or a world a game client hosts (experimental, KILNX002; lab-proven on a dedicated server, build 27410843, with a wild dog; hosted worlds not tried live yet)",
-          "at": "managed/services/Kiln.Taming/NativeTaming.cs:236"
+          "what": "a bait placed that the game senses (PlaceBait), on while a server world runs here: a dedicated server, or a world a game client hosts (experimental, KILNX002; lab-proven on server 27410843 and seen in a hosted world with wild dogs)",
+          "at": "managed/services/Kiln.Taming/NativeTaming.cs#NativeTaming.BaitCapability"
         }
       ],
       "api": [
         "NativeTaming.PlaceBait"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/NativeTaming.cs:233-245",
-        "managed/services/Kiln.Taming/TamingStartup.cs:86-90"
+        "managed/services/Kiln.Taming/NativeTaming.cs#NativeTaming",
+        "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.Report"
       ],
       "confidence": "checked"
     },
@@ -118,9 +118,9 @@
         "NativeTamingState.TamedBy"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/NativeTaming.cs:749-762",
-        "managed/services/Kiln.Taming/NativeTaming.cs:935-995",
-        "managed/services/Kiln.Taming/TamingStartup.cs:57-76"
+        "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime",
+        "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.Observe",
+        "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.Report"
       ],
       "confidence": "checked",
       "note": "reads who made a taming step after taming.native and taming.native_flow pass; missing Actor or offer fields hold only this observation, not native taming or the sigdb flow probe. Layouts are cached once from kiln.types."
@@ -146,15 +146,15 @@
       "writes": [
         {
           "what": "a producer's refill countdown (DynamicInteractionLootRefill.refillTimer, raw store the game's program carries on): AnimalProduce.SetTimeLeft",
-          "at": "managed/services/Kiln.Taming/AnimalProduce.cs:540"
+          "at": "managed/services/Kiln.Taming/AnimalProduce.cs#ProduceRuntime.SetTimeLeft"
         }
       ],
       "api": [
         "AnimalProduce"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/TamingStartup.cs:69-72",
-        "managed/services/Kiln.Taming/AnimalProduce.cs:150"
+        "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.Report",
+        "managed/services/Kiln.Taming/AnimalProduce.cs#AnimalProduce.Capability"
       ],
       "confidence": "checked",
       "note": "farm-animal produce (docs/re/taming.md 10): reads the game's refill timer and the template's produce, writes the timer; nothing hooked. Per-animal cycles go through kiln.creatures (Ai.Set), template edits through kiln.gamedata: those APIs check their own rows. Held when this build's reflection has no DynamicInteractionLootRefill.refillTimer. ProduceState.Paused reads the actor's Unhappy and Dead states through Kiln.Players (PlayerStates.Check), the refill program's own test."
@@ -175,7 +175,7 @@
         "TamingView"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/TamingStartup.cs:55-56"
+        "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.Report"
       ],
       "confidence": "checked",
       "note": "the client's view of taming progress over kiln:taming"
@@ -196,7 +196,7 @@
         "TamingView"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/TamingStartup.cs:52-54"
+        "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.Report"
       ],
       "confidence": "checked",
       "note": "sends taming progress over the kiln:taming channel (Kiln data)"

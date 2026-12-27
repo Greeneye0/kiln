@@ -21,29 +21,81 @@ internal static class ModPackageCache
         public void Dispose() { _mutex.ReleaseMutex(); _mutex.Dispose(); }
     }
 
+    private static void RequireSpace(ModPackage package, string parent)
+    {
+        long bytes = 0, count = 0;
+        foreach (var name in package.Names)
+        {
+            if (name.EndsWith('/')) continue;
+            ++count;
+            bytes += package.Size(name); // sum checked at validation
+        }
+        // The download is already here. Loading needs one tree. A possible later cook
+        // and the installer's reserve must not cause an installed mod to disappear.
+        PackageSpace.Require(parent, bytes, count, reserve: false);
+    }
+
+    internal static FileStream? TryExisting(ModPackage package, string root)
+    {
+        var parent = Path.GetDirectoryName(root)!;
+        using var gate = new CacheLock(parent);
+        NoLinks(parent, parent);
+        NoLinks(root + ".use", parent);
+        return Complete(package, root) ? new FileStream(root + ".use", FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read) : null;
+    }
+
     public static FileStream Materialize(ModPackage package, string root)
     {
         var parent = Path.GetDirectoryName(root)!;
         using var gate = new CacheLock(parent);
         NoLinks(parent, parent);
-        Directory.CreateDirectory(parent);
         NoLinks(root + ".use", parent);
         if (!Complete(package, root))
         {
+            RequireSpace(package, parent);
+            Directory.CreateDirectory(parent);
+            NoLinks(parent, parent);
+            // Unpacked before, the package has no bytes left (ModPackage.ReadFrom): they are read from its file again.
+            var from = package.Released ? package.Reread() : package;
             var staging = Path.Combine(parent, ".tmp-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(staging);
             try
             {
-                Populate(package, staging);
+                try { Populate(from, staging); }
+                catch (IOException e) when (PackageInput.WasChanged(e))
+                {
+                    // A writer may already have finished. Retry once from a fresh handle, only if
+                    // the entire archive still matches the hash which admission and this root used.
+                    Delete(staging);
+                    ModPackage fresh;
+                    try { fresh = package.Reread(); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    { throw PackageInput.Changed(error); }
+                    try
+                    {
+                        Directory.CreateDirectory(staging);
+                        Populate(fresh, staging);
+                    }
+                    finally { fresh.ReadFrom(root); }
+                }
                 // Never expose a partially populated tree. Move a damaged one aside only once staging is complete.
                 var damaged = staging + ".old";
+                NoLinks(staging, parent);
                 if (Directory.Exists(root)) Directory.Move(root, damaged);
                 else if (File.Exists(root) || new FileInfo(root).LinkTarget is not null) File.Delete(root);
-                NoLinks(staging, parent);
-                Directory.Move(staging, root);
+                try { Directory.Move(staging, root); }
+                catch
+                {
+                    if (Directory.Exists(damaged) && !Directory.Exists(root)) Directory.Move(damaged, root);
+                    throw;
+                }
                 if (Directory.Exists(damaged)) Delete(damaged);
             }
-            finally { if (Directory.Exists(staging)) Delete(staging); }
+            finally
+            {
+                if (from != package) from.ReadFrom(root);  // frees what was read for this
+                if (Directory.Exists(staging)) Delete(staging);
+            }
         }
         return new FileStream(root + ".use", FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read);
     }
@@ -52,16 +104,18 @@ internal static class ModPackageCache
     {
         var parent = Path.GetDirectoryName(staging)!;
         NoLinks(staging, parent);
-        foreach (var name in package.Names)
+        var names = package.Names.ToArray();
+        OnCores.For(names.Length, i => package.Size(names[i]), i =>
         {
+            var name = names[i];
             var path = Path.Combine(staging, name.Replace('/', Path.DirectorySeparatorChar));
             NoLinks(Path.TrimEndingDirectorySeparator(path), parent);
-            if (name.EndsWith('/')) { Directory.CreateDirectory(path); continue; }
+            if (name.EndsWith('/')) { Directory.CreateDirectory(path); return; }
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            using (var source = package.Open(name))
-            using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) source.CopyTo(target);
+            using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) package.Extract(name, target);
             File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
-        }
+            package.Remember(name, path);
+        });
     }
 
     private static bool Complete(ModPackage package, string root)
@@ -73,31 +127,50 @@ internal static class ModPackageCache
             var key = name.TrimEnd('/');
             while (expected.Add(key) && key.LastIndexOf('/') is var i && i >= 0) key = key[..i];
         }
-        var pending = new Stack<DirectoryInfo>();
-        pending.Push(new DirectoryInfo(root));
-        while (pending.TryPop(out var directory))
-            foreach (var info in directory.EnumerateFileSystemInfos())
+        var files = new List<(string Name, string Path)>();
+        var asPacked = Walk();
+        // Each file the walk met before anything amiss, against its digest, several at a time. As one after the other: the
+        // first file that differs, or cannot be opened, decides.
+        try
+        {
+            OnCores.For(files.Count, i => package.Size(files[i].Name), (i, buffer) =>
             {
-                var name = Path.GetRelativePath(root, info.FullName).Replace(Path.DirectorySeparatorChar, '/');
-                if ((info.Attributes & FileAttributes.ReparsePoint) != 0) return false;
-                if (!expected.Remove(name))
+                using var file = File.OpenRead(files[i].Path);
+                if (!package.Matches(files[i].Name, file, buffer)) throw new Differs();
+            });
+        }
+        catch (Differs) { return false; }
+        return asPacked;
+
+        bool Walk()
+        {
+            var pending = new Stack<DirectoryInfo>();
+            pending.Push(new DirectoryInfo(root));
+            while (pending.TryPop(out var directory))
+                foreach (var info in directory.EnumerateFileSystemInfos())
                 {
-                    // What the launcher's cook (or kiln cook) made here: assets/cooked is made on each machine, never part of the
-                    // package (docs/kiln/modding/cooking.md); kiln.assets loads only what a cook receipt lists. Kept, links refused.
-                    if (!CookOutput(name, info is DirectoryInfo)) return false;
-                    if (info is DirectoryInfo made) pending.Push(made);
-                    continue;
+                    var name = Path.GetRelativePath(root, info.FullName).Replace(Path.DirectorySeparatorChar, '/');
+                    if ((info.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+                    if (!expected.Remove(name))
+                    {
+                        // What the launcher's cook (or kiln cook) made here: assets/cooked is made on each machine, never part of the
+                        // package (docs/kiln/modding/cooking.md); kiln.assets loads only what a cook receipt lists. Kept, links refused.
+                        if (!CookOutput(name, info is DirectoryInfo)) return false;
+                        if (info is DirectoryInfo made) pending.Push(made);
+                        continue;
+                    }
+                    if (info is DirectoryInfo dir) { if (package.Exists(name)) return false; pending.Push(dir); }
+                    else
+                    {
+                        if ((info.Attributes & FileAttributes.ReadOnly) == 0) return false;
+                        files.Add((name, info.FullName));
+                    }
                 }
-                if (info is DirectoryInfo dir) { if (package.Exists(name)) return false; pending.Push(dir); }
-                else
-                {
-                    if ((info.Attributes & FileAttributes.ReadOnly) == 0) return false;
-                    using var file = File.OpenRead(info.FullName);
-                    if (!package.Matches(name, file)) return false;
-                }
-            }
-        return expected.Count == 0;
+            return expected.Count == 0;
+        }
     }
+
+    private sealed class Differs : Exception;
 
     // The same rule as kiln-manage's mod_package::Content::complete: assets/cooked and what is in it, and the assets folder
     // around it for a package without one. The package's own entries there are checked like any other.
@@ -137,7 +210,7 @@ internal static class ModPackageCache
         File.Delete(old + ".use");
     }
 
-    private static void NoLinks(string path, string cacheFolder)
+    internal static void NoLinks(string path, string cacheFolder)
     {
         var boundary = Path.GetFullPath(cacheFolder);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;

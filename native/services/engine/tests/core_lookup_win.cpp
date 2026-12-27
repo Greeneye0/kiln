@@ -32,6 +32,7 @@
 #include "services/kiln_launch.h"
 #include "services/kiln_profile.h"
 #include "services/kiln_progress.h"
+#include "services/kiln_native_reload.h"
 #include "../../../core/src/tasks_host.h"  // the lookup block names the core's managed-host table (kiln.tasks)
 #include "../../../core/src/hooks_protect_internal.h"  // and the core's kiln.internal.hooks table
 #include "../../../core/src/owners_internal.h"  // and the core's kiln.internal.owners table
@@ -70,6 +71,7 @@ const void* find(std::string_view, uint32_t) { return nullptr; }
 }
 namespace profile { const void* table() { return nullptr; } }
 namespace progress { const void* table() { return nullptr; } }
+namespace native_mods { const void* reload_table() { return nullptr; } }
 namespace tasks_svc {
 const void* host_table() { return nullptr; }  // kiln.tasks' managed-host table: not part of this check
 }  // namespace tasks_svc

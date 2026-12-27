@@ -19,6 +19,8 @@ was proven on this regmap/common (its regmapDigest). Exit 0: no error.
 import argparse
 import hashlib
 import json
+import multiprocessing
+import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -189,6 +191,7 @@ def split_path(dotted):
 # A hooks registry's values (regmap entries kind "hooks"; native registry/limits.h kValues): name -> (the Kiln value's type, the
 # sigdb symbols and constants of Kiln's hook of it, which must resolve on the exe for the row to be ok there)
 HOOK_VALUES = {"altarCap": ("int", ("limits/AltarLimit",), ("limits/altars.cap", "limits/altars.table", "limits/altars.registry")),
+               "uiTextureBytes": ("int", ("limits/UiTextureBudget",), ()),
                "giftRange": ("float", ("limits/GiftRange",), ())}
 
 
@@ -1037,8 +1040,10 @@ def check_rows(db, name, specs, rows, res, entry_root, root_known):
                     errs.append(f"{q}: the game's read time is not traced: the row is unproven until it is")
                 if spec_row.applies == "now":
                     errs.append(f"{q}: the game's read time is not traced: the schema ships the cautious applies (worldLoad or restart), not now")
+            elif read == "never":
+                pass  # game never reads this member on this build: edits are taken and logged once in kiln.log
             elif read not in READ_RANK:
-                errs.append(f"{q}: read is now, worldLoad, restart or unknown")
+                errs.append(f"{q}: read is now, worldLoad, restart, never or unknown")
             elif READ_RANK[read] > READ_RANK[spec_row.applies] and not (row_live(name, path, row) in LIVE_OVERLAYS and backend == "boot"):
                 # (a live overlay's row: its own read is the template's at the start; the overlay applies a later value now)
                 errs.append(f"{q}: the schema promises it applies {spec_row.applies} but the game reads it at {read} only")
@@ -1257,6 +1262,10 @@ def check_hooks(root, db, name, e, rows, specs, res):
             errs.append(f"{q}: a hooks registry's field goes through the hook back-end (backend hook)")
         elif spec_row.applies != "restart":
             errs.append(f"{q}: a hook takes its value at start, the schema says {spec_row.applies}")
+        side = spec_row.spec.get("side", "both")
+        if db.side and side not in ("both", db.side):
+            res.errors += errs
+            continue
         missing = [n for n in (hv[1] + hv[2] if hv else ()) if resolved is not None and n not in resolved]
         if missing:
             errs.append(f"{q}: Kiln's hook of it does not resolve on this exe ({', '.join(missing)})")
@@ -1354,6 +1363,27 @@ def record(root, db, side, game_build, steam_build, entries=None, previous=None,
     return rec, table
 
 
+def check_dump(job):
+    """(label, None, what check says) for one committed type dump; None for one of an older form."""
+    root, side, path = job
+    d = json.loads(path.read_text(encoding="utf-8"))
+    if d.get("schema") != 2:
+        return None
+    db = TypeDb.from_dump(d)
+    db.side = side
+    return f"sigdb/types/{side}/{path.name}", None, check(root, db)
+
+
+def check_dumps(root):
+    """Every committed dump, several at once: each is some 20 MB of JSON."""
+    jobs = [(root, side, p) for side in ("server", "client") for p in sorted((root / "sigdb" / "types" / side).glob("*.json"))]
+    cores = min(int(os.environ.get("PIPE_CORES") or os.cpu_count() or 1), len(jobs))
+    if cores < 2 or "fork" not in multiprocessing.get_all_start_methods():
+        return [x for x in map(check_dump, jobs) if x]
+    with multiprocessing.get_context("fork").Pool(cores) as pool:
+        return [x for x in pool.map(check_dump, jobs, chunksize=1) if x]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Kiln's regmap checked against the game's types")
     ap.add_argument("--root", default=str(HERE.parents[1]))
@@ -1372,23 +1402,16 @@ def main(argv=None):
     if a.exe:
         db = TypeDb.from_exe(a.exe)
         db.side = a.side or db.side
-        sources.append((a.exe, db))
+        sources.append((a.exe, db, check(root, db)))
     else:
-        for side in ("server", "client"):
-            for p in sorted((root / "sigdb" / "types" / side).glob("*.json")):
-                d = json.loads(p.read_text(encoding="utf-8"))
-                if d.get("schema") == 2:
-                    db = TypeDb.from_dump(d)
-                    db.side = side
-                    sources.append((f"sigdb/types/{side}/{p.name}", db))
+        sources = check_dumps(root)
     bad = 0
     if not a.exe:
         # the committed tree (tools/check.sh): every verified record is bound to this regmap/common
         for e in record_problems(root):
             print(f"regmap_check: {e}", file=sys.stderr)
             bad += 1
-    for label, db in sources:
-        res = check(root, db)
+    for label, db, res in sources:
         for e in res.errors:
             print(f"regmap_check: {label}: {e}", file=sys.stderr)
         bad += len(res.errors)

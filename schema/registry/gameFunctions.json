@@ -56,6 +56,13 @@
           "mode": "observe",
           "reads": [],
           "notes": "Mid-site at GameUiFrame+0x69b after UI pieces are built with the outer layout scope still open."
+        },
+        {
+          "name": "screenBegin",
+          "symbol": "ui/NativeScreenBegin",
+          "mode": "observe",
+          "reads": [],
+          "notes": "Before dispatch to the active screen, with the UI context published and the outer scope open."
         }
       ]
     },
@@ -1513,6 +1520,7 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
+        "call",
         "before",
         "after"
       ],
@@ -2900,7 +2908,16 @@
           "reg": "rdx"
         }
       ],
-      "returns": "void"
+      "returns": "void",
+      "calls": [
+        {
+          "name": "picture",
+          "displayName": "Map Canvas Draw: Look up a map tile",
+          "callee": "ui.mapPicture",
+          "symbol": "ui/MapCanvasDraw.PictureCall",
+          "notes": "Look up a map tile."
+        }
+      ]
     },
     {
       "id": "ui.entityScreenToggle",
@@ -3617,6 +3634,15 @@
             }
           ],
           "notes": "Hooked by BOTH ui_values_lines.cpp (collects provider lines) and ui_values_tooltip.cpp (draws compact hover inline lines; R15 is zeroed before this site so item presence falls back to copied record)."
+        }
+      ],
+      "calls": [
+        {
+          "name": "textColumnEnd",
+          "displayName": "Item Detail Tooltip Draw: Close the text column",
+          "callee": "ui.frameEnd",
+          "symbol": "ui/ItemDetail.TextColumnEndCall",
+          "notes": "Close the text column."
         }
       ]
     },
@@ -13578,6 +13604,265 @@
       "doc": "Sets the playback speed of one playing voice (1 = as recorded)."
     },
     {
+      "id": "audio.mixVoice",
+      "displayName": "Audio Mix Voice",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/MixVoice",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "cancel"
+      ],
+      "params": [
+        {
+          "name": "output",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "source",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "voice",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "mixer",
+          "type": "opaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "send",
+          "type": "opaquePtr",
+          "reg": "stack0"
+        },
+        {
+          "name": "listener",
+          "type": "opaquePtr",
+          "reg": "stack1"
+        },
+        {
+          "name": "gain",
+          "type": "f32",
+          "reg": "stack2"
+        }
+      ],
+      "returns": "bool",
+      "capability": "audio.mixer",
+      "doc": "Mix one voice into an output block. False skips the voice without advancing it.",
+      "stackArgs": 3
+    },
+    {
+      "id": "audio.updateLoads",
+      "displayName": "Audio Update Loads",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/UpdateLoads",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "after"
+      ],
+      "params": [
+        {
+          "name": "mixer",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "capability": "audio.mixer",
+      "doc": "Finish pending sample reads between command processing and rendering."
+    },
+    {
+      "id": "audio.queueAudio",
+      "displayName": "Audio Queue Audio",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/QueueAudio",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "params": [
+        {
+          "name": "queue",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "command",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "timeout",
+          "type": "s64",
+          "reg": "r8"
+        }
+      ],
+      "returns": "bool",
+      "capability": "audio.mixer",
+      "doc": "Submit a mixer command."
+    },
+    {
+      "id": "audio.sceneLookup",
+      "displayName": "Audio Scene Lookup",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "audio/SceneLookup",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "system",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "scene",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "capability": "audio.mixer",
+      "doc": "Look up a sound scene on the client thread."
+    },
+    {
+      "id": "audio.busLookup",
+      "displayName": "Audio Bus Lookup",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/BusLookup",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "mixer",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "bus",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "capability": "audio.mixer",
+      "doc": "Look up a mixer bus on the sound thread."
+    },
+    {
+      "id": "audio.cacheIndex",
+      "displayName": "Audio Cache Index",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/CacheIndex",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "cache",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handle",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "u64",
+      "capability": "audio.mixer",
+      "doc": "Find a sample in the mixer cache."
+    },
+    {
+      "id": "audio.retainSample",
+      "displayName": "Audio Retain Sample",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/RetainSample",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "mixer",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handle",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "void",
+      "capability": "audio.mixer",
+      "doc": "Acquire a sample on the mixer thread."
+    },
+    {
+      "id": "audio.releaseSample",
+      "displayName": "Audio Release Sample",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/ReleaseSample",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "mixer",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handle",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "void",
+      "capability": "audio.mixer",
+      "doc": "Release a sample on the mixer thread."
+    },
+    {
+      "id": "audio.soundClock",
+      "displayName": "Audio Sound Clock",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/SoundClock",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "params": [],
+      "returns": "s64",
+      "capability": "audio.mixer",
+      "doc": "Read the clock used for voice start times."
+    },
+    {
       "id": "audio.instanceLookup",
       "displayName": "Audio: Instance Lookup",
       "side": "client",
@@ -19618,6 +19903,15 @@
             }
           ],
           "notes": "At LocalProducer+0x97: forces AL = 1 when Kiln has active offscreen character preview renders so the render-graph pass runs even when vanilla inventory preview is closed."
+        }
+      ],
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Character Preview Local Producer: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "preview/LocalProducer.RowsBeginCall",
+          "notes": "Starts the walk over the rows of the game's program local_player_ui_render_setup."
         }
       ]
     },
@@ -27296,7 +27590,7 @@
       "displayName": "Bind Render Instances",
       "side": "client",
       "thread": "any",
-      "symbol": "render/InstanceBind",
+      "symbol": "body/InstanceBindPose",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
@@ -28473,7 +28767,16 @@
           "reg": "rdx"
         }
       ],
-      "returns": "void"
+      "returns": "void",
+      "calls": [
+        {
+          "name": "pinEditor",
+          "displayName": "World Map Input: Edit a custom pin name",
+          "callee": "ui.pinEditor",
+          "symbol": "ui/MapInput.PinEditorCall",
+          "notes": "Edit a custom pin name."
+        }
+      ]
     },
     {
       "id": "ui.mapFilterMenu",
@@ -28486,6 +28789,7 @@
       "modes": [
         "observe",
         "before",
+        "after",
         "override"
       ],
       "doc": "Draws the box with the marker filters on the world map for one frame. Watch out: a hook that skips it also takes the clicks on the filters away. Kiln's own way: MapGameMarkers.SetRules and Map.AddLayer.",
@@ -28804,9 +29108,7 @@
       "symbol": "ui/FocusGroupBegin",
       "callingConvention": "win64",
       "stability": "internal",
-      "modes": [
-        "observe"
-      ],
+      "modes": ["observe"],
       "doc": "Opens a group of widgets the controller moves between and returns the group. config holds the mode (u32) at 0 and the number of columns (u64) at 0x18. Watch out: the game closes the group itself later in the frame, so this entry is for watching only. Kiln's own way: Ui.Window and UiDraw, which place their widgets in focus groups on their own.",
       "params": [
         {
@@ -28821,6 +29123,146 @@
         }
       ],
       "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.tileRowBegin",
+      "displayName": "Play Tile Row",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/TileRowBegin",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Opens the named horizontal row on the Play screen. The game closes this scope after drawing both tiles.",
+      "params": [
+        { "name": "scope", "type": "opaquePtr", "reg": "rcx" },
+        { "name": "name", "type": "constOpaquePtr", "reg": "rdx" },
+        { "name": "spacing", "type": "f32", "reg": "xmm2" }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.postListWorlds",
+      "displayName": "List Saved Worlds",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PostListWorlds",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": ["call"],
+      "doc": "Requests a page of saved worlds in the main menu. Use Client.Sessions.Worlds for the list.",
+      "params": [
+        { "name": "uiRoot", "type": "opaquePtr", "reg": "rcx" },
+        { "name": "first", "type": "u32", "reg": "edx" },
+        { "name": "count", "type": "u32", "reg": "r8d" }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.postSelectCharacter",
+      "displayName": "Select Character",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "emf/PostSelectCharacter",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Selects a character for a local player in the menu. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "player",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "slot",
+          "type": "u16",
+          "reg": "r8w"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.postSelectWorld",
+      "displayName": "Select World",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "emf/PostSelectWorld",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Selects an existing save slot in the menu. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "slot",
+          "type": "u16",
+          "reg": "dx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.postSessionArea",
+      "displayName": "Set Session Mode",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "emf/PostSessionArea",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Chooses the session mode in the menu. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "mode",
+          "type": "u8",
+          "reg": "dl"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.postStart",
+      "displayName": "Start Play",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "emf/PostStart",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Asks the menu to start the selected session. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "bool"
     },
     {
       "id": "ui.playSelectTile",
@@ -28856,7 +29298,16 @@
           "reg": "r9b"
         }
       ],
-      "returns": "bool"
+      "returns": "bool",
+      "calls": [
+        {
+          "name": "picture",
+          "displayName": "Play Tile Picture",
+          "callee": "ui.image",
+          "symbol": "ui/PlaySelectTile.PictureCall",
+          "notes": "Resolves the background image inside a Play tile."
+        }
+      ]
     },
     {
       "id": "ui.playSelectTileTexts",
@@ -29113,9 +29564,10 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
+        "call",
         "observe"
       ],
-      "doc": "Tells whether a button of the player's input changed in this step: input holds two u64 bit masks, and it returns true when the button's bit is set in the one at 8 and not in the one at 0. button is the bit's number (32 jump, 37 glide). Watch out: despite its name it isn't true for as long as the button is held, and it runs many times in every step. Kiln's own way: PlayerStates.InputOf.",
+      "doc": "Tests a button in the input passed by the caller. Its bit must be set in the u64 mask at 8 and clear in the mask at 0. The loot system uses this test for AreaLoot when choosing the player's pickup radius. For a player's input use PlayerStates.InputOf.",
       "params": [
         {
           "name": "input",
@@ -29129,7 +29581,7 @@
         }
       ],
       "returns": "bool",
-      "notes": "any: the movement systems ask it on job threads, the client's input code on the main thread. The mask at 8 is most likely this step's and the one at 0 the step before (then it means the button goes down); that order isn't measured."
+      "notes": "Movement and loot systems ask on job threads, the client's input code on the main thread. Observers also see the loot filter's call."
     },
     {
       "id": "abilities.abilityTest",
@@ -29302,7 +29754,7 @@
       "modes": [
         "observe"
       ],
-      "doc": "Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, and GameSystems.Hook to run code around the system.",
+      "doc": "Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround to land only where the ground is loaded, and GameSystems.Hook to run code around the system.",
       "params": [
         {
           "name": "context",
@@ -29312,6 +29764,40 @@
       ],
       "returns": "void",
       "notes": "Nothing calls it directly: the game reaches it through its table of systems.",
+      "taps": [
+        {
+          "name": "hold",
+          "symbol": "world/TeleportApplyHold",
+          "mode": "modify",
+          "checked": true,
+          "capability": "world.teleport_wait",
+          "reads": [
+            {
+              "name": "programCtx",
+              "reg": "rsi",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "stack",
+              "reg": "rsp",
+              "type": "opaquePtr"
+            }
+          ],
+          "writes": [
+            {
+              "name": "nextIp",
+              "reg": "rip",
+              "type": "u64"
+            }
+          ],
+          "notes": "Once per pending traveller, before the game reads its ground-snap flag. Writing nextIp = world/TeleportApplyNext leaves the entity and its Teleport component as they are for this step, as the game's own ground search does."
+        }
+      ],
       "calls": [
         {
           "name": "firstRow",
@@ -29822,7 +30308,7 @@
       "displayName": "Skeleton Group Pose",
       "side": "client",
       "thread": "render",
-      "symbol": "render/GroupPose",
+      "symbol": "anim/PoseSubmit",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
@@ -29913,7 +30399,7 @@
       "displayName": "Skeleton Pose Submit",
       "side": "client",
       "thread": "render",
-      "symbol": "render/SkeletonSubmit",
+      "symbol": "ownpose/Submit",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
@@ -30595,6 +31081,152 @@
       ],
       "returns": "opaquePtr",
       "notes": "It takes a lock of the renderer. None of the callers names its thread for certain; the known ones lead to the render thread."
+    },
+    {
+      "id": "render.meshBuffer",
+      "displayName": "Mesh Buffer",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/MeshBuffer",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Finds the buffer of a range returned by render.uploadRange. The texture resolver uses a different table. The range belongs to the current frame.",
+      "params": [
+        {
+          "name": "range",
+          "type": "constOpaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "render.meshLayoutCreate",
+      "displayName": "Mesh Pipeline Layout Create",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/MeshLayoutCreate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Creates a pipeline layout on the Vulkan backend from the frame renderer's layout record. Check the actual backend vtable before calling. Return a non-null result with render.meshObjectRelease.",
+      "params": [
+        {
+          "name": "backend",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "description",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "render.meshPipelineCreate",
+      "displayName": "Mesh Pipeline Create",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/MeshPipelineCreate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Creates a graphics pipeline on the Vulkan backend. The pipeline description, program and fixed outputs must agree. Return a non-null result with render.meshObjectRelease.",
+      "params": [
+        {
+          "name": "backend",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "description",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "render.meshObjectRelease",
+      "displayName": "Mesh Graphics Object Release",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/MeshObjectRelease",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Drops a pipeline or pipeline layout reference under the graphics lock and clears its pointer. The game queues the last reference for deferred deletion. A binding layout has its own cache and needs render.bindingLayoutRelease.",
+      "params": [
+        {
+          "name": "graphics",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "object",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "render.graphClose",
+      "displayName": "Render Graph Owner Closing",
+      "side": "client",
+      "thread": "any",
+      "symbol": "render/GraphClose",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "doc": "The renderer is about to release the graph owner's last stock images and destroy its tables. The argument points to the owning slot. Observe the beginning to release graph images before the slot goes away. Never submit work or wait for a later frame here.",
+      "params": [
+        {
+          "name": "ownerSlot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "render.meshDepth",
+      "displayName": "Current Scene Depth",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/MeshDepth",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Copies the current scene depth reference to a caller-owned pair of words. Check the active view, selector index, reference and texture before use. The result belongs to this frame.",
+      "params": [
+        {
+          "name": "destination",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "state",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr"
     },
     {
       "id": "render.markerBegin",
@@ -31351,7 +31983,7 @@
       "displayName": "Scene Instance Transform",
       "side": "client",
       "thread": "any",
-      "symbol": "render/SceneInstanceTransform",
+      "symbol": "body/InstanceSetTransformsThunk",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [],
@@ -32461,6 +33093,13 @@
           "callee": "ui.hudShroudTimer",
           "symbol": "ui/SurvivalMeters.ShroudTimerCall",
           "notes": "Draws the Shroud timer: the first of the two places."
+        },
+        {
+          "name": "shroudMessage",
+          "displayName": "Survival Meters: Draw the message below the timer",
+          "callee": "ui.hudShroudMessage",
+          "symbol": "ui/SurvivalMeters.ShroudMessageCall",
+          "notes": "Draw the message below the timer."
         }
       ]
     },
@@ -32639,6 +33278,13 @@
           "notes": "Starts the focus group of the tiles."
         },
         {
+          "name": "tileRow",
+          "displayName": "Play Menu: Space Between Tiles",
+          "callee": "ui.tileRowBegin",
+          "symbol": "ui/PlaySelectMenu.TileRowCall",
+          "notes": "Opens the row containing Start and Join."
+        },
+        {
           "name": "tileSize",
           "displayName": "Play Menu: Tile Size",
           "callee": "ui.frameSetSize",
@@ -32691,10 +33337,20 @@
       "symbol": "ui/TextInputDialog",
       "callingConvention": "win64",
       "stability": "internal",
-      "modes": [],
-      "doc": "Draws the dialog that asks for a text. Listed for the named calls inside it.",
-      "params": [],
-      "returns": "void",
+      "modes": [
+        "call",
+        "before",
+        "after"
+      ],
+      "doc": "Draws the dialog that asks for a text (0 open, 1 cancel, 2 confirm). Also lists the named calls inside it.",
+      "params": [
+        {
+          "name": "desc",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "s32",
       "calls": [
         {
           "name": "firstFieldState",
@@ -32910,52 +33566,980 @@
       "returns": "void"
     },
     {
-      "id": "world.teleportLanding",
-      "displayName": "World: Teleport Landing",
-      "side": "both",
+      "id": "client.cursor",
+      "displayName": "Cursor System",
+      "side": "client",
       "thread": "jobWorker",
-      "symbol": "world/TeleportApply",
+      "symbol": "client/CursorSystem",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [],
-      "capability": "world.teleport_wait",
-      "doc": "Scope anchor for the place in the game's teleport apply system where a traveller can be left for the next step. Kiln's own way: TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround.",
-      "taps": [
+      "doc": "The game's program client_cursor. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
         {
-          "name": "hold",
-          "symbol": "world/TeleportApplyHold",
-          "mode": "modify",
-          "checked": true,
-          "capability": "world.teleport_wait",
-          "reads": [
-            {
-              "name": "programCtx",
-              "reg": "rsi",
-              "type": "opaquePtr"
-            },
-            {
-              "name": "frameBase",
-              "reg": "rbp",
-              "type": "opaquePtr"
-            },
-            {
-              "name": "stack",
-              "reg": "rsp",
-              "type": "opaquePtr"
-            }
-          ],
-          "writes": [
-            {
-              "name": "nextIp",
-              "reg": "rip",
-              "type": "u64"
-            }
-          ],
-          "notes": "Once per pending traveller, before the game reads its ground-snap flag. Writing nextIp = world/TeleportApplyNext leaves the entity and its Teleport component as they are for this step, as the game's own ground search does."
+          "name": "rowsBegin",
+          "displayName": "Cursor System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "client/CursorSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "items.actionbarSetup",
+      "displayName": "Action Bar Setup System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/ActionbarSetupSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program setup_actionbar. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Action Bar Setup System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "items/ActionbarSetupSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "visuals.collectionModels",
+      "displayName": "Collection Models System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "visuals/CollectionModelsSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program render_collection_models. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Collection Models System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "visuals/CollectionModelsSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "items.inventorySetup",
+      "displayName": "Inventory Setup System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/InventorySetupSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program inventory_setup. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Inventory Setup System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "items/InventorySetupSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "items.inventorySetupInit",
+      "displayName": "Inventory Setup Init System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/InventorySetupInitSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program inventory_setup_init. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Inventory Setup Init System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "items/InventorySetupInitSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "ui.unlockedRecipes",
+      "displayName": "Unlocked Recipes UI System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "ui/UnlockedRecipesSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program unlocked_recipes_ui. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Unlocked Recipes UI System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "ui/UnlockedRecipesSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "ui.adaptiveTriggers",
+      "displayName": "Player Adaptive Triggers",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "triggers/AdaptiveTriggers",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "observe"
+      ],
+      "capability": "ui.pad_triggers.game",
+      "doc": "The effect that the game requests in each step for the controller's adaptive triggers, for the local player (weapon, spell and fishing actions). On PC the game passes the effect to a function that does nothing. Scope anchor for its picked tap. Kiln's own way: PadTriggers.",
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
         }
       ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "picked",
+          "symbol": "triggers/AdaptiveTriggersPicked",
+          "mode": "observe",
+          "capability": "ui.pad_triggers.game",
+          "reads": [
+            {
+              "name": "effect",
+              "reg": "rbx",
+              "type": "u64"
+            },
+            {
+              "name": "settings",
+              "reg": "rdi",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "Mid-site where every path that picked an effect meets, before the game's empty call: bl the effect (0 none, 1 to 15; the rest of rbx is not cleared), rdi the player's settings (the byte at triggers/settings.strength: 0 off, 1 normal)."
+        }
+      ]
+    },
+    {
+      "id": "ui.settingOptionBool",
+      "displayName": "Setting Option Widget (Bool)",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/SettingOptionBool",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.native_pass.option",
+      "doc": "Draws a Settings-style two-choice option row (doSettingOptionWidget<bool>) into the current widget; reads and writes the u8 choice value and returns true when changed.",
+      "params": [
+        {
+          "name": "desc",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "value",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.playStateUiOpacity",
+      "displayName": "Play State UI Opacity Scope",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PlayStateUiOpacity",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "ui.game_hud_play_hide",
+      "doc": "Scope anchor for PlayStateUi's outer opacity scope push used by Ui.GameHud.HidePlayDisplay to hide the whole in-game play display without affecting menus, dialogs, chat, or the death screen.",
       "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "opacity",
+          "symbol": "ui/PlayStateUiOpacity",
+          "mode": "modify",
+          "checked": false,
+          "capability": "ui.game_hud_play_hide",
+          "reads": [],
+          "writes": [
+            {
+              "name": "opacity",
+              "reg": "xmm0",
+              "type": "f32"
+            }
+          ],
+          "notes": "At PlayStateUi's outer opacity scope push (movaps xmm1, xmm0; lea rcx, [rbp+0x228]; call OpacityPush): overwrites xmm0.f32[0] with 0.0f while a play-display hold is active and hud_screen == InGame."
+        }
+      ]
+    },
+    {
+      "id": "gameplay.offerDistance",
+      "displayName": "Interaction Offer Distance",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "gameplay/OfferDistance",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "after"
+      ],
+      "capability": "gameplay.offer_reach",
+      "doc": "Squared collider distance in the game's interaction picker. Only the call from its range and angle check takes an offer's own reach.",
+      "params": [
+        {
+          "name": "query",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "hits",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "root",
+          "type": "u32",
+          "reg": "r8"
+        },
+        {
+          "name": "feet",
+          "type": "opaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "f32"
+    },
+    {
+      "id": "world.shroudSet",
+      "displayName": "Set Shroud Patch",
+      "side": "both",
+      "thread": "any",
+      "symbol": "world/ShroudSet",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "observe"
+      ],
+      "doc": "Changes one patch in the mapping's removed set. Zero clears it. Only on the thread updating this mapping.",
+      "params": [
+        {
+          "name": "mapping",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "patch",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "shroudOn",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
       "returns": "void"
+    },
+    {
+      "id": "world.shroudUpdate",
+      "displayName": "Update Shroud Mapping",
+      "side": "both",
+      "thread": "any",
+      "symbol": "world/ShroudUpdate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Applies removed patches to the Shroud levels and cleared bits of one mapping.",
+      "params": [
+        {
+          "name": "mapping",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "saves.checkHeader",
+      "displayName": "Check Save Header",
+      "side": "both",
+      "thread": "any",
+      "symbol": "saves/CheckHeader",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Checks the header of a save being read. The returned header belongs to the game.",
+      "params": [
+        {
+          "name": "bytes",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "saves.start",
+      "displayName": "Start Save",
+      "side": "both",
+      "thread": "any",
+      "symbol": "saves/Start",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Starts writing a save, including its key and world or character id.",
+      "stackArgs": 2,
+      "params": [
+        {
+          "name": "output",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "writer",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "key",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "id",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "name",
+          "type": "opaquePtr",
+          "reg": "stack0"
+        },
+        {
+          "name": "account",
+          "type": "u64",
+          "reg": "stack1"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "build.tilePoll",
+      "displayName": "Poll Tile Read",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/TilePoll",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Takes one finished read from the queue. The output is valid only on success.",
+      "params": [
+        {
+          "name": "output",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "queue",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "build.tileReads",
+      "displayName": "Finished Tile Reads",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/TileReads",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Collects finished voxel tile reads, from the first poll through the end of the queue.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "firstPoll",
+          "displayName": "Finished Tile Reads: First finished tile",
+          "callee": "build.tilePoll",
+          "symbol": "build/TileReads.FirstPollCall",
+          "notes": "First finished tile."
+        },
+        {
+          "name": "nextPoll",
+          "displayName": "Finished Tile Reads: Next finished tile",
+          "callee": "build.tilePoll",
+          "symbol": "build/TileReads.NextPollCall",
+          "notes": "Next finished tile."
+        }
+      ]
+    },
+    {
+      "id": "render.fogModelLoad",
+      "displayName": "Load Fog Model",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/FogModelLoad",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Loads a fog model for drawing. The handle is borrowed.",
+      "params": [
+        {
+          "name": "manager",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handle",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "render.fogModelUpdate",
+      "displayName": "Update Fog Models",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/FogModelUpdate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Updates the fog models of the scene for one level.",
+      "params": [
+        {
+          "name": "scene",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "level",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.mapPictureJob",
+      "displayName": "Map Picture Loading Job",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "ui/MapPictureJob",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Loads pictures for the map. Listed for the copy inside the job.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "copy",
+          "displayName": "Map Picture Loading Job: Copy the loaded picture",
+          "callee": "ui.mapPictureCopy",
+          "symbol": "ui/MapPictureJob.CopyCall",
+          "notes": "Copy the loaded picture."
+        }
+      ]
+    },
+    {
+      "id": "ui.mapPictureCopy",
+      "displayName": "Copy Map Picture",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "ui/MapPictureCopy",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Copies picture data in a loading job.",
+      "params": [
+        {
+          "name": "job",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.mapPicture",
+      "displayName": "Map Picture",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/MapPicture",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Looks up one picture for the map canvas.",
+      "params": [
+        {
+          "name": "ui",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "image",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "key",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.hudShroudMessage",
+      "displayName": "Shroud Message",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/HudShroudMessage",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Draws the message below the Shroud timer.",
+      "params": [
+        {
+          "name": "state",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "animation",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.shroudSounds",
+      "displayName": "Shroud Sounds",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ShroudSounds",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Plays the sounds on entering normal or deadly Shroud.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "deadly",
+          "displayName": "Shroud Sounds: Enter deadly Shroud",
+          "callee": "ui.playSound",
+          "symbol": "ui/ShroudSounds.DeadlyCall",
+          "notes": "Enter deadly Shroud."
+        },
+        {
+          "name": "enter",
+          "displayName": "Shroud Sounds: Enter normal Shroud",
+          "callee": "ui.playSoundPaused",
+          "symbol": "ui/ShroudSounds.EnterCall",
+          "notes": "Enter normal Shroud."
+        }
+      ]
+    },
+    {
+      "id": "ui.playSoundPaused",
+      "displayName": "Play Sound with Delay",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PlaySoundPaused",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Plays a UI sound with a wait before it may play again.",
+      "params": [
+        {
+          "name": "last",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "sound",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "wait",
+          "type": "s64",
+          "reg": "r8"
+        }
+      ],
+      "returns": "u64"
+    },
+    {
+      "id": "quests.playerHas",
+      "displayName": "Test Player Knowledge",
+      "side": "both",
+      "thread": "any",
+      "symbol": "quests/PlayerHas",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "observe"
+      ],
+      "doc": "Tests one knowledge entry for a player in the current registry.",
+      "params": [
+        {
+          "name": "registry",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "knowledge",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "player",
+          "type": "s32",
+          "reg": "r8d"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "assets.resourceGet",
+      "displayName": "Hold Loaded Resource",
+      "side": "both",
+      "thread": "any",
+      "symbol": "assets/ResourceGet",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "observe"
+      ],
+      "doc": "Holds a loaded resource. Release a successful result with assets.resourceRelease on the same registry.",
+      "params": [
+        {
+          "name": "output",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "registry",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "handle",
+          "type": "u32",
+          "reg": "r8d"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "assets.resourceRelease",
+      "displayName": "Release Resource",
+      "side": "both",
+      "thread": "any",
+      "symbol": "assets/ResourceRelease",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "observe"
+      ],
+      "doc": "Releases one hold returned by assets.resourceGet.",
+      "params": [
+        {
+          "name": "registry",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handle",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.pinEditor",
+      "displayName": "Pin Name Editor",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PinEditor",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Draws the name editor for a custom map pin. Returns true while open.",
+      "params": [
+        {
+          "name": "anchor",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "pin",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.altarRename",
+      "displayName": "Rename Flame Altar",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/AltarRename",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "observe"
+      ],
+      "doc": "Draws the game’s rename window for one Flame Altar. Returns true while open.",
+      "params": [
+        {
+          "name": "unused",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "entity",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "name",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.lootHud",
+      "displayName": "Loot Window",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/LootHud",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the loot window, including the pointed item.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "itemView",
+          "displayName": "Loot Window: Show the selected item",
+          "callee": "ui.itemView",
+          "symbol": "ui/LootHud.ItemViewCall",
+          "notes": "Show the selected item."
+        }
+      ]
+    },
+    {
+      "id": "ui.itemView",
+      "displayName": "Item View",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ItemView",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "Prepares and draws the details of one item.",
+      "params": [
+        {
+          "name": "request",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "b",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "c",
+          "type": "u64",
+          "reg": "r8"
+        },
+        {
+          "name": "d",
+          "type": "u64",
+          "reg": "r9"
+        }
+      ],
+      "returns": "u64"
+    },
+    {
+      "id": "world.shroudStep",
+      "displayName": "World Shroud Step",
+      "side": "both",
+      "thread": "serverTick",
+      "symbol": "world/ShroudStep",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Updates the server world’s Shroud mapping.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "update",
+          "displayName": "World Shroud Step: Apply the world mapping",
+          "callee": "world.shroudUpdate",
+          "symbol": "world/ShroudStep.UpdateCall",
+          "notes": "Apply the world mapping."
+        }
+      ]
+    },
+    {
+      "id": "world.shroudCreate",
+      "displayName": "Create Shroud Mapping",
+      "side": "both",
+      "thread": "any",
+      "symbol": "world/ShroudCreate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Creates a new Shroud mapping for a world or a player.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "update",
+          "displayName": "Create Shroud Mapping: First update of a new mapping",
+          "callee": "world.shroudUpdate",
+          "symbol": "world/ShroudCreate.UpdateCall",
+          "notes": "First update of a new mapping."
+        }
+      ]
+    },
+    {
+      "id": "world.shroudClientStep",
+      "displayName": "Client Shroud Step",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "world/ShroudClientStep",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Updates the player’s own Shroud mapping.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "update",
+          "displayName": "Client Shroud Step: Apply the client mapping",
+          "callee": "world.shroudUpdate",
+          "symbol": "world/ShroudClientStep.UpdateCall",
+          "notes": "Apply the client mapping."
+        }
+      ]
+    },
+    {
+      "id": "world.shroudRootGone",
+      "displayName": "World Shroud Root Gone",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/ShroudRootGone",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program server_remove_fog_init. Listed for the named call that clears a Shroud Root's patch.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "clear",
+          "displayName": "World Shroud Root Gone: Clear Patch",
+          "callee": "world.shroudSet",
+          "symbol": "world/ShroudRootGone.ClearCall",
+          "notes": "Clear the root's patch in the server world."
+        }
+      ]
+    },
+    {
+      "id": "world.shroudClientRootGone",
+      "displayName": "Client Shroud Root Gone",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "world/ShroudClientRootGone",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program client_remove_fog_init. Listed for the named call that clears a Shroud Root's patch.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "clear",
+          "displayName": "Client Shroud Root Gone: Clear Patch",
+          "callee": "world.shroudSet",
+          "symbol": "world/ShroudClientRootGone.ClearCall",
+          "notes": "Clear the root's patch in the player's own world."
+        }
+      ]
     }
   ]
 }

@@ -251,13 +251,14 @@ public static class GameUserSettings
         (GameAction.Sprint, ["Sprint"], ["Sprint"]),
         (GameAction.Special, ["SpecialAbility", "SpecialAbility_Tap"], ["SpecialAbility", "SpecialAbility_Tap"]),
         (GameAction.Glide, ["Glider"], ["Glider"]),
+        (GameAction.SecondaryButton, ["Block"], ["RangedCombatArm"]),
     ];
 
     // The game's defaults Kiln knows; the file holds only what the player changed.
     private static uint[]? DefaultKeys(GameAction action) => action switch
     {
         GameAction.PrimaryAttack => [1],
-        GameAction.SecondaryAttack or GameAction.Block => [2],
+        GameAction.SecondaryAttack or GameAction.Block or GameAction.SecondaryButton => [2],
         GameAction.Jump or GameAction.Glide => [0x20],
         GameAction.Interact => ['E'],
         _ => null,

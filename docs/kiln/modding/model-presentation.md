@@ -142,10 +142,19 @@ block with `"dissolve": true` in a model step's `materialMap` ([materials.md](ma
 particle is one drawn copy of the model. As advice, not a measured limit: keep a piece under about 200 triangles (a leaf or a page needs
 2 to 20), and a few dozen alive at once; 50 pieces of 200 triangles are 10,000 triangles. Give the block a `maxCount` when it loops.
 
-**Before a player's game has learned the model** (the first start with your mod, and the first after a game update) it draws the
-`fallbackTexture`, or a soft round glow, as a flat picture facing the camera, `size` metres across, on the same path with the same colour and
-alpha. It learns the model in a hosted or joined world and shows it from the next start. So make the fallback look like your piece: with
-`size` 1 it is a metre wide.
+**From the first start.** Since 0.2.0-dev.33.35 the piece draws the first time the game starts with your mod (not yet seen in a real
+game): Kiln reads which model your own files name, and looks at the cooked model your mod ships. That covers a `props` block's template, as
+above, a template your data pack adds with its own `"ModelResource.model"`, and an item your pack adds with its own `"iconModel"`, when
+`assets/assets.json` ships that model. The rules are the same as in a world: rigid models only. Kiln still looks again in a world, and what
+the world says counts from the next start.
+
+**When your files don't say** (a template or item that only has its base's model, a model your mod doesn't ship, a name two mods answer
+differently, a template your code adds, and any model of the game's) the particle draws the `fallbackTexture`, or a soft round glow, as a
+flat picture facing the camera, `size` metres across, on the same path with the same colour and alpha, until Kiln has learned the model in a
+hosted or joined world: it shows it from the next start. So make the fallback look like your piece: with `size` 1 it is a metre wide.
+
+**When the model isn't there after all** (Kiln doesn't load its cooked file, or no mod has it any more) only that particle draws nothing in
+this session, and the rest of the effect plays. kiln.log names the model and the effects. The next start draws the fallback.
 
 ## Not in this release: a model chosen per play
 
@@ -166,8 +175,38 @@ villager with only a fixed body returns `Unavailable` immediately. Incompatible 
 `Failed`. Read `Detail` for the reason. A despawn or a reused id gives `Ended`. Dispose the old handle before
 selecting a new subject. `Ui.CreateCharacterPreview(width, height)` still shows your local character.
 
-## Not in this release: a silhouette of your own pose
+## See your own outline while invisible
 
-A faint, tinted copy of your own character's animated pose while your body is hidden, for example by an invisibility effect,
-that only you see. Kiln would need to prove where the game keeps the hidden body's pose and how to draw a mask of it without
-touching the game's materials or Hide. That is not done yet, so there is no API for it. `ui.self_invisible` works as before.
+Since 1.0. Give the player a faint outline on their own screen. A status can request one with
+`"invisible": true, "invisibleOutline": "#92c9ff40"`. The last two digits are strength, from 01
+to ff. The status removes the request when it ends.
+
+From a server tick, use the following calls for one player. Setting a colour again replaces your mod's
+request. The getter returns the effective server request, even while the player is waiting to join.
+
+```csharp
+static void SetSelfView(EntityId player, bool enabled)
+{
+    if (enabled) Visuals.SetInvisibleOutline(player, new Color(146, 201, 255, 64));
+    else Visuals.ClearInvisibleOutline(player);
+}
+```
+
+Only the named player's Kiln receives it, including when that client becomes ready later. An older
+client sees the usual hidden character. On a client with a local mod, even on an older server,
+keep the handle from `Ui.World.LocalSilhouette(tint)` and dispose it to remove your request.
+`Ui.World.LocalSilhouetteTint` reads the top colour. `Ui.World.LocalSilhouetteStatus` reports
+`Drawn`, `NotInvisible`, `WaitingForPose`, `PoseUnavailable`, `NotInPlay` or another stage of drawing.
+Kiln logs each wait reason once per active group of requests. `Drawn` means the faces were submitted,
+even when something nearer hides them. The newest request wins and removing it
+reveals the one beneath. Death, leaving the world or unloading the owning mod ends a request.
+
+The outline appears only while the game hides the local player for invisibility. It uses the body's
+evaluated joints and the equipped skinned models. With scene depth, walls and the mount occlude it.
+Without scene depth it draws over the scene, even through walls, on your screen only. While riding,
+only the rider is outlined. The menu camera and inventory portrait get no outline. Without a fresh
+pose there is no drawing. Kiln leaves the body's visibility and materials alone.
+
+This follows the skeleton. Cloth simulation, facial and other blend shapes, texture cutouts and
+independently attached rigid weapons can differ from the picture of a visible player. The hidden
+pose, mounted alignment and occlusion still need a live game check.

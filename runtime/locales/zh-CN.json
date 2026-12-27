@@ -1,4 +1,7 @@
 {
+  "air_current": {
+    "steps": "玩家 {0} · 有 {1} 个模拟步的气流不一致。"
+  },
   "equipment_manager": {
     "right_click_to_unequip": "右键点击即可卸下。",
     "more_slots": "更多装备格：{0}",
@@ -1123,7 +1126,8 @@
     "hide_raw": "隐藏原始 ID",
     "toast": {
       "bound": "{action}：{key}",
-      "reset": "{owner}：按键已恢复默认"
+      "reset": "{owner}：按键已恢复默认",
+      "unhidden": "{action}：已关闭隐藏它的搜索或筛选条件"
     },
     "pad": {
       "up": "十字键上",
@@ -1136,13 +1140,9 @@
       "back": "视图"
     },
     "add_key": "添加第二个按键",
-    "add_key_short": "添加按键",
     "add_button": "添加第二个按钮",
-    "add_button_short": "添加按钮",
     "remove_key": "移除此按键",
-    "remove_key_short": "移除按键",
     "remove_button": "移除此按钮",
-    "remove_button_short": "移除按钮",
     "shared_with": "与 {owner} 共用：{action}",
     "owner_action": "{owner}：{action}",
     "action_context": "{action}（{context}）",
@@ -1414,6 +1414,17 @@
       "keep": "继续编辑",
       "act": "放弃更改"
     }
+  },
+  "hudmouse": {
+    "key": "操作 HUD 面板",
+    "mode": "鼠标模式",
+    "hold": "按住 {key} · 鼠标",
+    "press": "按下 {key} · 鼠标",
+    "hold_help": "按住即可点击面板。",
+    "toggle_help": "按下即可切换鼠标操作。",
+    "sticks": "按住左摇杆，再按下右摇杆。",
+    "use_hold": "改为按住",
+    "use_toggle": "改为按键切换"
   },
   "hudarrange": {
     "title": "调整 HUD 布局",
@@ -1743,6 +1754,7 @@
       "empty_hint": "试试其他词语或类别，或清除搜索。",
       "clear": "显示全部物品",
       "looks_note": "角色外观通过理发师和角色界面穿戴。在这里拿取只会放进背包。",
+      "skill_point_note": "直接发放未使用的技能点（不会放入背包）。最多只能获得游戏技能点奖励还能发放的数量；提高等级可获得更多技能点。",
       "pick": "请选择物品。",
       "take_replaced": "游戏已暂停：恢复游戏后只有最后一次领取生效。",
       "previous": "上一页",
@@ -2327,7 +2339,10 @@
       "crosshair": "准星",
       "chat": "聊天",
       "notifications": "通知",
-      "multitool": "多功能工具"
+      "map_edge": "地图边缘",
+      "shroud_message": "瘴气警告",
+      "multitool": "多功能工具",
+      "stamina_ring": "体力环"
     }
   },
   "settingspage": {

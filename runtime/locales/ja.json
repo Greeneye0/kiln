@@ -1,4 +1,7 @@
 {
+  "air_current": {
+    "steps": "プレイヤー {0} · 気流に差があったステップ数は {1} です。"
+  },
   "equipment_manager": {
     "right_click_to_unequip": "右クリックで外します。",
     "more_slots": "ほかのスロット: {0}",
@@ -1123,7 +1126,8 @@
     "hide_raw": "内部 ID を隠す",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: キーを既定に戻しました"
+      "reset": "{owner}: キーを既定に戻しました",
+      "unhidden": "{action}: 隠していた検索やフィルターを解除しました"
     },
     "pad": {
       "up": "十字キー上",
@@ -1136,13 +1140,9 @@
       "back": "ビュー"
     },
     "add_key": "2つ目のキーを追加",
-    "add_key_short": "キーを追加",
     "add_button": "2つ目のボタンを追加",
-    "add_button_short": "ボタンを追加",
     "remove_key": "このキーを削除",
-    "remove_key_short": "キーを削除",
     "remove_button": "このボタンを削除",
-    "remove_button_short": "ボタンを削除",
     "shared_with": "{owner} と共有: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action}（{context}）",
@@ -1414,6 +1414,17 @@
       "keep": "編集を続ける",
       "act": "破棄"
     }
+  },
+  "hudmouse": {
+    "key": "HUDパネルを操作",
+    "mode": "マウスモード",
+    "hold": "{key} 長押し · マウス",
+    "press": "{key} を押す · マウス",
+    "hold_help": "長押ししている間はクリックできます。",
+    "toggle_help": "押すたびにマウス操作を切り替えます。",
+    "sticks": "左スティックを押し込んだまま右スティックを押し込みます。",
+    "use_hold": "長押しに変更",
+    "use_toggle": "切り替え式に変更"
   },
   "hudarrange": {
     "title": "HUD を配置",
@@ -1743,6 +1754,7 @@
       "empty_hint": "別の語句やカテゴリーを試すか、検索をクリアしてください。",
       "clear": "すべてのアイテムを表示",
       "looks_note": "キャラクターの外見は理髪師とキャラクター画面で身に着けます。ここで取り出してもバックパックに入るだけです。",
+      "skill_point_note": "未使用のスキルポイントを直接付与します（バックパックには入りません）。ゲームのスキルポイント報酬で付与できる残り分までしか受け取れません。レベルを上げるとさらに増えます。",
       "pick": "アイテムを選んでください。",
       "take_replaced": "ゲームは一時停止中です: 再開したときに最後に取ったものだけが反映されます。",
       "previous": "前へ",
@@ -2327,7 +2339,10 @@
       "crosshair": "照準",
       "chat": "チャット",
       "notifications": "通知",
-      "multitool": "マルチツール"
+      "map_edge": "マップの縁",
+      "shroud_message": "シュラウドの警告",
+      "multitool": "マルチツール",
+      "stamina_ring": "スタミナリング"
     }
   },
   "settingspage": {

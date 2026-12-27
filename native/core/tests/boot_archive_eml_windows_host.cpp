@@ -16,6 +16,7 @@
 
 #include "launch.h"
 #include "services/boot_archive_eml.h"
+#include "services/boot_files_eml.h"
 
 namespace kiln::launch {
 uint32_t t_backend = KILN_LAUNCH_BACKEND_NONE;
@@ -38,6 +39,7 @@ const KilnLaunchApi* table() {
 namespace kiln::boot_svc {
 const boot_view::CommittedSource* t_source = nullptr;
 void use_committed_generation(const boot_view::CommittedSource* source) { t_source = source; }
+void use_files_reader(boot_view::FilesView::Getter) {}  // boot_service.cpp is not part of this program
 }  // namespace kiln::boot_svc
 
 static int t_pass = 0, t_fail = 0;

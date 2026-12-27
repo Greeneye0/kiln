@@ -1,23 +1,47 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "terrain",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/terrain.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/terrain.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Assets/Assets.cs:386-399": {"text": "public static byte[]?", "offset": 1},
-    "managed/services/Kiln.Terrain/Biomes.cs:41-58": "public const string Capability",
-    "managed/services/Kiln.Terrain/Biomes.cs:43": "internal static readonly",
-    "managed/services/Kiln.Terrain/Biomes.cs:44": "internal const uint MapType",
-    "managed/services/Kiln.Terrain/Biomes.cs:85-110": "private static BiomeMap? Map",
-    "managed/services/Kiln.Terrain/Biomes.cs:145": "public static bool Parse",
-    "managed/services/Kiln.Terrain/Terrain.cs:103-112": {"text": "public static Task<TerrainResult", "offset": 4},
-    "managed/services/Kiln.Terrain/Terrain.cs:119-127": {"text": "[RequiresCapability(\"kiln", "offset": 2},
-    "managed/services/Kiln.Terrain/TerrainBackend.cs:110": "public bool TryRead(",
-    "managed/services/Kiln.Terrain/TerrainBackend.cs:113-124": {"text": "var flags = BuildFlags", "offset": 2},
-    "managed/services/Kiln.Terrain/TerrainBackend.cs:123": "return Task.FromResult(expected",
-    "managed/services/Kiln.Terrain/TerrainCapabilities.cs:17": "private static readonly",
-    "managed/services/Kiln.Terrain/TerrainCapabilities.cs:21-23": "private static void Report",
-    "managed/services/Kiln.Terrain/TerrainCapabilities.cs:25-36": "var on = Terrain.BackendFactory",
-    "managed/services/Kiln.Terrain/TerrainCapabilities.cs:37": "ServiceCaps.Report(Baked",
-    "managed/services/Kiln.Terrain/TerrainCapabilities.cs:38": "ServiceCaps.Report(Biomes"
+    "managed/services/Kiln.Assets/Assets.cs#Assets.ReadResource": [
+      "public static byte[]?"
+    ],
+    "managed/services/Kiln.Terrain/Biomes.cs#BiomeMap.Parse": [
+      "public static bool Parse"
+    ],
+    "managed/services/Kiln.Terrain/Biomes.cs#Biomes": [
+      "public const string Capability"
+    ],
+    "managed/services/Kiln.Terrain/Biomes.cs#Biomes.Map": [
+      "private static BiomeMap? Map"
+    ],
+    "managed/services/Kiln.Terrain/Biomes.cs#Biomes.MapGuid": [
+      "internal static readonly"
+    ],
+    "managed/services/Kiln.Terrain/Biomes.cs#Biomes.MapType": [
+      "internal const uint MapType"
+    ],
+    "managed/services/Kiln.Terrain/Terrain.cs#Terrain.Apply": [
+      "public static Task<TerrainResult"
+    ],
+    "managed/services/Kiln.Terrain/Terrain.cs#Terrain.Inspect": [
+      "[RequiresCapability(\"kiln"
+    ],
+    "managed/services/Kiln.Terrain/TerrainBackend.cs#BuildTerrainBackend.TryRead": [
+      "public bool TryRead("
+    ],
+    "managed/services/Kiln.Terrain/TerrainBackend.cs#BuildTerrainBackend.Write": [
+      "var flags = BuildFlags",
+      "return Task.FromResult(expected"
+    ],
+    "managed/services/Kiln.Terrain/TerrainCapabilities.cs#TerrainCaps.Needs": [
+      "private static readonly"
+    ],
+    "managed/services/Kiln.Terrain/TerrainCapabilities.cs#TerrainCaps.Report": [
+      "private static void Report",
+      "var on = Terrain.BackendFactory",
+      "ServiceCaps.Report(Baked",
+      "ServiceCaps.Report(Biomes"
+    ]
   }
 }

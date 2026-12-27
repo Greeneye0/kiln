@@ -7,9 +7,14 @@ publish.workspace = true
 description = "kiln: the modder's command line for Kiln (Enshrouded mods): new, build, cook, run, deploy, reload, test, debug, lint, pack, logs, catalog. Built on kiln-manage."
 
 # Docs: docs/kiln/modding/cli.md. A member of the root workspace (../../Cargo.toml).
+# src/lib.rs is the command line; src/main.rs is the program: the version it says, then the command line.
+[lib]
+doctest = false
+
 [[bin]]
 name = "kiln"
 path = "src/main.rs"
+test = false
 
 [features]
 default = ["catalog", "lint", "catalog-build"]
@@ -25,6 +30,7 @@ embed-resource = "3"
 
 [dependencies]
 kiln-manage = { path = "../kiln-manage", features = ["server", "cooktools", "zip", "http"] }
+kiln-stamp = { path = "../kiln-stamp" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
@@ -43,3 +49,6 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+kiln-manage = { path = "../kiln-manage", features = ["test-version"] }

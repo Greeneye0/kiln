@@ -59,6 +59,24 @@ public static unsafe class EcsPrograms
     internal static EcsWorldTable* Table => Services.Get<EcsWorldTable>("kiln.world", 2);
     /// <summary>kiln.world's table with its client-world members (since 0.2.0-dev.29), or null on an older kiln.world.</summary>
     internal static EcsClientTable* ClientTable => Services.Get<EcsClientTable>("kiln.world", 4);
+
+    /// <summary>The current life of an id in this PC's client world. The first call starts watching births for
+    /// this mod. Call with <see cref="EntityId.None"/> at load to include the first ones. Zero means unknown
+    /// (including earlier births, prediction-only entities and older cores). Compare only on this PC. A client
+    /// update that rebuilds the record also begins a new life. Any thread. Since 1.0.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static uint ClientIncarnation(EntityId entity) =>
+        ModContext.TryReader("EcsPrograms.ClientIncarnation", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+            && mod is not null ? ReadClientLife((EcsWorldTable*)ClientTable, mod.Owner, entity) : 0;
+
+    internal static uint ReadClientLife(EcsWorldTable* table, ulong owner, EntityId entity)
+    {
+        // KilnWorldClientLifetimeApi appends to KilnWorldTemplateReadApi. Keep old client programs usable.
+        const int offset = 688;
+        if (table == null || table->Prefix.Header.Size < offset + sizeof(nint)) return 0;
+        var read = *(delegate* unmanaged[Cdecl]<ulong, uint, uint>*)((byte*)table + offset);
+        return read == null ? 0 : read(owner, entity.Value);
+    }
     /// <summary>The capability of <see cref="TryBind(string, EcsProgramCallback, WorldKind)"/> for a client's worlds.</summary>
     public const string ClientWorldCapability = "world.programs.client";
     /// <summary>Whether boot declarations and callback binding work on this build.</summary>
@@ -696,6 +714,10 @@ public readonly unsafe ref struct EcsProgramContext
     /// <summary>The world this call runs in: <see cref="WorldKind.Server"/>, or for a client binding
     /// <see cref="WorldKind.Client"/> / <see cref="WorldKind.Prediction"/>. Since 0.2.0-dev.29.</summary>
     public WorldKind World => _binding.World;
+    /// <summary>As <see cref="EcsPrograms.ClientIncarnation"/> for this row. Zero in server and prediction
+    /// programs, for a system row or when the birth is unknown. Reading starts the watch. Since 1.0.</summary>
+    public uint ClientIncarnation => World == WorldKind.Client && !Entity.IsNone
+        ? EcsPrograms.ReadClientLife(_binding.Native, _binding.Mod.Owner, Entity) : 0;
     // A client or prediction binding's write, for Kiln.World's ClientComponentWrittenEvent (only while it has listeners).
     private void ClientWrote<T>(uint entity, string component, T before, T after) where T : unmanaged
     {

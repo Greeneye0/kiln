@@ -71,8 +71,9 @@ public readonly record struct DayTimeState(
 }
 
 /// <summary>
-/// The server world's time of day (service <c>kiln.time</c>). Changes replicate to every client through the game's
-/// own sync and are saved with the world. Reads work from any thread; changes must be made on the tick thread
+/// The server world's time of day and this screen's local clock (service <c>kiln.time</c>). Except for the client-only
+/// <see cref="SetLocal"/> and <see cref="Local"/>, changes replicate to every client through the game's
+/// own sync and are saved with the world. Client reads and holds work from any thread. Change server time on the tick thread
 /// (mod code normally runs there).
 /// </summary>
 /// <remarks>Holds have an owner (since 1.0): the clock's speed (<see cref="SetSpeed"/>) and each weather layer

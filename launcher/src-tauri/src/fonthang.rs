@@ -1051,7 +1051,7 @@ Referenced:          132 kB
         assert!(begun.elapsed() < Duration::from_secs(10), "ended, not waited for");
     }
 
-    /// The rules on real processes of this test's own (`cargo test -p kiln-launcher --lib fonthang -- --ignored`, about
+    /// The rules on real processes of this test's own (`cargo test -p kiln-launcher-lib --lib fonthang -- --ignored`, about
     /// 12 s): python3 spinning in fontconfig's FcPatternGetString (its main thread) is the hint; a shell's loop, and a
     /// python3 asleep with libfontconfig loaded, are not.
     #[test]

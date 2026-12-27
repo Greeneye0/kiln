@@ -8,10 +8,19 @@ use std::process::{Command, ExitStatus};
 
 const VERSION_PROPS: &str = include_str!("../../../managed/Kiln.Sdk/Sdk/Kiln.Version.props");
 
+static SDK_VERSION: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// What the program was built with (main.rs), so a new release's number compiles no more than that file.
+pub fn set_sdk_version(v: Option<&'static str>) {
+    if let Some(v) = v.filter(|v| !v.is_empty()) {
+        let _ = SDK_VERSION.set(v);
+    }
+}
+
 /// The MDK version this kiln came with: the release's (`KILN_SDK_VERSION` when it was built, tools/release/release.sh), else
 /// Kiln.Sdk's base version (Kiln.Version.props), which a feed packed from a working tree extends (`<base>-dev.local.<date>.<time>`).
 pub fn sdk_version() -> &'static str {
-    if let Some(v) = option_env!("KILN_SDK_VERSION").filter(|v| !v.is_empty()) {
+    if let Some(v) = SDK_VERSION.get() {
         return v;
     }
     let s = VERSION_PROPS;

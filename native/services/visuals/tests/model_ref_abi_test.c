@@ -23,7 +23,8 @@ _Static_assert(sizeof(KilnModelRefStatus) == 184 && offsetof(KilnModelRefStatus,
                    offsetof(KilnModelRefStatus, detail) == 40,
                "KilnModelRefStatus fields");
 _Static_assert(offsetof(KilnModelRefApi, resolve) == 8 && offsetof(KilnModelRefApi, generation) == 16 &&
-                   offsetof(KilnModelRefApi, status) == 24 && sizeof(KilnModelRefApi) == 32,
+                   offsetof(KilnModelRefApi, status) == 24 && offsetof(KilnModelRefApi, describe) == 32 &&
+                   sizeof(KilnModelRefApi) == 40,
                "KilnModelRefApi v1");
 _Static_assert(KILN_MODEL_HAS_TEMPLATE == 0x01u && KILN_MODEL_HAS_MODEL == 0x02u && KILN_MODEL_NO_MODEL == 0x04u &&
                    KILN_MODEL_NO_RESOURCE == 0x08u && KILN_MODEL_HAS_BOUNDS == 0x10u &&

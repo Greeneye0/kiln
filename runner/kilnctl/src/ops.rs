@@ -100,6 +100,7 @@ pub fn init(a: InitArgs) -> Result<()> {
 }
 
 fn refuse_running(inst: &Instance, what: &str) -> Result<()> {
+    kiln_manage::proc::check_local_programs()?;
     if let Some(p) = procs::find_server(&inst.prefix) {
         bail!("{} is running (pid {p}); kilnctl stop {} before {what}", inst.name, inst.name);
     }
@@ -256,7 +257,7 @@ fn unit_running(unit: &str) -> bool {
     matches!(unit_state(unit).as_deref(), Some("active" | "activating" | "reloading" | "deactivating"))
 }
 
-fn log_path(inst: &Instance) -> PathBuf {
+pub(crate) fn log_path(inst: &Instance) -> PathBuf {
     let cfg = server::read_config(&inst.server_json()).ok();
     let dir = cfg.map(|c| c.log_dir).unwrap_or_else(|| "./logs".into());
     server::host_path(&inst.dir, &inst.prefix, &dir).join(server::LOG)
@@ -319,12 +320,13 @@ pub fn start(_inst: &Instance, _systemd: bool, _timeout: Duration) -> Result<()>
 }
 
 #[cfg(not(unix))]
-pub fn stop(_inst: &Instance, _timeout: Option<Duration>) -> Result<()> {
+pub fn stop(_inst: &Instance, _timeout: Option<Duration>) -> Result<Option<kiln_manage::server::save_proof::Saved>> {
     bail!("{}", util::UNIX_ONLY)
 }
 
 #[cfg(unix)]
 pub fn start(inst: &Instance, systemd: bool, timeout: Duration) -> Result<()> {
+    kiln_manage::proc::check_local_programs()?;
     if let Some(p) = procs::find_server(&inst.prefix) {
         println!("{} is already running (pid {p})", inst.name);
         return Ok(());
@@ -379,8 +381,12 @@ fn report_save(inst: &Instance, before: Option<SystemTime>) {
     }
 }
 
+/// Ok(Some): the world was saved, then the game hung while shutting down and was ended (kiln_manage::server::save_proof).
 #[cfg(unix)]
-pub fn stop(inst: &Instance, timeout: Option<Duration>) -> Result<()> {
+pub fn stop(inst: &Instance, timeout: Option<Duration>) -> Result<Option<kiln_manage::server::save_proof::Saved>> {
+    use kiln_manage::server::save_proof::{self, End, Watch};
+    // `kilnctl run` may have been the first to end it
+    let ended_by_run = || save_proof::read_note(&inst.run_log(), &log_path(inst)).map(|n| n.save);
     let timeout = timeout.unwrap_or(inst.stop_timeout);
     let unit = inst.unit();
     let before = server::newest_file(&save_dir(inst)).map(|(_, t, _)| t);
@@ -391,30 +397,57 @@ pub fn stop(inst: &Instance, timeout: Option<Duration>) -> Result<()> {
         util::run_status(Command::new("systemctl").args(["--user", "stop", &unit]), "systemctl --user stop")?;
         println!("{} stopped after {:.1} s ({unit}: {})", inst.name, t0.elapsed().as_secs_f64(),
             unit_state(&unit).unwrap_or_else(|| "?".into()));
+        if let Some(save) = ended_by_run() {
+            println!("{}: {}", inst.name, save.hung_text());
+            return Ok(Some(save));
+        }
         report_save(inst, before);
-        return Ok(());
+        return Ok(None);
     }
+    kiln_manage::proc::check_local_programs()?;
     let Some(pid) = procs::find_server(&inst.prefix) else {
         println!("{} is not running", inst.name);
-        return Ok(());
+        return Ok(None);
     };
+    let run_id = procs::env_value(pid, "KILN_RUN_ID");
     let runner = wine::resolve(&inst.wine, &util::home())?;
+    let mut watch = Watch::new(&inst.dir, save_dir(inst), log_path(inst));
     procs::signal(pid, libc::SIGINT).with_context(|| format!("SIGINT to pid {pid}"))?;
     println!("SIGINT -> pid {pid}; waiting up to {} s for the save", timeout.as_secs());
-    if !procs::wait_gone(pid, timeout) {
-        let _ = procs::signal(pid, libc::SIGKILL);
-        let _ = runner.wineserver(inst).arg("-k").status();
-        bail!("{} still running after {} s: killed (SIGKILL, wineserver -k); the save may be incomplete", inst.name, timeout.as_secs());
-    }
+    let hung = match save_proof::wait_end(pid, &|| procs::alive(pid), &mut watch, timeout) {
+        End::Itself => ended_by_run(),
+        End::Hung(save) | End::Late(Some(save)) => {
+            save_proof::write_note(&inst.run_log(), &save);
+            let _ = procs::signal(pid, libc::SIGKILL);
+            Some(save)
+        }
+        End::Late(None) => {
+            let _ = procs::signal(pid, libc::SIGKILL);
+            let _ = runner.wineserver(inst).arg("-k").status();
+            bail!("{} still running after {} s: killed (SIGKILL, wineserver -k); the save may be incomplete", inst.name, timeout.as_secs());
+        }
+    };
     let exited = t0.elapsed();
-    wineserver_wait(&runner, inst, Duration::from_secs(30))?;
+    let waited = wineserver_wait(&runner, inst, Duration::from_secs(30));
+    if let Some(save) = hung {
+        if let Some(id) = run_id {
+            procs::end_wine_leftovers(&inst.prefix, &id);
+        }
+        println!("{} stopped after {:.1} s: {}", inst.name, t0.elapsed().as_secs_f64(), save.hung_text());
+        return Ok(Some(save));
+    }
+    waited?;
     println!("{} stopped: server exited after {:.1} s, wineserver gone after {:.1} s", inst.name, exited.as_secs_f64(), t0.elapsed().as_secs_f64());
     report_save(inst, before);
-    Ok(())
+    Ok(None)
 }
 
 pub fn status(inst: &Instance) -> Result<i32> {
     let pid = procs::find_server(&inst.prefix);
+    let unknown = pid.is_none() && kiln_manage::proc::local_programs().is_err();
+    if pid.is_none() && let Some(n) = kiln_manage::server::save_proof::read_note(&inst.run_log(), &log_path(inst)) {
+        println!("Last stop: {}", n.text());
+    }
     if pid.is_none() && let Some(stop) = crate::run::last_stop(inst) {
         println!("Last start stopped by Kiln: {}\n{}", stop.reason, stop.advice);
     }
@@ -437,6 +470,7 @@ pub fn status(inst: &Instance) -> Result<i32> {
             println!("server    running, pid {p}, up {up}, world {}, UDP {} {bound}", state.unwrap_or_else(|| "?".into()), inst.query_port);
             println!("sync      {}", kiln_manage::wine_sync::running(p).text());
         }
+        None if unknown => println!("server    unknown (Kiln cannot check running programs)"),
         None => println!("server    stopped (UDP {}){}", inst.query_port, state.map(|s| format!(", last world state {s}")).unwrap_or_default()),
     }
     if let Some(s) = unit_state(&inst.unit()) {
@@ -476,7 +510,7 @@ pub fn status(inst: &Instance) -> Result<i32> {
         None => println!("backups   none ({})", inst.backup_dir.display()),
     }
     println!("logs      {}", log.display());
-    Ok(if pid.is_some() { 0 } else { 3 })
+    Ok(if unknown { 4 } else if pid.is_some() { 0 } else { 3 })
 }
 
 pub fn logs(inst: &Instance, lines: usize, follow: bool, kiln_log: bool, run_log: bool) -> Result<()> {
@@ -536,6 +570,7 @@ fn backups(inst: &Instance) -> Vec<PathBuf> {
 pub fn backup(inst: &Instance) -> Result<PathBuf> {
     // one with another prefix too (a host's panel started it): a restore is never taken back under a running server
     let stopped = || {
+        kiln_manage::proc::check_local_programs()?;
         if let Some(p) = procs::find_server(&inst.prefix).or_else(|| procs::servers_in_dir(&inst.dir).into_iter().next()) {
             return Err(kiln_manage::Error::new(
                 kiln_manage::ErrorCode::Conflict,
@@ -676,6 +711,7 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
         port_flow(inst, a.old_exe.clone(), &new, &flow, true)?;
         return Ok(());
     }
+    kiln_manage::proc::check_local_programs()?;
     let was_running = procs::find_server(&inst.prefix).is_some();
     let via_systemd = unit_running(&inst.unit());
     if was_running || via_systemd {
@@ -686,6 +722,7 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
     // A restore cut short right after moving savegame aside leaves save_dir missing: settle it first so the update
     // backs up the real world rather than skipping the backup.
     let stopped = || {
+        kiln_manage::proc::check_local_programs()?;
         if let Some(p) = procs::find_server(&inst.prefix).or_else(|| procs::servers_in_dir(&inst.dir).into_iter().next()) {
             return Err(kiln_manage::Error::new(
                 kiln_manage::ErrorCode::Conflict,
@@ -955,6 +992,7 @@ pub fn list() -> Result<()> {
             Ok(i) => {
                 let st = match procs::find_server(&i.prefix) {
                     Some(p) => format!("running (pid {p})"),
+                    None if kiln_manage::proc::local_programs().is_err() => "unknown".into(),
                     None => "stopped".into(),
                 };
                 println!("{:<20} UDP {:<5}  {:<20} {}", n, i.query_port, st, i.dir.display());

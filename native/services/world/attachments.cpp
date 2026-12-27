@@ -25,6 +25,7 @@
 
 namespace kw {
 attachments::RiderAdmission rider_recovery_admission();
+bool rider_hooks_wanted();
 namespace attachments {
 namespace {
 
@@ -489,6 +490,14 @@ void publish_departures(uint32_t clock) {
     departures::publish(riders, &departing_seat);
 }
 
+// The hooks on the movement step and the push rule for seated riders (rider_mount_contact.h); once for the process.
+void arm_contact() {
+    mount_contact::arm(g_owner, {&g_world, L.world_storage, L.storage_kind, L.actor_state, rider_hits,
+                                 hit_entity, hit_stride, push_found, shape_height, shape_step, submerge_slot,
+                                 submerge_depth},
+                       &contact_missing);
+}
+
 void KILN_CALL pre(const KilnTickInfo* tick, void*) {
     const uint64_t world = game.world();
     if (refresh_lifetime() && world != checked_world) {
@@ -524,6 +533,8 @@ void KILN_CALL pre(const KilnTickInfo* tick, void*) {
     }
     visual_ready = visual_layout_ready && point_contract_present && cap_ready("attachments.slot") &&
         cap_ready("attachments.visuals");
+    // A mod boards riders: the seat's hooks go in at the server's start, not in the first ride's step (rider_recovery.cpp).
+    if (contract_present && rider_hooks_wanted()) arm_contact();
     if (lifecycle.idle()) {
         pairs::publish({});
         departures::publish({}, nullptr);
@@ -541,11 +552,7 @@ void KILN_CALL pre(const KilnTickInfo* tick, void*) {
     auto work = lifecycle.advance(results);
     // Who sits on whom in the step about to run: read by the jobs of the movement step (rider_mount_contact.cpp).
     pairs::publish(lifecycle.seated());
-    if (pairs::any())
-        mount_contact::arm(g_owner, {&g_world, L.world_storage, L.storage_kind, L.actor_state, rider_hits,
-                                     hit_entity, hit_stride, push_found, shape_height, shape_step, submerge_slot,
-                                     submerge_depth},
-                           &contact_missing);
+    if (pairs::any()) arm_contact();
     publish_departures(tick->clock);
     std::lock_guard lock(work_mutex);
     pending_work = std::move(work);
@@ -854,6 +861,9 @@ const KilnAttachmentPointsApi point_api = {
 
 }  // namespace
 }  // namespace attachments
+
+// Tick thread: this server world can seat a body (attachments.root).
+bool attachments_root_ready() { return attachments::contract_present; }
 
 void attachments_ready() {
     using namespace attachments;

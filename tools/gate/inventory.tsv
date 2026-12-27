@@ -301,7 +301,6 @@ native/services/vfx/cook/material.cpp	G12	exempt:offline cook	offline VFX cook (
 native/services/vfx/cook/pack.cpp	G12	exempt:offline cook	offline VFX cook (files only): asset registry sources
 native/services/vfx/cook/shader.cpp	G12	exempt:offline cook	offline VFX cook (files only): asset registry sources
 native/services/vfx/cook/spvlink.cpp	G12	exempt:offline cook	offline VFX cook (files only): asset registry sources
-native/services/vfx/cook/starter.cpp	G12	exempt:offline cook	offline VFX cook (files only): asset registry sources
 native/services/vfx/core.cpp	G12	route	VFX definitions -> asset registry; local play = client-owned kind (G15)
 native/services/vfx/game.cpp	G12	route	VFX definitions -> asset registry; local play = client-owned kind (G15)
 native/services/world/boot_programs.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end

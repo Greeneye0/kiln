@@ -41,8 +41,8 @@ public class FlightSpeedTests
         Assert.True(Combine().Native.IsDefault);
         // the native struct of an unset rule carries the defaults (kiln.rules' store() keeps them)
         var native = RulesNative.Of(Combine(Flight).Native);
-        Assert.Equal(136u, native.Size);
-        Assert.Equal(136, Marshal.SizeOf<RulesNative.Player>());  // kiln_rules.h: appended after the 92-byte layout; 1.0 appended 12 more
+        Assert.Equal(140u, native.Size);
+        Assert.Equal(140, Marshal.SizeOf<RulesNative.Player>());  // kiln_rules.h: appended after the 92-byte layout; 1.0 appended 48 more
         Assert.Equal(92, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.FlightVerticalSpeed)));
         Assert.Equal(96, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.FlightVerticalSprint)));
         Assert.Equal(8f, native.FlightVerticalSpeed);

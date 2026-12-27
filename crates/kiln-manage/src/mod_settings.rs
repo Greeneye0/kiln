@@ -37,7 +37,8 @@ pub const BACKUP_DIR: &str = "mod-settings";
 /// The record in each backup folder.
 pub const BACKUP_RECORD: &str = "removed.json";
 /// Kiln's own files in a config folder: never a mod's, whatever its id.
-pub(crate) const KILN_OWN: [&str; 13] = ["native", "kiln", "network", "chat", "permissions", "keybinds", "rules", "compat-rules", "tk-boot",
+#[doc(hidden)]
+pub const KILN_OWN: [&str; 13] = ["native", "kiln", "network", "chat", "permissions", "keybinds", "rules", "compat-rules", "tk-boot",
     "tk-config", "menus-client", "menus-server", "config-sync"];
 /// The kinds whose mods write Kiln's config files (`<configDir>/<id>.json`): Kiln.Api, native mods through
 /// KILN_PATH_CONFIG, plugins, and Shroudtopia's host config API.
@@ -91,7 +92,7 @@ impl Item {
 /// Library still holds a version of the mod, and (GameRunning) while a known game runs.
 pub fn remove(dirs: &DataDirs, kind: ModKind, id: &str, keys: &[String]) -> Result<SettingsRemoval> {
     let mut finder = crate::proc::Finder::default();
-    remove_with(dirs, kind, id, keys, &mut |dir, exe| finder.find(dir, exe))
+    remove_with(dirs, kind, id, keys, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`remove`] with the process lookup given (`find(game folder, exe name)`), for tests.
@@ -150,7 +151,7 @@ pub fn remove_with(
 /// config is never touched, whatever the caller sends. The answer is [`SettingsRemoval`]: what went, where the copy is.
 pub fn clear_orphans(dirs: &DataDirs, profile_id: &str, files: &[String]) -> Result<SettingsRemoval> {
     let mut finder = crate::proc::Finder::default();
-    clear_orphans_with(dirs, profile_id, files, &mut |dir, exe| finder.find(dir, exe))
+    clear_orphans_with(dirs, profile_id, files, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`clear_orphans`] with the process lookup given (`find(game folder, exe name)`), for tests.

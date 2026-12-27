@@ -1,0 +1,144 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "PlayerRules.LootReach and InstantPickup: the places of the area loot system where the game's search box and pickup radii are loaded and where it decides between flying a drop to the player and taking it, statically matched in the server build 27410843 and the client build 27410447. The method is Greeneye0's Auto Loot's (MIT, Copyright (c) 2026 Greeneye0).",
+  "symbols": {
+    "items/AreaLootBoxSite": {
+      "comment": "Right after the search box's half extent is loaded into xmm5 (every player's pass reads the same constant).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaLootSystem",
+            "size": 3709
+          },
+          "pattern": "48 8D 95 D8 05 00 00 F3 0F 10 2D ?? ?? ?? ?? 0F 57 C9 F3 44 0F 10 15",
+          "offset": 15
+        }
+      ]
+    },
+    "items/AreaLootRadiusSite": {
+      "comment": "Right after the two pickup radii are loaded: xmm13 the usual one, xmm14 the one for a character with the game's smaller radius.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaLootSystem",
+            "size": 3709
+          },
+          "pattern": "F3 44 0F 10 2D ?? ?? ?? ?? 44 0F 29 B4 24 E0 05 00 00 F3 44 0F 10 35 ?? ?? ?? ?? 44 0F 29 BC 24 D0 05 00 00",
+          "offset": 27
+        }
+      ]
+    },
+    "items/AreaLootPullSite": {
+      "comment": "The jbe after 'comiss xmm12, xmm7' (is the drop within the distance it is taken at): taken, the drop flies to the player; not taken, the game takes it at once.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaLootSystem",
+            "size": 3709
+          },
+          "pattern": "44 0F 2F E7 0F 86 ?? ?? ?? ?? 48 8B 83 68 05 00 00",
+          "offset": 4
+        }
+      ]
+    },
+    "items/AreaLootInput": {
+      "comment": "Where the loot pass tests the option, then asks about AreaLoot with the input from this context. Auto Loot 1.4.2 (MIT, Copyright (c) 2026 Greeneye0).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaLootSystem",
+            "size": 3709
+          },
+          "pattern": "48 8B ?? ?? ?? 00 00 B9 ?? ?? 00 00 66 85 88 ?? ?? 00 00 74 ?? 48 8B ?? {items/loot.ctx_input:d32} B2 ?? E8 ?? ?? ?? ?? 84 C0 75 ?? 41 0F 28"
+        }
+      ]
+    },
+    "items/AreaLootKnowledge": {
+      "comment": "Where the loot system asks what taking a drop teaches (world/KnowledgeOps): the player's knowledge handle is loaded from the system's context.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaLootSystem",
+            "size": 3709
+          },
+          "pattern": "4C 8B 83 {items/loot.ctx_knowledge:d32} E8 {world/KnowledgeOps:rel32}"
+        }
+      ]
+    }
+  },
+  "features": {
+    "items.loot.reach": {
+      "symbols": [
+        "items/AreaLootSystem",
+        "items/AreaLootBoxSite",
+        "items/AreaLootRadiusSite",
+        "world/CurrentEntityId"
+      ]
+    },
+    "items.loot.instant": {
+      "symbols": [
+        "items/AreaLootSystem",
+        "items/AreaLootPullSite",
+        "world/CurrentEntityId"
+      ]
+    },
+    "items.loot.filter": {
+      "symbols": [
+        "items/AreaLootSystem",
+        "items/AreaLootSystem.LootSearchCall",
+        "items/LootAction",
+        "items/LootAction.SourceInventoryCall",
+        "world/CurrentEntityId",
+        "world/EntityRecord",
+        "items/JobStorage"
+      ]
+    },
+    "items.loot.key": {
+      "symbols": [
+        "items/AreaLootInput",
+        "players/ButtonHeld"
+      ],
+      "constants": [
+        "items/loot.ctx_input"
+      ]
+    },
+    "items.loot.knowledge": {
+      "symbols": [
+        "items/AreaLootSystem",
+        "items/AreaLootKnowledge",
+        "world/KnowledgeOps",
+        "world/CurrentEntityId"
+      ],
+      "constants": [
+        "items/loot.ctx_knowledge"
+      ]
+    },
+    "items.salvage": {
+      "requires": [
+        "types.systems"
+      ],
+      "symbols": [
+        "GetComponent",
+        "items/JobStorage"
+      ],
+      "constants": [
+        "world.storage",
+        "gameplay/pi.item.slot",
+        "gameplay/pi.item.version",
+        "gameplay/pi.item.type",
+        "gameplay/scpi.item"
+      ]
+    }
+  },
+  "constants": {
+    "items/loot.ctx_input": {
+      "min_votes": 1,
+      "comment": "Byte offset of the input pointer used to test AreaLoot during this player's loot pass."
+    },
+    "items/loot.ctx_knowledge": {
+      "min_votes": 1,
+      "comment": "Byte offset of the player's knowledge handle in items/AreaLootSystem's context."
+    }
+  }
+}

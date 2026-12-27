@@ -122,7 +122,7 @@ public sealed unsafe class ModelColorsTests : IDisposable
         var header = File.ReadAllText(Path.Combine(repo, "native", "core", "abi", "services", "kiln_render.h"));
         Assert.Contains("offsetof(KilnRenderApi, model_colors_set) == 424", header);
         Assert.Contains("offsetof(KilnRenderApi, model_colors_status) == 448", header);
-        Assert.Contains("sizeof(KilnRenderApi) == 456", header);
+        Assert.Contains("offsetof(KilnRenderApi, texture_set_pixels) == 456", header);  // the model colours end there
         Assert.Contains("sizeof(KilnRenderModelColors) == 56", header);
         Assert.Contains("sizeof(KilnRenderModelColorsStatus) == 192", header);
 

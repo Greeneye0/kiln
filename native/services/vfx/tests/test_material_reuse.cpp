@@ -3,6 +3,8 @@
 // record instead of decoding its textures again (kvb::MaterialRecord, CookOptions::known_material). This test counts full builds and
 // checks that every case reports exactly what a cook without records reports (today's define_json):
 //   unchanged: 0 builds; an edited PNG, a missing PNG, a changed definition, a new definition: a full build each, same report.
+// The same for a particle's texture and shader, which the boot build records by file (kvb::FileRecords): define_json's cook of an effect
+// whose files are the same builds no texture and links no shader, with the report and the VFX of a cook without records.
 // With a mod folder as argument it also times define_json's cook for every material of that mod, with and without the records:
 //   native/services/vfx/tests/run_material_reuse.sh [mod folder with blocks/*.materials.json]
 #include <unistd.h>
@@ -151,6 +153,138 @@ static void same_as_today(const char* what, const std::string& dir, const std::s
     CHECK(today.materials_built == (today.errors.empty() ? 1u : 0u) && today.materials_reused == 0);
 }
 
+// define_json's cook of one effect ({"format": 1, "vfx": {name: definition}}), with or without the boot build's file records
+static kvb::CookResult define_vfx(const std::string& id, const std::string& dir, const std::string& name, const ojson& definition,
+                                  const kvb::FileRecords* known, std::map<std::string, kvb::Bytes>* cache) {
+    kvb::ModInput m;
+    m.id = id;
+    m.dir = dir;
+    m.side = "client";
+    ojson only = ojson::object();
+    only["format"] = 1;
+    only["vfx"] = ojson::object();
+    only["vfx"][name] = definition;
+    m.documents.emplace_back("code", only.dump());
+    kvb::CookOptions opt;
+    opt.cache = memory_cache(cache);
+    opt.known_files = known;
+    return kvb::cook_mods({m}, opt);
+}
+
+// what define_json hands on of a block: the report, each block's definition hash and the VFX resource
+static std::string built_vfx(const kvb::CookResult& r) {
+    std::string out = report(r);
+    for (const kvb::BuiltBlock& b : r.blocks) out += std::to_string(b.definition);
+    for (const kvb::ServedResource& s : r.resources)
+        if (s.type == kvb::kTypeVfx) out.append(s.data.begin(), s.data.end());
+    return out;
+}
+
+// One effect with the records and without (today's): the same, and the texture builds and shader links counted.
+static void same_vfx(const char* what, const std::string& id, const std::string& dir, const std::string& name, const ojson& def,
+                     const kvb::FileRecords& known, std::map<std::string, kvb::Bytes>* cache, uint32_t want_built, uint32_t want_linked) {
+    const kvb::CookResult with = define_vfx(id, dir, name, def, &known, cache);
+    const kvb::CookResult today = define_vfx(id, dir, name, def, nullptr, cache);
+    const bool same = built_vfx(with) == built_vfx(today);
+    std::printf("%-44s textures built %u (today %u), shaders linked %u (today %u), %s today's\n", what, with.textures_built,
+                today.textures_built, with.shaders_linked, today.shaders_linked, same ? "==" : "!=");
+    CHECK(same);
+    CHECK(with.textures_built == want_built && with.shaders_linked == want_linked);
+}
+
+// A data file's effects, built at boot and then defined again one by one, as at a world's start.
+static void vfx_files(const fs::path& dir) {
+    const fs::path repo = fs::path(__FILE__).parent_path() / "../../../..";
+    std::ifstream in(repo / "mods/samples/ShaderSample/shaders/build/swirl.spv", std::ios::binary);
+    const std::string hooks((std::istreambuf_iterator<char>(in)), {});
+    CHECK(!hooks.empty());
+    fs::create_directories(dir / "fx");
+    fs::create_directories(dir / "shaders");
+    std::ofstream(dir / "shaders/hooks.spv", std::ios::binary) << hooks;
+    write_png(dir / "fx/a.png", 64, 64, 1);
+    write_png(dir / "fx/b.png", 32, 32, 2);
+    const ojson v1 = kvb::parse_relaxed(R"({"particles": [{"burst": 1, "texture": "fx/a.png", "shader": "shaders/hooks.spv"}]})");
+    const ojson v2 = kvb::parse_relaxed(R"({"particles": [{"burst": 4, "texture": "fx/a.png", "shader": "shaders/hooks.spv"}]})");
+    const ojson v3 = kvb::parse_relaxed(R"({"particles": [{"burst": 2, "texture": "fx/b.png"}]})");
+    ojson doc = ojson::object();
+    doc["format"] = 1;
+    doc["vfx"] = {{"v1", v1}, {"v2", v2}, {"v3", v3}};
+    kvb::ModInput mod;
+    mod.id = "test-mod";
+    mod.dir = dir.string();
+    mod.side = "client";
+    mod.documents.emplace_back("blocks/fx.json", doc.dump(2));
+
+    kvb::FileRecords records;
+    std::map<std::string, kvb::Bytes> cache;
+    kvb::CookOptions opt;
+    opt.cache = memory_cache(&cache);
+    opt.record_files = &records;
+    const kvb::CookResult b = kvb::cook_mods({mod}, opt);
+    CHECK(b.errors.empty() && b.warnings.empty() && b.blocks.size() == 3);
+    CHECK(b.textures_built == 2 && b.shaders_linked == 1 && b.textures_reused == 0 && b.shaders_reused == 0);
+    CHECK(records.by_key.size() == 3);
+
+    same_vfx("an effect with a texture and a shader", "test-mod", dir.string(), "v1", v1, records, &cache, 0, 0);
+    same_vfx("another that shares both", "test-mod", dir.string(), "v2", v2, records, &cache, 0, 0);
+    same_vfx("one with a texture only", "test-mod", dir.string(), "v3", v3, records, &cache, 0, 0);
+    ojson v1b = v1;
+    v1b["particles"][0]["size"] = 3.0;
+    same_vfx("a changed definition, the same files", "test-mod", dir.string(), "v1", v1b, records, &cache, 0, 0);
+    // the texture's size comes from the record: the warning of a grid that doesn't divide it is still there
+    const ojson grid = kvb::parse_relaxed(R"({"particles": [{"burst": 1, "texture": "fx/a.png", "flipbook": {"columns": 5, "rows": 3, "fps": 8}}]})");
+    CHECK(define_vfx("test-mod", dir.string(), "grid", grid, &records, &cache).warnings.size() == 1);
+    same_vfx("a flipbook that doesn't divide the texture", "test-mod", dir.string(), "grid", grid, records, &cache, 0, 0);
+    // the same file as linear data is another texture
+    const ojson linear = kvb::parse_relaxed(R"({"particles": [{"burst": 1, "texture": {"file": "fx/a.png", "linear": true}}]})");
+    same_vfx("the same PNG as linear data", "test-mod", dir.string(), "linear", linear, records, &cache, 1, 0);
+    // another mod's files are its own, also in one folder
+    same_vfx("another mod", "other-mod", dir.string(), "v1", v1, records, &cache, 1, 1);
+    // saved again with the same bytes: read again, taken
+    const auto later = [&dir](const char* file, int seconds) {
+        fs::last_write_time(dir / file, fs::last_write_time(dir / file) + std::chrono::seconds(seconds));
+    };
+    later("fx/a.png", 2);
+    later("shaders/hooks.spv", 2);
+    same_vfx("saved again, the same bytes", "test-mod", dir.string(), "v1", v1, records, &cache, 0, 0);
+    // a shader that no longer passes: today's warning, and Kiln's sprite
+    std::ofstream(dir / "shaders/hooks.spv", std::ios::binary) << hooks.substr(0, hooks.size() / 2);
+    later("shaders/hooks.spv", 4);
+    same_vfx("a shader changed after boot", "test-mod", dir.string(), "v1", v1, records, &cache, 0, 0);
+    std::ofstream(dir / "shaders/hooks.spv", std::ios::binary) << hooks;
+    // other pixels, the same size
+    write_png(dir / "fx/a.png", 64, 64, 9);
+    later("fx/a.png", 4);
+    same_vfx("an edited PNG", "test-mod", dir.string(), "v1", v1, records, &cache, 1, 0);
+    fs::remove(dir / "fx/b.png");
+    same_vfx("a missing PNG", "test-mod", dir.string(), "v3", v3, records, &cache, 0, 0);
+
+    // Other bytes with the old size and the old write time (an archive with fixed times unpacked over the folder). A definition from code
+    // takes the record, which changes nothing: it serves nothing, and its report doesn't depend on the pixels. What the game draws comes
+    // from a boot build, and that one reads every file, whatever the records say.
+    ojson one = ojson::object();
+    one["format"] = 1;
+    one["vfx"] = {{"v1", v1}};
+    mod.documents = {{"blocks/fx.json", one.dump(2)}};
+    const kvb::CookResult first = kvb::cook_mods({mod}, opt);
+    const auto size = fs::file_size(dir / "fx/a.png");
+    const auto time = fs::last_write_time(dir / "fx/a.png");
+    write_png(dir / "fx/a.png", 64, 64, 77);
+    fs::last_write_time(dir / "fx/a.png", time);
+    CHECK(fs::file_size(dir / "fx/a.png") == size && fs::last_write_time(dir / "fx/a.png") == time);
+    const kvb::CookResult taken = define_vfx("test-mod", dir.string(), "v1", v1, &records, &cache);
+    CHECK(taken.textures_reused == 1 && report(taken) == report(define_vfx("test-mod", dir.string(), "v1", v1, nullptr, &cache)));
+    const kvb::CookResult next = kvb::cook_mods({mod}, opt);
+    const auto texture = [](const kvb::CookResult& r) {  // names its pixels by their hash; the texture's id is made from mod and path
+        for (const kvb::ServedResource& s : r.resources)
+            if (s.type == kvb::kTypeTexture) return s.data;
+        return kvb::Bytes{};
+    };
+    CHECK(next.textures_built == 1 && next.textures_reused == 0);
+    CHECK(!texture(first).empty() && !texture(next).empty() && texture(next) != texture(first) && texture(taken).empty());
+    same_vfx("after the next boot build", "test-mod", dir.string(), "v1", v1, records, &cache, 0, 0);
+}
+
 static int timed(const fs::path& modDir) {
     // every blocks/*.materials.json of the mod: the boot build of them all, then define_json's cook of each block on its own
     kvb::ModInput mod;
@@ -281,6 +415,8 @@ int main(int argc, char** argv) {
     // a PNG turned into something that is not a PNG: today's error
     std::ofstream(dir / "tex/b.png", std::ios::binary) << "not a png";
     same_as_today("a PNG that no longer decodes", dir.string(), "m4", kvb::parse_relaxed(R"({"albedo": "tex/b.png"})"), recs, &cache, 0, 0);
+
+    vfx_files(dir);
 
     fs::remove_all(dir);
     if (failures) {

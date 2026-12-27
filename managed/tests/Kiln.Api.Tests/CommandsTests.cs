@@ -139,6 +139,22 @@ public sealed class CommandsTests : KilnTest
         Assert.Equal(unknown.Error, unknown.Reason);
     }
 
+    // Before the game's items are read no name can be looked up: "no item" would be wrong.
+    [Fact]
+    public void An_item_argument_before_the_items_are_read_says_so()
+    {
+        var before = Arg.ItemsUnread;
+        try
+        {
+            Commands.Register(Commands.Literal("give").Then(Commands.Argument("item", Arg.Item()).Executes(_ => { })));
+            Arg.ItemsUnread = () => true;
+            Assert.Contains("the game's items are not read yet, so 'wood' cannot be looked up", Run("give wood").Error);
+            Arg.ItemsUnread = () => false;
+            Assert.Contains("no item 'wood'", Run("give wood").Error);
+        }
+        finally { Arg.ItemsUnread = before; }
+    }
+
     [Fact]
     public void Builder_tree_parses_typed_arguments()
     {

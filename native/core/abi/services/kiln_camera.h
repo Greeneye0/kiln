@@ -46,7 +46,7 @@ typedef uint64_t KilnCameraLease; /* 0 = none. Never reused in a process */
 /* KilnCameraRequest.endpoint */
 enum { KILN_CAMERA_SERVER_MODE = 1, KILN_CAMERA_LOCAL_VISUAL = 2, KILN_CAMERA_REMOTE_VISUAL = 3 };
 /* KilnCameraRequest.parts. MODE stands alone; PATH and PROFILE exclude each other; LENS and SHAKE combine freely. */
-enum { KILN_CAMERA_MODE = 1, KILN_CAMERA_PATH = 2, KILN_CAMERA_PROFILE = 4, KILN_CAMERA_SHAKE = 8, KILN_CAMERA_LENS = 16 };
+enum { KILN_CAMERA_MODE = 1, KILN_CAMERA_PATH = 2, KILN_CAMERA_PROFILE = 4, KILN_CAMERA_SHAKE = 8, KILN_CAMERA_LENS = 16, KILN_CAMERA_CLIP = 32 };
 /* KilnCameraRequest.input_policy. MODE needs STOCK_MODE (AIM_TOO there is refused KILN_CAMERA_REASON_INPUT_POLICY: the
  * stock mode moves the game's own aim already). A visual request takes VISUAL_ONLY (the input camera stays the game's)
  * or AIM_TOO (since 1.0: the position and rotation a confirmed frame showed become the local player's input camera,
@@ -243,6 +243,9 @@ typedef struct KilnCameraRequest {
     KilnCameraCloser closer; /* PROFILE with COLLISION_CLOSER */
     KilnCameraMotion motion; /* PROFILE */
     KilnCameraTilt tilt;     /* PROFILE */
+    /* Since 1.0. CLIP requires LOCAL_VISUAL and finite 0 < near_plane < far_plane, metres.
+     * Applies for every frame of this lease, independently of the field of view. */
+    float near_plane, far_plane;
 } KilnCameraRequest;
 
 typedef struct KilnCameraResult {
@@ -285,6 +288,7 @@ enum { KILN_CAMERA_LEASE_UPDATE_PENDING = 1 };
 /* One live lease read back (lease_info, since 1.0). Values only: read again for a newer state.
  * state PENDING: accepted, its apply not decided yet (`done` still waits); ACTIVE: applied, in force; ENDING: end() was
  * called and the camera is being let go (a blend out). */
+#define KILN_CAMERA_LEASE_INFO_V1_BYTES 496u
 typedef struct KilnCameraLeaseInfo {
     uint32_t size;             /* set to sizeof(KilnCameraLeaseInfo) before the call; left as it is */
     uint32_t state;            /* KILN_CAMERA_LEASE_* */

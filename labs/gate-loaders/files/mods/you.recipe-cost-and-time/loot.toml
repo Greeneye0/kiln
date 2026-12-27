@@ -1,0 +1,8 @@
+#:schema ./loot.schema.json
+# Drops this pack adds to the game's loot. A chance may follow a setting of
+# pack.toml: chance = { setting = "torch_chance" }.
+
+# [[drop]]
+# items = ["Tool_Torch01"]
+# chance = 0.05
+# from = "chests"

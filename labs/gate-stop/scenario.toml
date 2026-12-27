@@ -1,0 +1,124 @@
+schema  = 1
+id      = "gate-stop"
+about   = "A server that is killed or stopped comes back with what it saved last, nothing lost and nothing twice, and a stop ends well"
+level   = "server"
+gate    = true
+smoke   = true
+touches = ["managed/services/Kiln.Saves/**", "native/services/saves/**", "managed/services/Kiln.Items/**", "native/services/items/**", "labs/mods/gate-keeper/**"]
+limit_s = 300
+
+[server]
+new  = true
+mods = ["lab-agent", "gate-keeper"]
+rows = ["kiln.labbot", "labbot.join", "saves.player_storage", "saves.request"]
+
+[[player]]
+name = "Ada"
+kind = "bot"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+# What comes after the save is in no save when the server is killed. One command for all of it: with a player in the world the game saves by itself
+# every half a minute, and what it saved in between would be there again, rightly
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep chest, ready, put 0 6, look, save, put 6 3, fill Material_T1_Wood_Logs 10"
+mod      = "gate-keeper"
+within_s = 60
+as       = "saved"
+
+# Both starts from here on are stopped, and not before Kiln has read where the bosses stand, which it does in the background and does not leave off at
+# a stop: labs/gate-loaders says more
+[[step]]
+do    = "restart"
+end   = "kill"
+until = { line = "boss placements", within_s = 60 }
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep ready, look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "killed"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep put 9 3, fill Material_T1_Metal_Scraps 4, look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "changed"
+
+# The save that the server makes while it stops is the only one with this change of the chest. Ada logs out first, and what they changed goes with
+# that: the bot client drops a bot at a stop, before the game's last save, where a player would still be there. So what a player puts away right
+# before a stop is not seen here
+[[step]]
+who = "Ada"
+do  = "leave"
+
+# a fact asks how the stop ended
+[[step]]
+do     = "restart"
+end    = "stop"
+anyway = true
+until  = { line = "boss placements", within_s = 60 }
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep ready, look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "stopped"
+
+[[fact]]
+id     = "after a kill the chest is as in the last save"
+expect = "killed.LOOK.chest == saved.LOOK.chest"
+
+[[fact]]
+id     = "after a kill the extra storage is as in the last save"
+expect = "killed.LOOK.storage == saved.LOOK.storage"
+
+[[fact]]
+id     = "a start after a kill loads the newest save"
+expect = "world(2).revision == last(saved(1))"
+
+[[fact]]
+id     = "after a stop the chest is as it was"
+expect = "stopped.LOOK.chest == changed.LOOK.chest"
+
+[[fact]]
+id     = "after a logout and a stop the extra storage is as it was"
+expect = "stopped.LOOK.storage == changed.LOOK.storage"
+
+[[fact]]
+id     = "a server that is asked to stop ends with code 0"
+expect = 'count("server.ended", "code == 0 and start > 1") == 2'
+
+[[fact]]
+id     = "it is the same world each time"
+expect = "killed.LOOK.world == saved.LOOK.world and stopped.LOOK.world == saved.LOOK.world"
+
+[[control]]
+id     = "there was something in the save, and more before the kill and before the stop"
+expect = "saved.LOOK.chest.Material_T1_Wood_Logs == 23 and len(saved.LOOK.storage) == 6 and saved.FILL.count == 10 and len(saved.PUT.items) == 3 and changed.LOOK.chest != killed.LOOK.chest and changed.LOOK.storage != killed.LOOK.storage"
+
+[[control]]
+id     = "the server saved nothing by itself before it was killed"
+expect = "last(saved(1)) == saved.SAVED.revision"

@@ -20,14 +20,23 @@ public sealed unsafe class BodyPartSyncTests : IDisposable
         public readonly List<(object Peer, ushort Message, byte[] Body)> ToPeer = [];
         public readonly Dictionary<uint, PlacedDraw> Table = [];
         public int Writes;
+        public string? NativeFailure;
         public readonly List<string> Lines = [];
 
         public void Broadcast(ushort message, byte[] body) => Sent.Add((message, body));
         public void Send(object peer, ushort message, byte[] body) => ToPeer.Add((peer, message, body));
 
-        public bool Native(uint entity, PlacedDraw? draw)
+        public bool Native(uint entity, PlacedDraw? draw) => Native(entity, draw, out _);
+
+        public bool Native(uint entity, PlacedDraw? draw, out string? failure)
         {
             Writes++;
+            if (NativeFailure is not null && draw is not null)
+            {
+                failure = NativeFailure;
+                return false;
+            }
+            failure = null;
             if (draw is null) Table.Remove(entity);
             else Table[entity] = draw;
             return true;
@@ -198,6 +207,45 @@ public sealed unsafe class BodyPartSyncTests : IDisposable
     }
 
     [Fact]
+    public void Taking_parts_off_keeps_a_try_on_but_losing_the_entity_ends_it()
+    {
+        var h = Joined();
+        Assert.True(Frame(BodyPartWire.MsgSet, One(A.Value, Draw(1))));
+        Assert.True(BodyPlacesClient.TryOn(A.Value, 101, new PlacedRow(101, 9, 0, 0, 0, 0)));
+        Assert.True(Frame(BodyPartWire.MsgClear, Assert.Single(BodyPartWire.EncodeClear([A.Value], 4096))));
+        foreach (var status in new[] { ReadStatus.Ok, ReadStatus.Unreadable, ReadStatus.Busy, ReadStatus.Unavailable })
+        {
+            VisualsRuntime.PumpLocalVisuals(_ => (status, 0));
+            Assert.Equal(9u, Assert.Single(h.Table[A.Value].Parts).Item);
+        }
+        VisualsRuntime.PumpLocalVisuals(_ => (ReadStatus.Absent, 0));
+        Assert.Empty(h.Table);
+        Assert.True(Frame(BodyPartWire.MsgSet, One(A.Value, Draw(1))));
+        Assert.True(Same(Draw(1), h.Table[A.Value]));
+    }
+
+    [Theory]
+    [InlineData(1)] // received a new create for the same id, no observed absence
+    [InlineData(2)] // destroyed
+    [InlineData(3)] // left the client's replicated area
+    public void A_receive_boundary_ends_even_an_empty_try_on_for_that_id_only(byte kind)
+    {
+        var h = Joined();
+        Assert.True(BodyPlacesClient.TryOn(A.Value, 101, null));
+        Assert.True(BodyPlacesClient.TryOn(B.Value, 102, new PlacedRow(102, 2, 0, 0, 0, 0)));
+        Assert.True(Frame(BodyPartWire.MsgSet, One(A.Value, Draw(1))));
+        Assert.False(h.Table.ContainsKey(A.Value));
+        VisualsRuntime.MarkVisualBoundary(kind, A.Value);
+        VisualsRuntime.PumpLocalVisuals(_ => (ReadStatus.Ok, 0));
+        Assert.True(Same(Draw(1), h.Table[A.Value]));
+        Assert.True(Same(Draw(2), h.Table[B.Value]));
+        VisualsRuntime.MarkVisualBoundary(5, 0); // the receive ring lost events
+        VisualsRuntime.PumpLocalVisuals();
+        Assert.False(h.Table.ContainsKey(B.Value));
+        Assert.True(Same(Draw(1), h.Table[A.Value]));
+    }
+
+    [Fact]
     public void A_host_writes_its_own_lists_at_its_client_tick_under_a_try_on()
     {
         var h = new Host { IsServer = true, IsClient = true, ClientWorldSession = 4 };
@@ -272,6 +320,8 @@ public sealed unsafe class BodyPartSyncTests : IDisposable
         Assert.Equal((24, 56, 24, 32), (sizeof(VisualsNative.PlacedModelData), sizeof(VisualsNative.PlacedPartDefData),
             sizeof(VisualsNative.PlacedPartData), sizeof(VisualsNative.PlacedStateData)));
         Assert.Equal((160, 184), (sizeof(VisualsNative.TableCreatures), sizeof(VisualsNative.TablePlaced)));
+        Assert.Equal((76, 36, 192, 56), (sizeof(VisualsNative.RigidPartData), sizeof(VisualsNative.WingData),
+            sizeof(VisualsNative.TableWings), sizeof(PlayerModelRow)));
     }
 
     [Fact]
@@ -289,9 +339,40 @@ public sealed unsafe class BodyPartSyncTests : IDisposable
         Assert.Equal([0, 4, 8, 12, 16, 20], new[]
             { At(&p, &p.Place), At(&p, &p.Item), At(&p, &p.Flags), At(&p, &p.Color0), At(&p, &p.Color1), At(&p, &p.Color2) });
         VisualsNative.PlacedStateData s;
+        VisualsNative.RigidPartData x;
+        Assert.Equal([0, 24, 40, 44, 56, 72], new[]
+            { At(&x, &x.Part), At(&x, &x.Model), At(&x, &x.Joint), At(&x, &x.Offset), At(&x, &x.Rotation), At(&x, &x.Scale) });
         Assert.Equal([0, 4, 8, 12, 16], new[]
             { At(&s, &s.Place), At(&s, &s.Item), At(&s, &s.State), At(&s, &s.BoneSet), At(&s, &s.Model) });
 
         static int At(void* row, void* field) => (int)((byte*)field - (byte*)row);
+    }
+
+    [Fact]
+    public void Native_refusal_messages_explain_result_3_and_limits_in_plain_words()
+    {
+        var unavailWithWhy = BodyPartNative.DescribeFailure(VisualsNative.ErrUnavailable, "this game build's instance calls aren't verified", forDefs: true);
+        Assert.Contains("visuals.body_places is off", unavailWithWhy);
+        Assert.Contains("instance calls aren't verified", unavailWithWhy);
+        Assert.Contains("kiln/state/capabilities.json", unavailWithWhy);
+        Assert.DoesNotContain("result 3", unavailWithWhy);
+
+        var unavailNoWhy = BodyPartNative.DescribeFailure(VisualsNative.ErrUnavailable, null, forDefs: false);
+        Assert.Contains("visuals.body_places is unavailable", unavailNoWhy);
+        Assert.Contains("kiln/state/capabilities.json", unavailNoWhy);
+
+        var full = BodyPartNative.DescribeFailure(VisualsNative.ErrBufferTooSmall, null, forDefs: false);
+        Assert.Contains("too many characters", full);
+        Assert.Contains("1024", full);
+
+        var older = BodyPartNative.DescribeFailure(BodyPartNative.NoTable, null, forDefs: false);
+        Assert.Contains("older core", older);
+
+        var h = Joined();
+        h.NativeFailure = unavailWithWhy;
+        BodyPartSync.Write(A.Value, Draw(1));
+        var logged = Assert.Single(h.Lines);
+        Assert.Equal(unavailWithWhy, logged);
+        Assert.DoesNotContain("older core", logged);
     }
 }

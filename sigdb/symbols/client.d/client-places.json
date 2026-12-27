@@ -3,6 +3,12 @@
   "side": "client",
   "comment": "kiln.places.client (kiln-items, 1.0): the player's graves and the flame altars, from the lists the game's map reads in the client world's G38UiPlayData. Patterns of GreeneyeDS's Embervale Teleport and Town Portals (MIT, Copyright (c) 2026 Greeneye0). Read only, nothing is hooked.",
   "symbols": {
+    "@places/client.AltarPermissions": {
+      "comment": "Worst Map Mod 1.5.0 (MIT, Copyright (c) 2026 Greeneye0). Bit 4 allows renaming.",
+      "find": [
+        { "pattern": "F6 86 {places/client.altar_permissions:d32} 10 0F 84 ?? ?? ?? ?? 33 D2 48 8D 8D 10 01 00 00 E8" }
+      ]
+    },
     "@places/client.Graves": {
       "comment": "Where G38UiPlayData keeps the map's graves {data, count}.",
       "find": [
@@ -26,6 +32,7 @@
     }
   },
   "constants": {
+    "places/client.altar_permissions": { "min_votes": 1 },
     "places/client.graves": { "min_votes": 1, "comment": "G38UiPlayData -> the graves {data, u64 count}" },
     "places/client.altars": { "min_votes": 1, "comment": "G38UiPlayData -> the altar list {records, u64 count}" },
     "places/client.grave_stride": { "value": 160, "comment": "bytes of one grave (0xA0, Embervale Teleport's layout)" },

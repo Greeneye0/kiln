@@ -25,6 +25,14 @@ public sealed class TamingJsonTests
 
     private static ItemId Items(string id, string path) => TamingJson.ResolveItem(id, path, Lookup);
 
+    // before the world's item list is read nothing can be looked up: the error says that, not that there is no such item
+    [Fact]
+    public void Before_the_items_are_read_the_error_says_so_not_that_the_item_does_not_exist()
+    {
+        var e = Assert.Throws<ArgumentException>(() => TamingJson.GameItems("game:food_t2_dog_bait", "$.steps[1].item"));
+        Assert.Contains("ItemUnknown: the game's items are not read yet", e.Message);
+    }
+
     private const string Full = """
         {
           "id": "my-mod:wolf", "creatures": ["game:enemy_wildbeast_wolf", "game:animal_wildlife_dog_*"], "pet": "my-mod:wolf-pet",

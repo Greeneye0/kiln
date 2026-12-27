@@ -90,7 +90,14 @@ bool g_entity_position(uintptr_t, KilnEntity, KilnVec3* out) {
 bool g_vo_request(uintptr_t, const uint8_t[16], KilnEntity) { return true; }
 bool g_vo_set_position(uintptr_t, const int64_t[3]) { return true; }
 bool g_lore_push(uintptr_t, const uint8_t[16], uint32_t, uint32_t) { return true; }
+#ifdef KILN_AUDIO_MIXER_TEST
+bool g_read(uintptr_t address, void* out, size_t len) {
+    std::memcpy(out, reinterpret_cast<const void*>(address), len);
+    return true;
+}
+#else
 bool g_read(uintptr_t, void*, size_t) { return false; }
+#endif
 }  // namespace kau
 
 namespace {

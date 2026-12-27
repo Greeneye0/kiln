@@ -724,7 +724,8 @@ public readonly unsafe partial struct CreatureRef
             set => _c.SetRaw(CreaturesNative.LootSlots, 0, new CreaturesNative.Value { Vec = new() { X = value.Min, Y = value.Max } }, "Loot.Slots");
         }
 
-        /// <summary>No random loot at all.</summary>
+        /// <summary>No random loot (the game's own switch, <c>RandomLoot.disableRandomLoot</c>). It stops the random part only:
+        /// what the creature's own drop table gives still comes. For an empty body cancel its <see cref="EntityDropsEvent"/>.</summary>
         [TickThreadOnly]
         [RequiresCapability("kiln.creatures")]
         public bool Disabled

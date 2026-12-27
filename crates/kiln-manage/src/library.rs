@@ -2286,23 +2286,29 @@ fn archive_name(path: &Path) -> Option<String> {
 }
 
 pub fn detect(path: &Path) -> Result<Detected> {
-    detect_with_game(path, None)
+    detect_in(path, &std::env::temp_dir())
+}
+
+/// Preview an archive on the drive where it will be imported or was downloaded.
+pub fn detect_in(path: &Path, scratch: &Path) -> Result<Detected> {
+    detect_progress(path, None, scratch, &mut crate::task::NoProgress)
 }
 
 /// Preview detection enriched with installed-owner context from `game_dir` and its Kiln install receipt.
 /// Never writes to `game_dir`.
 pub fn detect_for_game(path: &Path, game_dir: &Path) -> Result<Detected> {
     let receipt = crate::install::read_receipt(game_dir).ok().flatten();
-    detect_with_game(path, Some((game_dir, receipt.as_ref())))
+    detect_progress(path, Some((game_dir, receipt.as_ref())), &std::env::temp_dir(), &mut crate::task::NoProgress)
 }
 
-fn detect_with_game(path: &Path, game: Option<(&Path, Option<&crate::install::InstallReceipt>)>) -> Result<Detected> {
+pub(crate) fn detect_progress(path: &Path, game: Option<(&Path, Option<&crate::install::InstallReceipt>)>, scratch: &Path, progress: &mut dyn Progress) -> Result<Detected> {
     let meta = std::fs::symlink_metadata(path).map_err(io(path, "reading"))?;
     if crate::quick::import_is_link(&meta) {
         return Ok(Detected { kind: DetectKind::Unknown, path: path.display().to_string(), id: None, version: None, name: None,
             reason: "links are not mod imports".into(), items: vec![], asi_omit: vec![], engine: None, inventory: None });
     }
-    crate::quick::validate_import_path(path)?;
+    // A package's manifest reader checks the archive in the same pass.
+    crate::quick::preflight(path, None, progress, false)?;
     if meta.is_dir() {
         return Ok(detect_folder_at(path, 0, path.file_name().map(|n| n.to_string_lossy().into_owned()).as_deref(), game));
     }
@@ -2311,12 +2317,15 @@ fn detect_with_game(path: &Path, game: Option<(&Path, Option<&crate::install::In
         return Ok(detect_dll_with_game(path, game, true));
     }
     if crate::mod_package::is_package(path) {
+        #[cfg(feature = "zip")]
+        let m = crate::mod_package::preview_manifest(path, progress)?;
+        #[cfg(not(feature = "zip"))]
         let m = crate::mod_package::manifest(path)?;
         return Ok(Detected { kind: DetectKind::Kiln, path: path.display().to_string(), id: Some(m.id), version: Some(m.version),
             name: Some(m.name), reason: "a packaged Kiln mod".into(), items: vec![], asi_omit: vec![], engine: None, inventory: None });
     }
     if is_archive(path) {
-        let tmp = unpack_to_temp(path, &std::env::temp_dir())?;
+        let tmp = unpack_for(path, scratch, 1, progress)?;
         let mut d = detect_folder_at(tmp.path(), 0, archive_name(path).as_deref(), game);
         relabel(&mut d, tmp.path(), path);
         return Ok(d);
@@ -2397,21 +2406,31 @@ pub(crate) fn is_unpack_folder_name(name: &str) -> bool {
 /// Unpacks a package (a zip; a 7z; a rar through a tool the PC already has: [`crate::archive`]) into a temp folder
 /// below `parent`: zip-slip guarded, links refused, the import limits kept.
 pub fn unpack_to_temp(zip: &Path, parent: &Path) -> Result<TempDir> {
+    unpack_with(zip, parent, &mut crate::task::NoProgress)
+}
+
+pub(crate) fn unpack_with(zip: &Path, parent: &Path, progress: &mut dyn Progress) -> Result<TempDir> {
+    // Scratch coexists with the Library's staged copies. A preview only needs the scratch tree.
+    unpack_for(zip, parent, 2, progress)
+}
+
+fn unpack_for(zip: &Path, parent: &Path, copies: u64, progress: &mut dyn Progress) -> Result<TempDir> {
     // This is shared by direct Library callers and modpack installation, which do not necessarily go
     // through quick::add. Bound the central directory and expanded bytes before creating any output.
-    crate::quick::validate_import_path(zip)?;
+    crate::quick::preflight(zip, None, progress, false)?;
     let tmp = TempDir::new(parent, UNPACK_TAG)?;
     match archive_kind(zip) {
-        Some(ArchiveKind::SevenZ) => crate::archive::unpack_sevenz(zip, tmp.path())?,
-        Some(ArchiveKind::Rar) => crate::archive::unpack_rar(zip, tmp.path(), parent)?,
-        _ => unpack(zip, tmp.path())?,
+        Some(ArchiveKind::SevenZ) => crate::archive::unpack_sevenz(zip, tmp.path(), copies, progress)?,
+        Some(ArchiveKind::Rar) => crate::archive::unpack_rar(zip, tmp.path(), parent, copies, progress)?,
+        _ => unpack(zip, tmp.path(), copies, progress)?,
     }
+    // Detection may inspect loose DLLs in memory, including those from a third-party extractor.
+    crate::quick::preflight(tmp.path(), None, progress, false)?;
     Ok(tmp)
 }
 
 #[cfg(feature = "zip")]
-fn unpack(zip: &Path, dest: &Path) -> Result<()> {
-    use std::io::Read;
+fn unpack(zip: &Path, dest: &Path, copies: u64, progress: &mut dyn Progress) -> Result<()> {
     let f = std::fs::File::open(zip).map_err(io(zip, "opening"))?;
     let mut a = zip::ZipArchive::new(f).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
     if a.has_duplicate_names() || a.has_overlapping_entries().map_err(|e| Error::invalid(e.to_string()))? {
@@ -2421,7 +2440,15 @@ fn unpack(zip: &Path, dest: &Path) -> Result<()> {
     if a.len() > crate::quick::MAX_IMPORT_ENTRIES {
         return Err(Error::new(ErrorCode::Refused, "Too many files in this zip."));
     }
+    let limit = crate::mod_size::expanded(std::fs::metadata(zip)?.len());
     let mut total = 0u64;
+    for i in 0..a.len() {
+        let e = a.by_index_raw(i).map_err(|e| Error::invalid(e.to_string()))?;
+        crate::mod_size::file_size(e.size())?;
+        total = total.saturating_add(e.size());
+        if total > limit { return Err(crate::mod_size::too_large(limit)); }
+    }
+    crate::mod_size::room(dest, 0, copies * total, false, copies * a.len() as u64)?;
     for i in 0..a.len() {
         let mut e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
         let name = e.name().map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?.replace('\\', "/");
@@ -2435,9 +2462,6 @@ fn unpack(zip: &Path, dest: &Path) -> Result<()> {
         if Path::new(rel).components().count() > crate::quick::MAX_IMPORT_DEPTH {
             return Err(Error::new(ErrorCode::Refused, "Paths in this zip are too deeply nested."));
         }
-        if e.size() > crate::quick::MAX_IMPORT_FILE || total.saturating_add(e.size()) > crate::quick::MAX_IMPORT_BYTES {
-            return Err(Error::new(ErrorCode::Refused, "Expanded zip exceeds the import limits."));
-        }
         let target = dest.join(rel);
         if e.is_dir() {
             std::fs::create_dir_all(&target).map_err(io(&target, "creating"))?;
@@ -2447,24 +2471,21 @@ fn unpack(zip: &Path, dest: &Path) -> Result<()> {
             std::fs::create_dir_all(p).map_err(io(p, "creating"))?;
         }
         let mut out = std::fs::File::create_new(&target).map_err(io(&target, "writing"))?;
-        let allowance = crate::quick::MAX_IMPORT_FILE.min(crate::quick::MAX_IMPORT_BYTES - total);
-        let n = std::io::copy(&mut (&mut e).take(allowance + 1), &mut out).map_err(io(&target, "writing"))?;
-        if n > allowance || n != e.size() {
-            return Err(Error::new(ErrorCode::Refused, "Expanded zip exceeds its declared size or the import limits."));
-        }
-        total += n;
+        let declared = e.size();
+        crate::task::stream(&mut e, &mut out, declared, progress, "Unpacking")?;
     }
     Ok(())
 }
 
 #[cfg(not(feature = "zip"))]
-fn unpack(zip: &Path, _dest: &Path) -> Result<()> {
+fn unpack(zip: &Path, _dest: &Path, _copies: u64, _progress: &mut dyn Progress) -> Result<()> {
     Err(Error::new(ErrorCode::Unsupported, format!("{}: kiln-manage was built without the zip feature", zip.display())))
 }
 
 /// Copies a mod folder without its dot entries (not part of its kdh1); symlinks are refused.
 pub(crate) fn copy_mod_tree(from: &Path, to: &Path) -> Result<u64> {
-    crate::quick::validate_import_path(from)?;
+    let (bytes, files) = crate::quick::preflight(from, None, &mut crate::task::NoProgress, true)?;
+    crate::mod_size::room(to, 0, bytes, false, files)?;
     copy_mod_tree_inner(from, to, None, &mut false)
 }
 
@@ -2473,7 +2494,8 @@ pub(crate) fn copy_mod_tree(from: &Path, to: &Path) -> Result<u64> {
 /// folder or archive carries there never reaches the Library: cooked files are made on this PC, by a cook. -> (bytes
 /// copied, whether the source held cook outputs that were left out). A link named `assets/cooked` is refused like any.
 pub(crate) fn copy_kiln_mod_tree(from: &Path, to: &Path) -> Result<(u64, bool)> {
-    crate::quick::validate_import_path(from)?;
+    let (bytes, files) = crate::quick::preflight(from, None, &mut crate::task::NoProgress, true)?;
+    crate::mod_size::room(to, 0, bytes, false, files)?;
     let cooked = crate::hash::is_kiln_mod(from).then(|| crate::hash::COOKED.split('/').fold(from.to_path_buf(), |p, part| p.join(part)));
     let mut left_out = false;
     let size = copy_mod_tree_inner(from, to, cooked.as_deref(), &mut left_out)?;
@@ -2573,17 +2595,25 @@ fn commit(dirs: &DataDirs, prepared: &Path, rec: ImportRecord, report: &mut Impo
 /// folder changed since its import gets these files back ([`restore_changed`]).
 pub fn commit_folder(dirs: &DataDirs, prepared: &Path, rec: ImportRecord, report: &mut ImportReport) -> Result<()> {
     let mut finder = crate::proc::Finder::default();
-    commit_folder_with(dirs, prepared, rec, report, &mut |dir, exe| finder.find(dir, exe))
+    commit_folder_with(dirs, prepared, rec, report, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`commit_folder`] with the process lookup given (`find(game folder, exe name)`), for tests.
 pub(crate) fn commit_folder_with(dirs: &DataDirs, prepared: &Path, rec: ImportRecord, report: &mut ImportReport,
                                  find: &mut dyn FnMut(&Path, &str) -> Result<Option<crate::proc::ProcessInfo>>) -> Result<()> {
+    commit_progress(dirs, prepared, rec, report, find, &mut crate::task::NoProgress)
+}
+
+pub(crate) fn commit_progress(dirs: &DataDirs, prepared: &Path, rec: ImportRecord, report: &mut ImportReport,
+    find: &mut dyn FnMut(&Path, &str) -> Result<Option<crate::proc::ProcessInfo>>, progress: &mut dyn Progress) -> Result<()> {
     let package = crate::mod_package::payload(&rec).map(|name| prepared.join(name));
-    crate::quick::validate_tree(prepared, package.as_deref())?;
+    crate::quick::preflight(prepared, package.as_deref(), progress, true)?;
     let r = LibraryRef { kind: rec.kind, id: rec.id.clone(), version: rec.version.clone(), hash: rec.hash.clone() };
     let folder = checked_entry(dirs, &r)?;
-    if rec.format != 1 || recorded_hash(prepared, &rec)? != rec.hash {
+    let actual = if package.is_some() {
+        crate::hash::mod_identity_records(crate::hash::records_with(prepared, true, progress)?)?
+    } else { recorded_hash(prepared, &rec)? };
+    if rec.format != 1 || actual != rec.hash {
         return Err(Error::new(ErrorCode::HashMismatch, "Prepared library content does not match its import record."));
     }
     let shown = rec.name.clone().filter(|n| !n.trim().is_empty()).or_else(|| rec.manifest_id.clone()).unwrap_or_else(|| rec.id.clone());
@@ -2859,7 +2889,7 @@ fn taken_over_leftover(folder: &Path, rec: &ImportRecord) -> bool {
 /// -> the entries moved by this run.
 pub fn migrate_identities(dirs: &DataDirs) -> Result<Vec<MigratedEntry>> {
     let mut finder = crate::proc::Finder::default();
-    migrate_identities_with(dirs, &mut |dir, exe| finder.find(dir, exe))
+    migrate_identities_with(dirs, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`migrate_identities`] with the process lookup given (`find(game folder, exe name)`), for tests.
@@ -3280,7 +3310,7 @@ fn only_logs_newer(folder: &Path) -> bool {
 /// The player's choice, never made on its own: the launcher offers it ("Use the changed files").
 pub fn take_over(dirs: &DataDirs, r: &LibraryRef) -> Result<TakenOver> {
     let mut finder = crate::proc::Finder::default();
-    take_over_with(dirs, r, &mut |dir, exe| finder.find(dir, exe))
+    take_over_with(dirs, r, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`take_over`] with the process lookup given (`find(game folder, exe name)`), for tests.
@@ -3403,11 +3433,11 @@ fn merge_emf_manifest(split: &EmfSplit, work: &Path, size: u64) -> Result<u64> {
 }
 
 /// Imports one detected item (folder or DLL) into the library.
-fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from: &ImportSource, report: &mut ImportReport) -> Result<()> {
+fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from: &ImportSource, report: &mut ImportReport, progress: &mut dyn Progress) -> Result<()> {
     let staging_parent = dirs.library();
     std::fs::create_dir_all(&staging_parent).map_err(io(&staging_parent, "creating"))?;
     if d.kind == DetectKind::Kiln && src.is_file() && crate::mod_package::is_package(src) {
-        return crate::mod_package::import(dirs, src, from, report);
+        return crate::mod_package::import(dirs, src, from, report, progress);
     }
     let now = crate::util::now_rfc3339();
     let skip = |report: &mut ImportReport, why: String| report.skipped.push(Skipped { path: d.path.clone(), reason: why });
@@ -3684,7 +3714,8 @@ fn import_detected(dirs: &DataDirs, d: &Detected, base_label: &Path, base_real: 
     if base_label == base_real && let Some(n) = base_real.file_name() { rel.push(n); }
     if let Ok(rest) = Path::new(&d.path).strip_prefix(base_label) { rel.push(rest); }
     let from = &ImportSource { packaged_for: packaged_for(&rel), ..from.clone() };
-    if let Err(e) = import_item(dirs, d, &real, base_real, from, report) {
+    if let Err(e) = import_item(dirs, d, &real, base_real, from, report, progress) {
+        if e.code == ErrorCode::Canceled || e.code == ErrorCode::Io && e.detail.as_ref().is_some_and(|d| d.get("neededBytes").is_some()) { return Err(e); }
         report.skipped.push(Skipped { path: d.path.clone(), reason: e.message });
     }
     Ok(())
@@ -3718,8 +3749,9 @@ pub(crate) fn importing_exact() -> bool {
 
 /// What the caller of an import knows that the imported files do not say ([`with_import_hints`]). An add-on's folder
 /// (crate::addons) names no title or version of its own.
+#[doc(hidden)]
 #[derive(Debug, Clone, Default)]
-pub(crate) struct ImportHints {
+pub struct ImportHints {
     /// A Nexus Mods install: the mod page's title.
     pub title: Option<String>,
     /// A Nexus Mods install: the file's version.
@@ -3734,7 +3766,8 @@ thread_local! {
 }
 
 /// Runs `f` (an import) with `hints`; the ones before are back afterwards.
-pub(crate) fn with_import_hints<T>(hints: ImportHints, f: impl FnOnce() -> T) -> T {
+#[doc(hidden)]
+pub fn with_import_hints<T>(hints: ImportHints, f: impl FnOnce() -> T) -> T {
     struct Reset(Option<ImportHints>);
     impl Drop for Reset {
         fn drop(&mut self) { if let Some(h) = self.0.take() { HINTS.with(|x| *x.borrow_mut() = h); } }
@@ -3774,8 +3807,9 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
             std::fs::create_dir_all(dirs.library()).map_err(io(&dirs.library(), "creating"))?;
             progress.report(None, &format!("unpacking {}", file_name(p)));
             // the archive's digest, taken before it is unpacked: what update checks compare a release with
-            let digest = crate::hash::sha256_file(p).ok().map(|x| x.0);
-            let tmp = match unpack_to_temp(p, &dirs.library()) {
+            let digest = crate::hash::sha256_file_with(p, progress).ok().map(|x| x.0);
+            if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "Canceled.")); }
+            let tmp = match unpack_with(p, &dirs.library(), progress) {
                 Ok(t) => t,
                 // an archive Kiln can't open (a rar without a tool, a password, a damaged file) is left out with
                 // its reason, and the other paths still go
@@ -3806,7 +3840,7 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
         } else {
             // Note: .kiln packages are not unpacked as archives (archive_kind excludes .kiln) and
             // record their package SHA-256 receipt inside mod_package::import.
-            let d = detect(p)?;
+            let d = detect_progress(p, None, &dirs.library(), progress)?;
             note_user_data(&d, &mut report);
             let from = source_of(p, if p.is_dir() { "folder" } else { "file" });
             if d.kind == DetectKind::Unknown && d.items.is_empty() {
@@ -3822,7 +3856,8 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
     Ok(report)
 }
 
-pub(crate) fn records(dirs: &DataDirs, kind: ModKind) -> Vec<(PathBuf, ImportRecord)> {
+#[doc(hidden)]
+pub fn records(dirs: &DataDirs, kind: ModKind) -> Vec<(PathBuf, ImportRecord)> {
     let mut out = Vec::new();
     for idd in std::fs::read_dir(kind_dir(dirs, kind)).into_iter().flatten().flatten() {
         for f in std::fs::read_dir(idd.path()).into_iter().flatten().flatten() {
@@ -4069,8 +4104,8 @@ pub fn replace_dll(dirs: &DataDirs, profile_id: &str, from: &LibraryRef, file: &
     }
     use std::io::Read;
     let mut bytes = Vec::new();
-    std::fs::File::open(file)?.take(crate::quick::MAX_IMPORT_FILE + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > crate::quick::MAX_IMPORT_FILE { return Err(Error::invalid("DLL is too large (limit: 512 MiB).")); }
+    std::fs::File::open(file)?.take(crate::mod_size::INSPECT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > crate::mod_size::INSPECT { return Err(Error::invalid("DLL is too large (limit: 512 MiB).")); }
     if !crate::pe::is_pe64_dll(&bytes) { return Err(Error::invalid("Choose a 64-bit Windows DLL.")); }
     let folder = path_of(dirs, from)?;
     crate::quick::validate_import_path(&folder)?;
@@ -4139,19 +4174,14 @@ pub fn replace_dll(dirs: &DataDirs, profile_id: &str, from: &LibraryRef, file: &
     Ok(ReplacedDll { entry: next, notices })
 }
 
-/// The versions that updates waiting for a game to close bring (`updates::apply`), as `<profile> (waiting update)`.
-#[cfg(feature = "mod-updates")]
+/// The versions that updates waiting for a game to close bring (`kiln_mod_updates::apply`), as `<profile> (waiting update)`.
 fn waiting_updates(dirs: &DataDirs) -> Result<Vec<(String, crate::profile::ProfileMods)>> {
-    Ok(crate::updates::apply::needed(dirs)?.into_iter().map(|(profile, r)| {
+    let Some(hook) = crate::updates::before_hook() else { return Ok(Vec::new()) };
+    Ok(hook.needed(dirs)?.into_iter().map(|(profile, r)| {
         let mut mods = crate::profile::ProfileMods::default();
         mods.list_mut(r.kind).push(crate::profile::ProfileMod { id: r.id, version: r.version, hash: r.hash, enabled: true });
         (format!("{profile} (waiting update)"), mods)
     }).collect())
-}
-
-#[cfg(not(feature = "mod-updates"))]
-fn waiting_updates(_: &DataDirs) -> Result<Vec<(String, crate::profile::ProfileMods)>> {
-    Ok(Vec::new())
 }
 
 /// What lists library versions: the launcher's profiles, and the profile files the known games hold now (the game
@@ -4715,7 +4745,7 @@ impl From<bool> for Force {
 /// user; [`Force::Past`]: only the users named).
 pub fn remove(dirs: &DataDirs, r: &LibraryRef, force: impl Into<Force>) -> Result<()> {
     let mut finder = crate::proc::Finder::default();
-    remove_with(dirs, r, force, &mut |dir, exe| finder.find(dir, exe))
+    remove_with(dirs, r, force, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`remove`] with the process lookup given (`find(game folder, exe name)`), for tests.
@@ -4738,7 +4768,7 @@ pub fn remove_with(
 pub fn remove_and_settings(dirs: &DataDirs, r: &LibraryRef, force: impl Into<Force>, settings: bool)
     -> Result<Option<crate::mod_settings::SettingsRemoval>> {
     let mut finder = crate::proc::Finder::default();
-    remove_and_settings_with(dirs, r, force, settings, &mut |dir, exe| finder.find(dir, exe))
+    remove_and_settings_with(dirs, r, force, settings, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`remove_and_settings`] with the process lookup given, for tests.
@@ -4787,7 +4817,7 @@ pub struct RemoveFailure {
 /// reported and the others still go.
 pub fn remove_many(dirs: &DataDirs, refs: &[LibraryRef], force: bool) -> Result<RemoveReport> {
     let mut finder = crate::proc::Finder::default();
-    remove_many_with(dirs, refs, force, &mut |dir, exe| finder.find(dir, exe))
+    remove_many_with(dirs, refs, force, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`remove_many`] with the process lookup given, for tests.

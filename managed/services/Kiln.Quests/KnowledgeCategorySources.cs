@@ -396,6 +396,7 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
     {
         var fields = new List<string> { "name" };
         foreach (var l in DialogLists) fields.Add(Dialog + l);
+        GameReads.ThrowIfEnded();
         var batch = RegistryReads.AdvancedMany(TemplateView, null, fields, out var why)
                     ?? throw new InvalidDataException($"the {TemplateView} view did not read: {why}");
         int templates = 0, lines = 0, outcomes = 0;
@@ -448,6 +449,7 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
         int roots = 0, wells = 0;
         foreach (var id in ids)
         {
+            GameReads.ThrowIfEnded();
             // game:knowledge_<flag id, eight hex digits> (docs/kiln/modding/registries/knowledge.md)
             var at = id.LastIndexOf('_');
             if (at < 0 || !uint.TryParse(id.AsSpan(at + 1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var flag) || flag == 0)
@@ -488,6 +490,7 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
 
     private static KnowledgeCategorySource Items(KnowledgeCategoryBuilder build)
     {
+        GameReads.ThrowIfEnded();
         var batch = RegistryReads.AdvancedMany(ItemView, null, ["itemId"], out var why) ?? throw new InvalidDataException($"the {ItemView} view did not read: {why}");
         var n = 0;
         foreach (var row in batch.Rows)
@@ -521,19 +524,24 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
     // the one entry of a view over one resource
     private static string One(string view)
     {
+        GameReads.ThrowIfEnded();
         var ids = RegistryReads.Select(view, "*", out var why) ?? throw new InvalidDataException($"the {view} view did not list: {why}");
         return ids.Count > 0 ? ids[0] : throw new InvalidDataException($"the {view} view has no entry");
     }
 
     // a list field whole
-    private static JsonArray Whole(string view, string id, string field) =>
-        RegistryReads.Advanced(view, id, field, out var v, out var why) == RegistryReads.Ok && v is JsonArray a
+    private static JsonArray Whole(string view, string id, string field)
+    {
+        GameReads.ThrowIfEnded();
+        return RegistryReads.Advanced(view, id, field, out var v, out var why) == RegistryReads.Ok && v is JsonArray a
             ? a : throw new InvalidDataException($"{view}[{id}].{field} did not read: {(why.Length > 0 ? why : "not a list")}");
+    }
 
     // a list member of an element: from the element, else read by its path (a view may leave a list out of an element)
     private static JsonArray Sub(string view, string id, JsonNode? element, string key, string path)
     {
         if (ViewJson.Get(element, key) is JsonArray a) return a;
+        GameReads.ThrowIfEnded();
         if (RegistryReads.Advanced(view, id, path, out var v, out var why) == RegistryReads.Ok)
             return v as JsonArray ?? (v is null ? [] : throw new InvalidDataException($"{view}[{id}].{path} is not a list"));
         throw new InvalidDataException($"{view}[{id}].{path} did not read: {why}");
@@ -542,6 +550,7 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
     // one member of every element of a list: the column ("list[].member"), else from the list whole
     private static IEnumerable<JsonNode?> Column(string view, string id, string list, string member)
     {
+        GameReads.ThrowIfEnded();
         var batch = RegistryReads.AdvancedMany(view, [id], [$"{list}[].{member}"], out _);
         if (batch is { Rows: [var row] } && row.Node(0) is JsonArray col) return col.Select(x => (JsonNode?)ViewJson.Unwrap(x));
         return Whole(view, id, list).Select(e => (JsonNode?)JsonValue.Create(ViewJson.IdOf(e, member)));

@@ -1,0 +1,11 @@
+{
+  "id": "part-moves",
+  "name": "Part moves (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "PartMoves.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only. Raises six plain items' stack size to 1000 (content/stacks.json) and moves parts of big stacks between the one lab bot and a chest, by /pm commands."
+}

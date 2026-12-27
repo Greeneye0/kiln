@@ -10,7 +10,7 @@
 - `Value { get; } -> T` — The running values.
 
 ## ModContext — Everything a mod gets from Kiln.
-- `DataDirectory { get; } -> string` — Per-mod persistent directory (`kiln/data/<id>`), created on first use.
+- `DataDirectory { get; } -> string` — Per-mod persistent directory (`kiln/data/<id>`), created on first use: since 0.2.0-dev.33.35 the first read of this...
 - `EmfLua { get; } -> EmfLua` `0.2.64` — Publish versioned functions and hooks to local scripts in Kiln's bundled EMF Lua host.
 - `Files { get; } -> ModFiles` `0.2.47` — Read-only mod-relative files, for folder and package installs alike.
 - `GameLog { get; } -> GameLogEvents` — Lines of the game's own log, delivered on the tick thread.

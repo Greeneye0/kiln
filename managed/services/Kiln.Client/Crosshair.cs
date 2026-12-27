@@ -50,9 +50,14 @@ public readonly record struct CrosshairHit
     /// <summary>The game's trace hit something within its reach.</summary>
     public bool IsHit { get; init; }
 
-    /// <summary>The hit point in world metres: the game's own point, moved 1 cm either against the surface normal (into
-    /// the surface, when the hit collider and the held item ask for it) or back along the ray toward the trace's start.
-    /// Null without a hit.</summary>
+    /// <summary>The hit point in world metres: the game's own ray hit on the voxel or physics collider surface, moved
+    /// 1 cm either against the surface normal (into the surface, when the hit collider and the held item ask for it) or
+    /// back along the ray toward the trace's start. Null without a hit.</summary>
+    /// <remarks>Because the trace tests the flat voxel or physics collider rather than visually displaced stone/masonry
+    /// (typically ~0.1 m of height-map relief) or raised geometry away from the centre ray, a depth-tested
+    /// <c>SceneSurface</c> placed directly at <see cref="Position"/> on textured walls or pillars can be partly covered;
+    /// raise <c>SurfacePass.DepthBias</c> (for example to <c>0.15f</c>) to clear the relief, noting that anything
+    /// closer than that bias in front of the surface will be painted over.</remarks>
     public WorldPosition? Position { get; init; }
 
     /// <summary>The surface normal at the hit, unit length. Null without a hit or when the game gave none.</summary>

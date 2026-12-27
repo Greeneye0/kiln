@@ -210,6 +210,13 @@ internal interface IBodyPartHost
     /// <summary>Writes a character's list into this game's native table (null: none). False when native can't take it.</summary>
     bool Native(uint entity, PlacedDraw? draw);
 
+    /// <summary>Writes a character's list into this game's native table, supplying a plain-words reason on failure.</summary>
+    bool Native(uint entity, PlacedDraw? draw, out string? failure)
+    {
+        failure = null;
+        return Native(entity, draw);
+    }
+
     /// <summary>What native says about the part in a place.</summary>
     PlacedPartState State(uint entity, uint place);
 
@@ -372,8 +379,8 @@ internal static class BodyPartSync
                     _held = true;
                     foreach (var e in entries) Received.Add(e.Entity);
                 }
-                foreach (var e in gone) Apply(e, null);
-                foreach (var e in entries) Apply(e.Entity, e.Draw);
+                foreach (var e in gone) BodyPlacesClient.Received(e, null);
+                foreach (var e in entries) BodyPlacesClient.Received(e.Entity, e.Draw);
                 return true;
             }
             case BodyPartWire.MsgClear:
@@ -384,7 +391,7 @@ internal static class BodyPartSync
                     AdoptSessionLocked();
                     foreach (var e in entities) Received.Remove(e);
                 }
-                foreach (var e in entities) Apply(e, null);
+                foreach (var e in entities) BodyPlacesClient.Received(e, null);
                 return true;
             }
             default:
@@ -392,13 +399,10 @@ internal static class BodyPartSync
         }
     }
 
-    // what the server holds for a character, with this PC's TryOn over it, into native
-    private static void Apply(uint entity, PlacedDraw? fromServer) => Write(entity, BodyPlacesClient.Received(entity, fromServer));
-
-    /// <summary>This client: a list into native's table (BodyPlacesClient.Write, for a TryOn).</summary>
+    /// <summary>Writes this client's list into native's table after applying its try-ons.</summary>
     internal static void Write(uint entity, PlacedDraw? draw)
     {
-        var ok = _host.Native(entity, draw);
+        var ok = _host.Native(entity, draw, out var failure);
         lock (Gate)
         {
             _held = true;
@@ -406,8 +410,7 @@ internal static class BodyPartSync
             else if (ok) Written.Add(entity);
         }
         if (ok || draw is null || Interlocked.Increment(ref _nativeFaults) > 3) return;
-        _host.Log(LogLevel.Info, "some parts in mods' places are not drawn here: native kiln.visuals has no table for them " +
-                                 "(an older core) or holds lists for too many characters");
+        _host.Log(LogLevel.Info, failure ?? "some parts in mods' places are not drawn here: native kiln.visuals could not take the character's list");
     }
 
     /// <summary>A client, every tick: a new world drops what was in the old one (frames that came before the client world was
@@ -431,6 +434,7 @@ internal static class BodyPartSync
                 if (_host.IsServer)
                     foreach (var (entity, list) in Lists) Pending[entity] = list;
         }
+        BodyPlacesClient.FlushRedraws();
         KeyValuePair<uint, PlacedDraw?>[] pending;
         lock (Gate)
         {
@@ -439,10 +443,14 @@ internal static class BodyPartSync
             pending = [.. Pending];
             Pending.Clear();
         }
-        foreach (var (entity, list) in pending) Apply(entity, list);
+        foreach (var (entity, list) in pending) BodyPlacesClient.Received(entity, list);
     }
 
-    private static void OnClientTick(in TickInfo _) => ClientTick();
+    private static void OnClientTick(in TickInfo _)
+    {
+        ClientTick();
+        PlayerModels.ClientPump(); // after a world change has dropped the old lists, on the thread that reads the hand
+    }
 
     /// <summary>A joined client left its server: what it sent goes.</summary>
     internal static void Disconnected()
@@ -476,7 +484,7 @@ internal static class BodyPartSync
         return false;
     }
 
-    // BodyPlacesClient's two ends on this side: TryOn writes through Write, StateOf asks native
+    // BodyPlacesClient writes the combined list through Write and asks native for StateOf.
     private static void Hook()
     {
         BodyPlacesClient.Write = Write;
@@ -559,6 +567,8 @@ internal static class BodyPartSync
         }
 
         public bool Native(uint entity, PlacedDraw? draw) => BodyPartNative.Write(entity, draw);
+
+        public bool Native(uint entity, PlacedDraw? draw, out string? failure) => BodyPartNative.Write(entity, draw, out failure);
 
         public PlacedPartState State(uint entity, uint place) => BodyPartNative.State(entity, place);
 

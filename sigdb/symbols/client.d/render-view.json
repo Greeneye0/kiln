@@ -100,27 +100,11 @@
         }
       ]
     },
-    "render/GroupPose": {
-      "comment": "Gives a skeleton group its joints for the frame; pose is {joints, u64 count}.",
-      "find": [
-        {
-          "pattern": "85 D2 0F 84 ?? ?? ?? ?? 48 89 74 24 20 41 56 48 83 EC 30 48 8B F1"
-        }
-      ]
-    },
     "render/GroupDestroy": {
       "comment": "Destroys a skeleton group.",
       "find": [
         {
           "pattern": "85 D2 0F 84 ?? ?? ?? ?? 48 89 5C 24 20 57 48 83 EC 20"
-        }
-      ]
-    },
-    "render/SkeletonSubmit": {
-      "comment": "Gives a skeleton group of a view its joints for the frame: render.groupPose on the view's scene. Observe only. The function is a load and a jump to render.groupPose, 12 bytes long.",
-      "find": [
-        {
-          "pattern": "48 8B 89 A0 00 00 00 E9 ?? ?? ?? ?? CC CC CC CC 48 8B 89 A0 00 00 00 E9 ?? ?? ?? ?? CC CC CC CC 85 D2 74 ?? 44 89 4C 24 20"
         }
       ]
     },

@@ -1,0 +1,6 @@
+# What these tests read of the repository, besides their own build folder (pipeline/checks/managed.toml).
+schema = 1
+reads = [
+    "native/core/abi/services/kiln_mod_values.h",
+    "native/core/src/mod_values_host.h",
+]

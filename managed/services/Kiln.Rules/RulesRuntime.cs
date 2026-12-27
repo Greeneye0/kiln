@@ -280,6 +280,7 @@ internal static unsafe class RulesRuntime
             nameof(PlayerRules.GlideSink) => (ext.NativeExtraMask & RulesInternalNative.ExtGlideSink) != 0 && ext.Values.GlideSink != 1f,
             nameof(PlayerRules.GlideBoost) => (on & RulesNative.GlideBoost) != 0,
             nameof(PlayerRules.GlideSteer) => (on & RulesNative.GlideSteer) != 0,
+            nameof(PlayerRules.GlideTurn) => (ext.NativeExtraMask & RulesInternalNative.ExtGlideTurn) != 0,
             nameof(PlayerRules.NoGlider) => (on & RulesNative.NoGlider) != 0,
             nameof(PlayerRules.NoLandingRoll) => (ext.NativeExtraMask & RulesInternalNative.ExtNoLandingRoll) != 0,
             nameof(PlayerRules.FreeCrafting) => (on & RulesNative.FreeCrafting) != 0,
@@ -402,6 +403,7 @@ internal static unsafe class RulesRuntime
         }
         foreach (var r in theirs) r.Dispose();
         Creative.Forget();
+        LootCollector.Forget();
         UnlimitedFlight.Forget();
         Kiln.NoClip.Forget();
         ReturnStore.WorldClosing();  // the book of a memory-kept world goes with it (the world's data keeps its own)
@@ -593,14 +595,24 @@ internal static unsafe class RulesRuntime
                 {
                     MaxClimbAngle = Math.Clamp(angle, 0, GlideSteerRule.AngleLimit),
                     PullUpFactor = RulesMath.Larger(steer?.PullUpFactor, Theirs(ext.Values.GlidePullUp, RulesNative.GlidePullUpSet)),
-                    TurnFactor = RulesMath.Larger(steer?.TurnFactor, Theirs(ext.Values.GlideTurn, RulesNative.GlideTurnSet)),
-                    DiveOnHeldForward = (steer?.DiveOnHeldForward ?? false) || (options & RulesNative.GlideDiveOnHeld) != 0,
                 };
             }
             else
             {
                 steer = null;
             }
+        }
+
+        var turn = r.GlideTurn;
+        if ((ext.NativeExtraMask & RulesInternalNative.ExtGlideTurn) != 0)
+        {
+            var options = ext.Values.GlideOptions;
+            double? Theirs(float factor, uint set) => (options & set) != 0 ? factor : null;
+            var factor = RulesMath.Larger(turn?.Factor, Theirs(ext.Values.GlideTurn, RulesNative.GlideTurnSet));
+            var back = RulesMath.Larger(turn?.FactorWhileBack, Theirs(ext.Values.GlideTurnBack, RulesNative.GlideTurnBackSet));
+            var dive = (turn?.DiveOnHeldForward ?? false) || (options & RulesNative.GlideDiveOnHeld) != 0;
+            turn = factor is null && back is null && !dive ? null
+                : new GlideTurnRule { Factor = factor, FactorWhileBack = back, DiveOnHeldForward = dive };
         }
 
         var pose = r.FlightPose;
@@ -635,6 +647,7 @@ internal static unsafe class RulesRuntime
             UnlimitedGliding = FlagOn(RulesNative.GlideUnlimited, r.UnlimitedGliding),
             GlideBoost = boost,
             GlideSteer = steer,
+            GlideTurn = turn,
             NoGlider = FlagOn(RulesNative.NoGlider, r.NoGlider),
             FreeCrafting = FlagOn(RulesNative.FreeCrafting, r.FreeCrafting),
             KeepConsumables = FlagOn(RulesNative.KeepConsumables, r.KeepConsumables),
@@ -908,6 +921,17 @@ internal static unsafe class RulesRuntime
         RulesFalls.Changed(eff);
         // skill unlock cost (kiln.skills' PointsSpent hook)
         if (before.SkillCost != eff.SkillCost) RulesSkillCost.Set(s.Entity, eff.SkillCost);
+        // loot reach and instant pickup (kiln.items' loot pass, and LootCollector)
+        if (!Equals(before.LootReach, eff.LootReach) || before.InstantPickup != eff.InstantPickup)
+            SetLoot(s.Entity, eff.LootReach, eff.InstantPickup);
+    }
+
+    // Only for a player some rule set asked this of: nobody else costs anything in the game's loot pass or in Kiln.
+    private static void SetLoot(EntityId player, LootReachRule? reach, bool instant)
+    {
+        var loose = (float)(reach?.Loose ?? 0);
+        Loot.SetPlayer(player, loose, 0, 0, 0, instant);
+        LootCollector.Set(player, reach);
     }
 
     // The server world's hooks get the player's rules, but the glider's only for a game that runs them too (the host's
@@ -1026,7 +1050,7 @@ internal static unsafe class RulesRuntime
     internal static bool CanPredictGlideShape(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
         Network.Available && RulesNet.GlideShapeReady(Network.PeerOf(player));
 
-    // the steered glider's turn factor and held dive, each by its own hook, the same way
+    // the glider's turn factors and held dive, each by its own hook, the same way
     internal static bool CanPredictGlideTurn(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
         Network.Available && RulesNet.GlideTurnReady(Network.PeerOf(player));
     internal static bool CanPredictGlideDive(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
@@ -1074,6 +1098,7 @@ internal static unsafe class RulesRuntime
         s.Water.Clear();
         SetInvulnerable(s, false);
         RulesSkillCost.Set(s.Entity, 1);
+        if (s.Effective.LootReach is not null || s.Effective.InstantPickup) SetLoot(s.Entity, null, false);
         Log(LogLevel.Info, $"player {s.Entity} left: their rules ended");
     }
 

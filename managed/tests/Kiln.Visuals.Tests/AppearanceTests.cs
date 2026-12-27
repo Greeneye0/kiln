@@ -490,9 +490,10 @@ public sealed class AppearanceTests : IDisposable
         Assert.Equal(new LookItemRef(ModHair), ev.Old!.Hair);
         Assert.Equal(new LookItemRef(ModBeard), ev.Look.Beard);
         Assert.Empty(_changed);
-        Assert.Equal(ModHair, _host.Store[Key].Hair);                 // the old overlay goes back to the carried data
-        Assert.Equal(0u, _host.Store[Key].Beard);
+        Assert.Equal(ModBeard, _host.Store[Key].Beard);               // what arrived stays saved, and the old look shows
+        Assert.Equal(0u, _host.Store[Key].Hair);
         Assert.Equal(new LookItemRef(ModHair), Appearance.Of(P)!.Hair);
+        Assert.NotEqual(new LookItemRef(ModBeard), Appearance.Of(P)!.Beard);
 
         // an edit is written over what arrived
         _host.Store[Key] = new LookOverlayValue { Beard = ModBeard };
@@ -502,6 +503,79 @@ public sealed class AppearanceTests : IDisposable
         Assert.Equal(ModHair, _host.Store[Key].Hair);
         Assert.Equal(ModBeard, _host.Store[Key].Beard);
         Assert.Equal(new LookItemRef(ModBeard), Assert.Single(_changed).Look.Beard);
+    }
+
+    [Fact]
+    public void A_game_value_picked_while_a_canceled_arrival_stays_saved_is_not_covered_by_it_at_the_next_join()
+    {
+        var look = Preset().Look;
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+        const uint modColor = 0x12345678;
+        void Refuse()
+        {
+            _host.Store[Key] = new LookOverlayValue { Hair = ModHair, HairColor = modColor, Beard = ModBeard };
+            _handler = e => e.Cancel();
+            AppearanceRuntime.OnImported(Key);
+            AppearanceRuntime.Pump(1);
+            _handler = null;
+            Assert.Equal(ModHair, _host.Store[Key].Hair);
+        }
+
+        // at the barber
+        Refuse();
+        var newHair = CharacterCatalog.HairStyles.First(h => h.Id != look.Hair).Id;
+        _host.Setups[P.Value] = Component(_host.GameLook(P.Value) with { Hair = newHair });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(newHair, Appearance.Of(P)!.Hair);
+        Assert.Equal((0u, modColor, ModBeard), (_host.Store[Key].Hair, _host.Store[Key].HairColor, _host.Store[Key].Beard));
+
+        // at the barber, and a handler edits the change
+        Refuse();
+        var eyes = CharacterCatalog.EyeColors.First(c => c.Id != Appearance.Of(P)!.Eyes).Id;
+        var third = CharacterCatalog.HairStyles.First(h => h.Id != look.Hair && h.Id != newHair).Id;
+        _handler = e => e.Look = e.Look with { Eyes = eyes };
+        _host.Setups[P.Value] = Component(_host.GameLook(P.Value) with { Hair = third });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal((0u, modColor, ModBeard), (_host.Store[Key].Hair, _host.Store[Key].HairColor, _host.Store[Key].Beard));
+
+        // a mod's Set
+        Refuse();
+        var color = CharacterCatalog.HairColors.First(c => c.Id != Appearance.Of(P)!.HairColor).Id;
+        Assert.True(Appearance.Set(P, Appearance.Of(P)! with { HairColor = color }));
+        Assert.Equal((ModHair, 0u, ModBeard), (_host.Store[Key].Hair, _host.Store[Key].HairColor, _host.Store[Key].Beard));
+
+        // a canceled pick changes nothing of it
+        Refuse();
+        _handler = e => e.Cancel();
+        _host.Setups[P.Value] = Component(_host.GameLook(P.Value) with { Hair = look.Hair });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal((ModHair, modColor, ModBeard), (_host.Store[Key].Hair, _host.Store[Key].HairColor, _host.Store[Key].Beard));
+
+        // the next join: the picks show, and the rest of the saved look
+        _handler = null;
+        Assert.True(Appearance.Set(P, Appearance.Of(P)! with { HairColor = CharacterCatalog.HairColors.First(c => c.Id != color).Id }));
+        AppearanceRuntime.OnImported(Key);
+        AppearanceRuntime.Pump(1);
+        Assert.NotEqual(modColor, Appearance.Of(P)!.HairColor.Value);
+        Assert.Equal(new LookItemRef(ModBeard), Appearance.Of(P)!.Beard);
+    }
+
+    [Fact]
+    public void A_preset_picked_at_the_barber_while_a_canceled_arrival_stays_saved_replaces_its_preset_and_parts()
+    {
+        Spawn(P, Preset().Look);
+        AppearanceRuntime.Pump(1);
+        _host.Store[Key] = new LookOverlayValue { Hair = ModHair, Parts = new() { ["Chest"] = 7 } };
+        _handler = e => e.Cancel();
+        AppearanceRuntime.OnImported(Key);
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+
+        _host.Setups[P.Value] = Component(_host.GameLook(P.Value) with { Preset = Preset(1).Look.Preset });
+        AppearanceRuntime.Pump(1);
+        Assert.Null(_host.Store[Key].Parts);                          // another body
+        Assert.Equal(ModHair, _host.Store[Key].Hair);                 // not picked: it stays
     }
 
     [Fact]

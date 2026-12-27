@@ -19,12 +19,13 @@ Each must be in the runtime's manifest (kiln-runtime.json files[], or a staged c
 expected component, and that component must be default and for both sides.
 
 The same check holds the proxy and the core of a runtime zip to the runtime's Kiln version (0.2.0-dev.32.37):
-`dinput8.dll`'s "KilnProxy/<abi> <version>" and `kiln/kiln-core.dll`'s "KilnCore/1 <version>" (native/core/src/common.h)
-must both say the manifest's `kiln` (the bundle's `version` without its +build metadata), so a stale core or proxy from
-an earlier build can never ship beside a new one (32.36's Runtime page showed proxy 32.36 next to core 32.32; that was
-the last start's record, but nothing checked the files). A stage folder (no `version` yet: kilnctl bundle create adds
-it) is not held to it; release.sh and checks.sh check the zip, and the server pack and the Docker images are built from
-that zip's bytes (serverpack.py checks each file's sha256 against its manifest).
+`dinput8.dll`'s "KilnProxy/<abi> <version>" and `kiln/kiln-core.dll`'s "KilnCore/1 <version>"
+(native/core/src/core_version.h) must both say the manifest's `kiln` (the bundle's `version` without its +build
+metadata), so a stale core or proxy from an earlier build can never ship beside a new one (32.36's Runtime page showed
+proxy 32.36 next to core 32.32; that was the last start's record, but nothing checked the files). A stage folder (no
+`version` yet: kilnctl bundle create adds it) is not held to it; release.sh and checks.sh check the zip, and the server
+pack and the Docker images are built from that zip's bytes (serverpack.py checks each file's sha256 against its
+manifest).
 
   plugins.py check --src <tree> <runtime.zip | stage dir>
   plugins.py list --src <tree>

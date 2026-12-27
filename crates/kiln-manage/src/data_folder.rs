@@ -149,7 +149,7 @@ pub fn write_pointer(default_root: &Path, path: &Path) -> Result<Pointer> {
         format: 1,
         path: crate::steam::strip_verbatim(path.to_path_buf()),
         written: crate::util::now_rfc3339(),
-        writer: format!("kiln-manage {}", crate::VERSION),
+        writer: format!("kiln-manage {}", crate::version()),
     };
     let mut bytes = serde_json::to_vec_pretty(&p)?;
     bytes.push(b'\n');
@@ -1264,7 +1264,7 @@ impl SystemFacts for RealFacts<'_> {
                 }
             }
             for exe in exes {
-                if let Some(p) = finder.find(&i.path, exe)? {
+                if let Some(p) = finder.check(&i.path, exe)? {
                     return Ok(Some(format!("{} is running (pid {})", p.name, p.pid)));
                 }
             }
@@ -1274,7 +1274,7 @@ impl SystemFacts for RealFacts<'_> {
 
     fn server_running(&self) -> Result<Option<String>> {
         for s in known_servers(self.dirs) {
-            if crate::server::run::pid(&s).is_some() {
+            if crate::server::run::pid_for_change(&s)?.is_some() {
                 return Ok(Some(s.name));
             }
         }

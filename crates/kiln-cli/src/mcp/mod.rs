@@ -183,7 +183,7 @@ fn cache_dir() -> Option<PathBuf> {
 
 /// The newest `kiln-mcp-data-*.zip` in a folder (this Kiln's own first).
 fn in_folder(dir: &Path) -> Option<PathBuf> {
-    let own = dir.join(bundle_name(kiln_manage::VERSION));
+    let own = dir.join(bundle_name(kiln_manage::version()));
     if own.is_file() {
         return Some(own);
     }
@@ -229,7 +229,7 @@ fn local_bundle(data: Option<&Path>, offline: bool) -> Result<Bundle> {
     if let Some(repo) = crate::tools::repo().filter(|r| r.join("agent/skills/kiln-modding/SKILL.md").is_file()) {
         eprintln!("kiln mcp: no data bundle; reading the checkout {}", repo.display());
         let site = std::env::var_os("KILN_SITE_DIR").map(PathBuf::from);
-        let files = bundle::collect(&bundle::BuildInput { repo: &repo, site: site.as_deref(), version: kiln_manage::VERSION })?;
+        let files = bundle::collect(&bundle::BuildInput { repo: &repo, site: site.as_deref(), version: kiln_manage::version() })?;
         return Bundle::from_files(&files);
     }
     if offline {
@@ -245,8 +245,8 @@ fn download() -> Result<PathBuf> {
     let dir = cache_dir().ok_or_else(|| CliError::new("not_found", "no Kiln data folder to cache the data bundle in: pass --data"))?;
     std::fs::create_dir_all(&dir)?;
     let t = UreqTransport::new();
-    let client = Client::new(Policy::new("frostdev.io").plain_host("frostdev.io"), &t, &format!("kiln-mcp/{}", kiln_manage::VERSION));
-    let v = kiln_manage::VERSION;
+    let client = Client::new(Policy::new("frostdev.io").plain_host("frostdev.io"), &t, &format!("kiln-mcp/{}", kiln_manage::version()));
+    let v = kiln_manage::version();
     let urls = [format!("https://frostdev.io/kiln/downloads/{v}/sdk/{}", bundle_name(v)), "https://frostdev.io/kiln/mcp/data.zip".to_string()];
     let mut last = String::new();
     for url in urls {
@@ -273,7 +273,7 @@ fn download() -> Result<PathBuf> {
 
 fn make_bundle(repo: Option<PathBuf>, version: Option<String>, out: Option<PathBuf>, site: Option<PathBuf>, json: bool) -> Result<i32> {
     let repo = repo.or_else(crate::tools::repo).ok_or_else(|| CliError::usage("which checkout? --repo <Kiln checkout> (or $KILN_REPO)"))?;
-    let version = version.unwrap_or_else(|| kiln_manage::VERSION.to_string());
+    let version = version.unwrap_or_else(|| kiln_manage::version().to_string());
     let site = site.or_else(|| std::env::var_os("KILN_SITE_DIR").filter(|v| !v.is_empty()).map(PathBuf::from));
     let out = out.unwrap_or_else(|| PathBuf::from(bundle_name(&version)));
     let files = bundle::collect(&bundle::BuildInput { repo: &repo, site: site.as_deref(), version: &version })?;
