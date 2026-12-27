@@ -673,7 +673,8 @@ pub(crate) fn build_archive(server_dir: &Path, out_dir: &Path, name: &str, versi
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '_' { c.to_ascii_lowercase() } else { '-' })
         .collect();
     let file = out_dir.join(format!("{stem}.zip"));
-    let tmp = crate::util::with_suffix(&file, ".tmp");
+    let scratch = crate::library::TempDir::new(out_dir, "kiln-pack")?;
+    let tmp = scratch.path().join(file.file_name().unwrap());
     let time = {
         let (y, mo, d, h, mi, s) = crate::util::utc_secs(newest.max(315_532_800));
         zip::DateTime::from_date_and_time(y.min(2107) as u16, mo as u8, d as u8, h as u8, mi as u8, s as u8).unwrap_or_else(|_| zip::DateTime::default_for_write())
@@ -872,11 +873,10 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
         }
         Ok(())
     })();
-    if let Err(e) = result {
+    if let Err(e) = result.and_then(|_| crate::util::rename_replace(&part, dest)) {
         let _ = std::fs::remove_file(&part);
         return Err(e);
     }
-    crate::util::rename_replace(&part, dest)?;
     progress.report(Some(1.0), "downloaded");
     Ok(dest.to_path_buf())
 }
@@ -1532,6 +1532,10 @@ mod tests {
         let bad = d.join("bad.zip");
         assert_eq!(download(&url, &"0".repeat(64), &bad, true, &mut crate::task::NoProgress).unwrap_err().code, ErrorCode::HashMismatch);
         assert!(!bad.exists() && !crate::util::with_suffix(&bad, ".part").exists(), "nothing left behind");
+        std::fs::create_dir(&bad).unwrap();
+        assert!(download(&url, &sha, &bad, true, &mut crate::task::NoProgress).is_err());
+        assert!(bad.is_dir());
+        assert!(!crate::util::with_suffix(&bad, ".part").exists());
         let _ = std::fs::remove_dir_all(d);
     }
 
