@@ -36,6 +36,8 @@ internal sealed record AimEntry(long Ticks, ulong Step, WorldPosition Chest, flo
     WorldPosition? Surface, double SurfaceDistance, IReadOnlyDictionary<float, WorldPosition?> GroundAt, WorldPosition? Ring = null)
 {
     internal Player? Owner { get; init; }
+    internal AimCache.SpellAimSpec? Selected { get; init; }
+    internal AimCache.SpellAimSpec? Held { get; init; }
     /// <summary>Where the view ray starts (where it passes the chest), when the cache cast it.</summary>
     public WorldPosition? RayStart { get; init; }
     /// <summary>The view ray's direction (unit).</summary>
@@ -522,6 +524,7 @@ internal static class AimCache
         HotPlayers.Clear();
         ColdPlayers.Clear();
         var eqReader = reads.SpellEquipment;
+        var changedSpell = -1;
         for (var i = 0; i < players.Count; i++)
         {
             var p = players[i];
@@ -534,6 +537,7 @@ internal static class AimCache
                     owner.AccountId != p.AccountId || owner.SteamId != p.SteamId))
                 {
                     Writable(ref next, current).Remove(p.Entity.Value);
+                    entry = null;
                     Hot.TryRemove(p.Entity.Value, out _);
                     PlayerRanges.TryRemove(p.Entity.Value, out _);
                 }
@@ -570,7 +574,14 @@ internal static class AimCache
                 }
             }
             if (isHot) HotPlayers.Add(new(p, selected, heldSpec, eqFallback, groundSpell));
-            else if (hasGlobal || selected is not null || heldSpec is not null || eqFallback) ColdPlayers.Add(new(p, selected, heldSpec, eqFallback, groundSpell));
+            else if (hasGlobal || selected is not null || heldSpec is not null || eqFallback)
+            {
+                if (changedSpell < 0 && (selected is not null || heldSpec is not null) &&
+                    (entry is null || !ReferenceEquals(entry.Selected, selected) || !ReferenceEquals(entry.Held, heldSpec) ||
+                     (groundSpell is bool shows && entry.GroundSpell != shows)))
+                    changedSpell = ColdPlayers.Count;
+                ColdPlayers.Add(new(p, selected, heldSpec, eqFallback, groundSpell));
+            }
         }
         if (HotPlayers.Count > 0 || ColdPlayers.Count > 0)
         {
@@ -592,7 +603,13 @@ internal static class AimCache
             _hot = after;
             for (var i = 0; i < ColdPerStep && ColdPlayers.Count > 0 && rays + 1 + MaxPlayerRanges + (zones ? 1 : 0) <= RaysPerStep; i++)
             {
-                var who = ColdPlayers[(int)((uint)_cold++ % (uint)ColdPlayers.Count)];
+                // Always advance the regular rotation. Spend a second turn on a newly selected or
+                // drawn spell before refreshing a player whose sample already matches their loadout.
+                var slot = (int)((uint)_cold % (uint)ColdPlayers.Count);
+                var pick = i == 1 && changedSpell >= 0 && !CastNow.Contains(ColdPlayers[changedSpell].Player.Entity.Value)
+                    ? changedSpell : slot;
+                if (pick == slot) ++_cold;
+                var who = ColdPlayers[pick];
                 var nRanges = FillRangesFor(who.Player.Entity.Value, who.Spell, who.EqFallback, rangeBuf, who.Held);
                 rays += Cast(who, rangeBuf[..nRanges], now, step, current, ref next, queries, zones, reads);
                 CastNow.Add(who.Player.Entity.Value);
@@ -752,7 +769,7 @@ internal static class AimCache
                 var length = Math.Min(max, AimEntities.Projection(start, aim.Direction, r0) + AimEntities.RingSlack);
                 Writable(ref into, current)[who.Value] = new AimEntry(now, step, chest, aim.YawDegrees, max, null, double.PositiveInfinity, new Dictionary<float, WorldPosition?>(), ring)
                 {
-                    Owner = player, RayStart = start, Direction = aim.Direction, GroundSpell = true, Zone = Floors(ranges),
+                    Owner = player, Selected = selected, Held = held, RayStart = start, Direction = aim.Direction, GroundSpell = true, Zone = Floors(ranges),
                     Body = queries.FirstBody(who, start, aim.Direction, length),
                 };
             }
@@ -772,7 +789,7 @@ internal static class AimCache
         }
         Writable(ref into, current)[who.Value] = new AimEntry(now, step, chest, aim.YawDegrees, max, view.Hit?.Position, view.Hit?.Distance ?? double.PositiveInfinity, ground, ring)
         {
-            Owner = player, RayStart = start, Direction = aim.Direction, Body = body, GroundSpell = groundSpell, Zone = Floors(ranges),
+            Owner = player, Selected = selected, Held = held, RayStart = start, Direction = aim.Direction, Body = body, GroundSpell = groundSpell, Zone = Floors(ranges),
         };
         return rays;
     }

@@ -396,4 +396,45 @@ public sealed class AimIdleCostTests : IDisposable
         AimCache.Refresh(1, true, WithSpell(0, 0));
         Assert.True(AimCache.ZoneOf(new EntityId(1))?.Zone?.Floors.ContainsKey(27.125f));
     }
+
+    [Fact]
+    public void A_late_equip_and_draw_get_a_spare_cold_turn_in_a_full_roster()
+    {
+        var roster = Enumerable.Range(1, 16).Select(i => ThreePlayers[0] with
+        {
+            Entity = new EntityId((uint)i), Handle = (uint)i,
+        }).ToArray();
+        AimCache.WantForSpells([77], [(18.25f, true)]);
+        uint lastSpell = 0, lastHand = 22;
+        var reads = WithSpell(0, 0) with
+        {
+            Players = () => roster,
+            SpellEquipment = (EntityId player, out uint spell, out uint ranged, out uint held, out bool unavailable) =>
+            {
+                spell = player.Value == 16 ? lastSpell : 77;
+                ranged = 44;
+                held = player.Value == 16 ? lastHand : ranged;
+                unavailable = false;
+                return true;
+            },
+            ShowsGroundSpell = static (spell, ranged, held) => held == ranged,
+        };
+        for (ulong i = 1; i <= 8; ++i) AimCache.Refresh(i, true, reads);
+        for (uint i = 1; i <= 15; ++i) Assert.NotNull(AimCache.EntryOf(i));
+        Assert.Null(AimCache.EntryOf(16));
+        AimCache.WantForSpells([88], [(24.125f, true)]);
+        lastSpell = 88;
+        AimCache.Refresh(9, true, reads);
+        Assert.True(AimCache.ZoneOf(new EntityId(16))?.Zone?.Floors.ContainsKey(24.125f));
+        lastHand = 44;
+        AimCache.Refresh(10, true, reads);
+        Assert.True(AimCache.EntryOf(16)!.GroundSpell);
+        // Always make progress on the ordinary rotation, even with someone continually drawing and stowing.
+        for (ulong i = 11; i <= 26; i++)
+        {
+            lastHand = lastHand == 22 ? 44u : 22u;
+            AimCache.Refresh(i, true, reads);
+        }
+        for (uint i = 1; i <= 16; ++i) Assert.True(AimCache.EntryOf(i)!.Step >= 11);
+    }
 }
