@@ -913,6 +913,20 @@ void a_world_of_loading_pieces_releases_in_bounded_passes() {
     assert(!w.game.held && w.game.released == 300 && !w.pieces.wanted());
 }
 
+void a_revert_that_met_a_foreign_model_ends_when_the_piece_leaves() {
+    Base w(1);
+    assert(w.choose(1, 1, kArmour) == KILN_OK);
+    w.steps(5);
+    assert(w.all(1, kArmour));
+    w.game.bodies[100].model = kSpiderStandIn;
+    assert(w.pieces.set(1, nullptr, 0, kcm::kReplace) == KILN_OK);
+    w.steps(100);
+    assert(w.pieces.wanted() && !w.pieces.open() && w.all(1, kSpiderStandIn));
+    w.leave(100);
+    w.steps(100);
+    assert(!w.pieces.wanted());
+}
+
 // 8192 pieces, and the creatures' table keeps its own bound.
 void the_table_of_pieces_is_bounded() {
     Base w(0);
@@ -932,6 +946,7 @@ int main() {
     a_highlighted_piece_stays_as_chosen();
     a_loading_piece_never_reuses_the_last_renderers_reference();
     a_world_of_loading_pieces_releases_in_bounded_passes();
+    a_revert_that_met_a_foreign_model_ends_when_the_piece_leaves();
     the_table_of_pieces_is_bounded();
     nothing_chosen_touches_nothing();
     a_new_body_is_made_with_the_chosen_model();

@@ -205,6 +205,15 @@ public sealed class PropModelSyncTests : IDisposable
     }
 
     [Fact]
+    public void A_piece_without_a_template_model_has_no_look_to_read()
+    {
+        _game.IsClient = true;
+        Choose(1, Full);
+        _game.States[1] = new(CreatureModelState.Refused, 6, 0, Guid.Empty, Guid.Empty);
+        Assert.False(Sync.TryGet(new EntityId(1), out _));
+    }
+
+    [Fact]
     public void A_refusal_before_the_first_body_does_not_poll_forever()
     {
         _game.IsClient = true;
