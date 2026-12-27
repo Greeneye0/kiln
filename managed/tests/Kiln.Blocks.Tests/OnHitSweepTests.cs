@@ -45,6 +45,16 @@ public sealed class OnHitSweepTests
     }
 
     [Fact]
+    public void An_unstamped_program_is_forgotten_without_destroying_whatever_has_the_id_now()
+    {
+        var running = new Dictionary<(uint, uint), EntityRef> { [PutAway] = new(new EntityId(5000), 0) };
+        var destroyed = new List<EntityRef>();
+        BlockRuntime.Sweep(running, new HashSet<(uint, uint)>(), _ => true, destroyed.Add);
+        Assert.Empty(destroyed);
+        Assert.Empty(running);
+    }
+
+    [Fact]
     public void An_unavailable_destroy_does_not_interrupt_the_other_weapons()
     {
         var running = new Dictionary<(uint, uint), EntityRef>

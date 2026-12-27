@@ -542,11 +542,7 @@ internal static class BlockRuntime
                 if (!Running.ContainsKey(key) && Starting.Add(key)) _ = Start(actor, key, w.Program, w.Name);
             }
         }
-        Sweep(Running, seen, Alive, e =>
-        {
-            if (e.HasSerial) Spawn.DestroyIfAlive(e);
-            else if (World.Exists(e.Id)) Spawn.Destroy(e.Id); // legacy fallback without identity
-        });
+        Sweep(Running, seen, Alive, static e => Spawn.DestroyIfAlive(e));
     }
 
     /// <summary>The programs of weapons no longer held go, the live ones destroyed (never an entity that has the id now);
@@ -560,7 +556,7 @@ internal static class BlockRuntime
             var live = alive(program);
             if (held && live) continue;
             running.Remove(key);
-            if (held || !live) continue;
+            if (held || !live || !program.HasSerial) continue;
             try { destroy(program); }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or SpawnException)
             {
