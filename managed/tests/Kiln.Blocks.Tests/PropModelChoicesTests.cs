@@ -310,6 +310,24 @@ public sealed class PropModelChoicesTests : IDisposable
     }
 
     [Fact]
+    public void A_saved_item_must_be_confirmed_before_its_choice_can_show()
+    {
+        var mod = Mod("a");
+        PropModelLayers.Set(mod, Place(3100), Full);
+        var saved = Saved();
+        TestWorld.World.Clear();
+        Start(saved);
+        PropModelLayers.Set(mod, Place(3900, x: 500), Full);
+        var piece = Place(3200, item: 0);
+        Loaded();
+        Assert.Equal(GameModelRef.None, Shown(piece));
+        Assert.NotNull(ServiceEntityData.Store!.Get(piece, PropModelLayers.Scope, PropModelLayers.Key));
+        _items[piece.Value] = 5000;
+        for (var i = 0; i < 100; i++) PropModelLayers.Tick();
+        Assert.Equal(Full, Shown(piece));
+    }
+
+    [Fact]
     public void Another_piece_on_the_place_doesn_t_take_the_look()
     {
         PropModelLayers.Set(Mod("a"), Place(3100, item: 5000), Full);
