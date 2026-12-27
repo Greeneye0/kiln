@@ -42,10 +42,28 @@ A part is a block of its own. Write it inline, define it once and share the hand
 var blade = Blocks.Define("ember-blade", WeaponClass.Sword with { Visual = emberLook, Stats = veteran });
 Blocks.Define("ember-edge", new WeaponBlock { Name = "Ember Edge", Class = blade, OnHit = searing });
 ```
-`VisualBlock.Vfx` is a VFX on the thing itself: in the hand of whoever holds the item (in the right hand at the grip by default; `Offset` moves it up the blade), and on what stands there for a placed thing. In the hand it is a visual template of the item's own, a copy of the game's lit axe with the item's model. `OnHitBlock.Vfx` plays where a hit lands, and a wand attack's `CastBlock.Vfx` plays on the cast.
+**An effect on a held item.** `VisualBlock.Vfx` (`visual.vfx` in JSON) belongs to the model while it is held. Since 1.0, Kiln reads the starter's attachment when content is ready. Swords, one-handed axes, wands and staffs stay in the right hand. Bows, great axes and hammers go in the left hand, and shields on the left arm. Changing the effect's `Slot` does not move the item.
+
+- `Offset` is in metres along the local axes. Give all three coordinates. Since 1.0, `"offset": [0, 0, 0]` (`Offset = Vector3.Zero`) puts the effect at the origin, usually the grip. `[0.2, 0, -0.1]` leaves it level with the grip. Omit `offset` to keep the template's position. On a rigid item that is 0.8 m along local Y, inherited from the game's lit axe.
+- Daggers keep one model in each hand. Both carry the effect by default, including with `"slot": "weapon"`. To light just one, use `"slot": "leftHand"` or `"slot": "rightHand"` (`VfxSlot.LeftHand` or `VfxSlot.RightHand`). Kiln measures the offset from each lit blade's own origin. This also works with moving models.
+- Armor loads without this effect. Kiln warns once for the block because the effect cannot yet follow worn armor.
+
+This pair lights just the left dagger at the grip.
+
 ```csharp
-Blocks.Define("glow-sword", new WeaponBlock { Name = "Glow Sword", Class = WeaponClass.Sword, Visual = new VisualBlock { Vfx = new VfxRef("frost_glow") { Offset = new Vector3(0, 0.8f, 0) } } });
+Blocks.Define("glow-daggers", new WeaponBlock
+{
+    Name = "Glow Daggers", Class = WeaponClass.Daggers,
+    Visual = new VisualBlock
+    {
+        Vfx = VfxRef.Game("Visuals_Axe_02_Light") with { Slot = VfxSlot.LeftHand, Offset = System.Numerics.Vector3.Zero }
+    }
+});
 ```
+
+A 1.0 server sends the corrected templates and attachment rules through [content sync](../services/gamedata.md). The rigid pair uses `<mod>.<item>.held.pair` with `.l` and `.r` children so it can coexist with a 33.x client's single `.held` template. A 33.x server still builds one right-hand template for a rigid look and skips zero coordinates, even for 1.0 clients. Each client needs the mod for custom models or effects. Mixed versions and the final positions on screen still need an in-game check.
+
+On a placed prop, `VisualBlock.Vfx` belongs to the prop. Use `OnHitBlock.Vfx` for an effect where a hit lands or `CastBlock.Vfx` for a wand's cast.
 
 **A potion or a food with a model of your own** (since 0.2.0-dev.33.28). The game holds no model of a consumable in anyone's hand. Give the look a `Carry` beside the GUID of a model of your own as `Model`, and Kiln makes a template of the item's own, `<mod>.<item>.held`, so a player holds that model in the right hand; it lies on the ground as before. `CarryStyle.None` holds it plainly. Without `Carry` nothing of it is in the hand, as before: a model made to lie on the ground can be far too large or sit wrong in a hand, so Kiln waits to be asked. `"tweak": { "equipment.visualEntity": "<GUID>" }` puts your own template there instead. A material is never held. A weapon, a wand, a tool, an arrow, a watering can and a water pouch keep the held model of the game item they start from: there a model shows on the ground only until the look has a `Vfx`. Lint [KL316](lint.md#kl316-look-ground-only) points out a look whose model shows on the ground only.
 
@@ -72,7 +90,7 @@ Visual = new VisualBlock { Model = emberModel, Animated = new AnimatedModel { Mo
 ```
 - Kiln makes a template of the item's own, `<mod>.<item>.moving`, from one of the game's staffs (a skinned model with a graph already), with the model, the graph and the look's `Vfx` on the model's root at its `Offset` (no `Vfx`: none, not the staff's), and the item holds it. The look's rigid `Model` is set on the item as for any look (a weapon's `equipment.equipmentEntityModelSetup.model`) and is the stand-in below; the icon and the model lying on the ground are the look's `Icon` and `Dropped` as for any look; without `Dropped`, a rigid `Model` of the mod's own lies on the ground as itself (dev.27), and with neither, the class's own (read back in the lab before dev.27: `iconModel` stays the starter's). The rigid `.held` template above is not made.
 - The hand is the class's own: when content is ready Kiln reads the slot of the visual template of the item's starter (a sword's right hand, a hammer's or a bow's left, a shield's arm) and puts the template there. A starter held in no hand is reported by block, and the model then stays in the staff's right hand.
-- **Daggers** are a pair: a parent (a copy of the game's dual daggers) with a moving child in each hand, `<mod>.<item>.moving.r` and `.moving.l`. `LeftModel` and `LeftGraph` are the left one's (left out: the left hand holds `Model` too); each child takes the look's `Vfx`. Which child is which hand is read from the starter's pair when content is ready. `LeftModel` on any other class is refused.
+- **Daggers** have a parent copied from the game's dual daggers and a moving child in each hand, `<mod>.<item>.moving.r` and `.moving.l`. `LeftModel` and `LeftGraph` are the left one's. If omitted, the left hand uses `Model` and `Graph` too. Both children take the look's `Vfx` unless its slot selects one hand. Kiln reads which child goes in which hand from the starter's pair when content is ready. `LeftModel` on any other class is refused.
 - It is for what a player holds (a weapon, a wand, a tool), and asks `clients: mod`. A prop, a station or a piece of furniture refuses it (`visual.animated`). Refused by field: a model without a graph or a graph without a model, a name that is no GUID and no cook step's name, a left half without the other part, an animated look on something not held.
 - Every machine has the template under the same GUID, cooked or not, and the item always holds it: a server spawns the held entity from it. Where the moving model or its graph is not served on that machine (not cooked there), the template stands in with the look's rigid model (with none, the `Like` item's or the class's own) and no graph of its own, so that player sees the rigid weapon in the same hand with the same VFX: see [models.md](models.md), "On a dedicated server". Each machine keeps its own model and graph for this template, the content sync leaving those two fields out; the rest of it (the hand, the VFX) syncs as any clone's.
 - Not seen in a game yet: that the template moves in the hand, in the class's hand, with its VFX where the offset says, and for daggers one in each hand.
