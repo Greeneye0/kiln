@@ -413,6 +413,25 @@ fn switch_off_lines_marks_only_matching_chain_and_late_lines() {
 }
 
 #[test]
+fn chain_off_switches_off_a_missing_dll_beside_the_game() {
+    let fx = Fx::new("chain-beside", Platform::Windows);
+    // Kiln's installer writes `..\x.dll` for a loader that was beside the game before it.
+    let ini = "[chain]\r\n..\\xinput9_1_0.dll\r\n../winmm.dll\r\n[late]\r\n..\\version.dll\r\n..\\..\\outside.dll\r\n";
+    fx.write("kiln/chain.ini", ini.as_bytes());
+    fx.write("version.dll", b"MZ");
+    let off = "[chain]\r\n; ..\\xinput9_1_0.dll\r\n; ../winmm.dll\r\n[late]\r\n..\\version.dll\r\n..\\..\\outside.dll\r\n";
+    let f = fx.finding("chain-missing").expect("a [chain] line to a missing DLL beside the game");
+    assert!(f.args["files"].contains("xinput9_1_0.dll") && f.args["files"].contains("winmm.dll"), "{:?}", f.args);
+    assert!(!f.args["files"].contains("version.dll"), "the DLL is there: {:?}", f.args);
+    assert!(!f.args["files"].contains("outside.dll"), "outside the game folder nothing is looked at: {:?}", f.args);
+    let rec = repair(&fx.input(), "chain-missing", &token(&f), By::Launcher, &no_open).unwrap();
+    assert_eq!(fx.read("kiln/chain.ini"), off);
+    assert!(fx.finding("chain-missing").is_none());
+    undo(&fx.install, &rec.id, By::Launcher).unwrap();
+    assert_eq!(fx.read("kiln/chain.ini"), ini);
+}
+
+#[test]
 fn chain_off_switches_off_a_missing_dll_and_undo_puts_the_text_back() {
     let fx = Fx::new("chain", Platform::Windows);
     let ini = "[chain]\r\nchain\\chain-loader-dinput8.dll\r\nchain\\present.dll\r\n[profile]\r\nnative\\gone.dll\r\n";

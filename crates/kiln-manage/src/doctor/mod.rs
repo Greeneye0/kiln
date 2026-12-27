@@ -1299,7 +1299,7 @@ fn chain_bytes(game: &Path) -> Result<Option<Vec<u8>>> {
 
 fn missing(game: &Path, path: &str) -> bool {
     if crate::chain::game_path(path).1 {
-        matches!(game_file(game, &format!("kiln/{path}")), Ok(None))
+        matches!(game_file(game, &chain_file(&path.replace('/', "\\"))), Ok(None))
     } else {
         // Do not probe UNC shares or device paths from a config file.
         cfg!(windows) && !path.starts_with("\\") && matches!(Path::new(path).try_exists(), Ok(false))
