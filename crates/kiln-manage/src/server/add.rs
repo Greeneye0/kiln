@@ -478,7 +478,6 @@ pub(super) fn plan_one(dirs: &DataDirs, server: &Path, copies: &control::EngineC
             }
             ModKind::Xhl => control::root(server, r.kind).err().map(|e| e.message).unwrap_or_default(),
             ModKind::Plugin => "Kiln plugin DLLs are not placed on servers from here.".to_string(),
-            ModKind::Emf => "EMF mods are not placed on servers from here.".to_string(),
             k => format!("{} mods are not placed on servers.", k.as_str()),
         };
         return refuse(item, why);
@@ -506,7 +505,7 @@ pub(super) fn plan_one(dirs: &DataDirs, server: &Path, copies: &control::EngineC
         target = dst;
         item.stays_off = !enabled;
     }
-    let engine = r.kind.is_engine();
+    let engine = control::is_server_engine(r.kind);
     let mut eml_relocate_from: Option<PathBuf> = None;
     if engine {
         // a switched-off engine mod stays off: its new version goes where the off copy is

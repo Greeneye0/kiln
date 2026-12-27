@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Folders pulled whole: Kiln's mods and native mods, EML's, the switched-off engine mods, the kept player files of
-/// removed engine mods, and the game folder's `mods` (ShroudForge, Enshwick, Flame, Shroudtopia).
-pub const TREES: [&str; 6] = ["kiln/mods", "kiln/native", "kiln/eml/mods", "kiln/disabled", "kiln/kept-mod-files", "mods"];
+/// removed engine mods, EMF's mods, and the game folder's `mods` (ShroudForge, Enshwick, Flame, Shroudtopia).
+pub const TREES: [&str; 7] = ["kiln/mods", "kiln/native", "kiln/eml/mods", "kiln/disabled", "kiln/kept-mod-files", "emf/mods", "mods"];
 /// Single files: Kiln's receipt, the launcher's receipt of synced engine mods, the last boot and mod states, kiln.json,
 /// Kiln's loader (to tell whose it is), Kilnwarden's endpoint (its own address on the internet, when it has one), and
 /// ShroudForge's state and modloader config (to know whether ShroudForge runs EML mods and where its mods folder is).

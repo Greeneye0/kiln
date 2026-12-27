@@ -10,13 +10,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// Folders whose entries are units, with how deep their units sit: `kiln/mods/<x>`, `kiln/disabled/<kind>/<x>`.
-pub const CONTAINERS: [(&str, usize); 6] = [
+/// Folders whose entries are units, with how deep their units sit: `kiln/mods/<x>`, `kiln/disabled/<kind>/<x>`, `emf/mods/<x>`.
+pub const CONTAINERS: [(&str, usize); 7] = [
     ("kiln/mods", 3),
     ("kiln/native", 3),
     ("kiln/eml/mods", 4),
     ("kiln/disabled", 4),
     ("kiln/kept-mod-files", 4),
+    ("emf/mods", 3),
     ("mods", 2),
 ];
 /// Single files the mod logic writes: the launcher's receipt of synced engine mods.
@@ -209,7 +210,7 @@ pub fn diff(base: &Path, work: &Path) -> Result<Vec<Change>> {
     for u in &units {
         let p = RPath::new(u)?;
         if !may_write(&p, false) || u.split('/').any(super::transport::is_temp_name) {
-            return Err(Error::new(ErrorCode::Refused, format!("{u}: a rented server takes changes inside kiln/ and mods/ only")));
+            return Err(Error::new(ErrorCode::Refused, format!("{u}: a rented server takes changes inside kiln/, mods/ and emf/mods/ only")));
         }
         if u.eq_ignore_ascii_case(&format!("mods/{}", crate::engine_mods::ENSHWICK_LOADER_FOLDER)) {
             return Err(Error::new(ErrorCode::Refused, "mods/enshwick is the Enshwick loader's own folder"));

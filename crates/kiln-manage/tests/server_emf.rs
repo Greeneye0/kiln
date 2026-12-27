@@ -1,0 +1,519 @@
+//! Server-side EMF mods (kiln#494, 33.40):
+//! 1. EMF mods go to `<server>/emf/mods/<id>` like other engine kinds across add, update, same version,
+//!    hand-placed / server-changed protection, switch off/on (`kiln/disabled/emf/<id>`), removal, undo,
+//!    world backup/restore, `kilnctl` / Docker control port hosts, modpacks, and rented servers.
+//! 2. Client-only EMF mods (`"side": "client"`) stay out of servers with `client_only: true`, both on fresh
+//!    import and for already-imported Library records with `side: None`.
+//! 3. EMF mods with `"enabled": false` in `mod.json` get `enabled=1` in `<server>/kiln/config/emf/<id>.ini`,
+//!    preserving any owner-written `enabled=0` and keeping all other lines byte-for-byte.
+//! 5. Multi-part downloads with an EMF Lua mod (portraits + default-off) and EML packs place each part in its
+//!    own root without changing where EML packs go.
+
+use kiln_manage::library::{self, LibraryRef};
+use kiln_manage::manifest::ModKind;
+use kiln_manage::paths::DataDirs;
+use kiln_manage::pe::build_test_dll;
+use kiln_manage::server::add::{self, AddAction, AddOptions, LiveApply};
+use kiln_manage::server::{control, instance::ServerInstance, manage};
+use kiln_manage::task::NoProgress;
+use kiln_manage::ErrorCode;
+use std::path::{Path, PathBuf};
+
+struct Tmp(PathBuf);
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn tmp(tag: &str) -> Tmp {
+    let p = std::env::temp_dir().join(format!("km-server-emf-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&p);
+    std::fs::create_dir_all(&p).unwrap();
+    Tmp(p.canonicalize().unwrap())
+}
+
+fn put(root: &Path, rel: &str, data: &[u8]) {
+    let p = root.join(rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, data).unwrap();
+}
+
+fn instance(path: &Path) -> ServerInstance {
+    std::fs::create_dir_all(path.join("kiln")).unwrap();
+    serde_json::from_value(serde_json::json!({
+        "id": "t", "name": "t", "kind": "local", "dir": path, "port": 27140, "queryPort": 27140,
+        "wine": null, "policy": "any", "source": "launcher", "remote": null
+    }))
+    .unwrap()
+}
+
+fn emf_lua_mod(root: &Path, dir_name: &str, id: &str, version: &str, extra_json: &str) -> PathBuf {
+    let d = root.join("src").join(dir_name);
+    let comma = if extra_json.is_empty() { "" } else { "," };
+    put(
+        &d,
+        "mod.json",
+        format!(r#"{{"id":"{id}","name":"{id}","version":"{version}","emf":14,"main":"main.lua"{comma}{extra_json}}}"#).as_bytes(),
+    );
+    put(&d, "main.lua", format!("-- {id} {version}\nreturn {{}}\n").as_bytes());
+    d
+}
+
+fn emf_dll_mod(root: &Path, dir_name: &str, id: &str, version: &str, extra_json: &str) -> PathBuf {
+    let d = root.join("src").join(dir_name);
+    let comma = if extra_json.is_empty() { "" } else { "," };
+    put(
+        &d,
+        "mod.json",
+        format!(r#"{{"id":"{id}","name":"{id}","version":"{version}","emf":21,"dll":"{id}.dll"{comma}{extra_json}}}"#).as_bytes(),
+    );
+    put(&d, &format!("{id}.dll"), &build_test_dll(&["emf_mod_load"], version.as_bytes()));
+    d
+}
+
+fn import_one(dirs: &DataDirs, path: &Path, kind: ModKind, id: &str) -> LibraryRef {
+    let r = library::import(dirs, &[path.to_path_buf()], &mut NoProgress).unwrap();
+    r.imported
+        .iter()
+        .chain(r.existing.iter())
+        .find(|x| x.kind == kind && x.id == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("{kind:?} {id} not imported: {r:#?}"))
+}
+
+// ----------------------------------------------------------------------------- Point 1
+
+#[test]
+fn emf_lua_and_dll_mods_add_update_same_switch_remove_undo_on_server() {
+    let t = tmp("lifecycle");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+
+    let lua_v1 = emf_lua_mod(&t.0, "tamer-1", "tamer", "1.0.0", r#""side":"both""#);
+    let dll_v1 = emf_dll_mod(&t.0, "ward-1", "ward_emf", "1.0.0", r#""side":"server""#);
+
+    // Plan does not touch the server folder
+    let plan = add::plan_paths(&dirs, &inst, &[lua_v1.clone(), dll_v1.clone()], &mut NoProgress).unwrap();
+    assert!(plan.skipped.is_empty(), "{plan:#?}");
+    assert_eq!(plan.items.len(), 2, "{plan:#?}");
+    let tamer = plan.items.iter().find(|i| i.entry.kind == ModKind::Emf && i.entry.id == "tamer").unwrap();
+    let ward = plan.items.iter().find(|i| i.entry.kind == ModKind::Emf && i.entry.id == "ward_emf").unwrap();
+    assert_eq!((tamer.action, tamer.to.as_deref()), (AddAction::New, Some("emf/mods/tamer")));
+    assert_eq!((ward.action, ward.to.as_deref()), (AddAction::New, Some("emf/mods/ward_emf")));
+    assert!(!server.join("emf/mods/tamer").exists());
+
+    // Running server refuses live add (LiveApply::Stop)
+    let running_plan = add::plan_paths_with(&dirs, &server, &[lua_v1.clone()], true, &mut NoProgress).unwrap();
+    assert_eq!(running_plan.items[0].live, Some(LiveApply::Stop));
+    assert_eq!(add::checked(&dirs, &server, &[tamer.entry.clone()], true).unwrap_err().code, ErrorCode::GameRunning);
+
+    // Add both when stopped
+    let refs: Vec<LibraryRef> = plan.items.iter().map(|i| i.entry.clone()).collect();
+    let added = add::add(&dirs, &inst, &refs, &mut NoProgress).unwrap();
+    assert!(server.join("emf/mods/tamer/main.lua").is_file());
+    assert!(server.join("emf/mods/tamer/.kiln-source.json").is_file());
+    assert!(server.join("emf/mods/ward_emf/ward_emf.dll").is_file());
+    assert!(added.mods.iter().any(|m| m.kind == Some(ModKind::Emf) && m.id == "tamer" && m.enabled && m.source.is_some()));
+    assert!(added.mods.iter().any(|m| m.kind == Some(ModKind::Emf) && m.id == "ward_emf" && m.enabled && m.source.is_some()));
+
+    // Same version again -> AddAction::Same
+    let same = add::plan_paths(&dirs, &inst, &[lua_v1.clone()], &mut NoProgress).unwrap();
+    assert_eq!(same.items[0].action, AddAction::Same);
+
+    // Mod-written settings file inside emf/mods/tamer survives update
+    put(&server, "emf/mods/tamer/state.json", br#"{"level":5}"#);
+    let lua_v2 = emf_lua_mod(&t.0, "tamer-2", "tamer", "2.0.0", r#""side":"both""#);
+    let up = add::plan_paths(&dirs, &inst, &[lua_v2.clone()], &mut NoProgress).unwrap();
+    assert_eq!((up.items[0].action, up.items[0].replaces.as_deref()), (AddAction::Update, Some("1.0.0")));
+    add::add(&dirs, &inst, &[up.items[0].entry.clone()], &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read_to_string(server.join("emf/mods/tamer/main.lua")).unwrap(), "-- tamer 2.0.0\nreturn {}\n");
+    assert_eq!(std::fs::read_to_string(server.join("emf/mods/tamer/state.json")).unwrap(), r#"{"level":5}"#);
+
+    // Switch off moves emf/mods/tamer -> kiln/disabled/emf/tamer
+    control::set_enabled(&inst, "tamer", false).unwrap();
+    assert!(!server.join("emf/mods/tamer").exists());
+    assert!(server.join("kiln/disabled/emf/tamer/main.lua").is_file());
+    let listed = control::mods(&inst).unwrap();
+    let off_row = listed.iter().find(|m| m.kind == Some(ModKind::Emf) && m.id == "tamer").unwrap();
+    assert!(!off_row.enabled);
+    assert_eq!(off_row.path.as_deref(), Some("kiln/disabled/emf/tamer"));
+
+    // Updating a switched-off EMF mod keeps it off in kiln/disabled/emf/tamer
+    let lua_v3 = emf_lua_mod(&t.0, "tamer-3", "tamer", "3.0.0", r#""side":"both""#);
+    let up_off = add::plan_paths(&dirs, &inst, &[lua_v3], &mut NoProgress).unwrap();
+    assert_eq!((up_off.items[0].action, up_off.items[0].stays_off, up_off.items[0].to.as_deref()),
+        (AddAction::Update, true, Some("kiln/disabled/emf/tamer")));
+    add::add(&dirs, &inst, &[up_off.items[0].entry.clone()], &mut NoProgress).unwrap();
+    assert!(!server.join("emf/mods/tamer").exists());
+    assert_eq!(std::fs::read_to_string(server.join("kiln/disabled/emf/tamer/main.lua")).unwrap(), "-- tamer 3.0.0\nreturn {}\n");
+
+    // Switch back on moves kiln/disabled/emf/tamer -> emf/mods/tamer
+    control::set_enabled(&inst, "tamer", true).unwrap();
+    assert!(server.join("emf/mods/tamer/main.lua").is_file());
+    assert!(!server.join("kiln/disabled/emf/tamer").exists());
+
+    // Remove puts EMF mod into server-mods backup and keeps player files; Undo puts it back with receipt
+    let rem = manage::remove(
+        &dirs,
+        &inst,
+        &[manage::ModTarget { kind: Some(ModKind::Emf), folder: "tamer".into() }],
+        manage::RemoveOptions::default(),
+        &mut NoProgress,
+    )
+    .unwrap();
+    assert!(!server.join("emf/mods/tamer").exists());
+    assert_eq!(std::fs::read_to_string(server.join("kiln/kept-mod-files/emf/tamer/state.json")).unwrap(), r#"{"level":5}"#);
+    let backup = rem.backup.as_deref().expect("backup created");
+    let undone = manage::undo(&dirs, &inst, backup, &mut NoProgress).unwrap();
+    assert_eq!(undone.restored.len(), 1);
+    assert!(server.join("emf/mods/tamer/main.lua").is_file());
+    assert!(control::mods(&inst).unwrap().iter().any(|m| m.kind == Some(ModKind::Emf) && m.id == "tamer" && m.source.is_some()));
+}
+
+#[test]
+fn hand_placed_and_server_changed_emf_folders_are_never_overwritten_moved_or_removed() {
+    let t = tmp("hand");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+
+    // 1. Hand-placed EMF folder with no launcher marker
+    let hand_dir = server.join("emf/mods/owner_emf");
+    put(&hand_dir, "mod.json", br#"{"id":"owner_emf","name":"Owner EMF","version":"0.9.0","emf":14,"main":"main.lua"}"#);
+    put(&hand_dir, "main.lua", b"-- hand placed\n");
+
+    let lib_src = emf_lua_mod(&t.0, "owner-emf-lib", "owner_emf", "1.0.0", "");
+    let lib_ref = import_one(&dirs, &lib_src, ModKind::Emf, "owner_emf");
+
+    let plan = add::plan_paths(&dirs, &inst, &[lib_src.clone()], &mut NoProgress).unwrap();
+    assert_eq!(plan.items[0].action, AddAction::Refused, "{plan:#?}");
+    assert!(!plan.items[0].by_hand, "hand-placed EMF must never be flagged as replaceable");
+    assert!(plan.items[0].reason.as_deref().unwrap_or("").contains("by hand"), "{plan:#?}");
+
+    // Even add_with(replace_by_hand: true) refuses and leaves the folder untouched
+    assert_eq!(
+        add::add_with(&dirs, &inst, &[lib_ref.clone()], AddOptions { replace_by_hand: true, changes_characters: false }, &mut NoProgress)
+            .unwrap_err()
+            .code,
+        ErrorCode::Refused
+    );
+    // Exact sync with empty list never deletes hand-placed EMF
+    control::sync(&dirs, &inst, &[], &mut NoProgress).unwrap();
+    // Exact sync with lib_ref conflicts and never overwrites hand-placed EMF
+    assert_eq!(control::sync(&dirs, &inst, &[lib_ref.clone()], &mut NoProgress).unwrap_err().code, ErrorCode::Conflict);
+    // manage::exact never deletes hand-placed EMF
+    manage::exact(&dirs, &inst, &[], &manage::ExactOptions::default(), &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read_to_string(hand_dir.join("main.lua")).unwrap(), "-- hand placed\n");
+
+    // 2. Forged .kiln-source.json without matching server-library.json receipt still never authorizes overwrite/removal
+    put(
+        &hand_dir,
+        ".kiln-source.json",
+        &serde_json::to_vec(&serde_json::json!({"format":1,"library":lib_ref,"synced":"now","by":"forged"})).unwrap(),
+    );
+    control::sync(&dirs, &inst, &[], &mut NoProgress).unwrap();
+    assert_eq!(control::sync(&dirs, &inst, &[lib_ref.clone()], &mut NoProgress).unwrap_err().code, ErrorCode::Conflict);
+    assert_eq!(std::fs::read_to_string(hand_dir.join("main.lua")).unwrap(), "-- hand placed\n");
+
+    // 3. Explicit removal of hand-placed EMF refuses without by_hand consent
+    let rem_err = manage::remove(
+        &dirs,
+        &inst,
+        &[manage::ModTarget { kind: Some(ModKind::Emf), folder: "owner_emf".into() }],
+        manage::RemoveOptions::default(),
+        &mut NoProgress,
+    )
+    .unwrap_err();
+    assert_eq!(rem_err.code, ErrorCode::ConsentRequired);
+    assert!(hand_dir.join("main.lua").is_file());
+
+    // 4. Launcher-synced EMF folder whose main.lua was edited on the server is left alone with reason
+    let synced_v1 = emf_lua_mod(&t.0, "custom-1", "custom_emf", "1.0.0", "");
+    let synced_v2 = emf_lua_mod(&t.0, "custom-2", "custom_emf", "2.0.0", "");
+    let r1 = import_one(&dirs, &synced_v1, ModKind::Emf, "custom_emf");
+    let r2 = import_one(&dirs, &synced_v2, ModKind::Emf, "custom_emf");
+    add::add(&dirs, &inst, &[r1], &mut NoProgress).unwrap();
+    put(&server, "emf/mods/custom_emf/main.lua", b"-- server owner edit\n");
+
+    let edit_plan = add::plan_refs(&dirs, &server, &[r2.clone()], false).unwrap();
+    assert_eq!(edit_plan[0].action, AddAction::Refused, "{edit_plan:#?}");
+    assert!(edit_plan[0].reason.as_deref().unwrap_or("").contains("changes made on the server"), "{edit_plan:#?}");
+    control::sync(&dirs, &inst, &[], &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read_to_string(server.join("emf/mods/custom_emf/main.lua")).unwrap(), "-- server owner edit\n");
+
+    // 5. Modified disabled copy in kiln/disabled/emf/<id> refuses update and never creates a second enabled copy
+    let dis_src = emf_lua_mod(&t.0, "dis-1", "dis_emf", "1.0.0", "");
+    let dis_v2 = emf_lua_mod(&t.0, "dis-2", "dis_emf", "2.0.0", "");
+    let d1 = import_one(&dirs, &dis_src, ModKind::Emf, "dis_emf");
+    let d2 = import_one(&dirs, &dis_v2, ModKind::Emf, "dis_emf");
+    add::add(&dirs, &inst, &[d1], &mut NoProgress).unwrap();
+    control::set_enabled(&inst, "dis_emf", false).unwrap();
+    put(&server, "kiln/disabled/emf/dis_emf/main.lua", b"-- edited while off\n");
+    let dis_plan = add::plan_refs(&dirs, &server, &[d2.clone()], false).unwrap();
+    assert_eq!(dis_plan[0].action, AddAction::Refused);
+    assert_eq!(control::sync(&dirs, &inst, &[d2], &mut NoProgress).unwrap_err().code, ErrorCode::Conflict);
+    assert!(!server.join("emf/mods/dis_emf").exists());
+    assert_eq!(std::fs::read_to_string(server.join("kiln/disabled/emf/dis_emf/main.lua")).unwrap(), "-- edited while off\n");
+}
+
+#[cfg(feature = "rented")]
+#[test]
+fn emf_works_on_rented_servers_including_switch_on_ini_and_hand_placed_guard() {
+    use kiln_manage::rented::localfs::LocalFs;
+    use kiln_manage::rented::mirror::Layout;
+    use kiln_manage::rented::ops::{self, Request};
+    use kiln_manage::rented::path::RPath;
+    use kiln_manage::rented::transport::{self, Session};
+    use kiln_manage::rented::{Auth, Protocol, RentedSpec};
+
+    // Transport guard: emf/mods/... allowed, emf/emf_core.ini and bare emf/ refused
+    assert!(transport::may_write(&RPath::new("emf/mods").unwrap(), false));
+    assert!(transport::may_write(&RPath::new("emf/mods/tamer/main.lua").unwrap(), false));
+    assert!(!transport::may_write(&RPath::new("emf").unwrap(), false));
+    assert!(!transport::may_write(&RPath::new("emf/emf_core.ini").unwrap(), false));
+    assert!(!transport::may_write(&RPath::new("emf/config/tamer.ini").unwrap(), false));
+    assert!(transport::may_delete(&RPath::new("emf/mods/.kiln-rm-1-tamer").unwrap()));
+    assert!(!transport::may_delete(&RPath::new("emf/.kiln-rm-1-x").unwrap()));
+    assert!(!transport::may_delete(&RPath::new("emf/mods/tamer").unwrap()));
+    assert!(transport::may_delete_stored(&RPath::new("emf/mods/tamer").unwrap()));
+    assert!(!transport::may_delete_stored(&RPath::new("emf/mods").unwrap()));
+    assert!(!transport::may_delete_stored(&RPath::new("emf/emf_core.ini").unwrap()));
+
+    let t = tmp("rented");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let host = t.0.join("host");
+    put(&host, "enshrouded_server.json", b"{\"name\":\"rented\"}");
+    put(&host, "enshrouded_server.exe", b"");
+    // A hand-placed EMF mod already on the host
+    put(&host, "emf/mods/hand_emf/mod.json", br#"{"id":"hand_emf","name":"Hand","version":"0.1.0","emf":14,"main":"main.lua"}"#);
+    put(&host, "emf/mods/hand_emf/main.lua", b"-- host hand\n");
+
+    let spec = RentedSpec {
+        host: "203.0.113.9".into(),
+        port: 21,
+        protocol: Protocol::FtpsExplicit,
+        user: "u".into(),
+        auth: Auth::Password,
+        dir: "/".into(),
+        pin: None,
+        plain_ok: false,
+        limit_kib: 0,
+        panel_url: None,
+    };
+    let layout = Layout::new(t.0.join("rented-state"));
+    let mut s = Session::new(Box::new(LocalFs::new(host.clone())), 0);
+
+    // Drop plan with a default-off EMF mod + a hand-placed collision
+    let tamer_src = emf_lua_mod(&t.0, "tamer-rented", "tamer", "1.0.0", r#""enabled":false"#);
+    let hand_src = emf_lua_mod(&t.0, "hand-rented", "hand_emf", "1.0.0", "");
+    let drop_plan = ops::plan_drop_at(&dirs, "r1", layout.clone(), &mut s, &[tamer_src, hand_src], &mut NoProgress).unwrap();
+    let tamer_item = drop_plan.items.iter().find(|i| i.entry.id == "tamer").unwrap();
+    let hand_item = drop_plan.items.iter().find(|i| i.entry.id == "hand_emf").unwrap();
+    assert_eq!((tamer_item.action, tamer_item.to.as_deref()), (AddAction::New, Some("emf/mods/tamer")));
+    assert_eq!(hand_item.action, AddAction::Refused);
+
+    // Plan + Apply uploads emf/mods/tamer
+    let plan = ops::plan_at(&dirs, "r1", layout.clone(), &mut s, &Request::Add { entries: vec![tamer_item.entry.clone()] }, &mut NoProgress).unwrap();
+    assert!(plan.changes.iter().any(|c| c.places().contains(&"emf/mods/tamer")), "{plan:#?}");
+    assert!(plan.notes.iter().any(|n| n.contains("stop it in your host's panel")), "{plan:#?}");
+    let applied = ops::apply_at(&dirs, "r1", &spec, layout.clone(), &mut s, &plan.id, &mut NoProgress).unwrap();
+    assert!(host.join("emf/mods/tamer/main.lua").is_file());
+    assert_eq!(std::fs::read_to_string(host.join("emf/mods/hand_emf/main.lua")).unwrap(), "-- host hand\n");
+    assert!(applied.status.mods.iter().any(|m| m.kind == Some(ModKind::Emf) && m.id == "tamer" && m.enabled));
+
+    // Switch off -> moves to kiln/disabled/emf/tamer on the host; switch on -> moves back
+    let off_plan = ops::plan_at(
+        &dirs,
+        "r1",
+        layout.clone(),
+        &mut s,
+        &Request::Enable { folder: "tamer".into(), enabled: false, options: Default::default() },
+        &mut NoProgress,
+    )
+    .unwrap();
+    ops::apply_at(&dirs, "r1", &spec, layout.clone(), &mut s, &off_plan.id, &mut NoProgress).unwrap();
+    assert!(!host.join("emf/mods/tamer").exists());
+    assert!(host.join("kiln/disabled/emf/tamer/main.lua").is_file());
+
+    let on_plan = ops::plan_at(
+        &dirs,
+        "r1",
+        layout.clone(),
+        &mut s,
+        &Request::Enable { folder: "tamer".into(), enabled: true, options: Default::default() },
+        &mut NoProgress,
+    )
+    .unwrap();
+    ops::apply_at(&dirs, "r1", &spec, layout.clone(), &mut s, &on_plan.id, &mut NoProgress).unwrap();
+    assert!(host.join("emf/mods/tamer/main.lua").is_file());
+
+    // Remove and restore from rented backup
+    let rem_plan = ops::plan_at(&dirs, "r1", layout.clone(), &mut s, &Request::Remove { folder: "tamer".into() }, &mut NoProgress).unwrap();
+    let rem_applied = ops::apply_at(&dirs, "r1", &spec, layout.clone(), &mut s, &rem_plan.id, &mut NoProgress).unwrap();
+    assert!(!host.join("emf/mods/tamer").exists());
+    let backup_name = rem_applied.backup.expect("rented backup");
+    let res_plan = ops::plan_at(&dirs, "r1", layout.clone(), &mut s, &Request::Restore { backup: backup_name }, &mut NoProgress).unwrap();
+    ops::apply_at(&dirs, "r1", &spec, layout.clone(), &mut s, &res_plan.id, &mut NoProgress).unwrap();
+    assert!(host.join("emf/mods/tamer/main.lua").is_file());
+}
+
+#[cfg(all(unix, feature = "control-server", feature = "zip"))]
+#[test]
+fn emf_works_through_control_port_local_kilnctl_and_docker_hosts() {
+    use kiln_manage::control::server::host::{Backend, Consent, local};
+    use kiln_manage::control::server::host::kilnctl::{Kilnctl, KilnctlConfig};
+    use kiln_manage::control::server::host::docker::{Docker, DockerPaths};
+    use std::io::Write;
+
+    let t = tmp("control-host");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+
+    // Create a zip containing a default-off EMF Lua mod
+    let zip_path = t.0.join("tamer.zip");
+    {
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        w.start_file("tamer/mod.json", o).unwrap();
+        w.write_all(br#"{"id":"tamer","name":"Tamer","version":"1.0.0","emf":14,"main":"main.lua","enabled":false}"#).unwrap();
+        w.start_file("tamer/main.lua", o).unwrap();
+        w.write_all(b"return {}\n").unwrap();
+        w.finish().unwrap();
+    }
+
+    // local host helpers (used by both Kilnctl and Docker server-origin ops)
+    let res = local::add_path(&dirs, &inst, &zip_path, Consent::default()).unwrap();
+    assert_eq!(res["added"][0]["to"], "emf/mods/tamer");
+
+    let listed = local::list(&inst).unwrap();
+    assert!(listed.iter().any(|m| m.kind == Some(ModKind::Emf) && m.id == "tamer" && m.enabled));
+
+    local::set_enabled(&inst, "emf/mods/tamer", false, Consent::default()).unwrap();
+    assert!(server.join("kiln/disabled/emf/tamer/main.lua").is_file());
+    local::set_enabled(&inst, "kiln/disabled/emf/tamer", true, Consent::default()).unwrap();
+    assert!(server.join("emf/mods/tamer/main.lua").is_file());
+
+    let rem = local::remove(&dirs, &inst, "emf/mods/tamer", Consent::default()).unwrap();
+    let backup = rem["backup"].as_str().unwrap().to_string();
+    assert!(!server.join("emf/mods/tamer").exists());
+    local::put_back(&dirs, &inst, &backup).unwrap();
+    assert!(server.join("emf/mods/tamer/main.lua").is_file());
+
+    // Kilnctl host lists emf/mods/tamer with kind "emf" and origin "server"
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        let kcfg = KilnctlConfig::new("srv", &t.0.join("kstate"));
+        std::fs::create_dir_all(&kcfg.state).unwrap();
+        let k = Kilnctl::new(kcfg, inst.clone());
+        let kmods = k.mods().await.unwrap();
+        let krow = kmods["mods"].as_array().unwrap().iter().find(|m| m["unit"] == "emf/mods/tamer").unwrap();
+        assert_eq!((krow["kind"].as_str(), krow["origin"].as_str()), (Some("emf"), Some("server")));
+
+        // Docker host lists emf/mods/tamer via local::list and reports unit/kind accurately
+        let droot = t.0.join("docker");
+        let dp = DockerPaths::under(&droot);
+        std::fs::create_dir_all(&dp.server).unwrap();
+        std::fs::create_dir_all(&dp.mods).unwrap();
+        std::fs::create_dir_all(&dp.state).unwrap();
+        put(&dp.server, "emf/mods/tamer/mod.json", br#"{"id":"tamer","name":"Tamer","version":"1.0.0","emf":14,"main":"main.lua"}"#);
+        put(&dp.server, "emf/mods/tamer/main.lua", b"return {}\n");
+        let d = Docker::new(dp);
+        let dmods = d.mods().await.unwrap();
+        let drow = dmods["mods"].as_array().unwrap().iter().find(|m| m["unit"] == "emf/mods/tamer").unwrap();
+        assert_eq!(drow["kind"].as_str(), Some("emf"));
+    });
+}
+
+#[cfg(feature = "zip")]
+#[test]
+fn kilnpack_and_format1_modpack_include_emf_mods() {
+    use kiln_manage::modpack::{self, pack};
+    use kiln_manage::profile::{self, ProfileMod};
+
+    let t = tmp("modpacks");
+    let dirs = DataDirs::at(t.0.join("creator"));
+    let src = emf_lua_mod(&t.0, "tamer-mp", "tamer", "1.0.0", r#""side":"both","clients":"mod","enabled":false"#);
+    let r = import_one(&dirs, &src, ModKind::Emf, "tamer");
+
+    let mut p = profile::create(&dirs, "Pack", None).unwrap();
+    p.mods.emf.push(ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled: true });
+    profile::save(&dirs, &p).unwrap();
+
+    let built = pack::build(&dirs, &pack::BuildRequest { profile: p.id.clone(), version: "1.0.0".into(), ..Default::default() }, &t.0.join("out"), &mut NoProgress).unwrap();
+
+    let owner = DataDirs::at(t.0.join("owner"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+    let req = pack::ServerInstallRequest {
+        source: modpack::ModpackSource::Path { path: built.file.clone(), sha256: None },
+        consent: true,
+        allow_http: false,
+        optional: Default::default(),
+        settings: true,
+        modpack_out: None,
+        answers: Default::default(),
+    };
+    let plan = pack::plan_server(&owner, &inst, &req, &mut NoProgress).unwrap();
+    assert!(plan.left_out.is_empty(), "{plan:#?}");
+    assert!(plan.plan.add.iter().any(|i| i.entry.kind == ModKind::Emf && i.entry.id == "tamer"), "{plan:#?}");
+
+    pack::install_server(&owner, &inst, &req, &mut NoProgress).unwrap();
+    assert!(server.join("emf/mods/tamer/main.lua").is_file());
+
+    // Format-1 server modpack includes EMF mod with clients: "mod"
+    let required = modpack::required(&server).unwrap();
+    assert!(required.iter().any(|m| m.kind == Some(ModKind::Emf) && m.id == "tamer"), "{required:#?}");
+}
+
+// ----------------------------------------------------------------------------- Point 5
+
+#[test]
+fn multi_part_download_places_emf_lua_mod_with_portraits_and_three_eml_packs_in_their_roots() {
+    let t = tmp("multipart");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let server = t.0.join("server");
+    let inst = instance(&server);
+
+    // One download folder holding 1 EMF Lua mod (with portraits + default-off + config file) and 3 EML packs
+    let dl = t.0.join("download");
+    let emf = dl.join("tamer");
+    put(
+        &emf,
+        "mod.json",
+        br#"{"id":"tamer","name":"Tamer","version":"1.2.0","emf":14,"main":"main.lua","enabled":false,"portraits":[{"key":"wolf","prefab":"Wolf"}]}"#,
+    );
+    put(&emf, "main.lua", b"return {}\n");
+    put(&emf, "portraits/wolf.png", b"\x89PNG");
+    put(&emf, "config/defaults.json", br#"{"rate":1}"#);
+    for pack_id in ["pack_alpha", "pack_beta", "pack_gamma"] {
+        let p = dl.join(pack_id);
+        put(&p, "mod.json", format!(r#"{{"id":"{pack_id}","name":"{pack_id}","version":"1.0.0"}}"#).as_bytes());
+        put(&p, "src/mod.lua", b"return {}\n");
+    }
+
+    let plan = add::plan_paths(&dirs, &inst, &[dl], &mut NoProgress).unwrap();
+    assert!(plan.skipped.is_empty(), "{plan:#?}");
+    assert_eq!(plan.items.len(), 4, "{plan:#?}");
+    assert_eq!(
+        plan.items.iter().find(|i| i.entry.kind == ModKind::Emf && i.entry.id == "tamer").unwrap().to.as_deref(),
+        Some("emf/mods/tamer")
+    );
+    for pack_id in ["pack_alpha", "pack_beta", "pack_gamma"] {
+        assert_eq!(
+            plan.items.iter().find(|i| i.entry.kind == ModKind::Eml && i.entry.id == pack_id).unwrap().to.as_deref(),
+            Some(format!("kiln/eml/mods/{pack_id}").as_str())
+        );
+    }
+
+    let refs: Vec<LibraryRef> = plan.items.iter().map(|i| i.entry.clone()).collect();
+    add::add(&dirs, &inst, &refs, &mut NoProgress).unwrap();
+    assert!(server.join("emf/mods/tamer/main.lua").is_file());
+    assert!(server.join("emf/mods/tamer/portraits/wolf.png").is_file());
+    assert!(server.join("emf/mods/tamer/config/defaults.json").is_file());
+    for pack_id in ["pack_alpha", "pack_beta", "pack_gamma"] {
+        assert!(server.join(format!("kiln/eml/mods/{pack_id}/src/mod.lua")).is_file());
+    }
+}

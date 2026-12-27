@@ -3762,10 +3762,11 @@ fn server_part(dirs: &DataDirs, req: &ServerInstallRequest, progress: &mut dyn P
     Ok((r, imported, refs, left_out))
 }
 
-/// The kinds [`server_part`] puts on a server: Kiln and native mods, and other engines' mods with a server folder
-/// (not XHL).
+/// The kinds [`server_part`] puts on a server: Kiln and native mods, and other engines' mods (including EMF) with a
+/// server folder (not XHL).
 fn server_takes(k: ModKind) -> bool {
-    matches!(k, ModKind::Kiln | ModKind::Native) || (k.is_engine() && k != ModKind::Xhl && crate::engine_mods::server_root(k, Path::new("")).is_some())
+    matches!(k, ModKind::Kiln | ModKind::Native)
+        || (crate::server::control::is_server_engine(k) && k != ModKind::Xhl && crate::engine_mods::server_root(k, Path::new("")).is_some())
 }
 
 /// A mod [`server_part`] puts on a server under `choices` (empty: each optional mod's default).
@@ -3825,7 +3826,7 @@ mod tests {
         })).unwrap();
         let ids = |ix: &PackIndex, choices: &BTreeMap<String, bool>| ix.mods.iter().filter(|m| placed_on_server(m, choices))
             .map(|m| m.id.clone()).collect::<Vec<_>>();
-        let mut expected = vec!["kiln", "native", "eml", "shroudforge", "set", "greeneye", "flame", "shroudtopia",
+        let mut expected = vec!["kiln", "native", "emf", "eml", "shroudforge", "set", "greeneye", "flame", "shroudtopia",
             "enshwick", "shroudlink", "ember"];
         assert_eq!(ids(&ix, &BTreeMap::new()), expected);
         ix.mods[0].dep = Dep::Optional;

@@ -249,11 +249,11 @@ pub enum Request {
     },
 }
 
-/// Where a kind's mods sit on a server: refused for a rented one unless it is a tracked container inside kiln/ or mods/.
+/// Where a kind's mods sit on a server: refused for a rented one unless it is a tracked container inside kiln/, mods/ or emf/mods/.
 fn rented_kind_ok(kind: ModKind, mirror: &Path) -> Result<()> {
     let root = match kind {
         ModKind::Kiln | ModKind::Native => return Ok(()),
-        k if k.is_engine() => crate::engine_mods::server_root(k, mirror),
+        k if crate::server::control::is_server_engine(k) => crate::engine_mods::server_root(k, mirror),
         _ => None,
     };
     let ok = root.as_deref()
@@ -263,7 +263,7 @@ fn rented_kind_ok(kind: ModKind, mirror: &Path) -> Result<()> {
     if ok {
         Ok(())
     } else {
-        Err(Error::new(ErrorCode::Refused, format!("{} mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand", kind.as_str())))
+        Err(Error::new(ErrorCode::Refused, format!("{} mods go outside kiln/, mods/ and emf/mods/, where the launcher does not write on a rented server: put them there by hand", kind.as_str())))
     }
 }
 
@@ -296,7 +296,7 @@ fn title_of(req: &Request, dirs: &DataDirs) -> String {
 /// Notes every plan for a rented server carries.
 fn notes(changes: &[Change]) -> Vec<String> {
     let mut n = vec!["Restart the server from your host's panel afterwards: the server reads its mods when it starts.".to_string()];
-    if changes.iter().any(|c| c.places().iter().any(|p| p.starts_with("kiln/native/") || p.starts_with("mods/") || p.starts_with("kiln/disabled/"))) {
+    if changes.iter().any(|c| c.places().iter().any(|p| p.starts_with("kiln/native/") || p.starts_with("mods/") || p.starts_with("emf/mods/") || p.starts_with("kiln/disabled/"))) {
         n.push("Native and engine mods can't be replaced while the server runs on a Windows host: stop it in your host's panel first.".into());
     }
     n
