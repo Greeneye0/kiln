@@ -35,7 +35,7 @@ public override void OnBoot(BootContext boot)
 - Read the game's data from the boot snapshot: `boot.GameData.Read("item:Material_T1_Wood_Logs")` (`IReadOnlyGameData`;
   `names:<kind>` lists since dev.29.15, `names:resources/<type>` and `resource:` for any resource since dev.29.17). The
   launcher makes the snapshot at Play, once per game update (about 300 MB since dev.29.17); `kiln boot-snapshot` makes
-  one by hand. In ShroudForge kiln mode there is no snapshot read: `item:`, `template:`, `resource:` and the `names:` lists of
+  one by hand. Since dev.33.34 the read needs no snapshot: without one Kiln reads the game's own files. In ShroudForge kiln mode there is no snapshot read: `item:`, `template:`, `resource:` and the `names:` lists of
   items, templates and resources answer from the committed data; `skill:`, `material:`, `names:skills` and
   `names:materials` are unavailable there (boot-gamedata.md).
 - Settings: `Config.Register<T>()` and `.Value` work in OnBoot. Writing, `Reload`, `RegisterWorld` and `Changed` are for

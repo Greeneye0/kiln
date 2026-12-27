@@ -293,5 +293,8 @@ Fields are in `docs/kiln/modding/blocks.md` and the other block pages; `kiln lin
   not in the game. A mistake inside your own block still throws.
 - **Hit shapes** (33.37+): `BodyBlock.HitShapes` puts boxes, capsules and spheres on the joints of your creature, each
   with a damage factor; `CreatureHitShapes` switches them by name.
+- **A recipe only some players have** (33.28+): `"unlock": "knowledge:<name>"` on a recipe block, with a knowledge
+  your `quests/*.json` declares.
+- **A game effect under your own name** (33.37+): `"resourceCopies"` in a blocks file, changed or with layers left out.
 - **Character looks and body parts** (33.17+, experimental `KILNX037`): `docs/kiln/modding/cosmetics.md`,
   `player-body.md`. Much of this has not been seen in a real game.
