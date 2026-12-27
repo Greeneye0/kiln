@@ -957,8 +957,13 @@ internal static unsafe class PlayerStateWatch
         if (on)
         {
             s.GlideSinceMs = Environment.TickCount64;
-            var item = ShownGlider?.Invoke(new EntityId(cur.Entity));
-            s.GlideShown = item is > 0 ? new PlayerItem(item.Value) : glider;
+            s.GlideShown = glider;
+            try
+            {
+                if (ShownGlider?.Invoke(new EntityId(cur.Entity)) is { } item && item > 0)
+                    s.GlideShown = new PlayerItem(item);
+            }
+            catch (Exception e) { ModLogOnce($"could not read the glider's look, using the worn glider: {e.Message}"); }
         }
         else if (s.GlideSinceMs != 0) dur = TimeSpan.FromMilliseconds(Environment.TickCount64 - s.GlideSinceMs);
         var shown = s.GlideShown ?? glider;

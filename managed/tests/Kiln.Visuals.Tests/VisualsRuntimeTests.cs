@@ -101,9 +101,11 @@ public sealed class VisualsRuntimeTests : IDisposable
 
         /// <summary>Calls that carried colours (set_ex / set_batch_ex).</summary>
         public int ExCalls { get; private set; }
+        public bool FailSet { get; set; }
 
         public int NativeSet(ulong owner, in VisualsNative.OverrideEntry entry, in VisualsNative.ColorsData colors)
         {
+            if (FailSet) throw new KeyNotFoundException("test row unavailable");
             if (!NativeAvailable) return VisualsNative.ErrUnavailable;
             if (_revoked.Contains(owner)) return VisualsNative.ErrRevoked;
             var needsEx = (entry.Flags & VisualsNative.FlagColors) != 0 || entry.Mode == VisualsNative.ModeKeep;

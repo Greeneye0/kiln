@@ -131,6 +131,63 @@ public sealed class SlotLooksTests : IDisposable
     }
 
     [Fact]
+    public void A_reused_player_id_does_not_keep_the_old_look_while_waiting_for_storage()
+    {
+        var slot = Ask(_a);
+        _kit.PlayerStorage.JoinAndRestore(_player);
+        _kit.Step();
+        Put(slot, _eagle);
+        Sweep();
+        Assert.Equal(_eagle, Shown(VisualSlot.Glider));
+        // The roster still contains this entity but its old holder has already gone.
+        _kit.PlayerStorage.Leave(_player);
+        Sweep();
+        Assert.Null(Shown(VisualSlot.Glider));
+        _kit.PlayerStorage.JoinAndRestore(_player, new HarnessStorageCopy(Key, 1, [new(0, _eagle, 1)]));
+        Sweep();
+        Assert.Equal(_eagle, Shown(VisualSlot.Glider));
+    }
+
+    [Fact]
+    public void A_purge_forgets_the_cache_but_an_unchanged_roster_needs_no_writes()
+    {
+        Ask(_a);
+        var roster = new List<FakePlayer> { _player };
+        for (var n = 2; n <= 16; n++) roster.Add(_kit.Players.Join($"P{n}", (uint)n, position: default(WorldPosition)));
+        _kit.Step(2);
+        foreach (var player in roster)
+            _kit.PlayerStorage.JoinAndRestore(player, new HarnessStorageCopy(Key, 1, [new(0, _eagle, 1)]));
+        Sweep();
+        Assert.Equal(16, _kit.Visuals.ActiveEntryCount);
+        _kit.Visuals.ClearCalls();
+        Sweep();
+        Assert.Empty(_kit.Visuals.Calls);
+        _kit.Run(VisualsRuntime.OnServerStopping);
+        Assert.Equal(0, _kit.Visuals.ActiveEntryCount);
+        Sweep();
+        Assert.Equal(16, _kit.Visuals.ActiveEntryCount);
+    }
+
+    [Fact]
+    public void A_failed_write_is_told_once_and_retried()
+    {
+        var host = new VisualsRuntimeTests.MockVisualsHost { IsHosting = true, WorldAvailable = false, FailSet = true };
+        VisualsRuntime.Reset(host);
+        Ask(_a);
+        _kit.PlayerStorage.JoinAndRestore(_player, new HarnessStorageCopy(Key, 1, [new(0, _eagle, 1)]));
+        void Poll() => _kit.Run(() =>
+        {
+            for (var n = 0; n <= SlotLooksRuntime.SweepSteps; n++) SlotLooksRuntime.Pump(host.ServerWorldSession);
+        });
+        Poll();
+        Poll();
+        Assert.Equal(1, Warnings("test row unavailable"));
+        host.FailSet = false;
+        Poll();
+        Assert.Equal(_eagle, VisualsRuntime.ServerGlider(_player.Entity));
+    }
+
+    [Fact]
     public void The_look_goes_with_the_links_mod_and_with_the_slots_mod()
     {
         var slot = Register(_a, "hat");
@@ -165,6 +222,10 @@ public sealed class SlotLooksTests : IDisposable
         Sweep();
         Assert.Equal(_food, Shown(VisualSlot.Head));
         As(_b, () => Visuals.Clear(_player.Entity, VisualSlot.Head));
+        Assert.Equal(_hat, Shown(VisualSlot.Head));
+        As(_b, () => Visuals.Set(_player.Entity, VisualOverride.Show(VisualSlot.Head, _food)));
+        End(_b);
+        Sweep();
         Assert.Equal(_hat, Shown(VisualSlot.Head));
     }
 

@@ -113,6 +113,13 @@ public sealed unsafe class GlideShownTests : FakeTableTest
         Assert.All(Glide(), e => Assert.Equal((Worn, Worn), (e.Glider.Id, e.ShownGlider.Id)));
 
     [Fact]
+    public void A_failed_look_read_does_not_swallow_the_glide_event()
+    {
+        PlayerStateWatch.ShownGlider = _ => throw new KeyNotFoundException("wing unavailable");
+        Assert.All(Glide(), e => Assert.Equal((Worn, Worn), (e.Glider.Id, e.ShownGlider.Id)));
+    }
+
+    [Fact]
     public void The_worn_wing_is_remembered_even_if_equipment_changes_in_the_air()
     {
         var seen = Glide(during: () => _worn = Later);

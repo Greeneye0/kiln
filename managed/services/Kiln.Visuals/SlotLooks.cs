@@ -88,7 +88,7 @@ internal static class SlotLooksRuntime
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static readonly Dictionary<(uint Player, int Slot), VisualOverride> Applied = [];
     private static readonly HashSet<string> Told = [];
-    private static Link[] _links = [];  // in the order they were set; the newest link of a slot counts
+    private static volatile Link[] _links = [];  // in the order they were set; the newest link of a slot counts
     private static ulong _owner;
     private static uint _session;
     private static ulong _steps;
@@ -126,6 +126,7 @@ internal static class SlotLooksRuntime
         VisualsRuntime.EnsureStarted();
         lock (Gate)
         {
+            if (slot.Storage.Mod is not { } owner || !owner.TryWatchRetirement(Watched, Forget)) return;
             if (mod is not null && !mod.TryWatchRetirement(Watched, Forget)) return;
             _links = [.. _links.Where(l => !(l.Look.Slot == slot && l.Mod == mod)), new Link(new SlotLook(slot, shown, flags), mod)];
             _dirty = true;
@@ -150,17 +151,17 @@ internal static class SlotLooksRuntime
         lock (Gate)
         {
             Watched.Remove(mod);
-            _links = [.. _links.Where(l => l.Mod != mod)];
+            _links = [.. _links.Where(l => l.Mod != mod && l.Look.Slot.Storage.Mod != mod)];
             _dirty = true;
         }
     }
 
     internal static SlotLook? Of(ExtraEquipmentSlot slot) =>
-        Volatile.Read(ref _links).LastOrDefault(l => l.Look.Slot == slot && l.Live)?.Look;
+        _links.LastOrDefault(l => l.Look.Slot == slot && l.Live)?.Look;
 
     internal static IReadOnlyList<SlotLook> All()
     {
-        if (Volatile.Read(ref _links).Length == 0) return [];
+        if (_links.Length == 0) return [];
         // the sheet's order decides which slot wins, and a slot the storage service has not taken is on no sheet
         return [.. PlayerStorageRuntime.EquipmentSlots().Select(Of).OfType<SlotLook>()];
     }
@@ -192,21 +193,24 @@ internal static class SlotLooksRuntime
             _dirty = false;
             if (Array.Exists(_links, l => !l.Live)) _links = [.. _links.Where(l => l.Live)];
         }
-        if (Players.Available) Reconcile();
+        Reconcile();
     }
 
     private static void Reconcile()
     {
         var wanted = new Dictionary<(uint Player, int Slot), VisualOverride>();
-        var waiting = new HashSet<(uint Player, int Slot)>();
         var looks = All();
-        if (looks.Count != 0)
+        if (looks.Count != 0 && Players.Available)
             foreach (var p in Players.All)
                 if (p.InGame && !p.Entity.IsNone)
-                    foreach (var look in looks) Want(p.Entity, look, wanted, waiting);
+                    foreach (var look in looks)
+                    {
+                        try { Want(p.Entity, look, wanted); }
+                        catch (Exception e) { Failed("read", e); }
+                    }
 
         List<(uint Player, int Slot)> gone;
-        lock (Gate) gone = [.. Applied.Keys.Where(k => !wanted.ContainsKey(k) && !waiting.Contains(k))];
+        lock (Gate) gone = [.. Applied.Keys.Where(k => !wanted.ContainsKey(k))];
         foreach (var key in gone)
             Try(() =>
             {
@@ -220,13 +224,14 @@ internal static class SlotLooksRuntime
             Try(() =>
             {
                 if (_owner == 0) _owner = Backend.Current.OwnerCreate("kiln.visuals.slots");
+                if (_owner == 0) throw new InvalidOperationException("no owner for the slot looks");
                 VisualsRuntime.SetOwned(_owner, new EntityId(key.Player), entry, VisualsNative.FlagBaseLayer, Api);
                 lock (Gate) Applied[key] = entry;
             });
         }
     }
 
-    private static void Want(EntityId player, SlotLook look, Dictionary<(uint, int), VisualOverride> wanted, HashSet<(uint, int)> waiting)
+    private static void Want(EntityId player, SlotLook look, Dictionary<(uint, int), VisualOverride> wanted)
     {
         var key = (player.Value, (int)look.Shown);
         if (wanted.ContainsKey(key)) return;
@@ -237,12 +242,8 @@ internal static class SlotLooksRuntime
             Tell("cap:" + capability, $"the look of an extra slot ({look.Slot.FullId}) can't be shown: {capability} is not available here. The item stays in its slot.");
             return;
         }
-        if (look.Slot.Equipped(player) is not { } cell)
-        {
-            // not empty, only not there yet (a slot renewed in place): what is shown stays until the slot can be read
-            if (!look.Slot.Status(player).Restored) waiting.Add(key);
-            return;
-        }
+        // An entity id alone is no reason to keep a previous player's look during restore.
+        if (look.Slot.Equipped(player) is not { } cell) return;
         if (glider && !GliderSlots.IsGlider(cell.Item))
         {
             Tell($"glider:{look.Slot.FullId}:{cell.Item.Value}", $"{cell.DisplayName} in {look.Slot.FullId} is no glider, or its mod is gone: it is not shown.");
@@ -270,11 +271,12 @@ internal static class SlotLooksRuntime
     private static void Try(Action write)
     {
         try { write(); }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException or InvalidDataException)
-        {
-            Tell("write:" + e.GetType().Name, $"the look of an extra slot could not be set: {e.Message}");
-        }
+        catch (Exception e) { Failed("write", e); }
     }
+
+    // Keep the failure local to this row. A failed write never advances Applied, so the next sweep retries it.
+    private static void Failed(string operation, Exception error) =>
+        Tell(operation + ":" + error.GetType().Name, $"could not {operation} an extra slot's look: {error.Message}");
 
     private static void Tell(string key, string text)
     {
