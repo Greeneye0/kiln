@@ -90,7 +90,7 @@ internal static partial class Ops
             var guard = target.IsNone ? await SteamGuardRelay.LatchForAll("admin bridge knowledge_grant")
                                       : await SteamGuardRelay.LatchFor(target, "admin bridge knowledge_grant");
             await TickThread();  // the answer may come back off the tick thread: the writes below run on it
-            if (who is not null) StillThere(who);
+            if (!SameTarget(target, who)) throw new AdminError("The player changed while the guard was pending. Nothing changed.");
             return WorldNoted(Ops.Guarded(ResultJson(await KnowCall(() => Knowledge.For(target).Grant(id, (uint)KnowInt(req, "value", 1, 0, int.MaxValue)))), guard), target);
         });
         // {target, id|name, flag?} (flag: one flag of a Flags object; default all)
@@ -110,7 +110,7 @@ internal static partial class Ops
             var guard = target.IsNone ? await SteamGuardRelay.LatchForAll("admin bridge knowledge_set")
                                       : await SteamGuardRelay.LatchFor(target, "admin bridge knowledge_set");
             await TickThread();  // the answer may come back off the tick thread: the writes below run on it
-            if (who is not null) StillThere(who);
+            if (!SameTarget(target, who)) throw new AdminError("The player changed while the guard was pending. Nothing changed.");
             return WorldNoted(Ops.Guarded(ResultJson(await KnowCall(() => Knowledge.For(target).Set(id, (uint)KnowInt(req, "value", 0, 0, int.MaxValue)))), guard), target);
         });
         bridge.Register("knowledge_resolve", req =>
@@ -170,6 +170,14 @@ internal static partial class Ops
 
     // ---- helpers (Know* to stay clear of the other Ops files) ----
     private static string Hex(uint v) => $"0x{v:x8}";
+
+    // Keep world and numeric targets working, but a previously empty slot cannot gain a player during the wait.
+    internal static bool SameTarget(EntityId target, Player? before)
+    {
+        if (target.IsNone) return true;
+        var now = Players.Find(target);
+        return before is null ? now is null : SameSession(before, now);
+    }
 
     private static EntityId KnowTarget(JsonObject req)
     {
@@ -314,9 +322,9 @@ internal sealed class KnowledgeCommands
                     var guard = target.IsNone ? await SteamGuardRelay.LatchForAll("admin knowledge grant")
                                               : await SteamGuardRelay.LatchFor(target, "admin knowledge grant");
                     await Ops.TickThread();  // the answer may come back off the tick thread: the writes below run on it
-                    if (asked is not null && !Ops.SameSession(asked, Players.Find(target)))
+                    if (!Ops.SameTarget(target, asked))
                     {
-                        c.Reply($"{asked.Name} left while the grant waited for their game: nothing changed");
+                        c.Reply("The player changed while the grant was pending. Nothing changed.");
                         return;
                     }
                     var rg = await scope.Grant(name, value < 0 ? 1u : (uint)value);

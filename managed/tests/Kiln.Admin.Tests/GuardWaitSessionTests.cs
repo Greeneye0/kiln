@@ -19,6 +19,8 @@ public sealed class GuardWaitSessionTests
         Assert.True(Ops.SameSession(alice, In(7, 1000)));
         Assert.False(Ops.SameSession(alice, In(8, 5000)));    // Bob has slot 3 now
         Assert.False(Ops.SameSession(alice, In(7, 5000)));    // Alice again, but rejoined: another session
+        Assert.False(Ops.SameSession(alice, alice with { Entity = new EntityId(4) }));
+        Assert.False(Ops.SameSession(alice with { SteamId = 1 }, alice with { SteamId = 2 }));
         Assert.False(Ops.SameSession(alice, null));            // gone
         Assert.False(Ops.SameSession(alice, alice with { State = PlayerState.Joining }));
     }
