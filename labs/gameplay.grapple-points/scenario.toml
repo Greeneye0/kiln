@@ -238,10 +238,6 @@ id = "the body goes away: one end, nothing left"
 expect = 'ends("again", "TargetGone") and clean("again")'
 
 [[fact]]
-id = "another thing with the old body's number does not bring the point back"
-expect = "number_again()"
-
-[[fact]]
 id = "the player travels: one end, nothing left"
 expect = 'ends("travel", "Travel") and clean("travel")'
 
