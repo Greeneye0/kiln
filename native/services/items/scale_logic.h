@@ -78,30 +78,35 @@ public:
         std::atomic<uint32_t> key{0};
         std::atomic<uint32_t> power{0};
         std::atomic<uint32_t> armor{0};
+        std::atomic<uint32_t> stamp{0};
     };
 
     Table() { cur_.store(a_, std::memory_order_relaxed); }
 
     // ---- readers (any thread, lock-free) ----
     uint32_t live() const { return live_.load(std::memory_order_acquire); }
-    float power(uint32_t entity) const { return read(entity, true); }
-    float armor(uint32_t entity) const { return read(entity, false); }
+    float power(uint32_t entity, uint32_t stamp = 0) const { return read(entity, true, stamp); }
+    float armor(uint32_t entity, uint32_t stamp = 0) const { return read(entity, false, stamp); }
 
     // ---- the writer (one thread at a time) ----
     // Sets the scales the flags name (KILN_ITEMS_SCALE_*); a value of 1 removes that scale. false: the table is full
-    // (kCapacity live entries) and the entry is new; nothing changed.
-    bool set(uint32_t entity, uint32_t flags, float power, float armor) {
+    // (kCapacity live entries) and the entry is new; nothing changed. `stamp`: the item instance's stamp the scale is
+    // set for (0 = unknown), which prune() checks.
+    bool set(uint32_t entity, uint32_t flags, float power, float armor, uint32_t stamp = 0) {
         Slot* s = cur_.load(std::memory_order_relaxed);
         Slot* e = probe(s, entity);
         const bool had = e && e->key.load(std::memory_order_relaxed) == entity;
-        const uint32_t p = (flags & KILN_ITEMS_SCALE_POWER) ? bits(power) : had ? e->power.load(std::memory_order_relaxed) : kOne;
-        const uint32_t a = (flags & KILN_ITEMS_SCALE_ARMOR) ? bits(armor) : had ? e->armor.load(std::memory_order_relaxed) : kOne;
+        const bool same = had && e->stamp.load(std::memory_order_relaxed) == stamp;
+        const uint32_t p = (flags & KILN_ITEMS_SCALE_POWER) ? bits(power) : same ? e->power.load(std::memory_order_relaxed) : kOne;
+        const uint32_t a = (flags & KILN_ITEMS_SCALE_ARMOR) ? bits(armor) : same ? e->armor.load(std::memory_order_relaxed) : kOne;
         const bool want = p != kOne || a != kOne;
         if (had) {
             const bool was = e->power.load(std::memory_order_relaxed) != kOne || e->armor.load(std::memory_order_relaxed) != kOne;
+            if (!was && want && live_.load(std::memory_order_relaxed) >= kCapacity) return false;
             e->power.store(p, std::memory_order_release);
             e->armor.store(a, std::memory_order_release);
             if (was != want) live_.fetch_add(want ? 1u : 0xFFFFFFFFu, std::memory_order_acq_rel);
+            e->stamp.store(want ? stamp : 0, std::memory_order_release);
             return true;
         }
         if (!want) return true;  // nothing to remove
@@ -113,10 +118,32 @@ public:
         }
         e->power.store(p, std::memory_order_relaxed);
         e->armor.store(a, std::memory_order_relaxed);
+        e->stamp.store(stamp, std::memory_order_relaxed);
         e->key.store(entity, std::memory_order_release);  // last: a reader that finds the key reads its values
         ++used_;
         live_.fetch_add(1, std::memory_order_acq_rel);
         return true;
+    }
+
+    // Inspect one slice of the writer's table each step. A stamp follows the item between inventories.
+    // Only a retired or replaced stamp frees its place, leaving a dead slot as set(1) does.
+    template <class Peek>
+    uint32_t prune(Peek&& peek) {
+        uint32_t n = 0;
+        Slot* s = cur_.load(std::memory_order_relaxed);
+        if (!live_.load(std::memory_order_relaxed)) return 0;
+        for (uint32_t i = 0; i < 128; ++i) {
+            Slot& e = s[cursor_];
+            cursor_ = (cursor_ + 1) & (kSlots - 1);
+            const uint32_t stamp = e.stamp.load(std::memory_order_relaxed);
+            if (!stamp || peek(e.key.load(std::memory_order_relaxed)) == stamp) continue;
+            e.stamp.store(0, std::memory_order_release);
+            e.power.store(kOne, std::memory_order_release);
+            e.armor.store(kOne, std::memory_order_release);
+            live_.fetch_sub(1, std::memory_order_acq_rel);
+            ++n;
+        }
+        return n;
     }
 
     // Forgets every entry (a server world closed or started).
@@ -126,6 +153,7 @@ public:
         live_.store(0, std::memory_order_release);
         cur_.store(next, std::memory_order_release);
         used_ = 0;
+        cursor_ = 0;
     }
 
     uint32_t used() const { return used_; }  // live + dead slots (the writer's view)
@@ -154,13 +182,16 @@ private:
         return nullptr;
     }
 
-    float read(uint32_t entity, bool power) const {
+    float read(uint32_t entity, bool power, uint32_t stamp) const {
         if (!entity || live_.load(std::memory_order_acquire) == 0) return 1.0f;
         const Slot* s = cur_.load(std::memory_order_acquire);
         for (uint32_t i = 0, h = home(entity); i < kSlots; ++i, h = (h + 1) & (kSlots - 1)) {
             const uint32_t k = s[h].key.load(std::memory_order_acquire);
             if (k == 0) return 1.0f;
-            if (k == entity) return from_bits((power ? s[h].power : s[h].armor).load(std::memory_order_acquire));
+            if (k == entity) {
+                if (stamp && s[h].stamp.load(std::memory_order_acquire) != stamp) return 1.0f;
+                return from_bits((power ? s[h].power : s[h].armor).load(std::memory_order_acquire));
+            }
         }
         return 1.0f;
     }
@@ -170,6 +201,7 @@ private:
             s[i].key.store(0, std::memory_order_relaxed);
             s[i].power.store(kOne, std::memory_order_relaxed);
             s[i].armor.store(kOne, std::memory_order_relaxed);
+            s[i].stamp.store(0, std::memory_order_relaxed);
         }
     }
 
@@ -186,6 +218,7 @@ private:
             Slot* e = probe(to, k);
             e->power.store(p, std::memory_order_relaxed);
             e->armor.store(a, std::memory_order_relaxed);
+            e->stamp.store(from[i].stamp.load(std::memory_order_relaxed), std::memory_order_relaxed);
             e->key.store(k, std::memory_order_relaxed);
             ++n;
         }
@@ -197,6 +230,7 @@ private:
     std::atomic<Slot*> cur_{nullptr};
     std::atomic<uint32_t> live_{0};
     uint32_t used_ = 0;
+    uint32_t cursor_ = 0;
 };
 
 }  // namespace kitems::scale

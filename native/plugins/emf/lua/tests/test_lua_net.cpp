@@ -70,6 +70,32 @@ TEST_CASE("lua 1.19: channels get the script's id; sends reach the core; the han
     CHECK(logged("server got abc from 7 local true admin true v2"));
 }
 
+TEST_CASE("lua 1.19: an error reading the replacement callbacks leaves the old pair intact") {
+    Rig r(L"netreplace");
+    with_net(r.api);
+    add_script(r.dir, "pair", R"lua(
+        emf.net.channel('pick', {to='both', on_server=function() emf.log('original callback') end})
+        local bad = setmetatable({to='both', on_server=function() emf.log('half installed') end},
+            {__index=function(_, key) if key == 'on_player' then error('bad player') end end})
+        assert(not pcall(emf.net.channel, 'pick', bad))
+        local reads = 0
+        local fresh = setmetatable({to='both', on_server=function() emf.log('new callback') end},
+            {__index=function(_, key)
+                if key == 'on_player' then reads = reads + 1; assert(reads == 1) end
+            end})
+        assert(emf.net.channel('other', fresh))
+    )lua");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    REQUIRE(host.status("pair") == "running");
+    REQUIRE(r.fake.net_channels.size() == 2u);
+    const auto& pick = r.fake.net_channels[0];
+    const EmfNetFrom f = from(7, 0);
+    pick.def.on_server(kServer, &f, "x", 1, pick.def.user);
+    CHECK(logged("original callback"));
+    CHECK_FALSE(logged("half installed"));
+}
+
 TEST_CASE("lua 1.19: a reload binds the new handler to the channel the core already has; a changed version is an error") {
     Rig r(L"luanet2");
     with_net(r.api);

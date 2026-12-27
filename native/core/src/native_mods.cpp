@@ -33,6 +33,7 @@
 #include "profile.h"
 #include "progress_state.h"
 #include "registry.h"
+#include "state_report.h"
 #include "services/gate_host.h"
 #include "tick.h"
 
@@ -789,8 +790,10 @@ void write_state() {
         }
         doc["chain"] = {{"late", std::move(late)}};
     }
-    if (!write_file_atomic(paths().state / L"native.json", doc.dump(2) + "\n"))
-        KLOG_W("native: cannot write %s", u8(paths().state / L"native.json").c_str());
+    const auto file = paths().state / L"native.json";
+    auto text = doc.dump(2) + "\n";
+    if (g_world_ran) queue_report(file, std::move(text));
+    else if (!write_file_atomic(file, text)) KLOG_W("native: cannot write %s", u8(file).c_str());
 }
 
 // ---- loading ----

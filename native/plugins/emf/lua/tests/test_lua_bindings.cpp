@@ -1520,3 +1520,28 @@ TEST_CASE("lua 1.40: emf.spawn's options {yaw = degrees} spawn it turned (spawn_
     REQUIRE(r.fake.spawns.size() == 2);
     CHECK_FALSE(r.fake.spawns[0].facing);
 }
+
+TEST_CASE("lua bindings: an event error handler can declare events") {
+    Rig r(L"emit_errors");
+    add_script(r.dir, "errs", R"lua(
+        local function check(f)
+            local handled = false
+            local ok = xpcall(f, function(e)
+                emf.emits({'NpcCommandEvent'})
+                handled = true
+                return e
+            end)
+            assert(not ok and handled)
+        end
+        check(function() emf.emits({'Unknown'}) end)
+        check(function() emf.emits({false}) end)
+        check(function() emf.emit('server', 'HitEvent', {}) end)
+        for i = 1, 256 do emf.emit('server', 'NpcCommandEvent', {}) end
+        check(function() emf.emit('server', 'NpcCommandEvent', {}) end)
+        local t = setmetatable({'NpcCommandEvent'}, {__len = function() error('length hook') end})
+        emf.emits(t)
+    )lua");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    CHECK(host.status("errs") == "running");
+}

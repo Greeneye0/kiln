@@ -408,7 +408,8 @@ const char* setting_type_name(SettingType t) {
 }
 
 bool valid_mod_id(std::string_view id) {
-    if (id.empty() || id.size() > 48) return false;
+    // a last dot is no name of its own on Windows: "abc." is the folder abc, "." and ".." are no mod's folder at all
+    if (id.empty() || id.size() > 48 || id.back() == '.') return false;
     for (char c : id)
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-')) return false;
     return true;
@@ -1176,7 +1177,7 @@ ManifestResult parse_manifest(std::string_view json_text) {
     Manifest m;
     const Value* id = root.get("id");
     if (!id || !id->is(VT::String) || !valid_mod_id(id->s)) {
-        r.error = "\"id\" is missing or not valid (1-48 of a-z 0-9 _ . -)";
+        r.error = "\"id\" is missing or not valid (1-48 of a-z 0-9 _ . -, not ending in .)";
         return r;
     }
     if (id->s == kReservedEmfId) {

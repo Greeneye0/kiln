@@ -28,8 +28,10 @@ int main(int argc, char** argv) {
     // helper or runtime is renamed in a chain file, and leave a DLL mod that merely mentions ShroudForge alone.
     {
         const auto file = root / L"sf-marker.dll";
-        auto fixture = [&](std::initializer_list<const char*> exports, const std::string& text = {}) {
-            std::vector<unsigned char> bytes(0x400, 0);
+        auto fixture = [&](std::initializer_list<const char*> exports, const std::string& text = {}, bool terminated = true) {
+            size_t names = 0x260;
+            for (const char* name : exports) names += strlen(name) + 1;
+            std::vector<unsigned char> bytes(names > 0x400 ? names : 0x400, 0);
             auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(bytes.data());
             dos->e_magic = IMAGE_DOS_SIGNATURE;
             dos->e_lfanew = 0x80;
@@ -52,6 +54,7 @@ int main(int argc, char** argv) {
                 memcpy(bytes.data() + at, name, len);
                 at += static_cast<DWORD>(len);
             }
+            if (!terminated) memset(bytes.data() + at - 1, 'x', bytes.size() - at + 1);
             bytes.insert(bytes.end(), text.begin(), text.end());
             std::ofstream out(file, std::ios::binary);
             out.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
@@ -84,6 +87,17 @@ int main(int argc, char** argv) {
         CHECK(classify(file.c_str()) == kAccept);  // EML-R is not ShroudForge's loader
         fixture({"emf_loader_identity", "ShroudforgeSetDinput8Provider"}, "shroudforge/config/modloader-config.json");
         CHECK(classify(file.c_str()) == kEmf);
+        // a long C++ decorated name is none of the names the proxy looks for: passed over, the DLL still read (it was
+        // "not a DLL" and left out of the chain); kiln-manage pe.rs agrees
+        const std::string long_name = "?" + std::string(1500, 'a');
+        fixture({long_name.c_str(), "DirectInput8Create"});
+        CHECK(classify(file.c_str()) == kAccept);
+        fixture({long_name.c_str(), "ShroudforgeStop"});
+        CHECK(classify(file.c_str()) == kShroudForge);
+        for (const char* name : {"DirectInput8Create", long_name.c_str()}) {
+            fixture({name}, std::string(1, '\0'), false);  // only terminator outside the mapped headers
+            CHECK(classify(file.c_str()) == kNotDll);
+        }
     }
     // Identity is by exports, not file name or chain slot. Cover every chain source and the second install slot.
     for (uint32_t source : {KILN_CHAIN_SOURCE_CHAIN, KILN_CHAIN_SOURCE_PROFILE, KILN_CHAIN_SOURCE_EMF}) {

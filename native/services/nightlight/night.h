@@ -124,11 +124,16 @@ struct EyeSeen {
     float average = 0, exposure = 0, used = 0;
 };
 
+// The most a colour of the light block can be: more is no colour (read) and is never written. A strength far above 1 is
+// allowed (Kiln warns once), so a product is capped here instead of turning infinite in the game's light.
+constexpr float kMaxColour = 1e7f;
+
 inline bool colour(const float c[3]) {
     for (int i = 0; i < 3; ++i)
-        if (!std::isfinite(c[i]) || c[i] < 0 || c[i] > 1e7f) return false;
+        if (!std::isfinite(c[i]) || c[i] < 0 || c[i] > kMaxColour) return false;
     return true;
 }
+inline float times(float c, float f) { return std::min(c * f, kMaxColour); }
 inline bool fade(float f) { return std::isfinite(f) && f >= 0 && f <= 1; }
 inline bool exposure_value(float e) { return std::isfinite(e) && e > 0 && e < 1e6f; }
 
@@ -136,7 +141,7 @@ inline bool exposure_value(float e) { return std::isfinite(e) && e > 0 && e < 1e
 inline bool scale(float c[3], float night, float strength) {
     if (!(night > 0) || strength == 1) return false;
     const float f = at_night(strength, night);
-    for (int i = 0; i < 3; ++i) c[i] *= f;
+    for (int i = 0; i < 3; ++i) c[i] = times(c[i], f);
     return true;
 }
 
@@ -162,12 +167,12 @@ Result on_light(Mem& m, uintptr_t block, const Offsets& o, const Values& v, Fram
     if (!colour(active) || !colour(clouds) || !colour(moon)) return Result::Strange;
     // the active light is the moon's (its fade included) once the sun's fade is gone
     if (sun == 0 && v.moon != 1) {
-        for (float& c : active) c *= v.moon;
+        for (float& c : active) c = times(c, v.moon);
         if (!m.write(block + o.light_active, active, sizeof active)) return Result::Fault;
     }
     // the clouds keep the sun until the moon's fade is complete, and are the moon's from there
     if (night >= 1 && v.moon != 1) {
-        for (float& c : clouds) c *= v.moon;
+        for (float& c : clouds) c = times(c, v.moon);
         if (!m.write(block + o.light_clouds, clouds, sizeof clouds)) return Result::Fault;
     }
     if (scale(moon, night, v.sky) && !m.write(block + o.light_moon, moon, sizeof moon)) return Result::Fault;

@@ -512,7 +512,8 @@ void buffs_sync();
 // store_mutex held by caller.
 bool buff_will_save_locked(uint32_t id);
 uint64_t buff_capture_generation();
-// Null-safe notification into gamedata_buff_slots.cpp (avoids pulling <windows.h> into gamedata_packs.cpp).
+// Null-safe notification into gamedata_buff_slots.cpp (avoids pulling <windows.h> into gamedata_packs.cpp): the game's records
+// changed in a way store_buff_revision and clones_export_changes do not count.
 inline std::atomic<void (*)()>& buff_slots_content_changed_fn() noexcept {
     static std::atomic<void (*)()> fn{nullptr};
     return fn;

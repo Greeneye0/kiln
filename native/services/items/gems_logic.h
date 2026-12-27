@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -703,51 +705,37 @@ public:
     template <class SessionOf, class Rng>
     bool offer(KilnOwner owner, KilnGemSource* in, uint32_t count, uint64_t now, SessionOf&& session_of, Rng&& rng, const char** why) {
         *why = "";
-        for (uint32_t i = 0; i < count; ++i)
-            if (!source_valid(in[i])) return *why = "an offered gem is not valid (size, player, holder, slot, gem, item, payer, lifetime)", false;
-        std::vector<std::pair<uint32_t, uint32_t>> sessions;  // player, session
+        // The limits count live (player, slot) pairs. Replacements still get a token per input row, in order.
+        // Keep only the distinct slots in the request, so a large batch of duplicates never needs a pairwise scan.
+        struct Player {
+            uint32_t session = 0;
+            std::set<uint64_t> slots;
+            size_t kept = 0;
+        };
+        std::map<uint32_t, Player> players;
+        size_t total = 0;
         for (uint32_t i = 0; i < count; ++i) {
-            bool seen = false;
-            for (auto& pr : sessions) seen |= pr.first == in[i].player;
-            if (seen) continue;
-            const uint32_t sn = session_of(in[i].player);
-            if (sn == kNoSession) return *why = "a player the gems are offered to is not in game", false;
-            sessions.push_back({in[i].player, sn});
+            const auto& s = in[i];
+            if (!source_valid(s)) return *why = "an offered gem is not valid (size, player, holder, slot, gem, item, payer, lifetime)", false;
+            auto& player = players[s.player];
+            if (!player.slots.insert(s.slot).second) continue;
+            if (player.slots.size() > kMaxSourcesPerPlayer) return *why = "a player would hold more than 256 offered gems", false;
+            if (++total > kMaxSources) return *why = "more than 4096 offered gems would be live", false;
         }
-        // the count per player after replacing the same slots
-        std::vector<std::pair<uint32_t, uint32_t>> per;  // player, live after
-        for (uint32_t i = 0; i < count; ++i) {
-            const uint32_t pl = in[i].player;
-            bool seen = false;
-            for (auto& pr : per) seen |= pr.first == pl;
-            if (seen) continue;
-            uint32_t n = 0;
-            for (const SourceEntry& e : book_)
-                if (e.s.player == pl) {
-                    bool replaced = false;
-                    for (uint32_t j = 0; j < count; ++j) replaced |= in[j].player == pl && in[j].slot == e.s.slot;
-                    n += !replaced;
-                }
-            for (uint32_t j = 0; j < count; ++j)
-                if (in[j].player == pl) {
-                    bool dup = false;
-                    for (uint32_t k = 0; k < j; ++k) dup |= in[k].player == pl && in[k].slot == in[j].slot;
-                    n += !dup;
-                }
-            per.push_back({pl, n});
-        }
-        size_t others = 0, total = 0;  // the book's entries of players not in this call, plus every player's count after
         for (const SourceEntry& e : book_) {
-            bool listed = false;
-            for (auto& pr : per) listed |= pr.first == e.s.player;
-            others += !listed;
+            const auto it = players.find(e.s.player);
+            if (it != players.end()) {
+                Player& p = it->second;
+                if (p.slots.count(e.s.slot)) continue;
+                if (++p.kept + p.slots.size() > kMaxSourcesPerPlayer)
+                    return *why = "a player would hold more than 256 offered gems", false;
+            }
+            if (++total > kMaxSources) return *why = "more than 4096 offered gems would be live", false;
         }
-        total = others;
-        for (auto& pr : per) {
-            if (pr.second > kMaxSourcesPerPlayer) return *why = "a player would hold more than 256 offered gems", false;
-            total += pr.second;
+        for (auto& [id, p] : players) {
+            p.session = session_of(id);
+            if (p.session == kNoSession) return *why = "a player the gems are offered to is not in game", false;
         }
-        if (total > kMaxSources) return *why = "more than 4096 offered gems would be live", false;
         for (uint32_t i = 0; i < count; ++i) {
             KilnGemSource& s = in[i];
             for (size_t k = book_.size(); k-- > 0;)
@@ -759,8 +747,7 @@ public:
             s.expires_ms = now + s.lifetime_ms;
             SourceEntry e;
             e.owner = owner;
-            for (auto& pr : sessions)
-                if (pr.first == s.player) e.session = pr.second;
+            e.session = players.find(s.player)->second.session;
             e.s = s;
             book_.push_back(e);
         }

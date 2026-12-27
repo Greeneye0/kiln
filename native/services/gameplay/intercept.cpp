@@ -347,11 +347,29 @@ struct Watched {
     bool have_last = false;
 };
 std::vector<Watched> g_watch;
+uintptr_t g_watch_world = 0;
+// kiln: teleport_pre/post walk g_watch and dispatch inside the walk, and a subscriber may call watch() (Gameplay.
+// WatchTeleports from a TeleportedEvent handler, a one-shot unwatch): such calls wait in g_watch_later until the walk is
+// over, so the walk never runs on a vector that was grown (reallocated) or shrunk under it
+bool g_walking = false;
+std::vector<std::pair<KilnEntity, bool>> g_watch_later;
+struct Walk {
+    Walk() { g_walking = true; }
+    ~Walk();
+};
 
 Watched* find_watch(KilnEntity e) {
     for (auto& w : g_watch)
         if (w.e == e) return &w;
     return nullptr;
+}
+
+void sync_watch_world() {
+    const uintptr_t current = world();
+    if (current == g_watch_world) return;
+    g_watch.clear();
+    g_watch_later.clear();
+    g_watch_world = current;
 }
 
 void sync_players() {
@@ -371,6 +389,11 @@ void sync_players() {
 
 KilnResult watch(KilnEntity e, bool on) {
     if (!e) return KILN_ERR_INVALID_ARGUMENT;
+    if (g_walking) {
+        g_watch_later.emplace_back(e, on);
+        return KILN_OK;
+    }
+    sync_watch_world();  // a first-step registration may precede our Pre
     Watched* w = find_watch(e);
     if (on) {
         if (!w) g_watch.push_back(Watched{e, true});
@@ -382,13 +405,27 @@ KilnResult watch(KilnEntity e, bool on) {
     return KILN_OK;
 }
 
-void teleport_world_reset() { g_watch.clear(); }
+void teleport_world_reset() {
+    g_watch_world = 0;
+    g_watch.clear();
+    g_watch_later.clear();  // a change a walk left for later named the old world's entities
+}
+
+Walk::~Walk() {
+    g_walking = false;
+    if (!g_watch_later.empty()) sync_watch_world();
+    const auto later = std::move(g_watch_later);
+    g_watch_later.clear();
+    for (const auto& [e, on] : later) watch(e, on);
+}
 
 void teleport_pre() {
-    if (!F.components) return;
+    if (g_walking || !F.components) return;
     const bool want = has_subscribers(KILN_GAMEPLAY_TELEPORT) || has_subscribers(KILN_GAMEPLAY_TELEPORTED);
     if (!want) return;
+    sync_watch_world();
     if (g_step % 25 == 1) sync_players();
+    const Walk walk;
     for (auto& w : g_watch) {
         uint32_t n = 0;
         auto* tp = static_cast<uint8_t*>(component(w.e, H.teleport, &n));
@@ -426,7 +463,10 @@ void teleport_pre() {
 }
 
 void teleport_post() {
-    if (!F.components || !has_subscribers(KILN_GAMEPLAY_TELEPORTED)) return;
+    // A handler can trigger another teleport. Only the outer pass owns the pending edits and the count it is reporting.
+    if (g_walking || !F.components || !has_subscribers(KILN_GAMEPLAY_TELEPORTED)) return;
+    sync_watch_world();
+    const Walk walk;
     for (auto& w : g_watch) {
         uint32_t n = 0;
         auto* tc = static_cast<const uint8_t*>(component(w.e, H.teleport_count, &n));

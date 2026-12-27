@@ -807,6 +807,105 @@ void test_code_inspection() {
     check(polls > 0 && bad == 0, "a poller sees only ORIGINAL or MANAGED while patches and links come and go 1000 times");
 }
 
+// write() across two pages of different protections gives each page its own back: VirtualProtect answers the first
+// page's alone, and that set back over the whole range turned a data page after code read-only and executable.
+void test_write_across_pages() {
+    auto* mem = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x2000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    check(mem != nullptr, "two pages for the write across them");
+    if (!mem) return;
+    DWORD old = 0;
+    VirtualProtect(mem, 0x1000, PAGE_EXECUTE_READ, &old);  // code, then data
+    const uint8_t bytes[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    check(A->write(reinterpret_cast<uintptr_t>(mem) + 0xFFC, bytes, sizeof bytes) == KILN_OK &&
+              !std::memcmp(mem + 0xFFC, bytes, sizeof bytes),
+          "a write across a code page and a data page lands");
+    MEMORY_BASIC_INFORMATION code{}, data{};
+    VirtualQuery(mem, &code, sizeof code);
+    VirtualQuery(mem + 0x1000, &data, sizeof data);
+    check(code.Protect == PAGE_EXECUTE_READ, "the code page is execute-read again");
+    check(data.Protect == PAGE_READWRITE, "the data page is read-write again, not the code page's protection",
+          "protect " + std::to_string(data.Protect));
+    VirtualFree(mem, 0, MEM_RELEASE);
+
+    // A write crossing from a committed page into a reserved (uncommitted) page refuses without changing a byte.
+    auto* res = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x2000, MEM_RESERVE, PAGE_NOACCESS));
+    check(res != nullptr && VirtualAlloc(res, 0x1000, MEM_COMMIT, PAGE_READWRITE) != nullptr,
+          "committed page followed by reserved page");
+    if (res) {
+        std::memset(res + 0xFF8, 0xAA, 8);
+        check(A->write(reinterpret_cast<uintptr_t>(res) + 0xFFC, bytes, sizeof bytes) != KILN_OK,
+              "write into reserved second page is refused");
+        check(res[0xFFC] == 0xAA && res[0xFFF] == 0xAA, "first page stays untouched when second page is reserved");
+        VirtualFree(res, 0, MEM_RELEASE);
+    }
+
+    // A write crossing from a writable committed page into a committed read-only file mapping fails VirtualProtect
+    // on the second region: it must roll back the first region's protection and leave its bytes untouched.
+    HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 0x10000, nullptr);
+    auto* slot = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x20000, MEM_RESERVE, PAGE_NOACCESS));
+    if (mapping && slot) {
+        VirtualFree(slot, 0, MEM_RELEASE);
+        auto* rw = static_cast<uint8_t*>(VirtualAlloc(slot, 0x10000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        auto* ro = rw ? static_cast<uint8_t*>(MapViewOfFileEx(mapping, FILE_MAP_READ, 0, 0, 0x10000, slot + 0x10000))
+                      : nullptr;
+        if (rw && ro) {
+            std::memset(rw + 0xFFF8, 0xCC, 8);
+            VirtualProtect(rw, 0x10000, PAGE_EXECUTE_READ, &old);
+            check(A->write(reinterpret_cast<uintptr_t>(rw) + 0xFFFC, bytes, sizeof bytes) != KILN_OK,
+                  "write into read-only mapped second region is refused");
+            MEMORY_BASIC_INFORMATION first{};
+            VirtualQuery(rw, &first, sizeof first);
+            check(first.Protect == PAGE_EXECUTE_READ, "first region's protection is restored after second region fails");
+            check(rw[0xFFFC] == 0xCC && rw[0xFFFF] == 0xCC,
+                  "first region stays untouched when second region's VirtualProtect fails");
+        }
+        if (ro) UnmapViewOfFile(ro);
+        if (rw) VirtualFree(rw, 0, MEM_RELEASE);
+    }
+    if (mapping) CloseHandle(mapping);
+}
+
+void test_write_limits_and_guards() {
+    constexpr size_t page = 4096, size = 65 * page;
+    auto* mem = static_cast<uint8_t*>(VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    check(mem != nullptr, "pages for a large legacy write");
+    if (!mem) return;
+    const auto at = reinterpret_cast<uintptr_t>(mem);
+    DWORD old = 0;
+    MEMORY_BASIC_INFORMATION info{};
+    for (size_t i = 0; i < size; i += 2 * page) VirtualProtect(mem + i, page, PAGE_READONLY, &old);
+    std::vector<uint8_t> bytes(size, 0x55);
+    check(A->write(at, bytes.data(), bytes.size()) == KILN_OK && !std::memcmp(mem, bytes.data(), size),
+          "legacy write spans more than 64 regions");
+    bool restored = true;
+    for (size_t i = 0; i < size; i += page) {
+        VirtualQuery(mem + i, &info, sizeof info);
+        restored &= info.Protect == (i / page % 2 ? PAGE_READWRITE : PAGE_READONLY);
+    }
+    check(restored, "every region of a large legacy write gets its own protection back");
+    const uint8_t patch[] = {0x44, 0x44};
+    KilnHandle handle = 0;
+    const auto guard = [&] { VirtualProtect(mem + page, page, PAGE_READWRITE | PAGE_GUARD, &old); };
+    const auto guarded = [&] {
+        VirtualQuery(mem + page, &info, sizeof info);
+        return (info.Protect & PAGE_GUARD) != 0;
+    };
+    guard();
+    check(A->write(at + page - 1, patch, 2) != KILN_OK && guarded() && mem[page - 1] != patch[0],
+          "a raw write cannot bypass a guard on its second page");
+    guard();
+    check(A->patch(6, at + page - 1, patch, 2, &handle) != KILN_OK && guarded(),
+          "even the patch's original read leaves a guard armed");
+    VirtualProtect(mem + page, page, PAGE_READWRITE, &old);
+    const uint8_t original = mem[page];
+    check(A->patch(6, at + page, patch, 2, &handle) == KILN_OK, "patch for restore retry");
+    guard();
+    check(A->unpatch(handle) != KILN_OK && guarded(), "a blocked restore reports failure and preserves the guard");
+    VirtualProtect(mem + page, page, PAGE_READWRITE, &old);
+    check(A->unpatch(handle) == KILN_OK && mem[page] == original, "a blocked restore retains the original and handle for retry");
+    VirtualFree(mem, 0, MEM_RELEASE);
+}
+
 // The range limit on the real members: exactly KILN_HOOKS_CODE_RANGE_MAX (64 KiB) is accepted; one byte more is refused
 // with nothing written, and the generation and the remembered range are left alone. game_code_filler makes the
 // test's code section longer than that.
@@ -3860,6 +3959,8 @@ int main(int argc, char** argv) {
     check(A->raw_detour && A->caller && A->detour2 && A->call_original2 && A->mid2 && A->map_json, "every v2 entry is set");
 
     test_code_inspection();
+    test_write_across_pages();
+    test_write_limits_and_guards();
     test_code_range_limit();
     test_code_lock_order();
     test_code_wait_during_stop();

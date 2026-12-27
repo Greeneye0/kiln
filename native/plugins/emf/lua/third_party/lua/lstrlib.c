@@ -361,6 +361,7 @@ typedef struct MatchState {
   const char *p_end;  /* end ('\0') of pattern */
   lua_State *L;
   int matchdepth;  /* control for recursive depth (to avoid C stack overflow) */
+  unsigned int steps;  /* Kiln: pattern steps since the count hook last looked (lookhook) */
   unsigned char level;  /* total number of captures (finished or unfinished) */
   struct {
     const char *init;
@@ -371,6 +372,19 @@ typedef struct MatchState {
 
 /* recursive function */
 static const char *match (MatchState *ms, const char *s, const char *p);
+
+#if !defined(LSTR_LOOKEVERY)
+#define LSTR_LOOKEVERY	0x10000u
+#endif
+static void lookhook (MatchState *ms);
+
+/* Charge a scan in one go instead of checking the clock at each byte. */
+static void scanned (MatchState *ms, size_t n) {
+  if (l_unlikely(n >= LSTR_LOOKEVERY - ms->steps))
+    lookhook(ms);
+  else
+    ms->steps += (unsigned int)n;
+}
 
 
 /* maximum recursion depth for 'match' */
@@ -485,6 +499,7 @@ static int singlematch (MatchState *ms, const char *s, const char *p,
 
 static const char *matchbalance (MatchState *ms, const char *s,
                                    const char *p) {
+  const char *start = s;
   if (l_unlikely(p >= ms->p_end - 1))
     luaL_error(ms->L, "malformed pattern (missing arguments to '%%b')");
   if (*s != *p) return NULL;
@@ -494,11 +509,15 @@ static const char *matchbalance (MatchState *ms, const char *s,
     int cont = 1;
     while (++s < ms->src_end) {
       if (*s == e) {
-        if (--cont == 0) return s+1;
+        if (--cont == 0) {
+          scanned(ms, s - start);
+          return s+1;
+        }
       }
       else if (*s == b) cont++;
     }
   }
+  scanned(ms, s - start);
   return NULL;  /* string ends out of balance */
 }
 
@@ -508,6 +527,7 @@ static const char *max_expand (MatchState *ms, const char *s,
   ptrdiff_t i = 0;  /* counts maximum expand for item */
   while (singlematch(ms, s + i, p, ep))
     i++;
+  scanned(ms, i);
   /* keeps trying to match with the maximum repetitions */
   while (i>=0) {
     const char *res = match(ms, (s+i), ep+1);
@@ -567,10 +587,32 @@ static const char *match_capture (MatchState *ms, const char *s, int l) {
 }
 
 
+/*
+** Kiln: a search that backtracks (("a*"):rep(6) .. "b" against thirty a's) can run for minutes inside one call of
+** string.find, gsub or gmatch, and runs no Lua instruction meanwhile, so the count hook (a host's time limit, EMF's Lua
+** host) never looks. Count tail calls and scans as well as recursive calls. The hook may raise an error.
+** The hook must not call Lua functions (it runs with hooks still allowed).
+*/
+
+static void lookhook (MatchState *ms) {
+  lua_State *L = ms->L;
+  lua_Hook h = lua_gethook(L);
+  lua_Debug ar;
+  ms->steps = 0;
+  if (h == NULL || !(lua_gethookmask(L) & LUA_MASKCOUNT) || !lua_getstack(L, 0, &ar))
+    return;
+  ar.event = LUA_HOOKCOUNT;
+  luaL_checkstack(L, LUA_MINSTACK, "pattern search");
+  h(L, &ar);
+}
+
+
 static const char *match (MatchState *ms, const char *s, const char *p) {
   if (l_unlikely(ms->matchdepth-- == 0))
     luaL_error(ms->L, "pattern too complex");
   init: /* using goto to optimize tail recursion */
+  if (l_unlikely(++ms->steps == LSTR_LOOKEVERY))
+    lookhook(ms);
   if (p != ms->p_end) {  /* end of pattern? */
     switch (*p) {
       case '(': {  /* start capture */
@@ -760,6 +802,7 @@ static void prepstate (MatchState *ms, lua_State *L,
   ms->src_init = s;
   ms->src_end = s + ls;
   ms->p_end = p + lp;
+  ms->steps = 0;
 }
 
 
@@ -838,6 +881,7 @@ static int gmatch_aux (lua_State *L) {
   GMatchState *gm = (GMatchState *)lua_touserdata(L, lua_upvalueindex(3));
   const char *src;
   gm->ms.L = L;
+  gm->ms.matchdepth = MAXCCALLS;  /* an error can unwind a previous call mid-match */
   for (src = gm->src; src <= gm->ms.src_end; src++) {
     const char *e;
     reprepstate(&gm->ms);

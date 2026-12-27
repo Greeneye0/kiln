@@ -10,6 +10,7 @@
 #include <cassert>
 #include <cstdarg>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -115,7 +116,7 @@ void reset() {
     g_forgets.clear();
     g_forgets_ran.clear();
     g_ai_off.clear();
-    g_forget_world = 0;
+    g_rules_world = 0;
     calls.clear();
     forgets.clear();
     released.clear();
@@ -188,6 +189,24 @@ void test_prefer_expiry() {
           "test_prefer_expiry: expiry releases the owner's claim (never a target none)");
     rules_pre_work();
     check(calls.size() == 1, "test_prefer_expiry: nothing after it ended");
+    // a hold of NaN seconds is no hold, an endless one lasts until it is let go: neither is a float cast out of range
+    reset();
+    g_test_tick_ms = 1000;
+    target_prefer_api(501, 2, 3, std::numeric_limits<float>::quiet_NaN());
+    target_prefer_api(502, 4, 5, std::numeric_limits<float>::infinity());
+    target_prefer_api(503, 6, 7, 3e38f);
+    check(g_prefer.at(2).until_ms == 1000 && g_prefer.at(4).until_ms == UINT64_MAX &&
+              g_prefer.at(6).until_ms == g_prefer.at(4).until_ms,
+          "test_prefer_expiry: NaN holds no time, an endless or huge hold years, never wrapped");
+    target_prefer_api(501, 1, 3, 0.01f);
+    check(g_prefer.at(1).until_ms == 1010, "a ten millisecond hold still lasts ten milliseconds");
+    target_prefer_api(501, 1, 3, 1e9f);
+    check(g_prefer.at(1).until_ms == 1'000'000'001'000ull, "a representable long hold keeps its duration");
+    g_test_tick_ms = 1001;
+    calls.clear();
+    rules_pre_work();
+    check(count('r') == 1 && !g_prefer.count(2) && g_prefer.count(4) && g_prefer.count(6),
+          "test_prefer_expiry: the NaN one ends at the next pass, the endless ones stay");
     // a dead target or creature ends it the same way, under its owner
     reset();
     target_prefer_api(501, 2, 3, 60.f);
@@ -506,6 +525,70 @@ int main() {
         component_bytes[8] = 0;
         check(ai_switch_api(503, 3, 0) == KILN_OK && walker_stops == std::vector<KilnEntity>({2, 2}),
               "test_ai_switch_stops_walker: already-off creature (0 -> 0) leaves walker untouched");
+    }
+    {
+        // kiln: a creature a mod turned off belongs to its world. A pet held still in one save is entity 2; the player
+        // loads another save, where id 2 is some other creature: it keeps its AI (no write of the old switch, ever), and
+        // the old world's per-creature tracks go too. Also when only the world pointer changes.
+        for (const bool by_event : {true, false}) {
+            reset();
+            allow_seh_io = true;
+            g_off_enabled = 8;
+            component_bytes[8] = 1;
+            const bool off = ai_switch_api(501, 2, 0) == KILN_OK && component_bytes[8] == 0;
+            g_tracks[2];  // a condition slot / phase track of the old world's creature 2
+            if (by_event) {
+                KilnWorldEvent stopping{};
+                stopping.kind = KILN_WORLD_SERVER;
+                stopping.event = KILN_WORLD_STOPPING;
+                if (world_event) world_event(&stopping, nullptr);
+            } else {
+                the_world = 0x2000;
+            }
+            component_bytes[8] = 1;  // the next world's creature 2, AI on
+            for (uint64_t i = 0; i < 3 * kGoneCheckSteps; ++i) rules_pre_work();
+            check(off && component_bytes[8] == 1 && g_ai_off.empty() && g_tracks.empty(),
+                  by_event ? "test_ai_off_world_change: a stopped world's AI switch is never written into the next world's creature"
+                           : "test_ai_off_world_change: nor when only the world pointer changes");
+            the_world = 0x1000;
+            g_tracks.clear();
+        }
+    }
+    for (const bool stopped : {true, false}) {
+        reset();
+        rules_pre_work();
+        allow_seh_io = true;
+        g_off_enabled = 8;
+        ai_switch_api(501, 2, 0);
+        rules_phase_set_api(2, 8);
+        target_prefer_api(501, 2, 3, 60.f);
+        target_forget_api(501, 2, 3);
+        push_work(KILN_RULE_WORK_ACTION, 2, 1, 3);
+        KilnWorldEvent ev{};
+        ev.kind = KILN_WORLD_CLIENT;
+        ev.event = KILN_WORLD_STOPPING;
+        world_event(&ev, nullptr);
+        check(rules_ai_off(2), "the client stopping leaves the host's AI alone");
+        if (stopped) {
+            ev.kind = KILN_WORLD_SERVER;
+            world_event(&ev, nullptr);  // the next server reuses the address
+        } else {
+            the_world = 0x2000;
+        }
+        uint32_t phase = 0;
+        rules_phase_get_api(2, &phase);
+        check(!phase, "the first read in a new server world sees no old phase");
+        // Another Pre subscriber runs before kiln.creatures.
+        ai_switch_api(502, 4, 0);
+        rules_phase_set_api(4, 9);
+        target_prefer_api(502, 4, 5, 60.f);
+        target_forget_api(502, 4, 5);
+        rules_pre_work();
+        check(!rules_ai_off(2) && rules_ai_off(4) && !g_tracks.count(2) && g_tracks.count(4) &&
+                  g_prefer.size() == 1 && g_prefer.count(4) && g_forgets.size() == 1 && g_work.empty(),
+              "only the new world's first-step orders survive, even without a stop");
+        rules_release_owner(502);
+        check(component_bytes[8] == 1, "unload restores the first-step switch");
     }
     kcr::rules_lifetime_unload(nullptr);
     kiln::gate::functions::bind(nullptr);

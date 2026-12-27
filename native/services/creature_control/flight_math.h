@@ -25,8 +25,11 @@ inline FlightVector rotated(const float (&q)[4], const float (&v)[3]) {
 inline FlightVector turn_velocity(const float (&from)[4], const float (&to)[4], const float (&point)[3], double seconds) {
     if (!(seconds > 0)) return {};
     const FlightVector was = rotated(from, point), is = rotated(to, point);
-    return {static_cast<float>((was.x - is.x) / seconds), static_cast<float>((was.y - is.y) / seconds),
-            static_cast<float>((was.z - is.z) / seconds)};
+    const double x = (was.x - is.x) / seconds, y = (was.y - is.y) / seconds, z = (was.z - is.z) / seconds;
+    // A pivot so far that the speed is past a float (finite, so taken with a warning) gives no turn part, never inf or NaN.
+    constexpr double kMost = std::numeric_limits<float>::max();
+    if (!(std::abs(x) <= kMost && std::abs(y) <= kMost && std::abs(z) <= kMost)) return {};
+    return {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
 }
 
 // What Kiln gave the engine in one step, and how much of it only turned the body about a point of it.

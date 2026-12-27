@@ -196,6 +196,16 @@ void moon_light() {
         CHECK(knl::on_light(m, Memory::kBase, o, values(1, 1, 1, 1), &frame, &night) == knl::Result::Ok);
         CHECK(m.writes == 0 && m.bytes == before.bytes && night == 1);
     }
+    {  // a strength far above 1 is allowed (Kiln warns once): what is written stays a colour, never infinite
+        Memory m = light(0, 1);
+        CHECK(knl::on_light(m, Memory::kBase, o, values(1e35f, 1e35f, 1e35f, 1e35f), &frame, &night) == knl::Result::Ok);
+        for (const size_t at : {0x0cu, 0x10u, 0x14u, 0x40u, 0x44u, 0x48u, 0x58u, 0x5cu, 0x60u})
+            CHECK(std::isfinite(m.f(at)) && m.f(at) <= 1e7f);
+        Memory sky;
+        sky.colour(0x24, 0.2f, 0.4f, 0.6f);
+        CHECK(knl::on_sky(sky, Memory::kBase, o, &frame) == knl::Result::Ok);
+        for (const size_t at : {0x24u, 0x28u, 0x2cu}) CHECK(std::isfinite(sky.f(at)) && sky.f(at) <= 1e7f);
+    }
     for (const float bad : {1.5f, -0.1f, std::numeric_limits<float>::quiet_NaN()}) {  // not a fade: not this block
         Memory m = light(0, bad);
         CHECK(knl::on_light(m, Memory::kBase, o, v, &frame, &night) == knl::Result::Strange);

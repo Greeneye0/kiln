@@ -94,8 +94,8 @@ Events.On<WeatherChangedEvent>(e => Log.Info(e.ToString()));      // the game's 
   capability that is off throws `KilnUnavailableException("time.weather_choose")` (an older Kiln, a game build whose
   weather table is not known, or the weather has not run yet in this world).
 - It runs in the server's next weather update (the same frame as the next sim step, after it); the task completes in
-  the step after. A mod that unloads meanwhile: the request still runs (kiln.time holds it under Kiln's own owner), the
-  events report it, and only the mod's task is never completed.
+  the step after. A mod that unloads meanwhile: its request ends unrun, so the weather does not change for a mod that
+  is gone, and the mod's task is never completed.
 - Weather is timed on the day/night clock (game time): a held clock speed (`Time.SetSpeed`) speeds it up too.
 - A duration is the time until the game rolls the layer again; the phenomenon's fade-out follows while the next one
   fades in (the game rolls when a run starts to fade, so Kiln adds the phenomenon's despawn fade to the game's override).
@@ -232,7 +232,9 @@ The clock and the weather are `worldState[world].timeOfDay`, `timeScale` and `we
 The functions above keep their write at once for every mod and name their caller in the Gate's journal: kiln.time v3
 `set_time_of_day_by(owner, hours, mode)` and `set_time_scale_by(owner, scale)` (Kiln.Time uses them; the v1 members are
 journaled under kiln.time itself), `weather_set` with its owner. When a mod is removed, its time of day stays (the clock
-moved on: drifted) and its speed comes back off while the clock still runs at it.
+moved on: drifted) and its speed comes back off while the clock still runs at it. Its `weather_set` requests still
+waiting end unrun, as dropped ("the mod that asked was removed"), and no `done` callback of the removed mod runs any
+more.
 
 ## For Kiln.Admin
 `Time.State` gives `{hours, clock, isDay, dayLength, nightLength}`; a set request maps to `Time.Set(hours)` (or
