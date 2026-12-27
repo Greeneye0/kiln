@@ -439,6 +439,8 @@ if (World.RelevanceRangeAvailable)
   `Source`: `Normal`, `FarCulling`, `AlwaysRelevant`, `Custom`; `Template`, `HasTemplate`, `Hooked`, `DisplayName`).
   `World.RelevanceRangeStatus` (any thread) reports hook state, active template/entity counts, scalar vs AVX2 hits,
   observer scans and faults.
+- **A creature that appears can take up to 16 server steps to get its range** (about a third of a second); until then
+  the game's rule counts. A range you set, change or clear counts from the next step for every creature that is alive.
 - **Lazy hooks and isolation.** Nothing is hooked until a mod sets a non-zero `visibilityRange` (mods that do not use it
   pay zero hook cost). On the first non-zero value, `kiln-world.dll` installs hooks on `world/ObserverList`,
   `world/RelevanceScalar` and `world/RelevanceAvx2` atomically, and unsubscribes them again once the last custom range

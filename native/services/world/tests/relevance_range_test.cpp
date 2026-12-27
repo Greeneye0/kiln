@@ -5,7 +5,10 @@
 // farCulling custom expansion & narrowing & 0/unset game rule, large ranges with warning & no cap (up to FLT_MAX
 // and extreme int32 coordinates), entity ID reuse, hot reload & mod unload, registry vs block layer precedence,
 // hosted world server-only isolation, lazy hook activation, live readback, fail-closed fault isolation, and TSan
-// multi-threaded workers racing with server observer refreshes.
+// multi-threaded workers racing with server observer refreshes, and the walk over the entity map: how much of it a step
+// reads, how soon a new entity is found, gone and reused ids, a map that grows and a second world.
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -14,6 +17,9 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <map>
+#include <memory>
+#include <random>
 #include <thread>
 #include <vector>
 
@@ -220,6 +226,7 @@ struct FakeWorld {
 
     FakeTemplateInfo tmpls[16]{};
     FakeEntityRecord recs[64]{};
+    EntityWalk walk;
 
     explicit FakeWorld(const Layout& layout)
         : l(layout), registry(static_cast<size_t>(layout.reg_template_map) + 0x100u, 0) {
@@ -300,8 +307,7 @@ struct FakeWorld {
         assert(resolve_templates_in_registry(reinterpret_cast<uintptr_t>(registry.data()), l, active.data(), active.size(),
                                              resolved));
         std::vector<EntityRange> matched;
-        assert(collect_entities_for_templates(reinterpret_cast<uintptr_t>(storage), l, resolved.data(), resolved.size(),
-                                              matched));
+        assert(walk.step(reinterpret_cast<uintptr_t>(storage), l, resolved.data(), resolved.size(), true, matched));
         assert(p.snap.publish(reinterpret_cast<uintptr_t>(obs.bytes), matched.data(), matched.size()));
     }
 };
@@ -746,8 +752,7 @@ void test_player_join_leave_over16_destroyed_and_partial_hook_fail() {
         std::memcpy(world.recs[1].bytes + l.entity_id, &wrong_id, 4);
         std::vector<ResolvedTemplate> targets{{ti, 300.0f}};
         std::vector<EntityRange> matched;
-        assert(collect_entities_for_templates(reinterpret_cast<uintptr_t>(world.storage), l, targets.data(), targets.size(),
-                                              matched));
+        assert(world.walk.step(reinterpret_cast<uintptr_t>(world.storage), l, targets.data(), targets.size(), true, matched));
         assert(matched.size() == 1 && matched[0].entity_id == 9001);
         // find_entity_template on stale rec_id returns false cleanly.
         bool found = false;
@@ -1114,9 +1119,10 @@ void bench_fifty_creatures_16_players() {
     std::vector<EntityRange> scratch;
     scratch.reserve(64);
     constexpr int kSteps = 200;
+    EntityWalk walk;
     const auto t0 = std::chrono::steady_clock::now();
     for (int step = 0; step < kSteps; ++step) {
-        assert(collect_entities_for_templates(reinterpret_cast<uintptr_t>(storage), l, targets, 2, scratch));
+        assert(walk.step(reinterpret_cast<uintptr_t>(storage), l, targets, 2, false, scratch));
         assert(scratch.size() == kCustom);
         assert(snap.publish(reinterpret_cast<uintptr_t>(obs.bytes), scratch.data(), scratch.size()));
     }
@@ -1144,6 +1150,249 @@ void bench_fifty_creatures_16_players() {
                 refresh_us, apply50_us);
 }
 
+// The server's entity map as the game keeps it: found from the id's hash on, and when an entity goes, the ones behind it
+// move back. Arrays and records live on the heap, so reading old ones after grow() is an ASan report.
+struct HashedMap {
+    Layout l;
+    alignas(16) uint8_t storage[0x300]{};
+    uint64_t cap;
+    std::vector<uint64_t> bits;
+    std::vector<uint32_t> keys;
+    std::vector<uintptr_t> vals;
+    std::map<uint32_t, std::unique_ptr<std::array<uint8_t, 0x40>>> records;
+
+    HashedMap(const Layout& layout, uint64_t capacity) : l(layout), cap(capacity), bits(cap / 64), keys(cap), vals(cap) { header(); }
+
+    uintptr_t at() const { return reinterpret_cast<uintptr_t>(storage); }
+    uint64_t home(uint32_t id) const { return kw::ecs::engine::id_hash(id) & (cap - 1); }
+    bool used(uint64_t s) const { return ((bits[s >> 6] >> (s & 63)) & 1) != 0; }
+    void mark(uint64_t s, bool on) {
+        if (on) bits[s >> 6] |= uint64_t{1} << (s & 63);
+        else bits[s >> 6] &= ~(uint64_t{1} << (s & 63));
+    }
+    template <typename T>
+    void put(int64_t offset, T v) { std::memcpy(storage + l.storage_entities + offset, &v, sizeof v); }
+    void header() {
+        put(l.map_bits, reinterpret_cast<uintptr_t>(bits.data()));
+        put(l.map_keys, reinterpret_cast<uintptr_t>(keys.data()));
+        put(l.map_values, reinterpret_cast<uintptr_t>(vals.data()));
+        put(l.map_cap, cap);
+        put(l.map_count, static_cast<uint32_t>(records.size()));
+    }
+    uint64_t slot_of(uint32_t id) const {
+        uint64_t s = home(id);
+        while (used(s) && keys[s] != id) s = (s + 1) & (cap - 1);
+        return s;
+    }
+    void insert(uint32_t id) {
+        const uint64_t s = slot_of(id);
+        mark(s, true);
+        keys[s] = id;
+        vals[s] = reinterpret_cast<uintptr_t>(records.at(id)->data());
+    }
+    void add(uint32_t id, uintptr_t ti) {
+        auto& rec = records[id];
+        rec = std::make_unique<std::array<uint8_t, 0x40>>();
+        std::memcpy(rec->data() + l.entity_id, &id, 4);
+        std::memcpy(rec->data() + l.record_template, &ti, 8);
+        insert(id);
+        header();
+    }
+    void remove(uint32_t id) {
+        uint64_t hole = slot_of(id);
+        assert(used(hole));
+        for (uint64_t s = (hole + 1) & (cap - 1); used(s); s = (s + 1) & (cap - 1)) {
+            if (((s - home(keys[s])) & (cap - 1)) < ((s - hole) & (cap - 1))) continue;  // its search begins after the hole
+            keys[hole] = keys[s];
+            vals[hole] = vals[s];
+            hole = s;
+        }
+        mark(hole, false);
+        keys[hole] = 0;
+        vals[hole] = 0;
+        records.erase(id);
+        header();
+    }
+    void grow() {
+        cap *= 2;
+        std::vector<uint64_t>(cap / 64).swap(bits);
+        std::vector<uint32_t>(cap).swap(keys);
+        std::vector<uintptr_t>(cap).swap(vals);
+        for (const auto& [id, _] : records) insert(id);
+        header();
+    }
+};
+
+using Ranges = std::map<uint32_t, float>;
+constexpr uintptr_t kNoRange = 0x10001000, kNear = 0x20002000, kFar = 0x30003000;
+
+Ranges walk_once(EntityWalk& walk, const HashedMap& m, const std::vector<ResolvedTemplate>& targets, bool whole = false,
+                 WalkCost* cost = nullptr) {
+    std::vector<EntityRange> out;
+    assert(walk.step(m.at(), m.l, targets.data(), targets.size(), whole, out, nullptr, nullptr, nullptr, cost));
+    Ranges got;
+    for (const EntityRange& e : out) assert(got.emplace(e.entity_id, e.range_meters).second && "an entity is listed once");
+    return got;
+}
+
+void test_walk_reads_a_part_each_step() {
+    std::printf("-- test_walk_reads_a_part_each_step\n");
+    HashedMap m(make_layout(), 1u << 20);  // a dedicated server's
+    for (uint32_t id = 1; id <= 20000; ++id) m.add(id, id % 2000 == 0 ? kFar : kNoRange);
+    const std::vector<ResolvedTemplate> targets{{kFar, 300.0f}};
+    EntityWalk walk;
+    WalkCost first;
+    assert(walk_once(walk, m, targets, false, &first).size() == 10);
+    assert(first.whole_map && first.words == 16384 && first.records == 20000);
+    uint64_t records = 0;
+    for (int step = 0; step < 32; ++step) {
+        WalkCost cost;
+        assert(walk_once(walk, m, targets, false, &cost).size() == 10);
+        assert(!cost.whole_map && cost.words <= 16384 / 16 + 1 && "a step reads a sixteenth of the map");
+        records += cost.records;
+    }
+    assert(records >= 2 * 20000 && records < 2 * 20000 + 32 * 60 && "two rounds read every record twice");
+}
+
+void test_walk_finds_new_ones_and_drops_gone_ones() {
+    std::printf("-- test_walk_finds_new_ones_and_drops_gone_ones\n");
+    HashedMap m(make_layout(), 1u << 14);
+    for (uint32_t id = 1; id <= 3000; ++id) m.add(id, kNoRange);
+    const std::vector<ResolvedTemplate> targets{{kNear, 150.0f}, {kFar, 300.0f}};
+    EntityWalk walk;
+    assert(walk_once(walk, m, targets).empty());
+
+    // a new one is there within 16 steps, wherever the map puts it
+    int longest = 0;
+    for (uint32_t id = 5000; id < 5200; ++id) {
+        m.add(id, kFar);
+        int steps = 1;
+        while (!walk_once(walk, m, targets).contains(id)) ++steps;
+        longest = std::max(longest, steps);
+    }
+    assert(longest > 1 && longest <= 16);
+
+    // gone: not in the list of the very next step
+    m.remove(5000);
+    Ranges got = walk_once(walk, m, targets);
+    assert(!got.contains(5000) && got.size() == 199);
+
+    // the id is another entity's now: that one's range at once, or none
+    m.remove(5001);
+    m.add(5001, kNear);
+    m.remove(5002);
+    m.add(5002, kNoRange);
+    got = walk_once(walk, m, targets);
+    assert(got.at(5001) == 150.0f && !got.contains(5002) && got.at(5003) == 300.0f && got.size() == 198);
+
+    // other ranges, a template more, one less: all of the map at once
+    m.add(6000, kNear);
+    got = walk_once(walk, m, {{kNear, 175.0f}, {kFar, 250.0f}}, true);
+    assert(got.at(6000) == 175.0f && got.at(5001) == 175.0f && got.at(5003) == 250.0f && got.size() == 199);
+    got = walk_once(walk, m, {{kNear, 175.0f}}, true);
+    assert(got.size() == 2 && got.contains(6000) && got.contains(5001));
+
+    // no range left: nothing is read and nothing is kept
+    WalkCost cost;
+    assert(walk_once(walk, m, {}, false, &cost).empty() && cost.words == 0 && cost.records == 0);
+    assert(walk_once(walk, m, targets, false, &cost).size() == 199 && cost.whole_map);
+}
+
+void test_walk_starts_over_with_another_map() {
+    std::printf("-- test_walk_starts_over_with_another_map\n");
+    HashedMap m(make_layout(), 1u << 12);
+    const std::vector<ResolvedTemplate> targets{{kFar, 300.0f}};
+    for (uint32_t id = 1; id <= 1000; ++id) m.add(id, id % 10 == 0 ? kFar : kNoRange);
+    EntityWalk walk;
+    for (int round = 0; round < 5; ++round) assert(walk_once(walk, m, targets).size() == 100);
+    m.add(2000, kFar);
+    m.grow();  // in the middle of a round
+    WalkCost cost;
+    assert(walk_once(walk, m, targets, false, &cost).size() == 101 && cost.whole_map);
+    cost = {};
+    assert(walk_once(walk, m, targets, false, &cost).size() == 101 && !cost.whole_map);
+
+    HashedMap other(make_layout(), 1u << 13);  // a second world, with the same ids
+    other.add(10, kFar);
+    other.add(20, kNoRange);
+    cost = {};
+    const Ranges got = walk_once(walk, other, targets, false, &cost);
+    assert(cost.whole_map && got.size() == 1 && got.contains(10));
+
+    // an empty map, then the first entity in it: found at once
+    other.remove(10);
+    other.remove(20);
+    assert(walk_once(walk, other, targets).empty());
+    other.add(30, kFar);
+    assert(walk_once(walk, other, targets).contains(30));
+
+    // a map that is not one
+    std::vector<EntityRange> out;
+    other.put(other.l.map_cap, uint64_t{1000});
+    assert(!walk.step(other.at(), other.l, targets.data(), targets.size(), false, out));
+}
+
+// An entity stands first in one part of the map. When the one before it goes, it moves into the part before, which has
+// just been read: it must not wait for another round. Between the first two parts, and between the last and the first.
+void test_walk_finds_one_that_moved_back() {
+    std::printf("-- test_walk_finds_one_that_moved_back\n");
+    const std::vector<ResolvedTemplate> targets{{kFar, 300.0f}};
+    constexpr uint64_t kPart = 4 * 64;  // slots of a part in a map of 4096
+    for (const uint64_t border : {kPart, uint64_t{0}}) {
+        HashedMap m(make_layout(), 1u << 12);
+        const uint64_t last_before = (border - 1) & (m.cap - 1);
+        std::vector<uint32_t> ids;  // two whose search begins at the last slot before the border
+        for (uint32_t id = 1; ids.size() < 2; ++id)
+            if (m.home(id) == last_before) ids.push_back(id);
+        m.add(ids[0], kNoRange);
+        EntityWalk walk;
+        assert(walk_once(walk, m, targets).empty());  // all of the map
+        for (uint64_t part = 0; part <= border / kPart; ++part) assert(walk_once(walk, m, targets).empty());
+        m.add(ids[1], kFar);  // its part has just been read
+        assert(m.slot_of(ids[1]) == border);
+        for (int step = 1; step < 16; ++step) assert(walk_once(walk, m, targets).empty());
+        m.remove(ids[0]);
+        assert(m.slot_of(ids[1]) == last_before);
+        assert(walk_once(walk, m, targets).contains(ids[1]) && "found by its 16th step");
+    }
+}
+
+// Entities come and go in a crowded map, where many move when one goes. Every step the list is compared with the truth.
+void test_walk_against_the_whole_map() {
+    std::printf("-- test_walk_against_the_whole_map\n");
+    HashedMap m(make_layout(), 1u << 12);
+    const std::vector<ResolvedTemplate> targets{{kNear, 150.0f}, {kFar, 300.0f}};
+    std::map<uint32_t, std::pair<uintptr_t, int>> alive;  // id -> template, the step it came
+    std::mt19937 rng(3);
+    EntityWalk walk;
+    int moved = 0;
+    for (int step = 0; step < 6000; ++step) {
+        for (int k = 0; k < 6; ++k) {
+            const uint32_t id = 1 + rng() % 5000;  // so ids are used again
+            if (const auto it = alive.find(id); it != alive.end()) {
+                const uint64_t behind = (m.slot_of(id) + 1) & (m.cap - 1);
+                const uint32_t next = m.used(behind) ? m.keys[behind] : 0;
+                m.remove(id);
+                alive.erase(it);
+                if (next && m.slot_of(next) != behind) ++moved;
+            } else if (alive.size() < 2400) {
+                const uintptr_t ti = rng() % 3 == 0 ? kFar : rng() % 2 ? kNear : kNoRange;
+                m.add(id, ti);
+                alive[id] = {ti, step};
+            }
+        }
+        const Ranges got = walk_once(walk, m, targets);
+        for (const auto& [id, range] : got) {
+            const auto it = alive.find(id);
+            assert(it != alive.end() && it->second.first != kNoRange && "only living ones of a template with a range");
+            assert(range == (it->second.first == kFar ? 300.0f : 150.0f));
+        }
+        for (const auto& [id, what] : alive)
+            assert((what.first == kNoRange || step - what.second < 15 || got.contains(id)) && "found by its 16th step, and kept");
+    }
+    assert(moved > 500);
+}
+
 int main() {
     test_template_map_layout_guards_and_step_trace();
     test_layout_and_scalar_avx2_parity_with_hysteresis();
@@ -1154,6 +1403,11 @@ int main() {
     test_concurrent_writers_and_readers_tsan();
     test_player_join_leave_over16_destroyed_and_partial_hook_fail();
     test_snapshot_edge_cases_reclamation_and_no_false_miss_tsan();
+    test_walk_reads_a_part_each_step();
+    test_walk_finds_new_ones_and_drops_gone_ones();
+    test_walk_starts_over_with_another_map();
+    test_walk_finds_one_that_moved_back();
+    test_walk_against_the_whole_map();
     bench_one_creature_16_players();
     bench_fifty_creatures_16_players();
     std::printf("relevance_range_test: PASS\n");

@@ -5,8 +5,9 @@
 // (host-tested under ASan/UBSan and TSan). Sigdb: sigdb/symbols/server.d/world-relevance.json; docs/re/world.md.
 //
 // Zero hooks are installed until a mod sets a non-zero visibility range. Once installed, ObserverList After refreshes
-// the server world's lock-free entity snapshot before RelevanceBatchWorker dispatches worker threads, purging destroyed
-// and reused entity IDs every step and recording the server's Observers* so a hosted client world is never touched.
+// the server world's lock-free entity snapshot before RelevanceBatchWorker dispatches worker threads (EntityWalk: a part
+// of the entity map each step for new entities, the known ones by id), purging destroyed and reused entity IDs every
+// step and recording the server's Observers* so a hosted client world is never touched.
 // A failed subscribe or SEH exception turns only world.relevance_range off with a clear capability row reason.
 #include <windows.h>
 
@@ -64,6 +65,7 @@ uintptr_t g_cache_tmap_vals = 0;
 std::vector<kw_rel::ActiveRule> g_scratch_rules;
 std::vector<kw_rel::ResolvedTemplate> g_cached_targets;
 std::vector<kw_rel::EntityRange> g_scratch_entities;
+kw_rel::EntityWalk g_walk;
 std::atomic<uintptr_t> g_last_pre_world{0};
 
 // Lightweight QPC timing for per-step observer refresh and matched relevance apply (only active while hooked).
@@ -192,6 +194,7 @@ void reset_cache_and_shrink() {
     g_cache_rule_rev = ~0ull;
     g_cache_tmap_count = 0;
     g_cache_tmap_vals = 0;
+    g_walk.forget();
     g_perf_scans = 0;
     g_perf_scan_ns_sum = 0;
     g_perf_scan_ns_max = 0;
@@ -273,8 +276,9 @@ void refresh_body(void* arg) {
     x.tmap_count = tmap_count;
     x.tmap_vals = tmap_vals;
 
-    if (g_cache_world != x.storage || x.rules_changed || g_cache_tmap_count != tmap_count ||
-        g_cache_tmap_vals != tmap_vals) {
+    const bool targets_anew = g_cache_world != x.storage || x.rules_changed || g_cache_tmap_count != tmap_count ||
+                              g_cache_tmap_vals != tmap_vals;
+    if (targets_anew) {
         if (g_scratch_rules.empty()) {
             g_cached_targets.clear();
         } else if (!kw_rel::resolve_templates_in_registry(registry, g_lay, g_scratch_rules.data(), g_scratch_rules.size(),
@@ -289,8 +293,8 @@ void refresh_body(void* arg) {
         return;
     }
 
-    if (!kw_rel::collect_entities_for_templates(x.storage, g_lay, g_cached_targets.data(), g_cached_targets.size(),
-                                                g_scratch_entities, &x.emap_cap, &x.emap_count, &x.trace)) {
+    if (!g_walk.step(x.storage, g_lay, g_cached_targets.data(), g_cached_targets.size(), targets_anew, g_scratch_entities,
+                     &x.emap_cap, &x.emap_count, &x.trace)) {
         x.ok = false;
         return;
     }
