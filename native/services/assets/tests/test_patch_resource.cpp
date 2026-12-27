@@ -73,6 +73,11 @@ int main() {
     const std::vector<uint8_t> blank(48, 0xEE);
     {
         Mod m;
+        auto res = blank;
+        check(m.run("null", &res) && !m.added && res == blank, "a null optional list has no patches");
+    }
+    {
+        Mod m;
         m.files = {{"a.blob", {7, 7}}, {"b.blob", {9}}};
         std::vector<uint8_t> res = blank;
         const bool ok = m.run(R"([{"blob": "a.blob", "offset": 0}, {"blob": "b.blob", "offset": 32}])", &res);
@@ -95,7 +100,7 @@ int main() {
         {"a negative offset", R"([{"blob": "a.blob", "offset": -1}])", "", true},
         {"an offset above 32 bits", R"([{"blob":"a.blob", "offset":4294967296}])", "", true},
         {"a fractional offset", R"([{"blob":"a.blob", "offset":0.5}])", "", true},
-        {"a malformed list", "null", "", true},
+        {"a malformed list", "false", "", true},
         {"a blob this game's cook did not make", R"([{"blob": "a.blob", "offset": 0}])", "a.blob", true},
         {"a blob Kiln cannot serve", R"([{"blob": "a.blob", "offset": 0}])", "", false},
     };

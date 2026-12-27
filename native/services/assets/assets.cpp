@@ -337,6 +337,7 @@ bool patch_resource(const json& list, const fs::path& base, std::vector<uint8_t>
                     Fail&& fail, AddBlob&& add_blob) {
     std::vector<std::pair<size_t, std::vector<uint8_t>>> patches;
     std::string why;
+    if (list.is_null()) return true;  // older manifests can omit the optional list or leave it null
     if (!list.is_array()) return fail("patch must be a list"), false;
     for (const json& p : list) {
         if (!p.is_object()) return fail("each patch needs a blob name"), false;
