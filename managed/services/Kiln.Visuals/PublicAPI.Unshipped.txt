@@ -180,3 +180,41 @@ static Kiln.PlayerAttachments.TryOn(Kiln.EntityId player, string! place, Kiln.Pl
 [KILNX037]static Kiln.CharacterEditorOpenResult.operator !=(Kiln.CharacterEditorOpenResult? left, Kiln.CharacterEditorOpenResult? right) -> bool
 [KILNX037]static Kiln.CharacterEditorOpenResult.operator ==(Kiln.CharacterEditorOpenResult? left, Kiln.CharacterEditorOpenResult? right) -> bool
 [KILNX037]Kiln.CharacterEditorOpenResult.<Clone>$() -> Kiln.CharacterEditorOpenResult!
+Kiln.SeenGear
+Kiln.SeenGear.AttachSlot.get -> Kiln.Slot
+Kiln.SeenGear.AttachSlot.init -> void
+Kiln.SeenGear.AttachTo.get -> Kiln.EntityId
+Kiln.SeenGear.AttachTo.init -> void
+Kiln.SeenGear.Deconstruct(out Kiln.VisualSlot Slot, out Kiln.SeenGearState State, out Kiln.ItemId Item, out Kiln.EntityId Entity, out Kiln.EntityId AttachTo, out Kiln.Slot AttachSlot) -> void
+Kiln.SeenGear.Entity.get -> Kiln.EntityId
+Kiln.SeenGear.Entity.init -> void
+Kiln.SeenGear.Equals(Kiln.SeenGear other) -> bool
+Kiln.SeenGear.IsShown.get -> bool
+Kiln.SeenGear.Item.get -> Kiln.ItemId
+Kiln.SeenGear.Item.init -> void
+Kiln.SeenGear.SeenGear() -> void
+Kiln.SeenGear.SeenGear(Kiln.VisualSlot Slot, Kiln.SeenGearState State, Kiln.ItemId Item, Kiln.EntityId Entity, Kiln.EntityId AttachTo, Kiln.Slot AttachSlot) -> void
+Kiln.SeenGear.Slot.get -> Kiln.VisualSlot
+Kiln.SeenGear.Slot.init -> void
+Kiln.SeenGear.State.get -> Kiln.SeenGearState
+Kiln.SeenGear.State.init -> void
+Kiln.SeenGearChangedEvent
+Kiln.SeenGearChangedEvent.Before.get -> Kiln.SeenGear
+Kiln.SeenGearChangedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.SeenGearChangedEvent.Now.get -> Kiln.SeenGear
+Kiln.SeenGearChangedEvent.Player.get -> Kiln.EntityId
+Kiln.SeenGearChangedEvent.Slot.get -> Kiln.VisualSlot
+Kiln.SeenGearState
+Kiln.SeenGearState.Empty = 1 -> Kiln.SeenGearState
+Kiln.SeenGearState.OnBody = 2 -> Kiln.SeenGearState
+Kiln.SeenGearState.OwnEntity = 3 -> Kiln.SeenGearState
+Kiln.SeenGearState.Unknown = 0 -> Kiln.SeenGearState
+Kiln.SeenGearStateNames
+override Kiln.SeenGear.GetHashCode() -> int
+override Kiln.SeenGear.ToString() -> string!
+override Kiln.SeenGearChangedEvent.ToString() -> string!
+static Kiln.SeenGear.operator !=(Kiln.SeenGear left, Kiln.SeenGear right) -> bool
+static Kiln.SeenGear.operator ==(Kiln.SeenGear left, Kiln.SeenGear right) -> bool
+static Kiln.SeenGearStateNames.DisplayName(this Kiln.SeenGearState state) -> string!
+static Kiln.Visuals.Seen(Kiln.EntityId player, Kiln.VisualSlot slot) -> Kiln.SeenGear
+~override Kiln.SeenGear.Equals(object obj) -> bool

@@ -17,6 +17,9 @@ internal sealed class VisualsFakeState
     public readonly List<FakeVisualsCall> Calls = [];
     public bool EquipmentHookInstalled = true;
     public bool GliderHookInstalled = true;
+    /// <summary>What the test put on the players (HarnessVisuals.Wear, OpenWing).</summary>
+    public readonly Dictionary<(EntityId Player, VisualSlot Slot), (ItemId Item, EntityId Entity)> Worn = [];
+    public readonly HashSet<EntityId> Unseen = [];
     public string Detail = "equipment and glider hooks active (fake)";
 }
 
@@ -57,6 +60,7 @@ internal sealed unsafe class VisualsFake : IKitFake
     public void Start(KilnHarness harness)
     {
         VisualsRuntime.Reset();
+        SeenGearWatch.Reset(new KitSeenGearHost(harness));
         VisualsRuntime.ResetGlows();
         VisualsNative.Reset();
         CreatureModelSync.Reset(new KitCreatureModelHost(harness));
@@ -80,6 +84,8 @@ internal sealed unsafe class VisualsFake : IKitFake
         {
             state.Entries.Clear();
             state.Calls.Clear();
+            state.Worn.Clear();
+            state.Unseen.Clear();
         }
         CreatureModelSync.ClearAll();  // Kiln.Creatures drops its layers with the world
         CreatureModelSync.Reset();
@@ -103,7 +109,9 @@ internal sealed unsafe class VisualsFake : IKitFake
         "be toggled off per test. Not modelled: game binary hooks (ResolveEquipmentVisuals, ResolveSpawnEntityRequest, the " +
         "character render worker's colour and gradient taps), the ItemInfo colour copies, rendered 3D meshes, hide/blend masks, per-item colours (they need kiln.saves' instance " +
         "data and kiln.items' worn items), or remote client transport frames. Creature models (KilnHarness.CreatureModels): " +
-        "Kiln.Visuals' rows, states, refusals and CreatureModelChangedEvent on a fake game that draws a new model at the next step."));
+        "Kiln.Visuals' rows, states, refusals and CreatureModelChangedEvent on a fake game that draws a new model at the next step. " +
+        "Visuals.Seen and SeenGearChangedEvent: Kiln.Visuals' own watch over what the test puts on a player (Wear, TakeOff, " +
+        "OpenWing, CloseWing, SetReadable); an item given or equipped through KilnHarness.Items is not worn by itself."));
 
     internal static void PruneRevokedLocked(KilnHarness harness, VisualsFakeState state)
     {

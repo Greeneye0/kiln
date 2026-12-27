@@ -51,3 +51,8 @@ Kiln.TestKit.HarnessRangedWeapons.Remove(Kiln.EntityId player) -> void
 Kiln.TestKit.HarnessRangedWeapons.Set(Kiln.EntityId player, Kiln.RangedWeapon weapon, ulong occupant = 1, uint travel = 0) -> void
 Kiln.TestKit.KilnHarness.RangedWeapons.get -> Kiln.TestKit.HarnessRangedWeapons!
 Kiln.TestKit.KilnHarness.SupplyTerrainChunk(int x, int y, int z, int sizeX, int sizeY, int sizeZ, System.ReadOnlySpan<ushort> samples) -> void
+Kiln.TestKit.HarnessVisuals.CloseWing(Kiln.EntityId player) -> void
+Kiln.TestKit.HarnessVisuals.OpenWing(Kiln.EntityId player, Kiln.ItemId glider) -> Kiln.EntityId
+Kiln.TestKit.HarnessVisuals.SetReadable(Kiln.EntityId player, bool readable) -> void
+Kiln.TestKit.HarnessVisuals.TakeOff(Kiln.EntityId player, Kiln.VisualSlot slot) -> void
+Kiln.TestKit.HarnessVisuals.Wear(Kiln.EntityId player, Kiln.VisualSlot slot, Kiln.ItemId item) -> Kiln.EntityId
