@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: MIT
 # kiln.render's rings on the scene (KILN_RENDER_FACES_RINGS), drawn on a real graphics chip: the shipped shaders, pipeline
 # and push constants (cut out of faces.cpp) over a made-up scene depth, read back and compared with where the line belongs.
+# Also checks faces and textured pictures with scene_surface.cpp's real pipeline, depth set and sampler.
 # No window, no game. Not part of run.sh (a machine without a graphics chip has nothing to test); run it by hand:
 #   tools/run exec <worktree> --need gpu -- bash native/services/ui/tests/rings_gpu_test.sh [folder for pictures [cost]]
-# "cost" also measures what rings over the whole picture cost there; RINGS_GPU=1 takes the second graphics chip.
+# "cost" also measures what full-screen faces and rings cost there; RINGS_GPU=1 takes the second graphics chip.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:=$here/../../../build}"

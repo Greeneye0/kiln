@@ -3,7 +3,8 @@
 // push constants and shaders (rings_gpu_test.sh cuts them out) draw over the depth of a made-up scene (a floor, a slope, a
 // wall, a box, the sky), encoded as the game's and at half the overlay's size, as with an upscaler. The scene is known, so
 // each pixel's distance to the ring's centre is too: the pixels on the line must be coloured, those off it not.
-// With "cost" as the second argument it then measures what one ring over the whole picture costs (RINGS_GPU: which chip).
+// Also draws world faces and scene_surface.cpp's two-triangle pictures with their own pipelines and checks the edges.
+// With "cost" as the second argument it measures full-screen faces and rings (RINGS_GPU selects the chip).
 // Exit 0: passed; 1: failed; 77: no Vulkan device here.
 #include "../faces.h"
 
@@ -12,13 +13,13 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <type_traits>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "../shaders/faces_spv.h"
@@ -703,9 +704,22 @@ int main(int argc, char** argv) {
                 CHECK(std::abs(alpha(W/2 + (horizontal ? 0 : i), H/2 + (horizontal ? i : 0)) - expected) <= 1);
             }
         }
+        const auto raw = [](float inv_z) { return std::max(0.0f, (kNear * kFar * inv_z - kNear) / (kFar - kNear)); };
+        // The picture at 8 m is 10 cm behind the wall. Each bias alone can bring it into view.
+        // 0.0126 * 8 clears 10 cm, but 0.0126 * 7.9 would fall short.
+        std::fill_n(dm, jdw * jdh, raw(1.0f / 7.9f));
+        const auto biased_alpha = [&](float metres, float per_metre) {
+            pic.depth[2] = metres, pic.depth[3] = per_metre;
+            draw_and_read(scene_pipe, pic);
+            return alpha(W/2, H/2);
+        };
+        CHECK(biased_alpha(0.11f, 0) == 255);
+        CHECK(biased_alpha(0, 0.0126f) == 255);
+        CHECK(biased_alpha(0.05f, 0.007f) == 255);
+        CHECK(biased_alpha(0, 0) == 0);
+
         // A wall across both triangles cuts the picture in half. Check both sides, including the diagonal.
         for (int i = 0; i < 4; ++i) corner(i, (i & 1) ? jdw : 0, (i & 2) ? jdh : 0, (i & 1) ? 12 : 6);
-        const auto raw = [](float inv_z) { return std::max(0.0f, (kNear * kFar * inv_z - kNear) / (kFar - kNear)); };
         std::fill_n(dm, jdw * jdh, raw(1.0f / 8));
         draw_and_read(scene_pipe, pic);
         int leaks = 0;
