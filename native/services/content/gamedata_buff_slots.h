@@ -24,6 +24,7 @@
 
 #include "gamedata_span_arena.h"  // MemoryOps and its guarded default
 #include "services/kiln_buff_room.h"
+#include "services/kiln_hooks.h"
 
 namespace kc::gd::buff_slots {
 
@@ -320,6 +321,7 @@ inline bool capture_type_is_saved(uintptr_t registry, uint32_t type_id, const La
     const uintptr_t entries_hdr = registry + static_cast<uintptr_t>(l.coll_entries_off);
     int32_t entries_rel = 0;
     uint32_t bucket_count = 0;
+    // kiln-game-value: kiln.types keen::BlobArray (self-relative i32 at +0, u32 count at +4)
     if (!rd_i32(entries_hdr, &entries_rel) || !rd_u32(entries_hdr + 4, &bucket_count)) {
         if (read_error) *read_error = true;
         return false;
@@ -375,6 +377,7 @@ inline bool capture_type_is_saved(uintptr_t registry, uint32_t type_id, const La
     const uintptr_t buffs_hdr = registry + static_cast<uintptr_t>(l.coll_buffs_off);
     int32_t buffs_rel = 0;
     uint32_t buffs_count = 0;
+    // kiln-game-value: kiln.types keen::BlobArray (self-relative i32 at +0, u32 count at +4)
     if (!rd_i32(buffs_hdr, &buffs_rel) || !rd_u32(buffs_hdr + 4, &buffs_count)) {
         if (read_error) *read_error = true;
         return false;
@@ -767,10 +770,11 @@ class Manager {
         std::array<BuffRow, kWindow> phys{};
         if (!mem_.read(reinterpret_cast<uintptr_t>(window), phys.data(), sizeof phys, mem_.user)) return out;
 
-        // If inactive (e.g. expandedRoom: false), NEVER alter execution (pure fallthrough),
-        // but still diagnose a genuine stock-16 non-forced capacity miss when requested!
+        // If inactive, NEVER alter execution (pure fallthrough).
+        // When explicitly switched off via config on a verified build (REASON_CONFIG), still diagnose stock-16 refusals.
         if (!is_active) {
-            if (!has_forced && log_refusal) {
+            if (!has_forced && log_refusal &&
+                inactive_reason_.load(std::memory_order_acquire) == KILN_BUFF_ROOM_REASON_CONFIG) {
                 bool matched = false;
                 bool has_free = false;
                 for (uint32_t i = 0; i < kWindow; ++i) {
@@ -1204,6 +1208,8 @@ class Manager {
         return refusals_.take(out, cap, count);
     }
 
+    const span_arena::MemoryOps& mem() const noexcept { return mem_; }
+
    private:
     OwnerSlot* find_slot_locked(uint32_t entity) const noexcept {
         for (uint32_t i = 0; i < kMaxOwners; ++i) {
@@ -1496,12 +1502,248 @@ class Manager {
     RefusalRing refusals_;
 };
 
-// Runtime wiring entry points (defined in gamedata_buff_slots.cpp; called from content.cpp / gamedata_api.cpp).
+// Resolved addresses and verified frame/struct offsets for the 9 mid-hook callbacks (portable & host-testable).
+struct HookSites {
+    uintptr_t apply_find_call = 0;
+    uintptr_t canuse_find_call = 0;
+    uintptr_t canuse_ret_a = 0;
+    uintptr_t canuse_ret_b = 0;
+    uintptr_t remove_mid = 0;
+    uintptr_t update_exit = 0;
+    uintptr_t update_body = 0;
+    uintptr_t applied_event = 0;
+    uintptr_t has_mid = 0;
+    uintptr_t has_hit = 0;
+    uintptr_t lock_mid = 0;
+    uintptr_t lock_hit = 0;
+    uintptr_t attempt_mid = 0;
+    uintptr_t attempt_hit = 0;
+    uintptr_t capture_mid = 0;
+
+    int64_t apply_ctx_off = -1;
+    int64_t canuse_ret_off = -1;
+    int64_t canuse_ctx_off = -1;
+    int64_t update_cont_off = -1;
+    int64_t update_ctx_off = -1;
+    int64_t event_count_off = -1;
+    int64_t has_vm_ctx_off = -1;
+    int64_t capture_cont_off = -1;
+    int64_t capture_status_off = -1;
+    int64_t capture_reg_off = -1;
+
+    bool valid_first_eight() const noexcept {
+        return apply_find_call && canuse_find_call && canuse_ret_a && canuse_ret_b && remove_mid && update_exit &&
+               update_body && applied_event && has_mid && has_hit && lock_mid && lock_hit && attempt_mid &&
+               attempt_hit && apply_ctx_off >= 0 && canuse_ret_off >= 8 && canuse_ctx_off > canuse_ret_off &&
+               update_cont_off >= 0 && update_ctx_off >= 0 && event_count_off >= 0 && has_vm_ctx_off >= 0;
+    }
+    bool valid_all() const noexcept {
+        return valid_first_eight() && capture_mid && capture_cont_off >= 0 && capture_status_off >= 0 &&
+               capture_reg_off >= 0;
+    }
+};
+
+// Runtime callbacks invoked by MidAdapter (bound to gf::items::jobStorage / gf::world::currentEntityId / GetCurrentThreadId
+// in gamedata_buff_slots.cpp, or fake lambdas in host adapter tests).
+struct AdapterEnv {
+    uintptr_t (*job_storage)(uintptr_t job, void* user) = nullptr;
+    uint32_t (*current_entity)(uintptr_t program_ctx, void* user) = nullptr;
+    uint32_t (*current_tid)(void* user) = nullptr;
+    void* user = nullptr;
+};
+
+// Portable register-level mid-hook dispatcher over KilnRegisters*. Used directly by both gamedata_buff_slots.cpp
+// and host adapter tests so register preservation, RIP jumps and stack reads are tested verbatim.
+class MidAdapter {
+   public:
+    MidAdapter(Manager& mgr, const HookSites& sites, AdapterEnv env) noexcept : mgr_(mgr), s_(sites), env_(env) {}
+
+    // Hook 1: BuffApplyFindCall (5-byte CALL FindSlot in ApplyBuffCore).
+    void on_apply_find_call(KilnRegisters* r) {
+        if (!r || !r->rcx || !r->rdx || !r->r8 || !r->r9 || !r->rsp) return;
+        const uintptr_t storage = storage_from_ctx_slot(r->rsp + static_cast<uintptr_t>(s_.apply_ctx_off));
+        if (!storage) return;
+        uint32_t forced_old = 0;
+        uint8_t has_forced = 0;
+        // kiln-game-value: sigdb @gamedata/BuffFindSlot.loop (OptionalOld: u32 old_type at +0, u8 present at +4)
+        if (!rd(r->r9, &forced_old, sizeof forced_old) || !rd(r->r9 + 4, &has_forced, sizeof has_forced)) return;
+        const uint32_t target = static_cast<uint32_t>(r->r14);
+        const uint32_t tid = env_.current_tid ? env_.current_tid(env_.user) : 0u;
+        const LookupOutcome lo = mgr_.on_find_slot(storage, target, r->rdx, r->r8, has_forced != 0, forced_old,
+                                                   /*read_only=*/false, r->rsp, tid, 0u, true);
+        if (lo.action != LookupAction::Handled) return;
+        if (!wr(r->rcx, &lo.result, sizeof lo.result)) return;
+        r->rax = r->rcx;
+        r->rip = s_.apply_find_call + 5u;
+    }
+
+    // Hook 2: BuffCanUseFindCall (5-byte CALL FindSlot in CanUseBuff).
+    void on_can_use_find_call(KilnRegisters* r) {
+        if (!r || !r->rcx || !r->rdx || !r->r8 || !r->r9 || !r->rsp) return;
+        const uintptr_t storage = storage_from_ctx_slot(r->rsp + static_cast<uintptr_t>(s_.canuse_ctx_off));
+        if (!storage) return;
+        uint32_t forced_old = 0;
+        uint8_t has_forced = 0;
+        // kiln-game-value: sigdb @gamedata/BuffFindSlot.loop (OptionalOld: u32 old_type at +0, u8 present at +4)
+        if (!rd(r->r9, &forced_old, sizeof forced_old) || !rd(r->r9 + 4, &has_forced, sizeof has_forced)) return;
+        uintptr_t ret_addr = 0;
+        (void)rd(r->rsp + static_cast<uintptr_t>(s_.canuse_ret_off), &ret_addr, sizeof ret_addr);
+        const bool known_caller = (s_.canuse_ret_a && ret_addr == s_.canuse_ret_a) ||
+                                  (s_.canuse_ret_b && ret_addr == s_.canuse_ret_b);
+        const uint32_t tid = env_.current_tid ? env_.current_tid(env_.user) : 0u;
+        const LookupOutcome lo = mgr_.on_find_slot(storage, /*target_entity=*/0u, r->rdx, r->r8, has_forced != 0,
+                                                   forced_old, /*read_only=*/true, r->rsp, tid, 0u, known_caller);
+        if (lo.action != LookupAction::Handled) return;
+        if (!wr(r->rcx, &lo.result, sizeof lo.result)) return;
+        r->rax = r->rcx;
+        r->rip = s_.canuse_find_call + 5u;
+    }
+
+    // Hook 3: BuffRemoveMid (right after physical Buff scan inside Remove leaf).
+    void on_remove_mid(KilnRegisters* r) {
+        if (!r || !mgr_.active()) return;
+        const uintptr_t container = r->r10;
+        const uint32_t type_id = static_cast<uint32_t>(r->rdx);
+        if (!container || !type_id) return;
+        if (mgr_.physical_buff_has_type(container, type_id)) return;
+        if (mgr_.on_remove_after(container, type_id, false)) {
+            r->r8 = (r->r8 & ~uintptr_t{0xFFu}) | uintptr_t{1u};
+        }
+    }
+
+    // Hook 4: BuffUpdateExit (exit of physical Buff loop in update_buffcontainer).
+    void on_update_exit(KilnRegisters* r) {
+        if (!r || !r->rsp || !mgr_.active()) return;
+        uintptr_t container = 0;
+        uintptr_t program_ctx = 0;
+        if (!rd(r->rsp + static_cast<uintptr_t>(s_.update_cont_off), &container, sizeof container) || !container) return;
+        if (!rd(r->rsp + static_cast<uintptr_t>(s_.update_ctx_off), &program_ctx, sizeof program_ctx) || !program_ctx)
+            return;
+        const uintptr_t storage = storage_from_ctx(program_ctx);
+        if (!storage) return;
+        uint32_t entity = 0;
+        const uintptr_t phys_end = container + static_cast<uintptr_t>(mgr_.layout().buffs_off) +
+                                   static_cast<uintptr_t>(mgr_.layout().window_bytes);
+        if (r->rsi == phys_end && env_.current_entity) entity = env_.current_entity(program_ctx, env_.user);
+        const CleanupOutcome co = mgr_.on_cleanup_exit(storage, entity, container, r->rsi);
+        if (co.jump_to_bank) {
+            r->rsi = reinterpret_cast<uintptr_t>(co.bank_ptr);
+            r->r14 = static_cast<uintptr_t>(co.bank_count);
+            r->rip = s_.update_body;
+            return;
+        }
+        if (co.dirty_window) {
+            r->r15 = (r->r15 & ~uintptr_t{0xFFu}) | uintptr_t{1u};
+        }
+    }
+
+    // Hook 5: BuffAppliedEvent (right after zeroing [rax+count_off] in AppliedBuffEvent builder).
+    void on_applied_event(KilnRegisters* r) {
+        if (!r || !mgr_.active()) return;
+        if (static_cast<uint32_t>(r->rdx) != static_cast<uint32_t>(mgr_.layout().group_buff)) return;
+        if (!r->rax || !r->rsi) return;
+        const uint32_t extra = mgr_.count_bank_nonzero_types(r->rsi);
+        if (extra > 0) {
+            (void)wr(r->rax + static_cast<uintptr_t>(s_.event_count_off), &extra, sizeof extra);
+        }
+    }
+
+    // Hook 6: BuffHasMid (right after BuffContainer lookup in hasBuff VM native).
+    void on_has_mid(KilnRegisters* r) {
+        if (!r || !r->rax || !mgr_.active()) return;
+        const uint32_t type_id = static_cast<uint32_t>(r->rbx);
+        if (!type_id) return;
+        bool hit = false;
+        uintptr_t storage = 0;
+        uint32_t entity = 0;
+        if (r->r14 && r->rsi) {
+            uintptr_t vm_ctx = 0;
+            if (rd(r->r14 + static_cast<uintptr_t>(s_.has_vm_ctx_off), &vm_ctx, sizeof vm_ctx) && vm_ctx) {
+                storage = storage_from_ctx_slot(vm_ctx);
+            }
+            (void)rd(r->rsi, &entity, sizeof entity);
+        }
+        if (storage && entity) {
+            hit = mgr_.bank_has_type_raw_for_entity(storage, entity, r->rax, type_id);
+        } else {
+            hit = mgr_.bank_has_type_raw(r->rax, type_id);
+        }
+        if (hit) r->rip = s_.has_hit;
+    }
+
+    // Hook 7: BuffLockMid (entry of Buff scan inside Lock helper).
+    void on_lock_mid(KilnRegisters* r) {
+        if (!r || !r->rdx || !mgr_.active()) return;
+        const uint32_t type_id = static_cast<uint32_t>(r->r8);
+        if (mgr_.bank_has_type_raw(r->rdx, type_id)) r->rip = s_.lock_hit;
+    }
+
+    // Hook 8: BuffAttemptMid (entry of inline Buff scan inside interaction_attempt).
+    void on_attempt_mid(KilnRegisters* r) {
+        if (!r || !r->rax || !mgr_.active()) return;
+        const uint32_t type_id = static_cast<uint32_t>(r->rdx);
+        if (mgr_.bank_has_type_raw(r->rax, type_id)) r->rip = s_.attempt_hit;
+    }
+
+    // Hook 9: BuffCaptureMid (entry of Buff loop inside characters/Capture).
+    void on_capture_mid(KilnRegisters* r) {
+        if (!r || !r->rbp || !r->r13 || !r->r15 || !mgr_.active()) return;
+        uint32_t entity = 0;
+        uintptr_t world = 0;
+        if (!rd(r->r15, &entity, sizeof entity) || !rd(r->r15 + 8u, &world, sizeof world)) return;
+        uintptr_t real_container = 0;
+        uintptr_t registry = 0;
+        uint8_t food_status = 0xFFu;
+        if (!rd(r->rbp + static_cast<uintptr_t>(s_.capture_cont_off), &real_container, sizeof real_container) ||
+            !rd(r->rbp + static_cast<uintptr_t>(s_.capture_reg_off), &registry, sizeof registry) ||
+            !rd(r->rbp + static_cast<uintptr_t>(s_.capture_status_off), &food_status, sizeof food_status)) {
+            return;
+        }
+        const uint32_t tid = env_.current_tid ? env_.current_tid(env_.user) : 0u;
+        const CaptureOutcome co =
+            mgr_.on_capture_buffs(world, entity, real_container, r->r13, registry, food_status, r->rsp, tid);
+        if (co.redirect && co.scratch_ptr) {
+            r->r13 = reinterpret_cast<uintptr_t>(co.scratch_ptr);
+        }
+    }
+
+   private:
+    bool rd(uintptr_t at, void* dst, size_t n) const { return mgr_.mem().read(at, dst, n, mgr_.mem().user); }
+    bool wr(uintptr_t at, const void* src, size_t n) const { return mgr_.mem().write(at, src, n, mgr_.mem().user); }
+
+    uintptr_t storage_from_ctx(uintptr_t program_ctx) const {
+        if (!program_ctx || !env_.job_storage) return 0;
+        uintptr_t job = 0;
+        if (!rd(program_ctx, &job, sizeof job) || !job) return 0;
+        return env_.job_storage(job, env_.user);
+    }
+
+    uintptr_t storage_from_ctx_slot(uintptr_t slot_addr) const {
+        uintptr_t program_ctx = 0;
+        if (!rd(slot_addr, &program_ctx, sizeof program_ctx) || !program_ctx) return 0;
+        return storage_from_ctx(program_ctx);
+    }
+
+    Manager& mgr_;
+    HookSites s_;
+    AdapterEnv env_;
+};
+
+// Null-safe bridge for gamedata_api.cpp, gamedata_packs.cpp, gamedata_clones.cpp so standalone host tests that
+// compile individual gamedata files never depend on gamedata_buff_slots.cpp.
+struct Bridge {
+    std::atomic<void (*)(uintptr_t world, uint32_t kind)> world_ready{nullptr};
+    std::atomic<void (*)()> world_reset{nullptr};
+    std::atomic<void (*)(uint64_t step)> pre_tick{nullptr};
+    std::atomic<void (*)()> content_changed{nullptr};
+};
+inline Bridge& bridge() noexcept {
+    static Bridge b;
+    return b;
+}
+
+// Runtime entry points (defined in gamedata_buff_slots.cpp; called from content.cpp).
 void boot();
 void arm(const KilnApi* api, KilnOwner owner);
-void on_world_ready(uintptr_t world, uint32_t kind);
-void on_world_reset();
-void on_pre_tick(uint64_t step);
-void on_content_changed();
 
 }  // namespace kc::gd::buff_slots

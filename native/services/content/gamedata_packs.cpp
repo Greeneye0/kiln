@@ -834,6 +834,7 @@ void after_changes() {
     }
     if (!err.empty()) LOGW("gamedata: writing: %s", err.c_str());
     buffs_sync();  // the game reads buffs from Kiln's copy once there are buff clones: it follows the layers
+    buff_slots_notify_content_changed();
 }
 
 uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e, const std::string& path,

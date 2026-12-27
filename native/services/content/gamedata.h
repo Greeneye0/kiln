@@ -508,6 +508,14 @@ size_t clones_pack_journal_copies();               // clones the journal copied 
 void clones_pack_unmark();
 // The buff mirror follows the game's buff records (their layers); store_mutex held. Cheap when nothing changed.
 void buffs_sync();
+// Null-safe notification into gamedata_buff_slots.cpp (avoids pulling <windows.h> into gamedata_packs.cpp).
+inline std::atomic<void (*)()>& buff_slots_content_changed_fn() noexcept {
+    static std::atomic<void (*)()> fn{nullptr};
+    return fn;
+}
+inline void buff_slots_notify_content_changed() noexcept {
+    if (const auto fn = buff_slots_content_changed_fn().load(std::memory_order_acquire)) fn();
+}
 // Buff clones that answer (kiln_gamedata.h define_buff_result, buff_registration, buff_budget; since 0.2.0-dev.29).
 KilnResult define_buff_result(KilnOwner owner, const std::string& json, uint32_t timing, KilnDefinitionReply* out, std::string* report);
 KilnResult buff_receipt(const uint8_t registration_id[16], KilnDefinitionReply* out, std::string* report);

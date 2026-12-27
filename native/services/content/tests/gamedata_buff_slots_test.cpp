@@ -1279,6 +1279,246 @@ void test_concurrent_disjoint_owners() {
     }
 }
 
+// ---- Test 9: MidAdapter register-level verification for the first 8 hooks (sentinels, RIP, asleep/active) ---------
+void test_mid_adapter_first_eight() {
+    std::unordered_set<uint32_t> ik, pk;
+    auto defs = standard_defs(ik, pk);
+    bs::Layout l = stock_layout();
+    bs::Manager mgr(l);
+    FakeWorld w{};
+    mgr.set_policy(make_policy(defs, ik, pk, true));
+    mgr.begin_world(w.addr(), w.storage_addr());
+
+    bs::HookSites sites{};
+    sites.apply_find_call = 0x1401611efull;
+    sites.canuse_find_call = 0x1401638e5ull;
+    sites.canuse_ret_a = 0x1400b4d1cull;
+    sites.canuse_ret_b = 0x1400b5cf1ull;
+    sites.remove_mid = 0x14005e4e0ull;
+    sites.update_exit = 0x14005f3f4ull;
+    sites.update_body = 0x14005f380ull;
+    sites.applied_event = 0x14016bc92ull;
+    sites.has_mid = 0x14018b7b0ull;
+    sites.has_hit = 0x14018b84full;
+    sites.lock_mid = 0x1400a5642ull;
+    sites.lock_hit = 0x1400a56b1ull;
+    sites.attempt_mid = 0x1400a6b1cull;
+    sites.attempt_hit = 0x1400a6d5dull;
+    sites.capture_mid = 0x14073242eull;
+    sites.apply_ctx_off = 0x40;
+    sites.canuse_ret_off = 0x58;
+    sites.canuse_ctx_off = 0x88;
+    sites.update_cont_off = 0x30;
+    sites.update_ctx_off = 0x40;
+    sites.event_count_off = 0x10;
+    sites.has_vm_ctx_off = 0x30;
+    sites.capture_cont_off = 0xa0;
+    sites.capture_status_off = 0xb0;
+    sites.capture_reg_off = 0x90;
+    check(sites.valid_all(), "HookSites::valid_all holds");
+
+    struct FakeEnv {
+        uintptr_t storage = 0;
+        uint32_t entity = 1;
+        uint32_t tid = 77;
+    } fenv{w.storage_addr(), 1, 77};
+    bs::AdapterEnv env{
+        [](uintptr_t, void* u) -> uintptr_t { return static_cast<FakeEnv*>(u)->storage; },
+        [](uintptr_t, void* u) -> uint32_t { return static_cast<FakeEnv*>(u)->entity; },
+        [](void* u) -> uint32_t { return static_cast<FakeEnv*>(u)->tid; },
+        &fenv,
+    };
+    bs::MidAdapter adapter(mgr, sites, env);
+
+    GuardedContainer gc;
+    gc.populate_other_groups();
+    bs::PlayerRecord pr{1, 0xA1, 1, gc.addr()};
+    mgr.sync_players(w.addr(), &pr, 1);
+
+    // Fill 16 saved buffs in physical window.
+    for (uint32_t i = 0; i < 16; ++i) gc.c.buffs[i] = {300 + i, 1001 + i, 0};
+
+    // Synthetic stack & job context.
+    uintptr_t fake_job = 0xCAFE0001ull;
+    uintptr_t fake_prog_ctx = reinterpret_cast<uintptr_t>(&fake_job);
+    alignas(16) uint8_t stack[0x120]{};
+    auto set_stack_u64 = [&](size_t off, uintptr_t v) { std::memcpy(stack + off, &v, sizeof v); };
+    set_stack_u64(0x40, fake_prog_ctx);
+    set_stack_u64(0x30, gc.addr());
+    set_stack_u64(0x58, sites.canuse_ret_a);
+    set_stack_u64(0x88, fake_prog_ctx);
+
+    auto make_sentinels = [&](uintptr_t rip) {
+        KilnRegisters r{};
+        for (int k = 0; k < 16; ++k) r.xmm0.bytes[k] = static_cast<uint8_t>(0xA0 + k);
+        r.rflags = 0x246u;
+        r.r15 = 0x1515151515151500ull;
+        r.r14 = 1u;
+        r.r13 = 0x1313131313131300ull;
+        r.r12 = 0x1212121212121212ull;
+        r.r11 = 0x1111111111111111ull;
+        r.r10 = 0x1010101010101010ull;
+        r.r9 = 0x0909090909090909ull;
+        r.r8 = 0x0808080808080800ull;
+        r.rdi = 0xDDDDDDDDDDDDDDDDull;
+        r.rsi = 0x5151515151515151ull;
+        r.rdx = 0xD2D2D2D2D2D2D2D2ull;
+        r.rcx = 0xC1C1C1C1C1C1C1C1ull;
+        r.rbx = 0xB1B1B1B1B1B1B1B1ull;
+        r.rax = 0xA1A1A1A1A1A1A1A1ull;
+        r.rbp = 0xB0B0B0B0B0B0B0B0ull;
+        r.rsp = reinterpret_cast<uintptr_t>(stack);
+        r.rip = rip;
+        return r;
+    };
+
+    const FakeBuffType& b2001 = *std::find_if(defs.begin(), defs.end(), [](const FakeBuffType& t) { return t.id() == 2001; });
+    struct { uint32_t old_type; uint8_t has_old; uint8_t pad[3]; } opt_none{0, 0, {}};
+    bs::FindSlotResult out16{};
+
+    // Asleep (REASON_NOT_READY): Hook 1 & 2 are 100% no-op (no RIP skip, no refusals).
+    mgr.set_active(false, KILN_BUFF_ROOM_REASON_NOT_READY);
+    {
+        KilnRegisters r = make_sentinels(sites.apply_find_call);
+        r.rcx = reinterpret_cast<uintptr_t>(&out16);
+        r.rdx = gc.addr();
+        r.r8 = b2001.addr();
+        r.r9 = reinterpret_cast<uintptr_t>(&opt_none);
+        const KilnRegisters before = r;
+        adapter.on_apply_find_call(&r);
+        check(std::memcmp(&r, &before, sizeof r) == 0, "asleep ApplyFindCall leaves all registers untouched");
+        KilnBuffRoomRefusal refs[4]{};
+        uint32_t rcnt = 0;
+        check(mgr.service_take_refusals(refs, 4, &rcnt) == KILN_OK && rcnt == 0, "asleep ApplyFindCall emits 0 refusals");
+    }
+
+    // Active: Hook 1 (ApplyFindCall) handles 17th buff -> writes Result16, sets RAX=out, RIP=site+5, preserves all other regs!
+    mgr.set_active(true);
+    bs::BuffRow* banked_slot = nullptr;
+    {
+        KilnRegisters r = make_sentinels(sites.apply_find_call);
+        r.rcx = reinterpret_cast<uintptr_t>(&out16);
+        r.rdx = gc.addr();
+        r.r8 = b2001.addr();
+        r.r9 = reinterpret_cast<uintptr_t>(&opt_none);
+        const KilnRegisters before = r;
+        adapter.on_apply_find_call(&r);
+        check(r.rip == sites.apply_find_call + 5u && r.rax == r.rcx, "ApplyFindCall skips CALL and sets RAX=out");
+        check(out16.status == bs::kFindSlotOk && out16.zero == 0 && out16.slot != nullptr, "ApplyFindCall writes valid bank Result16");
+        check(r.rflags == before.rflags && r.rbx == before.rbx && r.rsi == before.rsi && r.rdi == before.rdi &&
+                  r.r12 == before.r12 && r.r13 == before.r13 && r.r14 == before.r14 && r.r15 == before.r15 &&
+                  std::memcmp(&r.xmm0, &before.xmm0, sizeof r.xmm0) == 0,
+              "ApplyFindCall preserves all non-output registers and flags");
+        banked_slot = out16.slot;
+        banked_slot->entity = 9001;
+        banked_slot->type = 2001;
+        banked_slot->state = 0;
+    }
+
+    // Active: Hook 2 (CanUseFindCall) on banked buff 2001 returns banked row; on new buff 2002 returns immutable empty row!
+    const FakeBuffType& b2002 = *std::find_if(defs.begin(), defs.end(), [](const FakeBuffType& t) { return t.id() == 2002; });
+    {
+        out16 = {};
+        KilnRegisters r = make_sentinels(sites.canuse_find_call);
+        r.rcx = reinterpret_cast<uintptr_t>(&out16);
+        r.rdx = gc.addr();
+        r.r8 = b2002.addr();
+        r.r9 = reinterpret_cast<uintptr_t>(&opt_none);
+        adapter.on_can_use_find_call(&r);
+        check(r.rip == sites.canuse_find_call + 5u && r.rax == r.rcx && out16.status == bs::kFindSlotOk &&
+                  out16.slot == &bs::kImmutableEmptyRow,
+              "CanUseFindCall hands immutable empty row on read-only new buff");
+    }
+
+    // Hook 5 (AppliedBuffEvent): seeds [rax+0x10] = 1 when edx==1; leaves untouched when edx==0 (Food)!
+    {
+        uint32_t ev_buf[8]{};
+        KilnRegisters r = make_sentinels(sites.applied_event);
+        r.rax = reinterpret_cast<uintptr_t>(ev_buf);
+        r.rsi = gc.addr();
+        r.rdx = 0;  // Food
+        adapter.on_applied_event(&r);
+        check(ev_buf[4] == 0, "AppliedBuffEvent ignores Food branch (edx==0)");
+        r.rdx = 1;  // Buff
+        const KilnRegisters before = r;
+        adapter.on_applied_event(&r);
+        check(ev_buf[4] == 1 && std::memcmp(&r, &before, sizeof r) == 0,
+              "AppliedBuffEvent seeds count=1 on Buff branch with zero register clobber");
+    }
+
+    // Hook 6 (hasBuff), Hook 7 (Lock), Hook 8 (interaction_attempt): bank hit jumps to hit target; miss falls through!
+    {
+        uintptr_t vm_ctx = fake_prog_ctx;
+        alignas(16) uint8_t vm_obj[0x40]{};
+        const uintptr_t vm_ctx_ptr = reinterpret_cast<uintptr_t>(&vm_ctx);
+        std::memcpy(vm_obj + 0x30, &vm_ctx_ptr, sizeof vm_ctx_ptr);
+        uint32_t target_arg = 1;
+
+        KilnRegisters r = make_sentinels(sites.has_mid);
+        r.rax = gc.addr();
+        r.rbx = 2001;
+        r.rsi = reinterpret_cast<uintptr_t>(&target_arg);
+        r.r14 = reinterpret_cast<uintptr_t>(vm_obj);
+        adapter.on_has_mid(&r);
+        check(r.rip == sites.has_hit, "BuffHasMid jumps to BuffHasHit on banked type 2001");
+
+        r.rip = sites.has_mid;
+        r.rbx = 9999;
+        adapter.on_has_mid(&r);
+        check(r.rip == sites.has_mid, "BuffHasMid falls through on missing type");
+
+        KilnRegisters rl = make_sentinels(sites.lock_mid);
+        rl.rdx = gc.addr();
+        rl.r8 = 2001;
+        adapter.on_lock_mid(&rl);
+        check(rl.rip == sites.lock_hit, "BuffLockMid jumps to BuffLockHit on banked type 2001");
+
+        KilnRegisters ra = make_sentinels(sites.attempt_mid);
+        ra.rax = gc.addr();
+        ra.rdx = 2001;
+        adapter.on_attempt_mid(&ra);
+        check(ra.rip == sites.attempt_hit, "BuffAttemptMid jumps to BuffAttemptHit on banked type 2001");
+    }
+
+    // Hook 3 (RemoveMid): marks banked 2001 cleansed and ORs 1 into r8b; ignores physical hit 1001!
+    {
+        KilnRegisters rr = make_sentinels(sites.remove_mid);
+        rr.r10 = gc.addr();
+        rr.rdx = 2001;
+        rr.r8 = 0x0808080808080800ull;  // r8b == 0
+        const KilnRegisters before = rr;
+        adapter.on_remove_mid(&rr);
+        check((rr.r8 & 0xFFu) == 1u && (rr.r8 >> 8) == (before.r8 >> 8) && rr.rip == sites.remove_mid &&
+                  banked_slot->cleansed(),
+              "BuffRemoveMid marks banked row cleansed and sets r8b=1 preserving upper bytes");
+    }
+
+    // Hook 4 (UpdateExit): first exit redirects to BuffUpdateBody with RSI=bank, R14=hwm; second exit falls through & sets r15b if dirty!
+    {
+        KilnRegisters ru = make_sentinels(sites.update_exit);
+        ru.rsi = reinterpret_cast<uintptr_t>(gc.c.buffs + 16);
+        ru.r14 = 0;
+        ru.r15 = 0x1515151515151500ull;
+        adapter.on_update_exit(&ru);
+        check(ru.rip == sites.update_body && ru.rsi == reinterpret_cast<uintptr_t>(banked_slot) && ru.r14 == 1,
+              "BuffUpdateExit first exit redirects to BuffUpdateBody over bank");
+
+        // Simulate game loop clearing cleansed banked_slot, advancing RSI to end of bank!
+        banked_slot->clear();
+        ru.rip = sites.update_exit;
+        ru.rsi = reinterpret_cast<uintptr_t>(banked_slot + 1);
+        ru.r14 = 0;
+        // Replace slot 15 with hidden 2002 so placement spills it and sets dirty_window!
+        gc.c.buffs[15] = {9002, 2002, 0};
+        adapter.on_update_exit(&ru);
+        check(ru.rip == sites.update_exit && (ru.r15 & 0xFFu) == 1u,
+              "BuffUpdateExit second exit runs placement and ORs dirty into r15b");
+        check(gc.c.buffs[15].truly_empty() && mgr.service_contains(1, 2002) == 1,
+              "BuffUpdateExit placement spilled 2002 cleanly via MidAdapter");
+    }
+    check(gc.invariants_ok(), "canaries intact after all 8 MidAdapter checks");
+}
+
 }  // namespace
 
 int main() {
@@ -1290,6 +1530,7 @@ int main() {
     test_lifecycle_safety_and_contracts();
     test_failed_write_rollback();
     test_concurrent_disjoint_owners();
+    test_mid_adapter_first_eight();
     std::printf("gamedata-buff-slots-test: %d passed, %d failed\n", g_passed.load(), g_failed.load());
     return g_failed.load() ? 1 : 0;
 }
