@@ -50,15 +50,14 @@ internal static class ServerWorldLinks
         ArgumentException.ThrowIfNullOrEmpty(api);
         ArgumentNullException.ThrowIfNull(install);
         if (mod is { Alive: false }) return;  // unloaded already: nothing of it goes in
-        var watch = false;
         lock (Gate)
         {
             // the mod's first waiting link: its unload drops them all (a later one rides on the same watch)
-            if (mod != null) watch = !_waiting.Exists(l => ReferenceEquals(l.Mod, mod));
+            if (mod != null && (mod.Gone || !_waiting.Exists(l => ReferenceEquals(l.Mod, mod)) &&
+                !mod.TryOnRetiring(() => Forget(mod)))) return;
             _waiting.Add(new Link(api, install, mod));
             _count = _waiting.Count;
         }
-        if (watch) mod!.Retiring += () => Forget(mod);
     }
 
     /// <summary>Drops the links <paramref name="mod"/> left waiting (it unloaded before a server world's step took them).

@@ -64,11 +64,10 @@ internal static partial class CheckRegistry
         var entry = new Registered(mod, context, cases, Interlocked.Increment(ref _order));
         lock (Lock)
         {
+            if (!context.TryOnRetiring(() => Remove(entry))) return 0;
             // a reload registers a new instance under the same id: the old one is gone
             _mods = [.. _mods.Where(m => m.Context.Info.Id != context.Info.Id || m.Context.Alive), entry];
         }
-        context.Retiring += () => Remove(entry);
-        if (!context.Alive) Remove(entry);
         ChecksService.EnsureStarted();
         Changed?.Invoke();
         return cases.Count;

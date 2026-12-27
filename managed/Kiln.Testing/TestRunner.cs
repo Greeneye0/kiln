@@ -85,7 +85,7 @@ internal static class TestRunner
         // mod's load context alive; the continuation then goes to the retired scheduler, which drops it.
         using var unload = new CancellationTokenSource();
         Action retire = unload.Cancel;
-        mod.Retiring += retire;
+        if (!mod.TryOnRetiring(retire)) unload.Cancel();
         try
         {
             foreach (var c in cases)

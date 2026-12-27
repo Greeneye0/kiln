@@ -184,9 +184,8 @@ internal static class ServiceTick
     {
         lock (Lock)
         {
-            if (!context.Alive || Candidates.Contains(context)) return;
+            if (Candidates.Contains(context) || !context.TryOnRetiring(() => Retired(context))) return;
             Candidates.Add(context);
-            context.Retiring += () => Retired(context);
             if (_rider is null && !_hostDriven) Attach(context);
         }
     }

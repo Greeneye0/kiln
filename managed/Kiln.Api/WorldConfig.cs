@@ -62,9 +62,9 @@ public static partial class Config
         {
             if (Files.Any(f => string.Equals(f.Id, id, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException($"config '{id}' is already registered");
+            if (mod is not null && !mod.TryOnRetiring(() => Unregister(file))) throw new InvalidOperationException("the mod is unloading");
             Files.Add(file);
         }
-        if (mod is not null) mod.Retiring += () => Unregister(file);
         file.ReportTagWarnings();
         try
         {

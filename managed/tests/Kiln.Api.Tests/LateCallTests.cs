@@ -44,6 +44,16 @@ public sealed class LateCallTests : IDisposable
 
     private static ulong _owners = 9000;
 
+    [Fact]
+    public void A_retired_mod_cannot_subscribe_to_language_changes_or_leave_a_cleanup()
+    {
+        var gone = NewMod("late-language");
+        gone.Retire();
+        HostAccess.Current = gone;
+        KilnLanguage.Changed += static () => Assert.Fail("retired handler");
+        Assert.Equal(0, gone.RetiringHandlers);
+    }
+
     private static ModContext NewMod(string id) =>
         HostAccess.CreateContext(new ModInfo(id, id, "1.0", "."), Interlocked.Increment(ref _owners), ".");
 

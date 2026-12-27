@@ -43,11 +43,10 @@ public static class KilnLanguage
         {
             if (value is null) return;
             var owner = ModContext.CurrentMod ?? ModContext.OwnerOf(value);
-            lock (Gate) _handlers = [.. _handlers, (value, owner)];
-            if (owner is not null)
+            lock (Gate)
             {
-                owner.Retiring += () => RemoveOwnedBy(owner);
-                if (!owner.Alive) RemoveOwnedBy(owner);
+                if (owner is not null && !owner.TryOnRetiring(() => RemoveOwnedBy(owner))) return;
+                _handlers = [.. _handlers, (value, owner)];
             }
         }
         remove
