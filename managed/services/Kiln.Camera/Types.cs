@@ -59,6 +59,10 @@ public enum CameraCapability : ulong
     /// the profile works as if they were not set. Since 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     LocalTilt = 1 << 12,
+    /// <summary>The local view can hide the part of the scene above a world height (<c>camera.local_cut</c>). Since 1.0.</summary>
+    LocalCut = 1 << 13,
+    /// <summary>The local view can move both terrain detail centres and raise the radii (<c>camera.local_detail</c>). Since 1.0.</summary>
+    LocalDetail = 1 << 14,
 }
 
 /// <summary>What a request may touch besides the picture.</summary>
@@ -437,6 +441,15 @@ public sealed partial record CameraOverride(CameraModeRequest? Mode = null, Came
     public float? NearPlane { get; init; }
     /// <summary>Local far clip distance in metres. Must exceed the positive near distance. Since 1.0.</summary>
     public float? FarPlane { get; init; }
+    /// <summary>Hide the scene above this world Y in metres in the local view. Replaces the near plane while the
+    /// camera is more than a metre above the cut. Since 1.0.</summary>
+    public float? CutAbove { get; init; }
+    /// <summary>Build fine terrain around this world point for the local view. Ground near the player may get coarser.
+    /// Since 1.0.</summary>
+    public WorldPosition? DetailCentre { get; init; }
+    /// <summary>Minimum full-detail radius in metres around <see cref="DetailCentre"/>. Must be positive.
+    /// Large radii cost frames. Omit to use the local or distant default. Since 1.0.</summary>
+    public float? DetailRadius { get; init; }
 }
 
 /// <summary>The answer to a camera request.</summary>

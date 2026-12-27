@@ -1,4 +1,12 @@
 #nullable enable
+Kiln.CameraCapability.LocalCut = 8192 -> Kiln.CameraCapability
+Kiln.CameraCapability.LocalDetail = 16384 -> Kiln.CameraCapability
+Kiln.CameraOverride.CutAbove.get -> float?
+Kiln.CameraOverride.CutAbove.init -> void
+Kiln.CameraOverride.DetailCentre.get -> Kiln.WorldPosition?
+Kiln.CameraOverride.DetailCentre.init -> void
+Kiln.CameraOverride.DetailRadius.get -> float?
+Kiln.CameraOverride.DetailRadius.init -> void
 Kiln.CameraCapability.LocalAim = 256 -> Kiln.CameraCapability
 Kiln.CameraLeaseInfo
 Kiln.CameraLeaseInfo.<Clone>$() -> Kiln.CameraLeaseInfo!

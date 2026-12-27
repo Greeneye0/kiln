@@ -12,15 +12,17 @@ internal static unsafe class CameraAbi
 {
     public const string Service = "kiln.camera";
     public const uint Version = 1;
-    public const uint PreviousRequestBytes = 440, PreviousInfoBytes = 496;
+    public const uint PreviousRequestBytes = 440, PreviousInfoBytes = 496, ClipRequestBytes = 448, ClipInfoBytes = 504;
     public const uint ServerMode = 1, Local = 2, Remote = 3;
     public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16, PartClip = 32;
+    public const uint PartCut = 64, PartDetail = 128, PartRadius = 256;
     public const uint Applied = 1, Updated = 2, Ended = 3;
     public const uint EndReleased = 1, EndExpired = 2, EndWorldStopped = 5, EndSuperseded = 6, EndOwnerRetired = 8, EndCancelledBeforeApply = 13;
     public const uint StaleWorld = 12;
     public const uint Busy = 1, AlreadyOwned = 2, UnknownLease = 3, ForeignOwner = 4, WrongEndpoint = 5, InputPolicy = 6, LeaseKind = 23;
     public const uint RequiresKilnClient = 7, PeerUnavailable = 8, ClientCapability = 25;
     public const ulong CapRemote = 1ul << 6, CapLocalAim = 1ul << 8, LocalCloser = 1ul << 9, LocalMotion = 1ul << 10, LocalKick = 1ul << 11, LocalTilt = 1ul << 12;
+    public const ulong LocalCut = 1ul << 13, LocalDetail = 1ul << 14;
     public const ulong LocalParts = (1ul << 1) | (1ul << 2) | (1ul << 3) | (1ul << 4) | CapLocalAim | LocalCloser | LocalMotion | LocalKick | LocalTilt;
     public const uint AimToo = 2;
     public const uint FlagAlreadyEnded = 2;
@@ -100,7 +102,8 @@ internal static unsafe class CameraAbi
         public Closer Closer;
         public Motion Motion;
         public Tilt Tilt;
-        public float NearPlane, FarPlane;
+        public float NearPlane, FarPlane, CutAbove, DetailRadius;
+        public double DetailX, DetailY, DetailZ;
     }
 
     /// <summary>KilnCameraLeaseInfo (since 1.0).</summary>
@@ -164,6 +167,9 @@ internal static unsafe class CameraAbi
         Request q = default;
         Buffer.MemoryCopy(req, &q, sizeof(Request), Math.Min(req->Size, (uint)sizeof(Request)));
         if ((q.Parts & PartClip) == 0) q.NearPlane = q.FarPlane = 0;
+        if ((q.Parts & PartCut) == 0) q.CutAbove = 0;
+        if ((q.Parts & PartDetail) == 0) q.DetailX = q.DetailY = q.DetailZ = 0;
+        if ((q.Parts & PartRadius) == 0) q.DetailRadius = 0;
         var n = (q.Parts & PartPath) != 0 && q.Keys != null ? (int)Math.Min(q.KeyCount, (uint)MaxKeys) : 0;
         keys = n == 0 ? [] : new ReadOnlySpan<Key>(q.Keys, n).ToArray();
         if ((q.Parts & PartMode) == 0) q.CameraId = q.Transition = 0;
@@ -215,6 +221,7 @@ internal sealed unsafe class CameraFake : IKitFake
     public const string AimRow = "camera.local_aim";
     // never needed by a request: without them a profile has no collision, does not go by its target's movement, does not lean or tremble
     public const string CloserRow = "camera.local_closer", MotionRow = "camera.local_motion", TiltRow = "camera.local_tilt";
+    public const string CutRow = "camera.local_cut", DetailRow = "camera.local_detail";
     public const string KickRow = "camera.local_kick";
     public static readonly string[] OfflineRows = ["camera.rendered_snapshot", "camera.resource_profile"];
 
@@ -248,7 +255,7 @@ internal sealed unsafe class CameraFake : IKitFake
             _table = t;
         }
         KitBackend.Instance.RegisterTable(CameraAbi.Service, (nint)_table);
-        FakeTables.Features([ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow, CloserRow, MotionRow, TiltRow, KickRow]);
+        FakeTables.Features([ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow, CloserRow, MotionRow, TiltRow, KickRow, CutRow, DetailRow]);
         foreach (var row in OfflineRows) FakeTables.Offline(row, "not modelled by the test kit's fake of kiln.camera");
     }
 
@@ -287,8 +294,8 @@ internal sealed unsafe class CameraFake : IKitFake
     }
 
     public void AddCoverage(List<CoverageRow> rows) =>
-        rows.Add(new CoverageRow("Camera", CoverageKind.RecordingFake, [CameraAbi.Service, ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow, CloserRow, MotionRow, TiltRow, KickRow],
-            "Kiln.Camera's own code on the kit's kiln.camera. The lease rules are the service's: one lease per player and endpoint, AlreadyOwned for the same mod, " +
+        rows.Add(new CoverageRow("Camera", CoverageKind.RecordingFake, [CameraAbi.Service, ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow, CloserRow, MotionRow, TiltRow, KickRow, CutRow, DetailRow],
+            "Kiln.Camera's own code on the kit's kiln.camera. The fake records local cuts, terrain centres and radii without drawing or loading terrain. The lease rules are the service's: one lease per player and endpoint, AlreadyOwned for the same mod, " +
             "Busy unless another mod's priority is higher (the old lease holds until the new one is applied, then ends superseded just before it), update and end with their refusals, " +
             "answers and Camera.Changed one step after the call; calls outside mod code (owner 0) are refused, and a mod that unloads has its applied leases end " +
             "OwnerRetired. There is no picture and no clock offline: a request counts as applied the step after it was made, and a lease ends only when the mod " +
@@ -384,6 +391,8 @@ internal sealed unsafe class CameraFake : IKitFake
             if ((parts & CameraAbi.PartPath) != 0) yield return LocalRows[0];
             if ((parts & (CameraAbi.PartLens | CameraAbi.PartClip)) != 0) yield return LocalRows[1];
             if ((parts & CameraAbi.PartProfile) != 0) yield return LocalRows[2];
+            if ((parts & CameraAbi.PartCut) != 0) yield return CutRow;
+            if ((parts & CameraAbi.PartDetail) != 0) yield return DetailRow;
             if ((parts & CameraAbi.PartShake) != 0) yield return LocalRows[3];
         }
     }
@@ -410,11 +419,19 @@ internal sealed unsafe class CameraFake : IKitFake
     private static int Admit(CameraAbi.Request* req, out KilnHarness? harness)
     {
         harness = null;
-        if (req == null || req->Size < CameraAbi.PreviousRequestBytes || req->Parts == 0 || (req->Parts & ~63u) != 0 || req->Endpoint is < 1 or > 3) return FakeTables.InvalidArgument;
+        if (req == null || req->Size < CameraAbi.PreviousRequestBytes || req->Parts == 0 || (req->Parts & ~511u) != 0 || req->Endpoint is < 1 or > 3) return FakeTables.InvalidArgument;
         if ((req->Parts & CameraAbi.PartClip) != 0 &&
-            (req->Size < (uint)sizeof(CameraAbi.Request) || req->Endpoint != CameraAbi.Local ||
+            (req->Size < CameraAbi.ClipRequestBytes || req->Endpoint != CameraAbi.Local ||
              !float.IsFinite(req->NearPlane) || !float.IsFinite(req->FarPlane) ||
              req->NearPlane <= 0 || req->NearPlane >= req->FarPlane)) return FakeTables.InvalidArgument;
+        static bool Invalid(double value) => !double.IsFinite(value) || Math.Abs(value) > 1_000_000;
+        if ((req->Parts & (CameraAbi.PartCut | CameraAbi.PartDetail | CameraAbi.PartRadius)) != 0 &&
+            (req->Size < sizeof(CameraAbi.Request) || req->Endpoint != CameraAbi.Local ||
+             ((req->Parts & CameraAbi.PartCut) != 0 && !float.IsFinite(req->CutAbove)) ||
+             ((req->Parts & CameraAbi.PartDetail) != 0 && (Invalid(req->DetailX) || Invalid(req->DetailY) || Invalid(req->DetailZ))) ||
+             ((req->Parts & CameraAbi.PartRadius) != 0 &&
+              ((req->Parts & CameraAbi.PartDetail) == 0 || !float.IsFinite(req->DetailRadius) || req->DetailRadius <= 0))))
+            return FakeTables.InvalidArgument;
         if (req->Endpoint != CameraAbi.Local && req->Player == 0) return FakeTables.InvalidArgument;
         if (!FakeTables.OnTickThread) return FakeTables.WrongThread;
         if (FakeTables.Active(CameraAbi.Service) is not { } h || !On(ServiceRow)) return FakeTables.Unavailable;
@@ -449,6 +466,8 @@ internal sealed unsafe class CameraFake : IKitFake
             {
                 for (var i = 0; i < LocalRows.Length; i++)
                     if (On(LocalRows[i])) *mask |= 2ul << i;   // pose 2, fov 4, profile 8, shake 16
+                if (On(CutRow)) *mask |= CameraAbi.LocalCut;
+                if (On(DetailRow)) *mask |= CameraAbi.LocalDetail;
                 if (On(AimRow)) *mask |= CameraAbi.CapLocalAim;
                 if (On(CloserRow) && On(LocalRows[2])) *mask |= CameraAbi.LocalCloser;   // these three belong to a profile
                 if (On(MotionRow) && On(LocalRows[2])) *mask |= CameraAbi.LocalMotion;
@@ -732,7 +751,7 @@ internal sealed unsafe class CameraFake : IKitFake
     {
         try
         {
-            if (info == null || (info->Size != CameraAbi.PreviousInfoBytes && info->Size < (uint)sizeof(CameraAbi.LeaseInfo)) ||
+            if (info == null || (info->Size != CameraAbi.PreviousInfoBytes && info->Size != CameraAbi.ClipInfoBytes && info->Size < (uint)sizeof(CameraAbi.LeaseInfo)) ||
                 (keys == null && capacity != 0)) return FakeTables.InvalidArgument;
             if (KitBackend.Instance.Harness is not { } harness) return FakeTables.NotFound;
             var state = KitFakes.State<CameraFakeState>(harness);
@@ -748,9 +767,9 @@ internal sealed unsafe class CameraFake : IKitFake
                     ElapsedMs = l.Applied ? (uint)Math.Min(uint.MaxValue, Math.Floor((harness.CurrentStep - l.ClockStep) * harness.CameraStepMs)) : 0,
                     Request = l.Request,
                 };
-                if (size == CameraAbi.PreviousInfoBytes)
+                if (size < sizeof(CameraAbi.LeaseInfo))
                 {
-                    record.Request.Size = CameraAbi.PreviousRequestBytes;
+                    record.Request.Size = size - 56;
                     Buffer.MemoryCopy(&record, info, size, size);
                 }
                 else *info = record;

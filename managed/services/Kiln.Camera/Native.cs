@@ -13,6 +13,7 @@ internal static unsafe class CameraNative
 
     // KilnCameraRequest.parts
     public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16, PartClip = 32;
+    public const uint PartCut = 64, PartDetail = 128, PartRadius = 256;
     // KilnCameraRequest.lens_source
     public const uint LensNone = 0, LensConstant = 1, LensKeys = 2;
     // KilnCameraResult.flags
@@ -111,7 +112,8 @@ internal static unsafe class CameraNative
         public Closer Closer;
         public Motion Motion;
         public Tilt Tilt;
-        public float NearPlane, FarPlane;
+        public float NearPlane, FarPlane, CutAbove, DetailRadius;
+        public double DetailX, DetailY, DetailZ;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -170,7 +172,7 @@ internal static unsafe class CameraNative
     public const uint LeasePending = 1, LeaseActive = 2, LeaseEnding = 3;
     public const uint LeaseUpdatePending = 1;
 
-    /// <summary>KilnCameraLeaseInfo (lease_info, since 1.0): 496 bytes, the request at 56.</summary>
+    /// <summary>KilnCameraLeaseInfo (lease_info, since 1.0): 536 bytes, the request at 56.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct LeaseInfo
     {

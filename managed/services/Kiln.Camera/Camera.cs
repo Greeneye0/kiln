@@ -100,7 +100,7 @@ public static unsafe class Camera
     /// <exception cref="ArgumentException">The request is malformed.</exception>
     /// <exception cref="InvalidOperationException">Not on the client world's thread, or called outside mod code.</exception>
     /// <exception cref="KilnUnavailableException">A row the request needs is off: <c>camera.local_pose</c> (path),
-    /// <c>camera.local_profile</c>, <c>camera.local_fov</c> (lens), <c>camera.local_shake</c>, and for AimToo
+    /// <c>camera.local_profile</c>, <c>camera.local_fov</c> (lens or planes), <c>camera.local_shake</c>, <c>camera.local_cut</c>, <c>camera.local_detail</c>, and for AimToo
     /// <c>camera.local_aim</c>.</exception>
     /// <seealso cref="Changed"/>
     /// <seealso cref="InfoOf"/> <seealso cref="CurrentOf"/>
@@ -420,6 +420,9 @@ public static unsafe class Camera
         if ((r.Parts & CameraNative.PartProfile) != 0) parts.Add("follow camera");
         if ((r.Parts & CameraNative.PartLens) != 0) parts.Add("lens");
         if ((r.Parts & CameraNative.PartClip) != 0) parts.Add("clip");
+        if ((r.Parts & CameraNative.PartCut) != 0) parts.Add("cutAbove");
+        if ((r.Parts & CameraNative.PartDetail) != 0) parts.Add("detailCentre");
+        if ((r.Parts & CameraNative.PartRadius) != 0) parts.Add("detailRadius");
         if ((r.Parts & CameraNative.PartShake) != 0) parts.Add("shake");
         return parts.Count == 0 ? "camera" : string.Join(", ", parts);
     }
