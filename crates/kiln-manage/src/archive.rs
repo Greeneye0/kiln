@@ -402,7 +402,7 @@ mod sevenz_name_tests {
         for (case, names) in [("first", ["mods/a", "mods/a/b"]), ("last", ["mods/A/b", "mods/a"])] {
             let p = dir.join(format!("{case}.7z"));
             archive(&p, &names);
-            let refused = super::unpack_sevenz(&p, &dest);
+            let refused = super::unpack_sevenz(&p, &dest, 1, &mut crate::task::NoProgress);
             let empty = std::fs::read_dir(&dest).unwrap().next().is_none();
             assert!(empty && refused.is_err(), "{case}: {refused:?}, empty: {empty}");
         }
