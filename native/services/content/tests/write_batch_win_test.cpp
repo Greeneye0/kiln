@@ -559,6 +559,21 @@ int run_tests() {
                           (page_protect(m + 6 * page) & 0xFF) == PAGE_NOACCESS,
                       "straddle: RO into NOACCESS refused, protections kept");
             }
+            // Ends need not be sorted. A short write following a straddle on the same page
+            // must not hide the forbidden second page when truncating a cluster.
+            {
+                const uintptr_t end = reinterpret_cast<uintptr_t>(m + 6 * page);
+                std::vector<kc::Write> ws{make_u32(end - 64, 1), make_u32(end - 8, 2), make_u32(end - 4, 3)};
+                ws[1].n = 16;
+                const auto s0 = kc::write_stats();
+                uintptr_t f = 0;
+                const size_t done = kc::write_batch(ws, &f);
+                const auto s1 = kc::write_stats();
+                check(done == 2 && f == end - 8 && read_u32(end - 64) == 1 && read_u32(end - 8) == 0 &&
+                          read_u32(end - 4) == 3 && s1.refused - s0.refused == 1 && s1.unprotected - s0.unprotected == 2 &&
+                          page_protect(m + 5 * page) == PAGE_READONLY && page_protect(m + 6 * page) == PAGE_NOACCESS,
+                      "cluster: shorter write after a straddle cannot smuggle a forbidden page into a copy");
+            }
             // Straddling: RO (page 0) into RO (page 1)
             {
                 std::vector<kc::Write> ws{make_u32(reinterpret_cast<uintptr_t>(m + 1 * page - 2), 0x778899AAu)};

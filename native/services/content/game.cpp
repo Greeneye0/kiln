@@ -363,13 +363,13 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
         bool shared[2]{};
         // Live working-set check without touching any page (never consumes PAGE_GUARD). Cold/trimmed, guard, or
         // inaccessible pages fall back to VirtualQuery.
-        if (!kiln::pages::resident_pages_prot(lo, count, prot, shared)) {
+        if (!kiln::pages::resident_pages_prot(lo, count, prot, shared) || shared[0] || shared[1]) {
             i = vq_cluster_step(i);
             continue;
         }
 
         // Fast path 1: all pages of w[i] are live resident unshared private writable memory.
-        if (writable(prot[0]) && !shared[0] && (count == 1 || (writable(prot[1]) && !shared[1]))) {
+        if (writable(prot[0]) && (count == 1 || writable(prot[1]))) {
             size_t m = i;
             while (m < w.size()) {
                 uintptr_t w_lo = 0, w_hi = 0;
@@ -400,30 +400,14 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
             const size_t num_pages = (c_hi - c_lo) / kPage;
             if (num_pages > count) {
                 std::array<DWORD, 16> c_prot{};
-                size_t ok_pages = count;
-                if (kiln::pages::resident_pages_prot(c_lo, num_pages, c_prot.data())) {
-                    ok_pages = 0;
-                    while (ok_pages < num_pages && c_prot[ok_pages] == prot[0]) ++ok_pages;
-                } else {
-                    // One or more later pages are non-resident (e.g. cold or guard); keep any matching resident prefix.
-                    while (ok_pages < num_pages) {
-                        DWORD pg_prot = 0;
-                        if (!kiln::pages::resident_pages_prot(c_lo + ok_pages * kPage, 1, &pg_prot) || pg_prot != prot[0])
-                            break;
-                        ++ok_pages;
-                    }
-                }
-                if (ok_pages < num_pages) {
-                    if (ok_pages < count) {
-                        i = vq_cluster_step(i);
-                        continue;
-                    }
-                    c_hi = c_lo + ok_pages * kPage;
-                    while (m > i + 1) {
-                        uintptr_t w_lo = 0, w_hi = 0;
-                        if (page_span(w[m - 1], &w_lo, &w_hi) && w_hi <= c_hi) break;
-                        --m;
-                    }
+                std::array<bool, 16> c_shared{};
+                // Starts are sorted, ends are not. On a split, rebuild the prefix from the
+                // first write against the actual region end, including every straddle.
+                if (!kiln::pages::resident_pages_prot(c_lo, num_pages, c_prot.data(), c_shared.data()) ||
+                    std::any_of(c_shared.begin(), c_shared.begin() + num_pages, [](bool v) { return v; }) ||
+                    !std::all_of(c_prot.begin(), c_prot.begin() + num_pages, [&](DWORD p) { return p == prot[0]; })) {
+                    i = vq_cluster_step(i);
+                    continue;
                 }
             }
             DWORD old = 0;
