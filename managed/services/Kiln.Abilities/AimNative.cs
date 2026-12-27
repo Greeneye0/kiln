@@ -8,13 +8,13 @@
 //  - nothing until something asks: a block that places at the aim (AimCache.Want) or a first call of the native;
 //  - a player whose aim a program asked for in the last 2 s: every step (hot), in turn from where the last step stopped when
 //    the budget does not reach them all (two hot players a step with six ranges each, one while cold players wait);
-//  - every other player in game: in turn (cold), two a step when the budget has room and always one while hot players fill
-//    it, so a first call finds an answer a few steps old;
+//  - other eligible players rotate through one cold turn. A second can go to a newly equipped or drawn spell.
+//    Spell-only demand selects players by item. Non-spell blocks and direct AimPoint calls include everyone.
 //  - an answer of a player who has since moved more than MaxDriftMetres (a teleport, a respawn) is dropped, not served;
 //  - one view ray per player at the longest of its ranges, and a ground ray below the end of each shorter range the view
 //    ray passes (or every range when it met nothing); at most RaysPerStep rays a step for all of it.
-//  - a player's ranges (teleport-blink lane, More Spells review: four ranges for ALL mods were too few): the ones its own calls
-//    asked for last, then the ones blocks want (most recent first), at most MaxPlayerRanges; the wanted set keeps MaxRanges.
+//  - cast at most MaxPlayerRanges, with the equipped spells' exact floors before recent calls and shared requests.
+//    Keep MaxRanges shared requests in order of recency.
 //  - with the ground ring of a ground-aimed spell in hand (GroundCursor, Kiln.Players), its point too: an answer within the
 //    range is the ring's, not the ray's (since 0.2.0-dev.32.37, ground-reticle).
 //  - creatures and other players stop the view (aim-entities, owner's live test: ground spells landed behind the creature under
