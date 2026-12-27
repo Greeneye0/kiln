@@ -2376,9 +2376,9 @@ void wr_add(WorldState& ws, uint32_t kind, uintptr_t world, uint32_t wid, const 
     const int64_t s = map_slot(m, wid, &found);
     const int64_t ms = map_slot(m, d.menu_workshop, &menu_found);
     if (found) {  // the game's, or put there before this world's state began anew: the list drops the game's
-        uint8_t had[0x100];
-        if (kind == KILN_WORLD_CLIENT && rd(reinterpret_cast<uintptr_t>(m.values) + static_cast<uintptr_t>(s) * WR.size, had, WR.size))
-            own_workshops_add(reg, had);
+        std::vector<uint8_t> had(WR.size);
+        if (kind == KILN_WORLD_CLIENT && rd(reinterpret_cast<uintptr_t>(m.values) + static_cast<uintptr_t>(s) * WR.size, had.data(), had.size()))
+            own_workshops_add(reg, had.data());
         return;
     }
     if (s < 0) return;  // the map is full
