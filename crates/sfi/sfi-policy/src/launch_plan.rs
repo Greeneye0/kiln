@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Launch-plan v1 structural/recorded-closure validator, with Kiln's own overrides.
+//! Launch-plan v1 and v2 structural/recorded-closure validator, with Kiln's own overrides.
 //! This is not the package planner, a hash revalidation service, admission seal,
 //! or runtime starter. SemVer ranges are retained; sfi-core resolves them. Engine
 //! availability is dynamic and never substituted for loader-level admission.
@@ -76,9 +76,11 @@ impl LaunchPlan {
                 "warnings",
             ],
         )?;
-        if top["format"].as_u64() != Some(1) || top["minReader"].as_u64() != Some(1) {
-            return Err("unsupported launch plan version/minReader".into());
-        }
+        let pinned_imports = match (top["format"].as_u64(), top["minReader"].as_u64()) {
+            (Some(1), Some(1)) => false,
+            (Some(2), Some(2)) => true,
+            _ => return Err("unsupported launch plan version/minReader".into()),
+        };
         let id = uuid(text(&top["plan_id"])?)?;
         if !top["launch_id"].is_null() {
             return Err("launcher plan must not contain a stamped launch UUID".into());
@@ -364,24 +366,48 @@ impl LaunchPlan {
             }
             let mut paths = BTreeSet::new();
             for dll in dlls {
-                let dll = object(
-                    dll,
-                    &[
-                        "path",
-                        "sha256",
-                        "mode",
-                        "source",
-                        "required",
-                        "gate",
-                        "gateProof_sha256",
-                        "bridgeAbi",
-                    ],
-                )?;
+                const FIELDS: [&str; 9] = [
+                    "path",
+                    "sha256",
+                    "mode",
+                    "source",
+                    "required",
+                    "gate",
+                    "gateProof_sha256",
+                    "bridgeAbi",
+                    "imports",
+                ];
+                let fields = if pinned_imports {
+                    &FIELDS[..]
+                } else {
+                    &FIELDS[..8]
+                };
+                let dll = object(dll, fields)?;
                 let dll_path = path(&dll["path"])?;
                 if !paths.insert(same_folder::name_key(dll_path))
                     || !resolved_dlls.insert(same_folder::name_key(&format!("{root}/{dll_path}")))
                 {
                     return Err("case-colliding resolved DLL paths across packages".into());
+                }
+                if pinned_imports {
+                    let imports = array(&dll["imports"])?;
+                    total_records += imports.len();
+                    if total_records > 16384 {
+                        return Err("plan DLL/dependency/service record budget exceeded".into());
+                    }
+                    let directory = |p: &str| {
+                        same_folder::name_key(p.rsplit_once('/').map_or("", |(dir, _)| dir))
+                    };
+                    let folder = directory(dll_path);
+                    let mut seen = BTreeSet::from([same_folder::name_key(dll_path)]);
+                    for import in imports {
+                        let import = object(import, &["path", "sha256"])?;
+                        let name = path(&import["path"])?;
+                        hash(&import["sha256"])?;
+                        if directory(name) != folder || !seen.insert(same_folder::name_key(name)) {
+                            return Err("DLL imports must be distinct siblings of the entry".into());
+                        }
+                    }
                 }
                 hash(&dll["sha256"])?;
                 hash(&dll["gateProof_sha256"])?;
