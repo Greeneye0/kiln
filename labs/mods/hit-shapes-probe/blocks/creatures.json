@@ -152,6 +152,19 @@
       "stats": {
         "level": 30
       }
+    },
+    "flyer-plain": {
+      "name": "Flyer without parts",
+      "body": "plain-body",
+      "animation": "hs-flight",
+      "ai": {
+        "like": "still",
+        "faction": "Vukah",
+        "flight": {"startsFlying": true}
+      },
+      "stats": {
+        "level": 30
+      }
     }
   }
 }

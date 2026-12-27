@@ -1,0 +1,212 @@
+schema  = 1
+id      = "creatures.hit-shapes-cost"
+about   = "What 30 hit shapes on a creature cost a server, and what it sends for them and for things that a mod hangs on a creature"
+level   = "server"
+gate    = false
+touches = [
+  "native/services/creatures/hit_shapes*",
+  "managed/services/Kiln.Blocks/Bodies/HitShapes*",
+  "managed/services/Kiln.Blocks/Bodies/BodyHitShapes.cs",
+  "native/services/content/template_flags*",
+  "labs/mods/hit-shapes-probe/**",
+  "labs/mods/hung-things/**",
+  "labs/mods/step-clock/**",
+]
+limit_s = 1800
+
+# Three bots stand together; the creatures stand around one of them, play an animation, and are sent to all three.
+[server]
+new  = true
+mods = ["lab-agent", "hit-shapes-probe", "hung-things", "step-clock"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "attachments.slot", "creatures.hit_shapes", "gamedata.template_flags", "systems.wraps", "repl.observe"]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Bo"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Cy"
+kind  = "bot"
+ready = "intro_over"
+
+# a server keeps a mod's creatures from a game that never said it has the mod, and then the parts cost less than in a real game
+
+[[step]]
+who = "Ada"
+do  = "has_the_mod"
+
+[[step]]
+who = "Bo"
+do  = "has_the_mod"
+
+[[step]]
+who = "Cy"
+do  = "has_the_mod"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "clock ready"
+mod      = "step-clock"
+within_s = 90
+
+[[step]]
+who      = "Bo"
+do       = "command"
+line     = "clock ready"
+mod      = "step-clock"
+within_s = 90
+
+[[step]]
+who      = "Cy"
+do       = "command"
+line     = "clock ready"
+mod      = "step-clock"
+within_s = 90
+
+# ---- the game's part: the same creatures, their parts on and off ----
+
+[[step]]
+who  = "Bo"
+do   = "told"
+line = "hs put many 10"
+
+[[step]]
+who    = "Bo"
+do     = "turns"
+states = ["hs every on", "hs every off"]
+times  = 20
+as     = "switched"
+
+# ---- all of it: creatures with parts and creatures without ----
+
+[[step]]
+who    = "Bo"
+do     = "turns"
+states = ["hs put many 10", "hs put plain 10"]
+times  = 10
+as     = "ten"
+
+# ---- what one creature with parts has the server send: the game sends a bot nothing, so Kiln's fake player gets the creature ----
+
+[[step]]
+who    = "Bo"
+do     = "turns"
+states = ["hs go stand many", "hs go stand plain"]
+times  = 4
+as     = "standing"
+
+[[step]]
+who    = "Bo"
+do     = "turns"
+states = ["hs go walk many", "hs go walk plain"]
+times  = 4
+as     = "walking"
+
+[[step]]
+who    = "Bo"
+do     = "turns"
+states = ["hs go fly many", "hs go fly plain"]
+times  = 4
+as     = "flying"
+
+# ---- the same for at least 30 things without a picture that a mod hangs on a creature: their place sent, and not sent by the switch in their templates ----
+
+[[step]]
+who    = "Bo"
+do     = "turns"
+states = ["hs go walk sent", "hs go walk plain", "hs go walk quiet", "hs go walk plain"]
+times  = 5
+as     = "hung_walking"
+
+[[step]]
+who    = "Bo"
+do     = "turns"
+states = ["hs go fly sent", "hs go fly plain", "hs go fly quiet", "hs go fly plain"]
+times  = 5
+as     = "hung_flying"
+
+[[step]]
+who  = "Bo"
+do   = "told"
+line = "hs away"
+
+# ---- facts ----
+
+[[fact]]
+id     = "Kiln's own program costs no more than half a millisecond a step for 30 parts"
+expect = "kilns_program(switched, ten, standing, walking, flying)"
+
+[[fact]]
+id     = "30 parts that are on cost no more than half a millisecond more than parts that are off"
+expect = "costs(switched, 'hs every on', 10)"
+
+[[fact]]
+id     = "a creature with 30 parts costs no more than half a millisecond more than one without"
+expect = "costs(ten, 'hs put many 10', 10)"
+
+[[fact]]
+id     = "the server sends hardly more for a creature with 30 parts that stands"
+expect = "sends(standing, 'hs go stand many')"
+
+[[fact]]
+id     = "the server sends hardly more for a creature with 30 parts that walks"
+expect = "sends(walking, 'hs go walk many')"
+
+[[fact]]
+id     = "the server sends hardly more for a creature with 30 parts that flies"
+expect = "sends(flying, 'hs go fly many')"
+
+[[fact]]
+id     = "the server sends hardly more for hung things with the switch on a creature that walks"
+expect = "sends(hung_walking, 'hs go walk quiet')"
+
+[[fact]]
+id     = "the server sends hardly more for hung things with the switch on a creature that flies"
+expect = "sends(hung_flying, 'hs go fly quiet')"
+
+[[fact]]
+id     = "no error was logged"
+expect = "len(errors()) == 0"
+
+[[control]]
+id     = "each measurement on and off had its creatures and three players"
+expect = "measured_well(switched, 'hs every on=10/300, hs every off=10/0', 16)"
+
+[[control]]
+id     = "each measurement with and without parts had its creatures and three players"
+expect = "measured_well(ten, 'hs put many 10=10/290, hs put plain 10=10/0', 8)"
+
+[[control]]
+id     = "the creature that stands had its parts and three players"
+expect = "measured_well(standing, 'hs go stand many=1/29, hs go stand plain=1/0', 3) and went(standing, 0, 0.2)"
+
+[[control]]
+id     = "the creature that walks had its parts and three players"
+expect = "measured_well(walking, 'hs go walk many=1/29, hs go walk plain=1/0', 3) and went(walking, 0.5, 8)"
+
+[[control]]
+id     = "the creature that flies had its parts and three players"
+expect = "measured_well(flying, 'hs go fly many=1/29, hs go fly plain=1/0', 3) and went(flying, 4, 20)"
+
+[[control]]
+id     = "the same things without the switch are sent in every step, on a creature that walks"
+expect = "is_sent(hung_walking, 'hs go walk sent')"
+
+[[control]]
+id     = "the same things without the switch are sent in every step, on a creature that flies"
+expect = "is_sent(hung_flying, 'hs go fly sent')"
+
+[[control]]
+id     = "the creature with hung things that walks had them and three players"
+expect = "measured_well(hung_walking, 'hs go walk sent=1/0, hs go walk quiet=1/0, hs go walk plain=1/0', 4) and went(hung_walking, 0.5, 8)"
+
+[[control]]
+id     = "the creature with hung things that flies had them and three players"
+expect = "measured_well(hung_flying, 'hs go fly sent=1/0, hs go fly quiet=1/0, hs go fly plain=1/0', 4) and went(hung_flying, 4, 20)"

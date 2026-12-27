@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Lab probe. A creature of the game with a weak spot of the game's own, as it is, stands still before a bot. It uses nothing that the last release
 // lacks, so both Kilns can be asked the same. One line "weak-spot: KIND {json}", then "DONE", or "FAILED" when a case could not be set up.
-//   aim spot|body METRES   the creature is put so far in front of the bot, facing it: where to strike
+//   level N                the weapon in the bot's hand gets this level
+//   aim spot|body METRES UP the creature is put so far in front of the bot, facing it: where to strike, so far above the weak spot's own place
 //   hits                   what Kiln told of the hits on it since then
 //   away                   it is taken away
 using System.Globalization;
@@ -40,7 +41,7 @@ public sealed class WeakSpotMod : Mod
             if (!ctx.Source.IsPlayer || ctx.Count == 0) { ctx.Reply("for a player"); return; }
             _ = Do(ctx.Source.Player, ctx.Args.ToArray());
             ctx.Reply("started");
-        }, CommandPermission.Everyone, "aim spot|body METRES | hits | away", "lab: a creature of the game with a weak spot");
+        }, CommandPermission.Everyone, "level N | aim spot|body METRES UP | hits | away", "lab: a creature of the game with a weak spot");
     }
 
     public override void OnUnload()
@@ -54,7 +55,8 @@ public sealed class WeakSpotMod : Mod
         {
             switch (a[0])
             {
-                case "aim": await Aim(bot, a[1] == "spot", double.Parse(a[2], CultureInfo.InvariantCulture)); break;
+                case "level": await Level(bot, int.Parse(a[1], CultureInfo.InvariantCulture)); break;
+                case "aim": await Aim(bot, a[1] == "spot", double.Parse(a[2], CultureInfo.InvariantCulture), double.Parse(a[3], CultureInfo.InvariantCulture)); break;
                 case "hits": Say("HITS", new() { ["hurt"] = _hurt.DeepClone(), ["damaged"] = _damaged.DeepClone() }); break;
                 case "away": Away(); break;
                 default: throw new ArgumentException($"what is '{a[0]}'?");
@@ -67,7 +69,17 @@ public sealed class WeakSpotMod : Mod
         }
     }
 
-    private async Task Aim(EntityId bot, bool spot, double metres)
+    private async Task Level(EntityId bot, int level)
+    {
+        var held = Items.Held(bot);
+        var before = Items.GearOf(held)?.Level;
+        var did = await Items.SetLevel(held, level);
+        await Steps(10);
+        held = Items.Held(bot);
+        Say("LEVEL", new() { ["item"] = held.Item.Value, ["before"] = before, ["after"] = Items.GearOf(held)?.Level, ["why"] = did.Reason });
+    }
+
+    private async Task Aim(EntityId bot, bool spot, double metres, double up)
     {
         var feet = Where(bot);
         var there = feet with { Z = feet.Z + metres };
@@ -93,10 +105,10 @@ public sealed class WeakSpotMod : Mod
             return still >= 10;
         }, 5);
         (_hurt, _damaged) = ([], []);
-        var at = spot ? Where(_spot) : last with { Y = last.Y + 0.9 };
+        var at = spot ? Where(_spot) with { Y = Where(_spot).Y + up } : last with { Y = last.Y + 0.9 };
         Say("AIM", new()
         {
-            ["what"] = spot ? "spot" : "body", ["at"] = At(at), ["body"] = At(last), ["spot"] = At(Where(_spot)), ["feet"] = At(Where(bot)), ["name"] = Name(_spot),
+            ["what"] = spot ? "spot" : "body", ["up"] = up, ["at"] = At(at), ["body"] = At(last), ["spot"] = At(Where(_spot)), ["feet"] = At(Where(bot)), ["name"] = Name(_spot),
             ["health"] = Combat.GetHealth(_body)?.Max, ["spot_health"] = Combat.GetHealth(_spot)?.Max,
         });
     }

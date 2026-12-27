@@ -1,0 +1,10 @@
+{
+  "id": "hung-things",
+  "name": "hung-things (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2.80",
+  "side": "both",
+  "clients": "mod",
+  "license": "MIT",
+  "description": "Lab only: colliders without a picture for hit-shapes-probe to hang on a creature. Those of the kind `sent` have their place sent to the players, those of the kind `quiet` have not."
+}

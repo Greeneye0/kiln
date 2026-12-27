@@ -7,22 +7,28 @@ from lab import seen
 from lab.play import NotDone
 
 MOD = "weak-spot"
+UPS = (0.3, 0.15, 0.45, 0, 0.6, -0.15)  # metres above the weak spot's own place: a shot has to reach it before it reaches the body
 
 
 def _told(lab, who, line):
     try:
-        return lab.command(who, line, MOD, 60)
+        return lab.do("command", who.name, line=line, mod=MOD, within_s=60)  # each counts from here, not from the step's beginning
     except NotDone as exc:
         return dict(failed=str(exc))
 
 
-def strike(lab, who, metres, parts=("spot", "body"), blows=2, tries=4):
+def level(lab, who, to):
+    """The weapon in hand gets this level. One that is handed out has a rolled one, and then two servers would differ by the dice."""
+    return _told(lab, who, f"ws level {to}")
+
+
+def strike(lab, who, metres, parts=("spot", "body"), blows=2, tries=8):
     """Blows at the weak spot and at the body, one at a time. One that did not reach what it was aimed at is struck again, `tries` in all."""
     out = {}
     for part in parts:
-        mine = out.setdefault(part, [])
+        mine, ups, missed = out.setdefault(part, []), UPS if part == "spot" else (0,), 0
         while len(mine) < tries and len(_at(part, mine)) < blows:
-            aim = _told(lab, who, f"ws aim {part} {metres}")
+            aim = _told(lab, who, f"ws aim {part} {metres} {ups[missed % len(ups)]}")
             if "AIM" not in aim:
                 mine.append(dict(failed=aim.get("failed", "")))
                 break
@@ -39,6 +45,7 @@ def strike(lab, who, metres, parts=("spot", "body"), blows=2, tries=4):
             blow.update(begun=any(e["started"] for e in done), why=next((e["error"] for e in done if e.get("error")), ""))
             lab.settle(60)  # a shot still flies, and the next blow is again the first of its row
             blow.update(_told(lab, who, "ws hits").get("HITS") or {})
+            missed += not _at(part, [blow])
     _told(lab, who, "ws away")
     return out
 
@@ -46,17 +53,18 @@ def strike(lab, who, metres, parts=("spot", "body"), blows=2, tries=4):
 # ---- questions ----
 
 def _at(part, blows):
-    """The blows that reached what they were aimed at and were no critical ones: those are as hard each time."""
-    return [b for b in blows or () if len(b.get("hurt") or ()) == 1 and b["hurt"][0]["is_spot"] == (part == "spot") and not b["hurt"][0]["crit"]]
+    """The blows that reached what they were aimed at, by the game's own mark or by name, and were no critical ones: those are as hard each time."""
+    return [b for b in blows or () if len(b.get("hurt") or ()) == 1 and (b["hurt"][0]["flag"] or b["hurt"][0]["is_spot"]) == (part == "spot") and not b["hurt"][0]["crit"]]
 
 
 def _what(blow):
     h = blow["hurt"][0]
-    return dict(part=h["part"], weak_spot=h["flag"], damage=h["amount"], health=[(d["of"], d["is_spot"], d["amount"]) for d in blow["damaged"]])
+    return dict(weak_spot=h["flag"], damage=h["amount"], health=[(d["of"], d["is_spot"], d["amount"]) for d in blow["damaged"]])
 
 
 def as_before(record, now, last, part):
-    """Whether a hit there says and takes the same on both Kilns: the part's name, the game's own mark, the damage, and whose health it took."""
+    """Whether a hit there is the same on both Kilns: the game's own mark, the damage, and whose health it took. Until 0.2.0-dev.33.36 an event named
+    the whole creature as the part that was struck, so the part is not compared: see names_it."""
     j = seen.Facts()
     a, b = (_at(part, x.get(part)) if isinstance(x, dict) else [] for x in (now, last))
     if not a or not b:
@@ -78,15 +86,35 @@ def no_shape(record, *struck):
     return j
 
 
+def names_it(record, struck):
+    """Whether the event of a hit on the weak spot names the weak spot, and that of an arrow in the body the creature."""
+    j = seen.Facts()
+    for part in ("spot", "body"):
+        hits = [b["hurt"][0] for b in _at(part, struck.get(part))] if isinstance(struck, dict) else []
+        if not hits:
+            j.fact(f"no good hit on the {part}", None)
+        for h in hits:
+            j.fact(f"{part}: the event names {h['part']}", h["is_spot"] == (part == "spot"))
+    return j
+
+
 def is_weak(record, struck):
-    """Whether the weak spot is one: a thing of its own that the game marks, and an arrow there takes more than on the body."""
+    """Whether an arrow at the weak spot takes more than one in the body."""
     j = seen.Facts()
     spot, body = (_at(x, struck.get(x)) if isinstance(struck, dict) else [] for x in ("spot", "body"))
     if not spot or not body:
         j.fact(f"{len(spot)} good hits on the weak spot, {len(body)} on the body", None)
         return j
     a, b = _what(spot[0]), _what(body[0])
-    j.fact(f"weak spot {a}, body {b}", True if "Weakspot" in a["part"] and a["part"] != b["part"] and a["damage"] > b["damage"] else None)
+    j.fact(f"weak spot {a}, body {b}", True if a["damage"] > b["damage"] else None)
+    return j
+
+
+def same_weapon(record, now, last):
+    """Whether both had the same weapon in hand, of the same level."""
+    j = seen.Facts()
+    a, b = ((x.get("LEVEL") or {}) if isinstance(x, dict) else {} for x in (now, last))
+    j.fact(f"this Kiln {a}, the last release {b}", True if a.get("after") and (a["item"], a["after"]) == (b.get("item"), b.get("after")) else None)
     return j
 
 

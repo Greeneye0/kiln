@@ -43,6 +43,19 @@ who  = "Bo"
 do   = "arm"
 item = "Weapon_T1_2H_Bow_01"
 
+# a weapon that is handed out has a rolled level
+[[step]]
+who = "Ada"
+do  = "level"
+to  = 5
+as  = "blade_now"
+
+[[step]]
+who = "Bo"
+do  = "level"
+to  = 5
+as  = "bow_level_now"
+
 [[step]]
 who      = "Ada"
 do       = "command"
@@ -102,6 +115,19 @@ who  = "Bo"
 do   = "arm"
 item = "Weapon_T1_2H_Bow_01"
 
+# a weapon that is handed out has a rolled level
+[[step]]
+who = "Ada"
+do  = "level"
+to  = 5
+as  = "blade_last"
+
+[[step]]
+who = "Bo"
+do  = "level"
+to  = 5
+as  = "bow_level_last"
+
 [[step]]
 who      = "Ada"
 do       = "command"
@@ -144,6 +170,10 @@ id     = "a sword at the body does what it did on the last release"
 expect = 'as_before(sword_now, sword_last, "body")'
 
 [[fact]]
+id     = "the event of a hit on the weak spot names the weak spot"
+expect = 'names_it(bow_now)'
+
+[[fact]]
 id     = "no hit on it names a hit shape"
 expect = 'no_shape(sword_now, bow_now)'
 
@@ -154,6 +184,10 @@ expect = 'len(errors(1)) == 0'
 [[control]]
 id     = "the weak spot is one, on both"
 expect = 'is_weak(bow_now) and is_weak(bow_last)'
+
+[[control]]
+id     = "both struck with the same sword and shot with the same bow"
+expect = 'same_weapon(blade_now, blade_last) and same_weapon(bow_level_now, bow_level_last)'
 
 [[control]]
 id     = "both had the same creature"

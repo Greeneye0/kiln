@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "templates": {
+    "add": [
+      { "guid": "7f597759-5e45-58a6-a569-5911414b3129", "name": "hung-things.sent.collider", "base": "Enemy_Collider_Fogger_Soldier_Chest_and_Weakspot" },
+      { "guid": "38a8c579-97d2-5863-b28b-8c55ba2fd628", "name": "hung-things.quiet.collider", "base": "Enemy_Collider_Fogger_Soldier_Chest_and_Weakspot",
+        "fields": { "omitTransformReplication": true } }
+    ]
+  }
+}

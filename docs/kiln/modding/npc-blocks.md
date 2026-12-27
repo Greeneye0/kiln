@@ -257,10 +257,10 @@ or creature queries. If the mod unloads while creatures live, their child shapes
 re-enabled) so those creatures remain hittable; reloading the mod replaces them cleanly.
 
 **What they cost.** Shapes with the same joint, kind, `name`, `damageFactor` and `enabled` are one part, and each part is an
-entity of its own: it moves every step, and the server sends it to every player within 100 m. A moving creature is estimated at
-1.5 to 4.8 KB/s for each player near it; a part should stay below that, but nobody has measured it yet. Above 32 parts on
-one creature Kiln warns once and builds them all the same ([limits](limits.md#known-to-work-and-above-it)). So use as many
-as the body needs, and let shapes of one joint share a name where you don't tell them apart.
+entity of its own. The server moves it with its joint and doesn't send its place to the players, as with the game's own weak spots
+(`omitTransformReplication`): a part is told to a player once, not in every step. A walking creature with 30 parts sends each player
+near it 7.0 kB/s, the same as one without parts (measured with test players; before 1.0 it was 62 kB/s). In time parts are cheap: on a rented server 30 that are on cost about 0.07 ms a step, 300 cost 0.6 to 0.7 ms.
+Let shapes of one joint share a name where you don't tell them apart. Above 32 parts Kiln warns once and builds them all the same ([limits](limits.md#known-to-work-and-above-it)).
 
 **When they are there.** A creature spawned through its `CreatureHandle` has them from its first step. One that comes in
 another way (a scene, a command, another mod) gets them within 40 server steps, and can't be hit until then.
@@ -275,7 +275,7 @@ a tie) — never double damage. `damageFactor: 0` deals 0 damage when no `Entity
 **Server authority, hosted worlds, and clients.** All combat hit detection (arrows, melee swings, spells, and area
 blasts) runs on the server world — both on a dedicated server and in a hosted world's in-process server. Because
 `hitShapes` requires an authored `model`, connecting clients already load the mod (`clients: "mod"`) and receive the
-replicated child collider entities (`ClientCollider`) for cursor/reticle alignment. On a game build where the joint-export
+child entities, so a hit can name its part. Where a part is, only the server knows. On a game build where the joint-export
 hook is unavailable, Kiln logs one warning, keeps the body's root combat collider intact instead of stripping it, and
 spawns no child hit shapes so creatures remain fightable.
 
