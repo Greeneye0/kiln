@@ -705,6 +705,20 @@ fn two_writers_of_one_pack_source_keep_each_others_fields() {
     assert_eq!(s.published.map(|p| p.pack), Some(format!("pck_{}", rounds - 1)), "the publish's last record was lost");
 }
 
+#[cfg(unix)]
+#[test]
+fn review_pack_init_preserves_an_existing_source_link() {
+    let t = tmp("init-link");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let dir = t.0.join("pack");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(studio::SOURCE_FILE);
+    std::os::unix::fs::symlink(dir.join("missing"), &path).unwrap();
+    let result = studio::init(&dirs, &dir, &NewPack { name: "Existing".into(), from: None, id: None });
+    assert!(result.is_err());
+    assert!(path.is_symlink());
+}
+
 /// A new pack source that fails part way (here its layer folder cannot be made) leaves no kiln-pack.json behind: the
 /// folder can hold a pack again, and no pack is listed that names the empty profile made for it and then deleted.
 #[test]
