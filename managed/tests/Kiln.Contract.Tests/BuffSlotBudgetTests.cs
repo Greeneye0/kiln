@@ -429,7 +429,9 @@ public sealed unsafe class BuffSlotBudgetTests : FakeTableTest
         gd->Find = &FakeGdFind;
         gd->Get = &FakeGdGet;
         gd->Definitions = &FakeGdDefinitions;
-        Serve(ContentNative.Service, content, typeof(Content), "_table");
+        // This status-only table has no SubscribeReady. Serving it as a service runs Content.Init on a cold
+        // process and calls a null function pointer. Install the partial table for this test only.
+        Swap(typeof(Content), "_table", Box(content));
         Serve(GameDataNative.Service, gd, typeof(Content), "_gd");
         Swap(typeof(Content), "_gdTried", false);
 
