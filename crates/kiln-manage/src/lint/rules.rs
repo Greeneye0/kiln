@@ -1308,6 +1308,17 @@ fn block_icon_path(dir: &Path, value: &str) -> Result<PathBuf, String> {
     Ok(actual)
 }
 
+/// " (did you mean \"textures/steel.png\"?)": the mod's file of the same type with nearly that path, or that name in another folder.
+fn near_file(root: &Path, value: &str) -> String {
+    let want = value.replace('\\', "/");
+    let Some(ext) = Path::new(&want).extension().and_then(|x| x.to_str()) else { return String::new() };
+    let have: Vec<String> = super::find_files(root, ext).iter().filter_map(|p| Some(p.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/"))).collect();
+    let name = |p: &str| p.rsplit('/').next().unwrap_or(p).to_ascii_lowercase();
+    let refs: Vec<&str> = have.iter().map(String::as_str).collect();
+    let hit = refs.iter().find(|p| name(p) == name(&want)).copied().or_else(|| super::suggest::best(&want, &refs));
+    hit.map(|h| format!(" (did you mean \"{h}\"?)")).unwrap_or_default()
+}
+
 fn files(out: &mut Out, m: Option<&LMod>, f: &LFile) {
     if super::isolated() {
         return;
@@ -1337,7 +1348,9 @@ fn files(out: &mut Out, m: Option<&LMod>, f: &LFile) {
             let d = if made {
                 Diagnostic::new(&f.display, codes::COOK_OUTPUT_MISSING, *span, &format!("{value} is made by the cook and is not there yet: run the mod's cook recipe (tools/modelcook, tools/impact, or the launcher at install)"))
             } else {
-                Diagnostic::new(&f.display, codes::FILE_MISSING, *span, &format!("{value}: no such file ({})", display(&p)))
+                // a picture of a block: the paths start at the mod's folder, whatever folder the block's own file is in
+                let more = if base == "mod" { format!(": paths start at the mod's folder; put the file there or correct the name{}", near_file(&dir, value)) } else { String::new() };
+                Diagnostic::new(&f.display, codes::FILE_MISSING, *span, &format!("{value}: no such file ({}){more}", display(&p)))
             };
             out.push(d.pointer(pointer));
             continue;
