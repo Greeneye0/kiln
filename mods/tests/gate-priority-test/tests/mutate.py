@@ -22,6 +22,8 @@ OTHERS = [HERE / 'kit_test.cpp', WORLD / 'ecs_engine.cpp', WORLD / 'ecs_lookup.c
 
 # (name, text in kit.cpp, its replacement, scenarios of which at least one must fail)
 MUTANTS = [
+    ('the learned delay forgotten before the next wait', 'learn(r, post_step, since);',
+     'learn(r, post_step, since); post_delay = 0;', ['tail-3ms']),
     ('padding: overlapping members accepted', 'if (m.offset < end) return "members overlap (a union?)";', 'if (false) {}',
      ['padding']),
     ('padding: a gap alignment does not explain accepted',
