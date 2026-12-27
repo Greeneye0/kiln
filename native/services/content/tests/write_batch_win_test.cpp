@@ -278,12 +278,14 @@ int run_bench() {
     // ---- Workload (b-mt): same 2,347 writes / 766 clusters while 15 reader threads continuously read the 343 MB region ----
     {
         std::atomic<bool> stop{false};
+        std::atomic<int> ready{0};
         std::atomic<uint64_t> sink{0};
         std::vector<std::thread> workers;
         for (int t = 0; t < 15; ++t) {
             workers.emplace_back([&, t] {
                 uint64_t acc = 0;
                 size_t idx = static_cast<size_t>(t) * 1024;
+                ready.fetch_add(1, std::memory_order_release);
                 while (!stop.load(std::memory_order_relaxed)) {
                     acc += block[kItemsOff + ((idx * kPage) % (340 * kMB))];
                     ++idx;
@@ -291,7 +293,8 @@ int run_bench() {
                 sink.fetch_add(acc, std::memory_order_relaxed);
             });
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        while (ready.load(std::memory_order_acquire) < 15) std::this_thread::yield();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
         std::vector<kc::Write> batch = build_items_batch(block, kItemsOff, kRegion0End, kPage, 0x88000000u);
         const kc::WriteStats s0 = kc::write_stats();
@@ -601,7 +604,7 @@ int run_tests() {
         }
     }
 
-    // 6. Image pages (.text, .rdata, and dirtied .data) all refused
+    // 6. Image pages (.text, .rdata, and dirtied .data) and private executable pages (RWX) all refused
     {
         static const uint32_t kConstData = 0xDEADBEEFu;
         // Dirty the image .data page so its working-set PTE is RW and unshared (copy-on-write split).
@@ -616,6 +619,21 @@ int run_tests() {
         check(done == 0 && f != 0 && s1.refused - s0.refused == 3 &&
                   kConstData == 0xDEADBEEFu && g_image_rw_global == 0xCAFE1234u,
               "image: .text, .rdata, and dirtied .data all refused, refused counted");
+
+        auto* rwx = static_cast<uint8_t*>(VirtualAlloc(nullptr, page, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
+        if (rwx) {
+            const uint32_t orig = 0x42424242u;
+            std::memcpy(rwx + 16, &orig, 4);
+            const auto rs0 = kc::write_stats();
+            std::vector<kc::Write> rws{make_u32(reinterpret_cast<uintptr_t>(rwx + 16), 0x99999999u)};
+            uintptr_t rf = 0;
+            const size_t rdone = kc::write_batch(rws, &rf);
+            const auto rs1 = kc::write_stats();
+            check(rdone == 0 && rf == reinterpret_cast<uintptr_t>(rwx + 16) && rs1.refused - rs0.refused == 1 &&
+                      read_u32(reinterpret_cast<uintptr_t>(rwx + 16)) == orig,
+                  "code: private PAGE_EXECUTE_READWRITE refused, bytes untouched");
+            VirtualFree(rwx, 0, MEM_RELEASE);
+        }
     }
 
     // 7. Mapped file view (RO and RW) both refused
@@ -696,10 +714,12 @@ int run_tests() {
             DWORD old = 0;
             VirtualProtect(m, kPages * page, PAGE_READONLY, &old);
 
+            std::atomic<bool> started{false};
             std::atomic<bool> stop{false};
             std::atomic<uint64_t> reads{0};
             std::atomic<uint64_t> bad{0};
             std::thread reader([&] {
+                started.store(true, std::memory_order_release);
                 while (!stop.load(std::memory_order_relaxed)) {
                     for (size_t i = 0; i < kPages; ++i) {
                         uint32_t v = 0;
@@ -712,6 +732,7 @@ int run_tests() {
                     }
                 }
             });
+            while (!started.load(std::memory_order_acquire)) std::this_thread::yield();
 
             bool all_ok = true;
             for (uint32_t round = 0; round < 50; ++round) {

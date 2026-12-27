@@ -164,7 +164,7 @@ WriteStats write_stats() { return WriteStats{g_direct.load(), g_unprotected.load
 static bool writable(DWORD protect) {
     if (protect & PAGE_GUARD) return false;
     const DWORD p = protect & 0xFF;
-    return p == PAGE_READWRITE || p == PAGE_WRITECOPY || p == PAGE_EXECUTE_READWRITE || p == PAGE_EXECUTE_WRITECOPY;
+    return p == PAGE_READWRITE || p == PAGE_WRITECOPY;
 }
 
 static bool plain_readonly(DWORD protect) {
@@ -257,7 +257,7 @@ size_t write_batch(std::vector<Write>& w, uintptr_t* failed) {
             }
         }
         if (ok) {
-            ++g_protect_calls;
+            g_protect_calls += (unlocked[0] ? 1u : 0u) + (unlocked[1] ? 1u : 0u);
             if (guarded_copy(wr.addr, wr.bytes, wr.n)) ++done, ++g_unprotected;
             else record_fail(wr.addr);
         } else {
