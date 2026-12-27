@@ -185,14 +185,38 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(self.k.read_content(self.hashes[0]), self.contents[0])
         self.assertIs(self.k.contents, self.k.contents)
 
-    def test_content_tables_are_checked_before_first_use(self):
-        for table in (0x48, 0x50):
+    def test_cut_tables_fail_on_opening(self):
+        for table in (0x48, 0x50, 0x60, 0x68):
             with self.subTest(table=table):
                 data = bytearray(self.k.b)
                 struct.pack_into("<I", data, table, len(data) - table - 1)
                 self.k.path.write_bytes(data)
                 with self.assertRaises(struct.error):
                     Kfc(self.k.path)
+
+    def test_resource_table(self):
+        want = [ResourceKey(g, th, part) for g, th, part, _ in self.res]
+        self.assertEqual(self.k.keys, want)
+        self.assertEqual({type(k) for k in self.k.keys}, {ResourceKey})
+        self.assertEqual({type(k[0]) for k in self.k.keys}, {bytes})
+        self.assertEqual([size for _, size in self.k.values], [len(data) for *_, data in self.res])
+        self.assertEqual(self.k.index, {k: i for i, k in enumerate(want)})
+
+    def test_resource_table_at_the_very_end_of_the_file(self):
+        """An entry is 24 bytes and 8 that say nothing: a file may end without the last 8, and no byte earlier."""
+        rel, count = struct.unpack_from("<II", self.k.b, 0x60)
+        table = self.k.b[0x60 + rel:0x60 + rel + 32 * count]
+        moved = bytearray(self.k.b)
+        struct.pack_into("<I", moved, 0x60, len(moved) - 0x60)
+        for cut in (0, 1, 8, 9, 32):
+            with self.subTest(cut=cut):
+                self.k.path.write_bytes(moved + table[:len(table) - cut])
+                if cut > 8:
+                    with self.assertRaises(struct.error):
+                        Kfc(self.k.path)
+                else:
+                    k = Kfc(self.k.path)
+                    self.assertEqual((k.keys, k.values, k.index), (self.k.keys, self.k.values, self.k.index))
 
     def test_bundles_and_guid_index(self):
         rm = self.k.resources_of_type(0x177394C7)
