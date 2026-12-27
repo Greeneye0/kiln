@@ -3978,6 +3978,7 @@
       "refusedReason": "{server}: {reason}",
       "refusedMissing": "{server}: не хватает {mods}.",
       "refusedNeeds": "{server}: ему нужны моды, которых у вас нет.",
+      "refusedOff": "Отключено из-за ошибок во время игры: {mods}. Перезапустите игру и зайдите снова. Ошибки записаны в kiln.log.",
       "changeFailed": "{what}: ошибка",
       "runtime": "Рантайм",
       "noReason": "Остановилось без причины.",

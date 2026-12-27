@@ -981,6 +981,9 @@
     "more": "und {count} weitere",
     "modpack": "Der Kiln Launcher bietet das Modpack dieses Servers an.",
     "add": "Füge sie im Kiln Launcher hinzu und tritt dann erneut bei.",
+    "off_one": "Er braucht eine Mod, die seit dem Spielstart nach Fehlern abgeschaltet wurde:",
+    "off_many": "Er braucht Mods, die seit dem Spielstart nach Fehlern abgeschaltet wurden:",
+    "off_restart": "Starte das Spiel neu und tritt dann erneut bei. Die Fehler stehen in kiln.log.",
     "no_reason": "Vom Server abgewiesen."
   },
   "creative": {

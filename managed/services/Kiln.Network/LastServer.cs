@@ -52,7 +52,8 @@ internal static class LastServer
 
     /// <summary>The entry for an answer. <c>missing</c>: on a refusal the mods the server named (a refusal without
     /// details: the required mods this game lacks); from the hosted world none; else the required mods this game lacks
-    /// (<see cref="Lacking"/>, which hashes them: only when its answer is used).</summary>
+    /// (<see cref="Lacking"/>, which hashes them: only when its answer is used). <c>switchedOff</c>: on a refusal the mods the
+    /// server named that are here, off after errors; they are not in <c>missing</c>.</summary>
     internal static JsonObject Answer(string outcome, string? reason, NetServerAdvert advert, string? serverKiln,
         IReadOnlyList<string>? refusedFor, bool hosted, List<Local> local, string game, DateTime now)
     {
@@ -61,6 +62,7 @@ internal static class LastServer
             : hosted ? [] : Lacking(advert.Required, local, game);
         var entry = Build(outcome, reason, advert, serverKiln, missing, now);
         entry["hosted"] = hosted;
+        entry["switchedOff"] = new JsonArray([.. (refusedFor is null ? [] : NetRefusal.SwitchedOff(refusedFor)).Select(m => (JsonNode)m)]);
         return entry;
     }
 
@@ -79,6 +81,8 @@ internal static class LastServer
         var missing = entry["missing"] is JsonArray m ? m.Select(x => x?.GetValue<string>()).ToList() : [];
         if (missing.Count > 0) line += $", missing {string.Join(", ", missing)}" + (hosted ? "" : " (this game lacks them, has them switched off or has another version)");
         else if (outcome == "welcome") line += ", nothing missing";
+        if (entry["switchedOff"] is JsonArray { Count: > 0 } off)
+            line += $", switched off after errors in this session: {string.Join(", ", off.Select(x => x?.GetValue<string>()))} (on this PC in the server's version: a restart of the game brings them back)";
         if (entry["modpack"]?["url"]?.GetValue<string>() is { } url) line += $", modpack {url}";
         return line;
     }
@@ -147,7 +151,7 @@ internal static class LastServer
         try
         {
             foreach (var m in Mods.All)
-                if (!string.IsNullOrEmpty(m.Directory) && m.State is ModState.Loaded or ModState.Disabled)
+                if (!string.IsNullOrEmpty(m.Directory) && (m.IsLoaded || m.OffAfterErrors))
                     list.Add(new Local("kiln", m.Id, m.Directory));
         }
         catch (Exception)

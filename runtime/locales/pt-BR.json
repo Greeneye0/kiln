@@ -979,6 +979,9 @@
     "more": "e mais {count}",
     "modpack": "O launcher do Kiln oferece o modpack deste servidor.",
     "add": "Adicione-os no launcher do Kiln e entre de novo.",
+    "off_one": "Ele precisa de um mod que foi desativado após erros desde que o jogo foi iniciado:",
+    "off_many": "Ele precisa de mods que foram desativados após erros desde que o jogo foi iniciado:",
+    "off_restart": "Reinicie o jogo e entre de novo. Os erros estão no kiln.log.",
     "no_reason": "Recusado pelo servidor."
   },
   "creative": {

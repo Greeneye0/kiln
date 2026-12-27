@@ -518,6 +518,10 @@ pub struct LastServer {
     pub truncated: bool,
     #[serde(default)]
     pub missing: Vec<String>,
+    /// On a refusal: the mods the server refused for that are installed in its version, but off after errors since that game
+    /// started (a restart brings them back). They are not in `missing`. Written by Kiln from 0.2.0-dev.33.41 on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub switched_off: Vec<String>,
     /// The server was this game's own world (the player hosting it): nothing it advertises can be missing. Written by
     /// Kiln after 0.2.0-dev.31.17, which checks that the world runs in this game; None in an older file
     /// ([`LastServer::from_own_world`] looks at the server id then).

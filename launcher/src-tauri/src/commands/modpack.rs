@@ -24,11 +24,12 @@ fn dismissed() -> BTreeMap<String, BTreeMap<String, String>> {
 }
 
 /// What dismissing `last` remembers: its modpack's sha256 (that pack isn't offered again), or for a refusal without a
-/// modpack the time of that refusal (the next one shows again).
+/// modpack the time of that refusal (the next one shows again). A refusal only for mods that were off after errors offers no
+/// modpack either: dismissing it leaves that server's modpack to be offered another time.
 fn dismiss_key(last: &LastServer) -> String {
     match &last.modpack {
-        Some(pack) => pack.sha256.clone(),
-        None => format!("refused {}", last.written),
+        Some(pack) if last.switched_off.is_empty() || !last.missing.is_empty() => pack.sha256.clone(),
+        _ => format!("refused {}", last.written),
     }
 }
 
@@ -236,6 +237,20 @@ mod tests {
     fn a_dismissal_for_another_server_changes_nothing() {
         let d = BTreeMap::from([("srv-other".to_string(), "refused 2026-11-06T05:33:51Z".to_string())]);
         assert!(worth_showing(&refusal("2026-11-06T05:33:51Z", false), Some(&d)));
+    }
+
+    #[test]
+    fn dismissing_a_refusal_for_mods_that_were_off_keeps_the_modpack_offer() {
+        let mut off = refusal("2026-12-27T20:44:57Z", true);
+        off.missing.clear();
+        off.switched_off = vec!["npcsample".into()];
+        let dismissed = BTreeMap::from([(off.server.id.clone().unwrap(), dismiss_key(&off))]);
+        assert!(!worth_showing(&off, Some(&dismissed)));
+        assert!(worth_showing(&refusal("2026-12-27T21:00:00Z", true), Some(&dismissed)), "that server's next refusal offers its modpack");
+        // the field reaches the page as the game wrote it, and an older file has none
+        let json = serde_json::to_value(&off).unwrap();
+        assert_eq!(json["switchedOff"], serde_json::json!(["npcsample"]));
+        assert!(serde_json::to_value(refusal("2026-12-27T21:00:00Z", true)).unwrap().get("switchedOff").is_none());
     }
 
     #[test]

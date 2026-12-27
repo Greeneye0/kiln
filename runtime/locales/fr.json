@@ -979,6 +979,9 @@
     "more": "et {count} de plus",
     "modpack": "Le lanceur Kiln propose le pack de mods de ce serveur.",
     "add": "Ajoutez-les dans le lanceur Kiln, puis rejoignez de nouveau.",
+    "off_one": "Il faut un mod qui a été désactivé après des erreurs depuis le lancement du jeu :",
+    "off_many": "Il faut des mods qui ont été désactivés après des erreurs depuis le lancement du jeu :",
+    "off_restart": "Redémarrez le jeu, puis rejoignez de nouveau. Les erreurs sont dans kiln.log.",
     "no_reason": "Refusé par le serveur."
   },
   "creative": {

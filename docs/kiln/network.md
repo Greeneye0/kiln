@@ -113,7 +113,10 @@ public static Move Decode(ref NetReader r)
      failure (`kickReason`, default 1 = "Version"; the game shows that as "An update of the game is available…").
      Kiln on the client (Kiln.Ui) shows the server's name and the mods the REJECT names as a toast as soon as it
      arrives, over that dialog, and again when the game is back at its main menu: that is what tells the player which
-     mods are missing. The same goes for every refusal, whatever the policy.
+     mods are missing. The same goes for every refusal, whatever the policy. A mod that is installed here in the server's
+     version, but off [after errors](modding/faults.md#fault-policy), is named apart since 0.2.0-dev.33.41: it was switched
+     off after errors, restart the game and join again. The server can't tell the two apart, so its own words
+     (`Network.Rejected`) still say "missing".
    - Handlers of `NetClientHandshakeEvent` can override.
 4. **WELCOME**: the server's Kiln version, policy, its `both` mods, the channel table `{id, name, version, required}`,
    the message limit, warnings and properties. Both sides then use the server's channel ids for the channels they
@@ -881,12 +884,15 @@ about 50 mods fit, the rest are counted in `kiln.required.more`. Every value sta
 **Client side** (`Network.ServerAdvert`): the server's properties parsed back. On every REJECT, on the first WELCOME
 of a connection and when a server never answers, Kiln.Network writes `kiln/state/last-server.json`
 (`schema/state-last-server.schema.json`): outcome (`rejected` | `welcome` | `vanilla`: no Kiln, or a WELCOME without
-`kiln.server.*`), reason, server `{id, name, address: null, kiln}`, modpack, required[], truncated, missing[], and the
-previous entries as history (newest first, at most 20). Written on the thread pool, atomically (tmp + rename).
+`kiln.server.*`), reason, server `{id, name, address: null, kiln}`, modpack, required[], truncated, missing[],
+switchedOff[], and the previous entries as history (newest first, at most 20). Written on the thread pool, atomically (tmp + rename).
 - `missing[]` on a refusal: the mods the REJECT's details name (`<id> <version> (missing)`, `<id> (missing)`, or `(client has …)`), which
   is what the server refused for. Under the default policy that's only mods that state `clients: "mod"`; required[]
   can hold more (a `side: both` mod whose `clients` only defaults to `"mod"` is in the modpack, but no reason to refuse).
   A REJECT without details falls back to the rule below.
+- `switchedOff[]` on a refusal (since 0.2.0-dev.33.41): those of them that are installed here in the server's version, but
+  off after errors in this run of the game. They are not in `missing[]`: there is nothing to get, a restart of the game
+  brings them back. The launcher's Play page says so.
 - `missing[]` otherwise: required ids this client lacks, has switched off or has with another hash, from its loaded
   mods, `state/native.json` and the other engines' mods in its game folder (the folders and ids the server reads its own
   from: ShroudForge, Flame, Green Eye, SET ...). Each kind is compared by the hash the server advertises: a Kiln mod by

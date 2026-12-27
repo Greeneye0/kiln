@@ -1400,6 +1400,9 @@
     "more": "i jeszcze {count}",
     "modpack": "Launcher Kiln oferuje modpack tego serwera.",
     "add": "Dodaj je w launcherze Kiln, potem dołącz ponownie.",
+    "off_one": "Wymaga moda, który od uruchomienia gry został wyłączony po błędach:",
+    "off_many": "Wymaga modów, które od uruchomienia gry zostały wyłączone po błędach:",
+    "off_restart": "Uruchom grę ponownie, potem dołącz jeszcze raz. Błędy są w kiln.log.",
     "no_reason": "Odrzucone przez serwer."
   },
   "creative": {

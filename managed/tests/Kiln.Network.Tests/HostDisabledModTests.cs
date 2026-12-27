@@ -388,6 +388,145 @@ public sealed class HostDisabledModTests : IDisposable
         Assert.Contains("It needs a mod you don't have:", notice);
     }
 
+    /// <summary>The player's side of a join that a server refuses for a mod this game has, off after errors: the REJECT a
+    /// server with <see cref="ModId"/> sends to a client without it.</summary>
+    private static Wire.Reject RefusedFor(params string[] details) =>
+        new(NetEngine.RefusalReason(details, new Dictionary<string, (string Id, string Version, string Name, bool Personal)>(StringComparer.Ordinal)), details);
+
+    private static void SwitchOff(ModManager mods, string id = ModId)
+    {
+        var mod = mods.Find(id)!;
+        for (ulong s = 1; s <= ModManager.MaxFaults; s++)
+        {
+            mod.ModContext.Scheduler.Post(() => throw new InvalidOperationException("client fault"));
+            mods.Pre(Step(s), []);
+        }
+        Assert.Equal(ModState.Disabled, Mods.Get(id)!.State);
+    }
+
+    private static string[] Names(System.Text.Json.Nodes.JsonObject entry, string key) =>
+        entry[key] is System.Text.Json.Nodes.JsonArray a ? a.Select(n => n!.GetValue<string>()).ToArray() : [];
+
+    [Theory]
+    [InlineData("en", "It needs a mod that was switched off after errors since the game started:")]
+    [InlineData("de", null)]
+    [InlineData("es", null)]
+    [InlineData("fr", null)]
+    [InlineData("it", null)]
+    [InlineData("ja", null)]
+    [InlineData("ko", null)]
+    [InlineData("pl", null)]
+    [InlineData("pt-BR", null)]
+    [InlineData("ru", null)]
+    [InlineData("zh-CN", null)]
+    public void A_refusal_for_a_mod_that_is_off_after_errors_says_so_in_every_language(string language, string? english)
+    {
+        WriteMod();
+        using var mods = StartManager();
+        SwitchOff(mods);
+        KilnText.Directory = RepoLocalesDir();
+        KilnText.Configure(language);
+
+        var reject = RefusedFor($"{ModId} {ModVersion} (missing)");
+        foreach (var modpack in new[] { false, true })
+        {
+            var notice = NetRefusal.Notice("Ember Isles", reject.Reason, reject.Details, modpack);
+            Assert.Contains($"\n  {ModId} {ModVersion}\n", notice);
+            Assert.Contains("kiln.log", notice);
+            Assert.DoesNotContain(KilnText.T("refusal.needs_one"), notice);  // never "a mod you don't have"
+            Assert.DoesNotContain(KilnText.T("refusal.add"), notice);        // never "add it in the launcher"
+            Assert.DoesNotContain(KilnText.T("refusal.modpack"), notice);
+            if (english is not null)
+            {
+                Assert.Contains(english, notice);
+                Assert.Contains("Restart the game and join again.", notice);
+            }
+            else
+            {
+                KilnText.Configure("en");
+                var en = NetRefusal.Notice("Ember Isles", reject.Reason, reject.Details, modpack).Split('\n');
+                KilnText.Configure(language);
+                var here = notice.Split('\n');
+                Assert.NotEqual(en[1], here[1]);
+                Assert.NotEqual(en[^1], here[^1]);
+            }
+        }
+    }
+
+    /// <summary>The seen case: a server that needs a mod, the mod switched off in its world, and the player joining again.</summary>
+    [Fact]
+    public void The_next_join_after_a_mod_was_switched_off_in_a_world_carries_the_mod_again()
+    {
+        WriteMod();
+        using var mods = StartManager();
+        mods.InWorld = true;  // HostRuntime: a world runs
+        SwitchOff(mods);
+        NetEngine.OnPeer(NetNative.PeerServer, false);
+
+        mods.GiveNewChances();  // HostRuntime: the first menu frame after the world
+        Assert.Equal(ModState.Loaded, Mods.Get(ModId)!.State);
+        RefreshAndSettle();
+        _loop.Clear();
+        _loop.RouteClientToHost = false;
+        NetEngine.TestServerRole = false;
+        NetEngine.TestHosting = false;
+        NetEngine.OnPeer(NetNative.PeerServer, true);
+        NetEngine.ServerLink!.NextHelloAt = DateTime.UtcNow.AddSeconds(-1);
+        NetEngine.ClientUiFrame();
+        var hello = _loop.Sent.Single(s => s.To == NetNative.PeerServer).Frame;
+        Assert.Contains(Wire.DecodeHello(hello).Mods, m => m.Id == ModId && m.Version == ModVersion);
+        NetEngine.OnPeer(NetNative.PeerServer, false);
+
+        // the server that needs the mod lets this client in
+        _loop.Clear();
+        NetEngine.TestServerRole = true;
+        NetEngine.OnPeer(RemotePeer, true);
+        NetEngine.OnFrame(RemotePeer, hello);
+        Assert.Null(LastRejectTo(RemotePeer));
+        Assert.Equal(NetPeerState.Ready, NetEngine.ServerPeers().Single(x => x.Id == RemotePeer).State);
+    }
+
+    [Fact]
+    public void Last_server_json_keeps_a_mod_that_is_off_after_errors_apart_from_the_missing_ones()
+    {
+        WriteMod();
+        WriteMod(id: "other-mod", version: "2.0.0");
+        using var mods = StartManager();
+        SwitchOff(mods);
+        SwitchOff(mods, "other-mod");
+        var advert = new NetServerAdvert("srv-test", "Ember Isles", Game.KilnVersion, null, [], 0, false, false);
+        // the third is not on this PC, and the server has another version of the second: those two the launcher can bring
+        string[] details = [$"{ModId} {ModVersion} (missing)", "other-mod 2.1.0 (missing)", "third-mod 1.0.0 (missing)"];
+        var entry = LastServer.Answer("rejected", "r", advert, null, details, hosted: false, [], _root, DateTime.UtcNow);
+        Assert.Equal([ModId], Names(entry, "switchedOff"));
+        Assert.Equal(["other-mod", "third-mod"], Names(entry, "missing"));
+        var line = LastServer.LogLine(entry);
+        Assert.Contains($"switched off after errors in this session: {ModId}", line);
+
+        var notice = NetRefusal.Notice("Ember Isles", "r", details, modpack: false);
+        Assert.Contains("other-mod 2.1.0 (you have 2.0.0)", notice);
+        Assert.Contains("third-mod 1.0.0", notice);
+        Assert.Contains(KilnText.T("refusal.add"), notice);  // both parts, each with its own way out
+        Assert.Contains("kiln.log", notice);
+
+        var welcome = LastServer.Answer("welcome", null, advert, null, null, hosted: false, [], _root, DateTime.UtcNow);
+        Assert.Empty(Names(welcome, "switchedOff"));
+    }
+
+    [Fact]
+    public void A_mod_the_player_switched_off_is_still_one_to_get()
+    {
+        var dir = WriteMod();
+        File.WriteAllText(Path.Combine(dir, ".disabled"), "");
+        using var mods = StartManager();
+        Assert.Equal(ModState.Skipped, Mods.Get(ModId)!.State);
+        var reject = RefusedFor($"{ModId} {ModVersion} (missing)");
+        var notice = NetRefusal.Notice("Ember Isles", reject.Reason, reject.Details, modpack: false);
+        Assert.Contains(KilnText.T("refusal.needs_one"), notice);
+        Assert.Contains(KilnText.T("refusal.add"), notice);
+        Assert.DoesNotContain("kiln.log", notice);
+    }
+
     [Fact]
     public void Legacy_empty_mod_list_refusal_notice_uses_localized_fallback_instead_of_dangling_colon()
     {

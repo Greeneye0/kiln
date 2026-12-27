@@ -5033,6 +5033,7 @@
       "refusedReason": "{server}: {reason}",
       "refusedMissing": "{server}: missing {mods}.",
       "refusedNeeds": "{server}: it needs mods you do not have.",
+      "refusedOff": "Switched off after errors while the game ran: {mods}. Restart the game and join again. The errors are in kiln.log.",
       "changeFailed": "{what} failed",
       "runtime": "Runtime",
       "noReason": "It stopped without a reason.",

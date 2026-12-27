@@ -126,7 +126,7 @@ export default function ModpackOffer({ gameId, lastServer, open, onClose }: { ga
         <Banner tone="info" title={t("servers.modpackOffer.noPack")}>{t("servers.modpackOffer.noPackText", { name })}</Banner>
       ) : (
         <div className="k-stack">
-          {lastServer.outcome === "rejected" && <Banner tone="warn" title={t("servers.modpackOffer.refused")}>{lastServer.reason ?? t("servers.modpackOffer.modsMissing")}</Banner>}
+          {lastServer.outcome === "rejected" && <Banner tone="warn" title={t("servers.modpackOffer.refused")}>{lastServer.switchedOff?.length ? t("servers.modpackOffer.modsMissing") : lastServer.reason ?? t("servers.modpackOffer.modsMissing")}</Banner>}
           <KeyValue rows={[
             [t("servers.modpackOffer.server"), lastServer.server.id ? t("servers.modpackOffer.serverWithId", { name, id: lastServer.server.id }) : name],
             [t("servers.modpackOffer.modpack"), `${pack.name ?? "-"} ${pack.version ?? ""}`],
