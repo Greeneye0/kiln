@@ -570,6 +570,18 @@ internal static unsafe partial class VisualsRuntime
         ClearSlotCore(owner, null, entity, slot, api);
     }
 
+    // A mod can dress a replacement before the next despawn poll. Clear the old owners first,
+    // before the native write, so the purge cannot erase the new entry.
+    private static void PurgeReplacedOverride(EntityId entity)
+    {
+        uint previous;
+        lock (StateLock) previous = ServerEntities.GetValueOrDefault(entity.Value)?.Generation ?? 0;
+        if (previous == 0 || !_host.WorldAvailable) return;
+        var current = _host.Generation(entity);
+        if (current == 0 || current == previous) return;
+        PurgeEntity(entity);
+    }
+
     private static void SetCore(ulong owner, ModContext? mod, EntityId entity, VisualOverride entry, string api, uint extraFlags)
     {
         var nativeEntry = VisualsNative.ToNative(entity, entry, localPreview: false, api, out var colors);
@@ -583,6 +595,7 @@ internal static unsafe partial class VisualsRuntime
 
         RequireSlotCapability(entry.Slot, nativeEntry.Mode);
         if (NeedsColors(in nativeEntry)) RequireColors();
+        PurgeReplacedOverride(entity);
 
         var rc = _host.NativeSet(owner, in nativeEntry, in colors);
         CheckNativeResult(rc, entry.Slot, api);
@@ -638,6 +651,7 @@ internal static unsafe partial class VisualsRuntime
 
         needs.Require();
         if (needsColors) RequireColors();
+        if (hasAnyNonClear) PurgeReplacedOverride(entity);
 
         if (hasAnyNonClear || _host.NativeAvailable)
         {

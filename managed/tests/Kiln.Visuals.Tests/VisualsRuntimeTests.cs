@@ -528,6 +528,19 @@ public sealed class VisualsRuntimeTests : IDisposable
     }
 
     [Fact]
+    public void An_override_for_the_new_entity_before_the_poll_survives_it()
+    {
+        var npc = new EntityId(20);
+        _host.Generations[npc.Value] = 5;
+        _currentOwner = 100;
+        Visuals.Set(npc, VisualOverride.Show(VisualSlot.MainHand, new ItemId(202)));
+        _host.Generations[npc.Value]++;
+        Visuals.Set(npc, VisualOverride.Show(VisualSlot.MainHand, new ItemId(203)));
+        for (var i = 0; i < 20; i++) VisualsRuntime.ServerPump();
+        Assert.NotNull(Visuals.Effective(npc, VisualSlot.MainHand));
+    }
+
+    [Fact]
     public void An_entity_that_gets_a_despawned_ones_id_before_the_poll_has_none_of_its_overrides()
     {
         // the poll only asked whether something has the id: one spawned in between got the overrides, sent to every client

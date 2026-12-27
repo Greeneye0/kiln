@@ -554,6 +554,18 @@ public sealed unsafe class VisualsGlowTests : IDisposable
     }
 
     [Fact]
+    public void A_glow_for_the_new_entity_before_the_poll_survives_it()
+    {
+        var npc = new EntityId(20);
+        _gHost.Generations[npc.Value] = 5;
+        Visuals.SetHeldGlow(npc, WeaponGlow.Steady(PoisonGreen, clearOnUnequip: false));
+        _gHost.Generations[npc.Value]++;
+        Visuals.SetHeldGlow(npc, WeaponGlow.Steady(PoisonGreen, clearOnUnequip: false));
+        for (var i = 0; i < 16; i++) VisualsRuntime.PumpGlows();
+        Assert.NotNull(Visuals.EffectiveHeldGlow(npc));
+    }
+
+    [Fact]
     public void An_entity_that_gets_a_despawned_ones_id_before_the_poll_has_none_of_its_glow()
     {
         var npc = new EntityId(20);
