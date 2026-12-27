@@ -4881,10 +4881,11 @@
       "callingConvention": "win64",
       "stability": "service",
       "modes": [
-        "call"
+        "call",
+        "override"
       ],
       "capability": "items.move",
-      "doc": "Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction.",
+      "doc": "Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction. Mode 0 onto another item swaps the two. An override that refuses writes a nonzero error byte into resultOut: every caller then rolls its transaction back.",
       "stackArgs": 1,
       "params": [
         {
@@ -4924,7 +4925,8 @@
       "callingConvention": "win64",
       "stability": "service",
       "modes": [
-        "call"
+        "call",
+        "override"
       ],
       "capability": "items.move",
       "doc": "Moves a chosen number of items (1 to 65535) from src slot to dst slot inside a transaction: what fits of it, with result value 0 (count the slot to see what moved). Never pass 0.",

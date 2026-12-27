@@ -493,3 +493,49 @@ Kiln.StatusBlock.InvisibleOutline.get -> string?
 Kiln.StatusBlock.InvisibleOutline.init -> void
 static Kiln.ClientPlaces.OpenAltarRename(Kiln.EntityId altar) -> bool
 static Kiln.ClientPlaces.RenamingAltar.get -> Kiln.EntityId
+Kiln.ContainerBlock.Accepts.get -> Kiln.ItemSelector?
+Kiln.ContainerBlock.Accepts.init -> void
+Kiln.ContainerChange
+Kiln.ContainerChange.<Clone>$() -> Kiln.ContainerChange!
+Kiln.ContainerChange.ContainerChange(bool Done, bool Kept, string! Message) -> void
+Kiln.ContainerChange.Deconstruct(out bool Done, out bool Kept, out string! Message) -> void
+Kiln.ContainerChange.Done.get -> bool
+Kiln.ContainerChange.Done.init -> void
+Kiln.ContainerChange.Equals(Kiln.ContainerChange? other) -> bool
+Kiln.ContainerChange.Kept.get -> bool
+Kiln.ContainerChange.Kept.init -> void
+Kiln.ContainerChange.Message.get -> string!
+Kiln.ContainerChange.Message.init -> void
+Kiln.ContainerRefusedEvent
+Kiln.ContainerRefusedEvent.Container.get -> Kiln.EntityId
+Kiln.ContainerRefusedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.ContainerRefusedEvent.Item.get -> Kiln.ItemId
+Kiln.ContainerRefusedEvent.Kinds.get -> int
+Kiln.ContainerRefusedEvent.Player.get -> Kiln.EntityId
+Kiln.Containers
+Kiln.ContainerSettings
+Kiln.ContainerSettings.Accepts.get -> Kiln.ItemSelector?
+Kiln.ContainerSettings.Accepts.init -> void
+Kiln.ContainerSettings.<Clone>$() -> Kiln.ContainerSettings!
+Kiln.ContainerSettings.Container.get -> Kiln.EntityId
+Kiln.ContainerSettings.Container.init -> void
+Kiln.ContainerSettings.ContainerSettings(Kiln.EntityId Container, Kiln.ItemSelector? Accepts, bool OwnAccepts) -> void
+Kiln.ContainerSettings.Deconstruct(out Kiln.EntityId Container, out Kiln.ItemSelector? Accepts, out bool OwnAccepts) -> void
+Kiln.ContainerSettings.Equals(Kiln.ContainerSettings? other) -> bool
+Kiln.ContainerSettings.OwnAccepts.get -> bool
+Kiln.ContainerSettings.OwnAccepts.init -> void
+override Kiln.ContainerChange.Equals(object? obj) -> bool
+override Kiln.ContainerChange.GetHashCode() -> int
+override Kiln.ContainerChange.ToString() -> string!
+override Kiln.ContainerRefusedEvent.ToString() -> string!
+override Kiln.ContainerSettings.Equals(object? obj) -> bool
+override Kiln.ContainerSettings.GetHashCode() -> int
+override Kiln.ContainerSettings.ToString() -> string!
+static Kiln.ContainerChange.operator !=(Kiln.ContainerChange? left, Kiln.ContainerChange? right) -> bool
+static Kiln.ContainerChange.operator ==(Kiln.ContainerChange? left, Kiln.ContainerChange? right) -> bool
+static Kiln.Containers.Accepts(Kiln.EntityId container, Kiln.ItemId item) -> bool
+static Kiln.ContainerSettings.operator !=(Kiln.ContainerSettings? left, Kiln.ContainerSettings? right) -> bool
+static Kiln.ContainerSettings.operator ==(Kiln.ContainerSettings? left, Kiln.ContainerSettings? right) -> bool
+static Kiln.Containers.FiltersAvailable.get -> bool
+static Kiln.Containers.Of(Kiln.EntityId container) -> Kiln.ContainerSettings?
+static Kiln.Containers.SetAccepts(Kiln.EntityId container, Kiln.ItemSelector? accepts) -> Kiln.ContainerChange!

@@ -151,8 +151,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `items.attrChanged` | Attribute Changed Float | both | any | service | call | `-` | `items/AttrChanged` | - |
 | `items.attrChangedU32` | Attribute Changed U32 | both | any | service | call | `items.gear` | `items/AttrChangedU32` | - |
 | `items.recipeApply` | Recipe Apply | both | any | service | call, observe, before, after | `-` | `items/RecipeApply` | - |
-| `items.slotTransfer` | Inventory Slot Transfer | both | jobWorker | service | call | `items.move` | `items/SlotTransfer` | - |
-| `items.slotTransferAmount` | Inventory Slot Transfer Amount | both | jobWorker | service | call | `items.move` | `items/SlotTransferAmount` | - |
+| `items.slotTransfer` | Inventory Slot Transfer | both | jobWorker | service | call, override | `items.move` | `items/SlotTransfer` | - |
+| `items.slotTransferAmount` | Inventory Slot Transfer Amount | both | jobWorker | service | call, override | `items.move` | `items/SlotTransferAmount` | - |
 | `items.quickStack` | Inventory Quick Stack | both | jobWorker | service | call, before, after, cancel, override | `-` | `items/QuickStack` | - |
 | `items.moveAll` | Inventory Move All | both | jobWorker | service | call, before, after, cancel, override | `-` | `items/MoveAll` | - |
 | `items.unequipItem` | Unequip Item | both | jobWorker | service | call | `-` | `items/UnequipItem` | - |
@@ -2434,7 +2434,7 @@ Applies a crafting recipe inside an inventory transaction (0 ok, 2 no room, 4 re
 
 ### `items.slotTransfer`
 
-Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction.
+Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction. Mode 0 onto another item swaps the two. An override that refuses writes a nonzero error byte into resultOut: every caller then rolls its transaction back.
 
 - Stable id: `0x0036007b`
 - Symbol: `items/SlotTransfer` (both, jobWorker, win64)

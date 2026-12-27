@@ -3342,9 +3342,39 @@
           "type": "string",
           "maxLength": 48,
           "description": "Opt-in title for the chest's screen, given as the container's name in place of \"Storage Chest\" (at most 48 characters and 64 UTF-8 bytes, no control characters other than tab); the block's own name is fine. Omitted or empty: no title, nothing renamed. Given on the server once per placed container (template and spot, kept in the world's data) and only to one without a name: player renames, Items.SetContainerName and a cleared name are never overwritten."
+        },
+        "accepts": {
+          "$ref": "#/$defs/itemSelector",
+          "description": "The items players may put in, by hand or with one of the game's buttons. What is inside stays and can always be taken out. Default: every item."
         }
       },
       "additionalProperties": false
+    },
+    "itemSelector": {
+      "description": "Which items: an id or a glob (\"game:weapon_*\"; a name without a mod in front is one of the game's), an object as a registry edit's select, or a list of them (any member counts).",
+      "oneOf": [
+        { "$ref": "#/$defs/itemSelectorPart" },
+        { "type": "array", "items": { "$ref": "#/$defs/itemSelectorPart" } }
+      ]
+    },
+    "itemSelectorPart": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string", "minLength": 1, "description": "An id or a glob. Default: every item." },
+            "where": {
+              "type": "object",
+              "description": "Fields of the items registry, each with a value or a condition (\">=5\", \"!=ring\").",
+              "additionalProperties": { "type": ["string", "number", "boolean"] }
+            },
+            "has": { "type": "array", "items": { "type": "string" }, "description": "Traits the item must have." },
+            "hasNot": { "type": "array", "items": { "type": "string" }, "description": "Traits it must not have." }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
     "door": {
       "type": "object",
