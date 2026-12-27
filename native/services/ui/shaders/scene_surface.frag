@@ -12,7 +12,7 @@ layout(constant_id = 0) const uint output_mode = 1;
 #endif
 layout(set = 0, binding = 0) uniform sampler2D scene;
 // the overlay's external texture set (ImGui_ImplVulkan_AddTexture: ImGui's texture layout, a SAMPLED_IMAGE) and Kiln's
-// own sampler (an immutable linear sampler clamped to the edge)
+// own sampler (linear, clamped to the edge; a mod's picture with mipmaps: with its levels, 1.0)
 layout(set = 1, binding = 0) uniform texture2D tex;
 layout(set = 2, binding = 0) uniform sampler smp;
 layout(push_constant) uniform P {
@@ -25,7 +25,6 @@ layout(push_constant) uniform P {
     uint jitter;
 } p;
 layout(location = 0) in vec2 v_uv;
-layout(location = 1) in float v_dist;
 layout(location = 0) out vec4 o;
 
 vec4 cov4(vec4 d, vec4 du_x, vec4 du_y, float inv_z, vec2 g_tex, float n, float fa) {
