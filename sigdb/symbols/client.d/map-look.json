@@ -1,0 +1,177 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.map since 1.0 (kiln#453 points 6, 7 and 8): the colour and opacity of the layer the map draws over the unexplored area, the terrain left out, and the tint of the player arrows. All are places in the map's own draw where a value is ready and not used yet, so Kiln changes the value and draws nothing itself. Static analysis of clients 27234833 and 27410447; nothing of it was run. Evidence: docs/re/map.md section 14.",
+  "symbols": {
+    "ui/MapFogColour": {
+      "comment": "The fog layer's material colour, three equal floats stored through rax, right before its fourth is (27410447 0xd97768: movss [rax + 0xc], xmm2, 5 bytes, position-independent).",
+      "find": [
+        {
+          "pattern": "66 48 0F 7E D0 F3 0F 10 55 ?? 66 0F 73 D8 08 C7 00 {map/fog.grey:d32} C7 40 04 ?? ?? ?? ?? C7 40 08 ?? ?? ?? ?? F3 0F 11 50 0C",
+          "offset": 35,
+          "scope": {
+            "symbol": "ui/MapCanvasDraw",
+            "size": 8192
+          }
+        }
+      ]
+    },
+    "ui/MapFogQuad": {
+      "comment": "The fog quad's vertex colour, one u32 (red in the low byte, alpha in the high one) with a brightness float behind it, in the frame at [rbp + map/fog.quad], right before it is loaded (27410447 0xd978ba: mov r9, [rbp + disp32], 7 bytes).",
+      "find": [
+        {
+          "pattern": "C7 85 ?? ?? ?? ?? FF FF FF FF 48 8D 55 ?? C7 85 ?? ?? ?? ?? 00 00 80 3F 44 8B C0 4C 8B 8D {map/fog.quad:d32} 48 8B CE E8",
+          "offset": 27,
+          "scope": {
+            "symbol": "ui/MapCanvasDraw",
+            "size": 8192
+          }
+        }
+      ]
+    },
+    "ui/MapTerrainSkip": {
+      "comment": "Where MapCanvasDraw goes on after the terrain, and where both of its own tests in front of ui/MapTerrainLayer jump to when there is none (27410447 0xd97643). Needs only rbx, rbp, rsi and rdi, set before those tests.",
+      "find": [
+        {
+          "pattern": "83 BD ?? ?? ?? ?? 00 0F 84 ?? ?? ?? ?? 48 83 7F 18 00 0F 84 ?? ?? ?? ?? B2 82",
+          "scope": {
+            "symbol": "ui/MapCanvasDraw",
+            "size": 8192
+          }
+        }
+      ]
+    },
+    "@map/TerrainGates": {
+      "comment": "The game's own two tests right before ui/MapTerrainLayer, both to ui/MapTerrainSkip (27410447 0xd96efa).",
+      "find": [
+        {
+          "pattern": "45 84 ED 0F 84 {ui/MapTerrainSkip:rel32} 48 83 7F 08 00 0F 84 {ui/MapTerrainSkip:rel32} B2 80",
+          "scope": {
+            "symbol": "ui/MapCanvasDraw",
+            "size": 8192
+          }
+        }
+      ]
+    },
+    "ui/MapArrowDraw": {
+      "comment": "One player arrow is ready to be drawn (27410447 0xc45269, in MapCanvas): r14 + rdi is its row of markers/MapPlayers' list, its colour is the u32 at [rbp + map/arrow.colour] (red in the low byte). xor r8d, r8d; lea rdx, [rbp + disp8] (7 bytes); a branch lands on the first byte only.",
+      "find": [
+        {
+          "pattern": "45 33 C0 48 8D 55 ?? 48 8B CB E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? F3 41 0F 10 44 3E 28"
+        }
+      ]
+    },
+    "@map/Arrow.colour": {
+      "comment": "The arrow's colour starts as white, its brightness as 1 (27410447 0xc44f97).",
+      "find": [
+        {
+          "pattern": "C7 45 {map/arrow.colour:d8} FF FF FF FF C7 45 ?? 00 00 80 3F 66 C7 45 ?? 00 00 44 0F 2F E4"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "map/fog.grey": {
+      "min_votes": 1
+    },
+    "map/fog.quad": {
+      "min_votes": 1
+    },
+    "map/arrow.colour": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "map.fog_look": {
+      "symbols": [
+        "ui/MapCanvasDraw",
+        "ui/MapFogColour",
+        "ui/MapFogQuad"
+      ],
+      "constants": [
+        "map/fog.grey",
+        "map/fog.quad"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "map/fog.grey": 1043115181,
+              "map/fog.quad": 5904
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "map/fog.grey": 1043115181,
+              "map/fog.quad": 5904
+            }
+          }
+        ],
+        "runtime_requirement": "ui_map_look.cpp requires these client SHAs, the anchors and the constants. Its mids go in with the first look."
+      }
+    },
+    "map.hide_terrain": {
+      "symbols": [
+        "ui/MapCanvasDraw",
+        "ui/MapTerrainLayer",
+        "ui/MapTerrainSkip",
+        "@map/TerrainGates"
+      ],
+      "constants": [],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {}
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {}
+          }
+        ],
+        "runtime_requirement": "ui_map_look.cpp requires these client SHAs and the anchors. Its mid goes in with the first layer that hides the terrain."
+      }
+    },
+    "map.arrow_tint": {
+      "symbols": [
+        "ui/MapArrowDraw",
+        "@map/Arrow.colour",
+        "markers/MapPlayers"
+      ],
+      "constants": [
+        "map/arrow.colour"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "map/arrow.colour": 52
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "map/arrow.colour": 52
+            }
+          }
+        ],
+        "runtime_requirement": "ui_map_look.cpp requires these client SHAs, the anchors and the constant. Its mid goes in with the first tint."
+      }
+    }
+  }
+}
