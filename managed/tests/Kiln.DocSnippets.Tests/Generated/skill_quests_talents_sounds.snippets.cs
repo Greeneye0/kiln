@@ -2,9 +2,23 @@
 // tools/docs-site/snippets.json and run python3 -I tools/docs-site/snippets.py
 #pragma warning disable CS1591
 
-namespace DocSnippets.skill_quests_talents_sounds_3
+namespace DocSnippets.skill_quests_talents_sounds_1
 {
-    using static DocSnippets.skill_quests_talents_sounds_3.Stubs;
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 130 "agent/skills/kiln-modding/references/quests-talents-sounds.md"
+var npc = Quests.BoundNpc("mymod:ilse");
+if (npc.IsNone) return;
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.skill_quests_talents_sounds_4
+{
+    using static DocSnippets.skill_quests_talents_sounds_4.Stubs;
     internal static class Stubs
     {
         public static Task scene => default!;
@@ -13,7 +27,7 @@ namespace DocSnippets.skill_quests_talents_sounds_3
     {
         public async Task Run()
         {
-#line 252 "agent/skills/kiln-modding/references/quests-talents-sounds.md"
+#line 257 "agent/skills/kiln-modding/references/quests-talents-sounds.md"
 IDisposable? hold = null;
 try { hold = Audio.HoldGameMusic(0.2f); }
 catch (KilnUnavailableException e) { Log.Warn(e.Message); }

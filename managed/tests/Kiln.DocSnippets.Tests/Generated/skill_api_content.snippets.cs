@@ -23,9 +23,29 @@ if (!change.Ok) Log.Warn($"duration: {change.Reason}");
 
 namespace DocSnippets.skill_api_content_3
 {
+    using static DocSnippets.skill_api_content_3.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId tree => default!;
+        public static EntityId creature => default!;
+    }
     public sealed partial class Snippet : Mod
     {
-#line 163 "agent/skills/kiln-modding/references/api-content.md"
+        public async Task Run()
+        {
+#line 153 "agent/skills/kiln-modding/references/api-content.md"
+var hit = Harvesting.HitWith(tree, new HarvestHit { By = creature, Drops = HarvestDrops.None });
+if (!hit.Ok) Log.Warn($"harvest refused: {hit.Reason}");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.skill_api_content_4
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 167 "agent/skills/kiln-modding/references/api-content.md"
 public override void OnBoot(BootContext boot)   // manifest: "boot": true, "side": "both", "clients": "mod"
 {
     // The anim.player_states row is decided only after the merge.

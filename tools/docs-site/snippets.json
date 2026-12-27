@@ -112,12 +112,20 @@
     "agent/skills/kiln-modding/references/data-packs.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Player player"] }
     } },
+    "docs/kiln/modding/lifecycle.md": { "cover": "listed", "fences": {
+      "6": { "wrap": "method", "stubs": ["EntityId player"] }
+    } },
+    "agent/skills/kiln-modding/references/blocks.md": { "cover": "listed", "fences": {
+      "1": { "wrap": "method", "stubs": ["string modelGuid"] }
+    } },
     "agent/skills/kiln-modding/references/quests-talents-sounds.md": { "cover": "listed", "fences": {
-      "3": { "wrap": "method", "stubs": ["Task scene"] }
+      "1": { "wrap": "method" },
+      "4": { "wrap": "method", "stubs": ["Task scene"] }
     } },
     "agent/skills/kiln-modding/references/api-content.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "stubs": ["ItemInstanceRef copy"] },
-      "3": { "wrap": "members" }
+      "3": { "wrap": "method", "stubs": ["EntityId tree", "EntityId creature"] },
+      "4": { "wrap": "members" }
     } },
     "agent/skills/kiln-modding/references/api-events.md": { "cover": "listed", "fences": {
       "2": { "wrap": "members" }

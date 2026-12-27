@@ -30,7 +30,8 @@ if (Capabilities.Is("players.revive") && Players.IsDowned(player))
 // A hit of one element (33.23+). A creature's own health maximum (33.28+).
 if (Combat.Available && Capabilities.Is("abilities.programs"))
 {
-    var hit = await Combat.DamageOfKind(target, 40, DamageType.Fire, attacker);
+    // Set Blockable to false only when the blow should pass a guard.
+    var hit = await Combat.DamageOfKind(target, 40, DamageType.Fire, attacker, new DamageOptions { Blockable = false });
     if (!hit.Ok) Log.Warn($"hit refused: {hit.Reason}");
 }
 if (Capabilities.Is("combat.max_health"))
@@ -74,7 +75,7 @@ namespace DocSnippets.skill_api_world_2
     {
         public async Task Run()
         {
-#line 145 "agent/skills/kiln-modding/references/api-world.md"
+#line 146 "agent/skills/kiln-modding/references/api-world.md"
 
 
 // Server tick thread. creature is the EntityId of a live creature of your mod.
