@@ -3,6 +3,7 @@
 import dataclasses
 import json
 from pathlib import Path
+import re
 import unittest
 from unittest import mock
 
@@ -150,7 +151,9 @@ supervise.main()
         self.assertEqual("PASS", self.result("x")["verdict"])
         self.assertEqual(["INFRA"], [t["verdict"] for t in self.result("x")["tries"]])
 
-    def test_a_container_also_has_a_higher_oom_score(self):
+    def test_a_container_sets_its_scores_itself(self):
+        """Its first program (pipeline/image/tools/enter) gives the step 500 and goes back to 0. After `docker run --oom-score-adj N`
+        the kernel refuses everything below N, and no container came past its start (12-26)."""
         import seal
         import threading
         here = self.home
@@ -159,7 +162,10 @@ supervise.main()
         docker = seal.Seal.__new__(seal.Seal)
         docker.image, docker.parent = "test", []
         cmd = docker._command("test", STEP, execute.View(here, here, here), here, limits, here, trace=False)
-        self.assertGreater(int(cmd[cmd.index("--oom-score-adj") + 1]), int(Path("/proc/self/oom_score_adj").read_text(encoding="ascii")))
+        self.assertNotIn("--oom-score-adj", cmd)
+        enter = Path(__file__).resolve().parents[3] / "pipeline/image/tools/enter"
+        scores = [int(x) for x in re.findall(r"^\s+rather\((\d+)\)", enter.read_text(encoding="utf-8"), re.M)]
+        self.assertEqual([500, 0], scores)
 
     def test_only_the_step_gets_the_higher_oom_score(self):
         self.one(f"""p=$$

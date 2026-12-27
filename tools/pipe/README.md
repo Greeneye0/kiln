@@ -190,7 +190,8 @@ reserves its full 19 GB.
 
 Before starting a step, wait while less than 10% of a cgroup limit is free, discounting reclaimable file cache.
 Without a group limit use the machine's available memory. Running steps continue. Several simultaneous spikes can still
-exhaust a share. The step gets a higher `oom_score_adj` than its watchers. When the machine or the whole job runs out of
+exhaust a share. The step gets a higher `oom_score_adj` than its watchers (in a
+container the image's first program sets it; `docker run --oom-score-adj` would forbid that program its own 0). When the machine or the whole job runs out of
 memory, a retry reserves the full unchanged step limit. Only a breach of the step's own limit raises it by half for one retry.
 A second breach is a failure.
 
