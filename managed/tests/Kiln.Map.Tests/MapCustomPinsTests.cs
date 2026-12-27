@@ -105,6 +105,44 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
             events.Select(e => e.Kind));
     }
 
+    private MapCustomPinKind CaveKind()
+    {
+        var mod = Mod("cartographer", 502);
+        As(mod, () => MapCustomPins.RegisterKind(new MapCustomPinKindSpec("cave", "Hidden Cave", Chest) { IconPng = [0x89, 0x50, 0x4E, 0x47] }));
+        return MapCustomPins.FindKind("cartographer", "cave")!;
+    }
+
+    [Fact]
+    public void A_change_for_a_character_that_is_no_longer_the_active_one_changes_and_writes_nothing()
+    {
+        // a mod's Place that read the character just before the player left wrote [its pin] over that character's file
+        var kind = CaveKind();
+        var p1 = MapCustomPins.Place(kind, Spot, "Amber vein");
+        var first = _charKey!;
+        _charKey = "aaaaaaaabbbbccccddddeeeeeeeeeeee";
+        Assert.Empty(MapCustomPins.Pins);  // the second character is the active one now
+        Assert.Null(MapCustomPinStore.ChangeFor(first, l => { l.Add(p1 with { Id = "late" }); return true; }, out _));
+        Assert.Empty(MapCustomPins.Pins);
+        _charKey = first;
+        Assert.Equal(p1.Id, Assert.Single(MapCustomPins.Pins).Id);
+    }
+
+    [Fact]
+    public void An_older_list_written_after_a_newer_one_does_not_replace_it()
+    {
+        // two changes at once take their lists in one order and could write them in the other: the older one won
+        var kind = CaveKind();
+        var p1 = MapCustomPins.Place(kind, Spot, "First");
+        var older = MapCustomPins.Pins.ToArray();
+        var p2 = MapCustomPins.Place(kind, Spot with { X = 3700 }, "Second");
+        Assert.True(MapCustomPinStore.SaveFile(_charKey!, older, seq: 1));  // the first Place's list, written last
+        var first = _charKey!;
+        _charKey = "aaaaaaaabbbbccccddddeeeeeeeeeeee";
+        Assert.Empty(MapCustomPins.Pins);
+        _charKey = first;
+        Assert.Equal([p1.Id, p2.Id], MapCustomPins.Pins.Select(p => p.Id));
+    }
+
     [Fact]
     public void Pins_persist_per_character_and_never_disappear_when_mod_is_removed()
     {

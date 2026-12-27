@@ -299,6 +299,8 @@ internal static class MapCustomPinStore
 
     private static readonly object Lock = new();
     private static readonly object FileLock = new();
+    private static long _saveSeq;                                                       // under Lock
+    private static readonly Dictionary<string, long> Written = new(StringComparer.Ordinal);  // under FileLock: the newest list on disk
     private static readonly List<KindEntry> KindList = new();
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static readonly List<MapCustomPin> PinList = new();
@@ -667,6 +669,7 @@ internal static class MapCustomPinStore
         string? loadedKey = null;
         string? migratedFromKey = null;
         MapCustomPin[]? migrateToSave = null;
+        long migrateSeq = 0, clearSeq = 0;
         lock (Lock)
         {
             if (string.Equals(_activeChar, key, StringComparison.Ordinal))
@@ -688,6 +691,8 @@ internal static class MapCustomPinStore
                     PinList.AddRange(prevPins);
                     migrateToSave = prevPins;
                     migratedFromKey = prevKey;
+                    migrateSeq = ++_saveSeq;
+                    clearSeq = ++_saveSeq;
                 }
                 else
                 {
@@ -699,8 +704,8 @@ internal static class MapCustomPinStore
         }
         if (migrateToSave is not null && loadedKey is not null)
         {
-            if (SaveFile(loadedKey, migrateToSave) && migratedFromKey is not null)
-                SaveFile(migratedFromKey, []);
+            if (SaveFile(loadedKey, migrateToSave, migrateSeq) && migratedFromKey is not null)
+                SaveFile(migratedFromKey, [], clearSeq);
         }
         ClearAllMarkers();
         if (loadedKey is not null)
@@ -761,16 +766,28 @@ internal static class MapCustomPinStore
             rgba ?? kind.DefaultRgba,
             showOnCompass ?? kind.ShowOnCompass,
             showInWorld ?? kind.ShowInWorld);
-        MapCustomPin[] snapshot;
-        lock (Lock)
-        {
-            PinList.Add(pin);
-            _pinsSnapshot = snapshot = PinList.ToArray();
-        }
-        SaveFile(charKey, snapshot);
+        var snapshot = ChangeFor(charKey, l => { l.Add(pin); return true; }, out var seq)
+            ?? throw new InvalidOperationException("The active client character changed while the custom pin was placed: nothing was placed.");
+        SaveFile(charKey, snapshot, seq);
         SyncOneMarker(pin);
         Raise(new MapCustomPinChangedEvent(MapCustomPinChangeKind.Added, charKey, pin));
         return pin;
+    }
+
+    /// <summary>Changes the list of <paramref name="charKey"/> while it is still the active character's: the key was read
+    /// before Lock, and the main thread can switch characters (or leave the world) in between, which loads another list
+    /// into PinList; changed and saved then, that list went into the old character's file. The new list and its number
+    /// (<paramref name="seq"/>: lists are numbered in the order they were taken, for <see cref="SaveFile"/>); null when the
+    /// character changed or <paramref name="change"/> changed nothing.</summary>
+    internal static MapCustomPin[]? ChangeFor(string charKey, Func<List<MapCustomPin>, bool> change, out long seq)
+    {
+        seq = 0;
+        lock (Lock)
+        {
+            if (!string.Equals(_activeChar, charKey, StringComparison.Ordinal) || !change(PinList)) return null;
+            seq = ++_saveSeq;
+            return _pinsSnapshot = PinList.ToArray();
+        }
     }
 
     internal static MapCustomPin? Update(string pinId, string? note, uint? rgba,
@@ -780,13 +797,12 @@ internal static class MapCustomPinStore
         var cleanNote = note is not null ? ValidateNote(note, nameof(note)) : null;
         var charKey = EnsureActiveCharacter();
         if (charKey is null) return null;
-        MapCustomPin? updated;
-        MapCustomPin[] snapshot;
-        lock (Lock)
+        MapCustomPin? updated = null;
+        var snapshot = ChangeFor(charKey, list =>
         {
-            var idx = PinList.FindIndex(p => p.Id == pinId);
-            if (idx < 0) return null;
-            var cur = PinList[idx];
+            var idx = list.FindIndex(p => p.Id == pinId);
+            if (idx < 0) return false;
+            var cur = list[idx];
             updated = cur with
             {
                 Note = cleanNote ?? cur.Note,
@@ -795,10 +811,11 @@ internal static class MapCustomPinStore
                 ShowOnCompass = showOnCompass ?? cur.ShowOnCompass,
                 ShowInWorld = showInWorld ?? cur.ShowInWorld,
             };
-            PinList[idx] = updated;
-            _pinsSnapshot = snapshot = PinList.ToArray();
-        }
-        SaveFile(charKey, snapshot);
+            list[idx] = updated;
+            return true;
+        }, out var seq);
+        if (snapshot is null || updated is null) return null;
+        SaveFile(charKey, snapshot, seq);
         SyncOneMarker(updated);
         Raise(new MapCustomPinChangedEvent(MapCustomPinChangeKind.Updated, charKey, updated));
         return updated;
@@ -808,17 +825,17 @@ internal static class MapCustomPinStore
     {
         var charKey = EnsureActiveCharacter();
         if (charKey is null) return false;
-        MapCustomPin? removed;
-        MapCustomPin[] snapshot;
-        lock (Lock)
+        MapCustomPin? removed = null;
+        var snapshot = ChangeFor(charKey, list =>
         {
-            var idx = PinList.FindIndex(p => p.Id == pinId);
+            var idx = list.FindIndex(p => p.Id == pinId);
             if (idx < 0) return false;
-            removed = PinList[idx];
-            PinList.RemoveAt(idx);
-            _pinsSnapshot = snapshot = PinList.ToArray();
-        }
-        SaveFile(charKey, snapshot);
+            removed = list[idx];
+            list.RemoveAt(idx);
+            return true;
+        }, out var seq);
+        if (snapshot is null || removed is null) return false;
+        SaveFile(charKey, snapshot, seq);
         RemoveOneMarker(removed.Id);
         Raise(new MapCustomPinChangedEvent(MapCustomPinChangeKind.Removed, charKey, removed));
         return true;
@@ -1048,7 +1065,7 @@ internal static class MapCustomPinStore
         }
     }
 
-    private static bool SaveFile(string characterKey, MapCustomPin[] pins)
+    internal static bool SaveFile(string characterKey, MapCustomPin[] pins, long seq = 0)
     {
         var path = PathOf(characterKey);
         var arr = new JsonArray();
@@ -1080,11 +1097,15 @@ internal static class MapCustomPinStore
         var bytes = Encoding.UTF8.GetBytes(doc.ToJsonString());
         lock (FileLock)
         {
+            // lists are taken under Lock and written here: two changes at once could write in the other order, and a newer
+            // list already holds this one's change
+            if (seq != 0 && Written.TryGetValue(characterKey, out var newest) && newest > seq) return true;
             try
             {
                 var disk = new DiskTime();
                 CharacterSidecar.Replace(path, bytes, Readable(path), ref disk);
                 if (pins.Length > 0) _hasSavedOnDisk = true;
+                if (seq != 0) Written[characterKey] = seq;
                 return true;
             }
             catch (Exception e)
@@ -1097,6 +1118,7 @@ internal static class MapCustomPinStore
 
     internal static void ResetForTests()
     {
+        lock (FileLock) Written.Clear();
         List<KindEntry> old;
         lock (Lock)
         {
@@ -1109,6 +1131,7 @@ internal static class MapCustomPinStore
             _changed = [];
             _activeChar = null;
             _activeSession = 0;
+            _saveSeq = 0;
             _markerOwner = 0;
             Volatile.Write(ref _markersDirty, 0);
             _lastIconsReady = false;
