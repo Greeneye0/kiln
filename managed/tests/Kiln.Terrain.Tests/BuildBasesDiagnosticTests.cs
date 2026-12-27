@@ -80,7 +80,8 @@ public sealed class BuildBasesDiagnosticTests : IDisposable
         Assert.Equal(0, FakeBuildTable.BasesCalls);
         Assert.Contains("local server world", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("joined client", ex.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Game.IsHost", ex.Message, StringComparison.Ordinal);
+        // both halves: Game.IsHost alone is false on a dedicated server, Mods.Side alone is Client in a hosting player's game
+        Assert.Contains("if (Mods.Side != ModSide.Server && !Game.IsHost) return;", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("must run on the tick thread", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Scheduler.Post", ex.Message, StringComparison.Ordinal);
 
