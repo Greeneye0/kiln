@@ -863,10 +863,12 @@ public static unsafe partial class PlayerStates
             unavailable = rc == Native.Unavailable || rc == Native.WrongThread;
             return false;
         }
-        unavailable = false;
-        var count = (int)Math.Min(q.Count, (uint)Native.Slots);
-        if (SpellIndex < count) spell = q.Items[SpellIndex];
-        if (RangedIndex < count) ranged = q.Items[RangedIndex];
+        // A partial layout is unknown equipment. Keep the broad aim fallback on that build.
+        var count = Math.Min(q.Count, (uint)Native.Slots);
+        unavailable = count <= SpellIndex || count <= RangedIndex;
+        if (unavailable) return false;
+        spell = q.Items[SpellIndex];
+        ranged = q.Items[RangedIndex];
         held = q.HeldItem;
         return true;
     }

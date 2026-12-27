@@ -58,7 +58,7 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
     private static int Full(uint entity, PlayerStates.Native.Equipment* q)
     {
         ++_fullReads;
-        q->Count = 16;
+        q->Count = entity == 2 ? 12u : 16u;
         q->Items[15] = 10;
         return 0;
     }
@@ -101,6 +101,9 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
         Assert.True(PlayerStates.TryGetSpellEquipment(who, out spell, out _, out _, out _));
         Assert.Equal(10u, spell);
         Assert.Equal((1, 2), (_fastReads, _fullReads));
+        // A shorter reflected slot list cannot say that this player has no spell equipped.
+        Assert.False(PlayerStates.TryGetSpellEquipment(new EntityId(2), out _, out _, out _, out var unavailable));
+        Assert.True(unavailable);
     }
 
     private static uint _handle;
