@@ -452,7 +452,7 @@ typedef struct KilnQueryRayUsage { /* 64 bytes */
 } KilnQueryRayUsage;
 
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 240 (216 before 1.0, 200 before 0.2.0-dev.33.7, 192 before 0.2.0-dev.33.3, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 248 (216 before 1.0, 200 before 0.2.0-dev.33.7, 192 before 0.2.0-dev.33.3, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
                                  0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14, 56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,

@@ -26,7 +26,7 @@ int main() {
         std::puts("FAIL: the 33.x slots (coverage, water_lakes, water_lake_set) were not appended after placement_volume_by"); ++failed;
     }
     if (offsetof(KilnQueriesApi, ray_usage) != 216 || offsetof(KilnQueriesApi, colliders_by) != 224 ||
-        offsetof(KilnQueriesApi, entities_with_by) != 232 || sizeof(KilnQueriesApi) != 240 ||
+        offsetof(KilnQueriesApi, entities_with_by) != 232 || offsetof(KilnQueriesApi, shroud_patches) != 240 || sizeof(KilnQueriesApi) != 248 ||
         sizeof(KilnQueryRayUse) != 32 || sizeof(KilnQueryRayUsage) != 64) {
         std::puts("FAIL: the 1.0 slots (ray_usage, colliders_by, entities_with_by) were not appended after water_lake_set"); ++failed;
     }
