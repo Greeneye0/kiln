@@ -41,7 +41,7 @@ int checks = 0, failures = 0;
     X(vkGetDeviceQueue) X(vkCreateImage) X(vkGetImageMemoryRequirements) X(vkAllocateMemory) X(vkBindImageMemory)             \
     X(vkCreateImageView) X(vkCreateBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory) X(vkMapMemory)              \
     X(vkCreateShaderModule) X(vkCreateDescriptorSetLayout) X(vkCreatePipelineLayout) X(vkCreateGraphicsPipelines)             \
-    X(vkCreateDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) X(vkCreateRenderPass)                     \
+    X(vkCreateDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) X(vkCreateSampler) X(vkCreateRenderPass)  \
     X(vkCreateFramebuffer) X(vkCreateCommandPool) X(vkAllocateCommandBuffers) X(vkBeginCommandBuffer) X(vkEndCommandBuffer)   \
     X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdBeginRenderPass) X(vkCmdEndRenderPass) \
     X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) X(vkCmdPushConstants) X(vkCmdBindVertexBuffers) X(vkCmdDraw)              \
@@ -263,7 +263,14 @@ int main(int argc, char** argv) {
     rpi.attachmentCount = 1, rpi.pAttachments = &ad, rpi.subpassCount = 1, rpi.pSubpasses = &sp;
     VkRenderPass pass = VK_NULL_HANDLE;
     CHECK(f.vkCreateRenderPass(g.device, &rpi, nullptr, &pass) == VK_SUCCESS);
-    const VkDescriptorSetLayoutBinding sb{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    VkSamplerCreateInfo smpci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    smpci.magFilter = smpci.minFilter = VK_FILTER_NEAREST;
+    smpci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    smpci.addressModeU = smpci.addressModeV = smpci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    smpci.maxLod = 0.0f;
+    VkSampler smp = VK_NULL_HANDLE;
+    CHECK(f.vkCreateSampler(g.device, &smpci, nullptr, &smp) == VK_SUCCESS);
+    const VkDescriptorSetLayoutBinding sb{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     dl.bindingCount = 1, dl.pBindings = &sb;
     VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
@@ -272,9 +279,9 @@ int main(int argc, char** argv) {
     VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pli.setLayoutCount = 1, pli.pSetLayouts = &dsl, pli.pushConstantRangeCount = 1, pli.pPushConstantRanges = &pr;
     CHECK(f.vkCreatePipelineLayout(g.device, &pli, nullptr, &g.draw_pl) == VK_SUCCESS);
-    const VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 32};
+    const VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64};
     VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    dpi.maxSets = 32, dpi.poolSizeCount = 1, dpi.pPoolSizes = &ps;
+    dpi.maxSets = 64, dpi.poolSizeCount = 1, dpi.pPoolSizes = &ps;
     VkDescriptorPool dpool = VK_NULL_HANDLE;
     CHECK(f.vkCreateDescriptorPool(g.device, &dpi, nullptr, &dpool) == VK_SUCCESS);
     VkImageView cview = VK_NULL_HANDLE;
@@ -331,14 +338,14 @@ int main(int argc, char** argv) {
                 d[y * c.dw + x] = z > 1e29 ? 0.0f : static_cast<float>((double{kNear} * kFar / z - kNear) / (kFar - kNear));
             }
         VkImageView dview = VK_NULL_HANDLE;
-        const VkImage depth = image(c.dw, c.dh, VK_FORMAT_R32_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, &dview);
+        const VkImage depth = image(c.dw, c.dh, VK_FORMAT_R32_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, &dview);
         VkDescriptorSetAllocateInfo si{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         si.descriptorPool = dpool, si.descriptorSetCount = 1, si.pSetLayouts = &dsl;
         VkDescriptorSet set = VK_NULL_HANDLE;
         CHECK(f.vkAllocateDescriptorSets(g.device, &si, &set) == VK_SUCCESS);
-        const VkDescriptorImageInfo ii{VK_NULL_HANDLE, dview, VK_IMAGE_LAYOUT_GENERAL};
+        const VkDescriptorImageInfo ii{smp, dview, VK_IMAGE_LAYOUT_GENERAL};
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        w.dstSet = set, w.descriptorCount = 1, w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, w.pImageInfo = &ii;
+        w.dstSet = set, w.descriptorCount = 1, w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, w.pImageInfo = &ii;
         f.vkUpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
         std::memcpy(vertex_map, &c.ring, sizeof c.ring);
 
@@ -405,7 +412,7 @@ int main(int argc, char** argv) {
             }
         const auto* px = static_cast<const uint8_t*>(read_map);
         std::vector<uint8_t> pic(size_t{W} * H * 3);
-        int drawn = 0, on = 0, on_missed = 0, off_drawn = 0, in = 0, in_missed = 0, sky_drawn = 0;
+        int drawn = 0, on = 0, on_missed = 0, off_drawn = 0, in = 0, in_missed = 0, sky_drawn = 0, sky_strong = 0;
         const double half = c.ring.width * 0.5;
         const int border = 2 + static_cast<int>(std::ceil(double(W) / c.dw));
         for (int y = 0; y < int(H); ++y)
@@ -418,6 +425,7 @@ int main(int argc, char** argv) {
                 for (int ch = 0; ch < 3; ++ch) pic[k * 3 + ch] = static_cast<uint8_t>((base * (255 - a) + (ch == 2 ? 90 : 255 - 60 * ch) * a) / 255);
                 if (far[k] > 1e29) {
                     sky_drawn += a > 0;
+                    sky_strong += a > int(c.ring.fill * 128);
                     continue;
                 }
                 if (x < border || y < border || x >= int(W) - border || y >= int(H) - border) continue;
@@ -441,7 +449,10 @@ int main(int argc, char** argv) {
                     off_drawn, in, in_missed, sky_drawn);
         CHECK(c.kind == Case::Nothing ? drawn == 0 : drawn > 200);
         if (c.kind == Case::Inside) CHECK(in > 20000 && in_missed == 0 && off_drawn == 0);
-        CHECK(sky_drawn <= (c.kind == Case::Inside ? int(W + H) : 20));  // the sky's pixels under a texel of the scene's outline
+        // the sky's pixels in the 2-render-texel smooth outline band (and strongly painted: at most 1 row)
+        const int band_scale = static_cast<int>(std::ceil(2.0 * double(W) / c.dw));
+        CHECK(sky_drawn <= (c.kind == Case::Inside ? band_scale * int(W + H) : 20 * band_scale));
+        CHECK(sky_strong <= (c.kind == Case::Inside ? int(W + H) : 20));
         if (c.kind == Case::Measured) {
             CHECK(on > 200);
             CHECK(on_missed * 100 <= on);  // at most 1 in 100
@@ -449,6 +460,231 @@ int main(int argc, char** argv) {
             CHECK(in_missed * 1000 <= in);
         }
         if (!pictures.empty()) write_ppm(pictures + "/ring" + std::to_string(at) + ".ppm", pic);
+    }
+    // Jittered edge steadiness and slanted-wall visibility on the real graphics chip (faces.frag + rings.frag).
+    if (!failures) {
+        g_grass = false;
+        g.vert = make_module(&g, kui::faces::kFacesVertSpv, sizeof kui::faces::kFacesVertSpv);
+        g.frag = make_module(&g, kui::faces::kFacesFragSpv, sizeof kui::faces::kFacesFragSpv);
+        const VkPipeline face_pipe = pipeline_locked(&g, pass, 1, 0, false);
+        const VkPipeline ring_pipe = ring_pipeline_locked(&g, pass, 1, 0);
+        CHECK(face_pipe != VK_NULL_HANDLE && ring_pipe != VK_NULL_HANDLE);
+        const uint32_t jdw = W / 2, jdh = H / 2;
+        VkImageView jdview = VK_NULL_HANDLE;
+        const VkImage jdepth = image(jdw, jdh, VK_FORMAT_R32_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, &jdview);
+        VkDescriptorSetAllocateInfo jsi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        jsi.descriptorPool = dpool, jsi.descriptorSetCount = 1, jsi.pSetLayouts = &dsl;
+        VkDescriptorSet jset = VK_NULL_HANDLE;
+        CHECK(f.vkAllocateDescriptorSets(g.device, &jsi, &jset) == VK_SUCCESS);
+        const VkDescriptorImageInfo jii{smp, jdview, VK_IMAGE_LAYOUT_GENERAL};
+        VkWriteDescriptorSet jw{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        jw.dstSet = jset, jw.descriptorCount = 1, jw.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, jw.pImageInfo = &jii;
+        f.vkUpdateDescriptorSets(g.device, 1, &jw, 0, nullptr);
+
+        auto halton = [](int i, int base) {
+            float fac = 1.0f, r = 0.0f;
+            while (i > 0) { fac /= float(base); r += fac * float(i % base); i /= base; }
+            return r;
+        };
+        constexpr int kPhases = 16;
+        float jxs[kPhases], jys[kPhases];
+        for (int i = 0; i < kPhases; ++i) {
+            jxs[i] = halton(i + 1, 2) - 0.5f;
+            jys[i] = halton(i + 1, 3) - 0.5f;
+        }
+        auto draw_and_read = [&](VkPipeline pipe, const Push& push) {
+            f.vkResetCommandBuffer(cb, 0);
+            VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+            f.vkBeginCommandBuffer(cb, &bi);
+            VkImageMemoryBarrier ib{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            ib.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, ib.newLayout = VK_IMAGE_LAYOUT_GENERAL, ib.image = jdepth;
+            ib.srcQueueFamilyIndex = ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            ib.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            f.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+            VkBufferImageCopy copy{};
+            copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, copy.imageExtent = {jdw, jdh, 1};
+            f.vkCmdCopyBufferToImage(cb, depth_up, jdepth, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+            ib.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, ib.dstAccessMask = VK_ACCESS_SHADER_READ_BIT, ib.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+            f.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+            const VkClearValue clear{};
+            VkRenderPassBeginInfo rb{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+            rb.renderPass = pass, rb.framebuffer = fb, rb.renderArea = {{0, 0}, {W, H}}, rb.clearValueCount = 1, rb.pClearValues = &clear;
+            f.vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE);
+            const VkViewport vp{0, 0, float(W), float(H), 0, 1};
+            const VkRect2D sc{{0, 0}, {W, H}};
+            f.vkCmdSetViewport(cb, 0, 1, &vp);
+            f.vkCmdSetScissor(cb, 0, 1, &sc);
+            f.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+            f.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g.draw_pl, 0, 1, &jset, 0, nullptr);
+            f.vkCmdPushConstants(cb, g.draw_pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof push, &push);
+            const VkDeviceSize zero = 0;
+            f.vkCmdBindVertexBuffers(cb, 0, 1, &vertex, &zero);
+            f.vkCmdDraw(cb, 6, 1, 0, 0);
+            f.vkCmdEndRenderPass(cb);
+            copy.imageExtent = {W, H, 1};
+            f.vkCmdCopyImageToBuffer(cb, color, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, read, 1, &copy);
+            f.vkEndCommandBuffer(cb);
+            VkSubmitInfo sub{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            sub.commandBufferCount = 1, sub.pCommandBuffers = &cb;
+            CHECK(f.vkQueueSubmit(queue, 1, &sub, VK_NULL_HANDLE) == VK_SUCCESS && f.vkQueueWaitIdle(queue) == VK_SUCCESS);
+        };
+
+        // G1. Jittered rotated foreground box (z=4 m) in front of a face on a wall (z=10 m), faces.frag.
+        const krender::Camera cam0 = look({0, 0, 0}, 0, 0);
+        KilnRenderFace wall_face{};
+        wall_face.corner[0] = -8, wall_face.corner[1] = -5, wall_face.corner[2] = 9.9f;
+        wall_face.edge_u[0] = 16, wall_face.edge_v[1] = 10;
+        wall_face.rgba = 0xFFFFFFFFu;
+        std::memcpy(vertex_map, &wall_face, sizeof wall_face);
+        const float ca = std::cos(0.45f), sa = std::sin(0.45f);
+        const auto in_rot_box = [&](float nx, float ny) {
+            const float dx = nx - 0.5f, dy = ny - 0.5f;
+            return std::fabs(dx * ca + dy * sa) < 0.16f && std::fabs(-dx * sa + dy * ca) < 0.16f;
+        };
+        const float d_box = static_cast<float>((double{kNear} * kFar / 4.0 - kNear) / (kFar - kNear));
+        const float d_wall = static_cast<float>((double{kNear} * kFar / 10.0 - kNear) / (kFar - kNear));
+        auto eval_gpu_faces = [&](float jsign, float* out_worst, double* out_mean, bool* away_ok) {
+            const uint32_t rx0 = W / 2 - 220, rx1 = W / 2 + 220, ry0 = H / 2 - 220, ry1 = H / 2 + 220;
+            const size_t rw = rx1 - rx0, rh = ry1 - ry0;
+            std::vector<std::vector<uint8_t>> alphas(kPhases, std::vector<uint8_t>(rw * rh));
+            for (int p = 0; p < kPhases; ++p) {
+                auto* dm = static_cast<float*>(depth_map);
+                for (uint32_t y = 0; y < jdh; ++y)
+                    for (uint32_t x = 0; x < jdw; ++x) {
+                        const float nx = (float(x) + 0.5f - jxs[p]) / float(jdw);
+                        const float ny = (float(y) + 0.5f - jys[p]) / float(jdh);
+                        dm[y * jdw + x] = in_rot_box(nx, ny) ? d_box : d_wall;
+                    }
+                kui::faces::Frame fr; fr.extent = {W, H};
+                kfaces::Draw dr; dr.test = true; dr.opt.depth_bias = 0.02f; dr.opt.depth_bias_rel = 0.001f;
+                Pick pk; pk.ok = true; pk.near_plane = kNear; pk.far_plane = kFar; pk.w = float(jdw); pk.h = float(jdh);
+                pk.jitter_x = jsign * jxs[p]; pk.jitter_y = jsign * jys[p];
+                draw_and_read(face_pipe, push_of(cam0, fr, dr, pk));
+                const auto* px = static_cast<const uint8_t*>(read_map);
+                for (uint32_t y = ry0; y < ry1; ++y)
+                    for (uint32_t x = rx0; x < rx1; ++x)
+                        alphas[p][(y - ry0) * rw + (x - rx0)] = px[(size_t(y) * W + x) * 4 + 3];
+            }
+            float worst = 0.0f; double dsum = 0.0; size_t en = 0; *away_ok = true;
+            for (uint32_t y = ry0; y < ry1; ++y)
+                for (uint32_t x = rx0; x < rx1; ++x) {
+                    const size_t idx = (y - ry0) * rw + (x - rx0);
+                    uint8_t lo = 255, hi = 0;
+                    for (int p = 0; p < kPhases; ++p) lo = std::min(lo, alphas[p][idx]), hi = std::max(hi, alphas[p][idx]);
+                    const float nx = (float(x) + 0.5f) / float(W), ny = (float(y) + 0.5f) / float(H);
+                    const float dx = nx - 0.5f, dy = ny - 0.5f;
+                    const float sdist = (std::max(std::fabs(dx * ca + dy * sa), std::fabs(-dx * sa + dy * ca)) - 0.16f) * float(jdh);
+                    if (sdist < -4.0f) { if (hi != 0) *away_ok = false; }
+                    else if (sdist > 4.0f) { if (lo != 255) *away_ok = false; }
+                    else if (std::fabs(sdist) <= 2.0f) {
+                        worst = std::max(worst, float(hi - lo) / 255.0f);
+                        double fd = 0.0;
+                        for (int p = 0; p < kPhases; ++p)
+                            fd += std::abs(int(alphas[p][idx]) - int(alphas[(p + kPhases - 1) % kPhases][idx])) / 255.0;
+                        dsum += fd / kPhases; ++en;
+                    }
+                }
+            *out_worst = worst; *out_mean = en ? dsum / double(en) : 0.0;
+        };
+        float fw_pos = 0, fw_zero = 0, fw_neg = 0; double fm_pos = 0, fm_zero = 0, fm_neg = 0; bool away_ok = false;
+        eval_gpu_faces(+1.0f, &fw_pos, &fm_pos, &away_ok);
+        eval_gpu_faces(0.0f, &fw_zero, &fm_zero, &away_ok);
+        eval_gpu_faces(-1.0f, &fw_neg, &fm_neg, &away_ok);
+        std::printf("rings_gpu: faces edge (+J / 0J / -J): worst %.3f / %.3f / %.3f, mean diff %.4f / %.4f / %.4f\n",
+                    fw_pos, fw_zero, fw_neg, fm_pos, fm_zero, fm_neg);
+        CHECK(away_ok);
+        CHECK(fw_pos <= 0.35f && fm_pos <= 0.055);
+        CHECK(fm_pos < fm_zero * 0.65 && fm_neg > fm_zero * 1.40);
+
+        // G2. Picture 2 cm in front of a 78-degree slanted wall on the real GPU: must stay 100% visible (a == 255).
+        const double ang = 78.0 * M_PI / 180.0;
+        const V3 nrm{std::sin(ang), 0.0, -std::cos(ang)};  // wall normal pointing toward camera/right
+        const V3 udir{std::cos(ang), 0.0, std::sin(ang)};  // along wall
+        const V3 center{0.0, 0.0, 4.0};
+        KilnRenderFace slant_face{};
+        const V3 pic_c = center + nrm * 0.02;  // 2 cm in front of the slanted wall along its normal
+        const V3 p0 = pic_c - udir * 1.2 - V3{0, 1.0, 0};
+        slant_face.corner[0] = float(p0.x), slant_face.corner[1] = float(p0.y), slant_face.corner[2] = float(p0.z);
+        slant_face.edge_u[0] = float(udir.x * 2.4), slant_face.edge_u[1] = 0, slant_face.edge_u[2] = float(udir.z * 2.4);
+        slant_face.edge_v[0] = 0, slant_face.edge_v[1] = 2.0f, slant_face.edge_v[2] = 0;
+        slant_face.rgba = 0xFFFFFFFFu;
+        std::memcpy(vertex_map, &slant_face, sizeof slant_face);
+        auto* dm = static_cast<float*>(depth_map);
+        for (uint32_t y = 0; y < jdh; ++y)
+            for (uint32_t x = 0; x < jdw; ++x) {
+                const V3 r = ray(cam0, 2.0 * (x + 0.5 - jxs[0]) / jdw - 1.0, 2.0 * (y + 0.5 - jys[0]) / jdh - 1.0);
+                const double denom = dot(r, nrm);
+                const double t = std::fabs(denom) > 1e-9 ? dot(center, nrm) / denom : 1e30;
+                dm[y * jdw + x] = t > 0.1 && t < 1e29 ? static_cast<float>((double{kNear} * kFar / t - kNear) / (kFar - kNear)) : 0.0f;
+            }
+        kui::faces::Frame fr; fr.extent = {W, H};
+        kfaces::Draw dr; dr.test = true; dr.opt.depth_bias = 0.0f; dr.opt.depth_bias_rel = 0.0f;
+        Pick pk; pk.ok = true; pk.near_plane = kNear; pk.far_plane = kFar; pk.w = float(jdw); pk.h = float(jdh);
+        pk.jitter_x = jxs[0]; pk.jitter_y = jys[0];
+        draw_and_read(face_pipe, push_of(cam0, fr, dr, pk));
+        const auto* px = static_cast<const uint8_t*>(read_map);
+        int slant_full = 0, slant_dim = 0;
+        for (uint32_t y = H / 2 - 60; y <= H / 2 + 60; ++y)
+            for (uint32_t x = W / 2 - 40; x <= W / 2 + 40; ++x) {
+                const uint8_t a = px[(size_t(y) * W + x) * 4 + 3];
+                if (a == 255) ++slant_full;
+                else if (a > 0) ++slant_dim;
+            }
+        std::printf("rings_gpu: 78-deg slanted wall 2 cm behind face: full=%d dimmed=%d\n", slant_full, slant_dim);
+        CHECK(slant_full > 5000 && slant_dim == 0);
+
+        // G3. Jittered foreground box in front of a filled ring on the wall (rings.frag discontinuity filter).
+        const KilnRenderRing r0 = ring(0, 0, 10, 4.0f, 3.0f, 1.0f);
+        std::memcpy(vertex_map, &r0, sizeof r0);
+        auto eval_gpu_rings = [&](float jsign, float* out_worst, double* out_mean) {
+            const uint32_t rx0 = W / 2 - 220, rx1 = W / 2 + 220, ry0 = H / 2 - 220, ry1 = H / 2 + 220;
+            const size_t rw = rx1 - rx0, rh = ry1 - ry0;
+            std::vector<std::vector<uint8_t>> alphas(kPhases, std::vector<uint8_t>(rw * rh));
+            for (int p = 0; p < kPhases; ++p) {
+                auto* dm2 = static_cast<float*>(depth_map);
+                for (uint32_t y = 0; y < jdh; ++y)
+                    for (uint32_t x = 0; x < jdw; ++x) {
+                        const float nx = (float(x) + 0.5f - jxs[p]) / float(jdw);
+                        const float ny = (float(y) + 0.5f - jys[p]) / float(jdh);
+                        dm2[y * jdw + x] = in_rot_box(nx, ny) ? d_box : d_wall;
+                    }
+                kui::faces::Frame fr2; fr2.extent = {W, H};
+                kfaces::Draw dr2; dr2.test = true; dr2.opt.flags = KILN_RENDER_FACES_RINGS;
+                Pick pk2; pk2.ok = true; pk2.near_plane = kNear; pk2.far_plane = kFar; pk2.w = float(jdw); pk2.h = float(jdh);
+                pk2.jitter_x = jsign * jxs[p]; pk2.jitter_y = jsign * jys[p];
+                draw_and_read(ring_pipe, push_of(cam0, fr2, dr2, pk2));
+                const auto* px2 = static_cast<const uint8_t*>(read_map);
+                for (uint32_t y = ry0; y < ry1; ++y)
+                    for (uint32_t x = rx0; x < rx1; ++x)
+                        alphas[p][(y - ry0) * rw + (x - rx0)] = px2[(size_t(y) * W + x) * 4 + 3];
+            }
+            float worst = 0.0f; double dsum = 0.0; size_t en = 0;
+            for (uint32_t y = ry0; y < ry1; ++y)
+                for (uint32_t x = rx0; x < rx1; ++x) {
+                    const size_t idx = (y - ry0) * rw + (x - rx0);
+                    uint8_t lo = 255, hi = 0;
+                    for (int p = 0; p < kPhases; ++p) lo = std::min(lo, alphas[p][idx]), hi = std::max(hi, alphas[p][idx]);
+                    const float nx = (float(x) + 0.5f) / float(W), ny = (float(y) + 0.5f) / float(H);
+                    const float dx = nx - 0.5f, dy = ny - 0.5f;
+                    const float sdist = (std::max(std::fabs(dx * ca + dy * sa), std::fabs(-dx * sa + dy * ca)) - 0.16f) * float(jdh);
+                    if (std::fabs(sdist) <= 2.0f) {
+                        worst = std::max(worst, float(hi - lo) / 255.0f);
+                        double fd = 0.0;
+                        for (int p = 0; p < kPhases; ++p)
+                            fd += std::abs(int(alphas[p][idx]) - int(alphas[(p + kPhases - 1) % kPhases][idx])) / 255.0;
+                        dsum += fd / kPhases; ++en;
+                    }
+                }
+            *out_worst = worst; *out_mean = en ? dsum / double(en) : 0.0;
+        };
+        float rw_pos = 0, rw_zero = 0, rw_neg = 0; double rm_pos = 0, rm_zero = 0, rm_neg = 0;
+        eval_gpu_rings(+1.0f, &rw_pos, &rm_pos);
+        eval_gpu_rings(0.0f, &rw_zero, &rm_zero);
+        eval_gpu_rings(-1.0f, &rw_neg, &rm_neg);
+        std::printf("rings_gpu: rings edge (+J / 0J / -J): worst %.3f / %.3f / %.3f, mean diff %.4f / %.4f / %.4f\n",
+                    rw_pos, rw_zero, rw_neg, rm_pos, rm_zero, rm_neg);
+        CHECK(rw_pos <= 0.35f && rm_pos <= 0.055);
+        CHECK(rm_pos < rm_zero * 0.65 && rm_neg > rm_zero * 1.40);
     }
     if (argc > 2 && !std::strcmp(argv[2], "cost") && !failures) {
         // Rings and faces that each cover the whole picture, a few at a time: the best of some tries, less an empty pass.
@@ -463,17 +699,17 @@ int main(int argc, char** argv) {
                 d[y * dw + x] = z > 1e29 ? 0.0f : static_cast<float>((double{kNear} * kFar / z - kNear) / (kFar - kNear));
             }
         VkImageView dview = VK_NULL_HANDLE;
-        const VkImage depth = image(dw, dh, VK_FORMAT_R32_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, &dview);
+        const VkImage depth = image(dw, dh, VK_FORMAT_R32_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, &dview);
         VkDescriptorSetAllocateInfo si{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         si.descriptorPool = dpool, si.descriptorSetCount = 1, si.pSetLayouts = &dsl;
         VkDescriptorSet set = VK_NULL_HANDLE;
         CHECK(f.vkAllocateDescriptorSets(g.device, &si, &set) == VK_SUCCESS);
-        const VkDescriptorImageInfo ii{VK_NULL_HANDLE, dview, VK_IMAGE_LAYOUT_GENERAL};
+        const VkDescriptorImageInfo ii{smp, dview, VK_IMAGE_LAYOUT_GENERAL};
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        w.dstSet = set, w.descriptorCount = 1, w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, w.pImageInfo = &ii;
+        w.dstSet = set, w.descriptorCount = 1, w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, w.pImageInfo = &ii;
         f.vkUpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
-        g.vert = make_module(&g, kui::faces::kFacesVertSpv, sizeof kui::faces::kFacesVertSpv);
-        g.frag = make_module(&g, kui::faces::kFacesFragSpv, sizeof kui::faces::kFacesFragSpv);
+        if (!g.vert) g.vert = make_module(&g, kui::faces::kFacesVertSpv, sizeof kui::faces::kFacesVertSpv);
+        if (!g.frag) g.frag = make_module(&g, kui::faces::kFacesFragSpv, sizeof kui::faces::kFacesFragSpv);
         constexpr uint32_t kMany = 64;  // 4,096 bytes of records hold 102
         const auto measure = [&](bool rings, uint32_t count, const KilnRenderFace& one) {
             for (uint32_t i = 0; i < count; ++i) std::memcpy(static_cast<char*>(vertex_map) + i * sizeof one, &one, sizeof one);

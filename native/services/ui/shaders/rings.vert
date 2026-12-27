@@ -13,6 +13,7 @@ layout(push_constant) uniform P {
     vec2 scale;       // depth copy size / swapchain size
     uint flags;
     float px;         // metres a pixel of the overlay covers at 1 m
+    uint jitter;      // packed sub-pixel render jitter (kfaces::pack_jitter)
 } p;
 layout(location = 0) flat out vec4 v_color;
 layout(location = 1) flat out vec3 v_center;  // camera space
