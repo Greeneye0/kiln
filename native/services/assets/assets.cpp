@@ -337,17 +337,21 @@ bool patch_resource(const json& list, const fs::path& base, std::vector<uint8_t>
                     Fail&& fail, AddBlob&& add_blob) {
     std::vector<std::pair<size_t, std::vector<uint8_t>>> patches;
     std::string why;
+    if (list.is_null()) return true;  // older manifests can omit the optional list or leave it null
+    if (!list.is_array()) return fail("patch must be a list"), false;
     for (const json& p : list) {
-        const size_t off = p.value("offset", 0);
+        if (!p.is_object()) return fail("each patch needs a blob name"), false;
         const std::string bf = p.value("blob", "");
+        // Read the whole integer. An int default silently narrowed a large offset into the resource.
+        if (const auto it = p.find("offset"); it != p.end() && (!it->is_number_integer() || *it < 0))
+            return fail("patch blob " + bf + ": offset must be a non-negative integer"), false;
+        const size_t off = p.value("offset", size_t{0});
+        if (off > bytes->size() || bytes->size() - off < 16) return fail("patch blob " + bf + ": offset past resource end"), false;
         fs::path bp;
         if (!safe_path(base, bf, &bp, &why)) return fail("patch blob " + bf + ": " + why), false;
         std::vector<uint8_t> bb;
         if (!read(bp, &bb, &why)) return fail("patch blob " + bf + ": " + why), false;
         if (!made_here(bp, bb)) return false;
-        // off comes from the mod's manifest, and a negative number there is a huge one here: the room is asked of the
-        // resource's size, never of off + 16 (which wraps, and wrote before the buffer)
-        if (off > bytes->size() || bytes->size() - off < 16) return fail("patch blob " + bf + ": offset past resource end"), false;
         patches.emplace_back(off, std::move(bb));
     }
     for (auto& [off, bb] : patches) {
@@ -576,7 +580,10 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
             }
             // patch: write a referenced blob's ContentHash at the given offset (patch_resource): any patch that cannot be
             // made leaves the resource out whole
-            if (!patch_resource(e.value("patch", json::array()), base, &bytes, read, made_here, fail,
+            auto patch_failed = [&](const std::string& reason) {
+                fail("skipped resource " + (inline_data ? e.value("guid", "") : file) + ": " + reason);
+            };
+            if (!patch_resource(e.value("patch", json::array()), base, &bytes, read, made_here, patch_failed,
                                 [&](const std::vector<uint8_t>& bb) { return op_blob_add(owner, bb.data(), bb.size(), nullptr) == KILN_OK; }))
                 continue;
             KilnAssetKey k{};
