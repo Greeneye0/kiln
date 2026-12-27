@@ -951,6 +951,49 @@ void case_two_players() {
     CHECK(item_at(kChestInv, 0) == 0xA1 && item_at(kChest2Inv, 3) == 0xD1 && g_fx.transfers == 1);
 }
 
+// ---- kiln: a TELEPORTED handler that changes the watch list (a one-shot unwatch, or watching more) ----
+std::vector<KilnEntity> g_tp_seen;
+int g_tp_action = 0;  // 1: the handler unwatches the entity it heard about, 2: it watches 64 more
+uint32_t KILN_CALL on_teleported(KilnGameplayEvent* ev, void*) {
+    if (ev->kind != KILN_GAMEPLAY_TELEPORTED) return KILN_GAMEPLAY_KEEP;
+    g_tp_seen.push_back(ev->actor);
+    if (ev->actor == 100 && g_tp_action == 1) kg::watch(100, false);
+    if (ev->actor == 100 && g_tp_action == 2)
+        for (KilnEntity e = 500; e < 564; ++e) kg::watch(e, true);
+    return KILN_GAMEPLAY_KEEP;
+}
+std::vector<KilnEntity> tp_seen_sorted() {
+    std::vector<KilnEntity> v = g_tp_seen;
+    std::sort(v.begin(), v.end());
+    return v;
+}
+void case_teleport_watch_changed_by_handler() {
+    for (const int action : {1, 2}) {
+        g_case = action == 1 ? "teleport_unwatch_in_handler" : "teleport_watch_more_in_handler";
+        reset_world();
+        CHECK(kg::t_subscribe(5, bit(KILN_GAMEPLAY_TELEPORTED), &on_teleported, nullptr, &g_sub) == KILN_OK);
+        const uint32_t tpc = kg::ecs_hash("TeleportCount");
+        for (const KilnEntity e : {100u, 101u, 102u}) {
+            kg::watch(e, true);
+            comp(tpc, e, 1)[0] = 0;
+        }
+        step();
+        for (const KilnEntity e : {100u, 101u, 102u}) comp(tpc, e, 1)[0] = 1;  // all three teleported this step
+        g_tp_seen.clear();
+        g_tp_action = action;
+        step();
+        g_tp_action = 0;
+        CHECK((tp_seen_sorted() == std::vector<KilnEntity>{100, 101, 102}));  // each once, none lost or doubled
+        for (const KilnEntity e : {100u, 101u, 102u}) comp(tpc, e, 1)[0] = 2;
+        g_tp_seen.clear();
+        step();
+        // the handler's change took effect: an unwatched 100 reports no more
+        CHECK((tp_seen_sorted() == (action == 1 ? std::vector<KilnEntity>{101, 102} : std::vector<KilnEntity>{100, 101, 102})));
+        for (KilnEntity e = 100; e < 103; ++e) kg::watch(e, false);
+        for (KilnEntity e = 500; e < 564; ++e) kg::watch(e, false);
+    }
+}
+
 // ---- layouts: held_input's state and reasons ----
 void case_layouts() {
     g_case = "layouts";
@@ -1090,6 +1133,7 @@ int main(int argc, char** argv) {
     case_scan_then_hold();
     case_earlier_version_number();
     case_two_players();
+    case_teleport_watch_changed_by_handler();
     std::printf("%s: %d checks, %d failed\n", mode.c_str(), checks, failed);
     return failed ? 1 : 0;
 }
