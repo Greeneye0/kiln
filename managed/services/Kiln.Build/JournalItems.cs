@@ -125,11 +125,15 @@ internal static class JournalItems
             .Select(s => $"{IndexOf(c, s.Slot.Inventory)}:{s.Slot.Index}:{s.Item.Value:x8}x{s.Count}"));
     }
 
+    // IsAlive can accept an unreadable incarnation. Redo needs to confirm the stamp it saved.
+    internal static string? IdentityConflict(EntityId container, ulong serial) =>
+        serial != 0 && IO.Serial(container) != serial ? "a container whose identity changed or could not be checked was left alone" : null;
+
     /// <summary>Why the container must be left alone (its items are not what <paramref name="expected"/> says any more, or
     /// cannot be checked); null when they are.</summary>
     internal static string? Changed(EntityId container, string? expected, ulong serial)
     {
-        if (serial != 0 && !IO.IsCurrent(container, serial)) return "a replacement container was left alone";
+        if (IdentityConflict(container, serial) is { } conflict) return conflict;
         string? now;
         try { now = Fingerprint(IO.Read(container)); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { now = null; }

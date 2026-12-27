@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # kiln-suite: off (a measurement, not a test)
-# bench-types-profiler.sh's measurement on Windows itself, where VirtualQuery costs what a player pays: started in win1's
-# WSL, built and run with Windows' own tools there (as items/tests/windows_runtime_test.sh does). Console programs; no
+# bench-types-profiler.sh's measurement on Windows itself, where VirtualQuery costs what a player pays: started in WSL
+# there, built and run with Windows' own tools there (as items/tests/windows_runtime_test.sh does). Console programs; no
 # window opens. types.cpp of the base commit against this tree's, then the two harnesses that test on real pages there:
 # types-profiler-harness test and world-named-win (kiln.world's write check, region_win.cpp).
-#   tools/run exec <worktree> --need wsl -- bash native/services/types/bench-types-profiler-win.sh [base commit] [GB] [seconds]
+#   bash native/services/types/bench-types-profiler-win.sh [base commit] [GB] [seconds]
 set -euo pipefail
-[[ $(uname -r) == *[Mm]icrosoft* ]] || { echo 'this measurement starts in win1 WSL'; exit 2; }
+[[ $(uname -r) == *[Mm]icrosoft* ]] || { echo 'this measurement starts in WSL on Windows'; exit 2; }
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 base=${1:-0e4d325fd81} gigabytes=${2:-4} seconds=${3:-2}
 stage=$(mktemp -d /mnt/c/kiln-runner/jobs/types-bench-XXXXXXXX)

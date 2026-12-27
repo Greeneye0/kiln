@@ -79,6 +79,7 @@ schema = 1
 "tools/typegen/tests/mkfixture.py" = "writes made-up test data"
 
 "native/services/content/tests/gate_writes_cost_test.sh" = "prints what writes cost, for a person: registry_live_test.sh checks the counts"
+"native/services/content/tests/bench-write-batch-win.sh" = "prints what writes into game data cost on Windows, for a person: write_batch_win_test.cpp checks the results"
 
 # Breaks each check of the code alone and wants a red test each time. By hand, after a change of that code.
 "mods/tests/gate-priority-test/tests/mutate.py" = "a mutation run: many builds, by hand"
