@@ -29,8 +29,14 @@ pub(crate) fn within(path: &Path, base: &Path) -> io::Result<bool> {
         return Ok(false);
     };
     for ancestor in path.ancestors() {
-        if identity(ancestor)? == Some(base) {
-            return Ok(true);
+        match identity(ancestor) {
+            Ok(id) if id == Some(base) => return Ok(true),
+            Ok(_) => {}
+            // `base` just opened with FILE_READ_ATTRIBUTES, so a strict ancestor whose attributes
+            // are denied (Windows error 5) cannot be `base`.
+            #[cfg(windows)]
+            Err(e) if ancestor != path && e.raw_os_error() == Some(5) => {}
+            Err(e) => return Err(e),
         }
     }
     Ok(false)
@@ -222,5 +228,82 @@ mod tests {
         assert!(apart.is_empty(), "one name to the system, two keys here: {apart:?}");
         // and it is no wider than it must be for the protected names
         assert!(!super::names_within(std::path::Path::new(r"C:\game\ｍｏｄｓ"), std::path::Path::new(r"C:\game\mods")));
+    }
+
+    #[test]
+    fn within_tolerates_inaccessible_ancestor_above_game() {
+        use std::{ffi::c_void, path::{Path, PathBuf}, process::Command};
+        #[repr(C)]
+        struct Luid { low: u32, high: i32 }
+        #[repr(C)]
+        struct LuidAndAttributes { luid: Luid, attributes: u32 }
+        #[repr(C)]
+        struct TokenPrivileges { count: u32, privs: [LuidAndAttributes; 1] }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentThread() -> *mut c_void;
+            fn CloseHandle(h: *mut c_void) -> i32;
+        }
+        #[link(name = "advapi32")]
+        unsafe extern "system" {
+            fn ImpersonateSelf(level: i32) -> i32;
+            fn RevertToSelf() -> i32;
+            fn OpenThreadToken(thread: *mut c_void, access: u32, open_as_self: i32, token: *mut *mut c_void) -> i32;
+            fn LookupPrivilegeValueW(sys: *const u16, name: *const u16, luid: *mut Luid) -> i32;
+            fn AdjustTokenPrivileges(token: *mut c_void, disable_all: i32, new_state: *const TokenPrivileges, len: u32, prev: *mut c_void, ret_len: *mut u32) -> i32;
+        }
+        struct ThreadGuard;
+        impl Drop for ThreadGuard {
+            fn drop(&mut self) { unsafe { RevertToSelf(); } }
+        }
+        let _priv_guard = unsafe {
+            if ImpersonateSelf(2) == 0 { return; }
+            let g = ThreadGuard;
+            let mut tok = std::ptr::null_mut();
+            if OpenThreadToken(GetCurrentThread(), 0x20 | 0x8, 1, &mut tok) != 0 {
+                for name in ["SeBackupPrivilege\0", "SeRestorePrivilege\0"] {
+                    let w: Vec<u16> = name.encode_utf16().collect();
+                    let mut luid = Luid { low: 0, high: 0 };
+                    if LookupPrivilegeValueW(std::ptr::null(), w.as_ptr(), &mut luid) != 0 {
+                        let tp = TokenPrivileges { count: 1, privs: [LuidAndAttributes { luid, attributes: 0 }] };
+                        AdjustTokenPrivileges(tok, 0, &tp, size_of::<TokenPrivileges>() as u32, std::ptr::null_mut(), std::ptr::null_mut());
+                    }
+                }
+                CloseHandle(tok);
+            }
+            g
+        };
+        let Ok(out) = Command::new("whoami").output() else { return };
+        let account = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if account.is_empty() { return; }
+        struct Cleanup(PathBuf, String);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = Command::new("icacls").arg(&self.0).args(["/grant", &format!("{}:(OI)(CI)F", self.1), "/T", "/C", "/Q"]).output();
+                let _ = Command::new("icacls").arg(&self.0).args(["/reset", "/T", "/C", "/Q"]).output();
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let temp_root = if Path::new("C:\\kiln-runner\\jobs").is_dir() { PathBuf::from("C:\\kiln-runner\\jobs") } else { std::env::temp_dir() };
+        let base = temp_root.join(format!("eml-within-anc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let _clean = Cleanup(base.clone(), account.clone());
+        let user = base.join("user");
+        let steam = user.join("steam");
+        let game = steam.join("game");
+        let exports = game.join("kiln").join("data").join("exports");
+        let sf = game.join("shroudforge");
+        std::fs::create_dir_all(&exports).unwrap();
+        std::fs::create_dir_all(&sf).unwrap();
+        let _ = Command::new("icacls").arg(&steam).args(["/inheritance:d", "/Q"]).output();
+        let _ = Command::new("icacls").arg(&user).args(["/inheritance:r", "/grant:r", &format!("{account}:(WDAC)"), "/Q"]).output();
+        if super::identity(&user).is_ok() {
+            eprintln!("skipped: OS did not enforce no-RA ACL (Wine)");
+            return;
+        }
+        assert_eq!(super::within(&exports, &sf).unwrap(), false, "no-RA ancestor must not fail within()");
+        assert_eq!(super::within(&sf.join("sub"), &sf).unwrap(), true, "path inside base still detected");
+        assert!(crate::sf_startup::plan::ExportRoot::select(&exports, &game).is_ok(), "ExportRoot::select must succeed below no-RA ancestor");
+        assert!(crate::sf_startup::plan::ExportRoot::select(&sf, &game).is_err(), "ExportRoot::select must still refuse shroudforge");
     }
 }
