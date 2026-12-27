@@ -757,7 +757,7 @@ internal sealed partial class JournalReversal
             // no restored items: leave it alone if it now holds any (or they cannot be checked).
             if (entry.PlacedItems.TryGetValue(id, out var items))
             {
-                // An explicit journal alias is a new placement. The old stamp belongs to the original id alone.
+                // PlacedNow checked an alias against its own stamp. The old stamp belongs to the original id alone.
                 if (JournalItems.Changed(p.Entity, items.After, p.Entity == id ? items.Serial : 0) is { } changed) { keep?.Invoke(id, changed); continue; }
             }
             else if (Build.KeptFilled(p) is { } filled) { keep?.Invoke(id, filled.Reason!); continue; }
@@ -793,6 +793,7 @@ internal sealed partial class JournalReversal
             foreach (var why in o.Why) Incomplete(why);
             if (Inverse.Placed.Contains(container)) Inverse.PlacedItems[container] = (o.After, o.Serial);
         }
+        JournalStates.StampAliases(Inverse);
         _itemsDone = true;
         return 0;
     }
