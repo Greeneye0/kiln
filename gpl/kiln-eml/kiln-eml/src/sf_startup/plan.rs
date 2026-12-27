@@ -104,7 +104,7 @@ impl ExportRoot {
         ];
         let inside = [&protected[2], &protected[3], &protected[4]];
         let overlap = |path: &Path, base: &Path| {
-            within(path, base).map_err(|e| {
+            within(path, base, &game).map_err(|e| {
                 anyhow::anyhow!(
                     "the export root {} cannot be checked against {}: {e}",
                     root.display(),

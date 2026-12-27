@@ -147,6 +147,10 @@ Integration review of 0.9.0
   budget between workers.
 - `server/src/kiln_movement.rs` clears the learned follow-up on landing. A published world directory without the
   required program disables movement with a reason.
+- `server/src/kiln.rs` `CheckedPath::open` falls back from `GENERIC_READ` to `FILE_READ_ATTRIBUTES` (and skips
+  pinning if that is also denied with `ERROR_ACCESS_DENIED`) for denied plain ancestors above the authorized root
+  on native Windows. Only then can a normalized-name denial retry both final paths with `FILE_NAME_OPENED`.
+  Wine and junctions still require the original read handle. Host test `unlistable_ancestors_above_root_still_allow_mods_and_keep_refusals`.
 
 Not updated: the client-menu bridge recipe (`../client-bridge`) still anchors on 0.8.0's client source, and Kiln's
 addon test harness follows that source too.

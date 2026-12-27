@@ -391,6 +391,9 @@ pub(crate) fn safe_path_syntax(path: &Path) -> bool {
         (p != "." && p != ".." && !p.contains(':') && !p.ends_with(['.', ' ']))
     })
 }
+fn under_wine() -> bool {
+    unsafe { GetProcAddress(GetModuleHandleW(windows_sys::w!("ntdll.dll")), b"wine_get_version\0".as_ptr()).is_some() }
+}
 impl CheckedPath {
     /// kiln: aliases (including hard links) must not initialize the same DLL twice.
     fn file_identity(&self) -> Option<(u32, u32, u32)> {
@@ -403,7 +406,7 @@ impl CheckedPath {
     pub(crate) fn open(root: &Path, file: &Path, regular: bool) -> Option<Self> {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Storage::FileSystem::*;
-        use windows_sys::Win32::Foundation::{GENERIC_READ, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GENERIC_READ, GetLastError, INVALID_HANDLE_VALUE, SetLastError};
         if !safe_path_syntax(root) || !safe_path_syntax(file) { return None; }
         let bases: Vec<_> = root.components().collect();
         let parts: Vec<_> = file.components().collect();
@@ -411,32 +414,61 @@ impl CheckedPath {
             !bases.iter().zip(&parts).all(|(a,b)| a.as_os_str().to_string_lossy().eq_ignore_ascii_case(&b.as_os_str().to_string_lossy())) { return None; }
         let mut checked = Self(Vec::new());
         let mut path = PathBuf::new();
-        let mut root_handle = std::ptr::null_mut();
+        let mut root_handle = None;
+        let mut denied_ancestor = false;
         for (i, part) in parts.iter().enumerate() {
             path.push(part.as_os_str());
             // A drive prefix alone is not an absolute path yet.
             if !path.is_absolute() { continue; }
             let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
             let last_file = i + 1 == parts.len() && regular;
-            let h = unsafe { CreateFileW(wide.as_ptr(), GENERIC_READ, FILE_SHARE_READ | if last_file { 0 } else { FILE_SHARE_WRITE },
+            let mut h = unsafe { CreateFileW(wide.as_ptr(), GENERIC_READ, FILE_SHARE_READ | if last_file { 0 } else { FILE_SHARE_WRITE },
                 std::ptr::null(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, std::ptr::null_mut()) };
+            if h == INVALID_HANDLE_VALUE && i + 1 < bases.len() && unsafe { GetLastError() } == ERROR_ACCESS_DENIED && !under_wine() {
+                // kiln: NTFS holds plain ancestors while a descendant is open. Denied listing does not rule out
+                // delete rights, and an attributes-only handle cannot hold a junction in place. Never downgrade one.
+                h = unsafe { CreateFileW(wide.as_ptr(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    std::ptr::null(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, std::ptr::null_mut()) };
+                let attrs = if h == INVALID_HANDLE_VALUE {
+                    if unsafe { GetLastError() } != ERROR_ACCESS_DENIED { return None; }
+                    unsafe { GetFileAttributesW(wide.as_ptr()) }
+                } else {
+                    checked.0.push(unsafe { OwnedHandle::from_raw_handle(h) });
+                    let mut info = unsafe { std::mem::zeroed() };
+                    if unsafe { GetFileInformationByHandle(h, &mut info) } == 0 { return None; }
+                    info.dwFileAttributes
+                };
+                if attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != FILE_ATTRIBUTE_DIRECTORY { return None; }
+                denied_ancestor = true;
+                continue;
+            }
             if h == INVALID_HANDLE_VALUE { return None; }
             checked.0.push(unsafe { OwnedHandle::from_raw_handle(h) });
             if i + 1 < bases.len() { continue; }
-            if i + 1 == bases.len() { root_handle = h; }
+            if i + 1 == bases.len() { root_handle = Some(h); }
             let attr = unsafe { GetFileAttributesW(wide.as_ptr()) };
             let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
             if attr == INVALID_FILE_ATTRIBUTES || attr & FILE_ATTRIBUTE_REPARSE_POINT != 0 ||
                 unsafe { GetFileInformationByHandle(h, &mut info) } == 0 || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 ||
                 (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0) != last_file { return None; }
         }
-        fn final_path(h: windows_sys::Win32::Foundation::HANDLE) -> Option<String> {
+        fn final_path(h: windows_sys::Win32::Foundation::HANDLE, flags: u32) -> Result<String, u32> {
             let mut buf = vec![0u16; 32768];
-            let n = unsafe { GetFinalPathNameByHandleW(h, buf.as_mut_ptr(), buf.len() as u32, 0) } as usize;
-            (n > 0 && n < buf.len()).then(|| String::from_utf16_lossy(&buf[..n]).to_lowercase())
+            unsafe { SetLastError(0) };
+            let n = unsafe { GetFinalPathNameByHandleW(h, buf.as_mut_ptr(), buf.len() as u32, flags) } as usize;
+            if n > 0 && n < buf.len() { Ok(String::from_utf16_lossy(&buf[..n]).to_lowercase()) }
+            else { Err(if n >= buf.len() { 0 } else { unsafe { GetLastError() } }) }
         }
-        let base = final_path(root_handle)?;
-        let full = final_path(checked.0.last()?.as_raw_handle())?;
+        let root_handle = root_handle?;
+        let leaf = checked.0.last()?.as_raw_handle();
+        let (base, full) = match (final_path(root_handle, FILE_NAME_NORMALIZED), final_path(leaf, FILE_NAME_NORMALIZED)) {
+            (Ok(b), Ok(f)) => (b, f),
+            (Err(e1), Err(e2)) if denied_ancestor && e1 == ERROR_ACCESS_DENIED && e2 == ERROR_ACCESS_DENIED =>
+                (final_path(root_handle, FILE_NAME_OPENED).ok()?, final_path(leaf, FILE_NAME_OPENED).ok()?),
+            (Err(e), Ok(_)) | (Ok(_), Err(e)) if denied_ancestor && e == ERROR_ACCESS_DENIED =>
+                (final_path(root_handle, FILE_NAME_OPENED).ok()?, final_path(leaf, FILE_NAME_OPENED).ok()?),
+            _ => return None,
+        };
         if full != base && !full.starts_with(&(base.trim_end_matches('\\').to_string() + "\\")) { return None; }
         Some(checked)
     }
@@ -1215,6 +1247,139 @@ mod tests {
             let _ = std::fs::remove_dir(linked);
         }
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn unlistable_ancestors_above_root_still_allow_mods_and_keep_refusals() {
+        use std::os::windows::ffi::OsStrExt;
+        use std::process::Command;
+        use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GENERIC_READ, GetLastError, INVALID_HANDLE_VALUE, LUID};
+        use windows_sys::Win32::Security::{AdjustTokenPrivileges, ImpersonateSelf, LookupPrivilegeValueW, RevertToSelf, SecurityImpersonation, LUID_AND_ATTRIBUTES, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY};
+        use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, OpenThreadToken};
+
+        struct ThreadAclGuard;
+        impl Drop for ThreadAclGuard {
+            fn drop(&mut self) { unsafe { RevertToSelf(); } }
+        }
+        if under_wine() {
+            eprintln!("skipped: Wine does not enforce NTFS ACLs");
+            return;
+        }
+        let _priv_guard = unsafe {
+            assert_ne!(ImpersonateSelf(SecurityImpersonation), 0, "ACL test needs a thread token");
+            let guard = ThreadAclGuard;
+            let mut tok = std::ptr::null_mut();
+            if OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, 1, &mut tok) != 0 {
+                for name in ["SeBackupPrivilege\0", "SeRestorePrivilege\0"] {
+                    let w: Vec<u16> = name.encode_utf16().collect();
+                    let mut luid = LUID { LowPart: 0, HighPart: 0 };
+                    if LookupPrivilegeValueW(std::ptr::null(), w.as_ptr(), &mut luid) != 0 {
+                        let tp = TOKEN_PRIVILEGES { PrivilegeCount: 1, Privileges: [LUID_AND_ATTRIBUTES { Luid: luid, Attributes: 0 }] };
+                        AdjustTokenPrivileges(tok, 0, &tp, std::mem::size_of::<TOKEN_PRIVILEGES>() as u32, std::ptr::null_mut(), std::ptr::null_mut());
+                    }
+                }
+                CloseHandle(tok);
+            }
+            guard
+        };
+
+        let out = Command::new("whoami").args(["/user", "/fo", "csv", "/nh"]).output().expect("whoami");
+        assert!(out.status.success());
+        let text = String::from_utf8_lossy(&out.stdout);
+        let sid = text.trim().rsplit(',').next().unwrap().trim_matches('"');
+        assert!(sid.starts_with("S-1-"), "whoami did not return a SID");
+        let account = format!("*{sid}");
+        struct Cleanup { base: PathBuf, changed: Vec<PathBuf> }
+        impl Cleanup {
+            fn acl(&mut self, path: &Path, args: &[&str]) {
+                self.changed.push(path.to_owned());
+                assert!(Command::new("icacls").arg(path).args(args).args(["/L", "/Q"]).output().unwrap().status.success(), "setting test ACL");
+            }
+        }
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                for p in &self.changed {
+                    let _ = Command::new("icacls").arg(p).args(["/reset", "/L", "/Q"]).output();
+                }
+                if let Err(e) = std::fs::remove_dir_all(&self.base) {
+                    eprintln!("removing ACL fixture failed: {e}");
+                    assert!(std::thread::panicking(), "ACL fixture left behind");
+                }
+            }
+        }
+        let temp_root = if Path::new("C:\\kiln-runner\\jobs").is_dir() { PathBuf::from("C:\\kiln-runner\\jobs") } else { std::env::temp_dir() };
+        let base = temp_root.join(format!("sl-ancestors-{}", std::process::id()));
+        std::fs::create_dir(&base).expect("create a new ACL fixture");
+        let mut clean = Cleanup { base: base.clone(), changed: Vec::new() };
+        let user = base.join("user");
+        let steam = user.join("steam");
+        let mod_dir = steam.join("game").join("shroudlink_mods").join("mod");
+        let dll = mod_dir.join("m.dll");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&mod_dir).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(&dll, b"x").unwrap();
+        std::fs::write(outside.join("escape.dll"), b"x").unwrap();
+
+        let try_open = |p: &Path, access: u32| -> u32 {
+            let w: Vec<u16> = p.as_os_str().encode_wide().chain([0]).collect();
+            let h = unsafe { CreateFileW(w.as_ptr(), access, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, std::ptr::null_mut()) };
+            if h == INVALID_HANDLE_VALUE { unsafe { GetLastError() } } else { unsafe { CloseHandle(h) }; 0 }
+        };
+
+        clean.acl(&steam, &["/inheritance:d"]);
+        clean.acl(&user, &["/inheritance:r", "/grant:r", &format!("{account}:(S,X,RA,REA,RC,WDAC)"), "/deny", &format!("{account}:(RD)")]);
+        assert_eq!(try_open(&user, GENERIC_READ), ERROR_ACCESS_DENIED);
+        assert_eq!(try_open(&user, FILE_READ_ATTRIBUTES), 0);
+        // (a) deny RD on ancestor: accepted
+        assert!(CheckedPath::open(&mod_dir, &dll, true).is_some(), "deny-RD ancestor must not refuse mod DLL");
+        assert!(CheckedPath::open(&mod_dir, &mod_dir, false).is_some(), "deny-RD ancestor must not refuse mod dir");
+        assert_eq!(mod_dlls(&[mod_dir.clone()]), vec![dll.clone()]);
+
+        // (c) junction below root still refused under unlistable ancestor
+        let out_junc = mod_dir.join("out_junc");
+        assert!(Command::new("cmd").args(["/D", "/C", "mklink", "/J"]).arg(&out_junc).arg(&outside).output().unwrap().status.success());
+        assert!(CheckedPath::open(&mod_dir, &out_junc.join("escape.dll"), true).is_none(), "junction below root must still be refused");
+        assert!(CheckedPath::open(&out_junc, &out_junc, false).is_none(), "junction at root");
+
+        // (b) no FILE_READ_ATTRIBUTES on ancestor either (only WDAC; traverse via SeChangeNotifyPrivilege)
+        clean.acl(&user, &["/reset"]);
+        clean.acl(&user, &["/inheritance:r", "/grant:r", &format!("{account}:(WDAC)")]);
+        assert_eq!(try_open(&user, GENERIC_READ), ERROR_ACCESS_DENIED);
+        assert_eq!(try_open(&user, FILE_READ_ATTRIBUTES), ERROR_ACCESS_DENIED);
+        assert!(CheckedPath::open(&mod_dir, &dll, true).is_some(), "no-RA ancestor must not refuse mod DLL");
+        assert!(CheckedPath::open(&mod_dir, &mod_dir, false).is_some(), "no-RA ancestor must not refuse mod dir");
+        assert_eq!(mod_dlls(&[mod_dir.clone()]), vec![dll.clone()]);
+
+        // (d) missing ancestor and denied root/file still refused
+        let missing = base.join("no_such_user").join("mod");
+        assert!(CheckedPath::open(&missing, &missing.join("m.dll"), true).is_none());
+        let denied_root = steam.join("game").join("shroudlink_mods").join("denied_mod");
+        let denied_root_dll = denied_root.join("m.dll");
+        std::fs::create_dir_all(&denied_root).unwrap();
+        std::fs::write(&denied_root_dll, b"x").unwrap();
+        clean.acl(&denied_root_dll, &["/inheritance:d"]);
+        clean.acl(&denied_root, &["/inheritance:r", "/grant:r", &format!("{account}:(S,X,RA,REA,RC,WDAC)"), "/deny", &format!("{account}:(RD)")]);
+        assert_eq!(try_open(&denied_root, GENERIC_READ), ERROR_ACCESS_DENIED);
+        assert!(CheckedPath::open(&denied_root, &denied_root_dll, true).is_none(), "denied root must still be refused");
+        let denied_file = mod_dir.join("denied.dll");
+        std::fs::write(&denied_file, b"x").unwrap();
+        clean.acl(&denied_file, &["/inheritance:r", "/grant:r", &format!("{account}:(S,RA,RC,WDAC)"), "/deny", &format!("{account}:(RD)")]);
+        assert_eq!(try_open(&denied_file, GENERIC_READ), ERROR_ACCESS_DENIED);
+        assert!(CheckedPath::open(&mod_dir, &denied_file, true).is_none(), "denied file must still be refused");
+
+        let drive = base.ancestors().last().unwrap();
+        assert!(CheckedPath::open(drive, drive, false).is_some());
+        assert!(CheckedPath::open(&mod_dir, &mod_dir, true).is_none());
+        let link = base.join("junction");
+        assert!(Command::new("cmd").args(["/D", "/C", "mklink", "/J"]).arg(&link).arg(&steam).output().unwrap().status.success());
+        let linked = link.join("game").join("shroudlink_mods").join("mod");
+        assert!(CheckedPath::open(&linked, &linked.join("m.dll"), true).is_some());
+        clean.acl(&link, &["/deny", &format!("{account}:(RD)")]);
+        assert_eq!(try_open(&link, GENERIC_READ), ERROR_ACCESS_DENIED);
+        assert_eq!(try_open(&link, FILE_READ_ATTRIBUTES), 0);
+        assert!(CheckedPath::open(&linked, &linked.join("m.dll"), true).is_none(), "denied junction above root");
     }
 
     #[test]

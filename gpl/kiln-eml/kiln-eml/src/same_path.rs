@@ -20,17 +20,31 @@ pub(crate) type Identity = (u64, u64);
 /// (`path` or one of its ancestors is the folder `base` is).
 ///
 /// A missing `base` contains nothing, and an ancestor of `path` that does not exist is passed over (a protected folder
-/// not made yet); any other error is returned, and the caller refuses.
-pub(crate) fn within(path: &Path, base: &Path) -> io::Result<bool> {
+/// not made yet). On native Windows the resolved paths may share a plain, unlistable parent
+/// above the game. Any other error is returned and the caller refuses.
+pub(crate) fn within(path: &Path, base: &Path, _game: &Path) -> io::Result<bool> {
     if names_within(path, base) {
         return Ok(true);
     }
-    let Some(base) = identity(base)? else {
+    let Some(base_id) = identity(base)? else {
         return Ok(false);
     };
     for ancestor in path.ancestors() {
-        if identity(ancestor)? == Some(base) {
-            return Ok(true);
+        match identity(ancestor) {
+            Ok(id) if id == Some(base_id) => return Ok(true),
+            Ok(_) => {}
+            // A denial alone cannot rule out another spelling of the protected folder.
+            // Only skip a strict parent shared by both resolved endpoints and the game.
+            // Still compare every higher ancestor, in either direction of the overlap test.
+            #[cfg(windows)]
+            Err(e) if e.raw_os_error() == Some(5) && ancestor != path && ancestor != base && ancestor != _game
+                && base.starts_with(ancestor) && _game.starts_with(ancestor)
+                && !sfi_core::same_folder::under_wine()
+                && fs::symlink_metadata(ancestor).is_ok_and(|m| {
+                    use std::os::windows::fs::MetadataExt;
+                    m.is_dir() && m.file_attributes() & 0x400 == 0
+                }) => {}
+            Err(e) => return Err(e),
         }
     }
     Ok(false)
@@ -222,5 +236,117 @@ mod tests {
         assert!(apart.is_empty(), "one name to the system, two keys here: {apart:?}");
         // and it is no wider than it must be for the protected names
         assert!(!super::names_within(std::path::Path::new(r"C:\game\ｍｏｄｓ"), std::path::Path::new(r"C:\game\mods")));
+    }
+
+    #[test]
+    fn within_tolerates_inaccessible_ancestor_above_game() {
+        use std::{ffi::c_void, path::{Path, PathBuf}, process::Command};
+        #[repr(C)]
+        struct Luid { low: u32, high: i32 }
+        #[repr(C)]
+        struct LuidAndAttributes { luid: Luid, attributes: u32 }
+        #[repr(C)]
+        struct TokenPrivileges { count: u32, privs: [LuidAndAttributes; 1] }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentThread() -> *mut c_void;
+            fn CloseHandle(h: *mut c_void) -> i32;
+        }
+        #[link(name = "advapi32")]
+        unsafe extern "system" {
+            fn ImpersonateSelf(level: i32) -> i32;
+            fn RevertToSelf() -> i32;
+            fn OpenThreadToken(thread: *mut c_void, access: u32, open_as_self: i32, token: *mut *mut c_void) -> i32;
+            fn LookupPrivilegeValueW(sys: *const u16, name: *const u16, luid: *mut Luid) -> i32;
+            fn AdjustTokenPrivileges(token: *mut c_void, disable_all: i32, new_state: *const TokenPrivileges, len: u32, prev: *mut c_void, ret_len: *mut u32) -> i32;
+        }
+        struct ThreadGuard;
+        impl Drop for ThreadGuard {
+            fn drop(&mut self) { unsafe { RevertToSelf(); } }
+        }
+        if sfi_core::same_folder::under_wine() {
+            eprintln!("skipped: Wine does not enforce NTFS ACLs");
+            return;
+        }
+        let _priv_guard = unsafe {
+            assert_ne!(ImpersonateSelf(2), 0, "ACL test needs a thread token");
+            let g = ThreadGuard;
+            let mut tok = std::ptr::null_mut();
+            if OpenThreadToken(GetCurrentThread(), 0x20 | 0x8, 1, &mut tok) != 0 {
+                for name in ["SeBackupPrivilege\0", "SeRestorePrivilege\0"] {
+                    let w: Vec<u16> = name.encode_utf16().collect();
+                    let mut luid = Luid { low: 0, high: 0 };
+                    if LookupPrivilegeValueW(std::ptr::null(), w.as_ptr(), &mut luid) != 0 {
+                        let tp = TokenPrivileges { count: 1, privs: [LuidAndAttributes { luid, attributes: 0 }] };
+                        AdjustTokenPrivileges(tok, 0, &tp, size_of::<TokenPrivileges>() as u32, std::ptr::null_mut(), std::ptr::null_mut());
+                    }
+                }
+                CloseHandle(tok);
+            }
+            g
+        };
+        let out = Command::new("whoami").args(["/user", "/fo", "csv", "/nh"]).output().expect("whoami");
+        assert!(out.status.success());
+        let text = String::from_utf8_lossy(&out.stdout);
+        let sid = text.trim().rsplit(',').next().unwrap().trim_matches('"');
+        assert!(sid.starts_with("S-1-"), "whoami did not return a SID");
+        let account = format!("*{sid}");
+        struct Cleanup(PathBuf, Vec<PathBuf>);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                self.1.sort();
+                for path in &self.1 {
+                    let _ = Command::new("icacls").arg(path).args(["/reset", "/L", "/Q"]).output();
+                }
+                if let Err(e) = std::fs::remove_dir_all(&self.0) {
+                    eprintln!("removing ACL fixture failed: {e}");
+                    assert!(std::thread::panicking(), "ACL fixture left behind");
+                }
+            }
+        }
+        let temp_root = if Path::new("C:\\kiln-runner\\jobs").is_dir() { PathBuf::from("C:\\kiln-runner\\jobs") } else { std::env::temp_dir() };
+        let base = temp_root.join(format!("eml-within-anc-{}", std::process::id()));
+        std::fs::create_dir(&base).expect("create a new ACL fixture");
+        let mut clean = Cleanup(base.clone(), Vec::new());
+        let mut acl = |path: &Path, args: &[&str]| {
+            clean.1.push(path.to_owned());
+            assert!(Command::new("icacls").arg(path).args(args).args(["/L", "/Q"]).output().unwrap().status.success(), "setting test ACL");
+        };
+        let user = base.join("user");
+        let steam = user.join("steam");
+        let game = steam.join("game");
+        let exports = game.join("kiln").join("data").join("exports");
+        let sf = game.join("shroudforge");
+        std::fs::create_dir_all(&exports).unwrap();
+        std::fs::create_dir_all(&sf).unwrap();
+        let deny = format!("{account}:(WDAC)");
+        acl(&steam, &["/inheritance:d"]);
+        acl(&user, &["/inheritance:r", "/grant:r", &deny]);
+        assert_eq!(super::identity(&user).unwrap_err().raw_os_error(), Some(5));
+
+        use crate::sf_startup::plan::ExportRoot;
+        assert!(!super::within(&exports, &sf, &game).unwrap(), "no-RA ancestor must not fail within()");
+        assert!(super::within(&sf.join("sub"), &sf, &game).unwrap(), "path inside base still detected");
+        let real_sf = sf.canonicalize().unwrap();
+        assert!(!super::names_within(&sf, &real_sf));
+        assert!(super::within(&sf.join("sub"), &real_sf, &game).unwrap(), "same folder by identity");
+        assert!(ExportRoot::select(&exports, &game).is_ok(), "exports below no-RA ancestor");
+        assert!(ExportRoot::select(&sf, &game).is_err(), "protected export root");
+        assert!(ExportRoot::select(&steam, &game).is_err(), "export root containing the game");
+
+        // An unreadable component inside the game cannot be dropped from the identity walk.
+        let data = exports.parent().unwrap();
+        acl(&exports, &["/inheritance:d"]);
+        acl(data, &["/inheritance:r", "/grant:r", &deny]);
+        assert_eq!(super::identity(data).unwrap_err().raw_os_error(), Some(5));
+        assert!(super::identity(&exports).unwrap().is_some());
+        assert!(super::within(&exports, &sf, &game).is_err(), "unresolved in-game ancestor");
+        assert!(ExportRoot::select(&exports, &game).is_err());
+        acl(data, &["/reset"]);
+        acl(&sf, &["/inheritance:r", "/grant:r", &deny]);
+        assert_eq!(super::identity(&sf).unwrap_err().raw_os_error(), Some(5));
+        assert!(super::within(&exports, &sf, &game).is_err(), "denied base");
+        assert!(super::within(&sf, &exports, &game).is_err(), "denied path");
+        assert!(ExportRoot::select(&exports, &game).is_err(), "denied protected folder");
     }
 }
