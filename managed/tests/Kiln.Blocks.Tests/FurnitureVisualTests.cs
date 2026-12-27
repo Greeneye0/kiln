@@ -313,10 +313,10 @@ public sealed class FurnitureVisualTests
 
         // Refused block leaves no warning behind.
         var before = mod.Warnings.Count;
-        Assert.Equal("slots", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "bad-chest", new ContainerBlock
+        Assert.Equal("windowTitle", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "bad-chest", new ContainerBlock
         {
             Name = "Bad",
-            Slots = 0,
+            WindowTitle = new string('x', 49),
             Visual = new VisualBlock { Model = "item:" + Cabinet },
             Lid = new LidBlock { Graph = graph },
         })).Field);

@@ -287,4 +287,33 @@ public sealed class FurnitureKindTests : IDisposable
         var j = Lower("bench-bed", new BedBlock { Name = "Bed", Visual = Like("Prop_Decoration_Comfort1_T0_Bench") });
         Assert.Contains("SubEntities", Names(j, "removeComponents"));
     }
+
+    // The game counts a chest's slots in rows of 8, 16 at most: with a number between two rows a placed chest had no slot at all.
+    [Theory]
+    [InlineData(1, 8)]
+    [InlineData(8, 8)]
+    [InlineData(30, 32)]
+    [InlineData(120, 120)]
+    [InlineData(121, 128)]
+    [InlineData(128, 128)]
+    [InlineData(200, 128)]
+    [InlineData(0, 8)]
+    [InlineData(-5, 8)]
+    [InlineData(int.MaxValue, 128)]
+    public void Container_slots_are_whole_rows_and_another_number_is_warned_about(int asked, int gets)
+    {
+        var j = Lower("chest", new ContainerBlock { Name = "Chest", Slots = asked });
+        Lower("chest", new ContainerBlock { Name = "Chest", Slots = asked });
+        var f = Fields(j);
+        foreach (var field in new[] { "InventorySetup.genericSlotCount", "InventorySetup.availableSlotCount", "InventorySetupOverwrite.genericSlotCount" })
+            Assert.Equal(gets, (int)f[field]!);
+        Assert.Equal(gets, (int)j["furniture"]!["slots"]!);
+        if (asked == gets) Assert.Empty(_mod.Warnings);
+        else
+        {
+            var w = Assert.Single(_mod.Warnings);
+            Assert.Contains($"slots: {asked}:", w);
+            Assert.EndsWith($"gets {gets}", w);
+        }
+    }
 }
