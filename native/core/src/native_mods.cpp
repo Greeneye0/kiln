@@ -37,6 +37,7 @@
 #include "progress_state.h"
 #include "registry.h"
 #include "start_guard.h"
+#include "state_report.h"
 #include "services/game_functions_host.h"
 #include "services/gate_host.h"
 #include "services/hooks_internal.h"
@@ -130,6 +131,7 @@ bool g_hooks = false;
 int g_next_index = 0;
 const char* g_last_phase = nullptr;
 std::atomic<bool> g_world_ran{false};
+bool g_runtime_reports = false;  // under g_mutex, once a reload or world phase can write from a game thread
 std::set<std::wstring> g_loaded_paths;  // canonical, lower-case: DLLs loaded by native mods
 
 // chain.ini [late]: the proxy's KILN_CHAIN_LATE entries, in chain order (collected by discover()).
@@ -659,6 +661,10 @@ double env_now_ms(void*) { return now_ms(); }
 native_reload::Engine& reload_engine();
 
 void env_on_state_changed(void*, std::string_view mod_id) {
+    {
+        std::lock_guard lock(g_mutex);
+        g_runtime_reports = true;
+    }
     native_reload::ModStatus st;
     if (reload_engine().find_status(mod_id, &st)) {
         std::lock_guard lock(g_mutex);
@@ -1377,7 +1383,8 @@ void report_failed_hosts() {
         const json doc = hosts::build_failed_host_greeneye_json(
             stands == hosts::Standing::None ? nullptr : &existing, profile_mods, m->id, shown, side_name(),
             static_cast<uint64_t>(GetCurrentProcessId()), now_unix_ms, why);
-        if (!write_file_atomic(file, doc.dump(2) + "\n")) KLOG_W("greeneye: cannot write %s", u8(file).c_str());
+        if (g_runtime_reports) queue_report(file, doc.dump(2) + "\n");
+        else if (!write_file_atomic(file, doc.dump(2) + "\n")) KLOG_W("greeneye: cannot write %s", u8(file).c_str());
     }
 }
 
@@ -1385,6 +1392,7 @@ void report_failed_hosts() {
 
 void write_state() {
     std::lock_guard lock(g_mutex);
+    if (g_world_ran) g_runtime_reports = true;
     report_failed_hosts();  // every phase and failure path ends here; before the rows, whose notes it adds to
     json mods = json::array();
     for (const Mod& m : g_mods) {
@@ -1459,8 +1467,10 @@ void write_state() {
         }
         doc["chain"] = {{"late", std::move(late)}};
     }
-    if (!write_file_atomic(paths().state / L"native.json", doc.dump(2, ' ', false, json::error_handler_t::replace) + "\n"))
-        KLOG_W("native: cannot write %s", u8(paths().state / L"native.json").c_str());
+    const auto file = paths().state / L"native.json";
+    auto text = doc.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
+    if (g_runtime_reports) queue_report(file, std::move(text));
+    else if (!write_file_atomic(file, text)) KLOG_W("native: cannot write %s", u8(file).c_str());
 }
 
 // ---- loading ----
@@ -2215,7 +2225,7 @@ void write_hotload_status(const fs::path& folder, int32_t rc, const std::string&
     std::string line;
     if (rc == KILN_NATIVE_RELOAD_OK) line = "ok: " + answer + "\n";
     else line = std::string("refused (") + reload_result_name(rc) + "): " + answer + "\n";
-    (void)write_file_atomic(folder / L"hotload.status", line);
+    queue_report(folder / L"hotload.status", std::move(line));
 }
 
 uint32_t KILN_CALL nr_poll_triggers(void) {

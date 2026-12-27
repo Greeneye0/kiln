@@ -41,6 +41,7 @@
 #include "../module_place.h"
 #include "../registry.h"
 #include "../sigdb.h"
+#include "../state_report.h"
 #include "../tick.h"
 #include "hooks_chain.h"
 #include "hooks_code.h"
@@ -1865,9 +1866,12 @@ void write_map(const char* phase) {
     static std::atomic<bool> once{false};
     guarded("writing state/hooks.json", once, false, [&] {
         std::lock_guard lock(g_map_mutex);
-        const std::string text = chain::map_text(foreign_symbols(), phase);
+        std::string text = chain::map_text(foreign_symbols(), phase);
         const auto file = paths().state / L"hooks.json";
-        if (!write_file_atomic(file, text)) KLOG_W("hooks: cannot write %s", u8(file).c_str());
+        // Queue timer snapshots too, so they cannot overtake a pending first-world snapshot.
+        if (std::string_view(phase) == "world" || std::string_view(phase) == "change")
+            queue_report(file, std::move(text));
+        else if (!write_file_atomic(file, text)) KLOG_W("hooks: cannot write %s", u8(file).c_str());
         return true;
     });
 }
