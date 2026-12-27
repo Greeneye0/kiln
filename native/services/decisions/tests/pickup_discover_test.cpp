@@ -84,6 +84,7 @@ struct FakeWorld {
     kw::entity_changes::Log changes;
     bool use_change_feed = false;
     bool find_unavailable = false;
+    bool reverse_slots = false;
     bool list_unavailable = false;
     uint32_t serial = 0;
     uint64_t epoch = 1;
@@ -93,6 +94,7 @@ struct FakeWorld {
     std::vector<KilnPlayer> players;
 
     // Counters checked by the tests (no wall-clock limits)
+    uint64_t change_reads = 0;
     uint64_t find_calls = 0;
     uint64_t exists_calls = 0;
     uint64_t spawn_reads = 0;
@@ -246,6 +248,7 @@ KilnResult KILN_CALL w_find(uint32_t hash, KilnEntity* out, uint32_t capacity, u
         if (n < capacity) out[n] = id;
         ++n;
     }
+    if (g_fw_ptr->reverse_slots) std::reverse(out, out + std::min(n, capacity));
     if (out_count) *out_count = n;
     return n > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
 }
@@ -253,6 +256,7 @@ KilnResult KILN_CALL w_find(uint32_t hash, KilnEntity* out, uint32_t capacity, u
 uint32_t KILN_CALL w_entity_count() { return g_fw_ptr->total_entity_count(); }
 
 int32_t KILN_CALL ch_read(uint64_t* epoch, uint64_t* cursor, KilnWorldEntityChange* out, uint32_t cap, uint32_t* n) {
+    ++g_fw_ptr->change_reads;
     return g_fw_ptr->changes.read(epoch, cursor, out, cap, n);
 }
 
@@ -523,6 +527,27 @@ void test_feed_resync_suspend_and_unsubscribe() {
     run_step();
     CHECK(fw.find_calls == 2);
     CHECK(kiln::decisions::host::table()->find(60001) != nullptr);
+
+    // An inactive observer must go straight from find to the metadata sampler. Do not
+    // drain and resnapshot the same inactive feed, or sort a second time before metadata.
+    fw.change_reads = 0;
+    for (int i = 0; i < 20; ++i) run_step();
+    CHECK(fw.change_reads <= 20 && fw.find_calls == 22);
+    fw.reverse_slots = true;
+    std::vector<uint32_t> wanted, reborn;
+    std::vector<kiln::decisions::StaticHint> hints;
+    kiln::decisions::pickup_producer::discover(fw.epoch, fw.step, wanted, hints, reborn);
+    CHECK(wanted == std::vector<uint32_t>({1, 60001, 60000, 2000}) && hints.empty() && reborn.empty());
+    const auto previous = kiln::decisions::host::table();
+    fw.remove_entity(2000);
+    fw.add_drop(2000, 100, 4, 0, 0, false);
+    fw.changes.start();
+    run_step();
+    CHECK(kiln::decisions::host::table()->find(2000)->key.life_serial != previous->find(2000)->key.life_serial);
+    CHECK(kiln::decisions::host::table()->find(60000)->key.life_serial == previous->find(60000)->key.life_serial);
+    fw.reset_counts();
+    run_step();
+    CHECK(fw.find_calls == 0);
 
     // Unsubscribe and re-subscribe: drops added while unsubscribed are discovered on resubscribe
     KilnDecisionInterestV1 off{};
