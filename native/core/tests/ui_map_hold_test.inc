@@ -411,6 +411,38 @@ void hold_the_map() {
     CHECK(writes == quiet, "without a hold nothing is written any more");
 }
 
+void late_release() {
+    FakeGame g;
+    reset(g);
+    frame(g);
+    KilnHandle a = 0;
+    map_table()->hold(9, nullptr, &a);
+    hooks_in();
+    ctl::held.insert(1);
+    g_h->press = true;
+    frame(g);
+    map_owner_retired(9);
+    for (unsigned i = 0; i < KILN_MAP_HOLD_TAIL + 5; ++i) frame(g);
+    ctl::held.clear();
+    g_h->click = 1;
+    g_h->release = true;
+    frame(g);
+    frame(g);
+    CHECK(!g_h->screen[kMenu] && !get<uintptr_t>(g_h->screen, kSelected),
+          "the button held beyond unload cannot select a marker on release");
+    for (unsigned i = 0; i < KILN_MAP_HOLD_TAIL; ++i) frame(g);
+    CHECK(drag(g) == 10, "new input after the release works");
+    CHECK(map_table()->hold(10, nullptr, &a) == KILN_OK, "the next mod can hold");
+    frame(g);
+    fake::ticks += 31000;
+    frame(g);
+    CHECK(info(0).holds == 0, "a mod that never returns cannot leave the map held without a drag");
+    CHECK(map_table()->hold(11, nullptr, &a) == KILN_OK, "held across a world change");
+    ++fake::client.session;
+    frame(g);
+    CHECK(info(0).holds == 0 && g_h->suppress == 0, "input in a replacement world passes through immediately");
+}
+
 void hold_and_menus() {
     FakeGame g;
     reset(g);
@@ -573,6 +605,41 @@ void select_a_marker() {
     s = selection(&rc);
     CHECK(rc == KILN_OK && s.selected.flags == 0, "an entry that faults: no selection");
     fake::unreadable.clear();
+}
+
+void replaced_selection() {
+    FakeGame g;
+    reset(g);
+    frame(g);
+    const auto blue = pick(kBlue, 3, 120, 210);
+    uint32_t why = 0;
+    const KilnMapApi* t = map_table();
+    CHECK(t->select(9, &blue, &why) == KILN_OK, "select a pin in the custom list");
+    entries_in(1, 0);
+    CHECK(!selection().selected.flags, "a readable entry outside the list is not selected");
+    frame(g);
+    CHECK(!g_h->screen[kMenu] && !get<uintptr_t>(g_h->screen, kSelected), "no menu for the disappeared pin");
+    entries_in(1, 1);
+    CHECK(t->select(9, &blue, &why) == KILN_OK, "select again");
+    entry(1, 0, kRed, 77, 120, 210);
+    frame(g);
+    CHECK(!g_h->screen[kMenu] && !selection().selected.flags, "no menu for another marker at its old slot");
+    entry(1, 0, kBlue, 3, 120, 210);
+    put(g_h->entries[1], 0x84, uint32_t{77});
+    CHECK(t->select(9, &blue, &why) == KILN_OK, "select a pin by its current handle");
+    put(g_h->entries[1], 0x84, uint32_t{78});
+    frame(g);
+    CHECK(!g_h->screen[kMenu], "a different player's pin in the same place cannot take its menu");
+    g_h->screen[kMenu] = 4;
+    put(g_h->screen, kSelected, entry_at(0, 1));
+    CHECK(t->select(9, nullptr, &why) == KILN_ERR_NOT_FOUND && why == KILN_MAP_WHY_BUSY &&
+          get<uintptr_t>(g_h->screen, kSelected) == entry_at(0, 1), "clear never closes the player's pin editor");
+    g_h->screen[kMenu] = 0;
+    put(g_h->screen, kSelected, uintptr_t{0});
+    put(g_h->play, kCaps[1], uint64_t{0});
+    entry(1, 0, kRed, 77, 120, 210);
+    const auto red = pick(kRed, 77, 120, 210);
+    CHECK(t->select(9, &red, &why) == KILN_ERR_NOT_FOUND, "a count beyond the live capacity is refused");
 }
 
 void read_the_card() {
@@ -745,7 +812,8 @@ void look_off_with_reasons() {
     CHECK(!(i.available & KILN_MAP_LOOK_OWN_ARROW) && (i.available & KILN_MAP_LOOK_FOG_COLOUR) &&
               std::string(i.reason).find("map.arrow_tint did not resolve") != std::string::npos,
           "the others work, the reason names it (%s)", i.reason);
-    l.flags |= KILN_MAP_LOOK_FOG_OPACITY;
+    l.flags |= KILN_MAP_LOOK_FOG_OPACITY | KILN_MAP_LOOK_FOG_COLOUR;
+    l.fog_red = 1;
     CHECK(map_table()->look_set(9, &l, &a) == KILN_OK, "with a part that works it is taken");
     fake::refused_mid = kFogQuad;
     fake::tick();
@@ -753,6 +821,8 @@ void look_off_with_reasons() {
     CHECK(!(i.available & (KILN_MAP_LOOK_FOG_COLOUR | KILN_MAP_LOOK_FOG_OPACITY)) && (i.available & KILN_MAP_LOOK_TERRAIN) &&
               std::string(i.reason).find("map.fog_look: hooking") != std::string::npos,
           "a refused hook: that part is off and says so (%s)", i.reason);
+    frame(g);
+    CHECK(std::fabs(g_h->fog[0] - 0.16862745f) < 1e-5f, "a partially installed fog group changes nothing");
 }
 
 void filters_and_players() {
@@ -835,9 +905,11 @@ void run() {
     nothing_without_a_user();
     hold_the_map();
     hold_and_menus();
+    late_release();
     holds_end();
     point_at_a_marker();
     select_a_marker();
+    replaced_selection();
     read_the_card();
     hold_faults();
     off_with_reasons();

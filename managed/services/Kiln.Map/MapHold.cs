@@ -269,7 +269,8 @@ public static partial class Map
     /// glide, a click sets no pin and opens no marker's menu, with the mouse and with the controller. The cursor keeps
     /// moving, <see cref="View"/>, <see cref="CursorPosition"/> and <see cref="Clicked"/> work as before, and the map can
     /// still be closed. Several holds add up: the map is free after the last one. It never blocks the player for good: a
-    /// hold ends when the map closes, when the player changes world and when the mod unloads. A menu of the map that is
+    /// hold ends when the map closes, when the player changes world and when the mod unloads. An active hold with no
+    /// mouse button down expires after 30 seconds, including on a controller. A menu of the map that is
     /// open already keeps its input, and the hold waits. Since 1.0.</summary>
     /// <returns>The hold: dispose it when the drag ends. It is <see cref="MapHoldState.Ended"/> at once, with a
     /// <see cref="MapHold.Reason"/>, when the map is not open or holding is not available here

@@ -376,6 +376,9 @@ void map_hold_plan(bool hover);     // hover: map.hover is planned (its mid give
 void map_hold_no_screen();          // install_map: that mid did not go in
 void map_hold_tick();               // each UI tick once installed: the links a mod asked for
 void map_hold_card(uintptr_t screen);                 // the hover card's entry, in the map screen's own draw
+void map_hold_begin();                                // validate before MapInput takes the selected pointer
+bool map_same_session();
+bool map_mouse_held();
 void map_hold_frame(bool open, uint64_t generation);  // after each UI frame: whether and which map screen drew in it
 void map_hold_owner_retired(KilnOwner owner);
 void map_hold_reset_for_tests();

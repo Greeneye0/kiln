@@ -93,6 +93,7 @@ void publish_locked(const LookState& s) {
 // ---- the mids (the UI thread, inside the game's map draw) ----
 
 void KILN_CALL on_fog_colour(KilnRegisters* r, void*) {
+    if (!(g_look_hooked.load(std::memory_order_acquire) & KILN_MAP_LOOK_FOG_COLOUR)) return;
     const uint64_t v = g_fog_colour.load(std::memory_order_acquire);
     if (!v || !r || !r->rax || !map_screen_draw()) return;
     constexpr uint64_t kMask = (1u << 21) - 1;
@@ -101,6 +102,7 @@ void KILN_CALL on_fog_colour(KilnRegisters* r, void*) {
     if (env().write) env().write(r->rax, rgb, sizeof rgb);
 }
 void KILN_CALL on_fog_quad(KilnRegisters* r, void*) {
+    if (!(g_look_hooked.load(std::memory_order_acquire) & KILN_MAP_LOOK_FOG_OPACITY)) return;
     const uint32_t v = g_fog_alpha.load(std::memory_order_acquire);
     if (!v || !r || !r->rbp || !map_screen_draw()) return;
     // the game's white with the look's opacity: red in the low byte, alpha in the high one

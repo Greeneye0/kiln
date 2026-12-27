@@ -57,6 +57,7 @@ struct Hold {
     uint32_t kind = 0;
     KilnMapPick pick{};
     uint64_t frames = 0;
+    uint64_t last_drag = 0;
 };
 struct HoldState {
     std::vector<Hold> list;  // oldest first
@@ -85,6 +86,7 @@ std::atomic<bool> g_input_acts{false}, g_point_acts{false};
 uint64_t g_generation = 0;                       // the map screen the holds belong to (the UI thread's)
 
 // The UI thread's.
+uintptr_t t_live_screen = 0;
 uintptr_t t_pointed = 0;     // the entry Kiln made the card's in this frame
 uintptr_t t_card_entry = 0;  // the entry this frame's card is about, until its texts came
 KilnMapCard t_card{};        // this frame's
@@ -130,8 +132,8 @@ bool clear_press(uintptr_t view) {
 }
 
 void hold_fault(const char* what) {
-    end_all();
     g_plan_hold.store(-1, std::memory_order_release);
+    end_all();
     {
         std::lock_guard lk(hold_mu());
         holds().why_hold = std::string("map.hold: ") + what + " failed: the map can't be held until the game restarts";
@@ -190,8 +192,57 @@ bool fits(const KilnMapPick& p, const KilnMapMarker& m, double* d2) {
 
 // One list's entries and count: {entries*, count, capacity} ends at the capacity's offset.
 bool list_of(uintptr_t play, uint32_t i, uintptr_t* data, uint64_t* count) {
-    return game_read(at(play, g_hs.cap_off[i] - 16), data) && game_read(at(play, g_hs.cap_off[i] - 8), count) && *data &&
-           *count <= static_cast<uint64_t>(g_hs.cap);
+    struct Header { uintptr_t data; uint64_t count, capacity; } h{};
+    if (!play || !game_read(at(play, g_hs.cap_off[i] - 16), &h) || !h.data ||
+        h.count > h.capacity || h.capacity > static_cast<uint64_t>(g_hs.cap)) return false;
+    *data = h.data;
+    *count = h.count;
+    return true;
+}
+
+bool in_list(uintptr_t play, uintptr_t e) {
+    const size_t size = static_cast<size_t>(g_hs.e_size);
+    for (uint32_t i = 0; i < 4; ++i) {
+        uintptr_t data = 0;
+        uint64_t count = 0;
+        if (list_of(play, i, &data, &count) && e >= data && (e - data) % size == 0 && (e - data) / size < count)
+            return true;
+    }
+    return false;
+}
+
+// A map entry is a reusable slot. Remember the entry Kiln selected until the game or player takes over.
+struct Selected {
+    uintptr_t screen = 0, play = 0, entry = 0;
+    uint32_t list = 0;
+    uint64_t index = 0;
+    std::array<uint8_t, kEntryMax> row{};
+};
+Selected t_selected;
+
+bool still_selected(uintptr_t screen, uintptr_t e, uint8_t menu) {
+    const Selected& s = t_selected;
+    if (!s.entry || s.screen != screen || s.entry != e ||
+        (menu != KILN_MAP_MENU_NONE && menu != KILN_MAP_MENU_MARKER)) {
+        t_selected = {};
+        return true;
+    }
+    const uintptr_t play = map_play_data();
+    uintptr_t data = 0;
+    uint64_t count = 0;
+    std::array<uint8_t, kEntryMax> now{};
+    // The prefix has entity, tag, position and type. On the custom list compare the pin handle too, even
+    // when a player puts an identical pin in the old one's place. No marker text pointer is followed.
+    const size_t bytes = static_cast<size_t>(s.list == 1 ? g_hs.e_size : g_hs.e_type + 4);
+    if (play == s.play && list_of(play, s.list, &data, &count) && s.index < count &&
+        data + s.index * g_hs.e_size == e && env().read(now.data(), e, bytes) &&
+        !std::memcmp(now.data(), s.row.data(), bytes)) return true;
+    const uintptr_t zero = 0;
+    const uint8_t none = KILN_MAP_MENU_NONE;
+    if (play == s.play && env().write(at(screen, g_hs.selected), &zero, sizeof zero) && menu == KILN_MAP_MENU_MARKER)
+        env().write(at(screen, g_hs.menu), &none, sizeof none);
+    t_selected = {};
+    return false;
 }
 
 // The nearest entry the pick fits (all four lists, 32 entries a read). Only when a mod asks, or a pointed marker's place
@@ -247,7 +298,8 @@ bool write_anchor(uintptr_t screen, uintptr_t view, const KilnMapMarker& m) {
 bool point_now(uintptr_t screen) {
     Hold h;
     {
-        std::lock_guard lk(hold_mu());
+        std::unique_lock lk(hold_mu(), std::try_to_lock);
+        if (!lk) return false;
         const auto& l = holds().list;
         const auto it = std::find_if(l.rbegin(), l.rend(), [](const Hold& x) { return x.kind == KILN_MAP_HOLD_POINT; });
         if (it == l.rend()) return false;
@@ -282,7 +334,8 @@ bool point_now(uintptr_t screen) {
     }
     if (!ok || !write_anchor(screen, view, e.m) || !env().write(at(screen, g_hs.tooltip), &e.at, sizeof e.at)) return false;
     t_pointed = e.at;
-    std::lock_guard lk(hold_mu());
+    std::unique_lock lk(hold_mu(), std::try_to_lock);
+    if (!lk) return true;
     for (Hold& x : holds().list)
         if (x.handle == h.handle) ++x.frames;
     ++holds().frames[1];
@@ -448,9 +501,35 @@ void map_hold_tick() {
     }
 }
 
+void map_hold_begin() {
+    t_live_screen = 0;
+    if (!t_selected.entry && !held() && !g_points.load()) return;
+    // MapInput takes the pointer before calling the viewport update. A check in that hook is already too late.
+    const uintptr_t screen = g_screen.load();
+    if (!screen || !map_same_session() || !map_play_data()) return map_hold_frame(false, 0);
+    uint8_t menu = 0;
+    if (!game_read(at(screen, g_hs.menu), &menu)) return map_hold_frame(false, 0);
+    if (t_selected.entry) {
+        uintptr_t e = 0;
+        if (!game_read(at(screen, g_hs.selected), &e)) return map_hold_frame(false, 0);
+        still_selected(screen, e, menu);
+    }
+    if (held()) {
+        uintptr_t view = 0;
+        if (!game_read(at(screen, g_hs.view), &view) || !view) return map_hold_frame(false, 0);
+        g_view = view;
+        g_menu = menu;
+    }
+}
+
 // The hover card's entry, inside the map screen's own draw, before Kiln's and the game's read of the card's marker.
 void map_hold_card(uintptr_t screen) {
-    g_screen.store(screen, std::memory_order_release);
+    t_live_screen = screen;
+    if (g_open.load() && g_screen.load() != screen) {
+        g_open = false;
+        end_all();
+        t_selected = {};
+    }
     if (g_points.load(std::memory_order_acquire)) {
         const bool acts = g_plan_select.load() == 1 && point_now(screen);
         g_point_acts.store(acts, std::memory_order_release);
@@ -461,7 +540,8 @@ void map_hold_card(uintptr_t screen) {
 // After each UI frame. open: the map screen drew in it; generation: which one (another number: closed and opened again,
 // another screen, another world).
 void map_hold_frame(bool open, uint64_t generation) {
-    const uintptr_t screen = open ? g_screen.load(std::memory_order_acquire) : 0;
+    open = open && t_live_screen;
+    const uintptr_t screen = open ? t_live_screen : 0;
     if (t_pointed) {  // the card is drawn: the game's next input must not take the marker for one under the cursor
         uintptr_t tip = 0;
         const uintptr_t zero = 0;
@@ -470,7 +550,12 @@ void map_hold_frame(bool open, uint64_t generation) {
         t_pointed = 0;
     }
     const bool was = g_open.load(std::memory_order_relaxed);
-    if (was && (!open || generation != g_generation)) end_all();
+    if (was && (!open || generation != g_generation)) {
+        g_open = false;  // a worker cannot add a hold between the sweep and closing the screen
+        end_all();
+        t_selected = {};
+        t_found = {};
+    }
     if (g_card_hooked.load(std::memory_order_relaxed)) {
         std::lock_guard lk(hold_mu());
         holds().card = open ? t_card : KilnMapCard{};
@@ -478,31 +563,40 @@ void map_hold_frame(bool open, uint64_t generation) {
         t_card_entry = 0;
     }
     g_generation = generation;
-    g_open.store(open && screen, std::memory_order_release);
-    if (!open) {
-        if (was) g_screen = 0;
-        return;
-    }
-    if (!screen || !held()) return;
+    g_screen.store(screen, std::memory_order_release);
+    g_open.store(open, std::memory_order_release);
+    if (!open || !held()) return;
     uintptr_t view = 0, zero = 0;
     uint8_t menu = 0;
-    if (!game_read(at(screen, g_hs.view), &view) || !game_read(at(screen, g_hs.menu), &menu)) return;
+    if (!game_read(at(screen, g_hs.view), &view) || !view || !game_read(at(screen, g_hs.menu), &menu)) return end_all();
     g_view.store(view, std::memory_order_release);
     g_menu.store(menu, std::memory_order_release);
     // A marker drawn in this frame may have taken a click: its menu would open at the next input. The card's marker goes
     // too, so that a key pressed while the map is held acts on none. The card itself is drawn already.
-    if (!menu && (!env().write(at(screen, g_hs.selected), &zero, sizeof zero) ||
+    uintptr_t selected = 0;
+    const bool explicit_pick = t_selected.entry && game_read(at(screen, g_hs.selected), &selected) && selected == t_selected.entry;
+    if (!menu && ((!explicit_pick && !env().write(at(screen, g_hs.selected), &zero, sizeof zero)) ||
                   !env().write(at(screen, g_hs.tooltip), &zero, sizeof zero)))
         return hold_fault("writing the map's selected marker");
     const bool acts = !menu && g_hold_hooked.load() && g_inputs.load() != 0;
     g_input_acts.store(acts, std::memory_order_release);
     if (g_inputs.load() == 0) {
         uint32_t left = g_tail.load();
-        if (left) g_tail.compare_exchange_strong(left, left - 1);
+        if (left && !map_mouse_held()) g_tail.compare_exchange_strong(left, left - 1);
     } else if (acts) {
-        std::lock_guard lk(hold_mu());
-        for (Hold& h : holds().list)
-            if (h.kind == KILN_MAP_HOLD_INPUT) ++h.frames;
+        const uint64_t now = env().tick_ms ? env().tick_ms() : 0;
+        const bool down = map_mouse_held();
+        std::unique_lock lk(hold_mu(), std::try_to_lock);
+        if (!lk) return;
+        for (Hold& h : holds().list) {
+            if (h.kind != KILN_MAP_HOLD_INPUT) continue;
+            ++h.frames;
+            if (down || !h.last_drag) h.last_drag = now;
+        }
+        // A mod that never disposes a hold cannot keep a responsive map locked after the drag.
+        if (std::erase_if(holds().list, [now](const Hold& h) {
+                return h.kind == KILN_MAP_HOLD_INPUT && now > h.last_drag && now - h.last_drag >= 30000;
+            })) recount_locked(holds());
         ++holds().frames[0];
     }
 }
@@ -526,6 +620,8 @@ void map_hold_reset_for_tests() {
     g_screen = g_view = 0;
     g_menu = 0;
     g_generation = 0;
+    t_live_screen = 0;
+    t_selected = {};
     t_pointed = t_card_entry = 0;
     t_card = {};
     t_found = {};
@@ -551,15 +647,7 @@ KilnResult KILN_CALL map_hold(KilnOwner owner, const KilnMapPick* pick, KilnHand
             h.pick = *pick;
             h.pick.size = sizeof h.pick;
         }
-        if (!pick) {  // the next input already finds the map held
-            uintptr_t view = 0;
-            uint8_t menu = 0;
-            if (!game_read(at(screen, g_hs.view), &view) || !game_read(at(screen, g_hs.menu), &menu))
-                return KILN_ERR_NOT_FOUND;
-            g_view.store(view, std::memory_order_release);
-            g_menu.store(menu, std::memory_order_release);
-            g_hold_wanted.store(true, std::memory_order_release);
-        }
+        if (!pick) g_hold_wanted.store(true, std::memory_order_release);
         s.list.push_back(h);
         recount_locked(s);
         *out = h.handle;
@@ -649,10 +737,11 @@ KilnResult KILN_CALL map_selected(KilnMapSelection* out) {
             return KILN_ERR_NOT_FOUND;
         KilnMapSelection r{};
         r.size = sizeof r;
+        if (!still_selected(screen, e, menu)) e = 0, menu = KILN_MAP_MENU_NONE;
         r.menu = menu;
         // a free place is an entry inside the map screen; it needs no marker type (read_entry fills it in either way)
         const bool place = e && e == at(screen, g_hs.place);
-        const bool typed = e && read_entry(e, &r.selected);
+        const bool typed = e && (place || in_list(map_play_data(), e)) && read_entry(e, &r.selected);
         if (!typed && !(place && r.selected.flags)) r.selected = {};
         else if (place) r.selected.flags |= KILN_MAP_MARKER_PLACE;
         std::memcpy(out, &r, sizeof r);
@@ -681,6 +770,7 @@ KilnResult KILN_CALL map_select(KilnOwner owner, const KilnMapPick* pick, uint32
         uintptr_t e = 0;
         if (!pick) {
             const uint8_t none = 0;
+            t_selected = {};
             return env().write(at(screen, g_hs.selected), &e, sizeof e) && env().write(at(screen, g_hs.menu), &none, 1)
                        ? KILN_OK
                        : no_select(why, KILN_MAP_WHY_UNAVAILABLE, KILN_ERR_UNAVAILABLE);
@@ -689,11 +779,15 @@ KilnResult KILN_CALL map_select(KilnOwner owner, const KilnMapPick* pick, uint32
         uint32_t list = 0;
         uint64_t index = 0;
         if (!find_entry(*pick, &found, &list, &index)) return no_select(why, KILN_MAP_WHY_NOT_SEEN, KILN_ERR_NOT_FOUND);
+        Selected candidate{screen, map_play_data(), found.at, list, index};
+        if (!candidate.play || !env().read(candidate.row.data(), found.at, static_cast<size_t>(g_hs.e_size)))
+            return no_select(why, KILN_MAP_WHY_NOT_SEEN, KILN_ERR_NOT_FOUND);
         // as the game's own click on a marker: the last click's place goes, the entry is the selected one
         const uint64_t no_place = 0;
         if (!write_anchor(screen, view, found.m) || !env().write(at(view, g_hs.cursor), &no_place, sizeof no_place) ||
             !env().write(at(screen, g_hs.selected), &found.at, sizeof found.at))
             return no_select(why, KILN_MAP_WHY_UNAVAILABLE, KILN_ERR_UNAVAILABLE);
+        t_selected = candidate;
         return KILN_OK;
     } catch (...) {
         return KILN_ERR_INTERNAL;

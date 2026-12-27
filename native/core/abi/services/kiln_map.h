@@ -424,8 +424,9 @@ typedef struct KilnMapLayerInfo {
  * mouse or the pad while it lasts, so a mod can drag something over it. A menu of the map that is open already stays the
  * game's. A point (feature map.select): the map shows its hover card for one marker as if the cursor were on it, while the
  * cursor is on no other. Both need the map open and end when it closes, when another map screen opens, when the client's
- * world changes, when their owner retires, and with hold_remove. After the last hold the map takes no input for
- * KILN_MAP_HOLD_TAIL more map frames, so that the release of the drag's button clicks nothing.
+ * world changes, when their owner retires, and with hold_remove. A hold left active without a mouse button down
+ * expires after 30 seconds. After the last hold, the map waits for the mouse buttons to come up and for
+ * KILN_MAP_HOLD_TAIL map frames so that the release of the drag's button clicks nothing.
  * A look (features map.fog_look, map.arrow_tint): the colour and opacity of the layer over the unexplored area and the
  * tint of the player arrows, on the world map only (never on a map canvas), until look_remove or its owner retires; as a
  * map layer it does not end with a world. Each part of a look on its own: the newest look that sets it shows.

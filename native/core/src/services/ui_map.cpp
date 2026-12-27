@@ -1537,6 +1537,7 @@ void map_frame_begin_init(uintptr_t sys10) {
     t_map_storage.sys10 = sys10;
     g_last_sys10.store(sys10, std::memory_order_release);
     t_map = &t_map_storage;
+    map_hold_begin();
     map_layers_frame();  // v4: the UI thread, a world change (the layers' next tile generation)
     t_map_storage.trace = map_trace_on();
     if (t_map_storage.trace) map_trace_frame_begin();
@@ -1588,6 +1589,7 @@ __declspec(noinline)
 void map_frame_abort() {
     if (!t_map_frames.leave(map_frame_sp())) return;
     t_map = nullptr;
+    map_hold_frame(false, 0);
     map_native_frame_end();
     map_canvas_frame_end(true);
 }
@@ -2065,6 +2067,8 @@ bool map_installed() { return g_inst.load(std::memory_order_acquire) == 2; }
 bool map_refused() { return g_inst.load(std::memory_order_acquire) == -1; }
 uintptr_t map_frame_sys10() { return t_map && t_map_frames.depth == 1 ? t_map->sys10 : 0; }
 bool map_screen_draw() { return t_map && !map_in_canvas_call() && screen_draw_now(*t_map); }
+bool map_same_session() { return session_now() == g_tr.session; }
+bool map_mouse_held() { return mouse_held(); }
 bool map_ui_thread() {
     KilnUiScreen s{};
     s.size = sizeof s;
