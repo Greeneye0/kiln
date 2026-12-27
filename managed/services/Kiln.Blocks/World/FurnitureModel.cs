@@ -165,10 +165,13 @@ public sealed record SpotBlock
     public double Facing { get; init; }
 }
 
-/// <summary>Something that holds items, as the game's chests do. It starts from the game's small chest: its lid, its sounds, its upgrades.</summary>
+/// <summary>Something that holds items, as the game's chests do. It starts from the game's small chest with its lid and sounds.
+/// Kiln removes the inherited storage upgrade unless you set an <c>UpgradeStorage</c> field in <see cref="PropBlock.TweakPlaced"/>.
+/// Upgrading replaces the chest with the target of that upgrade.</summary>
 public sealed record ContainerBlock : PropBlock
 {
-    /// <summary>Inventory slots, 1..120. Null: the starter's.</summary>
+    /// <summary>Inventory slots: 8, 16, 24 and so on up to 128, because the game counts them in rows of 8. Another number gets the next whole row
+    /// (30 gives 32), one above 128 gets 128, and Kiln warns with both numbers. Null: the starter's.</summary>
     public int? Slots { get; init; }
 
     /// <summary>True: the container counts as its base's crafting stock (linked storage: stations and crafting from base storage draw from it, as Magic chests do).
@@ -252,7 +255,7 @@ public sealed record BedBlock : PropBlock
 {
     /// <summary>Where the player lies. Null: the starter's spot, which fits its model.</summary>
     public SpotBlock? Lies { get; init; }
-    /// <summary>A player who dies comes back at the last of these beds they slept in, instead of at the flame altar.</summary>
+    /// <summary>A player who dies comes back at the last of these beds they used in this world, if it still stands.</summary>
     public bool SpawnPoint { get; init; }
     /// <summary>When every player in the world sleeps at night, in beds that say this, the morning comes.</summary>
     public bool SkipsNight { get; init; }

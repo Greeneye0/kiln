@@ -50,6 +50,15 @@ internal static partial class Compiler
         public readonly Dictionary<string, int> Grow = new();
         /// <summary>It provides a crafting prop that has no place in this game's table yet (a block of code, the first start): nothing is made until it has.</summary>
         public bool Waiting;
+
+        /// <summary>What it is and which parts its look has, when it started from a thing that is <paramref name="root"/>.</summary>
+        public FurnitureKinds.Parts Is(FurnitureKinds.Parts root)
+        {
+            if (root == FurnitureKinds.Parts.None) return root;
+            foreach (var c in Remove) root &= ~FurnitureKinds.PartOf(c);
+            foreach (var c in Add.Concat(Copy.Keys)) root |= FurnitureKinds.PartOf(c);
+            return root;
+        }
     }
 
     /// <summary>What every placed thing says, on its item and its template.</summary>
@@ -141,7 +150,7 @@ internal static partial class Compiler
     // pose_model_2 still binds the instance to that pose while the pose updater skips it (hierarchy mismatch or
     // jointCount == 0), leaving its skin matrix offset 0 so the render-scene flush skips drawing it altogether.
     // Removing these lets the replacement render.
-    private static readonly string[] StationAnimationComponents =
+    internal static readonly string[] StationAnimationComponents =
     [
         "AnimationGraphComponent2",
         "AnimationGraphResourceComponent2",
@@ -487,6 +496,10 @@ internal static partial class Compiler
             _ => "item:" + item,
         };
 
+    /// <summary>What the look of a block is (an item of the game, or another block's) and which parts it has. None: not known.</summary>
+    private static FurnitureKinds.Parts LookParts(BlockHandle? source, string item) =>
+        source != null && PropOf(source) != null ? source.Placed : FurnitureKinds.Of(item);
+
     private static BlockHandle DefineProp(BlockContext ctx, Lowered low, string name, PropBlock b)
     {
         RequireName(ctx, b.Name, "a prop");
@@ -505,8 +518,11 @@ internal static partial class Compiler
         if (look.Like != null && (b.Collider != null || b.Colliders != null))
             throw new BlockError(ctx.Block, b.Collider != null ? "collider" : "colliders", "a game item's look brings its own collision: a box of yours goes with a model of yours (visual.model)");
         if (look.Like == null) ApplyColliders(p, b, placement, key);
+        var source = look.Like is { } l ? FindBlockHandle(ctx, l, starter) : null;
+        var has = LookParts(source, starter);
+        var upgrade = KeepsItsKind(p, b, has, source?.UpgradeSource);
         CommitPlaced(ctx, low, p, b, name, key);
-        return new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b);
+        return new BlockHandle<PropBlock>(mod, name, d.Guid, d.Game, b) { Placed = p.Is(has), UpgradeSource = upgrade };
     }
 
     // ---- stations -----------------------------------------------------------------------------------------------
@@ -611,7 +627,7 @@ internal static partial class Compiler
             var ledger = ctx.Mod;
             low.AfterCommit(() => StationMenuRuntime.AddInline(ledger, menuStation, tabs));
         }
-        return new StationHandle(mod, name, d.Guid, d.Game, s, station, menu, own ? d.Game : null) { MenuStation = menuStation };
+        return new StationHandle(mod, name, d.Guid, d.Game, s, station, menu, own ? d.Game : null) { MenuStation = menuStation, Placed = p.Is(FurnitureKinds.Of(kind.Item)) };
     }
 
     private static void ApplyProcessing(Placed p, ProcessingBlock b, StationKind kind, string owner)
