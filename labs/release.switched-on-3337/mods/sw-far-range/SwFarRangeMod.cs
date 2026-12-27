@@ -6,7 +6,7 @@ namespace SwFarRange;
 
 public sealed class SwFarRangeMod : Mod
 {
-    private const string TargetTemplate = "Enemy_Vukah_Slinger";
+    private const string TargetTemplate = "Enemy_Vukah_Melee";
 
     public override void OnLoad()
     {

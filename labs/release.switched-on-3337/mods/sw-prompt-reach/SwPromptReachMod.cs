@@ -46,10 +46,10 @@ public sealed class SwPromptReachMod : Mod
             var player = ctx.Source.IsPlayer && !ctx.Source.Player.IsNone ? ctx.Source.Player
                 : Players.All.FirstOrDefault(x => x.InGame)?.Entity ?? EntityId.None;
             var pos = !player.IsNone && World.Position(player) is { } wp ? wp : new WorldPosition(0, 100, 0);
-            _prop = await Spawn.Entity("Prop_Decoration_T1_Storage_24", new WorldPosition(pos.X, pos.Y, pos.Z + 2.5), 0f,
+            _prop = await Spawn.Entity("Enemy_Vukah_Melee", new WorldPosition(pos.X, pos.Y, pos.Z + 2.5), 0f,
                 new SpawnOptions { Tag = "sw-prompt-reach", Flags = SpawnFlags.Transient | SpawnFlags.NoTrack });
             for (var i = 0; i < 6; i++) await Context.Scheduler.NextTick();
-            Offers.Add(_prop, "Switched-On Prompt", 0, _ => { }, new OfferOptions { Reach = 3.0f, RangeMeters = 8 });
+            Offers.Add(_prop, "Switched-On Prompt", 0, _ => { }, new OfferOptions { Reach = 3.0f, From = OfferOrigin.Skin, RangeMeters = 8 });
             var got = Offers.Get(_prop);
             _ = Offers.PickOf(player);
             var data = new JsonObject
