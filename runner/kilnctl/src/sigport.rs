@@ -2,9 +2,9 @@
 //! Update resilience: the exe cache, `tools/sigport/port.py` (port the symbol database to a new exe) and marking a
 //! build verified. See docs/kiln/sigport.md.
 //!
-//! An update replaces the exe, and a port needs the old exe next to the new one, so kilnctl keeps a copy of every exe
-//! that has a verified record (`<state>/exe-cache/<sha256>.exe`, reflinked when the filesystem can). The copy is
-//! never executed.
+//! An update replaces the exe, and a port needs the old exe next to the new one, so kilnctl keeps a copy of the exes
+//! that have a verified record (`<state>/exe-cache/<sha256>.exe`, reflinked when the filesystem can): the newest
+//! three, and the build each instance runs now. The copy is never executed.
 use crate::config::Instance;
 use crate::{kiln, util};
 use anyhow::{Context, Result, bail};
@@ -29,7 +29,45 @@ pub fn cache_exe(exe: &Path, sha: &str) -> Result<PathBuf> {
         bail!("{} changed while it was copied", exe.display());
     }
     std::fs::rename(&tmp, &dst)?;
+    prune_cache();
     Ok(dst)
+}
+
+/// How many cached exes stay besides the builds instances run now: the newest ones are the next ports' baselines.
+pub const KEEP_NEWEST: usize = 3;
+
+/// The cached exes (`(cached at, sha)`) to remove: all but the `keep` newest, never a build in `in_use`.
+fn to_prune(mut entries: Vec<(std::time::SystemTime, String)>, keep: usize, in_use: &[String]) -> Vec<String> {
+    entries.sort_by(|a, b| b.0.cmp(&a.0));
+    entries.into_iter().skip(keep).map(|(_, sha)| sha).filter(|sha| !in_use.contains(sha)).collect()
+}
+
+/// Keeps the cache from growing by one server exe per game build: the [`KEEP_NEWEST`] newest stay, and so does the
+/// build each instance runs now (its exe's sha). Nothing is removed while an instance file or exe cannot be read.
+pub fn prune_cache() {
+    let mut in_use = Vec::new();
+    for name in crate::config::list() {
+        // the plain read: config::load would also make that instance's SteamCMD the one this update runs
+        let Ok(inst) = kiln_manage::server::instance::load(&name) else { return };
+        match util::sha256(&inst.exe()) {
+            Ok(sha) => in_use.push(sha),
+            Err(_) if !inst.exe().exists() => {}
+            Err(_) => return,
+        }
+    }
+    let entries: Vec<(std::time::SystemTime, String)> = std::fs::read_dir(cache_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let sha = e.file_name().to_string_lossy().strip_suffix(".exe")?.to_string();
+            (sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then_some(())?;
+            Some((e.metadata().ok()?.modified().ok()?, sha))
+        })
+        .collect();
+    for sha in to_prune(entries, KEEP_NEWEST, &in_use) {
+        let _ = std::fs::remove_file(cache_dir().join(format!("{sha}.exe")));
+    }
 }
 
 /// Build records of the instance (deployed) and of the source tree, by sha: verified?
@@ -382,5 +420,20 @@ mod tests {
         assert_eq!(crate::ops::next_for_sigs(&r), vec![
             "sig needs review: time/SetTimeScale: was [rcx, xmm1, r8], is [rcx, xmm1, r8, stack+0x28] (mismatch: x); \
              review the descriptor before using typed hooks or calls; only refused descriptors are disabled automatically (docs/kiln/sigport.md)".to_string()]);
+    }
+
+    /// The cache keeps the newest three exes (port baselines) and every build an instance runs now; older ones go.
+    #[test]
+    fn the_exe_cache_keeps_the_newest_three_and_what_runs() {
+        let t = |s: u64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(s);
+        let sha = |c: char| c.to_string().repeat(64);
+        let entries = vec![(t(10), sha('a')), (t(50), sha('e')), (t(20), sha('b')), (t(40), sha('d')), (t(30), sha('c'))];
+        let mut gone = to_prune(entries.clone(), 3, &[]);
+        gone.sort();
+        assert_eq!(gone, vec![sha('a'), sha('b')]);
+        // an instance still runs build a: it stays
+        assert_eq!(to_prune(entries.clone(), 3, &[sha('a')]), vec![sha('b')]);
+        // three or fewer: nothing goes
+        assert!(to_prune(entries[..3].to_vec(), 3, &[]).is_empty());
     }
 }

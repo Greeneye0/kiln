@@ -861,17 +861,27 @@ fn run_kiln(cfg: &RunConfig, kiln: &KilnMode, mods: Vec<Utf8PathBuf>, entries: V
         (Ok(plan), Barriered::Done(finished)) => (plan, finished),
         (plan, barrier) => {
             // nothing witnessed this start's game files, or the barrier stopped: nothing of the plan runs, and no unlisted
-            // contributor either
+            // contributor either. Nothing is restored either: the game may already have its data files open, and the next
+            // start's pass (or idle, once no EML mod is left) puts them right with its ownership check. The reason says
+            // whether an earlier start's data may be what the game runs this time.
+            let earlier = || seam::earlier_publication(&cfg.game_dir);
             let why = match (plan, barrier) {
-                (Err(why), _) => format!("Kiln could not read this start's launch plan again ({why}), so no startup pass ran \
-                    this start; its data was not applied, so the game is as without the mod. Start the game again from the \
-                    Kiln launcher"),
+                (Err(why), _) => {
+                    let why = format!("Kiln could not read this start's launch plan again ({why}), so no startup pass ran \
+                        this start; {}", seam::not_applied(earlier()));
+                    tracing::warn!("{why}");
+                    why
+                }
                 (_, Barriered::Faulted(why)) => {
                     out.phase = Phase::Failed;
                     out.error = Some(why.clone());
                     why
                 }
-                _ => seam::NO_START.to_owned(),
+                _ => {
+                    let why = if earlier() { seam::NO_START_EARLIER } else { seam::NO_START };
+                    tracing::warn!("{why}");
+                    why.to_owned()
+                }
             };
             for e in out.mods.iter_mut().filter(|e| e.state == "pending") {
                 e.state = "skipped".into();

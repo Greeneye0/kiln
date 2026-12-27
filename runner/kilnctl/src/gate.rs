@@ -362,11 +362,11 @@ fn proof_candidate(source: &Path, copy: &Path) -> Result<()> {
     cp(&[source.join("schema").as_os_str(), root.as_os_str()])?;
     let exe = copy.join("enshrouded_server.exe");
     let sha = util::sha256(&exe)?;
-    let output = Command::new("python3").arg(source.join("tools/registrygen/regmap_check.py"))
-        .arg("--root").arg(&root).arg("--exe").arg(&exe).args(["--record", "--side", "server"])
-        .current_dir(source).output().context("checking the gate copy's candidate regmap")?;
-    std::fs::write(root.join("regmap_check.log"), [&output.stdout[..], &output.stderr[..]].concat())?;
-    if !matches!(output.status.code(), Some(0 | 1)) { bail!("regmap_check.py failed ({})", output.status); }
+    // isolated and stopped after its time like regproof's tools: a check that hangs would hold the update forever
+    let args: [&std::ffi::OsStr; 7] = ["--root".as_ref(), root.as_os_str(), "--exe".as_ref(), exe.as_os_str(), "--record".as_ref(), "--side".as_ref(), "server".as_ref()];
+    let status = crate::regproof::python(source, "tools/registrygen/regmap_check.py", &args, &root, "regmap_check.log")
+        .context("checking the gate copy's candidate regmap")?;
+    if !matches!(status.code(), Some(0 | 1)) { bail!("regmap_check.py failed ({status}); see {}", root.join("regmap_check.log").display()); }
     let candidate = root.join("regmap/server").join(format!("{sha}.json"));
     let mut record: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&candidate)?)?;
     if record["verified"] != true || record["side"] != "server" || record["exeSha256"] != sha {
@@ -527,7 +527,12 @@ pub fn run(inst: &Instance, o: &GateOpts) -> Result<GateResult> {
     let g = prepare(inst, o)?;
     let sha = util::sha256(&g.exe())?;
     let log = g.dir.join("kiln/logs/kiln.log");
-    ops::start(&g, false, o.boot_timeout).context("gate: starting the copy")?;
+    if let Err(e) = ops::start(&g, false, o.boot_timeout) {
+        // a copy that missed its boot time keeps running (ops::start leaves a slow server be): the gate's own copy is stopped,
+        // or it stays up next to the instance the update starts after a failed gate
+        let _ = ops::stop(&g, None);
+        return Err(e.context("gate: starting the copy"));
+    }
     let t0 = Instant::now();
     let mut last = String::new();
     loop {
