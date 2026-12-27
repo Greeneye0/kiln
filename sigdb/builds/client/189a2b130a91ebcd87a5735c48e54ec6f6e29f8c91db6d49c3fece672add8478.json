@@ -94,8 +94,8 @@
     }
   },
   "declared": {
-    "symbols": 2775,
-    "constants": 3015,
+    "symbols": 2776,
+    "constants": 3018,
     "features": 581
   },
   "features": {
@@ -4952,6 +4952,9 @@
     "ui/hint.binding_size": "0xc4",
     "ui/hint.chosen": "0xb0",
     "ui/hint.copy": "0x100",
+    "ui/hint.draw_params_below": "0x260",
+    "ui/hint.draw_record_below": "0x1e0",
+    "ui/hint.draw_text": "0x58",
     "ui/hint.flags": "0x1a",
     "ui/hint.hide_glyph": "0x29",
     "ui/hint.record_last": "0xc0",
@@ -12853,6 +12856,7 @@
         "@ui/ActionHint.fields": "static",
         "@ui/ActionHint.text": "static",
         "@ui/ActionHintBindingDraw.hide": "static",
+        "@ui/ActionHintBindingDraw.text": "static",
         "@ui/ActionHints.loop": "static",
         "@ui/CenterDoorPush": "static",
         "@ui/CenterDrawMain": "static",
@@ -12901,6 +12905,9 @@
         "ui/hint.binding_size": "static",
         "ui/hint.chosen": "static",
         "ui/hint.copy": "static",
+        "ui/hint.draw_params_below": "static",
+        "ui/hint.draw_record_below": "static",
+        "ui/hint.draw_text": "static",
         "ui/hint.flags": "static",
         "ui/hint.hide_glyph": "static",
         "ui/hint.record_last": "static",

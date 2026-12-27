@@ -67,10 +67,13 @@ constexpr uint32_t kBoth = KILN_UI_GAMEHUD_HINTS | KILN_UI_GAMEHUD_COMPASS;
 constexpr uint32_t kPartKinds = KILN_UI_GAMEHUD_PARTS | KILN_UI_GAMEHUD_PART_SCALE;
 constexpr uint32_t kAllKinds = kBoth | kPartKinds | KILN_UI_GAMEHUD_PLAY_HIDE;
 constexpr int64_t kMaxStride = 0x100;  // the largest bar stride Kiln copies (the bar's entries are 0x48 or 0x50)
+// kiln-game-value: sigdb ui/hint.binding_size must end with the dword pinned by ui/ActionHintDrawCall
+constexpr size_t kDrawRecordSize = 0xc4;
 
 struct Layout {
     uintptr_t bar = 0, hint = 0, copied = 0, draw_call = 0;  // ui/ActionHints, ui/ActionHint, ui/ActionHintCopied, ui/ActionHintDrawCall
     int64_t copy = 0, chosen = 0, hide_glyph = 0;            // ui/hint.copy, ui/hint.chosen, ui/hint.hide_glyph
+    int64_t draw_params_below = 0, draw_record_below = 0, draw_text = 0;  // ui/hint.draw_* (see handle_draw_call)
     bool draw_hooked = false;                                // ui/ActionHintDrawCall hook installed
     bool nocap_ready = false;                                // draw_hooked + ui/hint.chosen + ui/hint.hide_glyph
     gamehud::EntryLayout entry;
@@ -139,9 +142,8 @@ struct Frame {
     gamehud::TextView labels[KILN_UI_GAMEHUD_HINTS_MAX];
     uint32_t kiln = 0;       // Kiln's entries at the front of bar
     uintptr_t entry = 0;     // the entry ActionHint draws now
-    bool active = false;     // ActionHintCopied matched a Kiln entry; waiting for ActionHintDrawCall
     uint32_t active_idx = 0; // index into hints[0..kiln)
-    uintptr_t hint_rbp = 0;  // ActionHint's frame pointer while active
+    uintptr_t hint_rbp = 0;  // pending ActionHint frame, never dereferenced until the draw matches
 };
 thread_local Frame* t_frame = nullptr;
 
@@ -237,15 +239,20 @@ bool load_hints(std::string* why, std::string* draw_why, std::string* nocap_why)
     } else if (!original_draw_call(l.draw_call)) {
         l.draw_call = 0;
         *draw_why = "ui/ActionHintDrawCall could not be verified as the original call to ui/ActionHintBindingDraw";
-    // kiln-game-value: sigdb ui/hint.binding_size must match the last dword pinned at +0xc0 by ui/ActionHintDrawCall
-    } else if (r.size != 0xc4) {
+    } else if (r.size != static_cast<int64_t>(kDrawRecordSize)) {
         l.draw_call = 0;
         *draw_why = "ui/ActionHintDrawCall and ActionHint use different binding record sizes";
+    } else if (!constant("ui/hint.draw_params_below", &l.draw_params_below) ||
+               !constant("ui/hint.draw_record_below", &l.draw_record_below) ||
+               !constant("ui/hint.draw_text", &l.draw_text) ||
+               l.draw_params_below > 0x10000 || l.draw_record_below < r.size ||
+               l.draw_params_below <= l.draw_record_below || l.draw_text <= 0 ||
+               l.draw_text > l.draw_params_below - l.draw_record_below - static_cast<int64_t>(sizeof(gamehud::TextView))) {
+        l.draw_call = 0;
+        *draw_why = "ui/ActionHintDrawCall stack copies or label could not be located";
     } else if (!constant("ui/hint.chosen", &l.chosen) || !constant("ui/hint.hide_glyph", &l.hide_glyph)) {
         *nocap_why = "ui/hint.chosen or ui/hint.hide_glyph did not resolve on this game build";
-    } else if (l.chosen == 0 || l.chosen < -0x10000 || l.chosen > 0x10000 || l.hide_glyph <= 0 ||
-               // kiln-game-value: not a game value: sanity bound on ui/hint.hide_glyph within the params copy
-               l.hide_glyph >= 0x100) {
+    } else if (l.chosen <= 0 || l.chosen > l.copy - r.combo || l.hide_glyph <= 0 || l.hide_glyph >= l.draw_text) {
         *nocap_why = "ui/hint.chosen or ui/hint.hide_glyph is out of range";
     } else {
         l.nocap_ready = true;
@@ -273,7 +280,7 @@ Frame* frame() {
 }
 
 void handle_bar(uintptr_t& span_ptr, uintptr_t rsp) {
-    if (t_frame) t_frame->kiln = 0, t_frame->entry = 0, t_frame->active = false, t_frame->hint_rbp = 0;
+    if (t_frame) t_frame->kiln = 0, t_frame->entry = 0, t_frame->hint_rbp = 0;
     if (!(g_ready.load(std::memory_order_acquire) & KILN_UI_GAMEHUD_HINTS) || !g_count_hint.load(std::memory_order_relaxed))
         return;
     Span game{};
@@ -314,7 +321,7 @@ void KILN_CALL on_bar(KilnRegisters* r, void*) {
 }
 
 void handle_hint(uintptr_t entry) {
-    if (t_frame) t_frame->entry = entry, t_frame->active = false, t_frame->hint_rbp = 0;
+    if (t_frame) t_frame->entry = entry, t_frame->hint_rbp = 0;
 }
 
 void KILN_CALL on_hint(KilnRegisters* r, void*) {
@@ -338,7 +345,6 @@ void handle_copied(uintptr_t rbp) {
         !gamehud::write_record(rec, g_l.record, f->hints[i], g_l.nocap_ready))
         return;
     if (env().write && env().write(at, rec, n) && g_l.draw_hooked) {
-        f->active = true;
         f->active_idx = i;
         f->hint_rbp = rbp;
     }
@@ -351,14 +357,20 @@ void KILN_CALL on_copied(KilnRegisters* r, void*) {
 
 void handle_draw_call(uintptr_t rec_ptr, uintptr_t params_ptr) {
     Frame* f = t_frame;
-    if (!f || !f->active || !rec_ptr || !params_ptr) return;
+    if (!f || !f->hint_rbp || !rec_ptr || !params_ptr) return;
     const uint32_t i = f->active_idx;
     const uintptr_t hint_rbp = f->hint_rbp;
-    f->active = false;
+    // Other callers can run before the next entry, even after ActionHint unwound. Require both stack
+    // slots and our own label pointer (stack addresses and label contents alone can be reused). A nested
+    // unrelated draw must not consume the pending entry or cause a read of a dead caller's frame.
+    if (i >= f->kiln || rec_ptr != hint_rbp - static_cast<uintptr_t>(g_l.draw_record_below) ||
+        params_ptr != hint_rbp - static_cast<uintptr_t>(g_l.draw_params_below)) return;
+    gamehud::TextView label{};
+    if (!game_read(params_ptr + static_cast<uintptr_t>(g_l.draw_text), &label) ||
+        label.utf8 != f->labels[i].utf8 || label.len != f->labels[i].len || label.fnv != f->labels[i].fnv) return;
     f->hint_rbp = 0;
-    if (i >= f->kiln) return;
     bool want_hide = false;
-    if (g_l.nocap_ready && hint_rbp) {
+    if (g_l.nocap_ready) {
         uint8_t chosen = 0;
         if (game_read(hint_rbp + static_cast<uintptr_t>(g_l.chosen), &chosen) && chosen == gamehud::kNoCapKind) {
             const uint8_t one = 1;
@@ -366,13 +378,11 @@ void handle_draw_call(uintptr_t rec_ptr, uintptr_t params_ptr) {
                 want_hide = true;
         }
     }
-    // kiln-game-value: not a game value: Kiln's own copy capacity; ui/hint.binding_size must fit it (gamehud::fits)
-    uint8_t rec[0x1000];
-    const auto n = static_cast<size_t>(g_l.record.size);
-    if (!env().read || !env().read(rec, rec_ptr, n) ||
+    uint8_t rec[kDrawRecordSize];
+    if (!game_read(rec_ptr, &rec) ||
         !gamehud::write_record(rec, g_l.record, f->hints[i], want_hide))
         return;
-    if (env().write) env().write(rec_ptr, rec, n);
+    if (env().write) env().write(rec_ptr, rec, sizeof rec);
 }
 
 void KILN_CALL on_draw_call(KilnRegisters* r, void*) {

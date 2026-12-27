@@ -11,6 +11,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include "../src/services/ui_native_gamehud.cpp"
@@ -232,6 +233,7 @@ struct TestGame {
     bool gamepad = false;
     uint8_t draw_call[5]{0xe8, 0xfb, 0, 0, 0};  // call kSymBindingDraw
     bool refuse_draw = false;
+    uintptr_t expired_chosen = 0;
 
     // Game's own binding table (never written by Kiln) and labels per action id.
     static constexpr size_t kActions = 4;
@@ -267,6 +269,7 @@ bool fake_constant(const char* name, int64_t* out) {
 }
 bool fake_read(void* dst, uintptr_t src, size_t n) {
     if (!src) return false;
+    CHECK(src != g_game->expired_chosen, "a draw after an interrupted entry must not read its expired frame");
     if (src == kSymDrawCall && n == sizeof g_game->draw_call) {
         std::memcpy(dst, g_game->draw_call, n);
         return true;
@@ -344,6 +347,9 @@ void setup_game(TestGame& g, bool include_draw_call) {
     if (include_draw_call) {
         g.consts["ui/hint.chosen"] = kChosenOff;
         g.consts["ui/hint.hide_glyph"] = kHideGlyphOff;
+        g.consts["ui/hint.draw_text"] = 0x58;
+        g.consts["ui/hint.draw_params_below"] = 0x260;
+        g.consts["ui/hint.draw_record_below"] = 0x1e0;
     }
 
     // Populate game's binding table:
@@ -389,7 +395,7 @@ void emulate_b46d60(TestGame& g, const uint8_t rec[0xc4], const uint8_t params[0
 
 // Emulates d006f0: fills default label if params[0x2f] != 0, re-copies binding record from game table,
 // copies params to its own stack, fires ui/ActionHintDrawCall if hooked, then calls b46d60.
-void emulate_d006f0(TestGame& g, uint8_t action, uint8_t params_in[0x78]) {
+void emulate_d006f0(TestGame& g, uint8_t action, uint8_t params_in[0x78], uint8_t* draw_rsp = nullptr) {
     uint8_t params_mut[0x78];
     std::memcpy(params_mut, params_in, sizeof params_mut);
     if (params_mut[0x2f] != 0) {
@@ -402,10 +408,12 @@ void emulate_d006f0(TestGame& g, uint8_t action, uint8_t params_in[0x78]) {
             params_mut[0x2f] = 0;
         }
     }
-    uint8_t draw_rec[0xc4];
-    std::memcpy(draw_rec, g.table[action], sizeof draw_rec);
-    uint8_t draw_params[0x78];
-    std::memcpy(draw_params, params_mut, sizeof draw_params);
+    alignas(16) uint8_t other[0x190]{};
+    if (!draw_rsp) draw_rsp = other;
+    uint8_t* draw_rec = draw_rsp + 0xc0;
+    std::memcpy(draw_rec, g.table[action], 0xc4);
+    uint8_t* draw_params = draw_rsp + 0x40;
+    std::memcpy(draw_params, params_mut, sizeof params_mut);
 
     if (auto it = g.hooks.find(kSymDrawCall); it != g.hooks.end()) {
         KilnRegisters r{};
@@ -427,7 +435,8 @@ void emulate_action_hint(TestGame& g, const uint8_t* entry) {
     if ((entry[0x1a] & 4) == 0) return;
 
     const uint8_t action = entry[0];
-    alignas(16) uint8_t ah_frame[0x280]{};  // rbp points to ah_frame[0]
+    alignas(16) uint8_t draw_rsp[0x2a0 + 0x280]{};
+    uint8_t* ah_frame = draw_rsp + 0x2a0;  // ActionHint rbp above ActionHintDraw rsp
     std::memcpy(ah_frame + kCopyOff, g.table[action], 0xc4);
 
     if (auto it = g.hooks.find(kSymCopied); it != g.hooks.end()) {
@@ -447,7 +456,7 @@ void emulate_action_hint(TestGame& g, const uint8_t* entry) {
     emulate_d49940(ah_frame + kCopyOff, g.gamepad, ah_frame + kChosenOff);
     if (ah_frame[kChosenOff] == 0) return;
 
-    emulate_d006f0(g, action, params);
+    emulate_d006f0(g, action, params, draw_rsp);
 }
 
 // Emulates d004e0 ("doActionSetHint()"): fires ui/ActionHints (which may replace span in rcx), then loops ActionHint.
@@ -621,14 +630,73 @@ void emulated_d006f0_tests() {
               "emulated: game binding table was never written");
     }
 
+    // The next ActionHint never ran (skip or unwind), or a different caller of ActionHintDraw ran first.
+    {
+        TestGame g;
+        setup_game(g, true);
+        const auto* api = kiln::uivalues::gamehud_table();
+        KilnUiGameHudState st{};
+        st.size = sizeof st;
+        CHECK(api->prepare(KILN_UI_GAMEHUD_HINTS, &st) == KILN_OK, "prepare for interrupted entry");
+        KilnUiGameHint h = hint('H', 0, 0, 0, "Sort");  // same text as the unrelated caller
+        CHECK(api->set_hints(&h, 1) == KILN_OK, "set hint before interruption");
+        uint8_t game[0x50]{};
+        game[0x1a] = 7;
+        emulate_action_hints(g, game, 1, 0x5000);
+        auto* f = kiln::uivalues::gh::t_frame;
+        if (!f || !f->kiln) { CHECK(false, "bar captured a Kiln entry"); return; }
+        alignas(16) uint8_t stack[0x2a0 + 0x280]{};
+        uint8_t* rbp = stack + 0x2a0;
+        KilnRegisters r{};
+        r.rcx = reinterpret_cast<uintptr_t>(f->bar);
+        r.rbp = reinterpret_cast<uintptr_t>(rbp);
+        auto begin = [&] {
+            g.hooks.at(kSymHint)(&r, nullptr);
+            g.hooks.at(kSymCopied)(&r, nullptr);
+            emulate_d49940(rbp + kCopyOff, g.gamepad, rbp + kChosenOff);
+            g.drawn.clear();
+        };
+        uint8_t own[0x78]{}, other[0x78]{};
+        std::memcpy(own + 0x58, f->bar + 0x20, sizeof(gh::TextView));
+        other[0x2f] = 1;
+        g.gamepad = true;
+        begin();
+        CHECK(rbp[kChosenOff] == 0, "keyboard-only hint skipped on pad");
+        g.gamepad = false;
+        g.expired_chosen = reinterpret_cast<uintptr_t>(rbp + kChosenOff);
+        emulate_d006f0(g, 3, other, stack);  // even the same stack addresses can be reused
+        g.expired_chosen = 0;
+        CHECK(g.drawn.size() == 1 && combo_hid(g.drawn[0].combo, 0) == gh::vk_to_hid('R'),
+              "a skipped entry cannot overwrite another caller with identical text");
+        begin();
+        std::thread([&] { emulate_d006f0(g, 3, other); }).join();
+        emulate_d006f0(g, 3, other);
+        CHECK(api->set_hints(nullptr, 0) == KILN_OK, "unload between the two copies");
+        emulate_d006f0(g, 0, own, stack);
+        CHECK(g.drawn.size() == 3 && combo_hid(g.drawn[0].combo, 0) == gh::vk_to_hid('R') &&
+                  combo_hid(g.drawn[1].combo, 0) == gh::vk_to_hid('R') &&
+                  combo_hid(g.drawn[2].combo, 0) == gh::vk_to_hid('H'),
+              "other thread and nested draw keep their caps, original draw finishes from its owned snapshot");
+        begin();
+        KilnRegisters redirected{};
+        redirected.rcx = reinterpret_cast<uintptr_t>(g.table[3]);
+        redirected.rdx = reinterpret_cast<uintptr_t>(stack + 0x40);
+        g.hooks.at(kSymDrawCall)(&redirected, nullptr);
+        CHECK(combo_hid(g.table[3], 0) == gh::vk_to_hid('R'), "a substituted record pointer is never written");
+        emulate_action_hints(g, game, 1, 0x5000);
+        CHECK(g.drawn.size() == 1 && g.drawn[0].label == "Compare Equipment" && !f->kiln,
+              "following bar is game-only after unload");
+    }
+
     // The optional site may be missing, patched by another loader, or refused after resolution.
-    for (int failure = 0; failure < 5; ++failure) {
+    for (int failure = 0; failure < 6; ++failure) {
         TestGame g;
         setup_game(g, /*include_draw_call=*/failure != 0);
         if (failure == 1) g.draw_call[0] = 0xe9;
         if (failure == 2) g.draw_call[1] ^= 1;  // still a call, different target
         if (failure == 3) g.syms.erase("ui/ActionHintBindingDraw");
         if (failure == 4) g.refuse_draw = true;
+        if (failure == 5) g.consts.erase("ui/hint.draw_text");
         const KilnUiGameHudApi* api = kiln::uivalues::gamehud_table();
         KilnUiGameHudState st{};
         st.size = sizeof st;

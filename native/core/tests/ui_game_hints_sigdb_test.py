@@ -66,10 +66,12 @@ for sym in ('ui/ActionHints', 'ui/ActionHint', 'ui/ActionHintCopied', 'ui/Action
     check(f'"{sym}"' in code, f'ui_native_gamehud.cpp references {sym}')
 for cst in ('ui/hint.copy', 'ui/hint.chosen', 'ui/hint.hide_glyph'):
     check(f'"{cst}"' in code, f'ui_native_gamehud.cpp references {cst}')
-for sym in ('ui/ActionHintDraw', 'ui/ActionHintDrawCall', '@ui/ActionHintBindingDraw.hide', '@ui/ActionHint.chosen'):
+for sym in ('ui/ActionHintDraw', 'ui/ActionHintDrawCall', '@ui/ActionHintBindingDraw.hide',
+            '@ui/ActionHintBindingDraw.text', '@ui/ActionHint.chosen'):
     check(sym in doc['symbols'], f'ui-game-hud.json defines {sym}')
     check(sym not in hints_feat['symbols'], f'{sym} stays outside ui.game_hints feature for graceful fallback')
-for cst in ('ui/hint.chosen', 'ui/hint.hide_glyph'):
+for cst in ('ui/hint.chosen', 'ui/hint.hide_glyph', 'ui/hint.draw_params_below', 'ui/hint.draw_record_below',
+            'ui/hint.draw_text'):
     check(cst in doc['constants'], f'ui-game-hud.json declares {cst}')
     check(cst not in hints_feat['constants'], f'{cst} stays outside ui.game_hints feature for graceful fallback')
 
@@ -162,6 +164,16 @@ for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build'])
     ah = found['ui/ActionHint']['rva']
     ah_calls = [ah + off for off in range(0, 0x760) if img[ah + off] == 0xe8 and rel(img, ah + off) == draw_fn]
     check(len(ah_calls) == 2, f'{b}: ui/ActionHint calls ui/ActionHintDraw twice ({[hex(x) for x in ah_calls]})')
+    check(consts['ui/hint.draw_text']['ok'] and consts['ui/hint.draw_text']['value'] == 0x58,
+          f'{b}: doActionBindingInputHint reads the copied label at params+0x58')
+    if feats['ui.game_hints']:
+        # ActionHint's rbp is rsp+0x100 at both calls. The call, push rdi and sub rsp put the
+        # draw's rsp another 0x1a0 below it. Check the actual prologues before using these distances.
+        check(img[ah:ah+20] == bytes.fromhex('40 55 53 56 57 48 8d ac 24 08 fe ff ff 48 81 ec f8 02 00 00') and
+              img[draw_fn:draw_fn+13] == bytes.fromhex('48 89 5c 24 08 57 48 81 ec 90 01 00 00') and
+              consts['ui/hint.draw_params_below']['value'] == 0x2a0 - 0x40 and
+              consts['ui/hint.draw_record_below']['value'] == 0x2a0 - 0xc0,
+              f'{b}: the two stack slots match ActionHint rbp and ActionHintDraw rsp')
     # doActionBindingInputHint checks [rdi + 0x29] before both combo-draw calls (before and after label)
     hide_checks = [bind_fn + m.start() for m in re.finditer(re.escape(b'\x80\x7f\x29\x00\x75'), img[bind_fn:bind_fn + 0xa00])]
     check(len(hide_checks) == 2, f'{b}: ui/ActionHintBindingDraw checks [rdi+0x29] twice ({[hex(x) for x in hide_checks]})')
@@ -172,8 +184,7 @@ for sha, exe in sorted(exes.items(), key=lambda e: records[e[0]]['steam_build'])
     _sres, bad = check_sites(site_subset, res, found, consts, str(exe), fptool)
     check(bad == 0, f'{b}: site pin checks pass for all four hint-bar mid links')
 
-    if b >= 27054636:
-        check(feats['ui.game_hints'], f'{b}: ui.game_hints feature resolves')
+    check(feats['ui.game_hints'] == (b >= 27054636), f'{b}: ui.game_hints availability matches text flag support')
 
 # 3. Pinned 27410447 checks + graceful fallback check
 if current:

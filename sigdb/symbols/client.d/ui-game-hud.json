@@ -76,6 +76,18 @@
         }
       ]
     },
+    "@ui/ActionHintBindingDraw.text": {
+      "comment": "doActionBindingInputHint reads the label view from its params after the first optional combo draw",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ActionHintBindingDraw",
+            "size": 2560
+          },
+          "pattern": "0F 10 47 {ui/hint.draw_text:d8} F2 0F 10 4F 68 0F 11 45 F0 F2 0F 11 4D 00"
+        }
+      ]
+    },
     "@ui/ActionHint.chosen": {
       "comment": "inside ActionHint: the stack copy of the active device's chosen ControlOperationCombo (rbp + ui/hint.chosen) right before the non-empty check",
       "find": [
@@ -321,6 +333,17 @@
     },
     "ui/hint.copy": {
       "comment": "ActionHint's stack copy of the binding record: rbp + this"
+    },
+    "ui/hint.draw_params_below": {
+      "comment": "ActionHint rbp minus ActionHintDraw's params address on the direct calls. ActionHint rsp is rbp-0x100, call and push rdi use 0x10, draw reserves 0x190, params start at rsp+0x40",
+      "value": 608
+    },
+    "ui/hint.draw_record_below": {
+      "comment": "ActionHint rbp minus ActionHintDraw's record address on the direct calls. As draw_params_below, with the record at rsp+0xc0",
+      "value": 480
+    },
+    "ui/hint.draw_text": {
+      "comment": "label TextView in doActionBindingInputHint's params, used to match only Kiln's own live entry"
     },
     "ui/hint.chosen": {
       "comment": "ActionHint's stack copy of the active device's chosen ControlOperationCombo: rbp + this",

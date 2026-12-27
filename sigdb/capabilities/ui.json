@@ -1983,12 +1983,15 @@
           "at": "native/core/src/services/ui_native_gamehud.cpp#handle_copied"
         },
         {
-          "what": "Kiln's binding written into ActionHintDraw's own stack copy of the binding record ([rcx]) before doActionBindingInputHint runs, and params[ui/hint.hide_glyph] set to 1 when the active device's chosen combo ([rbp + ui/hint.chosen]) has no key cap; the game's binding table is never written",
+          "what": "Kiln's binding written into ActionHintDraw's stack copy ([rcx]) only after both stack slots and the copied label identify Kiln's entry. Set params[ui/hint.hide_glyph] when the chosen combo in the matching ActionHint frame has no cap. The game's binding table is never written",
           "via": [
             "ui/ActionHintDrawCall"
           ],
           "constants": [
             "ui/hint.chosen",
+            "ui/hint.draw_text",
+            "ui/hint.draw_params_below",
+            "ui/hint.draw_record_below",
             "ui/hint.hide_glyph",
             "ui/hint.binding_size",
             "ui/hint.record_last",
