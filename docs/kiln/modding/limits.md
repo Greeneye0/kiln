@@ -109,7 +109,8 @@ feature pages; they are not worst-case runtime guarantees.
 | SKILLS page | 4,096 nodes and 16,384 links with `skills.page_overflow` (since 0.2.0-dev.33); without it the game's 256 nodes, 512 links and 32 roots. | [Skills page](../services/skills.md#order-and-the-caps). |
 | World settings sliders (`difficultyUi`) | At most 32 steps each. | [difficultyUi registry](registries/difficultyUi.md). |
 | Mods' .NET memory | 16 GB for all mods together, or as far as the PC has room (since 0.2.0-dev.33.29). | [0.2.0-dev.33.29 notes](../release-notes/0.2.0-dev.33.29.md). |
-| Mod package | A `.kiln` or `.zip` download: under 4 GiB for each file and in total. A loose DLL: 512 MB. | [Packages](packages.md). |
+| Mod package | A `.zip`, `.7z`, `.rar` or folder that holds a `.kiln`: under 4 GiB in total and for each file. A `.kiln` given as it is has no size cap of its own. A loose DLL: 512 MiB. | [Packages](packages.md). |
+| `kiln publish` | A release zip of at most 512 MiB and 4,096 files, 256 MiB for each file. | [Publishing](publishing.md#what-a-published-zip-may-hold). |
 | World programs and tracked-write types | 64 program slots for mods and services together, 32 declarations per mod file; declaration admission reserves 8 slots for services/loaders, and one slot is kept for the tracked-write program. Tracked writes share 91 component types, at most 64 names per mod. | [ECS programs](ecs-programs.md), [tracked writes](../services/world.md#tracked-writes); the game's program table is checked live too. |
 | Program access lists | Templates 8; read + write 42 total; singletons 64 per list; other templates 9; other read + write accessors 92 total; event inputs + outputs 24 total. | The game's scheduler, checked at registration ([ECS programs](ecs-programs.md)). |
 | Transfer rules and fuel keeps | 256 transfer rules, 256 handlers, 256 reporters; 256 simultaneous keep-full rules. | [Inventory](inventory.md), [fuel](../services/items.md). |
