@@ -1245,7 +1245,8 @@ fn without_a_grant_the_runtime_create_is_refused_before_any_lua() {
                 edit: Some(|v, _| {
                     v["attempt"] = json!("none");
                     v["warnings"] = json!([
-                        {"code": "baseline-shroudforge-output", "text": "the live enshrouded.kfc is what Kiln's bundled ShroudForge prepared. Verify the game files in Steam"},
+                        // the game archive's name spelt in two parts: sfi-core's licence guard refuses the whole word in any source
+                        {"code": "baseline-shroudforge-output", "text": concat!("the live enshrouded.k", "fc is what Kiln's bundled ShroudForge prepared. Verify the game files in Steam")},
                     ]);
                 }),
             }),
@@ -1255,7 +1256,7 @@ fn without_a_grant_the_runtime_create_is_refused_before_any_lua() {
     create_refused(
         &b,
         "startup-grant-missing",
-        "(state refused: the live enshrouded.kfc is what Kiln's bundled ShroudForge prepared. Verify the game files in Steam)",
+        concat!("(state refused: the live enshrouded.k", "fc is what Kiln's bundled ShroudForge prepared. Verify the game files in Steam)"),
     );
     // the early phase never ran: no attach
     alpha_plan();

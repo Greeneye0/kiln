@@ -273,6 +273,40 @@ pub fn the_log_follower_starts_over_when_the_log_is_replaced() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Rewritten in place (truncated and written again, the same file) with the same first bytes and past what was read
+/// before the next pass: the bytes just before the old offset tell, and it starts over.
+pub fn the_log_follower_starts_over_when_the_log_is_rewritten_with_the_same_start() {
+    let dir = temp("rewrite-same-start");
+    let path = dir.join("enshrouded_server.log");
+    let mut follower = Follower::new(path.clone());
+    let banner =
+        "[11:59:59,000] [server] Enshrouded dedicated server log, the same first line every time\n";
+    std::fs::write(&path, [banner, &added("s1", A), &authenticated(A)].concat()).unwrap();
+    assert_eq!(follower.pass().unwrap().peers, [A]);
+    let rescans = follower.rescans();
+    let again = [
+        banner,
+        &added("s2", B),
+        &authenticated(B),
+        &"[server] noise\n".repeat(8),
+    ]
+    .concat();
+    std::fs::write(&path, &again).unwrap();
+    assert_eq!(
+        follower.pass().unwrap().peers,
+        full_scan(again.as_bytes()),
+        "A's lines are gone from the file"
+    );
+    assert_eq!(follower.rescans(), rescans + 1);
+    // growing as before stays one read
+    append(&path, [added("s3", C), authenticated(C)].concat().as_bytes());
+    let mut all = again.into_bytes();
+    all.extend_from_slice([added("s3", C), authenticated(C)].concat().as_bytes());
+    assert_eq!(follower.pass().unwrap().peers, full_scan(&all));
+    assert_eq!(follower.rescans(), rescans + 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The `SFN1` health state machine.
 pub fn the_health_check_follows_shroudforge() {
     let mut client = Health::default();

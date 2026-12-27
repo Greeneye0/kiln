@@ -81,11 +81,17 @@ pub fn check_with(dirs: &DataDirs, transport: &dyn Transport, opts: &CheckOption
 /// Text that comes from a mod's files or from a provider, made safe to print: one line, printable ASCII and plain
 /// letters only (no terminal escape, no control character), at most `max` characters.
 pub fn plain(text: &str, max: usize) -> String {
-    let mut out: String = text.chars().map(|c| if c.is_control() || c == '\u{7f}' || ('\u{80}'..='\u{9f}').contains(&c) || c == '\u{202e}' || c == '\u{2066}' || c == '\u{2067}' || c == '\u{2068}' || c == '\u{202d}' { '?' } else { c }).take(max + 1).collect();
+    let mut out: String = text.chars().map(|c| if c.is_control() || c == '\u{7f}' || ('\u{80}'..='\u{9f}').contains(&c) || invisible_format(c) { '?' } else { c }).take(max + 1).collect();
     if out.chars().count() > max {
         out = out.chars().take(max.saturating_sub(1)).collect::<String>() + "…";
     }
     out
+}
+
+/// The format characters that reorder or hide text in a terminal: the bidi embeddings, overrides, isolates and marks,
+/// the zero-width characters and the byte order mark.
+fn invisible_format(c: char) -> bool {
+    matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}')
 }
 
 fn state_text(s: &ModUpdateStatus) -> String {
@@ -192,6 +198,16 @@ mod tests {
 
     fn opts(now: i64) -> CheckOptions {
         CheckOptions { offline: false, refresh: false, automatic: false, now, api_version: "0.2.3".into() }
+    }
+
+    // A mod's name or version can reorder or hide what the terminal shows with any bidi or invisible format character,
+    // not only the overrides and isolates.
+    #[test]
+    fn plain_replaces_every_bidi_and_invisible_format_character() {
+        for c in ['\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2069}', '\u{200e}', '\u{200f}', '\u{061c}', '\u{200b}', '\u{2060}', '\u{feff}'] {
+            assert_eq!(plain(&format!("a{c}b"), 10), "a?b", "U+{:04X}", c as u32);
+        }
+        assert_eq!(plain("caf\u{e9} 1.2", 20), "caf\u{e9} 1.2"); // letters stay
     }
 
     fn fixture(name: &str) -> Vec<u8> {

@@ -364,10 +364,18 @@ The environment can override the port and the rest (`KILN_CONTROL_PORT`, `KILN_C
 the unit). A value that does not parse stops the daemon at start. A password from the environment is never printed.
 
 ## Updates and Kiln
-`kilnctl update` caches the exe of a verified build (`~/.local/state/kiln/exe-cache/`) before SteamCMD runs; on a new
-unverified build it ports Kiln's symbols (`tools/sigport/port.py`), boots the lab gate and marks the build verified on
-green, else leaves `NEXT.txt` + `symbols.patch` for a human and the server starts in safe idle. Record a gate baseline
-once: `kilnctl gate <name> --baseline`. See docs/kiln/sigport.md.
+Only a server that was running restarts. A server already stopping under systemd stays stopped, as does any
+server updated with `--no-start`. If the backup fails, kilnctl tries to restart a server it took offline.
+If SteamCMD fails, kilnctl first checks the original exe hash and the identity, size
+and timestamps of the files in the server's top folder. A change, an incomplete check or an unreadable updated
+exe leaves the server stopped. Run `kilnctl update <name>` again to validate the installation, then
+`kilnctl start <name>` after it succeeds. A failed restart is reported alongside the original error.
+
+`kilnctl update` [caches the exe](sigport.md#exe-cache) of a verified build before SteamCMD runs. For a new
+unverified build it tries to port Kiln's symbols (`tools/sigport/port.py`). A verified record requires an
+eligible port, unchanged definitions and a green lab gate. Otherwise check the port's `NEXT.txt` and
+`symbols.patch`. On restart the default `ask` policy warns and continues with mods. With `verified-only`,
+Kiln stays idle on an unverified build. Record a gate baseline once with `kilnctl gate <name> --baseline`.
 
 `NEXT.txt` also lists the port's descriptor reviews (`sig needs review: <symbol>: was [...], is [...]`, from
 sigport's report): a described game function whose code reads other argument positions on the new build, or whose

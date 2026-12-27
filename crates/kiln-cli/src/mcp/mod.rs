@@ -177,6 +177,11 @@ fn bundle_name(v: &str) -> String {
     format!("kiln-mcp-data-{v}.zip")
 }
 
+/// A release name as a bundle names its Kiln (`0.2.0-dev.33.36`): letters, digits, `.`, `-` and `+`, not starting with `.`.
+fn release_name_ok(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 64 && !v.starts_with('.') && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+}
+
 fn cache_dir() -> Option<PathBuf> {
     kiln_manage::paths::DataDirs::locate().ok().map(|d| d.root.join("cache").join("mcp"))
 }
@@ -241,27 +246,60 @@ fn local_bundle(data: Option<&Path>, offline: bool) -> Result<Bundle> {
 
 /// Downloads this Kiln's bundle (else the hosted server's current one) into the cache, once.
 fn download() -> Result<PathBuf> {
-    use kiln_manage::net::{Client, Policy, Request, UreqTransport};
     let dir = cache_dir().ok_or_else(|| CliError::new("not_found", "no Kiln data folder to cache the data bundle in: pass --data"))?;
-    std::fs::create_dir_all(&dir)?;
-    let t = UreqTransport::new();
-    let client = Client::new(Policy::new("frostdev.io").plain_host("frostdev.io"), &t, &format!("kiln-mcp/{}", kiln_manage::version()));
     let v = kiln_manage::version();
     let urls = [format!("https://frostdev.io/kiln/downloads/{v}/sdk/{}", bundle_name(v)), "https://frostdev.io/kiln/mcp/data.zip".to_string()];
+    download_into(&dir, &kiln_manage::net::UreqTransport::new(), &urls)
+}
+
+/// An interrupted download can leave its own partial zip or the older, shared one.
+fn clear_old_downloads(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let pid = name.strip_prefix(".download-").and_then(|s| s.strip_suffix(".part"));
+        if name != ".download.part" && !pid.is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())) {
+            continue;
+        }
+        if let Ok(m) = e.metadata() && m.is_file() && let Ok(t) = m.modified()
+            && t.elapsed().is_ok_and(|age| age.as_secs() > 24 * 60 * 60)
+        {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// The first of `urls` that gives a bundle, into `dir` as `kiln-mcp-data-<its Kiln>.zip`.
+fn download_into(dir: &Path, t: &dyn kiln_manage::net::Transport, urls: &[String]) -> Result<PathBuf> {
+    use kiln_manage::net::{Client, Policy, Request};
+    std::fs::create_dir_all(dir)?;
+    clear_old_downloads(dir);
+    let client = Client::new(Policy::new("frostdev.io").plain_host("frostdev.io"), t, &format!("kiln-mcp/{}", kiln_manage::version()));
     let mut last = String::new();
     for url in urls {
         eprintln!("kiln mcp: downloading the data bundle from {url}");
-        let tmp = dir.join(".download.part");
+        // a partial file of this process's own: two kiln mcp started at once with no bundle yet share the cache
+        let tmp = dir.join(format!(".download-{}.part", std::process::id()));
         let mut f = std::fs::File::create(&tmp)?;
-        match client.download(Request::get(&url).max_response(bundle::MAX_ZIP), &mut f) {
+        match client.download(Request::get(url).max_response(bundle::MAX_ZIP), &mut f) {
             Ok(r) if r.status == 200 => {
                 drop(f);
-                let bytes = std::fs::read(&tmp)?;
-                let files = bundle::read_zip(&bytes)?;
-                let b = Bundle::from_files(&files)?;
-                let to = dir.join(bundle_name(&b.meta.kiln));
-                std::fs::rename(&tmp, &to)?;
-                return Ok(to);
+                let loaded = std::fs::read(&tmp).map_err(anyhow::Error::from).and_then(|bytes| Bundle::from_files(&bundle::read_zip(&bytes)?));
+                let b = match loaded {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&tmp);
+                        return Err(e);
+                    }
+                };
+                // the Kiln it names becomes its file name in the cache: a release name, never a path
+                if release_name_ok(&b.meta.kiln) {
+                    let to = dir.join(bundle_name(&b.meta.kiln));
+                    std::fs::rename(&tmp, &to)?;
+                    return Ok(to);
+                }
+                last = format!("{url}: the bundle names Kiln {:?}, which is no release name", b.meta.kiln);
             }
             Ok(r) => last = format!("{url}: HTTP {}", r.status),
             Err(e) => last = format!("{url}: {}", e.message),

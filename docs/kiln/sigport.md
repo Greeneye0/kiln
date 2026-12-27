@@ -695,12 +695,20 @@ polls require a scratch state/inbox and never download or post to Discord.
 
 ## kilnctl integration
 ### Exe cache
-A port needs the old exe after SteamCMD has replaced it. kilnctl keeps a copy of every exe with a verified record in
+A port needs the old exe after SteamCMD has replaced it. kilnctl keeps a copy of the exes with a verified record in
 `~/.local/state/kiln/exe-cache/<sha256>.exe` (reflinked when the filesystem can, never executed). The copy is made
-by `update` (before SteamCMD), `port` and `gate`. The port's old exe defaults to the newest cached exe with a verified
+by `update` (before SteamCMD), `port` and `gate`. On Linux, kilnctl writes a `<sha256>.kilnctl-server` receipt for
+each new server copy. After the command it keeps the three newest such copies and each instance's current build.
+Only unchanged copies with a matching receipt count. Client exes, older copies without receipts, hand-kept files,
+links and pairs with a `.kfc` stay. Cleanup skips a busy cache or an unreadable instance or exe.
+The port's old exe defaults to the newest cached exe with a verified
 record (deployed `kiln/sigdb/builds/server/` or the source tree's `sigdb/builds/server/`).
 
 ### `kilnctl update <name>`
+Only a previously running server restarts, and `--no-start` skips that step. A backup failure triggers the
+same restart. After a SteamCMD failure the [installation check](kilnctl.md#updates-and-kiln) must show the
+old files unchanged. If the check fails or the updated exe cannot be read, run the update again before starting.
+
 stop → backup → cache the exe (if verified) → steamcmd → `sigdb_check` → if Kiln is deployed and the new sha has no
 verified record: **port → gate → mark → registry proof** → summary → start. Marking requires all three:
 1. the port is complete, **or** it has a contained partial-port plan (since 0.2.0-dev.32.16): every unproven
@@ -725,8 +733,9 @@ gate result (with its capability table) as the new baseline. A partial result is
 only the covered features stay off; their reasons are in the record and capability report. The candidate record's SHA
 and side must match the report. Without
 all three, nothing is marked and `NEXT.txt` in the port's folder says what a human has to do (apply the patch and
-redeploy, review the low-confidence names, look at the gate's regressions). The server then starts in safe idle as
-before. `--no-port` keeps the old report-only behaviour, `--no-gate` ports without booting (nothing is marked), and
+redeploy, review the low-confidence names, look at the gate's regressions). On an unverified build the default
+`ask` policy warns and continues with mods. Only `verified-only` keeps Kiln idle on that build.
+`--no-port` keeps the old report-only behaviour, `--no-gate` ports without booting (nothing is marked), and
 `--no-mark` leaves marking to a human. `--dry-run` does no stop, backup, SteamCMD or start, ports and gates as if
 `--new-exe` (default: the instance's exe) had just been installed, and never writes a record.
 
@@ -792,7 +801,10 @@ reflinked from the instance's prefix once. Its query port is the instance's + 1 
 passwords are replaced with random ones. The instance's own mods and native plugins are left out unless
 `--gate-instance-mods` is given: Kiln.Admin, for example, may serve a bridge folder outside the server folder. The
 copy boots through kilnctl's normal start (preflight included). kilnctl waits for each test's summary line in
-`kiln/logs/kiln.log`, then stops the copy with a save.
+`kiln/logs/kiln.log`, then stops the copy with a save. If the copy misses `--gate-boot-timeout` (300 seconds
+by default), kilnctl asks the runner it started to stop and reports whether it stopped. The copy's folders
+must be separate from the instance's server folder and Wine prefix. The candidate regmap check runs in
+isolated Python and has a separate 30-minute limit.
 
 Default tests: world, players, chat, items, settings, gameplay, hooks, combat, spawn, content, registry-proof (`--tests a,b`). The
 verdict is green when Kiln hooked SimStep, every self-test printed a summary, and no self-test fails more, or other checks, than

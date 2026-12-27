@@ -311,6 +311,24 @@ async fn the_http_handler_runs_no_project_tool() {
     assert!(ins.contains("kiln_request_api") && ins.contains("https://frostdev.io/kiln/discord") && ins.contains("workaround"), "{ins}");
 }
 
+/// Each `data.zip` download shares the bundle's bytes: it copied the whole zip for every request, so downloads at once
+/// (not limited by the busy permits, which guard the MCP endpoint) held a copy each.
+#[tokio::test]
+async fn a_data_zip_download_shares_the_bundle_bytes() {
+    use http_body_util::BodyExt;
+    let d = scratch("zip-share");
+    let z = d.join("kiln-mcp-data.zip");
+    std::fs::write(&z, fixture_zip("0.2.0-dev.31.30", &d)).unwrap();
+    let b = Bundle::load(&z).unwrap();
+    let r = super::http::data_zip(&b);
+    assert_eq!(r.status(), 200);
+    let body = r.into_body().collect().await.unwrap().to_bytes();
+    let zip = b.zip.as_ref().unwrap();
+    assert_eq!(&body[..], &zip[..]);
+    assert_eq!(body.as_ptr(), zip.as_ptr(), "the bundle's zip was copied for one download");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn search_miss_and_request_tool_discourage_workarounds() {
     let miss = ok("kiln_search", json!({"query": "zzzqqq"}));
@@ -319,4 +337,84 @@ fn search_miss_and_request_tool_discourage_workarounds() {
     assert!(req_tool.description.contains("workaround") && req_tool.description.contains("https://frostdev.io/kiln/discord"), "{}", req_tool.description);
     let explained = ok("kiln_explain_log", json!({"log": "[I 10:00:00.000] [kiln] Kiln 0.2.0-dev.32.30 starting (pid 1)\n[W 10:00:00.100] [kiln] native mod foo 1.0: init returned KILN_NATIVE_INIT_UNSUPPORTED (2) on client build abc\n[I 10:00:00.200] [kiln] boot complete\n"}));
     assert!(explained.contains("[info] native-unsupported") && explained.contains("foo"), "{explained}");
+}
+
+/// The bundle download of `kiln mcp` (the cache, first run) against a stand-in for frostdev.io that serves `zip`.
+struct ServeZip(Vec<u8>);
+impl kiln_manage::net::Transport for ServeZip {
+    fn exchange(&self, _req: kiln_manage::net::WireRequest) -> kiln_manage::Result<kiln_manage::net::Response> {
+        Ok(kiln_manage::net::Response { status: 404, headers: vec![], body: vec![] })
+    }
+    fn download(&self, _req: kiln_manage::net::WireRequest, sink: &mut dyn std::io::Write) -> kiln_manage::Result<kiln_manage::net::Response> {
+        sink.write_all(&self.0).unwrap();
+        Ok(kiln_manage::net::Response { status: 200, headers: vec![], body: vec![] })
+    }
+}
+
+/// The fixture bundle as a zip, its bundle.json's "kiln" set to `kiln`.
+fn fixture_zip(kiln: &str, at: &std::path::Path) -> Vec<u8> {
+    let mut files = super::bundle::read_files(&fixture_path()).unwrap();
+    let mut meta: Value = serde_json::from_slice(&files["bundle.json"]).unwrap();
+    meta["kiln"] = json!(kiln);
+    files.insert("bundle.json".into(), serde_json::to_vec(&meta).unwrap());
+    let z = at.join("fixture.zip");
+    super::bundle::write_zip(&files, &z).unwrap();
+    std::fs::read(&z).unwrap()
+}
+
+fn scratch(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("kiln-cli-mcp-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+const DATA_ZIP: &str = "https://frostdev.io/kiln/mcp/data.zip";
+
+/// Two `kiln mcp` started at once with no bundle yet (two MCP clients) download into one cache: neither truncates or takes
+/// the other's partial file, which one fixed `.download.part` let them do.
+#[test]
+fn a_bundle_download_leaves_another_download_alone() {
+    let d = scratch("download-part");
+    let cache = d.join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join(".download.part"), b"the other download's first half").unwrap();
+    let got = super::download_into(&cache, &ServeZip(fixture_zip("0.2.0-dev.31.30", &d)), &[DATA_ZIP.to_string()]).unwrap();
+    assert_eq!(got, cache.join("kiln-mcp-data-0.2.0-dev.31.30.zip"));
+    assert_eq!(Bundle::load(&got).unwrap().meta.kiln, "0.2.0-dev.31.30");
+    assert_eq!(std::fs::read(cache.join(".download.part")).ok().as_deref(), Some(&b"the other download's first half"[..]));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// The Kiln a downloaded bundle names becomes its file name in the cache: one that is no release name (a path) is refused
+/// and nothing is written outside the cache.
+#[test]
+fn a_downloaded_bundle_whose_kiln_is_no_release_name_is_refused() {
+    let d = scratch("download-name");
+    let cache = d.join("cache");
+    let e = super::download_into(&cache, &ServeZip(fixture_zip("x/../../escaped", &d)), &[DATA_ZIP.to_string()]).unwrap_err();
+    assert!(e.to_string().contains("release name"), "{e:#}");
+    let names = |p: &std::path::Path| std::fs::read_dir(p).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect::<Vec<_>>();
+    assert!(names(&cache).is_empty(), "{:?}", names(&cache));
+    assert!(!names(&d).iter().any(|n| n.contains("escaped")), "{:?}", names(&d));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_bundle_download_clears_only_abandoned_partial_files() {
+    let d = scratch("stale-parts");
+    let cache = d.join("cache");
+    std::fs::create_dir(&cache).unwrap();
+    for name in [".download.part", ".download-1234.part", ".download-mine.part", "other.part"] {
+        std::fs::File::create(cache.join(name)).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+    }
+    let fresh = if std::process::id() == 5678 { ".download-5679.part" } else { ".download-5678.part" };
+    std::fs::write(cache.join(fresh), "fresh").unwrap();
+    super::download_into(&cache, &ServeZip(fixture_zip("0.2.0-dev.31.30", &d)), &[DATA_ZIP.to_string()]).unwrap();
+    assert!(!cache.join(".download.part").exists());
+    assert!(!cache.join(".download-1234.part").exists());
+    for name in [fresh, ".download-mine.part", "other.part"] {
+        assert!(cache.join(name).exists(), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
 }

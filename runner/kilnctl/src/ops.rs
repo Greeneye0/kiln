@@ -252,8 +252,8 @@ pub fn unit_state(unit: &str) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
-fn unit_running(unit: &str) -> bool {
-    matches!(unit_state(unit).as_deref(), Some("active" | "activating" | "reloading" | "deactivating"))
+fn unit_busy(state: Option<&str>) -> bool {
+    matches!(state, Some("active" | "activating" | "reloading" | "deactivating"))
 }
 
 pub(crate) fn log_path(inst: &Instance) -> PathBuf {
@@ -278,7 +278,26 @@ fn tail_file(path: &Path, lines: usize) -> String {
 #[cfg(unix)]
 enum Launch<'a> {
     Detached(&'a mut Child),
+    Gate(&'a mut Child),
     Systemd(&'a str),
+}
+
+/// Only this gate's unreaped `kilnctl run` child. It handles SIGTERM even while waiting
+/// for Wine to create the server process, when a prefix lookup would find nothing.
+#[cfg(unix)]
+fn stop_booting_copy(inst: &Instance, child: &mut Child) -> Result<()> {
+    procs::signal(child.id(), libc::SIGTERM).context("signalling the gate runner")?;
+    let since = Instant::now();
+    while child.try_wait()?.is_none() {
+        if since.elapsed() >= inst.stop_timeout {
+            bail!("runner pid {} is still running after {} s", child.id(), inst.stop_timeout.as_secs());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if let Some(pid) = procs::find_server(&inst.prefix) {
+        bail!("server pid {pid} is still running in the copy's prefix");
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -292,19 +311,26 @@ fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launc
             return Ok(());
         }
         match &mut launch {
-            Launch::Detached(child) => {
+            Launch::Detached(child) | Launch::Gate(child) => {
                 if let Some(st) = child.try_wait()? {
                     bail!("{} exited during start ({st}); last lines of {}:\n{}", inst.name, inst.run_log().display(), tail_file(&inst.run_log(), 15));
                 }
             }
             Launch::Systemd(unit) => {
-                if t0.elapsed() > Duration::from_secs(3) && !unit_running(unit) {
+                if t0.elapsed() > Duration::from_secs(3) && !unit_busy(unit_state(unit).as_deref()) {
                     let reason = crate::run::last_stop(inst).map(|s| format!("; Kiln stopped the start: {} {}", s.reason, s.advice)).unwrap_or_default();
                     bail!("{unit} is {}{reason} (journalctl --user -u {unit})", unit_state(unit).unwrap_or_else(|| "unknown".into()));
                 }
             }
         }
         if t0.elapsed() >= timeout {
+            if let Launch::Gate(child) = launch {
+                let stop = match stop_booting_copy(inst, child) {
+                    Ok(()) => "the gate copy was stopped".to_string(),
+                    Err(e) => format!("stopping the gate copy failed: {e:#} (check kilnctl status {})", inst.name),
+                };
+                bail!("no \"{}\" in {} after {} s; {stop}", server::READY, watch.path().display(), timeout.as_secs());
+            }
             bail!("no \"{}\" in {} after {} s; the server keeps running (kilnctl logs {})", server::READY,
                 watch.path().display(), timeout.as_secs(), inst.name);
         }
@@ -312,9 +338,17 @@ fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launc
     }
 }
 
+pub fn start(inst: &Instance, systemd: bool, timeout: Duration) -> Result<()> {
+    start_with(inst, systemd, timeout, false)
+}
+
+pub fn start_gate(inst: &Instance, timeout: Duration) -> Result<()> {
+    start_with(inst, false, timeout, true)
+}
+
 // Windows: kilnctl's instances are Wine servers on Linux (start/stop); a native Windows server runs in the launcher.
 #[cfg(not(unix))]
-pub fn start(_inst: &Instance, _systemd: bool, _timeout: Duration) -> Result<()> {
+fn start_with(_inst: &Instance, _systemd: bool, _timeout: Duration, _gate: bool) -> Result<()> {
     bail!("{}", util::UNIX_ONLY)
 }
 
@@ -324,8 +358,9 @@ pub fn stop(_inst: &Instance, _timeout: Option<Duration>) -> Result<Option<kiln_
 }
 
 #[cfg(unix)]
-pub fn start(inst: &Instance, systemd: bool, timeout: Duration) -> Result<()> {
+fn start_with(inst: &Instance, systemd: bool, timeout: Duration, gate: bool) -> Result<()> {
     if let Some(p) = procs::find_server(&inst.prefix) {
+        if gate { bail!("{} is already running (pid {p})", inst.name); }
         println!("{} is already running (pid {p})", inst.name);
         return Ok(());
     }
@@ -364,7 +399,7 @@ pub fn start(inst: &Instance, systemd: bool, timeout: Duration) -> Result<()> {
     }
     let mut child = cmd.spawn().context("starting kilnctl run")?;
     println!("started kilnctl run {} (pid {}, output {}); waiting for the world", inst.name, child.id(), run_log.display());
-    wait_ready(inst, watch, timeout, Launch::Detached(&mut child))
+    wait_ready(inst, watch, timeout, if gate { Launch::Gate(&mut child) } else { Launch::Detached(&mut child) })
 }
 
 #[cfg(unix)]
@@ -389,7 +424,7 @@ pub fn stop(inst: &Instance, timeout: Option<Duration>) -> Result<Option<kiln_ma
     let unit = inst.unit();
     let before = server::newest_file(&save_dir(inst)).map(|(_, t, _)| t);
     let t0 = Instant::now();
-    if unit_running(&unit) {
+    if unit_busy(unit_state(&unit).as_deref()) {
         // Through systemd, so the unit ends cleanly and Restart=on-failure does not bring the server back.
         println!("{} runs under systemd: systemctl --user stop {unit}", inst.name);
         util::run_status(Command::new("systemctl").args(["--user", "stop", &unit]), "systemctl --user stop")?;
@@ -706,11 +741,23 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
         return Ok(());
     }
     let was_running = procs::find_server(&inst.prefix).is_some();
-    let via_systemd = unit_running(&inst.unit());
+    let state = unit_state(&inst.unit());
+    let via_systemd = unit_busy(state.as_deref());
+    // Finish a pending stop before touching files, but respect the host's request to stay down.
+    let restart = (was_running || via_systemd) && state.as_deref() != Some("deactivating") && !a.no_start;
     if was_running || via_systemd {
         println!("== stop");
         stop(inst, None)?;
     }
+    // Only before SteamCMD writes, or after proving the installed build is unchanged.
+    let failed = |what: &str, e: anyhow::Error| -> anyhow::Error {
+        if restart {
+            println!("== start again: {what} failed");
+            after_failure(what, e, || start(inst, via_systemd, a.timeout))
+        } else {
+            e
+        }
+    };
     println!("== backup");
     // A restore cut short right after moving savegame aside leaves save_dir missing: settle it first so the update
     // backs up the real world rather than skipping the backup.
@@ -724,13 +771,20 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
         Ok(())
     };
     if stopped().is_ok() {
-        let _held = crate::lock::hold()?;
-        if let Some(line) = kiln_manage::server::backup::settle_restore_checked(&inst.dir, &inst.backup_dir, &inst.name, &stopped)? {
+        let _held = crate::lock::hold().map_err(|e| failed("the backup", e))?;
+        if let Some(line) = kiln_manage::server::backup::settle_restore_checked(&inst.dir, &inst.backup_dir, &inst.name, &stopped)
+            .map_err(|e| failed("the backup", e.into()))?
+        {
             println!("note: {line}");
         }
     }
     // the one step of an update that may use the launcher's data root (a backup_dir inside it): the lock for that step
-    let backup = if save_dir(inst).is_dir() { Some({ let _held = crate::lock::hold()?; backup(inst)? }) } else {
+    let backup = if save_dir(inst).is_dir() {
+        Some({
+            let _held = crate::lock::hold().map_err(|e| failed("the backup", e))?;
+            backup(inst).map_err(|e| failed("the backup", e))?
+        })
+    } else {
         println!("no savegame yet; nothing to back up");
         None
     };
@@ -742,9 +796,20 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
         println!("exe cache {}", p.display());
     }
     println!("== steamcmd");
-    steam::app_update(&inst.dir)?;
+    let before = installed_files(&inst.dir);
+    let incomplete = |what: &str, e: anyhow::Error| {
+        let saved = backup.as_ref().map(|p| format!(" Backup: {}.", p.display())).unwrap_or_default();
+        anyhow::anyhow!("{what} failed: {e:#}\nThe game files changed or could not be checked. The update may be incomplete. \
+                         The server stays stopped.{saved} Run `kilnctl update {}` again before starting it.", inst.name)
+    };
+    if let Err(e) = steam::app_update(&inst.dir) {
+        if before.is_some() && before == installed_files(&inst.dir) && old_sha.is_some() && old_sha == util::sha256(&inst.exe()).ok() {
+            return Err(failed("steamcmd's update", e));
+        }
+        return Err(incomplete("steamcmd's update", e));
+    }
     let new_build = steam::buildid(&inst.dir);
-    let new_sha = util::sha256(&inst.exe())?;
+    let new_sha = util::sha256(&inst.exe()).map_err(|e| incomplete("reading the updated server exe", e))?;
     println!("== Kiln on the new build");
     let report = kiln::sigdb_check(inst, &inst.exe());
     let mut verified = kiln::verified(inst, &new_sha);
@@ -779,11 +844,36 @@ pub fn update(inst: &Instance, a: UpdateArgs) -> Result<()> {
     if let Some(b) = backup {
         println!("backup    {}", b.display());
     }
-    if (was_running || via_systemd) && !a.no_start {
+    if restart {
         println!("== start");
         start(inst, via_systemd, a.timeout)?;
     }
     Ok(())
+}
+
+/// SteamCMD can replace the archive or a DLL before the exe. Compare every top-level file, including
+/// additions and removals. FileKey includes inode and change time even when Steam restores the mtime.
+fn installed_files(dir: &Path) -> Option<std::collections::BTreeMap<std::ffi::OsString, kiln_manage::filecache::FileKey>> {
+    let mut files = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(dir).ok()? {
+        let entry = entry.ok()?;
+        let kind = entry.file_type().ok()?;
+        if kind.is_dir() { continue; }
+        if !kind.is_file() { return None; }
+        let file = std::fs::File::open(entry.path()).ok()?;
+        let key = kiln_manage::filecache::FileKey::from_metadata(&file.metadata().ok()?)?;
+        files.insert(entry.file_name(), key);
+    }
+    (files.contains_key(std::ffi::OsStr::new(server::EXE)) && files.contains_key(std::ffi::OsStr::new("enshrouded_server.kfc")))
+        .then_some(files)
+}
+
+/// Keep the original failure first. A start timeout can leave the server running.
+fn after_failure(what: &str, err: anyhow::Error, restart: impl FnOnce() -> Result<()>) -> anyhow::Error {
+    match restart() {
+        Ok(()) => err.context(format!("{what} failed; the server was started again and runs the build it had before")),
+        Err(e) => anyhow::anyhow!("{what} failed: {err:#}\nStarting the server again failed too: {e:#}"),
+    }
 }
 
 fn print_sigdb(report: &Result<kiln::SigdbReport>) {
@@ -1168,4 +1258,53 @@ mod tests {
         assert!(restore.join("kiln/data/worlds/11111111-2222-4333-8444-555555555555/blobs/ab/ab12.json").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
+}
+
+// The update's failure path runs anywhere: what it says, with a start that works and one that fails.
+#[cfg(test)]
+mod update_failure_tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_step_says_whether_the_server_runs_again() {
+        let mut started = 0;
+        let e = after_failure("steamcmd's update", anyhow::anyhow!("steamcmd exited 8"), || { started += 1; Ok(()) });
+        let said = format!("{e:#}");
+        assert_eq!(started, 1);
+        assert!(said.starts_with("steamcmd's update failed; the server was started again and runs the build it had before"), "{said}");
+        assert!(said.contains("steamcmd exited 8"), "{said}");
+        let e = after_failure("the backup", anyhow::anyhow!("disk full"), || bail!("the port is taken"));
+        let said = format!("{e:#}");
+        assert!(said.contains("the backup failed: disk full\nStarting the server again failed too: the port is taken"), "{said}");
+        assert!(said.contains("disk full"), "{said}");
+    }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn gate_timeout_stops_its_runner_even_before_wine_starts() {
+    let root = std::env::temp_dir().join(format!("kilnctl-late-gate-{}", std::process::id()));
+    let inst = config::parse("test-gate", &root.join("copy.toml"), "dir = \"~/copy\"\n", &root).unwrap();
+    let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+    let err = wait_ready(&inst, LogWatch::new(log_path(&inst)), Duration::ZERO, Launch::Gate(&mut child)).unwrap_err();
+    let stopped = child.try_wait().unwrap().is_some();
+    if !stopped { child.kill().unwrap(); child.wait().unwrap(); }
+    assert!(stopped && err.to_string().contains("copy was stopped"), "{err:#}");
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn gate_timeout_reports_a_runner_that_did_not_stop() {
+    let root = std::env::temp_dir().join(format!("kilnctl-hung-gate-{}", std::process::id()));
+    let mut inst = config::parse("test-gate", &root.join("copy.toml"), "dir = \"~/copy\"\n", &root).unwrap();
+    inst.stop_timeout = Duration::ZERO;
+    let mut cmd = Command::new("sleep");
+    // SAFETY: signal is async-signal-safe. Only this test child ignores SIGTERM.
+    unsafe { cmd.pre_exec(|| { libc::signal(libc::SIGTERM, libc::SIG_IGN); Ok(()) }); }
+    let mut child = cmd.arg("30").spawn().unwrap();
+    let err = wait_ready(&inst, LogWatch::new(log_path(&inst)), Duration::ZERO, Launch::Gate(&mut child)).unwrap_err();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let said = err.to_string();
+    assert!(said.contains(server::READY) && said.contains("stopping the gate copy failed") && said.contains("still running"), "{said}");
 }

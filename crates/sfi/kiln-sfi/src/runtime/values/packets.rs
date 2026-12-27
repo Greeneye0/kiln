@@ -167,18 +167,15 @@ fn hex(text: &str) -> Result<Vec<u8>, PacketError> {
     if !text.len().is_multiple_of(2) {
         return Err(bad("odd hex length"));
     }
+    // every byte a lowercase hex digit first: then each pair is ASCII and slicing by bytes cannot split a character
+    if !text
+        .bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(bad("bad hex"));
+    }
     (0..text.len() / 2)
-        .map(|i| {
-            let pair = &text[i * 2..i * 2 + 2];
-            if pair
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            {
-                u8::from_str_radix(pair, 16).map_err(|_| bad("bad hex"))
-            } else {
-                Err(bad("bad hex"))
-            }
-        })
+        .map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).map_err(|_| bad("bad hex")))
         .collect()
 }
 
@@ -469,4 +466,18 @@ fn level(value: &Json, root: bool) -> Result<ErrorLevel, PacketError> {
     }
     closed(object, &allowed)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod hex_tests {
+    use super::hex;
+
+    // A packet's text comes from a mod: a character of more than one byte must be a refusal, never a slice through it.
+    #[test]
+    fn hex_with_a_character_of_more_than_one_byte_is_refused_without_a_panic() {
+        assert!(hex("a\u{e9}a").is_err());
+        assert!(hex("\u{e9}").is_err());
+        assert_eq!(hex("00ff").unwrap(), vec![0, 255]);
+        assert!(hex("0F").is_err()); // lowercase only, as before
+    }
 }
