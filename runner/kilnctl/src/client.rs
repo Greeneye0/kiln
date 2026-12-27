@@ -140,8 +140,7 @@ pub fn activate(profile: Option<String>, deactivate: bool, dir: Option<PathBuf>,
     Ok(0)
 }
 
-/// The profile's mods whose cook is due ([`kiln_manage::cook::plan`]): activating writes no cooked assets, and the game
-/// logs "no cooked" for each file a mod is then missing. Advisory, so a plan that cannot be read says nothing.
+/// Activation prepares no assets. The note is advisory, so an unreadable plan cannot fail activation.
 #[cfg(feature = "cook")]
 fn print_cook_due(g: &GameInstall) {
     let Ok(jobs) = kiln_manage::cook::plan(g) else { return };

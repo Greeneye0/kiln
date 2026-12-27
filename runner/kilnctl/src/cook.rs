@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! `kilnctl cook`: the cook of the mods a game's profile loads (`kiln_manage::cook`), as the launcher's Cook does it.
-//! A mod with a recipe (`*/cook.json`) is cooked on each machine from that machine's game files, so a mod imported with
-//! `kilnctl library import` and switched on with `kilnctl profile add` has no cooked assets until this has run: the
-//! game logs each missing file as "no cooked". The tools are Python, this machine's ([`kiln_manage::cooktools`]
-//! unpacks the copy this build carries); nothing is ever compiled here.
+//! A release unpacks its own tools on first use. Python comes from this machine.
 use crate::bundle::data_dirs;
 use crate::client::client_at;
 use crate::util::Km;

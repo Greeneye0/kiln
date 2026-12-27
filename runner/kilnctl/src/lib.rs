@@ -403,13 +403,12 @@ enum Cmd {
         cmd: ClientCmd,
     },
     #[cfg(feature = "cook")]
-    /// Cook the mods of the game's profile that need it: their assets are made on this machine from this game's
-    /// files, so a mod is without them until a cook has run (the game logs "no cooked"). Needs Python
+    /// Prepare assets for enabled mods in the active client profile. Close the game first. Cooking needs Python
     Cook {
         /// Client folder [default: the client Steam knows]
         #[arg(long)]
         dir: Option<PathBuf>,
-        /// This mod whatever its record says, as the launcher's "Cook again"
+        /// Cook just this mod again, even if its assets are current
         #[arg(long = "mod")]
         mod_id: Option<String>,
         /// Check the activated profile without starting a tool (exit 0 if ready, 1 if due, 2 on error)
