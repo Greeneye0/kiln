@@ -551,7 +551,8 @@ pub(crate) fn delete_own_files(s: &ServerInstance, dir: &Path, others: &[ServerI
     for o in others.iter().filter(|o| o.id != s.id && o.dir.is_some()) {
         // A world may live outside its server folder, including in another
         // server's prefix. Resolve it before removing anything, while links work.
-        let save = super::reset::world_save_dir(o)?;
+        let save = super::reset::world_save_dir(o).map_err(|e| Error::new(e.code,
+            format!("Kiln can't tell where {} keeps its world, so nothing was deleted: {}", o.name, e.message)))?;
         for path in [o.dir.clone(), o.prefix.clone(), o.backups()].into_iter().flatten() {
             protected.push((o, path, false));
         }
@@ -1195,6 +1196,21 @@ mod delete_tests {
             serde_json::json!({"saveDirectory": world}).to_string()).unwrap();
         assert!(delete_own_files(&a, a.local_dir().unwrap(), &[b]).is_err());
         assert!(world.join("world").is_file());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Another server whose settings can't be read may keep its world anywhere: the refusal names that server.
+    #[test]
+    fn a_server_with_unreadable_settings_is_named_when_nothing_is_deleted() {
+        let root = scratch("unreadable-other");
+        let a = fake_instance(&root.join("one"), ServerRunner::Kilnctl);
+        let mut b = fake_instance(&root.join("two"), ServerRunner::Kilnctl);
+        b.id = "b".into();
+        b.name = "Second".into();
+        std::fs::write(b.local_dir().unwrap().join(super::super::game::CONFIG), b"{").unwrap();
+        let e = delete_own_files(&a, a.local_dir().unwrap(), &[b]).unwrap_err();
+        assert!(e.message.contains("Second") && e.message.contains(super::super::game::CONFIG), "{}", e.message);
+        assert!(a.local_dir().unwrap().join("logs").is_dir());
         std::fs::remove_dir_all(root).unwrap();
     }
 
