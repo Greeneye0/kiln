@@ -73,6 +73,9 @@ internal static unsafe class EquipmentScenes
         new("lantern-mod:lantern", "Lantern", "Lantern Mod", new(102), new(202), 1, 0),
     ], [new(new(PackGlider), 1, 0, 1)], ItemsStatus.Done);
 
+    /// <summary>The cosmetic glider's slot alone, as with one mod that has such a piece.</summary>
+    internal static EquipmentSheet GliderAlone(bool filled) => GliderSheet(filled) with { Slots = [GliderSheet(filled).Slots[0]] };
+
     internal static EquipmentSheet Sample(int slots, bool fits)
     {
         var all = new ExtraEquipmentSlotView[slots];

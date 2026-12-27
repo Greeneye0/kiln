@@ -806,7 +806,8 @@ private void RegisterCharm(ItemId charm)
   off by default). It shows the same slots in the same order and asks the server for the same moves, so your mod does
   nothing extra for it.
 - With the Equipment Manager on, the Character page has a box for each slot, the size of the game's own, on the game's
-  slot grid left of its tool and ring slots. A box shows what is worn, or your empty slot's icon. A click, or A on a
+  slot grid left of its tool and ring slots. Only the [cosmetic glider's](cosmetics.md#a-cosmetic-glider) box is on the other
+  side, right beside the game's own glider slot. A box shows what is worn, or your empty slot's icon. A click, or A on a
   controller (press the right stick first), opens the full-screen page at that slot, and closing it comes back to the box.
   A right-click takes the item off. Where the window has room for fewer boxes than there are slots, the last one says how
   many more there are and opens the page. On a game UI drawn too large for any box, or whose size Kiln cannot read, there

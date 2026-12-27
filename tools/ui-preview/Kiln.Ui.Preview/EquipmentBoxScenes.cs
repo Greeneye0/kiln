@@ -56,7 +56,7 @@ internal static unsafe class EquipmentBoxScenes
         if (EquipmentBoxes.Drawn == null) r.Notes.Add("no boxes drawn");
         else if (hover is { } at)
         {
-            var box = EquipmentBoxes.Place(r.W, r.H, EquipmentBoxes.GameScale(), sheet.Slots.Length)[at].Box;
+            var box = EquipmentBoxes.Place(r.W, r.H, EquipmentBoxes.GameScale(), sheet.Slots.Length, glider: EquipmentBoxes.Glider(sheet))[at].Box;
             Plates.Mouse(box.X + box.W / 2, box.Y + box.H / 2, 0);
             r.Settle(2);
         }
@@ -69,10 +69,14 @@ internal static unsafe class EquipmentBoxScenes
         float ux = ui.Width / canvasW, uy = ui.Height / canvasH, midX = ui.Width / 2, midY = ui.Height / 2;
         void Block(float left, float top, float right, float bottom, uint rgba) => ui.DrawRect(UiLayer.Background,
             midX + left * ux, midY + top * uy, midX + right * ux, midY + bottom * uy, Color.FromRgba(rgba), 4 * ux);
-        void Slot(float left, float top)
+        void Slot(float left, float top, string name = "")
         {
             Block(left, top, left + 127, top + 127, 0x80868cff);
             Block(left + 4, top + 4, left + 123, top + 123, 0x30363aff);
+            if (name.Length == 0) return;
+            var text = EquipmentStyle.Measure(ui, name, 17 * uy);
+            EquipmentStyle.Text(ui, UiLayer.Background, midX + (left + 63.5f) * ux - text.Width / 2,
+                midY + (top + 63.5f) * uy - text.Height / 2, name, EquipmentStyle.Silver, 17 * uy);
         }
         ui.DrawRect(UiLayer.Background, 0, 0, ui.Width, ui.Height, Color.FromRgba(0x1c2226ff));
         for (var i = -3; i <= 3; i++)  // the menu's tabs
@@ -80,9 +84,9 @@ internal static unsafe class EquipmentBoxScenes
         for (var row = 0; row < 5; row++)
         {
             var y = -401 + row * 172;
-            Slot(-428, y);
+            Slot(-428, y, row == 3 ? "Glider" : "");
             Slot(302, y);
-            if (row >= 3) Slot(-566, y);  // tools and rings
+            if (row >= 3) Slot(-566, y, row == 3 ? "Grappling Hook" : "");  // tools and rings
             if (row >= 3) continue;
             Block(-616, y + 35, -445, y + 57, 0x5c656bff);  // a stat's name and number
             Block(-520, y + 66, -445, y + 96, 0x8a9298ff);
