@@ -1168,6 +1168,29 @@
       "confidence": "checked",
       "note": "reported available with the table; answers how many buff clones fit (a read)"
     },
+    "gamedata.buff_slot_budget": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.playerstate"
+        ]
+      },
+      "api": [
+        "GameDataRegistry.GetSlotBudget"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Content/BuffSlotBudget.cs#BuffSlotBudgetReader.Read",
+        "managed/services/Kiln.Content/ContentCapabilities.cs#ContentCaps.BuffSlotBudget"
+      ],
+      "confidence": "checked",
+      "note": "reads a player's or entity's simultaneous Buff slot budget and holders through kiln.playerstate and kiln.internal.buff_room when present; answers stock 16 when expansion is off"
+    },
     "gamedata.creature_budget": {
       "kind": "service-row",
       "sides": [

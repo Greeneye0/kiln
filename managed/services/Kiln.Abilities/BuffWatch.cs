@@ -49,8 +49,9 @@ internal interface IBuffWatchGame
 /// <summary>The buff watch: which entities are watched, their slots at the previous step, and the diff.</summary>
 internal sealed class BuffWatch
 {
-    /// <summary>Slots an entity has: 4 food, 16 buffs, 16 debuffs, rested and terrain (38), and room.</summary>
-    internal const int MaxSlots = 40;
+    /// <summary>Slots an entity has: 4 food, 128 buffs (16 window + 112 bank since 0.2.0-dev.33.38), 16 debuffs,
+    /// rested and terrain (150).</summary>
+    internal const int MaxSlots = 150;
     /// <summary>A buff gone this close to its end (or after) ran out.</summary>
     internal const long ExpirySlackNs = 100_000_000;
     /// <summary>Steps an immunity waits for its removal before it asks the game again.</summary>
@@ -81,6 +82,10 @@ internal sealed class BuffWatch
     private readonly List<uint> _gone = new();
     private List<EntityId> _roster = new(64), _rosterRead = new(64);  // swapped at each read; room for every player
     private readonly BuffSlotRead[] _cur = new BuffSlotRead[MaxSlots];
+    // Pre-sized scratch tables for O(n) zero-allocation multiset diffs when slots reorder (e.g. window <-> bank) or change.
+    private readonly Dictionary<uint, int> _prevCounts = new(MaxSlots);
+    private readonly Dictionary<uint, int> _curCounts = new(MaxSlots);
+    private readonly Dictionary<uint, int> _seenRank = new(MaxSlots);
     private readonly Dictionary<ulong, (string? Mod, ulong Step)> _removedBy = new();
     private readonly Dictionary<ulong, ulong> _removing = new();
     private readonly List<ulong> _stale = new();
@@ -320,17 +325,30 @@ internal sealed class BuffWatch
             return;
         }
         var prev = w.Prev.AsSpan(0, w.Count);
+        var curSlice = cur[..n];
+        _prevCounts.Clear();
+        foreach (ref readonly var b in prev) CollectionsMarshal.GetValueRefOrAddDefault(_prevCounts, b.Id, out _)++;
+        _curCounts.Clear();
+        foreach (ref readonly var b in curSlice) CollectionsMarshal.GetValueRefOrAddDefault(_curCounts, b.Id, out _)++;
+
+        _seenRank.Clear();
         for (var i = 0; i < prev.Length; i++)
         {
             ref readonly var b = ref prev[i];
-            if (Rank(prev, i) <= CountOf(cur[..n], b.Id)) continue;  // still there (as often as it was)
+            var rank = ++CollectionsMarshal.GetValueRefOrAddDefault(_seenRank, b.Id, out _);
+            _curCounts.TryGetValue(b.Id, out var curCount);
+            if (rank <= curCount) continue;  // still there (as often as it was)
             if (ended) _game.Post(new BuffEndedEvent(w.Entity, b.Id, b.Slot, ReasonOf(w.Entity, in b, ref now, out var mod), mod));
             _removing.Remove(Key(w.Entity.Value, b.Id));
         }
+
+        _seenRank.Clear();
         for (var i = 0; i < n; i++)
         {
             ref readonly var b = ref cur[i];
-            var isNew = Rank(cur[..n], i) > CountOf(prev, b.Id);
+            var rank = ++CollectionsMarshal.GetValueRefOrAddDefault(_seenRank, b.Id, out _);
+            _prevCounts.TryGetValue(b.Id, out var prevCount);
+            var isNew = rank > prevCount;
             if (isNew && gained)
             {
                 if (now == 0) now = _game.NowNs(w.Entity);
@@ -368,24 +386,6 @@ internal sealed class BuffWatch
         for (var i = 0; i < n; i++)
             if (w.Prev[i].Id != _cur[i].Id || w.Prev[i].Slot != _cur[i].Slot) return false;
         return true;
-    }
-
-    // How often the id is in the list. A buff id twice on one entity (two food slots) counts as two buffs.
-    private static int CountOf(ReadOnlySpan<BuffSlotRead> list, uint id)
-    {
-        var c = 0;
-        foreach (ref readonly var b in list)
-            if (b.Id == id) c++;
-        return c;
-    }
-
-    // Which of the entries with its id the i-th one is (1 for the first).
-    private static int Rank(ReadOnlySpan<BuffSlotRead> list, int i)
-    {
-        var r = 0;
-        for (var j = 0; j <= i; j++)
-            if (list[j].Id == list[i].Id) r++;
-        return r;
     }
 
     /// <summary>Why a buff that was there at the previous step is gone.</summary>
