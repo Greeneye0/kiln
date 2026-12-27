@@ -29,7 +29,12 @@ std::map<uint32_t, int32_t> stock;                  // basestock's placed values
 std::string kind_stock;                             // a template with a live value, by its first byte
 int32_t base_here = 1;
 bool hosting = true, can_add = true, rolls = false, set_fails = false, wrap_fails = false;
-int commits = 0, prepared = 0, wraps = 0;
+int commits = 0, prepared = 0, wraps = 0, rollbacks = 0, double_finish = 0;
+struct Payment {
+    void* context;
+    int bag, chest;
+};
+int bag = 0, chest = 0;
 void* given_storage = nullptr;
 void* template_answer = nullptr;
 KilnApi fake_api{};
@@ -81,11 +86,15 @@ struct Press {
         ask.flush_(&r);
         if (!(r.rbx & 0xff)) return;
         reached = true;
+        auto* payment = new (frame + F.tx) Payment{ctx, 3, 7};
+        bag -= payment->bag;
+        chest -= payment->chest;
         r.rdi = affordable ? 0x7701 : 0x7700;
         Paid::ModifyEvent paid(&r, 0);
         on_paid(paid);
         paid.flush_(&r);
         ((r.rdi & 0xff) ? spawned : back) = true;
+        if (back) gf::items::inventoryRollback::invoke_for_test(payment);
     }
 };
 std::vector<gf::ScopedFake> fakes;
@@ -100,7 +109,18 @@ void reset() {
     gf_test_shim::set_tap_addr(gf::gameplay::inventoryActions::kStableId, Actions::kTapIndex, 0x1000);
     gf_test_shim::set_tap_addr(gf::gameplay::inventoryActions::kStableId, Paid::kTapIndex, 0x2000);
     fakes.push_back(gf::items::jobStorage::set_fake([](void*) -> gf::CallResult<void*> { return {KILN_OK, given_storage}; }));
-    commit_fake.emplace(gf::items::inventoryCommit::set_fake([](void*) { ++commits; }));
+    commit_fake.emplace(gf::items::inventoryCommit::set_fake([](void* p) {
+        ++commits;
+        *static_cast<Payment*>(p) = {};  // InventoryCommit clears the context and the op count
+    }));
+    fakes.push_back(gf::items::inventoryRollback::set_fake([](void* p) {
+        auto& tx = *static_cast<Payment*>(p);
+        if (!tx.context) ++double_finish;  // CommitEvents dereferences it even with zero ops
+        ++rollbacks;
+        bag += tx.bag;
+        chest += tx.chest;
+        tx = {};
+    }));
     fakes.push_back(gf::world::getComponent::set_fake([](void* out, void*, uint32_t, uint32_t entity) -> gf::CallResult<void*> {
         static uint32_t links[21];
         std::memset(links, 0, sizeof links);
@@ -120,6 +140,8 @@ void reset() {
     hosting = can_add = true;
     rolls = set_fails = wrap_fails = false;
     commits = prepared = wraps = 0;
+    rollbacks = double_finish = 0;
+    bag = chest = 10;
     template_answer = nullptr;
     g_table.store(std::make_shared<const Table>());
     g_any.store(false);
@@ -243,6 +265,7 @@ void crafting_stock() {
     Press p(501, 78, 1);  // a small one: its items lie in itself
     p.run();
     CHECK(p.reached && !p.spawned && p.back && commits == 1 && stock[501] == 1);
+    CHECK(!double_finish && !rollbacks && bag == 7 && chest == 3);
     auto r = rows();
     CHECK(r.size() == 1 && r[0].what == KILN_UPGRADE_STOCK && r[0].container == 501 && r[0].target[0] == 0);
     // pressed twice: paid once
@@ -254,6 +277,7 @@ void crafting_stock() {
     Press poor(500, 78, 1);
     poor.run(false);
     CHECK(poor.back && commits == 1 && !stock.count(500) && rows().empty());
+    CHECK(rollbacks == 1 && bag == 7 && chest == 3);
     // no base
     base_here = 0;
     Press outside(500, 78, 1);
@@ -290,6 +314,43 @@ void crafting_stock_that_cannot_be_paid_or_set() {
     s.run();
     r = rows();
     CHECK(s.back && commits == 0 && stock[500] == 0 && r.size() == 1 && r[0].what == KILN_UPGRADE_REFUSED);  // what it was before
+    CHECK(rollbacks == 3 && !double_finish && bag == 10 && chest == 10);
+}
+void a_cancelled_commit_does_not_make_stock() {
+    reset();
+    auto cancel = gf::items::inventoryCommit::before(items_owner(), [](auto& ev) { ev.cancel(); });
+    const auto up = offer(0x21, 1, 78);
+    set(guid(1).b, nullptr, &up);
+    Press(500, 78, 1).run();
+    const auto r = rows();
+    CHECK(commits == 0 && rollbacks == 1 && stock[500] != 1 && bag == 10 && chest == 10);
+    CHECK(r.size() == 1 && r[0].what == KILN_UPGRADE_REFUSED);
+}
+void a_paid_upgrade_cannot_be_pushed_out_by_refusals() {
+    reset();
+    const auto up = offer(0x21, 1, 78);
+    set(guid(1).b, nullptr, &up);
+    Press(500, 78, 1).run();
+    for (size_t i = 0; i < kMaxRows; ++i) Press(500, 99, 2).run();
+    const auto r = rows();
+    CHECK(!r.empty() && r[0].what == KILN_UPGRADE_STOCK);
+}
+void two_players_reaching_payment_at_once() {
+    reset();
+    const auto up = offer(0x21, 1, 78);
+    set(guid(1).b, nullptr, &up);
+    Press p(500, 78, 1);
+    Actions::ModifyEvent ask(&p.r, 0);
+    on_request(ask);
+    stock[500] = 1;  // another worker got there just after our check
+    auto* payment = new (p.frame + F.tx) Payment{p.ctx, 3, 7};
+    p.r.rdi = 1;
+    Paid::ModifyEvent paid(&p.r, 0);
+    on_paid(paid);
+    paid.flush_(&p.r);
+    if (!(p.r.rdi & 0xff)) gf::items::inventoryRollback::invoke_for_test(payment);
+    const auto r = rows();
+    CHECK(commits == 0 && rollbacks == 1 && stock[500] == 1 && r.size() == 1 && r[0].why == KILN_UPGRADE_ALREADY_STOCK);
 }
 void a_request_that_cannot_be_read_costs_nothing() {
     reset();
@@ -408,6 +469,9 @@ int main() {
     no_upgrade_at_all();
     crafting_stock();
     crafting_stock_that_cannot_be_paid_or_set();
+    a_cancelled_commit_does_not_make_stock();
+    a_paid_upgrade_cannot_be_pushed_out_by_refusals();
+    two_players_reaching_payment_at_once();
     a_request_that_cannot_be_read_costs_nothing();
     a_players_own_copy_of_the_world();
     the_window();
