@@ -50,7 +50,7 @@ internal static unsafe class ItemSockets
             else if (kinds == 0) Allowed.Remove(mod);
             else
             {
-                if (!Allowed.ContainsKey(mod)) mod.Retiring += () => SetAllowed(mod, 0);
+                if (mod.Gone || !Allowed.ContainsKey(mod) && !mod.TryOnRetiring(() => SetAllowed(mod, 0))) return;
                 Allowed[mod] = kinds;
             }
             Union();

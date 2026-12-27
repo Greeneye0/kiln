@@ -89,17 +89,26 @@ internal static class GemSocketRegistry
     /// goes). Tick thread, the mod's call. Null when taken, else why not.</summary>
     internal static string? Allow(ModContext mod, uint kinds, float chance)
     {
+        if (mod.Gone) return "the mod has unloaded";
         ulong was;
         lock (Lock) Layers.Remove(mod, out was);
         if (was != 0) Registries.RevertDeclared(was);
         if (kinds == 0) return null;
         var change = Registries.ChangeDeclared(Edits(kinds, chance));
         if (change.Handle != 0)
+        {
+            bool watched;
             lock (Lock)
             {
-                if (!Layers.ContainsKey(mod)) mod.Retiring += () => { lock (Lock) Layers.Remove(mod); };
-                Layers[mod] = change.Handle;
+                watched = mod.TryOnRetiring(() => { lock (Lock) Layers.Remove(mod); });
+                if (watched) Layers[mod] = change.Handle;
             }
+            if (!watched)
+            {
+                Registries.RevertDeclared(change.Handle);
+                return "the mod has unloaded";
+            }
+        }
         if (change.Refused.Count > 0) return $"{Name} refused: " + string.Join("; ", change.Refused);
         return change.Handle == 0 ? $"{Name} took no edit" : null;
     }

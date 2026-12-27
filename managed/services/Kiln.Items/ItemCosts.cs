@@ -627,7 +627,8 @@ public static unsafe partial class ItemCosts
             InFlight[ticket] = p;
             ByRequest[ask.RequestId] = p;
             if (ask.RefundOf is { } of && Ledger.TryGetValue(of, out var paid)) paid.Running = ask.RequestId;
-            if (mod != null && Watched.Add(mod)) mod.Retiring += () => Retire(mod);
+            // Submit already accepted the cost. Settle it even if its caller has gone, without waking that caller.
+            if (mod != null && !mod.TryWatchRetirement(Watched, Retire)) p.Retired = true;
             _tick ??= Runtime.AddTick("kiln.item_costs receipts", _ => Runtime.Pump());
             return p.Tcs.Task;
         }

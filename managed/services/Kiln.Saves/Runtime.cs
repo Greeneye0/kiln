@@ -380,13 +380,18 @@ internal static unsafe partial class SavesRuntime
             error = "the game's save request was not found on this build";
             return null;
         }
+        var mod = ModContext.CurrentMod;
+        if (mod != null && !mod.TryWatchRetirement(Watched, RetireRequests))
+        {
+            error = "the mod has unloaded";
+            return null;
+        }
         var rc = t->Request((uint)reason);
         if (rc != SavesNative.Ok)
         {
             error = $"kiln.saves refused the request (rc {rc})";
             return null;
         }
-        var mod = ModContext.CurrentMod;
         var p = new Pending { Reason = reason, AfterSeq = s.LastSeq, Mod = mod };
         if (name == null) p.Save = new TaskCompletionSource<SaveResult>();
         else
@@ -395,16 +400,16 @@ internal static unsafe partial class SavesRuntime
             p.Backup = new TaskCompletionSource<BackupInfo>();
         }
         Requests.Add(p);
-        if (mod != null && Watched.Add(mod))
-            mod.Retiring += () =>
-            {
-                lock (Gate)
-                {
-                    Requests.RemoveAll(r => ReferenceEquals(r.Mod, mod));
-                    Watched.Remove(mod);
-                }
-            };
         return p;
+    }
+
+    private static void RetireRequests(ModContext mod)
+    {
+        lock (Gate)
+        {
+            Requests.RemoveAll(r => ReferenceEquals(r.Mod, mod));
+            Watched.Remove(mod);
+        }
     }
 
     // ---- pump (tick thread) ----

@@ -379,9 +379,9 @@ public static unsafe partial class Items
     {
         lock (SetGate)
         {
+            if (mod != null && !mod.TryWatchRetirement(SetsWatched, RetireSets)) throw new InvalidOperationException("the mod is unloading");
             var key = ++_nextSet;
             SetsInFlight[key] = new PendingSet(tcs, mod, player, scope, entries, dry, token, epoch, step) { Ticket = ticket };
-            if (mod != null && SetsWatched.Add(mod)) mod.Retiring += () => RetireSets(mod);
             return key;
         }
     }
@@ -782,8 +782,12 @@ public static unsafe partial class Items
         {
             if (!LeasesByMod.TryGetValue(mod, out var held))
             {
+                if (!mod.TryOnRetiring(() => ReleaseLeases(mod)))
+                {
+                    lease.Release();
+                    return lease;
+                }
                 LeasesByMod[mod] = held = [];
-                mod.Retiring += () => ReleaseLeases(mod);
             }
             held.RemoveWhere(l => !l.Held || l.ValidThrough < now);  // used, released or gone natively
             held.Add(lease);

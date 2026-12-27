@@ -340,9 +340,9 @@ internal static class ItemUpgrades
         long key;
         lock (Gate)
         {
+            if (p.Mod != null && !p.Mod.TryWatchRetirement(Watched, Retire)) throw new InvalidOperationException("the mod is unloading");
             key = ++_next;
             InFlight[key] = p;
-            if (p.Mod != null && Watched.Add(p.Mod)) p.Mod.Retiring += () => Retire(p.Mod);
         }
         GearWatch.Begin(p.Item);
         ulong ticket = 0;
