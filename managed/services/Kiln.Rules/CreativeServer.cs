@@ -584,7 +584,7 @@ internal static class CreativeServer
 /// <summary>Which catalogue entries the creative menu lists (pure: unit-tested).</summary>
 internal static class CreativeCatalog
 {
-    // debug names of entries a player should not take: the game's test, debug and retired items
+    // debug names of entries a player should not take: the game's test, debug and retired items. Never asked for a mod's item.
     private static readonly string[] Hidden =
         ["debug", "_test", "test_", "deprecated", "unused", "hasbugs", "dummy", "placeholder", "_wip", "cheat", "_dev_", "template"];
 
@@ -621,8 +621,10 @@ internal static class CreativeCatalog
 
     public static bool Listed(ItemId id, string name, uint flags)
     {
+        // a mod's item is listed whatever its name says: "_test" there is an item its author wants to try
+        if (id.Value != 0 && !ItemCatalog.Ships(id.Value)) return !string.IsNullOrWhiteSpace(name);
         if (!Listed(name, flags)) return false;
-        if (id.Value == 0 || !ItemCatalog.Ships(id.Value)) return true;
+        if (id.Value == 0) return true;
         foreach (var p in HiddenBaseGamePrefixes)
             if (name.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return false;
         return !HiddenBaseGameNames.Contains(name);

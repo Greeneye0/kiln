@@ -1,6 +1,8 @@
 # Bones of your own on the player
 
-Since 0.2.0-dev.33.34 (mod API 0.2.79), experimental (`KILNX037`). Not yet seen in a real game.
+Since 0.2.0-dev.33.34 (mod API 0.2.79), experimental (`KILNX037`). Swinging bones have been seen working in a
+real game, by the player who wears them (a skirt in the legs slot, ten chains of four bones with balls on the thighs). Not yet
+seen in a real game: clips, turns by code, and any of it on another player.
 
 A mod can add bones to the player's skeleton, weight a worn model to them, move them with clips and turn them by code, and lay
 clips and turns over the player's own bones. Everything is drawn by each player's own game: a player without Kiln sees the plain
