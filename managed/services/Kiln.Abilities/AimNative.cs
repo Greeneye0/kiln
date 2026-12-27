@@ -556,14 +556,16 @@ internal static class AimCache
                 {
                     eqFallback = true;
                 }
-                else if (eqReader(p.Entity, out var spell, out var ranged, out var held, out var unavailable))
+                else if (eqReader(p.Entity, out var spell, out _, out var held, out _))
                 {
-                    if (spell != 0 && SpellDemands.TryGetValue(spell, out var sp) && (held == 0 || held == ranged || held == spell))
+                    // RangedCombatArm can draw the ranged weapon while a different item is in hand.
+                    // Warm the selected spell now. GroundCursor.Shows still decides whether a ring is in use.
+                    if (spell != 0 && SpellDemands.TryGetValue(spell, out var sp))
                         heldSpec = sp;
                     else if (held != 0 && SpellDemands.TryGetValue(held, out var hp))
                         heldSpec = hp;
                 }
-                else if (unavailable)
+                else  // a missing record during a join is not proof of an empty spell slot
                 {
                     eqFallback = true;
                 }

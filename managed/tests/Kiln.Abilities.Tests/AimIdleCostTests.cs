@@ -172,6 +172,7 @@ public sealed class AimIdleCostTests : IDisposable
 
         // Player 1 casts (becomes hot) and immediately swaps to a sword: stays refreshed while hot.
         AimCache.Touch(1, 40f, ground: true);
+        p1Spell = 0;
         p1Held = SwordId;
         rays = 0;
         _now += 16;
@@ -308,5 +309,27 @@ public sealed class AimIdleCostTests : IDisposable
         _now += AimCache.HotMs + AimCache.MaxAgeMs + 1;
         for (ulong i = 2; i <= 5; ++i) AimCache.Refresh(i, true, reads);
         Assert.Equal(1, AimCache.Fill(1, 20, new byte[56], []));
+    }
+
+    [Fact]
+    public void Late_spell_is_ready_while_the_ranged_weapon_is_being_drawn()
+    {
+        AimCache.WantForSpells([77], [(10f, true)]);
+        var reads = WithSpell(88, 22);  // sword, staff in ranged slot
+        AimCache.Refresh(1, true, reads);
+        Assert.Null(AimCache.EntryOf(1));
+        AimCache.WantForSpells([88], [(20.125f, true)]);
+        AimCache.Refresh(2, true, reads);
+        var pre = AimCache.ZoneOf(new EntityId(1));
+        Assert.NotNull(pre?.Zone);
+        Assert.True(pre.Zone.Floors.ContainsKey(20.125f));
+        Assert.False(pre.Zone.Floors.ContainsKey(10f));
+        Assert.Null(AimCache.EntryOf(2));
+        AimCache.Refresh(3, true, WithSpell(88, 44));
+        var drawn = AimCache.ZoneOf(new EntityId(1));
+        Assert.NotSame(pre, drawn);
+        Assert.Equal(2ul, pre.Step);
+        Assert.Equal(1, ZoneGround.Fill(drawn, new EntityId(1), drawn!.Zone!.Session, 20.125f, _now,
+            new byte[56], new byte[12]));
     }
 }
