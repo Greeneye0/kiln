@@ -687,6 +687,16 @@ void test_window_policy_and_spill_at_16() {
         // Second pass must be an exact no-op with dirty == false!
         const bool dirty2 = h.run_cleanup(1, gc);
         check(!dirty2, "second cleanup pass is a no-op with dirty=false");
+        // Stock cleanup clears the first qword and one byte. Padding is not part of occupancy.
+        for (unsigned tick = 0; tick < 120; ++tick) {
+            auto& vacancy = gc.c.buffs[order == 0 ? 15 : 0];
+            vacancy.state = 0xAABBCC00u;
+            check(!h.run_cleanup(1, gc) && h.all_occupied(1, gc) == before,
+                  "steady gear and padded empty rows never cause churn");
+        }
+        gc.c.buffs[order == 0 ? 0 : 1] = {0, 0, 0xAABBCC00u};
+        check(h.run_cleanup(1, gc) && !h.mgr.service_contains(1, 2001),
+              "a padded vacancy promotes the banked row");
         check(gc.invariants_ok(), "canaries intact");
     }
 

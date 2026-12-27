@@ -47,7 +47,7 @@ struct BuffRow {
     bool occupied() const noexcept { return entity != 0; }
     bool cleansed() const noexcept { return (state & 0xFFu) != 0; }
     bool has_type() const noexcept { return type != 0; }
-    bool truly_empty() const noexcept { return entity == 0 && type == 0 && state == 0; }
+    bool truly_empty() const noexcept { return entity == 0 && type == 0 && !cleansed(); }
     void clear() noexcept {
         entity = 0;
         type = 0;
@@ -956,7 +956,7 @@ class Manager {
             if (owner->bank_active && owner->hwm > 0) {
                 // Jump back to loop body over our frozen bank prefix [0 .. hwm).
                 owner->in_bank_loop = true;
-                owner->bank_loop_end = reinterpret_cast<uintptr_t>(&owner->bank[owner->hwm]);
+                owner->bank_loop_end = reinterpret_cast<uintptr_t>(owner->bank.data() + owner->hwm);
                 out.jump_to_bank = true;
                 out.bank_ptr = owner->bank.data();
                 out.bank_count = owner->hwm;
