@@ -105,6 +105,9 @@ public static partial class Build
 
     /// <summary>Runs <paramref name="edit"/> (any Kiln.Build edits; return true when it worked) unless the calling
     /// mod already placed <paramref name="key"/> in this world.</summary>
+    /// <remarks>A second call for a key that is being placed waits for the first. Inside another PlaceOnce's edit it gets
+    /// an error at once instead: two edits could wait for each other. A call that is waiting or placing when the mod
+    /// unloads is answered with an error.</remarks>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static Task<PlaceOnceResult> PlaceOnce(string key, Func<Task<bool>> edit)
@@ -121,7 +124,42 @@ public static partial class Build
         return true;
     }
 
-    private static async Task<PlaceOnceResult> PlaceOnceCore(string key, Func<Task<(bool Ok, PasteResult? Paste, PlaceOnceRecord Record)>> run)
+    private static Task<PlaceOnceResult> PlaceOnceCore(string key, Func<Task<(bool Ok, PasteResult? Paste, PlaceOnceRecord Record)>> run)
+    {
+        var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mod = ModContext.CurrentMod;
+        var placing = PlaceOnceRun(key, run, mine);
+        if (placing.IsCompleted || mod is null) return placing;
+        // The unload drops what the mod's scheduler still has queued: a call that waits would never answer and one that
+        // places would never let its key go, so the unload does both.
+        var answer = new TaskCompletionSource<PlaceOnceResult>();
+        void Unloaded()
+        {
+            Release(mine);
+            answer.TrySetResult(new PlaceOnceResult(false, false, null, null, "the mod unloaded"));
+        }
+        mod.Retiring += Unloaded;
+        _ = placing.ContinueWith(t =>
+        {
+            mod.Retiring -= Unloaded;
+            if (t.IsFaulted) answer.TrySetException(t.Exception!.InnerExceptions);
+            else if (t.IsCanceled) answer.TrySetCanceled();
+            else answer.TrySetResult(t.Result);
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return answer.Task;
+    }
+
+    // lets go of the key this call holds, if it holds one, and wakes its waiters
+    private static void Release(TaskCompletionSource mine)
+    {
+        lock (Placing)
+            foreach (var (slot, held) in Placing)
+                if (held == mine.Task) { Placing.Remove(slot); break; }
+        mine.TrySetResult();
+    }
+
+    private static async Task<PlaceOnceResult> PlaceOnceRun(string key, Func<Task<(bool Ok, PasteResult? Paste, PlaceOnceRecord Record)>> run,
+        TaskCompletionSource mine)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("PlaceOnce needs a mod context (call it from mod code)");
@@ -137,16 +175,19 @@ public static partial class Build
         // or places when the first failed.
         var slot = (Mod: mod, Session: Lifecycle.ServerSession, Key: key);
         bool Ended() => !mod.Alive || Lifecycle.ServerSession != slot.Session || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle;
-        var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         while (true)
         {
             Task? running;
             lock (Placing)
                 if (!Placing.TryGetValue(slot, out running)) { Placing[slot] = mine.Task; break; }
-            // An edit may call PlaceOnce itself. Never wait for an ancestor that is awaiting this call.
+            // An edit may call PlaceOnce itself. Never wait for an ancestor that is awaiting this call, and from inside an
+            // edit wait for nobody: the other one's edit may be waiting for the key this one holds.
             for (var parent = CurrentPlacement.Value; parent is not null; parent = parent.Parent)
                 if (ReferenceEquals(running, parent.Done))
                     return new PlaceOnceResult(false, false, null, null, "the edit is already placing this key");
+            for (var parent = CurrentPlacement.Value; parent is not null; parent = parent.Parent)
+                if (!parent.Done.IsCompleted)
+                    return new PlaceOnceResult(false, false, null, null, "an edit cannot wait for another placement in progress");
             await running;  // never faults: set in the finally below
         }
         var outer = CurrentPlacement.Value;
@@ -171,8 +212,7 @@ public static partial class Build
         finally
         {
             CurrentPlacement.Value = outer;
-            lock (Placing) Placing.Remove(slot);
-            mine.SetResult();
+            Release(mine);
         }
     }
 
