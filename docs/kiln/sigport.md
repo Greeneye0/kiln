@@ -733,8 +733,9 @@ gate result (with its capability table) as the new baseline. A partial result is
 only the covered features stay off; their reasons are in the record and capability report. The candidate record's SHA
 and side must match the report. Without
 all three, nothing is marked and `NEXT.txt` in the port's folder says what a human has to do (apply the patch and
-redeploy, review the low-confidence names, look at the gate's regressions). The server then starts in safe idle as
-before. `--no-port` keeps the old report-only behaviour, `--no-gate` ports without booting (nothing is marked), and
+redeploy, review the low-confidence names, look at the gate's regressions). On an unverified build the default
+`ask` policy warns and continues with mods. Only `verified-only` keeps Kiln idle on that build.
+`--no-port` keeps the old report-only behaviour, `--no-gate` ports without booting (nothing is marked), and
 `--no-mark` leaves marking to a human. `--dry-run` does no stop, backup, SteamCMD or start, ports and gates as if
 `--new-exe` (default: the instance's exe) had just been installed, and never writes a record.
 
@@ -800,7 +801,10 @@ reflinked from the instance's prefix once. Its query port is the instance's + 1 
 passwords are replaced with random ones. The instance's own mods and native plugins are left out unless
 `--gate-instance-mods` is given: Kiln.Admin, for example, may serve a bridge folder outside the server folder. The
 copy boots through kilnctl's normal start (preflight included). kilnctl waits for each test's summary line in
-`kiln/logs/kiln.log`, then stops the copy with a save.
+`kiln/logs/kiln.log`, then stops the copy with a save. If the copy misses `--gate-boot-timeout` (300 seconds
+by default), kilnctl asks the runner it started to stop and reports whether it stopped. The copy's folders
+must be separate from the instance's server folder and Wine prefix. The candidate regmap check runs in
+isolated Python and has a separate 30-minute limit.
 
 Default tests: world, players, chat, items, settings, gameplay, hooks, combat, spawn, content, registry-proof (`--tests a,b`). The
 verdict is green when Kiln hooked SimStep, every self-test printed a summary, and no self-test fails more, or other checks, than
