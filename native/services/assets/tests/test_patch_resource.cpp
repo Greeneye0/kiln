@@ -93,6 +93,9 @@ int main() {
         {"an unreadable blob", R"([{"blob": "a.blob", "offset": 0}, {"blob": "gone.blob", "offset": 16}])", "", true},
         {"an offset past the resource's end", R"([{"blob": "a.blob", "offset": 0}, {"blob": "a.blob", "offset": 40}])", "", true},
         {"a negative offset", R"([{"blob": "a.blob", "offset": -1}])", "", true},
+        {"an offset above 32 bits", R"([{"blob":"a.blob", "offset":4294967296}])", "", true},
+        {"a fractional offset", R"([{"blob":"a.blob", "offset":0.5}])", "", true},
+        {"a malformed list", "null", "", true},
         {"a blob this game's cook did not make", R"([{"blob": "a.blob", "offset": 0}])", "a.blob", true},
         {"a blob Kiln cannot serve", R"([{"blob": "a.blob", "offset": 0}])", "", false},
     };
@@ -105,7 +108,7 @@ int main() {
         const bool ok = m.run(c.list, &res);
         const bool said = !m.fails.empty() || *c.not_made;  // made_here says it itself for a cooked file
         const std::string what = std::string(c.what) + " leaves the resource out whole, with a reason";
-        check(!ok && said, what.c_str());
+        check(!ok && said && !m.added && res == blank, what.c_str());
     }
     std::printf("patch-resource: %d failures\n", g_fail);
     return g_fail ? 1 : 0;
