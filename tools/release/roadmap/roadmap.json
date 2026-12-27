@@ -9839,6 +9839,34 @@
           "gamePending": true
         },
         {
+          "title": "Players who take a place on the server",
+          "text": "Kiln should no longer mix up a player with the one who had the place before: quests, status effects, pets and what an admin gives. By matenm.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Loot, hunts and undo",
+          "text": "Ordinary kills should keep their drops and count for quests, and /build undo should no longer hang or reach into the last world. By matenm.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Many characters in the Journal",
+          "text": "The NPC Directory should no longer close the game when mods add many characters.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Several large EML packs together",
+          "text": "They should now load side by side. A pack that is too large on its own is named and the others load.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Body parts that load slowly",
           "text": "Parts from mods whose model loads slowly, or fails once, are tried again and should then show up.",
           "area": "content",

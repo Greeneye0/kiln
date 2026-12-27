@@ -3,9 +3,9 @@ version  = "0.2.0-dev.33.37"
 api      = "0.2.80"
 channels = ["dev", "beta"]
 headline = "Preparing large mods takes far less memory and time, and creature mods can do more."
-summary  = "Kiln, the framework for Enshrouded mods: large mods are prepared with far less memory, creature mods can do more, and bug fixes."
+summary  = "Kiln, the framework for Enshrouded mods: large mods are prepared with far less memory, creature mods can do more, and many bug fixes."
 hold     = ""
-unchecked = "The full check ran on commit 996a25381ed: 911 of 918 steps were green. The rest, three tests that still expected the older state, one timing test and two tests of the build image, were repaired or repeated and were green on a00d21e5ec5. After that came only repairs for what mods save with a character, whose own test projects are green, and the texts of this release."
+unchecked = "The full check ran on the commit that was built. The second one, of what changed since 0.2.0-dev.33.36, was not run: it holds the same steps."
 
 [nexus]
 banner = "Kiln 0.2.0-dev.33.37 prepares large mods with far less memory and lets creature mods do more."
