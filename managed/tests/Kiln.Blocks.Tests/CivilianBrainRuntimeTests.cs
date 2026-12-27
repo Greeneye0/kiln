@@ -102,9 +102,45 @@ public sealed class CivilianBrainRuntimeTests
         Assert.Equal(0, old.Stops);
         var next = new Counts();
         var reloaded = Mara(() => next);
-        kiln.Run(() => NpcRuntime.Spawned(reloaded, e));
-        Assert.True(kiln.Run(() => NpcRuntime.Driving(reloaded, e)));
-        Assert.Equal(1, next.Starts);
+        try
+        {
+            kiln.Run(() => NpcRuntime.Spawned(reloaded, e));
+            Assert.True(kiln.Run(() => NpcRuntime.Driving(reloaded, e)));
+            Assert.Equal(1, next.Starts);
+            kiln.Step(6);
+            Assert.True(kiln.CreatureControl.IsControlled(e));
+        }
+        finally
+        {
+            kiln.Run(() => NpcRuntime.Forget("village"));
+            kiln.Step(10); // finish both releases in this world
+        }
+        Assert.False(kiln.CreatureControl.IsControlled(e));
+        Assert.Equal(0, next.Stops);
+    });
+
+    [Fact]
+    public void Leaving_a_hosted_world_forgets_the_movement_lease_of_an_ordinary_brain() => With((kiln, e) =>
+    {
+        var mara = Mara(() => new Counts());
+        kiln.Run(() => NpcRuntime.Spawned(mara, e));
+        Assert.True(NpcInput.Leases.ContainsKey(e.Value));
+        var before = (NpcServerSide.IsClient, NpcServerSide.ServerRunning);
+        try
+        {
+            NpcServerSide.IsClient = () => true;
+            NpcServerSide.ServerRunning = () => false;
+            kiln.Run(() => NpcRuntime.OnTick(1));
+            Assert.False(NpcInput.Leases.ContainsKey(e.Value));
+            Assert.False(NpcInput.Leased.ContainsKey(e.Value));
+        }
+        finally
+        {
+            (NpcServerSide.IsClient, NpcServerSide.ServerRunning) = before;
+            // The fake broker still runs. Retire the body in this harness.
+            kiln.Run(() => Spawn.Destroy(e));
+            kiln.Step(10);
+        }
     });
 
     [Fact]

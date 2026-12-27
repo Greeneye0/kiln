@@ -1090,12 +1090,13 @@ internal static class NpcRuntime
         {
             n = Driven.Count;
             if (n == 0) return;
+            // An ordinary brain also held a lease in the old world. Drop the local
+            // records without asking the new world's broker to release anything.
             foreach (var (ctl, _) in Driven.Values)
-                if (ctl.VillagerCurrent != null)
-                {
-                    NpcInput.Leased.TryRemove(ctl.Entity.Value, out _);
-                    NpcInput.Leases.TryRemove(ctl.Entity.Value, out _);
-                }
+            {
+                NpcInput.Leased.TryRemove(ctl.Entity.Value, out _);
+                NpcInput.Leases.TryRemove(ctl.Entity.Value, out _);
+            }
             Driven.Clear();
         }
         BlocksBridge.Log(LogLevel.Info, $"blocks: the server world stopped: {n} creature brain(s) let go");
