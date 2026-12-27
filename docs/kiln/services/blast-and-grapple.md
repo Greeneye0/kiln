@@ -289,17 +289,17 @@ game's exit state.
 ### How fast a body can be
 
 The game winds up for 0.3 seconds, then pulls at about 30 m/s, on a curve for a while faster. It has no limit of time or
-distance. So a fast body takes a long way. The first row was measured on a dedicated server with a test player, thrown from 26 to
-29 metres. The other rows come from a simulation of the game's program:
+distance. So a fast body takes a long way. The first two rows were measured on a dedicated server with a test player. The other rows
+come from a simulation of the game's program:
 
 | The body | The player arrives after | that far from where they stood |
 |---|---|---|
 | 24 m/s in a rising turn, coming, crossing or leaving (measured) | about 6, 6 or 5 s | 115, 140 or 125 m |
-| 24 m/s straight away (simulated) | 5 s | 150 m |
+| 24 m/s straight away (measured) | about 10 s | 250 m |
 | 28 m/s straight away (simulated) | 8 s | 260 m |
 | 32 m/s straight away (simulated) | never | |
 
-For the first row the simulation had said 2.5 to 4.2 seconds. So plan more time than the simulated rows say. One of the two measured
+The simulation had said 2.5 to 4.2 seconds for the first row and 5 for the second. So plan about twice the time the simulated rows say. One of the two measured
 pulls to the coming body ended early with `Cancelled`. The point stays after that, and the player can throw again.
 
 Give `Lifetime` and the creature's path room for it, or let the creature slow down while somebody is in `Players`.
