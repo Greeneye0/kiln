@@ -548,6 +548,9 @@
     "sigdb/symbols/client.d/gamedata.json#gamedata.template_table_layout": [
       "\"gamedata.template_table_layout"
     ],
+    "sigdb/symbols/server.d/buff-clone-save.json#gamedata.buff_clone_save_layout": [
+      "\"gamedata.buff_clone_save_layout"
+    ],
     "sigdb/symbols/server.d/buff-slots.json#gamedata.buff_slots_layout": [
       "\"gamedata.buff_slots_layout"
     ],

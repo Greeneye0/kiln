@@ -1675,6 +1675,20 @@
       ],
       "confidence": "checked"
     },
+    "gamedata.buff_clone_save_layout": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/server.d/buff-clone-save.json#gamedata.buff_clone_save_layout"
+      ],
+      "confidence": "checked",
+      "note": "CapturesDone call-to-Capture site, post-loop unlock check and Capture R8 spill on server and client builds: what Kiln needs to expose explicitly-saved buff clones during character capture (gamedata.buff_clone_save)"
+    },
     "gamedata.buff_slots_layout": {
       "kind": "sigdb-feature",
       "sides": [
