@@ -45,6 +45,64 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
         return 0;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SpellTable
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<uint, uint, PlayerStates.Native.Equipment*, int> Read;
+    }
+
+    private static int _fullReads, _fastReads;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Full(uint entity, PlayerStates.Native.Equipment* q)
+    {
+        ++_fullReads;
+        q->Count = 16;
+        q->Items[15] = 10;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Selected(uint entity, uint mask, PlayerStates.Native.Equipment* q)
+    {
+        ++_fastReads;
+        if (mask != ((1u << 12) | (1u << 15)) || q->Size != sizeof(PlayerStates.Native.Equipment)) return 1;
+        q->Count = 16;
+        q->Items[15] = 20;
+        q->Items[12] = 21;
+        q->HeldItem = 22;
+        return 0;
+    }
+
+    [Fact]
+    public void Spell_reads_resolve_only_the_requested_slots_and_fall_back_on_older_hosts()
+    {
+        var table = new PlayerStates.Native.Table
+        {
+            Header = new ServiceHeader { Version = 1, Size = (uint)sizeof(PlayerStates.Native.Table) },
+            GetStatus = &PlayerStateTestTable.GetStatus,
+            GetEquipment = &Full,
+        };
+        var selected = new SpellTable
+        {
+            Header = new ServiceHeader { Version = 1, Size = (uint)sizeof(SpellTable) },
+            Read = &Selected,
+        };
+        _backend.Tables["kiln.playerstate"] = (nint)(&table);
+        _backend.Tables["kiln.internal.spell_equipment"] = (nint)(&selected);
+        _fastReads = _fullReads = 0;
+        var who = new EntityId(1);
+        Assert.True(PlayerStates.TryGetSpellEquipment(who, out var spell, out var ranged, out var held, out _));
+        Assert.Equal((1, 0, 20u, 21u, 22u), (_fastReads, _fullReads, spell, ranged, held));
+        Assert.Equal(10u, PlayerStates.EquipmentOf(who)![PlayerEquipSlot.Spell].Id);
+        selected.Header.Size = 8;
+        PlayerStateTestTable.ResetCaches();
+        Assert.True(PlayerStates.TryGetSpellEquipment(who, out spell, out _, out _, out _));
+        Assert.Equal(10u, spell);
+        Assert.Equal((1, 2), (_fastReads, _fullReads));
+    }
+
     [Fact]
     public void Older_v1_playerstate_tables_stay_usable_while_absent_tail_members_fail_closed()
     {
