@@ -56,8 +56,8 @@ void operator delete[](void* p, size_t) noexcept { ::operator delete[](p); }
 void operator delete[](void* p, const std::nothrow_t&) noexcept { ::operator delete[](p); }
 
 namespace kitems {
-uint32_t chest_life = 1;
-uint32_t stations_incarnation(KilnEntity) { return chest_life; }
+uint32_t filter_chest_incarnation = 1;
+uint32_t stations_incarnation(KilnEntity) { return filter_chest_incarnation; }
 // containers.cpp hands the crafting stock settings of a placed container on: basestock_runtime_test.cpp
 KilnResult basestock_set_placed(uint32_t, int32_t, int32_t) { return KILN_ERR_UNAVAILABLE; }
 KilnResult basestock_placed_lists(uint32_t*, uint32_t, uint32_t*, uint32_t*, uint32_t, uint32_t*) { return KILN_ERR_UNAVAILABLE; }

@@ -385,6 +385,11 @@ internal static partial class KilnApis
         "M:Kiln.ConfigFile.Set(System.String,System.Object)", // ConfigFile.Set(string, object?): Game.AssertTickThread
         "M:Kiln.ConfigFile.TrySet(System.String,System.Object,System.String@)", // ConfigFile.TrySet(string, object?, out string): Game.AssertTickThread
         "M:Kiln.ConfigSync.CheckRoundTrip(Kiln.ConfigFile)", // ConfigSync.CheckRoundTrip(ConfigFile): Game.AssertTickThread
+        "M:Kiln.Containers.Accepts(Kiln.EntityId,Kiln.ItemId)", // Containers.Accepts(EntityId, ItemId): Services.RequireTickThread
+        "M:Kiln.Containers.Of(Kiln.EntityId)", // Containers.Of(EntityId): Services.RequireTickThread
+        "M:Kiln.Containers.SetAccepts(Kiln.EntityId,Kiln.ItemSelector)", // Containers.SetAccepts(EntityId, ItemSelector?): Services.RequireTickThread
+        "M:Kiln.Containers.SetAreaDeposit(Kiln.EntityId,System.Nullable{System.Boolean})", // Containers.SetAreaDeposit(EntityId, bool?): Services.RequireTickThread
+        "M:Kiln.Containers.SetCraftingStock(Kiln.EntityId,System.Nullable{System.Boolean})", // Containers.SetCraftingStock(EntityId, bool?): Services.RequireTickThread
         "M:Kiln.Content.Apply(System.String,System.String)", // Content.Apply(string, string?): via Content.ApplyAs(ulong, string, string)
         "M:Kiln.Content.ApplyFile(System.String)", // Content.ApplyFile(string): via Content.Apply(string, string?)
         "M:Kiln.Content.ConfigVocabulary", // Content.ConfigVocabulary(): via Content.RequireGD(string)
