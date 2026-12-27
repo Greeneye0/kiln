@@ -158,7 +158,12 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             return 0;
         }
 
-        public bool IsDead(EntityId player) => Dead;
+        public Action? CheckDead;
+        public bool IsDead(EntityId player)
+        {
+            CheckDead?.Invoke();
+            return Dead;
+        }
 
         public void AnswerOpen(ulong id, uint result)
         {

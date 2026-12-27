@@ -166,6 +166,7 @@ static Kiln.PlayerAttachments.TryOn(Kiln.EntityId player, string! place, Kiln.Pl
 [KILNX037]Kiln.CharacterEditorOpenResult.Reason.get -> string?
 [KILNX037]Kiln.CharacterEditorOpenResult.Refusal.get -> Kiln.CharacterEditorOpenRefusal
 [KILNX037]Kiln.CharacterEditorOpenResult.Refusal.init -> void
+[KILNX037]Kiln.CharacterEditorTabChangedEvent.OpenedBy.get -> string?
 [KILNX037]const Kiln.CharacterEditor.OpenCapability = "ui.character_editor.open" -> string!
 [KILNX037]override Kiln.CharacterEditorOpenResult.Equals(object? obj) -> bool
 [KILNX037]override Kiln.CharacterEditorOpenResult.GetHashCode() -> int

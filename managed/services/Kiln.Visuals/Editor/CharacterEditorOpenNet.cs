@@ -41,12 +41,16 @@ internal static class CharacterEditorOpenNet
 
     // Test seams.
     internal static Func<EntityId, NetPeer?> PeerOf = LivePeerOf;
+    internal static Func<NetPeer?> Server = static () => Network.Server;
     internal static Func<NetPeer, CharacterEditorOpenAsk, bool> SendAsk = LiveSendAsk;
     internal static Func<CharacterEditorOpenAnswer, bool> SendAnswer = LiveSendAnswer;
     internal static Func<long> Now = static () => Environment.TickCount64;
 
-    private static NetPeer? LivePeerOf(EntityId player) =>
-        Network.Available && Network.PeerOf(player) is { State: NetPeerState.Ready } peer && peer.HasChannel(ChannelName) ? peer : null;
+    private static NetPeer? LivePeerOf(EntityId player) => Network.Available ? Network.PeerOf(player) : null;
+    private static NetPeer? ReadyPeer(EntityId player) =>
+        PeerOf(player) is { State: NetPeerState.Ready, IsServer: false } peer && peer.HasChannel(ChannelName) ? peer : null;
+    private static bool CurrentServer(NetPeer peer) => peer.IsServer && ReferenceEquals(peer, Server()) &&
+        peer.State == NetPeerState.Ready && peer.HasChannel(ChannelName);
     private static bool LiveSendAsk(NetPeer peer, CharacterEditorOpenAsk m) => _channel?.SendTo(peer, m) == true;
     private static bool LiveSendAnswer(CharacterEditorOpenAnswer m) => _channel?.SendToServer(m) == true;
 
@@ -59,7 +63,7 @@ internal static class CharacterEditorOpenNet
         _channel = Network.Channel(ChannelName, "1", required: false)
             .Register<CharacterEditorOpenAsk>(1, CharacterEditorOpenAsk.Encode,
                 static (ref NetReader r) => CharacterEditorOpenAsk.Decode(ref r),
-                static (m, ctx) => { if (ctx.Sender.IsServer) OnAsk(m); }, NetDirection.ToClient)
+                static (m, ctx) => { if (!ctx.OverHiddenLines) OnAsk(ctx.Sender, m); }, NetDirection.ToClient)
             .Register<CharacterEditorOpenAnswer>(2, CharacterEditorOpenAnswer.Encode,
                 static (ref NetReader r) => CharacterEditorOpenAnswer.Decode(ref r),
                 static (m, ctx) => OnAnswer(ctx.Sender, m), NetDirection.ToServer);
@@ -77,13 +81,13 @@ internal static class CharacterEditorOpenNet
     {
         VisualsRuntime.RequireServerTick("CharacterEditor.CanOpenFor");
         VisualsRuntime.EnsureStarted();
-        return IsOwnPlayer(player) ? CharacterEditorOpening.CanOpen(out _) : PeerOf(player) is not null;
+        return IsOwnPlayer(player) ? CharacterEditorOpening.CanOpen(out _) : ReadyPeer(player) is not null;
     }
 
     internal static Task<CharacterEditorOpenResult> Open(EntityId player, Assembly caller, CancellationToken ct)
     {
         const string api = "CharacterEditor.Open";
-        if (!ModContext.TryCaller(api, out _)) return CharacterEditorOpening.Unloaded(player);
+        if (!ModContext.TryCaller(api, caller, out _)) return CharacterEditorOpening.Unloaded(player);
         VisualsRuntime.RequireServerTick(api);
         if (!player.IsPlayer) throw new ArgumentException($"{api}: {player} is not a player", nameof(player));
         VisualsRuntime.EnsureStarted();
@@ -95,21 +99,25 @@ internal static class CharacterEditorOpenNet
         var request = new CharacterEditorOpening.Request(owner, CharacterEditorOpening.OpenerOf(mod), player);
         if (CharacterEditorRuntime.Host.IsDead(player))
             Refuse(request, CharacterEditorOpenRefusal.Dead);
-        else if (PeerOf(player) is not { } peer)
+        else if (ReadyPeer(player) is not { } peer)
             Refuse(request, CharacterEditorOpenRefusal.NoKiln);
         else
         {
+            var until = Now() + AnswerMs;
+            bool sent;
             lock (Sync)
             {
+                if (mod is { Gone: true }) return CharacterEditorOpening.Unloaded(player);
+                if (ct.IsCancellationRequested) return Task.FromCanceled<CharacterEditorOpenResult>(ct);
                 request.Id = ++_next;
-                Waiting[request.Id] = new Asked(request, peer, Now() + AnswerMs);
-                _tick ??= ServiceTick.Add("kiln character editor open", static (in TickInfo _) => Expire());
+                Waiting[request.Id] = new Asked(request, peer, until);
+                // Enqueue this one message before retirement can remove the wait. No reply is awaited under Sync.
+                sent = SendAsk(peer, new CharacterEditorOpenAsk(request.Id, request.Opener));
+                if (!sent) Waiting.Remove(request.Id);
+                else if (Waiting.Count != 0) _tick ??= ServiceTick.Add("kiln character editor open", static (in TickInfo _) => Expire());
             }
-            if (!SendAsk(peer, new CharacterEditorOpenAsk(request.Id, request.Opener)))
-            {
-                Take(request.Id);
+            if (!sent)
                 request.End(CharacterEditorOpenRefusal.NoAnswer, "the question could not be sent to the player's game");
-            }
             // The question is on its way: the client's screen is not taken back, only the answer no longer waited for.
             request.Watch(ct, () => { if (Take(request.Id) is not null) request.Cancel(ct); });
             if (mod is { Gone: true }) OnOwnerUnloaded(owner);  // the unload ran while the request was made
@@ -158,9 +166,15 @@ internal static class CharacterEditorOpenNet
     internal static void OnAnswer(NetPeer from, CharacterEditorOpenAnswer m)
     {
         if (Take(m.Id, from) is not { } asked) return;
+        if (Now() >= asked.Until)
+        {
+            Refuse(asked.Request, CharacterEditorOpenRefusal.NoAnswer);
+            return;
+        }
         // What a client can say; a number a newer Kiln added is a refusal this one has no name for.
         var why = m.Refusal <= (uint)CharacterEditorOpenRefusal.Dead ? (CharacterEditorOpenRefusal)m.Refusal : CharacterEditorOpenRefusal.Unavailable;
-        Refuse(asked.Request, why, m.Reason.Length > 0 ? m.Reason : null);
+        // Only an unavailable feature needs the client's detail. Keep the result a single line in server logs.
+        Refuse(asked.Request, why, why == CharacterEditorOpenRefusal.Unavailable && SingleLine(m.Reason) ? m.Reason : null);
     }
 
     internal static void Expire()
@@ -189,13 +203,20 @@ internal static class CharacterEditorOpenNet
     // ---- Client ----
 
     /// <summary>A server's mod asks for this player's screen: Kiln's own request, answered once.</summary>
-    internal static void OnAsk(CharacterEditorOpenAsk m)
+    internal static void OnAsk(NetPeer from, CharacterEditorOpenAsk m)
     {
+        if (!CurrentServer(from) || CharacterEditorRuntime.Host.IsHosting || CharacterEditorRuntime.Host.IsDedicatedServer) return;
         CharacterEditorRuntime.EnsureStarted();
         CharacterEditorOpening.Ask(new CharacterEditorOpening.Request(CharacterEditorRuntime.GetDraftOverlayOwner(),
-            m.Opener.Length > 0 ? m.Opener : "unknown", CharacterEditorRuntime.Host.LocalPlayer,
-            r => SendAnswer(new CharacterEditorOpenAnswer(m.Id, (uint)r.Refusal, r.Reason ?? ""))));
+            SingleLine(m.Opener) ? m.Opener : "unknown", CharacterEditorRuntime.Host.LocalPlayer,
+            r =>
+            {
+                if (CurrentServer(from)) SendAnswer(new CharacterEditorOpenAnswer(m.Id, (uint)r.Refusal, r.Reason ?? ""));
+            }));
     }
+
+    private static bool SingleLine(string text) =>
+        !string.IsNullOrWhiteSpace(text) && !text.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029');
 
     internal static string Clip(string text, int bytes)
     {
@@ -222,6 +243,7 @@ internal static class CharacterEditorOpenNet
             QuietLocked();
         }
         PeerOf = LivePeerOf;
+        Server = static () => Network.Server;
         SendAsk = LiveSendAsk;
         SendAnswer = LiveSendAnswer;
         Now = static () => Environment.TickCount64;

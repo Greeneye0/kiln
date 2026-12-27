@@ -1607,6 +1607,7 @@ internal static unsafe partial class VisualsRuntime
 
     internal static void OnClientDisconnected()
     {
+        CharacterEditorOpening.OnClientDisconnected();
         lock (StateLock) ResetAttachmentClientLocked();
         ClearClientSyncedOverrides();
         ClearAllClientLocalPreviews();

@@ -405,11 +405,12 @@ public sealed class CharacterEditorFinishedEvent : KilnEvent
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class CharacterEditorTabChangedEvent : KilnEvent
 {
-    internal CharacterEditorTabChangedEvent(CharacterEditorMode mode, int tabIndex, string? tabId)
+    internal CharacterEditorTabChangedEvent(CharacterEditorMode mode, int tabIndex, string? tabId, string? openedBy = null)
     {
         Mode = mode;
         TabIndex = tabIndex;
         TabId = tabId;
+        OpenedBy = openedBy;
     }
 
     /// <summary>Which customization screen is open.</summary>
@@ -420,6 +421,10 @@ public sealed class CharacterEditorTabChangedEvent : KilnEvent
 
     /// <summary>The mod's <see cref="EditorTab.Id"/> when a custom tab is active; null for vanilla tabs.</summary>
     public string? TabId { get; }
+
+    /// <summary>The id of the mod that opened the barber screen. Null in the creator or when the player visited
+    /// the barber. Since 1.0.</summary>
+    public string? OpenedBy { get; }
 
     /// <summary>Short description, never empty.</summary>
     public string DisplayName => TabId is not null ? $"{Mode} tab '{TabId}'" : $"{Mode} tab #{TabIndex}";

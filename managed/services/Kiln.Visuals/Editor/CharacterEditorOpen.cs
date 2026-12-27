@@ -45,13 +45,15 @@ public enum CharacterEditorOpenRefusal
     /// ten seconds the screen can still have opened.</summary>
     NoAnswer = 9,
 
-    /// <summary>The calling mod has unloaded (its own thread, a timer or an await that resumed later): nothing was asked.</summary>
+    /// <summary>The calling mod unloaded before the request reached the game. This can happen when a timer fires or
+    /// an await resumes after unload.</summary>
     ModUnloaded = 64,
 }
 
 /// <summary>What <see cref="CharacterEditor.Open(CancellationToken)"/> or
 /// <see cref="CharacterEditor.Open(EntityId, CancellationToken)"/> did: <see cref="Opened"/> when the game shows the barber
-/// screen, else <see cref="Refusal"/> and <see cref="Reason"/> say why not. Since 1.0 (experimental).</summary>
+/// screen, else <see cref="Refusal"/> and <see cref="Reason"/> say why not. For a remote player this is the client's
+/// unverified report. Since 1.0 (experimental).</summary>
 /// <param name="Player">The player whose game was asked; <see cref="EntityId.None"/> for the player's own request outside a
 /// world.</param>
 /// <param name="Refusal">Why it did not open; <see cref="CharacterEditorOpenRefusal.None"/> when it did.</param>
@@ -84,6 +86,7 @@ internal static class CharacterEditorOpening
         public readonly ulong Owner = owner;
         public readonly string Opener = opener;
         public readonly EntityId Player = player;
+        public bool FromServer => done is not null;
         public readonly TaskCompletionSource<CharacterEditorOpenResult> Tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public ulong Id;
         private CancellationTokenRegistration _registration;
@@ -136,14 +139,19 @@ internal static class CharacterEditorOpening
 
     internal static string? CurrentOpener()
     {
-        if (CharacterEditorRuntime.CurrentMode() != CharacterEditorMode.Barber) return null;
+        return CharacterEditorRuntime.CurrentMode() == CharacterEditorMode.Barber ? EventOpener() : null;
+    }
+
+    // Use the events in order. The live game may already have closed the screen when we dispatch a tab change.
+    internal static string? EventOpener()
+    {
         lock (CharacterEditorRuntime.Gate) return _openedBy;
     }
 
     internal static Task<CharacterEditorOpenResult> Open(Assembly caller, CancellationToken ct)
     {
         const string api = "CharacterEditor.Open";
-        if (!ModContext.TryCaller(api, out _)) return Unloaded(EntityId.None);
+        if (!ModContext.TryCaller(api, caller, out _)) return Unloaded(EntityId.None);
         CharacterEditorRuntime.RequireClientSide(api);
         CharacterEditorRuntime.EnsureStarted();
         var owner = CharacterEditorRuntime.RequireOwner(api, caller, out var mod);
@@ -156,7 +164,7 @@ internal static class CharacterEditorOpening
     {
         if (ct.IsCancellationRequested) return Task.FromCanceled<CharacterEditorOpenResult>(ct);
         var request = new Request(owner, OpenerOf(mod), player);
-        Ask(request);
+        Ask(request, mod, ct);
         request.Watch(ct, () => Cancel(request, ct));
         if (mod is { Gone: true }) OnOwnerUnloaded(owner);  // the unload ran while the request was made
         return request.Tcs.Task;
@@ -169,7 +177,7 @@ internal static class CharacterEditorOpening
 
     // ---- The request ----
 
-    internal static void Ask(Request request)
+    internal static void Ask(Request request, ModContext? mod = null, CancellationToken ct = default)
     {
         var host = CharacterEditorRuntime.Host;
         if (!CanOpen(out var why))
@@ -185,7 +193,12 @@ internal static class CharacterEditorOpening
         int rc;
         lock (CharacterEditorRuntime.Gate)
         {
-            rc = host.Open(request.Owner, out request.Id);
+            if (ct.IsCancellationRequested)
+            {
+                request.Cancel(ct);
+                return;
+            }
+            rc = mod is { Gone: true } ? ErrRevoked : host.Open(request.Owner, out request.Id);
             if (rc == Ok)
             {
                 Requests[request.Id] = request;
@@ -213,11 +226,19 @@ internal static class CharacterEditorOpening
 
     internal static void OnOwnerUnloaded(ulong owner)
     {
+        Withdraw(r => r.Owner == owner);
+        CharacterEditorOpenNet.OnOwnerUnloaded(owner);
+    }
+
+    internal static void OnClientDisconnected() => Withdraw(static r => r.FromServer);
+
+    private static void Withdraw(Func<Request, bool> matches)
+    {
         List<Request>? gone = null;
         lock (CharacterEditorRuntime.Gate)
         {
             foreach (var request in Requests.Values)
-                if (request.Owner == owner) (gone ??= []).Add(request);
+                if (matches(request)) (gone ??= []).Add(request);
             foreach (var request in gone ?? [])
             {
                 Requests.Remove(request.Id);
@@ -226,7 +247,6 @@ internal static class CharacterEditorOpening
             }
         }
         foreach (var request in gone ?? []) request.Cancel();
-        CharacterEditorOpenNet.OnOwnerUnloaded(owner);
     }
 
     // ---- kiln.character_editor's events (CharacterEditorRuntime.Pump) ----
@@ -271,7 +291,7 @@ internal static class CharacterEditorOpening
         CharacterEditorOpenRefusal.HudHidden => "the player has hidden the game's HUD",
         CharacterEditorOpenRefusal.AnotherScreen => "another screen is open",
         CharacterEditorOpenRefusal.NotSeen => "the game did not draw the barber screen",
-        CharacterEditorOpenRefusal.Busy => "another request to open the barber screen is waiting",
+        CharacterEditorOpenRefusal.Busy => "the barber screen has a pending request or its event queue is full",
         CharacterEditorOpenRefusal.Dead => "the player is dead",
         CharacterEditorOpenRefusal.NoKiln => "the player's game has no Kiln 1.0, or is still joining",
         CharacterEditorOpenRefusal.NoAnswer => "the player's game did not answer",

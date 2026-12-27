@@ -1287,7 +1287,8 @@ internal static unsafe class CharacterEditorRuntime
                     }
                 }
                 if (Events.HasSubscribers<CharacterEditorTabChangedEvent>())
-                    Events.Post(new CharacterEditorTabChangedEvent(mode, (int)ev.TabIndex, tabId));
+                    Events.Post(new CharacterEditorTabChangedEvent(mode, (int)ev.TabIndex, tabId,
+                        mode == CharacterEditorMode.Barber ? CharacterEditorOpening.EventOpener() : null));
                 break;
             }
             case CharacterEditorNative.EvRowAction:

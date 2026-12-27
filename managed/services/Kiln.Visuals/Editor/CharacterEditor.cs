@@ -95,11 +95,11 @@ public static class CharacterEditor
     /// <remarks>
     /// <para>Kiln waits for the plain HUD, then for the barber page. Each wait times out only after at least 30 UI frames
     /// and one second. The task returns as soon as the page appears or the request is refused.</para>
-    /// <para>The game itself opens the screen in a fight, on a mount and in the air, and so does Kiln. A mod that wants another
-    /// rule asks first (<see cref="Player.IsInCombat"/>). A dead player is refused.</para>
-    /// <para><see cref="CharacterEditorOpenedEvent"/> and <see cref="CharacterEditorFinishedEvent"/> come as at the barber, with
-    /// the mod's id in <c>OpenedBy</c>. The mod's unload takes back a request the game was not asked yet; a screen that is
-    /// open stays the player's to close.</para>
+    /// <para>Call from any client thread. Kiln allows requests in a fight, on a mount and in the air. Check
+    /// <see cref="Player.IsInCombat"/> first to restrict combat use. Kiln refuses a player it sees is dead.</para>
+    /// <para><see cref="CharacterEditorOpenedEvent"/>, <see cref="CharacterEditorTabChangedEvent"/> and
+    /// <see cref="CharacterEditorFinishedEvent"/> carry the mod's id in <c>OpenedBy</c>. Unloading the mod cancels its
+    /// pending task and withdraws any request the game has yet to receive. The player can close an open screen as usual.</para>
     /// </remarks>
     /// <param name="cancellationToken">Takes the request back, unless the game was asked already: then its answer comes.</param>
     /// <returns>Whether the screen opened, and if not why.</returns>
@@ -109,20 +109,25 @@ public static class CharacterEditor
     public static Task<CharacterEditorOpenResult> Open(CancellationToken cancellationToken = default) =>
         CharacterEditorOpening.Open(Assembly.GetCallingAssembly(), cancellationToken);
 
-    /// <summary>Whether the server can ask <paramref name="player"/>'s game for the barber screen: it has Kiln 1.0 or newer and
-    /// has joined. Whether it opens is the answer of <see cref="Open(EntityId, CancellationToken)"/>. Since 1.0.</summary>
+    /// <summary>On the server tick thread, checks whether the player's game can be asked to open the barber screen.
+    /// <see cref="Open(EntityId, CancellationToken)"/> gives the result of asking. Since 1.0.</summary>
     /// <param name="player">The player.</param>
     [ServerOnly, TickThreadOnly]
-    public static bool CanOpenFor(EntityId player) => CharacterEditorOpenNet.CanOpenFor(player);
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static bool CanOpenFor(EntityId player) =>
+        ModContext.TryReader("CharacterEditor.CanOpenFor", Assembly.GetCallingAssembly(), out _) &&
+        CharacterEditorOpenNet.CanOpenFor(player);
 
     /// <summary>On the server: opens the game's barber screen on <paramref name="player"/>'s game, with no barber near, for
     /// example from a mirror or a chat command. The player's game does what <see cref="Open(CancellationToken)"/> does there and
     /// answers. Since 1.0.</summary>
-    /// <remarks>A player without Kiln 1.0 is sent nothing: <see cref="CharacterEditorOpenRefusal.NoKiln"/>. The mod's id is told
-    /// to the player's game, whose events name it in <c>OpenedBy</c>. What the player picks is checked by the server as at the
-    /// barber.</remarks>
+    /// <remarks>Call on the server tick thread. A player without Kiln 1.0 is sent nothing
+    /// (<see cref="CharacterEditorOpenRefusal.NoKiln"/>). The player's events name the mod in <c>OpenedBy</c>.
+    /// A remote client reports its own result and can misreport it. Never use that reply to authorize a change.
+    /// The server checks the player's choice as at the barber. A hosting player's game is asked in process.</remarks>
     /// <param name="player">The player who gets the screen.</param>
-    /// <param name="cancellationToken">Ends the wait for the answer; a screen already asked for can still open.</param>
+    /// <param name="cancellationToken">After sending to another client, cancellation or unloading ends only the wait.
+    /// The screen can still open. A hosting player's own request follows <see cref="Open(CancellationToken)"/>.</param>
     /// <returns>Whether the screen opened, and if not why.</returns>
     /// <exception cref="ArgumentException"><paramref name="player"/> is not a player.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, on a joined client, or the caller is no mod.</exception>

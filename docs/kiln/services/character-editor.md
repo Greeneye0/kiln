@@ -55,7 +55,7 @@ void OnEditorFinished(CharacterEditorFinishedEvent e)
   player applies changes, or `Applied == false` when they cancel or close the menu. These client UI lifecycle events
   never duplicate the server-side `CharacterLookChangingEvent` / `CharacterLookChangedEvent` ([appearance.md](appearance.md#events)).
 
-- **Who opened it** (1.0): `OpenedBy` on `Opened` and `Finished` is the id of the mod that opened the barber screen, also when
+- **Who opened it** (1.0) — `OpenedBy` on `Opened`, `TabChanged` and `Finished` names the mod that opened the barber screen, even when
   that mod runs on the server. It is null when the player went to the barber. `CharacterEditor.CurrentOpener` says the same
   while the screen is open.
 
@@ -94,8 +94,8 @@ if (!mine.Opened) Log.Info(mine.Reason ?? "");
 no change. The screen draws the character in its own preview. Its lighting in a dark cellar still needs a live check.
 The server checks a choice as it always does, without requiring a barber nearby.
 
-**The answer** is a `CharacterEditorOpenResult`: `Opened`, or a `Refusal` with words in `Reason`. A refusal is never an
-exception.
+**The answer** is a `CharacterEditorOpenResult`. Check `Opened` or read the `Refusal` and its `Reason`. A remote client reports
+its own result. It can misreport success or give a false reason. Never use that reply to authorize a reward or a change.
 
 | `Refusal` | When |
 |---|---|
@@ -105,7 +105,7 @@ exception.
 | `NotSeen` | the game could not queue the command or did not draw the screen in time |
 | `Busy` | another request is waiting or the game's event queue has no room for another answer |
 | `Unavailable` | a game build Kiln hasn't checked, or its hook was refused or failed |
-| `Dead` | the player is dead |
+| `Dead` | Kiln saw that the player was dead when it checked the request |
 | `NoKiln` | that player's game has no Kiln, one older than 1.0, or is still joining; nothing is sent to it |
 | `NoAnswer` | the player left, the server is stopping, or ten seconds went by without an answer |
 | `ModUnloaded` | the mod that asked has unloaded |
@@ -114,12 +114,16 @@ Things to know:
 
 - Kiln never closes a screen the player has open. Kiln waits for the plain HUD, then for the barber page.
   Each wait times out only after at least 30 UI frames and one second.
-- **Fights, mounts and flight:** the game has no rule against this screen there, and the world goes on around the player, as
-  behind the inventory. Kiln adds none. A mod that doesn't want it asks first, for example `player.IsInCombat`.
-- `CanOpenFor(player)` says whether that player's game can be asked at all. `CanOpen` and `OpenUnavailableReason` say it on a
-  client. A player who hosts the world is asked in the same process.
-- A `CancellationToken` takes back what the game wasn't asked yet. So does the mod's unload. A screen that shows is the
-  player's: it stays open after the unload, keeps its name in `OpenedBy`, and Kiln holds no camera, light or lock for it.
+- Kiln allows requests in combat, on a mount and in the air. Check `player.IsInCombat` first to restrict combat use.
+  The screen still needs a live check in all three situations.
+- Call `CanOpenFor(player)` and `Open(player)` on the server tick thread. A hosting player's own game is asked in process.
+  On the client, `CanOpen`, `OpenUnavailableReason` and `Open()` work on any thread.
+- A 1.0 server sends nothing to a 33.x client and gets `NoKiln`. On a 33.x server a 1.0 client can still call `Open()`
+  locally. The server checks any applied choice as at the barber.
+- A local cancellation takes back a pending request. Once the game has been asked, the task still gets its answer.
+  Unloading the mod cancels its pending task and withdraws any request the local game has yet to receive.
+- Once the server sends a remote request, cancellation or unloading ends only the wait. The screen can still open, even
+  after `NoAnswer`. An open screen stays the player's to close and keeps its `OpenedBy` name. Kiln holds no camera or lock.
 - **The full creator** (name, saving a new character) can't be opened in a world. The game runs it only from the main menu, and
   its end writes a new character into a save slot. The barber screen has the same tabs for body, skin, hair, beard, eyes, brows
   and voice.
