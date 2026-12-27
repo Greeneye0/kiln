@@ -5,7 +5,7 @@
 
 #include "services/kiln_world.h"
 
-// Private same-build transport from kiln.world to kiln.queries. The public
+// Private same-build transport from kiln.world to kiln.queries and kiln.combat. The public
 // kiln.world table keeps its existing prefixes.
 inline constexpr char kWorldOriginScan[] = "kiln.internal.world_origin_scan";
 inline constexpr uint32_t kWorldOriginScanVersion = 1;

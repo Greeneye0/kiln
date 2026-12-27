@@ -183,7 +183,8 @@ KilnResult KILN_CALL t_positions(uint32_t component, KilnWorldOriginRow* rows, u
         !checked_layout(layout, transform) ||
         t_ecs_registration(KILN_WORLD_SERVER, component, &required) != KILN_OK ||
         required.status != KILN_ECS_OK || required.component != component || required.storage_hash != component ||
-        required.index >= 1024 || !required.runtime_size || required.layout_stamp != transform.layout_stamp)
+        required.index >= 1024 || !required.runtime_size || required.layout_stamp != transform.layout_stamp ||
+        !find_layout_matches(before.world, component, required.index))
         return KILN_ERR_UNAVAILABLE;
     RowScan run{before.world, layout, {required.index, rows, capacity}, deadline};
     unsigned long fault{};

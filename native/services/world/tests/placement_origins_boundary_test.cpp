@@ -36,7 +36,7 @@ uint64_t epoch_change = 0;
 uint32_t phase_change = 0;
 // Registration: unavailable (the first part), or CurrentTransform at index 7 with a layout stamp that changes on the
 // read numbered stamp_change_at (the provider's second read follows the scan).
-bool registered = false;
+bool registered = false, find_verified = true;
 uint32_t stamp_change_at = 0;
 // seh_call: how long the guarded scan "takes" before and after it runs
 std::chrono::milliseconds stall_before{}, stall_after{};
@@ -69,6 +69,9 @@ KilnOwner g_owner = 9;
 Layout L{};
 std::atomic<uintptr_t> g_world{world_at};
 bool ecs_prod_available() { return true; }
+bool find_layout_matches(uintptr_t world, uint32_t hash, uint32_t index) {
+    return find_verified && world == world_at && hash == kTestComponent && index == 65;
+}
 uint32_t KILN_CALL in_program() { return inside_program; }
 KilnResult KILN_CALL t_ecs_registration(uint32_t kind, uint32_t component, KilnEcsRegistrationDetail* out) {
     ++reads;
@@ -209,6 +212,9 @@ int main(int argc, char**) {
     std::vector<KilnWorldOriginRow> rows(world.count);
     uint32_t count = 1;
     const auto positions = [&] { return batch->positions(kTestComponent, rows.data(), rows.size(), &count); };
+    find_verified = false;  // find has switched to GetComponent after a bitset disagreement
+    assert(positions() != KILN_OK && count == 0);
+    find_verified = true;
     assert(positions() == KILN_OK && count == 0);
     origin_fixture::put<uint64_t>(world.with.data(), 8, 2); // in-place component add
     assert(positions() == KILN_OK && count == world.transforms());
