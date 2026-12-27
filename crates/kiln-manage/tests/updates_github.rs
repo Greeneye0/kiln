@@ -589,6 +589,49 @@ fn the_binding_is_bounded_and_only_read_from_githubs_asset_hosts() {
 }
 
 #[test]
+fn a_repository_that_moved_is_read_at_its_number() {
+    const LIST: &str = "https://api.github.com/repositories/1507966458/releases?per_page=100&page=1";
+    const ASSET: &str = "https://api.github.com/repositories/1507966458/releases/assets/7052";
+    const FILE: &str = "https://release-assets.githubusercontent.com/end";
+    let (_t, dirs) = tmp("moved");
+    let t = FakeTransport::new();
+    // GitHub's answer for a repository with another name or owner (seen 2026-12-27)
+    t.reply(Method::Get, &list_url(GLOW, 1), Reply::redirect(301, LIST));
+    t.reply(Method::Get, LIST, Reply::bytes(200, &fixture("lantern-glow.releases.json")).with_header("ETag", "W/\"glow-1\""));
+    t.reply(Method::Get, ASSET, Reply::redirect(302, FILE));
+    t.reply(Method::Get, FILE, Reply::bytes(200, &fixture("lantern-glow.kiln-release.json")));
+    let s = one(&dirs, &t, &glow("1.9.0", None), &opts(NOW));
+    assert_eq!((s.state, s.reason, s.candidate_version.as_deref(), s.compatibility), (UpdateState::Available, None, Some("1.10.0"), Compatibility::Compatible));
+    done(&t);
+    // the next check: the validator goes to the new address too, and "nothing changed" counts
+    let t = FakeTransport::new();
+    t.reply(Method::Get, &list_url(GLOW, 1), Reply::redirect(301, LIST));
+    t.reply(Method::Get, LIST, Reply::status(304));
+    let s = one(&dirs, &t, &glow("1.9.0", None), &refresh(NOW + DAY));
+    assert_eq!((s.state, s.stale), (UpdateState::Available, false));
+    assert_eq!(t.requests()[1].header("if-none-match"), Some("W/\"glow-1\""));
+    done(&t);
+
+    // anywhere else, or on and on: not followed
+    let q = "/releases?per_page=100&page=1";
+    for to in [format!("https://api.github.com/repos/someone/else{q}"), format!("https://api.github.com/repositories/x{q}"), format!("https://api.github.com/repositories/1/2{q}"),
+        format!("https://api.github.com/repositories/{q}"), "https://api.github.com/repositories/1/releases?per_page=100&page=2".into(), format!("{LIST}&more=1"),
+        format!("https://evil.example.com/repositories/1{q}"), format!("http://api.github.com/repositories/1{q}"), format!("/repositories/1{q}")] {
+        let (_t, dirs) = tmp("moved-elsewhere");
+        let t = FakeTransport::new();
+        t.reply(Method::Get, &list_url(GLOW, 1), Reply::redirect(301, &to));
+        let s = one(&dirs, &t, &glow("1.9.0", None), &opts(NOW));
+        assert_eq!((s.state, s.reason), (UpdateState::Unknown, Some(UnknownReason::Network)), "{to}");
+        assert_eq!(urls(&t), [list_url(GLOW, 1)], "{to}");
+    }
+    let (_t, dirs) = tmp("moved-twice");
+    let t = FakeTransport::new();
+    t.reply(Method::Get, &list_url(GLOW, 1), Reply::redirect(301, LIST)).reply(Method::Get, LIST, Reply::redirect(301, "https://api.github.com/repositories/2/releases?per_page=100&page=1"));
+    assert_eq!(one(&dirs, &t, &glow("1.9.0", None), &opts(NOW)).state, UpdateState::Unknown);
+    done(&t);
+}
+
+#[test]
 fn a_failed_binding_read_keeps_the_earlier_answer() {
     let (_t, dirs) = tmp("bind-keeps");
     let t = FakeTransport::new();

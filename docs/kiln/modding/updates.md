@@ -115,6 +115,9 @@ digest: `current`. Equal version and another digest: `new-upload`. No record (a 
   other is refused). No account, token or cookie; the User-Agent is `kiln/<version>`. No request names more than one
   repository, and none carries the installed version, a hash, a path or anything about the player or the PC. GitHub
   still sees the connection's address and which repositories were asked about.
+  When you rename your repository or give it to another owner, GitHub answers with the repository's number, and the
+  check goes on there (since 0.2.0-dev.33.40). Players keep getting your updates while your manifest names the old address.
+  Once they have a version that names the new one, the checks wait until they accept the changed source.
 - To Nexus Mods: only the launcher's signed-in check, for mods installed from its Catalog. `kiln updates check` makes
   no request to Nexus Mods and shows what the launcher last saw.
 - To Crucible (mods with no source only, when Crucible is on in the build): `head` and the pack view of each installed
