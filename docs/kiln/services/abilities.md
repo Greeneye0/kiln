@@ -579,7 +579,7 @@ posted on the tick thread in Pre, the step after the game changed the slot, only
 - *Cost (review 12-11, updated 33.38).* Per watched entity and step: one `t_buffs` call (38 twelve-byte slot copies,
   plus any occupied rows in Kiln's bank on a server, and one component lookup per buff held) and a compare of at most
   150 small records against the previous step's; nothing allocated, no disk. The managed side over a fake game
-  (`The_per_step_diff_is_cheap_and_allocates_nothing`, hz1): 16 players with 8 buffs 4.3 us a step, 64 players with 24
+  (`The_per_step_diff_is_cheap_and_allocates_nothing`): 16 players with 8 buffs 4.3 us a step, 64 players with 24
   buffs 29 us, the same plus 64 watched creatures 32 us, 0 bytes over 2,000 steps. A changed or reordered step uses
   pre-sized O(n) scratch tables (0 bytes allocated for window↔bank reorders at 150 rows) plus any events it posts.
 

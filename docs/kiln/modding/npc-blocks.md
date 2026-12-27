@@ -254,8 +254,8 @@ or creature queries. If the mod unloads while creatures live, their child shapes
 re-enabled) so those creatures remain hittable; reloading the mod replaces them cleanly.
 
 **What they cost.** Shapes with the same joint, kind, `name`, `damageFactor` and `enabled` are one part, and each part is an
-entity of its own: it moves with its joint, and the server sends each move to every player within 100 m. A moving creature is estimated at
-1.5 to 4.8 KB/s for each player near it; a part should stay below that, but nobody has measured it yet. Above 32 parts on
+entity of its own: the server moves it with its joint. Since 0.2.0-dev.33.38 these moves are not sent to players. On a server of
+ours a walking creature with 30 parts took about 7 kB/s for each player near it, before that about 62 kB/s. Above 32 parts on
 one creature Kiln warns once and builds them all the same ([limits](limits.md#there-but-limited)). So use as many
 as the body needs, and let shapes of one joint share a name where you don't tell them apart.
 

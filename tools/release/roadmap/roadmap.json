@@ -9964,7 +9964,101 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.38",
+      "status": "next",
+      "title": "Room for 128 effects on a player",
+      "summary": "A patch: a player can have 128 effects at the same time, worlds with many mods should start sooner on Windows, and there are bug fixes.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Room for 128 effects",
+          "text": "Gear, food, potions, scrolls and mods share room for 128 effects on a player instead of 16. Only the server, or the player who hosts, needs this version.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Sooner in the world on Windows",
+          "text": "A world with many mods should no longer stand still for many seconds at its start.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Measuring the game's systems",
+          "text": "/systems profile on should no longer freeze or close the game. If measuring costs too much, Kiln switches it off by itself.",
+          "area": "tools",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Steadier edges in front of placed pictures",
+          "text": "What stands in front of a mod's pictures, screens and rings should have much steadier edges with DLSS or FSR.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Changing worlds",
+          "text": "A build selection, an upgrade window, cooldowns, quest kills and summoned creatures' drops should no longer reach into the next world.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "One creature in the place of another",
+          "text": "A creature, plant or villager should keep its own look, glow, voice, sounds and drops when it takes the place of another one.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Upgrade windows",
+          "text": "They should close or become usable again when an answer from the server gets lost.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Permissions on a server",
+          "text": "A change to permissions.json should no longer get lost while another program holds the file, and taking a right away works at once.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Stopping a server during an update",
+          "text": "An update, a cancel or a way back should no longer be left half done.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Your own building history and timers",
+          "text": "When you come back to a server, your undo history and ability timers should still be there until it restarts, and nobody else gets them.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Less work for the server",
+          "text": "Creatures and props shown from far away, and large creatures with many hit parts, should cost a server much less.",
+          "area": "servers",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "How much room for effects is left",
+          "text": "A mod can ask how many effects a player can hold, how many are in use and what holds them.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "World light",

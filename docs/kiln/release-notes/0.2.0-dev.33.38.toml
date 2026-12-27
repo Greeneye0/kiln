@@ -1,0 +1,19 @@
+schema   = 1
+version  = "0.2.0-dev.33.38"
+api      = "0.2.81"
+channels = ["dev", "beta"]
+headline = "Room for 128 effects on a player, and worlds with many mods should start sooner on Windows."
+summary  = "Kiln, the framework for Enshrouded mods: room for 128 effects on a player, worlds with many mods should start sooner on Windows, and bug fixes."
+hold     = ""
+
+[nexus]
+banner = "Kiln 0.2.0-dev.33.38 gives players room for 128 effects and should start worlds with many mods sooner on Windows."
+files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]
+
+[build]
+nexus = "off"
+
+[[sign_off]]
+name     = "all parts of this patch are in, reviewed, and the full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]
