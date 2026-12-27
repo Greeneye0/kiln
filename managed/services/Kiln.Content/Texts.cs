@@ -91,10 +91,12 @@ public static partial class Texts
     /// when there is no table.</summary>
     public static string? Get(uint tag) => tag != 0 && Table() is { } t && t.TryGetValue(tag, out var s) ? s : null;
 
-    /// <summary>The text a LocaTag reference names (<c>ItemInfo.name</c> and the like are such GUIDs).</summary>
+    /// <summary>The text a LocaTag reference names (<c>ItemInfo.name</c> and the like are such GUIDs); null as for
+    /// <see cref="Get(uint)"/>.</summary>
     public static string? Get(Guid tag) => tag == Guid.Empty ? null : Get(TagOf(tag));
 
-    /// <summary>A tag as <c>0x12345678</c>, as a decimal id, or as a GUID.</summary>
+    /// <summary>A tag as <c>0x12345678</c>, as a decimal id, or as a GUID. Null for a string that is none of these, and
+    /// as for <see cref="Get(uint)"/>.</summary>
     public static string? Get(string tag)
     {
         ArgumentNullException.ThrowIfNull(tag);

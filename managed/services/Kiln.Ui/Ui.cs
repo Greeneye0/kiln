@@ -1271,7 +1271,8 @@ public static unsafe partial class Ui
         return img;
     }
 
-    /// <summary>A PNG file (absolute, or relative to the calling mod's folder).</summary>
+    /// <summary>A PNG file (absolute, or relative to the calling mod's folder). Null when the file does not exist, and as for
+    /// <see cref="LoadImage(byte[])"/>.</summary>
     public static UiImage? LoadImage(string path)
     {
         var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(ModContext.CurrentMod?.Info.Directory ?? AppContext.BaseDirectory), path);
@@ -1297,7 +1298,8 @@ public static unsafe partial class Ui
     /// <summary>
     /// <see cref="ItemImage"/> of the item the game shows for <paramref name="item"/> (<see cref="Items.ShownAs"/>; since
     /// 0.2.0-dev.32.1): for an item as a slot holds it, whose icon the game draws as its building tool when it is a tool's
-    /// shape or brush. Works with every image draw (Image, ImageTrimmed, ImageButton, RenderDraw.Image).
+    /// shape or brush. Works with every image draw (Image, ImageTrimmed, ImageButton, RenderDraw.Image). Null where
+    /// <see cref="ItemImage"/> is.
     /// </summary>
     [AnyThread]
     public static UiImage? ItemImageAsShown(ItemId item) => ItemIcons.View(Items.ShownAs(item));

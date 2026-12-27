@@ -262,7 +262,8 @@ public static class Offers
         return e.Pending.Count > 0 ? OfferStatus.Pending : OfferStatus.Active;
     }
 
-    /// <summary>Effective options of the caller's active or pending offer, including one <see cref="Replace"/> left to follow. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    /// <summary>Effective options of the caller's active or pending offer, including one <see cref="Replace"/> left to follow.
+    /// Null when you have no such offer on the entity. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     public static OfferOptions? Get(EntityId entity)
     {
         if (Status(entity) is not (OfferStatus.Active or OfferStatus.Pending)) return null;

@@ -423,7 +423,8 @@ public static unsafe partial class Chat
         return t->FindPlayer(entity.Value, &p) == Ok ? Convert(&p) : null;
     }
 
-    /// <summary>A connected player by name: exact match (ignoring case) first, else a unique prefix.</summary>
+    /// <summary>A connected player by name: exact match (ignoring case) first, else a unique prefix. Null when nobody
+    /// matches, or the prefix fits more than one.</summary>
     public static ChatPlayer? FindPlayer(string name)
     {
         var all = Players;
