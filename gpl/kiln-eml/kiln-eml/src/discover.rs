@@ -553,7 +553,7 @@ pub fn shroudforge_runs_log(runs: &[String], total: usize, root: &Utf8Path, skip
 
 /// Is `dir` the loader's folder `root`, as the game's process names folders? On Windows (the game, also under Wine)
 /// by Windows' rules ([`windows_same_folder`]), elsewhere (kiln-eml-run on Linux) part by part.
-fn is_root(dir: &Utf8Path, root: &Utf8Path) -> bool {
+pub(crate) fn is_root(dir: &Utf8Path, root: &Utf8Path) -> bool {
     if cfg!(windows) { windows_same_folder(dir.as_str(), root.as_str()) } else { relative_under(dir, root).is_some_and(|rest| rest.as_str().is_empty()) }
 }
 

@@ -360,7 +360,7 @@ impl KilnMode {
     /// the one of its id. `admitted`: only the packages the plan admits.
     fn entry<'p>(&self, plan: &'p Plan, path: &Utf8Path, id: Option<&str>, admitted: bool) -> Option<&'p Package> {
         let listed = || plan.packages.iter().filter(move |p| p.admitted || !admitted);
-        listed().find(|p| crate::discover::relative_under(path, &self.game.join(&p.root)).is_some_and(|r| r.as_str().is_empty()))
+        listed().find(|p| crate::discover::is_root(path, &self.game.join(&p.root)))
             .or_else(|| listed().find(|p| id.is_some_and(|id| p.id == id)))
     }
 

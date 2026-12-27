@@ -196,6 +196,11 @@ class Door:
     def ask_before(self, *_):
         return {"results": [r for r, _ in self.results.values()], "events": self.events, "red": self.red}
 
+    def another_run(self):
+        """What comes next is no run that goes on: its door has a new folder, and nothing of this one's answers."""
+        self.cut("")
+        self.results, self.events = {}, []
+
     def machine_is_gone(self):
         """The run's machine does not come back: the next engine is told what is known of it."""
         self.cut("")

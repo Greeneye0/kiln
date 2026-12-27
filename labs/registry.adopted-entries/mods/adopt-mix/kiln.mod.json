@@ -1,0 +1,11 @@
+{
+  "id": "adopt-mix",
+  "name": "adopt mix (lab only)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "AdoptMix.dll",
+  "side": "both",
+  "clients": "kiln",
+  "license": "MIT",
+  "description": "Lab only: mixed front-end definitions (items, recipes, buffs, perks, creatures, impacts, abilities, block) for registry adoption tests."
+}

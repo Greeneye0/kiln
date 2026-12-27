@@ -201,8 +201,8 @@ class Run:
 
     def learn_before(self, results, events, store, fetch):
         """What this run found on a machine that is gone, told by the door. A red step stays red, a red try still counts, an effect that
-        happened is not done again. Builds come from the shared store, and checks that passed there run once more.
-        fetch: brings the outputs of an effect."""
+        happened is not done again, and a check that passed there has its answer: it ran in this very run, on the same key. Builds come from the
+        shared store. fetch: brings the outputs of an effect or a check."""
         ended = {e["step"]: e["key"] for e in self.events() if e["ev"] == "end" and e["verdict"] not in ("INFRA", "STOPPED")}
         kinds = {s["step"]: s["kind"] for s in self.plan()["steps"]}
         for r in results:
@@ -210,7 +210,7 @@ class Run:
             if r["step"] not in kinds or ended.get(r["step"]) == r["key"] or r["verdict"] in ("INFRA", "STOPPED"):
                 continue
             if r["verdict"] == "PASS":
-                if kinds[r["step"]] != "effect" or not fetch({o["sha256"]: o["size"] for o in r["outputs"]}):
+                if kinds[r["step"]] not in ("effect", "check", "lab") or r["reused_from"] or not fetch({o["sha256"]: o["size"] for o in r["outputs"]}):
                     continue
             else:   # what a red step left lies on the machine that is gone
                 r = {**r, "outputs": [], "digest": formats.outputs_digest([])}
