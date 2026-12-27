@@ -45,6 +45,29 @@ public sealed class PetsFakeTests
         Assert.Empty(kiln.Pets.HostilePairs);
     }
 
+    /// In the game an owner's PlayerRef.Entity is the player's session entity (slot + 1), the one Players.Find knows: a
+    /// character whose account a FakePlayer joined gets it, in Kiln.Pets and Kiln.Taming alike; an owner no FakePlayer
+    /// joined keeps an entity of the kit's own.
+    [Fact]
+    public void An_owner_a_FakePlayer_joined_is_that_players_entity_and_one_that_never_joined_keeps_its_own()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        var a = HarnessPets.Character(30);
+        var player = kiln.Players.Join("ada", steamId: a.Account);
+        kiln.Step();
+        var ada = kiln.Pets.Join(a);
+        Assert.Equal(player.Entity, ada.Entity.Id);
+        Assert.Equal("ada", kiln.Run(() => Kiln.Players.Find(ada.Entity.Id))?.Name);
+        Assert.Equal(player.Entity, kiln.Taming.Join(a).Entity.Id);
+
+        var loner = new CharacterKey(0x7777333344445555, new Guid(31, 0, 0x4000, 0x80, 0, 0, 0, 0, 0, 0, 31));
+        var bob = kiln.Pets.Join(loner);
+        Assert.NotEqual(player.Entity, bob.Entity.Id);
+        Assert.Null(kiln.Run(() => Kiln.Players.Find(bob.Entity.Id)));
+        Assert.Equal(bob.Entity.Id, kiln.Taming.Join(loner).Entity.Id);
+    }
+
     [Fact]
     public void A_test_puts_a_pets_body_to_sleep_or_rides_it_and_sees_its_order_wait_and_end()
     {
