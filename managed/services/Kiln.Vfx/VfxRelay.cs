@@ -198,6 +198,7 @@ internal static class VfxRelay
         public float Scale;
         public EntityId Entity;
         public ulong EntitySerial;  // the entity's when it began (EntityRef); 0: can't be told
+        public bool Replaced;
         public Slot Slot;
         public Offset Offset;
         public long LifetimeNs;
@@ -691,7 +692,15 @@ internal static class VfxRelay
         }
     }
 
-    private static bool SameEntity(Sent_ s) => s.EntitySerial == 0 || SerialOf(s.Entity) is var now && (now == 0 || now == s.EntitySerial);
+    private static bool SameEntity(Sent_ s)
+    {
+        if (s.Replaced) return false;
+        var now = SerialOf(s.Entity);
+        if (s.EntitySerial == 0) s.EntitySerial = now;
+        // Once a different bearer is known, a later unreadable serial cannot put the old decal back.
+        s.Replaced = now != 0 && now != s.EntitySerial;
+        return !s.Replaced;
+    }
 
     // The host's own copy of an effect on an entity. One on the ground plays from the start, wherever the host's player is.
     private static void HostAgain(PlayMsg m)

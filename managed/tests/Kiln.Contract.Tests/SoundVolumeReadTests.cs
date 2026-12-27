@@ -957,17 +957,20 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         Assert.Empty(_told);
     }
 
-    [Fact]
-    public void A_loop_on_a_creature_ends_when_another_one_gets_its_id()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_loop_on_a_creature_ends_when_another_one_gets_its_id(bool delayedStamp)
     {
         // the creature went and another one got its id before the next look: the loop moved to that one for good
         ClientIn(null);
         NoAudio();
         Herd();
-        ulong serial = 7;
+        ulong serial = delayedStamp ? 0u : 7u;
         Swap(typeof(AudioRelay), nameof(AudioRelay.SerialOverride), (Func<EntityId, ulong>)(e => e == Beast ? serial : 0));
         Player("near", 10);
         var h = Sound.PlayLoopOn(Cue, Beast, 0.7f, 40);
+        serial = 7;
         NextCheck();
         Assert.Empty(_told);  // the same creature: told once
         serial = 8;           // another creature has the id now, in the same place

@@ -548,7 +548,7 @@ internal static partial class AudioRelay
         if (!play.Entity.IsNone)
         {
             // the creature went, or another one got its id since the last look (the place alone can't tell)
-            if (Place(play.Entity) is not { } at || !SameOne(play.Entity, loop.Serial))
+            if (Place(play.Entity) is not { } at || !SameOne(play.Entity, loop))
             {
                 var local = Forget(token);
                 if (!local.IsNone) Sound.Stop(local, TimeSpan.FromTicks(LoopGapNs / 100));
@@ -654,7 +654,12 @@ internal static partial class AudioRelay
         }
     }
 
-    private static bool SameOne(EntityId e, ulong serial) => serial == 0 || SerialOf(e) is var now && (now == 0 || now == serial);
+    private static bool SameOne(EntityId e, Near_ loop)
+    {
+        var now = SerialOf(e);
+        if (loop.Serial == 0) loop.Serial = now;
+        return now == 0 || now == loop.Serial;
+    }
 
     internal static WorldPosition? Place(EntityId e)
     {
