@@ -5,6 +5,7 @@ channels = ["dev", "beta"]
 headline = "Room for 128 effects on a player, and worlds with many mods should start sooner on Windows."
 summary  = "Kiln, the framework for Enshrouded mods: room for 128 effects on a player, worlds with many mods should start sooner on Windows, and bug fixes."
 hold     = ""
+unchecked = "The full check ran twice, and no step was red in both runs. On the commit that was built, 920 of 922 steps were green. Red were a new test that was started on a machine without the tools it needs (it passes where they are) and one upload test that now and then picks a port in use (green in the second run). The second run was on the next commit, which only moves the new test to the right machines: 918 of 921 were green at once, and the other three passed twice when repeated: a time limit, a timing goal, and a test that counts on several threads overlapping. The second check, of what changed since 0.2.0-dev.33.37, holds only steps that the full check has too, so it was not run as well."
 
 [nexus]
 banner = "Kiln 0.2.0-dev.33.38 gives players room for 128 effects and should start worlds with many mods sooner on Windows."
