@@ -84,4 +84,41 @@ inline std::string clr_optiscaler_dbghelp_warning(bool under_wine, bool dbghelp_
            code + "; rename dbghelp.dll to dxgi.dll in the game folder and change WINEDLLOVERRIDES from dbghelp=n,b to dxgi=n,b";
 }
 
+/// A text of a version resource (VS_VERSIONINFO: "CompanyName", "FileDescription", "FileVersion"), printable ASCII only and
+/// at most 80 characters: it comes out of somebody's file and goes into a log line. Empty when there is none.
+inline std::string version_text(std::string_view resource, std::string_view key) {
+    std::string wide;
+    for (char c : key) wide += c, wide += '\0';
+    wide.append(2, '\0');
+    size_t at = 0;
+    while ((at = resource.find(wide, at)) != std::string_view::npos && at % 2) ++at;
+    if (at == std::string_view::npos) return {};
+    std::string out;
+    for (size_t i = (at + wide.size() + 3) & ~size_t{3}; i + 1 < resource.size() && out.size() < 80; i += 2) {
+        const auto lo = static_cast<unsigned char>(resource[i]), hi = static_cast<unsigned char>(resource[i + 1]);
+        if (!lo && !hi) break;
+        out += !hi && lo >= 0x20 && lo < 0x7F ? static_cast<char>(lo) : '?';
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+/// "dbghelp.dll (Some Tool, Some Company, file version 1.2)"
+inline std::string describe_dll(const std::string& name, std::string_view resource) {
+    std::string about;
+    for (const char* key : {"FileDescription", "CompanyName"})
+        if (const std::string text = version_text(resource, key); !text.empty()) about += (about.empty() ? "" : ", ") + text;
+    if (const std::string version = version_text(resource, "FileVersion"); !version.empty())
+        about += (about.empty() ? "file version " : ", file version ") + version;
+    return name + " (" + (about.empty() ? "no name or version in it" : about) + ")";
+}
+
+/// kiln.log's error when .NET did not start under Wine and another tool's dbghelp.dll is in the process.
+inline std::string clr_foreign_dbghelp_error(const std::string& described, uint32_t hresult) {
+    char code[24]{};
+    if (hresult != 0) std::snprintf(code, sizeof code, " (0x%08x)", static_cast<unsigned>(hresult));
+    return std::string("clr: .NET did not start") + code + ", and the game folder has another tool's " + described +
+           " in place of the system's, which is the likely reason. Move that file out of the game folder and start again, or update Kiln";
+}
+
 }  // namespace kiln::clr

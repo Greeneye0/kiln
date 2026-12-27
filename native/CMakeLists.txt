@@ -175,6 +175,20 @@ add_executable(clr-wine-apc-host EXCLUDE_FROM_ALL core/tests/clr_wine_apc/host.c
 target_include_directories(clr-wine-apc-host PRIVATE core/abi core/src "${KILN_GENERATED_DIR}" "${KILN_CORE_BLOCKS_DIR}")
 set_target_properties(clr-wine-apc-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
 
+# clr_imports.h under Wine: core/tests/test-clr-foreign-dll-wine.sh builds and runs these (never staged). The DLLs stand in
+# for another tool's beside the game; the script gives each the system DLL's name.
+add_executable(clr-foreign-dll-host EXCLUDE_FROM_ALL core/tests/clr_foreign_dll/host.cpp)
+target_include_directories(clr-foreign-dll-host PRIVATE core/src)
+target_link_libraries(clr-foreign-dll-host PRIVATE dbghelp)
+set_target_properties(clr-foreign-dll-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests" ENABLE_EXPORTS ON)
+foreach(kind one hook whole other)
+    add_library(clr-foreign-${kind} SHARED EXCLUDE_FROM_ALL core/tests/clr_foreign_dll/foreign.cpp)
+    string(TOUPPER "FOREIGN_${kind}" define)
+    target_compile_definitions(clr-foreign-${kind} PRIVATE ${define})
+    set_target_properties(clr-foreign-${kind} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
+    add_dependencies(clr-foreign-dll-host clr-foreign-${kind})
+endforeach()
+
 # Service modules: native/services/<name>/CMakeLists.txt, each calling kiln_service(<name> <sources...>) to build
 # bin/services/kiln-<name>.dll. One directory per service, so services build and fail independently.
 function(kiln_service name)
