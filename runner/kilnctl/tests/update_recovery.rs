@@ -126,3 +126,94 @@ fn gate_preflight_failure_does_not_stop_an_unrelated_unit() {
     assert!(err.contains("preflight failed"), "{out:?}");
     assert!(!host.0.join("stops").exists(), "no copy was started: {err}");
 }
+
+impl Host {
+    // A new verified server build, so update copies it before it runs SteamCMD.
+    fn cache(&self, build: u8) -> PathBuf {
+        let exe = self.0.join("game/enshrouded_server.exe");
+        fs::write(&exe, [b'M', b'Z', build]).unwrap();
+        let sha = kiln_manage::util::sha256(&exe).unwrap();
+        let records = self.0.join("game/kiln/sigdb/builds/server");
+        fs::create_dir_all(&records).unwrap();
+        fs::write(records.join(format!("{sha}.json")), r#"{"verified":true}"#).unwrap();
+        let err = self.update("inactive", &[]);
+        let cached = self.0.join(format!("kiln/exe-cache/{sha}.exe"));
+        assert!(cached.is_file(), "{err}");
+        cached
+    }
+}
+
+#[test]
+fn exe_cache_prunes_only_its_own_unlinked_server_copies() {
+    let host = Host::new("owned");
+    let dir = host.0.join("kiln/exe-cache");
+    fs::create_dir(&dir).unwrap();
+    let hand = dir.join(format!("{}.exe", "a".repeat(64)));
+    fs::File::create(&hand).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+    let linked = host.cache(0);
+    fs::hard_link(&linked, host.0.join("keep")).unwrap();
+    let sym = host.cache(1);
+    fs::remove_file(&sym).unwrap();
+    std::os::unix::fs::symlink(&hand, &sym).unwrap();
+    let kept = host.cache(2);
+    fs::write(kept.with_extension("kfc"), "manual").unwrap();
+    let mine = host.cache(3);
+    fs::write(&mine, "manual replacement").unwrap();
+    let in_use = host.cache(4);
+    fs::create_dir(host.0.join("second")).unwrap();
+    fs::copy(&in_use, host.0.join("second/enshrouded_server.exe")).unwrap();
+    fs::write(host.0.join("kiln/instances/second.toml"), "dir = \"~/second\"\n").unwrap();
+    let old = host.cache(5);
+    let newest = [host.cache(6), host.cache(7), host.cache(8)];
+    for path in [hand, linked, sym, kept, mine, in_use].iter().chain(&newest) {
+        assert!(path.symlink_metadata().is_ok(), "removed {}", path.display());
+    }
+    assert!(!old.exists(), "old managed copy stayed");
+}
+
+#[test]
+fn exe_cache_keeps_everything_if_a_reader_or_an_unknown_build_needs_it() {
+    let host = Host::new("busy-cache");
+    let old = host.cache(0);
+    host.cache(1);
+    host.cache(2);
+    let missing = host.0.join("kiln/instances/missing.toml");
+    fs::write(&missing, "dir = \"~/missing\"\n").unwrap();
+    host.cache(3);
+    assert!(old.exists(), "missing instance exe");
+    fs::write(&missing, "broken").unwrap();
+    host.cache(4);
+    assert!(old.exists(), "unreadable instance");
+    fs::remove_file(missing).unwrap();
+    // A second update holds its cached path across SteamCMD. Keep it there until our next copy is made.
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    host.script("steamcmd", "if [ \"$PAUSE\" = yes ]; then echo waiting; read done; fi\nexit 8");
+    let mut reader = host.command().args(["update", "test", "--no-port"]).env("STATE", "inactive").env("PAUSE", "yes")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut output = BufReader::new(reader.stdout.take().unwrap());
+    assert!((&mut output).lines().any(|line| line.unwrap().trim() == "waiting"));
+    host.cache(5);
+    assert!(old.exists(), "another command is using the cache");
+    drop(reader.stdin.take());
+    reader.wait().unwrap();
+    host.cache(6);
+    assert!(!old.exists());
+}
+
+#[test]
+fn exe_cache_does_not_break_a_link_or_prune_an_open_baseline() {
+    let host = Host::new("baseline");
+    let target = host.cache(0);
+    let alias = target.with_file_name("baseline.exe");
+    std::os::unix::fs::symlink(&target, &alias).unwrap();
+    let open = host.cache(1);
+    let reader = fs::File::open(&open).unwrap();
+    for n in 2..=4 { host.cache(n); }
+    assert!(open.exists(), "an external reader has the file open");
+    assert!(alias.is_file(), "the alias must still resolve");
+    drop(reader);
+    fs::remove_file(alias).unwrap();
+    host.cache(5);
+    assert!(!open.exists() && !target.exists());
+}

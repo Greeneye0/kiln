@@ -779,6 +779,13 @@ enum ClientCmd {
 
 fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
     use config::load;
+    #[cfg(target_os = "linux")]
+    let _cache = match &cmd {
+        Cmd::Update { dry_run, .. } => sigport::retention::reader(!dry_run),
+        Cmd::Port { .. } | Cmd::Gate { cmd: None | Some(GateCmd::Lab { .. }), .. } => sigport::retention::reader(true),
+        Cmd::Regproof { .. } => sigport::retention::reader(false),
+        _ => None,
+    };
     match cmd {
         #[cfg(unix)]
         Cmd::Control { cmd } => return control::run(cmd),
