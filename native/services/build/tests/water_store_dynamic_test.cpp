@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <latch>
 #include <mutex>
 #include <random>
 #include <thread>
@@ -538,18 +539,22 @@ void test_close_with_live_blocks() {
     CHECK(h.fallback.foreign_frees == 0 && h.fatal == 0);
 }
 
-// Threads alloc and free at once while the heap grows to its cap and then spills into the Fallback heap.
+// Threads alloc and free at once while the heap grows to its cap and then spills into the Fallback heap. All threads
+// start together and hold their live blocks until all finish the loop, so the 8 MiB heap fills even if a busy machine
+// serializes them.
 void test_concurrent_growth_fallback_and_frees() {
     WaterHarness h;
     h.init(2 * kMiB, 1ULL << 30);  // the Fallback arena is never written: address room only
     h.cfg = engine_config(normalize_water_config(true, 8, 2 * kMiB));  // one 6 MiB pool, then the game's Fallback
     constexpr int kThreads = 6;
     std::atomic<int> null_allownull{0};
+    std::latch ready{kThreads}, all_full{kThreads};
     std::vector<std::thread> ts;
     for (int t = 0; t < kThreads; ++t) {
         ts.emplace_back([&, t] {
             std::mt19937 rng(1234u + static_cast<unsigned>(t));
             std::vector<void*> mine;
+            ready.arrive_and_wait();
             for (int i = 0; i < 1500; ++i) {
                 if (!mine.empty() && (rng() % 5) < 2) {
                     const size_t k = rng() % mine.size();
@@ -564,6 +569,7 @@ void test_concurrent_growth_fallback_and_frees() {
                 if (r.ptr) mine.push_back(r.ptr);
                 else if (flags & kFlagAllowNull) ++null_allownull;
             }
+            all_full.arrive_and_wait();
             for (void* p : mine) h.do_free(p);
         });
     }
@@ -736,11 +742,13 @@ void test_hosted_world_and_display_at_once() {
     display.init(1 * kMiB, 1ULL << 30);
     make_display(display, 8);
     constexpr int kThreads = 6;
+    std::latch ready{kThreads}, all_full{kThreads};
     std::vector<std::thread> ts;
     for (int t = 0; t < kThreads; ++t) {
         ts.emplace_back([&, t] {
             std::mt19937 rng(777u + static_cast<unsigned>(t));
             std::vector<std::pair<WaterHarness*, void*>> mine;
+            ready.arrive_and_wait();
             for (int i = 0; i < 1500; ++i) {
                 if (!mine.empty() && (rng() % 5) < 2) {
                     const size_t k = rng() % mine.size();
@@ -755,6 +763,7 @@ void test_hosted_world_and_display_at_once() {
                 CHECK(r.ptr);
                 mine.emplace_back(h, r.ptr);
             }
+            all_full.arrive_and_wait();
             for (auto& [h, p] : mine) h->do_free(p);
         });
     }
