@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Json, SchemaSnapshot, ShowWhen, SnapshotEntry, ValidationError } from "../api/shared";
 import { currentLocale, rich, t as tr, useT } from "../i18n";
 import { IconButton } from "./Button";
-import { NumberInput, Select, Slider, TextInput, Toggle } from "./Form";
+import { NumberInput, Select, Slider, TextInput, Toggle, typedNumber } from "./Form";
 
 export interface SchemaFormProps {
   schema: SchemaSnapshot;
@@ -108,7 +108,7 @@ export function checkValue(e: SnapshotEntry, v: Json): string | null {
 function meets(e: SnapshotEntry | undefined, need: Json, v: Json): boolean {
   if (typeof need === "number") {
     const n = typeof v === "string" && v.trim() ? Number(v) : v;
-    return typeof n === "number" && Math.abs(n - need) <= 1e-6 * Math.max(1, Math.abs(need));
+    return typeof n === "number" && (n === need || e?.type === "float" && Math.abs(n - need) <= Number.EPSILON * Math.abs(need));
   }
   if (typeof need !== "string" || typeof v !== "string") return need === v;
   if (e?.type === "enum") return need.toLowerCase() === v.toLowerCase();
@@ -116,23 +116,52 @@ function meets(e: SnapshotEntry | undefined, need: Json, v: Json): boolean {
   return need === v;
 }
 
-/** What the entry at `path` lacks to be used now, or null: the first condition that does not hold of the sections around it
- *  (the outermost first), its own, and those of the settings they name; `hide`: it is to be left out. Mirrors Kiln.Api
- *  ConfigFile.UnmetCondition. A condition on an entry nobody knows is no reason to grey anything out. */
-export function unusedFor(schema: SchemaSnapshot, values: Json, path: string, depth = 0): { needs: ShowWhen; hide: boolean } | null {
-  let first: { needs: ShowWhen; hide: boolean } | null = null;
-  const around = (schema.sections ?? []).filter((s) => s.showWhen && path.startsWith(s.path + ".")).sort((a, b) => a.path.length - b.path.length);
-  for (const c of [...around.map((s) => s.showWhen), schema.entries.find((e) => e.path === path)?.showWhen]) {
-    if (!c || !Array.isArray(c.values)) continue;
-    const other = schema.entries.find((e) => e.path === c.path);
-    const v = getPath(values, c.path) ?? other?.default;
-    if (v === undefined || v === null) continue;
-    const needs = !c.values.some((x) => meets(other, x, v)) ? c : depth < 16 ? unusedFor(schema, values, c.path, depth + 1)?.needs : undefined;
-    if (!needs) continue;
-    if (c.hide) return { needs, hide: true };
-    first ??= { needs, hide: false };
+type Unused = { needs: ShowWhen; hide: boolean };
+type Draft = { path: string; value: Json };
+
+/** One lookup per form render. Unknown hints and dependency cycles leave the row usable. A dependency may have
+ * its own condition, even at the end of a long chain. Resolve each path once, including its enclosing sections. */
+function conditions(schema: SchemaSnapshot, values: Json, draft?: Draft, controllers = schema.entries) {
+  const entries = new Map(controllers.map((e) => [e.path, e]));
+  const sections = (schema.sections ?? []).filter((s) => s.showWhen).sort((a, b) => a.path.length - b.path.length);
+  const resolved = new Map<string, Unused | null>();
+  const visiting = new Set<string>();
+  function lookup(path: string): Unused | null | undefined {
+    if (resolved.has(path)) return resolved.get(path);
+    if (visiting.has(path)) return undefined;
+    visiting.add(path);
+    const rules = sections.filter((s) => path.startsWith(s.path + ".")).map((s) => s.showWhen);
+    rules.push(entries.get(path)?.showWhen);
+    let first: Unused | null = null;
+    for (const c of rules) {
+      if (!c || typeof c.path !== "string" || !c.path || !Array.isArray(c.values) || !c.values.length ||
+          (c.hide !== undefined && typeof c.hide !== "boolean")) continue;
+      const other = entries.get(c.path);
+      if (!other) continue;
+      const type = other.type === "bool" ? "boolean" : ["int", "float"].includes(other.type) ? "number"
+        : ["string", "enum", "duration"].includes(other.type) ? "string" : null;
+      if (!type || c.values.some((v) => typeof v !== type)) continue;
+      const parent = lookup(c.path);
+      if (parent === undefined) {
+        visiting.delete(path);
+        return undefined;
+      }
+      const v = draft?.path === c.path ? draft.value : getPath(values, c.path) ?? other.default;
+      if (v == null) continue;
+      const needs = !c.values.some((x) => meets(other, x, v)) ? c : parent?.needs;
+      if (!needs) continue;
+      first ??= { needs, hide: false };
+      if (c.hide) { first.hide = true; break; }
+    }
+    visiting.delete(path);
+    resolved.set(path, first);
+    return first;
   }
-  return first;
+  return (path: string) => lookup(path) ?? null;
+}
+
+export function unusedFor(schema: SchemaSnapshot, values: Json, path: string): Unused | null {
+  return conditions(schema, values)(path);
 }
 
 const same = (a: Json | undefined, b: Json | undefined) => JSON.stringify(a) === JSON.stringify(b);
@@ -149,28 +178,33 @@ export function SchemaForm({ schema, values, onChange, onReset, errors = [], pen
   const own = useRef<SectionFolds>(new Map());
   const open = folds ?? own.current;
   const [, redraw] = useState(0);
+  const [draft, setDraft] = useState<Draft>();
   const searching = !!filter?.trim();
   /** Each entry's section: the longest one it is in ("": none). */
   const sectionOf = useMemo(() => {
     const secs = [...(schema.sections ?? [])].sort((a, b) => b.path.length - a.path.length);
     return new Map(schema.entries.map((e) => [e.path, secs.find((s) => e.path.startsWith(s.path + "."))?.path ?? ""]));
   }, [schema]);
-  const folding = useMemo(() => new Set(sectionOf.values()).size > 1, [sectionOf]);
+  const folding = useMemo(() => new Set([...sectionOf.values()].filter(Boolean)).size > 1, [sectionOf]);
   const conditional = useMemo(() => schema.entries.some((e) => e.showWhen) || (schema.sections ?? []).some((s) => s.showWhen), [schema]);
   const groups = useMemo(() => {
     const f = filter?.trim().toLowerCase();
+    const unusedForPath = conditional ? conditions(schema, values, draft) : null;
     const map = new Map<string, Row[]>();
     for (const e of schema.entries) {
       if (f && !e.path.toLowerCase().includes(f) && !(e.comment ?? "").toLowerCase().includes(f)) continue;
-      const unused = conditional ? unusedFor(schema, values, e.path) : null;
-      if (unused?.hide && !f) continue;
+      const unused = unusedForPath?.(e.path);
+      if (unused?.hide && !f && !pending.includes(e.path) && !errors.some((x) => x.path === e.path)) {
+        const v = getPath(values, e.path);
+        if (v === undefined || same(v, e.default) || !checkValue(e, v)) continue;
+      }
       const sec = sectionOf.get(e.path) ?? "";
       if (!map.has(sec)) map.set(sec, []);
       map.get(sec)!.push({ entry: e, needs: unused?.needs ?? null });
     }
     const order = ["", ...(schema.sections ?? []).map((s) => s.path)];
     return order.filter((s, i) => map.has(s) && order.indexOf(s) === i).map((s) => ({ section: (schema.sections ?? []).find((x) => x.path === s) ?? null, rows: map.get(s)! }));
-  }, [schema, filter, values, sectionOf, conditional]);
+  }, [schema, filter, values, sectionOf, conditional, draft, pending, errors]);
 
   if (groups.length === 0) return <div className="k-empty-title">{filter ? t("ui.schemaForm.noMatch") : t("ui.schemaForm.noSettings")}</div>;
   const nameOf = (path: string) => labels?.[path] ?? label(path);
@@ -183,10 +217,10 @@ export function SchemaForm({ schema, values, onChange, onReset, errors = [], pen
       {groups.map((g) => {
         const key = `${schema.id}/${g.section?.path ?? ""}`;
         const folds = !!g.section && folding && !searching;
-        const shown = !folds || (open.get(key) ?? !g.section?.collapsed);
+        const shown = !folds || (open.get(key) ?? g.section?.collapsed !== true);
         const title = g.section && <span className="k-sform-section-title">{g.section.path.split(".").map(label).join(" · ")}</span>;
         return (
-          <div key={g.section?.path ?? "_"} className="k-sform-section">
+          <div key={key} className="k-sform-section">
             {g.section && (
               <div className="k-sform-section-head">
                 {folds ? (
@@ -201,6 +235,7 @@ export function SchemaForm({ schema, values, onChange, onReset, errors = [], pen
             )}
             {shown && g.rows.map(({ entry: e, needs }) => (
               <EntryRow key={e.path} entry={e} value={getPath(values, e.path)} onChange={onChange} onReset={onReset} disabled={disabled} needs={needs ? needsLine(needs) : undefined}
+                preview={conditional ? setDraft : undefined}
                 error={errors.find((x) => x.path === e.path)?.message} pending={pending.includes(e.path)} name={labels?.[e.path]} optionLabels={optionLabels?.[e.path]} clamp={clamp} />
             ))}
           </div>
@@ -243,9 +278,10 @@ interface RowProps {
   clamp?: boolean;
   /** Why the setting is not used now (its line; the control is off, Reset still works); undefined: it is used. */
   needs?: string;
+  preview?: (draft?: Draft) => void;
 }
 
-function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled: off, name: given, optionLabels, clamp, needs }: RowProps) {
+function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled: off, name: given, optionLabels, clamp, needs, preview }: RowProps) {
   const t = useT();
   const name = given ?? label(e.path);
   const disabled = off || !!needs;
@@ -254,7 +290,7 @@ function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled
   const local = checkValue(e, v);
   const shownError = error ?? (changed ? local : null);
   const id = `sf-${e.path.replace(/[^a-z0-9]/gi, "-")}`;
-  const set = (nv: Json) => { if (!same(nv, v)) onChange(e.path, nv); };
+  const set = (nv: Json) => { if (!disabled && !same(nv, v)) onChange(e.path, nv); };
   // the control is described by the entry's comment, ServerReads note and what it needs (a screen reader reads them with the control);
   // the controls are of many kinds, so the attribute goes on the element itself
   const row = useRef<HTMLDivElement>(null);
@@ -280,7 +316,15 @@ function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled
         {needs && <span id={`${id}-needs`} className="k-hint k-sform-needs">{needs}</span>}
         <span className="k-sform-key">{e.path}</span>
       </div>
-      <div className="k-sform-control">
+      <div className="k-sform-control"
+        onInput={preview && ((event) => {
+          const input = event.target;
+          if (disabled || !(input instanceof HTMLInputElement) || e.type === "bool" || e.type.startsWith("list<")) return;
+          const value = e.type === "int" || e.type === "float" ? typedNumber(input.value) : input.value;
+          preview({ path: e.path, value });
+        })}
+        onBlur={preview && (() => preview())}
+        onKeyDown={preview && ((event) => { if (event.key === "Escape") preview(); })}>
         <Control id={id} entry={e} value={v} set={set} disabled={disabled} invalid={!!shownError} optionLabels={optionLabels} />
         {shownError && <span className="k-error-text">{shownError}</span>}
         {changed && (
