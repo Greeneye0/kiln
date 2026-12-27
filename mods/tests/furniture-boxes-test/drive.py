@@ -12,7 +12,9 @@ A lab with a new world and no player. It starts the server five times, so on a L
   3  the game without Kiln again, now from its own save.
   4  Kiln, the boxes as the game has them: counts, saves, is killed.
   5  Kiln, the boxes with the cabinets' slots again: counts, saves, counts.
-Every stack must be there in every look, in its slot, each box once, with the item it was placed with.
+Every stack must be there in every look, in its slot, each box once, with the item it was placed with. Its mark "new" (ItemStateFlag.IsNew) isn't compared:
+the game never saves it, and takes it off everything in its own chests too when a world loads.
+drive.py --judge <dir> judges the looks of an earlier lab again, without a server.
 Prints PASS/FAIL/INFO lines and "RESULT passed" (exit 0), "RESULT failed" (1) or "RESULT incomplete" (3: the lab didn't get
 as far as asking the question).
 """
@@ -27,7 +29,9 @@ import sys
 import time
 from pathlib import Path
 
-lab, out = Path(os.environ["KILN_LAB_DIR"]), Path(os.environ.get("KILN_LAB_OUT", "."))
+JUDGE = Path(sys.argv[2]) if sys.argv[1:2] == ["--judge"] else None
+IS_NEW = 1 << 6  # ItemStateFlag.IsNew
+lab, out = Path(os.environ.get("KILN_LAB_DIR", ".")), Path(os.environ.get("KILN_LAB_OUT", "."))
 klog, data, world = lab / "kiln/logs/kiln.log", lab / "kiln/data/furniture-boxes-test", lab / "savegame/world0.ksd"
 proxy, away = lab / "dinput8.dll", lab / "dinput8.dll.away"
 results = {"PASS": 0, "FAIL": 0}
@@ -120,10 +124,16 @@ def compare(want, told, number):
             check(len(got) == 1, f"{what}: there once (found {len(got)})")
             if len(got) != 1:
                 continue
-            had, has = [tuple(s) for s in boxes[0]["stacks"]], [tuple(s) for s in got[0]["stacks"]]
+            had, has = ([(*s[:5], s[5] & ~IS_NEW, *s[6:]) for s in b["stacks"]] for b in (boxes[0], got[0]))
             lost, new = sorted(set(had) - set(has)), sorted(set(has) - set(had))
             check(had == has, f"{what}: {len(has)} of {len(had)} stacks as they were, in {got[0]['slots']} slots" + (f"; missing {lost[:4]}, new {new[:4]}" if had != has else ""))
             check(boxes[0]["used_item"] == got[0]["used_item"], f"{what}: placed with item {got[0]['used_item']}")
+
+
+def judge():
+    looks = {n: json.loads((JUDGE / f"look-{n}.json").read_text()) for n in (1, 4, 5)}
+    for n in (4, 5):
+        compare(looks[1]["later"], looks[n], n)
 
 
 def main():
@@ -141,12 +151,13 @@ def main():
 
 
 try:
-    main()
+    judge() if JUDGE else main()
     code, word = (1, "failed") if results["FAIL"] or not results["PASS"] else (0, "passed")
 except Incomplete as e:
     say("INFO", e)
     code, word = 3, "incomplete"
 finally:
-    ctl("stop")
+    if not JUDGE:
+        ctl("stop")
 say(f"RESULT {word}: {results['PASS']} passed, {results['FAIL']} failed")
 sys.exit(code)
