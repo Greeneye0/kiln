@@ -197,11 +197,28 @@ def same_across_restart(record):
     return j
 
 
-def dumps_present(record):
-    """Control: both starts wrote the expected entry and refusal dump counts."""
+def refused_edits(record):
+    """1.0 warns above tested settings. items.maxStack still has a schema maximum of 65535."""
     j = seen.Facts()
     for start in (1, 2):
-        e, r = _dump_lines(record, start)
-        j.same(f"start {start} entry lines", len(e), EXPECTED_TOTAL)
-        j.same(f"start {start} refusal lines", len(r), EXPECTED_REFUSALS)
+        rows = seen.of(_probe_records(record, start), "ADOPT_REFUSAL")
+        j.same(f"start {start} refusal lines", len(rows), EXPECTED_REFUSALS)
+        for key, reason in (
+            ("adopt-mix:missing_item", "no entry adopt-mix:missing_item in items"),
+            ("adopt-bulk:missing_buff", "no entry adopt-bulk:missing_buff in buffs"),
+            ("adopt-mix:code_item_02", "outside the field's range"),
+        ):
+            reasons = [r.get("reason") for r in rows if isinstance(r, dict) and r.get("id") == key
+                       and r.get("mod") == "adopt-edits"]
+            j.fact(f"start {start} {key}: {reasons}", len(reasons) == 1 and reason in str(reasons[0]))
+    return j
+
+
+def dumps_present(record):
+    """A wrong result in a complete record is a failed fact, not a missing control."""
+    j = seen.Facts()
+    for start in (1, 2):
+        e, _ = _dump_lines(record, start)
+        j.fact(f"start {start} entries", bool(e))
+        seen.one(j, _probe_records(record, start), "ADOPT_SUMMARY")
     return j
