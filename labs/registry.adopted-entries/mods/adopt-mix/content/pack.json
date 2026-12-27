@@ -1,0 +1,121 @@
+{
+  "format": 1,
+  "items": {
+    "add": [
+      {
+        "guid": "a1003339-0003-4000-8000-000000000001",
+        "name": "adopt-mix.pack_item_01",
+        "base": "Material_T1_Resin",
+        "displayName": "Mix Pack Resin 01",
+        "description": "Lab item from a data pack add list."
+      },
+      {
+        "guid": "a1003339-0003-4000-8000-000000000002",
+        "name": "adopt-mix.pack_item_02",
+        "base": "Material_T1_Resin",
+        "displayName": "Mix Pack Resin 02",
+        "description": "Lab item from a data pack add list."
+      },
+      {
+        "guid": "a1003339-0003-4000-8000-000000000003",
+        "name": "adopt-mix.pack_item_03",
+        "base": "Material_T1_Resin",
+        "displayName": "Mix Pack Resin 03",
+        "description": "Lab item from a data pack add list."
+      }
+    ]
+  },
+  "recipes": {
+    "add": [
+      {
+        "guid": "a1003339-0004-4000-8000-000000000001",
+        "name": "adopt-mix.pack_recipe_01",
+        "base": "Ammo_Arrow_T3_Bronze",
+        "inputs": [ { "item": "Material_T1_Twigs", "count": 2 } ],
+        "outputs": [ { "item": "adopt-mix.pack_item_01", "count": 1 } ]
+      },
+      {
+        "guid": "a1003339-0004-4000-8000-000000000002",
+        "name": "adopt-mix.pack_recipe_02",
+        "base": "Ammo_Arrow_T3_Bronze",
+        "inputs": [ { "item": "Material_T1_Wood_Logs", "count": 1 } ],
+        "outputs": [ { "item": "adopt-mix.pack_item_02", "count": 1 } ]
+      }
+    ]
+  },
+  "buffs": {
+    "add": [
+      {
+        "guid": "a1003339-0005-4000-8000-000000000001",
+        "name": "adopt-mix.pack_buff_01",
+        "base": "0x1b940242",
+        "displayName": "Mix Pack Buff 01",
+        "fields": { "defaultLifeTime": 60, "hideInUi": false, "isSaved": false }
+      },
+      {
+        "guid": "a1003339-0005-4000-8000-000000000002",
+        "name": "adopt-mix.pack_buff_02",
+        "base": "0x1b940242",
+        "displayName": "Mix Pack Buff 02",
+        "fields": { "defaultLifeTime": 45, "hideInUi": true, "isSaved": false }
+      },
+      {
+        "guid": "a1003339-0005-4000-8000-000000000003",
+        "name": "adopt-mix.pack_buff_03",
+        "base": "0x5f425faf",
+        "displayName": "Mix Pack Buff 03",
+        "fields": { "defaultLifeTime": 12 }
+      }
+    ]
+  },
+  "perks": {
+    "add": [
+      {
+        "guid": "a1003339-0006-4000-8000-000000000001",
+        "name": "adopt-mix.pack_perk_01",
+        "base": "Perk_Max_Adder_Health_T7",
+        "displayName": "Mix Pack Perk 01"
+      },
+      {
+        "guid": "a1003339-0006-4000-8000-000000000002",
+        "name": "adopt-mix.pack_perk_02",
+        "base": "Perk_OnDamage_Dealt_Debuff_Poisoned_T2",
+        "displayName": "Mix Pack Perk 02"
+      }
+    ]
+  },
+  "templates": {
+    "add": [
+      {
+        "guid": "a1003339-0007-4000-8000-000000000001",
+        "name": "adopt-mix.pack_creature_01",
+        "base": "Enemy_Vukah_Melee",
+        "fields": { "Level.dataStorage[0]": 5 }
+      },
+      {
+        "guid": "a1003339-0007-4000-8000-000000000002",
+        "name": "adopt-mix.pack_creature_02",
+        "base": "Animal_Turtle"
+      },
+      {
+        "guid": "a1003339-0007-4000-8000-000000000003",
+        "name": "adopt-mix.pack_impact_01",
+        "base": "Projectile_Player_Staff_Fireball_1"
+      },
+      {
+        "guid": "a1003339-0007-4000-8000-000000000004",
+        "name": "adopt-mix.pack_impact_02",
+        "base": "Projectile_Player_Staff_Fireball_1"
+      }
+    ]
+  },
+  "sequences": {
+    "add": [
+      {
+        "guid": "a1003339-0008-4000-8000-000000000001",
+        "name": "adopt-mix.pack_ability_01",
+        "base": "Attack_Player_Staff_FixedAnim_Fireball_fast"
+      }
+    ]
+  }
+}
