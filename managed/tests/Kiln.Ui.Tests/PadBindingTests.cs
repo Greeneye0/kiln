@@ -62,6 +62,18 @@ public sealed unsafe class PadBindingTests : IDisposable
     }
 
     [Fact]
+    public void A_slow_first_key_read_uses_up_the_retry_window()
+    {
+        var attempts = 0;
+        Assert.Throws<IOException>(() => KeyBindings.ReadHeld("keybinds.json", _ =>
+        {
+            if (++attempts == 1) Thread.Sleep(110);
+            throw new IOException("held");
+        }));
+        Assert.Equal(1, attempts);
+    }
+
+    [Fact]
     public void Editing_only_the_keyboard_does_not_clear_an_inherited_future_pad_default()
     {
         var old = Register("t.future", "F8");
