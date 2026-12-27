@@ -50,7 +50,7 @@ internal sealed class FakeJournalItems : IJournalItems
     /// <summary>The spawn serial of an entity (0: unknown, as without one); null: always unknown.</summary>
     public Func<EntityId, ulong>? SerialOf;
     public ulong Serial(EntityId entity) => SerialOf?.Invoke(entity) ?? 0;
-    public bool IsCurrent(EntityId entity, ulong serial) => SerialOf is null || SerialOf(entity) == serial;
+    public bool IsCurrent(EntityId entity, ulong serial) => SerialOf is null ? Build.Prop(entity) is not null : SerialOf(entity) == serial;
     private readonly object _lock = new();
     private readonly List<Action> _due = new();
     private uint _nextItem = 700000;

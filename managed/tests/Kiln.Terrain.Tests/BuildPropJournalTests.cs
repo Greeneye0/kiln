@@ -703,38 +703,52 @@ public sealed class BuildPropJournalTests
     // set up: the items wait polled the bare id until its end, which an endless timeout never reaches, and gave the
     // stacks to whatever later had the id with an inventory. It ends there now, the items named as not put back.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task An_undo_whose_chest_goes_before_its_inventory_is_set_up_gives_its_items_to_no_other(bool reused)
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    public async Task An_undo_whose_chest_goes_before_its_inventory_is_set_up_gives_its_items_to_no_other(bool reused, bool stamped, bool stopping)
     {
         using var kiln = Start();
         var (items, template) = Containers();
         items.RealTicks = true;
-        var actor = reused ? 95061u : 95060u;
+        var actor = stopping ? 95063u : !stamped ? 95062u : reused ? 95061u : 95060u;
         var owner = $"player:{actor}";
         var x = Chest(kiln, items, template);
         items.Put(x, 0, Wood, 20);
         Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(actor))));
         items.ReadyAfter = int.MaxValue;
         var other = new HashSet<EntityId>();
-        items.SerialOf = e => Build.Prop(e) is null ? 0 : other.Contains(e) ? 8u : 7u;
+        if (stamped) items.SerialOf = e => Build.Prop(e) is null ? 0 : other.Contains(e) ? 8u : 7u;
 
         var undo = kiln.Run(() => Build.Undo(owner, TimeSpan.MaxValue));
         kiln.StepUntil(() => FakeBuildTable.LastPlaced != x && Build.Prop(FakeBuildTable.LastPlaced) is not null, 20);
         var back = FakeBuildTable.LastPlaced;
         kiln.Step(2);
-        if (reused)
+        if (reused || stopping)
         {
-            other.Add(back);  // another entity has the id now, and its inventory is set up
+            if (reused) other.Add(back);  // another entity has the id now, and its inventory is set up
             kiln.Run(() => items.Of(back).Ready = true);
         }
         else Assert.True(kiln.Run(() => Build.RemoveProp(back, new BuildOptions { Journal = false })));
-        kiln.StepUntil(() => undo.IsCompleted, 40);
+        var phase = Lifecycle.Phase;
+        try
+        {
+            if (stopping) Lifecycle.Phase = ServerPhase.Stopping;
+            kiln.StepUntil(() => undo.IsCompleted, 40);
+        }
+        finally { if (stopping) Lifecycle.Phase = phase; }
 
+        Assert.DoesNotContain(items.Gives, g => g.Container == back);
+        if (stopping)
+        {
+            // The undo itself is cancelled, but its separate item task still gets the service tick.
+            Assert.Contains("world ended", (await Assert.ThrowsAsync<BuildException>(() => undo)).Message);
+            return;
+        }
         var result = await undo;
         Assert.False(result!.Complete);
         Assert.Contains("not put back", result.Reason);
-        Assert.DoesNotContain(items.Gives, g => g.Container == back);
     }
 
     // A job whose LoadTimeout is Timeout.InfiniteTimeSpan (no deadline since 0.2.0-dev.32.18) and whose rollback puts back a
