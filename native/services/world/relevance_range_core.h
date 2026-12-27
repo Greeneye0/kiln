@@ -755,7 +755,7 @@ struct WalkCost {
 // template in the same step: the template is read again every step, and only the template decides the range.
 class EntityWalk {
 public:
-    static constexpr uint64_t kParts = 16;  // a new entity is found within this many steps
+    static constexpr uint64_t kParts = 16;  // a new entity is normally found within this many steps
 
     // Runs once per server step, right before the game's relevance jobs. Returns false if the map is not what the layout
     // says it is; `out` is then not to be used.
