@@ -3094,11 +3094,11 @@ int l_net_channel(lua_State* L) {
     const uint32_t max = opt_uint(L, 2, "max", 0);
     const uint32_t per = opt_uint(L, 2, "per_10s", 0);
     lua_getfield(L, 2, "on_server");
+    // Keep both results on the stack. A lookup can call __index or raise an error. Do it exactly once,
+    // before changing the registered channel or releasing either of its current callbacks.
     const bool has_server = lua_isfunction(L, -1);
-    lua_pop(L, 1);
     lua_getfield(L, 2, "on_player");
     const bool has_player = lua_isfunction(L, -1);
-    lua_pop(L, 1);
     uint32_t flags = (has_server ? EMF_NET_TO_SERVER : 0u) | (has_player ? EMF_NET_TO_PLAYERS : 0u);
     lua_getfield(L, 2, "to");
     if (!lua_isnil(L, -1)) {
@@ -3151,10 +3151,8 @@ int l_net_channel(lua_State* L) {
         luaL_unref(L, LUA_REGISTRYINDEX, slot->ref_player);
         slot->ref_server = slot->ref_player = LUA_NOREF;
     }
-    lua_getfield(L, 2, "on_server");
-    slot->ref_server = lua_isfunction(L, -1) ? luaL_ref(L, LUA_REGISTRYINDEX) : (lua_pop(L, 1), LUA_NOREF);
-    lua_getfield(L, 2, "on_player");
-    slot->ref_player = lua_isfunction(L, -1) ? luaL_ref(L, LUA_REGISTRYINDEX) : (lua_pop(L, 1), LUA_NOREF);
+    slot->ref_player = has_player ? luaL_ref(L, LUA_REGISTRYINDEX) : (lua_pop(L, 1), LUA_NOREF);
+    slot->ref_server = has_server ? luaL_ref(L, LUA_REGISTRYINDEX) : (lua_pop(L, 1), LUA_NOREF);
     slot->load = s->loads;
     lua_pushboolean(L, true);
     return 1;
