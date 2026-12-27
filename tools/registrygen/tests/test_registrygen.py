@@ -1119,10 +1119,11 @@ class Repository(unittest.TestCase):
             r = m.registries[name]
             # creatures 0.1.1: the taming fields added within the 0.1 line (dev.32 TAME review); 0.1.2 and perks 0.1.1 since round 3
             # loot-registry: creatures 0.1.3 adds the read-only loot.slotsCap (the container's slot count)
+            # creatures 0.1.4 adds visibilityRange (from how far away the server sends a creature)
             # (G11: creatures' sight members, perks.damage's traced read time; G7: tameable and favoriteBait writable, read only ->
             # writable is additive)
             self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"]),
-                             ({"creatures": "0.1.3", "perks": "0.1.1"}.get(name, "0.1.0"), "experimental", "KILNX031"))
+                             ({"creatures": "0.1.4", "perks": "0.1.1"}.get(name, "0.1.0"), "experimental", "KILNX031"))
             # dev.32 round 3 (G6): creatures and perks take entry add (kiln.gamedata clones), arsenals none
             self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"]), (name != "arsenals", False))
             self.assertEqual(bool(r.doc["entry"].get("addDoc")), name != "arsenals")
