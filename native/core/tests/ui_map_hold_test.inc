@@ -209,15 +209,12 @@ float drag(FakeGame& g) {
 
 bool fake_players(uintptr_t fn, uintptr_t a, uintptr_t, uint64_t*) {
     if (fn != kPlayers || players_fault) return false;
-    struct List {
-        uint8_t* rows;
-        uint64_t count, capacity;
-        bool (*grow)(List*, int64_t, void*);
-    };
-    auto* l = reinterpret_cast<List*>(a);
+    // the source's own list type: clang's UBSan checks that `grow` is called through the type it was declared with
+    auto* l = reinterpret_cast<kiln::uivalues::ArrowList*>(a);
+    static_assert(offsetof(kiln::uivalues::ArrowList, count) == 8 && offsetof(kiln::uivalues::ArrowList, grow) == 24);
     for (uint64_t i = 0; i < players_rows; ++i) {
         if (l->count == l->capacity && !l->grow(l, static_cast<int64_t>(l->count) + 1, nullptr)) break;
-        uint8_t* r = l->rows + l->count++ * 0x40;
+        uint8_t* r = reinterpret_cast<uint8_t*>(l->rows) + l->count++ * 0x40;
         std::memset(r, 0, 0x40);
         r[0] = i == 0;
         const float at[4] = {100.0f + static_cast<float>(i), 20, 300, 1}, off[2] = {6, -4};
