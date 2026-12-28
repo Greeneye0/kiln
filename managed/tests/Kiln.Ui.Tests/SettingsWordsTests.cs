@@ -605,7 +605,7 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
     private static readonly Stack<float> TitleScales = new();
     private static readonly List<(float X, float Y, float Width, string Text, GameTextStyle Style, bool InBody)> Texts = [];
     private static readonly List<(string Key, string Value, float X0, float X1)> ValueRows = [];
-    private static readonly List<(string Caption, bool InBody)> Dividers = [];
+    private static readonly List<(string Caption, string Mark, bool InBody)> Dividers = [];
 
     [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static void Place(float x0, float y0, float x1, float y1) => (_placeX0, _placeY0, _placeX1, _placeY1) = (x0, y0, x1, y1);
@@ -617,7 +617,7 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
     private static int GetWidgetState(WidgetsNative.State* s) => 1;
 
     [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static void Divider(NativeStr caption, NativeStr trailing) => Dividers.Add((caption.ToString(), _inBody));
+    private static void Divider(NativeStr caption, NativeStr trailing) => Dividers.Add((caption.ToString(), trailing.ToString(), _inBody));
 
     [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static uint ValueRow(NativeStr key, NativeStr value, uint flags)
@@ -875,6 +875,35 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
         Assert.NotEmpty(hugeLines);
         foreach (var line in hugeLines)
             Assert.True(line.X + line.Width <= x1 + 0.5f, $"huge title '{line.Text}' ends at {line.X + line.Width}, past {x1}");
+    }
+
+    [Fact]
+    public void A_long_closed_caption_and_its_warnings_share_the_available_width()
+    {
+        _windowWidth = 360;
+        _charPx = 14;
+        _lineH = 28;
+        var field = new SettingField
+        {
+            Key = Mod + "/one", Label = "表示", Section = new string('界', 60), SectionStartsClosed = true,
+            Kind = SettingControl.Toggle, Default = false, Value = true, Active = false, RequiresRestart = true, Error = "invalid",
+        };
+        var src = new Source(() => [field, field with { Key = Mod + "/two", Section = "別", SectionStartsClosed = false }]);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Scale = 1, Content = new PageRect(Left, Top, 1280, 720) };
+        var page = new PageSettings { SourceOf = id => id == Mod ? src : null };
+        Assert.True(page.Open("owner:" + Mod, ctx));
+        ctx.BeginFrame(ctx.Nav.TakeEntry());
+        page.Draw(_ui, ctx);
+        ctx.Nav.EndFrame();
+
+        var first = Dividers.First(d => d.InBody);
+        Assert.StartsWith("界", first.Caption, StringComparison.Ordinal);
+        Assert.NotEmpty(first.Mark);
+        var width = Measure(first.Caption, GameTextStyle.UiCaption) + Measure(first.Mark, GameTextStyle.UiSecondary);
+        var room = _windowWidth - 24 - 18 - 40;  // body padding, disclosure arrow and rule
+        Assert.True(width <= room + 0.5f, $"'{first.Caption}' and '{first.Mark}' need {width}px in {room}px");
     }
 
     [Fact]

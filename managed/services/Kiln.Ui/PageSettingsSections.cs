@@ -18,6 +18,28 @@ internal sealed partial class PageSettings
     {
         public string FocusKey { get; } = SectionPrefix + Id;
         public string Widget { get; } = "##" + SectionPrefix + Id;
+
+        // A group lives only as long as its shown fields. Fit the two ends together once per layout, including
+        // the spaces that keep a closed section's mark off the scroll bar.
+        private (float Width, float Scale, uint Revision, bool Open, string Language) _layout;
+        private (string Name, string? Mark) _words;
+        public (string Name, string? Mark) Words(UiDraw ui, UiTokens t, IReadOnlyList<SettingField> shown, bool open, float width, float s)
+        {
+            var layout = (width, s, t.Revision, open, KilnText.Language);
+            if (_layout == layout) return _words;
+            var mark = open ? null : SectionMark(shown, Start, End);
+            if (mark is not null)
+            {
+                var room = width - 40 * s;  // leave room for the divider, and up to a third of the rest for the caption
+                var keep = Math.Min(room / 3, ui.MeasureStyledText(Caption!, GameTextStyle.UiCaption).Width);
+                var limit = room - keep - ui.MeasureStyledText("  ", GameTextStyle.UiSecondary).Width;
+                mark = limit > 0 ? SettingsDraw.Fit(ui, mark, GameTextStyle.UiSecondary, limit) + "  " : null;
+                if (mark is not null) width = room - ui.MeasureStyledText(mark, GameTextStyle.UiSecondary).Width;
+            }
+            _words = (SettingsDraw.Fit(ui, Caption!, GameTextStyle.UiCaption, Math.Max(1, width)), mark);
+            _layout = layout;
+            return _words;
+        }
     }
 
     private const string SectionPrefix = "section:";
@@ -226,10 +248,8 @@ internal sealed partial class PageSettings
             ui.DrawRect(UiLayer.Window, x0 - 6 * s, cy - reach, x1 + 6 * s, cy + reach, t[UiToken.SelectedBar], 0, Math.Max(1, MathF.Round(s)));
         SettingsDraw.Arrow(ui, x0 + 5 * s, cy, 10 * s, open, t[it.Hovered || it.Focused ? UiToken.Ink : UiToken.CaptionGold]);
         var words = x0 + 18 * s;
-        var mark = open ? null : SectionMark(shown, g.Start, g.End);
-        if (mark is not null) mark += "  ";  // the rule runs to the region's edge: its words keep off the scroll bar
-        var room = x1 - words - (mark is null ? 0 : ui.MeasureStyledText(mark, GameTextStyle.UiSecondary).Width + 40 * s);
-        SettingsDraw.Divider(ui, words, cy, SettingsDraw.Fit(ui, g.Caption!, GameTextStyle.UiCaption, room), s, mark);
+        var (name, mark) = g.Words(ui, t, shown, open, x1 - words, s);
+        SettingsDraw.Divider(ui, words, cy, name, s, mark);
         if (it.Focused) ctx.Focused(g.FocusKey);
         if (!pressed) return it.Focused;
         _editor.Flush(_target, ctx.NowMs);  // a value being typed in it applies, as when its box loses the focus
