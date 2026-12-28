@@ -34,7 +34,7 @@ unavailable() {
   fi
   exit 1
 }
-from=$(sed -n 's/^FROM //p' docker/server/Dockerfile)
+from=$(sed -nE 's/^FROM ([^ ]+).*/\1/p' docker/server/Dockerfile | sort -u)   # every stage begins with the same one
 if [[ -n ${PIPE_AGAIN:-} ]]; then
   base=$(sed -n 's/^base //p' "$PIPE_AGAIN") || unavailable
   [[ $base =~ ^"$from"@sha256:[0-9a-f]{64}$ ]] || unavailable
