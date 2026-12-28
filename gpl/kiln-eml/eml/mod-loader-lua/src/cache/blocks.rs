@@ -34,14 +34,23 @@ fn block() -> u64 {
 /// Bytes `sample` reads of a container.
 pub(crate) fn sampled_bytes() -> u64 { BLOCKS * block() }
 
-/// Is `path` a numbered container that is longer than its blocks? (A shorter one is read in full: that costs no more.)
-pub(crate) fn applies(path: &Path, len: u64) -> bool {
-    let number = path.file_name().and_then(|n| n.to_str())
-        .and_then(|n| n.strip_suffix(".dat"))
-        .and_then(|n| n.rsplit_once('_'))
-        .filter(|(stem, _)| !stem.is_empty())
-        .map(|(_, number)| number);
-    len > sampled_bytes() && number.is_some_and(|n| n.len() >= 3 && n.bytes().all(|b| b.is_ascii_digit()))
+/// The archive and number, only for canonical container names large enough to benefit from sampling.
+pub(crate) fn candidate(path: &Path, len: u64) -> Option<(&str, usize)> {
+    if len <= sampled_bytes() { return None; }
+    let (stem, n) = path.file_name()?.to_str()?.strip_suffix(".dat")?.rsplit_once('_')?;
+    if stem.is_empty() || n.len() < 3 || (n.len() > 3 && n.starts_with('0')) || !n.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((stem, n.parse().ok()?))
+}
+
+/// Kiln writes only beyond the backup's count. Before the first backup the live header is the baseline.
+/// A missing or unreadable count gives no permission to sample.
+pub(super) fn vanilla(dir: &Path, stem: &str) -> Option<usize> {
+    let backup = dir.join(format!("{stem}.kfc.bak"));
+    let header = if backup.try_exists().ok()? { backup } else { dir.join(format!("{stem}.kfc")) };
+    crate::transaction::regular(&header).ok()?;
+    kfc::container::KFCFile::get_container_count(header).ok()
 }
 
 /// Is a last-write time (ns) far enough from now that a later write gets another one? A time well ahead of the clock counts
@@ -51,7 +60,7 @@ pub(crate) fn settled(modified: u128, seen: i128, window: Duration) -> bool {
     seen.abs_diff(modified) > (window + COARSE).as_nanos()
 }
 
-/// CRC-64 over the length and the blocks of `file` (`len` bytes long, more than `sampled_bytes`). `progress` is told of
+/// CRC-64 over the file metadata and the blocks of `file` (`len` bytes long, more than `sampled_bytes`). `progress` is told of
 /// each block. A file that turns out shorter is `UnexpectedEof`.
 pub(crate) fn sample(file: &mut File, len: u64, mut progress: impl FnMut(u64)) -> io::Result<u64> {
     let size = block();
@@ -59,6 +68,12 @@ pub(crate) fn sample(file: &mut File, len: u64, mut progress: impl FnMut(u64)) -
     let mut buffer = vec![0u8; size as usize];
     let mut digest = CRC64.digest();
     digest.update(b"kiln-eml blocks");
+    // A copy or repair can preserve the length and write time. A different drive, directory slot
+    // or creation time invalidates the cache even if the repair was between blocks. Never deletion proof.
+    digest.update(crate::transaction::FileIdentity::of(file)?.token().as_bytes());
+    if let Ok(created) = file.metadata()?.created().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).map_err(io::Error::other)) {
+        digest.update(&created.as_nanos().to_le_bytes());
+    }
     digest.update(&len.to_le_bytes());
     for i in 0..BLOCKS {
         let at = (u128::from(last) * u128::from(i) / u128::from(BLOCKS - 1)) as u64;

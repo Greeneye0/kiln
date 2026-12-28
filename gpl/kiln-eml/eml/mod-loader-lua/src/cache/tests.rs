@@ -1117,7 +1117,16 @@ mod coarse_drive {
 
     const CONTAINER: usize = 4 * MIB;
     const BLOCKS: u64 = 2 * MIB as u64; // read of each container
-    const SMALL: u64 = 6 + 9 + 6; // header, resources, executable
+    const SMALL: u64 = 144 + 9 + 6; // header, resources, executable
+
+    // The fixed header read by KFCFile::get_container_count.
+    fn header(count: u32) -> [u8; 144] {
+        let mut bytes = [0u8; 144];
+        bytes[..4].copy_from_slice(b"KFC4");
+        bytes[4..8].copy_from_slice(&144u32.to_le_bytes());
+        bytes[28..32].copy_from_slice(&count.to_le_bytes());
+        bytes
+    }
 
     /// Writes `path` and sets its last-write time `seconds` back.
     fn aged(path: &Path, bytes: &[u8], seconds: u64) {
@@ -1131,7 +1140,7 @@ mod coarse_drive {
         let dir = Dir::new();
         let containers: Vec<_> = (0..3).map(|i| dir.0.join(format!("enshrouded_{i:03}.dat"))).collect();
         for (i, path) in containers.iter().enumerate() { aged(path, &vec![i as u8 + 1; CONTAINER], 3600); }
-        for (name, bytes) in [("enshrouded.kfc", b"header".as_slice()), ("enshrouded.kfc_resources", b"resources"), ("enshrouded.exe", b"client")] {
+        for (name, bytes) in [("enshrouded.kfc", header(3).as_slice()), ("enshrouded.kfc_resources", b"resources"), ("enshrouded.exe", b"client")] {
             aged(&dir.0.join(name), bytes, 3600);
         }
         (dir, containers)
@@ -1207,6 +1216,7 @@ mod coarse_drive {
     fn fifty_five_large_containers_cost_their_blocks() {
         let _drive = OnFileSystem::named("exFAT");
         let dir = Dir::new();
+        dir.file("enshrouded.kfc", &header(55));
         for i in 0..55 {
             let path = dir.0.join(format!("enshrouded_{i:03}.dat"));
             File::create(&path).unwrap().set_len(900 << 20).unwrap();
@@ -1225,6 +1235,65 @@ mod coarse_drive {
         assert!(found.diff(&first).is_none());
         let read = rchar() - before;
         assert!((115_343_360..116_000_000).contains(&read), "{read} bytes of 48 GiB");
+    }
+
+    #[test]
+    fn coarse_checks_read_appended_and_unrelated_files_in_full() {
+        let _drive = OnFileSystem::named("exFAT");
+        let (dir, containers) = game();
+        // The patched header lists three. Kiln added the third, beyond the two in the backup.
+        dir.file("enshrouded.kfc.bak", &header(2));
+        let foreign = dir.0.join("other_001.dat");
+        aged(&foreign, &vec![9; CONTAINER], 3600);
+        let (saved, _, read) = start(&dir, None);
+        assert_eq!(read, 2 * BLOCKS + 2 * CONTAINER as u64 + SMALL + 144);
+        for path in [&containers[2], &foreign] {
+            assert!(!saved.blocks.contains_key(path) && !saved.unread.contains(path));
+            let (before, ..) = start(&dir, None);
+            hidden_edit(path, 300 << 10);
+            assert!(!start(&dir, Some(&before)).1, "missed an edit to {}", path.display());
+        }
+    }
+
+    #[test]
+    fn coarse_checks_notice_a_replacement_with_the_old_length_time_and_blocks() {
+        let _drive = OnFileSystem::named("FAT32");
+        let _ids = crate::transaction::tests::NoFileId::new(87);
+        let (dir, containers) = game();
+        let path = &containers[0];
+        let (saved, ..) = start(&dir, None);
+        let old = path.with_extension("old");
+        let time = path.metadata().unwrap().modified().unwrap();
+        fs::rename(path, &old).unwrap();
+        fs::copy(&old, path).unwrap();
+        write_at(path, 300 << 10, 0xEE);
+        File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
+        assert!(!start(&dir, Some(&saved)).1);
+    }
+
+    #[test]
+    fn coarse_checks_never_compare_a_block_digest_to_a_full_crc_or_stamp() {
+        let _drive = OnFileSystem::named("exFAT");
+        let (dir, containers) = game();
+        let (saved, ..) = start(&dir, None);
+        let mut other = saved.clone();
+        let path = &containers[0];
+        other.blocks.remove(path);
+        other.stamps.insert(path.clone(), Stamp { volume: 1, file: 2, changed: 3 });
+        assert!(saved.diff(&other).is_some(), "the same number in a stamp record");
+        other.stamps.remove(path);
+        other.unread.remove(path);
+        assert!(other.diff(&saved).is_some(), "the same number in a CRC record");
+    }
+
+    #[test]
+    fn coarse_checks_require_a_known_coarse_drive() {
+        let (dir, _) = game();
+        for name in ["NTFS", "ReFS", ""] {
+            let _drive = OnFileSystem::named(name);
+            // A failed stamp read on a normally reliable volume is not a coarse clock.
+            assert_eq!(start(&dir, None).2, 3 * CONTAINER as u64 + SMALL, "{name}");
+        }
     }
 
     #[test]
@@ -1384,9 +1453,9 @@ mod coarse_drive {
         for (name, yes) in [("enshrouded_000.dat", true), ("enshrouded_server_1023.dat", true), ("enshrouded_00.dat", false), ("_000.dat", false),
             ("enshrouded_00a.dat", false), ("save.dat", false), ("enshrouded.kfc", false), ("enshrouded.kfc_resources", false),
             ("enshrouded_000.dat.bak", false), ("enshrouded.exe", false)] {
-            assert_eq!(blocks::applies(Path::new(name), long), yes, "{name}");
+            assert_eq!(blocks::candidate(Path::new(name), long).is_some(), yes, "{name}");
         }
-        assert!(!blocks::applies(Path::new("enshrouded_000.dat"), 2 << 20), "no longer than its blocks: read in full");
+        assert!(blocks::candidate(Path::new("enshrouded_000.dat"), 2 << 20).is_none(), "no longer than its blocks: read in full");
         // on a drive that keeps change times nothing is
         let (dir, _) = game();
         let mut run = prints(&dir);

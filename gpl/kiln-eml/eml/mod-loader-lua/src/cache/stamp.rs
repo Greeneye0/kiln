@@ -211,6 +211,8 @@ fn probe_file(path: &Path, read: Reader) -> Result<u64, Distrust> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path).map_err(io("create the scratch file"))?;
     file.write_all(b"kiln-eml").map_err(io("write the scratch file"))?;
     file.sync_all().map_err(io("flush the scratch file"))?;
+    // First rule out an unknown volume. A coarse time alone must not override that refusal.
+    file_system_is_trustworthy(&file)?;
     // kiln-eml: a last-write time with 100 ns detail must come back unchanged. FAT keeps 2 s and exFAT 10 ms; Wine
     // reports both as NTFS when they are host mounts, and Linux keeps exFAT's change time only in memory (it is the
     // last-write time again after a remount), so the rewrite test below would pass there and say nothing.
@@ -221,8 +223,7 @@ fn probe_file(path: &Path, read: Reader) -> Result<u64, Distrust> {
     if file.metadata().and_then(|m| m.modified()).map_err(io("read the last-write time"))? != written {
         return Err(Distrust::coarse("the file system keeps coarse times (FAT or exFAT): its change time does not survive a remount"));
     }
-    file_system_is_trustworthy(&file)?;
-    let first = read(&file).ok_or_else(|| Distrust::coarse("the file system reports no file identity or change time"))?;
+    let first = read(&file).ok_or_else(|| "the file system reports no file identity or change time".to_owned())?;
     drop(file);
 
     // let a coarse clock (up to one scheduler tick) move on, then rewrite the same number of bytes with other bytes
@@ -235,12 +236,12 @@ fn probe_file(path: &Path, read: Reader) -> Result<u64, Distrust> {
 
     let file = File::open(path).map_err(io("read the scratch file back"))?;
     let meta = file.metadata().map_err(io("read the scratch file's metadata"))?;
-    let second = read(&file).ok_or_else(|| Distrust::coarse("the file system lost the file identity"))?;
+    let second = read(&file).ok_or_else(|| "the file system lost the file identity".to_owned())?;
     if meta.len() != 8 || meta.modified().map_err(io("read the last-write time"))? != written {
         return Err("the last-write time could not be restored, so the test says nothing".to_owned().into());
     }
     if second.volume != first.volume || second.file != first.file {
-        return Err(Distrust::coarse("the file identity is not stable"));
+        return Err("the file identity is not stable".to_owned().into());
     }
     if second.changed <= first.changed {
         return Err(Distrust::coarse("a same-size edit with the last-write time restored did not move the change time"));

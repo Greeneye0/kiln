@@ -20,6 +20,7 @@ impl FileStateCache {
 
     /// `track_game_inputs` with the kind of fingerprint named (the benchmark runs dev.21's, by content, for comparison).
     pub fn track_game_inputs_as(&mut self, game_dir: &Path, file_name: &str, vanilla_containers: usize, prints: &mut Fingerprints, need: Need) {
+        prints.baseline(file_name, vanilla_containers);
         let mut paths = vec![game_dir.join(format!("{file_name}.kfc.bak"))];
         for suffix in ["exe", "kfc_resources.bak", "kfc.bak.integrity"] {
             let path = game_dir.join(format!("{file_name}.{suffix}"));

@@ -40,8 +40,8 @@ pub struct FileStateCache {
     unread: BTreeSet<PathBuf>,
     // kiln-eml: the checksum over a few blocks of each container looked at on a drive without change stamps (blocks.rs).
     // An entry above that is `unread` and listed here holds a digest of that checksum; one that is not `unread` is a CRC
-    // of all bytes, taken together with it. Used only against the same kind of checksum. Not part of what `diff`
-    // compares (the entries are); an older reader ignores it and reads such a container again.
+    // of all bytes, taken together with it. `diff` keeps block digests separate from stamps and full CRCs.
+    // An older reader ignores it and reads such a container again.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     blocks: HashMap<PathBuf, u64>,
     // kiln-eml: SHA-256 of the ownership receipt (ownership.rs `marker`) whose output the game-file fingerprints above
@@ -220,10 +220,11 @@ impl FileStateCache {
     }
 
     fn eq_files(&self, other: &Self) -> bool {
+        let sampled = |cache: &Self, path: &PathBuf| cache.blocks.contains_key(path) && cache.unread.contains(path);
         for (path, timestamp) in &other.files {
             match self.files.get(path) {
                 Some(cached_timestamp) => {
-                    if cached_timestamp != timestamp {
+                    if cached_timestamp != timestamp || sampled(self, path) != sampled(other, path) {
                         return false;
                     }
                 },

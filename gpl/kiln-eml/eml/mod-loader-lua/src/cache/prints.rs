@@ -259,8 +259,8 @@ struct Gate {
     folder: PathBuf,
     /// The volume the test ran on, or why it did not pass.
     verdict: Result<u64, String>,
-    /// The volume is known to keep no usable change time: the game's containers are told apart by blocks.
-    blocks: bool,
+    /// On a coarse drive only: the number of original containers in each game archive.
+    vanilla: HashMap<&'static str, usize>,
 }
 
 impl Gate {
@@ -283,17 +283,23 @@ impl Gate {
                 "Change stamps are not trusted here; every file is read in full"
             ),
         }
-        let blocks = verdict.as_ref().is_err_and(|d| d.coarse);
-        Self { folder: folder.to_owned(), verdict: verdict.map_err(|d| d.why), blocks }
+        let mut vanilla = HashMap::new();
+        if verdict.as_ref().is_err_and(|d| d.coarse) {
+            for stem in ["enshrouded", "enshrouded_server"] {
+                if let Some(count) = blocks::vanilla(folder, stem) { vanilla.insert(stem, count); }
+            }
+        }
+        Self { folder: folder.to_owned(), verdict: verdict.map_err(|d| d.why), vanilla }
     }
 
     fn off(folder: &Path) -> Self {
-        Self { folder: folder.to_owned(), verdict: Err("reuse is off".into()), blocks: false }
+        Self { folder: folder.to_owned(), verdict: Err("reuse is off".into()), vanilla: HashMap::new() }
     }
 
     /// Is `path` one of the game's containers, to be looked at by blocks?
     fn samples(&self, path: &Path, need: Need, len: u64) -> bool {
-        self.blocks && need == Need::Identity && path.parent() == Some(self.folder.as_path()) && blocks::applies(path, len)
+        !self.vanilla.is_empty() && need == Need::Identity && path.parent() == Some(self.folder.as_path())
+            && blocks::candidate(path, len).is_some_and(|(stem, i)| self.vanilla.get(stem).is_some_and(|count| i < *count))
     }
 
     fn trusts(&self, path: &Path, volume: u64) -> bool {
@@ -389,6 +395,12 @@ impl Fingerprints {
     /// compared with it, so none is read to be compared.
     pub fn patch_certain(&mut self) {
         self.moot = true;
+    }
+
+    // A game update can replace the backup between the first cache check and staging.
+    // From here through publication it is the writer's actual baseline count that matters.
+    pub(super) fn baseline(&mut self, stem: &str, count: usize) {
+        if let Some(limit) = self.gate.vanilla.get_mut(stem) { *limit = count; }
     }
 
     /// Picks up what an interrupted run had read (`<cache>/files.partial.json`) and keeps writing the same file while
@@ -632,8 +644,9 @@ impl Fingerprints {
         let after = (self.read)(&file);
         let same = total == len && unchanged(&file, len, mtime);
         if self.gate.samples(path, need, len) {
+            if !same { return Err(std::io::Error::other("the game file changed while Kiln was reading it")); }
             // no stamp says so here: the length, the time and, for the next look, the blocks do
-            if same && blocks::settled(mtime, seen, self.window)
+            if blocks::settled(mtime, seen, self.window)
                 && let Some(sum) = self.sample(path, &mut file, len, mtime)?
             {
                 self.memo.insert(path.to_owned(), Known { sig, stamp: None, unread: false, blocks: Some(sum) });

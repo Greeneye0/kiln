@@ -909,7 +909,7 @@ impl InputWitness {
         let mut settles: Option<i128> = None;
         for (path, large) in Self::paths(&game, stem, containers) {
             let proof = if large {
-                let (proof, racy) = capture_large(&game, &path, stamps)?;
+                let (proof, racy) = capture_large(&game, &path, stamps, containers)?;
                 if let Some(until) = racy { settles = Some(settles.map_or(until, |s| s.max(until))); }
                 proof
             } else { optional_digest(&game, &path)?.map(Proof::Sha256) };
@@ -1041,7 +1041,7 @@ impl InputWitness {
 /// A large input as captured: its stamp when one can vouch for it (see `InputWitness`; never when `stamps` is false,
 /// `KILN_EML_FULL_HASH`), else its SHA-256.
 /// kiln-eml: with the time (ns) the input leaves the racy window, when that window alone made it hashed.
-fn capture_large(root: &Path, path: &Path, stamps: bool) -> io::Result<(Option<Proof>, Option<i128>)> {
+fn capture_large(root: &Path, path: &Path, stamps: bool, containers: usize) -> io::Result<(Option<Proof>, Option<i128>)> {
     crate::ownership::checked_path(root, path)?;
     match fs::symlink_metadata(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((None, None)),
@@ -1063,13 +1063,13 @@ fn capture_large(root: &Path, path: &Path, stamps: bool) -> io::Result<(Option<P
                     }
                     racy = Some(settles);
                 }
-                None => coarse = true,
+                None => {} // a failed stamp read on a normally reliable volume still requires a full hash
             },
             Err(distrust) => coarse = distrust.coarse,
         }
     }
     let meta = file.metadata()?;
-    if coarse && crate::cache::blocks::applies(path, meta.len()) {
+    if coarse && crate::cache::blocks::candidate(path, meta.len()).is_some_and(|(_, i)| i < containers) {
         let (window, modified) = (crate::cache::racy_window(), crate::cache::mtime_ns(&meta)?);
         if !crate::cache::blocks::settled(modified, seen, window) {
             racy = Some((modified as i128).saturating_add((window + crate::cache::blocks::COARSE).as_nanos() as i128));
@@ -1593,6 +1593,26 @@ pub(crate) mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn coarse_witness_hashes_published_containers_beyond_the_baseline() {
+        let _drive = crate::cache::stamp::OnFileSystem::named("exFAT");
+        let game = twenty_contents("coarse-output", 0);
+        let path = game.join("g_000.dat");
+        let time = std::time::SystemTime::now() - Duration::from_secs(3600);
+        let put = |byte| {
+            let mut bytes = vec![0; 4 << 20];
+            bytes[300 << 10] = byte;
+            fs::write(&path, bytes).unwrap();
+            File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
+        };
+        put(1);
+        // The live header lists one more container than this baseline.
+        let witness = InputWitness::capture(&game, "g", 0).unwrap();
+        put(2);
+        assert!(witness.check(&game).is_err(), "an edit between blocks of published output went unseen");
+        fs::remove_dir_all(game).unwrap();
+    }
+
     /// The startup witness on a drive without change stamps: a check reads a few blocks of each container, and still finds
     /// a changed one; the resources stay hashed.
     #[test]
@@ -1641,9 +1661,13 @@ pub(crate) mod tests {
                 refused(path);
                 put(name, &bytes[..7 * MIB]);
                 refused(path);
-                fs::remove_file(path).unwrap();
-                refused(path);
                 put(name, &bytes);
+                w.check(&dir).unwrap();
+                // Keep the same file for the next check. Recreating it can change its index and creation time.
+                let away = path.with_extension("tmp");
+                fs::rename(path, &away).unwrap();
+                refused(path);
+                fs::rename(away, path).unwrap();
                 w.check(&dir).unwrap();
             }
             let resources = put("g.kfc_resources", &[vec![5u8; 2 * MIB], vec![6u8; MIB]].concat());
