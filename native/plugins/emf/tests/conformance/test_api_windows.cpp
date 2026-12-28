@@ -81,7 +81,7 @@ struct Line {
 static std::vector<Line> g_lines;
 static bool g_fault = false;  // a callback that "faults" sets it; guarded() then answers false, as a caught fault does
 // the clock and the disk thread of the picture cases (#498): time moves when a case says so, a job runs when it says so
-static uint64_t g_now = 1000;
+static uint64_t g_now = 1000;  // kiln-emf's clock (the pictures' and the consumer's claim run on it)
 uint64_t now_ms() { return g_now; }
 static std::deque<std::function<void()>> g_io;
 static bool g_threaded = true;
@@ -133,8 +133,6 @@ std::wstring to_wide(std::string_view s) { return std::wstring(s.begin(), s.end(
 std::string to_utf8(const std::wstring& s) { return std::string(s.begin(), s.end()); }
 std::string path_utf8(const std::filesystem::path& p) { return p.string(); }
 void ui_refresh_demand() {}
-static uint64_t g_now = 1000;  // kiln-emf's clock (the consumer's claim runs on it)
-uint64_t now_ms() { return g_now; }
 // the radial wheel and the markers are other files' work: no wheel is open, nothing to drop
 bool wheel_is_open() { return false; }
 void wheel_after_step(EmfWorld*, uint8_t) {}
