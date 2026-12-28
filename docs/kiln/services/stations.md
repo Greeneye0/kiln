@@ -1457,7 +1457,7 @@ Blocks.Define("swap-essence", new RecipeBlock
 "recipes": { "swap-essence": { "station": "gem-forge", "needs": { "Material_T3_Green_Essence": 5 }, "output": "Material_T4_Green_Essence" } }
 ```
 
-**What the player sees.** The forge opens as always, with its four actions. Beside them stands a small **Craft** panel. Its button,
+**What the player sees.** The forge opens as always, with its four actions. Beside them stands a small **Craft** panel. It can be dragged by its title, for example off a minimap, and stays where the player puts it. Its button,
 its key (**F5**) or its controller buttons (press the left stick, then **Y** with it) open the game's own crafting screen for this
 forge. Esc closes that screen; use the forge again to come back to its actions. Players can change the keys in Kiln's settings.
 

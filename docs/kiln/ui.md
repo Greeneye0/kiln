@@ -637,7 +637,8 @@ var now = Ui.Crafting.Current;   // CraftingScreen?: AtStation, Workshop (keen::
   `AddSubcategoryTo` are refused: null, and one warning in kiln.log naming your mod and the tab. Nothing lands in another
   tab. An addition taken before the game's UI is up and not possible when the menu rebuilds is said once in kiln.log then,
   under your mod's name, and is not shown. `Ui.Crafting.Describe()` lists Kiln's additions as JSON.
-- Panels are Kiln overlay windows in the game's look, first placed along the screen's right edge (or `Left` / `Bottom`), stacked; the player can drag them (the spot is kept);
+- Panels are Kiln overlay windows in the game's look, first placed along the screen's right edge (or `Left` / `Bottom`), stacked; the player can drag them by the title (since 1.0 the spot is
+  kept for good, under your mod's id and the panel's title or `CraftingPanelOptions.PlacementId`);
   their buttons take the mouse while it is over the panel, the keyboard stays the game's. They draw on the render
   thread every frame while a crafting menu is open.
 - **Keyboard and controller in a panel** (since 0.2.0-dev.32.24): `Ui.Crafting.FocusPanel(panel)`

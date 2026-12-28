@@ -197,7 +197,7 @@ internal static class GemForgeStation
     }
 
     private static void AddPanel() => _panel = Ui.Crafting.AddPanel(KilnText.T("gemforge.craft.title"), Draw,
-        new CraftingPanelOptions { AtGemForge = true, Width = 220, When = Offered });
+        new CraftingPanelOptions { AtGemForge = true, Width = 220, When = Offered, PlacementId = "gemforge" });
 
     // Kiln's language changed: the title is the panel's, so it is made again.
     private static void Words()

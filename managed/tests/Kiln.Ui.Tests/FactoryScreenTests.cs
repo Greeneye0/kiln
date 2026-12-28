@@ -152,4 +152,40 @@ public sealed class FactoryScreenTests : IDisposable
         Assert.False(PanelsVisible);
         Assert.False(PanelScreen.IsGemForge);
     }
+
+    // the window id of the newest panel: imgui.ini keeps the place the player dragged it to under this
+    private static string NewestId()
+    {
+        var panels = (Array)Crafting.GetField("_panels", Any)!.GetValue(null)!;
+        var p = panels.GetValue(panels.Length - 1)!;
+        return (string)p.GetType().GetField("Id")!.GetValue(p)!;
+    }
+
+    [Fact]
+    public void ADraggedPanelKeepsItsPlaceWhenItIsAddedAgain()
+    {
+        // before 1.0 the id was a running number: a panel added again (the next world, a reload) stood at its first place again
+        var forge = AddPanel(new CraftingPanelOptions { AtGemForge = true, PlacementId = "forge" });
+        var id = NewestId();
+        forge.Dispose();
+        forge.Dispose();                                                   // twice gives the id back once
+        using (AddPanel(new CraftingPanelOptions())) Assert.NotEqual(id, NewestId());
+        using var again = AddPanel(new CraftingPanelOptions { AtGemForge = true, PlacementId = "forge" });
+        Assert.Equal(id, NewestId());
+        using var second = AddPanel(new CraftingPanelOptions { PlacementId = "forge" });
+        Assert.NotEqual(id, NewestId());                                   // two at once never share a place
+        Assert.StartsWith("###kiln.w.kiln.", id, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATitleInSeveralLanguagesIsOnePlace()
+    {
+        string With(UiText title)
+        {
+            using var panel = (IDisposable)Crafting.GetMethod("AddPanel", Any)!.Invoke(null, [title, (Action<UiDraw, CraftingScreen>)((_, _) => { }), null])!;
+            return NewestId();
+        }
+        Assert.Equal(With("Orders"), With(UiText.Of(("de", "Aufträge"), ("en", "Orders"))));
+        Assert.NotEqual(With("Orders"), With("Offers"));
+    }
 }

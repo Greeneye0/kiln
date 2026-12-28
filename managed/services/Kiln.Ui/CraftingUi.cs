@@ -47,6 +47,13 @@ public sealed record CraftingPanelOptions
     /// forge's entity in <see cref="CraftingScreen.Station"/>: the place for a mod's own action there, such as a button that opens its
     /// page. Off by default: the forge draws no crafting menu. Since 1.0.</summary>
     public bool AtGemForge { get; init; }
+
+    /// <summary>The id the place is kept under that the player dragged the panel to, unique among your mod's crafting panels; null
+    /// = the panel's title (its English one). Give one to a panel whose title you translate yourself or change. The place belongs
+    /// to your mod id and this id, the same in every game start and after your mod adds the panel again; two panels of your mod
+    /// with the same id still get their own places, in the order they are added. Since 1.0; before, the place belonged to a
+    /// running number and was lost when the panel was added again or other mods loaded first.</summary>
+    public string? PlacementId { get; init; }
 }
 
 /// <summary>A tab or subcategory Kiln added to the game's crafting menu.</summary>
@@ -141,11 +148,19 @@ public static unsafe partial class Ui
             public readonly Action<UiDraw, CraftingScreen> Draw = draw;
             public readonly CraftingPanelOptions Options = options;
             public readonly ModContext? Owner = owner;
-            public readonly string Id = $"###kiln.craft{Interlocked.Increment(ref _ids)}";
+            // "###kiln.w." + the owner + the key + a hash (UiWindowIds.cs): imgui.ini keeps the dragged place under it
+            public readonly string Id = UiWindowIds.Acquire(owner?.Info.Id ?? "kiln",
+                "crafting-panel:" + UiWindowIds.KeyOf(options.PlacementId, title?.For("en") ?? ""));
+            private int _idReleased;
             public volatile bool Disposed;
+
+            /// <summary>The panel is gone: the next one of the same name gets its id, and with it the place. Once.</summary>
+            public void ReleaseId()
+            {
+                if (Interlocked.Exchange(ref _idReleased, 1) == 0) UiWindowIds.Release(Id);
+            }
         }
 
-        private static int _ids;
         private static readonly object Lock = new();
         private static Panel[] _panels = [];
         private static readonly List<CraftingMenuAddition> Additions = new();
@@ -180,6 +195,7 @@ public static unsafe partial class Ui
                 p.Disposed = true;
                 lock (Lock) _panels = _panels.Where(x => x != p).ToArray();
                 LetGo(p);  // a focused panel gives the keyboard and the controller back (UiPanelFocus.cs)
+                p.ReleaseId();
                 Recount();
             });
             Handles.AddOrUpdate(handle, p);
@@ -427,6 +443,7 @@ public static unsafe partial class Ui
                 {
                     p.Disposed = true;
                     LetGo(p);
+                    p.ReleaseId();
                 }
                 _panels = _panels.Where(p => !ReferenceEquals(p.Owner, mod)).ToArray();
             }
