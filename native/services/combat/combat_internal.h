@@ -48,7 +48,7 @@ struct HitBits {
 };
 extern HitBits HB;
 
-// keen::ecs::HitEvent as the blocks program reads it from its events-in queue (since 0.2.0-dev.33.42, kiln.types at on_ready:
+// keen::ecs::HitEvent as the blocks program reads it from its events-in queue (since Kiln 1.0, kiln.types at on_ready:
 // reflected_hit.h blocked_layout). Offsets inside the record; blocked and broken are HitEventFlags bits. rec -1: no block
 // is read.
 struct BlockedLayout {
@@ -102,8 +102,8 @@ struct Engine {
     // keen::ecs::RevivedPlayerEvent: the record size, targetEntityId and sourceEntityId (kiln.types at on_ready, since
     // 0.2.0-dev.33.23; reflected_hit.h revived_layout). -1: no revive is read.
     int64_t revived_rec = -1, revived_target = -1, revived_source = -1;
-    BlockedLayout blocked;  // since 0.2.0-dev.33.42
-    ParryLayout parry;      // since 0.2.0-dev.33.42
+    BlockedLayout blocked;  // since Kiln 1.0
+    ParryLayout parry;      // since Kiln 1.0
     // The AttributeComponent and the attribute descriptor as the game's add-to-attribute reads them (sigdb
     // @combat/AttrAdd.layout, since 0.2.0-dev.32.16; inputs of combat.health): the descriptor's u16 index at
     // info + attr_slot; the component's u16 storage offset at + attr_storage, its flags byte (bit 0 initialised) at
@@ -179,7 +179,7 @@ struct RevivePair {
     uint32_t target, source;
 };
 bool walk_revived_queue(const uint8_t* queue, RevivePair* out, uint32_t cap, uint32_t* count);
-// HitEvent queue walk (since 0.2.0-dev.33.42): the hits a guard took, and only those; every other record costs one flags read.
+// HitEvent queue walk (since Kiln 1.0): the hits a guard took, and only those; every other record costs one flags read.
 // Writes up to cap; the levels of one hit (a weak spot and its creature) come as one, the first. false on a fault or
 // without a layout.
 struct BlockedHit {
@@ -191,7 +191,7 @@ struct BlockedHit {
     bool broken;
 };
 bool walk_blocked_queue(const uint8_t* queue, BlockedHit* out, uint32_t cap, uint32_t* count);
-// ParryEvent queue walk (since 0.2.0-dev.33.42).
+// ParryEvent queue walk (since Kiln 1.0).
 struct Parry {
     uint32_t attacker, blocker;
     int32_t stamina;

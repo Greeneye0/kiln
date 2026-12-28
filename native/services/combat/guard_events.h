@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What a guard did, as kiln.combat events (since 0.2.0-dev.33.42): a blocked hit and a parry, from the records the two queue
+// What a guard did, as kiln.combat events (since Kiln 1.0): a blocked hit and a parry, from the records the two queue
 // walks of engine.cpp copy. Pure, tested by tests/guard_queue_test.cpp.
 #pragma once
 #include "combat_internal.h"

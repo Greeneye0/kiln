@@ -26,12 +26,12 @@ internal static unsafe class CombatCaps
     /// (the event queue of <c>combat.deaths</c> and the event's own layout from the game's reflection).</summary>
     public const string Revives = "combat.revives";
 
-    /// <summary>Kiln.Combat's row (since 0.2.0-dev.33.42): the hits a guard takes are read (<see cref="HitBlockedEvent"/>):
+    /// <summary>Kiln.Combat's row (since Kiln 1.0): the hits a guard takes are read (<see cref="HitBlockedEvent"/>):
     /// kiln.combat's blocks program is registered (the event queue of <c>combat.deaths</c>, the HitEvent's own layout and its
     /// WasBlocked bit from the game's reflection).</summary>
     public const string Blocks = "combat.blocks";
 
-    /// <summary>Kiln.Combat's row (since 0.2.0-dev.33.42): the game's ParryEvents are read (<see cref="AttackParriedEvent"/>).</summary>
+    /// <summary>Kiln.Combat's row (since Kiln 1.0): the game's ParryEvents are read (<see cref="AttackParriedEvent"/>).</summary>
     public const string Parries = "combat.parries";
 
     /// <summary>The sigdb features kiln.combat serves.</summary>

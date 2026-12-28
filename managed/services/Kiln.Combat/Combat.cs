@@ -618,7 +618,7 @@ public static unsafe partial class Combat
         if (Events.HasSubscribers<EntityDropsEvent>()) m |= CombatNative.Mask(CombatNative.Drops);
         if (Events.HasSubscribers<EntityKnockbackEvent>()) m |= CombatNative.Mask(CombatNative.Knockback);
         if (Events.HasSubscribers<EntityFallEvent>()) m |= CombatNative.Mask(CombatNative.Fall);
-        // read from the game's own events after the step: neither holds a hit (since 0.2.0-dev.33.42)
+        // read from the game's own events after the step: neither holds a hit (since Kiln 1.0)
         if (Events.HasSubscribers<HitBlockedEvent>()) m |= CombatNative.Mask(CombatNative.Blocked);
         if (Events.HasSubscribers<AttackParriedEvent>()) m |= CombatNative.Mask(CombatNative.Parried);
         return m;

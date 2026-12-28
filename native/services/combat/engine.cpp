@@ -282,7 +282,7 @@ bool walk_revived_queue(const uint8_t* q, RevivePair* out, uint32_t cap, uint32_
     return walk_queue_u32s(q, E.revived_rec, at, 2, reinterpret_cast<uint32_t*>(out), cap, count);
 }
 
-// HitEvent (since 0.2.0-dev.33.42): E.blocked (reflected_hit.h blocked_layout checked every offset against the record's size). The
+// HitEvent (since Kiln 1.0): E.blocked (reflected_hit.h blocked_layout checked every offset against the record's size). The
 // game writes one HitEvent for each level a hit reaches (a weak spot, then its creature), each naming the same root target
 // and impact: the first is the hit.
 bool walk_blocked_queue(const uint8_t* q, BlockedHit* out, uint32_t cap, uint32_t* count) {
@@ -317,7 +317,7 @@ bool walk_blocked_queue(const uint8_t* q, BlockedHit* out, uint32_t cap, uint32_
     });
 }
 
-// ParryEvent (since 0.2.0-dev.33.42): E.parry (reflected_hit.h parry_layout).
+// ParryEvent (since Kiln 1.0): E.parry (reflected_hit.h parry_layout).
 bool walk_parry_queue(const uint8_t* q, Parry* out, uint32_t cap, uint32_t* count) {
     *count = 0;
     static_assert(sizeof(Parry) == 3 * sizeof(uint32_t));  // kiln-game-value: not a game value: Kiln's own two ids and a number
