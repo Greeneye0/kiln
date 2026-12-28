@@ -271,7 +271,7 @@ public static unsafe class ContentSync
 
     private static readonly object Lock = new();
     /// <summary>The time the delivery's and the reassembly's timers read (tests set it).</summary>
-    internal static Func<DateTime> Clock = static () => DateTime.UtcNow;
+    internal static Func<DateTime> Clock = NetEngine.SteadyNow;
     private static NetChannel? _channel;
     private static int _started;
     private static ulong _owner;
@@ -1579,6 +1579,7 @@ public static unsafe class ContentSync
             Log(LogLevel.Warn, $"the server's content is not synced: {why}");
             lock (Lock)
             {
+                if (!ReferenceEquals(ctx.Sender, Network.Server)) return;
                 _incoming = null;
                 _pending = null;
                 _heldAnswered = 0;
@@ -1801,7 +1802,11 @@ public static unsafe class ContentSync
     /// (it did not get the answer; EMBER #2).</summary>
     private static void Answer(AckMsg a)
     {
-        lock (Lock) _lastAnswer = a;
+        lock (Lock)
+        {
+            _lastAnswer = a;
+            if (a.Result != AckDeferred) _ownWaitStarted = null;
+        }
         if (a.Result is not (AckDeferred or 2) && !_finalAnswerGiven)
         {
             // applied, failed or refused: MissingTick may report, a second from now. By then kiln-content's step (once a second, after
@@ -1875,11 +1880,12 @@ public static unsafe class ContentSync
         public readonly string Detail = detail;
         public bool Deferred, Final;
         public ulong Generation;     // of this game's registries when Final
-        public DateTime? ReadyAt;    // when the registries were first seen ready with an own buff still on its way in
         public OwnBuffsMsg? Said;
     }
 
     private static Withheld? _withheld;
+    // The local registrations wait once, even if the server retries or replaces the state meanwhile. Under Lock.
+    private static DateTime? _ownWaitStarted;
     // One the last connection only deferred: a server that kept the game connection took that for the answer and sends nothing again
     // (as _lostState), so the next link finishes it (KeepLostAnswer). Another server ignores the answer to a state it never sent.
     private static Withheld? _lostWithheld;
@@ -1899,7 +1905,7 @@ public static unsafe class ContentSync
     /// <summary>How long a ready game waits for its own mods' buffs that are not registered yet before it answers without them.</summary>
     internal static readonly TimeSpan OwnBuffsWait = TimeSpan.FromSeconds(10);
 
-    private static bool ServerTakesOwnBuffs => Network.Server is { } server && server.Properties.TryGetValue(OwnBuffsProperty, out var v) && v == "1";
+    private static bool TakesOwnBuffs(NetPeer server) => server.Properties.GetValueOrDefault(OwnBuffsProperty) == "1";
 
     /// <summary>acceptContent is off: the whole state <paramref name="p"/> is not applied, and answered so.</summary>
     private static void WithholdAccept(ReceivedContent p)
@@ -1927,16 +1933,17 @@ public static unsafe class ContentSync
     /// <summary>Client, any thread: answers a state this game does not take. The server only needs to know that this game's own mods have
     /// its added buffs, and they are registered once this game's world runs: until then the answer is a deferral, which lets a held
     /// game load; then the buffs go, and the refusal of the state with them. To an older server the refusal goes at once, as before.</summary>
-    private static void AnswerWithheld()
+    private static void AnswerWithheld(bool fromTick = false)
     {
         Withheld w;
         lock (Lock)
         {
-            if (_withheld is not { } x || !ReferenceEquals(x.Sender, Network.Server)) return;
+            if (_withheld is not { } x || !ReferenceEquals(x.Sender, Network.Server) || (fromTick && x.Why == OwnBuffsMsg.AcceptOff)) return;
             w = x;
         }
-        var takes = ServerTakesOwnBuffs && Content.Available && Content.GameDataAvailable;
-        var st = takes ? Content.Status() : null;
+        var takes = TakesOwnBuffs(w.Sender) && Content.Available && Content.GameDataAvailable;
+        // A ready flag alone cannot give a held client a tick on which to read the registrations.
+        var st = takes && Game.IsTickThread ? Content.Status() : null;
         OwnBuffsMsg? own = null;
         if (takes)
         {
@@ -1944,32 +1951,42 @@ public static unsafe class ContentSync
             {
                 lock (Lock)
                 {
-                    if (w.Deferred || w.Final) return;
+                    if (!ReferenceEquals(w, _withheld) || !ReferenceEquals(w.Sender, Network.Server) || w.Deferred || w.Final) return;
                     w.Deferred = true;
+                    Answer(new AckMsg(w.StateId, AckDeferred, 0, 0, 0, 0, WithheldDeferredDetail));
                 }
-                Answer(new AckMsg(w.StateId, AckDeferred, 0, 0, 0, 0, WithheldDeferredDetail));
                 return;
             }
-            if (!Game.IsTickThread || (w.Final && w.Generation == st.Generation)) return;
+            lock (Lock)
+                if (!ReferenceEquals(_withheld, w) || (w.Final && w.Generation == st.Generation)) return;
             // a state this connection applied before the switch went off left the server's buffs in this game: they count while they are there
             var synced = !_leavePending && _appliedState != 0;
             var mine = Content.Buffs.Definitions().Where(d => !d.IsPlaceholder &&
                 (d.Owner is not ("server sync" or "sync") || (synced && d.State == "registered"))).ToList();
-            if (mine.Any(d => d.State is "pending" or "waiting") && Clock() - (w.ReadyAt ??= Clock()) < OwnBuffsWait) return;
+            if (mine.Any(d => d.State is "pending" or "waiting"))
+            {
+                lock (Lock)
+                {
+                    var now = Clock();
+                    if (!ReferenceEquals(_withheld, w) || now - (_ownWaitStarted ??= now) < OwnBuffsWait) return;
+                }
+            }
             own = new OwnBuffsMsg(w.StateId, w.Why, mine.Where(d => d.State is "registered" or "orphaned").Select(d => d.Guid).Distinct().Order()
                 .Take(OwnBuffsMsg.MaxBuffs).ToList());
         }
         lock (Lock)
         {
-            if (!ReferenceEquals(_withheld, w) || (w.Final && (own is null || w.Generation == st!.Generation))) return;
+            if (!ReferenceEquals(_withheld, w) || !ReferenceEquals(w.Sender, Network.Server) ||
+                (w.Final && (own is null || w.Generation == st!.Generation))) return;
             var same = w.Final && own is not null && w.Said is { } said && said.Buffs.SequenceEqual(own.Buffs);
             w.Final = true;
             w.Generation = st?.Generation ?? 0;
             w.Said = own;
+            _ownWaitStarted = null;
             if (same) return;
+            if (own is not null) _channel?.SendToServer(own);
+            Answer(new AckMsg(w.StateId, 3, 0, 0, 0, 0, w.Detail));
         }
-        if (own is not null) _channel?.SendToServer(own);
-        Answer(new AckMsg(w.StateId, 3, 0, 0, 0, 0, w.Detail));
     }
     internal const string ContentUnavailable = "client: kiln.content is not available in this game (update or repair Kiln)";
 
@@ -2047,7 +2064,7 @@ public static unsafe class ContentSync
             }
         }
         if (ask is { } r) _channel?.SendToServer(r);
-        if (_withheld is { } w && w.Why != OwnBuffsMsg.AcceptOff && !(Kiln.Client.IsClient && Kiln.Client.IsHosting)) AnswerWithheld();
+        if (!(Kiln.Client.IsClient && Kiln.Client.IsHosting)) AnswerWithheld(fromTick: true);
         lock (Lock)
         {
             if (_pending is not { } pp || !ReferenceEquals(pp.Sender, Network.Server)) return;
@@ -2381,6 +2398,7 @@ public static unsafe class ContentSync
             _pending = null;
             if (_withheld is { Deferred: true, Final: false } owed && owed.Why != OwnBuffsMsg.AcceptOff) _lostWithheld = owed;  // acceptContent: _lostState
             _withheld = null;
+            _ownWaitStarted = null;
             // the next connection's state is answered again. Leave() runs at the next Kiln tick, which a game held at its
             // next join may not get first (no menu tick without kiln.ui.tick, nor while a world is there)
             _heldAnswered = 0;

@@ -1029,6 +1029,44 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         Assert.StartsWith(OwnSwitch, RejectTo(Peer));
     }
 
+    [Theory]
+    [InlineData("sendContent")]
+    [InlineData("acceptContent")]
+    public void A_ready_registry_cannot_make_a_held_game_wait_for_a_tick(string off) => WithSwitchOff(off, () =>
+    {
+        _ready = 1;  // still visible at the next handshake, but Gameplay Ready is held and no tick can run
+        _definitions = Own(buffs: [Rage, Hunt]);
+        var p = JoinHeldGame();
+        SendModState(p);
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.Contains(Peer, _gate.Released);
+        Assert.Equal(ContentSync.AckDeferred, Assert.Single(Acks()).Result);
+        WorldRuns();
+        Assert.Equal(2, Assert.Single(Told()).Buffs.Count);
+        Assert.Null(RejectTo(Peer));
+    });
+
+    [Theory]
+    [InlineData("sendContent")]
+    [InlineData("acceptContent")]
+    public void A_new_state_does_not_restart_the_wait_for_the_same_registering_buffs(string off) => WithSwitchOff(off, () =>
+    {
+        var now = DateTime.UtcNow;
+        Swap(typeof(ContentSync), "Clock", (Func<DateTime>)(() => now));
+        _definitions = Own("waiting", buffs: [Rage, Hunt]);
+        var p = JoinHeldGame();
+        var first = SendModState(p);
+        WorldRuns();
+        Assert.Empty(Told());
+        now += ContentSync.OwnBuffsWait;
+        _registryGeneration++;
+        var next = SendModState(p, "change");
+        Assert.NotEqual(first, next);
+        WorldRuns();
+        Assert.Equal(next, Assert.Single(Told()).StateId);
+        Assert.Contains("lacks 2", RejectTo(Peer));
+    });
+
     [Fact]
     public void A_buff_still_on_its_way_in_is_waited_for_a_bounded_time() => WithSwitchOff("sendContent", () =>
     {
