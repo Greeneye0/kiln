@@ -24,6 +24,14 @@ public static class LocalRender
             public static readonly global::Kiln.GateField<double> Max = new("localRender", "lights.reach.max");
         }
     }
+    /// <summary>The <c>views</c> fields.</summary>
+    public static class Views
+    {
+        /// <summary>Second views of the world this start of the game made room for: limits.sceneViews as it was before the game's own code ran. (read-only)</summary>
+        public static readonly global::Kiln.GateField<int> Requested = new("localRender", "views.requested");
+        /// <summary>Second views of the world that can be there at the same time now: 0 without a request, without a world and wherever something is in the way. Render.ViewRoom says what. (read-only)</summary>
+        public static readonly global::Kiln.GateField<int> Room = new("localRender", "views.room");
+    }
     /// <summary>Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline).</summary>
     public static global::Kiln.GateAction Outline(global::Kiln.GateKey key, long entity, long rgba, long? priority = null, long? durationMs = null)
     {

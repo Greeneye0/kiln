@@ -8,6 +8,6 @@ out=$KILN_OUT/content-tests
 mkdir -p "$out"
 echo "== limits-test (host)"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -D__fastcall= -fsanitize=address,undefined -fno-sanitize-recover=all \
-    -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/limits_test.cpp" "$here/../registry/limits.cpp" \
+    -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/limits_test.cpp" "$here/../registry/limits.cpp" "$here/../registry/scene_views.cpp" \
     "$here/../registry/ir.cpp" "$here/../registry/compose.cpp" -o "$out/limits-test"
 "$out/limits-test"

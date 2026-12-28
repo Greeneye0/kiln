@@ -47,6 +47,7 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
 #include "services/kiln_hooks.h"
+#include "view_room.h"
 #include "vk_external.h"
 
 namespace {
@@ -1446,6 +1447,7 @@ void on_renderer_init(const kiln::gate::functions::preview::rendererInit::tap_en
         return;
     }
     g_scene_pool_slots.store(budget.extra_slots, std::memory_order_release);
+    kui::wview::renderer_starts(config, g_sites.renderer_max_scenes, g_sites.renderer_max_views, budget.target, budget.extra_slots);
     if (g_preview_api && g_preview_api->log) {
         char msg[192];
         if (budget.changed) {
@@ -1655,6 +1657,7 @@ bool preview_backend_install(const KilnApi* api, const KilnGateFunctionsApi* gf_
         return false;
     }
     auto* backend = new kpreview::Backend(g_engine, g_bridge, constants);
+    backend->share(kui::wview::scenes());
     if (!g_previews.attach(backend, true)) {  // advertised (step 3): kiln.ui's image draws sample its targets
         delete backend;  // never reachable: the hooks act only through g_backend
         return false;
@@ -1966,4 +1969,10 @@ void preview_ready(const KilnApi* api, KilnOwner owner) {
     kui::vk::set_overlay_listener(&on_overlay_changed);
     report_capability_now();
 }
+}
+
+// The renderer's start is watched here already (on_renderer_init): a second view's reserve does not watch it a second time.
+bool kui::wview::previews_watch_renderer() {
+    std::lock_guard lock(g_preview_mu);
+    return g_cap_installed;
 }

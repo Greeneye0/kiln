@@ -936,6 +936,12 @@ struct Runner::Impl {
         if (const auto it = generations.find(mod); it != generations.end()) return it->second;
         return env.generation_of ? (env.generation_of(mod) ? 1 : 0) : 0;
     }
+    // Why a data file's mod does not run in this process; empty: it does (the stage's rule, run()).
+    std::string not_here(const Env::DataFile& f, const std::set<std::string>& loaded, bool host_order) const {
+        if (host_order) return loaded.count(f.mod) ? "" : "Kiln.Host did not load the mod on this side (not in its load order)";
+        if (f.side.empty() || f.side == "both" || f.side == env.side) return {};
+        return "the mod is for the " + f.side + " side, this is the " + env.side;
+    }
     void assign_generations(std::vector<ModInput>* inputs) const {
         for (ModInput& in : *inputs) in.generation = generation_of(in.id);
     }
@@ -2293,6 +2299,57 @@ void Runner::owner_gone(uint64_t owner) {
     if (d_->env.owner_gone) d_->env.owner_gone(owner); // never call out while holding the runner lock
 }
 
+bool Runner::early_number(const FieldRef& field, int64_t game, std::vector<Env::DataFile> files,
+                          const std::function<bool(const std::string& mod)>& excluded, int64_t* out, std::vector<std::string>* mods) {
+    Impl& d = *d_;
+    std::vector<std::pair<std::string, std::string>> order;
+    bool host_order = false;
+    std::map<std::string, std::vector<Batch>> submitted;
+    {
+        std::lock_guard lk(d.mu);
+        if (phase_.load() != Phase::None) return false;
+        order = d.order, host_order = d.order_set;
+        for (const auto& [mod, qs] : d.queued)
+            for (const Impl::Queued& q : qs)
+                if (d.alive(q.owner)) submitted[mod].push_back(q.batch);
+    }
+    if (files.empty() && submitted.empty()) return false;
+    if (!host_order && d.env.folders) order = d.env.folders();
+    std::set<std::string> loaded;
+    for (const auto& [m, v] : order) loaded.insert(m);
+    std::map<std::string, ModInput> by_mod;  // each mod's files, then what its code submitted, as run() takes them
+    for (Env::DataFile& f : files)
+        if (d.not_here(f, loaded, host_order).empty())
+            for (Batch& b : f.batches) by_mod[f.mod].batches.push_back(std::move(b));
+    for (auto& [mod, batches] : submitted)
+        for (Batch& b : batches) by_mod[mod].batches.push_back(std::move(b));
+    std::vector<std::string> named;
+    for (const auto& [m, v] : order)
+        if (by_mod.count(m)) named.push_back(m);
+    for (const auto& [m, in] : by_mod)
+        if (!loaded.count(m)) named.push_back(m);
+    std::vector<ModInput> inputs;
+    for (const std::string& m : named) {
+        ModInput& in = by_mod[m];
+        for (Batch& b : in.batches)
+            std::erase_if(b.edits, [&](const Edit& e) { return e.registry != field.registry || e.field != field.field || e.entry != EntryOp::None; });
+        std::erase_if(in.batches, [](const Batch& b) { return b.edits.empty(); });
+        if (in.batches.empty() || (excluded && excluded(m))) continue;
+        in.id = m, in.generation = generation_of(m);
+        inputs.push_back(std::move(in));
+    }
+    if (inputs.empty()) return false;
+    BaseModel base;
+    base.registries[field.registry].push_back({field.id, {{field.field, Value::integer(game)}}});
+    const Result r = compose(d.schema, base, {}, inputs);
+    const auto it = r.fields.find(field);
+    if (it == r.fields.end() || !it->second.result.numeric()) return false;
+    *out = static_cast<int64_t>(it->second.result.as_double());
+    for (const ChainRow& row : it->second.chain)
+        if (!row.mod.empty() && std::find(mods->begin(), mods->end(), row.mod) == mods->end()) mods->push_back(row.mod);
+    return true;
+}
+
 void Runner::notify_ready(const std::vector<uint64_t>& handles, Phase phase, uint64_t generation) {
     for (const uint64_t h : handles) {
         ReadyFn fn;
@@ -2494,12 +2551,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         // and named. With Kiln.Host's order, membership decides alone: on a client it holds side "server" mods when hosted
         // server mods are on, since a hosted world's server runs in this process (recheck N1). Without .NET (the folders'
         // order), a mod for the other side is skipped.
-        std::string why;
-        if (d.meta.order_source == "kiln.host") {
-            if (!loaded.count(f.mod)) why = "Kiln.Host did not load the mod on this side (not in its load order)";
-        } else if (!(f.side.empty() || f.side == "both" || f.side == d.env.side)) {
-            why = "the mod is for the " + f.side + " side, this is the " + d.env.side;
-        }
+        const std::string why = d.not_here(f, loaded, d.meta.order_source == "kiln.host");
         if (!why.empty()) {
             skipped.push_back({f.mod, f.rel, Stage::Alter, 0, f.rel + ": " + why + "; its registry section was not applied", ""});  // kiln.log: report_log
             continue;

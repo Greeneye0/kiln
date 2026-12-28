@@ -144,7 +144,7 @@
     "items.fishingRod.trashWeightFactor": "no lab round trip of it on this build yet"
   },
   "regmap": 1,
-  "regmapDigest": "4f7e17160dd9c9abaef162cf607309de57d357afc99719b39c16970201338263",
+  "regmapDigest": "5b531dff89c7ff618ada32362cb77df060c1a90ac5c4b61486d179a7c380bf31",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",
@@ -620,6 +620,7 @@
     "knowledge.skillPoints": "ok",
     "limits.giftingRange": "ok",
     "limits.maxAltars": "ok",
+    "limits.sceneViews": "unproven",
     "limits.uiTextureBytes": "ok",
     "loot.fixedRarity": "ok",
     "loot.rarities": "ok",

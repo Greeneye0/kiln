@@ -154,6 +154,12 @@
     "native/core/src/client_aim_internal.h#KILN_CLIENT_AIM_INTERNAL_SERVICE": [
       "#define KILN_CLIENT_AIM_INTERNAL_SERVICE"
     ],
+    "native/core/src/entry.cpp#run": [
+      "void run(bool mods) {"
+    ],
+    "native/core/src/entry_internal.h#KILN_ENTRY_INTERNAL_SERVICE": [
+      "#define KILN_ENTRY_INTERNAL_SERVICE"
+    ],
     "native/core/src/gate_actions.h#KILN_GATE_ACTIONS_INTERNAL_SERVICE": [
       "#define KILN_GATE_ACTIONS_INTERNAL_SERVICE"
     ],

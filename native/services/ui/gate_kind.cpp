@@ -18,6 +18,7 @@
 #include "gate_game_ui.h"
 #include "gate_light_reach.h"
 #include "ui.h"
+#include "view_room.h"
 
 namespace kui {
 namespace {
@@ -37,6 +38,12 @@ const KilnVfxApi* light_api() {
 KilnResult KILN_CALL gate_read(void*, uint32_t field, const KilnGateKey&, KilnContentValue* out) {
     if (field == 2 || field == 3) return gate_light_read(light_api(), field, out);
     if (field == 1) return *out = cg::vbool(capturing()), KILN_OK;  // overlayOpen
+    if (field == 4 || field == 5) {  // views.requested, views.room (view_room.h)
+        KilnRenderViews v{};
+        v.size = sizeof v;
+        if (wview::query(&v) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+        return *out = cg::vint(field == 4 ? v.requested : v.room), KILN_OK;
+    }
     if (field != 0) return KILN_ERR_INVALID_ARGUMENT;
     KilnRenderOutlineStatus st{};
     st.size = sizeof st;

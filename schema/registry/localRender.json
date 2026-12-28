@@ -59,6 +59,31 @@
           }
         }
       }
+    },
+    "views": {
+      "type": "struct",
+      "fields": {
+        "requested": {
+          "type": "int",
+          "readOnly": true,
+          "min": 0,
+          "max": 2147483647,
+          "doc": "Second views of the world this start of the game made room for: limits.sceneViews as it was before the game's own code ran.",
+          "state": "proven",
+          "save": "session",
+          "joinedClient": "localOnly"
+        },
+        "room": {
+          "type": "int",
+          "readOnly": true,
+          "min": 0,
+          "max": 2147483647,
+          "doc": "Second views of the world that can be there at the same time now: 0 without a request, without a world and wherever something is in the way. Render.ViewRoom says what.",
+          "state": "proven",
+          "save": "session",
+          "joinedClient": "localOnly"
+        }
+      }
     }
   },
   "actions": {

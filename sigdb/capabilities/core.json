@@ -2044,6 +2044,23 @@
       "confidence": "guess",
       "note": "Private table for kiln.camera (camera.local_aim), available only through the services' view. The name is reserved and has no public capability row. Binding needs the shared input observation, the message copy site and step register, and render.camera's input layout. Matching bytes at the copy point confirm a generation. No game client has shown the server's Player.Aim follow a carried pose"
     },
+    "kiln.internal.entry": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.internal.entry",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "native/core/src/entry_internal.h",
+        "native/core/src/entry_internal.h#KILN_ENTRY_INTERNAL_SERVICE",
+        "native/core/src/entry.cpp#run"
+      ],
+      "confidence": "checked",
+      "note": "one call right before the game's own code, for Kiln's own services: Kiln bookkeeping, no game access"
+    },
     "kiln.internal.gate": {
       "kind": "service",
       "sides": [

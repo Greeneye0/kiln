@@ -1359,6 +1359,22 @@ std::vector<RegistrySection> registry_sections(const std::vector<PackFile>& file
     return out;
 }
 
+std::vector<RegistrySection> registry_sections_naming(const std::vector<PackFile>& files, const std::string& field, const registry::Schema& schema) {
+    std::vector<RegistrySection> out;
+    for (const PackFile& f : files) {
+        bool ok = false;
+        const std::string text = read_file(upath(f.path), &ok);
+        // a name can be written with escapes ("\u0073ceneViews"): such a file is parsed too
+        if (!ok || (text.find(field) == std::string::npos && text.find("\\u00") == std::string::npos)) continue;
+        const registry::json doc = registry::json::parse(text, nullptr, false, true);
+        if (doc.is_discarded() || !doc.is_object() || !doc.contains("registry")) continue;
+        // a mod built for the Gate: its registry section counts only in a file that is a pack (registry_sections)
+        if (packs_generation(f.mod) == 1 && !parse_pack(f, text, true).valid) continue;
+        out.push_back(lower_registry_section(f, doc["registry"], schema));
+    }
+    return out;
+}
+
 std::string apply_result_json(const ApplyResult& r) {
     // ApplyJson has already mutated the store: it cannot be retried as a report-size query. Keep this report below
     // the sync client's 64 KiB buffer even for a full buff room (or arbitrarily long diagnostic text).

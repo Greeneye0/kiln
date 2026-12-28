@@ -418,6 +418,49 @@ bool hasGlow(const KilnRenderApi* api, KilnOwner owner, KilnHandle& handle, bool
 }
 ```
 
+## Ask for room for a second view (since 1.0)
+
+A portal you can look through or a screen that shows another place needs a second view of the world, and the game has room for its
+own only. Ask in a content file of your mod (`content/view.json`), so that Kiln knows it before the game starts:
+
+```json
+{
+  "registry": {
+    "alter": [
+      { "registry": "limits", "select": { "id": "game:limits" }, "field": "sceneViews", "op": { "min": 1 } }
+    ]
+  }
+}
+```
+
+Then look at `Render.ViewRoom` before you count on it, and have a still picture ready for players where it says no:
+
+```csharp
+using Kiln;
+
+private string _said = "";
+
+// once a second is plenty: room comes and goes with worlds and with other mods' previews
+public bool RoomForAView()
+{
+    var room = Render.ViewRoom;
+    if (room.DisplayName != _said)
+    {
+        _said = room.DisplayName;
+        Log.Info(room.State switch
+        {
+            ViewRoomState.Ready => $"room for {room.Room} second view(s), {room.Views} open",
+            ViewRoomState.Waiting => "a second view is possible once a world is loaded",
+            _ => $"no second view: {room.Detail}",
+        });
+    }
+    return room.State == ViewRoomState.Ready;
+}
+```
+
+If your mod is installed while the game runs, `Reason` is `NeedsRestart`: tell the player to start the game again. What each reason
+means and what the room costs: [Room for a second view](../render.md#room-for-a-second-view-since-10).
+
 ## Good to know
 
 - **Never null.** `DrawSurface` always returns a `SurfaceDraw`. Where surfaces cannot work (a dedicated server, Kiln's

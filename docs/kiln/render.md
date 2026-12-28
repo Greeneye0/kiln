@@ -494,6 +494,72 @@ if (clock.Available && tile.LastUse != 0 ? clock.IsFinished(tile.LastUse) : tile
   gpu_frames_test.cpp` (the reads' order under a moving writer, every refusal), `managed/tests/Kiln.Ui.Tests/
   GpuFramesTests.cs`. Not yet tried in a real game.
 
+## Room for a second view (since 1.0)
+The game draws the world once for the player, and it sizes its renderer for that while it starts. A second view of the world,
+drawn from another place at the same time, needs room that can only be made then. So a mod asks **before** the start, in a
+content file (`content/<name>.json`):
+
+```json
+{
+  "registry": {
+    "alter": [
+      { "registry": "limits", "select": { "id": "game:limits" }, "field": "sceneViews", "op": { "min": 1 } }
+    ]
+  }
+}
+```
+
+An edit in `OnRegistry` comes too late for this one field. Kiln refuses it, says why, and `Render.ViewRoom` answers
+`NeedsRestart`. Kiln reads the field right before the game's own code runs, with the rules of every registry edit: only mods
+that run on this client count, in their load order, and `min` lets several mods share one room.
+
+`Render.ViewRoom` says what came of it, at any time and on any thread:
+
+| `State` | `Reason` | what it means |
+|---|---|---|
+| `None` | `None` | no mod asked: the game started as it always does |
+| `None` | `NeedsRestart` | a mod asked after the start: it counts from the next one |
+| `Waiting` | `NoWorld` | the game started with room for it; no world yet |
+| `Ready` | `None` | a second view can be made in this world now, or there is one |
+| `Off` | `Scenes` | the previews of mods hold every scene the renderer has left |
+| `Off` | `TaskQueues` | too few of the game's task queues are free in this world (a view takes 5; a world you host yourself uses more) |
+| `Off` | `DrawLimit` | the game draws no further view in one frame |
+| `Off` | `GraphicsCard` | a second view hung this graphics card with the upscaler in use (below) |
+| `Off` | `SwitchedOff` | the player's setting: `graphics.secondView` in [kiln.json](graphics.md) |
+| `Off` | `Unsupported`, `Layout` | Kiln doesn't know this build of the game well enough, or this is a server |
+
+`Room` is how many can be there at the same time, `Views` how many are. The numbers behind it (`Scenes`, `TaskQueues`,
+`TaskQueuesInUse`, `ViewsPerFrame`, `FogRoom`) are for a log line or a debug window. A shortage never ends the game and never
+takes the inventory's character away: there is no second view then, and that is all.
+
+**What the room costs, also when no view is ever opened:**
+
+| what | the game's own | with a request | cost |
+|---|---|---|---|
+| task queues | 32 | 48 | 16 x 488 bytes, about 8 KB |
+| tiles of the volumetric fog, for every view together | 24 x 24 x 16 = 9,216 | 32 x 32 x 16 = 16,384 | graphics memory; the size of a tile is not known |
+| scenes of the renderer | 2 (with Kiln's character previews 32) | at least 4 | nothing where the previews raised it already |
+| views drawn in a frame | the smaller of two numbers | as many as there are scenes | none |
+| Kiln's links | none | 5 | one call each when the game starts, and when a world is made or left. None in a frame |
+
+These places are for the length of a game: there is no way to give them back before the next start. **Without a request nothing of
+this happens:** no link, no read, no line in the log, and the game starts with the same bytes as always.
+
+- **More than one.** One second view at a time is what this was tried with. `{ "min": 2 }` makes room for two and logs a warning.
+  Each one costs frames, the fog's tiles don't grow any further, and 48 task queues carry 8 at the most.
+- **Radeon RX 7900 XTX with FSR 3.** The first frame of a second view hung this card (reported on November 10, 2026). Kiln makes no
+  second view while the game upscales with FSR 3 on it. With another upscaler it does. A player who wants to try it anyway sets
+  `graphics.secondView` to `"on"`.
+- **Order.** Kiln changes each number innermost, in the game's own description and only for the length of that one call. A mod that
+  raises the same number higher keeps its own.
+- C: `kiln.render` `view_room(KilnRenderViews*)` (check `header.size >= offsetof(KilnRenderApi, view_room) + sizeof(void*)`).
+- Capability `render.scene_views`: every place above was found on this build of the game (client 27410447).
+- Sources: `native/services/ui/view_reserve.h` (what is decided), `view_room.cpp` (the game's side), `scene_ledger.h` (one count
+  of the renderer's scenes with the character previews), `native/services/content/registry/scene_views.h` (the number before the
+  start), sigdb `client.d/render-view.json`. Tests: `native/services/ui/tests/view_reserve_test.cpp`, `view_reserve_sigdb_test.py`,
+  `managed/tests/Kiln.Ui.Tests/ViewRoomTests.cs`. Not yet tried in a real game. The numbers come from Town Portals 2.0.14
+  (MIT, Copyright (c) 2026 GreeneyeDS).
+
 ## Kiln-owned native images (internal, kiln#184)
 Kiln's map layers (kiln.map v4) draw their tiles as the game's own UI images. kiln-ui keeps those
 images for them through `kiln.ui.native_image`, a Kiln-internal table (`native/core/abi/services/kiln_native_image.h`):

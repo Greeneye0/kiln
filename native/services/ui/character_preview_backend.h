@@ -17,6 +17,7 @@
 #include <vector>
 #include "character_preview_core.h"
 #include "character_preview_inputs.h"
+#include "scene_ledger.h"
 #include "services/kiln_caps.h"
 
 namespace kpreview {
@@ -401,10 +402,12 @@ class Backend final : public PreviewBackend {
         bool resized = false;    // its scene still has the size of the frames before
         uint64_t used = 0;       // the fence of its last recorded frame (0: none)
         float rotation = 0.0f;  // stock S+0xf4 starts at 0
+        uint64_t scene = 0;     // its place in the renderer's scenes (scene_ledger.h; 0: not counted there)
     };
     Engine& engine_;
     Bridge& bridge_;
     DescriptionConstants k_;
+    kui::wview::Ledger* scenes_ = nullptr;
     FrameState frame_;
     bool in_frame_ = false, disabled_ = false;
     char fault_[128] = {};
@@ -501,6 +504,8 @@ public:
         std::snprintf(out, sizeof out, "%s", fault_);
         return true;
     }
+    // The renderer's scenes are counted together with a second view's (scene_ledger.h): neither gets one the other holds.
+    void share(kui::wview::Ledger& scenes) { scenes_ = &scenes; }
     size_t instances() const { return instances_.size(); }
     size_t targets() const { return targets_.size(); }
     size_t live_engine_previews() const {
@@ -516,8 +521,10 @@ public:
     void teardown(uintptr_t client) {
         for (auto& [id, i] : instances_) {
             if (i.destroyed) continue;
-            if (i.client == client && engine_.destroy(client, i.preview) == Call::faulted)
-                fault("destroying a preview instance at the client's shutdown");
+            if (i.client == client) {
+                if (engine_.destroy(client, i.preview) == Call::faulted) fault("destroying a preview instance at the client's shutdown");
+                else if (scenes_) scenes_->give(i.scene);
+            }
             i.destroyed = true;  // destroyed, foreign or faulted and abandoned: never touched again
         }
     }
@@ -536,12 +543,22 @@ public:
             last_stage_ = "scene_pool_full";
             return KILN_ERR_BUFFER_TOO_SMALL;
         }
+        const uint64_t scene = scenes_ ? scenes_->preview() : 0;
+        if (scenes_ && !scene) {  // the last one is a second view's
+            last_stage_ = "scene_pool_full";
+            return KILN_ERR_BUFFER_TOO_SMALL;
+        }
         uintptr_t preview = 0;
         const Call c = engine_.create(frame_.client, &preview);
+        // after a fault nobody knows whether the game holds the scene: it stays counted
         if (c == Call::faulted) { last_stage_ = "factory_fault"; return fault("creating a preview instance"), KILN_ERR_INTERNAL; }
-        if (c != Call::ok || !preview) { last_stage_ = "factory_refused"; return KILN_ERR_UNAVAILABLE; }
+        if (c != Call::ok || !preview) {
+            if (scenes_) scenes_->give(scene);
+            last_stage_ = "factory_refused";
+            return KILN_ERR_UNAVAILABLE;
+        }
         Instance i;
-        i.client = frame_.client; i.preview = preview; i.width = width; i.height = height;
+        i.client = frame_.client; i.preview = preview; i.width = width; i.height = height; i.scene = scene;
         out = ++next_;
         instances_[out] = i;
         last_stage_ = "factory_ok";
@@ -560,8 +577,10 @@ public:
         }
         if (!i.destroyed) {
             if (!frame_.client) return false;
-            if (frame_.client == i.client && engine_.destroy(i.client, i.preview) == Call::faulted)
-                fault("destroying a preview instance");
+            if (frame_.client == i.client) {
+                if (engine_.destroy(i.client, i.preview) == Call::faulted) fault("destroying a preview instance");
+                else if (scenes_) scenes_->give(i.scene);
+            }
         }
         instances_.erase(it);
         return true;

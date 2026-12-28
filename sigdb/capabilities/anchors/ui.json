@@ -781,6 +781,18 @@
       "namespace gf = kiln::",
       "const bool ok = feat"
     ],
+    "native/services/ui/view_reserve.h#Reserve": [
+      "class Reserve {"
+    ],
+    "native/services/ui/view_room.cpp#Game::attach": [
+      "bool attach(Link l) override"
+    ],
+    "native/services/ui/view_room.cpp#Game::preflight": [
+      "bool preflight(Layout"
+    ],
+    "native/services/ui/view_room.cpp#entry": [
+      "void KILN_CALL entry"
+    ],
     "native/services/ui/vk.cpp#vk_video_memory": [
       "bool vk_video_memory"
     ],

@@ -1233,6 +1233,87 @@
       "confidence": "checked",
       "note": "The render thread can ask for another read once per revision. The three node strides and mark targets must agree."
     },
+    "render.scene_views": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "render.scene_views"
+        ],
+        "capabilities": [
+          "kiln.render",
+          "kiln.internal.entry",
+          "kiln.internal.scene_views"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "core/TaskSystemCreate",
+          "mode": "steer",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "render/FogTilesCreate",
+          "mode": "steer",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "preview/RendererInit",
+          "mode": "steer",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "render/ViewCreate",
+          "mode": "observe",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "render/SceneBind",
+          "mode": "observe",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "render/ViewDestroy",
+          "mode": "observe",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        }
+      ],
+      "writes": [
+        {
+          "what": "only with limits.sceneViews above 0: the task queues, the fog tiles, the scenes and the most views of a frame raised in the description the game passes to its own constructor, for the length of that call",
+          "via": [
+            "core/TaskSystemCreate",
+            "render/FogTilesCreate",
+            "preview/RendererInit"
+          ],
+          "constants": [
+            "views/tasks_asked.queues",
+            "views/fog_asked.tiles",
+            "preview/renderer_config.max_scenes",
+            "preview/renderer_config.max_views"
+          ],
+          "at": "native/services/ui/view_reserve.h#Reserve"
+        }
+      ],
+      "api": [
+        "Render.ViewRoom",
+        "kiln_render.h view_room",
+        "limits.sceneViews",
+        "localRender.views.requested",
+        "localRender.views.room"
+      ],
+      "evidence": [
+        "native/services/ui/view_room.cpp#Game::preflight",
+        "native/services/ui/view_room.cpp#entry",
+        "native/services/ui/view_reserve.h#Reserve"
+      ],
+      "confidence": "checked",
+      "note": "Room for a second view of the world, made while the game starts. With no request there is no link, no read and no write. Everything else (queues, scenes, views of a frame) is read back from the game in each world before a second view may use it."
+    },
     "render.gpu_frames": {
       "kind": "sigdb-feature",
       "sides": [

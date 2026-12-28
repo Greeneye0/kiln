@@ -13,6 +13,8 @@
 //              50 m) the host's gift check and the players' UI compare with. Kiln's value is in metres; the hook answers its
 //              square. The literal is shared with another reader, so the getter is hooked, never the literal.
 //   uiTextureBytes  client startup only. The original instruction must still reserve 128 MiB before a change.
+//   sceneViews  client startup only, and settled before the stage (scene_views.h): kiln.ui makes room for a second view of the
+//              world before the game's own code runs. Here the stage's answer is only compared with it. The game's own is 0.
 // The values are restart fields: the stage composes them at start and apply() takes them for the process (a later entry point
 // is RestartRequired, as for the boot back-end). Only altar and gift values are compared at join.
 // The pure parts (the answers, the game's value in Kiln units) are host-tested; the code reads and the hooks come through Env.
@@ -36,7 +38,7 @@ struct HookValue {
     const char* name;
     const char* kind;  // "int" or "float": the Kiln value
 };
-inline constexpr HookValue kValues[] = {{"altarCap", "int"}, {"giftRange", "float"}, {"uiTextureBytes", "int"}};
+inline constexpr HookValue kValues[] = {{"altarCap", "int"}, {"giftRange", "float"}, {"uiTextureBytes", "int"}, {"sceneViews", "int"}};
 bool known(const std::string& name);
 
 // ---- the answers (pure) ----
@@ -67,6 +69,7 @@ struct Env {
     std::function<bool(float* out)> call_gift;                                       // limits.giftRange::call
     std::function<void(int level, const std::string& line)> log;       // 0 info, 1 warn, 2 error
     std::function<bool(uintptr_t immediate, uint32_t bytes)> patch_budget; // client boot only
+    std::function<bool()> draws;  // this process has a renderer (a client); unset: it has none
 };
 void bind(Env env);
 void reset();  // host tests: forget the values, the answers and the hooks

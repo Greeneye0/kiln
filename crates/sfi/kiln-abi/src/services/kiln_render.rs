@@ -158,6 +158,20 @@ pub const KILN_RENDER_TEXT_OUTLINE: i32 = 2;
 pub const KILN_RENDER_TEXT_RIGHT: i32 = 16;
 pub const KILN_RENDER_TEXT_SHADOW: i32 = 1;
 pub const KILN_RENDER_VERSION: u32 = 9;
+pub const KILN_RENDER_VIEWS_DEVICE: i32 = 8;
+pub const KILN_RENDER_VIEWS_LAYOUT: i32 = 3;
+pub const KILN_RENDER_VIEWS_LIMIT: i32 = 7;
+pub const KILN_RENDER_VIEWS_NEEDS_RESTART: i32 = 1;
+pub const KILN_RENDER_VIEWS_NONE: i32 = 0;
+pub const KILN_RENDER_VIEWS_NO_WORLD: i32 = 4;
+pub const KILN_RENDER_VIEWS_OFF: i32 = 3;
+pub const KILN_RENDER_VIEWS_OK: i32 = 0;
+pub const KILN_RENDER_VIEWS_QUEUES: i32 = 6;
+pub const KILN_RENDER_VIEWS_READY: i32 = 2;
+pub const KILN_RENDER_VIEWS_SCENES: i32 = 5;
+pub const KILN_RENDER_VIEWS_SWITCHED_OFF: i32 = 9;
+pub const KILN_RENDER_VIEWS_UNSUPPORTED: i32 = 2;
+pub const KILN_RENDER_VIEWS_WAITING: i32 = 1;
 pub const KILN_TEXT_STYLE_BOSS_NAME: i32 = 5;
 pub const KILN_TEXT_STYLE_HINT: i32 = 8;
 pub const KILN_TEXT_STYLE_MAP_LABEL: i32 = 3;
@@ -759,6 +773,26 @@ pub struct KilnTerrainSnapshot {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderViews {
+    pub size: u32,
+    pub state: u32,
+    pub reason: u32,
+    pub requested: u32,
+    pub next_start: u32,
+    pub room: u32,
+    pub views: u32,
+    pub previews: u32,
+    pub scenes: u32,
+    pub queues: u32,
+    pub queues_used: u32,
+    pub drawn_limit: u32,
+    pub fog: u32,
+    pub reserved: u32,
+    pub detail: [core::ffi::c_char; 200],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnRenderStatus) -> KilnResult>,
@@ -831,4 +865,5 @@ pub struct KilnRenderApi {
     pub terrain_watch: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *const KilnTerrainRequest, *mut KilnHandle) -> KilnResult>,
     pub terrain_read: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnTerrainSnapshot, *mut u8, usize) -> KilnResult>,
     pub camera_photo: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *const KilnCameraPhotoRequest, *mut KilnCameraPhoto) -> KilnResult>,
+    pub view_room: Option<unsafe extern "C" fn(*mut KilnRenderViews) -> KilnResult>,
 }

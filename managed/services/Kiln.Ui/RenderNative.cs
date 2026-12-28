@@ -657,6 +657,32 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, CameraPhotoRequest*, CameraPhoto*, int> CameraPhoto;
     }
 
+    /// <summary>KilnRenderViews (1.0).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Views
+    {
+        public uint Size, State, Reason, Requested, NextStart, Room, Held, Previews, Scenes, Queues, QueuesUsed, DrawnLimit, Fog, Reserved;
+        public fixed byte Detail[200];
+    }
+
+    /// <summary>The table with the room for a second view of the world (1.0).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableViewRoom
+    {
+        public TableCameraPhoto Base;
+        public delegate* unmanaged[Cdecl]<Views*, int> ViewRoom;
+    }
+
+    /// <summary>view_room, or null without that tail or when it fails.</summary>
+    public static Views? ReadViews()
+    {
+        var t = T;
+        if (t == null || t->Header.Size < (uint)sizeof(TableViewRoom) || ((TableViewRoom*)t)->ViewRoom == null) return null;
+        Views v = default;
+        v.Size = (uint)sizeof(Views);
+        return ((TableViewRoom*)t)->ViewRoom(&v) == 0 ? v : null;
+    }
+
     public static TableTerrain* Terrain
     {
         get

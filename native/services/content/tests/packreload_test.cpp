@@ -34,6 +34,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1063,6 +1064,40 @@ void gate_packs() {
     fs::remove_all(g_root);
 }
 
+// limits.sceneViews is read before the game's own code runs (registry/scene_views.h): of all content files only those that name
+// the field are parsed, and each gives what registry_sections gives for the same file.
+void sections_naming_a_field() {
+    setup();
+    const std::string ask = R"("registry": {"alter": [{"registry": "limits", "select": {"id": "game:limits"}, "field": "sceneViews", "op": {"min": 1}}]})";
+    std::string escaped = ask;
+    escaped.replace(escaped.find("sceneViews"), 10, "\\u0073ceneViews");
+    manifest("old", "old", "1.0.0");
+    pack("old", "asks.json", "{" + ask + "}");
+    pack("old", "escaped.json", "{" + escaped + "}");
+    pack("old", "other.json", R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:plank"}, "field": "maxStack", "op": 5}]}})");
+    pack("old", "names.json", R"({"format": 1, "comment": "sceneViews", "items": {"Wood": {"maxStackSize": 100}}})");  // names it, asks nothing
+    pack("old", "broken.json", R"({"registry": "sceneViews)");
+    write(mod_dir("gatemod") / "kiln.mod.json", R"({"id": "gatemod", "name": "gatemod", "version": "2.0.0", "gate": 1})");
+    pack("gatemod", "good.json", R"({"format": 1, )" + ask + "}");
+    pack("gatemod", "bad.json", R"({"format": 2, )" + ask + "}");  // not a pack Kiln knows: the stage takes nothing of it either
+    std::string sig;
+    const auto files = discover_packs(&sig);
+    const auto named = registry_sections_naming(files, "sceneViews", registry_schema());
+    std::set<std::string> got;
+    for (const RegistrySection& s : named) got.insert(s.mod + "/" + s.source);  // what is in them is lowered elsewhere (registry_stage_test.cpp)
+    std::string list;
+    for (const std::string& f : got) list += f + " ";
+    check(list == "gatemod/content/good.json old/content/asks.json old/content/escaped.json ", "naming: only the files that ask: " + list);
+    const auto all = registry_sections(files, registry_schema());
+    for (const RegistrySection& s : named)
+        check(std::any_of(all.begin(), all.end(), [&](const RegistrySection& x) { return x.mod == s.mod && x.source == s.source; }),
+              "naming: the stage reads the same file too: " + s.source);
+    check(std::none_of(all.begin(), all.end(), [](const RegistrySection& x) { return x.source == "content/bad.json"; }),
+          "naming: what is no pack gives the stage nothing");
+    check(registry_sections_naming({}, "sceneViews", registry_schema()).empty(), "naming: no mods, nothing read");
+    fs::remove_all(g_root);
+}
+
 // pack-own-items (32.11, Flamebound Ledger 0.8.x): a Gate mod's rule naming an item it adds itself (here in another of its files)
 // stays a data pack rule of the old path, said in the pack's report and kiln.log: the stage would read the debug name as
 // game:<lower case>, which no entry is (the item is a registry entry only from the world's begin). Its rule of a game item is
@@ -1421,6 +1456,7 @@ int main() {
     level_guard_cases();
     modified_follows_registry_layers();
     gate_packs();
+    sections_naming_a_field();
     gate_own_adds();
     gate_invalid_own_adds();
     gate_discovery_spellings();

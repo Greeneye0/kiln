@@ -2672,3 +2672,57 @@ Kiln.TerrainSnapshot.RefreshRequested.get -> bool
 Kiln.TerrainSnapshot.Refreshed.get -> bool
 Kiln.TerrainSnapshot.Revision.get -> ulong
 static Kiln.Render.WatchTerrain(System.Numerics.Vector3 minimum, System.Numerics.Vector3 maximum, bool refresh = true, int capacityBytes = 8388608, string? displayName = null) -> Kiln.TerrainRegion!
+Kiln.ViewRoomState
+Kiln.ViewRoomState.None = 0 -> Kiln.ViewRoomState
+Kiln.ViewRoomState.Waiting = 1 -> Kiln.ViewRoomState
+Kiln.ViewRoomState.Ready = 2 -> Kiln.ViewRoomState
+Kiln.ViewRoomState.Off = 3 -> Kiln.ViewRoomState
+Kiln.ViewRoomReason
+Kiln.ViewRoomReason.None = 0 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.NeedsRestart = 1 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.Unsupported = 2 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.Layout = 3 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.NoWorld = 4 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.Scenes = 5 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.TaskQueues = 6 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.DrawLimit = 7 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.GraphicsCard = 8 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.SwitchedOff = 9 -> Kiln.ViewRoomReason
+Kiln.ViewRoom
+Kiln.ViewRoom.<Clone>$() -> Kiln.ViewRoom!
+Kiln.ViewRoom.Equals(Kiln.ViewRoom? other) -> bool
+Kiln.ViewRoom.ViewRoom() -> void
+Kiln.ViewRoom.State.get -> Kiln.ViewRoomState
+Kiln.ViewRoom.State.init -> void
+Kiln.ViewRoom.Reason.get -> Kiln.ViewRoomReason
+Kiln.ViewRoom.Reason.init -> void
+Kiln.ViewRoom.Detail.get -> string!
+Kiln.ViewRoom.Detail.init -> void
+Kiln.ViewRoom.DisplayName.get -> string!
+Kiln.ViewRoom.Requested.get -> int
+Kiln.ViewRoom.Requested.init -> void
+Kiln.ViewRoom.NextStart.get -> int
+Kiln.ViewRoom.NextStart.init -> void
+Kiln.ViewRoom.Room.get -> int
+Kiln.ViewRoom.Room.init -> void
+Kiln.ViewRoom.Views.get -> int
+Kiln.ViewRoom.Views.init -> void
+Kiln.ViewRoom.Previews.get -> int
+Kiln.ViewRoom.Previews.init -> void
+Kiln.ViewRoom.Scenes.get -> int
+Kiln.ViewRoom.Scenes.init -> void
+Kiln.ViewRoom.TaskQueues.get -> int
+Kiln.ViewRoom.TaskQueues.init -> void
+Kiln.ViewRoom.TaskQueuesInUse.get -> int
+Kiln.ViewRoom.TaskQueuesInUse.init -> void
+Kiln.ViewRoom.ViewsPerFrame.get -> int
+Kiln.ViewRoom.ViewsPerFrame.init -> void
+Kiln.ViewRoom.FogRoom.get -> bool
+Kiln.ViewRoom.FogRoom.init -> void
+const Kiln.Render.ViewRoomCapability = "render.scene_views" -> string!
+override Kiln.ViewRoom.Equals(object? obj) -> bool
+override Kiln.ViewRoom.GetHashCode() -> int
+override Kiln.ViewRoom.ToString() -> string!
+static Kiln.Render.ViewRoom.get -> Kiln.ViewRoom!
+static Kiln.ViewRoom.operator !=(Kiln.ViewRoom? left, Kiln.ViewRoom? right) -> bool
+static Kiln.ViewRoom.operator ==(Kiln.ViewRoom? left, Kiln.ViewRoom? right) -> bool

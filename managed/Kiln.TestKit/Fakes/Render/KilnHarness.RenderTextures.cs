@@ -32,6 +32,7 @@ public sealed record FakeRenderTexture(int Width, int Height, RenderTextureState
 /// until the next step, and the one before it stays until then. <see cref="Pixels"/> gives what a texture shows,
 /// <see cref="RefuseNext"/> refuses the next picture, <see cref="EndWorld"/> and <see cref="EndDevice"/> end every texture, and a
 /// mod's unload ends its own.</para>
+/// <para><b>Set by the test.</b> <see cref="ViewRoom"/>: the room for a second view of the world.</para>
 /// <para><b>Not modelled.</b> Captures: there is no picture of the game, so <see cref="RenderTexture.Capture"/> answers
 /// <see cref="RenderTextureReason.Unreadable"/>, <see cref="RenderTexture.CaptureWorld"/>
 /// <see cref="RenderTextureReason.NoWorldSource"/>, and <c>ui.render_texture</c> is off. Drawing and scene surfaces.</para>
@@ -93,6 +94,18 @@ public sealed class HarnessRenderTextures
     /// <summary>The game's graphics device goes away: every texture ends now
     /// (<see cref="RenderTextureReason.DeviceChanged"/>).</summary>
     public void EndDevice() => RenderTextureFake.End(State, (uint)RenderTextureReason.DeviceChanged, "the game's graphics device changed");
+
+    /// <summary>What <see cref="Render.ViewRoom"/> answers a mod: nobody asked for a second view, until a test sets it. The kit
+    /// draws no world, so this is only the answer. Since 1.0.</summary>
+    public ViewRoom ViewRoom
+    {
+        get { lock (State.Lock) return State.Room; }
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            lock (State.Lock) State.Room = value;
+        }
+    }
 
     private RenderTextureFakeState.Tex? Find(RenderTexture texture) =>
         texture.NativeHandle is var h && h != 0 ? RenderTextureFake.Find(State, h) : null;

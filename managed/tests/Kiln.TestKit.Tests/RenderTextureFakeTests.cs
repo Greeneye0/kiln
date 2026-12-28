@@ -249,6 +249,22 @@ public sealed class RenderTextureFakeTests
     }
 
     [Fact]
+    public void ATestSaysWhatRoomThereIsForASecondView()
+    {
+        using var kiln = new KilnHarness();
+        Assert.Equal(new ViewRoom(), kiln.Run(() => Render.ViewRoom));  // nobody asked
+        var off = new ViewRoom
+        {
+            State = ViewRoomState.Off, Reason = ViewRoomReason.TaskQueues, Requested = 1, NextStart = 1, Scenes = 4, TaskQueues = 48,
+            TaskQueuesInUse = 46, ViewsPerFrame = 5, FogRoom = true, Detail = "too few task queues",
+        };
+        kiln.RenderTextures.ViewRoom = off;
+        Assert.Equal(off, kiln.Run(() => Render.ViewRoom));
+        using var next = new KilnHarness();
+        Assert.Equal(ViewRoomState.None, next.Run(() => Render.ViewRoom.State));
+    }
+
+    [Fact]
     public void ATestCanSwitchPicturesOff()
     {
         using var kiln = new KilnHarness();

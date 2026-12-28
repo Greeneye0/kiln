@@ -146,6 +146,7 @@ KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderStages*) { return KIL
 void retire(KilnOwner) {}
 void invalidate(uint32_t) {}
 }  // namespace stages
+namespace wview { KilnResult KILN_CALL query(KilnRenderViews*) { return KILN_ERR_UNAVAILABLE; } }  // view_room.cpp (1.0): the same
 namespace region {
 KilnResult KILN_CALL request(KilnOwner, KilnHandle, const KilnTerrainRequest*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnTerrainSnapshot*, uint8_t*, size_t) { return KILN_ERR_NOT_FOUND; }

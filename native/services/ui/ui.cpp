@@ -56,6 +56,7 @@
 #include "imgui_errors_setting.h"
 #include "../../core/src/owners_internal.h"  // kiln.internal.owners (Kiln-internal): the id of the owner whose drawing erred
 #include "ui_text.h"
+#include "view_room.h"
 #include "ui_memory_internal.h"
 #include "theme.h"
 #include "window_skin.h"
@@ -1121,6 +1122,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         rtex::ready(g_api, g_owner);
         faces::ready(g_api, g_owner);
         scene::ready(g_api, g_owner);
+        wview::ready(g_api, g_owner);  // limits.sceneViews: called once more right before the game's own code
     };
     // the process exits with code 0 (kiln_api.h on_unload: under Wine, and on Windows where kiln.json turns it on): the
     // scrolling pause menu's crash guard knows the game did not end in its calls (menu_scroll.cpp), and the overlay's

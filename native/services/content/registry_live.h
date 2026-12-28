@@ -137,6 +137,9 @@ struct RegistrySection {
 // The registry sections of the files (in their order) checked against the schema (lower_section). Files without one are
 // left out.
 std::vector<RegistrySection> registry_sections(const std::vector<PackFile>& files, const registry::Schema& schema);
+// The same for the files whose text names `field`, and only their own "registry" sections: read right before the game's own code
+// runs, for the one field that is settled then (registry/scene_views.h). The other files are searched, not parsed.
+std::vector<RegistrySection> registry_sections_naming(const std::vector<PackFile>& files, const std::string& field, const registry::Schema& schema);
 const registry::Schema& registry_schema();  // the generated schema (schema_ir.h), built once
 
 // The stage hands its result over (S11, resources-ready). Replaces what an earlier start installed.

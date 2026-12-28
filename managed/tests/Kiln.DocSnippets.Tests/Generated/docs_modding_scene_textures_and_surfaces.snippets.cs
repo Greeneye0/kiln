@@ -266,3 +266,33 @@ public void CancelPortrait() => _portrait?.CancelCameraPhoto(_taking);
 #line default
     }
 }
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_10
+{
+    using Kiln;
+    public sealed partial class Snippet : Mod
+    {
+#line 439 "docs/kiln/modding/scene-textures-and-surfaces.md"
+
+
+private string _said = "";
+
+// once a second is plenty: room comes and goes with worlds and with other mods' previews
+public bool RoomForAView()
+{
+    var room = Render.ViewRoom;
+    if (room.DisplayName != _said)
+    {
+        _said = room.DisplayName;
+        Log.Info(room.State switch
+        {
+            ViewRoomState.Ready => $"room for {room.Room} second view(s), {room.Views} open",
+            ViewRoomState.Waiting => "a second view is possible once a world is loaded",
+            _ => $"no second view: {room.Detail}",
+        });
+    }
+    return room.State == ViewRoomState.Ready;
+}
+#line default
+    }
+}

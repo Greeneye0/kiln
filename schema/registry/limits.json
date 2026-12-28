@@ -33,6 +33,16 @@
       "ops": "number",
       "doc": "Memory reserved for the game's UI pictures at startup, in bytes. The game reserves 128 MiB. A larger budget costs more graphics memory. Local to this client. Since 1.0."
     },
+    "sceneViews": {
+      "type": "int",
+      "side": "client",
+      "joinedClient": "localOnly",
+      "min": 0,
+      "max": 2147483647,
+      "applies": "restart",
+      "ops": "number",
+      "doc": "How many second views of the world the game makes room for while it starts. 0, the game's own: none, and the game starts as it always does. Ask with { \"min\": 1 } in a content file. Kiln has to know it before the game's own code runs, so an edit in code comes too late and is refused with why. One at a time is what this was tried with. A larger number logs a warning; 8 is the most that ever fit, and Render.ViewRoom says how many do in this world. The room costs a few MB even while no view is open. Local to this client. Since 1.0."
+    },
     "giftingRange": {
       "type": "float",
       "unit": "m",

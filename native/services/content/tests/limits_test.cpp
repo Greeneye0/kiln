@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../registry/limits.h"
+#include "../registry/scene_views.h"
 #include "../registry/schema_ir.h"
 
 using namespace kc::registry;
@@ -193,6 +194,48 @@ int main() {
         CHECK(!std::memcmp(original, instruction, sizeof original), "budget restored exactly");
         setup();
         CHECK(!lm::base_value("uiTextureBytes", &base, &why), "no budget on a server");
+    }
+    // ---- limits.sceneViews: settled before the stage, which only compares its own answer with it
+    {
+        namespace sv = scene_views;
+        json base;
+        std::string why;
+        setup();
+        CHECK(!lm::base_value("sceneViews", &base, &why) && why.find("server") != std::string::npos, "no second view on a server: " + why);
+        lm::Env e = env();
+        e.draws = [] { return true; };
+        lm::bind(e);
+        CHECK(lm::base_value("sceneViews", &base, &why) && base == 0, "the game's own is none");
+        auto apply = [&](int64_t views, std::string* refused) {
+            stage::BootResource rb;
+            rb.type = model::kHooksType;
+            rb.fields = {field("sceneViews", "sceneViews", set(Value::integer(views)))};
+            std::vector<stage::BootOutcome> out;
+            std::vector<std::string> notes;
+            const size_t n = lm::apply(rb, &out, &notes);
+            *refused = out.empty() ? "" : out.front().why;
+            return n;
+        };
+        sv::reset();
+        CHECK(!sv::read().settled && !sv::read().start, "nothing before the game's entry");
+        std::string refused;
+        CHECK(!apply(1, &refused) && refused.find("nothing asked") != std::string::npos, "the stage alone makes no room: " + refused);
+        sv::reset();
+        int asked = 0;
+        const sv::Compose one = [&](int64_t* out, std::vector<std::string>* mods) { return ++asked, *out = 1, *mods = {"portals", "mirrors"}, true; };
+        CHECK(sv::settle(one).start == 1 && sv::settle(one).mods == "portals, mirrors" && asked == 1, "settled once, with who asked");
+        CHECK(apply(1, &refused) == 1 && refused.empty() && sv::read().now == 1, "the same number is what this start was made with");
+        CHECK(!apply(2, &refused) && refused.find("took 1") != std::string::npos && refused.find("content file") != std::string::npos,
+              "code that asks for another number is too late, and is told where to put it: " + refused);
+        CHECK(sv::read().start == 1 && sv::read().now == 2, "the next start would take it");
+        CHECK(!lm::probe_set("sceneViews", 2, &why) && lm::answering().empty() && g_installed.empty(), "no probe, no hook of its own");
+        sv::reset();
+        CHECK(!sv::settle([](int64_t*, std::vector<std::string>*) { return false; }).start && sv::read().settled, "nobody asked: none, and that is final");
+        CHECK(!apply(1, &refused) && sv::settle(one).start == 0 && asked == 1, "a later request does not change this start");
+        sv::reset();
+        CHECK(!sv::settle([](int64_t* out, std::vector<std::string>*) { return *out = -5, true; }).start, "a negative number is none");
+        sv::reset();
+        setup();
     }
     // ---- the answers
     CHECK(lm::altar_answer(16, 16, 0, std::nullopt) == 16, "no cap: the game's own answer");

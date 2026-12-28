@@ -11,7 +11,7 @@ mkdir -p "$(dirname "$out")"
 r=$here/../registry
 g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -D__fastcall= -ffunction-sections -fdata-sections \
     -fsanitize=address,undefined -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-    "$here/client_offline_harness.cpp" "$here/client_offline_host.cpp" "$here/registry_model_fakes.cpp" "$r/proof.cpp" "$r/limits.cpp" \
+    "$here/client_offline_harness.cpp" "$here/client_offline_host.cpp" "$here/registry_model_fakes.cpp" "$r/proof.cpp" "$r/limits.cpp" "$r/scene_views.cpp" \
     "$r/boot_bridge.cpp" "$r/model.cpp" "$r/regmap.cpp" "$r/ir.cpp" "$r/compose.cpp" "$r/formulas.cpp" "$here/../gear.cpp" \
     -Wl,--gc-sections -o "$out"
 echo "client-offline-harness: built $out"

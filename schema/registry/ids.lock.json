@@ -5451,6 +5451,18 @@
           "min": 134217728,
           "max": 2147483647,
           "unit": "bytes"
+        },
+        "sceneViews": {
+          "id": 1017,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 2147483647
         }
       },
       "retired": {},
@@ -11880,6 +11892,32 @@
           "unit": "m",
           "save": "session",
           "replicates": "none"
+        },
+        "views.requested": {
+          "id": 1018,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 2147483647,
+          "save": "session",
+          "replicates": "none"
+        },
+        "views.room": {
+          "id": 1019,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 2147483647,
+          "save": "session",
+          "replicates": "none"
         }
       },
       "retired": {},
@@ -11895,7 +11933,8 @@
         "names": {
           "types": {
             "lights": "Lights",
-            "lights.reach": "Reach"
+            "lights.reach": "Reach",
+            "views": "Views"
           },
           "enums": {},
           "properties": {}

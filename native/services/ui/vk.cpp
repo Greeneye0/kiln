@@ -382,6 +382,7 @@ std::mutex g_usage_mu;
 VkInstance g_usage_instance = VK_NULL_HANDLE;
 VkPhysicalDevice g_usage_physical = VK_NULL_HANDLE;
 PFN_vkGetPhysicalDeviceMemoryProperties2 g_usage_query = nullptr;
+char g_gpu_name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE]{};  // under g_usage_mu too; the card the game draws with
 
 // Lightweight physical-device reads once at device discovery; no loader/module scans and no device allocations.
 void describe_gpu(Device& d) {
@@ -416,6 +417,8 @@ void describe_gpu(Device& d) {
         logf(KILN_LOG_INFO, "ui: Vulkan GPU: %s; device-local memory %llu MiB; VK_EXT_memory_budget %s",
              p.deviceName, static_cast<unsigned long long>(vkmem::local_size(m) / (1024 * 1024)),
              d.memory_budget ? "available" : "unavailable (no budget preflight)");
+        std::lock_guard<std::mutex> lk(g_usage_mu);
+        std::memcpy(g_gpu_name, p.deviceName, sizeof g_gpu_name - 1);
     }
 }
 
@@ -2478,6 +2481,12 @@ bool vk_video_memory(uint64_t* used, uint64_t* budget) {
     uint64_t u = 0, max = 0;
     if (!vkmem::local_usage(m.memoryProperties, b, u, max)) return false;
     *used = u, *budget = max;
+    return true;
+}
+bool vk_device_name(char* out, size_t cap) {
+    std::lock_guard<std::mutex> lk(g_usage_mu);
+    if (!g_gpu_name[0] || !out || !cap) return false;
+    std::snprintf(out, cap, "%s", g_gpu_name);
     return true;
 }
 bool vk_drawing() { return g_drawing.load(std::memory_order_relaxed); }

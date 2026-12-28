@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3388,
-    "constants": 3261,
-    "features": 648
+    "symbols": 3403,
+    "constants": 3276,
+    "features": 649
   },
   "features": {
     "abilities.attributes": true,
@@ -479,6 +479,7 @@
     "render.night_fog_glow": true,
     "render.night_light": true,
     "render.primary_frame": true,
+    "render.scene_views": true,
     "render.terrain_refresh": true,
     "render.terrain_region": true,
     "repl.client": true,
@@ -2791,6 +2792,7 @@
     "vfx/SetTransform": "0x1a73c0",
     "vfx/TextureLoaderCreate": "0x18a0a0",
     "vfx/TextureLoaderEffectsReturn": "0x19ab8a",
+    "views/PoolTake": "0x88c940",
     "visuals/AcquireModel": "0x103320",
     "visuals/AcquireModelFill": "0x103427",
     "visuals/AnimationPoseSystem": "0x31fee0",
@@ -6024,6 +6026,21 @@
     "vfx/texture_config.skip": "0x28",
     "vfx/texture_config.slots": "0x2c",
     "vfx/vfx_slot.resource": "0x10",
+    "views/fog.tiles": "0x18",
+    "views/fog_asked.tiles": "0x20",
+    "views/pool.made": "0x28",
+    "views/pool.used": "0x18",
+    "views/root.drawn": "0x16c94",
+    "views/root.drawn_most": "0x16c90",
+    "views/root.scenes": "0x16a08",
+    "views/root.tasks": "0x148",
+    "views/scene.root": "0x18",
+    "views/scenes.made": "0x40",
+    "views/tasks.queues": "0xc8",
+    "views/tasks_asked.queues": "0x20",
+    "views/upscaler.fsr3": "0x1",
+    "views/view.scene": "0xa0",
+    "views/view_asked.parts": "0x4",
     "visuals/drm.component": "0x78",
     "visuals/drm.scene": "0xe0",
     "visuals/eq_params.item_registry": "0x40",
@@ -12378,6 +12395,20 @@
       "date": "2026-12-24",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@views/DrawnCheck": "static",
+        "@views/DrawnReset": "static",
+        "@views/FogTiles": "static",
+        "@views/PoolMake": "static",
+        "@views/PoolTake": "static",
+        "@views/RendererScenes": "static",
+        "@views/RendererTasks": "static",
+        "@views/SceneBindRoot": "static",
+        "@views/SceneTake": "static",
+        "@views/TaskQueueCreate": "static",
+        "@views/TaskQueues": "static",
+        "@views/UpscalerKind": "static",
+        "@views/ViewParts": "static",
+        "@views/ViewScene": "static",
         "render/BrickTreeCreate": "static",
         "render/BrickTreeDestroy": "static",
         "render/FogTilesCreate": "static",
@@ -12396,10 +12427,29 @@
         "render/TerrainRequest": "static",
         "render/ViewCreate": "static",
         "render/ViewDestroy": "static",
-        "render/ViewUpdate": "static"
+        "render/ViewUpdate": "static",
+        "views/PoolTake": "static"
       },
-      "constants": {},
-      "features": {}
+      "constants": {
+        "views/fog.tiles": "static",
+        "views/fog_asked.tiles": "static",
+        "views/pool.made": "static",
+        "views/pool.used": "static",
+        "views/root.drawn": "static",
+        "views/root.drawn_most": "static",
+        "views/root.scenes": "static",
+        "views/root.tasks": "static",
+        "views/scene.root": "static",
+        "views/scenes.made": "static",
+        "views/tasks.queues": "static",
+        "views/tasks_asked.queues": "static",
+        "views/upscaler.fsr3": "static",
+        "views/view.scene": "static",
+        "views/view_asked.parts": "static"
+      },
+      "features": {
+        "render.scene_views": "static"
+      }
     },
     "repl": {
       "level": "static",

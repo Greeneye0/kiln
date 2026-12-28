@@ -14,6 +14,14 @@
       "clientNeeds": true,
       "evidence": "Client-only limits/UiTextureBudget at 0x859f5b on 27410447. The startup texture heap uses the immediate of mov qword [rbp+0xa8], 0x08000000. The Worst Map Mod 1.4.7, RaiseMapTextureBudget."
     },
+    "sceneViews": {
+      "paths": ["sceneViews"],
+      "conv": "int",
+      "read": "restart",
+      "backend": "hook",
+      "clientNeeds": true,
+      "evidence": "Client-only feature render.scene_views on 27410447: task queues (core/TaskSystemCreate 0x8f1010, u32 at 0x20 of the description), fog tiles (render/FogTilesCreate 0x1bb9e0, three u32 at 0x20), scenes and the most views drawn in a frame (preview/RendererInit 0x103600, config 0x64 and 0x68). Read before the game's entry point, so ahead of the registry stage. Town Portals 2.0.14, Copyright (c) 2026 GreeneyeDS."
+    },
     "maxAltars": {
       "paths": [
         "altarCap"

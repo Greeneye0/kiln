@@ -6414,12 +6414,89 @@ void unread_field_logged_once(const std::string& dir) {
     check(handed.count("items.fuel.burnTime") == 1, "handoff records items.fuel.burnTime so live backend does not repeat it");
 }
 
+// limits.sceneViews before the game's own code runs (Runner::early_number): the stage's own rules for which mods count, in
+// which order and how their edits come together, and nothing taken from the stage itself.
+void number_before_the_game(const std::string& dir) {
+    const FieldRef field{"limits", "game:limits", "sceneViews"};
+    const Schema schema = generated_schema();
+    auto file = [&](const std::string& mod, const std::string& op, const std::string& side = "both", const std::string& name = "sceneViews") {
+        const std::string text = R"({"registry":{"alter":[{"registry":"limits","select":{"id":"game:limits"},"field":")" + name + R"(","op":)" + op + "}]}}";
+        auto out = stage::read_sections(mod, "1", {{"content/view.json", text}}, schema);
+        check(out.size() == 1 && out[0].error.empty() && out[0].refused.empty() && out[0].batches.size() == 1, "the edit reads: " + mod);
+        out[0].side = side;
+        return out[0];
+    };
+    TreeView view = world();
+    Files files;
+    auto runner = [&](std::vector<std::pair<std::string, std::string>> folders = {{"a", "1"}, {"b", "1"}, {"c", "1"}}) {
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = "client";
+        e.folders = [folders] { return folders; };
+        return e;
+    };
+    using Mods = std::vector<std::string>;
+    int64_t value = -1;
+    Mods mods;
+    auto ask = [&](stage::Runner& r, std::vector<stage::Env::DataFile> of, const std::function<bool(const std::string&)>& out = {}) {
+        value = -1, mods.clear();
+        return r.early_number(field, 0, std::move(of), out, &value, &mods);
+    };
+    {
+        stage::Runner r(runner());
+        check(!ask(r, {}) && value == -1 && mods.empty(), "nobody asked");
+        check(!ask(r, {file("a", "268435456", "both", "uiTextureBytes")}), "another field of the same registry is not this one");
+        check(ask(r, {file("a", R"({"min":1})")}) && value == 1 && mods == Mods{"a"}, "one mod's content file");
+        check(ask(r, {file("a", R"({"min":2})"), file("b", R"({"min":1})")}) && value == 2 && mods.size() == 2, "two mods share the larger");
+        check(ask(r, {file("b", R"({"min":1})"), file("a", "3")}) && value == 3, "the folders' order, whatever the files' order");
+        check(ask(r, {file("a", R"({"min":1})"), file("b", "0")}) && value == 0, "a later mod can take it back");
+        check(!ask(r, {file("a", R"({"min":1})", "server")}) && ask(r, {file("a", R"({"min":1})", "client")}), "a mod for the other side does not count");
+        check(ask(r, {file("a", R"({"min":2})"), file("b", R"({"min":1})")}, [](const std::string& m) { return m == "a"; }) && value == 1 && mods == Mods{"b"},
+              "a mod this start leaves out does not count");
+        check(!ask(r, {file("a", R"({"min":2})")}, [](const std::string&) { return true; }), "and alone it asked for nothing");
+        // Kiln.Host's order decides alone: a mod that is off is not in it
+        r.set_order(R"([{"mod":"b","version":"1","side":"both","registry":true},{"mod":"a","version":"1","side":"both","registry":true}])");
+        check(!ask(r, {file("c", R"({"min":1})")}), "a disabled mod's file does not count");
+        check(ask(r, {file("a", "1"), file("b", "2")}) && value == 1, "Kiln.Host's order: a after b");
+    }
+    {
+        stage::Runner r(runner());
+        uint32_t taken = 0, refused = 0;
+        std::string rep;
+        check(r.submit(9, "code", R"({"ir":1,"mod":"code","stage":"alter","edits":[{"registry":"limits","select":{"id":"game:limits"},"field":"sceneViews","op":{"min":1}}]})",
+                       &taken, &refused, &rep) == KILN_OK && taken == 1, "a native mod's early edit: " + rep);
+        check(ask(r, {}) && value == 1 && mods == Mods{"code"}, "it counts like a file");
+        r.owner_gone(9);
+        check(!ask(r, {}), "and goes with its mod");
+    }
+    {   // the stage composes the same edits again, and after it there is nothing early left
+        auto e = runner();
+        e.data = [&](const Schema&) { return std::vector<stage::Env::DataFile>{file("a", R"({"min":1})")}; };
+        e.exe_sha256 = kClientExe;
+        e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errors) { return map::load_dir(dir, "client", kClientExe, rm, errors); };
+        stage::Runner r(std::move(e));
+        check(ask(r, {file("a", R"({"min":1})")}) && value == 1, "before the stage");
+        const auto boot = r.run({});
+        bool same = false;
+        std::vector<stage::BootOutcome> outcomes;
+        for (const auto& b : boot)
+            for (const auto& f : b.fields) {
+                same = same || (f.field.field == "sceneViews" && !f.rows.empty());
+                outcomes.push_back({f.field, true, Value::integer(1), ""});
+            }
+        r.finish(outcomes);
+        const json rep = json::parse(files.report);
+        check(same || rep["counts"]["refused"] == 1, "the stage has the edit too: " + rep["refused"].dump());
+        check(!ask(r, {file("a", R"({"min":1})")}) && value == -1, "after the stage it is too late");
+    }
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     const std::string repo = argc > 2 ? argv[2] : "regmap";  // the repository's own folder: the committed rows and reasons
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
         {"the_file_names_its_entries", [&] { the_file_names_its_entries(dir); }},
+        {"number_before_the_game", [&] { number_before_the_game(dir); }},
         {"difficulty_ui_stage", [&] { difficulty_ui_stage(dir); }}, {"fog_stage", [&] { fog_stage(dir); }}, {"map_zoom_stage", [&] { map_zoom_stage(dir); }}, {"intro_stage", [&] { intro_stage(dir); }}, {"map_marker_looks_stage", [&] { map_marker_looks_stage(dir); }}, {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"personal_docs_join", [&] { personal_docs_join(dir); }}, {"personal_join_projection_overflow", [&] { personal_join_projection_overflow(dir); }}, {"old_list_overflow_names_its_field", [&] { old_list_overflow_names_its_field(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
 
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},

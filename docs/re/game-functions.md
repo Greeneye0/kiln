@@ -9819,7 +9819,7 @@ Sets the environment light of a scene. environment points to the light's 16-byte
 
 ### `render.sceneBind`
 
-Connects a scene to the world's terrain, water and buildings. description is 0x50 bytes. Watch out: the scene keeps the pointers it is given, so they have to live as long as it does. Kiln's own way: none for a scene of your own; RenderTexture.CaptureWorld draws the bound world.
+Connects a scene to the world's terrain, water and buildings. description is 0x60 bytes; all zero lets go of the world. Watch out: the scene keeps the pointers it is given, so they have to live as long as it does. Kiln's own way: none for a scene of your own; RenderTexture.CaptureWorld draws the bound world.
 
 - Stable id: `0x0036031b`
 - Symbol: `render/SceneBind` (client, any, win64)

@@ -33,6 +33,7 @@ internal sealed class RenderTextureFakeState
     public readonly List<Tex> All = [];
     public ulong NextHandle = 1, Frames;
     public uint RefuseNext;
+    public ViewRoom Room = new();
 }
 
 internal static unsafe class RenderTextureFake
@@ -61,13 +62,14 @@ internal static unsafe class RenderTextureFake
         t->TextureReadsOf = &Reads;
         ((RenderNative.TablePhotos*)t)->TexturePhoto = &Photo;
         ((RenderNative.TableCameraPhoto*)t)->CameraPhoto = &CameraPhoto;
+        ((RenderNative.TableViewRoom*)t)->ViewRoom = &ViewRoom;
     }
 
     public static CoverageRow Coverage => new("Render textures", CoverageKind.RecordingFake, [RenderFake.Service, Row],
         "Kiln.Ui's own RenderTexture on the kit's kiln.render: a picture a mod sets (SetPixels, SetPng, CreateTextureFromPng) " +
         "waits until the next step and is then what the texture shows; ReadPixels gives it back when it was set with readBack, " +
         "KilnHarness.RenderTextures.Pixels always. RefuseNext refuses the next picture (GpuMemory, MemoryLimit), EndWorld and " +
-        "EndDevice end the textures. CaptureAtRevision records the lease and revision and answers NoWorldSource. " +
+        "EndDevice end the textures. CaptureAtRevision records the lease and revision and answers NoWorldSource. ViewRoom is what the test sets. " +
         "Offline: captures (there is no picture of the game: Unreadable, NoWorldSource; " +
         "ui.render_texture is off), drawing, scene surfaces.");
 
@@ -369,6 +371,24 @@ internal static unsafe class RenderTextureFake
         {
             return FakeTables.Internal;
         }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ViewRoom(RenderNative.Views* o)
+    {
+        if (o == null || o->Size < (uint)sizeof(RenderNative.Views)) return FakeTables.InvalidArgument;
+        if (State is not { } st) return FakeTables.NotFound;
+        ViewRoom r;
+        lock (st.Lock) r = st.Room;
+        *o = new RenderNative.Views
+        {
+            Size = o->Size, State = (uint)r.State, Reason = (uint)r.Reason, Requested = (uint)r.Requested, NextStart = (uint)r.NextStart,
+            Room = (uint)r.Room, Held = (uint)r.Views, Previews = (uint)r.Previews, Scenes = (uint)r.Scenes, Queues = (uint)r.TaskQueues,
+            QueuesUsed = (uint)r.TaskQueuesInUse, DrawnLimit = r.ViewsPerFrame > 0 ? (uint)r.ViewsPerFrame - 1 : 0, Fog = r.FogRoom ? 1u : 0u,
+        };
+        var text = System.Text.Encoding.UTF8.GetBytes(r.Detail);
+        for (var i = 0; i < Math.Min(text.Length, 199); ++i) o->Detail[i] = text[i];
+        return FakeTables.Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

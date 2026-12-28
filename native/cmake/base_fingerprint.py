@@ -63,6 +63,7 @@ NON_DECODER_REGISTRY_SOURCES = {
     "native/services/content/registry/replay.cpp",
     "native/services/content/registry/report.cpp",
     "native/services/content/registry/saves.cpp",
+    "native/services/content/registry/scene_views.cpp",
     "native/services/content/registry/stage.cpp",
     "native/services/content/registry/stage_service.cpp",
     "native/services/content/registry/view_service.cpp",
