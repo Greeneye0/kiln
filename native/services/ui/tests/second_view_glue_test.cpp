@@ -480,6 +480,7 @@ void nothing_left() {
 }
 
 #include "second_view_content_fixture.h"
+#include "second_view_actor_fixture.h"
 
 void nobody_asks() {
     CHECK(frame(10) == "TDTDTDTDTDTDTDTDTDTD" && g_links.empty() && !g_scopes && !g->requests);
@@ -819,6 +820,7 @@ int main(int argc, char** argv) {
     nobody_asks();
     a_life();
     furniture::run();
+    furniture::actors();
     an_opening();
     what_goes_wrong();
     before_drawing();

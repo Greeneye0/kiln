@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: MIT
+// A pair of paged skeleton pools for second_view_glue_test.cpp, with deliberate mid-group failures.
+namespace furniture {
+struct Rig {
+    Block page{64}, entries{4 * 0x98}, joints{16 * 48};
+    Models& models;
+    explicit Rig(Models& model) : models(model) {
+        models.scene.set(0x3c0, page.at());
+        models.scene.set(0x3c8, uint64_t(1));
+        models.scene.set(0x3e8, uint64_t(2));
+        models.scene.set(0x3f8, uint64_t(3));
+        models.scene.set(0x8c0, joints.at());
+        page.set(8, entries.at());
+        page.set(16, uint64_t(4));
+        for (unsigned i = 0; i != 4; ++i) entries.set(i * 0x98, uint32_t(0x80000000));
+    }
+    Pose pose(unsigned i) { return entries.get<Pose>(i * 0x98 + 8); }
+    void put(unsigned i, const Pose& p) { entries.set(i * 0x98 + 8, p); }
+    Id add(unsigned i, Address skeleton, unsigned first, unsigned count, Address model, double at, uint32_t generation = 1) {
+        const Id id = generation << 16 | i;
+        entries.set(i * 0x98, generation);
+        Pose p{};
+        p.skeleton = skeleton;
+        p.count = 4;
+        p.start = 4 * i;
+        p.allocation = i + 1;
+        if (count) p.first = uintptr_t(models.row + first);
+        put(i, p);
+        for (unsigned j = first; j < first + count; ++j) {
+            models.add(j, model, at);
+            models.row[j].group = id;
+            if (j != first) models.row[j - 1].next = uintptr_t(models.row + j);
+        }
+        return id;
+    }
+};
+Rig* target;
+unsigned made, destroyed, posed, bind_limit = 64;
+double expected_x;
+bool break_cloth;
+Id new_group(void* scene, const Guid* guid) {
+    CHECK(uintptr_t(scene) == own->scene.at());
+    for (unsigned i = 0; i < 4; ++i) {
+        if (!(target->entries.get<Id>(i * 0x98) >> 31)) continue;
+        return target->add(i, guid->high, 0, 0, 0, 0, ++made);
+    }
+    return 0;
+}
+void bind(void* scene, const Span* batch, Id id) {
+    auto p = target->pose(id & 65535);
+    for (unsigned i = 0; i < batch->size && i < bind_limit; ++i) {
+        auto& x = own->check_id(scene, static_cast<const Id*>(batch->data)[i]);
+        CHECK(!x.group);
+        x.group = id;
+        if (!i) p.first = uintptr_t(&x);
+        if (break_cloth) x.pieces = 1;
+    }
+    target->put(id & 65535, p);
+}
+void destroy(void* scene, Id id) {
+    CHECK(uintptr_t(scene) == own->scene.at() && target->entries.get<Id>((id & 65535) * 0x98) == id >> 16);
+    for (auto bits = own->live; bits; bits &= bits - 1) CHECK(own->row[std::countr_zero(bits)].group != id);
+    target->entries.set((id & 65535) * 0x98, uint32_t(0x80000000));
+    ++destroyed;
+}
+void submit(void* scene, Id id, const Span* joints) {
+    CHECK(uintptr_t(scene) == own->scene.at() && joints->size == 4);
+    auto p = target->pose(id & 65535);
+    CHECK(p.first && reinterpret_cast<Instance*>(p.first)->transform.point[0] == fixed(expected_x));
+    std::memcpy(reinterpret_cast<void*>(target->joints.at(p.start * 48)), joints->data, joints->size * 48);
+    ++posed;
+}
+void actors() {
+    Models a, b;
+    own = &b;
+    Rig src(a), dst(b);
+    target = &dst;
+    Block body(128), skeleton(64);
+    model(body, 77);
+    skeleton.set(0, Guid{8, skeleton.at()});
+    Sync sync;
+    sync.calls = {create, remove, move, flag, mark, nullptr, nullptr, new_group, bind, submit, destroy};
+    sync.actors = std::make_unique<Actors>();
+    Options opt{0, 256, 1, 24, 160, 120};
+    Shot shot{};
+    auto draw = [&] {
+        const auto live = a.live;
+        Instance before[64];
+        std::memcpy(before, a.row, sizeof before);
+        CHECK(sync.update(g_mem, clock_us, 500, a.scene.at(), b.scene.at(), shot, opt));
+        CHECK(live == a.live && !std::memcmp(before, a.row, sizeof before));
+    };
+    auto clear = [&] {
+        CHECK(sync.finish(g_mem, b.scene.at()));
+        CHECK(!b.live && created == removed && made == destroyed);
+    };
+    auto current = [&] { return sync.current(g_mem, clock_us, a.scene.at(), b.scene.at()); };
+    src.add(0, skeleton.at(), 0, 2, body.at(), 55);
+    src.add(2, skeleton.at(), 3, 2, body.at(), 2);
+    a.row[3].visibility[0] = 99;
+    src.joints.set(8 * 48, 78u);
+    expected_x = 2;
+    draw();
+    CHECK(posed == 1 && b.live == 3 && sync.cost.actors.shown == 1 && sync.cost.actors.waiting == 1);
+    CHECK(!b.row[0].visibility[0] && current() && dst.joints.get<unsigned>(0) == 78);
+    expected_x = 3;
+    a.row[3].transform.point[0] = fixed(3);
+    src.joints.set(8 * 48, 81u);
+    draw();
+    CHECK(posed == 2 && dst.joints.get<unsigned>(0) == 81);
+    src.entries.set(2 * 0x98, 0x80000001u);
+    CHECK(!current());
+    src.entries.set(0, 0x80000001u);
+    draw();
+    CHECK(!b.live && sync.cost.actors.removed == 1);
+    clear();
+    // A recycled slot with the same skeleton. First admit at 120 m, retain to 140 m.
+    src.add(2, skeleton.at(), 3, 1, body.at(), 120, 2);
+    expected_x = 120;
+    draw();
+    CHECK(current() && b.live);
+    a.row[3].transform.point[0] = fixed(140);
+    expected_x = 140;
+    draw();
+    CHECK(b.live);
+    a.row[3].transform.point[0] = fixed(141);
+    draw();
+    CHECK(!b.live);
+    clear();
+    expected_x = 5;
+    src.add(2, skeleton.at(), 3, 25, body.at(), 5, 3);
+    draw();
+    CHECK(!b.live && sync.cost.actors.reasons & KILN_RENDER_VIEW_PARTS);
+    opt.parts = 25;
+    draw();
+    CHECK(std::popcount(b.live) == 25);
+    clear();
+    opt.parts = 24;
+    src.add(2, skeleton.at(), 3, 24, body.at(), 5, 4);
+    draw();
+    CHECK(std::popcount(b.live) == 24);
+    clear();
+    a.row[3].next = uintptr_t(a.row + 3);
+    draw();
+    CHECK(!b.live && sync.cost.actors.failed);
+    src.add(2, skeleton.at(), 3, 3, body.at(), 5, 5);
+    a.row[4].meshes = 0;
+    draw();
+    CHECK(!b.live);
+    a.row[4].meshes = 1;
+    for (bind_limit = 0; bind_limit < 3; ++bind_limit) {
+        draw();
+        CHECK(!b.live && made == destroyed);
+    }
+    bind_limit = 64;
+    for (unsigned i = 1; i <= 3; ++i) {
+        refuse = i;
+        draw();
+        CHECK(!b.live && made == destroyed);
+    }
+    advance = 301;
+    draw();
+    CHECK(!b.live && made == destroyed && sync.cost.actors.waiting);
+    advance = 0;
+    break_cloth = true;
+    draw();
+    CHECK(!b.live && sync.cost.actors.reasons & KILN_RENDER_VIEW_CLOTH);
+    const unsigned attempts = made;
+    break_cloth = false;
+    draw();
+    CHECK(made == attempts);
+    src.add(2, skeleton.at(), 3, 3, body.at(), 5, 6);
+    draw();
+    CHECK(b.live);
+    b.row[0].pieces = 1;
+    CHECK(!current());
+    draw();
+    CHECK(!b.live && sync.cost.actors.reasons & KILN_RENDER_VIEW_CLOTH);
+    src.add(2, skeleton.at(), 3, 3, body.at(), 5, 7);
+    draw();
+    CHECK(b.live);
+    auto p = src.pose(2);
+    ++p.count;
+    src.put(2, p);
+    CHECK(!current());
+    draw();
+    CHECK(!b.live);
+    p.count = 4;
+    p.allocation = 0;
+    src.put(2, p);
+    draw();
+    CHECK(!b.live);
+    p.allocation = 1;
+    src.put(2, p);
+    src.page.set(16, uint64_t(5));
+    draw();
+    CHECK(!b.live);
+    src.page.set(16, uint64_t(4));
+    a.scene.set(0x3c8, uint64_t(257));
+    draw();
+    CHECK(!b.live);
+    a.scene.set(0x3c8, uint64_t(1));
+    opt.omit = KILN_RENDER_VIEW_NO_SELF;
+    draw();
+    CHECK(!b.live && sync.cost.actors.reasons & KILN_RENDER_VIEW_LOCAL);
+    opt.omit = 0;
+    draw();
+    CHECK(b.live);
+    opt.omit = KILN_RENDER_VIEW_NO_ACTORS;
+    draw();
+    clear();
+}
+}  // namespace furniture
