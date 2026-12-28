@@ -78,6 +78,11 @@ subfolders are allowed; absolute paths and `..` are rejected.
   and in a player's game: a server's cook makes no models, and nothing has to be marked for it (dev.27; the cook of
   0.2.0-dev.26 wrote `"side": "client"` on the models' entries of the server's copy, and the server now names such a
   copy in a warning: it is another file than the players').
+- **`assets/cooked/looks.v1.json`** is a second list, which only a cook writes and only a player's game reads: the models of
+  worn looks that name another look's file in their own way ([cosmetics.md](../modding/cosmetics.md#the-cook)). Its entries
+  are written as in `assets.json`, and only `resource` entries of mode `new` with a file in `cooked/` count. It is apart
+  because `assets.json` is part of the mod, the same file for every player and for a Kiln that makes no such models. An
+  error in it is logged and refuses no mod. Checked in host tests, not yet seen in a real game.
 - **Every file is read from the mod's own `assets` folder** (`contained.cpp`, its portable half `scan.cpp` with the host
   test `tests/test_scan.cpp`): a link or junction at the `assets` folder itself or below it (by name, which shows Wine's
   links to folders; on Windows the final paths too: the assets folder's inside the mod folder's, the opened file's
