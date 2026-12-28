@@ -329,6 +329,35 @@ public sealed class WornVfxTests
     }
 
     [Fact]
+    public void A_reloaded_copy_must_still_be_a_vfx_with_the_original_layout()
+    {
+        using var viewer = new Viewer();
+        var provider = AffixBlockFace.TheBlocks.ModFor("worn-copy", () => 2);
+        var id = Guid.NewGuid();
+        var original = Guid.Parse("0043def4-4a46-4df3-9c35-ded487281eb6");
+        var glow = new VfxRef("worn-copy:lamp") { Parameters = new() { ["light_radius"] = 5f } };
+        try
+        {
+            provider.ResourceCopies["lamp"] = (id, original, ResourceCopies.VfxType);
+            viewer.Visible[(Self, CosmeticSlot.Head)] = viewer.Commit(Mod(), "hat", Piece(CosmeticSlot.Head, glow));
+            viewer.Tick!(1);
+            Assert.Single(viewer.Plays);
+            provider.Reset();
+            Assert.Equal([1u], viewer.Stops);
+            provider.ResourceCopies["lamp"] = (id, original, "keen::RenderModel");
+            viewer.Tick(2);
+            Assert.Single(viewer.Plays);
+            provider.ResourceCopies["lamp"] = (id, Guid.NewGuid(), ResourceCopies.VfxType);
+            viewer.Tick(3);
+            Assert.Single(viewer.Plays);
+            provider.ResourceCopies["lamp"] = (id, original, ResourceCopies.VfxType);
+            viewer.Tick(4);
+            Assert.Equal(2, viewer.Plays.Count);
+        }
+        finally { provider.Reset(); }
+    }
+
+    [Fact]
     public void Two_mods_a_late_arrival_vanity_range_and_session_changes_have_independent_lifetimes()
     {
         using var viewer = new Viewer();

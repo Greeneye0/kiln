@@ -73,7 +73,8 @@ internal static class WornVfx
             var name = Effect.Target.Text[(provider.Id.Length + 1)..];
             if (Effect.Target.Block != null
                 ? !provider.Handles.TryGetValue(name, out var h) || h is not BlockHandle<VfxBlock> || h.Guid != Id
-                : !provider.ResourceCopies.TryGetValue(name, out var copy) || copy.Guid != Id) return false;
+                : !provider.ResourceCopies.TryGetValue(name, out var copy) || copy.Guid != Id ||
+                  copy.Type != ResourceCopies.VfxType || copy.Base != Effect.Target.CopyBase) return false;
             WaitingFor = null;
             return true;
         }
