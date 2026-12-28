@@ -4,6 +4,8 @@
 #include "mesh_device.h"
 #include "native_images.h"
 #include "render_texture_core.h"
+#include "render_texture_vk.h"
+#include "scene_picture.h"
 #include "shaders/mesh_spv.h"
 #include <chrono>
 
@@ -178,7 +180,12 @@ KilnResult KILN_CALL submit(KilnOwner owner, KilnHandle id, const KilnRenderMesh
             mask|=KILN_RENDER_BEFORE_WATER|KILN_RENDER_BEFORE_EFFECTS;
         model->watch=stage_watch(mask);
         if (!model->watch) return KILN_ERR_UNAVAILABLE;
-        const auto handle = queue.submit(owner,model,d->priority,id);
+        // The texture is set apart from the model and stays: also one another thread sets meanwhile.
+        uint64_t handle{};
+        do {
+            if (old) model->scene=old->model->scene, model->texture=old->model->texture;
+            handle = queue.submit(owner,model,d->priority,id,old ? old->revision : 0);
+        } while (!handle && id && (old=queue.find(owner,id)));
         if (!handle) return id ? KILN_ERR_NOT_FOUND : KILN_ERR_INTERNAL;
         if (stopped || request != epoch || owner_gone(owner)) {
             queue.erase(owner,handle);
@@ -245,6 +252,74 @@ KilnResult KILN_CALL material(KilnOwner owner, KilnHandle id, KilnRenderMaterial
         return KILN_OK;
     } catch (...) { return refuse(KILN_ERR_INTERNAL,"Could not allocate the mesh material."); }
 }
+namespace {
+void describe(const Model& m, KilnRenderMeshTexture* out) {
+    *out={};
+    out->size=sizeof *out;
+    out->texture=m.texture;
+    if (!m.scene) return;
+    out->state=KILN_MESH_TEXTURE_WAITING;
+    kpicture::Description p;
+    const char* why="";
+    if (!scene_pictures::latest(*m.scene,&p,&why)) {
+        std::snprintf(out->detail,sizeof out->detail,"%s",why);
+        return;
+    }
+    out->state=KILN_MESH_TEXTURE_SHOWN;
+    out->frame=p.frame;
+    out->session=p.session;
+    out->width=p.width;
+    out->height=p.height;
+    out->exposure=p.exposure;
+    if ((out->has_camera=p.posed)) {
+        std::memcpy(out->view,p.camera.view,sizeof out->view);
+        std::memcpy(out->projection,p.camera.projection,sizeof out->projection);
+    }
+}
+}
+KilnResult KILN_CALL texture(KilnOwner owner, KilnHandle id, KilnHandle source, KilnRenderMeshTexture* out) {
+    if (!owner || !id || !out || out->size<sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    *out={};
+    out->size=sizeof *out;
+    auto refuse=[&](KilnResult rc,const char* why) {
+        std::snprintf(out->detail,sizeof out->detail,"%s",why);
+        return rc;
+    };
+    const auto request=epoch.load();
+    if (stopped || owner_gone(owner)) return refuse(KILN_ERR_REVOKED,"The owner has stopped.");
+    try {
+        std::shared_ptr<const uint64_t> scene;
+        if (source) {
+            if (failed || vkwork::gate.stopped()) return refuse(KILN_ERR_UNAVAILABLE,"The renderer stopped after a graphics failure.");
+            uint32_t w{},h{};
+            const char* why="";
+            if (!rtex::texture_size(owner,source,&w,&h)) return refuse(KILN_ERR_NOT_FOUND,"This owner has no such texture.");
+            // Shared by every mesh that shows it: one image, however many leases.
+            scene=scene_pictures::keep(owner,source,w,h,false,&why);
+            if (!scene) return refuse(KILN_ERR_UNAVAILABLE,why);
+        }
+        for (;;) {
+            auto old=queue.find(owner,id);
+            if (!old) return refuse(KILN_ERR_NOT_FOUND,"This owner has no such mesh.");
+            if (stopped || owner_gone(owner) || request!=epoch) return refuse(KILN_ERR_REVOKED,"The world changed.");
+            auto next=std::make_shared<Model>(*old->model);
+            // The same texture again changes nothing, so its picture stays.
+            if (!source || next->texture!=source || !next->scene) next->scene=scene;
+            next->texture=source;
+            if (!queue.submit(owner,next,old->priority,id,old->revision)) continue;
+            describe(*next,out);
+            return KILN_OK;
+        }
+    } catch (...) { return refuse(KILN_ERR_INTERNAL,"Could not allocate the mesh texture."); }
+}
+KilnResult KILN_CALL texture_read(KilnOwner owner, KilnHandle id, KilnRenderMeshTexture* out) {
+    if (!owner || !id || !out || out->size<sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    if (stopped || owner_gone(owner)) return KILN_ERR_REVOKED;
+    const auto d=queue.find(owner,id);
+    if (!d) return KILN_ERR_NOT_FOUND;
+    describe(*d->model,out);
+    return KILN_OK;
+}
 KilnResult KILN_CALL read(KilnOwner owner, KilnHandle id, KilnRenderMeshState* out) {
     if (!id || !owner || (out && out->size < sizeof *out)) return KILN_ERR_INVALID_ARGUMENT;
     if (stopped || owner_gone(owner)) return KILN_ERR_REVOKED;
@@ -307,7 +382,7 @@ void missed(const Draw& d,Reason cause) {
     if (warn) logf(KILN_LOG_WARN,"render: mesh %llu partial (%s)",
                    static_cast<unsigned long long>(d.id),text(cause));
 }
-Reason emit(Graphics& g,const Draw& d) {
+Reason emit(Graphics& g,const Draw& d,const Program::Scene* scene) {
     std::span<const uint32_t> frag=kFragment;
     switch (g.target.pass) {
     case Pass::colour: break;
@@ -316,13 +391,19 @@ Reason emit(Graphics& g,const Draw& d) {
     case Pass::motion: frag=kMotion; break;
     }
     auto record=[&](const Material* m) {
-        const Program p=m ? Program{m->code->vertex,m->code->fragment,m} : Program{kVertex,frag};
+        Program p=m ? Program{m->code->vertex,m->code->fragment,m} : Program{kVertex,frag};
+        p.scene=scene;
         return renderer.recorder.record(g,d,g.target,p);
     };
     const auto& slot=d.model->material;
     auto chosen=slot ? (slot->rejected ? slot->good.load() : slot->requested) : nullptr;
+    // The size used travels beside a material's numbers, so a picture of the world always has a program that reads it.
+    const bool colours=g.target.pass==Pass::colour || g.target.pass==Pass::test;
+    const auto& plain=picture_material(g.target.pass==Pass::test);
+    if (scene && colours && !chosen) chosen=plain;
+    if (scene && colours && !chosen) return Reason::pipeline;
     auto rc=record(chosen.get());
-    if (slot && !g.broken && d.live) {
+    if (slot && chosen && !chosen->shared && !g.broken && d.live) {
         if (rc==Reason::ready && !slot->rejected) slot->good.store(chosen);
         if (rc==Reason::pipeline && chosen && !slot->rejected) {
             // Pipeline creation precedes declarations, pass begin, and command writes.
@@ -330,7 +411,7 @@ Reason emit(Graphics& g,const Draw& d) {
             slot->rejected=true;
             auto previous=slot->good.load();
             if (previous && previous->code==chosen->code) { previous.reset(); slot->good.store(nullptr); }
-            rc=record(previous.get());
+            rc=record(previous ? previous.get() : scene ? plain.get() : nullptr);
         }
     }
     if (g.broken) stop_graph();
@@ -392,7 +473,17 @@ void visit(const stages::Frame& f, const stages::Stage& s) try {
         g.target.stage=s.bit;
         renderer.drain=links;
         uint64_t id{};
-        if (!native_images::graph_picture(d.owner,*model.picture,f.graph,f.number,id)) {
+        // The newest finished picture of the world. Until there is one the model keeps its own.
+        kpicture::Shown shown;
+        Program::Scene part;
+        const Program::Scene* scene{};
+        if (model.scene && scene_pictures::sample(*model.scene,f.graph,f.number,&shown,nullptr)) {
+            id=shown.color.id;
+            // What was copied carries the exposure of its own frame. After the game's anti-aliasing it stays as it is.
+            const float then=shown.picture.exposure;
+            part={shown.picture.width,shown.picture.height,!late && then>0 ? g.target.exposure/then : 1.f};
+            scene=&part;
+        } else if (!native_images::graph_picture(d.owner,*model.picture,f.graph,f.number,id)) {
             if (colour) d.publish(f.number,0,"Waiting for the picture upload or free space in the game graph.");
             else missed(d,Reason::image);
             return;
@@ -412,7 +503,7 @@ void visit(const stages::Frame& f, const stages::Stage& s) try {
             if (write && (!game::depthPassBegin::is_resolved() || !depth.depth_target(false,early,f.state)))
                 return skip(Reason::depth);
             g.target.pass=model.depth ? Pass::test : Pass::colour;
-            const auto rc=emit(g,d);
+            const auto rc=emit(g,d,scene);
             if (rc!=Reason::ready) return skip(rc);
             *model.consumed=f.number;
             history.previous=history.current;
@@ -426,7 +517,7 @@ void visit(const stages::Frame& f, const stages::Stage& s) try {
                 d.motion=d.half=false;
             }
             if (write) {
-                auto result=emit(depth,d);
+                auto result=emit(depth,d,scene);
                 if (result!=Reason::ready) return missed(d,result);
                 std::lock_guard lock(d.status);
                 d.depth=KILN_MESH_DEPTH_WRITE;
@@ -436,7 +527,7 @@ void visit(const stages::Frame& f, const stages::Stage& s) try {
         }
         if (half) {
             if (!f.water_returned || !g.depth_target(true,early,f.state)) return missed(d,Reason::half);
-            const auto rc=emit(g,d);
+            const auto rc=emit(g,d,scene);
             if (rc!=Reason::ready) return missed(d,rc);
             std::lock_guard lock(d.status);
             d.half=true;
@@ -447,7 +538,7 @@ void visit(const stages::Frame& f, const stages::Stage& s) try {
             if (!g.motion_target(early,Word(s.description))) return missed(d,Reason::motion);
             g.target.previous=history.previous.camera;
             g.target.before=history.previous.transform;
-            const auto rc=emit(g,d);
+            const auto rc=emit(g,d,scene);
             if (rc!=Reason::ready) return missed(d,rc);
             std::lock_guard lock(d.status);
             d.motion=true;

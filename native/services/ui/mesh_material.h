@@ -29,7 +29,10 @@ struct Artifact {
 struct Material {
     std::shared_ptr<const Artifact> code;
     std::array<float,4> parameters{};
+    uint64_t shared{}; // Kiln's own program for a picture of the world: one for every mesh that shows one (0: a mod's)
 };
+// Keys of the shared programs in the recorder's cache, above every draw's number.
+inline constexpr uint64_t shared_keys = UINT64_MAX - 1;
 // Only the exclusive recorder promotes or rejects. A publisher can take the last
 // successful artifact during recording. No previous slot or draw is retained.
 struct Selection {
@@ -118,4 +121,18 @@ inline std::shared_ptr<const Artifact> make(const Source& s, uint64_t revision) 
     return a;
 }
 } // namespace cook
+// No operations: the picture as it is, with the model's tint. The plain programs have no place for the size used.
+inline const std::shared_ptr<const Material>& picture_material(bool depth) {
+    static const auto* made=[] {
+        auto* two=new std::array<std::shared_ptr<const Material>,2>; // never destroyed: a frame may still hold it at exit
+        for (unsigned i=0;i<2;++i) {
+            auto m=std::make_shared<Material>();
+            m->code=cook::make({{},{},i!=0,false},1);
+            m->shared=shared_keys+i;
+            if (m->code) (*two)[i]=std::move(m);
+        }
+        return two;
+    }();
+    return (*made)[depth];
+}
 } // namespace kui::mesh

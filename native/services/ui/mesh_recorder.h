@@ -117,6 +117,8 @@ struct Model {
     std::shared_ptr<History> history;
     std::shared_ptr<uint64_t> consumed;
     std::shared_ptr<Selection> material;
+    std::shared_ptr<const uint64_t> scene; // a kept picture of the world (scene_picture.h) in the place of `picture`
+    uint64_t texture{};                    // the render texture it comes from
     bool valid() const {
         if (!geometry) return false;
         const auto& [vertices, indices]=*geometry;
@@ -191,6 +193,10 @@ public:
     }
     bool keep(uint64_t id, uint64_t revision) const {
         if (!id) return active(); // the shared stock pipeline
+        if (id >= shared_keys) {  // Kiln's own program for pictures of the world
+            if (auto p = snapshot()) for (const auto& d : *p) if (d->live && d->model->scene) return true;
+            return false;
+        }
         if (auto p = snapshot()) for (const auto& d : *p)
             if (d->live && d->id == id)
                 return d->model->material ? d->model->material->keep(revision) : d->revision == revision;
@@ -380,6 +386,10 @@ template<class Graphics> void release(Graphics& g, Objects& o) {
 struct Program {
     std::span<const uint32_t> vertex, fragment;
     const Material* material{};
+    // A picture of the world: the used part of its image, and what brings its light back to this frame's.
+    struct Scene { uint32_t width{}, height{}; float exposure{}; };
+    const Scene* scene{};
+    uint64_t key(uint64_t draw) const { return material && material->shared ? material->shared : draw; }
 };
 template<size_t N> struct alignas(8) Record {
     uint8_t data[N]{};
@@ -433,7 +443,7 @@ Reason create(Graphics& g, const Draw& draw, const Target& t, const Program& pro
     // one layout and pipeline for this backend, graph and colour format.
     if (prog.material) {
         o.artifact=prog.material->code;
-        o.key=draw.id;
+        o.key=prog.key(draw.id);
         o.revision=prog.material->code->revision;
         o.stage=t.stage;
         o.ground=prog.material->code->source.ground;
@@ -508,11 +518,17 @@ public:
         if (material && (!material->code || !model.picture || !t.stage ||
             (t.pass!=Pass::colour && t.pass!=Pass::test) ||
             t.samples_depth()!=material->code->source.depth)) return Reason::pipeline;
+        const auto* scene=prog.scene;
+        if (scene && (!model.picture || !scene->width || !scene->height || scene->width>4096 || scene->height>4096 ||
+            !std::isfinite(scene->exposure) || scene->exposure<=0)) return Reason::image;
+        // 1 + (width-1) + (height-1)*4096 is exact in a float; mesh.frag takes it apart.
+        const float used=scene ? float(1+(scene->width-1)+(scene->height-1)*4096) : 0;
+        const float light=scene ? scene->exposure : t.exposure;
         const auto stride=material ? sizeof(MaterialVertex) : sizeof(Vertex);
         const auto& [vertices,indices]=*model.geometry;
         const uint64_t bytes = indices.size() * stride;
         auto it = std::find_if(resources.begin(), resources.end(), [&](const Objects& o) {
-            const bool match = material ? (o.key==draw.id && o.revision==material->code->revision && o.stage==t.stage) :
+            const bool match = material ? (o.key==prog.key(draw.id) && o.revision==material->code->revision && o.stage==t.stage) :
                                model.picture ? !o.key : (o.key == draw.id && o.revision == draw.revision);
             return match && same(t,o) && o.format == t.format && o.pass == t.pass;
         });
@@ -534,6 +550,9 @@ public:
                 v.tint[2] = old.clip[3];
             } else if (!material) for (unsigned j = 0; j < 3; ++j) v.tint[j] *= t.exposure;
             for (float c : v.tint) if (!std::isfinite(c)) return Reason::input;
+            // Depth and motion only ask whether the model covers a pixel. A picture of the world does, everywhere, but
+            // the plain programs know nothing of the part used: they read its first texel.
+            if (scene && !material) v.uv[0]=v.uv[1]=0;
         }
         if (make) {
             try { resources.emplace_back(); }
@@ -564,7 +583,7 @@ public:
         for (auto idx : indices) {
             if (material) {
                 const auto& p=t.camera.projection.v;
-                const MaterialVertex v{projected[idx], material->parameters, {t.exposure,p[10],p[14],0}};
+                const MaterialVertex v{projected[idx], material->parameters, {light,p[10],p[14],used}};
                 std::memcpy(dst,&v,sizeof v);
             } else std::memcpy(dst, &projected[idx], sizeof(Vertex));
             dst += stride;
