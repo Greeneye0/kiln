@@ -107,6 +107,7 @@ bash "$here/missing_item_texts_test.sh"  # the "Missing mod item" texts: English
 bash "$here/missing_input_test.sh"  # the attacks released while the held item is one this client lacks (missing_input.h)
 bash "$here/lateref_test.sh"
 bash "$here/first_world_items_test.sh"  # 33.41: a registry item whose like item has configs, in the first world of a process
+bash "$here/refused_items_test.sh"  # 33.41: an item a world refuses has a stand-in, and takes its id back once it is accepted
 bash "$here/shown_self_test.sh"  # the game's shown-item swap: a copy of a building tool shows as itself (shown_self.h)
 bash "$here/droptable_test.sh"
 bash "$here/packreload_test.sh"
