@@ -133,8 +133,13 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
   When set, `KILN_DATA_DIR` or `KILN_OUT` takes precedence. Set `KILN_MODEL_CACHE` to choose a folder or
   `KILN_MODEL_CACHE_MB` to change the 1024 MiB limit. Older entries are removed first.
   Use `kiln cook --force --no-cache` to cook every step from scratch, or set `KILN_MODEL_CACHE=0` to disable the cache.
-- **Kiln packs model vertices and indices in compiled code.** Python handles meshes that need features such as cloth
-  or morph targets. If the helper fails, the cook logs the fallback and finishes those models in Python.
+- **Kiln packs model vertices and indices in compiled code.** Since 0.2.0-dev.33.42 (mod API 0.2.82) this includes models
+  with bone chains, their own or a bone set's, and models with blend shapes. If the helper fails, the cook logs the
+  fallback and finishes those models in Python.
+- **Python makes the whole model** when it has cloth, more than four bones per vertex (`JOINTS_1`), sparse accessors other
+  than those of blend shapes, more than 1,000,000 vertices in all its levels, or more than 4,000,000 when each blend shape
+  counts its vertices again. That takes many times as long, so keep cloth in a small model of its own, and export with at
+  most four bones per vertex.
 - **Different meshes are made side by side**, by helper processes. Every cook running for this user (parallel mod cooks,
   model helpers, and the clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
   `kiln-cook-slots` on Windows): half the machine's threads in the background at lowest priority (capped at two places

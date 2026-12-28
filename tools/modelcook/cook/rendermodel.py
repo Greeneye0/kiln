@@ -135,11 +135,15 @@ def content_hash(data):
     return (len(data),) + struct.unpack_from("<3I", d)
 
 
+def check_vertices(n):
+    if n > MAX_VERTICES:
+        raise CookError(f"primitive with {n} vertices: split it (u16 indices, at most {MAX_VERTICES})")
+
+
 def prepare(prim):
     """Fill missing attributes (glTF space), then convert to game space."""
     P = prim["positions"]
-    if len(P) > MAX_VERTICES:
-        raise CookError(f"primitive with {len(P)} vertices: split it (u16 indices, at most {MAX_VERTICES})")
+    check_vertices(len(P))
     if len(prim["indices"]) % 3:
         raise CookError("index count is not a multiple of 3")
     if any(i >= len(P) for i in prim["indices"]):
@@ -272,7 +276,7 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
         for pi, p in enumerate(lod):
             ci = cloth_of.get(pi, 0) if li == 0 else 0
             if packed:
-                vb, sb, mb = p.pop("vb"), p.pop("sb"), b""
+                vb, sb, mb = p.pop("vb"), p.pop("sb"), p.pop("mb")
                 nv, ib = p["n"], p.pop("ib")
                 c, r = p["sphere"]
             else:
