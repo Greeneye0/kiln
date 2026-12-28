@@ -114,6 +114,54 @@ def tinted(albedo, colours, masks):
     return [a * (keep + t[k]) for k, a in enumerate(albedo)]
 
 
+def bc7_flat(block):
+    """The colour of a BC7 block all of whose pixels are one, 0..1 by channel: bc7enc writes those in mode 6 or, with an alpha of its own, mode 5."""
+    bits = int.from_bytes(block, "little")
+    if bits & 0x7f == 0x40:  # 7 bits and a shared low bit for each end, 4-bit weights
+        ends = [(bits >> 7 + 7 * i) & 127 for i in range(8)]
+        low = [(bits >> 63) & 1, (bits >> 64) & 1]
+        weight = (0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64)[(bits >> 65) & 7]
+        return tuple(((64 - weight) * (ends[2 * c] << 1 | low[0]) + weight * (ends[2 * c + 1] << 1 | low[1]) + 32 >> 6) / 255 for c in range(4))
+    if bits & 0x3f == 0x20:  # 7 bits a colour, 8 bits alpha, 2-bit weights of their own; a rotation swaps alpha with a colour
+        turn = (bits >> 6) & 3
+        ends = [(bits >> 8 + 7 * i) & 127 for i in range(6)]
+        a = [(bits >> 50) & 255, (bits >> 58) & 255]
+        wc, wa = ((0, 21, 43, 64)[(bits >> at) & 1] for at in (66, 97))
+        out = [(64 - wc) * (ends[2 * c] << 1 | ends[2 * c] >> 6) + wc * (ends[2 * c + 1] << 1 | ends[2 * c + 1] >> 6) + 32 >> 6 for c in range(3)]
+        out.append((64 - wa) * a[0] + wa * a[1] + 32 >> 6)
+        if turn:
+            out[3], out[turn - 1] = out[turn - 1], out[3]
+        return tuple(v / 255 for v in out)
+    raise AssertionError(f"not a flat block of mode 5 or 6: {bits & 255:#x}")
+
+
+def linear(v):
+    """An sRGB value, 0..1, in linear light: what the graphics chip gives a shader from an sRGB texture."""
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
+def strand_of(sample):
+    """Which way the game's lighting takes the strand to lie, in (tangent, bitangent, normal), from a pixel of the direction map (docs/re/vfx.md 5.4)."""
+    d = [2 * v - 1 for v in sample[:3]]
+    n = math.sqrt(sum(v * v for v in d))
+    return [v / n for v in d]
+
+
+def coloured(albedo, flags, gradient):
+    """The G-buffer shader's gradient step: with the flag and a gradient bound the colour is the gradient's at the albedo's red, whole."""
+    return gradient(albedo[0]) if flags & checks.FLAG["EnableGradientMap"] and gradient else list(albedo)
+
+
+def highlight(strand, strength, roughness, half):
+    """The normal distribution of the game's lighting with a direction: narrow along the strand, wide across it. Vectors in (tangent, bitangent, normal)."""
+    along = [strand[0], strand[1], 0.0]
+    across = [strand[1], -strand[0], 0.0]
+    a = roughness * roughness
+    at, ab = max(a * (1 + strength), 0.04), max(a * (1 - strength), 0.04)
+    dot = lambda p: sum(x * y for x, y in zip(p, half))
+    return 1 / (math.pi * at * ab * ((dot(across) / at) ** 2 + (dot(along) / ab) ** 2 + half[2] ** 2) ** 2)
+
+
 def bc5_flat(block):
     """What a flat BC5 block's endpoints say, R and G, 0..255."""
     return block[0], block[8]
@@ -694,6 +742,226 @@ class TintMask(Base):
         self.assertEqual(h.hexdigest(), "4a82d367e876df98a2c9916aa7c4659b7998d31a82b6f10a814d4e6247c3b7a4")
 
 
+class Hair(Base):
+    """gradient, anisotropy, vertexAlpha, flipBackNormals and height: what a mod's own hair needs that the game's hair materials have."""
+    MAPS = [checks.ALBEDO, checks.NORMAL, checks.PARAMS]
+
+    def one(self, block, files=None, folder="x", **kw):
+        cache = self.tmp / folder / "cache"
+        c = cook(MatMod(self.tmp / folder, "m", {"x": block}, files=files), tmp=self.tmp / folder, extra=("--cache", cache, *kw.pop("extra", ())), **kw)
+        c.cache = cache
+        return c
+
+    def record(self, c, name="x"):
+        v = decoded(c, "m", name)
+        self.assertEqual(checks.check_material(guid_of("m", name), v, strict=True), [])
+        return v
+
+    def image(self, v, slot):
+        return next(i["texture"] for i in v["images"] if i["dataOffset"] == slot)
+
+    def flat(self, c, slot, block=0):
+        """The colour of one 4x4 block of a map's first level."""
+        return bc7_flat(c.blob(self.image(self.record(c), slot)["content"]["hash"])[block * 16:][:16])
+
+    def direction(self, block, files=None, folder="x"):
+        """Every pixel of the direction map as it went to the encoder: what a solid PNG gives. Read from the file, a flat block."""
+        c = self.one(block, files, folder)
+        got = self.flat(c, checks.ANISOTROPY)
+        self.assertEqual(c.report["warnings"], [])
+        return strand_of(got), got[3]
+
+    def test_each_field_changes_its_own_bytes_and_nothing_else(self):
+        base = {"kind": "dithered", "doubleSided": True, "tint": "#c8c8c8"}
+        files = {"h.png": png(16, 16, (40, 200, 9, 255))}
+        plain = self.record(self.one(base, folder="plain"))
+        a = block_fields(plain)[0]
+        for i, (extra, flag, slots) in enumerate((
+            ({"gradient": True}, "EnableGradientMap", []),
+            ({"vertexAlpha": True}, "MultiplyAlphaByVertexAlpha", []),
+            ({"flipBackNormals": False}, "FlipBackfaceNormals", []),
+            ({"anisotropy": 0.25}, "EnableAnisotropicSpecular", [checks.ANISOTROPY]),
+            ({"height": "h.png"}, None, [checks.HEIGHT]),
+        )):
+            with self.subTest(extra):
+                v = self.record(self.one({**base, **extra}, files, f"f{i}"))
+                b, f, u = block_fields(v)
+                self.assertEqual(u(0xf0) ^ checks.pbr_flags(plain), checks.FLAG[flag] if flag else 0)
+                changed = {o for o in range(0, 240, 4) if a[o:o + 4] != b[o:o + 4]}
+                self.assertEqual(changed, {0x54} if "anisotropy" in extra else set())
+                self.assertEqual(v["flags"], plain["flags"])  # and so the same pipelines, and the same flags in a model's meshes
+                self.assertEqual([i["dataOffset"] for i in v["images"]], self.MAPS + slots)
+                self.assertEqual(v["images"][:3], plain["images"])
+                if "anisotropy" in extra:
+                    self.assertEqual(f(0x54), 0.25)
+
+    def test_a_field_that_says_the_default_changes_nothing(self):
+        plain = self.one({"kind": "cloth"}, folder="plain").resource(guid_of("m", "x"), MATERIAL)
+        c = self.one({"kind": "cloth", "gradient": False, "vertexAlpha": False, "flipBackNormals": True, "anisotropy": 0}, folder="said")
+        self.assertEqual(c.resource(guid_of("m", "x"), MATERIAL), plain)
+        self.assertEqual(c.report["warnings"], [])
+
+    def test_the_colour_comes_from_the_gradient_at_the_albedos_red(self):
+        # a strand sheet: three greys, and one that is red alone
+        greys = [(64, 64, 64, 255), (188, 188, 188, 255), (225, 225, 225, 255), (188, 10, 250, 255)]
+        c = self.one({"kind": "dithered", "albedo": "a.png", "gradient": True}, {"a.png": painted(16, 16, lambda x, y: greys[x // 4])})
+        self.assertEqual(c.report["warnings"], [])
+        flags = checks.pbr_flags(self.record(c))
+        ends = ((0.02, 0.01, 0.005), (0.9, 0.6, 0.3))
+        gradient = lambda at: [a + (b - a) * at for a, b in zip(*ends)]
+        places = []
+        for i in range(4):
+            pixel = [linear(v) for v in self.flat(c, checks.ALBEDO, i)[:3]]
+            places.append(pixel[0])
+            self.assertEqual(coloured(pixel, flags, gradient), gradient(pixel[0]))
+            self.assertEqual(coloured(pixel, flags, None), pixel)  # nothing bound (a sword, a prop): the albedo as painted, not black
+        for got, want in zip(places, (0.05, 0.50, 0.75, 0.50)):  # the numbers in materials.md
+            self.assertAlmostEqual(got, want, delta=0.01)
+        self.assertEqual(coloured([0.5, 0.5, 0.5], checks.pbr_flags(self.record(self.one({}, folder="off"))), gradient), [0.5] * 3)
+
+    def test_a_tint_mask_moves_the_place_on_the_gradient(self):
+        c = self.one({"tint": "#bcbcbc", "tintMask": "m.png", "gradient": True}, {"m.png": png(16, 16, (255, 0, 0, 255))})
+        v = self.record(c)
+        self.assertEqual([i["dataOffset"] for i in v["images"]], self.MAPS + [checks.TINT_MASKS[0]])
+        pixel = [linear(p) for p in self.flat(c, checks.ALBEDO)[:3]]
+        after = tinted(pixel, ((128, 255, 255),) * 3, {0: 1.0})
+        # the mask multiplies first and only the red of the outcome counts, so the green and blue of that colour are lost
+        self.assertEqual(coloured(after, checks.pbr_flags(v), lambda at: [at] * 3), [pixel[0] * 128 / 255] * 3)
+        self.assertEqual(len([w for w in c.report["warnings"] if "materials.x.gradient: " in w and "tintMask" in w]), 1, c.report["warnings"])
+
+    def test_without_a_map_the_strands_run_along_v(self):
+        for i, (block, want) in enumerate((
+            (0.5, (0, 1)), ({"strength": 0.5}, (0, 1)), ({"strength": 0.5, "rotation": 90}, (1, 0)), ({"rotation": 45}, (-1, 1)), ({"rotation": -45}, (1, 1)), ({"rotation": 360}, (0, 1)),
+        )):
+            with self.subTest(block):
+                strand, alpha = self.direction({"anisotropy": block}, folder=f"r{i}")
+                n = math.hypot(*want)
+                self.assertAlmostEqual(abs(strand[0] * want[0] + strand[1] * want[1]) / n, 1, delta=0.001)  # which end is which doesn't matter
+                self.assertAlmostEqual(strand[2], 0, delta=0.01)
+                self.assertEqual(alpha, 1)
+
+    def test_a_map_has_gltfs_meaning(self):
+        # KHR_materials_anisotropy: R and G point across the strands, where the shine stretches; B is the strength
+        for i, (pixel, more, want, strength) in enumerate((
+            ((255, 128, 255), {}, (0, 1), 1.0),               # glTF's default direction, +X
+            ((0, 128, 255), {}, (0, 1), 1.0),                 # and its other end: the same strand
+            ((128, 255, 255), {}, (1, 0), 1.0),
+            ((128, 0, 128), {}, (1, 0), 128 / 255),
+            ((218, 218, 64), {}, (-1, 1), 64 / 255),
+            ((128, 255, 255), {"rotation": 90}, (0, 1), 1.0),  # a map of the direction along the strands
+            ((128, 128, 255), {}, (0, 1), 1.0),               # no direction at all: glTF's default one, never a zero
+        )):
+            with self.subTest(pixel=pixel, more=more):
+                strand, alpha = self.direction({"anisotropy": {"map": "d.png", **more}}, {"d.png": png(16, 16, (*pixel, 255))}, f"m{i}")
+                n = math.hypot(*want)
+                self.assertAlmostEqual(abs(strand[0] * want[0] + strand[1] * want[1]) / n, 1, delta=0.001)
+                self.assertAlmostEqual(strand[2], 0, delta=0.01)
+                self.assertAlmostEqual(alpha, strength, delta=1.5 / 255)
+
+    def test_the_two_ends_of_one_strand_dont_cancel_in_the_mips(self):
+        for i, (a, b) in enumerate((((255, 128), (0, 128)), ((128, 255), (128, 0)))):
+            with self.subTest(a):
+                c = self.one({"anisotropy": "d.png"}, {"d.png": painted(16, 16, lambda x, y: (*(a if (x + y) % 2 else b), 255, 255))}, f"e{i}")
+                blob = c.blob(self.image(self.record(c), checks.ANISOTROPY)["content"]["hash"])
+                strand = strand_of(bc7_flat(blob[-16:]))
+                self.assertAlmostEqual(abs(strand[1 - i]), 1, delta=0.001)
+
+    def test_the_shine_is_a_band_across_the_strands(self):
+        c = self.one({"anisotropy": 0.5, "roughness": 0.5})
+        f = block_fields(self.record(c))[1]
+        texel = self.flat(c, checks.ANISOTROPY)
+        strand, strength = strand_of(texel), f(0x54) * texel[3]
+        tilt = lambda x, y: (x, y, math.sqrt(1 - x * x - y * y))
+        across, along, none = (highlight(strand, strength, 0.5, tilt(*t)) for t in ((0.3, 0), (0, 0.3), (0, 0)))
+        self.assertGreater(across, 2 * along)
+        self.assertGreater(none, across)
+        plain = highlight(strand, 0, 0.5, tilt(0.3, 0))
+        self.assertAlmostEqual(plain, highlight(strand, 0, 0.5, tilt(0, 0.3)), places=6)
+
+    def test_the_strength_goes_to_the_block_and_the_map_keeps_its_own(self):
+        files = {"d.png": png(16, 16, (255, 128, 102, 255))}
+        a = self.record(self.one({"anisotropy": {"map": "d.png", "strength": 0.3}}, files, "a"))
+        b = self.record(self.one({"anisotropy": "d.png"}, files, "b"))
+        self.assertAlmostEqual(block_fields(a)[1](0x54), 0.3, places=6)
+        self.assertEqual(block_fields(b)[1](0x54), 1)
+        self.assertEqual(self.image(a, checks.ANISOTROPY)["content"]["hash"], self.image(b, checks.ANISOTROPY)["content"]["hash"])
+
+    def test_height_is_the_red_of_its_png(self):
+        c = self.one({"height": "h.png"}, {"h.png": painted(16, 16, lambda x, y: (x * 17, 255 - x * 17, 0, 255))})
+        t = self.image(self.record(c), checks.HEIGHT)
+        self.assertEqual(t["format"], "BC4_unorm_block")
+        row = bc4_pixels(c.blob(t["content"]["hash"]), 16, 16)[0]
+        for x in range(16):
+            self.assertAlmostEqual(row[x], x * 17 / 255, delta=2.5 / 255)
+
+    def test_every_map_at_once_in_the_games_order(self):
+        files = {"m.png": painted(16, 16, lambda x, y: (x * 16, 255 - x * 16, y * 16, 255)), "g.png": png(16, 16, (200, 0, 0, 255)), "d.png": png(16, 16, (255, 128, 255, 255))}
+        full = {"tintMask": "m.png", "height": "g.png", "anisotropy": "d.png"}
+        v = self.record(self.one(full, files, "eight"))
+        self.assertEqual([i["dataOffset"] for i in v["images"]], self.MAPS + [checks.HEIGHT, *checks.TINT_MASKS, checks.ANISOTROPY])
+        self.assertEqual(v["textureFeedbacks"], [{"dataOffset": 0x64, "renderMaterialImageIndices": list(range(8))}])
+        # a ninth, with a glow: the loader takes eight in the list and ends the game at one more, so the direction stays out of it
+        c = self.one({**full, "emissive": "#ff0000"}, files, "nine")
+        v = self.record(c)
+        self.assertEqual([i["dataOffset"] for i in v["images"]], [checks.EMISSIVE, *self.MAPS, checks.HEIGHT, *checks.TINT_MASKS, checks.ANISOTROPY])
+        self.assertEqual(v["textureFeedbacks"][0]["renderMaterialImageIndices"], list(range(8)))
+        self.assertEqual((blocks_in(c)["x"]["textures"], c.report["budget"]["streamedTextures"]["mods"]), (9, 9))
+
+    def test_what_a_surface_cant_do_is_said(self):
+        for i, (block, want) in enumerate((
+            ({"anisotropy": 0.5, "emissive": "#ff0000"}, "materials.x.anisotropy: "),
+            ({"anisotropy": 0.5, "kind": "emissive"}, "materials.x.anisotropy: "),
+            ({"vertexAlpha": True}, "materials.x.vertexAlpha: "),
+        )):
+            with self.subTest(block):
+                c = self.one(block, folder=f"w{i}")
+                self.assertEqual(len([w for w in c.report["warnings"] if want in w]), 1, c.report["warnings"])
+                self.assertEqual(list(blocks_in(c)), ["x"])
+
+    def test_every_kind_on_the_pbr_shaders_takes_them(self):
+        block = {"gradient": True, "anisotropy": 0.5, "vertexAlpha": True, "flipBackNormals": False}
+        c = cook(MatMod(self.tmp, "m", {k: {"kind": k, **block} for k in Kinds.PIPELINES}), tmp=self.tmp)
+        for kind, pipelines in Kinds.PIPELINES.items():
+            self.record(c, kind)
+            self.assertEqual(tuple(blocks_in(c)[kind]["pipelines"]), pipelines)
+
+    def test_two_mods_with_no_map_share_the_direction(self):
+        c = cook(*[MatMod(self.tmp, mod, {"x": {"anisotropy": s}}) for mod, s in (("a", 0.3), ("b", 0.8))], tmp=self.tmp)
+        self.assertEqual((c.report["budget"]["materials"]["mods"], c.report["budget"]["streamedTextures"]["mods"]), (2, 4))
+
+    def test_the_pages_example_cooks(self):
+        page = (REPO / "docs/kiln/modding/materials.md").read_text(encoding="utf-8").split("## Hair")[1].split("```jsonc\n")[1].split("```")[0]
+        blocks = json.loads(page)["materials"]
+        files = {f: png(16, 16) for b in blocks.values() for f in (*b.values(), *(b["anisotropy"].values() if isinstance(b.get("anisotropy"), dict) else ())) if str(f).endswith(".png")}
+        c = cook(MatMod(self.tmp, "m", blocks, files=files), tmp=self.tmp)
+        self.assertEqual(c.report["warnings"], [])
+        for name in blocks:
+            self.assertTrue(checks.pbr_flags(self.record(c, name)) & checks.FLAG["EnableGradientMap"], name)
+
+    def test_mistakes(self):
+        for i, (block, want, files) in enumerate((
+            ({"gradient": "hair"}, "materials.x.gradient: expected", None),
+            ({"vertexAlpha": 1}, "materials.x.vertexAlpha: expected", None),
+            ({"flipBackNormals": "no"}, "materials.x.flipBackNormals: expected", None),
+            ({"height": 3}, "materials.x.height: expected a path", None),
+            ({"height": "no.png"}, "materials.x.height: no.png: can't read it", None),
+            ({"anisotropy": True}, "materials.x.anisotropy: expected", None),
+            ({"anisotropy": 1.5}, "materials.x.anisotropy: 1.5 is more than 1", None),
+            ({"anisotropy": {"strength": -1}}, "materials.x.anisotropy.strength: -1 is less than 0", None),
+            ({"anisotropy": {"map": 3}}, "materials.x.anisotropy.map: expected a path", None),
+            ({"anisotropy": {"rotation": "up"}}, "materials.x.anisotropy.rotation: expected a number", None),
+            ({"anisotropy": {"angle": 3}}, "materials.x.anisotropy.angle: unknown field", None),
+            ({"anisotropy": "no.png"}, "materials.x.anisotropy: no.png: can't read it", None),
+            ({"anisotropy": {"map": "no.png"}}, "materials.x.anisotropy: no.png: can't read it", None),
+            ({"anisotropy": "../up.png"}, "materials.x.anisotropy: ../up.png: must be relative", None),
+            ({"kind": "transparent", "shader": "g.spv", "gradient": True}, "materials.x.gradient: a transparent material draws with its own shader", {"g.spv": SPV}),
+        )):
+            with self.subTest(want):
+                c = self.one(block, files, f"bad{i}", ok=(1,))
+                self.assertTrue(any(want in e for e in c.report["errors"]), c.report["errors"])
+                self.assertEqual(c.report["materials"], [])
+
+
 class Particles(Base):
     def test_a_particle_takes_the_materials_albedo_tint_and_light(self):
         c = cook(MatMod(self.tmp, "m", {"steel": {"kind": "metal", "albedo": "a.png", "tint": "#808080"}},
@@ -920,14 +1188,15 @@ class Schema(Base):
     def test_what_the_schema_takes_the_builder_takes(self):
         block = {"kind": "metal", "albedo": "t.png", "tint": "#fff", "normal": {"map": "t.png", "strength": 2, "yDown": True, "comment": "x"}, "metallicRoughness": "t.png", "occlusion": "t.png", "tintMask": "t.png",
                  "roughness": 0.5, "metallic": 0.5, "reflectance": 0.5, "emissive": {"map": "t.png", "color": "#000", "strength": 2, "exposure": 0.5, "comment": 1}, "alphaTest": 0.5, "doubleSided": True,
-                 "shadows": False, "contactShadows": False, "frost": False, "snow": False, "wetness": False, "vertexColor": True, "translucent": 0.5,
+                 "shadows": False, "contactShadows": False, "frost": False, "snow": False, "wetness": False, "vertexColor": True, "vertexAlpha": True, "flipBackNormals": False, "gradient": True, "height": "t.png",
+                 "anisotropy": {"map": "t.png", "strength": 0.5, "rotation": 90, "comment": 1}, "translucent": 0.5,
                  "dissolve": {"color": "#fff", "width": 0.1, "noiseTiling": 1, "noiseBlend": 0.5, "comment": 1}, "uvScale": [1, 2], "was": "old", "comment": "y"}
         self.assertEqual(self.check(block), [])
         c = cook(MatMod(self.tmp, "m", {"x": block}, files={"t.png": png(8, 8)}), tmp=self.tmp)
         self.assertEqual(list(blocks_in(c)), ["x"])
 
     def test_mistakes_the_schema_catches_too(self):
-        for block in ({"typo": 1}, {"kind": "plastic"}, {"albedo": "a.tga"}, {"tintMask": "a.tga"}, {"tintMask": 1}, {"tint": "red"}, {"roughness": 2}, {"emissive": 3}, {"alphaTest": 0}, {"dissolve": {"width": 0}}, {"uvScale": "big"}):
+        for block in ({"typo": 1}, {"kind": "plastic"}, {"albedo": "a.tga"}, {"tintMask": "a.tga"}, {"tintMask": 1}, {"gradient": "hair"}, {"anisotropy": 2}, {"anisotropy": "a.tga"}, {"anisotropy": {"angle": 1}}, {"height": 1}, {"vertexAlpha": 1}, {"flipBackNormals": 0}, {"tint": "red"}, {"roughness": 2}, {"emissive": 3}, {"alphaTest": 0}, {"dissolve": {"width": 0}}, {"uvScale": "big"}):
             with self.subTest(block):
                 self.assertTrue(self.check(block))
 
