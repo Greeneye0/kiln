@@ -2029,7 +2029,13 @@
     "cooldown": "{ability} [{key}]: {seconds:F1} 秒"
   },
   "gemforge": {
-    "outcome": "鍛冶場: {message}"
+    "outcome": "鍛冶場: {message}",
+    "craft": {
+      "title": "鍛冶場",
+      "button": "クラフト",
+      "key": "鍛冶場でクラフトする",
+      "refused": "クラフト画面を開けませんでした: {reason}"
+    }
   },
   "dev": {
     "window_key": "{window} ウィンドウ",

@@ -86,6 +86,8 @@ internal static class ItemParts
     {
         var v = r.Value;
         if (v == Stations.Hand || v.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) return new(v, null, null);
+        // a block of the mod's own with that name comes first
+        if (v == Stations.GemForge && !ctx.Has(v)) return new(GemForgeRecipes.Workshop, GemForgeRecipes.Menu, GemForgeRecipes.Item);
         var h = ctx.Find(v, path);
         if (h is StationHandle s) return new(s.Station, s.Menu, s.Item, NeedsTime: s.Timed && s.MenuStation?.Own == true);
         if (h is NpcHandle npc)
@@ -97,7 +99,7 @@ internal static class ItemParts
         }
         if (h != null) throw new BlockError(ctx.Block, path, $"\"{v}\" is a {KindOf(h.BlockType)}, not a station or villager");
         var own = ctx.Mod.Handles.Where(x => x.Value is StationHandle or NpcHandle { Station: not null }).Select(x => x.Key).Order();
-        throw new BlockError(ctx.Block, path, $"\"{v}\" is not a station: say \"hand\", a workshop's 0x id (GameWorkshops), or a station or villager block; this mod has: {string.Join(", ", own)}");
+        throw new BlockError(ctx.Block, path, $"\"{v}\" is not a station: say \"hand\", \"gem-forge\", a workshop's 0x id (GameWorkshops), or a station or villager block; this mod has: {string.Join(", ", own)}");
     }
 }
 

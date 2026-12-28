@@ -1305,7 +1305,7 @@
       "properties": {
         "station": {
           "type": "string",
-          "description": "\"hand\" (the default): the player's own menu; a workshop's 0x id; or a station block by name. In a station's list of recipes: that station, so leave it out."
+          "description": "\"hand\" (the default): the player's own menu; \"gem-forge\" (since 1.0): the game's Gem Forges; a workshop's 0x id; or a station block by name. In a station's list of recipes: that station, so leave it out."
         },
         "makes": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "How many one craft gives. For a spell: charges." },
         "needs": {

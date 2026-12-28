@@ -2051,7 +2051,13 @@
     "cooldown": "{ability} [{key}] : {seconds:F1} s"
   },
   "gemforge": {
-    "outcome": "Forge de pierres précieuses : {message}"
+    "outcome": "Forge de pierres précieuses : {message}",
+    "craft": {
+      "title": "Forge de pierres précieuses",
+      "button": "Fabriquer",
+      "key": "Fabriquer à la forge de pierres précieuses",
+      "refused": "La fabrication ne s'est pas ouverte : {reason}"
+    }
   },
   "dev": {
     "window_key": "Fenêtre {window}",

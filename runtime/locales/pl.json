@@ -2174,7 +2174,13 @@
     "cooldown": "{ability} [{key}]: {seconds:F1} s"
   },
   "gemforge": {
-    "outcome": "Kuźnia klejnotów: {message}"
+    "outcome": "Kuźnia klejnotów: {message}",
+    "craft": {
+      "title": "Kuźnia klejnotów",
+      "button": "Wytwarzanie",
+      "key": "Wytwarzanie w kuźni klejnotów",
+      "refused": "Wytwarzanie się nie otworzyło: {reason}"
+    }
   },
   "dev": {
     "window_key": "Okno {window}",

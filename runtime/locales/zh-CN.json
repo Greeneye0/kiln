@@ -2029,7 +2029,13 @@
     "cooldown": "{ability} [{key}]：{seconds:F1} s"
   },
   "gemforge": {
-    "outcome": "宝石锻炉：{message}"
+    "outcome": "宝石锻炉：{message}",
+    "craft": {
+      "title": "宝石锻炉",
+      "button": "制作",
+      "key": "在宝石锻炉制作",
+      "refused": "制作界面未能打开：{reason}"
+    }
   },
   "dev": {
     "window_key": "切换{window}窗口",

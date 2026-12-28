@@ -739,6 +739,8 @@ internal static partial class Compiler
         Guid? menuWorkshop = null;
         if (r.MenuKey is { } menuKey)
         {
+            if (station == GemForgeRecipes.Workshop)
+                throw new BlockError(ctx.Block, $"{path}.menuKey", "a menuKey names a recipe in a menu with tabs of a mod's own; every mod's recipes at the Gem Forge share one menu: leave it out");
             if (StationMenuCompiler.KeyProblem(menuKey, "menuKey") is { } bad) throw new BlockError(ctx.Block, $"{path}.menuKey", bad);
             if (!station.StartsWith("workshop:", StringComparison.Ordinal) || !Guid.TryParse(station.AsSpan("workshop:".Length), out var w))
                 throw new BlockError(ctx.Block, $"{path}.menuKey", $"a menuKey names a recipe in the menu of a station or villager with a workshop of its own; this recipe is made at {station}: leave it out");

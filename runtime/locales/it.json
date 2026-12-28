@@ -2284,7 +2284,13 @@
     "cooldown": "{ability} [{key}]: {seconds:F1} s"
   },
   "gemforge": {
-    "outcome": "Forgia delle gemme: {message}"
+    "outcome": "Forgia delle gemme: {message}",
+    "craft": {
+      "title": "Forgia delle gemme",
+      "button": "Crea",
+      "key": "Crea alla forgia delle gemme",
+      "refused": "La creazione non si è aperta: {reason}"
+    }
   },
   "dev": {
     "window_key": "Finestra {window}",

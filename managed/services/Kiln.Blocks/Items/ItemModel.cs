@@ -862,7 +862,7 @@ public sealed record AmmoBlock
 /// at a game station. Alone it needs <see cref="Output"/>.</summary>
 public sealed record RecipeBlock : IBlock
 {
-    /// <summary><see cref="Stations.Hand"/>, a <c>GameWorkshops</c> constant, a <see cref="StationBlock"/>, or a villager <see cref="NpcBlock"/> (since 1.0).</summary>
+    /// <summary><see cref="Stations.Hand"/>, <see cref="Stations.GemForge"/> (since 1.0), a <c>GameWorkshops</c> constant, a <see cref="StationBlock"/>, or a villager <see cref="NpcBlock"/> (since 1.0).</summary>
     public StationRef Station { get; init; } = Stations.Hand;
     /// <summary>How many one craft gives.</summary>
     public int Makes { get; init; } = 1;
@@ -908,10 +908,14 @@ public static partial class Stations
 {
     /// <summary>The player's own crafting menu.</summary>
     public const string Hand = "hand";
+    /// <summary>The game's Gem Forges, all of them: those in the world, the ones players place, both sizes. The game has no recipes there; a mod's
+    /// are in one crafting menu of their own that the forge's screen offers ("Craft"), for every mod together. The forge's own four actions stay
+    /// as they are. Since 1.0.</summary>
+    public const string GemForge = "gem-forge";
 }
 
-/// <summary>Where a recipe is crafted: <c>"hand"</c>, a workshop's <c>"0x…"</c> id, a station block, or a villager block by handle or name.</summary>
-/// <param name="Value">The place as written: <c>"hand"</c>, a workshop's <c>"0x…"</c> id, or a station or villager block's name.</param>
+/// <summary>Where a recipe is crafted: <c>"hand"</c>, <c>"gem-forge"</c>, a workshop's <c>"0x…"</c> id, a station block, or a villager block by handle or name.</summary>
+/// <param name="Value">The place as written: <c>"hand"</c>, <c>"gem-forge"</c>, a workshop's <c>"0x…"</c> id, or a station or villager block's name.</param>
 [JsonConverter(typeof(StationRefConverter))]
 public readonly record struct StationRef(string Value)
 {

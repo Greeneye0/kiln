@@ -18,6 +18,7 @@ internal static partial class Compiler
     {
         if (StationKind.All.FirstOrDefault(k => string.Equals(k.Workshop, station.Value, StringComparison.OrdinalIgnoreCase)) is { } game) return game.Timed;
         if (station.Value == Stations.Hand || station.Value.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) return false;
+        if (station.Value == Stations.GemForge && !ctx.Mod.Handles.ContainsKey(station.Value)) return false;  // a player's craft
         var name = station.Value;
         if (name.StartsWith(ctx.Mod.Id + ":", StringComparison.Ordinal)) name = name[(ctx.Mod.Id.Length + 1)..];
         if (ctx.Find(name, path) is not StationHandle h) return false;

@@ -2029,7 +2029,13 @@
     "cooldown": "{ability} [{key}]: {seconds:F1}초"
   },
   "gemforge": {
-    "outcome": "보석 세공소: {message}"
+    "outcome": "보석 세공소: {message}",
+    "craft": {
+      "title": "보석 세공소",
+      "button": "제작",
+      "key": "보석 세공소에서 제작",
+      "refused": "제작 화면이 열리지 않았습니다: {reason}"
+    }
   },
   "dev": {
     "window_key": "{window} 창",

@@ -2051,7 +2051,13 @@
     "cooldown": "{ability} [{key}]: {seconds:F1} s"
   },
   "gemforge": {
-    "outcome": "Veredelungsschmiede: {message}"
+    "outcome": "Veredelungsschmiede: {message}",
+    "craft": {
+      "title": "Veredelungsschmiede",
+      "button": "Herstellen",
+      "key": "An der Veredelungsschmiede herstellen",
+      "refused": "Das Herstellen wurde nicht geöffnet: {reason}"
+    }
   },
   "dev": {
     "window_key": "Fenster {window}",
