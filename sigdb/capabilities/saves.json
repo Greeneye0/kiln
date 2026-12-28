@@ -122,6 +122,118 @@
       "confidence": "checked",
       "note": "Reads no game memory: the size of the game's save buffer is a sigdb constant, and the world file is read from disk. Without it the save-size lines are not logged."
     },
+    "saves.furniture": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.saves",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "saves.furniture_layout"
+        ],
+        "enums": [
+          "keen::ecs::TemplateFamily.Container"
+        ],
+        "layouts": [
+          "keen::ecs::InventoryEmptyState.isEmpty"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "saves/WritePiece",
+          "mode": "steer",
+          "at": "native/services/saves/furniture.cpp#arm"
+        },
+        {
+          "symbol": "saves/ChestReaderCreate",
+          "mode": "steer",
+          "at": "native/services/saves/furniture.cpp#arm"
+        },
+        {
+          "symbol": "gameplay/PickUpProp",
+          "mode": "steer",
+          "at": "native/services/saves/furniture.cpp#arm"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a piece of the game's furniture that holds something goes to the chests' writer, after its own record is taken out of the save being built",
+          "via": [
+            "saves/WritePiece",
+            "saves/TakeOutRecord",
+            "saves/FindPieceRecord"
+          ],
+          "constants": [
+            "saves/piece.id",
+            "saves/build.pieces",
+            "saves/pieces.room",
+            "saves/pieces.records"
+          ],
+          "at": "native/services/saves/furniture.cpp#write"
+        },
+        {
+          "what": "the chest's record names one of the game's storage boxes",
+          "via": [
+            "saves/ChestWriter"
+          ],
+          "constants": [
+            "saves/record.place",
+            "saves/record.block",
+            "saves/block.first",
+            "saves/chest.size",
+            "saves/chest.template"
+          ],
+          "at": "native/services/saves/furniture_record.h#write_as_box"
+        },
+        {
+          "what": "such a box in a world being read is made as the piece of furniture, with an inventory's parts and no more pages than it has",
+          "via": [
+            "saves/ChestReaderCreate",
+            "saves/CreatePlaced"
+          ],
+          "constants": [
+            "saves/chest_read.template",
+            "saves/chest.pages",
+            "saves/chest.item",
+            "saves/chest.item_set"
+          ],
+          "at": "native/services/saves/furniture.cpp#on_create"
+        }
+      ],
+      "api": [
+        "GameFurnitureBlock.Holds"
+      ],
+      "evidence": [
+        "native/services/saves/furniture.cpp#arm",
+        "native/services/saves/furniture.cpp#broke",
+        "native/services/saves/furniture_hooks.h#bring_back",
+        "native/services/saves/furniture_record.h#write_piece",
+        "native/services/saves/furniture_record.h#comes_back"
+      ],
+      "confidence": "checked",
+      "note": "Off on a build where one of its places is unknown, and after a fault of its own code; no piece gets storage then. The hooks go in with the first piece a mod gives storage."
+    },
+    "saves.furniture_layout": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.saves",
+      "class": 4,
+      "api": [
+        "GameFurnitureBlock.Holds"
+      ],
+      "evidence": [
+        "native/services/saves/furniture.cpp#layout",
+        "native/services/saves/furniture.cpp#window"
+      ],
+      "confidence": "checked",
+      "note": "The places in the game's save code that furniture with items needs: the writer of one placed piece, a chest's record and the way back. Nothing is written or hooked for it: saves.furniture does that."
+    },
     "saves.instance_data.carried": {
       "kind": "managed-row",
       "sides": [

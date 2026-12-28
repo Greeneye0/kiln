@@ -223,6 +223,52 @@
       "confidence": "checked",
       "note": "a pure compile to a frozen plan (registers nothing); same availability as blocks.kinds."
     },
+    "blocks.game_furniture": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Blocks",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.gameplay"
+        ],
+        "layouts": [
+          "keen::ecs::InteractionAttachment.guestOffset",
+          "keen::ecs::InventorySetup.genericSlotCount",
+          "keen::ecs::InventorySetup.availableSlotCount",
+          "keen::ecs::InventorySetup.inventoryFlags",
+          "keen::ecs::InventorySetup.isInitialized",
+          "keen::ecs::InventoryEmptyState.isEmpty"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a placed piece of the game's furniture gets a place to sit, or an inventory's three parts, through kiln.gameplay's checked component changes",
+          "at": "managed/services/Kiln.Blocks/World/GameFurnitureRuntime.cs#GameFurnitureRuntime.Advance"
+        },
+        {
+          "what": "storage only while saves.furniture says that the save keeps it",
+          "at": "managed/services/Kiln.Blocks/World/GameFurnitureStorage.cs#GameFurnitureRuntime.Store"
+        }
+      ],
+      "api": [
+        "GameFurniture.Available",
+        "GameFurniture.OnUse",
+        "GameFurniture.Placed",
+        "GameFurnitureBlock"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Blocks/World/GameFurnitureRuntime.cs#GameFurnitureRuntime.ReportRow",
+        "managed/services/Kiln.Blocks/World/GameFurnitureRuntime.cs#GameFurnitureRuntime.Advance",
+        "managed/services/Kiln.Blocks/World/GameFurnitureStorage.cs#GameFurnitureRuntime.StoreRules",
+        "managed/services/Kiln.Blocks/World/GameFurnitureStorage.cs#GameFurnitureRuntime.Store"
+      ],
+      "confidence": "checked",
+      "note": "follows kiln.gameplay. A piece that can't get its storage says why (GameFurnitureInfo.Why); seats and prompts don't need saves.furniture."
+    },
     "blocks.kinds": {
       "kind": "managed-row",
       "sides": [
