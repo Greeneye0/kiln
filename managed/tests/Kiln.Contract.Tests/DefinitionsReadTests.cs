@@ -27,6 +27,8 @@ public sealed unsafe class DefinitionsReadTests : FakeTableTest
 
     public override void Dispose()
     {
+        _afterRead = null;
+        StandInItems.Set([]);
         KilnPaths.Root = _wasRoot;
         DefinitionsExport.ResetForTests();
         GemPlaceholders.ResetForTests();
@@ -96,6 +98,35 @@ public sealed unsafe class DefinitionsReadTests : FakeTableTest
         DefinitionsExport.Tick(1037);
         Assert.Equal(2, _reads);
         Assert.Contains("\"bench\"", Written(), StringComparison.Ordinal);
+    }
+
+    private static Action? _afterRead;
+
+    [Fact]
+    public void An_export_cannot_erase_a_stand_in_added_after_the_copy()
+    {
+        Setup(6);
+        StandInItems.Set([]);
+        _afterRead = () => StandInItems.Add(2);
+        DefinitionsExport.Tick(12);
+        Assert.True(StandInItems.Has(2));
+        _afterRead = null;
+        DefinitionsExport.Tick(37); // look again even when the revision did not move
+        Assert.False(StandInItems.Has(2));
+        Assert.Equal(2, _reads);
+    }
+
+    [Fact]
+    public void A_world_that_refused_an_item_can_still_be_waiting_for_the_stand_in()
+    {
+        Setup(6);
+        _list = List("head").Replace("\"state\":\"registered\"", "\"state\":\"error\",\"refused\":true", StringComparison.Ordinal);
+        DefinitionsExport.Tick(12);
+        Assert.True(StandInItems.Has(1));
+        _list = List("head");
+        _revision++;
+        DefinitionsExport.Tick(37);
+        Assert.False(StandInItems.Has(1));
     }
 
     [Fact]
@@ -202,6 +233,7 @@ public sealed unsafe class DefinitionsReadTests : FakeTableTest
         if (cap <= *length) return ContentNative.BufferTooSmall;
         bytes.CopyTo(new Span<byte>(buffer, (int)cap));
         buffer[bytes.Length] = 0;
+        _afterRead?.Invoke();
         _reads++;  // one read is one full copy (the size is asked first)
         return ContentNative.Ok;
     }

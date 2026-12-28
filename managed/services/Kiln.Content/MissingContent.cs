@@ -206,7 +206,12 @@ internal static unsafe class MissingContent
             if (!reload && !late) (_runs, _refusedSaid) = (false, "");
             var world = Saves.WorldId;
             var rec = AsKiln(() => WorldData.Get<Record>(Key));
+            var version = StandInItems.Version;
             var defs = NewContent.Definitions();
+            // This list already knows which items the world refused, even when their stand-ins are still queued.
+            // A previous version still registered on reload does not count as refused.
+            StandInItems.Set([.. defs.Where(d => d.Kind == ContentKind.Items && (d.IsPlaceholder || d.Refused) &&
+                d.State != "orphaned" && d.Id != 0).Select(d => d.Id)], version);
             if (!reload || world != _world)
             {
                 _world = world;

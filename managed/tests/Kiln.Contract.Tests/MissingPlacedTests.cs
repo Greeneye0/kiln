@@ -195,6 +195,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     {
         GameDataMissing.ResetForTests();
         MissingContent.ResetForTests();
+        StandInItems.Set([]);
         SavesRuntime.EndSession();
         Defined.Clear();  // definitions live as long as their process
         DefinedBy.Clear();
@@ -1376,6 +1377,19 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         StartClient();
         Assert.Equal(Gem, Assert.Single(Defined).Guid);
         Assert.Single(AllLines(), l => l.StartsWith("Warn", StringComparison.Ordinal) && l.Contains($"world {WorldB:D}: its Kiln data cannot be read", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("registered")]
+    [InlineData("pending")]
+    public void A_refused_item_is_already_left_out_before_the_first_export(string state)
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        Items.Add(Refused(StarGem));
+        _standInState = state;
+        StartServer(WorldA, 5, loads: false);
+        Assert.Single(StandIns(Gem));
+        Assert.True(StandInItems.Has(NewContent.IdOf(Gem)));
     }
 
     [Fact]
