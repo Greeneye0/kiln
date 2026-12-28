@@ -449,6 +449,20 @@ int main(int argc, char** argv) {
         extra.filter.id_count = 1;
         CHECK(slots.register_def(10, extra, &handle) == KILN_OK && handle == original);
         CHECK(!slots.registration(10, original)->filter.allows(42, 0, 0, false));
+        // The cloak's slot is the other one of Kiln's own. The two keep apart.
+        extra.key = {"kiln:_e1.cloak", 14};
+        CHECK(slots.register_def(10, extra, &handle) == KILN_ERR_INVALID_ARGUMENT); // no such registration
+        extra.flags = 0;
+        uint32_t cloak = 0;
+        CHECK(slots.register_def(10, extra, &cloak) == KILN_OK && cloak && cloak != original);
+        extra.flags = KIS_DEF_REFRESH_GLIDERS;
+        extra.filter.id_count = 2;
+        CHECK(slots.register_def(11, extra, &handle) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(slots.register_def(10, extra, &handle) == KILN_OK && handle == cloak);
+        CHECK(slots.registration(10, cloak)->filter.allows(42, 0, 0, false));
+        CHECK(!slots.registration(10, original)->filter.allows(42, 0, 0, false));
+        extra.key = {"kiln:_e1.cloaks", 15};
+        CHECK(slots.register_def(10, extra, &handle) == KILN_ERR_INVALID_ARGUMENT); // only these two names
     }
     CHECK(m.register_def(10, def, &handle) == KILN_OK && handle);
     CHECK(m.register_def(11, def, &handle) == KILN_ERR_INVALID_ARGUMENT);

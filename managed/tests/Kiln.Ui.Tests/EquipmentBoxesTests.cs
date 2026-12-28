@@ -87,6 +87,30 @@ public sealed class EquipmentBoxLayoutTests
         Assert.Equal(1, Assert.Single(EquipmentBoxes.Place(1920, 1080, new(1, 1, 1, 1, 1, 1300, 731, true), 3, glider: 1)).Slot);
     }
 
+    [Fact]
+    public void TheCloakStandsUnderTheCosmeticGliderAndTheOthersAsIfItWereNotThere()
+    {
+        var under = new EquipmentPanel.Box(670, 827, 127, 127);
+        var only = Assert.Single(EquipmentBoxes.Place(1920, 1080, Unread, 1, cloak: 0));
+        Assert.Equal((under, 0), (only.Box, only.Slot));
+
+        foreach (var (glider, cloak) in new[] { (0, 1), (1, 0), (0, 4), (4, 0), (2, 3), (-1, 2) })
+        {
+            var five = EquipmentBoxes.Place(1920, 1080, Unread, 5, glider: glider, cloak: cloak);
+            Assert.Equal(under, Assert.Single(five, s => s.Slot == cloak).Box);
+            if (glider >= 0) Assert.Equal(new EquipmentPanel.Box(670, 655, 127, 127), Assert.Single(five, s => s.Slot == glider).Box);
+            var others = five.Where(s => s.Slot != cloak && s.Slot != glider).ToArray();
+            Assert.Equal(EquipmentBoxes.Place(1920, 1080, Unread, others.Length).Select(s => s.Box), others.Select(s => s.Box));
+            Assert.Equal(Enumerable.Range(0, 5).Where(i => i != cloak && i != glider), others.Select(s => s.Slot));
+        }
+
+        // more slots than room: the "more" box counts and opens what has no box
+        var many = EquipmentBoxes.Place(1920, 1080, Unread, 11, glider: 0, cloak: 1);
+        Assert.Equal(9, many.Length);
+        Assert.Equal(EquipmentBoxes.More, Assert.Single(many, s => s.Slot == EquipmentBoxes.More).Slot);
+        Assert.Equal(8, EquipmentBoxes.FirstHidden(many));
+    }
+
     [Theory]
     [InlineData(1280, 720)]    // 16:9
     [InlineData(1920, 1080)]

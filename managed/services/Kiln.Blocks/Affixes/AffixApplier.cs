@@ -25,10 +25,10 @@ internal static partial class AffixRuntime
         /// session stamp) and a lab's stand-ins (their spawn stamp).</summary>
         IReadOnlyList<EntityRef> Wearers();
 
-        /// <summary>Every item entity in the wearer's inventories; null when the inventory cannot be read now.</summary>
+        /// <summary>Every item entity in the wearer's inventories and cloak slot; null when the inventory cannot be read now.</summary>
         IReadOnlyList<ItemInstanceRef>? Carried(EntityId wearer);
 
-        /// <summary>The items that act: in an acting equipment slot, or in hand.</summary>
+        /// <summary>The items that act: in an acting equipment slot, in the cloak slot, or in hand.</summary>
         IReadOnlyList<ItemInstanceRef> Acting(EntityId wearer);
 
         /// <summary>Whether the id still belongs to the session (or spawn) the ref was stamped with.</summary>
@@ -68,8 +68,18 @@ internal static partial class AffixRuntime
             return list;
         }
 
-        public IReadOnlyList<ItemInstanceRef>? Carried(EntityId wearer) =>
-            Items.Read(wearer) is { Initialized: true } inventory ? inventory.Slots.Where(s => !s.Ref.IsNone).Select(s => s.Ref).ToList() : null;
+        public IReadOnlyList<ItemInstanceRef>? Carried(EntityId wearer)
+        {
+            if (Items.Read(wearer) is not { Initialized: true } inventory) return null;
+            var list = inventory.Slots.Where(s => !s.Ref.IsNone).Select(s => s.Ref).ToList();
+            if (Cloak(wearer) is { } cloak) list.Add(cloak);
+            return list;
+        }
+
+        // a cloak acts from Kiln's own slot, which is no part of the player's inventory
+        private static ItemInstanceRef? Cloak(EntityId wearer) =>
+            CloakRuntime.Any && CloakSlots.Slot?.Equipped(wearer) is { Ref: { IsNone: false } worn } cloak &&
+            CloakRuntime.IsArmor(cloak.Item.Value) ? worn : null;
 
         public IReadOnlyList<ItemInstanceRef> Acting(EntityId wearer)
         {
@@ -80,6 +90,7 @@ internal static partial class AffixRuntime
             }
             Take(Items.Held(wearer));
             foreach (var slot in ActingSlots) Take(Items.Equipped(wearer, slot));
+            if (Cloak(wearer) is { } cloak) Take(cloak);
             return list;
         }
 

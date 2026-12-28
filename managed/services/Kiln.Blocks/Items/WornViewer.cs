@@ -198,6 +198,8 @@ internal sealed class WornViewer : IWornViewer, IDisposable
                 if (watched && slots != null && flags != null)
                     _equipment[who] = new(slots, shown, cached ? ulong.MaxValue : step + 64);
             }
+            // Kiln draws a cloak beside the game's worn pieces: hiding those leaves it.
+            if (Visuals.Effective(who, VisualSlot.Cloak) is { Hidden: false, Item: { IsNone: false } cloak }) visible[(who, CosmeticSlot.Cloak)] = cloak.Value;
             if (shown == PlayerGearSlots.None) return;
             var read = WorldConcurrent.ReadBytesForService(owner, body.Value, "Equipment", _bytes);
             var hasVisuals = read.Status == ReadStatus.Ok && read.Written == layout.Size;

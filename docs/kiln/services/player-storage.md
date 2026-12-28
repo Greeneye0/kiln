@@ -196,10 +196,11 @@ Unpaired fallback copies, locked documents and quarantine stay protected. Never 
 records.
 
 Since 1.0 Kiln's shared [cosmetic glider slot](../modding/cosmetics.md#a-cosmetic-glider) uses
-`kiln:_e1.glider`. The same return rules apply. Kiln keeps its registration through catalog changes
-and for 1,800 server steps after the last request goes away. Updating the list of allowed gliders
-leaves live items in place. If no mod requests the slot on restart, the key is unregistered immediately.
-A 33.x server with automatic extra-slot returns can return an eligible game glider too. Older builds
+`kiln:_e1.glider`, and its [cloak slot](../modding/cosmetics.md#a-cloak) `kiln:_e1.cloak`. The same return rules apply.
+Kiln keeps each registration through catalog changes and for 1,800 server steps after the last request goes away.
+Updating the list of allowed items leaves live ones in place. If no mod requests a slot on restart, its key is
+unregistered immediately. A 33.x server has neither slot. With automatic extra-slot returns it can return an eligible game
+glider, and a cloak if a mod there knows the item (else the record waits, parked). Older builds
 without that support cannot be relied on to do so.
 
 With Kiln removed, the copies remain in

@@ -1692,7 +1692,7 @@
       "required": ["like"],
       "description": "Your own slot: it brings its look and stats to the pieces worn there.",
       "properties": {
-        "like": { "enum": ["head", "chest", "arms", "legs", "feet", "ring"], "description": "The premade it starts from." },
+        "like": { "enum": ["head", "chest", "arms", "legs", "feet", "ring", "cloak"], "description": "The premade it starts from." },
         "visual": { "$ref": "#/$defs/visualRef" },
         "stats": { "$ref": "#/$defs/armorStatsRef" }
       },
@@ -1706,7 +1706,8 @@
         "chest": { "$ref": "#/$defs/armorLook" },
         "arms": { "$ref": "#/$defs/armorLook" },
         "legs": { "$ref": "#/$defs/armorLook" },
-        "feet": { "$ref": "#/$defs/armorLook" }
+        "feet": { "$ref": "#/$defs/armorLook" },
+        "cloak": { "$ref": "#/$defs/armorLook", "description": "The look of a cloak, a worn look. Since 1.0." }
       },
       "additionalProperties": false
     },
@@ -1718,7 +1719,7 @@
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
         "source": { "type": "string", "description": "Where to get it, in the tooltip. Not given: nothing." },
-        "slot": { "anyOf": [ { "enum": ["head", "chest", "arms", "legs", "feet", "ring"] }, { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/armorSlot" } ], "description": "Where it is worn." },
+        "slot": { "anyOf": [ { "enum": ["head", "chest", "arms", "legs", "feet", "ring", "cloak"] }, { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/armorSlot" } ], "description": "Where it is worn. cloak (since 1.0): Kiln's own slot for a cloak on the back, beside the chest piece, which every player gets while a mod with one is loaded; the piece needs a look." },
         "set": {
           "anyOf": [ { "enum": ["warrior", "mage", "ranger"] }, { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/armorSet" } ],
           "description": "A family of looks: this takes the look the set has for its slot. visual wins over it."
@@ -1736,6 +1737,10 @@
         "itemClass": { "$ref": "#/$defs/itemClass" },
         "was": { "$ref": "#/$defs/name" }
       },
+      "allOf": [
+        { "if": { "properties": { "slot": { "const": "cloak" } }, "required": ["slot"] },
+          "then": { "anyOf": [ { "required": ["look"] }, { "required": ["set"] }, { "required": ["visual"] } ], "description": "A cloak says what it looks like on the back." } }
+      ],
       "additionalProperties": false
     },
     "tool": {
@@ -2102,12 +2107,12 @@
     "cosmetic": {
       "type": "object",
       "required": ["name", "slot", "look"],
-      "description": "A piece for a vanity slot, or a glider that is only looked at: it shows over what is worn there, with no stats of its own and none taken away.",
+      "description": "A piece for a vanity slot, or a glider or a cloak that is only looked at: it shows over what is worn there, with no stats of its own and none taken away.",
       "properties": {
         "tweak": { "$ref": "#/$defs/tweak" },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
-        "slot": { "enum": ["head", "upperBody", "arms", "lowerBody", "feet", "glider"], "description": "Which vanity slot it goes in. glider (since 1.0): Kiln's own slot for a glider that is only looked at, which every player gets while a mod with one is loaded; its look says like (another glider) or animated (a wing of your own)." },
+        "slot": { "enum": ["head", "upperBody", "arms", "lowerBody", "feet", "glider", "cloak"], "description": "Which vanity slot it goes in. cloak (since 1.0): Kiln's own slot for a cloak on the back, beside the chest piece, which every player gets while a mod with one is loaded. glider (since 1.0): Kiln's own slot for a glider that is only looked at, which every player gets while a mod with one is loaded; its look says like (another glider) or animated (a wing of your own)." },
         "look": { "$ref": "#/$defs/wornLookRef" },
         "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask. Default false." },
         "recipe": { "$ref": "#/$defs/recipe" },

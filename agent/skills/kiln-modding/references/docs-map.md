@@ -312,6 +312,7 @@ The following pages cover dev.33.
 |---|---|
 | Extra Character tab slots (`Items.RegisterEquipmentSlot`, `ExtraEquipmentChangedEvent`) | `modding/inventory.md` under Extra equipment slots, `services/player-storage.md`, [api-items.md](api-items.md) |
 | Cosmetic slots and a cosmetic glider (1.0+: `Visuals.SetSlotLook`, `Visuals.AddGliderSlot`, `CosmeticSlot.Glider`, `PlayerGlideEvent.ShownGlider`) | `services/visuals.md` under Show an extra slot's item, `modding/cosmetics.md` under A cosmetic glider |
+| Cloaks (1.0+: `CosmeticSlot.Cloak`, `ArmorSlot.Cloak`, `Visuals.CloakSlot`, `ExtraEquipmentSlot.EquipWorn`) | `modding/cosmetics.md` under A cloak |
 | Hover and momentum profiles (`kiln:movementProfiles`) | `modding/registries/declared.md`, `services/creature-control.md` |
 | Rigid models on animated creature and pet joints (`CreatureVisualBlock`, `CreatureVisuals.Points`) | `modding/creature-attachments.md`, `modding/creature-points.md` |
 | Controlled creatures, scripted ground/flight movement, named attachment points, visual bounds, gaits, and ride seats (`Attachments`, `RideSeats`, `ActorAnimations`, `OwnedEntityRecords`) | `modding/controlled-creatures.md`, `services/attachments.md`, `services/ride-seats.md`, `services/creature-control.md`, `services/playeranim.md`, `services/character-data.md` |

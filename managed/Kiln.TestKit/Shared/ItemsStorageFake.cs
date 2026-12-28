@@ -527,7 +527,7 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
             if (def->Flags == StorageNative.RefreshGliders)
             {
                 var current = _registrations.Find(r => r.Key == key && r.Owner == owner);
-                if (key != "kiln:_e1.glider" || owner == 0 || current == null || ids.Length == 0 ||
+                if (key is not ("kiln:_e1.glider" or "kiln:_e1.cloak") || owner == 0 || current == null || ids.Length == 0 ||
                     current.Slots != def->Slots || current.Death != def->Death || current.Categories != def->Filter.Categories ||
                     current.FilterFlags != def->Filter.Flags) return StorageNative.InvalidArgument;
                 current.Ids = ids;

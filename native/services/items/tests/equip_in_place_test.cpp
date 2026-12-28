@@ -422,6 +422,44 @@ void fill_backpack_with_stones() {
     for (uint32_t k = 0; k < 8; ++k) write_slot(W.p1_bp, k, 0x9000 + k, 1, 0);
 }
 
+void test_checked_unequip() {
+    reset_world();
+    write_slot(W.p1_eq, 0, kItemRing, 1, 5001);
+    put32(W.p1_sel, 10 * 8, kEqPage);
+    KilnItemsEquipRequest r{};
+    r.size = sizeof r;
+    r.player = kPlayer1;
+    r.flags = KILN_ITEMS_EQUIP_UNEQUIP | KILN_ITEMS_EQUIP_CHECK_WORN;
+    r.equipment_slot = 10;
+    r.slot = KILN_SLOT_ID(kEqPage, 0);
+    r.reserved2 = 777; // fake stamp
+    r.pide = 5001;
+    CHECK(equip_request_valid(r));
+    // A queued request sees the player's own equipment action first. Reject even a second copy of the same ring.
+    r.pide = 5002;
+    CHECK(run_req(r).status == KILN_ITEMS_SLOT_CHANGED && !W.unequip_calls);
+    r.pide = 5001;
+    r.reserved2 = 778;
+    CHECK(run_req(r).status == KILN_ITEMS_SLOT_CHANGED && !W.unequip_calls);
+    r.reserved2 = 777;
+    r.slot = KILN_SLOT_ID(kEqPage, 1);
+    CHECK(run_req(r).status == KILN_ITEMS_SLOT_CHANGED && !W.unequip_calls);
+    r.slot = KILN_SLOT_ID(kEqPage, 0);
+    CHECK(run_req(r).status == KILN_ITEMS_DONE && W.unequip_calls == 1);
+    r.reserved2 = 0;
+    CHECK(!equip_request_valid(r));
+    r.flags = KILN_ITEMS_EQUIP_CHECK_WORN;
+    r.reserved2 = 777;
+    CHECK(!equip_request_valid(r));
+    r.flags |= KILN_ITEMS_EQUIP_UNEQUIP;
+    r.pide = 0;
+    write_slot(W.p1_eq, 0, kItemRing, 1, 0);
+    r.reserved2 = kItemSword;
+    CHECK(run_req(r).status == KILN_ITEMS_SLOT_CHANGED && W.unequip_calls == 1);
+    r.reserved2 = kItemRing;
+    CHECK(run_req(r).status == KILN_ITEMS_DONE && W.unequip_calls == 2);
+}
+
 void test_unequip_storage_selected_slot() {
     reset_world();
     fill_backpack_with_stones();
@@ -869,6 +907,7 @@ void test_edge_cases_and_overflow_and_storage_guards() {
 }
 
 int run_all() {
+    test_checked_unequip();
     test_unequip_storage_selected_slot();
     test_in_place_storage_equips_with_full_backpack();
     test_in_place_replace_across_storages_and_dry_run();

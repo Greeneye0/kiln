@@ -871,9 +871,10 @@ typedef struct KilnItemsInstancesStatus {
 
 /* KilnItemsEquipRequest.flags */
 enum {
-    KILN_ITEMS_EQUIP_UNEQUIP = 0x01u,  /* take off what `equipment_slot` holds (`slot` and `pide` must be 0) */
+    KILN_ITEMS_EQUIP_UNEQUIP = 0x01u,  /* take off what `equipment_slot` holds */
     KILN_ITEMS_EQUIP_DRY_RUN = 0x02u,  /* run the game's call and roll it back: the result says what would happen */
     KILN_ITEMS_EQUIP_IN_PLACE = 0x04u, /* equip only: select a Generic-kind item (Arrow, Spell, FishingBait, RangedWeapon) where `slot` holds it without moving stacks; mutually exclusive with UNEQUIP */
+    KILN_ITEMS_EQUIP_CHECK_WORN = 0x08u, /* with UNEQUIP only: require the same cell and instance (plain stack: item) */
 };
 
 typedef struct KilnItemsEquipRequest {
@@ -882,9 +883,9 @@ typedef struct KilnItemsEquipRequest {
     KilnEntity player;        /* a player character: an entity with PlayerInput */
     uint8_t equipment_slot;   /* keen::EquipmentSlot (see above); KILN_ITEMS_EQUIP_ANY for an equip */
     uint8_t reserved[3];      /* 0 */
-    KilnSlotId slot;          /* equip: the slot of the player's inventories that holds the item; unequip: 0 */
-    KilnEntity pide;          /* equip: the item entity that slot must hold (0 = whatever it holds); unequip: 0 */
-    uint32_t reserved2;       /* 0 */
+    KilnSlotId slot;          /* equip or CHECK_WORN: the cell that holds the item. Ordinary unequip: 0 */
+    KilnEntity pide;          /* equip: optional item entity. CHECK_WORN: exact item entity or 0 for plain. Otherwise 0 */
+    uint32_t reserved2;       /* CHECK_WORN: instance stamp if pide, otherwise the plain item id. Otherwise 0 */
 } KilnItemsEquipRequest;
 
 typedef struct KilnItemsEquipResult {

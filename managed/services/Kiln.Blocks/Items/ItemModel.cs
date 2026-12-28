@@ -496,7 +496,11 @@ public sealed record ArmorSlot : IBlock, IPremade
     public static readonly ArmorSlot Feet = new() { Key = "feet", Starter = "Armor_T0_Fur_Boots" };
     /// <summary>The ring slot.</summary>
     public static readonly ArmorSlot Ring = new() { Key = "ring", Starter = "Ring_T1_Ring_of_Health", ClearConfigs = ["0x9d74c0c0", "0xc24ecbbb"] };
-    internal static readonly ArmorSlot[] All = [Head, Chest, Arms, Legs, Feet, Ring];
+    /// <summary>The cloak slot, on the back beside the chest piece. The game has none: Kiln adds one for every player as soon as a
+    /// mod has a cloak (<c>Visuals.AddCloakSlot</c>), and Kiln gives the wearer its stats, its <c>OnHitTaken</c> and its unlocked
+    /// perks. The piece needs a look: a <see cref="WornLook"/> on <see cref="ArmorBlock.Look"/>. Since 1.0.</summary>
+    public static readonly ArmorSlot Cloak = new() { Key = "cloak", Starter = "Ring_T1_Ring_of_Health", ClearConfigs = ["0x9d74c0c0", "0xc24ecbbb"] };
+    internal static readonly ArmorSlot[] All = [Head, Chest, Arms, Legs, Feet, Ring, Cloak];
 
     /// <summary>How JSON names a premade.</summary>
     public string Key { get; init; } = "";
@@ -540,6 +544,8 @@ public sealed record ArmorSet : IBlock, IPremade
     public ArmorLook? Legs { get; init; }
     /// <summary>The look for the feet slot: a <see cref="VisualBlock"/> or a <see cref="WornLook"/>. Null: none.</summary>
     public ArmorLook? Feet { get; init; }
+    /// <summary>The look for the cloak slot: a <see cref="WornLook"/>. Null: none. Since 1.0.</summary>
+    public ArmorLook? Cloak { get; init; }
 }
 
 /// <summary>A stat a piece of gear adds while it is worn or held: one of the item configs the game's equipment program turns into the

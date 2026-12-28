@@ -49,8 +49,12 @@ internal static class CosmeticGliderSlot
     internal const string Name = "Cosmetic glider";
     internal const string Group = "Appearance";
 
-    internal static string ShownName(string fullId, string sent) =>
-        fullId == FullId ? KilnText.T("equipment_manager.cosmetic_glider") : sent;
+    internal static string ShownName(string fullId, string sent) => fullId switch
+    {
+        FullId => KilnText.T("equipment_manager.cosmetic_glider"),
+        CloakSlot.FullId => KilnText.T("equipment_manager.cloak"),
+        _ => sent,
+    };
 
     // Before publishing a fresh sheet, keep a shared section together in every language.
     // An unrelated mod's own "Appearance" section keeps its name when Kiln has no glider slot.
@@ -63,11 +67,32 @@ internal static class CosmeticGliderSlot
     }
 }
 
+/// <summary>Kiln's own extra equipment slot for a cloak, one for all mods (Kiln.Visuals' CloakSlots registers it). Named like
+/// the glider's: English on the wire, each player's own language on the sheet.</summary>
+internal static class CloakSlot
+{
+    internal const string Owner = CosmeticGliderSlot.Owner;
+    internal const string Id = "cloak";
+    internal const string FullId = Owner + ":" + Id;
+    internal const string StorageKey = Owner + ":_e1." + Id;
+    internal const string Name = "Cloak";
+    // the section every extra slot has that names none
+    internal const string Group = "Equipment";
+}
+
 /// <summary>One mod-defined equipment slot. The server owns the actual items. Re-read after changes and joins.</summary>
 public sealed class ExtraEquipmentSlot
 {
     // A later request after the last mod's grace period reuses the handle mods hold.
     private volatile PlayerStorage _storage;
+    // A retiring mod's queued requests may finish without resuming its tasks. Keep neither the mod nor a
+    // reservation for the next connection in that case. One entry at most per player slot.
+    private sealed record Pending(uint Handle, ulong Joined, WeakReference<ModContext>? Caller)
+    {
+        internal bool Current(Player p) => p.Handle == Handle && p.JoinedStep == Joined &&
+            (Caller is null || Caller.TryGetTarget(out var mod) && mod.Alive);
+    }
+    private readonly Dictionary<EntityId, Pending> _takingOff = [];
     internal PlayerStorage Storage => _storage;
     internal void Renew(PlayerStorage storage) => _storage = storage;
 
@@ -135,9 +160,85 @@ public sealed class ExtraEquipmentSlot
         return Change(player, from, Cell(player));
     }
 
+    /// <summary>Takes what the character wears in one of the game's own slots into this empty slot: for a mod whose piece used to
+    /// go in another slot (a cloak that was a ring), so players need not move it themselves. The game's own unequip puts it in
+    /// the backpack first, and from there it goes into this slot. When the second step is refused the piece stays in the
+    /// backpack; without a free backpack slot nothing moves. Since 1.0.</summary>
+    /// <param name="player">The player character.</param>
+    /// <param name="worn">The game's slot it is in now, for example <see cref="EquipmentSlot.Ring0"/>.</param>
+    /// <returns>The move into this slot. <see cref="ItemsStatus.SlotChanged"/> when nothing is worn there,
+    /// <see cref="ItemsStatus.Filtered"/> when it does not fit here, <see cref="ItemsStatus.NoRoom"/> when this slot is taken or
+    /// the backpack has no free slot.</returns>
+    [ServerOnly, TickThreadOnly, RequiresCapability(Items.Caps.Equip), RequiresCapability(Items.Caps.Move)]
+    public async Task<MoveResult> EquipWorn(EntityId player, EquipmentSlot worn)
+    {
+        if (!ModContext.TryCaller("ExtraEquipmentSlot.EquipWorn", out var caller))
+            return MoveResult.Fail(ItemsStatus.Dropped, MoveKind.Stack, player, default, "The mod is unloading");
+        Services.RequireTickThread("ExtraEquipmentSlot.EquipWorn");
+        var storage = Storage;
+        var holder = storage.EntityOf(player);
+        MoveResult Fail(ItemsStatus status, string why) => MoveResult.Fail(status, MoveKind.Stack, player, holder, why);
+        // everything that can be known before the piece comes off
+        var cell = Cell(player);
+        if (Blocked(player, cell) is { } blocked) return Fail(blocked.Status, blocked.Why);
+        if ((EquipmentWatch.Worn ?? Worn)(player, worn) is not { IsEmpty: false } piece) return Fail(ItemsStatus.SlotChanged, "Nothing is worn there");
+        if (!cell!.IsEmpty) return Fail(ItemsStatus.NoRoom, "Unequip the current item first");
+        if (!Accepts(piece.Item)) return Fail(ItemsStatus.Filtered, "This item does not fit");
+        if (Players.Find(player) is not { InGame: true, IsDead: false } session)
+            return Fail(ItemsStatus.NoInventory, "The player is gone or dead");
+        var taking = new Pending(session.Handle, session.JoinedStep, caller == null ? null : new(caller));
+        lock (_takingOff)
+        {
+            if (_takingOff.TryGetValue(player, out var other) && other.Current(session))
+                return Fail(ItemsStatus.NoRoom, "Another piece is on its way into this slot");
+            _takingOff[player] = taking;
+        }
+        try
+        {
+            var off = await (EquipmentWatch.TakeOff?.Invoke(player, worn) ?? Items.UnequipWorn(player, worn, piece));
+            if (!off.Ok) return Fail(off.Status, off.Reason!);
+            if (!Game.IsTickThread || Players.Find(player) is not { InGame: true, IsDead: false } current ||
+                !taking.Current(current) || Storage != storage || storage.EntityOf(player) != holder)
+                return Fail(ItemsStatus.Dropped, "The player or equipment slot changed during unequip");
+            // A selection in the backpack can be cleared in place. For a ring, require the actual landing cell.
+            var at = off.To.IsNone && piece.Category == InventoryCategory.Generic ? piece.Slot : off.To;
+            if (off.From != piece.Slot || off.Item != piece.Item || off.ItemEntity != piece.ItemEntity || off.Ref != piece.Ref ||
+                Items.Read(player)?.Slots.FirstOrDefault(s => s.Slot == at) is not { } from ||
+                from.Item != piece.Item || from.ItemEntity != piece.ItemEntity || from.Ref != piece.Ref)
+                return Fail(ItemsStatus.SlotChanged, "The piece was taken off and has moved on since");
+            return await Change(player, from, cell);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        {
+            return Fail(ItemsStatus.Unavailable, e.Message);
+        }
+        finally
+        {
+            lock (_takingOff)
+                if (ReferenceEquals(_takingOff.GetValueOrDefault(player), taking)) _takingOff.Remove(player);
+        }
+
+        static InventorySlot? Worn(EntityId player, EquipmentSlot slot) =>
+            PlayerSlots.Selection(player) is { } sel && PlayerSlots.Equipment(sel, slot) is { IsNone: false } at
+                ? Items.Read(player)?.Slots.FirstOrDefault(s => s.Slot == at) : null;
+    }
+
     /// <summary>Returns the equipped item to the character's backpack. Without room it stays equipped.</summary>
     [ServerOnly, TickThreadOnly, RequiresCapability(Items.Caps.Move)]
     public Task<MoveResult> Unequip(EntityId player) => Change(player, null, Cell(player));
+
+    // why nothing may move in or out of this character's slot now, or null
+    private (ItemsStatus Status, string Why)? Blocked(EntityId player, InventorySlot? cell)
+    {
+        var status = Status(player);
+        if (Storage.EntityOf(player).IsNone || !status.Restored || cell == null || Storage.Mod is not { Alive: true })
+            return (ItemsStatus.NoInventory, "Equipment slot unavailable");
+        if ((!status.Paired && status.Source != PlayerStorageSource.New) || status.Parked != 0 || status.Quarantined != 0)
+            return (ItemsStatus.Refused, "Equipment storage is unpaired or has preserved records");
+        if (!Capabilities.Is("saves.player_storage") || !Capabilities.Is("items.storage.persist"))
+            return (ItemsStatus.Unavailable, "Character storage cannot be saved");
+        return null;
+    }
 
     internal Task<MoveResult> Change(EntityId player, InventorySlot? from, InventorySlot? expected)
     {
@@ -145,26 +246,20 @@ public sealed class ExtraEquipmentSlot
         var holder = Storage.EntityOf(player);
         Task<MoveResult> Fail(ItemsStatus status, string why) => Task.FromResult(MoveResult.Fail(status, MoveKind.Stack,
             from == null ? holder : player, from == null ? player : holder, why));
-        var status = Status(player);
-        if (holder.IsNone || !status.Restored || expected == null || Storage.Mod is not { Alive: true })
-            return Fail(ItemsStatus.NoInventory, "Equipment slot unavailable");
-        if ((!status.Paired && status.Source != PlayerStorageSource.New) || status.Parked != 0 || status.Quarantined != 0)
-            return Fail(ItemsStatus.Refused, "Equipment storage is unpaired or has preserved records");
+        if (Blocked(player, expected) is { } blocked) return Fail(blocked.Status, blocked.Why);
         if (Cell(player) != expected) return Fail(ItemsStatus.SlotChanged, "Equipment changed");
         if (from == null)
         {
-            if (expected.IsEmpty) return Fail(ItemsStatus.SlotChanged, "Nothing equipped");
+            if (expected!.IsEmpty) return Fail(ItemsStatus.SlotChanged, "Nothing equipped");
         }
         else
         {
-            if (!expected.IsEmpty) return Fail(ItemsStatus.NoRoom, "Unequip the current item first");
+            if (!expected!.IsEmpty) return Fail(ItemsStatus.NoRoom, "Unequip the current item first");
             if (from.IsEmpty || from.Category != InventoryCategory.Generic || from.IsEquipped ||
                 Items.Read(player) is not { IsPlayer: true, Initialized: true } bag || !bag.Slots.Contains(from))
                 return Fail(ItemsStatus.SlotChanged, "Select an item in your backpack");
             if (!Accepts(from.Item)) return Fail(ItemsStatus.Filtered, "This item does not fit");
         }
-        if (!Capabilities.Is("saves.player_storage") || !Capabilities.Is("items.storage.persist"))
-            return Fail(ItemsStatus.Unavailable, "Character storage cannot be saved");
         var move = EquipmentWatch.Move ?? Items.MoveChecked;
         return from == null ? move(holder, expected, player, expected.Count, null) : move(player, from, holder, 1, expected);
     }
@@ -200,6 +295,9 @@ internal static class EquipmentWatch
     // Observe the committed holder, including restores and changes made by other inventory services.
     private static Dictionary<(string Key, uint Registration, EntityId Player, uint Handle, ulong Joined), InventorySlot> _seen = [];
     internal static Func<EntityId, InventorySlot, EntityId, int, InventorySlot?, Task<MoveResult>>? Move;
+    // EquipWorn's two halves in the game: what is worn in a slot, and the game's unequip
+    internal static Func<EntityId, EquipmentSlot, InventorySlot?>? Worn;
+    internal static Func<EntityId, EquipmentSlot, Task<EquipResult>>? TakeOff;
 
     internal static void Tick()
     {
@@ -228,6 +326,8 @@ internal static class EquipmentWatch
     {
         _seen.Clear();
         Move = null;
+        Worn = null;
+        TakeOff = null;
     }
 }
 
@@ -253,7 +353,7 @@ public sealed class ExtraEquipmentSlotView
     internal string SentGroup { get; }
     internal bool InGliderGroup { get; set; }
 
-    /// <summary>The name of the slot, never null. Kiln's own glider slot is named in this player's language.</summary>
+    /// <summary>The name of the slot, never null. Kiln's own glider and cloak slots are named in this player's language.</summary>
     public string DisplayName => CosmeticGliderSlot.ShownName(FullId, SentName);
     /// <summary>The section where the slot appears.</summary>
     public string Group => InGliderGroup ? KilnText.T("equipment_manager.appearance") : SentGroup;

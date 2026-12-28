@@ -439,6 +439,148 @@ public sealed class ExtraEquipmentTests : IDisposable
         Assert.Equal(ItemsStatus.Dropped, link.Updates.Last().Result);
     }
 
+    [Fact]
+    public async Task EquipWornLeavesAnotherCopyInTheBackpack()
+    {
+        var slot = Ready();
+        var player = _player.Entity;
+        _player.Inventory.Put(_ring);
+        var other = Backpack();
+        var piece = other with { Slot = SlotId.Of(new EntityId(77), 0), ItemEntity = new EntityId(901), IsEquipped = true };
+        EquipmentWatch.Worn = (_, _) => piece;
+        EquipmentWatch.TakeOff = (who, where) => Task.FromResult(new EquipResult(ItemsStatus.Done, who, where, true,
+            piece.Item, piece.ItemEntity, piece.Slot, other.Slot, default, default, default, "", 0, 1, false));
+        EquipmentWatch.Move = (from, _, to, _, _) =>
+            Task.FromResult(MoveResult.Fail(ItemsStatus.Refused, MoveKind.Stack, from, to, "wrong copy"));
+        var result = await _kit.Run(() => slot.EquipWorn(player, EquipmentSlot.Ring0));
+        Assert.Equal(ItemsStatus.SlotChanged, result.Status);
+        Assert.Equal(other, Backpack());
+    }
+
+    [Fact]
+    public async Task EquipWornRefusesARetiredCallerBeforeReadingALiveSharedSlot()
+    {
+        var slot = Ready();
+        var retired = HostAccess.CreateContext(new ModInfo("retired", "Retired", "1.0", Path.GetTempPath()),
+            Backend.Current.OwnerCreate("mod:retired"), Path.GetTempPath());
+        EquipmentWatch.Worn = (_, _) => throw new Xunit.Sdk.XunitException("unexpected equipment read");
+        var move = await _kit.Run(() =>
+        {
+            retired.Retire();
+            Backend.Current.OwnerRevoke(retired.Owner);
+            var outer = HostAccess.Current;
+            HostAccess.Current = retired;
+            try { return slot.EquipWorn(_player.Entity, EquipmentSlot.Ring0); }
+            finally { HostAccess.Current = outer; }
+        });
+        Assert.Equal(ItemsStatus.Dropped, move.Status);
+    }
+
+    [Fact]
+    public async Task EquipWornStopsWhenThePlayerLeavesBetweenTheTwoMoves()
+    {
+        var slot = Ready();
+        var player = _player.Entity;
+        _player.Inventory.Put(_ring);
+        var to = Backpack();
+        var piece = to with { Slot = SlotId.Of(new EntityId(77), 0), IsEquipped = true };
+        var off = new TaskCompletionSource<EquipResult>();
+        EquipmentWatch.Worn = (_, _) => piece;
+        EquipmentWatch.TakeOff = (_, _) => off.Task;
+        EquipmentWatch.Move = (_, _, _, _, _) => throw new Xunit.Sdk.XunitException("unexpected move");
+        var pending = _kit.Run(() => slot.EquipWorn(player, EquipmentSlot.Ring0));
+        _kit.PlayerStorage.Leave(_player);
+        Assert.True(_player.Leave());
+        _kit.Step(2);
+        _kit.Run(() => off.SetResult(new EquipResult(ItemsStatus.Done, player, EquipmentSlot.Ring0, true, piece.Item,
+            piece.ItemEntity, piece.Slot, to.Slot, default, default, default, "", 0, 1, false)));
+        Assert.Equal(ItemsStatus.Dropped, (await pending).Status);
+    }
+
+    [Fact]
+    public async Task EquipWornReservesTheEmptyCellWhileTakingTheFirstRingOff()
+    {
+        var slot = Ready();
+        var off = new TaskCompletionSource<EquipResult>();
+        var calls = 0;
+        var player = _player.Entity;
+        EquipmentWatch.Worn = (_, where) => new InventorySlot(SlotId.Of(new EntityId(77), where == EquipmentSlot.Ring0 ? 0 : 1),
+            _ring, 1, default, 1, null, InventoryCategory.Generic, 0, true, true, false, 0);
+        EquipmentWatch.TakeOff = (who, where) => ++calls == 1 ? off.Task :
+            Task.FromResult(EquipResult.Fail(ItemsStatus.NoRoom, who, where, true, default, "second unequip", false));
+        var first = _kit.Run(() => slot.EquipWorn(player, EquipmentSlot.Ring0));
+        var second = await _kit.Run(() => slot.EquipWorn(player, EquipmentSlot.Ring1));
+        _kit.Run(() => off.SetResult(EquipResult.Fail(ItemsStatus.NoRoom, player, EquipmentSlot.Ring0, true, default, "full", false)));
+        Assert.Equal(ItemsStatus.NoRoom, (await first).Status);
+        Assert.Equal(ItemsStatus.NoRoom, second.Status);
+        Assert.Equal(1, calls);
+    }
+
+    // A mod's cloak that players wear as a ring moves into the mod's new slot (1.0). The piece is in exactly one place after each
+    // answer: the ring slot, the backpack or the new slot.
+    [Fact]
+    public async Task WhatIsWornInAGameSlotMovesHereOrStaysWhereItIs()
+    {
+        var slot = Ready();
+        var player = _player.Entity;
+        var holder = _kit.Run(() => slot.Storage.EntityOf(player));
+        var (worn, takenOff, moves, room, refuse) = (_other, 0, 0, true, false);
+        InventorySlot At(ItemId item) => new(SlotId.Of(new EntityId(77), 0), item, item.IsNone ? 0 : 1, EntityId.None, 1, null,
+            InventoryCategory.Generic, 0, true, true, false, 0);
+        EquipmentWatch.Worn = (who, where) => who == player && where == EquipmentSlot.Ring0 ? At(worn) : null;
+        EquipmentWatch.TakeOff = (who, where) =>
+        {
+            takenOff++;
+            EquipResult Off(ItemsStatus status, SlotId to) => new(status, who, where, true, worn, EntityId.None, At(worn).Slot, to,
+                ItemId.None, EntityId.None, default, "", 0, 1, false);
+            if (!room) return Task.FromResult(Off(ItemsStatus.NoRoom, default));
+            _player.Inventory.Put(worn);
+            var result = Off(ItemsStatus.Done, Backpack().Slot);
+            worn = ItemId.None;
+            return Task.FromResult(result);
+        };
+        EquipmentWatch.Move = (from, source, to, count, destination) =>
+        {
+            moves++;
+            if (refuse) return Task.FromResult(MoveResult.Fail(ItemsStatus.Refused, MoveKind.Stack, from, to, "The game said no"));
+            _kit.Items.Of(to)!.Put(source.Item);
+            _kit.Items.Of(from)!.Clear();
+            return Task.FromResult(new MoveResult(ItemsStatus.Done, MoveKind.Stack, from, to, 1, 1, 1, [], "", 0, false, 1, false));
+        };
+        ItemId? Here() => _kit.Run(() => slot.Equipped(player))?.Item;
+        async Task<ItemsStatus> Call(EquipmentSlot from = EquipmentSlot.Ring0) => (await _kit.Run(() => slot.EquipWorn(player, from))).Status;
+
+        Assert.Equal(ItemsStatus.Filtered, await Call());                       // another mod's ring stays on
+        Assert.Equal(ItemsStatus.SlotChanged, await Call(EquipmentSlot.Ring1)); // nothing worn there
+        worn = _ring;
+        _kit.Run(() => Capabilities.Report("saves.player_storage", CapabilityState.Unavailable, CapabilityReason.Faulted));
+        Assert.Equal(ItemsStatus.Unavailable, await Call());
+        _kit.Run(() => Capabilities.Report("saves.player_storage", CapabilityState.Available));
+        Assert.Equal(0, takenOff);
+        room = false;
+        Assert.Equal(ItemsStatus.NoRoom, await Call());                         // a full backpack: it stays on
+        Assert.Equal((_ring, 1, 0), (worn, takenOff, moves));
+        room = true;
+
+        Assert.Equal(ItemsStatus.Done, await Call());
+        Assert.Equal((ItemId.None, _ring, true), (worn, Here(), _kit.Run(() => Items.Read(player)!.Slots.All(s => s.IsEmpty))));
+
+        worn = _ring;                                                           // a second one: the slot is taken
+        takenOff = 0;
+        Assert.Equal(ItemsStatus.NoRoom, await Call());
+        Assert.Equal((_ring, 0), (worn, takenOff));
+        _kit.Items.Of(holder)!.Clear();
+        refuse = true;                                                          // the second step fails: it is in the backpack
+        Assert.Equal(ItemsStatus.Refused, await Call());
+        Assert.Equal((ItemId.None, _ring, (ItemId?)null), (worn, Backpack().Item, Here()));
+
+        worn = _ring;                                                           // a late call
+        takenOff = 0;
+        _kit.Run(_mod.Retire);
+        Assert.Equal(ItemsStatus.NoInventory, await Call());
+        Assert.Equal((_ring, 0), (worn, takenOff));
+    }
+
     // The client's move gate (Kiln.Ui's EquipmentMoves) counts on both halves: a newer sheet always answers an older pick,
     // and a pick sent twice for the same sheet moves the item once.
     [Fact]

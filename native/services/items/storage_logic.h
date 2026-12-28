@@ -560,7 +560,7 @@ class Model {
             // register_storage holds storage_mu. No park/rebuild window for a save, a join, a move or an
             // automatic backpack return. The old list stays in force on every refusal.
             auto it = registrations.find(r.key);
-            if (r.key != "kiln:_e1.glider" || it == registrations.end() || !owner || it->second.owner != owner ||
+            if ((r.key != "kiln:_e1.glider" && r.key != "kiln:_e1.cloak") || it == registrations.end() || !owner || it->second.owner != owner ||
                 r.filter.ids.empty() || r.filter.categories != it->second.filter.categories ||
                 r.filter.flags != it->second.filter.flags)
                 return KILN_ERR_INVALID_ARGUMENT;

@@ -226,6 +226,9 @@ override Kiln.SlotLook.ToString() -> string!
 static Kiln.SlotLook.operator !=(Kiln.SlotLook? left, Kiln.SlotLook? right) -> bool
 static Kiln.SlotLook.operator ==(Kiln.SlotLook? left, Kiln.SlotLook? right) -> bool
 static Kiln.Visuals.AddGliderSlot() -> Kiln.ExtraEquipmentSlot?
+static Kiln.Visuals.AddCloakSlot() -> Kiln.ExtraEquipmentSlot?
+static Kiln.Visuals.CloakSlot.get -> Kiln.ExtraEquipmentSlot?
+Kiln.VisualSlot.Cloak = 26 -> Kiln.VisualSlot
 static Kiln.Visuals.ClearSlotLook(Kiln.ExtraEquipmentSlot! slot) -> bool
 static Kiln.Visuals.GliderSlot.get -> Kiln.ExtraEquipmentSlot?
 static Kiln.Visuals.SetSlotLook(Kiln.ExtraEquipmentSlot! slot, Kiln.VisualSlot shown, Kiln.VisualOverrideFlags flags = Kiln.VisualOverrideFlags.None) -> void

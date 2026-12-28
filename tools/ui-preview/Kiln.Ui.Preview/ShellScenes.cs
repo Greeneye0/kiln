@@ -178,6 +178,12 @@ internal static unsafe class ShellScenes
         ["equipment-boxes-glider-empty"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.GliderAlone(false), hover: 0)),
         ["equipment-boxes-glider-german"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.GliderAlone(true), hover: 0, german: true)),
         ["equipment-boxes-glider-and-slot"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.GliderSheet(true))),
+        // Kiln's slot for a cloak (1.0), under the glider's
+        ["equipment-cloak"] = new(1920, 1080, r => EquipmentScenes.Cloak(r, filled: true)),
+        ["equipment-cloak-empty"] = new(1920, 1080, r => EquipmentScenes.Cloak(r, filled: false)),
+        ["equipment-boxes-cloak"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.CloakAlone(true), hover: 0)),
+        ["equipment-boxes-cloak-empty"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.CloakAlone(false), hover: 0)),
+        ["equipment-boxes-cloak-and-glider"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.CloakSheet(true))),
         ["equipment-button"] = new(1920, 1080, r => EquipmentScenes.Button(r)),
         ["equipment-button-controller"] = new(1920, 1080, r => EquipmentScenes.Button(r)) { Input = "xbox" },
         ["equipment-button-long"] = new(1920, 1080, r => EquipmentScenes.Button(r, "AUSRÜSTUNGSVERWALTUNG DER FLAMMENGEBORENEN")) { UiScale = 1.5f, TextScale = 1.4f },
