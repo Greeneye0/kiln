@@ -97,14 +97,13 @@ internal sealed class InstanceGame(Func<int?>? readLevelCap = null) : IInstanceW
     /// three seconds before the list is built. "No list yet" is never "a type without a range": the record of an item whose
     /// saved level a load changes would then not find it, although it lies in its slot (up to 0.2.0-dev.33.40).</summary>
     /// <param name="info">The item, its place and its save record.</param>
-    /// <param name="listed">The type's range from the item list, and whether there is a list.</param>
-    /// <param name="now">The range from the game's registry; asked only without a list, and only for an item with a level.</param>
-    internal static InstanceFields FieldsOf(in ItemInstanceInfo info, Func<ItemId, (bool List, (int Min, int Max)? Range)> listed,
+    /// <param name="listed">The type's range from the item list, if this type is listed.</param>
+    /// <param name="now">The range from the game's registry; asked only for an unlisted type with a level.</param>
+    internal static InstanceFields FieldsOf(in ItemInstanceInfo info, Func<ItemId, (int Min, int Max)?> listed,
         Func<ItemInstanceRef, (int Min, int Max)?> now)
     {
-        var (list, range) = listed(info.Record.Item);
-        if (!list && info.Record.Level > 0) range = now(info.Item);
-        return FieldsOf(info.Record, range);
+        // The list may already exist but lack a modded type. A later save always asks the current list again.
+        return FieldsOf(info.Record, info.Record.Level > 0 ? listed(info.Record.Item) ?? now(info.Item) : null);
     }
 
     /// <summary>The fields in the form a save load does not change: the level as <see cref="LevelAsLoaded"/> has it, so that
@@ -152,17 +151,17 @@ internal sealed class InstanceGame(Func<int?>? readLevelCap = null) : IInstanceW
         return int.MaxValue;
     }
 
-    /// <summary>The item type's level range from the server world's item list, and whether that list is there: it is empty for
+    /// <summary>The item type's level range from the server world's item list. It is empty for
     /// about three seconds after a world has loaded.</summary>
-    internal static (bool List, (int Min, int Max)? Range) ListedLevels(ItemId id)
+    private static (int Min, int Max)? ListedLevels(ItemId id)
     {
         try
         {
-            return Items.Get(id) is { } i ? (true, (i.LevelMin, i.LevelMax)) : (Items.All.Count > 0, null);
+            return Items.Get(id) is { } i ? (i.LevelMin, i.LevelMax) : null;
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
         {
-            return (false, null);
+            return null;
         }
     }
 

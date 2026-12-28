@@ -110,16 +110,15 @@ public sealed class InstanceGameTests : IDisposable
         static ItemInstanceInfo At(int level, int unlocked) =>
             new(Sword, new ItemLocation(new EntityId(2042), SlotId.Of(new EntityId(2050), 0), 1, 0),
                 new(new ItemId(0x5a0d0001), 1, level, 80, 100, 0, 0, new ItemId(0), 3, unlocked, new ItemId(0), 0));
-        var listed = InstanceGame.FieldsOf(At(11, 3), _ => (true, (11, 11)), Now);
+        var listed = InstanceGame.FieldsOf(At(11, 3), _ => (11, 11), Now);
         Assert.Equal((14, 0), (listed.Level, asked));                                                    // with the list nobody asks the game
-        Assert.Equal(listed.Stable, InstanceGame.FieldsOf(At(11, 3), _ => (false, null), Now).Stable);  // without it: the same item
+        Assert.Equal(listed.Stable, InstanceGame.FieldsOf(At(11, 3), _ => null, Now).Stable);  // without it: the same item
         Assert.Equal(1, asked);
-        Assert.Equal(11, InstanceGame.FieldsOf(At(40, 0), _ => (false, null), Now).Level);              // a level outside the range (AnyLevel)
-        Assert.Equal(0, InstanceGame.FieldsOf(At(0, 0), _ => (false, null), Now).Level);                // no level: nothing to ask
+        Assert.Equal(11, InstanceGame.FieldsOf(At(40, 0), _ => null, Now).Level);              // a level outside the range (AnyLevel)
+        Assert.Equal(0, InstanceGame.FieldsOf(At(0, 0), _ => null, Now).Level);                // no level: nothing to ask
         Assert.Equal(2, asked);
-        Assert.Equal(40, InstanceGame.FieldsOf(At(40, 0), _ => (true, null), Now).Level);               // a type the list lacks: as before
-        Assert.Equal(40, InstanceGame.FieldsOf(At(40, 0), _ => (false, null), _ => (0, 0)).Level);      // a type without a range
-        Assert.Equal(40, InstanceGame.FieldsOf(At(40, 0), _ => (false, null), _ => null).Level);        // nothing to read: as before
+        Assert.Equal(40, InstanceGame.FieldsOf(At(40, 0), _ => null, _ => (0, 0)).Level);      // a type without a range
+        Assert.Equal(40, InstanceGame.FieldsOf(At(40, 0), _ => null, _ => null).Level);        // nothing to read: as before
         Assert.Equal(2, asked);
     }
 
@@ -152,6 +151,15 @@ public sealed class InstanceGameTests : IDisposable
         table = 41;
         Assert.Equal(41, storage.HighestLevel);
         Assert.Equal(3, reads);
+    }
+
+    [Fact]
+    public void ATypeMissingFromAnOtherwiseReadyListCanStillHaveARange()
+    {
+        var info = new ItemInstanceInfo(Sword, default, Record() with { Level = 11, PerksUnlocked = 3 });
+        Assert.Equal(14, InstanceGame.FieldsOf(info, _ => null, _ => (11, 11)).Level);
+        Assert.Equal(11, InstanceGame.FieldsOf(info, _ => null, _ => null).Level);
+        Assert.Equal(21, InstanceGame.FieldsOf(info, _ => (18, 18), _ => (11, 11)).Level); // subsequent save after a registry edit
     }
 
     [Fact]

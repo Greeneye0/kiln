@@ -33,7 +33,7 @@ public sealed class InstanceLevelRangeTests : IDisposable
         w.Adapter = (item, f) => InstanceGame.FieldsOf(
             new ItemInstanceInfo(item, default, new ItemRecord(f.Item, f.Count, f.Level, f.Durability, f.DurabilityMax, f.Fuel, f.FuelMax, f.Dye,
                 f.PerksAvailable, f.PerksUnlocked, f.Gem, f.GemLevel)),
-            id => how == How.ListThere ? (true, Ranges[id]) : (false, null),
+            id => how == How.ListThere ? Ranges[id] : null,
             i => how == How.NoListYet ? Ranges[i.Item] : null);
         return w;
     }
