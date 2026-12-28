@@ -11299,7 +11299,8 @@
       "whatsNew": "새로운 기능"
     },
     "last": {
-      "kicker": "마지막 플레이",
+      "line": "마지막 플레이: {world} - {date}",
+      "lineShort": "마지막 플레이: {world}",
       "world": "월드 슬롯 {n}",
       "played": "플레이: {ago}",
       "joined": "접속: {ago}",

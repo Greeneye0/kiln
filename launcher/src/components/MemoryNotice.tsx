@@ -1,7 +1,7 @@
 // Pre-Play memory notice and per-mod memory breakdown (Kiln 1.0).
 // - ProfileMemoryCard: always shown on Profiles (/profiles and Settings > Mods & profiles) with an expandable per-mod list.
 // - PlayMemoryNote: passive inline note beside/below Play when RAM, Windows commit limit, or free graphics memory is short by >= 1 GB.
-// - PlayMemoryStat: the memory amount on Play (new look: beside Mod Health, in its row) to open the per-mod breakdown any time.
+// - PlayMemoryStat: compact row on Play to open the per-mod breakdown any time.
 // - MemoryCommitBody: confirm dialog body used ONLY when the Windows commit limit is short by >= 1 GB.
 // Nothing here ever refuses a start or suggests turning off or removing a mod.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -308,7 +308,7 @@ function MemoryDialog({ data, onClose }: { data: MemoryNotice; onClose: () => vo
   );
 }
 
-/** The memory button in Play's status rows (new look: the right part of Mod Health's row), opening a modal with the full per-mod breakdown. */
+/** Compact one-row memory button for Play's status rows, opening a modal with the full per-mod breakdown. */
 export function PlayMemoryStat({ gameId, profileId, variant = "d6" }: {
   gameId: GameId;
   profileId: string | null;
@@ -323,8 +323,6 @@ export function PlayMemoryStat({ gameId, profileId, variant = "d6" }: {
   const amount = fmtMemory(data.profile.totalRamBytes);
   const tone = data.confirmCommit ? "warn" : data.showNote ? "warn" : "ok";
 
-  const full = `${t("memoryNotice.statLabel")}: ${t("memoryNotice.statValue", { amount })}`;
-
   const modal = open && <MemoryDialog data={data} onClose={() => setOpen(false)} />;
 
   if (variant === "classic") {
@@ -332,7 +330,7 @@ export function PlayMemoryStat({ gameId, profileId, variant = "d6" }: {
       <>
         <div className="k-mem-classic-line">
           <button type="button" className="k-link" data-testid="play-memory-stat" onClick={() => setOpen(true)}>
-            {full}
+            {t("memoryNotice.statLabel")}: {t("memoryNotice.statValue", { amount })}
           </button>
         </div>
         {modal}
@@ -342,10 +340,15 @@ export function PlayMemoryStat({ gameId, profileId, variant = "d6" }: {
 
   return (
     <>
-      <button type="button" className="k-d6-stat-mem" data-testid="play-memory-stat" title={full} aria-label={full} onClick={() => setOpen(true)}>
-        <Cpu size={14} aria-hidden />
-        <span className="k-d6-stat-mem-word">{t("memoryNotice.statLabel")}</span>
-        <span className={tone === "warn" ? "k-tone-warn" : undefined}>~{amount}</span>
+      <button type="button" className="k-d6-stat-btn" data-testid="play-memory-stat" onClick={() => setOpen(true)}>
+        <i className={`k-d6-dot ${tone}`} aria-hidden />
+        <span className="k-d6-stat-label">
+          <Cpu size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} aria-hidden />
+          {t("memoryNotice.statLabel")}
+        </span>
+        <span className={`k-d6-stat-val ${tone === "warn" ? "k-tone-warn" : ""}`}>
+          {t("memoryNotice.statValue", { amount })}
+        </span>
       </button>
       {modal}
     </>

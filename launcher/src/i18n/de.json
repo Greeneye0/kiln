@@ -11553,7 +11553,8 @@
       "whatsNew": "Was ist neu"
     },
     "last": {
-      "kicker": "Zuletzt gespielt",
+      "line": "Zuletzt gespielt: {world} - {date}",
+      "lineShort": "Zuletzt gespielt: {world}",
       "world": "Weltplatz {n}",
       "played": "Gespielt: {ago}",
       "joined": "Beigetreten: {ago}",

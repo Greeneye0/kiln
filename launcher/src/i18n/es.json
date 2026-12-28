@@ -11553,7 +11553,8 @@
       "whatsNew": "Novedades"
     },
     "last": {
-      "kicker": "Última partida",
+      "line": "Última partida: {world} - {date}",
+      "lineShort": "Última partida: {world}",
       "world": "Ranura de mundo {n}",
       "played": "Jugaste: {ago}",
       "joined": "Entraste: {ago}",

@@ -11551,7 +11551,8 @@
       "whatsNew": "Novità"
     },
     "last": {
-      "kicker": "Ultima partita",
+      "line": "Ultima partita: {world} - {date}",
+      "lineShort": "Ultima partita: {world}",
       "world": "Slot mondo {n}",
       "played": "Giocato: {ago}",
       "joined": "Entrato: {ago}",

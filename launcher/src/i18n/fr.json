@@ -11393,7 +11393,8 @@
       "whatsNew": "Nouveautés"
     },
     "last": {
-      "kicker": "Dernière partie",
+      "line": "Dernière partie : {world} - {date}",
+      "lineShort": "Dernière partie : {world}",
       "world": "Emplacement de monde {n}",
       "played": "Joué : {ago}",
       "joined": "Rejoint : {ago}",

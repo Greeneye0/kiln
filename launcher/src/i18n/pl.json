@@ -12123,7 +12123,8 @@
       "whatsNew": "Co nowego"
     },
     "last": {
-      "kicker": "Ostatnio grane",
+      "line": "Ostatnio grane: {world} - {date}",
+      "lineShort": "Ostatnio grane: {world}",
       "world": "Miejsce świata {n}",
       "played": "Grano: {ago}",
       "joined": "Dołączono: {ago}",

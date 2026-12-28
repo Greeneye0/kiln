@@ -1288,10 +1288,12 @@ const LEGACY_WORLD_SLOTS = [
   "37d85631", "34d85178", "35d8530b", "32d84e52", "33d84fe5",
 ] as const;
 
-/** `?worldNames`: saves of the newer format, three worlds with their own names and one whose name can't be read. */
+/** `?worldNames`: saves of the newer format, three worlds with their own names and one whose name can't be read;
+ *  `?worldNames=<name>`: the newest world has that name. */
 const WORLD_NAMES_SEED = typeof location !== "undefined" && new URLSearchParams(location.search).has("worldNames");
+const WORLD_NAME_SEED = (typeof location !== "undefined" && new URLSearchParams(location.search).get("worldNames")) || "Mega Citadel";
 const namedSaveSlots = (): MockSaveFile[] => ([
-  ["world0.ksd", "Mega Citadel", "2026-11-04T09:40:00Z", 48_884_112],
+  ["world0.ksd", WORLD_NAME_SEED, "2026-11-04T09:40:00Z", 48_884_112],
   ["world1.ksd", "Winter Farm", "2026-11-02T18:10:00Z", 9_120_400],
   ["world2.ksd", "Mega Citadel", "2026-10-20T20:00:00Z", 41_006_220],
   ["world4.ksd", undefined, "2026-10-01T12:00:00Z", 2_411_008],

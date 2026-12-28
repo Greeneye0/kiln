@@ -11299,7 +11299,8 @@
       "whatsNew": "新機能"
     },
     "last": {
-      "kicker": "前回のプレイ",
+      "line": "前回のプレイ: {world} - {date}",
+      "lineShort": "前回のプレイ: {world}",
       "world": "ワールドスロット {n}",
       "played": "プレイ: {ago}",
       "joined": "参加: {ago}",

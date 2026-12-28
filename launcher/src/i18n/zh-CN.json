@@ -11301,7 +11301,8 @@
       "whatsNew": "新功能"
     },
     "last": {
-      "kicker": "上次游玩",
+      "line": "上次游玩：{world} - {date}",
+      "lineShort": "上次游玩：{world}",
       "world": "世界槽位 {n}",
       "played": "游玩于 {ago}",
       "joined": "加入于 {ago}",

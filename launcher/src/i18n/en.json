@@ -11466,7 +11466,8 @@
       "whatsNew": "What's new"
     },
     "last": {
-      "kicker": "Last played",
+      "line": "Last played: {world} - {date}",
+      "lineShort": "Last played: {world}",
       "world": "World slot {n}",
       "played": "Played {ago}",
       "joined": "Joined {ago}",

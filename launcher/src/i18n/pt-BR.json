@@ -11553,7 +11553,8 @@
       "whatsNew": "Novidades"
     },
     "last": {
-      "kicker": "Jogado por último",
+      "line": "Jogado por último: {world} - {date}",
+      "lineShort": "Jogado por último: {world}",
       "world": "Slot de mundo {n}",
       "played": "Jogado: {ago}",
       "joined": "Entrou: {ago}",

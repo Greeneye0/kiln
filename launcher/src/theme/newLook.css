@@ -808,6 +808,14 @@
   height: min(100%, 72cqw);
   bottom: 0;
 }
+/* In a card of the first window's height (1280 x 800) the arch is a few pixels smaller, so the box above it keeps its
+   69 px (10 + 54 + 2, and the frame's edge; the drawing starts 4% down the frame, shell/PlayWidgets.tsx). Taller cards
+   have the room without that, lower ones could not make it. The overlay (newLook-eggs.css .k-arch-over) keeps the same box. */
+@container command (min-height: 610px) {
+  .k-d6-hero :is(.k-d6-arch, .k-arch-over) {
+    height: min(100%, 72cqw, max(62cqw, (100% - 69px) / 0.96));
+  }
+}
 /* below about 128 px the diamond would crowd Play: the arch keeps its frame, the diamond steps out */
 @container hearth (max-height: 128px) {
   .k-d6-arch-stone { visibility: hidden; }
@@ -1062,7 +1070,8 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  margin: clamp(10px, 3.25cqh, 27px) 0 clamp(9px, 2.8cqh, 24px);
+  /* close in the first window's card (1280 x 800, 622 px), as wide as before from 1440 x 900's (717 px) on */
+  margin: clamp(10px, 13.5cqh - 74px, 27px) 0 clamp(9px, 11.5cqh - 62.5px, 24px);
   padding: 4px;
   border-radius: 12px;
   border: 1px solid rgba(255, 220, 187, 0.16);
@@ -1150,7 +1159,8 @@
   align-items: center;
   gap: 10px;
   /* (33.12 owner review) tight lines (about 36 px), so the card's column ends high and nothing is cut at its foot */
-  min-height: clamp(34px, 5.6cqh, 40px);
+  /* four of them (Memory came with 1.0) and the box above the arch stand together from the launcher's first window on */
+  min-height: clamp(34px, 5cqh, 40px);
   padding: 3px 2px;
   border: 0;
   border-top: 1px solid var(--k-line);
@@ -1169,42 +1179,6 @@
 .k-d6-stat-btn:hover {
   background: rgba(255, 255, 255, 0.025);
 }
-
-/* Mod Health and the memory amount in one row, so the stats stay as high as before the amount came and the box above
-   the arch keeps its room. In a narrower card (the launcher's first window) the amount stands with its icon alone, its
-   title says the word. Where the two still don't fit side by side the amount goes to a line of its own; nothing is
-   cut. */
-.k-d6-stat-pair {
-  flex-wrap: wrap;
-  gap: 0;
-}
-.k-d6-stat-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.k-d6-stat-mem {
-  all: unset;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  align-self: stretch;
-  gap: 5px;
-  /* as high as the row: over its padding */
-  min-height: 32px;
-  margin: -3px 0 -3px auto;
-  padding-left: 10px;
-  flex: none;
-  cursor: pointer;
-  white-space: nowrap;
-  font: 460 14.5px/1.2 var(--k-font-ui);
-  color: var(--k-text-2);
-  transition: color 0.14s ease;
-}
-.k-d6-stat-mem:hover { color: var(--k-text-0); }
-.k-d6-stat-mem:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: -1px; }
 
 .k-d6-dot {
   display: block;
@@ -1300,13 +1274,8 @@
   opacity: 0.5;
   margin: 0 2px;
 }
-@container command (max-width: 440px) {
-  .k-d6-stat-mem-word { display: none; }
-}
 @container command (max-width: 360px) {
   .k-d6-stat, .k-d6-stat-btn { font-size: 14px; gap: 6px; }
-  .k-d6-stat-pair { gap: 0; }
-  .k-d6-stat-main { gap: 6px; }
   .k-d6-stat-val, .k-d6-profile-seg { font-size: 13px; }
   .k-d6-profile-seg { padding: 0 3px; }
   .k-d6-dot { margin-inline: 6px; }
