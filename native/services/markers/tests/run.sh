@@ -119,7 +119,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 "$out/retire_test"
 
 # kiln.markers.map v1..v5 (issues 154, 330, 453): the rows a client step put on the map, rules, the player's own pin size, kinds.
-printf '#include "services/kiln_markers_map.h"\n_Static_assert(sizeof(KilnMarkerMapRow) == 176, "row");\n_Static_assert(sizeof(KilnMarkersMapApi) == 120, "table v5");\n' |
+printf '#include "services/kiln_markers_map.h"\n_Static_assert(sizeof(KilnMarkerMapRow) == 176, "row");\n_Static_assert(sizeof(KilnMarkersMapApi) == 128, "table v5");\n' |
   gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$abi" -x c -
 echo "PASS kiln_markers_map.h compiles as C11"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \

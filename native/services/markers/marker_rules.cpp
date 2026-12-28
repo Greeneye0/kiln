@@ -88,6 +88,12 @@ bool MarkerTitles::intern(std::string_view text, const char** p, uint64_t* hash)
 
 // ---- the rules of every owner ---------------------------------------------------------------------------------------------
 
+namespace {
+bool names_entity(const std::vector<MarkerRule>& rules) {
+    return std::any_of(rules.begin(), rules.end(), [](const MarkerRule& r) { return (r.match & KILN_MARKER_MATCH_ENTITY) != 0; });
+}
+}  // namespace
+
 KilnResult MarkerRules::set(KilnOwner owner, uint32_t group, const KilnMarkerRule* rules, uint32_t n, MarkerTitles* titles,
                             uint32_t* untitled) {
     *untitled = 0;
@@ -129,14 +135,14 @@ KilnResult MarkerRules::set(KilnOwner owner, uint32_t group, const KilnMarkerRul
     }
     std::lock_guard lk(mu_);
     if (retired_.count(owner)) return KILN_ERR_REVOKED;
-    if (world != world_.load()) return KILN_ERR_UNAVAILABLE;
+    if (world != world_.load() && names_entity(list)) return KILN_ERR_UNAVAILABLE;
     const size_t before = owned_.size();
     std::erase_if(owned_, [&](const Owned& o) { return o.owner == owner && o.group == group; });
     if (!n && owned_.size() == before) return KILN_OK;  // nothing there, nothing changes
     if (n) {
         for (MarkerRule& r : list) r.order = next_;
+        owned_.push_back(Owned{owner, group, next_, std::move(list)});
         ++next_;
-        owned_.push_back(Owned{owner, group, std::move(list)});
     }
     publish_locked();
     return KILN_OK;
@@ -145,9 +151,14 @@ KilnResult MarkerRules::set(KilnOwner owner, uint32_t group, const KilnMarkerRul
 void MarkerRules::clear_world() {
     std::lock_guard lk(mu_);
     ++world_;
-    if (owned_.empty()) return;
-    owned_.clear();
-    publish_locked();
+    if (std::erase_if(owned_, [](const Owned& o) { return names_entity(o.rules); })) publish_locked();
+}
+
+uint64_t MarkerRules::order(KilnOwner owner, uint32_t group) const {
+    std::lock_guard lk(mu_);
+    for (const Owned& o : owned_)
+        if (o.owner == owner && o.group == group) return o.order;
+    return 0;
 }
 
 void MarkerRules::drop(KilnOwner owner) {

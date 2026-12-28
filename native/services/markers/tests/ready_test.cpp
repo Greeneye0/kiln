@@ -57,6 +57,7 @@ void surfaces_client_post(std::vector<Note>*) {}
 void surfaces_apply_deletes() {}
 KilnResult game_rules_set(KilnOwner, const KilnMarkerGameRule*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
 KilnResult marker_rules_set(KilnOwner, uint32_t, const KilnMarkerRule*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult marker_rules_order(KilnOwner, uint32_t, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult marker_rule_hits_copy(KilnMarkerRuleHit*, uint32_t, uint32_t*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult hidden_watch_set(KilnOwner, uint32_t) { return KILN_ERR_UNAVAILABLE; }
 KilnResult kind_add(KilnOwner, const KilnMarkerKind*, uint32_t*) { return KILN_ERR_UNAVAILABLE; }

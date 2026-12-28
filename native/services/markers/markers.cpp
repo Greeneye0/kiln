@@ -938,10 +938,15 @@ KilnResult KILN_CALL t_subscribe_kind_filter(KilnOwner owner, KilnMarkerKindFilt
     try { return kmk::kind_subscribe(owner, fn, user); }
     catch (...) { return KILN_ERR_INTERNAL; }
 }
+KilnResult KILN_CALL t_marker_rules_order(KilnOwner owner, uint32_t group, uint64_t* order) {
+    try { return kmk::marker_rules_order(owner, group, order); }
+    catch (...) { return KILN_ERR_INTERNAL; }
+}
 const KilnMarkersMapApi kMapTable = {{sizeof(KilnMarkersMapApi), KILN_MARKERS_MAP_VERSION}, &t_map_rows, &t_set_game_rules,
                                      &t_game_rows, &t_game_rows_detail, &t_set_pin_scale, &t_pin_scale,
                                      &t_set_marker_rules, &t_marker_rule_hits, &t_watch_hidden, &t_add_kind,
-                                     &t_remove_kind, &t_kinds, &t_set_kind_on, &t_subscribe_kind_filter};
+                                     &t_remove_kind, &t_kinds, &t_set_kind_on, &t_subscribe_kind_filter,
+                                     &t_marker_rules_order};
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
