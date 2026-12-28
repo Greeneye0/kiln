@@ -30429,6 +30429,32 @@
       "returns": "void"
     },
     {
+      "id": "render.viewQuiet",
+      "displayName": "Render View Workers Idle",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/ViewQuiet",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Checks whether all four workers of a view have finished. Pass zero for timeout and try again in a later frame if they are busy. Kiln's own way: dispose the RenderView and Kiln closes it when the workers finish.",
+      "params": [
+        {
+          "name": "view",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "timeout",
+          "type": "u64",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
       "id": "render.sceneReady",
       "displayName": "Render Scene Ready",
       "side": "client",

@@ -32,7 +32,7 @@ namespace {
 unsigned checks = 0, failed = 0;
 void check(bool good, const char* what, int line) {
     ++checks;
-    if (!good && ++failed <= 40) std::printf("FAIL %d: %s\n", line, what);
+    if (!good && ++failed <= 90) std::printf("FAIL %d: %s\n", line, what);
 }
 #define CHECK(c) check(static_cast<bool>(c), #c, __LINE__)
 
@@ -47,7 +47,7 @@ const std::map<std::string, int64_t, std::less<>> kPlaces{
     {"views/view_asked.parts", 4}, {"second/asked.quality", 0x40}, {"second/view.quality", 0x10}, {"views/view.scene", 0xa0},
     {"stages/scene.view", 0xa8}, {"second/state.full", 0xb8}, {"second/state.sizes", 0xa8}, {"second/state.parity", 0x850},
     {"second/state.scale", 0xc4}, {"second/state.scale_step", 0xc8}, {"second/state.mesher", 0x978}, {"views/scene.root", 0x18},
-    {"views/scene.tree", 0xa80}, {"second/scene.light", 0x54}, {"second/scene.clock", 0xb0}, {"second/mesher.busy", 0x368},
+    {"views/scene.tree", 0xa80}, {"second/scene.light", 0x54},
     {"second/mesher.ready", 0xc42c}, {"region/source", 0x3c8}, {"region/other", 0x3d0}, {"second/tree.total", 0x110},
     {"second/tree.free", 0x10398}, {"second/tree.factor", 0x10494}, {"second/input.camera", 0x38}, {"second/input.focus", 0x298},
     {"second/focus.own", 0x18}, {"second/input.weather", 0x326}, {"second/input.glass", 0x285}, {"second/source.ready", 0x14},
@@ -80,7 +80,10 @@ struct Engine {
     uint8_t cut = 0;
     int64_t told = 0;
     std::vector<uint64_t> pristine;          // the player's input, as its caller made it
-    bool scene_ready = true, draws_second = true, faults_tick = false, refuses_create = false, share_mesher = false;
+    bool scene_ready = true, draws_second = true, refuses_create = false, share_mesher = false;
+    uint32_t fault = 0, faults = 0, calls = 0, workers = 0, polls = 0;
+    bool fill_during_step = false, dispose_during_step = false;
+    bool alias_during_step = false, no_tree = false, return_player = false;
     uintptr_t mesher_seen = 1;
 };
 Engine* g = nullptr;
@@ -106,7 +109,9 @@ uint32_t g_memory_links = 0;
 struct PoolHost final : MemoryHost {
     bool read(void* out, uintptr_t at, size_t n) override { return at > 0xffff && (std::memcpy(out, reinterpret_cast<const void*>(at), n), true); }
     bool layout(MemoryLayout& l) override { return l = {0x10, 0x18, 0x70, 0xb8, 0xa80, 0xf0, 0xf4, 1}, true; }
-    uint64_t left() override { return 8ull << 30; }
+    uint64_t available = 8ull << 30;
+    unsigned reads = 0;
+    uint64_t left() override { return ++reads, available; }
     bool attach(MemoryLink) override { return ++g_memory_links, true; }
     void detach(MemoryLink) override { --g_memory_links; }
     void log(int, const char*) override {}
@@ -137,7 +142,7 @@ void logf(int level, const char* format, ...) {
     va_start(ap, format);
     std::vsnprintf(text, sizeof text, format, ap);
     va_end(ap);
-    if (level >= KILN_LOG_WARN) ++g_logged, g_last_line = text;
+    if (level == KILN_LOG_ERROR || level == KILN_LOG_WARN) ++g_logged, g_last_line = text;
 }
 namespace wview {
 Ledger& scenes() { static Ledger l; return l; }
@@ -222,6 +227,11 @@ void* game_create(void* result, void* root, void* description) {
     if (g->player) {
         g->trace += 'c';
         if (g->refuses_create) return out[0] = 3, result;
+        if (g->return_player) {
+            const uintptr_t view = g->player->view.at();
+            std::memcpy(out + 8, &view, sizeof view);
+            return out[0] = 0, result;
+        }
         ViewQuality q;
         std::memcpy(&q, static_cast<uint8_t*>(description) + 0x40, sizeof q);
         CHECK(q.width == 1024 && q.height == 768 && q.shadow_maps == 3 && q.shadow_size == 512 && !(q.features & (bits::kBounced | bits::kWorldDistance)));
@@ -230,7 +240,7 @@ void* game_create(void* result, void* root, void* description) {
     if (g->player) {
         if (g->share_mesher) w->state.set(0x978, g->player->mesher.at());
         // its own terrain comes from the memory made for it
-        const auto tree = memory().tree_create(nullptr, nullptr, [&](void* allocator, void*) { return CHECK(allocator), reinterpret_cast<void*>(w->tree.at()); });
+        const auto tree = g->no_tree ? nullptr : memory().tree_create(nullptr, nullptr, [&](void* allocator, void*) { return CHECK(allocator), reinterpret_cast<void*>(w->tree.at()); });
         w->scene.set(0xa80, uintptr_t(tree));
     } else {
         w->scene.set(0xa80, w->tree.at());
@@ -261,7 +271,11 @@ void game_tick(void* view, const void* description) {
     World3& w = *g->views.at(uintptr_t(view));
     if (second(view)) g->trace += 't', g->told += elapsed;
     else g->trace += 'T', CHECK(elapsed == 16'000'000);
-    if (&w == g->player || g->scene_ready) w.scene.set(0xb0, w.scene.get<int64_t>(0xb0) + elapsed);
+    // The real tick advances the clock *before* checking SceneReady (11989c, 1198b4).
+    w.scene.set(0xb0, w.scene.get<int64_t>(0xb0) + elapsed);
+    if (second(view) && g->fill_during_step) g->root.set<uint32_t>(0x44, 8);
+    if (second(view) && g->dispose_during_step) g_texture_there = false;
+    if (second(view) && g->alias_during_step) w.state.set(0x978, g->player->mesher.at());
 }
 void game_scale(void* state, float scale) {
     const auto at = uintptr_t(state);
@@ -296,7 +310,10 @@ void* game_view(void* result, void* view, void* context, void* input, void* targ
         g->mesher_seen = w.state.get<uintptr_t>(0x978);
         CHECK(stages::view_kind() == stages::Kind::secondary);
         CHECK(!g->input.get<uint8_t>(0x298 + 0x18) && !g->input.get<uint8_t>(0x326) && !g->input.get<uint8_t>(0x285));
-        CHECK(static_cast<const uint64_t*>(target)[0] == 0x7000);
+        // The character preview's target, 40 bytes including the complete graph reference.
+        const uint64_t expected[]{0x7000, 5, 0, uint64_t{7} << 32, 0x400};
+        CHECK(std::memcmp(target, expected, sizeof expected) == 0);
+        std::memset(result, 0, 0x38);
         flags = g->draws_second ? 0x7ff : 0;
     } else {
         g->trace += 'D';
@@ -335,6 +352,10 @@ void* original(std::string_view name) {
 }
 KilnResult put_in(std::string name, void* fn, void** next, KilnHandle* out) {
     if (g_refused.count(name)) return KILN_ERR_UNAVAILABLE;
+    // An earlier wrapper can still be reading the first continuation while a mod puts the link back.
+    static std::map<std::string, void**> first;
+    auto [entry, added] = first.emplace(name, next);
+    CHECK(added || next != entry->second);
     for (auto& [h, l] : g_links) CHECK(l.name != name);
     *next = original(name);
     *out = ++g_serial;
@@ -344,14 +365,24 @@ KilnResult put_in(std::string name, void* fn, void** next, KilnHandle* out) {
 template <class T> T arg(const KilnCallFrame* f, int i) { return i == 0 ? gfn::detail::read_arg<T, 0>(f) : i == 1 ? gfn::detail::read_arg<T, 1>(f) : i == 2 ? gfn::detail::read_arg<T, 2>(f) : gfn::detail::read_arg<T, 3>(f); }
 KilnResult KILN_CALL gate_call(KilnOwner, uint32_t id, KilnCallFrame* f) {
     using P = void*;
+    ++g->calls;
+    if (id == g->fault) return ++g->faults, KILN_GF_ERR_FAULTED;
     if (id == gr::viewCreate::kStableId) gfn::detail::write_ret(f, game_create(arg<P>(f, 0), arg<P>(f, 1), arg<P>(f, 2)));
-    else if (id == gr::viewDestroy::kStableId) through("render.viewDestroy", &kept_destroy)(static_cast<void**>(arg<P>(f, 0)));
+    else if (id == gr::viewDestroy::kStableId) {
+        auto** view = static_cast<void**>(arg<P>(f, 0));
+        CHECK(second(*view));
+        if (second(*view)) through("render.viewDestroy", &kept_destroy)(view);
+    }
     else if (id == gr::sceneBind::kStableId) through("render.sceneBind", &kept_bind)(arg<P>(f, 0), arg<P>(f, 1));
     else if (id == gr::sceneTick::kStableId) {
-        if (g->faults_tick) return KILN_GF_ERR_FAULTED;
         through("render.sceneTick", &game_tick)(arg<P>(f, 0), arg<P>(f, 1));
     }
     else if (id == gr::sceneReady::kStableId) gfn::detail::write_ret(f, uint8_t(g->scene_ready));
+    else if (id == gr::viewQuiet::kStableId) {
+        CHECK(second(arg<P>(f, 0)) && g->views.count(uintptr_t(arg<P>(f, 0))) && !arg<uint64_t>(f, 1));
+        ++g->polls;
+        gfn::detail::write_ret(f, uint8_t(!g->workers));
+    }
     else if (id == gr::sceneEnvironment::kStableId) {
         ++g->lights;
         std::memcpy(static_cast<uint8_t*>(arg<P>(f, 0)) + 0x58, arg<P>(f, 1), 16);
@@ -559,33 +590,152 @@ void what_goes_wrong() {
     g_room.conflict = true;
     CHECK(frame(9).find_first_of("td") == std::string::npos && state(h).reason == KILN_RENDER_VIEWS_DEVICE);
     g_room.conflict = false;
-    // Its texture is gone: no work for a picture nobody sees.
-    g_texture_there = false;
-    CHECK(frame(9).find_first_of("td") == std::string::npos && state(h).reason == KILN_RENDER_VIEWS_TEXTURE);
+    // A clock that moved does not say the scene was ready.
+    g->scene_ready = false;
+    CHECK(frame(9).find('d') == std::string::npos);
+    g->scene_ready = true;
+    g->fill_during_step = true;
+    CHECK(frame(3).find('d') == std::string::npos && state(h).reason == KILN_RENDER_VIEWS_LIMIT);
+    g->fill_during_step = false;
+    g->root.set<uint32_t>(0x44, 0);
+    CHECK(frame(6).find('d') != std::string::npos);
+    // Its texture goes between the step and the drawing. Its scene must drain too.
+    g->dispose_during_step = true;
+    CHECK(frame(9).find('d') == std::string::npos && !scenes().counts().views() && !g_leases && !g_memory_links);
+    g->dispose_during_step = false;
     g_texture_there = true;
-    frame(9);
-    CHECK(state(h).reason == KILN_RENDER_VIEWS_OK);
-    // The game's step fails: that scene is never drawn again, another one is made.
-    g->faults_tick = true;
-    CHECK(frame(3).find('d') == std::string::npos);
-    g->faults_tick = false;
-    live(h);
-    CHECK(state(h).made == 2);
     CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
     frame(6);
     nothing_left();
     // A view that shares the player's mesher is neither stepped nor drawn.
+    const auto requests = g->requests;
     g->share_mesher = true;
     h = set(asked());
-    CHECK(frame(200).find_first_of("td") == std::string::npos && state(h).reason == KILN_RENDER_VIEWS_LAYOUT);
+    CHECK(frame(200).find_first_of("jtd") == std::string::npos && state(h).reason == KILN_RENDER_VIEWS_LAYOUT);
+    CHECK(g->requests == requests);
     g->share_mesher = false;
     CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
     frame(6);
     nothing_left();
 }
+
+void before_drawing() {
+    // A worker may still be busy on a view rejected just after creation.
+    g->workers = 2;
+    g->no_tree = true;
+    auto h = set(asked());
+    CHECK(frame(150).find_first_of("xjtd") == std::string::npos && memory().held() == 1);
+    CHECK(state(h).reason == KILN_RENDER_VIEWS_FAILED);
+    g->no_tree = false;
+    g->workers = 0;
+    CHECK(frame(3).find('x') != std::string::npos);
+    live(h);
+    // The step can change the parts that drawing would write through.
+    g->alias_during_step = true;
+    CHECK(frame(3).find('d') == std::string::npos);
+    g->alias_during_step = false;
+    CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
+    frame(6);
+    nothing_left();
+    // The player's view is never ours to destroy, even in a bad answer from creation.
+    g->return_player = true;
+    h = set(asked());
+    CHECK(frame() == "TcD" && state(h).reason == KILN_RENDER_VIEWS_LAYOUT);
+    g->return_player = false;
+    CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
+    frame(6);
+    nothing_left();
+}
+
+void worker_and_memory() {
+    auto v = asked();
+    auto h = set(v);
+    live(h);
+    frame(6);
+    auto before = state(h);
+    const uint32_t updates = g->updates;
+    const unsigned reads = g_pool.reads;
+    g_pool.available = kKeepFree + 1024;
+    v.shadow_size = 4096;
+    set(v, h);
+    frame(12);
+    CHECK(g_pool.reads == reads + 1 && g->updates == updates);
+    CHECK(state(h).reason == KILN_RENDER_VIEWS_MEMORY && state(h).detail[0] && state(h).drawn == before.drawn);
+    CHECK(g_fed.count(h) && g_leases == 1 && memory().held() == 1);
+    g_pool.available = 8ull << 30;
+    frame(80);
+    CHECK(g->updates == updates + 1 && state(h).reason == KILN_RENDER_VIEWS_OK && state(h).drawn > before.drawn);
+    const unsigned after = g_pool.reads;
+    g_pool.available = 0;
+    set(asked(), h);
+    frame(10);
+    CHECK(g_pool.reads == after && g->updates == updates + 2);
+    g_pool.available = 8ull << 30;
+    CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
+    for (uint32_t bit : {1u, 2u, 4u, 8u}) {
+        g->workers = bit;
+        const auto polls = g->polls;
+        CHECK(frame(42).find('x') == std::string::npos && g->polls > polls && memory().held() == 1);
+    }
+    g->workers = 0;
+    CHECK(frame(2).find('x') != std::string::npos);
+    nothing_left();
+}
+
+void texture_gone_while_hidden() {
+    auto v = asked();
+    v.flags |= KILN_RENDER_VIEW_HIDDEN;
+    const auto h = set(v);
+    frame(20);
+    g_texture_there = false;
+    frame(12);
+    CHECK(!memory().held() && g_links.empty() && !scenes().counts().views());
+    CHECK(state(h).state == KILN_RENDER_VIEW_ENDED && state(h).reason == KILN_RENDER_VIEWS_TEXTURE);
+    g_texture_there = true;
+    CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
+    frame(5);
+    nothing_left();
+}
+
+// Each test starts a fresh process. A caught exception can leave any of the renderer's locks held.
+void fault_once(std::string_view name) {
+    const std::map<std::string_view, uint32_t> ids{
+        {"viewQuiet", gr::viewQuiet::kStableId},
+        {"viewCreate", gr::viewCreate::kStableId}, {"sceneBind", gr::sceneBind::kStableId}, {"sceneTick", gr::sceneTick::kStableId},
+        {"sceneReady", gr::sceneReady::kStableId}, {"sceneEnvironment", gr::sceneEnvironment::kStableId},
+        {"viewUpdate", gr::viewUpdate::kStableId}, {"terrainRequest", gr::terrainRequest::kStableId}, {"viewDestroy", gr::viewDestroy::kStableId},
+    };
+    auto v = asked();
+    auto h = set(v);
+    const bool closing = name == "viewDestroy" || name == "viewQuiet";
+    if (closing || name == "viewUpdate") {
+        live(h);
+        if (closing) CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
+        else v.shadow_maps = 4, set(v, h);
+    }
+    const auto logs = g_logged;
+    g->fault = ids.at(name);
+    for (int j = 0; !g->faults && j != 40; ++j) frame();
+    CHECK(g->faults == 1 && g_logged == logs + 1 && g_last_line.find(name) != std::string::npos);
+    CHECK(g_links.empty() && g_fed.empty() && memory().held() == 1 && scenes().counts().views() == 1);
+    const auto calls = g->calls;
+    g->fault = 0;
+    g_ms += 100000;
+    CHECK(frame(6).find_first_of("cjtdx") == std::string::npos);
+    if (!closing) {
+        CHECK(state(h).state == KILN_RENDER_VIEW_ENDED && state(h).reason == KILN_RENDER_VIEWS_FAILED);
+        CHECK(std::string_view(state(h).detail).find(name) != std::string_view::npos);
+        CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
+    }
+    views().world_ends();
+    h = set(asked());
+    frame(6);
+    CHECK(state(h).state == KILN_RENDER_VIEW_ENDED && state(h).reason == KILN_RENDER_VIEWS_FAILED);
+    CHECK(g->calls == calls && g_logged == logs + 1 && g_links.empty() && memory().held() == 1 && scenes().counts().views() == 1);
+}
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     Engine engine;
     g = &engine;
     // the renderer's own numbers
@@ -631,10 +781,19 @@ int main() {
     reserve().start(1, true);
     reserve().renderer(0, 0, 4, 8, 0);
     open_world();
+    if (argc > 1) {
+        views_ready(true);
+        fault_once(argv[1]);
+        std::printf("fault in %s: %u checks, %u failed\n", argv[1], checks, failed);
+        return failed ? 1 : 0;
+    }
     nobody_asks();
     a_life();
     an_opening();
     what_goes_wrong();
+    before_drawing();
+    worker_and_memory();
+    texture_gone_while_hidden();
     views_shutdown();
     std::printf("second view over the game's side: %u checks, %u failed\n", checks, failed);
     return failed ? 1 : 0;

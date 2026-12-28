@@ -76,7 +76,7 @@ struct Book final : Machine {
         slots[s].pictures = true;
         return 0;
     }
-    uint32_t create(uint32_t s, const KilnRenderView&, uint32_t, uint32_t, const char**) override {
+    uint32_t create(uint32_t s, const KilnRenderView&, uint32_t, uint32_t, const char**, bool&) override {
         CHECK(slots[s].pictures && !slots[s].view);
         if (create_answer) return create_answer;
         trace += 'c';
@@ -128,6 +128,7 @@ struct Book final : Machine {
     int64_t time = 0;
     float drawing_ms(uint32_t, uint64_t) override { return ms; }
     float free_ms() override { return free; }
+    bool texture(KilnOwner, KilnHandle, uint64_t) override { return true; }
     uint32_t feed(KilnOwner, KilnHandle, uint64_t view, const char** why) override {
         if (feed_answer) return *why = "the texture ended", feed_answer;
         CHECK(fed.insert(view).second);
@@ -272,6 +273,17 @@ void failures() {
         r.book.tick_answer = Did::yes;
         r.frame(125);
         CHECK(r.state(h).state != KILN_RENDER_VIEW_WAITING);
+    }
+    {   // A join that failed does not mean the scene's workers are idle.
+        Rig r;
+        const auto h = make(r);
+        r.book.join_answer = Did::wrong;
+        r.book.quiet_ = false;
+        r.frame(200);
+        CHECK(r.book.trace == "rpc" && r.state(h).reason == KILN_RENDER_VIEWS_LAYOUT);
+        r.book.quiet_ = true;
+        r.frame();
+        CHECK(r.book.trace == "rpcdqu");
     }
     {   // no free task queue in ten seconds: everything goes back, then again
         Rig r;
@@ -450,7 +462,7 @@ void ends() {
         r.world_ends();
         CHECK(r.book.empty() && !r.views.counts().views);
     }
-    {   // the card is behind: the scene stays until it is past the last drawing, and a busy worker gets two seconds
+    {   // Neither a late card nor a busy worker admits a timeout into a blocking destructor.
         Rig r;
         const auto h = make(r);
         CHECK(r.until(h, KILN_RENDER_VIEW_LIVE));
@@ -458,12 +470,16 @@ void ends() {
         while (r.book.draws == drawn) r.frame();
         r.views.end(1, h);
         r.book.quiet_ = false;
+        r.now += 60000;
         for (int i = 0; i != 100; ++i) r.views.step(r.now += 16, 0), r.views.draw(r.now);
-        CHECK(!r.book.empty());
+        CHECK(!r.book.empty() && r.book.in && r.book.fed.empty() && r.views.counts().made == 1);
         r.book.done = r.book.frame;
         for (int i = 0; i != 20; ++i) r.views.step(r.now += 16, 0);
         CHECK(!r.book.empty());
         for (int i = 0; i != 20; ++i) r.views.step(r.now += 16, 0);
+        CHECK(!r.book.empty());
+        r.book.quiet_ = true;
+        r.views.step(r.now += 16, 0);
         CHECK(r.book.empty());
     }
     {   // the process ends

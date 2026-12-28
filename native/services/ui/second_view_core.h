@@ -11,8 +11,9 @@
 //      +------------ again ---------------- leaving ----> ended
 //
 // waiting: a world, a free scene, memory and pictures are needed; what came before a failure is given back in the same step.
-// leaving: neither stepped nor drawn; the game's view goes once the graphics card is past its last drawing. When the player's
+// leaving: neither stepped nor drawn; the game's view goes once its workers and graphics card finish. When the player's
 // own view goes, every second view goes before it, whatever it is doing.
+// Exception: after a caught fault the renderer may still own locks. All second views stop until process exit.
 //
 // Threads. Mods, any thread: set, read, end, retire. They change what is wanted and nothing else. The game's: step (right
 // after the player's own scene was stepped), draw (right before the player's view is drawn) and world_ends (right before the
@@ -46,7 +47,6 @@ inline constexpr uint32_t kDoublings = 6;        // a scene that was made and di
 inline constexpr uint64_t kJoinWithin = 10000;   // a free task queue has to come up in this time
 inline constexpr uint64_t kIdle = 2000;          // without a drawing for this long a view may be in the way of the player's terrain
 inline constexpr uint64_t kAside = 10000;        // and is made again no sooner than this
-inline constexpr uint64_t kQuiet = 2000;         // how long a leaving view's own worker may finish by itself
 inline constexpr int64_t kLongestStep = 250'000'000;  // the most time one step of a scene is told, nanoseconds
 inline constexpr double kCut = 8;                // a move this far in one drawing is a cut, metres
 inline constexpr double kFar = 48;               // and this far from where the terrain was waited for: it is waited for again
@@ -68,6 +68,8 @@ struct Drawing {
 };
 
 struct Machine {
+    // The game's thread sets this only on a caught fault. Never cleared, even on a new world.
+    const char* faulted_call = nullptr;
     // The ways into the game's frame. KILN_RENDER_VIEWS_OK, or why there is no second view in this start of the game.
     virtual uint32_t links(bool in, const char** why) = 0;
     virtual uint64_t world() = 0;          // the player's view of the world now, joined; 0: none. Another one: another number
@@ -76,9 +78,10 @@ struct Machine {
     // A scene and memory; TEXTURE when its render texture is gone: no scene is made for a picture nobody can see.
     virtual uint32_t reserve(uint32_t slot, KilnOwner owner, const KilnRenderView& v, uint32_t w, uint32_t h, const char** why) = 0;
     virtual uint32_t pictures(uint32_t slot, KilnOwner owner, uint32_t w, uint32_t h, const char** why) = 0;
-    virtual uint32_t create(uint32_t slot, const KilnRenderView& v, uint32_t w, uint32_t h, const char** why) = 0;
+    // Even a rejected view can have workers to wait for. Set discard if it needs normal teardown.
+    virtual uint32_t create(uint32_t slot, const KilnRenderView& v, uint32_t w, uint32_t h, const char** why, bool& discard) = 0;
     virtual Did join(uint32_t slot, const char** why) = 0;
-    virtual Did change(uint32_t slot, const KilnRenderView& v, uint32_t w, uint32_t h) = 0;  // wrong: it has to be made anew
+    virtual Did change(uint32_t slot, const KilnRenderView& v, uint32_t w, uint32_t h) = 0;  // later: too little memory; wrong: make anew
     // Before a drawing. yes: the scene has what it needs; later: stepped, and not yet; wrong: something in it is not its own.
     virtual uint32_t may_draw(uint32_t slot, uint64_t view, const char** why) = 0;  // view: fed to its texture; 0: not yet
     virtual Did tick(uint32_t slot, const Shot& s, const KilnRenderView& v, int64_t elapsed_ns, const char** why) = 0;
@@ -86,7 +89,7 @@ struct Machine {
     virtual Tree3 tree(uint32_t slot) = 0;
     virtual void draw(Drawing& d) = 0;
     virtual bool past(uint32_t slot) = 0;   // the graphics card is past the view's last drawing
-    virtual bool quiet(uint32_t slot) = 0;  // its own worker has nothing in hand
+    virtual bool quiet(uint32_t slot) = 0;  // all four workers have finished
     // The player's own terrain has waited too long for its meshes, and this view's worker, which does nothing, is free to go.
     virtual bool starves(uint32_t slot, uint64_t now) = 0;
     virtual bool destroy(uint32_t slot) = 0;  // false: the game may still have it; its scene and memory stay taken
@@ -96,6 +99,7 @@ struct Machine {
     // Milliseconds; negative: not known. The view's last drawing, once each, and what the player's frame has left.
     virtual float drawing_ms(uint32_t slot, uint64_t view) = 0;
     virtual float free_ms() = 0;
+    virtual bool texture(KilnOwner owner, KilnHandle texture, uint64_t view) = 0;  // still there, and still ours once fed
     // The render texture: from now on it shows this view's pictures. KILN_RENDER_VIEWS_OK, or TEXTURE and why.
     virtual uint32_t feed(KilnOwner owner, KilnHandle texture, uint64_t view, const char** why) = 0;
     virtual void unfeed(uint64_t view) = 0;
@@ -121,8 +125,10 @@ class SecondViews {
         KilnRenderView is{};    // what the game's view was made or changed for
         Shot seen{};            // what it draws next
         KilnRenderView want{};
-        bool cut_next = true, has_view = false, anew = false, fed = false;
+        std::atomic<bool> has_view{false};  // counts() can run while the game is making it
+        bool cut_next = true, anew = false, fed = false;
         bool aside = false;     // given back for the player's terrain
+        bool texture_gone = false;
         uint32_t fault = KILN_RENDER_VIEWS_OK;  // why its scene has to go; stays the reason until the next one is made
         const char* fault_why = nullptr;
         uint32_t faults = 0;    // scenes that did not work since the last drawing
@@ -162,15 +168,16 @@ public:
             if (gone(owner)) return KILN_ERR_REVOKED;
             if (off_) return KILN_ERR_UNAVAILABLE;
             if (made) {
+                if (*failure_) failed(*made);
                 // The texture belongs to one view: two would write over each other.
                 for (const auto& i : items_)
                     if (!i->closed && i->wish.texture == v.texture) return KILN_ERR_INVALID_ARGUMENT;
                 *out = made->handle = ++serial_;
                 items_.push_back(std::move(made));
-                any_.store(true, std::memory_order_release);
+                if (!*failure_) any_.store(true, std::memory_order_release);
             } else {
                 Item* i = find(owner, handle);
-                if (!i) return KILN_ERR_NOT_FOUND;
+                if (!i || i->state.state == KILN_RENDER_VIEW_ENDED) return KILN_ERR_NOT_FOUND;
                 if (i->wish.texture != v.texture) return KILN_ERR_INVALID_ARGUMENT;
                 i->cut |= (v.flags & KILN_RENDER_VIEW_CUT) != 0;
                 i->wish = v;
@@ -236,26 +243,32 @@ public:
         Item* turn = nullptr;
         bool moved = false;  // one change of any view's life for each frame
         for (Item* i : now_) {
+            if (i->phase == Phase::ended) continue;
             take(*i);
             if (lost) {
                 say(*i, KILN_RENDER_VIEWS_LOST, nullptr);  // its scene stays until the player's view goes
                 if (!i->has_view && i->closed.load()) i->phase = Phase::ended;
                 continue;
             }
+            if (i->slot != kNoSlot && i->phase != Phase::leaving && !i->closed.load()) check_texture(*i);
             if (!moved) moved = go_on(*i, now, world);
+            if (m_.faulted_call) return leave();
             // A view that is not drawn still has work of the terrain's in hand, and the game makes the player's after it.
             if ((i->phase == Phase::settling || i->phase == Phase::live) && now - i->busy_at >= kIdle && i->world == world && m_.starves(i->slot, now)) {
                 i->anew = i->aside = true;
                 line(1, "render: second view %llu gives its scene back: it was not drawn, and the player's own terrain waited for it", static_cast<unsigned long long>(i->handle));
             }
-            if (i->anew || hidden(*i) || (i->phase != Phase::settling && i->phase != Phase::live) || i->world != world) continue;
+            if (m_.faulted_call) return leave();
+            if (i->anew || hidden(*i) || (i->phase != Phase::settling && i->phase != Phase::live) || i->world != world || !same_quality(i->is, i->want)) continue;
             if (steps_ >= i->due && (!turn || i->due < turn->due || (i->due == turn->due && i->last < turn->last))) turn = i;
         }
         if (turn) prepare(*turn, now);
+        if (m_.faulted_call) return leave();
         for (Item* i : now_) {
             // Its terrain is let go of when nobody asked for it in two frames; asking in every second one keeps it.
-            if (lost || hidden(*i) || i->world != world || (i->phase != Phase::settling && i->phase != Phase::live)) continue;
+            if (lost || i->anew || hidden(*i) || i->world != world || (i->phase != Phase::settling && i->phase != Phase::live)) continue;
             if (steps_ - i->touched >= 2) m_.touch(i->slot, i->seen, i->want), i->touched = steps_;
+            if (m_.faulted_call) break;
         }
         leave();
     }
@@ -264,7 +277,13 @@ public:
     void draw(uint64_t now) {
         Item* i = std::exchange(armed_, nullptr);
         if (!i || stop_.load(std::memory_order_acquire) || !enter()) return;
-        if (!i->closed.load() && !m_.lost()) record(*i, now);
+        if (!i->closed.load() && !m_.lost() && check_texture(*i)) {
+            // The player must still have the last draw slot, even if a preview ran after our step.
+            const char* why = nullptr;
+            const auto reason = m_.may_draw(i->slot, i->fed ? i->handle : 0, &why);
+            if (reason != KILN_RENDER_VIEWS_OK) skipped(*i, reason, why);
+            else record(*i, now);
+        }
         leave();
     }
     // The player's view of the world is about to go, on whatever thread the game does that. Everything the game made for a
@@ -281,9 +300,10 @@ public:
             Item& i = *now_[n];
             if (i.slot == kNoSlot) continue;
             drop(i);
-            i.phase = i.closed.load() ? Phase::ended : Phase::waiting;
+            if (m_.faulted_call) break;
+            i.phase = i.closed.load() || i.texture_gone ? Phase::ended : Phase::waiting;
             i.not_before = 0;
-            say(i, KILN_RENDER_VIEWS_NO_WORLD, nullptr);
+            say(i, i.texture_gone ? KILN_RENDER_VIEWS_TEXTURE : KILN_RENDER_VIEWS_NO_WORLD, nullptr);
         }
         leave();
     }
@@ -295,7 +315,7 @@ public:
         c.views = uint32_t(items_.size());
         for (const auto& i : items_) {
             c.made += i->has_view;
-            if (i->closed.load()) continue;
+            if (i->closed.load() || i->state.state == KILN_RENDER_VIEW_ENDED) continue;
             ++c.open;
             c.live += i->state.state == KILN_RENDER_VIEW_LIVE;
         }
@@ -315,7 +335,8 @@ private:
     bool busy_ = false, off_ = false, linked_ = false, linking_ = false;
     uint64_t serial_ = 0, steps_ = 0;
     int64_t clock_ = 0;
-    uint32_t stranded_ = 0;
+    std::atomic<uint32_t> stranded_{0};
+    char failure_[200]{};  // under mu_, including for a later mod
     Item* armed_ = nullptr;
 
     // ---- under mu_ ----
@@ -329,7 +350,14 @@ private:
     void sweep() {
         if (busy_) return;
         std::erase_if(items_, [](const auto& i) { return i->closed.load() && i->slot == kNoSlot; });
-        any_.store(!items_.empty(), std::memory_order_release);
+        any_.store(std::any_of(items_.begin(), items_.end(), [](const auto& i) {
+            return i->state.state != KILN_RENDER_VIEW_ENDED;
+        }), std::memory_order_release);
+    }
+    void failed(Item& i) const {
+        i.state.state = KILN_RENDER_VIEW_ENDED;
+        i.state.reason = KILN_RENDER_VIEWS_FAILED;
+        words(i.state, failure_);
     }
     static void words(KilnRenderViewState& s, const char* text) { std::snprintf(s.detail, sizeof s.detail, "%s", text); }
     static const char* words(uint32_t reason) {
@@ -357,7 +385,7 @@ private:
         std::unique_lock lock(mu_);
         if (linking_) return;
         linking_ = true;
-        while (linked_ != (!items_.empty() && !off_) && !(refused_ && !items_.empty())) {
+        while (linked_ != (any_.load() && !off_) && !(refused_ && any_.load())) {
             const bool in = !linked_;
             const char* why = nullptr;
             lock.unlock();
@@ -366,9 +394,10 @@ private:
             linked_ = in && reason == KILN_RENDER_VIEWS_OK;
             if (in && !linked_) refused_ = reason, refused_why_ = why && *why ? why : words(reason);
         }
-        if (items_.empty()) refused_ = KILN_RENDER_VIEWS_OK;
+        if (!any_.load()) refused_ = KILN_RENDER_VIEWS_OK;
         if (refused_)
-            for (auto& i : items_) i->state.reason = refused_, words(i->state, refused_why_);
+            for (auto& i : items_)
+                if (i->state.state != KILN_RENDER_VIEW_ENDED) i->state.reason = refused_, words(i->state, refused_why_);
         linking_ = false;
     }
     uint32_t refused_ = KILN_RENDER_VIEWS_OK;
@@ -377,7 +406,7 @@ private:
     // ---- the game's side ----
     bool enter(uint32_t steps = 0) {
         std::lock_guard lock(mu_);
-        if (busy_) return false;
+        if (busy_ || *failure_) return false;
         busy_ = true;
         steps_ += steps;
         now_.clear();
@@ -385,19 +414,39 @@ private:
         return true;
     }
     void leave() {
+        if (m_.faulted_call) {
+            armed_ = nullptr;
+            // Even a different view may need a lock the faulting call took. Do not destroy or reuse any
+            // of these slots. Dropping a picture lease only queues it for release after its last GPU use.
+            for (Item* i : now_) {
+                if (std::exchange(i->fed, false)) m_.unfeed(i->handle);
+                if (i->slot != kNoSlot) {
+                    m_.no_pictures(std::exchange(i->slot, kNoSlot));
+                    ++stranded_;
+                }
+                i->phase = Phase::ended;
+                i->has_view = false;
+            }
+        }
         bool empty;
         {
             std::lock_guard lock(mu_);
+            if (m_.faulted_call) {
+                std::snprintf(failure_, sizeof failure_, "a fault in %s stopped second views until the game restarts. Their scenes and memory stay taken", m_.faulted_call);
+                for (auto& i : items_) failed(*i);  // includes requests made inside the last call
+            }
             busy_ = false;
             sweep();
-            empty = items_.empty();
+            empty = !any_.load();
         }
+        if (m_.faulted_call) line(2, "render: %s", failure_);
         if (empty) reconcile();
     }
     void take(Item& i) {
         if (!i.fresh.load(std::memory_order_acquire)) return;
         std::lock_guard lock(mu_);
         i.fresh.store(false, std::memory_order_release);
+        if (i.phase == Phase::changing && !same_quality(i.want, i.wish)) i.not_before = 0;
         i.want = i.wish;
         i.seen = i.shot;
         i.cut_next |= std::exchange(i.cut, false);
@@ -453,6 +502,13 @@ private:
         ++i.state.skipped;
     }
 
+    bool check_texture(Item& i) {
+        if (m_.texture(i.owner, i.want.texture, i.fed ? i.handle : 0)) return true;
+        i.texture_gone = true;
+        i.phase = Phase::leaving;
+        say(i, KILN_RENDER_VIEWS_TEXTURE, "its render texture ended, or shows something else now");
+        return false;
+    }
     // At most one step of a view's life. True: there was one.
     bool go_on(Item& i, uint64_t now, uint64_t world) {
         const bool closed = i.closed.load();
@@ -474,6 +530,7 @@ private:
             if (now < i.not_before) return false;
             const char* why = nullptr;
             const Did did = m_.join(i.slot, &why);
+            if (m_.faulted_call) return true;
             if (did == Did::later && now - i.since < kJoinWithin) return false;
             if (did == Did::yes) {
                 i.phase = Phase::settling;
@@ -485,18 +542,23 @@ private:
                 say(i, KILN_RENDER_VIEWS_OK, "its place's terrain is loading");
                 return true;
             }
-            back(i, now + pause(i), did == Did::later ? KILN_RENDER_VIEWS_QUEUES : KILN_RENDER_VIEWS_LAYOUT, why);
+            reject(i, did == Did::later ? KILN_RENDER_VIEWS_QUEUES : KILN_RENDER_VIEWS_LAYOUT, why);
             return true;
         }
         case Phase::settling:
         case Phase::live:
             if (same_quality(i.is, i.want)) return false;
             i.phase = Phase::changing;
+            i.not_before = 0;
             return true;
         case Phase::changing: {
             // The game frees what the old settings had: the card has to be past it. The player's frame is never made to wait.
-            if (!m_.past(i.slot)) return false;
-            if (m_.change(i.slot, i.want, i.width, i.height) == Did::yes) {
+            if (now < i.not_before || !m_.past(i.slot)) return false;
+            const auto did = m_.change(i.slot, i.want, i.width, i.height);
+            if (did == Did::later) {
+                i.not_before = now + kAgain;
+                say(i, KILN_RENDER_VIEWS_MEMORY, "too little free memory for the new settings. Keeping the last picture and trying again in a second");
+            } else if (did == Did::yes) {
                 i.is = i.want;
                 i.cut_next = true;
                 i.phase = i.settling.ready() ? Phase::live : Phase::settling;
@@ -507,13 +569,20 @@ private:
             return true;
         }
         case Phase::leaving:
-            if (!m_.past(i.slot) || (!m_.quiet(i.slot) && now - i.since < kQuiet)) return false;
-            if (const uint32_t fault = std::exchange(i.fault, KILN_RENDER_VIEWS_OK)) back(i, now + pause(i), fault, i.fault_why);
+            if (!m_.past(i.slot) || !m_.quiet(i.slot)) return false;
+            if (i.texture_gone) back(i, now, KILN_RENDER_VIEWS_TEXTURE, "its render texture ended, or shows something else now");
+            else if (const uint32_t fault = std::exchange(i.fault, KILN_RENDER_VIEWS_OK)) back(i, now + pause(i), fault, i.fault_why);
             else if (i.aside) back(i, now + kAside, KILN_RENDER_VIEWS_OK, "it made room for the player's own terrain");
             else back(i, now, KILN_RENDER_VIEWS_OK, "it is being made again");
             return true;
         default: return false;
         }
+    }
+    void reject(Item& i, uint32_t reason, const char* why) {
+        i.phase = Phase::leaving;
+        i.fault = reason;
+        i.fault_why = why;
+        say(i, reason, why);
     }
     bool make(Item& i, uint64_t now, uint64_t world) {
         const char* why = nullptr;
@@ -525,13 +594,24 @@ private:
             if (reason == KILN_RENDER_VIEWS_OK) {
                 reason = m_.pictures(slot, i.owner, i.width, i.height, &why);
                 if (reason == KILN_RENDER_VIEWS_OK) {
-                    reason = m_.create(slot, i.want, i.width, i.height, &why);
+                    bool discard = false;
+                    reason = m_.create(slot, i.want, i.width, i.height, &why, discard);
+                    if (m_.faulted_call || discard) {
+                        slots_[slot] = true;
+                        i.slot = slot;
+                        if (!m_.faulted_call) {
+                            i.has_view = true;
+                            reject(i, reason, why);
+                        }
+                        return true;
+                    }
                     if (reason != KILN_RENDER_VIEWS_OK) m_.no_pictures(slot), again = pause(i);
                 }
                 if (reason != KILN_RENDER_VIEWS_OK) m_.unreserve(slot);
             }
         }
         if (reason != KILN_RENDER_VIEWS_OK) {
+            if (reason == KILN_RENDER_VIEWS_TEXTURE) i.phase = Phase::ended;
             i.not_before = now + again;
             say(i, reason, why);
             return slot != kSlots;
@@ -564,10 +644,13 @@ private:
     void drop(Item& i) {
         if (i.slot == kNoSlot) return;
         if (std::exchange(i.fed, false)) m_.unfeed(i.handle);
-        const uint32_t slot = std::exchange(i.slot, kNoSlot);
+        const uint32_t slot = i.slot;
         i.has_view = false;
         i.anew = false;
-        if (!m_.destroy(slot)) {
+        const bool destroyed = m_.destroy(slot);
+        if (m_.faulted_call) return;
+        i.slot = kNoSlot;
+        if (!destroyed) {
             ++stranded_;
             line(2, "render: the game did not take second view %llu's scene back. Its scene and memory stay taken until the game ends",
                  static_cast<unsigned long long>(i.handle));
@@ -579,7 +662,8 @@ private:
     }
     void back(Item& i, uint64_t not_before, uint32_t reason, const char* why) {
         drop(i);
-        i.phase = i.closed.load() ? Phase::ended : Phase::waiting;
+        if (m_.faulted_call) return;
+        i.phase = i.closed.load() || i.texture_gone ? Phase::ended : Phase::waiting;
         i.not_before = not_before;
         say(i, reason, why);
     }
@@ -609,9 +693,11 @@ private:
         const int64_t elapsed = std::min(clock_ - i.clock, kLongestStep);
         i.clock = clock_;
         m_.touch(i.slot, i.seen, i.want);
+        if (m_.faulted_call) return;
         i.touched = steps_;
         const int64_t begun = m_.clock_ns();
         const Did did = m_.tick(i.slot, i.seen, i.want, elapsed, &why);
+        if (m_.faulted_call) return;
         i.step_ms = since(begun);
         if (did == Did::wrong) {
             i.anew = true;

@@ -37,9 +37,9 @@ print(f"second view: {len(view['constants'])} places with their witnesses, one f
 
 # kiln-game-value: client 27410447
 KNOWN = {'second/asked.quality': 0x40, 'second/view.quality': 0x10, 'second/state.full': 0xb8, 'second/state.sizes': 0xa8, 'second/state.parity': 0x850,
-         'second/state.scale': 0xc4, 'second/state.scale_step': 0xc8, 'second/state.mesher': 0x978, 'second/mesher.busy': 0x368,
+         'second/state.scale': 0xc4, 'second/state.scale_step': 0xc8, 'second/state.mesher': 0x978,
          'second/mesher.ready': 0xc42c, 'second/tree.total': 0x110, 'second/tree.free': 0x10398, 'second/tree.factor': 0x10494,
-         'second/scene.light': 0x54, 'second/scene.clock': 0x30, 'second/input.camera': 0x38, 'second/input.focus': 0x298, 'second/focus.own': 0x18,
+         'second/scene.light': 0x54, 'second/input.camera': 0x38, 'second/input.focus': 0x298, 'second/focus.own': 0x18,
          'second/input.weather': 0x326, 'second/input.glass': 0x285, 'second/source.ready': 0x14, 'second/source.grid': 0x40}
 
 
@@ -83,6 +83,7 @@ for path in map(Path, sys.argv[1:] or copies('CLIENT') + servers):
         continue
     if '27410447' in str(path):
         assert {k: values[k]['value'] for k in KNOWN} == KNOWN, values
+        assert symbols['render/ViewQuiet']['rva'] == 0xf6e90 and symbols['render/SceneQuiet']['rva'] == 0x10c9a0
     for name in view['symbols']:
         wrong = copy.deepcopy(small)
         for f in wrong['symbols'][name]['find']:

@@ -42941,6 +42941,31 @@
           "callingConvention": "win64",
           "sret": false
         },
+        "render.viewQuiet": {
+          "id": 1026,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/ViewQuiet",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "view:opaquePtr@rcx",
+            "timeout:u64@rdx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
         "world.actorRotation": {
           "id": 1030,
           "since": "1.0.0",

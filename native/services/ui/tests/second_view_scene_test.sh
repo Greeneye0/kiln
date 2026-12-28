@@ -10,5 +10,9 @@ flags=(-std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fn
     -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party/imgui" -I"$here/../../../third_party/imgui/vulkan-headers/include")
 for name in second_view_scene_test second_view_glue_test; do
     "${CXX:-g++}" "${flags[@]}" "$here/$name.cpp" -o "$out/$name"
-    "$out/$name"
+    "$out/$name" || bad=1
 done
+for fault in viewCreate sceneBind sceneTick sceneReady sceneEnvironment viewUpdate terrainRequest viewQuiet viewDestroy; do
+    "$out/second_view_glue_test" "$fault" || bad=1
+done
+exit "${bad:-0}"

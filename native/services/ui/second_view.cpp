@@ -48,10 +48,22 @@ GameMem g_mem;
 enum class Way : unsigned { tick, view, destroy, bind, scale, scene_lens, setup_lens, count };
 struct Wrapped {
     KilnHandle handle = 0;
-    void* next = nullptr;  // written before the wrapper can be reached; good for the life of the process
+    void* first = nullptr;  // written once, before the first entry
+    std::atomic<void*> renewed{nullptr};
+    template <class Install> bool put(Install install) {
+        // Removal never waits. Earlier continuations stay callable while a mod reinstalls the link.
+        void* fresh = nullptr;
+        if (install(first ? &fresh : &first, &handle) != KILN_OK) return false;
+        if (fresh) renewed.store(fresh, std::memory_order_release);
+        return true;
+    }
 };
 Wrapped g_ways[unsigned(Way::count)];
-template <class Fn> Fn next(Way w) { return reinterpret_cast<Fn>(g_ways[unsigned(w)].next); }
+template <class Fn> Fn next(Way w) {
+    auto& link = g_ways[unsigned(w)];
+    void* current = link.renewed.load(std::memory_order_acquire);
+    return reinterpret_cast<Fn>(current ? current : link.first);
+}
 
 // The call for the player's own view that is under way: a second view is drawn with the same context and input.
 struct Call {
@@ -137,8 +149,6 @@ struct Game final : Machine {
             at.scene_root = get("views/scene.root", kObject, 8);
             at.scene_tree = get("views/scene.tree", kObject, 8);
             at.scene_light = get("second/scene.light", kObject);
-            clock_at_ = get("second/scene.clock", kObject, 8);
-            at.mesher_busy = get("second/mesher.busy", kObject, 1);
             at.mesher_ready = get("second/mesher.ready", kObject, 1);
             at.mesher_source = get("region/source", kObject, 8);
             at.mesher_other = get("region/other", kObject, 8);
@@ -159,6 +169,10 @@ struct Game final : Machine {
         return good;
     }
     uint32_t links(bool in, const char** why) override;
+    template <class T> bool finished(const gf::CallResult<T>& result, const char* name) {
+        if (result.status == KILN_GF_ERR_FAULTED) faulted_call = name;
+        return result.ok();
+    }
 
     // ---- the world ----
     uint64_t world() override { return wview::reserve().world(&world_) ? world_.epoch : 0; }
@@ -189,7 +203,7 @@ struct Game final : Machine {
         slots[slot].target = scene_pictures::keep_target(owner, w, h, why);
         return slots[slot].target ? KILN_RENDER_VIEWS_OK : KILN_RENDER_VIEWS_FAILED;
     }
-    uint32_t create(uint32_t slot, const KilnRenderView& v, uint32_t w, uint32_t h, const char** why) override {
+    uint32_t create(uint32_t slot, const KilnRenderView& v, uint32_t w, uint32_t h, const char** why, bool& discard) override {
         Slot& s = slots[slot];
         alignas(16) auto asked = s.world.create;
         if (s.world.epoch != world_.epoch || !describe(asked, at, v, w, h)) return KILN_RENDER_VIEWS_LAYOUT;
@@ -201,44 +215,58 @@ struct Game final : Machine {
         const auto made = render::viewCreate::call(g_owner, answer, reinterpret_cast<void*>(s.world.root), asked.data());
         uintptr_t view = 0;
         std::memcpy(&view, answer + 8, sizeof view);
-        if (!made.ok() || answer[0] || view + 1 <= 1) return KILN_RENDER_VIEWS_FAILED;
+        if (!finished(made, render::viewCreate::kId) || answer[0] || view + 1 <= 1) return KILN_RENDER_VIEWS_FAILED;
+        // Never pass the player's view to the destructor, even as rollback of a bad answer.
+        if (view == s.world.view) return KILN_RENDER_VIEWS_LAYOUT;
+        Parts p, players;
+        if (!parts_of(g_mem, at, view, &p) || !parts_of(g_mem, at, s.world.view, &players) ||
+            p.scene == players.scene || p.state == players.state || p.root != players.root) {
+            kept(s);  // there may be a scene, but we cannot safely poll or destroy it
+            return KILN_RENDER_VIEWS_LAYOUT;
+        }
         s.view = view;
         s.made = v;
-        Parts p;
         uint32_t reason = KILN_RENDER_VIEWS_OK;
-        if (!parts_of(g_mem, at, view, &p)) reason = KILN_RENDER_VIEWS_LAYOUT;
-        else switch (own.result(p.scene)) {
+        switch (own.result(p.scene)) {
             case Tree::own: break;
             case Tree::absent: *why = "the game made it without terrain of its own", reason = KILN_RENDER_VIEWS_FAILED; break;
             case Tree::failed: *why = "the game found no memory for its terrain", reason = KILN_RENDER_VIEWS_MEMORY; break;
             case Tree::foreign: reason = KILN_RENDER_VIEWS_LAYOUT; break;
         }
         s.committed = scenes().commit(s.ticket);
-        if (reason == KILN_RENDER_VIEWS_OK) return reason;
-        if (!let_go(s)) return kept(s), reason;
-        if (s.committed) scenes().retire(s.ticket);
+        discard = reason != KILN_RENDER_VIEWS_OK;
         return reason;
+    }
+    const char* separate(const Slot& s, Parts& own, Parts& players) const {
+        if (s.world.epoch != world_.epoch || !parts_of(g_mem, at, s.view, &own) || !parts_of(g_mem, at, world_.view, &players))
+            return "the game changed its view of the world";
+        return shared(own, players);
     }
     Did join(uint32_t slot, const char** why) override {
         Slot& s = slots[slot];
-        Parts own;
+        Parts own, players;
         if (!wview::reserve().joins()) return Did::later;
-        if (!parts_of(g_mem, at, s.view, &own)) return Did::wrong;
+        if (const char* what = separate(s, own, players)) return *why = what, Did::wrong;
         alignas(16) auto with = world_.bind;
-        if (!render::sceneBind::call(g_owner, reinterpret_cast<void*>(own.scene), with.data()).ok())
+        if (!finished(render::sceneBind::call(g_owner, reinterpret_cast<void*>(own.scene), with.data()), render::sceneBind::kId))
             return *why = "the game did not join it to the world", Did::wrong;
         return Did::yes;
     }
     Did change(uint32_t slot, const KilnRenderView& v, uint32_t w, uint32_t h) override {
         Slot& s = slots[slot];
+        const auto need = bytes_of(block(v, w, h)).total();
+        if (need > bytes_of(block(s.made, w, h)).total() && !memory().fits(need)) return Did::later;
         if (!changeable(s.made, v)) return Did::wrong;
+        Parts own, players_parts;
+        if (separate(s, own, players_parts)) return Did::wrong;
         ViewQuality players;
         std::memcpy(&players, s.world.create.data() + at.asked_quality, sizeof players);
         alignas(16) const ViewQuality q = game_quality(v, w, h, players);
         ViewQuality has;
         // 1: nothing at all when these are the settings it has. Never 2: that waits for the graphics card.
         constexpr uint32_t kUnlessSame = 1;  // kiln-game-value: kept: read in client 27410447 (0xf4ee0), the bits of its last argument
-        if (!g_mem.get(s.view + at.view_quality, &has) || !render::viewUpdate::call(g_owner, reinterpret_cast<void*>(s.view), &q, kUnlessSame).ok())
+        if (!g_mem.get(s.view + at.view_quality, &has) ||
+            !finished(render::viewUpdate::call(g_owner, reinterpret_cast<void*>(s.view), &q, kUnlessSame), render::viewUpdate::kId))
             return Did::wrong;
         s.made = v;
         return Did::yes;
@@ -254,33 +282,32 @@ struct Game final : Machine {
     Did tick(uint32_t slot, const Shot&, const KilnRenderView&, int64_t elapsed_ns, const char** why) override {
         Slot& s = slots[slot];
         Parts own, players;
-        int64_t before = 0, after = 0, told = 0;
+        int64_t told = 0;
         {
             const work_time::Own time(work_time::Part::views);
-            if (!parts_of(g_mem, at, s.view, &own) || !parts_of(g_mem, at, world_.view, &players)) return Did::wrong;
-            if (const char* what = shared(own, players)) return *why = what, Did::wrong;
+            if (const char* what = separate(s, own, players)) return *why = what, Did::wrong;
             // The light around the scene is an asset the game picked for the player's; the scene fetches its own copy.
             std::array<uint8_t, 16> theirs{}, has{};
             constexpr uint32_t kGuid = 4;  // kiln-game-value: kept: sigdb @second/Light: the asset's guid in the record
             const uintptr_t light = players.scene + at.scene_light + kGuid;
             if (g_mem.get(light, &theirs) && g_mem.get(own.scene + at.scene_light + kGuid, &has) && theirs != has &&
-                !render::sceneEnvironment::call(g_owner, reinterpret_cast<void*>(own.scene), reinterpret_cast<const void*>(light)).ok())
+                !finished(render::sceneEnvironment::call(g_owner, reinterpret_cast<void*>(own.scene), reinterpret_cast<const void*>(light)),
+                          render::sceneEnvironment::kId))
                 return Did::wrong;
-            if (!g_mem.get(uintptr_t(description), &told) || !g_mem.get(own.scene + clock_at_, &before)) return Did::wrong;
+            if (!g_mem.get(uintptr_t(description), &told)) return Did::wrong;
             if (told != elapsed_ns && !g_mem.put(uintptr_t(description), elapsed_ns)) return Did::wrong;
         }
         const auto stepped_ = render::sceneTick::call(g_owner, reinterpret_cast<void*>(s.view), description);
         if (told != elapsed_ns) g_mem.put(uintptr_t(description), told);
-        if (!stepped_.ok()) return *why = "a fault in the game's step of its scene", Did::wrong;
-        // The game steps a scene only once it has everything of its own; then its clock has moved.
-        if (elapsed_ns > 0) return g_mem.get(own.scene + clock_at_, &after) && after != before ? Did::yes : Did::later;
+        if (!finished(stepped_, render::sceneTick::kId)) return *why = "the game could not step its scene", Did::wrong;
+        // The game advances the clock even when this check then tells it to skip the rest of the step.
         const auto ready = render::sceneReady::call(g_owner, reinterpret_cast<void*>(own.scene));
-        return ready.ok() && ready.value ? Did::yes : Did::later;
+        return finished(ready, render::sceneReady::kId) && ready.value ? Did::yes : Did::later;
     }
     void touch(uint32_t slot, const Shot& shot, const KilnRenderView& v) override {
         const work_time::Own time(work_time::Part::views);
-        Parts own;
-        if (!parts_of(g_mem, at, slots[slot].view, &own) || !own.mesher) return;
+        Parts own, players;
+        if (separate(slots[slot], own, players) || !own.mesher) return;
         alignas(16) const Box box = around(shot.position, reach(v));
         uint32_t left = kMostBlocks;
         for (const uint32_t which : {at.mesher_source, at.mesher_other}) {
@@ -288,15 +315,16 @@ struct Game final : Machine {
             if (!g_mem.get(own.mesher + which, &source) || !source) continue;
             const uint32_t levels = levels_of(g_mem, at, source, box, &left);
             for (uint32_t level = 0; level != kLevels; ++level)
-                if ((levels >> level & 1) && !render::terrainRequest::call(g_owner, reinterpret_cast<void*>(source), &box, level).ok()) return;
+                if ((levels >> level & 1) &&
+                    !finished(render::terrainRequest::call(g_owner, reinterpret_cast<void*>(source), &box, level), render::terrainRequest::kId)) return;
         }
     }
     Tree3 tree(uint32_t slot) override {
         Slot& s = slots[slot];
         Tree3 t;
-        Parts own;
+        Parts own, players;
         uint32_t total = 0, free = 0;
-        if (!parts_of(g_mem, at, s.view, &own) || !own.tree || !g_mem.get(own.tree + at.tree_total, &total) ||
+        if (separate(s, own, players) || !own.tree || !g_mem.get(own.tree + at.tree_total, &total) ||
             !g_mem.get(own.tree + at.tree_free, &free) || !g_mem.get(own.tree + at.tree_factor, &t.factor)) return t;
         // A new tree starts as coarse as it can be and the game makes it finer by about a hundredth a frame: twenty seconds and more.
         constexpr float kStart = 2;
@@ -325,18 +353,21 @@ struct Game final : Machine {
         static_assert(sizeof(Target) == 48 && offsetof(Target, convert) == 0x18 && offsetof(Target, write) == 0x1c && offsetof(Target, use) == 0x20);
         alignas(16) uint8_t answer[0x40]{};  // kiln-game-value: kept: render.view's answer, read in client 27410447 (0x12dd40): 0x38 bytes and room
         InputPatch patch(g_mem, at);
-        Parts own;
+        Parts own, players;
         uintptr_t mesher = 0;
         {
             const work_time::Own time(work_time::Part::views);
             frame.scene = call->view, frame.context = call->context, frame.input = call->input, frame.target = call->target;
-            if (!stages::identify(frame) || !parts_of(g_mem, at, s.view, &own)) return;
+            if (!stages::identify(frame) || s.world.epoch != wview::reserve().epoch() || separate(s, own, players)) return;
             ktarget::Target images;
             const char* why = nullptr;
             if (!scene_pictures::target(s.target, frame.graph, frame.number, &images, &why)) return;
             target.color = images.color;
             if (!patch.apply(uintptr_t(call->input), *d.shot, d.cut, &active.used)) return;
-            if (d.hold && own.mesher && g_mem.put(own.state + at.state_mesher, uintptr_t{0})) mesher = own.mesher;
+            if (d.hold && own.mesher) {
+                if (!g_mem.put(own.state + at.state_mesher, uintptr_t{0})) return;
+                mesher = own.mesher;
+            }
             active.state = own.state;
             active.shot = d.shot;
             active.scale = d.scale;
@@ -379,9 +410,8 @@ struct Game final : Machine {
         return gpu_frames::query(&clock) == KILN_OK && clock.available && clock.completed >= drawn;
     }
     bool quiet(uint32_t slot) override {
-        Parts own;
-        uint8_t busy = 0;
-        return !parts_of(g_mem, at, slots[slot].view, &own) || !own.mesher || !g_mem.get(own.mesher + at.mesher_busy, &busy) || !busy;
+        const auto done = render::viewQuiet::call(g_owner, reinterpret_cast<void*>(slots[slot].view), 0);
+        return finished(done, render::viewQuiet::kId) && done.value;
     }
     bool starves(uint32_t slot, uint64_t now) override {
         constexpr uint64_t kLong = 4000;
@@ -393,9 +423,9 @@ struct Game final : Machine {
         return now - waits_since >= kLong && quiet(slot);
     }
     // The game's view is taken down. False: the call did not run to its end, and nobody knows what is left.
-    static bool let_go(Slot& s) {
+    bool let_go(Slot& s) {
         void* view = reinterpret_cast<void*>(std::exchange(s.view, 0));
-        return !view || render::viewDestroy::call(g_owner, &view).ok();
+        return !view || finished(render::viewDestroy::call(g_owner, &view), render::viewDestroy::kId);
     }
     // Its scene and memory are never given to another one.
     std::array<SceneMemory::Hold, kSlots> left;
@@ -446,6 +476,10 @@ struct Game final : Machine {
     }
 
     // ---- the render texture ----
+    bool texture(KilnOwner owner, KilnHandle texture, uint64_t view) override {
+        uint32_t w = 0, h = 0;
+        return view ? rtex::fed(view) : rtex::texture_size(owner, texture, &w, &h);
+    }
     uint32_t feed(KilnOwner owner, KilnHandle texture, uint64_t view, const char** why) override {
         const KilnResult rc = rtex::feed(owner, texture, view);
         if (rc == KILN_OK) return KILN_RENDER_VIEWS_OK;
@@ -457,8 +491,6 @@ struct Game final : Machine {
         logf(level > 1 ? KILN_LOG_ERROR : level > 0 ? KILN_LOG_WARN : KILN_LOG_INFO, "%s", line);
     }
 
-private:
-    uint32_t clock_at_ = 0;
 };
 // Never destroyed: what they hold is given back through the core, which may be gone when static objects end.
 Game& g_game = *new Game;
@@ -553,19 +585,19 @@ uint32_t Game::links(bool in, const char** why) {
     if (!places(why)) return KILN_RENDER_VIEWS_UNSUPPORTED;
     for (const bool there : {render::viewCreate::is_resolved(api), render::viewUpdate::is_resolved(api), render::viewDestroy::is_resolved(api),
                              render::sceneBind::is_resolved(api), render::sceneTick::is_resolved(api), render::sceneReady::is_resolved(api),
-                             render::sceneEnvironment::is_resolved(api), render::terrainRequest::is_resolved(api)})
+                             render::sceneEnvironment::is_resolved(api), render::terrainRequest::is_resolved(api), render::viewQuiet::is_resolved(api)})
         if (!there) return KILN_RENDER_VIEWS_UNSUPPORTED;
     KilnHookOrder order{};
     order.size = sizeof order;
     const auto wrap = [&](Way w, uint32_t id, auto fn, int32_t priority) {
         Wrapped& l = g_ways[unsigned(w)];
         order.priority = priority;
-        return api->wrap(g_owner, id, &order, reinterpret_cast<void*>(fn), &l.next, &l.handle) == KILN_OK;
+        return l.put([&](void** to, KilnHandle* h) { return api->wrap(g_owner, id, &order, reinterpret_cast<void*>(fn), to, h); });
     };
     const auto place = [&](Way w, auto call, auto fn) {
         Wrapped& l = g_ways[unsigned(w)];
         order.priority = INT32_MIN;  // the last word: what the game multiplies with
-        return decltype(call)::wrap(g_owner, &order, reinterpret_cast<void*>(fn), &l.next, &l.handle, api) == KILN_OK;
+        return l.put([&](void** to, KilnHandle* h) { return decltype(call)::wrap(g_owner, &order, reinterpret_cast<void*>(fn), to, h, api); });
     };
     // The drawing: inside the stages' link (100), which knows the player's frame, and outside a clean photo's (50).
     constexpr int32_t kInsideStages = 60, kOutsideRoom = 0;

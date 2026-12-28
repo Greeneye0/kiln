@@ -47,7 +47,7 @@ Places places() {
     p.view_quality = 0x10, p.view_scene = 0xa0, p.view_state = 0xa8;
     p.state_full = 0xb8, p.state_sizes = 0xa8, p.state_parity = 0x850, p.state_scale = 0xc4, p.state_scale_step = 0xc8, p.state_mesher = 0x978;
     p.scene_root = 0x18, p.scene_tree = 0xa80, p.scene_light = 0x54;
-    p.mesher_busy = 0x368, p.mesher_ready = 0xc42c, p.mesher_source = 0x3c8, p.mesher_other = 0x3d0;
+    p.mesher_ready = 0xc42c, p.mesher_source = 0x3c8, p.mesher_other = 0x3d0;
     p.tree_total = 0x110, p.tree_free = 0x10398, p.tree_factor = 0x10494;
     p.input_camera = 0x38, p.input_focus = 0x298, p.focus_own = 0x18, p.input_weather = 0x326, p.input_glass = 0x285;
     p.source_ready = 0x14, p.source_origin = 0x30, p.source_grid = 0x40;

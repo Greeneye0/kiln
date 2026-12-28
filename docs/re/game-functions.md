@@ -817,6 +817,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.viewDestroy` | Render View Destroy | client | any | internal | call, observe, before | `-` | `render/ViewDestroy` | - |
 | `render.viewUpdate` | Render View Update | client | render | internal | call | `-` | `render/ViewUpdate` | - |
 | `render.sceneTick` | Render Scene Tick | client | render | internal | call, observe, before | `-` | `render/SceneTick` | - |
+| `render.viewQuiet` | Render View Workers Idle | client | render | internal | call | `-` | `render/ViewQuiet` | - |
 | `render.sceneReady` | Render Scene Ready | client | render | internal | call | `-` | `render/SceneReady` | - |
 | `render.sceneEnvironment` | Render Scene Environment | client | render | internal | call | `-` | `render/SceneEnvironment` | - |
 | `render.sceneBind` | Render Scene Bind | client | any | internal | call, observe, before, after | `-` | `render/SceneBind` | - |
@@ -9834,6 +9835,16 @@ Steps a view's scene for the frame before it is drawn: streaming, terrain and ef
 - Stability: internal; capability: `-`
 - Parameters: view: opaquePtr (rcx), description: constOpaquePtr (rdx)
 - Returns: `void`
+
+### `render.viewQuiet`
+
+Checks whether all four workers of a view have finished. Pass zero for timeout and try again in a later frame if they are busy. Kiln's own way: dispose the RenderView and Kiln closes it when the workers finish.
+
+- Stable id: `0x00360402`
+- Symbol: `render/ViewQuiet` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: view: opaquePtr (rcx), timeout: u64 (rdx)
+- Returns: `bool`
 
 ### `render.sceneReady`
 

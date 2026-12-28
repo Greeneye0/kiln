@@ -240,6 +240,8 @@ public:
         return h;
     }
     uint32_t held() const { return held_.load(std::memory_order_relaxed); }
+    // Check the same headroom for a replacement set of images while the old one is still live.
+    bool fits(uint64_t bytes) const { return bytes <= UINT64_MAX - kKeepFree && host_.left() >= bytes + kKeepFree; }
     bool creating() const { return maker_.load(std::memory_order_acquire) == std::this_thread::get_id(); }
 
     // Around the one call that makes a second view, on the thread that calls it. The first tree the game makes on this thread
@@ -353,7 +355,7 @@ private:
         }
         uintptr_t pool = 0;
         if (!host_.read(&pool, root, sizeof pool) || !named(pool)) return KILN_RENDER_VIEWS_LAYOUT;  // its first word
-        if (bytes > UINT64_MAX - kKeepFree || host_.left() < bytes + kKeepFree) return KILN_RENDER_VIEWS_MEMORY;
+        if (!fits(bytes)) return KILN_RENDER_VIEWS_MEMORY;
         if (!held()) {
             for (unsigned i = 0; i != unsigned(MemoryLink::count); ++i) {
                 if (host_.attach(MemoryLink(i))) continue;

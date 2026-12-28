@@ -115,23 +115,49 @@
         }
       ]
     },
-    "@second/MesherBusy": {
-      "comment": "The mesher's worker is away with a batch: the next run waits for it.",
+    "@second/BeforeDestroy": {
+      "comment": "The player view's teardown calls ViewQuiet with zero timeout. A false byte defers teardown to another frame (client 27410447, 8554f7).",
       "find": [
         {
-          "scope": {
-            "symbol": "render/SceneMesher",
-            "size": 128
-          },
-          "pattern": "80 BE {second/mesher.busy:d32} 00 0F 85 ?? ?? ?? ?? 48 8B CE E8 ?? ?? ?? ?? 8B 86"
+          "pattern": "4C 8B F1 33 DB 48 8B 89 ?? ?? 00 00 8B D3 E8 {render/ViewQuiet:rel32} 84 C0 75 0B B0 0A 48 83 C4 20 41 5E 5D 5B C3"
         }
       ]
     },
-    "@second/MesherSent": {
-      "comment": "Set when a batch went out.",
+    "@second/QuietThunk": {
+      "comment": "ViewQuiet takes the view's scene, forwards the timeout and clears the third argument, so the worker check never logs or waits on our behalf.",
       "find": [
         {
-          "pattern": "84 C0 74 07 C6 86 {second/mesher.busy:d32} 01 48 85 FF 74 08"
+          "scope": {"symbol": "render/ViewQuiet", "size": 15},
+          "pattern": "48 8B 89 A0 00 00 00 45 33 C0 E9 {render/SceneQuiet:rel32}"
+        }
+      ]
+    },
+    "@second/Workers": {
+      "comment": "SceneQuiet (client 27410447, 10c9a0) polls the tree, the next scene worker, the mesher and the fourth worker, ORs 1, 2, 4, 8 into one mask and returns true for zero.",
+      "find": [
+        {
+          "scope": {"symbol": "render/SceneQuiet", "size": 64},
+          "pattern": "48 89 5C 24 10 55 56 57 48 83 EC 50 48 8B 79 40 48 8B DA 48 8B 91 80 0A 00 00 41 0F B6 E8 C7 84 24 80 00 00 00 00 00 00 00"
+        },
+        {
+          "scope": {"symbol": "render/SceneQuiet", "size": 240},
+          "pattern": "83 8C 24 80 00 00 00 01 48 8B 96 88 0A 00 00 48 85 D2"
+        },
+        {
+          "scope": {"symbol": "render/SceneQuiet", "size": 240},
+          "pattern": "83 8C 24 80 00 00 00 02 48 85 FF 74 60 48 8B 97 78 09 00 00 48 85 D2"
+        },
+        {
+          "scope": {"symbol": "render/SceneQuiet", "size": 240},
+          "pattern": "83 8C 24 80 00 00 00 04 48 8B 97 40 0B 00 00 48 85 D2"
+        },
+        {
+          "scope": {"symbol": "render/SceneQuiet", "size": 240},
+          "pattern": "83 8C 24 80 00 00 00 08 40 84 ED 74 66"
+        },
+        {
+          "scope": {"symbol": "render/SceneQuiet", "size": 365},
+          "pattern": "83 BC 24 80 00 00 00 00 48 8B 5C 24 78 0F 94 C0 48 83 C4 50 5F 5E 5D C3"
         }
       ]
     },
@@ -238,14 +264,6 @@
           "pattern": "41 83 7F {second/source.ready:d8} 00 48 89 AC 24 ?? ?? 00 00 0F 84"
         }
       ]
-    },
-    "@second/TickTime": {
-      "comment": "render/SceneTick adds the first i64 of its description to the scene's clock (at the ends of its range it stays there), and stops when the scene is not ready.",
-      "find": [
-        {
-          "pattern": "48 8B 41 {second/scene.clock:d8} 33 F6 48 8B 59 18 49 B8 FF FF FF FF FF FF FF 7F 4C 8B F2 48 8B 12"
-        }
-      ]
     }
   },
   "constants": {
@@ -281,10 +299,6 @@
       "min_votes": 2,
       "comment": "The view's own terrain mesher."
     },
-    "second/mesher.busy": {
-      "min_votes": 2,
-      "comment": "Byte: its worker is away with a batch."
-    },
     "second/mesher.ready": {
       "min_votes": 2,
       "comment": "Byte: all meshes in reach are there."
@@ -304,10 +318,6 @@
     "second/scene.light": {
       "min_votes": 1,
       "comment": "Offset of the record of the scene's surrounding light; the guid is 4 bytes in."
-    },
-    "second/scene.clock": {
-      "min_votes": 1,
-      "comment": "i64: the scene's clock."
     },
     "second/input.camera": {
       "min_votes": 1,
@@ -366,8 +376,11 @@
         "@second/ScaleCall",
         "@second/Mesher",
         "@second/MesherRun",
-        "@second/MesherBusy",
-        "@second/MesherSent",
+        "render/ViewQuiet",
+        "render/SceneQuiet",
+        "@second/BeforeDestroy",
+        "@second/QuietThunk",
+        "@second/Workers",
         "@second/MesherReady",
         "@second/MesherReads",
         "@second/TreeDetail",
@@ -378,8 +391,7 @@
         "@second/Glass",
         "@second/Grid",
         "@second/GridCount",
-        "@second/SourceReady",
-        "@second/TickTime"
+        "@second/SourceReady"
       ],
       "constants": [
         "second/asked.quality",
@@ -390,13 +402,11 @@
         "second/state.scale",
         "second/state.scale_step",
         "second/state.mesher",
-        "second/mesher.busy",
         "second/mesher.ready",
         "second/tree.total",
         "second/tree.free",
         "second/tree.factor",
         "second/scene.light",
-        "second/scene.clock",
         "second/input.camera",
         "second/input.focus",
         "second/focus.own",

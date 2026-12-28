@@ -35,7 +35,7 @@ struct Places {
     uint32_t view_quality = 0, view_scene = 0, view_state = 0;       // view
     uint32_t state_full = 0, state_sizes = 0, state_parity = 0, state_scale = 0, state_scale_step = 0, state_mesher = 0;
     uint32_t scene_root = 0, scene_tree = 0, scene_light = 0;
-    uint32_t mesher_busy = 0, mesher_ready = 0, mesher_source = 0, mesher_other = 0;
+    uint32_t mesher_ready = 0, mesher_source = 0, mesher_other = 0;
     uint32_t tree_total = 0, tree_free = 0, tree_factor = 0;
     uint32_t input_camera = 0, input_focus = 0, focus_own = 0, input_weather = 0, input_glass = 0;
     uint32_t source_ready = 0, source_origin = 0, source_grid = 0;

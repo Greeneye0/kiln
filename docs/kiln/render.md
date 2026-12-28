@@ -764,14 +764,14 @@ pane.SetTexture(view.Texture);
 | `Dispose()` | ends the view and its texture. A mod's unload does it too |
 
 `CreateView` never returns null, and nothing about it throws but a setting out of its range. `Read().State` goes from `Waiting`
-through `Making` and `Loading` to `Live`. While it waits, `Reason` and `Detail` say for what: every reason of `Render.ViewRoom`,
-and three of a view's own.
+through `Making` and `Loading` to `Live`. See `Reason` and `Detail` for why a view waits or ends. These include the reasons in `Render.ViewRoom`.
 
 | `Reason` | what it means |
 |---|---|
+| `Memory` | larger settings need more memory than is free. The last picture stays while Kiln checks once a second. You can lower the settings while it waits |
 | `Texture` | the view's texture ended, or it shows a picture the mod put there. Kiln makes no scene for a picture nobody sees |
 | `GraphicsLost` | the graphics card stopped answering. Nothing more is drawn until the game starts anew |
-| `Failed` | the game could not make the view or a drawing went wrong. Kiln tries again after 1, 2, 4 ... 64 seconds |
+| `Failed` | after a refusal, Kiln tries again after 1, 2, 4 ... 64 seconds. If a call into the game faults, all second views become `Ended` until the game restarts. `Detail` names the call |
 
 **What is in the picture.** The terrain as the players built and dug it, buildings on it, the sky with sun, moon and weather,
 grass and snow. Not in it: creatures, players, particle effects, flames, and light that a mod adds. The place must be one the
