@@ -783,6 +783,19 @@ public sealed class CharacterEditorPresetsTests : IDisposable
     }
 
     [Fact]
+    public void The_first_list_for_a_replacement_character_never_marks_the_old_face()
+    {
+        Give(Fox);
+        Join();
+        Assert.True(Appearance.Set(P, Start.WithPreset(new(Fox))));
+        ServerSays();
+        Assert.Equal(Fox, _told[^1].Own);
+        _looks.Keys[P.Value] = new CharacterKey(8, Guid.NewGuid());
+        ServerSays();
+        Assert.Equal(0u, _told[^1].Own);
+    }
+
+    [Fact]
     public void Removing_the_last_tile_retries_a_failed_notification()
     {
         Give(Fox);

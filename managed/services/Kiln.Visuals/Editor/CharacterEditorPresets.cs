@@ -342,8 +342,9 @@ internal static class CharacterEditorPresets
         {
             if (host.IsHosting && host.LocalPlayer == player) continue;  // asked in process
             if (CharacterEditorOpenNet.ReadyPeer(player) is not { } peer) continue;
-            var own = AppearanceRuntime.HeldPreset(player);
-            var key = AppearanceRuntime.BarberKey(player);  // a player number is used again
+            // The roster can have changed before the look pump sees the new occupant.
+            var key = AppearanceRuntime.BarberKey(player);
+            var own = !key.IsNone && key == AppearanceRuntime.HeldBarberKey(player) ? AppearanceRuntime.HeldPreset(player) : 0u;
             Told told;
             lock (Sync)
             {
