@@ -30,10 +30,37 @@ handle stays empty until the request finishes and the frames load. A picture tha
 
 All EMF mods together can have 128 picture handles and 64 MiB of loaded pixels. That fits 18 portraits of 24 frames
 at 192 × 192. Each frame also takes one of the 960 overlay slots shared by all mods. When space runs short, Kiln
-should let go of the pictures used longest ago (kiln#498, not yet seen in a real game). It keeps pictures drawn in
+should let go of the pictures used longest ago (kiln#498; seen on 0.2.0-dev.33.41: 59 portraits in a window, paged
+forwards and back, none refused). It keeps pictures drawn in
 the last two seconds and, while a window is open, in the last 30 overlay frames. A local marker keeps its picture
 until the mod replaces or removes the marker, clears its markers or leaves the world. A canvas can keep a copy of
 the first frame's handle, so a picture handed to a canvas stays loaded until shutdown, even after the canvas goes.
+
+So show many pictures in a window, never on a canvas: a canvas that paged through 59 portraits stopped at 18, and from
+then on a window was refused pictures too, until the game was restarted. A window with pages keeps only what it shows:
+
+```lua
+local keys = { "my_mod.wolf", "my_mod.bear" --[[, ... ]] }
+local pics, page = {}, 0
+for i, key in ipairs(keys) do pics[i] = emf.image("portrait:" .. key) end  -- handles only: pictures load when drawn
+local function rows()
+    local list = {}
+    for i = page * 6 + 1, math.min(#keys, page * 6 + 6) do
+        list[#list + 1] = { image = pics[i], height = 6, fps = 12, key = keys[i] }
+    end
+    list[#list + 1] = { button = "back", text = "Back", disabled = page == 0 }
+    list[#list + 1] = { button = "next", text = "Next", same_line = true, disabled = (page + 1) * 6 >= #keys }
+    return { title = "Portraits", rows = list }
+end
+emf.window("portraits", rows(), function(world, ev)
+    if ev.kind ~= "click" then return end
+    if ev.key == "next" then page = page + 1 elseif ev.key == "back" then page = page - 1 else return end
+    emf.window_update("portraits", rows())
+end)
+```
+
+The pictures of the other pages are let go when room runs short, and come back a moment after their page is shown
+again.
 
 A picture that was let go keeps its EMF handle. Drawing it or asking for it on a marker or canvas starts a reload on
 the disk thread. It can be blank briefly. If too few pictures can go, a new `image_load` over the pixel limit returns
