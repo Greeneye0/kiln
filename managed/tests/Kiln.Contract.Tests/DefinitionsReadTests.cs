@@ -99,6 +99,25 @@ public sealed unsafe class DefinitionsReadTests : FakeTableTest
     }
 
     [Fact]
+    public void Recipes_at_the_gem_forge_are_counted_in_the_same_read()
+    {
+        Setup(6);
+        GemForgeRecipes.ResetForTests();
+        var moved = 0;
+        GemForgeRecipes.Changed += () => moved++;
+        try
+        {
+            DefinitionsExport.Tick(12);
+            Assert.Equal((0, 0), (GemForgeRecipes.Count, moved));
+            _list = $"[{{\"kind\":\"recipe\",\"guid\":\"{new Guid(9, 0, 0, new byte[8])}\",\"state\":\"registered\",\"definition\":{{\"station\":\"{GemForgeRecipes.Workshop}\"}}}}]";
+            _revision++;
+            Export(37, 62);
+            Assert.Equal((1, 1, 2), (GemForgeRecipes.Count, moved, _reads));
+        }
+        finally { GemForgeRecipes.ResetForTests(); }
+    }
+
+    [Fact]
     public void What_the_revision_leaves_out_reaches_the_launchers_file_within_1500_steps()
     {
         Setup(6);

@@ -125,4 +125,67 @@ public sealed class FactoryScreenTests : IDisposable
         menu.UiState = (byte)GameUiState.PreGame;
         Assert.Null(GameScreen.From(menu).Crafting);
     }
+
+    // ---- the Gem Forge's own screen (1.0) ----
+
+    [Fact]
+    public void OnlyPanelsThatAskForTheGemForgeShowThereWithItsForge()
+    {
+        using var menuPanel = AddPanel(new CraftingPanelOptions());
+        using var stationPanel = AddPanel(new CraftingPanelOptions { AtFactories = true });
+        var g = GameScreen.From(Native((byte)HudScreen.ShroudForge, interaction: 0x4da88f73));
+        Assert.Null(g.Crafting);                                           // no crafting menu is open there, as before 1.0
+        Assert.Equal(new EntityId(12205), g.Target);
+        ScreenChanged(GameScreen.None, g);
+        Assert.Equal((0, 0), (VisiblePanels, InteractivePanels));          // a mod's panels from before show nothing new
+
+        using var forgePanel = AddPanel(new CraftingPanelOptions { AtGemForge = true });
+        Assert.False(new CraftingPanelOptions().AtGemForge);
+        Assert.Equal((1, 1), (VisiblePanels, InteractivePanels));
+        var c = PanelScreen;
+        Assert.True(c.IsGemForge && c.AtStation && !c.IsFactory);
+        Assert.Equal((new EntityId(12205), 0x4da88f73u, 0u), (c.Station, c.Workshop, c.Recipe));
+
+        ScreenChanged(g, GameScreen.From(Native((byte)HudScreen.FactoryCrafting)));
+        Assert.Equal(1, VisiblePanels);                                    // at a kiln: the AtFactories one only
+        ScreenChanged(g, GameScreen.From(Native((byte)HudScreen.InGame)));
+        Assert.False(PanelsVisible);
+        Assert.False(PanelScreen.IsGemForge);
+    }
+
+    // the window id of the newest panel: imgui.ini keeps the place the player dragged it to under this
+    private static string NewestId()
+    {
+        var panels = (Array)Crafting.GetField("_panels", Any)!.GetValue(null)!;
+        var p = panels.GetValue(panels.Length - 1)!;
+        return (string)p.GetType().GetField("Id")!.GetValue(p)!;
+    }
+
+    [Fact]
+    public void ADraggedPanelKeepsItsPlaceWhenItIsAddedAgain()
+    {
+        // before 1.0 the id was a running number: a panel added again (the next world, a reload) stood at its first place again
+        var forge = AddPanel(new CraftingPanelOptions { AtGemForge = true, PlacementId = "forge" });
+        var id = NewestId();
+        forge.Dispose();
+        forge.Dispose();                                                   // twice gives the id back once
+        using (AddPanel(new CraftingPanelOptions())) Assert.NotEqual(id, NewestId());
+        using var again = AddPanel(new CraftingPanelOptions { AtGemForge = true, PlacementId = "forge" });
+        Assert.Equal(id, NewestId());
+        using var second = AddPanel(new CraftingPanelOptions { PlacementId = "forge" });
+        Assert.NotEqual(id, NewestId());                                   // two at once never share a place
+        Assert.StartsWith("###kiln.w.kiln.", id, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATitleInSeveralLanguagesIsOnePlace()
+    {
+        string With(UiText title)
+        {
+            using var panel = (IDisposable)Crafting.GetMethod("AddPanel", Any)!.Invoke(null, [title, (Action<UiDraw, CraftingScreen>)((_, _) => { }), null])!;
+            return NewestId();
+        }
+        Assert.Equal(With("Orders"), With(UiText.Of(("de", "Aufträge"), ("en", "Orders"))));
+        Assert.NotEqual(With("Orders"), With("Offers"));
+    }
 }

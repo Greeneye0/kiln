@@ -208,7 +208,9 @@ public sealed record RecipeDefinition
 
     /// <summary>Where it is crafted: a recipe whose station to use, a workshop id (<c>"0x…"</c>), <c>"hand"</c> (the
     /// player's own crafting menu), or <c>"workshop:&lt;guid&gt;"</c>: a workshop of a mod's own, whose id is FNV-1a of the GUID, new if nothing
-    /// has it yet. Without <see cref="BaseOn"/> the recipe has no level / comfort / prop needs.</summary>
+    /// has it yet. Since 1.0 also <c>"gem-forge"</c>: the game's Gem Forges, all of them, in a crafting menu every mod's recipes there share
+    /// (then leave out <see cref="Menu"/>, <see cref="StationItem"/>, <see cref="NpcWorkshop"/> and <see cref="WorkshopNameTag"/>). Without
+    /// <see cref="BaseOn"/> the recipe has no level / comfort / prop needs.</summary>
     public string? Station { get; init; }
 
     /// <summary>The workshop (<c>"0x…"</c>) whose crafting menu lists it, when that is not the one it is crafted at. Null: its own. At a
@@ -389,6 +391,7 @@ public static unsafe class NewContent
         static uint? Hex(string? s) => s is { Length: > 2 } && s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
                                        && uint.TryParse(s.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v) ? v : null;
         if (Hex(def.Menu) is { } menu) return menu;
+        if (GemForgeRecipes.Is(def.Station)) return Hex(GemForgeRecipes.Menu);
         if (string.Equals(def.Station, "hand", StringComparison.OrdinalIgnoreCase)) return 0;
         return def.Station?.StartsWith("workshop:", StringComparison.Ordinal) == true ? null : Hex(def.Station);
     }

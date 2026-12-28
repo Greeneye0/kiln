@@ -655,7 +655,7 @@ fn recipe_water(out: &mut Out, m: &LMod, cat: Option<&Catalog>) {
             let station = rec.str_of("station").unwrap_or("");
             let ws = if station.starts_with("0x") || station.starts_with("0X") {
                 parse_id(station)
-            } else if station.is_empty() || station.eq_ignore_ascii_case("hand") || station.eq_ignore_ascii_case("player") || station.starts_with("workshop:") {
+            } else if station.is_empty() || station.eq_ignore_ascii_case("hand") || station.eq_ignore_ascii_case("gem-forge") || station.eq_ignore_ascii_case("player") || station.starts_with("workshop:") {
                 if station.is_empty() { rec.str_of("base").and_then(workshop_of) } else { None }
             } else {
                 workshop_of(station)
@@ -1034,7 +1034,7 @@ fn classify(value: &str, forms: &[String], section: &str, defs: &Defs) -> (Strin
     if section == "languages" || has("lang") {
         return ("languages".into(), if value == "*" { Form::Skip } else { Form::Lang(value.to_ascii_lowercase().replace('_', "-")) });
     }
-    if matches!(value, "none" | "hand" | "*" | "add") {
+    if matches!(value, "none" | "hand" | "*" | "add") || (section == "recipes" && value.eq_ignore_ascii_case("gem-forge")) {
         return (sec, Form::Skip);
     }
     for (prefix, target) in [("item:", "items"), ("like:", "items"), ("template:", "templates")] {
@@ -3032,7 +3032,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             "slot" => (&["armor slot"], "an armor slot", &["head", "chest", "arms", "legs", "feet", "ring"]),
             "set" => (&["armor set"], "an armor set", &["warrior", "mage", "ranger"]),
             "look" => (&["worn look"], "a worn look", &[]),
-            "station" => (&["station", "NPC"], "a station or NPC", &["hand"]),
+            "station" => (&["station", "NPC"], "a station or NPC", &["hand", "gem-forge"]),
             "placement" => (&["placement"], "a placement", &[]),
             "comfort" => (&["comfort"], "a comfort", &[]),
             "processing" => (&["processing"], "a processing", &[]),

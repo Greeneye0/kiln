@@ -139,6 +139,7 @@ public sealed class RefKindTests
             Blocks.Define("bolt", new SpellBlock { Name = "Bolt", Cast = new CastBlock(), Delivery = new ProjectileBlock() });
             var r = new RecipeBlock { Station = "hand", Needs = new Dictionary<ItemRef, int> { ["Iron_Sword"] = 2, ["other-mod:gem"] = 1, ["bolt"] = 1 } };
             var s = new RecipeBlock { Station = "0x1a2b3c4d" };
+            var g = new RecipeBlock { Station = "gem-forge" };
             IReadOnlyList<PerkRef> perks = ["Perk_Frost_Damage", "frosty", "none", "item:Iron_Sword", "2f3d7c1190ab4cde8f0123456789abcd"];
             """)));
     }

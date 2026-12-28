@@ -2056,7 +2056,13 @@
     "cooldown": "{ability} [{key}]: {seconds:F1} s"
   },
   "gemforge": {
-    "outcome": "Forja de Joias: {message}"
+    "outcome": "Forja de Joias: {message}",
+    "craft": {
+      "title": "Forja de Joias",
+      "button": "Produzir",
+      "key": "Produzir na Forja de Joias",
+      "refused": "A produção não abriu: {reason}"
+    }
   },
   "dev": {
     "window_key": "Janela {window}",

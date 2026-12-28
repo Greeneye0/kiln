@@ -176,7 +176,7 @@ public sealed record StationBlock : PropBlock
     /// must place a visible model. Null chooses a drying rack with <see cref="Processing"/>, otherwise a workbench.</summary>
     public StationKind? Kind { get; init; }
     /// <summary>A workshop of its own, which is what decides which recipes it runs. Null: yes when it works on its own and has <see cref="Processing"/> or <see cref="Recipes"/>. False: it shares its kind's,
-    /// so it runs the game's recipes too, and its own also run at the game's stations of that kind. A bench can have one, but the server doesn't check a player's craft against a bench's workshop: only its menu changes.</summary>
+    /// so it runs the game's recipes too, and its own also run at the game's stations of that kind. A bench can have one: the server takes only crafts whose recipe has the bench's workshop.</summary>
     public bool? OwnWorkshop { get; init; }
     /// <summary>The menu it opens. Null: its kind's.</summary>
     public PartRef<MenuBlock>? Menu { get; init; }

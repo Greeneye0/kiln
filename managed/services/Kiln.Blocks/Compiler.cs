@@ -103,6 +103,16 @@ internal sealed class BlockContext(ModBlocks mod, string block)
     /// <summary>The block a field names, compiled now when it waits in a data file.</summary>
     public BlockHandle Named(string name, string path) => Lookup(name, path);
 
+    /// <summary>This mod has a block of that name (no "mod:"): made, waiting in a data file, left out for a mistake, or of its boot
+    /// definitions. For a word of Kiln's a mod may have used as a name before.</summary>
+    public bool Has(string name)
+    {
+        if (Mod.TryHandle(name, out _)) return true;
+        if (Lowered._bootLowering) return false;  // only what this OnBoot staged before it
+        var authored = Mod.Authored;
+        return authored.Pending.ContainsKey(name) || authored.Broken.ContainsKey(name) || BootHandles.Find(authored.Id, name) is not null;
+    }
+
     private BlockHandle Lookup(string name, string path)
     {
         if (Lowered._bootLowering) return BootLowering.Reference(Mod, Block, name, path);  // only what this OnBoot staged before it

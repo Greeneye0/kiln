@@ -32,6 +32,7 @@ internal static class DefinitionsExport
             if (!moved && _last != null && step - _readAt < FullCompareEverySteps) return;
             var json = NewContent.DefinitionsJson();
             (_seen, _readAt) = (now, step);
+            GemForgeRecipes.Read(json);  // recipes at the Gem Forge came or went
             if (json == _last) return;
             var file = FilePath;
             var text = new StringBuilder(json.Length + 96)

@@ -2753,3 +2753,9 @@ static Kiln.Ui.World.LiveSilhouettesAvailable.get -> bool
 static Kiln.Ui.World.OutlineColors.get -> Kiln.OutlineColors
 static Kiln.Ui.World.OutlineShape(Kiln.GameModelRef model, Kiln.WorldPosition position, Kiln.ShapeOutlineOptions? options = null) -> Kiln.ShapeOutline!
 static Kiln.Ui.World.ShapeOutlinesAvailable.get -> bool
+Kiln.CraftingPanelOptions.AtGemForge.get -> bool
+Kiln.CraftingPanelOptions.AtGemForge.init -> void
+Kiln.CraftingPanelOptions.PlacementId.get -> string?
+Kiln.CraftingPanelOptions.PlacementId.init -> void
+Kiln.CraftingScreen.IsGemForge.get -> bool
+Kiln.CraftingScreen.IsGemForge.init -> void

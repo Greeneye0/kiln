@@ -2348,7 +2348,13 @@
     "cooldown": "{ability} [{key}]: {seconds:F1} s"
   },
   "gemforge": {
-    "outcome": "Gem Forge: {message}"
+    "outcome": "Gem Forge: {message}",
+    "craft": {
+      "title": "Gem Forge",
+      "button": "Craft",
+      "key": "Craft at the Gem Forge",
+      "refused": "Crafting did not open: {reason}"
+    }
   },
   "dev": {
     "window_key": "{window} window",

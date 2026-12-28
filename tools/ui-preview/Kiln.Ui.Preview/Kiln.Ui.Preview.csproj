@@ -13,5 +13,7 @@
     <ProjectReference Include="../../../managed/Kiln.Testing/Kiln.Testing.csproj" />
     <!-- the creative menu's scenes (Kiln.Rules' CreativeMenu, CreativeScenes.cs) -->
     <ProjectReference Include="../../../managed/services/Kiln.Rules/Kiln.Rules.csproj" />
+    <!-- the Gem Forge's way to mods' recipes (GemForgeStation, GemForgeScenes.cs) -->
+    <ProjectReference Include="../../../managed/services/Kiln.Blocks/Kiln.Blocks.csproj" />
   </ItemGroup>
 </Project>

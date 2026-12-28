@@ -242,7 +242,7 @@ public sealed class BlocksAnalyzer : DiagnosticAnalyzer
     private static bool Special(string kind, string name) => kind switch
     {
         "perk" => name is "none" or "" || name.StartsWith("item:", StringComparison.Ordinal),
-        "station" => name == "hand",
+        "station" => name is "hand" or "gem-forge",
         _ => false,
     };
 

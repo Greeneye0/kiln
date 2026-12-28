@@ -637,7 +637,8 @@ var now = Ui.Crafting.Current;   // CraftingScreen?: AtStation, Workshop (keen::
   `AddSubcategoryTo` are refused: null, and one warning in kiln.log naming your mod and the tab. Nothing lands in another
   tab. An addition taken before the game's UI is up and not possible when the menu rebuilds is said once in kiln.log then,
   under your mod's name, and is not shown. `Ui.Crafting.Describe()` lists Kiln's additions as JSON.
-- Panels are Kiln overlay windows in the game's look, first placed along the screen's right edge (or `Left` / `Bottom`), stacked; the player can drag them (the spot is kept);
+- Panels are Kiln overlay windows in the game's look, first placed along the screen's right edge (or `Left` / `Bottom`), stacked; the player can drag them by the title (since 1.0 the spot is
+  kept for good, under your mod's id and the panel's title or `CraftingPanelOptions.PlacementId`);
   their buttons take the mouse while it is over the panel, the keyboard stays the game's. They draw on the render
   thread every frame while a crafting menu is open.
 - **Keyboard and controller in a panel** (since 0.2.0-dev.32.24): `Ui.Crafting.FocusPanel(panel)`
@@ -667,6 +668,9 @@ var now = Ui.Crafting.Current;   // CraftingScreen?: AtStation, Workshop (keen::
   reads as the station's; not yet seen in a game for a factory: **it may be 0 or another station's**, so do not key a factory
   panel on it alone), and `Station` the station's entity (the entity the game's screen is about, read every frame; the game's
   replicated ids are the server's, so a mod sends it to its server half, which checks the player is near it before acting).
+  At a **Gem Forge's own screen** (since 1.0) a panel shows with `AtGemForge = true`: its `CraftingScreen` has `IsGemForge`
+  true and `Station` the forge, `Recipe` 0. `Ui.Crafting.Current` and `GameScreen.Crafting` stay as they were there (no
+  crafting menu is open). [An action of your own at the forge](services/stations.md#an-action-of-your-own-at-the-forge).
   `When = c => c.IsFactory` picks those screens among the ones a panel shows on. `Station` is `EntityId.None` on a bench's
   menu, and on a build where the constant `ui/play.target` does not resolve (kiln.log says so once; the panel still shows).
 

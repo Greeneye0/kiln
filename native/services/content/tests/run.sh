@@ -169,6 +169,7 @@ echo "== pre-parts-test (host)"
 bash "$here/pre_parts_test.sh"  # kiln.content's Pre timed part by part (dev.32.25)
 echo "== recipe-water-test (host)"
 bash "$here/recipe_water_test.sh"
+bash "$here/gem_forge_station_test.sh"  # the station "gem-forge" of a recipe definition
 bash "$here/recipe_unlock_test.sh"
 bash "$here/recipe_list_test.sh"  # a workshop's recipe list as the running code has it (../../recipe_list.h)
 echo "== near-test (host)"

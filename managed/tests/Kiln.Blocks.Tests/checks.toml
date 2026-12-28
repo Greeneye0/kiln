@@ -7,6 +7,7 @@ reads = [
     "mods/samples/*/blocks/*.json",
     "mods/samples/UiBlocks/assets/ui/campfire.png",
     "native/core/src/services/boot_service.cpp",
+    "native/services/content/gem_forge_station.h",
     "native/services/content/villagercombat.hpp",
     "native/services/villager_templates.h",
     "runtime/locales/*.json",

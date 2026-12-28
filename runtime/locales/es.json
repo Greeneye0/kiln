@@ -2056,7 +2056,13 @@
     "cooldown": "{ability} [{key}]: {seconds:F1} s"
   },
   "gemforge": {
-    "outcome": "Forja de gemas: {message}"
+    "outcome": "Forja de gemas: {message}",
+    "craft": {
+      "title": "Forja de gemas",
+      "button": "Fabricar",
+      "key": "Fabricar en la forja de gemas",
+      "refused": "No se abrió la fabricación: {reason}"
+    }
   },
   "dev": {
     "window_key": "Ventana {window}",

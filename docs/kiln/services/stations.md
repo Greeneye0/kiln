@@ -1440,6 +1440,65 @@ and saw the game start it (`MissingMaterials -> Running`, `ByMod` and `Player` n
 5 seconds for that (it is one native walk over the base's Magic chests; `Bases.Get`, `Storage` and `Stock` do not build
 the other bases).
 
+## Recipes at the Gem Forge (since 1.0)
+A recipe whose station is `"gem-forge"` (`Stations.GemForge`) is crafted at the game's Gem Forges: every one in the world, of
+every tier and both sizes, and those players place. The game calls it the Shroud Forge in its files; it is the same thing.
+
+```csharp
+Blocks.Define("swap-essence", new RecipeBlock
+{
+    Station = Stations.GemForge,
+    Needs = { ["Material_T3_Green_Essence"] = 5 },
+    Output = "Material_T4_Green_Essence",
+});
+```
+```jsonc
+// a blocks file; a content pack's recipe takes "station": "gem-forge" too
+"recipes": { "swap-essence": { "station": "gem-forge", "needs": { "Material_T3_Green_Essence": 5 }, "output": "Material_T4_Green_Essence" } }
+```
+
+**What the player sees.** The forge opens as always, with its four actions. Beside them stands a small **Craft** panel. It can be dragged by its title, for example off a minimap, and stays where the player puts it. Its button,
+its key (**F5**) or its controller buttons (press the left stick, then **Y** with it) open the game's own crafting screen for this
+forge. Esc closes that screen; use the forge again to come back to its actions. Players can change the keys in Kiln's settings.
+
+**What the game does itself.** The server checks and pays such a craft like one at a workbench: materials, comfort, shelter, props
+(`NeedsProps`), "craft all" and unlocks. Inside a base the base's Magic chests pay too. At a forge out in the world only the
+player's own bags pay, and [linked sources](#player-crafting-sources) a mod gave that player.
+
+- **All mods share one list,** each mod's recipes together, in the order the mods load. `MenuGroup` puts one into a tab of the
+  Workbench's (`CraftingGroups.Workbench`), whose tabs this menu has. `MenuKey` isn't for this station.
+- **A block of yours named `gem-forge`** stays what that name means in your mod.
+- **No recipe, no change.** Without such a recipe Kiln reads no forge, draws nothing and takes no key.
+- **The last recipe goes** (the mod is off or gone): the forges get the game's own workshop back. A forge placed or loaded while
+  recipes are there offers them within about two seconds.
+- **A forge another mod gave a workshop of its own** keeps it, and doesn't offer these recipes.
+
+| Who | What they get |
+|---|---|
+| Player with 1.0, server with 1.0 and the mod | the forge's actions, and **Craft** |
+| Player without Kiln | the forge's four actions, no crafting. The recipe makes the mod need Kiln on players' PCs, so a server may turn them away |
+| Player on 0.2.0-dev.33, server with 1.0 | the forge's four actions, no **Craft** panel; the recipe itself is known to their game |
+| Player with 1.0 and the mod, server without Kiln or on 0.2.0-dev.33 | the forge's four actions, no **Craft** panel |
+
+Tested in Kiln's own tests; not yet seen in the game. How it works: [docs/re/gems-forge.md](../../re/gems-forge.md#the-forge-as-a-crafting-station).
+
+### An action of your own at the forge
+For something that is no recipe, put a panel on the forge's screen with `AtGemForge = true` and open your own window from it.
+`screen.Station` is the forge. Nothing is paid or changed by this: send what the player chose to your server half, and check
+there that the player stands near that forge and can pay.
+
+```csharp
+EntityId forge = EntityId.None;
+var window = Ui.Window("Essence ritual", ui => ui.Text($"At forge {forge}"), new UiWindowOptions { StartOpen = false });
+Ui.Crafting.AddPanel("Essence ritual", (ui, screen) =>
+{
+    if (!ui.Button("Begin")) return;
+    forge = screen.Station;
+    window.Show();
+}, new CraftingPanelOptions { AtGemForge = true, Width = 220 });
+```
+An offer ([offers.md](../modding/offers.md)) can't stand on a Gem Forge: the game shows one action on an entity, and the forge has its own.
+
 ## Who may change what
 The actions check nothing about players: they are the server's. A mod that acts for a joined player (its client sends a
 message to its server half: `Kiln.Network` mod messages, handled on the server tick, where these calls work) checks

@@ -2100,7 +2100,13 @@
     "cooldown": "{ability} [{key}]: {seconds:F1} с"
   },
   "gemforge": {
-    "outcome": "Кузня самоцветов: {message}"
+    "outcome": "Кузня самоцветов: {message}",
+    "craft": {
+      "title": "Кузня самоцветов",
+      "button": "Создать",
+      "key": "Создание в кузне самоцветов",
+      "refused": "Меню создания не открылось: {reason}"
+    }
   },
   "dev": {
     "window_key": "Окно {window}",

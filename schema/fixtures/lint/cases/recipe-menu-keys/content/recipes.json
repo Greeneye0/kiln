@@ -11,7 +11,8 @@
       { "guid": "0000c004-0000-4000-8000-000000000007", "name": "Fx_StationItem_Base_Only", "base": "Recipe_Fixture_Smelter_Bar", "stationItem": "Material_Fixture_Logs", "inputs": [ { "item": "Material_Fixture_Logs", "count": 1 } ], "outputs": [ { "item": "Material_Fixture_Twigs", "count": 1 } ] },
       { "guid": "0000c004-0000-4000-8000-000000000008", "name": "Fx_Zero_Tab", "station": "hand", "menuGroup": "0x0/00000000-0000-0000-0000-000000000000", "inputs": [ { "item": "Material_Fixture_Logs", "count": 1 } ], "outputs": [ { "item": "Material_Fixture_Twigs", "count": 1 } ] },
       { "guid": "0000c004-0000-4000-8000-000000000009", "name": "Fx_Zero_Subcategory", "station": "hand", "menuGroup": "0x0/8c91ca52-be38-468c-ae74-bc6a5ffab28e/00000000-0000-0000-0000-000000000000", "inputs": [ { "item": "Material_Fixture_Logs", "count": 1 } ], "outputs": [ { "item": "Material_Fixture_Twigs", "count": 1 } ] },
-      { "guid": "0000c004-0000-4000-8000-00000000000a", "name": "Fx_Bad_Own_Workshop", "station": "workshop:0000c004-0000-4000-8000", "inputs": [ { "item": "Material_Fixture_Logs", "count": 1 } ], "outputs": [ { "item": "Material_Fixture_Twigs", "count": 1 } ] }
+      { "guid": "0000c004-0000-4000-8000-00000000000a", "name": "Fx_Bad_Own_Workshop", "station": "workshop:0000c004-0000-4000-8000", "inputs": [ { "item": "Material_Fixture_Logs", "count": 1 } ], "outputs": [ { "item": "Material_Fixture_Twigs", "count": 1 } ] },
+      { "guid": "0000c004-0000-4000-8000-00000000000b", "name": "Fx_Gem_Forge", "station": "gem-forge", "menuGroup": "0x4da88f73/8c91ca52-be38-468c-ae74-bc6a5ffab28e", "inputs": [ { "item": "Material_Fixture_Logs", "count": 1 } ], "outputs": [ { "item": "Material_Fixture_Twigs", "count": 1 } ] }
     ]
   }
 }

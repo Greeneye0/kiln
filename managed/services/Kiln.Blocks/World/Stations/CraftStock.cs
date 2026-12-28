@@ -176,6 +176,7 @@ internal static class CraftStockStartup
     {
         CraftStock.Start();
         UpgradeNet.Start();
+        GemForgeStation.Start();  // waits for a recipe at the Gem Forge: until then nothing
     }
 }
 
