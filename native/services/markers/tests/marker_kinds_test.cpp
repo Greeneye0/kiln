@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Host tests of a mod's own marker kinds (marker_kinds.cpp; kiln.markers.map v5, GitHub issue 453): what add takes, the
+// Host tests of a mod's own marker types (marker_kinds.cpp; kiln.markers.map v5, GitHub issue 453): what add takes, the
 // type id of a key, the record made from the base type, the rows in the map filter's list next to the game's, the
 // player's clicks there (which never reach the game's list of hidden types), callbacks, owners that go, and what is said
 // when the build was not measured.

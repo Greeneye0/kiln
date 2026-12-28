@@ -129,7 +129,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
   "$here/game_rows_test.cpp" "$src/game_rows.cpp" "$src/marker_rules.cpp" "$src/map_list.cpp" "$src/text.cpp" -o "$out/game_rows_test"
 "$out/game_rows_test"
-# kiln.markers.map v5 (issue 453): rules for single markers, their look at the draw, a mod's own marker kinds
+# kiln.markers.map v5 (issue 453): rules for single markers, their look at the draw, a mod's own marker types
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
   "$here/marker_rules_test.cpp" "$src/marker_rules.cpp" "$src/map_list.cpp" "$src/text.cpp" -o "$out/marker_rules_test"
 "$out/marker_rules_test"

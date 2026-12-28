@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A mod's own marker kinds on the game's map (kiln.markers.map v5; GitHub issue 453). A kind is a marker type the game
+// A mod's own marker types on the game's map (kiln.markers.map v5; GitHub issue 453). A kind is a marker type the game
 // does not know: Kiln answers the game's own question for a type's record (markers.typeRecord) with a record made from
 // the kind's base type, and adds the kind to the map filter's list after each client step. The game's filter keeps its
 // hidden types in a list that is saved with the character, so a kind's choice never goes there: Kiln takes the player's
