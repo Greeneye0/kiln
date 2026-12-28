@@ -38,7 +38,10 @@ typedef struct KilnUiGlyphsApi {
     KilnResult(KILN_CALL* read)(uint32_t font, float em, KilnGlyphPicture* glyphs, uint32_t count, uint8_t* coverage,
                                 uint32_t capacity, uint32_t* done, float line[2]);
     uint64_t(KILN_CALL* generation)(void);  /* font and look changes, any thread */
-    uint32_t(KILN_CALL* caret_end)(void);   /* draw callback, just after the active text field */
+    uint32_t(KILN_CALL* field_wrap)(void); /* draw callback, just before a multi-line text field: its long lines break at its edge */
+    /* The next two: draw callback, just after a text field, in UTF-8 bytes of its text; 0: not now. */
+    uint32_t(KILN_CALL* field_marked)(uint32_t* from, uint32_t* to); /* what is marked while it takes the keys */
+    uint32_t(KILN_CALL* field_mark)(uint32_t from, uint32_t to);     /* marks it (past the end: the end) and takes a changed text */
 } KilnUiGlyphsApi;
 
 #ifdef __cplusplus

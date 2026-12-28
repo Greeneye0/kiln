@@ -6,6 +6,7 @@
 #include "imgui_internal.h"
 
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 #include "../glyph_pictures.h"
@@ -19,6 +20,62 @@ static int g_fail = 0, g_checks = 0;
             ++g_fail;                                                   \
         }                                                               \
     } while (0)
+
+namespace kui { bool in_frame() { return GImGui && GImGui->WithinFrameScope; } }
+
+// The text window's field: what is marked is read while it takes the keys; after a button changed the text it comes back with the
+// new text and mark, and undo gives the old text back.
+static void fields() {
+    char text[64] = "one two";
+    uint32_t from = 9, to = 9, marked = 0, set = 0;
+    ImGuiIO& io = ImGui::GetIO();
+    auto frame = [&](bool focus, int mark_from = -1, int mark_to = 0) {
+        ImGui::NewFrame();
+        ImGui::Begin("w");
+        if (focus) ImGui::SetKeyboardFocusHere();
+        ImGui::InputTextMultiline("##f", text, sizeof text);
+        marked = kui::glyphs::field_marked(&from, &to);
+        if (mark_from >= 0) set = kui::glyphs::field_mark(static_cast<uint32_t>(mark_from), static_cast<uint32_t>(mark_to));
+        ImGui::Button("b");
+        CHECK(kui::glyphs::field_marked(&from, &to) == 0);  // the last thing drawn is no field
+        ImGui::End();
+        ImGui::Render();
+    };
+    CHECK(kui::glyphs::field_marked(&from, &to) == 0 && kui::glyphs::field_mark(0, 1) == 0);  // outside a frame
+    frame(true, 0, INT_MAX);
+    CHECK(!set && !marked);  // it has no keys yet
+    frame(false);
+    frame(false, INT_MAX, INT_MAX);
+    CHECK(set && marked);
+    frame(false, 4, 7);
+    CHECK(marked && from == 7 && to == 7);  // the caret at the end
+    frame(false);
+    CHECK(marked && from == 4 && to == 7);
+    // a button takes the keys and changes the text
+    ImGui::ClearActiveID();
+    std::snprintf(text, sizeof text, "one [b]two[/b]");
+    frame(true, 7, 10);
+    CHECK(set && !marked);
+    frame(false);
+    frame(false);
+    CHECK(marked && from == 7 && to == 10 && !std::strcmp(text, "one [b]two[/b]"));
+    io.AddKeyEvent(ImGuiMod_Ctrl, true);
+    io.AddKeyEvent(ImGuiKey_Z, true);
+    for (int i = 0; i < 4; ++i) frame(false);
+    CHECK(!std::strcmp(text, "one two"));
+    io.AddKeyEvent(ImGuiKey_Z, false);
+    io.AddKeyEvent(ImGuiMod_Ctrl, false);
+    frame(false);
+    CHECK(kui::glyphs::field_wrap() == 0 && kui::glyphs::take_wrap() == 0);  // outside a frame
+    ImGui::NewFrame();
+    CHECK(kui::glyphs::take_wrap() == 0 && kui::glyphs::field_wrap() == 1);
+    CHECK(kui::glyphs::take_wrap() == ImGuiInputTextFlags_WordWrap && kui::glyphs::take_wrap() == 0);  // the next field only
+    CHECK(kui::glyphs::field_wrap() == 1);
+    ImGui::Render();
+    ImGui::NewFrame();
+    CHECK(kui::glyphs::take_wrap() == 0);
+    ImGui::Render();
+}
 
 int main() {
     ImGui::CreateContext();
@@ -59,6 +116,12 @@ int main() {
     CHECK(kui::glyphs::read(nullptr, all, 26, b, 2, room.data(), static_cast<uint32_t>(room.size()), &done, line) == KILN_OK);
     CHECK((b[0].flags & KILN_GLYPH_OTHER_FACE) && (b[1].flags & KILN_GLYPH_OTHER_FACE));
 
+    // a font without this cut: its regular letters, marked as another face's; without both the other font as before
+    CHECK(kui::glyphs::read_cut(nullptr, no_b, all, 26, b, 2, room.data(), static_cast<uint32_t>(room.size()), &done, line) == KILN_OK && done == 2);
+    CHECK(b[0].flags == (KILN_GLYPH_FOUND | KILN_GLYPH_INK | KILN_GLYPH_OTHER_FACE) && b[0].width == g[0].width);
+    CHECK(kui::glyphs::read_cut(no_b, all, all, 26, b, 1, room.data(), static_cast<uint32_t>(room.size()), &done, line) == KILN_OK);
+    CHECK(!(b[0].flags & KILN_GLYPH_OTHER_FACE));
+
     // no room for the second letter: the first is there, the caller asks again
     const uint32_t first = b[0].width * b[0].height;
     CHECK(kui::glyphs::read(all, all, 26, b, 2, room.data(), first + 1, &done, line) == KILN_OK && done == 1);
@@ -76,6 +139,7 @@ int main() {
         CHECK(kui::glyphs::read(all, all, em, &far, 1, room.data(), static_cast<uint32_t>(room.size()), &done, line) == KILN_OK && far.flags == 0);
     }
     ImGui::Render();
+    fields();
     for (ImTextureData* tex : ImGui::GetPlatformIO().Textures) tex->SetStatus(ImTextureStatus_Destroyed);
     ImGui::DestroyContext();
     std::printf("glyph_pictures_test: %d checks, %d failed\n", g_checks, g_fail);

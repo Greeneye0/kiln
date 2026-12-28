@@ -1042,13 +1042,15 @@ KilnResult KILN_CALL glyphs_read(uint32_t font, float em, KilnGlyphPicture* glyp
         }
         const ImGuiIO& io = ImGui::GetIO();
         ImFont* other = io.FontDefault ? io.FontDefault : io.Fonts->Fonts.Size > 0 ? io.Fonts->Fonts[0] : nullptr;
-        return kui::glyphs::read(font == KILN_UI_FONT_DEFAULT ? other : style_font(font), other, em, glyphs, count, coverage,
-                                 capacity, done, line);
+        return kui::glyphs::read_cut(font == KILN_UI_FONT_DEFAULT ? other : style_font(font),
+                                     font == KILN_UI_FONT_DEFAULT ? nullptr : style_font(KILN_UI_FONT_GAME), other, em, glyphs, count,
+                                     coverage, capacity, done, line);
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }
 }
-const KilnUiGlyphsApi kGlyphsTable = {{sizeof(KilnUiGlyphsApi), 1}, &glyphs_read, &style_generation, &kui::glyphs::caret_end};
+const KilnUiGlyphsApi kGlyphsTable = {{sizeof(KilnUiGlyphsApi), 1}, &glyphs_read, &style_generation, &kui::glyphs::field_wrap, &kui::glyphs::field_marked,
+    &kui::glyphs::field_mark};
 }  // namespace
 
 namespace kui {

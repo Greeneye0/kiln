@@ -452,6 +452,47 @@ public sealed unsafe class UiPlacementTests : IDisposable
     /// <summary>(0.2.0-dev.33.2, issue 270) A window that shows a status in its title keeps its placement id (the title it was
     /// made with, or <see cref="UiWindowOptions.PlacementId"/>), its remembered place and size and its dock key.</summary>
     [Fact]
+    public void A_window_that_fits_its_contents_does_so_until_the_player_resizes_it()
+    {
+        UiWindow Opened()
+        {
+            var w = Window(new UiWindowOptions { Width = 860, Height = 460, RememberPlacement = true, PlacementId = "text", Position = (0.5f, 0.45f) });
+            Assert.False(w.Placer.SizedByPlayer);
+            w.Placer.Fit(860, 460);
+            Assert.Equal((860f, 460f, Always), FrameWindow(w).Size);
+            return w;
+        }
+        void At(UiWindow w, float x, float y, float width, float height)
+        {
+            _rect = (x, y, width, height);
+            FrameWindow(w);
+        }
+        void Restart()
+        {
+            UiPlacements.Flush();
+            UiPlacements.Forget();
+        }
+        _rect = (530, 256, 860, 460);
+        var w = Opened();
+        w.Placer.Fit(860, 700);
+        _rect = (530, 136, 860, 700);  // the frame that asks for a size has it
+        var (pos, size) = FrameWindow(w);
+        Assert.Equal((860f, 700f, Always), size);
+        Assert.Equal((960f, 486f, 0.5f, 0.5f), (pos!.Value.X, pos.Value.Y, pos.Value.Px, pos.Value.Py));  // around its middle
+        At(w, 100, 136, 860, 700);  // only moved
+        Restart();
+        _rect = (100, 256, 860, 460);
+        w = Opened();
+        At(w, 100, 256, 860, 460);
+        At(w, 100, 256, 900, 520);  // a corner dragged: the size is the player's now
+        Assert.True(w.Placer.SizedByPlayer);
+        Restart();
+        w = Window(new UiWindowOptions { Width = 860, Height = 460, RememberPlacement = true, PlacementId = "text" });
+        Assert.True(w.Placer.SizedByPlayer);
+        Assert.Equal((900f, 520f, Appearing), FrameWindow(w).Size);
+    }
+
+    [Fact]
     public void A_retitled_window_keeps_its_placement_id_remembered_geometry_and_dock_key()
     {
         Write("""{"mods": {"grimoire": {"windows": {"Spell list": {"x": 0.25, "y": 0.5, "width": 300, "height": 200}}}}}""");

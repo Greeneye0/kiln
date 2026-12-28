@@ -11,6 +11,7 @@
 #include <unordered_map>
 
 #include "imgui.h"
+#include "glyph_pictures.h"
 #include "imgui_errors.h"
 #include "imgui_internal.h"
 #include "kiln_api.h"
@@ -301,7 +302,7 @@ bool KILN_CALL t_combo(KilnStr l, int32_t* index, const char* items) {
 bool KILN_CALL t_input_multiline(KilnStr l, char* buf, size_t cap, float w, float h) {
     IN_FRAME(false);
     if (buf && cap) kui::note_text(buf, strnlen(buf, cap));
-    return buf && cap && ImGui::InputTextMultiline(z(l), buf, cap, ImVec2(w, h));
+    return buf && cap && ImGui::InputTextMultiline(z(l), buf, cap, ImVec2(w, h), kui::glyphs::take_wrap());
 }
 void KILN_CALL t_dummy(float w, float h) { IN_FRAME(); ImGui::Dummy(ImVec2(w, h)); }
 // The window being drawn, not the child region inside it (ImGui's RootWindow; a popup is its own root).

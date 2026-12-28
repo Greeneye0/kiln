@@ -209,7 +209,9 @@ internal static unsafe class TextGlyphs
         public ServiceHeader Header;
         public delegate* unmanaged[Cdecl]<uint, float, Picture*, uint, byte*, uint, uint*, float*, int> Read;
         public delegate* unmanaged[Cdecl]<ulong> Generation;
-        public delegate* unmanaged[Cdecl]<uint> CaretEnd;
+        public delegate* unmanaged[Cdecl]<uint> FieldWrap;
+        public delegate* unmanaged[Cdecl]<uint*, uint*, uint> FieldMarked;
+        public delegate* unmanaged[Cdecl]<uint, uint, uint> FieldMark;
     }
 
     [ThreadStatic] private static byte[]? _coverage;
@@ -225,10 +227,26 @@ internal static unsafe class TextGlyphs
         }
     }
 
-    internal static bool CaretEnd()
+    /// <summary>Just before a multi-line text field: its long lines break at its edge.</summary>
+    internal static void Wrap()
     {
         var table = Find();
-        return table != null && table->CaretEnd != null && table->CaretEnd() != 0;
+        if (table != null && table->FieldWrap != null) table->FieldWrap();
+    }
+
+    /// <summary>What is marked in the text field just drawn, in UTF-8 bytes. Null: it does not take the keys now.</summary>
+    internal static (int From, int To)? Marked()
+    {
+        var table = Find();
+        uint from = 0, to = 0;
+        return table != null && table->FieldMarked != null && table->FieldMarked(&from, &to) != 0 ? ((int)from, (int)to) : null;
+    }
+
+    /// <summary>Marks a part of the text field just drawn and hands it its text anew. False: ask again at the next frame.</summary>
+    internal static bool Mark(int from, int to)
+    {
+        var table = Find();
+        return table != null && table->FieldMark != null && table->FieldMark((uint)from, (uint)to) != 0;
     }
 
     private static Table* Find()

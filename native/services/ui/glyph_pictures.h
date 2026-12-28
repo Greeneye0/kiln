@@ -4,6 +4,7 @@
 // a frame. tests/glyph_pictures_test.cpp runs it on a headless context.
 #pragma once
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 
@@ -17,15 +18,46 @@ namespace kui::glyphs {
 
 inline constexpr uint32_t kMaxSide = 512;
 
-// Keyboard focus takes effect on a later frame. Only touch the field just drawn, once it
-// actually owns input. SetSelection also moves the caret (offsets in UTF-8 bytes).
-inline uint32_t KILN_CALL caret_end() {
-    if (!in_frame() || !ImGui::IsItemActiveAsInputText()) return 0;
-    auto& state = GImGui->InputTextState;
-    state.SetSelection(state.TextLen, state.TextLen);
-    state.CursorFollow = true;
-    state.CursorAnimReset();
+// The part marked in the text field just drawn (UTF-8 bytes; equal: only the caret), while it takes the keys.
+inline uint32_t KILN_CALL field_marked(uint32_t* from, uint32_t* to) {
+    if (!in_frame() || !from || !to || !ImGui::IsItemActiveAsInputText()) return 0;
+    const auto& state = GImGui->InputTextState;
+    const int a = state.GetSelectionStart(), b = state.GetSelectionEnd();  // both the caret when nothing is marked
+    *from = static_cast<uint32_t>(std::clamp(std::min(a, b), 0, state.TextLen));
+    *to = static_cast<uint32_t>(std::clamp(std::max(a, b), 0, state.TextLen));
     return 1;
+}
+
+// Marks a part of the text field just drawn, past the end: the end. Keyboard focus takes effect on a later frame, so a field that
+// does not take the keys yet, but did last, also takes its text anew from the caller then, as one step of its undo history.
+// 0: the field was never typed in, ask again at the next frame.
+inline uint32_t KILN_CALL field_mark(uint32_t from, uint32_t to) {
+    if (!in_frame()) return 0;
+    auto* state = ImGui::GetInputTextState(ImGui::GetItemID());
+    if (!state) return 0;
+    const int a = static_cast<int>(std::min<uint32_t>(from, INT_MAX)), b = static_cast<int>(std::min<uint32_t>(to, INT_MAX));
+    if (ImGui::IsItemActiveAsInputText()) {
+        state->SetSelection(std::min(a, state->TextLen), std::min(b, state->TextLen));
+    } else {
+        state->WantReloadUserBuf = true;
+        state->ReloadSelectionStart = a, state->ReloadSelectionEnd = b;
+    }
+    state->CursorFollow = true;
+    state->CursorAnimReset();
+    return 1;
+}
+
+// The next multi-line text field breaks its long lines at its edge (ImGuiInputTextFlags_WordWrap), for this frame.
+inline int g_wrap_frame = -1;
+inline uint32_t KILN_CALL field_wrap() {
+    if (!in_frame()) return 0;
+    g_wrap_frame = ImGui::GetFrameCount();
+    return 1;
+}
+inline ImGuiInputTextFlags take_wrap() {
+    const bool wrap = g_wrap_frame >= 0 && g_wrap_frame == ImGui::GetFrameCount();
+    g_wrap_frame = -1;
+    return wrap ? ImGuiInputTextFlags_WordWrap : ImGuiInputTextFlags_None;
 }
 
 // One letter of `font` at `pixels` (Dear ImGui's size). False: the font lacks it, or its atlas has no pixels now.
@@ -108,6 +140,16 @@ inline KilnResult read(ImFont* font, ImFont* other, float em, KilnGlyphPicture* 
         *done = i + 1;
     }
     return KILN_OK;
+}
+
+// `cut`: bold or italic; a font without it draws its `regular` letters, and says that they are another face's.
+inline KilnResult read_cut(ImFont* cut, ImFont* regular, ImFont* other, float em, KilnGlyphPicture* glyphs, uint32_t count,
+                           uint8_t* coverage, uint32_t capacity, uint32_t* done, float line[2]) {
+    const KilnResult r = read(cut ? cut : regular, other, em, glyphs, count, coverage, capacity, done, line);
+    if (r == KILN_OK && !cut)
+        for (uint32_t i = 0; i < *done; ++i)
+            if (glyphs[i].flags) glyphs[i].flags |= KILN_GLYPH_OTHER_FACE;
+    return r;
 }
 
 }  // namespace kui::glyphs

@@ -186,10 +186,12 @@ KilnResult KILN_CALL glyphs_read(uint32_t font, float em, KilnGlyphPicture* glyp
     if (!kui::in_frame()) return KILN_ERR_WRONG_THREAD;
     const ImGuiIO& io = ImGui::GetIO();
     ImFont* other = io.FontDefault ? io.FontDefault : io.Fonts->Fonts.Size > 0 ? io.Fonts->Fonts[0] : nullptr;
-    return kui::glyphs::read(font == KILN_UI_FONT_DEFAULT ? other : kui::style_font(font), other, em, glyphs, count, coverage,
-                             capacity, done, line);
+    return kui::glyphs::read_cut(font == KILN_UI_FONT_DEFAULT ? other : kui::style_font(font),
+                                 font == KILN_UI_FONT_DEFAULT ? nullptr : kui::style_font(KILN_UI_FONT_GAME), other, em, glyphs, count,
+                                 coverage, capacity, done, line);
 }
-constexpr KilnUiGlyphsApi kGlyphs = {{sizeof(KilnUiGlyphsApi), 1}, &glyphs_read, &kui::style_generation, &kui::glyphs::caret_end};
+constexpr KilnUiGlyphsApi kGlyphs = {{sizeof(KilnUiGlyphsApi), 1}, &glyphs_read, &kui::style_generation, &kui::glyphs::field_wrap, &kui::glyphs::field_marked,
+    &kui::glyphs::field_mark};
 
 const void* KILN_CALL k_service(KilnStr name, uint32_t) {
     if (const void* t = kiln_preview_theme_service(name)) return t;

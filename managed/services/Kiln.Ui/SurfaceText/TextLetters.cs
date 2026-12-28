@@ -53,7 +53,7 @@ internal sealed class TextLetters
         lock (_lock)
         {
             var ink = new Dictionary<(UiFont, int), GlyphInk>();
-            var ascents = new Dictionary<UiFont, float>();
+            var faces = new Dictionary<UiFont, TextFace>();
             var whole = true;
             var version = 0;
             var count = 0;
@@ -62,7 +62,7 @@ internal sealed class TextLetters
                 if (!_faces.TryGetValue(cut, out var face)) _faces[cut] = face = new() { Version = _version };
                 count++;
                 version = Math.Max(version, face.Version);
-                ascents[cut] = face.Ascent;
+                faces[cut] = new(face.Ascent, face.Line);
                 if (face.Ink.TryGetValue(letter, out var g)) ink[(cut, letter)] = g;
                 else (whole, _) = (false, face.Wanted.Add(letter));
                 whole &= face.Line > 0;
@@ -70,7 +70,7 @@ internal sealed class TextLetters
             // Needs is distinct. A notice longer than the cache would otherwise lose its
             // first letters before its last batch arrived. Never sum the sizes of signs.
             _limit = Math.Max(_limit, count);
-            return whole ? new(ink, ascents, _faces[font].Line, version) : null;
+            return whole ? new(ink, faces, _faces[font].Line, version) : null;
         }
     }
 

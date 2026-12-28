@@ -22,7 +22,7 @@ public sealed class SurfaceTextTests(ITestOutputHelper output)
     private static TextInk Letters(string text, UiFont font = UiFont.Game, Func<UiFont, int, GlyphInk>? ink = null)
     {
         var needs = TextLayout.Needs(Read(text), font).ToArray();
-        return new(needs.ToDictionary(n => n, n => ink is null ? Ink(n.Rune) : ink(n.Font, n.Rune)), needs.Select(n => n.Font).Distinct().ToDictionary(f => f, _ => 90f), Line, 0);
+        return new(needs.ToDictionary(n => n, n => ink is null ? Ink(n.Rune) : ink(n.Font, n.Rune)), needs.Select(n => n.Font).Distinct().ToDictionary(f => f, _ => new TextFace(90, Line)), Line, 0);
     }
     private static SurfaceTextStyle Style(float width = 1, float height = 0.5f, int lines = 3, float size = 0, float smallest = 0.02f, bool wrap = true,
         TextAlign align = TextAlign.Center, bool glows = false, float seen = 24) =>

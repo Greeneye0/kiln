@@ -14,12 +14,17 @@ namespace Kiln;
 /// <param name="Coverage">Its picture, rows top down; empty for a space.</param>
 internal sealed record GlyphInk(bool Found, float Advance, float Left, float Top, int Width, int Height, byte[] Coverage);
 
+/// <summary>A font's measures in pixels.</summary>
+/// <param name="Ascent">From a line's top to the line the letters stand on.</param>
+/// <param name="Line">The height of a line: the size the overlay draws this font at.</param>
+internal readonly record struct TextFace(float Ascent, float Line);
+
 /// <summary>The letters a text needs, in every cut it uses.</summary>
 /// <param name="Glyphs">By font and code point.</param>
-/// <param name="Ascents">From a line's top to the line the letters stand on, for each font, in pixels.</param>
+/// <param name="Faces">Each font's own measures.</param>
 /// <param name="Line">The height of a line in the place's own font.</param>
 /// <param name="Version">Another one: the same letters look different now.</param>
-internal sealed record TextInk(IReadOnlyDictionary<(UiFont Font, int Rune), GlyphInk> Glyphs, IReadOnlyDictionary<UiFont, float> Ascents,
+internal sealed record TextInk(IReadOnlyDictionary<(UiFont Font, int Rune), GlyphInk> Glyphs, IReadOnlyDictionary<UiFont, TextFace> Faces,
     float Line, int Version);
 
 /// <summary>How a text looks and where it fits, in metres on its thing.</summary>
@@ -177,7 +182,7 @@ internal static class TextLayout
         var cut = lines.Count > most;
         if (cut) lines.RemoveRange(most, lines.Count - most);
         var line = lineEm * EmPixels;
-        var ground = ink.Ascents[style.Font];
+        var ground = ink.Faces[style.Font].Ascent;
         var pixels = size / EmPixels;
         // the lines stand in the middle of the height
         var y0 = (style.Height / pixels - lines.Count * line) / 2;
@@ -234,7 +239,7 @@ internal static class TextLayout
             var font = l.Font(style.Font);
             var g = ink.Glyphs[(font, l.Rune)];
             // all cuts stand on the same line
-            if (g.Width > 0 && g.Height > 0) glyphs.Add(new(g, x + g.Left, y + g.Top + ground - ink.Ascents[font], l.Rune, font, l.Paint));
+            if (g.Width > 0 && g.Height > 0) glyphs.Add(new(g, x + g.Left, y + g.Top + ground - ink.Faces[font].Ascent, l.Rune, font, l.Paint));
         }
     }
 

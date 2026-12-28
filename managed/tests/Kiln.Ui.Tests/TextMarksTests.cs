@@ -118,7 +118,7 @@ public sealed class TextMarksTests(ITestOutputHelper output)
         var read = TextMarks.Read(text, style.Marks);
         var needs = TextLayout.Needs(read, style.Font).ToArray();
         return TextLayout.Fit(read, style, new(needs.ToDictionary(n => n, n => Ink(n.Font, n.Rune)),
-            needs.Select(n => n.Font).Distinct().ToDictionary(f => f, f => f == UiFont.GameBold ? 94f : 90f), Line, 0))!;
+            needs.Select(n => n.Font).Distinct().ToDictionary(f => f, f => new TextFace(f == UiFont.GameBold ? 94 : 90, Line)), Line, 0))!;
     }
     // each row: its text and where its first letter's box starts, in letters' pixels from the rectangle's edge
     private static (string Text, int Left, int Right)[] Rows(TextFitted f) => [.. f.Glyphs.GroupBy(g => (int)MathF.Round(g.Y)).OrderBy(g => g.Key)
