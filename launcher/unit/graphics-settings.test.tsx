@@ -8,11 +8,11 @@ import { SchemaForm } from "../src/ui/SchemaForm";
 
 const schema = snapshot as unknown as SchemaSnapshot;
 
-test("the Graphics card edits the graphics.* entries of kiln.json, the kiln.json card the rest", () => {
+test("the Graphics card edits ui.subsurface and the graphics.* entries of kiln.json, the kiln.json card the rest", () => {
   const g = graphicsSchema(schema);
   expect(g.sections).toEqual([]);
   expect(g.entries.map((e) => e.path)).toEqual([
-    "graphics.fpsCap", "graphics.dlssPreset", "graphics.dlssScale", "graphics.dlssRenderScale", "graphics.dlssQualityScale",
+    "ui.subsurface", "graphics.fpsCap", "graphics.dlssPreset", "graphics.dlssScale", "graphics.dlssRenderScale", "graphics.dlssQualityScale",
     "graphics.dlssBalancedScale", "graphics.dlssPerformanceScale", "graphics.dlssUltraPerformanceScale", "graphics.readout",
   ]);
   // (phase B) the upscaler's two entries have the card's own block, not the form
@@ -37,9 +37,21 @@ test("the snapshot's graphics entries are the ones the game reads", () => {
   expect(by["graphics.amdUpscaler"]).toMatchObject({ type: "enum", default: "auto", options: ["auto", "fsr3", "fsr4"] });
   expect(by["graphics.upscaler"].comment).not.toMatch(/dlss|unlock/i);
   for (const e of schema.entries.filter((e) => isGraphicsPath(e.path))) {
-    expect(e.requiresRestart).toBe(false);
+    expect(e.requiresRestart).toBe(e.path === "ui.subsurface");
     expect(e.comment?.length ?? 0).toBeGreaterThan(10);
   }
+});
+
+test("light under the skin uses the same start-time preference as the game", () => {
+  const form = graphicsSchema(schema);
+  const e = form.entries.find((entry) => entry.path === "ui.subsurface")!;
+  expect(e).toMatchObject({ type: "bool", default: true, requiresRestart: true, synced: false });
+  expect(e.comment).toContain("Only for mods that use it. Changes at the next start.");
+  const render = (ui: Record<string, boolean>) => renderToStaticMarkup(
+    <SchemaForm schema={{ ...form, entries: [e] }} values={{ ui }} onChange={() => {}} labels={graphicsLabels()} />);
+  expect(render({})).toContain(">Light under the skin</label>");
+  expect(render({})).toContain('checked=""');
+  expect(render({ subsurface: false })).not.toContain('checked=""');
 });
 
 test("a step-aside line names the tool's file and what steps aside", () => {

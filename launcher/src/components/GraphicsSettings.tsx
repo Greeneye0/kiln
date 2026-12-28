@@ -9,13 +9,13 @@ import { t as tr } from "../i18n";
 /** The kiln.json section the Graphics card edits. */
 export const GRAPHICS_SECTION = "graphics";
 
-/** A kiln.json entry of the Graphics card (`graphics.*`). */
-export const isGraphicsPath = (path: string) => path.startsWith(GRAPHICS_SECTION + ".");
+/** A kiln.json entry of the Graphics card (`graphics.*` and `ui.subsurface`). */
+export const isGraphicsPath = (path: string) => path === "ui.subsurface" || path.startsWith(GRAPHICS_SECTION + ".");
 
 /** (phase B) The kiln.json entries of the upscaler choice: the card's own block, not the form. */
 export const UPSCALER_PATHS = ["graphics.upscaler", "graphics.amdUpscaler"];
 
-/** The Graphics card's form: the `graphics.*` entries alone but the upscaler's, no section head (the card's title says it). */
+/** The Graphics card's form: the graphics entries but the upscaler's, no section head (the card's title says it). */
 export function graphicsSchema(schema: SchemaSnapshot): SchemaSnapshot {
   return { ...schema, sections: [], entries: schema.entries.filter((e) => isGraphicsPath(e.path) && !UPSCALER_PATHS.includes(e.path)) };
 }
@@ -24,6 +24,7 @@ export function graphicsSchema(schema: SchemaSnapshot): SchemaSnapshot {
  *  words. Every `graphics.*` entry of the snapshot has one (unit/graphics-settings.test.tsx). */
 export function graphicsLabels(): Record<string, string> {
   return {
+    "ui.subsurface": tr("settings.graphics.labels.subsurface"),
     "graphics.fpsCap": tr("settings.graphics.labels.fpsCap"),
     "graphics.dlssPreset": tr("settings.graphics.labels.dlssPreset"),
     "graphics.dlssScale": tr("settings.graphics.labels.dlssScale"),
