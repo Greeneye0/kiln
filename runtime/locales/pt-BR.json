@@ -4,7 +4,7 @@
   },
   "equipment_manager": {
     "cosmetic_glider": "Planador cosmético",
-    "cloak": "Capa",
+    "cloak": "Manto",
     "appearance": "Aparência",
     "no_answer": "O servidor não respondeu. Tente de novo.",
     "loading": "Carregando seu equipamento…",
@@ -14,14 +14,14 @@
     "one_moment": "Um momento…",
     "select_slot_first": "Selecione um espaço primeiro.",
     "slot_empty": "Este espaço já está vazio.",
-    "unequip_first": "Desequipe primeiro o item neste espaço.",
-    "does_not_fit": "Este item não cabe neste espaço.",
+    "unequip_first": "Primeiro, desequipe o item que ocupa este espaço.",
+    "does_not_fit": "Este item não é compatível com este espaço.",
     "interrupted": "A ação foi interrompida. Selecione o item de novo.",
-    "not_sent": "A troca não foi concluída. Tente de novo.",
-    "no_room": "Sem espaço na sua mochila. Libere um espaço primeiro.",
-    "inventory_changed": "Sua mochila mudou. Selecione o item de novo.",
+    "not_sent": "Não foi possível mover o item. Tente de novo.",
+    "no_room": "Sua mochila está cheia. Libere um espaço primeiro.",
+    "inventory_changed": "O conteúdo da sua mochila mudou. Selecione o item de novo.",
     "cant_equip": "Este item não pode ser equipado aqui.",
-    "refused": "O servidor recusou esta troca.",
+    "refused": "O servidor recusou a movimentação do item.",
     "unclear": "Algo deu errado. Confira seu equipamento e tente de novo.",
     "level": "Nível {0}",
     "unknown_item": "Item desconhecido",
@@ -42,7 +42,7 @@
     "heading_equipped": "EQUIPADO",
     "heading_compatible": "COMPATÍVEL",
     "unequip_about": "Move este item para a sua mochila.",
-    "nothing_to_equip": "Leve um item compatível na sua mochila para equipá-lo aqui.",
+    "nothing_to_equip": "Você precisa ter um item compatível na mochila para equipá-lo aqui.",
     "select_item_about": "Selecione um item da sua mochila para ver os detalhes antes de equipá-lo.",
     "select_or_drag_item_about": "Selecione um item para ver os detalhes, ou arraste-o para este espaço para equipá-lo.",
     "heading_item_type_bonuses": "BÔNUS POR TIPO DE ITEM",
@@ -57,7 +57,7 @@
     "cannot_open": "Não é possível abrir o equipamento agora",
     "let_go_to_close": "Solte todas as teclas e botões para fechar",
     "open_equipment": "Abrir Equipamento",
-    "key_help": "Abre seus espaços de equipamento durante o jogo ou pelo menu do jogo. Escolha uma tecla de função, Ctrl e uma letra, ou Mouse5. No controle, segure LS ou RS e aperte X ou Y. Uma tecla já usada por outra coisa não faz nada aqui.",
+    "key_help": "Abre os espaços de equipamento durante a partida ou pelo menu do jogo. Escolha uma tecla de função, Ctrl com uma letra ou Mouse5. No controle, segure LS ou RS e aperte X ou Y. Teclas já atribuídas a outras ações não funcionam aqui.",
     "heading_social": "SOCIAL",
     "heading_world": "MUNDO",
     "heading_journal": "DIÁRIO",
@@ -1438,7 +1438,7 @@
     "used": "Último usado",
     "default_name": "Layout {n}",
     "caption": "Layout",
-    "now_text": "Salve onde suas janelas e partes do HUD estão agora e volte para isso com um clique. Seus layouts ficam disponíveis em todos os perfis.",
+    "now_text": "Salve a posição das janelas e das partes do HUD para restaurá-la com um clique. Seus layouts ficam disponíveis em todos os perfis.",
     "none": "Nenhum layout salvo ainda. Organize tudo do jeito que você gosta e salve aqui.",
     "name": "Nome",
     "save": "Salvar layout",
@@ -1461,41 +1461,41 @@
       "other": "{list} e mais {count}"
     },
     "missing": {
-      "one": "{count} lugar é de um mod que você não tem: {mods}. Ele fica guardado para quando você tiver.",
-      "other": "{count} lugares são de mods que você não tem: {mods}. Eles ficam guardados para quando você tiver."
+      "one": "{count} posição fica salva para um mod que você não tem: {mods}.",
+      "other": "{count} posições ficam salvas para os mods que você não tem: {mods}."
     },
     "from_code": "Layout colado",
-    "preview": "É isto que o código guarda. Salve e depois clique em Usar quando quiser.",
+    "preview": "Este é o layout do código. Salve-o e clique em “Usar” quando quiser aplicá-lo.",
     "said": {
       "saved": "Salvo como {name}.",
-      "used": "{name} foi aplicado. Desfazer traz de volta o que você tinha.",
-      "undone": "Seu layout anterior voltou.",
-      "copied": "Copiado. Cole em um chat para compartilhar.",
-      "copied_long": "Copiado: {count} caracteres. O Discord aceita 2.000 por mensagem, então envie como arquivo.",
+      "used": "Layout “{name}” aplicado. Clique em “Desfazer” para voltar ao layout anterior.",
+      "undone": "Layout anterior restaurado.",
+      "copied": "Código copiado. Cole o código no chat para compartilhá-lo.",
+      "copied_long": "Código copiado: {count} caracteres. O Discord aceita até 2.000 caracteres por mensagem. Envie o código como arquivo.",
       "copy_failed": "Não foi possível usar a área de transferência. Tente de novo.",
-      "too_big": "Este layout guarda dados demais para um código.",
+      "too_big": "Este layout é grande demais para um código.",
       "renamed": "Agora se chama {name}.",
-      "removed": "{name} foi removido. O que está na sua tela continua como está.",
+      "removed": "Layout “{name}” removido. Nada muda na tela.",
       "taken": "Você já tem um layout chamado {name}.",
       "no_name": "Dê um nome primeiro.",
-      "editor": "Um editor de HUD tem mudanças não salvas. Aplique ou descarte primeiro.",
+      "editor": "Há alterações não salvas em um editor de HUD. Aplique ou descarte essas alterações primeiro.",
       "gone": "Este layout não existe mais.",
       "failed": "Isso não funcionou aqui."
     },
     "ask": {
       "over_title": "Sobrescrever {name}?",
-      "over_text": "Ele vai guardar o que está na sua tela agora.",
+      "over_text": "O layout atual vai substituir o layout salvo.",
       "remove_title": "Remover {name}?",
-      "remove_text": "Só o layout salvo vai embora. O que está na sua tela continua como está."
+      "remove_text": "Só o layout salvo será removido. Nada muda na tela."
     },
     "code": {
       "none": "Não há nenhum código de layout na área de transferência. Um código começa com KILNUI1:",
-      "newer": "Este código foi feito com um Kiln mais novo. Atualize o Kiln para usá-lo.",
+      "newer": "Este código foi criado com uma versão mais recente do Kiln. Atualize o Kiln para usá-lo.",
       "damaged": "Este código está incompleto. Copie tudo e tente de novo.",
-      "large": "Este código guarda mais do que um layout suporta."
+      "large": "Este código contém mais dados do que um layout comporta."
     },
-    "unavailable": "Layouts precisam de um jogo com o overlay do Kiln.",
-    "read_only": "Não foi possível ler seu arquivo de layouts, então ele ficou como está. O que você salvar agora some quando você fechar o jogo."
+    "unavailable": "Para usar layouts, você precisa do overlay do Kiln no jogo.",
+    "read_only": "Não foi possível ler o arquivo de layouts. Ele permanece intacto. O que você salvar agora será perdido ao fechar o jogo."
   },
   "hudbars": {
     "group": "Barras do jogador",
@@ -2368,10 +2368,10 @@
     "saved": "Salvo em kiln/kiln.json (também aparecem na página Configurações do launcher)."
   },
   "colorcode": {
-    "tip": "Digite ou cole uma cor: #1E90FF, ou 30, 144, 255",
-    "tip_alpha": "Digite ou cole uma cor: #1E90FF, ou 30, 144, 255. Mais dois dígitos ou um quarto número definem o quanto ela é opaca: #1E90FF80",
-    "wrong": "Não é uma cor. Escreva como #1E90FF, ou 30, 144, 255.",
-    "wrong_alpha": "Não é uma cor. Escreva como #1E90FF, #1E90FF80, ou 30, 144, 255."
+    "tip": "Digite ou cole uma cor: #1E90FF ou 30, 144, 255",
+    "tip_alpha": "Digite ou cole uma cor: #1E90FF ou 30, 144, 255. Dois dígitos extras ou um quarto número definem a opacidade: #1E90FF80",
+    "wrong": "Cor inválida. Use um formato como #1E90FF ou 30, 144, 255.",
+    "wrong_alpha": "Cor inválida. Use um formato como #1E90FF, #1E90FF80 ou 30, 144, 255."
   },
   "letterboard": {
     "capitals": "Shift",
@@ -2662,7 +2662,7 @@
       "sounds": "Sons da interface",
       "sounds_about": "Os sons de menu do próprio jogo quando você passa pelos itens da interface do Kiln e os altera.",
       "equipment_manager": "Gerenciador de equipamento em tela cheia",
-      "equipment_manager_about": "Mostra os espaços de equipamento adicionados pelos seus mods em uma tela própria, com um quadro para cada um na página Personagem. Abra a tela jogando com a tecla dela (F8 até você mudar na página Teclas), com o botão Equipamento no menu do jogo ou clicando em um quadro. Desativado: os espaços ficam em um painel na página Personagem.",
+      "equipment_manager_about": "Mostra os espaços de equipamento dos seus mods em uma tela própria. Cada espaço tem um quadro na página “Personagem”. Para abrir a tela durante a partida, use o atalho (F8 por padrão, configurável em “Teclas”), o botão “Equipamento” no menu do jogo ou clique em um quadro. Se desativar essa opção, os espaços ficarão em um painel na página “Personagem”.",
       "reduced_motion": "Movimento reduzido",
       "reduced_motion_about": "O menu do Kiln, os painéis e itens dele e os avisos desenhados no visual do jogo aparecem e mudam na hora, sem deslizar nem esmaecer.",
       "glyphs": "Ícones do controle",

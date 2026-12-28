@@ -19,7 +19,7 @@
     "interrupted": "L'action a été interrompue. Sélectionnez de nouveau l'objet.",
     "not_sent": "Le déplacement n'a pas abouti. Réessayez.",
     "no_room": "Plus de place dans votre sac à dos. Libérez d'abord un emplacement.",
-    "inventory_changed": "Votre sac à dos a changé. Sélectionnez de nouveau l'objet.",
+    "inventory_changed": "Le contenu de votre sac à dos a changé. Sélectionnez de nouveau l'objet.",
     "cant_equip": "Cet objet ne peut pas être équipé ici.",
     "refused": "Le serveur a refusé ce déplacement.",
     "unclear": "Un problème est survenu. Vérifiez votre équipement, puis réessayez.",
@@ -28,7 +28,7 @@
     "equipment_slot": "Emplacement d'équipement",
     "compatible_equipment": "Équipement compatible",
     "equipment": "Équipement",
-    "drop_here_to_unequip": "Déposez ici pour retirer.",
+    "drop_here_to_unequip": "Déposez l'objet ici pour le retirer.",
     "no_compatible_items": "Aucun objet compatible dans votre sac à dos.",
     "in_backpack": "Dans le sac à dos",
     "compatible": "Compatible",
@@ -42,7 +42,7 @@
     "heading_equipped": "ÉQUIPÉ",
     "heading_compatible": "COMPATIBLE",
     "unequip_about": "Déplace cet objet dans votre sac à dos.",
-    "nothing_to_equip": "Ayez un objet compatible dans votre sac à dos pour l'équiper ici.",
+    "nothing_to_equip": "Il vous faut un objet compatible dans votre sac à dos pour l'équiper ici.",
     "select_item_about": "Sélectionnez un objet de votre sac à dos pour l'examiner avant de l'équiper.",
     "select_or_drag_item_about": "Sélectionnez un objet pour l'examiner, ou glissez-le sur cet emplacement pour l'équiper.",
     "heading_item_type_bonuses": "BONUS DE TYPE D'OBJET",
@@ -57,7 +57,7 @@
     "cannot_open": "Impossible d'ouvrir l'équipement pour le moment",
     "let_go_to_close": "Relâchez toutes les touches et tous les boutons pour fermer",
     "open_equipment": "Ouvrir l'équipement",
-    "key_help": "Ouvre vos emplacements d'équipement en jeu ou depuis le menu du jeu. Choisissez une touche de fonction, Ctrl et une lettre, ou Mouse5. À la manette, maintenez LS ou RS et appuyez sur X ou Y. Une touche déjà utilisée ailleurs ne fait rien ici.",
+    "key_help": "Affiche vos emplacements d'équipement en pleine partie ou depuis le menu du jeu. Choisissez une touche de fonction, Ctrl avec une lettre ou Mouse5. Sur la manette, maintenez LS ou RS enfoncé et appuyez sur X ou Y. Les touches déjà attribuées sont sans effet ici.",
     "heading_social": "SOCIAL",
     "heading_world": "MONDE",
     "heading_journal": "JOURNAL",
@@ -1435,17 +1435,17 @@
   "hudlayouts": {
     "group": "Dispositions",
     "now": "Disposition actuelle",
-    "used": "Dernier usage",
+    "used": "Dernière utilisée",
     "default_name": "Disposition {n}",
     "caption": "Disposition",
-    "now_text": "Enregistrez où se trouvent vos fenêtres et éléments du HUD, puis revenez-y en un clic. Vos dispositions sont présentes dans chaque profil.",
-    "none": "Aucune disposition enregistrée. Organisez tout comme vous l'aimez, puis enregistrez ici.",
+    "now_text": "Enregistrez la position de vos fenêtres et des éléments du HUD pour la retrouver en un clic. Vos dispositions sont disponibles dans tous vos profils.",
+    "none": "Aucune disposition enregistrée. Organisez l'écran à votre guise, puis enregistrez la disposition ici.",
     "name": "Nom",
     "save": "Enregistrer",
     "use": "Utiliser",
     "copy": "Copier",
     "paste": "Coller",
-    "undo": "Annuler",
+    "undo": "Restaurer",
     "save_over": "Remplacer",
     "rename": "Renommer",
     "remove": "Retirer",
@@ -1461,21 +1461,21 @@
       "other": "{list} et {count} de plus"
     },
     "missing": {
-      "one": "{count} emplacement concerne un mod que vous n'avez pas : {mods}. Il est conservé pour quand vous l'aurez.",
-      "other": "{count} emplacements concernent des mods que vous n'avez pas : {mods}. Ils sont conservés pour quand vous les aurez."
+      "one": "{count} position reste enregistrée pour un mod manquant : {mods}.",
+      "other": "{count} positions restent enregistrées pour les mods manquants : {mods}."
     },
     "from_code": "Disposition collée",
-    "preview": "Voici ce que contient ce code. Enregistrez-la, puis cliquez sur Utiliser quand vous la voulez.",
+    "preview": "Voici la disposition contenue dans le code. Enregistrez-la, puis cliquez sur « Utiliser » quand vous voudrez l'appliquer.",
     "said": {
       "saved": "Enregistrée sous {name}.",
-      "used": "{name} est en place. « Annuler » rétablit ce que vous aviez.",
-      "undone": "Votre disposition précédente est de retour.",
-      "copied": "Copié. Collez-le dans un chat pour le partager.",
-      "copied_long": "Copié : {count} caractères. Discord accepte 2 000 caractères par message, envoyez-le donc en fichier.",
+      "used": "Disposition « {name} » appliquée. Cliquez sur « Restaurer » pour revenir à la précédente.",
+      "undone": "Disposition précédente restaurée.",
+      "copied": "Code copié. Collez-le dans une discussion pour le partager.",
+      "copied_long": "Code copié : {count} caractères. Discord limite les messages à 2 000 caractères. Envoyez le code sous forme de fichier.",
       "copy_failed": "Impossible d'utiliser le presse-papiers. Réessayez.",
       "too_big": "Cette disposition contient trop de données pour un code.",
-      "renamed": "Se nomme maintenant {name}.",
-      "removed": "{name} est retirée. Ce qui est à votre écran reste en place.",
+      "renamed": "Nouveau nom : « {name} ».",
+      "removed": "Disposition « {name} » retirée. Rien ne change à l'écran.",
       "taken": "Vous avez déjà une disposition appelée {name}.",
       "no_name": "Donnez-lui d'abord un nom.",
       "editor": "Un éditeur du HUD a des changements non enregistrés. Appliquez-les ou abandonnez-les d'abord.",
@@ -1484,18 +1484,18 @@
     },
     "ask": {
       "over_title": "Remplacer {name} ?",
-      "over_text": "Elle enregistrera ce qui est à votre écran maintenant.",
+      "over_text": "La disposition actuelle remplacera celle que vous aviez enregistrée.",
       "remove_title": "Retirer {name} ?",
-      "remove_text": "Seule la disposition enregistrée disparaît. Ce qui est à votre écran reste en place."
+      "remove_text": "Seule la disposition enregistrée sera retirée. Rien ne changera à l'écran."
     },
     "code": {
       "none": "Il n'y a aucun code de disposition dans votre presse-papiers. Un code commence par KILNUI1:",
-      "newer": "Ce code a été créé avec un Kiln plus récent. Mettez Kiln à jour pour l'utiliser.",
+      "newer": "Ce code a été créé avec une version plus récente de Kiln. Mettez Kiln à jour pour l'utiliser.",
       "damaged": "Ce code n'est pas complet. Copiez-le en entier et réessayez.",
-      "large": "Ce code contient plus de données qu'une disposition ne peut en contenir."
+      "large": "Ce code contient trop de données pour une disposition."
     },
-    "unavailable": "Les dispositions nécessitent un jeu avec l'overlay de Kiln.",
-    "read_only": "Votre fichier de dispositions n'a pas pu être lu, il est donc laissé tel quel. Ce que vous enregistrez maintenant disparaîtra à la fermeture du jeu."
+    "unavailable": "Les dispositions nécessitent l'overlay de Kiln en jeu.",
+    "read_only": "Impossible de lire votre fichier de dispositions. Il reste intact. Ce que vous enregistrez maintenant sera perdu à la fermeture du jeu."
   },
   "hudbars": {
     "group": "Barres du joueur",
@@ -2368,10 +2368,10 @@
     "saved": "Enregistré dans kiln/kiln.json (la page Paramètres du lanceur les propose aussi)."
   },
   "colorcode": {
-    "tip": "Saisissez ou collez une couleur : #1E90FF, ou 30, 144, 255",
-    "tip_alpha": "Saisissez ou collez une couleur : #1E90FF, ou 30, 144, 255. Deux chiffres de plus ou un quatrième nombre règlent son opacité : #1E90FF80",
-    "wrong": "Ce n'est pas une couleur. Écrivez-la comme #1E90FF, ou 30, 144, 255.",
-    "wrong_alpha": "Ce n'est pas une couleur. Écrivez-la comme #1E90FF, #1E90FF80, ou 30, 144, 255."
+    "tip": "Saisissez ou collez une couleur : #1E90FF ou 30, 144, 255",
+    "tip_alpha": "Saisissez ou collez une couleur : #1E90FF ou 30, 144, 255. Deux chiffres de plus ou un quatrième nombre règlent l'opacité : #1E90FF80",
+    "wrong": "Couleur non valide. Exemples : #1E90FF ou 30, 144, 255.",
+    "wrong_alpha": "Couleur non valide. Exemples : #1E90FF, #1E90FF80 ou 30, 144, 255."
   },
   "letterboard": {
     "capitals": "Maj",
@@ -2662,7 +2662,7 @@
       "sounds": "Sons de l'interface",
       "sounds_about": "Les sons des menus du jeu quand vous passez d'une commande de Kiln à l'autre et les modifiez.",
       "equipment_manager": "Gestionnaire d'équipement plein écran",
-      "equipment_manager_about": "Affiche les emplacements d'équipement ajoutés par vos mods sur un écran dédié, avec une case pour chacun sur la page Personnage. Ouvrez l'écran en jeu avec sa touche (F8 tant que vous ne la changez pas sur la page Touches), avec le bouton Équipement du menu du jeu ou en cliquant sur une case. Désactivé : les emplacements apparaissent dans un panneau sur la page Personnage.",
+      "equipment_manager_about": "Affiche les emplacements d'équipement ajoutés par vos mods sur un écran dédié. À chaque emplacement correspond une case sur la page « Personnage ». En jeu, ouvrez cet écran avec le raccourci (F8 par défaut, modifiable dans « Touches »), le bouton « Équipement » du menu du jeu ou un clic sur une case. Si vous désactivez cette option, les emplacements s'affichent dans un panneau sur la page « Personnage ».",
       "reduced_motion": "Mouvements réduits",
       "reduced_motion_about": "Le menu de Kiln, ses panneaux et commandes, et les avis à l'apparence du jeu apparaissent et changent d'un coup, sans glissement ni fondu.",
       "glyphs": "Icônes de manette",

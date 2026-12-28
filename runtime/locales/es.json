@@ -4,7 +4,7 @@
   },
   "equipment_manager": {
     "cosmetic_glider": "Planeador cosmético",
-    "cloak": "Capa",
+    "cloak": "Manto",
     "appearance": "Apariencia",
     "no_answer": "El servidor no respondió. Inténtalo de nuevo.",
     "loading": "Cargando tu equipo…",
@@ -16,10 +16,10 @@
     "slot_empty": "Este espacio ya está vacío.",
     "unequip_first": "Quita primero el objeto de este espacio.",
     "does_not_fit": "Este objeto no encaja en este espacio.",
-    "interrupted": "Eso se interrumpió. Vuelve a seleccionar el objeto.",
-    "not_sent": "El cambio no se envió. Inténtalo de nuevo.",
+    "interrupted": "Se interrumpió la acción. Vuelve a seleccionar el objeto.",
+    "not_sent": "No se pudo mover el objeto. Inténtalo de nuevo.",
     "no_room": "No queda sitio en tu mochila. Libera primero un espacio.",
-    "inventory_changed": "Tu mochila ha cambiado. Vuelve a seleccionar el objeto.",
+    "inventory_changed": "Cambió el contenido de tu mochila. Vuelve a seleccionar el objeto.",
     "cant_equip": "Este objeto no se puede equipar aquí.",
     "refused": "El servidor rechazó este cambio.",
     "unclear": "Algo salió mal. Revisa tu equipo e inténtalo de nuevo.",
@@ -45,9 +45,9 @@
     "nothing_to_equip": "Lleva un objeto compatible en tu mochila para equiparlo aquí.",
     "select_item_about": "Selecciona un objeto de tu mochila para revisarlo antes de equiparlo.",
     "select_or_drag_item_about": "Selecciona un objeto para revisarlo o arrástralo a este espacio para equiparlo.",
-    "heading_item_type_bonuses": "BONIFICACIONES POR TIPO DE OBJETO",
+    "heading_item_type_bonuses": "BONUS POR TIPO DE OBJETO",
     "equip": "Equipar",
-    "unequip": "Desequipar",
+    "unequip": "Quitar",
     "select_item": "Elegir objeto",
     "switch_grid": "Cambiar panel",
     "confirm": "Confirmar",
@@ -57,11 +57,11 @@
     "cannot_open": "El equipo no se puede abrir ahora mismo",
     "let_go_to_close": "Suelta todas las teclas y botones para cerrar",
     "open_equipment": "Abrir Equipo",
-    "key_help": "Abre tus espacios de equipo al jugar o desde el menú del juego. Elige una tecla de función, Ctrl y una letra, o Mouse5. Con mando, mantén pulsado LS o RS y pulsa X o Y. Una tecla que ya use otra cosa no hará nada aquí.",
+    "key_help": "Abre tus espacios de equipo durante la partida o desde el menú del juego. Elige una tecla de función, Ctrl con una letra o Mouse5. En el mando, mantén pulsado LS o RS y pulsa X o Y. Las teclas ya asignadas no funcionan aquí.",
     "heading_social": "SOCIAL",
     "heading_world": "MUNDO",
     "heading_journal": "DIARIO",
-    "heading_crafting": "FABRICACIÓN",
+    "heading_crafting": "CREACIÓN",
     "heading_backpack": "MOCHILA",
     "heading_character": "PERSONAJE",
     "heading_skills": "HABILIDADES",
@@ -1438,7 +1438,7 @@
     "used": "Última usada",
     "default_name": "Disposición {n}",
     "caption": "Disposición",
-    "now_text": "Guarda dónde están ahora tus ventanas y partes del HUD, y vuelve a ello con un clic. Tus disposiciones están en todos los perfiles.",
+    "now_text": "Guarda la posición de tus ventanas y de las partes del HUD para recuperarla con un clic. Tus disposiciones están disponibles en todos los perfiles.",
     "none": "Aún no hay ninguna disposición guardada. Organiza todo a tu gusto y guárdalo aquí.",
     "name": "Nombre",
     "save": "Guardar",
@@ -1461,21 +1461,21 @@
       "other": "{list} y {count} más"
     },
     "missing": {
-      "one": "{count} posición es de un mod que no tienes: {mods}. Se conserva para cuando lo tengas.",
-      "other": "{count} posiciones son de mods que no tienes: {mods}. Se conservan para cuando los tengas."
+      "one": "Se conserva {count} posición para un mod que te falta: {mods}.",
+      "other": "Mods que te faltan: {mods}. Se conservan {count} posiciones para cuando estén disponibles."
     },
     "from_code": "Disposición pegada",
-    "preview": "Esto es lo que contiene el código. Guárdala y pulsa Usar cuando quieras aplicarla.",
+    "preview": "Esta es la disposición que contiene el código. Guárdala y haz clic en «Usar» cuando quieras aplicarla.",
     "said": {
       "saved": "Guardada como {name}.",
-      "used": "{name} está aplicada. Deshacer devuelve lo que tenías antes.",
+      "used": "Se aplicó «{name}». Con «Deshacer» recuperas la disposición anterior.",
       "undone": "Has vuelto a tu disposición anterior.",
-      "copied": "Copiado. Pégalo en un chat para compartirla.",
-      "copied_long": "Copiado: {count} caracteres. Discord admite 2000 por mensaje, así que envíalo como archivo.",
+      "copied": "Código copiado. Pégalo en un chat para compartirlo.",
+      "copied_long": "Código copiado: {count} caracteres. Discord admite 2000 por mensaje, así que envía el código como archivo.",
       "copy_failed": "No se pudo usar el portapapeles. Inténtalo de nuevo.",
-      "too_big": "Esta disposición guarda demasiado para un código.",
+      "too_big": "La disposición es demasiado grande para un código.",
       "renamed": "Ahora se llama {name}.",
-      "removed": "Se quitó {name}. Lo que hay en tu pantalla se queda como está.",
+      "removed": "Se quitó «{name}». La pantalla queda como está.",
       "taken": "Ya tienes una disposición llamada {name}.",
       "no_name": "Ponle un nombre primero.",
       "editor": "Un editor del HUD tiene cambios sin guardar. Aplícalos o descártalos primero.",
@@ -1484,17 +1484,17 @@
     },
     "ask": {
       "over_title": "¿Sobrescribir {name}?",
-      "over_text": "Guardará lo que tienes ahora en la pantalla.",
+      "over_text": "La disposición actual sustituirá a la que guardaste.",
       "remove_title": "¿Quitar {name}?",
-      "remove_text": "Solo se quita la disposición guardada. Lo que hay en tu pantalla se queda como está."
+      "remove_text": "Solo se quita la disposición guardada. La pantalla queda como está."
     },
     "code": {
       "none": "No hay ningún código de disposición en el portapapeles. Un código empieza por KILNUI1:",
-      "newer": "Este código se creó con un Kiln más nuevo. Actualiza Kiln para usarlo.",
+      "newer": "Este código se creó con una versión más reciente de Kiln. Actualiza Kiln para usarlo.",
       "damaged": "Este código está incompleto. Cópialo entero e inténtalo de nuevo.",
       "large": "Este código contiene más de lo que cabe en una disposición."
     },
-    "unavailable": "Las disposiciones necesitan un juego con la superposición de Kiln.",
+    "unavailable": "Las disposiciones solo están disponibles en partidas con la superposición de Kiln.",
     "read_only": "No se pudo leer tu archivo de disposiciones, así que se deja tal como está. Lo que guardes ahora se perderá al cerrar el juego."
   },
   "hudbars": {
@@ -2368,10 +2368,10 @@
     "saved": "Guardado en kiln/kiln.json (también está en la página Configuración del launcher)."
   },
   "colorcode": {
-    "tip": "Escribe o pega un color: #1E90FF, o 30, 144, 255",
-    "tip_alpha": "Escribe o pega un color: #1E90FF, o 30, 144, 255. Dos dígitos más o un cuarto número fijan qué tan opaco es: #1E90FF80",
-    "wrong": "No es un color. Escríbelo como #1E90FF, o 30, 144, 255.",
-    "wrong_alpha": "No es un color. Escríbelo como #1E90FF, #1E90FF80, o 30, 144, 255."
+    "tip": "Escribe o pega un color: #1E90FF o 30, 144, 255",
+    "tip_alpha": "Escribe o pega un color: #1E90FF o 30, 144, 255. Dos dígitos más o un cuarto número definen la opacidad: #1E90FF80",
+    "wrong": "Color no válido. Usa un formato como #1E90FF o 30, 144, 255.",
+    "wrong_alpha": "Color no válido. Usa un formato como #1E90FF, #1E90FF80 o 30, 144, 255."
   },
   "letterboard": {
     "capitals": "Mayús",
@@ -2662,7 +2662,7 @@
       "sounds": "Sonidos de la interfaz",
       "sounds_about": "Los sonidos de menú del propio juego al moverte por los controles de Kiln y cambiarlos.",
       "equipment_manager": "Gestor de equipo a pantalla completa",
-      "equipment_manager_about": "Muestra los espacios de equipo que añaden tus mods en una pantalla propia, con una casilla para cada uno en la página Personaje. Abre la pantalla al jugar con su tecla (F8 hasta que la cambies en la página Teclas), con el botón Equipo del menú del juego o haciendo clic en una casilla. Desactivado: los espacios están en un panel en la página Personaje.",
+      "equipment_manager_about": "Muestra los espacios de equipo de tus mods en una pantalla aparte. Cada espacio tiene una casilla en «Personaje». Para abrir la pantalla durante la partida, pulsa la tecla asignada (F8 por defecto, se cambia en «Teclas»), usa el botón «Equipo» del menú del juego o haz clic en una casilla. Si desactivas esta opción, los espacios aparecen en un panel de «Personaje».",
       "reduced_motion": "Reducir movimiento",
       "reduced_motion_about": "El menú de Kiln, sus paneles y controles, y los avisos con el aspecto del juego aparecen y cambian al instante, sin deslizarse ni desvanecerse.",
       "glyphs": "Iconos del mando",
