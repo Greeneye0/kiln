@@ -28,6 +28,22 @@ internal static unsafe class SignScenes
             throw new InvalidOperationException($"Opening the sign and typing should give '{text}', got '{TextWindow.State.Text}'");
     }
 
+    internal const string Menu = "[center][b]The Copper Kettle[/b]\n\u2022 Bread and cheese\n\u2022 Mushroom stew, [i]hot[/i]\n\u2022 [color=#a32b1c]Honey cake[/color]\n\n[right][i]open until dusk[/i]";
+
+    /// <summary>The window on a board of eight lines, dark letters on light wood unless told.</summary>
+    /// <param name="mark">Characters marked in the field, as a player would before a button.</param>
+    public static void Board(PlateRun r, string text, (int From, int To)? mark = null, float surface = 0.45f, bool picker = false, bool formatting = true)
+    {
+        var place = new TextPlace { At = default, Width = 0.8f, Height = 0.6f, SurfaceBrightness = surface, Lines = 8, MaxLetters = 160, Align = TextAlign.Left, Formatting = formatting };
+        TextWindow.Show(new TextAsk(8, "Tavern Board", text, 160, 8, TextStyleRow.Of(0, place)));
+        r.Settle();
+        for (var i = 0; i < 60; i++) { r.Frame(); Thread.Sleep(15); }  // the sign's letters are read meanwhile
+        if (mark is { } m) TextWindow.MarkForTests(m.From, m.To);
+        if (picker) TextWindow.PickForTests();
+        for (var i = 0; i < 6; i++) r.Frame();
+        if (TextWindow.State.Text != text) throw new InvalidOperationException($"The board should still say '{text}', got '{TextWindow.State.Text}'");
+    }
+
     // each: the text, its style, how light it is there (1 noon, 0.12 a clear night)
     private static readonly (string Text, SurfaceTextStyle Style, float Light)[] Signs =
     [
@@ -47,11 +63,62 @@ internal static unsafe class SignScenes
 
     public static void Boards(PlateRun r)
     {
+        var letters = Read(r, Signs.Select(s => (s.Text, s.Style)));
+        for (var n = 0; n < Signs.Length; n++)
+        {
+            var (text, style, light) = Signs[n];
+            Sign(r, letters, text, style, 40 + n % 3 * 620, 60 + n / 3 * 340, 576, 280, light, 640, n);
+        }
+    }
+
+    // noon, dusk and a night without a lamp near
+    private static readonly float[] Lights = [1, 0.35f, 0.05f];
+
+    /// <summary>Four boards with formatted texts, one in each row: by day, at dusk and at night.</summary>
+    public static void Formatted(PlateRun r)
+    {
+        const float light = 0.45f, dark = 0.14f;
+        Rows(r,
+        [
+            (Menu, Like(light, 0.68f, 0.34f, 8, TextAlign.Left)),
+            ("The Copper Kettle\nopen until dusk", Like(light, 0.68f, 0.34f, 3, TextAlign.Center)),
+            ("[b]Beware[/b] of the [i]wolves[/i]\n[b][i]Keep to the road[/i][/b]", Like(light, 0.68f, 0.34f, 4, TextAlign.Center)),
+            ("[b]Smithy[/b]\nswords, [i]axes[/i], nails\n[color=#c98b1e]closed on rainy days[/color]", Like(dark, 0.68f, 0.34f, 4, TextAlign.Center)),
+        ]);
+    }
+
+    /// <summary>Dark and light paint on a light and on a dark board: by day, at dusk and at night.</summary>
+    public static void Paints(PlateRun r)
+    {
+        const float light = 0.45f, dark = 0.14f;
+        Color ink = new(0x2a, 0x1a, 0x10), cream = new(0xe8, 0xdc, 0xc0);
+        Rows(r,
+        [
+            ("Dark paint\non a light board", Like(light, 0.68f, 0.34f, 3, TextAlign.Center) with { Paint = ink }),
+            ("Light paint\non a light board", Like(light, 0.68f, 0.34f, 3, TextAlign.Center) with { Paint = cream }),
+            ("Dark paint\non a dark board", Like(dark, 0.68f, 0.34f, 3, TextAlign.Center) with { Paint = ink }),
+            ("Light paint\non a dark board", Like(dark, 0.68f, 0.34f, 3, TextAlign.Center) with { Paint = cream }),
+        ]);
+    }
+
+    private static SurfaceTextStyle Like(float surface, float width, float height, int lines, TextAlign align) =>
+        TextStyleRow.Of(0, new TextPlace { At = default, Width = width, Height = height, SurfaceBrightness = surface, Lines = lines, Align = align }).Drawn;
+
+    private static void Rows(PlateRun r, (string Text, SurfaceTextStyle Style)[] signs)
+    {
+        var letters = Read(r, signs);
+        for (var n = 0; n < signs.Length; n++)
+            for (var l = 0; l < Lights.Length; l++)
+                Sign(r, letters, signs[n].Text, signs[n].Style, 15 + l * 635, 10 + n * 268, 620, 256, Lights[l], 640, n);
+    }
+
+    private static TextLetters Read(PlateRun r, IEnumerable<(string Text, SurfaceTextStyle Style)> signs)
+    {
         var letters = new TextLetters();
         Action<UiDraw> read = _ =>
         {
-            if (letters.Next(64) is { } next && TextGlyphs.Read(next.Font, next.Letters, out var line) is { } got)
-                letters.Take(next.Font, line, got, Environment.TickCount64);
+            if (letters.Next(64) is { } next && TextGlyphs.Read(next.Font, next.Letters, out var line, out var ascent) is { } got)
+                letters.Take(next.Font, line, got, Environment.TickCount64, ascent);
         };
         UiEngine.EnsureStarted();
         UiEngine.FrameHandlers.Add(read);
@@ -59,48 +126,67 @@ internal static unsafe class SignScenes
         r.Settle();
         for (var i = 0; i < 400 && (i < 200 || letters.Waiting); i++)  // the game's faces and a language's fonts load meanwhile
         {
-            foreach (var s in Signs) letters.For(s.Style.Font, s.Text);
+            foreach (var s in signs) letters.For(s.Style.Font, TextMarks.Read(s.Text, s.Style.Marks));
             letters.Again(Environment.TickCount64);
             r.Frame();
             Thread.Sleep(20);
         }
         UiEngine.FrameHandlers.Remove(read);
+        return letters;
+    }
 
-        const int pixelsPerMetre = 640, columns = 3;
-        for (var n = 0; n < Signs.Length; n++)
+    // A board and its text as TextBoard shows them: the pale letters below, then the painted ones in the light there is.
+    private static void Sign(PlateRun r, TextLetters letters, string text, SurfaceTextStyle style, int x, int y, int w, int h, float light, int pixelsPerMetre, int seed)
+    {
+        Board(r, x, y, w, h, light, seed, style.SurfaceBrightness);
+        var read = TextMarks.Read(text, style.Marks);
+        if (letters.For(style.Font, read) is not { } ink)
         {
-            var (text, style, light) = Signs[n];
-            int x = 40 + n % columns * 620, y = 60 + n / columns * 340, w = 576, h = 280;
-            Board(r, x, y, w, h, light, n);
-            if (letters.For(style.Font, text) is not { } ink)
-            {
-                r.Notes.Add($"no letters for \"{text}\"");
-                continue;
-            }
-            if (TextLayout.Fit(text, style, ink.Ink, ink.Line) is not { } fit) continue;
-            var picture = TextLayout.Picture(fit, 1);
-            var perPixel = fit.MetresPerPixel * pixelsPerMetre;
-            float left = x + (w - style.Width * pixelsPerMetre) / 2 + fit.X * pixelsPerMetre, top = y + (h - style.Height * pixelsPerMetre) / 2 + fit.Y * pixelsPerMetre;
-            var lit = style.Glows ? 1 : light;
-            for (var py = (int)top; py < top + fit.Height * perPixel; py++)
-                for (var px = (int)left; px < left + fit.Width * perPixel; px++)
-                    Mix(r, px, py, style.Paint, lit, Mean(picture, fit.Width, fit.Height, (px - left) / perPixel, (py - top) / perPixel, 1 / perPixel));
+            r.Notes.Add($"no letters for \"{text}\"");
+            return;
+        }
+        if (TextLayout.Fit(read, style, ink) is not { } fit) return;
+        var mix = TextNight.At(light * style.SurfaceBrightness, style, [.. read.Letters.Select(l => l.Paint ?? style.Paint).Distinct()]);
+        r.Notes.Add($"\"{read.Plain}\" at light {light}: letters {mix.Day:0.00}, pale {mix.Rest:0.00}");
+        var perPixel = fit.MetresPerPixel * pixelsPerMetre;
+        float left = x + (w - style.Width * pixelsPerMetre) / 2 + fit.X * pixelsPerMetre, top = y + (h - style.Height * pixelsPerMetre) / 2 + fit.Y * pixelsPerMetre;
+        if (mix.Rest > 0)
+        {
+            var pad = TextNight.Pad(1);
+            Put(TextNight.Picture(fit, 1, style.Paint, style.Night), fit.Width + 2 * pad, fit.Height + 2 * pad, left - pad * perPixel, top - pad * perPixel, 1, mix.Rest);
+        }
+        Put(TextLayout.Picture(fit, 1, style.Paint), fit.Width, fit.Height, left, top, style.Glows ? 1 : light, mix.Day);
+
+        void Put(byte[] picture, int width, int height, float left, float top, float lit, float seen)
+        {
+            for (var py = (int)top; py < top + height * perPixel; py++)
+                for (var px = (int)left; px < left + width * perPixel; px++)
+                {
+                    var (paint, cover) = Mean(picture, width, height, (px - left) / perPixel, (py - top) / perPixel, 1 / perPixel);
+                    Mix(r, px, py, paint, lit, cover * seen);
+                }
         }
     }
 
     // what of the picture falls on one pixel
-    private static float Mean(byte[] picture, int w, int h, float x, float y, float size)
+    private static (Color Paint, float Cover) Mean(byte[] picture, int w, int h, float x, float y, float size)
     {
         int x0 = Math.Max(0, (int)x), y0 = Math.Max(0, (int)y), x1 = Math.Min(w, Math.Max(x0 + 1, (int)(x + size))), y1 = Math.Min(h, Math.Max(y0 + 1, (int)(y + size)));
-        long sum = 0;
+        long red = 0, green = 0, blue = 0, sum = 0;
         for (var v = y0; v < y1; v++)
-            for (var u = x0; u < x1; u++) sum += picture[v * w + u];
+            for (var u = x0; u < x1; u++)
+            {
+                var at = (v * w + u) * 4;
+                int a = picture[at + 3];
+                (red, green, blue, sum) = (red + picture[at] * a, green + picture[at + 1] * a, blue + picture[at + 2] * a, sum + a);
+            }
         var count = (x1 - x0) * (y1 - y0);
-        return count > 0 ? sum / (255f * count) : 0;
+        return count > 0 && sum > 0 ? (new Color((byte)(red / sum), (byte)(green / sum), (byte)(blue / sum)), sum / (255f * count)) : (default, 0);
     }
 
-    private static void Board(PlateRun r, int x, int y, int w, int h, float light, int seed)
+    private static void Board(PlateRun r, int x, int y, int w, int h, float light, int seed, float surface)
     {
+        var wood = TextEditor.Plate(surface);
         var random = new Random(seed);
         var streaks = Enumerable.Range(0, h).Select(_ => (float)random.NextDouble()).ToArray();
         for (var v = 0; v < h; v++)
@@ -109,7 +195,7 @@ internal static unsafe class SignScenes
                 var plank = v % 94 < 3 ? 0.55f : 1;
                 var grain = 0.86f + 0.14f * streaks[(v + (int)(3 * MathF.Sin(u / 70f + seed))) is var s && s >= 0 && s < h ? s : v];
                 var k = plank * grain;
-                Mix(r, x + u, y + v, new Color((byte)(150 * k), (byte)(106 * k), (byte)(66 * k)), light, 1);
+                Mix(r, x + u, y + v, new Color((byte)(wood.R * k), (byte)(wood.G * k), (byte)(wood.B * k)), light, 1);
             }
     }
 

@@ -267,6 +267,18 @@ internal static unsafe class ShellScenes
         ["sign-window-pad"] = new(1920, 1080, SignScenes.Pad) { Input = "xbox" },
         ["sign-window-refused"] = new(1920, 1080, r => SignScenes.Window(r, "Smithy", TextTexts.NotAllowed.ToString())),
         ["sign-boards"] = new(1920, 1080, SignScenes.Boards),
+        // formatted texts: the window with its buttons at the displays and sizes a player has, and boards by day, dusk and night
+        ["sign-board-window"] = new(1920, 1080, r => SignScenes.Board(r, SignScenes.Menu)),
+        ["sign-board-window-marked"] = new(1920, 1080, r => SignScenes.Board(r, SignScenes.Menu, (8, 32))),
+        ["sign-board-window-paints"] = new(1920, 1080, r => SignScenes.Board(r, SignScenes.Menu, picker: true)),
+        ["sign-board-window-dark"] = new(1920, 1080, r => SignScenes.Board(r, "[b]Smithy[/b]\nswords, [i]axes[/i], nails", surface: 0.14f)),
+        ["sign-board-window-plain"] = new(1920, 1080, r => SignScenes.Board(r, "Smithy\n[b]swords[/b]", formatting: false)),
+        ["sign-board-window-large"] = new(1920, 1080, r => SignScenes.Board(r, SignScenes.Menu)) { TextScale = 1.4f },
+        ["sign-board-window-800"] = new(1280, 800, r => SignScenes.Board(r, SignScenes.Menu)),
+        ["sign-board-window-800-large"] = new(1280, 800, r => SignScenes.Board(r, SignScenes.Menu)) { TextScale = 1.4f },
+        ["sign-board-window-4k"] = new(3840, 2160, r => SignScenes.Board(r, SignScenes.Menu)),
+        ["sign-formatted"] = new(1920, 1080, SignScenes.Formatted),
+        ["sign-paints"] = new(1920, 1080, SignScenes.Paints),
         // the shell's other pages at those sizes (the plates' fixtures)
         ["page-server-max"] = new(1920, 1080, PlatesSystemPages.Server) { UiScale = 1.5f, TextScale = 1.4f },
         ["page-server-setup-max"] = new(1920, 1080, PlatesSystemPages.ServerSetup) { UiScale = 1.5f, TextScale = 1.4f },
