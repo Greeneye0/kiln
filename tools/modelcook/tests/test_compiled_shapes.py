@@ -78,12 +78,69 @@ class Shapes(L.Models, P.Models, M.Base):
         W.write_gltf(path, {"Hat": W.QUAD, "Hood": [(0., -0., 0.)] * 4}, node=dict(mesh=0, translation=[.1, .2, .3], scale=[-1, 2, .5]))
         return ([str(path)], None), dict(guid=P.TC.NEW, mode="new", material=P.TC.fakegame.MATERIAL, **kw), name
 
+    def test_budget_includes_zero_filled_levels(self):
+        from cook import native
+        (files, _), kw, mesh = self.small("both", target=W.target_with(), attach="j2")
+        files.append(str(W.write_gltf(self.root / "neither.gltf", {})))
+        with mock.patch.object(native, "MAX_DELTAS", 15), self.assertRaises(ValueError):
+            native.Request(self.k, self.t, mesh, files, kw)
+        with mock.patch.object(native, "MAX_DELTAS", 16):
+            self.assertEqual(native.Request(self.k, self.t, mesh, files, kw).deltas, 16)
+
+    @L.needs_kiln
+    def test_ignored_targets_still_have_to_be_readable(self):
+        for name, kw in (("Hat", {}), ("unknown", dict(target=W.target_with(), attach="j2"))):
+            with self.subTest(name=name):
+                job = self.small("ignored", **kw)
+                path = Path(job[0][0][0])
+                W.write_gltf(path, {name: W.QUAD}, sparse={name: [1, 3]})
+                doc = json.loads(path.read_text())
+                spec = doc["accessors"][-1]["sparse"]
+                data = bytearray(base64.b64decode(doc["buffers"][0]["uri"].split(",")[1]))
+                at = doc["bufferViews"][spec["indices"]["bufferView"]]["byteOffset"]
+                struct.pack_into("<HH", data, at, 3, 1)
+                doc["buffers"][0]["uri"] = "data:;base64," + base64.b64encode(data).decode()
+                path.write_text(json.dumps(doc))
+                self.compare([job])  # out of order, as the reference reader allows
+                struct.pack_into("<H", data, at, 4)
+                doc["buffers"][0]["uri"] = "data:;base64," + base64.b64encode(data).decode()
+                path.write_text(json.dumps(doc))
+                self.refused(job, "out of range")
+
+    @L.needs_kiln
+    def test_sparse_without_indices_is_not_a_dense_target(self):
+        job = self.small("missing", target=W.target_with(), attach="j2")
+        path = Path(job[0][0][0])
+        doc = json.loads(path.read_text())
+        doc["accessors"][-1]["sparse"] = {}
+        path.write_text(json.dumps(doc))
+        self.refused(job, "indices")
+
+    def test_repeated_name_does_not_hide_an_unreadable_target(self):
+        path = W.write_gltf(self.root / "twice.gltf", {"Hat": W.QUAD, "other": W.QUAD})
+        doc = json.loads(path.read_text())
+        doc["meshes"][0]["extras"]["targetNames"] = ["Hat", "Hat"]
+        doc["meshes"][0]["primitives"][0]["targets"][0]["POSITION"] = 999
+        path.write_text(json.dumps(doc))
+        with self.assertRaises(IndexError):
+            W.gltf.read(path)
+
     def test_a_model_without_a_skeleton_leaves_them_out(self):
         with L.CM.python_only():
             ((_, _, report),), _ = self.make([self.small("alone")])
         report = json.loads(report)
         self.assertTrue(report["ok"], report["problems"])
         self.assertTrue(any("left out" in w for w in report["warnings"]))
+
+    @L.needs_kiln
+    def test_empty_primitive_goes_to_python(self):
+        job = self.small("empty", target=W.target_with(), attach="j2")
+        path = Path(job[0][0][0])
+        doc = json.loads(path.read_text())
+        for a in doc["accessors"]:
+            a["count"] = 0
+        path.write_text(json.dumps(doc))
+        self.refused(job, "empty")
 
     @L.needs_kiln
     def test_shapes_beside_an_attached_and_a_rigid_model(self):

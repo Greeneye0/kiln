@@ -215,24 +215,22 @@ def _influences(doc, buffers, at, nv):
 
 
 def morph_accessors(mesh, prim):
-    """{target's name: the accessor of its position deltas}. The names are `extras.targetNames` of the mesh or the primitive, as Blender and other tools write them; a target with no position delta
+    """Yield each target's name and accessor in file order, even for repeated names. The names are `extras.targetNames` of the mesh or the primitive, as Blender and other tools write them; a target with no position delta
     changes nothing this format can hold. Deltas of normals and tangents are dropped: the game moves positions only."""
     targets = prim.get("targets")
     if not targets:
-        return {}
+        return
     names = (prim.get("extras") or {}).get("targetNames") or (mesh.get("extras") or {}).get("targetNames") or []
-    out = {}
     for i, t in enumerate(targets):
         if "POSITION" not in t:
             continue
         name = names[i] if i < len(names) else f"target{i}"
-        out[name] = t["POSITION"]
-    return out
+        yield name, t["POSITION"]
 
 
 def _morphs(doc, buffers, mesh, prim):
     """{target's name: [position delta per vertex]} (morph_accessors)."""
-    return {name: [tuple(float(c) for c in v) for v in _accessor(doc, buffers, a)] for name, a in morph_accessors(mesh, prim).items()}
+    return {name: [tuple(float(c) for c in v) for v in _accessor(doc, buffers, a)] for name, a in morph_accessors(mesh, prim)}
 
 
 def node_parents(nodes):

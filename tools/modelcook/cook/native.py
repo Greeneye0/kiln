@@ -10,6 +10,7 @@ import math
 import os
 import struct
 import subprocess
+import sys
 import threading
 import time
 
@@ -276,22 +277,33 @@ def _attribute(out, doc, buffers, index, count, kinds, dims):
 
 
 def _shape(out, doc, buffers, index, count):
-    """The deltas of a blend shape, which Blender writes as a sparse accessor: some vertices of a mesh that otherwise stays."""
+    """Send a blend shape, or just check its views if the model leaves it out. Python reads even those targets."""
     a = doc["accessors"][index]
-    kind, sparse = a["componentType"], a.get("sparse")
-    if a["type"] != "VEC3" or a["count"] != count or type(a["count"]) is not int or a.get("normalized"):
+    kind = a["componentType"]
+    if kind != 5126 or a["type"] != "VEC3" or a["count"] != count or type(a["count"]) is not int or a.get("normalized"):
         raise ValueError
     if "bufferView" in a:
         _view(out, doc, buffers, a, kind, 3, count, (5126,))
-    else:
+    elif out is not None:
         out.extend(WORD.pack(0))
-    changed = sparse["count"] if sparse else 0
-    if type(changed) is not int or not 0 <= changed <= count:
+    if "sparse" not in a:
+        if out is not None:
+            out.extend(WORD.pack(0))
+        return
+    sparse = a["sparse"]
+    changed = sparse["count"]
+    if type(changed) is not int or not 0 < changed <= count:
         raise ValueError
-    out.extend(WORD.pack(changed))
-    if changed:
-        _view(out, doc, buffers, sparse["indices"], sparse["indices"]["componentType"], 1, changed, (5121, 5123, 5125))
-        _view(out, doc, buffers, sparse["values"], kind, 3, changed, (5126,))
+    if out is not None:
+        out.extend(WORD.pack(changed))
+    index_kind = sparse["indices"]["componentType"]
+    indices = _view(out, doc, buffers, sparse["indices"], index_kind, 1, changed, (5121, 5123, 5125))
+    _view(out, doc, buffers, sparse["values"], kind, 3, changed, (5126,))
+    if out is None:
+        # No stream for Rust to check. For packed unsigned indices the built-in max can read the view directly.
+        fmt, size = gltf.COMP[index_kind]
+        if sys.byteorder != "little" or len(indices) != changed * size or max(indices.cast(fmt)) >= count:
+            raise ValueError
 
 
 def _view(out, doc, buffers, a, kind, n, count, kinds, normalized=False):
@@ -302,9 +314,14 @@ def _view(out, doc, buffers, a, kind, n, count, kinds, normalized=False):
     data = buffers[view["buffer"]]
     size = n * gltf.COMP[kind][1]
     stride = view.get("byteStride") or size
-    base = view.get("byteOffset", 0) + a.get("byteOffset", 0)
+    start, offset = view.get("byteOffset", 0), a.get("byteOffset", 0)
+    base = start + offset
     end = base + (count - 1) * stride + size
-    if stride < size or base < 0 or end > len(data) or end - base + len(out) > MAX_INPUT:
+    if stride < size or start < 0 or offset < 0 or end > len(data) or end - start > view["byteLength"]:
+        raise ValueError
+    if out is None:
+        return memoryview(data)[base:end]
+    if 16 + end - base + len(out) > MAX_INPUT:
         raise ValueError
     out.extend(struct.pack("<4I", kind, n, bool(normalized), stride))
     out.extend(memoryview(data)[base:end])
@@ -343,7 +360,7 @@ class Request:
             for prim, layout in zip(doc["primitives"], layouts):
                 self._primitive(li, doc, prim, *layout)
         self._skin_headers = self._skins = None
-        self.limit += 6 * self.vertices * len(self.shapes) + 4 * len(self.shapes)
+        self.limit += 6 * self.deltas + 4 * len(self.shapes)
         if len(out) > MAX_INPUT or not self.vertices:
             raise ValueError
 
@@ -367,7 +384,9 @@ class Request:
             prim["skin"] = sk
             spec = doc["skins"][sk]
             joints = spec["joints"]
-            self.limit += (20 if self.shaped else 4) * len(joints)
+            if not 0 < len(joints) <= 65535:
+                raise ValueError
+            self.limit += (20 if self.shaped else 4) * min(len(joints), 4 * n)
             skin_key = (id(doc), sk)
             header = self._skin_headers.get(skin_key)
             if header is None:
@@ -390,6 +409,8 @@ class Request:
                         hb.extend(turned[i])
                 header = bytes(hb)
                 self._skin_headers[skin_key] = header
+            if len(out) + len(header) > MAX_INPUT:
+                raise ValueError
             out.extend(header)
             _attribute(out, raw, buffers, at["JOINTS_0"], n, (5121, 5123), (4,))
             _attribute(out, raw, buffers, at["WEIGHTS_0"], n, (5121, 5123, 5126), (4,))
@@ -410,23 +431,28 @@ class Request:
                 raise ValueError
             _attribute(out, raw, buffers, at.get(name), n, kinds, dims)
         _attribute(out, raw, buffers, p.get("indices"), ni, (5121, 5123, 5125), (1,))
-        targets = gltf.morph_accessors(mesh, p)
-        prim["morphs"] = dict.fromkeys(targets, True)  # what skin.morph_names asks: which there are
+        prim["morphs"] = {}  # what skin.morph_names asks: which there are
         shapes = {}
-        for name, accessor in targets.items() if self.target is not None else ():
-            i = _SHAPES.get(name.lower())
+        for name, accessor in gltf.morph_accessors(mesh, p):
+            if name in prim["morphs"]:
+                raise ValueError
+            prim["morphs"][name] = True
+            i = _SHAPES.get(name.lower()) if self.target is not None else None
             if i is not None:
                 if i in shapes:
                     raise ValueError
                 shapes[i] = accessor
+            else:
+                _shape(None, raw, buffers, accessor, n)
+        # Even a level missing a shape gets a full stream of zeros for it.
+        self.shapes.update(shapes)
+        self.deltas = self.vertices * len(self.shapes)
+        if self.deltas > MAX_DELTAS:
+            raise ValueError
         out.extend(WORD.pack(len(shapes)))
         for i in sorted(shapes):
             out.extend(WORD.pack(i))
             _shape(out, raw, buffers, shapes[i], n)
-        self.shapes.update(shapes)
-        self.deltas += n * len(shapes)
-        if self.deltas > MAX_DELTAS:
-            raise ValueError
 
     def _posed(self, doc, pi, p, slots, squashed, far, furthest):
         """What skin._to_rest says of a primitive with weight on these slots of its skin."""
