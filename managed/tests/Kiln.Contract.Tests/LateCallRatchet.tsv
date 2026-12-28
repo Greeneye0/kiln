@@ -69,6 +69,7 @@ Kiln.Blocks/Ui/UiCommandWire.cs	1	0	0
 Kiln.Blocks/Ui/UiWorldSnapshotNative.cs	1	0	0
 Kiln.Blocks/World/ContainerUpgrades.cs	1	0	0
 Kiln.Blocks/World/FurnitureCompiler.cs	1	0	0
+Kiln.Blocks/World/GameFurnitureRuntime.cs	1	0	0
 Kiln.Blocks/World/LootChestRuntime.cs	0	1	0
 Kiln.Blocks/World/LootChests.cs	2	0	0
 Kiln.Blocks/World/MaterialTableEvents.cs	1	0	0

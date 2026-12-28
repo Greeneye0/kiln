@@ -53,6 +53,12 @@ enum {
     KILN_SAVE_EVENT_LOADING = 6,  /* appended v1: the game's load knows its save (GUID, revision, header time) and has made none of
                                      its placed things yet; once per load, from the load step. For Kiln's managed services (the
                                      stand-ins of a missing mod): the load waits for them through kiln.internal.saves.loading */
+    KILN_SAVE_EVENT_STOPPED = 7, /* no more world writes this session. unix_ms is the first stop, result is KILN_SAVE_STOP_* */
+};
+
+enum {
+    KILN_SAVE_STOP_INCOMPLETE = 1, /* a placed inventory could not be saved safely */
+    KILN_SAVE_STOP_HOOK = 2,       /* a required save protection hook faulted */
 };
 
 /* KilnSaveEvent.flags */

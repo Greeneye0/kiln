@@ -34409,6 +34409,45 @@
       "returns": "opaquePtr"
     },
     {
+      "id": "saves.writePiece",
+      "displayName": "Write Placed Piece",
+      "side": "both",
+      "thread": "any",
+      "symbol": "saves/WritePiece",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "override"
+      ],
+      "capability": "saves.furniture_layout",
+      "doc": "Writes one placed thing into the save being built. Its template's family picks the writer.",
+      "params": [
+        {
+          "name": "out",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "piece",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "record",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "family",
+          "type": "u8",
+          "reg": "r9"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Overridden by native/services/saves/furniture.cpp once a mod gives storage to furniture the game has: a filled piece goes to the chests' writer (docs/re/saves.md)."
+    },
+    {
       "id": "build.tilePoll",
       "displayName": "Poll Tile Read",
       "side": "both",

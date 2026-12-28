@@ -5753,7 +5753,7 @@
           "size": 128
         }
       },
-      "sha256": "283e869ae0d90162761539f3b7b17866b8acafd07670cac7bd85a5843329acbd"
+      "sha256": "a52445a2e9b38dcbf0320ddcebd87980b6bf5fb9af0702880b35b36354e95179"
     },
     "native/core/abi/services/kiln_gameplay_hammer.h": {
       "function_macros": [],
@@ -13266,7 +13266,7 @@
           "size": 128
         }
       },
-      "sha256": "ec66f67a873ff89cf281fee9a2ddd76254a0b0b736933cfb85746a85599b620a"
+      "sha256": "1ca8a15d27e26f294c9b3cf454ec6a63cf7ae89f6955713b27ef1aeb6d47d402"
     },
     "native/core/abi/services/kiln_screen.h": {
       "function_macros": [],
@@ -20116,7 +20116,7 @@
     "src/services/kiln_resource_copies.rs": "4dd1f853c315db043f6a77fb31d419ce45cf1b3e7a9ac554a58f9acb9d6e086f",
     "src/services/kiln_routines.rs": "1a6cd3fab63e7f15348ae075d476765909e53d99206de06bc4f597241cc7ae2d",
     "src/services/kiln_rules.rs": "744c395a65c67ed9791a4d22285188b6d723045b634d3df56166b1a28022483a",
-    "src/services/kiln_saves.rs": "2c0c1cc27b8cce1280c41b30913a9450605decbcfe5d02e7e14a2ade07d08f03",
+    "src/services/kiln_saves.rs": "2ee012c573a3ed8de34defa6b0fb913161c940fa3b14f2de6cfbee0bc46a8336",
     "src/services/kiln_screen.rs": "f6290027fb9a59cd16b219685ba2496110c2a5e6f65e1d7257e64144cd54e69b",
     "src/services/kiln_settings.rs": "c2b371407f1abf45cdc8e813343cd7d11b6933efbd63b83409e0ddefc4b87626",
     "src/services/kiln_skills_canvas.rs": "5de306161d84fb25ab302f3d20f7b6a2e929690b5f4186a6eec5ce52ffa9f9e8",

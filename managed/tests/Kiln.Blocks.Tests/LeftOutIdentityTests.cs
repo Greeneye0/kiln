@@ -89,6 +89,7 @@ public sealed class LeftOutIdentityTests : IDisposable
         S("key", new KeyBindingBlock { Key = "F8", Was = "old", Does = new UiAction { Toast = "x" } }),
         S("rarity-roll", new RarityRollBlock { Items = ["Weapon_*"], Weights = new Dictionary<Rarity, double> { [Rarity.Common] = 1 } }),
         S("rarity-upgrade", new RarityUpgradeBlock { Items = ["Weapon_*"], Steps = { [Rarity.Uncommon] = new UpgradeStep() }, Max = Rarity.Uncommon }),
+        S("furniture", new GameFurnitureBlock { Pieces = ["*Mirror*"], Sits = new SpotBlock() }),
     ];
 
     public sealed record Made(BlockHandle Real, BlockHandle? Out, Type Kind);

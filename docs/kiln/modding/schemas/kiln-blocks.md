@@ -48,6 +48,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `doors` | object |  | Doors: they open and close for whoever uses them, and paths and water follow them. |
 | `effects` | object |  | What happens: the same effect plugs in everywhere. |
 | `format` | `1` | yes |  |
+| `gameFurniture` | object |  | GameFurnitureBlock gives a seat, a prompt or storage to existing furniture. Name pieces by the item that places them. The server includes pieces players placed in old worlds. |
 | `guides` | object |  | Tutorial-style and lore-style journal guides built into the game's journal at boot (since 1.0). Needs "clients": "mod". |
 | `hair` | object |  | Hair styles: worn looks on the head. A look with files of the mod's own needs "clients": "mod". |
 | `hudLines` | object |  | Lines of text on the game's screen with values in them, a condition and a refresh rate. Needs "clients": "mod". |
@@ -1149,6 +1150,17 @@ Type: [fitName](#fitname) or array of [fitName](#fitname)
 How the target flinches. longStun (0.2.0-dev.32.37+) is the game's stun of a creature; with no damage it stuns and hurts nothing.
 
 Type: `"none"` \| `"veryLight"` \| `"light"` \| `"medium"` \| `"heavy"` \| `"boss"` \| `"longStun"` \| `"trapStun"` \| `"throwIntoAir"`
+
+## gameFurniture
+
+Pieces of furniture the game already has, and what they can do (GameFurnitureBlock). A piece has one prompt, so holds goes with neither sits nor onInteract. A piece with a prompt of the game's own (a chair, a bed, a workbench, a chest) keeps it and is left as it is. Of two blocks that name the same piece, the later one counts.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `holds` | object |  | The pieces hold items, as a chest does. In the world's save a filled piece is one of the game's own storage boxes: without the mod or without Kiln players find that box with everything in it, with the mod it is the piece again. |
+| `onInteract` | [interactionRef](#interactionref) |  | The pieces' prompt and what a use does. Not here: toggle, and requires' uses, which the game reads from a piece's template only. |
+| `pieces` | array of string | yes | The pieces, by the item that places them: game items, "other-mod:name", or a pattern with * over the game's item names ("Prop_Decoration_T1_Cabinet_*"). min items 1 max items 1024 |
+| `sits` | [spot](#spot) |  | The pieces can be sat on: where the player sits, in the piece's own axes, and which way they face. One player at a time. |
 
 ## guid
 

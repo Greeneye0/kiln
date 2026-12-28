@@ -84,7 +84,15 @@ thread_local DWORD tl_thread = 10;  // the tick thread is 10
 DWORD GetCurrentThreadId() { return tl_thread; }
 struct Api { bool (*on_tick_thread)(); } g_apiv{[] { return tl_thread == 10; }};
 Api* g_api = &g_apiv;
-std::atomic<void*> g_pump{reinterpret_cast<void*>(1)};
+void KILN_CALL pump(uint32_t, void*) {}
+std::atomic<KilnSavesPumpFn> g_pump{&pump};
+std::atomic<void*> g_pump_user{nullptr};
+uint64_t g_pumped_seq = 0;
+KilnSaveEvent g_stopped{};
+namespace ksaves { void saving_stopped(uint32_t reason); }
+struct SYSTEMTIME { unsigned wYear, wMonth, wDay, wHour, wMinute, wSecond; };
+void GetSystemTime(SYSTEMTIME* t) { *t = {2026, 12, 27, 22, 15, 16}; }
+int64_t unix_ms() { return 1798409716000; }
 bool g_in_pump = false;
 thread_local bool tl_in_pre = false;
 std::function<void()> g_on_pump;  // the managed pump
@@ -169,7 +177,7 @@ void fresh() {
     g_log.clear();
     g_pumps = g_waits = 0;
     g_on_pump = nullptr;
-    g_pump = reinterpret_cast<void*>(1);
+    g_pump = &pump;
     g_out = 1;
 }
 // The managed handler: takes the latest event and says done.
@@ -180,6 +188,30 @@ void handle() {
 }
 
 int main() {
+    // A permanent stop is delivered between the two surrounding events even if the game
+    // ignores the piece's result. It outlives the last stop request and queue eviction.
+    KilnSaveEvent ev{};
+    assert(t_next_event(0, &ev) == KILN_ERR_NOT_FOUND);
+    ev.kind = KILN_SAVE_EVENT_SAVING;
+    auto first = push_event(ev);
+    ksaves::saving_stopped(KILN_SAVE_STOP_INCOMPLETE);
+    ksaves::saving_stopped(KILN_SAVE_STOP_HOOK);
+    ev.kind = KILN_SAVE_EVENT_FAILED;
+    auto last = push_event(ev);
+    assert(t_next_event(0, &ev) == KILN_OK && ev.seq == first);
+    assert(t_next_event(first, &ev) == KILN_OK && ev.kind == KILN_SAVE_EVENT_STOPPED && ev.result == KILN_SAVE_STOP_INCOMPLETE &&
+           ev.unix_ms == unix_ms() && g_log.size() == 1 && g_log.front().find("22:15:16 UTC") != std::string::npos);
+    assert(t_next_event(ev.seq, &ev) == KILN_OK && ev.seq == last);
+    assert(t_next_event(last, &ev) == KILN_ERR_NOT_FOUND);
+    drop_world("close");
+    g_events.clear();
+    assert(t_next_event(first, &ev) == KILN_OK && ev.kind == KILN_SAVE_EVENT_STOPPED);
+    uint64_t bound = 0;
+    assert(t_set_pump(0, &pump, nullptr, &bound) == KILN_OK && bound == last);
+    assert(t_next_event(bound, &ev) == KILN_OK && ev.kind == KILN_SAVE_EVENT_STOPPED && ev.unix_ms == unix_ms());
+    g_stopped = {};
+    assert(t_next_event(bound, &ev) == KILN_ERR_NOT_FOUND);
+
     put(1, 42, 900);
 
     // Nothing is known yet: still writing, no identity, another world's identity, an older revision.

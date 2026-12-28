@@ -14,7 +14,7 @@ namespace DocSnippets.docs_modding_offers_2
     {
         public async Task Run()
         {
-#line 66 "docs/kiln/modding/offers.md"
+#line 67 "docs/kiln/modding/offers.md"
 var options = new OfferOptions
 {
     Reach = 1.5,

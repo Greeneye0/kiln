@@ -208,6 +208,7 @@ public sealed class DataClientsTests
         { "npcMotions", """{ "bindings": [ { "role": "sit", "variant": 0, "state": "sit-enter" } ], "optionalFallback": "Idle" }""", null },
         { "rarityRolls", """{ "items": [ "Weapon_*" ], "sources": "craft, loot", "weights": { "common": 50, "rare": 10, "legendary": 1 } }""", null },
         { "rarityUpgrades", """{ "items": [ "Weapon_*" ], "steps": { "uncommon": { "cost": { "Material_T1_Metal_Scraps": 10 } } } }""", null },
+        { "gameFurniture", """{ "pieces": [ "Prop_Decoration_*Mirror*" ], "onInteract": { "prompt": "Look closer" } }""", null },
         // mod: every player's game builds it from the mod's own files
         { "vfx", """{ "particles": [] }""", "mod" },
         { "materials", """{ "texture": "glow.png" }""", "mod" },

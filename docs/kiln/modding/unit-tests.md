@@ -149,6 +149,10 @@ never a real game/server folder: a nonempty folder without the kit's `savegame/k
 refused before anything is written or removed. A reused test folder keeps its saved data and configs, but its
 `kiln/mods` is cleared so the test can load the mods again.
 
+Call `kiln.World.StopSaving(since)` with a `DateTimeOffset` or leave the time out. At the next `kiln.Step()`,
+your mod can see `Saves.SavingStopped` and receives `WorldSavingStoppedEvent` once. Later saves, including
+the shutdown save, fail. A new harness starts with saving working again.
+
 **A world of entities (since 0.2.0-dev.27).** `kiln.Entities` is a `FakeWorld`: entities with components laid out by
 Kiln.Game's types, under the real Kiln.World. A mod's `World.Has`, `TryRead`, `Find`, `Query`, `Position`,
 `Ecs.TryGet<T>` and `Reflected.Component` read it, and its tracked writes run on it with kiln.world's rules, so the

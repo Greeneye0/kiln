@@ -950,6 +950,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.shroudUpdate` | Update Shroud Mapping | both | any | internal | observe | `-` | `world/ShroudUpdate` | - |
 | `saves.checkHeader` | Check Save Header | both | any | internal | observe | `-` | `saves/CheckHeader` | - |
 | `saves.start` | Start Save | both | any | internal | observe | `-` | `saves/Start` | - |
+| `saves.writePiece` | Write Placed Piece | both | any | internal | call, override | `saves.furniture_layout` | `saves/WritePiece` | - |
 | `build.tilePoll` | Poll Tile Read | both | any | internal | observe | `-` | `build/TilePoll` | - |
 | `build.tileReads` | Finished Tile Reads | both | any | internal | taps only | `-` | `build/TileReads` | - |
 | `render.fogUpdate` | Fog Update | client | render | internal | taps only | `-` | `fog/client.FogUpdate` | - |
@@ -11396,6 +11397,16 @@ Starts writing a save, including its key and world or character id.
 - Symbol: `saves/Start` (both, any, win64)
 - Stability: internal; capability: `-`
 - Parameters: output: opaquePtr (rcx), writer: opaquePtr (rdx), key: constOpaquePtr (r8), id: constOpaquePtr (r9), name: opaquePtr (stack0), account: u64 (stack1)
+- Returns: `opaquePtr`
+
+### `saves.writePiece`
+
+Writes one placed thing into the save being built. Its template's family picks the writer.
+
+- Stable id: `0x00360503`
+- Symbol: `saves/WritePiece` (both, any, win64)
+- Stability: internal; capability: `saves.furniture_layout`
+- Parameters: out: sretPtr (rcx), piece: opaquePtr (rdx), record: opaquePtr (r8), family: u8 (r9)
 - Returns: `opaquePtr`
 
 ### `build.tilePoll`

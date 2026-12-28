@@ -27,6 +27,36 @@
     "managed/services/Kiln.Saves/PlayerStorageStore.cs#PlayerStorageStore.ReportCapability": [
       "internal void ReportCapability"
     ],
+    "native/services/saves/furniture.cpp#arm": [
+      "std::string arm() {"
+    ],
+    "native/services/saves/furniture.cpp#broke": [
+      "void broke(uint32_t reason"
+    ],
+    "native/services/saves/furniture.cpp#layout": [
+      "std::string layout()"
+    ],
+    "native/services/saves/furniture.cpp#on_create": [
+      "void KILN_CALL on_create"
+    ],
+    "native/services/saves/furniture.cpp#on_result": [
+      "void KILN_CALL on_result"
+    ],
+    "native/services/saves/furniture.cpp#window": [
+      "std::string window(const"
+    ],
+    "native/services/saves/furniture.cpp#write": [
+      "bool write(Write& ev"
+    ],
+    "native/services/saves/furniture_record.h#comes_back": [
+      "inline std::optional<Back"
+    ],
+    "native/services/saves/furniture_record.h#write_as_box": [
+      "inline bool write_as_box"
+    ],
+    "native/services/saves/furniture_record.h#write_piece": [
+      "template <class Game"
+    ],
     "native/services/saves/saves.cpp#apply_staged_restore": [
       "void apply_staged_restore"
     ],

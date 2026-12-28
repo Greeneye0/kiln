@@ -509,9 +509,9 @@ never undone loses them. `BuildOptions.KeepFilledContainers = true` makes a remo
   posted (the `BuildEditingEvent` was, as for any refused edit).
 - **It fails closed.** A prop whose inventory cannot be read is kept too, as `PropRemoveRefusal.ItemsUnreadable`: the
   capability `kiln.items` is off, or the game has not set the inventory up yet (a prop placed this tick; try again on a
-  later tick). A prop with no inventory, or an empty one, is removed as usual; with `kiln.items` off, "no inventory" is
-  the template's game data (`kiln.gamedata`, as the journal decides it), so a rock or a tree still goes, and only when
-  game data cannot say either is it kept. An inventory the game has not set up yet always stays (`ItemsUnreadable`), even
+  later tick). A prop with no inventory, or an empty one, is removed as usual. If the read fails, both the template
+  and the live entity must be known to have no inventory for removal to proceed. This protects storage a mod added to
+  an ordinary cabinet. An inventory the game has not set up yet always stays (`ItemsUnreadable`), even
   though the journal records nothing for one: the switch exists to never destroy items.
 - **No race.** The check reads the inventory on the tick right before the game destroys the prop, after the
   `BuildEditingEvent` handlers, so nothing can fill it in between. A mod that reads `Items.Read(e).UsedSlots` first and
@@ -774,7 +774,7 @@ includes session-only keys. Old parked copies are removed after the transfer, wi
 rules. Newer data already on a recreated item is not overwritten; an unsuccessful transfer is named in `Reason` with
 `Complete = false`. Other data kept directly on the old entity and the prop's own water (a barrel's) do not follow it.
 A prop placed and removed in one entry records neither. Where items cannot be read at all, a prop
-whose template has no inventory (game data: no `InventorySetup`; a rock, a tree) records nothing, so its undo stays
+with no `InventorySetup` on either the template or the live entity records nothing, so its undo stays
 complete and its redo works; any other prop is named as above. The undo is in history (`RedoHistory`) as soon as the
 props are back, before the gives end, and the gives run on Kiln's own ticks: a caller that unloads meanwhile does not
 stop them, and the container is left alone by redo while what it holds was not read after them. A job's rollback

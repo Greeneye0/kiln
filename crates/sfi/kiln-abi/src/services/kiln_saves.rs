@@ -27,6 +27,7 @@ pub const KILN_SAVE_EVENT_LOADING: i32 = 6;
 pub const KILN_SAVE_EVENT_NEW_WORLD: i32 = 4;
 pub const KILN_SAVE_EVENT_SAVING: i32 = 1;
 pub const KILN_SAVE_EVENT_SNAPSHOT: i32 = 5;
+pub const KILN_SAVE_EVENT_STOPPED: i32 = 7;
 pub const KILN_SAVE_EVENT_SYNC: i32 = 1;
 pub const KILN_SAVE_EVENT_TIMEOUT: i32 = 8;
 pub const KILN_SAVE_EVENT_WRITTEN: i32 = 2;
@@ -36,6 +37,8 @@ pub const KILN_SAVE_REASON_PLAYER_LEFT: i32 = 3;
 pub const KILN_SAVE_REASON_REQUEST: i32 = 4;
 pub const KILN_SAVE_REASON_SHUTDOWN: i32 = 2;
 pub const KILN_SAVE_REASON_UNKNOWN: i32 = 0;
+pub const KILN_SAVE_STOP_HOOK: i32 = 2;
+pub const KILN_SAVE_STOP_INCOMPLETE: i32 = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

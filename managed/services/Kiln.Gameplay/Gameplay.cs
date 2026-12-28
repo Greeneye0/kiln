@@ -541,6 +541,7 @@ public static unsafe partial class Gameplay
 
     private static readonly List<EntityWatch> EntityWatches = new();
     private static uint _entityFilter = uint.MaxValue;  // last value sent to the native service
+    private static uint _entityEvents;                  // the part of it the mods' events are for (the rest: EntitySeen)
 
     /// <summary>Which entities <see cref="EntityJoinLevelEvent"/> / <see cref="EntityLeaveLevelEvent"/> report: the
     /// union of every mod's requests (<see cref="EntityCategories.Default"/> while subscribers exist and nobody asked).
@@ -590,6 +591,8 @@ public static unsafe partial class Gameplay
                 if (EntityWatches.Count == 0) want = (uint)EntityCategories.Default;
             }
         }
+        _entityEvents = want;
+        want |= (uint)EntitySeen.Wanted;
         if (want == _entityFilter) return;
         var f = GameplayNative.EntityFilter(GameplayNative.T);
         if (f == null) return;
@@ -801,8 +804,9 @@ public static unsafe partial class Gameplay
         if (Events.HasSubscribers<TeleportEvent>()) m |= GameplayNative.Mask(GameplayNative.Teleport);
         if (Events.HasSubscribers<TeleportedEvent>()) m |= GameplayNative.Mask(GameplayNative.Teleported);
         if (Events.HasSubscribers<NaturalSpawnEvent>()) m |= GameplayNative.Mask(GameplayNative.Spawn);
-        if (Events.HasSubscribers<EntityJoinLevelEvent>()) m |= GameplayNative.Mask(GameplayNative.EntityJoined);
-        if (Events.HasSubscribers<EntityLeaveLevelEvent>()) m |= GameplayNative.Mask(GameplayNative.EntityLeft);
+        var seen = EntitySeen.Wanted != EntityCategories.None;
+        if (seen || Events.HasSubscribers<EntityJoinLevelEvent>()) m |= GameplayNative.Mask(GameplayNative.EntityJoined);
+        if (seen || Events.HasSubscribers<EntityLeaveLevelEvent>()) m |= GameplayNative.Mask(GameplayNative.EntityLeft);
         if (Events.HasSubscribers<ItemTossEvent>()) m |= GameplayNative.Mask(GameplayNative.Discard);
         if (Events.HasSubscribers<ContainerTransferEvent>()) m |= GameplayNative.Mask(GameplayNative.Transfer);
         if (Events.HasSubscribers<ContainerActionEvent>()) m |= GameplayNative.Mask(GameplayNative.ContainerOp);
@@ -855,6 +859,11 @@ public static unsafe partial class Gameplay
         var kind = v2 ? (InteractionKinds)e->HostKind : InteractionKinds.None;
         var obj = v2 ? e->Object : 0u;
         if (e->Kind == GameplayNative.Interacted && e->Op == 1) Offers.OnAccepted(e->Actor, e->Target, e->Id);
+        if (e->Kind is GameplayNative.EntityJoined or GameplayNative.EntityLeft && EntitySeen.Wanted != EntityCategories.None)
+        {
+            EntitySeen.Tell(e->Kind == GameplayNative.EntityJoined, new EntityId(e->Actor), GuidOf(e), (EntityCategories)e->Op);
+            if ((e->Op & _entityEvents) == 0) return GameplayNative.Keep;  // no mod asked for this category
+        }
         switch (e->Kind)
         {
             case GameplayNative.Craft when Events.HasSubscribers<CraftEvent>():

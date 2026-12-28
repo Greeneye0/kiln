@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Kiln.Blocks' rows (docs/kiln/services/caps.md): blocks.weapon_moves, blocks.animated_held and blocks.animated_furniture (BlockCapabilities,
-// at the first item block's compile) and blocks.affixes, blocks.affixes.effects (AffixRuntime, following the session); kiln.vfx reports
+// at the first item block's compile), blocks.game_furniture and blocks.affixes, blocks.affixes.effects (AffixRuntime, following the session); kiln.vfx reports
 // blocks.vfx_registration with its table, and where that is missing or older Kiln.Vfx's VfxCaps does it (also from here). Kiln.Blocks
 // has no native table; its rows exist from its first use, so a manifest's features cannot require them. This set
 // reports them again after a registry reset.
@@ -34,6 +34,7 @@ internal static class BlocksRows
         KindCapabilities.Ensure();
         AffixRuntime.RefreshCapabilities();
         UpgradeStations.ReportRow();  // blocks.upgrade_station follows items.gear.upgrade
+        GameFurnitureRuntime.ReportRow();  // blocks.game_furniture (since 1.0) follows kiln.gameplay
         // blocks.vfx_registration is kiln.vfx's row (Blocks.Define(name, VfxBlock, options)); without its table nobody reports it
         VfxCaps.ReportBudgetRows();
         WorldTablesNative.ReportBudgetRows();

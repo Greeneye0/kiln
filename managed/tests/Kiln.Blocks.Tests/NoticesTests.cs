@@ -15,6 +15,7 @@ public sealed class NoticesTests
         public bool HostDraws = true, SendWorks = true, ChatWorks = true;
         public readonly List<string> Toasts = [], Sent = [], Chat = [];
         public readonly List<NoticePlace> Places = [];
+        public bool LastWasSaveWarning;
 
         public NoticeEngine Engine() => new()
         {
@@ -28,12 +29,13 @@ public sealed class NoticesTests
                 Toasts.Add(t);
                 Places.Add(place);
             },
-            Send = (p, t, _, _, place) =>
+            Send = (p, msg) =>
             {
                 if (SendWorks)
                 {
-                    Sent.Add($"{p.Value}:{t}");
-                    Places.Add(place);
+                    LastWasSaveWarning = msg.SaveWarning;
+                    Sent.Add($"{p.Value}:{msg.Text}");
+                    Places.Add((NoticePlace)msg.Place);
                 }
                 return SendWorks;
             },
@@ -43,6 +45,29 @@ public sealed class NoticesTests
                 return ChatWorks;
             },
         };
+    }
+
+    [Fact]
+    public void AWorldThatCannotSaveWarnsTheHostKilnAndChatEvenAfterABurst()
+    {
+        var w = new World();
+        var engine = w.Engine();
+        for (var i = 0; i < Notices.PerPlayerBurst; i++) engine.Show(w.Joined, "mod", ToastKind.Info, 5, true);
+        Assert.False(engine.Show(w.Joined, "more", ToastKind.Info, 5, true).Ok);
+        Assert.False(w.LastWasSaveWarning);
+        w.Sent.Clear();
+        var warning = new WorldSaveWarning(new WorldSavingStoppedEvent(DateTimeOffset.UnixEpoch, "unsafe"), 0);
+        warning.Tell(0, [.. new[] { w.Host, w.Joined, w.Vanilla }.Select(id => new Player { Entity = id, State = PlayerState.InGame })], engine.SaveWarning);
+        var text = Assert.Single(w.Toasts);
+        Assert.Contains("00:00:00 UTC", text);
+        Assert.Equal("2:" + text, Assert.Single(w.Sent));
+        Assert.True(w.LastWasSaveWarning);
+        Assert.All(text.Split('\n'), line => Assert.InRange(line.Length, 1, 55));
+        Assert.Equal("3:" + text.Replace('\n', ' '), Assert.Single(w.Chat));
+        Assert.Equal(NoticePlace.TopCenter, w.Places[^1]);
+        w.SendWorks = false;
+        Assert.True(engine.SaveWarning(w.Joined, text));
+        Assert.Equal("2:" + text.Replace('\n', ' '), w.Chat[^1]);
     }
 
     [Fact]
@@ -140,6 +165,25 @@ public sealed class NoticesTests
         Assert.Throws<ArgumentException>(() => NoticeText.Clean(new string('x', Notices.MaxTextBytes + 1)));
         Assert.Equal(Notices.MaxTextBytes, NoticeText.Clean(new string('x', Notices.MaxTextBytes)).Length);
         Assert.Throws<ArgumentException>(() => NoticeText.Clean(new string('é', Notices.MaxTextBytes / 2 + 1)));  // bytes, not characters
+    }
+
+    [Fact]
+    public void AStopWarningSurvivesTheNoticeWireAfterAnOrdinaryBurst()
+    {
+        // The old channel reads through the place. Only the warning has a final flag.
+        var bytes = new NetWriter().String("saving stopped").Byte((byte)ToastKind.Warning).UInt16(200)
+            .Byte((byte)NoticePlace.TopCenter).Byte(1).ToArray();
+        var reader = new NetReader(bytes);
+        var stop = NoticeWire.Decode(ref reader);
+        var frame = new NetWriter();
+        NoticeWire.Encode(stop, frame);
+        Assert.Equal(bytes, frame.ToArray());
+        var limit = new NoticeLimiter(NoticeChannel.ClientBurst, NoticeChannel.ClientWindowMs);
+        for (var i = 0; i < NoticeChannel.ClientBurst; i++) Assert.True(limit.Admit(0));
+        Assert.False(limit.Admit(0));
+        Assert.True(limit.Admit(0, stop.SaveWarning));
+        Assert.False(limit.Admit(1, stop.SaveWarning));
+        Assert.True(limit.Admit(NoticeChannel.ClientWindowMs, stop.SaveWarning));
     }
 
     [Fact]

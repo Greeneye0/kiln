@@ -101,8 +101,8 @@ host and its joined players the same way; a solo world reaches its one player on
 - Text: 1 to 512 UTF-8 bytes; `\n` breaks a line (at most 4 lines); other control characters are dropped. Kiln's
   toasts do not wrap, so keep a line short. `seconds`: 1 to 30. `kind`: `ToastKind` (Info, Success, Warning, Error).
 - At most 4 notices to one player in 5 s: more answer `Throttled` and show nothing. A refused one does not count.
-- A client draws at most 6 notices from its server in 10 s, whatever the server sends: a server cannot flood a
-  player's screen (the rest are counted in kiln.log).
+- A 1.0 client draws at most 6 ordinary notices in 10 s. It reserves one more place in that time for Kiln's
+  [warning that world saving stopped](saves.md#when-world-saving-stops). The rest are counted in kiln.log.
 - A notice opens nothing and asks nothing. Windows of the server's own, with fields and buttons, are `ServerUi`
   (`kiln:server-ui`); `ServerUi.Hint` is that window's own toast. The two do not share a name or a channel.
 - Server side, tick thread (`[ServerOnly]`, `[TickThreadOnly]`). No server world runs here (a joined client, the
@@ -117,6 +117,9 @@ version 1 so that older players keep their notices: a 0.2.0-dev.31.33 client rea
 the byte (Kiln's readers ignore what follows a message's fields), so it draws in its corner; a frame from a
 0.2.0-dev.31.33 server has no place, which reads as `BottomRight`, and so does a place value this Kiln does not know.
 Nothing names a player: the server sends to the player's own connection.
+
+Since 1.0, only a warning that world saving stopped appends a byte with value 1 after the place. Older readers
+ignore it and draw the warning under their ordinary limit. Other messages stay byte for byte the same.
 
 `GameLine` (5) and `Banner` (6) came in 0.2.0-dev.31.35. A 0.2.0-dev.31.34 client reads a place it does not know as
 `BottomRight`, so since 0.2.0-dev.31.35 a client says in kiln.net's handshake which places it knows: property

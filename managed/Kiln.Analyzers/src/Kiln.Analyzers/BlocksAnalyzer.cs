@@ -95,7 +95,7 @@ internal static class BlockFacts
         "EffectBlock", "StatusBlock", "VfxBlock", "VisualBlock", "OnHitBlock", "WeaponStats", "ArmorStats", "WeaponClass", "ArmorSlot", "ArmorSet", "WornLook",
         "PlacementBlock", "ComfortBlock", "ProcessingBlock", "MenuBlock", "PerkBlock", "AbilityBlock", "TalentBlock", "TalentTreeBlock", "TriggerBlock",
         "SoundBlock", "MaterialBlock", "ScreenEffectBlock", "LootTableBlock", "RecipeBlock", "QuestBlock", "DialogueBlock", "GuideBlock", "WindowBlock", "HudLineBlock", "KeyBindingBlock",
-        "AffixBlock", "AffixPoolBlock", "RarityRollBlock", "RarityUpgradeBlock",
+        "AffixBlock", "AffixPoolBlock", "RarityRollBlock", "RarityUpgradeBlock", "GameFurnitureBlock",
     };
 
     /// <summary>Whether a block of this type answers a reference of this kind.</summary>
