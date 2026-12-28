@@ -26,6 +26,7 @@
 #include "body_regions.h"
 #include "body_regions_core.h"
 #include "own_pose.h"
+#include "preview_parts_core.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_types.h"
@@ -1196,6 +1197,39 @@ static void owner_gone() {
     CHECK(quiet());
 }
 
+static void preview_cleanup() {
+    set_defs({{100, kPlaceA, kPartA}});
+    set_list(12, {{kPlaceA, 100}});
+    g_scene.renderer = g_renderer.get();
+    g_in_program = true;
+    alignas(16) kpl::Transform transform{};
+    kpl::PreviewFigure f;
+    f.scene = &g_scene;
+    f.pose = g_renderer->make_pose();
+    f.transform = &transform;
+    f.list = 12;
+    kpl::PreviewMasks masks;
+    kpp::Loads loads;
+    CHECK(!loads.want(kPartB));
+    g_scene_full = true;
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(model_of(kPartA).refs == 1 && model_of(kPartB).refs == 1);
+    g_scene_full = false;
+    // Device reset between Update and emptying the page. No live scene until the next update.
+    kpl::preview_drop(nullptr, loads);
+    kpl::preview_drop(&g_scene, loads);
+    CHECK(!loads.any() && !kpl::preview_has());
+    CHECK(model_of(kPartA).refs == 0 && model_of(kPartB).refs == 0);
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(part_of(kPartA) && part_of(kPartA)->pose == f.pose);
+    kpl::preview_drop(&g_scene, loads);
+    CHECK(!part_of(kPartA) && !model_of(kPartA).refs);
+    g_in_program = false;
+    set_list(12, {});
+}
+
 static void ready() {
     kpl::places_ready(&g_caps, &g_world);
     kbr::regions_ready(&g_caps, kpl::places_drawn());
@@ -1284,6 +1318,7 @@ int main(int argc, char** argv) {
     many_late_models();
     off_thread_slice();
     owner_gone();
+    preview_cleanup();
 
     new_world();
     for (const char* call : {"AcquireModel", "ReleaseModel", "CreateInstance", "InstanceBindPose", "InstanceSetTransforms",

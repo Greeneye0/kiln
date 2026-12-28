@@ -74,6 +74,7 @@ std::set<uint32_t> g_lists;  // characters with parts in mods' places
 struct Stage {
     int steps = 0, drops = 0;
     const void* scene = nullptr;
+    const void* dropped_with = nullptr;
     kpl::PreviewFigure last;
     std::array<float, 4> turn{};
     kpl::PreviewMasks masks;
@@ -98,10 +99,12 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
     *out = f.list ? g_stage.masks : PreviewMasks{};
     return true;
 }
-void preview_drop(const void*, kpp::Loads& loads) {
+bool preview_drop(const void* scene, kpp::Loads& loads) {
     ++g_stage.drops;
+    g_stage.dropped_with = scene;
     g_stage.scene = nullptr;
     loads.drop(g_models);
+    return true;
 }
 bool preview_has() { return g_stage.scene != nullptr; }
 uint32_t preview_gradient(const void*, uint32_t color) { return color * 10; }
@@ -506,6 +509,7 @@ void parts_in_mods_places() {
     CHECK(g_stage.drops == 2);
     for (int i = 0; i < 9; ++i) other.update();  // the page is built anew, without a word about the old one
     CHECK(g_stage.scene == &other.scene && g_stage.drops == 3);
+    CHECK(g_stage.dropped_with == &other.scene);  // the old page and its scene can already be dead
     g_open.mode = KILN_CHAR_EDITOR_MODE_BARBER;  // open already, and managed code hasn't said yet what is worn there
     other.update();
     CHECK(!g_stage.scene && g_stage.drops == 4);
@@ -519,6 +523,25 @@ void parts_in_mods_places() {
     CHECK(!g_stage.scene && g_stage.drops == 5);
     kpp::parts_sync();
     CHECK(g_subs.empty());
+}
+
+void emptied_or_rebuilt() {
+    Preview p, replacement;
+    const Setup setup(50, 0, 0);
+    CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 12, {{KILN_VISUAL_BODY_HEAD, kModHead}}, true) == KILN_OK);
+    p.fill(kBarber, setup);  // a request but never a valid update
+    CHECK(kpp::figure(kOwner, nullptr, nullptr) == KILN_OK);
+    p.update(kGame, false);
+    kpp::parts_sync();
+    CHECK(g_subs.empty());
+    CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 12, {{KILN_VISUAL_BODY_HEAD, kModHead}}, true) == KILN_OK);
+    p.frame(kBarber, setup);
+    CHECK(g_models.held == 1);
+    CHECK(kpp::figure(kOwner, nullptr, nullptr) == KILN_OK);
+    for (int i = 0; i < 9; ++i) replacement.update();
+    kpp::parts_sync();
+    CHECK(g_subs.empty() && !g_models.held && g_stage.dropped_with == &replacement.scene);
+    all_off(p);
 }
 
 // The list of characters: each is filled by the same call, and two of them look the same.
@@ -618,6 +641,7 @@ int main() {
     scenario("the character's own look", the_characters_own_look);
     scenario("the creator's slot", the_creators_slot);
     scenario("parts in mods' places", parts_in_mods_places);
+    scenario("emptied or rebuilt", emptied_or_rebuilt);
     scenario("twins in the creator", twins_in_the_creator);
     scenario("owners", owners);
     scenario("a link refused", a_link_refused);

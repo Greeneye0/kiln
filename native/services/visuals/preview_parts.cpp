@@ -83,9 +83,9 @@ Loads& g_loads = *new Loads();
 // The preview that shows the figure (the thread the game updates it on).
 struct Shown {
     const uint8_t* preview = nullptr;
-    const void* scene = nullptr;
     uint32_t misses = 0;
     uint64_t seen = 0;  // the update it was last seen in
+    bool dropping = false;
 };
 std::mutex g_shown_mu;
 uint64_t g_updates = 0;  // of the game's previews, while the link is in
@@ -259,12 +259,17 @@ bool same_records(const uint8_t* options, const Filled& filled) {
     return true;
 }
 
-void take_off(const void* scene) {
+// Only borrow a scene from the current Update. Even the last page's RenderScene may already be gone.
+bool take_off(const void* scene) {
     std::lock_guard loads(g_loads_mu);
-    kpl::preview_drop(scene, g_loads);
+    if (!kpl::preview_drop(scene, g_loads)) {
+        g_shown.dropping = true;
+        return false;
+    }
     g_shown = {};
     std::lock_guard lock(g_mu);
     g_masks = {};
+    return true;
 }
 
 void on_update(Update& ev) {
@@ -279,11 +284,13 @@ void on_update(Update& ev) {
     const void* scene = nullptr;
     (void)read(reinterpret_cast<uintptr_t>(preview) + g_at.scene, &scene);
     std::lock_guard shown(g_shown_mu);
+    if (g_shown.dropping && !take_off(scene)) return;
     const bool mine = g_shown.preview == preview;
     ++g_updates;
-    if (!valid || !g_on.load(std::memory_order_acquire)) {  // the game empties the preview, or nothing is worn any more
-        if (mine) take_off(scene);
-        else if (!g_shown.preview && valid) {
+    const bool on = g_on.load(std::memory_order_acquire);
+    if (!valid || !on) {  // the game empties the preview, or nothing is worn any more
+        if (mine || (!on && g_shown.preview && g_updates - g_shown.seen >= kQuiet)) take_off(scene);
+        else if (!g_shown.preview && !on) {
             std::unique_lock loads(g_loads_mu);
             const bool any = g_loads.any();
             loads.unlock();
@@ -317,8 +324,8 @@ void on_update(Update& ev) {
     if (!mine) {
         // Two previews can show the same character: the figure stays in one while that one is updated.
         if (g_shown.preview && g_updates - g_shown.seen < kQuiet) return;
-        if (g_shown.preview) take_off(g_shown.scene);
-        g_shown = {preview, scene, 0, 0};
+        if (g_shown.preview && !take_off(scene)) return;
+        g_shown = {preview};
         masks = {};
     }
     g_shown.misses = 0;

@@ -1155,7 +1155,8 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
         if (!game.renderer) return false;
         game.models = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(game.renderer) + g_cst.models));
         game.items = f.items;
-        if (p.renderer != game.renderer) {  // another preview: the one before took its instances with it
+        if (!game.models) return false;
+        if (p.renderer != game.renderer || p.models != game.models) {  // a new scene or device
             p.runner.world_gone([&](const void* model) {
                 if (p.models == game.models) game.release(model);
             });
@@ -1226,7 +1227,7 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
     return !*faulted;
 }
 
-void preview_drop(const void* scene, kpp::Loads& loads) {
+bool preview_drop(const void* scene, kpp::Loads& loads) {
     char faulted[160] = "";
     {
         std::lock_guard lock(g_stage_mu);
@@ -1236,7 +1237,10 @@ void preview_drop(const void* scene, kpp::Loads& loads) {
         game.scene = scene;
         game.renderer = scene ? reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(scene) + g_cst.renderer)) : nullptr;
         game.models = game.renderer ? reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(game.renderer) + g_cst.models)) : nullptr;
-        if (game.renderer && game.renderer == p.renderer) p.runner.drop_all(game);
+        // A temporary loss of the scene is not proof the manager is gone. Retain both sets of
+        // references until another Update supplies a live renderer, as on a world change.
+        if (p.models && !game.models) return false;
+        if (game.renderer && game.renderer == p.renderer && p.models == game.models) p.runner.drop_all(game);
         else p.runner.world_gone([&](const void* model) {
             if (p.models == game.models) game.release(model);
         });
@@ -1250,6 +1254,7 @@ void preview_drop(const void* scene, kpp::Loads& loads) {
         if (game.faulted) say_fault(faulted, game);
     }
     if (*faulted) fail(faulted);
+    return true;
 }
 
 bool preview_has() {

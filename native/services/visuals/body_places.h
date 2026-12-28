@@ -57,8 +57,8 @@ bool preview_worn(uint32_t list);
 // The model an item has for these fits.
 bool preview_model(const void* items, uint32_t item, uint32_t blend, uint8_t model[16]);
 bool preview_step(const PreviewFigure& figure, kpp::Loads& loads, PreviewMasks* out);
-// Everything of Kiln's off the figure, and no model held.
-void preview_drop(const void* scene, kpp::Loads& loads);
+// False while the renderer is unavailable. Retry on the next Update with a live scene.
+bool preview_drop(const void* scene, kpp::Loads& loads);
 bool preview_has();
 uint32_t preview_gradient(const void* registry, uint32_t color);
 
