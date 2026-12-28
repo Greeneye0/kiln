@@ -716,13 +716,13 @@ pub fn cook_folder(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: &
 /// own lines): `kiln cook` prints them where the tool did.
 pub fn cook_folder_watched(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: &mut dyn FnMut(bool, &str), stop: &dyn Fn() -> bool)
                            -> std::result::Result<CookReport, CookStop> {
-    cook_folder_held(tools, dir, opts, on_line, stop, &|| None)
+    cook_folder_held(tools, dir, opts, on_line, stop, false, &|| None)
 }
 
 /// [`cook_folder_watched`] that asks `refuse()` again once the folder's lock is held (the wait for it can be long): Some
 /// (why) ends the cook there, before anything is set aside (`busy`).
 fn cook_folder_held(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: &mut dyn FnMut(bool, &str), stop: &dyn Fn() -> bool,
-                    refuse: &dyn Fn() -> Option<String>) -> std::result::Result<CookReport, CookStop> {
+                    package: bool, refuse: &dyn Fn() -> Option<String>) -> std::result::Result<CookReport, CookStop> {
     let fail = |code: &'static str, message: String| CookStop { code, message };
     // one cook of a folder at a time
     let _lock = if opts.check {
@@ -754,8 +754,20 @@ fn cook_folder_held(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: 
     }
     // A clean cook sets what it replaces aside, held by this run (set_aside) and put back by this run when the cook
     // does not end well (a missing source, a cancel, a tool that fails): a mod that worked keeps working.
-    let kept = if opts.clean { Some(set_aside(dir, opts.game.as_deref()).map_err(|e| fail("io", e.message))?) } else { None };
+    let kept = if opts.clean {
+        let mut k = set_aside(dir, opts.game.as_deref()).map_err(|e| fail("io", e.message))?;
+        k.package = package;
+        Some(k)
+    } else { None };
     let mut r = cook_steps(tools, dir, opts, kept.as_ref().map(|k| k.replaced.as_path()), on_line, stop);
+    // A .kiln must keep the files its author shipped. Detect a tool rewriting one of them while we can
+    // still undo its writes and restore the last good cook. Otherwise the host would unpack over our outputs.
+    if package && let (Ok(rep), Some(k)) = (&mut r, &kept) && rep.ok && !k.changed(dir).is_empty() {
+        let why = "kiln: the cook changed the package's own files. Ask its author to rebuild the package.";
+        on_line(false, why);
+        rep.text.push_str(why);
+        rep.ok = false;
+    }
     if let (Ok(rep), Some(n)) = (&mut r, &note)
         && !rep.ok
     {
@@ -1373,6 +1385,8 @@ fn drop_looks_receipt(game: &Path, dir: &Path) {
 /// `assets/.kiln-cooked-prev-<hex>/cooked` (a dot name no identity counts), and in memory the receipts of this folder
 /// and the mod's own files a cook may write, as they were. Only this run puts them back ([`SetAside::restore`]).
 struct SetAside {
+    /// Kiln.Host verifies the read-only flag of unpacked package files as well as their bytes.
+    package: bool,
     prev: Option<PathBuf>,
     /// Each receipt with its bytes and its write time: a cook writes a receipt anew (a new file renamed over it), and one
     /// written again with the same bytes (the same files, in the same second) is still this cook's.
@@ -1640,7 +1654,7 @@ fn set_aside(dir: &Path, game: Option<&Path>) -> Result<SetAside> {
         }
         Err(_) => None,
     };
-    Ok(SetAside { prev, receipts, own, replaced, _replaced })
+    Ok(SetAside { package: false, prev, receipts, own, replaced, _replaced })
 }
 
 impl SetAside {
@@ -1686,7 +1700,12 @@ impl SetAside {
             return patience.with(|| std::fs::remove_file(file)).map_err(crate::util::io_at(file, "removing"));
         }
         let bytes = self.kept(old)?;
-        patience.with(|| crate::util::write_atomic_exclusive(file, &bytes)).map_err(|e| {
+        let perms = if self.package {
+            let mut p = std::fs::metadata(self.replaced.join(old))?.permissions();
+            p.set_readonly(true);
+            Some(p)
+        } else { None };
+        patience.with(|| crate::util::write_atomic_reader_exclusive(file, bytes.as_slice(), perms.clone())).map_err(|e| {
             // this run's folder goes: the one copy left gets a place of its own, which no cook clears
             let saved = self.replaced.with_file_name(format!("kiln-cook-saved-{}.json", &old[..16]));
             match crate::util::write_atomic_exclusive(&saved, &bytes) {
@@ -2689,6 +2708,10 @@ pub(crate) fn cook_one_mod(
     if !ok && gave_way && (stop() || refuse(job).is_some() || !job.there()) {
         return Err(Error::new(ErrorCode::Canceled, "the cook was stopped"));
     }
+    // An interrupted cook was rolled back. In particular it must never count as a failed server recipe.
+    if !ok && stop() && install.kind == crate::game::GameKind::Server {
+        return Err(Error::new(ErrorCode::Canceled, "the cook was stopped"));
+    }
     // The identity after the cook is the one before it: a cook writes only into assets/cooked. For a package whose
     // folder was just verified by `package_changed_with`, that single hash pass already proved the folder's own files
     // match `c.identity`. A folder mod (or a package whose verification/restore failed) is hashed here.
@@ -2698,10 +2721,6 @@ pub(crate) fn cook_one_mod(
     };
     let files = receipts_of(&install.path, &job.folder).iter().any(|(_, r)| !r.files.is_empty());
     let kiln = tools.ok().flatten().map(str::to_owned);
-    // An interrupted cook was rolled back. In particular it must never count as a failed server recipe.
-    if !ok && stop() && install.kind == crate::game::GameKind::Server {
-        return Err(Error::new(ErrorCode::Canceled, "the cook was stopped"));
-    }
     let retry_key = (!ok && install.kind == crate::game::GameKind::Server && refused.is_none() && tools.is_ok())
         .then(|| crate::server::autocook::retry_key(install));
     record_mod(&install.path, job.id.clone(), CookedMod { identity, game_build: build.to_owned(),
@@ -2852,7 +2871,8 @@ pub fn cook_job(dirs: &crate::paths::DataDirs, install: &GameInstall, tools: &Co
         return (false, why);
     }
     // asked again once the folder's lock is held: that game may have started while this cook waited for it
-    match cook_folder_held(tools, &job.folder, opts, &mut |_, l| line(l), halt, &|| used_elsewhere(dirs, install, &job.folder)) {
+    let package = job.package.is_some() && install.kind == crate::game::GameKind::Server;
+    match cook_folder_held(tools, &job.folder, opts, &mut |_, l| line(l), halt, package, &|| used_elsewhere(dirs, install, &job.folder)) {
         Ok(r) => (r.ok, r.text),
         Err(e) => (false, e.message),
     }
@@ -4016,7 +4036,7 @@ mod tests {
         let asked = std::sync::Mutex::new(None::<Instant>);
         let start = Instant::now();
         let r = std::thread::scope(|s| {
-            let cook = s.spawn(|| cook_folder_held(&fake_tools(&d.path().join("t"), "/bin/true"), &folder, &opts, &mut |_, _| {}, &|| false, &|| {
+            let cook = s.spawn(|| cook_folder_held(&fake_tools(&d.path().join("t"), "/bin/true"), &folder, &opts, &mut |_, _| {}, &|| false, false, &|| {
                 *asked.lock().unwrap() = Some(Instant::now());
                 Some("the game in elsewhere loads this mod's folder too and was just started".into())
             }));

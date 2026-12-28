@@ -330,3 +330,28 @@ pub(super) fn prepare(dirs: Option<&DataDirs>, instance: &super::instance::Serve
     if !m.snapshot.warnings.is_empty() { m.publish(); } else if m.snapshot.total != 0 { clear(dir); }
     Ok(m.capture)
 }
+
+#[cfg(all(test, feature = "cooktools"))]
+#[test]
+fn silent_tools_report_elapsed_time_without_spamming_the_console() {
+    #[derive(Default)]
+    struct Lines(Vec<String>);
+    impl Progress for Lines {
+        fn report(&mut self, _: Option<f32>, line: &str) { self.0.push(line.into()); }
+    }
+    let dir = crate::library::TempDir::new(&std::env::temp_dir(), "silent-tools").unwrap();
+    let mut lines = Lines::default();
+    let now = crate::start_progress::unix_ms(std::time::SystemTime::now());
+    let since = now - 240_000;
+    let mut monitor = Monitor {
+        dir: dir.path(), progress: &mut lines, capture: None, console: None,
+        last: Instant::now() - Duration::from_secs(31),
+        snapshot: Status { pid: std::process::id(), total: 3, since_ms: Some(since), warnings: vec![],
+            active: vec![Active { name: "Clips".into(), number: 2, since_ms: since }] },
+    };
+    monitor.heartbeat();
+    monitor.heartbeat();
+    assert_eq!(status(dir.path()).unwrap(), monitor.snapshot);
+    assert_eq!(lines.0.len(), 1);
+    assert!(lines.0[0].starts_with("cooking mod 2 of 3: Clips (24") && lines.0[0].ends_with(" s elapsed)"));
+}

@@ -165,5 +165,19 @@ fn server_cook(root: &Path, dirs: &DataDirs, shipped: &Path) {
     std::fs::remove_file(dir.join("kiln/state/cooked.json")).unwrap();
     assert!(!start(), "a previous hand cook is current");
     assert!(cook::read_state(&dir).mods["fake-sword"].ok);
+    // A built-in server cook running under Wine records the same folder using its Windows spelling.
+    for (path, _) in cook::receipts_of(&dir, &folder) {
+        let mut doc: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        doc["mod"] = kiln_manage::winpath::unix_to_z(&folder).unwrap().into();
+        std::fs::write(path, doc.to_string()).unwrap();
+    }
+    assert_eq!(cook::check_receipts(&dir, &folder), (listed, true));
+    assert!(!start(), "a Wine server's receipts are current");
+    // A changed recipe cannot adopt those receipts, even if its old outputs are intact.
+    std::fs::remove_file(dir.join("kiln/state/cooked.json")).unwrap();
+    std::fs::remove_file(folder.join("assets/cook.json")).unwrap();
+    std::fs::write(folder.join("assets/cook.json"), b"{}").unwrap();
+    assert!(start());
+    assert!(content.complete(&folder));
     assert_eq!(std::fs::read(&package).unwrap(), std::fs::read(shipped).unwrap());
 }

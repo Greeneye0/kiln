@@ -365,13 +365,14 @@ fn both_server_starts_cook_only_due_mods_and_cancel_before_spawn() {
     use std::time::{Duration, Instant};
 
     let Ok(mode) = std::env::var("KILN_TEST_AUTOCOOK_MODE") else {
-        for mode in ["launcher", "foreground", "exit"] {
+        for mode in ["launcher", "foreground", "exit", "missing", "package"] {
             let tmp = Scratch(std::env::temp_dir().join(format!("km-autocook-{mode}-{}", std::process::id())));
             let root = &tmp.0;
             std::fs::create_dir_all(root).unwrap();
             let output = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "both_server_starts_cook_only_due_mods_and_cancel_before_spawn", "--nocapture"])
-                .env("KILN_TEST_AUTOCOOK_MODE", mode).env("KILN_PYTHON", root.join("python"))
+                .env("KILN_TEST_AUTOCOOK_MODE", mode).env("KILN_PYTHON", root.join(if mode == "missing" { "missing" } else { "python" }))
+                .env("PATH", if mode == "missing" { root.as_os_str().to_owned() } else { std::env::var_os("PATH").unwrap() })
                 .env("KILN_COOK_PLACES", root.join("places")).env("KILN_DATA_DIR", root.join("data"))
                 .env("XDG_CONFIG_HOME", root).env("XDG_STATE_HOME", root).env("HOME", root)
                 .output().unwrap();
@@ -398,7 +399,7 @@ fn both_server_starts_cook_only_due_mods_and_cancel_before_spawn() {
     };
     for name in ["wine", "wineserver"] { executable(root.join("wine/bin").join(name), "#!/bin/sh\nexit 0\n"); }
     executable(root.join("python"), r#"#!/usr/bin/env python3
-import hashlib, json, sys, time
+import hashlib, json, os, sys, time
 from pathlib import Path
 root = Path(__file__).parent
 with (root / "calls").open("a") as log:
@@ -419,6 +420,15 @@ receipts = game / "kiln/state/cook-receipts"
 receipts.mkdir(parents=True, exist_ok=True)
 (receipts / (name + ".json")).write_text(json.dumps(dict(format=1, tool="modelcook", mod=str(mod),
     recipe="assets/cook.json", files={"cooked/result": hashlib.sha256(action.encode()).hexdigest()})))
+if name == "table" and (root / "rewrite").exists():
+    # Simulate the tools' journal when a recipe would need to rewrite a shipped manifest.
+    target = recipe.parent / "assets.json"
+    saved = Path(os.environ["KILN_COOK_REPLACED"])
+    was, wrote = hashlib.sha256(target.read_bytes()).hexdigest(), hashlib.sha256(b"new").hexdigest()
+    (saved / was).write_bytes(target.read_bytes())
+    (saved / "writes").write_text(f"{was} {wrote} assets.json\n")
+    target.unlink()
+    target.write_bytes(b"new")
 if action == "fail":
     sys.exit("test recipe failed")
 if action == "hold":
@@ -439,7 +449,7 @@ if action == "hold":
     }
     let pkg = mods.join("table.kiln");
     zip(&pkg, &[("kiln.mod.json", manifest("table", "1.0.0", false).as_bytes()), ("Mod.dll", b"code"),
-        ("assets/cook.json", recipe("table").as_bytes())]);
+        ("assets/assets.json", b"{}"), ("assets/cook.json", recipe("table").as_bytes())]);
     std::fs::write(game.join("enshrouded_server.exe"), b"exe").unwrap();
     let profile = game.join("kiln/profile.json");
     let original = serde_json::json!({"format":1,"id":"server","generation":1,"dataDir":"local-data","dropins":true,
@@ -480,6 +490,13 @@ if action == "hold":
     start(true, false);
     assert!(calls().is_empty(), "disabled: {}", calls());
     let first = start(false, false);
+    if mode == "missing" {
+        let warning = autocook::status(&game).unwrap();
+        assert_eq!(warning.warnings.len(), 1);
+        assert!(warning.warnings[0].reason.to_ascii_lowercase().contains("python"));
+        assert!(calls().is_empty() && cook::read_state(&game).mods.is_empty());
+        return;
+    }
     assert!(autocook::status(&game).is_none(), "{first:?} {:?} {}", autocook::status(&game), calls());
     assert_eq!(calls().lines().filter(|l| l.contains("'recipe'")).count(), 2, "{first:?} {}", calls());
     if !foreground { assert!(first.iter().any(|l| l == "cooking")); }
@@ -492,8 +509,28 @@ if action == "hold":
     };
     intact();
     let before = calls();
+    // The SDK's manual cook records the same identity. A server with a profile-only list uses its paths.
+    let install = kiln_manage::game::inspect_with(&game, &[], &dirs.root).unwrap();
+    cook::record_server_cook(&install, &folder, Some(kiln_manage::version().into())).unwrap();
+    let listed = serde_json::json!({"format":1,"id":"server","generation":2,"dropins":false,
+        "mods":{"kiln":[{"id":"lamp","path":"mods/lamp"}]}}).to_string();
+    std::fs::write(&profile, listed).unwrap();
+    assert!(!start(false, false).iter().any(|l| l == "cooking"));
+    std::fs::write(&profile, &original).unwrap();
     assert!(!start(false, false).iter().any(|l| l == "cooking"));
     assert_eq!(calls(), before, "no Python probe on a warm start");
+    if mode == "package" {
+        std::fs::write(root.join("rewrite"), []).unwrap();
+        std::fs::write(game.join("enshrouded_server.kfc"), b"new game").unwrap();
+        start(false, false);
+        let warning = autocook::status(&game).unwrap().warnings.remove(0);
+        assert_eq!(warning.name, "table name");
+        assert!(warning.reason.contains("package's own files"), "{warning:?}");
+        assert!(mod_package::content(&pkg).unwrap().complete(&unpacked));
+        assert_eq!(cook::check_receipts(&game, &unpacked), (1, true));
+        assert_eq!(std::fs::read_to_string(unpacked.join("assets/cooked/result")).unwrap(), "table");
+        return;
+    }
     std::fs::write(folder.join("assets/cook.json"), recipe("fail")).unwrap();
     start(false, false);
     intact();
