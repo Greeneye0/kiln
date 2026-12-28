@@ -332,7 +332,8 @@ def _roundtrip(d, blob, m, gltf_docs, palette, packed=None):
                         worst_uv = y
             if src["indices"] != got["indices"]:
                 problems.append("indices differ from the glTF")
-            for name, deltas in (src.get("morphs") or {}).items():
+            # a model without a skeleton leaves them out, and a warning says so (steps.model)
+            for name, deltas in (src.get("morphs") or {}).items() if "influences" in src else ():
                 back = got.get("morphs", {}).get(known.get(name.lower()))
                 if known.get(name.lower()) is None:
                     continue
