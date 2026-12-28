@@ -408,10 +408,15 @@ Group3 6, Group4 7. Each render instance carries one; the renderer colours it fr
 - `keen::CursorConfig.highlightHoveredEntity` (+84, a bool in the cursor's data) switches the cursor's hover highlight per
   cursor type.
 - Other tools on this build: Greeneye's Quick Deposit uses group 6 (Group3) and recolours it green by redirecting the
-  group-6 conversion calls; Find and The Worst Map Mod use group 7 (Group4) and recolour it through the converter.
+  group-6 conversion calls; Find uses group 7 (Group4) and recolours it through the converter. The Worst Map Mod (1.5.1,
+  `src/chest_glow.inl`) uses 4, 5 and 7: 7 for what it lights, 4 (red, fighting) and 5 (amber, alerted) for its copies of
+  living creatures. It redirects the four conversion calls of Group1 and Group2 and answers its own two colours there while
+  it has any such copy, whatever colour the call was given; it sets the group of each copy again at every pass. A call that
+  is no `E8` when it loads it leaves alone, and then has no colours of its own.
   The game itself never sets 6 or 7 either. Kiln takes 4 and 5, and since 1.0 also 6 and 7 while it has seen no other tool
-  set them: it watches SetGroups and reads the group bytes of the instances it looks at, while more than two colours are
-  asked for. A tool that sets one gets it back at once.
+  set them. It watches SetGroups and reads the group bytes of the instances it looks at, while more colours are asked for
+  than 4 and 5 can show, or while one of the four calls of Group1 and Group2 is redirected (looked at with the first outline
+  and every 30 client steps after it). A tool that sets one gets it back at once.
 
 ### Where the group lives and how it is set [static]
 - A model's handle is `keen::ecs::ModelComponent.modelHandle` (u32 = generation << 24 | index) on the entity in the client
@@ -439,16 +444,21 @@ Group3 6, Group4 7. Each render instance carries one; the renderer colours it fr
 ### The palette [static]
 Two render functions (`0x123e80`, `0x13fef0`, the render thread, once per frame each) read the palette from the
 resource (rbx) and convert each colour with `ColorConvert(float4* out, u32 colour)` (`0x125b80`): `mov edx, [rbx+0x4c..0x64];
-call ColorConvert`, then scale by the intensity into the frame's constants (16 bytes per group). Kiln's mid hooks sit on
-the calls for Group1 (`[rbx+0x58]`) and Group2 (`[rbx+0x5c]`) in both functions (`outline/Palette0.Group1` ...
-`outline/Palette1.Group2`) and replace edx with Kiln's colour (pulsed by time) while Kiln uses the group; otherwise the
-game's transparent entry passes. On 27410447 and 27234833 the optional Group3 and Group4 taps
+call ColorConvert`, then scale by the intensity into the frame's constants (16 bytes per group). Kiln's mid hooks sit right after
+the calls for Group1 (`[rbx+0x58]`) and Group2 (`[rbx+0x5c]`) in both functions (`outline/Palette0.Group1Linear` ...
+`outline/Palette1.Group2Linear`) and replace the converted colour with Kiln's (pulsed by time) while Kiln uses the group;
+otherwise what the call returned passes: the game's transparent entry, or the colour of a tool that redirected the call.
+Before 1.0 they sat on the calls (`outline/Palette0.Group1` ... `outline/Palette1.Group2`) and replaced edx: a redirected
+call then dropped Kiln's colour, and a tool that loaded later found no `E8` to redirect. On 27410447 the four places are
+RVAs `12633f`, `12639d`, `142444` and `1424ae`. On 27410447 and 27234833 the optional Group3 and Group4 taps
 (`outline/Palette0.Group3` through `outline/Palette1.Group4`, feature `ui.world_outline.colors`) sit after the calls
-to `0x127510`, at RVAs `1263f8`, `126454`, `14250e` and `142571`. The converter takes RCX (output) and EDX (colour).
+to `0x127510`, at RVAs `1263f8`, `126454`, `14250e` and `142571`. The converter takes RCX (output) and EDX (colour);
+it is the plain sRGB curve (x / 12.92 up to 0.04045, else ((x + 0.055) / 1.055)^2.4; alpha / 255), which Kiln applies itself.
 The game loads the returned float4 with `movups xmm3,[rax]`. Only XMM3 changes, at `mulss xmm0,xmm3`, before the game
 applies intensity. No stack argument or palette resource changes. This leaves the calls free for other tools.
-A third requested colour starts the taps and the watch on SetGroups. A redirected conversion or observed tool group
-keeps that colour out of use. A tool that lit an unrelated model before the watch and never changes it or redirects a
+A third requested colour, or a tool's model in group 4 or 5, starts these taps and the watch on SetGroups. For 6 and 7 a
+redirected conversion or an observed tool group keeps that colour out of use. For 4 and 5 only a tool's model in the group
+does, until 60 stage steps after the last one is gone: Kiln's colour is set after the redirect. A tool that lit an unrelated model before the watch and never changes it or redirects a
 conversion cannot be identified from this setter alone.
 
 ### Through walls

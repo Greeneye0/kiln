@@ -563,8 +563,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `chat.hudChatGate` | HUD Chat Visibility Gate | client | clientMain | internal | taps only | `chat.ui.offline` | `chatui/HudChatGate` | gate |
 | `chat.openGate` | Chat Open Hotkey Gate | client | clientMain | internal | taps only | `chat.ui.offline` | `chatui/ChatOpenGate` | gate |
 | `client.cursorTrace` | Client Cursor And Crosshair Trace | client | clientMain | internal | taps only | `-` | `client/CrosshairObserved` | crosshairObserved, cursorQueryObserved |
-| `render.outlinePalette0` | Outline Colour Palette Pass 0 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette0.Group1` | group1, group2, group3, group4 |
-| `render.outlinePalette1` | Outline Colour Palette Pass 1 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette1.Group1` | group1, group2, group3, group4 |
+| `render.outlinePalette0` | Outline Colour Palette Pass 0 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette0.Group1` | group1, group2, group3, group4, group1Linear, group2Linear |
+| `render.outlinePalette1` | Outline Colour Palette Pass 1 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette1.Group1` | group1, group2, group3, group4, group1Linear, group2Linear |
 | `render.instanceUpload` | Render Instance Data Upload | client | render | internal | taps only | `ui.mesh_glow` | `outline/InstanceUpload` | upload |
 | `items.createPide` | Items: Create Pide | both | jobWorker | internal | taps only | `-` | `items/CreatePide` | pideSpawn, pideRarity |
 | `items.armorSlot` | Items: Armor Slot | both | jobWorker | internal | taps only | `items.gear.armor` | `items/ArmorSlot` | armorSlotBase, armorSlotEnd |
@@ -6841,6 +6841,8 @@ First outline palette colour conversion function (no parent function entry symbo
 | `group2` | `outline/Palette0.Group2` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
 | `group3` | `outline/Palette0.Group3` | modify | yes | `ui.world_outline.colors` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
 | `group4` | `outline/Palette0.Group4` | modify | yes | `ui.world_outline.colors` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
+| `group1Linear` | `outline/Palette0.Group1Linear` | modify | yes | `ui.world_outline` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
+| `group2Linear` | `outline/Palette0.Group2Linear` | modify | yes | `ui.world_outline` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
@@ -6865,6 +6867,8 @@ Second outline palette colour conversion function (no parent function entry symb
 | `group2` | `outline/Palette1.Group2` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
 | `group3` | `outline/Palette1.Group3` | modify | yes | `ui.world_outline.colors` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
 | `group4` | `outline/Palette1.Group4` | modify | yes | `ui.world_outline.colors` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
+| `group1Linear` | `outline/Palette1.Group1Linear` | modify | yes | `ui.world_outline` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
+| `group2Linear` | `outline/Palette1.Group2Linear` | modify | yes | `ui.world_outline` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|

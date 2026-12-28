@@ -161,12 +161,12 @@ public enum SilhouetteReason
 /// <summary>How many outline colours can show at once now (<see cref="Ui.World.OutlineColors"/>). A colour with and the same
 /// colour without <see cref="OutlineOptions.Pulse"/> count as two. Since 1.0.</summary>
 /// <param name="Room">Different colours that can show at once now: up to 4, fewer while other tools use the game's
-/// highlight groups, 0 while outlines are off.</param>
+/// highlight groups, 0 while outlines are off or those tools use all of them.</param>
 /// <param name="Used">Colours that show now, of every mod.</param>
 /// <param name="Wanted">Different colours every mod's outlines ask for now. More than <paramref name="Room"/>: the ones with
 /// the lowest priority show the nearest of the others (<see cref="WorldOutline.ColorShared"/>).</param>
 /// <param name="TakenByOthers">Highlight groups another tool uses now. Kiln looks while more than two colours are asked
-/// for; 0 before that.</param>
+/// for, or while another tool colours the first two groups itself; 0 otherwise.</param>
 /// <param name="Why">Why there are never more than two on this version of the game, or why there are none; empty otherwise.</param>
 public readonly record struct OutlineColors(int Room, int Used, int Wanted, int TakenByOthers, string Why);
 
@@ -495,7 +495,7 @@ public static partial class Ui
         /// stations, NPCs, creatures, dropped items, anything drawn with a model. Voxel models and the terrain cannot be
         /// outlined (they wait with <see cref="OutlineReason.NoModel"/>). The highlight is drawn with the model, so what
         /// stands in front of it hides it. <see cref="OutlineOptions.ThroughWalls"/> adds Kiln's own screen-space silhouette.</para>
-        /// <para>Up to four colours (colour and pulse) show at once, two of them only while no other tool uses their highlight
+        /// <para>Up to four colours (colour and pulse) show at once, each only while no other tool uses its highlight
         /// group (<see cref="OutlineColors"/>); one more shares the nearest one's (<see cref="WorldOutline.ColorShared"/>).
         /// <see cref="WorldOutline.SetColor"/> changes the colour of a running outline.
         /// On one entity the highest <see cref="OutlineOptions.Priority"/> wins, then the newest. The game's own highlight

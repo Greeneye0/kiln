@@ -20645,6 +20645,48 @@
           ],
           "capability": "ui.world_outline.colors",
           "notes": "Replaces the converted Group 4 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
+        },
+        {
+          "name": "group1Linear",
+          "symbol": "outline/Palette0.Group1Linear",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "notes": "Replaces the converted Group 1 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
+        },
+        {
+          "name": "group2Linear",
+          "symbol": "outline/Palette0.Group2Linear",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "notes": "Replaces the converted Group 2 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
         }
       ],
       "calls": [
@@ -20777,6 +20819,48 @@
           ],
           "capability": "ui.world_outline.colors",
           "notes": "Replaces the converted Group 4 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
+        },
+        {
+          "name": "group1Linear",
+          "symbol": "outline/Palette1.Group1Linear",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "notes": "Replaces the converted Group 1 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
+        },
+        {
+          "name": "group2Linear",
+          "symbol": "outline/Palette1.Group2Linear",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "notes": "Replaces the converted Group 2 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
         }
       ],
       "calls": [
