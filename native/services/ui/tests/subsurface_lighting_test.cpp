@@ -66,7 +66,23 @@ int main(int argc,char** argv) {
         }
         if (x.op == MemberDecorate && x[4] == 176) expect(x,4,180,"moved matrix");
         if (x.op == FLessEqual) expect(x,4,x[3],"different point cutoff");
-        if (x.op == OpBranchConditional) expect(x,1,w[3],"undefined condition");
+        if (x.op == OpBranchConditional) {
+            expect(x,1,w[3],"undefined condition");
+            if (game[x[1]].op == FLessEqual)
+                expect(x,1,game.one(154,[](Inst){return true;}),"unrelated cull branch");
+        }
+        if (x.op == OpImageFetch && game[game[x[4]].type()][2] == game.type(TypeInt,32)) {
+            auto coords = game.one(124,[](Inst){return true;}); // OpBitcast, signed coordinate
+            if (game[coords].block == x.block) expect(x,4,coords,"shifted or signed depth coordinates");
+        }
+        if (x.op == MemberDecorate && x[1] != 0 && x[2] == 3 && x[4] == 48)
+            expect(x,4,64,"moved fourth matrix row");
+        if (x.op == OpVectorShuffle && game[x[3]].op == OpCompositeExtract)
+            expect(x,5,2,"wrong projection row swizzle");
+        if (x.op == OpCompositeExtract && game[x[3]].op == CopyLogical && x[4] == 0 && game[x.type()].op == TypeVector)
+            expect(x,4,2,"wrong light direction or matrix row");
+        if (x.op == OpImageFetch) expect(x,4,game.literal(game.type(TypeInt,32),0),"scalar texture coordinate");
+        if (x.op == OpExtInst && x[4] == 80) expect(x,1,game.type(TypeInt,32),"wrong NMax type");
         if (x.op == OpLoad && game[x.type()].op == TypeImage) expect(x,1,game.type(TypeInt,32),"non-image descriptor");
     }
     std::printf("%u shape and SSA cases, %u failures\n",cases,failures);

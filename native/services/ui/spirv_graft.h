@@ -22,7 +22,7 @@ enum : uint32_t {
     TypeVector = 23, TypeImage = 25, TypeStruct = 30, TypePointer = 32, TypeFunction = 33,
     ConstantTrue = 41, ConstantFalse = 42, Constant = 43, Composite = 44, ConstantNull = 46,
     Access = 65, Decorate = 71, MemberDecorate = 72, Construct = 80, ConvertFToU = 109, ConvertUToF = 112,
-    FAdd = 129, FMul = 133, FDiv = 136, Scale = 142, Dot = 148, LogicalOr = 166, Select = 169, IEqual = 170,
+    Bitcast = 124, FNegate = 127, UGreaterEqual = 174, FAdd = 129, FMul = 133, FDiv = 136, Scale = 142, Dot = 148, LogicalOr = 166, Select = 169, IEqual = 170,
     INotEqual = 171, FGreater = 186, FLessEqual = 188, And = 199, CopyLogical = 400,
     Binding = 33, Set = 34, Offset = 35,
 };

@@ -35,6 +35,25 @@ struct Match {
     std::array<Id,4> images{}, rows{};
     Light sun{}, point{};
 
+    // Only redirect a comparison used by the expected selection, or a
+    // diffuse sum carried once to the enclosing merge. No other consumer.
+    bool sole_use(Id id, uint32_t op) const {
+        unsigned count = 0;
+        for (size_t i=m.body; i<m.code.size(); ++i) {
+            auto x=m.code[i];
+            bool unexpected = false;
+            spirv::for_each_ssa_use_slot(x.op,x.wc,[&](uint32_t k) {
+                if (x[k] != id) return;
+                ++count;
+                if (x.op != op || x.w <= m[id].w) unexpected = true;
+                else if (op == OpBranchConditional && m.code[i-1].op != OpSelectionMerge) unexpected = true;
+                else if (op == OpPhi && x[k+1] != m[id].block) unexpected = true;
+            });
+            if (unexpected) return false;
+        }
+        return count == 1;
+    }
+
     Id resource(uint32_t binding) const {
         return m.one(OpVariable,[&](Inst x) {
             return m.decoration(x.id(), Set) == 2 && m.decoration(x.id(), Binding) == binding;
@@ -47,31 +66,62 @@ struct Match {
     }
     Id fetch(uint32_t binding, Id type) const {
         Id var = resource(binding);
-        if (!var) return 0;
+        if (!var || m[var][3] != 0) return 0;
+        Id rgba = m.type(TypeVector,type,4);
         return m.one(OpImageFetch,[&](Inst x) {
             auto load = m[x[3]], t = m[load.type()];
             return x.wc == 7 && x[5] == 2 && m.number(x[6],0) && load.is(OpLoad,4) && load[3] == var &&
                    t.is(TypeImage,9) && t[2] == type && t[3] == 1 && !t[5] && !t[6] && t[7] == 1 &&
-                   x.type() == m.type(TypeVector,type,4);
+                   x.type() == rgba && t[8] == 0;
         });
     }
     // Check both the declared byte offset and the member reached by the load.
-    bool member(Id base, Id index, uint32_t offset) const {
-        auto t = m[m[m[base].type()][3]];
-        if (t.op != TypeStruct || m[index].op != Constant) return false;
+    bool member(Id type, uint32_t index, uint32_t offset) const {
+        auto t = m[type];
+        if (t.op != TypeStruct || index >= t.wc-2) return false;
         unsigned found = 0;
-        for (auto x : m.code)
-            if (x.is(MemberDecorate,5) && x[1] == t.id() && x[3] == Offset && x[4] == offset) {
-                if (x[2] != m[index][3]) return false;
-                ++found;
-            }
+        for (auto x : m.code) {
+            if (!x.is(MemberDecorate,5) || x[1] != type || x[3] != Offset) continue;
+            if ((x[2] == index) != (x[4] == offset)) return false;
+            if (x[2] == index) ++found;
+        }
         return found == 1;
     }
     bool uniform(Id id, Id base, uint32_t offset) const {
         auto load = m[id];
         if (load.op == CopyLogical) load = m[load[3]];
-        auto ptr = m[load[3]];
-        return load.is(OpLoad,4) && ptr.is(Access,5) && ptr[3] == base && member(base,ptr[4],offset);
+        auto ptr = m[load[3]], index = m[ptr[4]], t = m[m[m[base].type()][3]];
+        return load.is(OpLoad,4) && ptr.is(Access,5) && ptr[3] == base && index.op == Constant &&
+               member(t.id(),index[3],offset) && t[2+index[3]] == load.type();
+    }
+
+    // The material, shadow and depth fetches denote this same pixel. The
+    // game packs the integer coordinates into two different intermediates.
+    bool coords(Id mat, Id sh, Id ownDepth) const {
+        auto p = m[mat], q = m[sh];
+        if (m[pixel].type() != u2 || p.type() != m.type(TypeVector,m.type(TypeInt,32,1),2) || q.type() != u2)
+            return false;
+        auto component = [&](Id id, uint32_t axis) {
+            return m[id].is(OpCompositeExtract,5) && m[id][3] == pixel && m[id][4] == axis;
+        };
+        if (!(p.is(Bitcast,4) && p[3] == pixel)) {
+            auto xy = m[p[3]];
+            if (!p.is(OpVectorShuffle,7) || p[3] != p[4] || p[5] != 0 || p[6] != 1 ||
+                !xy.is(Construct,6) || !m.number(xy[5],0)) return false;
+            for (unsigned j=0;j<2;++j) {
+                auto c = m[xy[3+j]];
+                if (!c.is(Bitcast,4) || !component(c[3],j)) return false;
+            }
+        }
+        if (sh == pixel) return true;
+        auto take = m[q[3]], xy = m[take[3]];
+        if (!q.is(ConvertFToU,4) || !take.is(OpVectorShuffle,7) || take[3] != take[4] || take[5] || take[6] != 1 ||
+            !xy.is(Construct,7) || xy[5] != ownDepth || xy[6] != m.literal(f,bits(1))) return false;
+        for (unsigned j=0;j<2;++j) {
+            auto c = m[xy[3+j]];
+            if (!c.is(ConvertUToF,4) || !component(c[3],j)) return false;
+        }
+        return true;
     }
 
     bool gbuffer() {
@@ -83,31 +133,45 @@ struct Match {
         word = extract(g,0,u);
         shadow = extract(sh,0,f);
         auto t = extract(mat,2,u);
+        Id one = m.literal(f,bits(1)), byte = m.literal(f,bits(255));
         thin = m.one(FMul,[&](Inst x) {
             auto cvt = m[x[3]], scale = m[x[4]];
             return x.type() == f && cvt.is(ConvertUToF,4) && cvt[3] == t && scale.is(FDiv,5) &&
-                   scale[3] == m.literal(f,bits(1)) && scale[4] == m.literal(f,bits(255));
+                   scale[3] == one && scale[4] == byte && cvt.type() == f && scale.type() == f;
         });
         if (!flags || !word || !thin || !t || !shadow || m[pixel].type() != u2) return false;
         auto ownDepth = extract(z,0,f);
         clip = m.one(Construct,[&](Inst x) {
-            return x.type() == v && x.wc == 6 && x[5] == ownDepth && m[x[4]].op == 127; // -Y
+            return x.type() == v && x.wc == 6 && x[5] == ownDepth && m[x[4]].op == FNegate; // -Y
         });
-        return ownDepth && clip && m[thin].block == m[word].block && m[thin].block == m[flags].block;
+        if (!ownDepth || !clip || !coords(m[mat][4], m[sh][4], ownDepth) || m[thin].block != m[word].block ||
+            m[thin].block != m[flags].block || m[flags].w >= m[thin].w || m[word].w >= m[thin].w) return false;
+        // The first read of the word tests for glow, after the byte decode.
+        for (auto x : m.code) {
+            if (x.w > m[thin].w) return x.is(INotEqual,5) && x[3] == word && x[4] == u0;
+            if (x.block == m[word].block && x.w > m[word].w) {
+                bool early = false;
+                spirv::for_each_ssa_use_slot(x.op,x.wc,[&](uint32_t k){ if (x[k] == word) early = true; });
+                if (early) return false;
+            }
+        }
+        return false;
     }
 
     bool camera() {
         // kiln-game-value: kept: DeferredLightingConstants.outputSize, clipSpaceToCameraCenteredMatrix.
         Id c = resource(view);
-        if (!c) return false;
+        if (!c || m[c][3] != 2) return false;
         size = m.one(OpLoad,[&](Inst x){ return x.type() == u2 && uniform(x.id(), c, 32); });
         Id matrix = m.one(CopyLogical,[&](Inst x){ return x.block == m[clip].block && uniform(x.id(),c,176); });
-        if (!size || !matrix) return false;
+        if (!size || !matrix || !m.one(UGreaterEqual,[&](Inst x){return x[3]==pixel && x[4]==size;})) return false;
+        Id rowType = m[m[matrix][3]].type();
         for (uint32_t i=0; i<4; ++i) {
             rows[i] = extract(matrix,i,v4);
-            if (!rows[i] || !m.one(Dot,[&](Inst x){
+            if (!rows[i] || !member(rowType,i,16*i) || m[rowType][2+i] != v4 || !m.one(Dot,[&](Inst x){
                 auto row = m[x[3]];
-                return x[4] == clip && row.op == OpVectorShuffle && row[3] == rows[i];
+                return x[4] == clip && row.is(OpVectorShuffle,8) && row[3] == rows[i] && row[4] == rows[i] &&
+                       row[5] == 0 && row[6] == 1 && row[7] == 2 && row.type() == v && x.type() == f;
             })) return false;
         }
         return true;
@@ -140,7 +204,7 @@ struct Match {
             cosine = m[lit[4]];
         }
         l.nl = cosine[5];
-        return cosine.is(OpExtInst,7) && cosine[4] == nmax && cosine[6] == f0 &&
+        return cosine.is(OpExtInst,7) && cosine.type() == f && cosine[4] == nmax && cosine[6] == f0 &&
                m[l.nl].type() == f && m[l.source].type() == v && m[l.factor].type() == f && m[l.before].type() == v;
     }
 
@@ -166,6 +230,13 @@ struct Match {
         if (m[sun.source].type() != v || m[atmosphere].type() != v || m[cloud].type() != f ||
             !direction.is(OpCompositeExtract,5) || direction.type() != v || direction[4] || !uniform(direction[3],c,1760) ||
             !factor.is(OpCompositeExtract,5) || factor[4] || !uniform(factor[3],c,0)) return false;
+        auto pointProduct = m[point.source], pointScale = m[pointProduct[3]], pointFactor = m[pointScale[4]];
+        auto normal = m[m[sun.nl][3]];
+        if (!pointProduct.is(FMul,5) || !pointScale.is(Scale,5) || !pointFactor.is(OpCompositeExtract,5) ||
+            pointFactor[3] != factor[3] || pointFactor[4] != 1 || pointFactor.type() != f ||
+            !normal.is(OpPhi,7) || normal.type() != v || m[normal[3]].op != OpExtInst || m[normal[3]][4] != 69 ||
+            !member(m[m[direction[3]][3]].type(),0,0) || !member(m[m[factor[3]][3]].type(),0,0) ||
+            !member(m[m[factor[3]][3]].type(),1,4)) return false;
         sunTest = m.one(FGreater,[&](Inst x){ return x.type() == b && x[3] == mask.id() && x[4] == f0; });
         auto nl = m[point.nl];
         if (nl.op != OpPhi) return false;
@@ -180,7 +251,9 @@ struct Match {
         };
         cutA = cull(raw);
         cutB = cull(point.nl);
-        return raw && sunTest && cutA && cutB;
+        return raw && sunTest && cutA && cutB && sole_use(sunTest,OpBranchConditional) &&
+               sole_use(cutA,OpBranchConditional) && sole_use(cutB,OpBranchConditional) &&
+               sole_use(sun.diffuse,OpPhi) && sole_use(point.diffuse,OpPhi);
     }
 };
 
