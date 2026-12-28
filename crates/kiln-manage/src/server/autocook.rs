@@ -61,9 +61,12 @@ pub fn status(dir: &Path) -> Option<Status> {
     let meta = std::fs::metadata(&path).ok()?;
     if !meta.is_file() || meta.len() > 1024 * 1024 { return None; }
     let s: Status = crate::util::read_json(&path).ok()??;
-    if s.cooking() && (meta.modified().ok()?.elapsed().unwrap_or_default() > Duration::from_secs(90)
-        || !crate::proc::alive(s.pid)) {
-        return None;
+    if s.cooking() {
+        let written = meta.modified().ok()?;
+        if written.elapsed().ok()? > Duration::from_secs(90) || !crate::proc::alive(s.pid)
+            || !crate::launch::written_after_start(Some(written), crate::proc::start_time(s.pid)) {
+            return None;
+        }
     }
     Some(s)
 }
@@ -72,7 +75,7 @@ pub fn status(dir: &Path) -> Option<Status> {
 /// a PID in a file. Under Wine the proxy records the Windows PID at the start of each process.
 pub fn in_server(dir: &Path, pid: u32) -> Option<Status> {
     use crate::start_progress::{PROGRESS_JSON, parse_progress};
-    use std::io::Read;
+    use std::io::{BufRead, BufReader, Read};
     let path = dir.join(PROGRESS_JSON);
     crate::engine_mods::refuse_symlink_path(dir, &path).ok()?;
     let file = std::fs::File::open(path).ok()?;
@@ -91,7 +94,7 @@ pub fn in_server(dir: &Path, pid: u32) -> Option<Status> {
             let meta = file.metadata().ok()?;
             if !meta.is_file() || !crate::launch::written_after_start(meta.modified().ok(), Some(start)) { return None; }
             let mut header = String::new();
-            file.take(512).read_to_string(&mut header).ok()?;
+            BufReader::new(file.take(512)).read_line(&mut header).ok()?;
             runtime_pid = header.lines().next()?.strip_prefix("Kiln proxy ")?.split_once("(dinput8.dll, pid ")?.1
                 .split_once(')')?.0.parse().ok()?;
         }

@@ -295,6 +295,38 @@ fn record_file(instance: &ServerInstance) -> PathBuf {
     crate::util::state_dir().join(format!("{}.run.proc.json", instance.id))
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn cancel_during_an_in_server_cook_stops_the_started_process() {
+    use crate::start_progress::{PROGRESS_JSON, fmt_ms, unix_ms};
+    struct Cancel(bool);
+    impl Progress for Cancel {
+        fn report(&mut self, _: Option<f32>, _: &str) {}
+        fn stage(&mut self, id: &str) { self.0 |= id == "cooking"; }
+        fn canceled(&self) -> bool { self.0 }
+    }
+    let root = scratch("cancel-server-cook");
+    let instance = adopt_instance(&root, ServerRunner::Steam);
+    let _clean = Cleanup(instance.clone(), root.clone());
+    let dir = instance.dir.clone().unwrap();
+    let mut server = None;
+    let result = run::start_via(None, &instance, &mut Cancel(false), &mut |instance, logs, _, progress| {
+        let child = FakeServer::start(&dir);
+        let started = fmt_ms(unix_ms(std::time::SystemTime::now()));
+        let doc = serde_json::json!({"format":1, "pid":child.pid(), "started":started, "atMs":0,
+            "side":"server", "state":"booting", "steps":[{"id":"services","ms":0,"detail":"cook: 1/2 sample"}]});
+        let path = dir.join(PROGRESS_JSON);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, doc.to_string()).unwrap();
+        server = Some(child);
+        let start = Instant::now();
+        run::await_start(instance, logs, &root.join("cap.log"), start, "started", progress,
+            &mut || (start.elapsed() > Duration::from_secs(5)).then(|| "missed cook".into()))
+    });
+    assert_eq!(result.unwrap_err().code, ErrorCode::Canceled);
+    assert!(!crate::proc::alive(server.as_ref().unwrap().pid()));
+}
+
 /// The launcher starts a server (a supervised start: its run registered first), the launcher is gone (its memory with
 /// it), a new launcher looks: the server is its own run again, supervised with the same run id, its status and stop work.
 #[cfg(target_os = "linux")]

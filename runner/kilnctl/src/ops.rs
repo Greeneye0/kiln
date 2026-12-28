@@ -1393,6 +1393,45 @@ fn gate_timeout_excludes_a_long_cook_before_the_world() {
     result.unwrap();
 }
 
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn gate_timeout_follows_the_live_servers_wine_pid_and_stops_on_exit() {
+    use std::os::unix::process::CommandExt;
+    use kiln_manage::start_progress::{PROGRESS_JSON, fmt_ms, unix_ms};
+    use kiln_manage::server::autocook::in_server;
+    let root = std::env::temp_dir().join(format!("kilnctl-server-cook-{}", std::process::id()));
+    let inst = config::parse("test-gate", &root.join("copy.toml"), "dir = \"~/copy\"\n", &root).unwrap();
+    let path = inst.dir.join(PROGRESS_JSON);
+    let proxy = inst.dir.join("kiln/logs/proxy.log");
+    let log = log_path(&inst);
+    for dir in [path.parent().unwrap(), proxy.parent().unwrap(), log.parent().unwrap(), &inst.prefix] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let mut child = Command::new("sleep").arg0("enshrouded_server.exe").arg("30")
+        .env("WINEPREFIX", &inst.prefix).current_dir(&inst.dir).spawn().unwrap();
+    let pid = child.id();
+    let started = fmt_ms(unix_ms(std::time::SystemTime::now()));
+    let doc = serde_json::json!({"format":1, "side":"server", "state":"booting", "started":started,
+        "pid":84, "atMs":0, "steps":[{"id":"services", "ms":0, "detail":"cook: 1/2 sample"}]});
+    std::fs::write(path, doc.to_string()).unwrap();
+    std::fs::write(&proxy, "Kiln proxy 1 (dinput8.dll, pid 80)\r\n").unwrap();
+    assert!(in_server(&inst.dir, pid).is_none());
+    std::fs::write(&proxy, "Kiln proxy 1 (dinput8.dll, pid 84)\r\n").unwrap();
+    assert_eq!(in_server(&inst.dir, pid).unwrap().active[0].name, "sample");
+    let watch = LogWatch::new(log.clone());
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1200));
+        std::fs::write(log, server::READY).unwrap();
+    });
+    let result = wait_ready(&inst, watch, Duration::from_millis(600), Launch::Gate(&mut child), None);
+    let _ = child.kill();
+    child.wait().unwrap();
+    writer.join().unwrap();
+    assert!(in_server(&inst.dir, pid).is_none());
+    std::fs::remove_dir_all(root).unwrap();
+    result.unwrap();
+}
+
 #[cfg(all(test, unix))]
 #[test]
 fn gate_timeout_stops_its_runner_even_before_wine_starts() {
