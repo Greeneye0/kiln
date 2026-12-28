@@ -99,8 +99,8 @@
     }
   },
   "declared": {
-    "symbols": 3454,
-    "constants": 3325,
+    "symbols": 3455,
+    "constants": 3327,
     "features": 661
   },
   "features": {
@@ -5066,6 +5066,7 @@
     "save/system.fallback_slot": "0x7024e",
     "saves/autosave.hi": "0x6",
     "saves/autosave.lo": "0xfc23ac00",
+    "saves/block.family": "0x10",
     "saves/block.first": "0x30",
     "saves/build.pieces": "0x178",
     "saves/chest.full": "0x27",
@@ -5097,6 +5098,7 @@
     "saves/pieces.records": "0x40",
     "saves/pieces.room": "0x10",
     "saves/record.block": "0x8",
+    "saves/record.last_family": "0xe",
     "saves/record.place": "0x2",
     "saves/record.turn": "0x4",
     "saves/s2.guid": "0xdc4c",
@@ -9699,6 +9701,7 @@
         "@saves/ChestWriter.parts": "static",
         "@saves/ChestWriter.record": "static",
         "@saves/LoadStacks.stack": "static",
+        "@saves/TakeOutRecord.families": "static",
         "@saves/TemplatePlaceOf.info": "static",
         "@saves/WritePageChain.next": "static",
         "@saves/WritePageChain.stacks": "static",
@@ -9719,6 +9722,7 @@
         "saves/WritePiece": "static"
       },
       "constants": {
+        "saves/block.family": "static",
         "saves/block.first": "static",
         "saves/build.pieces": "static",
         "saves/chest.full": "static",
@@ -9744,6 +9748,7 @@
         "saves/pieces.records": "static",
         "saves/pieces.room": "static",
         "saves/record.block": "static",
+        "saves/record.last_family": "static",
         "saves/record.place": "static",
         "saves/record.turn": "static",
         "saves/stack.size": "static",

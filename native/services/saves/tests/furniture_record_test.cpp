@@ -221,6 +221,7 @@ struct Game {
     std::optional<uint8_t> saved() const { return record ? std::optional(record->family) : std::nullopt; }
     bool due() const { return changed; }
     bool has_room() const { return room; }
+    bool can_remove(uint8_t family) const { return family > 0 && family <= 14; }
     void drop() { record.reset(); ++drops; }
     int write(uint8_t family) {
         box_done = false;

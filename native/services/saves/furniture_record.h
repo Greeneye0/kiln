@@ -123,12 +123,22 @@ inline bool write_as_box(uint8_t* record, const Layout& at, std::span<const Box>
 // none, never two.
 template <class Game>
 auto write_piece(Game& game, uint8_t own, uint8_t chest) {
-    const auto had = game.saved();
-    if (had && *had != own && *had != chest) return -1;  // stale id or damaged map, never dispatch a foreign writer
+    auto had = game.saved();
+    if (had && *had != own && *had != chest) {
+        // A replacement can have the same id and even the same change counter. Only the game's
+        // own removal routine knows the old stride. Never ask it to act on a torn handle.
+        if (!game.can_remove(*had)) return -1;
+        game.drop();
+        if (game.saved()) return -1;
+        had.reset();
+    }
     if (had && !game.due()) return game.write(*had);  // the game sees itself that there is nothing to do
     if (!game.has_room()) {  // no inventory: an empty piece that never got one, and the chest's writer would log an error for it
         if (had && *had != own) game.drop();
-        return game.write(own);
+        // With no conversion the game's result is already in its output buffer. A failure
+        // here is the game's to handle, just as for a prop a mod has never named.
+        const int status = game.write(own);
+        return status > 0 && (!had || *had == own) ? 0 : status;
     }
     if (had && *had != chest) game.drop();
     auto r = game.write(chest);

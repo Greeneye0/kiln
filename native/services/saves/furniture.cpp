@@ -107,6 +107,7 @@ std::string layout() {
          number("saves/piece.turn", &p.piece_turn) && number("saves/piece.changed", &p.piece_changed) && number("saves/build.pieces", &p.pieces) &&
          number("saves/pieces.room", &p.pieces_room) && number("saves/pieces.records", &p.pieces_records) && number("saves/record.place", &p.record_place) &&
          number("saves/record.turn", &p.record_turn) && number("saves/record.block", &p.record_block) && number("saves/block.first", &p.block_first) &&
+         number("saves/block.family", &p.block_family) && number("saves/record.last_family", &p.last_family) &&
          number("saves/entity.template", &p.entity_template) && number("saves/template.place", &p.template_place) &&
          number("saves/parts.inventory_setup", &p.parts_inventory) && number("saves/load.stacks", &p.load_stacks) &&
          number("saves/chest_read.template", &g_guid_at) && number("gamedata/tinfo.world_data", &p.world_templates) &&
@@ -333,7 +334,7 @@ std::string arm() {
 // ---- the table ----
 
 KilnResult KILN_CALL t_set(const KilnSavesFurniturePiece* pieces, uint32_t piece_count, const KilnSavesFurnitureBox* boxes, uint32_t box_count) {
-    if ((piece_count && !pieces) || (box_count && !boxes) || piece_count > 65536 || box_count > 64) return KILN_ERR_INVALID_ARGUMENT;
+    if ((piece_count && !pieces) || (box_count && !boxes) || piece_count > 65536 || box_count > Furniture::kMaxBoxes) return KILN_ERR_INVALID_ARGUMENT;
     try {
         std::vector<Rule> rules;
         rules.reserve(piece_count);
@@ -381,8 +382,11 @@ KilnResult KILN_CALL t_set(const KilnSavesFurniturePiece* pieces, uint32_t piece
             }
         }
         if (g_state.load(std::memory_order_acquire) == State::Off) return KILN_ERR_UNAVAILABLE;
-        g_f.set(std::move(rules), std::move(with));
-        return KILN_OK;
+        for (const Rule& r : rules)
+            if (g_f.available_at >= r.parts[r.setup].bytes.size()) return KILN_ERR_INVALID_ARGUMENT;
+        bool accepted = false;
+        g_f.set(std::move(rules), std::move(with), &accepted);
+        return accepted ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }
@@ -392,7 +396,8 @@ KilnResult KILN_CALL t_track(KilnEntity entity, uint32_t on) {
     if (!entity) return KILN_ERR_INVALID_ARGUMENT;
     try {
         std::unique_lock lk(g_tracked_mu);
-        if (on && (g_state.load(std::memory_order_acquire) != State::On || g_f.guard.blocked())) return KILN_ERR_UNAVAILABLE;
+        if (on && (g_state.load(std::memory_order_acquire) != State::On || g_f.guard.blocked() ||
+                   !g_f.can_store(reinterpret_cast<const uint8_t*>(g_api->world(KILN_WORLD_SERVER))))) return KILN_ERR_UNAVAILABLE;
         if (on) g_tracked.insert(entity);
         else g_tracked.erase(entity);
         return KILN_OK;

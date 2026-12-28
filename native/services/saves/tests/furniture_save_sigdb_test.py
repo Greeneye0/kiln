@@ -21,6 +21,7 @@ FEATURE = "saves.furniture_layout"
 WINDOW = bytes.fromhex("49 8B 0E 48 89 54 24 48 48 8D 54 24 60 48 89 44 24 40")  # what the mid-hook replaces, before the call
 EXPECTED = {
     "chest.full": 0x27,
+    "block.family": 0x10, "record.last_family": 14,
     "piece.world": 0x8, "piece.parts": 0x28, "piece.id": 0x30, "piece.turn": 0x34, "piece.changed": 0x38,
     "build.pieces": 0x178, "pieces.room": 0x10, "pieces.records": 0x40,
     "record.place": 0x2, "record.turn": 0x4, "record.block": 0x8, "block.first": 0x30,

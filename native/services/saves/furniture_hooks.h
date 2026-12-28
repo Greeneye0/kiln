@@ -26,7 +26,7 @@ struct Places {
     uint32_t piece_world = 0, piece_parts = 0, piece_id = 0, piece_turn = 0, piece_changed = 0;
     uint32_t pieces = 0, pieces_room = 0, pieces_records = 0;        // the save's map from a piece's id to its record
     uint32_t record_place = 0, record_turn = 0, record_block = 0;    // one handle of it: {family u8, place u16, turn u32, block*}
-    uint32_t block_first = 0;
+    uint32_t block_first = 0, block_family = 0, last_family = 0;
     uint32_t entity_template = 0, template_place = 0;
     uint32_t parts_inventory = 0;                                    // which part is InventorySetup, u16, in the list of kinds
     uint32_t load_stacks = 0;                                        // {first*, u64 count}
@@ -119,6 +119,7 @@ struct NewParts {
 
 class Furniture {
 public:
+    static constexpr size_t kMaxBoxes = 64;
     using FindRecord = uint64_t (*)(const void* map, const uint32_t* id);      // its place in the map; not below the room: none
     using TakeOut = void (*)(void* save, void* handle, uint32_t id);
     using PartOf = void* (*)(void* out16, const void* entity, uint16_t place);
@@ -134,10 +135,19 @@ public:
 
     // The rules from now on. Called rarely (a mod's blocks were read or went); the older ones stay in memory, since a save or a load on another
     // thread may be reading them. False: nothing changed.
-    bool set(std::vector<Rule> rules, std::vector<Box> boxes) {
+    bool set(std::vector<Rule> rules, std::vector<Box> boxes, bool* accepted = nullptr) {
         std::lock_guard lk(mu_);
+        if (accepted) *accepted = false;
+        if (boxes.size() > kMaxBoxes) return false;
         auto next = std::make_unique<Rules>();
         const Rules* now = all_.empty() ? nullptr : all_.back().get();
+        // Pieces already in use keep their fallback even if the item registry changes.
+        // Refuse an update that cannot fit, never make the writer discover the limit.
+        if (now)
+            for (const auto& b : now->boxes)
+                if (std::none_of(boxes.begin(), boxes.end(), [&](const Box& x) { return x.guid == b.guid; }))
+                    boxes.push_back(b);
+        if (boxes.size() > kMaxBoxes || (!rules.empty() && boxes.empty())) return false;
         if (now) next->kept = now->kept, next->titles = now->titles, next->items = now->items;
         for (const auto& r : rules) {
             next->pieces.push_back(r.piece);
@@ -150,7 +160,8 @@ public:
         next->items.erase(std::unique(next->items.begin(), next->items.end()), next->items.end());
         std::sort(next->titles.begin(), next->titles.end());
         next->rules = std::move(rules);
-        next->boxes = boxes.empty() && now ? now->boxes : std::move(boxes);
+        next->boxes = std::move(boxes);
+        if (accepted) *accepted = true;
         if (now && same(*now, *next)) return false;
         all_.push_back(std::move(next));
         rules_.store(all_.back().get(), std::memory_order_release);
@@ -158,6 +169,13 @@ public:
     }
 
     const Rules* rules() const { return rules_.load(std::memory_order_acquire); }
+
+    // Admission for both live placement and restoration. Item definitions alone cannot
+    // prove that a box has a representable place in this particular world.
+    bool can_store(const uint8_t* world) {
+        const Rules* r = rules();
+        return r && std::any_of(r->boxes.begin(), r->boxes.end(), [&](const Box& b) { return b.slots && place_of(world, b.guid); });
+    }
 
     bool protect(bool tracked, uint32_t item, std::optional<bool> empty) const {
         if (tracked) return !empty.value_or(false);
@@ -197,8 +215,9 @@ public:
         if (!back) return false;
         const Rule& rule = r->rules[static_cast<size_t>(back->piece - r->pieces.data())];
         // The template has to be in this world, or the game would make nothing at all; and all its parts have to fit.
+        const auto* world = load<const uint8_t*>(load_state, 0);
         if (count > NewParts::kRoom || rule.parts.size() > NewParts::kRoom - count || !rule.sound() ||
-            available_at >= rule.parts[rule.setup].bytes.size() || !place_of(load<const uint8_t*>(load_state, 0), back->piece->guid)) {
+            available_at >= rule.parts[rule.setup].bytes.size() || !place_of(world, back->piece->guid) || !can_store(world)) {
             counts.stayed.fetch_add(1, std::memory_order_relaxed);
             return false;
         }
@@ -235,12 +254,13 @@ public:
         if (!world) return 0;
         const auto* rows = load<const uint8_t*>(world, at.world_templates);
         const auto count = load<uint64_t>(world, at.world_templates + at.templates_count);
-        if (!rows || !count || count >= UINT16_MAX) return 0;
+        if (!rows || !count || count > UINT16_MAX) return 0;
         std::lock_guard lk(places_mu_);
         const auto row = [&](uint64_t i) { return rows + i * at.template_size; };
         const auto it = std::find_if(places_.begin(), places_.end(), [&](const Known& k) { return k.guid == guid; });
         // a world's list only grows, but another world has another one: what is remembered is looked at before it is used
-        if (it != places_.end() && it->place <= count && load<Guid>(row(it->place - 1), 0) == guid) return it->place;
+        if (it != places_.end() && it->place <= count && load<Guid>(row(it->place - 1), 0) == guid &&
+            load<uint16_t>(row(it->place - 1), at.template_place) == it->place - 1) return it->place;
         for (uint64_t i = 0; i < count; ++i) {
             if (load<Guid>(row(i), 0) != guid || load<uint16_t>(row(i), at.template_place) != i) continue;
             const auto place = static_cast<uint16_t>(i + 1);
@@ -292,6 +312,12 @@ private:
         void drop() {
             if (auto* h = handle()) f.take_out(save(), h, id());
         }
+        bool can_remove(uint8_t family) const {
+            const auto* h = handle();
+            if (!h || !family || family > f.at.last_family || load<uint8_t>(h, 0) != family) return false;
+            const auto* block = load<const uint8_t*>(h, f.at.record_block);
+            return block && load<uint8_t>(block, f.at.block_family) == family;
+        }
         int write(uint8_t family) {
             const bool written = due();
             boxed_now = false;
@@ -312,9 +338,9 @@ private:
             auto* rec = load<uint8_t*>(h, f.at.record_block) + f.at.block_first + load<uint16_t>(h, f.at.record_place) * f.record.size;
             const auto c = contents(rec, f.record);
             const Rules* r = f.rules();
-            if (!c || !r || r->boxes.size() > 64) return false;
+            if (!c || !r || r->boxes.size() > kMaxBoxes) return false;
             if (!c->needs_box(r->titles)) return true;
-            std::array<Box, 64> room;
+            std::array<Box, kMaxBoxes> room;
             auto boxes = std::span(room).first(r->boxes.size());
             std::copy(r->boxes.begin(), r->boxes.end(), boxes.begin());
             const auto* world = load<const uint8_t*>(piece, f.at.piece_world);

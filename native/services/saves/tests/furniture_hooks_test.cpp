@@ -84,6 +84,7 @@ struct Save {
     bool in_base = true;
     int taken = 0, chest_writes = 0, own_writes = 0;
     bool broken = false;
+    bool prop_error = false;
     bool fail_lookup = false, fault_after_write = false, malformed = false;
     Save() {
         store<uint64_t>(self.data(), 0x178 + 0x10, 64);
@@ -132,6 +133,8 @@ void set_up(Furniture& f) {
     f.take_out = &take_out;
     f.part_of = &part_of;
     f.available_at = kSlotsAt + 1;
+    f.at.block_family = 0x10;
+    f.at.last_family = 14;
 }
 
 // one piece's turn in one save
@@ -166,6 +169,7 @@ struct Turn {
         if (h && load<uint8_t>(h, 0) != family) return save.broken = true, 1;
         if (h && !changed) return 0;
         ++(family == kChest ? save.chest_writes : save.own_writes);
+        if (family != kChest && save.prop_error) return 0x15;
         if (!save.in_base) return save.where.erase(e.id), 0;
         if (!h) {
             auto& blocks = save.parts[family];
@@ -175,6 +179,7 @@ struct Turn {
             store<uint8_t>(h, 0, family);
             store<uint16_t>(h, 2, blocks.back().used++);
             store<uint8_t*>(h, 8, blocks.back().bytes.data());
+            blocks.back().bytes[0x10] = family;
             save.where[e.id] = at;
         }
         store<uint32_t>(h, 4, turn);
@@ -295,6 +300,43 @@ void saving() {
 
     // A failed conversion must reach the file writer even when the caller ignores the individual result.
     {
+        Save untouched;
+        Turn edge{f, untouched, g_world};
+        Entity ordinary(g_world, kCabinet, 33, kCabinetItem);
+        ordinary.room = false;
+        untouched.prop_error = true;
+        edge.run(ordinary, kProp);
+        check(!f.guard.blocked() && untouched.own_writes == 1, "the game's error on an unconverted prop never poisons other pieces");
+        f.guard.new_world();
+    }
+    {
+        Save reused;
+        Turn edge{f, reused, g_world};
+        Entity old(g_world, kLamp, 11, 1);
+        edge.run(old, 7);
+        edge.run(cabinet, kProp, false);
+        check(!edge.result && edge.published == 2 && reused.taken == 1 && !reused.broken &&
+              load<uint8_t>(reused.handle(11), 0) == kChest, "a genuine previous family is retired by its own handle on id reuse");
+        f.guard.new_world();
+    }
+    {
+        Furniture retained;
+        set_up(retained);
+        retained.set({rule(kCabinet, kCabinetItem, 128)}, kBoxes);
+        const auto* before = retained.rules();
+        check(!retained.set({}, std::vector<Box>(65, kBoxes.front())) && before == retained.rules(),
+              "an oversized box list is refused before admission and cannot displace working rules");
+        retained.set({rule(kCabinet, kCabinetItem, 8)}, {{guid(99), 0, 8}});
+        Save live;
+        Turn edge{retained, live, g_world};
+        Entity big(g_world, kCabinet, 40, kCabinetItem);
+        big.pages = 16;
+        big.stacks = {127};
+        edge.run(big, kProp);
+        check(!edge.result && live.handle(40) && load<uint16_t>(live.record(40), 0x56) == g_world.place(guid(72)),
+              "a changing catalog and smaller rule retain the box for a live 128 slot piece");
+    }
+    {
         Save fault;
         Turn edge{f, fault, g_world};
         cabinet.stacks.clear();
@@ -384,6 +426,13 @@ void loading() {
         check(!r.back(f, room) && r.list == r.parts, "no rule: the box stays what the file says");
     }
     f.set({rule(kCabinet, kCabinetItem, 48), rule(kShelf, 0x5E1F, 8)}, kBoxes);
+    {
+        World bare({kCabinet});
+        check(!f.can_store(bare.self.data()) && !f.can_store(nullptr) && f.can_store(g_world.self.data()),
+              "before granting a live inventory check this world's box, even across sessions");
+        Reading r(bare, guid(56), kCabinetItem, 6, {12});
+        check(!r.back(f, room) && r.stored == guid(56), "never add storage at load when this world cannot save any box");
+    }
     {
         Reading r(g_world, guid(56), kCabinetItem, 7, {0, 47});
         check(r.back(f, room), "a box placed by the cabinet's item");

@@ -17,7 +17,16 @@
       "find": [
         {
           "scope": {"symbol": "saves/ChestWriter", "size": 768},
-          "pattern": "C7 47 04 00 00 00 00 C6 07 {saves/chest.full:d8} E9 ?? ?? ?? ?? C6 40 10 03"
+          "pattern": "C7 47 04 00 00 00 00 C6 07 {saves/chest.full:d8} E9 ?? ?? ?? ?? C6 40 {saves/block.family:d8} 03"
+        }
+      ]
+    },
+    "@saves/TakeOutRecord.families": {
+      "comment": "The highest family with a removal path in the game's dispatch table. Family zero is invalid.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/TakeOutRecord", "size": 64},
+          "pattern": "0F B6 02 4C 8B D2 48 8B D9 83 F8 {saves/record.last_family:d8} 0F 87 ?? ?? ?? ?? 48 8D 0D"
         }
       ]
     },
@@ -244,6 +253,12 @@
     }
   },
   "constants": {
+    "saves/block.family": {
+      "min_votes": 1
+    },
+    "saves/record.last_family": {
+      "min_votes": 1
+    },
     "saves/chest.full": {
       "min_votes": 1
     },
@@ -340,6 +355,7 @@
       "symbols": [
         "saves/FurnitureWriteResult",
         "@saves/ChestWriter.full",
+        "@saves/TakeOutRecord.families",
         "saves/WritePiece",
         "@saves/ChestWriter.args",
         "@saves/ChestWriter.record",
@@ -372,6 +388,8 @@
       ],
       "constants": [
         "saves/chest.full",
+        "saves/block.family",
+        "saves/record.last_family",
         "saves/piece.id",
         "saves/build.pieces",
         "saves/pieces.room",
