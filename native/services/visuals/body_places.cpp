@@ -29,6 +29,7 @@
 #include "body_places_core.h"
 #include "bone_layer.h"
 #include "body_regions.h"
+#include "item_lookup.h"
 #include "game_functions/content.g.h"
 #include "game_functions/visuals.g.h"
 #include "kiln_game_enum.hpp"
@@ -302,7 +303,7 @@ struct Live {
     }
     bool select_model(uint32_t item, uint32_t blend, Guid* out) {
         if (!g_can_select || !items) return false;
-        const auto found = gf::content::itemRegistryFind::call(g_owner, item, const_cast<void*>(items));
+        const auto found = kvis::find_own_item(g_owner, item, items);
         if (!found.ok() || !found.value) return false;  // the item isn't there (yet): asked again
         Guid model;
         for (uint8_t slot = 0; slot < kSlots; ++slot) {

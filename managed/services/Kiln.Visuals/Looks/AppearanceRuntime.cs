@@ -1071,7 +1071,8 @@ internal static class AppearanceRuntime
     // ---- drawing the overlay ----
 
     /// <summary>What Kiln draws in <paramref name="slot"/> for an overlay: a mod's hairstyle or beard (with its mod colour),
-    /// a mod's hair or beard colour alone, or a mod's skin, eyebrow or eye colour. Null: nothing (the game's bytes show).</summary>
+    /// a mod's hair or beard colour alone, or a mod's skin, eyebrow or eye colour. Null: nothing (the game's bytes show). A style
+    /// whose mod is gone (<see cref="StandInItems"/>) is not drawn: the character's own from the game shows.</summary>
     internal static VisualOverride? EntryFor(VisualSlot slot, LookOverlayValue? o)
     {
         if (o is null) return null;
@@ -1093,7 +1094,7 @@ internal static class AppearanceRuntime
                 : m.Kind is CharacterColorKind.Hair or CharacterColorKind.Beard ? ModLooks.BaseOf(m)
                 : CharacterCatalog.Nearest(CharacterColorKind.Hair, m.Color)?.Id ?? CharacterColorRef.None;
             // ApplyWhenEmpty: a bald character or one without a beard has no item in that slot, and gets the mod's style too
-            if (item != 0)
+            if (item != 0 && !StandInItems.Has(item))
                 return VisualOverride.Show(slot, new ItemId(item), flags: VisualOverrideFlags.ApplyWhenEmpty) with { Colors = colors, Fallback = fallback };
             return colors is { } c ? VisualOverride.Recolor(slot, c) with { Fallback = fallback } : null;
         }
@@ -1137,17 +1138,18 @@ internal static class AppearanceRuntime
     }
 
     /// <summary>What is drawn for an overlay's places and regions: the parts whose place and block a loaded mod has, the
-    /// regions code hides, and those the parts in the game's 15 slots hide (a placed part's own are in its definition).</summary>
+    /// regions code hides, and those the parts in the game's 15 slots hide (a placed part's own are in its definition). Nothing of
+    /// an item this world only has a stand-in for.</summary>
     internal static PlacedDraw? PlacedDrawOf(LookOverlayValue? o)
     {
         if (o is null) return null;
         var rows = new List<PlacedRow>();
         foreach (var (place, v) in (o.Places ?? []).OrderBy(kv => kv.Key, StringComparer.Ordinal))
-            if (BodyPlaceCatalog.Place(place) is not null && BodyPlaceCatalog.PartByItem(v.Part) is not null)
+            if (BodyPlaceCatalog.Place(place) is not null && BodyPlaceCatalog.PartByItem(v.Part) is not null && !StandInItems.Has(v.Part))
                 rows.Add(PlaceColors.Row(BodyPlaceCatalog.NumberOf(place), v.Part, v.Colors));
         var names = new List<string>(o.Regions ?? []);
         foreach (var item in o.KnownPartItems().Append(o.Hair).Append(o.Beard))
-            if (item != 0 && BodyPlaceCatalog.PartByItem(item) is null) names.AddRange(BodyPlaceCatalog.RegionsOfItem(item).Regions);
+            if (item != 0 && !StandInItems.Has(item) && BodyPlaceCatalog.PartByItem(item) is null) names.AddRange(BodyPlaceCatalog.RegionsOfItem(item).Regions);
         var shapes = names.Select(n => BodyPlaceCatalog.Region(n)?.Shape).Where(g => g is not null).Select(g => g!.Value)
             .Distinct().ToArray();
         return rows.Count == 0 && shapes.Length == 0 ? null : new PlacedDraw(rows, shapes);
@@ -1236,7 +1238,7 @@ internal static class AppearanceRuntime
         if (GameOf(ReadCurrent(entity, out var key)) is null || OverlayOf(entity, key) is not { } o) return [];
         var list = new List<HiddenRegion>((o.Regions ?? []).Select(r => new HiddenRegion(new BodyRegionRef(r), "code")));
         var worn = (o.Places?.Values.Select(v => v.Part) ?? []).Concat(o.KnownPartItems()).Append(o.Hair).Append(o.Beard);
-        foreach (var item in worn.Where(i => i != 0))
+        foreach (var item in worn.Where(i => i != 0 && !StandInItems.Has(i)))
         {
             var (by, regions) = BodyPlaceCatalog.RegionsOfItem(item);
             list.AddRange(regions.Select(r => new HiddenRegion(new BodyRegionRef(r), by)));
@@ -1742,7 +1744,8 @@ internal static class AppearanceRuntime
         for (var k = 0; k < VisualsNative.BodyPartSlotCount; k++)
         {
             var slot = VisualsNative.ExtraBodyPartSlots[k];
-            var want = overlay is not null && overlay.TryGetPart(slot, out var item)
+            // a part whose mod is gone: the character's own, not what its stand-in was made from (everybody's same head)
+            var want = overlay is not null && overlay.TryGetPart(slot, out var item) && !StandInItems.Has(item)
                 ? (item == 0 ? LookPartDraw.Hide : LookPartDraw.Show(item))
                 : LookPartDraw.None;
             if (drawn[k] != want)
@@ -1812,8 +1815,8 @@ internal static class AppearanceRuntime
         CharacterEditorDraftNet.Pump(players, static p => GameOf(_host.ReadSetup(p)));
         CharacterEditorPresets.ServerPump(players);
 
-        // mods' look content changed (a mod reloaded): what Kiln draws follows it
-        var version = ModLooks.Version + BodyPlaceCatalog.Version;
+        // mods' look content changed (a mod reloaded, went or came back): what Kiln draws follows it
+        var version = ModLooks.Version + BodyPlaceCatalog.Version + StandInItems.Version;
         if (version != Volatile.Read(ref _drawnVersion))
         {
             lock (Gate)

@@ -677,6 +677,8 @@ internal static unsafe class CharacterEditorRuntime
     {
         Pump();
         var mode = _cachedMode;
+        if (mode != CharacterEditorMode.None && _drafts && Volatile.Read(ref _draftStandIns) != StandInItems.Version)
+            RefreshDraftStyles();
         CharacterEditorPresets.OnUiFrame(mode);
         CharacterEditorShape.OnUiFrame(hud, mode);
         CharacterEditorParts.OnUiFrame(hud, mode);
@@ -1427,24 +1429,39 @@ internal static unsafe class CharacterEditorRuntime
         DraftChanged(st.Mode == CharacterEditorNative.ModeBarber, !overlay.IsEmpty);
     }
 
+    private static int _draftStandIns;
+    private static uint _shownHair, _shownBeard;
+
+    // Only change the draft's preview when its own items changed. Rewriting an unrelated layer would
+    // give it precedence over a newer preview. A later choice in the game's controls still wins.
+    private static void RefreshDraftStyles()
+    {
+        lock (Gate)
+        {
+            _draftStandIns = StandInItems.Version;
+            if (!Staged.TryGetValue(_openedDraft, out var draft) || (draft.Overlay.Hair == 0 && draft.Overlay.Beard == 0) ||
+                _host.ReadState(out var st) != Ok || st.Mode == CharacterEditorNative.ModeNone || DraftKey.For(in st) != _openedDraft) return;
+            var layer = ResolveEffectiveOverlay(draft, DecodeSetup(st.DraftSetup));
+            if (ShownStyle(layer?.Hair ?? 0) != _shownHair || ShownStyle(layer?.Beard ?? 0) != _shownBeard)
+                SyncDraftOverlayPreview(layer);
+        }
+    }
+
+    private static uint ShownStyle(uint item) => StandInItems.Has(item) ? 0 : item;
+
     private static void SyncDraftOverlayPreview(LookOverlayValue? overlay)
     {
+        _draftStandIns = StandInItems.Version;
         if (!_host.NativeAvailable || !_host.PreviewAvailable) return;
         var draftOwner = GetDraftOverlayOwner();
         CharacterEditorNative.PreviewStruct p = default;
         p.Size = (uint)sizeof(CharacterEditorNative.PreviewStruct);
         if (overlay is not null)
         {
-            if (overlay.Hair != 0)
-            {
-                p.Flags |= CharacterEditorNative.PreviewHairItem;
-                p.HairItem = overlay.Hair;
-            }
-            if (overlay.Beard != 0)
-            {
-                p.Flags |= CharacterEditorNative.PreviewBeardItem;
-                p.BeardItem = overlay.Beard;
-            }
+            p.HairItem = ShownStyle(overlay.Hair);
+            p.BeardItem = ShownStyle(overlay.Beard);
+            if (p.HairItem != 0) p.Flags |= CharacterEditorNative.PreviewHairItem;
+            if (p.BeardItem != 0) p.Flags |= CharacterEditorNative.PreviewBeardItem;
             // A mod's skin, eyebrow or eye colour, as Kiln draws it in game. A mod's hair or beard colour shows as the game
             // colour the draft's bytes keep for it (the preview takes a game hair colour).
             if (ModLooks.Color(overlay.Skin) is { } skin)
@@ -1463,6 +1480,7 @@ internal static unsafe class CharacterEditorRuntime
                 p.EyeRgba = eyes.Color.Rgba;
             }
         }
+        (_shownHair, _shownBeard) = (p.HairItem, p.BeardItem);
         if (p.Flags == 0)
         {
             _host.ClearPreview(draftOwner, CharacterEditorNative.PreviewLayerVisuals);

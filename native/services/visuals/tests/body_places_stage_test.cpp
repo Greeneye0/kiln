@@ -25,6 +25,7 @@
 #include "body_places_core.h"
 #include "body_regions.h"
 #include "body_regions_core.h"
+#include "game_functions/content.g.h"
 #include "own_pose.h"
 #include "preview_parts.h"
 #include "services/kiln_assets.h"
@@ -454,10 +455,40 @@ static const Instance* part_of(const Guid& model) {
     return nullptr;
 }
 
+// The item is absent at first. Through the hook even then it names a model, the stand-in copy's.
+namespace gf = kiln::gate::functions;
+static Guid g_item_model, g_copy_model;
+static bool g_item_here = false;
+static KilnResult item_lookup(uint32_t id, KilnCallFrame* frame, bool hooked) {
+    if (id != gf::content::itemRegistryFind::kStableId) return KILN_ERR_NOT_FOUND;
+    CHECK(frame->gpr[0] == 102 && frame->gpr[1] == reinterpret_cast<uintptr_t>(&g_item_model));
+    frame->rax = reinterpret_cast<uintptr_t>(g_item_here ? &g_item_model : hooked ? &g_copy_model : nullptr);
+    return KILN_OK;
+}
+static void* game_select(void* result, const void* item, uint32_t, uint8_t slot) {
+    auto* bytes = static_cast<uint8_t*>(result);
+    if (slot == kHead) {
+        static_cast<const Guid*>(item)->put(bytes);
+        bytes[16] = 1;
+    }
+    return result;
+}
+static void items_setup() {
+    static KilnGateFunctionsApi gate{};
+    gate.header = {sizeof gate, KILN_GATE_FUNCTIONS_VERSION};
+    gate.state = [](uint32_t id) -> uint32_t { return id == gf::content::itemRegistryFind::kStableId ? KILN_GF_STATE_HOOKED : 0; };
+    gate.call = [](KilnOwner, uint32_t id, KilnCallFrame* f) { return item_lookup(id, f, true); };
+    gate.call_ex = [](KilnOwner, uint32_t id, KilnCallFrame* f, int32_t below, uint32_t flags) {
+        CHECK(flags == KILN_GF_CALL_EX_DOWNSTREAM && below == 0);
+        return item_lookup(id, f, below > 0);
+    };
+    gf::bind(&gate);
+}
+
 static KilnWorldApi g_world{};
 static const std::vector<const char*>& declared(int32_t list) {
     static const std::vector<const char*> write{"RenderEquipment"}, read{"RenderTransform", "RenderTeleportCount", "CharacterSetup", "ModelComponent"},
-        scene{"g38::RenderScene"}, none;
+        scene{"g38::RenderScene", "g38::ItemRegistry"}, none;
     return list == KILN_GAME_LIST_WRITE ? write : list == KILN_GAME_LIST_READ ? read : list == KILN_GAME_LIST_SYS_WRITE ? scene : none;
 }
 static void world_setup() {
@@ -510,6 +541,7 @@ static void world_setup() {
         if (name == "ModelComponent") return give(c.equipment.handles, sizeof(uint32_t));
         if (name == "RenderTeleportCount") return give(c.teleport, sizeof c.teleport);
         if (name == "CharacterSetup") return give(c.setup, sizeof c.setup);
+        if (name == "g38::ItemRegistry") return give(&g_item_model, sizeof g_item_model);
         return give(&g_scene, sizeof g_scene);
     };
     g_world.entity_open = [](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity e, KilnObjectRef* ref) -> KilnResult {
@@ -650,6 +682,7 @@ static void api_setup() {
     g_api.feature = [](KilnStr) { return true; };
     g_api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         static const std::map<std::string_view, uintptr_t> all{
+            {"visuals/SelectEquipmentModel", reinterpret_cast<uintptr_t>(&game_select)},
             {"visuals/CreateInstance", reinterpret_cast<uintptr_t>(&game_create)},
             {"visuals/RemoveInstances", reinterpret_cast<uintptr_t>(&game_remove)},
             {"visuals/AcquireModel", reinterpret_cast<uintptr_t>(&game_acquire)},
@@ -671,6 +704,7 @@ static void api_setup() {
     g_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
         static const std::map<std::string_view, int64_t> all{{"body/render.instances", 8},
                                                              {"visuals/scene.models", 16},
+                                                             {"body_masks/result.ok_off", 16},
                                                              {"visuals/model.ready", offsetof(Model, ready)},
                                                              {"visuals/model.mesh", offsetof(Model, mesh)},
                                                              {"visuals/models.meshes", 0},
@@ -906,6 +940,24 @@ static void one_part() {
     step();
     CHECK(part_of(kPartA)->visible);
     all_off();
+}
+
+// A part that takes its model from an item: neither draw nor cache the copy. No new list arrives with the real item.
+static void late_item() {
+    g_item_model = kPartA;
+    g_copy_model = kPartB;
+    set_defs({{102, kPlaceA, {}, 1u << kHead}});
+    set_list(1, {{kPlaceA, 102}});
+    uint8_t model[16]{};
+    CHECK(!kpl::preview_model(&g_item_model, 102, 0, model));
+    steps(2);
+    CHECK(parts_up() == 0 && head_shown(1) && state_of(1, kPlaceA) == KILN_VISUALS_PLACED_UNAVAILABLE);
+    g_item_here = true;
+    CHECK(kpl::preview_model(&g_item_model, 102, 0, model) && Guid::of(model) == kPartA);
+    steps(2);
+    CHECK(parts_up() == 1 && part_of(kPartA) && !head_shown(1));
+    all_off();
+    set_defs({{100, kPlaceA, kPartA}, {101, kPlaceB, kPartB}});
 }
 
 // Another skeleton: the game tears the pose down and makes its own instances anew. Two parts, listed in another order.
@@ -1394,6 +1446,7 @@ int main(int argc, char** argv) {
     types_setup();
     assets_setup();
     world_setup();
+    items_setup();
     g_renderer = std::make_unique<Renderer>();
     kpl::places_init(&g_api, 7);
     kbr::regions_init(&g_api, 7);
@@ -1403,6 +1456,7 @@ int main(int argc, char** argv) {
     wing_stage();
     rigid_row();
     one_part();
+    late_item();
     pose_replaced();
     two_characters();
     raised_then_gone();

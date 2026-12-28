@@ -3150,6 +3150,15 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                     }
                     continue;
                 }
+                // a character preset's parts name body parts (this mod's, another's or the game's) by an armor look's words: head, chest, arms ...
+                if mm.key == "characterPresets" {
+                    for b in mm.value.as_object().into_iter().flatten() {
+                        for x in b.value.as_object().into_iter().flatten().filter(|x| x.key != "parts") {
+                            walk(&x.value, Some(x.key.as_str()), out);
+                        }
+                    }
+                    continue;
+                }
                 // { "name": "burst", "slot": "chest" } says the same as "burst"
                 if mm.key == "vfx"
                     && let Some(name) = mm.value.get("name").filter(|x| x.as_str().is_some())

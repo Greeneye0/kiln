@@ -8,7 +8,7 @@ internal static partial class PlayerModels
     private static readonly Dictionary<EntityId, PlayerModelRow[]> Visible = [];
     private static readonly Dictionary<EntityId, PlayerModelRow> Wings = [];
     private static uint _client;
-    private static int _catalog;
+    private static int _catalog, _standIns;
     private static ulong _nativeOwner;
     private static bool _hiding, _turning, _retry;
     internal static Func<EntityId, bool>? InHandOverride;
@@ -64,8 +64,10 @@ internal static partial class PlayerModels
         List<(uint Player, PlacedRow[] Parts, bool Preview)>? updates = null;
         lock (Gate)
         {
+            var version = StandInItems.Version;
+            var changed = version != _standIns;
             if (Incoming.Count == 0 && Latest.Count == 0 && Visible.Count == 0 && Dirty.Count == 0 &&
-                WatchHand.Count == 0 && Wings.Count == 0 && !_retry) return;
+                WatchHand.Count == 0 && Wings.Count == 0 && !_retry && (!changed || Choices.Count == 0)) return;
             var session = VisualsRuntime.ModelHost.ClientWorldSession;
             if (session == 0) return; // a loading screen is not a disconnect
             if (_client != 0 && session != _client) Disconnect();
@@ -78,9 +80,16 @@ internal static partial class PlayerModels
             }
             foreach (var (player, rows) in Incoming) Replace(player, rows);
             Incoming.Clear();
-            if (Dirty.Count == 0 && WatchHand.Count == 0 && !_retry) return;
+            if (Dirty.Count == 0 && WatchHand.Count == 0 && !_retry && !changed) return;
+            var scan = Dirty.Union(WatchHand);
+            if (changed)
+            {
+                _standIns = version;
+                // Keep the received rows. A real definition can arrive without another frame from the server.
+                scan = scan.Union(Latest.Keys).Union(Visible.Keys).Union(Choices.Keys.Where(k => k.Local).Select(k => k.Player));
+            }
             var nativeChanged = false;
-            foreach (var player in Dirty.Union(WatchHand).ToArray())
+            foreach (var player in scan.ToArray())
             {
                 var hadWing = Wings.TryGetValue(player, out var oldWing);
                 var next = Local(player, out var preview);

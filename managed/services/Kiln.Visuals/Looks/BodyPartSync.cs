@@ -435,6 +435,7 @@ internal static class BodyPartSync
                     foreach (var (entity, list) in Lists) Pending[entity] = list;
         }
         BodyPlacesClient.FlushRedraws();
+        BodyPlacesClient.FollowStandIns();
         KeyValuePair<uint, PlacedDraw?>[] pending;
         lock (Gate)
         {

@@ -79,7 +79,7 @@
     "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs#VisualsOverlayRuntime.Set": [
       "internal static void Set("
     ],
-    "managed/services/Kiln.Visuals/VisualsRuntime.cs#VisualsRuntime.ApplySyncedBatch": [
+    "managed/services/Kiln.Visuals/VisualsRuntime.cs#VisualsRuntime.DrawSyncedBatch": [
       "_host.NativeSetBatch(syncOwner, CollectionsMarshal.AsSpan(entries), default"
     ],
     "managed/services/Kiln.Visuals/VisualsRuntime.cs#VisualsRuntime.StartLiveInfrastructure": [
