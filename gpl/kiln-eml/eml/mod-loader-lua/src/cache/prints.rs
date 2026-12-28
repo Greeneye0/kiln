@@ -259,8 +259,8 @@ struct Gate {
     folder: PathBuf,
     /// The volume the test ran on, or why it did not pass.
     verdict: Result<u64, String>,
-    /// On a coarse drive only: the number of original containers in each game archive.
-    vanilla: HashMap<&'static str, usize>,
+    /// On a coarse drive only: original container count and optional Steam installation tag.
+    vanilla: HashMap<&'static str, (usize, Option<u64>)>,
 }
 
 impl Gate {
@@ -286,7 +286,9 @@ impl Gate {
         let mut vanilla = HashMap::new();
         if verdict.as_ref().is_err_and(|d| d.coarse) {
             for stem in ["enshrouded", "enshrouded_server"] {
-                if let Some(count) = blocks::vanilla(folder, stem) { vanilla.insert(stem, count); }
+                if let Some(count) = blocks::vanilla(folder, stem) {
+                    vanilla.insert(stem, (count, crate::steam_files::install_tag(folder, stem)));
+                }
             }
         }
         Self { folder: folder.to_owned(), verdict: verdict.map_err(|d| d.why), vanilla }
@@ -299,7 +301,7 @@ impl Gate {
     /// Is `path` one of the game's containers, to be looked at by blocks?
     fn samples(&self, path: &Path, need: Need, len: u64) -> bool {
         !self.vanilla.is_empty() && need == Need::Identity && path.parent() == Some(self.folder.as_path())
-            && blocks::candidate(path, len).is_some_and(|(stem, i)| self.vanilla.get(stem).is_some_and(|count| i < *count))
+            && blocks::candidate(path, len).is_some_and(|(stem, i)| self.vanilla.get(stem).is_some_and(|(count, _)| i < *count))
     }
 
     fn trusts(&self, path: &Path, volume: u64) -> bool {
@@ -400,7 +402,7 @@ impl Fingerprints {
     // A game update can replace the backup between the first cache check and staging.
     // From here through publication it is the writer's actual baseline count that matters.
     pub(super) fn baseline(&mut self, stem: &str, count: usize) {
-        if let Some(limit) = self.gate.vanilla.get_mut(stem) { *limit = count; }
+        if let Some((limit, _)) = self.gate.vanilla.get_mut(stem) { *limit = count; }
     }
 
     /// Picks up what an interrupted run had read (`<cache>/files.partial.json`) and keeps writing the same file while
@@ -646,9 +648,10 @@ impl Fingerprints {
         if self.gate.samples(path, need, len) {
             if !same { return Err(std::io::Error::other("the game file changed while Kiln was reading it")); }
             // no stamp says so here: the length, the time and, for the next look, the blocks do
-            if blocks::settled(mtime, seen, self.window)
-                && let Some(sum) = self.sample(path, &mut file, len, mtime)?
-            {
+            if blocks::settled(mtime, seen, self.window) {
+                let Some(sum) = self.sample(path, &mut file, len, mtime)? else {
+                    return Err(std::io::Error::other("the game file changed while Kiln was reading it"));
+                };
                 self.memo.insert(path.to_owned(), Known { sig, stamp: None, unread: false, blocks: Some(sum) });
                 self.pinned.remove(path);
                 return Ok(Fingerprint { sig, stamp: None, unread: false, blocks: Some(sum) });
@@ -712,7 +715,22 @@ impl Fingerprints {
         self.stats.hashed_bytes += read;
         self.stats.sampled_files += 1;
         match sum {
-            Ok(sum) => Ok(unchanged(file, len, mtime).then_some(sum)),
+            Ok(sum) => {
+                if !unchanged(file, len, mtime) { return Ok(None); }
+                // An updater can rename a replacement onto the path while the original open
+                // handle continues to answer with the old metadata. Never cache that old file.
+                let current = File::open(path)?;
+                if !unchanged(&current, len, mtime)
+                    || crate::transaction::FileIdentity::of(file)? != crate::transaction::FileIdentity::of(&current)?
+                {
+                    return Err(std::io::Error::other("the game file was replaced while Kiln was reading it"));
+                }
+                let tag = blocks::candidate(path, len).and_then(|(stem, _)| self.gate.vanilla.get(stem)?.1);
+                Ok(Some(match tag {
+                    Some(install) => CRC64.checksum(&[install.to_le_bytes(), sum.to_le_bytes()].concat()),
+                    None => sum,
+                }))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
             Err(e) => Err(e),
         }

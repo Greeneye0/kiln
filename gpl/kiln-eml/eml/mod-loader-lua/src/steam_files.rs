@@ -158,6 +158,18 @@ fn app_manifest(root: &Path, app: &str) -> Option<(PathBuf, String)> {
     })
 }
 
+/// An extra reason to invalidate block fingerprints after an update or reinstall that
+/// preserved file times. Ignore launch state (LastPlayed etc.). Never proof of file contents.
+pub(crate) fn install_tag(root: &Path, stem: &str) -> Option<u64> {
+    let app = if stem == "enshrouded_server" { "2278520" } else { "1203620" };
+    let (_, acf) = app_manifest(root, app)?;
+    let doc = parse_vdf(&acf)?;
+    let state = doc.get("AppState")?.table()?;
+    let build = state.get("buildid")?.text()?;
+    let updated = state.get("LastUpdated").and_then(Vdf::text).unwrap_or_default();
+    Some(crate::cache::CRC64.checksum(format!("{build}|{updated}").as_bytes()))
+}
+
 /// Where Steam keeps the depot manifests: `depotcache` beside the `steamapps` folder of Steam's own library, and, on
 /// Windows, in the Steam installation the registry names (a library on another drive has none of its own).
 fn depot_caches(steamapps: &Path) -> Vec<PathBuf> {

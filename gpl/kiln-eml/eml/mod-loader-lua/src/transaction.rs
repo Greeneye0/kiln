@@ -1064,7 +1064,7 @@ fn capture_large(root: &Path, path: &Path, stamps: bool, containers: usize) -> i
     let file = open_metadata(path)?;
     let mut racy = None;
     // is this file system known to keep no usable change time?
-    let mut coarse = false;
+    let mut coarse = None;
     if stamps {
         match crate::cache::stamp::file_system_is_trustworthy(&file) {
             Ok(()) => match stamp_of(&file)? {
@@ -1077,11 +1077,13 @@ fn capture_large(root: &Path, path: &Path, stamps: bool, containers: usize) -> i
                 }
                 None => {} // a failed stamp read on a normally reliable volume still requires a full hash
             },
-            Err(distrust) => coarse = distrust.coarse,
+            Err(distrust) if distrust.coarse => coarse = Some(file.metadata()?),
+            Err(_) => {}
         }
     }
-    let meta = file.metadata()?;
-    if coarse && crate::cache::blocks::candidate(path, meta.len()).is_some_and(|(_, i)| i < containers) {
+    if let Some(meta) = coarse
+        && crate::cache::blocks::candidate(path, meta.len()).is_some_and(|(_, i)| i < containers)
+    {
         let (window, modified) = (crate::cache::racy_window(), crate::cache::mtime_ns(&meta)?);
         if !crate::cache::blocks::settled(modified, seen, window) {
             racy = Some((modified as i128).saturating_add((window + crate::cache::blocks::COARSE).as_nanos() as i128));

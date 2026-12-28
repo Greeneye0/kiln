@@ -244,7 +244,7 @@ fn probe_file(path: &Path, read: Reader) -> Result<u64, Distrust> {
         return Err("the file identity is not stable".to_owned().into());
     }
     if second.changed <= first.changed {
-        return Err(Distrust::coarse("a same-size edit with the last-write time restored did not move the change time"));
+        return Err("a same-size edit with the last-write time restored did not move the change time".to_owned().into());
     }
     Ok(first.volume)
 }

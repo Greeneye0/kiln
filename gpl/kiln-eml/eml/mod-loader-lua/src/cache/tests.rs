@@ -1304,12 +1304,55 @@ mod coarse_drive {
 
     #[test]
     fn coarse_checks_require_a_known_coarse_drive() {
+        fn frozen(f: &File) -> Option<Stamp> { stamp::read(f).map(|s| Stamp { changed: 1, ..s }) }
         let (dir, _) = game();
         for name in ["NTFS", "ReFS", ""] {
             let _drive = OnFileSystem::named(name);
             // A failed stamp read on a normally reliable volume is not a coarse clock.
             assert_eq!(start(&dir, None).2, 3 * CONTAINER as u64 + SMALL, "{name}");
+            let mut run = Fingerprints::with(&dir.0, frozen, true, Duration::ZERO);
+            FileStateCache::default().track_game_files(&dir.0, &mut run);
+            assert_eq!(run.stats().sampled_files, 0, "a stalled stamp on {name}");
         }
+    }
+
+    #[test]
+    fn coarse_checks_notice_a_steam_update_even_with_preserved_file_times() {
+        let _drive = OnFileSystem::named("exFAT");
+        let (dir, containers) = game();
+        let steam = dir.0.join("steamapps");
+        fs::create_dir(&steam).unwrap();
+        let state = |build, update, played| {
+            fs::write(steam.join("appmanifest_1203620.acf"), format!(r#""AppState" {{
+                "buildid" "{build}" "LastUpdated" "{update}" "LastPlayed" "{played}"
+            }}"#)).unwrap();
+        };
+        state(1, 10, 30);
+        let (saved, ..) = start(&dir, None);
+        state(1, 10, 31);
+        assert!(start(&dir, Some(&saved)).1, "playing is not an update");
+        hidden_edit(&containers[0], 300 << 10);
+        state(1, 20, 31);
+        assert!(!start(&dir, Some(&saved)).1, "another installation of the same build");
+        state(2, 10, 31);
+        assert!(!start(&dir, Some(&saved)).1, "another build");
+    }
+
+    #[test]
+    fn coarse_checks_reject_a_path_replaced_while_the_old_file_is_sampled() {
+        let _drive = OnFileSystem::named("FAT32");
+        let (dir, containers) = game();
+        let (saved, ..) = start(&dir, None);
+        let mut run = Fingerprints::with(&dir.0, none, true, Duration::ZERO);
+        run.seed(&saved);
+        let path = containers[0].clone();
+        blocks::MEANWHILE.with(|m| *m.borrow_mut() = Some(Box::new(move || {
+            fs::rename(&path, path.with_extension("old")).unwrap();
+            aged(&path, &vec![33; CONTAINER], 7200);
+        })));
+        let mut current = FileStateCache::default();
+        current.track_game_files(&dir.0, &mut run);
+        assert!(current.diff(&saved).is_some(), "a hit over the old handle after a replacement");
     }
 
     #[test]
