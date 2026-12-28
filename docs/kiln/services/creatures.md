@@ -1055,7 +1055,7 @@ Kiln.Creatures follows [the API contract](../modding/contract.md). Server side o
   has watched the event.
 
 
-### Typed NPC motion and synchronous calm (upcoming, mod API 0.2.47)
+### Typed NPC motion and synchronous calm (since 0.2.0-dev.32.23, mod API 0.2.47)
 
 Five slots are appended after `gate_below`; check the service table's `header.size` before calling them:
 

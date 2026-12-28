@@ -17,6 +17,9 @@ internal sealed class VisualsFakeState
     public readonly List<FakeVisualsCall> Calls = [];
     public bool EquipmentHookInstalled = true;
     public bool GliderHookInstalled = true;
+    /// <summary>What the test put on the players (HarnessVisuals.Wear, OpenWing).</summary>
+    public readonly Dictionary<(EntityId Player, VisualSlot Slot), (ItemId Item, EntityId Entity)> Worn = [];
+    public readonly HashSet<EntityId> Unseen = [];
     public string Detail = "equipment and glider hooks active (fake)";
 }
 
@@ -57,6 +60,7 @@ internal sealed unsafe class VisualsFake : IKitFake
     public void Start(KilnHarness harness)
     {
         VisualsRuntime.Reset();
+        SeenGearWatch.Reset(new KitSeenGearHost(harness));
         VisualsRuntime.ResetGlows();
         VisualsNative.Reset();
         CreatureModelSync.Reset(new KitCreatureModelHost(harness, CreatureModelSync.Live));
@@ -86,6 +90,8 @@ internal sealed unsafe class VisualsFake : IKitFake
         {
             state.Entries.Clear();
             state.Calls.Clear();
+            state.Worn.Clear();
+            state.Unseen.Clear();
         }
         CreatureModelSync.ClearAll();  // Kiln.Creatures drops its layers with the world
         CreatureModelSync.Reset();
@@ -107,13 +113,16 @@ internal sealed unsafe class VisualsFake : IKitFake
         "owner tie-breaking, client local preview precedence over normal overrides, the base layer under every other " +
         "entry, Show/Hide/Recolor/Clear/ClearAll, dye, colour and behaviour flags, Effective queries, EffectiveChanged " +
         "events, and automatic mod-unload cleanup, and the body slots' rules (skin, eyebrow and eye colours; hair and beard " +
-        "items, hiding and colours; and the 13 humanoid body-part slots' items and hiding). Capabilities visuals.equipment, " +
+        "items, hiding and colours; and the 13 humanoid body-part slots' items and hiding). Visuals.Seen and SeenGearChangedEvent on what the test puts on (KilnHarness.Visuals.Wear, TakeOff, OpenWing, CloseWing, SetReadable). " +
+        "Capabilities visuals.equipment, " +
         "visuals.glider, visuals.colors, visuals.body and visuals.body_parts can " +
         "be toggled off per test. Not modelled: game binary hooks (ResolveEquipmentVisuals, ResolveSpawnEntityRequest, the " +
         "character render worker's colour and gradient taps), the ItemInfo colour copies, rendered 3D meshes, hide/blend masks, per-item colours (they need kiln.saves' instance " +
         "data and kiln.items' worn items), or remote client transport frames. Creature models (KilnHarness.CreatureModels): " +
         "Kiln.Visuals' rows, states, refusals and CreatureModelChangedEvent on a fake game that draws a new model at the next step. " +
-        "Placed pieces' models (PropModels) run on the same fake, with PropModelChangedEvent; Hold, Draw, Refuse and Drawn take a piece too."));
+        "Placed pieces' models (PropModels) run on the same fake, with PropModelChangedEvent; Hold, Draw, Refuse and Drawn take a piece too. " +
+        "Visuals.Seen and SeenGearChangedEvent: Kiln.Visuals' own watch over what the test puts on a player (Wear, TakeOff, " +
+        "OpenWing, CloseWing, SetReadable); an item given or equipped through KilnHarness.Items is not worn by itself."));
 
     internal static void PruneRevokedLocked(KilnHarness harness, VisualsFakeState state)
     {

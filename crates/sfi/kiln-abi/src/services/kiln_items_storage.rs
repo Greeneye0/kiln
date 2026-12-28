@@ -19,6 +19,7 @@ pub const KIS_CARRIED_JOIN: i32 = 2;
 pub const KIS_DEATH_FOLLOW_GAME: i32 = 2;
 pub const KIS_DEATH_GRAVE: i32 = 1;
 pub const KIS_DEATH_KEEP: i32 = 0;
+pub const KIS_DEF_REFRESH_GLIDERS: i32 = 1;
 pub const KIS_DOC_LOCKED: i32 = 2;
 pub const KIS_DOC_PAIRED: i32 = 1;
 pub const KIS_ENTRY_LIVE: i32 = 1;

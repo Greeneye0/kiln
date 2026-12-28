@@ -141,7 +141,7 @@ static_assert(sizeof(KilnItemsResult) == 592 && offsetof(KilnItemsResult, change
               offsetof(KilnItemsResult, message) == 432);
 static_assert(sizeof(KilnItemsSlot) == 32 && offsetof(KilnItemsSlot, state) == 26);
 static_assert(sizeof(KilnItemsInventory) == 184 && offsetof(KilnItemsInventory, categories) == 152);
-static_assert(sizeof(KilnItemInfo) == 64 && offsetof(KilnItemInfo, name) == 48);
+static_assert(sizeof(KilnItemInfo) == 64 && offsetof(KilnItemInfo, name) == 48 && offsetof(KilnItemInfo, item_class) == 42);
 static_assert(sizeof(KilnItemsStatus) == 200 && offsetof(KilnItemsStatus, detail) == 40);
 static_assert(sizeof(KilnItemsFuelRequest) == 24 && sizeof(KilnItemsFuelChange) == 32);
 static_assert(sizeof(KilnItemsFuelResult) == 720 && offsetof(KilnItemsFuelResult, changes) == 48 &&
@@ -977,6 +977,7 @@ void build_catalog() {
         it.info.level_max = r.level_max;
         it.info.equip_slot = r.equip_slot;
         it.info.gear = r.gear;
+        it.info.item_class = r.item_class;
         it.name.assign(r.name, r.name_len);
         named += r.name_len > 0;
         guid_ok += r.guid_id == r.id;

@@ -8,7 +8,7 @@ namespace DocSnippets.docs_services_items_8
     {
         public override void OnLoad()
         {
-#line 654 "docs/kiln/services/items.md"
+#line 683 "docs/kiln/services/items.md"
 // a shelf of my mod tells its players what they put in and took out
 var shelf = Blocks.Define("bookshelf", new ContainerBlock { Name = "Bookshelf", Slots = 16 });
 Items.OnContentsChanged(shelf.PlacedTemplate, e =>
@@ -35,7 +35,7 @@ namespace DocSnippets.docs_services_items_24
     {
         public async Task Run()
         {
-#line 2416 "docs/kiln/services/items.md"
+#line 2445 "docs/kiln/services/items.md"
 if (!Capabilities.Is("items.transfer")) return;
 if (!Capabilities.Is("items.move")) return;
 using var keep = Items.Transfers.KeepAmount(wood, 10, player);
@@ -60,7 +60,7 @@ namespace DocSnippets.docs_services_items_25
     {
         public async Task Run()
         {
-#line 2435 "docs/kiln/services/items.md"
+#line 2464 "docs/kiln/services/items.md"
 if (!Capabilities.Is("items.deposit")) return;
 if (!Capabilities.Is("items.transfer")) return;
 var target = DepositTarget.ForStation(station);
@@ -85,7 +85,7 @@ namespace DocSnippets.docs_services_items_26
     {
         public async Task Run()
         {
-#line 2463 "docs/kiln/services/items.md"
+#line 2492 "docs/kiln/services/items.md"
 if (!Capabilities.Is("items.station_use")) return;
 var blocked = station;
 Events.On<StationUsedEvent>(use =>

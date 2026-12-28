@@ -86,7 +86,7 @@ enum Cmd {
     Catalog(CatalogArgs),
     /// One game VFX from the catalog: what finds it, how long it runs, what it takes.
     Vfx(vfx::VfxArgs),
-    /// The player's skeleton from your installed game, as a glTF to weight a worn model against, with a body to model around.
+    /// The player's skeleton, or a glider's in flight, from your installed game, as a glTF to weight a model of your own against, with a body to model around.
     Skeleton(skeleton::SkeletonArgs),
     /// Make the game-data snapshot Mod.OnBoot reads (items, templates, skill nodes, materials) for a game folder.
     BootSnapshot(boot_snapshot::BootSnapshotArgs),

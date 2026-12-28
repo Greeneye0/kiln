@@ -4,7 +4,11 @@
 The format (docs/re/models.md 5): 8 bytes per vertex, 4 x u8 indices into `skinningMap`, then 4 x u8 weights in descending order that sum to 255, unused
 slots 0. `skinningMap` holds a u16 skeleton joint per model joint, in ascending order, and lists the joints that carry weight. Vertices are stored in bind pose:
 the client multiplies each by the joint's chained pose and the skeleton's `skinToJointMatrices` entry, so a joint's bind matrix is the inverse of that entry.
+
+A model shaped in another pose than the skeleton's rest pose ("shapedInPose") is put into the rest pose vertex by vertex, with the weights the game will
+draw it with: _to_rest.
 """
+import math
 import re
 import struct
 import sys
@@ -33,6 +37,8 @@ MAX_STATIC_MESHES = 64
 BIND_TOLERANCE = 2e-3  # of a matrix element: metres for a position, about that many radians for a rotation
 DROPPED_WEIGHT_SEEN = 0.10  # a vertex that loses more than this to the 4-influence limit visibly changes shape
 DROPPED_WEIGHT_WARN = 0.01
+SQUASHED = 0.05  # the blend of a vertex's joints presses it to less than this of its size in some direction: no use to undo it
+FAR_FACTOR, FAR_BEYOND = 2.0, 1.0  # a vertex this many times as far from its heaviest joint as it was modeled, and metres more, is said
 ACTIVE_BLEND_SHAPES = 4  # the client applies at most this many at once to an instance, and none with more raised (client 0xf6de0)
 
 
@@ -193,15 +199,20 @@ def _used_slots(prim):
     return sorted({s for inf in prim["influences"] for s, _ in inf})
 
 
-def _bind_matrix(doc, prim, where):
-    """The one transform that takes this primitive's mesh space to bind pose. glTF's rule is pose x inverse bind per joint; for a mesh bound in its rest pose those
-    agree on every joint. When they do not, the rest pose is not the pose the mesh was bound in, and a stored bind pose can't reproduce that blend."""
-    skin = doc["skins"][prim["skin"]]
+def _checked_slots(skin, prim, where):
     slots = _used_slots(prim)
     if not slots:
         raise SkinError(f"{where}: no vertex has a weight")
     if slots[-1] >= len(skin["joints"]):
         raise SkinError(f"{where}: JOINTS_0 uses joint {slots[-1]}, the skin has {len(skin['joints'])}")
+    return slots
+
+
+def _bind_matrix(doc, prim, where):
+    """The one transform that takes this primitive's mesh space to bind pose. glTF's rule is pose x inverse bind per joint; for a mesh bound in its rest pose those
+    agree on every joint. When they do not, the rest pose is not the pose the mesh was bound in, and a stored bind pose can't reproduce that blend."""
+    skin = doc["skins"][prim["skin"]]
+    slots = _checked_slots(skin, prim, where)
     ms = {}
     for s in slots:
         ibm = skin["ibm"][s] if skin["ibm"] else _identity()
@@ -212,7 +223,8 @@ def _bind_matrix(doc, prim, where):
     if d > BIND_TOLERANCE:
         # keen::RenderModel has no inverse bind matrix per joint, so conflicting world[j] * ibm[j] does not say which single mesh transform to bake.
         raise SkinError(f"{where}: joints {doc['node_names'][skin['joints'][slots[0]]]!r} and {doc['node_names'][skin['joints'][worst]]!r} don't agree on the bind pose, by {d:.3f}: "
-                        "the armature isn't at its rest pose in this file. Apply the pose as rest pose, or export at rest")
+                        "the armature isn't at its rest pose in this file. Apply the pose as rest pose, or export at rest. "
+                        "If you shaped the model in a pose of its own, say \"shapedInPose\": true in its step")
     return first
 
 
@@ -224,18 +236,189 @@ def _nearest_joint(doc, prim, target):
     return None, None
 
 
-def bind(doc, target):
+def _size(m):
+    """How much a matrix enlarges, all directions together."""
+    a, b, c = m[0], m[1], m[2]
+    return abs(a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) ** (1.0 / 3.0)
+
+
+def _norm3(m):
+    return math.sqrt(math.fsum(m[r][c] * m[r][c] for r in range(3) for c in range(3)))
+
+
+def _undo(m):
+    """The inverse of an affine matrix, None when it has none worth the name: of a joint scaled to nothing."""
+    try:
+        inv = kmesh._inv_affine(m)
+        return inv if _norm3(m) * _norm3(inv) < 1e6 and all(math.isfinite(x) for r in inv for x in r) else None
+    except (ZeroDivisionError, OverflowError):
+        return None
+
+
+def _file_scale(doc, node, target):
+    """What the file's joints are scaled by as a whole: 0.01 under an armature in centimetres. It is what the topmost joint above `node` has beside its rest pose, so an armature whose scale
+    is in the skeleton too (a skeleton step takes it in) counts for nothing. Where an armature stands and how it is turned says nothing about the pose and isn't asked."""
+    top, up = None, node
+    while up is not None:
+        j = target.joint_of(doc, up)
+        if j is not None:
+            top = j, up
+        up = doc["node_parents"][up]
+    size = _size(doc["world"][top[1]]) / (_size(target.bind[top[0]]) or 1.0)
+    return 1.0 if abs(size - 1.0) < 1e-5 or not size else size  # rounding is no scale
+
+
+def _stiff(target, joint, size, to_joint):
+    """What takes the file's vertices to the rest pose when `joint` alone moves them. to_joint: from those vertices to the joint's own space, as the file has it."""
+    grown = [[x * size for x in row] for row in to_joint[:3]] + [[0.0, 0.0, 0.0, 1.0]] if size != 1.0 else to_joint
+    return kmesh._mul4(_mirror(target.bind[joint]), grown)
+
+
+def rest_moves(doc, target):
+    """{skeleton joint: the matrix that takes a point which goes with that joint from where the file's scene has it to the rest pose}, glTF space: for what is given in the file's axes beside
+    the vertices of a model shaped in a pose (the balls its cloth rests on)."""
+    out = {}
+    for node, world in enumerate(doc["world"]):
+        j = target.joint_of(doc, node)
+        if j is None or j in out:
+            continue
+        inv = _undo(world)
+        if inv is not None:
+            out[j] = _stiff(target, j, _file_scale(doc, node, target), inv)
+    return out
+
+
+def _to_rest(doc, p, target, where, nodes):
+    """Puts a primitive with its influences, shaped in the pose its file is bound in, into the skeleton's rest pose, in place. -> warnings.
+
+    The game draws a vertex at sum(w_k P_k R_k^-1) V: R_k is joint k at rest and P_k as animated. The model was shaped with joint k at B_k, so the V to store is
+    (sum(w_k B_k R_k^-1))^-1 times the vertex as shaped, and the game has it there when the animation has the joints where the file has them. B_k is the file's inverse bind matrix the
+    other way round, which also takes in where mesh and armature stand. The weights are the stored ones, so nothing is lost by their rounding.
+    A normal goes the same way, since the game turns it with the same matrix as the vertex.
+    nodes: {skeleton joint: (the file's node, the skin's slot or None for a mesh without a skin)}"""
+    skin = doc["skins"][p["skin"]] if "skin" in p else None
+    if skin and not skin["ibm"]:
+        raise SkinError(f"{where}: its skin has no inverse bind matrices, so the file doesn't say which pose the model was shaped in (\"shapedInPose\"). Export it with them")
+    called = {j: doc["node_names"][node] for j, (node, _) in nodes.items()}
+    to_rest, to_file, flat, metric = {}, {}, [], None
+    for j, (node, slot) in sorted(nodes.items()):
+        size = _file_scale(doc, node, target)
+        to_joint = skin["ibm"][slot] if skin else _undo(doc["world"][node])
+        t = _stiff(target, j, size, to_joint) if to_joint is not None else None
+        back = _undo(t) if t is not None else None
+        if back is None:
+            flat.append(j)
+            continue
+        to_rest[j], to_file[j] = t, back
+        if metric is None and p["normals"] and skin:  # a mesh stretched by its node: its normals are not turned as its vertices are
+            stretch = _undo(gltf._mat_mul(doc["world"][node], skin["ibm"][slot]))
+            if stretch is not None:
+                mm = [[math.fsum(stretch[r][k] * stretch[c][k] for k in range(3)) for c in range(3)] for r in range(3)]
+                one = (mm[0][0] + mm[1][1] + mm[2][2]) / 3
+                even = max(abs(mm[r][c] / one - (1.0 if r == c else 0.0)) for r in range(3) for c in range(3)) < 1e-4
+                metric = False if even else [[x / one for x in r] + [0.0] for r in mm]
+    if not to_rest:
+        raise SkinError(f"{where}: every bone that moves it is scaled to nothing where the model was shaped ({', '.join(called[j] for j in flat[:5])}): there is no pose to undo")
+    spare = min(to_rest)
+    sizes = {j: _size(t) for j, t in to_rest.items()}
+    at_rest = {j: _mirror(target.bind[j]) for j in to_rest}
+    solved = {}
+
+    def solve(inf):
+        """-> (what takes these influences' vertices to rest, whether it mirrors them, the joint that leads, whether that joint alone is asked)"""
+        use = [(j, w) for j, w in inf if j in to_rest]
+        if not use:
+            return to_rest[spare], _mirrors(to_rest[spare]), spare, False
+        lead = use[0][0]
+        if len(use) == 1:
+            return to_rest[lead], _mirrors(to_rest[lead]), lead, False
+        total = float(math.fsum(w for _, w in use))
+        blend = [[math.fsum(w / total * to_file[j][r][c] for j, w in use) for c in range(4)] for r in range(3)] + [[0.0, 0.0, 0.0, 1.0]]
+        m = _undo(blend)
+        if m is None or not _norm3(m) / sizes[lead] <= 1.0 / SQUASHED:
+            return to_rest[lead], _mirrors(to_rest[lead]), lead, True
+        return m, _mirrors(m), lead, False
+
+    squashed, far, furthest = {}, {}, 0.0
+    turned = []
+    positions, normals, tangents = p["positions"], p["normals"], p["tangents"]
+    morphs = p.get("morphs") or {}
+    out_p, out_n, out_t = [], [] if normals else None, [] if tangents else None
+    out_m = {k: [] for k in morphs}
+    for v, inf in enumerate(p["influences"]):
+        key = tuple(inf)
+        got = solved.get(key)
+        if got is None:
+            got = solved[key] = solve(key)
+        m, mirrored, lead, alone = got
+        turned.append(mirrored)
+        q = gltf._xf_point(m, positions[v])
+        out_p.append(q)
+        if normals:
+            out_n.append(gltf._norm(gltf._xf_dir(m, gltf._xf_dir(metric, normals[v]) if metric else normals[v])))
+        if tangents:
+            t = tangents[v]
+            out_t.append(gltf._norm(gltf._xf_dir(m, t)) + (-t[3] if mirrored else t[3],))
+        for k, deltas in morphs.items():
+            out_m[k].append(gltf._xf_dir(m, deltas[v]))
+        if alone:
+            squashed[key] = squashed.get(key, 0) + 1
+        elif len(key) > 1:
+            was = math.dist(gltf._xf_point(to_rest[lead], positions[v]), (origin := (at_rest[lead][0][3], at_rest[lead][1][3], at_rest[lead][2][3])))
+            now = math.dist(q, origin)
+            if now > FAR_FACTOR * was + FAR_BEYOND:
+                far[key] = far.get(key, 0) + 1
+                furthest = max(furthest, now)
+    p["positions"], p["normals"], p["tangents"] = out_p, out_n, out_t
+    if "morphs" in p:
+        p["morphs"] = out_m
+    idx = p["indices"]
+    for t in range(0, len(idx) - 2, 3):
+        if turned[idx[t]]:
+            idx[t + 1], idx[t + 2] = idx[t + 2], idx[t + 1]
+
+    def between(keys):
+        """The bones the most of these vertices hang on."""
+        count = {}
+        for key, n in keys.items():
+            for j, _ in key:
+                count[j] = count.get(j, 0) + n
+        best = sorted(count, key=lambda j: (-count[j], j))
+        return ", ".join(called[j] for j in best[:5]) + (" ..." if len(best) > 5 else "")
+    said = []
+    if flat:
+        said.append(f"{where}: {', '.join(called[j] for j in flat[:5])}{' ...' if len(flat) > 5 else ''}: scaled to nothing in the pose the model was shaped in, which can't be undone: "
+                    "the vertices on it are placed by their other bones, and may sit elsewhere in the game")
+    if squashed:
+        said.append(f"{where}: {sum(squashed.values())} vertices hang between bones that are turned so far apart in this pose that the blend presses them flat ({between(squashed)}): each is "
+                    "placed by its heaviest bone alone, so it will sit beside where you modeled it. Give each stiff part one bone, or the same weights at every vertex")
+    if far:
+        said.append(f"{where}: {sum(far.values())} vertices are stored up to {furthest:.1f} m from their bones ({between(far)}): they are right in the pose you shaped the model in, but swing far "
+                    "out when the bones move. Fewer bones per vertex, or the same weights at every vertex of a part, prevents that")
+    return said
+
+
+def _mirrors(m):
+    a, b, c = m[0], m[1], m[2]
+    return a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]) < 0
+
+
+def bind(doc, target, shaped_in_pose=False):
     """Turns a read glTF into bind-pose primitives with influences on skeleton joints, in place. A mesh without a skin that hangs under a joint follows that joint.
+    shaped_in_pose: the model was shaped in the pose its file is bound in, whichever that is, and is put into the skeleton's rest pose.
     Returns warnings. Raises SkinError for what would draw wrong."""
     warnings = []
     fname = doc["file"]
     rest = {}  # skeleton joint -> the node standing for it
     for pi, p in enumerate(doc["primitives"]):
         where = f"{fname}, primitive {pi}"
+        nodes = {}  # skeleton joint -> (its node, its slot in the skin)
         if "skin" in p:
             skin = doc["skins"][p["skin"]]
-            m = _bind_matrix(doc, p, where)
-            if _diff(m, _identity()) > 1e-7:
+            m = _bind_matrix(doc, p, where) if not shaped_in_pose else None
+            if shaped_in_pose:
+                _checked_slots(skin, p, where)
+            elif _diff(m, _identity()) > 1e-7:
                 pos, nrm, tan, det = gltf.transform_attributes(m, p["positions"], p["normals"], p["tangents"])
                 p["positions"], p["normals"], p["tangents"] = pos, nrm, tan
                 p["morphs"] = {k: [gltf._xf_dir(m, v) for v in deltas] for k, deltas in (p.get("morphs") or {}).items()}
@@ -258,12 +441,14 @@ def bind(doc, target):
                                     f"{', '.join(target.names[:6])}{' ...' if len(target) > 6 else ''})")
                 joints[s] = j
                 rest.setdefault(j, node)
+                nodes.setdefault(j, (node, s))
             weights = [[(joints[s], w) for s, w in inf] for inf in p["influences"]]
         else:
             j, node = _nearest_joint(doc, p, target)
             if j is None:
                 raise SkinError(f"{where}: this mesh has no skin and no joint above it, so nothing would move it. Weight it, parent it to a bone, or say \"attach\" in its step")
             rest.setdefault(j, node)
+            nodes[j] = node, None
             weights = [[(j, 1.0)]] * len(p["positions"])
         bad = None
         over, worst = 0, 0.0
@@ -291,7 +476,10 @@ def bind(doc, target):
         elif worst > DROPPED_WEIGHT_WARN:
             warnings.append(f"{where}: {over} vertices have more than {MAX_INFLUENCES} influences; keeping the heaviest {MAX_INFLUENCES} loses up to {worst:.1%} of a vertex's weight")
         p["influences"] = out
-    warnings += _check_rest(doc, target, rest)
+        if shaped_in_pose:
+            warnings += _to_rest(doc, p, target, where, nodes)
+    if not shaped_in_pose:
+        warnings += _check_rest(doc, target, rest)
     return warnings
 
 
@@ -353,7 +541,8 @@ def _check_rest(doc, target, rest):
                 "poses the mesh from the bones as they are there, so vertices shift by the difference. Weight the mesh on the bones of the set's file, unmoved"]
     return [f"{doc['file']}: {len(off)} joints are not where skeleton {target.guid} ({target.source}) has them (largest difference first: {names}): "
             "cooked as given, but the game poses the mesh from that skeleton's bind pose, so vertices shift by the difference "
-            f"(known to work within {BIND_TOLERANCE:g}). On one of the game's skeletons, start from an export of it (tools/kfc: model GUID --gltf F --skin)"]
+            f"(known to work within {BIND_TOLERANCE:g}). If you shaped the model in this pose on purpose, as on the file of `kiln skeleton glider`, say \"shapedInPose\": true in its step. "
+            "Otherwise, on one of the game's skeletons, start from an export of it (tools/kfc: model GUID --gltf F --skin)"]
 
 
 def check_limits(lods, pixel_sizes, materials, skinned=False):

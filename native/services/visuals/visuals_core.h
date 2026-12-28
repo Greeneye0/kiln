@@ -199,6 +199,7 @@ using ResolveEquipmentOrigFn = void (*)(void* out_slots, uint32_t* in_out_hide_m
 
 struct EntityEffective {
     uint32_t           entity_id = 0;
+    uint32_t           server_glider = 0; // the shared spawn excludes a host's local preview
     uint8_t            has_slot[KILN_VISUAL_SLOT_COUNT]{};
     bool               has_any_equipment = false;              // an equipment slot, or a body part/hair/beard ITEM or HIDE
     bool               has_body_colors = false;               // skin, eyebrow or eye colours

@@ -3,6 +3,8 @@
     "steps": "Spieler {0} · Abweichende Luftströmung in {1} Schritten."
   },
   "equipment_manager": {
+    "cosmetic_glider": "Kosmetischer Gleiter",
+    "appearance": "Aussehen",
     "right_click_to_unequip": "Rechtsklick zum Ablegen.",
     "more_slots": "Weitere Plätze: {0}",
     "reach_slots": "Drücke den rechten Stick, um zu diesen Plätzen zu gelangen."

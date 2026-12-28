@@ -32,7 +32,7 @@ Adapted from ShroudForge by bonsaibauer, MIT.
 Corresponding source: gpl/kiln-eml, crates/sfi (including its workspace manifest and MIT licence),
 tools/sfi/conformance, and native/core/abi with tools/sfi/abigen (the C headers kiln-abi's checked-in bindings are
 generated from, and their generator) in Kiln's source archive of this release (kiln-<version>-src.tar.gz,
-also https://github.com/frostdev-ops/kiln at the release tag). Build it with gpl/kiln-eml/build.sh (cargo xwin).
+also https://github.com/Kiln-Team/kiln at the release tag). Build it with gpl/kiln-eml/build.sh (cargo xwin).
 
 There is no warranty, to the extent permitted by law (GPL-3.0 sections 15 and 16).
 

@@ -14,11 +14,11 @@ pub const DOWNLOAD_PAGE: &str = "https://frostdev.io/kiln";
 
 const FROSTDEV: &str = "https://frostdev.io/kiln/updates/{channel}/latest.json";
 /// GitHub's "latest" release is the newest stable one (pre-releases and drafts are skipped)...
-const GITHUB_STABLE: &str = "https://github.com/frostdev-ops/kiln/releases/latest/download/latest.json";
+const GITHUB_STABLE: &str = "https://github.com/Kiln-Team/kiln/releases/latest/download/latest.json";
 /// ...so the dev channel has a fixed pre-release, `updates-dev`, whose `latest.json` each dev release replaces.
-const GITHUB_DEV: &str = "https://github.com/frostdev-ops/kiln/releases/download/updates-dev/latest.json";
+const GITHUB_DEV: &str = "https://github.com/Kiln-Team/kiln/releases/download/updates-dev/latest.json";
 /// The beta channel (test builds of the next release, 0.2.0-dev.29 on) has one too, `updates-beta`.
-const GITHUB_BETA: &str = "https://github.com/frostdev-ops/kiln/releases/download/updates-beta/latest.json";
+const GITHUB_BETA: &str = "https://github.com/Kiln-Team/kiln/releases/download/updates-beta/latest.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -365,10 +365,10 @@ mod tests {
         assert_eq!(s.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["frostdev.io", "GitHub"]);
         assert_eq!(s[0].url(Channel::Stable), "https://frostdev.io/kiln/updates/stable/latest.json");
         assert_eq!(s[0].url(Channel::Dev), "https://frostdev.io/kiln/updates/dev/latest.json");
-        assert_eq!(s[1].url(Channel::Stable), "https://github.com/frostdev-ops/kiln/releases/latest/download/latest.json");
-        assert_eq!(s[1].url(Channel::Dev), "https://github.com/frostdev-ops/kiln/releases/download/updates-dev/latest.json");
+        assert_eq!(s[1].url(Channel::Stable), "https://github.com/Kiln-Team/kiln/releases/latest/download/latest.json");
+        assert_eq!(s[1].url(Channel::Dev), "https://github.com/Kiln-Team/kiln/releases/download/updates-dev/latest.json");
         assert_eq!(s[0].url(Channel::Beta), "https://frostdev.io/kiln/updates/beta/latest.json");
-        assert_eq!(s[1].url(Channel::Beta), "https://github.com/frostdev-ops/kiln/releases/download/updates-beta/latest.json");
+        assert_eq!(s[1].url(Channel::Beta), "https://github.com/Kiln-Team/kiln/releases/download/updates-beta/latest.json");
         // every release URL is https and carries nothing about the user (no query, no version, no id)
         for src in &s {
             for ch in [Channel::Stable, Channel::Dev, Channel::Beta] {

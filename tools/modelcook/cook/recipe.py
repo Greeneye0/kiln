@@ -177,6 +177,13 @@ def _check_bounds(i, b):
         raise RecipeError(f'step {i} (model): bounds {b!r}: {{"min": [x, y, z], "max": [x, y, z]}} in metres, in the glTF file\'s axes, min not above max')
 
 
+def _check_shaped(i, st):
+    if not isinstance(st["shapedInPose"], bool):
+        raise RecipeError(f"step {i} ({st['op']}): shapedInPose {st['shapedInPose']!r}: true (the model was shaped in the pose its file is bound in) or false")
+    if st["shapedInPose"] and (st.get("attach") is not None or (st["op"] == "model" and not (st.get("skeleton") or st.get("bones")))):
+        raise RecipeError(f"step {i} ({st['op']}): {S.SHAPED_NEEDS}")
+
+
 def load(path, given=None):
     """A recipe: the file at `path`, or `given` as if it were there."""
     p = Path(path)
@@ -200,6 +207,8 @@ def load(path, given=None):
             raise RecipeError(f"step {i}: op {st.get('op')!r} (known: {', '.join(OPS)})")
         if tool == TOOL and st.get("op") == "region":
             _check_region(p, i, st)
+        if tool == TOOL and st.get("op") in ("model", "worn") and "shapedInPose" in st:
+            _check_shaped(i, st)
         if tool == TOOL and st.get("op") == "worn" and "model" not in st:
             raise RecipeError(f"step {i} (worn): model missing: the glTF file, relative to the mod's folder")
         if tool == TOOL and st.get("op") == "model":
@@ -1040,17 +1049,18 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                                        {"op": op, "step": i, "name": st.get("name") or stem, "guid": guid, "ok": True, "skipped": SKIPPED, "warnings": from_gltf})
                     if _may_be_a_body(st):  # a body of the mod may have it: what Kiln.Blocks reads of it, which both sides have to agree on
                         step["side"] = ((gl, guid, st.get("name") or Path(gl[0]).stem, _target(doc, st, inputs, k, t, base_dir, p, sources=sidecars)),
-                                        dict(attach=st.get("attach"), physics=mine))
+                                        dict(attach=st.get("attach"), physics=mine, shaped_in_pose=bool(st.get("shapedInPose"))))
                 else:
                     base_guid = inputs[base_id]["guid"] if base_id else None
                     kwargs = dict(guid=_model_guid(doc, st, inputs, p), mode=st.get("mode"), name=st.get("name"), material=material,
                                   material_map=mm, pixel_sizes=st.get("pixelSizes"), stem=st.get("stem"), subdir=out,
                                   target=targets[bone_set.full.partition(":")[2]] if bone_set is not None else _target(doc, st, inputs, k, t, base_dir, p, sources=sidecars),
                                   global_scale=st.get("globalScale"), own_materials=own, attach=st.get("attach"), bounds=st.get("bounds"), physics=mine,
+                                  shaped_in_pose=bool(st.get("shapedInPose")),
                                   features=turned_on, mod=_chain_mod(doc, p, mine),
                                   animated=_animated(doc, st, base_dir) if mine is not None and mine.chains and bone_set is None else None)
                     mesh = S.mesh_id(gl, base=base_guid, **{x: kwargs[x] for x in ("target", "attach", "pixel_sizes", "bounds", "global_scale", "physics",
-                                                                                   "features", "mod", "animated")})
+                                                                                   "features", "mod", "animated", "shaped_in_pose")})
                     step["model"] = ((gl, base_guid), kwargs, mesh)
             else:
                 step["visual"] = ((inputs[base_id]["guid"], _resolve(st["model"], inputs), _resolve(st["guid"], inputs)),

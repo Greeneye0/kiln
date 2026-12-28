@@ -42,7 +42,7 @@ part of the light that is left; a limit named by a mod is `min(E, limit)`.
 
 ### Overhead shelter since 1.0
 
-In [kiln#459](https://github.com/frostdev-ops/kiln/issues/459), the starting vault requested 10.4 to 11.1
+In [kiln#459](https://github.com/Kiln-Team/kiln/issues/459), the starting vault requested 10.4 to 11.1
 at midnight. The old fixed default of 3.62 darkened it even though taking out the moon barely moved its measured
 brightness. Outdoors the change was larger, but the readings overlapped. A brightness threshold cannot tell them apart.
 

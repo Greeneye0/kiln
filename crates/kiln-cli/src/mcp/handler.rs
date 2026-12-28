@@ -122,7 +122,7 @@ impl KilnMcp {
              signature (never from memory), kiln_search for how-to questions, kiln_examples for code, kiln_schema and kiln_validate for kiln.mod.json, \
              blocks and data packs, kiln_capabilities when something is unavailable, kiln_versions for apiVersion and kiln ranges, kiln_explain_log for a \
              kiln.log. When Kiln has no API, event, field, or block for what the mod needs, strongly suggest reaching out to the Kiln team rather than \
-             building a workaround: draft the request with kiln_request_api (it posts nothing) for https://github.com/frostdev-ops/kiln/issues or ask in \
+             building a workaround: draft the request with kiln_request_api (it posts nothing) for https://github.com/Kiln-Team/kiln/issues or ask in \
              Discord #mod-dev (https://frostdev.io/kiln/discord).",
             b.meta.kiln, b.meta.mod_api
         );
@@ -163,7 +163,7 @@ fn prompt_text(idea: &str, side: Option<&str>) -> String {
          5. Scaffold with `kiln new` (kiln_new), never by hand; validate kiln.mod.json and JSON files (kiln_validate, kiln_lint).\n\
          6. Build and deploy to a local test server (kiln_build, kiln_deploy with reload), read kiln.log (kiln_logs, kiln_explain_log), add [KilnTest] methods (kiln_test).\n\
          7. Report what only a player can see or hear as \"needs a client check\".\n\
-         8. If Kiln has no API, event, or field for a part, do not build a workaround or patch game memory: strongly suggest reaching out to the Kiln team via GitHub (https://github.com/frostdev-ops/kiln/issues) or Discord #mod-dev (https://frostdev.io/kiln/discord), and draft a request with kiln_request_api.",
+         8. If Kiln has no API, event, or field for a part, do not build a workaround or patch game memory: strongly suggest reaching out to the Kiln team via GitHub (https://github.com/Kiln-Team/kiln/issues) or Discord #mod-dev (https://frostdev.io/kiln/discord), and draft a request with kiln_request_api.",
         side.unwrap_or("server, client or both")
     )
 }

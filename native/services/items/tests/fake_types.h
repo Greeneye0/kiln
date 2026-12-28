@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fake_types {
@@ -23,6 +24,7 @@ struct Type {
     uint8_t kind = 0;
     uint32_t count = 0; // own fields (struct) or values (enum, bitmask), as the game's descriptor says
     std::vector<Field> fields;
+    std::vector<std::pair<std::string, int64_t>> values;  // an enum's
 };
 
 struct Catalog {
@@ -43,6 +45,12 @@ struct Catalog {
     // A struct with these fields (count = the number of fields).
     Type& add_struct(const std::string& qname, uint32_t size, std::vector<Field> fields) {
         return add(qname, size, KILN_TYPE_STRUCT, static_cast<uint32_t>(fields.size()), std::move(fields));
+    }
+    // An enum with these values.
+    Type& add_enum(const std::string& qname, uint32_t size, std::vector<std::pair<std::string, int64_t>> values) {
+        Type& t = add(qname, size, KILN_TYPE_ENUM, static_cast<uint32_t>(values.size()));
+        t.values = std::move(values);
+        return t;
     }
     Type* find(const std::string& qname) {
         auto it = types.find(qname);
@@ -112,6 +120,15 @@ inline KilnResult KILN_CALL type_field(const KilnType* type, uint32_t index, Kil
     return KILN_OK;
 }
 
+inline KilnResult KILN_CALL type_enum(const KilnType* type, uint32_t index, KilnStr* name, int64_t* value) {
+    const Type* t = of(type);
+    if (!t || !name || !value || index >= t->values.size())
+        return KILN_ERR_NOT_FOUND;
+    *name = ks(t->values[index].first);
+    *value = t->values[index].second;
+    return KILN_OK;
+}
+
 // A kiln.types table over `catalog` (only the members the storage guard calls).
 inline KilnTypesApi api(Catalog* catalog) {
     current = catalog;
@@ -120,6 +137,7 @@ inline KilnTypesApi api(Catalog* catalog) {
     a.type_by_name = &type_by_name;
     a.type_info = &type_info;
     a.type_field = &type_field;
+    a.type_enum = &type_enum;
     return a;
 }
 

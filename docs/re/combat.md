@@ -763,6 +763,11 @@ five exes; `@combat/DamageHit.player`): `(rootSource - 1) <= limit`. No 1023 cei
   blockerEntityId, staminaDrain}` for targets the player's client chose (server program around `0xb6d60`); the attacker's
   locomotion reads it and its attack stops. `applyDamage` sets no `WasParried` bit, and no hit carries an "is parryable"
   input. Which creatures the client offers as parry targets was not read.
+- **Read back (kiln.combat, since Kiln 1.0).** Kiln reads both event queues after the step that filled them, by reflected offsets.
+  - A block is a `HitEvent` with `WasBlocked` and health change 0. Its `staminaChange` is negative: what the blocker paid.
+    `WasBlockBroken` is in the same event, so a broken guard is no event of its own. A hit that several levels of one body take
+    (a part and its root) is folded by impact and root target.
+  - A `ParryEvent` has two entities and `staminaDrain`, no position and no impact. Who pays the drain was not read.
 
 ## Maximum health (kiln.combat, since 0.2.0-dev.32.11; server 27054986, exe `d6037fd6…`)
 

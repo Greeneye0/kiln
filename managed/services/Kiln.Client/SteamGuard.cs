@@ -19,7 +19,7 @@ namespace Kiln;
 /// <param name="Reason">Why the guard is not protecting, or what keeps it on. Never null.</param>
 /// <remarks>Experimental (<c>KILNX002</c>): the achievement guard has not yet run in a real game client. Do not rely on
 /// it to protect a player's Steam account until the release notes say the guard-proof check has passed.</remarks>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public readonly record struct SteamGuardStatus(bool Available, bool HookInstalled, bool TargetVerified,
                                                bool Active, long Dropped, long Passed, string Reason);
 
@@ -48,7 +48,7 @@ public readonly record struct SteamGuardStatus(bool Available, bool HookInstalle
 /// player's own client, and a client without Kiln cannot be protected at all. See native/services/steamguard/README.md
 /// for what was read from the game's code and what is inferred.</para>
 /// </remarks>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 [ClientOnly]
 [AnyThread]
 public static unsafe class SteamGuard

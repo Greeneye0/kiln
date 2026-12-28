@@ -18,7 +18,7 @@ namespace Kiln;
 /// on measured game builds). After Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT).</para>
 /// </remarks>
 [ClientOnly]
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public static class MapPinSize
 {
     /// <summary><see cref="SetScale"/> works here (capability <c>markers.map_pin_size</c>).</summary>

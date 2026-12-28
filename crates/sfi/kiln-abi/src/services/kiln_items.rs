@@ -400,7 +400,8 @@ pub struct KilnItemInfo {
     pub level_max: u32,
     pub equip_slot: u8,
     pub gear: u8,
-    pub reserved: [u8; 2],
+    pub item_class: u8,
+    pub reserved: u8,
     pub name: KilnStr,
 }
 

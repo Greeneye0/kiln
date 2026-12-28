@@ -55,7 +55,7 @@ CACHE_TYPES = tuple(dict.fromkeys((
 MODEL_PARAMS = frozenset({
     "k", "t", "gltf_files", "base", "guid", "mode", "name", "material", "material_map",
     "pixel_sizes", "stem", "subdir", "target", "global_scale", "own_materials", "attach",
-    "physics", "features", "mod", "animated", "sources", "bounds", "shared", "mesh",
+    "physics", "features", "mod", "animated", "sources", "bounds", "shared", "mesh", "shaped_in_pose",
 })
 
 
@@ -220,7 +220,7 @@ def _gltf_fingerprint(path, memo):
 
 def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=None, material_map=None,
         pixel_sizes=None, stem=None, subdir="cooked", target=None, global_scale=None, own_materials=None, attach=None,
-        physics=None, features=frozenset(), mod=None, animated=None, bounds=None, memo=None):
+        physics=None, features=frozenset(), mod=None, animated=None, bounds=None, memo=None, shaped_in_pose=False):
     """Cache key for one steps.model(...) invocation -> (sha256_hex, [[gltf_idx, uri, sha256], ...]) or (None, None).
 
     Returns (None, None) whenever an input is missing or invalid so steps.model runs directly and produces the exact
@@ -383,6 +383,7 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
         "features": sorted(features),
         "mod": mod,
         "animated": animated,
+        "shaped_in_pose": bool(shaped_in_pose),
     }
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     return digest, external_specs

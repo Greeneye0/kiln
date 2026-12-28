@@ -54,6 +54,39 @@ public sealed class EquipmentBoxLayoutTests
         Assert.Empty(EquipmentBoxes.Place(1920, 1080, Unread, 0));
     }
 
+    // The game's own glider is the inner tool slot (532 to 659 at 1920x1080), the grappling hook the outer one.
+    [Fact]
+    public void TheCosmeticGliderStandsBesideTheGamesOwnGliderAndTheOthersAsIfItWereNotThere()
+    {
+        var beside = new EquipmentPanel.Box(670, 655, 127, 127);
+        var only = Assert.Single(EquipmentBoxes.Place(1920, 1080, Unread, 1, glider: 0));
+        Assert.Equal((beside, 0), (only.Box, only.Slot));
+
+        foreach (var glider in new[] { 0, 1, 2, 3 })
+        {
+            var four = EquipmentBoxes.Place(1920, 1080, Unread, 4, glider: glider);
+            Assert.Equal(beside, Assert.Single(four, s => s.Slot == glider).Box);
+            Assert.Equal(EquipmentBoxes.Place(1920, 1080, Unread, 3).Select(s => s.Box),
+                four.Where(s => s.Slot != glider).Select(s => s.Box));
+            Assert.Equal(Enumerable.Range(0, 4).Where(i => i != glider), four.Where(s => s.Slot != glider).Select(s => s.Slot));
+        }
+
+        // more slots than room: the "more" box is still the last one left of the page, and opens it at the first slot without a box
+        foreach (var (glider, hidden) in new[] { (0, 7), (3, 7), (6, 7), (7, 6), (9, 6) })
+        {
+            var many = EquipmentBoxes.Place(1920, 1080, Unread, 10, glider: glider);
+            Assert.Equal(8, many.Length);
+            Assert.Equal(beside, Assert.Single(many, s => s.Slot == glider).Box);
+            Assert.Equal(EquipmentBoxes.More, many[^1].Slot);
+            Assert.Equal(hidden, EquipmentBoxes.FirstHidden(many));
+        }
+        Assert.Equal(6, EquipmentBoxes.FirstHidden(EquipmentBoxes.Place(1920, 1080, Unread, 10)));
+
+        // a game UI too large for a box left of the page still has the one beside the glider
+        Assert.Empty(EquipmentBoxes.Place(1920, 1080, new(1, 1, 1, 1, 1, 1300, 731, true), 3));
+        Assert.Equal(1, Assert.Single(EquipmentBoxes.Place(1920, 1080, new(1, 1, 1, 1, 1, 1300, 731, true), 3, glider: 1)).Slot);
+    }
+
     [Theory]
     [InlineData(1280, 720)]    // 16:9
     [InlineData(1920, 1080)]
@@ -75,7 +108,7 @@ public sealed class EquipmentBoxLayoutTests
             float canvasW = 1920 * gameScale * Math.Max(1, aspect), canvasH = 1080 * gameScale * Math.Max(1, 1 / aspect);
             var ppu = w / canvasW;
             var game = new UiScaleInfo(ppu, ppu, 1 / gameScale, 1, 1, canvasW, canvasH, true);
-            foreach (var spot in EquipmentBoxes.Place(w, h, game, 32))
+            foreach (var spot in EquipmentBoxes.Place(w, h, game, 32, glider: 5))
             {
                 var b = spot.Box;
                 var at = $"{w}x{h}, game UI {gameScale}: {spot}";
@@ -308,6 +341,40 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests
         PlayerStorageMirror.ReceiveSheet(_sheet = BoxSheet(4, null, ["s0", "s1", "s2"]));
         Paint();
         Assert.Equal(new[] { "test:s0", "test:s1", "test:s2" }, _boxes.ToArray());
+    }
+
+    [Fact]
+    public void TheCosmeticGlidersBoxOpensItsOwnSlotAndTheMoreBoxTheFirstSlotWithoutOne()
+    {
+        const string glider = "kiln:glider";
+        EquipmentSheet Sheet(uint seq, params string[] ids)
+        {
+            var plain = BoxSheet(seq, null, ids);
+            return plain with { Slots = [.. plain.Slots, new ExtraEquipmentSlotView(glider, "Cosmetic glider", "Appearance", new(11), default, 0, 0)] };
+        }
+        WithBoxes("s0");
+        SeeThePage();
+        PlayerStorageMirror.ReceiveSheet(_sheet = Sheet(3, Numbered(10)));
+        Arm();
+        Assert.Equal(new[] { "test:s0", "test:s1", "test:s2", "test:s3", "test:s4", glider, "test:s5", "more" }, _boxes.ToArray());
+        Assert.Contains("+4", FakeUiTable.Texts);
+        foreach (var (click, slot) in new[] { ("more", "test:s6"), (glider, glider) })
+        {
+            _boxClick = click;
+            Paint();
+            Step();
+            Paint();
+            Assert.True(EquipmentOverlayVisit.Active);
+            PaintScreen(0, capture: true, 1920, 1080);
+            Assert.Equal(slot, _pageSlot);
+            EquipmentOverlayVisit.Cancel("test");
+            Arm();
+        }
+        // nothing but the cosmetic glider
+        PlayerStorageMirror.ReceiveSheet(_sheet = Sheet(4));
+        Paint();
+        Assert.Equal(new[] { glider }, _boxes.ToArray());
+        Assert.Equal(new EquipmentPanel.Box(670, 655, 127, 127), EquipmentBoxes.Drawn);
     }
 
     [Fact]

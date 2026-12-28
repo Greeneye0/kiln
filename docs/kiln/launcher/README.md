@@ -4,6 +4,8 @@
 |---|---|
 | [app.md](app.md) | the launcher app: its pages and settings, the mod list, the Play page, tray and notifications, start-up and close rules |
 | [servers.md](servers.md) | servers in the launcher: the kinds of server, install, run, supervise and administer them |
+| [doctor.md](doctor.md) | Kiln Doctor: what it checks, what it can fix, what it only advises |
+| [control-port.md](control-port.md) | the control port: managing a server from another PC with a password and roles (the design and its parts) |
 | [admin-pages.md](admin-pages.md) | the launcher's server administration pages on Kiln.Admin's op table, and the `@kiln/admin-ui` package for web pages |
 | [modpacks.md](modpacks.md) | server modpacks: how a player gets a server's mods (the server says what it needs, the launcher offers, downloads, checks and installs it) |
 | [bundle.md](bundle.md) | runtime bundles and the installer: how Kiln reaches a game folder (the launcher, `kilnctl deploy --bundle`, `kilnctl client install`) |

@@ -54,6 +54,15 @@ enum: None, Melee, Ranged, Magic, Tool, Other, Area, SkillShot
 ## AttackCategoryNames `0.2.56` — Names of `AttackCategories` for players.
 - `static DisplayName(this AttackCategories attacks) -> string` — The kinds as players read them, in English, never null or empty: "Melee", "Magic, Area", "None".
 
+## AttackParriedEvent `1.0.0` — A player parried an attack: the attacker's swing was stopped.
+- `Attacker { get; } -> EntityId` — Whose attack was parried.
+- `Involves(EntityId entity) -> bool` — For event filters (`EventFilter`): who parried or whose attack it was.
+- `IsPlayer { get; } -> bool` — True when a player parried.
+- `Parrier { get; } -> EntityId` — Who parried.
+- `Position { get; } -> WorldPosition` — Where the one who parried stands (metres).
+- `StaminaDrain { get; } -> int` — The stamina drain the game's event names.
+- `Step { get; } -> ulong` — The sim step the parry was reported for.
+
 ## AttributeFormula `0.2.56` — Makes a mod attribute's effective value: `i => i.Value + 0.01 * i.Get(GameAttributes.Strength)`.
 - `Invoke(in AttributeFormulaInput input) -> double`
 
@@ -112,6 +121,7 @@ enum: None, Melee, Ranged, Magic, Tool, Other, Area, SkillShot
 ## Combat — Health, damage, healing, kills and god mode on the server world, through the engine's own paths: health writes go through the attribute system (the game copies Health...
 - `static AddHealingReceived(EntityId entity, double share) -> IDisposable` `0.2.56` — Changes the healing `entity` receives by `share`: 0.25 is a quarter more, -0.5 half, -1 none.
 - `static Available { get; } -> bool` — True when health access works on this build and a server world runs.
+- `static BodyMaterial(EntityId player) -> HitMaterial?` `1.0.0` — What a player's body is made of when something hits it, as the game holds it at this moment: plate, chain mail...
 - `static Damage(EntityId target, int amount, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` — Deals `amount` damage to `target` as an engine hit from `attacker` (kill credit and XP go to the attacker when it is...
 - `static DamageOfKind(EntityId target, int amount, DamageType kind, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` `0.2.71` — Deals `amount` damage of kind `kind` to `target` as the game's own hit from `attacker`: the target's resistances to...
 - `static GetHealth(EntityId entity) -> Health?` — The entity's health, or null when it has none (props without Health, unknown ids).
@@ -151,6 +161,7 @@ enum: Game, Kiln, Other
 - `AttributeHeals { get; init; } -> bool` — changeAttributeValue health gains reach `EntityHealEvent`.
 - `AttributeHealsCorrected { get; init; } -> ulong` — Direct health gains that a handler canceled or changed, so Kiln corrected the health.
 - `AttributeHealsSeen { get; init; } -> ulong` — Direct health gains (`changeAttributeValue`: potions, food, skills) kiln.combat saw.
+- `Blocks { get; init; } -> bool` `1.0.0` — The hits a guard takes are read on this build: `HitBlockedEvent` is posted (capability `combat.blocks`, since Kiln 1.0).
 - `Deaths { get; init; } -> bool` — Death events work on this build.
 - `DeathsSeen { get; init; } -> ulong` — Deaths that kiln.combat reported.
 - `DropsCanceled { get; init; } -> ulong` — Loot containers that handlers canceled (they are destroyed).
@@ -177,6 +188,7 @@ enum: Game, Kiln, Other
 - `KilnHits { get; init; } -> ulong` — Hits from `Combat.Damage` and `Combat.Kill` that were applied (a hit of `Combat.DamageOfKind` is a game hit, not...
 - `KnockbacksModified { get; init; } -> ulong` — Push-back and hit-reaction events that a handler changed or canceled.
 - `KnockbacksSeen { get; init; } -> ulong` — Push-back and hit-reaction events kiln.combat saw (see `EntityKnockbackEvent`).
+- `Parries { get; init; } -> bool` `1.0.0` — The game's parries are read on this build: `AttackParriedEvent` is posted (capability `combat.parries`, since Kiln 1.0).
 - `RegenCanceled { get; init; } -> ulong` — Natural regeneration events that handlers canceled.
 - `Regeneration { get; init; } -> bool` — Natural regeneration reaches `EntityHealEvent`.
 - `RegenSeen { get; init; } -> ulong` — Natural regeneration events kiln.combat saw (see `EntityHealEvent`).
@@ -478,6 +490,24 @@ enum: Hit, Kiln, Regeneration, Attribute
 - `HasActor { get; init; } -> bool` — The entity has an Actor (creatures, players, NPCs).
 - `Invulnerable { get; init; } -> bool` — Kiln god mode is on for it.
 - `Max { get; init; } -> int` — The computed maximum.
+
+## HitBlockedEvent `1.0.0` — A guard took a hit: somebody was blocking, and the hit cost them stamina instead of health.
+- `AttackCategory { get; } -> byte` — The kind of attack as the raw number the game uses (typed: `HitBlockedEvent.Attacks`).
+- `Attacker { get; } -> EntityId` — Who dealt the hit (the player for player hits, the creature for creature hits); None when the game names nobody (a...
+- `Attacks { get; } -> AttackCategories` — The kinds of attack the hit belongs to: melee, ranged, magic and the others.
+- `Blocker { get; } -> EntityId` — Who blocked: a player or a creature.
+- `GuardBroken { get; } -> bool` — The hit also broke the guard: no stamina was left.
+- `GuardMaterial { get; } -> HitMaterial?` — What the hit struck: the material of the shield or the weapon that blocked.
+- `ImpactId { get; } -> uint` — The engine's impact instance id (one swing or projectile); 0 when none.
+- `Involves(EntityId entity) -> bool` — For event filters (`EventFilter`): who blocked, the attacker or the source.
+- `IsPlayer { get; } -> bool` — True when a player blocked.
+- `OwnerPlayer { get; } -> EntityId` — The player behind the hit: `HitBlockedEvent.Attacker` when it is a player, or the owner of a summoned creature Kiln...
+- `Position { get; } -> WorldPosition` — Where the hit met the guard (metres).
+- `Source { get; } -> EntityId` — What the hit came from directly: a weapon, a projectile, a spell or the attacker itself.
+- `SourceMaterial { get; } -> HitMaterial?` — What hit: the material of the attacker's weapon, claw or arrow.
+- `StaminaCost { get; } -> int` — The stamina the hit took from the blocker, as the game's record of the hit has it; 0 when it cost none.
+- `Step { get; } -> ulong` — The sim step the block was reported for.
+- `WeaponCategory { get; } -> WeaponCategory?` — The class of the weapon that hit (`"Great Sword"`); null when the hit names none (most creatures) or the game's...
 
 ## HitFlags — The engine's HitEventFlags (what the hit was).
 enum: None, Blocked, Parried, BlockBroken, Crit, Visceral, Backstab, Weakspot, SkillShot, Resistance, Immune, Ineffective, KillingBlow, Healing, Terrain, Building, ForceInterrupt

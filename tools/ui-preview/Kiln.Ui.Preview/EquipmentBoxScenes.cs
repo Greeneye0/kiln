@@ -10,7 +10,11 @@ internal static unsafe class EquipmentBoxScenes
     /// <summary><paramref name="slots"/> sample slots (up to 32) on the Character page. <paramref name="focus"/>: the boxes
     /// have the controller; <paramref name="hover"/>: the pointer rests on the box at this place; <paramref name="german"/>:
     /// Kiln's texts in German; <paramref name="gameUi"/>: the size of the game's own UI (1.25: a quarter larger).</summary>
-    public static void Page(PlateRun r, int slots, bool focus = false, int? hover = null, bool german = false, float gameUi = 1)
+    public static void Page(PlateRun r, int slots, bool focus = false, int? hover = null, bool german = false, float gameUi = 1) =>
+        Page(r, EquipmentScenes.Sample(slots, fits: true), focus, hover, german, gameUi);
+
+    /// <summary>The same with a sheet of its own.</summary>
+    public static void Page(PlateRun r, EquipmentSheet sheet, bool focus = false, int? hover = null, bool german = false, float gameUi = 1)
     {
         var (tab, current, texts, look) = (EquipmentPanel.CharacterTab, EquipmentPanel.CurrentScreen, KilnText.Directory, PlayerLook.Current);
         var screen = new GameScreen(GameUiState.Play, HudScreen.Character, ScreenKind.Character, 0, null, 0, 1);
@@ -44,7 +48,7 @@ internal static unsafe class EquipmentBoxScenes
             return s with { PixelsPerUnit = s.PixelsPerUnit * gameUi, CanvasWidth = w / gameUi, CanvasHeight = h / gameUi, FromGame = true };
         };
         EquipmentOverlayHost.Install(static () => default);  // the player's Equipment Manager is on
-        PlayerStorageMirror.ReceiveSheet(EquipmentScenes.Sample(slots, fits: true));
+        PlayerStorageMirror.ReceiveSheet(sheet);
         EquipmentBoxes.Tick(screen, true);
         if (focus) EquipmentBoxes.Current?.Focus(true);
         Plates.Mouse(-1000, -1000, 0);
@@ -52,7 +56,7 @@ internal static unsafe class EquipmentBoxScenes
         if (EquipmentBoxes.Drawn == null) r.Notes.Add("no boxes drawn");
         else if (hover is { } at)
         {
-            var box = EquipmentBoxes.Place(r.W, r.H, EquipmentBoxes.GameScale(), slots)[at].Box;
+            var box = EquipmentBoxes.Place(r.W, r.H, EquipmentBoxes.GameScale(), sheet.Slots.Length, glider: EquipmentBoxes.Glider(sheet))[at].Box;
             Plates.Mouse(box.X + box.W / 2, box.Y + box.H / 2, 0);
             r.Settle(2);
         }
@@ -65,10 +69,14 @@ internal static unsafe class EquipmentBoxScenes
         float ux = ui.Width / canvasW, uy = ui.Height / canvasH, midX = ui.Width / 2, midY = ui.Height / 2;
         void Block(float left, float top, float right, float bottom, uint rgba) => ui.DrawRect(UiLayer.Background,
             midX + left * ux, midY + top * uy, midX + right * ux, midY + bottom * uy, Color.FromRgba(rgba), 4 * ux);
-        void Slot(float left, float top)
+        void Slot(float left, float top, string name = "")
         {
             Block(left, top, left + 127, top + 127, 0x80868cff);
             Block(left + 4, top + 4, left + 123, top + 123, 0x30363aff);
+            if (name.Length == 0) return;
+            var text = EquipmentStyle.Measure(ui, name, 17 * uy);
+            EquipmentStyle.Text(ui, UiLayer.Background, midX + (left + 63.5f) * ux - text.Width / 2,
+                midY + (top + 63.5f) * uy - text.Height / 2, name, EquipmentStyle.Silver, 17 * uy);
         }
         ui.DrawRect(UiLayer.Background, 0, 0, ui.Width, ui.Height, Color.FromRgba(0x1c2226ff));
         for (var i = -3; i <= 3; i++)  // the menu's tabs
@@ -76,9 +84,9 @@ internal static unsafe class EquipmentBoxScenes
         for (var row = 0; row < 5; row++)
         {
             var y = -401 + row * 172;
-            Slot(-428, y);
+            Slot(-428, y, row == 3 ? "Glider" : "");
             Slot(302, y);
-            if (row >= 3) Slot(-566, y);  // tools and rings
+            if (row >= 3) Slot(-566, y, row == 3 ? "Grappling Hook" : "");  // tools and rings
             if (row >= 3) continue;
             Block(-616, y + 35, -445, y + 57, 0x5c656bff);  // a stat's name and number
             Block(-520, y + 66, -445, y + 96, 0x8a9298ff);
