@@ -5175,6 +5175,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         g_seen_pack.insert(gt);
     }
     std::string state = d.placeholder ? "placeholder" : "defined";
+    std::optional<Def> refused_def;  // the mod's own perk or buff that a stand-in takes the place of
     if (it != g_defs.end()) {
         if (it->section != section) return fail("the GUID is a " + std::string(section_name(it->section)) + " clone's");
         if (it->base != d.base && it->data) return fail("a registered clone cannot change its base (" + it->base + "); use a new GUID");
@@ -5188,8 +5189,8 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             *report = r.dump();
             return KILN_OK;
         }
-        // a template its mod refused is not in the game: a stand-in takes its place
-        const bool refused = section == KILN_GD_TEMPLATES && it->state == "error" && !it->data;
+        // A definition the world refused is not in the game: a stand-in takes its place, whether a mod is there or not. Sequences have none.
+        const bool refused = section != KILN_GD_SEQUENCES && it->state == "error" && !it->data;
         if (d.placeholder && !it->placeholder && !it->orphan && !refused) {
             // the clone is defined (its mod is here): no placeholder needed
             r["ok"] = true;
@@ -5199,7 +5200,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             *report = r.dump();
             return KILN_OK;
         }
-        if (d.placeholder && !it->placeholder && !it->orphan) {
+        if (section == KILN_GD_TEMPLATES && d.placeholder && !it->placeholder && !it->orphan) {
             // No place for the stand-in either (it needs more of them than the mod's own): the mod's definition stays, and the
             // next world, whose table is larger, takes that one and not the stand-in.
             const uintptr_t w = active_world();
@@ -5246,6 +5247,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
                         ? (it->owner == owner ? "unchanged" : "adopted")
                         : "redefined";
         }
+        if (d.placeholder && !it->placeholder && !it->orphan && section != KILN_GD_TEMPLATES) refused_def = *it;
         const bool same_body = same_definition_json(it->body, j);
         if (!same_body || it->owner != owner || it->orphan || it->placeholder != d.placeholder) ++g_export_changes;
         if (!it->data) {
@@ -5255,7 +5257,8 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         it->owner = owner, it->source = source, it->fields = d.fields, it->body = j, it->orphan = false;
         it->texts = d.texts, it->placeholder = d.placeholder, it->starts_on_ground = d.starts_on_ground,
             it->strip_combat_colliders = d.strip_combat_colliders, it->mod = d.mod;
-        if (state == "redefined" || state == "restored") it->reg_id = {};  // a receipt for the old content no longer names it
+        if (state == "redefined" || state == "restored" || refused_def) it->reg_id = {};  // a receipt for the old content no longer names it
+        if (refused_def) it->state = "pending", it->problem.clear(), it->refusal = 0;
         ++it->version;
         // A mod may define the same clone every step. Keep a warm body hash warm, even though the listing version moved.
         if (same_body && it->export_version == it->version - 1) it->export_version = it->version;
@@ -5275,6 +5278,24 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         if (w && g_api->on_world_thread(active_kind()) && res_ready()) {
             register_def(*it, w);
             if (!g_batch && retry_fields(w)) after_changes();
+        }
+    }
+    if (refused_def && it->state == "error" && !it->data) {
+        // the stand-in was refused too: the mod's definition stays listed, with its own reason
+        const std::string why = it->problem;
+        refused_def->slot = it->slot;  // a record it took stays its own
+        refused_def->version = it->version + 1;
+        *it = std::move(*refused_def);
+        if (!g_batch && section == KILN_GD_BUFFS) publish_budget();
+        return fail(why);
+    }
+    if (refused_def && refused_def->reg_id != std::array<uint8_t, 16>{}) {
+        // whoever asked for the buff still reads that it was refused, and why: the stand-in is not its buff
+        std::lock_guard rl(g_rc_mu);
+        if (auto rc = g_receipts.find(refused_def->reg_id); rc != g_receipts.end()) {
+            rc->second.accepted = false;
+            rc->second.code = refused_def->refusal ? refused_def->refusal : KILN_DEFINE_GAME_REFUSED;
+            rc->second.reason = refused_def->problem;
         }
     }
     const bool err = it->state == "error";

@@ -1034,6 +1034,53 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.DoesNotContain(AllLines(), l => l.Contains("recorded, all defined", StringComparison.Ordinal));
     }
 
+    /// <summary>The mod is there, and a mistake in its pack made the world refuse a perk and a buff it had: what names them
+    /// needs a stand-in as much as when the mod is gone.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_perk_and_a_buff_the_world_refuses_are_kept_as_placeholders(bool beforeTheLoad)
+    {
+        var perk = Guid.Parse("88888888-1111-4111-8111-111111111111");
+        var buff = Guid.Parse("77777777-1111-4111-8111-111111111111");
+        ModsBackend.Current = new LoadedMods("perkmod", "gemmod");
+        Clones.Add((perk, "perks", "sharp", false));
+        Clones.Add((buff, "buffs", "warm", false));
+        HostedWorldWithTheItem();
+        Applied.Clear();
+        _refusedClones = "unknown base perk Perk_Typo";
+        StartClient();
+        Host(WorldA, 5, loads: false);
+        Ready();
+        if (beforeTheLoad) Loading(WorldA, 5);
+        _state = 2;
+        Loaded(WorldA, 5);
+        Run(120);
+
+        var doc = Assert.Single(Applied);
+        var standIn = doc["perks"]!["add"]![0]!;
+        Assert.Equal(perk.ToString("D"), (string?)standIn["guid"]);
+        Assert.Equal("[Missing: perkmod:sharp]", (string?)standIn["displayName"]);
+        Assert.Contains("could not make it this time", (string?)standIn["description"], StringComparison.Ordinal);
+        Assert.Equal(buff.ToString("D"), (string?)doc["buffs"]!["add"]![0]!["guid"]);
+        var line = Assert.Single(AllLines(), l => l.Contains("of mods that are here were refused at this start", StringComparison.Ordinal));
+        Assert.Contains("perks perkmod:sharp", line, StringComparison.Ordinal);
+        Assert.Contains("unknown base perk Perk_Typo", line, StringComparison.Ordinal);
+        Assert.Contains("They are kept as placeholders", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(AllLines(), l => l.Contains("of mods that are not loaded are kept", StringComparison.Ordinal));
+
+        // the save after it keeps the record of what the mod had, so the next start has them again
+        Save();
+        Leave();
+        Applied.Clear();
+        Clones.RemoveAll(c => c.Placeholder);
+        StartClient();
+        Host(WorldA, 6, loads: false);
+        Ready();
+        Loading(WorldA, 6);
+        Assert.Equal("sharp", (string?)Assert.Single(Applied)["perks"]!["add"]![0]!["name"]);
+    }
+
     [Fact]
     public void With_the_mod_there_a_load_adds_nothing()
     {

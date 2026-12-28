@@ -1637,7 +1637,7 @@ internal static unsafe class BuffSaveability
 /// <c>missing-gamedata</c>) with its definition. At world load (kiln.content's ready callback, before the game reads the
 /// save), a recorded clone that no loaded mod or pack defines gets a placeholder under its own GUID (the same id, so
 /// saved items with the perk and saved buffs keep resolving): the recorded base made inert (no program, configs or
-/// VFX), named <c>[Missing: mod:name]</c>. When the mod comes back its definition takes the GUID over (state
+/// VFX), named <c>[Missing: mod:name]</c>. So does one whose mod is here and which this world refused. When the mod comes back its definition takes the GUID over (state
 /// <c>restored</c>). Kiln clients get the placeholders through the content sync like any definition.
 /// Templates of mods (what a world's placed things are made from) are recorded beside them: GameDataMissing.Placed.cs.
 /// </summary>
@@ -1884,22 +1884,54 @@ internal static unsafe partial class GameDataMissing
         }
     }
 
-    /// <summary>The save the game is about to read (MissingStandIns): a placeholder for every recorded clone that nothing defines
-    /// and has none yet.</summary>
+    /// <summary>The save the game is about to read (MissingStandIns): a placeholder for every recorded clone that nothing defines,
+    /// or that this world refused, and that has none yet.</summary>
     /// <param name="waitForMods">Leave out what a loaded mod had in the world and has not defined yet.</param>
     /// <returns>Something was left out so: <see cref="StandInForLoadedMods"/> is due before the game reads the save.</returns>
     internal static bool BeforeLoad(Record rec, bool waitForMods)
     {
         if (Content.GD == null || !Ensure() || !Content.TryGameDataDefinitions(out var defs)) return false;
         var waits = StandInPlaced(rec, defs, waitForMods ? ForWhom.ModsNotLoaded : ForWhom.All);
-        var have = new HashSet<Guid>(defs.Where(d => d.State != "orphaned").Select(d => d.Guid));
-        var todo = new List<(Guid Guid, SeenClone Seen)>();
-        foreach (var (g, seen) in rec.Clones)
-            if (Guid.TryParse(g, out var guid) && !have.Contains(guid)) todo.Add((guid, seen));
-        var before = _placed.Count;
-        PlaceAll(todo);
-        if (_placed.Count > before) Log(LogLevel.Warn, KeptText(_placed.GetRange(before, _placed.Count - before)));
+        StandInForClones(rec, defs);
         return waits;
+    }
+
+    // A placeholder for every recorded clone the game does not have: its mod is gone, or the mod is here and the world refused
+    // its definition (a mistake in the pack). To what names the clone both are the same. False: there was none to make.
+    private static bool StandInForClones(Record rec, IReadOnlyList<GameDataDefinition> defs)
+    {
+        var byGuid = new Dictionary<Guid, GameDataDefinition>();
+        foreach (var d in defs) byGuid.TryAdd(d.Guid, d);
+        List<(Guid Guid, SeenClone Seen)> gone = [], refused = [];
+        var why = new List<string>();
+        var standing = false;  // placeholders there already: a hosted world's, placed before its load
+        foreach (var (g, seen) in rec.Clones)
+        {
+            if (!Guid.TryParse(g, out var guid)) continue;
+            if (!byGuid.TryGetValue(guid, out var its) || its.State == "orphaned") gone.Add((guid, seen));
+            else if (its.IsPlaceholder) standing = true;
+            else if (its.State == "error")
+            {
+                refused.Add((guid, seen));
+                why.Add($"{seen.Section} {seen.Mod ?? "?"}:{seen.Name} ({seen.Id}): {its.Error ?? "no reason given"}");
+            }
+        }
+        var before = _placed.Count;
+        PlaceAll(gone);
+        if (_placed.Count > before) Log(LogLevel.Warn, KeptText(_placed.GetRange(before, _placed.Count - before)));
+        before = _placed.Count;
+        PlaceAll(refused);
+        if (refused.Count > 0) Log(LogLevel.Warn, RefusedText(why, _placed.Count - before));
+        return standing || gone.Count + refused.Count > 0;
+    }
+
+    private static string RefusedText(IReadOnlyList<string> why, int kept)
+    {
+        const int most = 12;
+        return $"{why.Count} perk / buff clone(s) of mods that are here were refused at this start: " +
+               string.Join("; ", why.Take(most)) + (why.Count > most ? $"; and {why.Count - most} more" : "") +
+               (kept == 0 ? "" : $". {(kept == why.Count ? "They" : $"{kept} of them")} are kept as placeholders that do nothing, so what names " +
+                                 "them stays, and are the mod's own again at the first start that takes them");
     }
 
     // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and an offline
@@ -1941,23 +1973,7 @@ internal static unsafe partial class GameDataMissing
                 _lastSignature = 0;
                 _placed.Clear();
                 ClearUnsure();
-                var byGuid = new Dictionary<Guid, GameDataDefinition>();
-                foreach (var d in defs) byGuid.TryAdd(d.Guid, d);
-                var todo = new List<(Guid Guid, SeenClone Seen)>();
-                var standing = 0;  // placeholders there already: a hosted world's, placed before its load
-                foreach (var (g, seen) in rec.Clones)
-                {
-                    if (!Guid.TryParse(g, out var guid)) continue;
-                    if (byGuid.TryGetValue(guid, out var cur) && cur.State != "orphaned")  // defined (or already a placeholder)
-                    {
-                        if (cur.IsPlaceholder) standing++;
-                        continue;
-                    }
-                    todo.Add((guid, seen));
-                }
-                PlaceAll(todo);
-                if (_placed.Count > 0) Log(LogLevel.Warn, KeptText(_placed));
-                else if (rec.Clones.Count > 0 && standing == 0)
+                if (!StandInForClones(rec, defs) && rec.Clones.Count > 0)
                     Log(LogLevel.Info, $"world {world}: {rec.Clones.Count} perk / buff clone(s) recorded, all defined");
                 if (Interlocked.Exchange(ref _dirty, 0) != 0) dirty = true;
                 probe = CaptureProbe();
@@ -2226,26 +2242,15 @@ internal static unsafe partial class GameDataMissing
             ["base"] = seen.Base,
             ["displayName"] = $"[Missing: {label}]",
             ["description"] = $"This {(section == GameDataSection.Perks ? "perk" : "effect")} ({seen.DisplayName ?? seen.Name}) comes from the mod \"{mod}\", " +
-                              "which is not installed. It does nothing until the mod is back.",
+                              (Mods.IsLoaded(mod) ? "which could not make it this time. It does nothing until the mod can."
+                                  : "which is not installed. It does nothing until the mod is back."),
             ["placeholder"] = new JsonObject { ["mod"] = mod, ["name"] = seen.Name, ["displayName"] = seen.DisplayName },
         }, label);
     }
 
     private static void Place(Guid guid, SeenClone seen)
     {
-        var mod = seen.Mod ?? "?";
-        var label = $"{mod}:{seen.Name}";
-        var section = seen.Section == "perks" ? GameDataSection.Perks : GameDataSection.Buffs;
-        var ph = new JsonObject
-        {
-            ["guid"] = guid.ToString("D"),
-            ["name"] = seen.Name,
-            ["base"] = seen.Base,
-            ["displayName"] = $"[Missing: {label}]",
-            ["description"] = $"This {(section == GameDataSection.Perks ? "perk" : "effect")} ({seen.DisplayName ?? seen.Name}) comes from the mod \"{mod}\", " +
-                              "which is not installed. It does nothing until the mod is back.",
-            ["placeholder"] = new JsonObject { ["mod"] = mod, ["name"] = seen.Name, ["displayName"] = seen.DisplayName },
-        };
+        var (section, ph, label) = Placeholder(guid, seen);
         try
         {
             using var j = new ContentNative.Utf8(ph.ToJsonString());

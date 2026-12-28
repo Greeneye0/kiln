@@ -820,6 +820,13 @@ if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
   loaded are kept as placeholders (saved references stay): buffs gamedata-clones:Kiln_Test_Frostbite (0x9887fff3), …".
   When the mod comes back its definition takes the GUID over ("… is back (pack gamedata-clones): it takes its GUID …
   back from the placeholder"; at the next start no placeholder is made).
+  **A mod that is here, and a perk or buff the world refused** (since 1.0): a mistake in the pack (an unknown base, a name
+  that is taken) leaves the clone out of the game as if its mod were gone, so a recorded one gets the same placeholder, made
+  from the definition the world last took. kiln.log says which and why: "1 perk / buff clone(s) of mods that are here were
+  refused at this start: perks mymod:My_Perk (0x9887fff3): unknown base perk …". `Content.GameDataDefinitions()` then lists the
+  placeholder; the mod's own takes the GUID back when it is defined right, at the latest at the next start. A buff asked for
+  with `Content.Buffs.Define(clone, options)` keeps its refused receipt. If the world refuses the placeholder too, the mod's definition stays
+  listed with its error.
   **The rule** (0.2.0-dev.33): a placeholder stays as long as the world's record has the clone. What can still name a
   clone is a loaded mod's item type and a per-copy perk override (`Items.SetPerk`, kept by name in the copy's data), and a
   copy that an offline player carries is in that player's character, which the server does not hold and cannot list; so
