@@ -195,6 +195,47 @@ internal static class HudLayouts
         }
     }
 
+    /// <summary>Every saved layout of the active profile and its player bars, as they are now (Ui.Layouts saves them).</summary>
+    internal static (Dictionary<HudPanelKey, HudPanelLayout> Panels, BarsLayout Bars) All()
+    {
+        lock (Gate)
+            return _profile is { } p && p.Directory == KilnPaths.Config ? (new(p.Entries), p.Bars) : ([], BarsLayout.None);
+    }
+
+    /// <summary>Puts a layout's pieces in place all at once (null: that piece's saved layout goes) and, with
+    /// <paramref name="bars"/>, the player's bars as it makes them from the ones there. Answers what was there before for the
+    /// same keys; null when no profile is loaded. Called under the registry lock (<see cref="HudPanels.UseLayout"/>).</summary>
+    internal static (Dictionary<HudPanelKey, HudPanelLayout?> Panels, BarsLayout Bars)? Exchange(
+        IReadOnlyDictionary<HudPanelKey, HudPanelLayout?> changes, Func<BarsLayout, BarsLayout>? bars)
+    {
+        foreach (var (key, value) in changes)
+            if (!ValidId(key.Mod) || !ValidId(key.Id) || value is { } layout && !HudLayout.Valid(layout))
+                throw new ArgumentException("Invalid panel key or HUD layout.", nameof(changes));
+        lock (Gate)
+        {
+            if (_profile is not { } p || p.Directory != KilnPaths.Config) return null;
+            var before = new Dictionary<HudPanelKey, HudPanelLayout?>(changes.Count);
+            var barsBefore = p.Bars;
+            bool changed = false;
+            foreach (var (key, value) in changes)
+            {
+                before[key] = p.Entries.TryGetValue(key, out var was) ? was : null;
+                if (!Update(p.Entries, key, value)) continue;
+                p.Pending[key] = value;
+                changed = true;
+            }
+            if (bars?.Invoke(p.Bars) is { } next && next != p.Bars && BarsOps.IsValid(next))
+            {
+                p.Bars = next;
+                p.BarsPending = true;
+                Interlocked.Increment(ref _revision);
+                changed = true;
+            }
+            if (changed && !p.ReadOnly && p.Worker is null) Schedule(p);
+            return (before, barsBefore);
+        }
+    }
+
     // Called under Gate. Don't keep a mod's execution context alive for the delayed write.
     private static void Schedule(Profile p)
     {
@@ -368,7 +409,7 @@ internal static class HudLayouts
         catch (InvalidOperationException) { return null; }
     }
 
-    private static HudPanelLayout? Parse(JsonElement value)
+    internal static HudPanelLayout? Parse(JsonElement value)
     {
         float Number(string key) =>
             value.TryGetProperty(key, out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetSingle(out var f) ? f : float.NaN;
