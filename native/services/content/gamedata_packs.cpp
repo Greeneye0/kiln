@@ -28,6 +28,7 @@
 #include <set>
 #include <unordered_set>
 
+#include "../../core/src/owners_internal.h"
 #include "gamedata.h"
 #include "gamedata_beside.h"
 #include "refs.h"
@@ -1294,22 +1295,45 @@ bool gd_is_section(const std::string& k) {
 
 namespace {
 const gjson* g_adds_done = nullptr;  // the document whose "add" lists gd_pack_adds already registered
+
+// label_owner takes any report label. Check who made the owner and its original id as well (ContentSync.Start).
+bool sync_document_owner(KilnOwner owner) {
+    if (!g_api || !g_api->service || owner_label(owner) != "server sync") return false;
+    const auto* t = static_cast<const KilnOwnersInternalApi*>(g_api->service(
+        KilnStr{KILN_OWNERS_INTERNAL_SERVICE, sizeof(KILN_OWNERS_INTERNAL_SERVICE) - 1}, 3));
+    if (!t || t->header.size < sizeof(KilnOwnersInternalApi) || !t->managed_host || !t->owner_id || !t->managed_host(owner)) return false;
+    constexpr char id[] = "content-sync";
+    char buf[sizeof id];
+    size_t n = 0;
+    return t->owner_id(owner, buf, sizeof buf, &n) == KILN_OK && n == sizeof id - 1 && !std::memcmp(buf, id, n);
+}
+
+// A flush consumes even a failed write. The final flush in packs.cpp cannot report a failure from an earlier
+// batch (definitions, items before paths resolve, or after_changes). Both passes hold store_mutex throughout.
+void check_sync_writes(bool synced, uint64_t before, ApplyResult* out) {
+    if (synced && out->errors.empty() && store_failed_flush_revision() != before)
+        out->errors.emplace_back("This game could not write all the server's changes. Restart the game and try joining again.");
+}
 }
 
 void gd_pack_adds(KilnOwner owner, uint64_t seq_base, const gjson& doc, const std::string& source, ApplyResult* out) {
-    (void)seq_base;
     std::lock_guard lock(store_mutex());
+    const bool synced = (seq_base == kSyncSeq || source == kSyncPutBack) && sync_document_owner(owner);
+    const uint64_t before = synced ? store_failed_flush_revision() : 0;
     g_adds_done = &doc;
     for (auto& [k, body] : doc.items()) {
         const uint32_t sec = section_of(k);
         if (!sec || !body.is_object() || !body.contains("add") || !greg(sec).available) continue;
         gd_pack_add(owner, sec, body["add"], source, out);
     }
+    check_sync_writes(synced, before, out);
 }
 
 void gd_pack_sections(KilnOwner owner, uint64_t seq_base, const gjson& doc, const std::string& source, ApplyResult* out) {
     std::lock_guard lock(store_mutex());
     auto seq = [&] { return seq_base ? seq_base + (++g_seq & 0xFFFFFFFFull) : next_code_seq(); };
+    const bool synced = (seq_base == kSyncSeq || source == kSyncPutBack) && sync_document_owner(owner);
+    const uint64_t before = synced ? store_failed_flush_revision() : 0;
     bool any = false;
     // paths are resolved in memory (list headers: added configs, event order): it must hold the effective layers, also
     // right after a re-application dropped the pack owners' layers
@@ -1342,7 +1366,10 @@ void gd_pack_sections(KilnOwner owner, uint64_t seq_base, const gjson& doc, cons
                 out->errors.push_back(k + " " + sel + ": must be an object of paths");
                 continue;
             }
-            const std::vector<const GEntry*> hits = R.select(sel);
+            std::vector<const GEntry*> hits = R.select(sel);
+            // An older server's state and matchServer's put-back use entry_key: a plain sequence GUID names part zero.
+            uint8_t guid[16];
+            if (synced && sec == KILN_GD_SEQUENCES && hits.size() > 1 && sel.size() == 36 && guid_parse(sel, guid)) hits.resize(1);
             if (hits.empty()) {
                 out->warnings.push_back(k + " " + sel + ": matches nothing");
                 continue;
@@ -1434,6 +1461,7 @@ void gd_pack_sections(KilnOwner owner, uint64_t seq_base, const gjson& doc, cons
     }
     g_adds_done = nullptr;
     if (any) after_changes();
+    check_sync_writes(synced, before, out);
 }
 
 // ---- an item clone's own lists ----
@@ -2266,7 +2294,15 @@ uint32_t gd_export(gjson& doc, uint32_t kinds) {
         // kiln.content's "items" section would refuse a game item's reference without its own opt-in
         const bool item_ref = sec == KILN_GD_ITEMS && si.f.ref && s.sub != kSubAdd;
         gjson& body = doc[item_ref ? "itemdata" : section_name(sec)][entry_key(sec, *e)];
-        if (!body.contains("@name")) body["@name"] = e->name;
+        if (!body.contains("@name")) {
+            body["@name"] = e->name;
+            // Only the first part needs a second selector on the wire, even for a field all parts have (length).
+            // Keep the export and the keys matchServer compares in their original form. See SequenceParts.cs.
+            if (sec == KILN_GD_SEQUENCES && e->sub == 0) {
+                const size_t parts = greg(sec).select(entry_key(sec, *e)).size();
+                if (parts > 1) body["@parts"] = parts;
+            }
+        }
         if (item_ref) body["@refs"] = true;
         // a target Kiln could not confirm: Kiln before 0.2.0-dev.33.33 refuses it, and with it the whole state. The server sends what
         // is listed here apart, where such a client does not look (Kiln.Content UncheckedReferences.cs)

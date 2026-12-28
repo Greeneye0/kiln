@@ -1,0 +1,10 @@
+{
+  "id": "sequence-parts-test",
+  "name": "One part of a sequence in the content sync",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "SequencePartsTest.dll",
+  "side": "server",
+  "clients": "kiln",
+  "description": "Lab only. The server copies a two-part move, edits events in the first part and gives the two parts different lengths. It then checks its own export."
+}

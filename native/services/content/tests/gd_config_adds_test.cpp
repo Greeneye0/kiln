@@ -115,6 +115,7 @@ uint64_t resource_size = 0;
 GRegistry& greg(uint32_t) { return fixture_registry; }
 const GEntry* GRegistry::get(uint32_t) const { return entries.empty() ? nullptr : &entries[0]; }
 const GEntry* GRegistry::lookup(const std::string&) const { return nullptr; }
+std::vector<const GEntry*> GRegistry::select(const std::string&) const { return {}; }
 Node root_of(uint32_t, const GEntry& e) { return Node{entry_type, e.addr}; }
 void buff_guid_note(const uint8_t[16]) {}
 bool buff_guid(uint32_t, uint8_t[16]) { return false; }
