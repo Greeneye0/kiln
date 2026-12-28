@@ -353,7 +353,8 @@ public sealed class ServerCookTests : IDisposable
             });
         Assert.False(downloadCalled);
         Assert.Equal(PythonResolutionStatus.Ok, res.Status);
-        Assert.Contains("python.zip", res.Python!.Source);
+        using var copy = res.Python;
+        Assert.Contains("python.zip", copy!.Source);
     }
 
     [Fact]
@@ -745,7 +746,7 @@ public sealed class ServerCookTests : IDisposable
         {
             var mod = WriteMod(mods, id);
             var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
-            File.WriteAllText(Path.Combine(assets, "cook.json"), """{"tool":"modelcook"}""");
+            File.WriteAllText(Path.Combine(assets, "cook.json"), """{"tool":"modelcook","steps":[{"op":"visual"}]}""");
             if (id == "later") File.WriteAllBytes(Path.Combine(assets, "extra.bin"), new byte[1024]);
         }
         File.WriteAllText(Path.Combine(tools, "tools", "modelcook", "modelcook.py"), """
