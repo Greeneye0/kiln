@@ -276,6 +276,13 @@ void run() {
     draw(5003);
     CHECK(!b.live);
     a.row[4].transform.point[0] = fixed(1);
+    draw(5004);
+    CHECK(std::popcount(b.live) == 1);
+    b.row[0].pieces = 1;
+    const auto previous = removed;
+    draw(5005);
+    CHECK(removed == previous + 1 && (!b.live || !b.row[0].pieces));
+    CHECK(sync.finish(g_mem, b.scene.at()));
     // A call replacing the table must not be followed by writes through the old address.
     replace_on_create = uintptr_t(a.row);
     const unsigned marks = dirty, switches = flags;

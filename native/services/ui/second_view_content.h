@@ -296,7 +296,7 @@ struct Step {
     }
     bool follow(const Twin& t, const Instance& a) {
         Instance b;
-        return same(t, a, b) && !b.group && apply(t, a, b, false);
+        return same(t, a, b) && !b.group && !b.pieces && !b.chains && !b.other && apply(t, a, b, false);
     }
     bool apply(const Twin& t, const Instance& a, const Instance& b, bool animated) {
         const Span ids{&t.own, 1}, where{&a.transform, 1};
