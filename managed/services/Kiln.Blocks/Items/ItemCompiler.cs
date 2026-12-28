@@ -50,6 +50,23 @@ internal static partial class Compiler
         _ => DefineWorldBlock(ctx, low, name, block),
     };
 
+    /// <summary>The class a block names for its item (ItemInfo.itemClassAlignment). One rule for every kind of item block, before the author's own Tweak; a block that names none
+    /// writes nothing, so the item keeps the class of the item it is made from.</summary>
+    private static void NameItemClass(BlockContext ctx, Lowered low, string item, IBlock block)
+    {
+        var named = block switch
+        {
+            WeaponBlock w => w.ItemClass,
+            WandBlock w => w.ItemClass,
+            ArmorBlock a => a.ItemClass,
+            CosmeticBlock c => c.ItemClass,
+            _ => null,
+        };
+        if (named is not { } cls) return;
+        if (!Enum.IsDefined(cls)) throw new BlockError(ctx.Block, "itemClass", $"{(int)cls} is not a class; there are {string.Join(", ", Enum.GetNames<ItemClass>())}");
+        low.Rules("items", item, new JsonObject { ["itemClassAlignment"] = cls.ToString() });
+    }
+
     // A part has no resource of its own: it is checked where it was written, and compiled where it is used.
     private static BlockHandle Part<T>(BlockContext ctx, Lowered low, string name, T part, Action<BlockContext, T>? check) where T : class, IBlock
     {

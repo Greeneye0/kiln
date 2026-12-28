@@ -1177,7 +1177,7 @@ void row_put(const Def& d, bool text) {
             if (const auto it = d.body.find(k); it != d.body.end()) def[k] = *it;
         char idb[16];
         std::snprintf(idb, sizeof idb, "0x%08x", d.id);
-        json e = {{"kind", "item"}, {"id", idb}, {"guid", d.guid_s}};
+        json e = {{"kind", "item"}, {"id", idb}, {"guid", d.guid_s}, {"name", d.name}, {"mod", d.mod}};
         if (!d.icon_file.empty()) e["iconFile"] = d.icon_file;
         e["definition"] = std::move(def);
         std::string s = e.dump();

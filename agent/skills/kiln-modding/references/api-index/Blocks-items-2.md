@@ -229,6 +229,7 @@ enum: Harvest, Flatten, Glide, Hook, Fish, Light
 - `Class { get; init; } -> PartRef<WeaponClass>?` — How it is held: a class of weapon.
 - `Description { get; init; } -> string?` — The wand's description in its tooltip.
 - `Heavy { get; init; } -> WandAttack?` — The heavy attack.
+- `ItemClass { get; init; } -> ItemClass?` `1.0.0` — The class the item is for: Warrior, Mage or Ranger.
 - `Loot { get; init; } -> LootBlock?` — Where else it can be found.
 - `Name { get; init; } -> string` — The wand's name, as players read it in its tooltip.
 - `OnHit { get; init; } -> HitsRef?` — What every hit its wielder lands does to the target, while it is in hand, with no unlock.
@@ -261,6 +262,7 @@ enum: Harvest, Flatten, Glide, Hook, Fish, Light
 ## WeaponBlock — A weapon that is exactly what its recipe tooltip shows (the crafted-item rule is built in).
 - `Class { get; init; } -> PartRef<WeaponClass>` — How it is held and swung: `WeaponClass.Sword`, or your own.
 - `Description { get; init; } -> string?` — The weapon's description in its tooltip.
+- `ItemClass { get; init; } -> ItemClass?` `1.0.0` — The class the item is for: Warrior, Mage or Ranger.
 - `Loot { get; init; } -> LootBlock?` — Where else it can be found.
 - `Moves { get; init; } -> WeaponMoves?` — What its attack slots play: its own motions, timing and chains, slot by slot.
 - `Name { get; init; } -> string` — The weapon's name, as players read it in its tooltip.

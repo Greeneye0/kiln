@@ -2990,11 +2990,13 @@
             "reserved4": 157,
             "size": 0,
             "source": 28,
+            "stamina": 224,
             "step": 96,
             "target": 16,
-            "weapon_category": 57
+            "weapon_category": 57,
+            "weapon_category_id": 228
           },
-          "size": 224
+          "size": 232
         },
         "KilnCombatStatus": {
           "align": 8,
@@ -3002,6 +3004,7 @@
             "attr_heals": 146,
             "attr_heals_corrected": 200,
             "attr_heals_seen": 192,
+            "blocks": 148,
             "deaths": 6,
             "deaths_seen": 80,
             "drops_canceled": 128,
@@ -3028,12 +3031,13 @@
             "kiln_hits": 56,
             "knockbacks_modified": 216,
             "knockbacks_seen": 208,
+            "parries": 149,
             "regen": 145,
             "regen_canceled": 184,
             "regen_seen": 176,
             "repeat_hits": 136,
             "reserved": 100,
-            "reserved3": 148,
+            "reserved3": 150,
             "revives": 147,
             "size": 0
           },
@@ -3165,7 +3169,7 @@
           "size": 24
         }
       },
-      "sha256": "88e97e6fede033db5b8203ffed8318667a25b402d1bdd61a60c8d35d3e537dfd"
+      "sha256": "efb140773fada5a9af985ae8cf5670378da26a301dc29345c0152385e17a70a5"
     },
     "native/core/abi/services/kiln_combat_cast.h": {
       "function_macros": [],
@@ -3961,7 +3965,7 @@
           "size": 40
         }
       },
-      "sha256": "1d5b4d12c54d8ed163a32c5b46acd4b5ac03dd3bd29201fbd35a0a8fde948077"
+      "sha256": "d549c7d0b64a74695d950ceae453835019007746cd7e3ec53512cdb6459cfed3"
     },
     "native/core/abi/services/kiln_creature_control.h": {
       "function_macros": [],
@@ -6722,13 +6726,14 @@
             "gear": 41,
             "guid": 8,
             "id": 4,
+            "item_class": 42,
             "item_flags": 28,
             "level_max": 36,
             "level_min": 32,
             "max_stack": 24,
             "name": 48,
             "rarity": 27,
-            "reserved": 42,
+            "reserved": 43,
             "size": 0
           },
           "size": 64
@@ -7730,7 +7735,7 @@
           "size": 40
         }
       },
-      "sha256": "aa7d2fbefe597be0d156f0e44fdd669fee9418b5c29ec8dc2757427b7c83d258"
+      "sha256": "3ca3d150f45f055c3c2bb4821b2862be8d9f3c5082e63ca6bac9243bbdcc9616"
     },
     "native/core/abi/services/kiln_items_client.h": {
       "function_macros": [],
@@ -19621,7 +19626,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "73a0b184a45e8a01e011773720c2b34c3f070e7407858cb8182115281f16cf71",
+    "src/layout.rs": "dcccee2559290da72b39858c27c6b6b0de103557d3eb82b8be0dd4cf34ad1e91",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19649,7 +19654,7 @@
     "src/services/kiln_client_game_input.rs": "db2c19d0a38baa0367f3ad9a149b131f12bb1f977296d787d1ebeed946cad5e9",
     "src/services/kiln_client_places.rs": "496a33f77f01de14648dde4ac5a2d92c394a3ed583d1b608683415c68ff7637b",
     "src/services/kiln_client_skill_input.rs": "125cc4cba2d3500ec8968e9f439eed401ebafd3f65615b89d5b2a4e95c7e96f5",
-    "src/services/kiln_combat.rs": "fe68b9dafe5a709298232709e7ba1c0124122ba44c71605ae516c1f36e51d2b2",
+    "src/services/kiln_combat.rs": "c483bdc9d58b39f38d52fa61ce9b2d46334db822a6056ade91af69f145a0e299",
     "src/services/kiln_combat_cast.rs": "1fcffda66893fb440ba53e05c9836e98d5647219e090beb91d3493a152ec50f9",
     "src/services/kiln_combat_damage.rs": "0f4363399a36a9f191bfa65ce512cd6c22733182f33ecb5bef505d2f3c1ede66",
     "src/services/kiln_combat_hostility.rs": "d8f6cf1dbe9b38b4d8be20738b07c05dee1f3bd4085f1f047eca4f3acb87fa0b",
@@ -19682,7 +19687,7 @@
     "src/services/kiln_hit_shapes_internal.rs": "fa4f37c9f1483f0a903f16ea9125a9d6a70fbe892513c466ce8d98c37050f115",
     "src/services/kiln_hooks.rs": "d7d9a8b44829e6e2eae948e45818215da9b55e4d9de8baa64ddd5612e9b39daa",
     "src/services/kiln_item_costs.rs": "5fa10857366b149d6a3970d60a423518f3b4f060733883a01db12ba41f6cdc1b",
-    "src/services/kiln_items.rs": "09f40fda510f9d85b6a287e6dd29e0c4a53a96f03a246c05dd1f14a351edfc46",
+    "src/services/kiln_items.rs": "e323f186c2956945e18547ae8c1a98c2fa74305cb9ab95f80c02aa8d6b43a259",
     "src/services/kiln_items_client.rs": "c28d79e9071beb189f1f7fff31c1f15270526a1f75634af051b3bc50bd278506",
     "src/services/kiln_items_inventory_kinds.rs": "2b617babf627f80c4ef15528e230fdd50a18d6411c2d9d92d933507eb844f2f9",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",

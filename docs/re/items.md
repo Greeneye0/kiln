@@ -1791,3 +1791,19 @@ Neither is checked for null. Kiln answers both for a placed container with a set
 - **The window** (client, `ui/PlayerUiUpdate` `0x2bb410`, call `0x2bdc1f`) reads `UpgradeStorage` of the opened container's template: two
   offers of 32 bytes, a recipe GUID and a target template GUID each; a zero GUID is no offer, and no part is no button. It shows an offer when the
   player may edit the base and knows the recipe (one of its ingredients). Kiln answers this read for the containers it has offers for.
+
+## 34. An item's class (client 27410447, server 27410843 `8fbc801b…`) **[data] [dis]**
+
+`keen::ItemInfo.itemClassAlignment` (`keen::ItemClassAlignmentType`, one byte): None 0, Warrior 1, Mage 2, Ranger 3. Kiln finds the
+field and the words through the game's reflection. A skill node's `keen::ClassType` is another type with other numbers: Warrior 0,
+Mage 1, Ranger 2, Neutral 3.
+
+- **In the data:** set on most armour sets and rings, on most shields, on arrows (Ranger) and on most spells (Mage). None on every
+  vanity piece, glider and weapon, on some shields and on some armour sets.
+- **Readers, client:** three functions, each through a pointer to the ItemInfo at every use; no copy at load was seen. One is the
+  filter of item lists (a class mask; an item with None always passes). Two pick an entry for the screen by category and class;
+  whether that is an icon, a label or a colour was not read. All three look at the class of equipment and ammunition only.
+- **Readers, server:** none found. That is a search for one-byte reads beside other ItemInfo fields, not a proof.
+  `keen::LootModifierClassAlignment` is another type.
+- **The registry** writes `items.itemClass` into the loaded ItemInfo, as it does `items.rarity`. Not seen in a game: that a list on
+  the screen shows a changed class at once.

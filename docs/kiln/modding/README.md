@@ -37,6 +37,7 @@ generated [../status.generated.md](../status.generated.md) (an old snapshot of 2
 | [inventory.md](inventory.md) | Moving items between inventories keeping their state (a stack, quick stack, move all), container names, transfer rules and events (ported from shroudlink), and why gear data lasts only a session |
 | [player-storage.md](player-storage.md) | Persistent per-player bags, quivers and spellbooks: registration, filters, moves, pairing, parked records and trust (since 0.2.0-dev.30.7) |
 | [spells.md](spells.md) | Spells as one definition (`Spells.Define`, the `spells` section): the item, its cast, what it launches and does; a spell like a game spell; eternal spells; the items registry's spell links (`placedTemplate`, `ability`, `debuff`) (dev.32.37) |
+| [worn-effects.md](worn-effects.md) | Effects on an open wing, on a guard that takes a hit and on armour of a class: what a player is seen in, blocks and parries, an item's class (since Kiln 1.0) |
 | [item-blocks.md](item-blocks.md) | Items, weapons, wands, armor, stations, loot tables and recipes as blocks; optional legacy identities, existing recipe-menu groups and pickup/craft tracking; a weapon's own moves and held models with moving parts |
 | [../services/tools.md](../services/tools.md) | Building-tool, terrain-brush and material-pool blocks, scoped native policies, material observations and qualification limits |
 | [world-blocks.md](world-blocks.md) | Props, crafting props, stations, containers with default loot and lids, doors, colliders and building materials |

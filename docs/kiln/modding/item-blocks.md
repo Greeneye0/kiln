@@ -151,6 +151,20 @@ What each part of the look does on a glider:
 
 All take `Name`, `Description` and `Was` (the name before a rename: ids come from the oldest name, so saves keep it).
 
+### The class of an item (since Kiln 1.0)
+
+`WeaponBlock`, `WandBlock`, `ArmorBlock` and `CosmeticBlock` take `ItemClass` (JSON `"itemClass"`): `none`, `warrior`, `mage` or
+`ranger`. It says whose item it is, and mods read it as `Items.ClassOf(id)`. The game uses it for item lists and what the
+screen shows; it changes no number and stops nobody from using the item. A weapon's `Class` is something else, the kind of weapon.
+
+```json
+{ "armor": { "ember-robe": { "name": "Ember Robe", "slot": "chest", "itemClass": "mage" } } }
+```
+
+Left out, the item keeps the class of the game item it is made from. For a cosmetic that is always none, because the game names no
+class for its vanity pieces. A 0.2.0-dev.33.x Kiln refuses `"itemClass"` in JSON as an unknown
+field, so state it only in a mod that needs Kiln 1.0.
+
 An item's kind follows from what you fill in: `Tool` makes a tool, `Ammo` an arrow, `Feeds` food, `Heals` or `OnUse` a potion, anything else a material. Say `Kind` to be explicit; a field the kind has no use for is an error. A water container is always named: `ItemKind.WateringCan` or `ItemKind.WaterPouch` (`"watering-can"`, `"water-pouch"`). The kinds are these premades only: an item that starts from a game item you choose is `Content.Items.Register`'s ([content.md](../services/content.md), "New items and recipes").
 
 - **Potion.** `Heals` is the game's own drink and the tooltip's Health row. `OnUse` runs your effects on whoever uses it, from a use sequence of its own. Without `Heals`, its tooltip shows the Health, Mana and Stamina a use always gives (an effect with a `Chance` isn't counted).

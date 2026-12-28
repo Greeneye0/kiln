@@ -534,6 +534,7 @@ internal static unsafe partial class VisualsRuntime
         InvisibleOutlines.StopServer();
         CharacterEditorOpenNet.Reset();
         HeldTints.Stop();
+        SeenGearWatch.Reset();
         ResetModelColors();
     }
 
@@ -2056,6 +2057,7 @@ internal static unsafe partial class VisualsRuntime
     private static void RaiseEffectiveChanged(List<(EntityId Entity, VisualSlot Slot)>? changes)
     {
         if (changes is null || changes.Count == 0) return;
+        SeenGearWatch.Hurry();
         ChangedHandler[] handlers;
         lock (StateLock) handlers = _effectiveChanged;
         if (handlers.Length == 0) return;

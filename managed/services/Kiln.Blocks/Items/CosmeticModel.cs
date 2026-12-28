@@ -284,6 +284,10 @@ public sealed record CosmeticBlock : IBlock, ITweakable
     public LootBlock? Loot { get; init; }
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }
+    /// <summary>The class the piece is for: Warrior, Mage or Ranger. The game names none for its own vanity pieces, so a piece has one only when you say so. Mods read it with
+    /// <see cref="Items.ClassOf"/>. Null: the class of the game piece this one is made from, which is none. Since 1.0.</summary>
+    [JsonConverter(typeof(NamedEnumConverter<ItemClass>))]
+    public ItemClass? ItemClass { get; init; }
 
     /// <summary>Game fields this block does not cover, set on the item it makes: <c>Tweak = { { GameFields.Items.MaxStackSize, 5 } }</c>. It wins over what the block sets.</summary>
     [JsonConverter(typeof(ItemTweakConverter))]
