@@ -65,8 +65,10 @@ until exit.
 | `Keys.*` | never | when the game window has focus | same |
 
 ## Console
-SET's console runs Lua typed into its overlay. On Kiln, put lines in a file `<game>/kiln/control/set/<any>.lua`: at
-the next tick each line runs (expressions print their value), the output goes to `kiln.log`, and the file is deleted.
+SET's console runs Lua typed into its overlay. On Kiln you can also put lines in `<game>/kiln/control/set/<any>.lua`.
+Kiln checks for commands in the background about twice a second. It takes closed files in name order and removes
+each file before queuing its lines. The next tick runs them and sends the output to `kiln.log`. Expressions print
+their value. If you write a file in stages, give it a temporary extension and rename it to `.lua` when it is ready.
 ```sh
 echo 'Ecs.fields("Health")' > <server>/kiln/control/set/x.lua
 ```

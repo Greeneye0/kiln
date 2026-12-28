@@ -1081,17 +1081,19 @@ emf.save_world_data("kills=" .. kills)
 - `fn` runs once per world load, in the game that hosts the world (yours, or the dedicated server), on the server
   world's step, and again after your mod reloads. Registered later (say in a command, after the world loaded), it gets
   the world's current text on the next server step.
-- `save_world_data` returns true when Kiln has taken your text; false before a world has loaded, in someone else's game
-  (also after you hosted a world earlier), and after your mod reloads until `fn` has run again, so nothing is ever
-  written into the wrong world's file or over its data. It writes only when the text changed.
-- The game does not wait for the disk (since 0.2.0-dev.33.41; tested, not yet seen in a real game): a thread of its own
-  writes the file right after the call. Save as often as your data changes: while the disk is busy only your newest text
-  waits. `on_world_data` always gives the newest text, also when it is not in the file yet. Kiln waits for the file when the world closes (up to 5 seconds
-  on a disk that stands still). Only a crash or a killed game can lose the last text: normally that of the last moment,
-  on a disk that stands still that of the last seconds. The file itself stays whole, with the text before it.
-- When the file cannot be written (the disk is full, another program holds it), your newest text is kept and tried again
-  until it works, and the log says so once. Meanwhile `save_world_data` answers false, starting with the first call after
-  the write failed. You don't have to save again, and it answers true again once the file is written.
+- `save_world_data` returns true when Kiln accepts your text or already has it. A true result does **not** guarantee
+  the file is on disk. It returns false before a world loads, in someone else's game, and after a script reload until
+  your script has received the world's data again.
+- Since 0.2.0-dev.33.41, Kiln's bundled Lua host normally writes in the background. This has been tested outside the
+  game and has not yet been seen in a real game. Save when your data changes. While a write is in progress, only the
+  newest text for that file waits. `on_world_data` gives you that text even if you reload before the write finishes.
+  Leave the file to Kiln. Opening it directly with `io.open` only sees what has reached disk.
+- If a write fails, Kiln names the file in the log once and retries. Until a write succeeds, later saves to that file
+  return false, even though Kiln still keeps the newest valid text for the retry. You don't need to send it again.
+  If Kiln can't start the thread or detect world stops, it writes during the call as before and reports errors immediately.
+- When the hosted world closes, Kiln waits up to five seconds for pending saves. A crash, a forced stop or a disk
+  that stays busy or refuses writes until exit can lose changes since the last successful write. The game saves its
+  world separately, so after a crash either file may be newer. Kiln replaces each mod file in one piece.
 - The data is text; choose your own format. It is kept in `emf\config\<your mod id>\<world slot>.txt`, as for C++
   mods (`emf/storage.hpp`).
 
@@ -1110,8 +1112,8 @@ end)
 - `emf.player_data(account)` gives the player's text, "" when none, and nil before the world's data came (the same
   moment `on_world_data` runs), where no world of yours runs, and while the world's players file cannot be read (not
   EMF's format: the log says so; another program had it open: it is read again). `emf.save_player_data(account, text)` saves it
-  (`""` removes the player) under the same rules as `save_world_data`, on the same thread; it returns false over 16 KiB for
-  one player or 2 MiB for the world's file.
+  (`""` removes the player) under the same rules as `save_world_data`. It refuses more than 16 KiB for one player
+  or 2 MiB for the world's players file. All players in that world share the file and its write status.
 - An account is `"0x"` and up to 16 hex digits, as `world:account` gives it; anything else is an error. The all-zero
   account (the console's `emf.sender()`, the host's own `emf.net` messages) gives nil and false: use
   `world:account(emf.local_player())` for the host.
@@ -1127,7 +1129,7 @@ f:close()
 ```
 
 The game waits while your script reads or writes a file of its own like this, and on a busy disk that can take seconds. In
-play, keep what changes in the world's data (above), which it does not wait for.
+play, keep what changes in the world's data (above) so Kiln can write it in the background.
 
 Use `emf.dir`: a path without a folder lands in the game's folder. File names are UTF-8 text (as `emf.dir` is), so
 folders and files with letters such as æ, ø or å work in `io.open`, `require`, `loadfile` and `os.remove`. Give data
