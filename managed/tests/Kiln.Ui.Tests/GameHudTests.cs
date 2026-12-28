@@ -98,6 +98,7 @@ public sealed unsafe class GameHudTests
         try
         {
             binding = KeyBindings.Register("gamehudtests.rebind", "H", null, "Hint rebind test", "Tests");
+            KeyBindings.Reset(binding.Id); // A previous run may have stopped after saving Ctrl+J.
             var hintA = new GameHint("Bound action") { Binding = binding, Screens = [HudScreen.StorageChest], Order = 1 };
             var hintB = new GameHint("Key F9") { Key = KeyChord.Parse("F9"), Screens = [HudScreen.StorageChest], Order = 2 };
             var hintNoCap = new GameHint("No key cap") { Key = new KeyChord(0xAD, KeyMods.None), Screens = [HudScreen.StorageChest], Order = 3 };
@@ -131,6 +132,7 @@ public sealed unsafe class GameHudTests
         {
             GameHintsRuntime.RemoveOwnedBy(modA);
             GameHintsRuntime.RemoveOwnedBy(modB);
+            if (binding != null) KeyBindings.Reset(binding.Id);
             binding?.Dispose();
             modA.Retire();
             modB.Retire();
