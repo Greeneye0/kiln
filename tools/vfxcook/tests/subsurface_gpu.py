@@ -202,7 +202,7 @@ def differences(a, b, mask):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("mode", choices=("controls", "compare", "reference", "noise", "payloads", "time"))
+    ap.add_argument("mode", choices=("controls", "compare", "reference", "noise", "payloads", "time", "portraits"))
     ap.add_argument("--size", choices=("2560x1440", "800x440"), default="2560x1440")
     ap.add_argument("--device", default="NVIDIA")
     ap.add_argument("--variant", type=int, choices=(0, 1))
@@ -212,6 +212,10 @@ def main():
     if not os.environ.get("KILN_GAME") or not all((Path(os.environ["KILN_GAME"]) / f).is_file()
                                                   for f in ("enshrouded.kfc", "enshrouded.exe")):
         skip("set KILN_GAME to the game client folder")
+    if args.mode == "portraits":
+        if args.variant == 1:
+            ap.error("portraits use the normal shader (--variant 0)")
+        args.variant = 0
     if not os.environ.get("KILN_OUT"):
         ap.error("set KILN_OUT outside the checkout")
     out = Path(os.environ["KILN_OUT"]).resolve()
@@ -228,6 +232,9 @@ def main():
         if args.mode in ("controls", "compare"):
             from subsurface_gpu_cases import check
             check(renderer, differences, args.mode == "controls")
+        elif args.mode == "portraits":
+            from subsurface_gpu_portrait import portraits
+            portraits(renderer, out)
         elif args.mode == "time":
             from subsurface_gpu_time import measure
             measure(renderer, w, h)
