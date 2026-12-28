@@ -10257,6 +10257,13 @@
           "area": "content",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "One key for ShroudForge and a mod",
+          "text": "Kiln tells you when the key that opens ShroudForge also does something in a mod.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
         }
       ]
     }
