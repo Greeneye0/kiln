@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
-// The box for a colour's code under the colour picker (UiColorCode, since 1.0): what counts as a colour, that a wrong text
+// The box for a colour's code under the colour picker (UiColorCode, since 0.2.0-dev.33.42): what counts as a colour, that a wrong text
 // changes nothing and is marked, that a pasted code counts at once, and that a controller gets the letter board.
 using Kiln.FakeUi;
 using Xunit;
+
+#pragma warning disable KILNX033 // the letter board
 
 namespace Kiln.UiColorCodeT;
 
@@ -148,6 +150,9 @@ public sealed unsafe class UiColorCodeBoxTests : IDisposable
         Assert.False(Frame(false));
         Assert.Equal("#0000FF", Shown);
         Assert.False(Frame(false, alpha: true));
+        Assert.Equal("#0000FF5A", Shown);
+        Assert.False(Frame(false));
+        Assert.Equal("#0000FF", Shown);
     }
 
     [Fact]

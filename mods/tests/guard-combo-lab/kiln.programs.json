@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "programs": {
+    "parry": {
+      "flags": ["system", "hostOnly"],
+      "eventsOut": ["ParryEvent"]
+    }
+  }
+}

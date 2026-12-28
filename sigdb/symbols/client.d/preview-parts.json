@@ -1,0 +1,204 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The parts of the body on the figure in the game's own character preview (kiln.visuals preview_parts.cpp, since 0.2.0-dev.33.42): where a preset record keeps its items, and where a preview keeps the instances of the figure's slots. Offsets are captured from the instructions that use them (docs/re/building.md 3.2.5).",
+  "symbols": {
+    "@preview/AppearancePrefix.preset": {
+      "comment": "The call looks the character's preset up in the registry it was given: PresetFind(setup's preset id, registry) (27410447 0x1250806).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/AppearancePrefix",
+            "size": 1712
+          },
+          "pattern": "41 8B 4F {preview/setup.preset:d8} 49 8B D5 E8 {preview/PresetFind:rel32} 48 8B E8 48 85 C0 74 ?? 0F B6 80"
+        }
+      ]
+    },
+    "@preview/AppearancePrefix.preset_items": {
+      "comment": "The items of the body slots: the head's from the preset record, hair and beard from the setup and else from the record; the slots after the beard follow it there (27410447 0x125086a).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/AppearancePrefix",
+            "size": 1712
+          },
+          "pattern": "FF E0 48 85 ED 74 ?? 48 8D 85 {preview/preset.head:d32} E9"
+        },
+        {
+          "scope": {
+            "symbol": "preview/AppearancePrefix",
+            "size": 1712
+          },
+          "pattern": "48 8D 05 ?? ?? ?? ?? E9 ?? ?? ?? ?? 4D 85 ED 74 ?? 49 8D 45 {preview/setup.hair:d8} E9 ?? ?? ?? ?? 48 85 ED 74 ?? 48 8D 85 {preview/preset.hair:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "preview/AppearancePrefix",
+            "size": 1712
+          },
+          "pattern": "48 8D 85 ?? ?? ?? ?? E9 ?? ?? ?? ?? 4D 85 ED 74 ?? 49 8D 45 {preview/setup.beard:d8} E9 ?? ?? ?? ?? 48 85 ED 74 ?? 48 8D 85 {preview/preset.beard:d32}"
+        }
+      ]
+    },
+    "@preview/PresetFind.records": {
+      "comment": "PresetFind walks the registry's list {i32 to the records, u32 count} (27410447 0xeaf3c0).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/PresetFind",
+            "size": 96
+          },
+          "pattern": "4C 8B 52 {preview/presets.list:d8} 4D 85 D2"
+        },
+        {
+          "scope": {
+            "symbol": "preview/PresetFind",
+            "size": 96
+          },
+          "pattern": "39 88 {preview/preset.id:d32} 74 ?? 48 FF C2 49 81 C0 {preview/preset.stride:d32}"
+        }
+      ]
+    },
+    "@preview/Update.options_local": {
+      "comment": "Update works on a copy of the options on its stack: hide and blend masks, hair and beard colour and the figure's turn are read from there (27410447 0x24653d, 0x2470c0, 0x2472f3, 0x2472c3, 0x246ec9).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "48 8D 8D {preview/update.options:d32} 0F 57 C0 41 B8 {preview/options.valid:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "8B 85 {preview/update.hide:d32} 41 0F B6 CC 0F A3 C8 72"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "8B 95 {preview/update.blend:d32} 48 8D 85 ?? ?? ?? ?? 44 8B 8D {preview/update.hide:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "8B 95 {preview/update.hair_color:d32} EB ?? 41 80 FC 03 75 ?? 8B 95 {preview/update.beard_color:d32} 85 D2"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "F3 0F 10 B5 {preview/update.turn:d32} F3 44 0F 10 05"
+        }
+      ]
+    },
+    "@preview/Update.slots": {
+      "comment": "The figure's 24 slots in the preview: the model each draws and its instance, relative to the loop's cursor (27410447 0x2470a6, 0x2470f2, 0x247116, 0x247518).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "4C 8D BD ?? ?? ?? ?? 49 8D BE {preview/figure.slots:d32} 48 8D 1D"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "49 8B CD 48 33 4F {preview/figure.slot_guid:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "8B 47 {preview/figure.slot_handle:d8} 49 8D 5E ?? 85 C0"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "49 83 C7 ?? 48 83 C7 {preview/figure.slot_stride:d8} 49 83 FC"
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {
+    "visuals.preview_parts": {
+      "comment": "A mod's body parts on the character in the game's own character preview.",
+      "symbols": [
+        "preview/AppearancePrefix",
+        "@preview/AppearancePrefix.pin",
+        "@preview/AppearancePrefix.preset",
+        "@preview/AppearancePrefix.preset_items",
+        "@preview/Description.inputs",
+        "@preview/PresetFind.records",
+        "@body/ColorPresetLookup.map",
+        "preview/LocalAppearancePrefixRet",
+        "ui/BarberAppearancePrefixRet",
+        "ui/CharSelAppearancePrefixRet",
+        "preview/Update",
+        "@preview/Update.pin",
+        "@preview/Update.figure_submit",
+        "@preview/Update.options_local",
+        "@preview/Update.slots"
+      ],
+      "constants": [
+        "preview/setup.preset",
+        "preview/setup.hair",
+        "preview/setup.beard",
+        "preview/preset.head",
+        "preview/preset.hair",
+        "preview/preset.beard",
+        "preview/preset.id",
+        "preview/preset.stride",
+        "preview/presets.list",
+        "preview/update.options",
+        "preview/options.valid",
+        "preview/update.hide",
+        "preview/update.blend",
+        "preview/update.hair_color",
+        "preview/update.beard_color",
+        "preview/update.turn",
+        "preview/figure.slots",
+        "preview/figure.slot_guid",
+        "preview/figure.slot_handle",
+        "preview/figure.slot_stride",
+        "preview/figure.pose",
+        "preview/figure.scene",
+        "preview/prefix.stride",
+        "preview/prefix.base",
+        "preview/prefix.guid_disp",
+        "preview/prefix.color0_disp",
+        "preview/prefix.color1_disp",
+        "preview/prefix.flag_disp",
+        "preview/play.prefix_bytes",
+        "preview/selection.count",
+        "preview/selection.stride",
+        "ui/selection_preview.slot",
+        "ui/selection_preview.records",
+        "preview/update.gradients",
+        "body/slot.hair",
+        "body/slot.beard",
+        "body/slot.body_last",
+        "body/color_map.count",
+        "body/color_map.capacity",
+        "body/color_map.bits",
+        "body/color_map.keys",
+        "body/color_map.values"
+      ]
+    }
+  }
+}

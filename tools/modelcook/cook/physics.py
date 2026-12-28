@@ -30,6 +30,7 @@ reads a single vertex, and a model that both name is refused rather than one of 
   Above 4 per chain the game uses none of them: the cook warns. It reads no capsules.
 - A chain's `gravityScale`, `angleLimit`, `reach` and `inertia` (since 0.2.0-dev.33.34) set what the cook otherwise
   leaves at the values of CONFIG (cook/chains.py). A chain that gives none of them is written and hashed as before.
+- A chain's `wind` (since 0.2.0-dev.33.42): how much of the game's breeze moves it. 0 is the same as none given.
 
 Everything else of the game's cloth and chain tuning is fixed in v1 (models.md#physics lists it). What this format cannot say
 (sleeves, simulated morph targets, per-vertex stiffness, a second cloth LOD) is refused where it would be asked for.
@@ -57,6 +58,7 @@ CHAIN_DAMPING = (0.0, 0.99)
 CHAIN_STIFFNESS = (1.0, 1_000_000.0)
 CHAIN_BEND = (0.0, 1_000_000.0)
 CHAIN_RADIUS = (0.0, 1.0)
+CHAIN_WIND = (0.0, 10.0)
 
 FLT_MAX = 3.4028234663852886e38  # keen::float32 field width
 MAX_PARTICLE_RADIUS_M = 65.535  # ChainConfig2.particleRadius is u16 millimetres (max 65535 mm)
@@ -151,12 +153,13 @@ class Chain:
     angle_limit: float | None = None
     reach: tuple | None = None
     inertia: float | None = None
+    wind: float | None = None  # None: no wind (a given 0 is read as None)
     from_set: bool = field(default=False, compare=False)  # a bone set's swing line: written only into models with weight on it
 
     def tuning(self):
         """[(field, value)] of the optional fields that are given, in the order the spec hash writes them."""
         given = (("gravityScale", self.gravity_scale), ("angleLimit", self.angle_limit),
-                 ("reach", None if self.reach is None else list(self.reach)), ("inertia", self.inertia))
+                 ("reach", None if self.reach is None else list(self.reach)), ("inertia", self.inertia), ("wind", self.wind))
         return [(k, v) for k, v in given if v is not None]
 
     def to_json(self):
@@ -415,7 +418,7 @@ def _reach(v, where):
 
 def parse_chain(v, where):
     _keys(v, where, ("rootJoint", "tipJoint", "particleMassKg", "damping", "stiffness", "bendStiffness", "particleRadius", "colliders",
-                     "gravityScale", "angleLimit", "reach", "inertia"), ("rootJoint", "tipJoint"))
+                     "gravityScale", "angleLimit", "reach", "inertia", "wind"), ("rootJoint", "tipJoint"))
     root, tip = _name(v["rootJoint"], _at(where, "rootJoint")), _name(v["tipJoint"], _at(where, "tipJoint"))
     if root == tip:
         raise PhysicsError(f"{_at(where, 'tipJoint')}: {tip!r} is the root too: a chain has {CHAIN_JOINTS[0]} to {CHAIN_JOINTS[1]} joints")
@@ -434,7 +437,8 @@ def parse_chain(v, where):
                                                                             "degrees a joint may bend away from its rest"),
                  reach=None if v.get("reach") is None else _reach(v["reach"], _at(where, "reach")),
                  inertia=None if v.get("inertia") is None else _held(v["inertia"], _at(where, "inertia"), MAX_INERTIA,
-                                                                     "how much of the body's own motion the joints take over"))
+                                                                     "how much of the body's own motion the joints take over"),
+                 wind=None if v.get("wind") is None else _f32(v["wind"], _at(where, "wind"), nonneg=True) or None)
 
 
 def parse_model(key, v, source, where=None):
@@ -509,6 +513,8 @@ def range_warnings(mp):
         _check_range(said, _at(c.where, "stiffness"), c.stiffness, CHAIN_STIFFNESS, "known to work in [1, 1000000]; values outside that are untested")
         _check_range(said, _at(c.where, "bendStiffness"), c.bend_stiffness, CHAIN_BEND, "known to work in [0, 1000000]; values outside that are untested")
         _check_range(said, _at(c.where, "particleRadius"), c.particle_radius, CHAIN_RADIUS, "known to work in [0, 1] m; larger radii up to 65.535 m (u16 mm) are untested")
+        if c.wind is not None:
+            _check_range(said, _at(c.where, "wind"), c.wind, CHAIN_WIND, "tried in numbers from 0 to 10; a stronger one only holds the chain closer to the moving air")
         for i, col in enumerate(c.colliders):
             _check_range(said, f"{_at(c.where, 'colliders')}[{i}].radius", col.radius, COLLIDER_RADIUS_OPEN_LOW, "known to work up to 8 m; larger collider radii are untested", open_low=True)
     return said
@@ -552,7 +558,7 @@ def merge(*parts):
 # count>:<bytes>; n; null, l<count>[<items>]. A model is l2[cloth, chains]; a cloth entry l9[mesh, primitive, particleIds|n, pin, massKg,
 # gravity, damping, stiffness, colliders]; a sphere l6[s"sphere", x, y, z, radius, joint|n]; a capsule l3[s"capsule", end a, end b], an end
 # l5[x, y, z, radius, joint|n]; a chain l7[rootJoint, tipJoint, particleMassKg, damping, stiffness, bendStiffness, particleRadius], and l8
-# with a list of its spheres (l5[x, y, z, radius, joint|n]) when it has any. A chain that gives gravityScale, angleLimit, reach or inertia is
+# with a list of its spheres (l5[x, y, z, radius, joint|n]) when it has any. A chain that gives gravityScale, angleLimit, reach, inertia or wind is
 # l9: the seven, the list of its spheres (l0 when none) and a list of l2[name, value] of the given ones in that order (reach: a list).
 
 SPEC = "kiln-physics-1;"

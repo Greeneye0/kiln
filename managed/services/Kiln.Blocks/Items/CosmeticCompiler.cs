@@ -78,6 +78,12 @@ internal static partial class Compiler
         }
     }
 
+    private static void CheckPartLook(BlockContext ctx, WornLook look)
+    {
+        CheckWornModel(ctx, look);
+        if (look.Vfx != null) ctx.Warn("look.vfx", "an effect on a worn look shows only on armor or vanity pieces");
+    }
+
     /// <param name="named">A look by itself (wornLooks): a wing alone is one, for a cosmetic glider. On the body it is none.</param>
     private static void CheckWornModel(BlockContext ctx, WornLook l, bool named = false)
     {
@@ -225,6 +231,7 @@ internal static partial class Compiler
     {
         var ctx = d.Ctx;
         CheckWornModel(ctx, look);
+        WarnGradient(ctx, look, owner, path, false, "The game gives it to hair and beards only; a part in a place gets it with \"gradient\"");
         var worn = new JsonObject();
         if (look.Vfx is { } effect)
         {
@@ -313,12 +320,15 @@ internal static partial class Compiler
     };
 
     /// <summary>A set's look for a slot: (a look, or a worn look and the mod whose files it names).</summary>
-    private static (PartRef<VisualBlock>? Visual, WornLook? Worn, string Owner) ResolveArmorLook(BlockContext ctx, ArmorLook l, string path)
+    private static (PartRef<VisualBlock>? Visual, WornLook? Worn, string Owner) ResolveArmorLook(BlockContext ctx, ArmorLook l, string path, string setOwner)
     {
         if (l.Worn is { } w) return (null, ctx.Part(w, path), WornOwner(ctx, w));
         if (l.Visual is { } v) return (v, null, ctx.Mod.Id);
         var name = l.Name!;
         var h = ctx.Find(name, path);
+        // Keep a consumer's existing local look. A set can also name its own worn look, including its materials and glow.
+        if (h == null && setOwner != ctx.Mod.Id && Blocks.Find(name, setOwner) is BlockHandle<WornLook> shared)
+            return (null, shared.Block, setOwner);
         var owner = name.IndexOf(':') is > 0 and var colon ? name[..colon] : ctx.Mod.Id;
         return h switch
         {
@@ -345,9 +355,9 @@ internal static partial class Compiler
         else if (visual == null && SetLook(ctx, a.Set, slot) is { } fromSet)
         {
             path = $"set.{slot.Key}";
-            (visual, worn, owner) = ResolveArmorLook(ctx, fromSet, path);
-            if (fromSet.Worn is { Name: null } && a.Set?.Name is { } set && set.IndexOf(':') is > 0 and var colon)
-                owner = set[..colon];
+            var setOwner = a.Set?.Name is { } set && set.IndexOf(':') is > 0 and var colon ? set[..colon] : ctx.Mod.Id;
+            (visual, worn, owner) = ResolveArmorLook(ctx, fromSet, path, setOwner);
+            if (fromSet.Worn is { Name: null }) owner = setOwner;
         }
         ApplyVisual(d, visual, a.Visual != null ? "visual" : path == "look" ? "slot.visual" : path, armor: true);
         if (worn != null) ApplyWorn(d, worn, owner, WornSlotOf(ctx, slot, path), path);

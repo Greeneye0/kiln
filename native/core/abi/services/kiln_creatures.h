@@ -421,6 +421,19 @@ typedef struct KilnCreatureRouseResult {
     KilnStr reason;   /* process-lifetime text: why the state was left as it was, or why the call failed; empty when changed */
 } KilnCreatureRouseResult;
 
+/* aggro_hold (since 0.2.0-dev.33.42): HOLD gives a creature an entry for a target in its threat memory (DynamicAggro), as
+ * the game's own for an enemy it has seen; RELEASE takes back the one this caller wrote. */
+#define KILN_CREATURE_AGGRO_HOLD 0u
+#define KILN_CREATURE_AGGRO_RELEASE 1u
+#define KILN_CREATURE_AGGRO_NO_SLOT 0xFFFFFFFFu
+typedef struct KilnCreatureAggroResult {
+    uint32_t size;    /* in: sizeof(KilnCreatureAggroResult) */
+    uint32_t changed; /* 1: this call wrote (HOLD) or cleared (RELEASE) the entry */
+    uint32_t slot;    /* slot inspected or written for this caller, KILN_CREATURE_AGGRO_NO_SLOT if none */
+    uint32_t held;    /* 1: this caller still owns the entry or may need cleanup after a failed write */
+    KilnStr reason;   /* process-lifetime text: why nothing was written, or why the call failed; empty when changed */
+} KilnCreatureAggroResult;
+
 /* What one screen's graph of a creature has (graph_screen_get, since 0.2.0-dev.33.28). */
 #define KILN_SCREEN_NUMBER_NONE 0u  /* nothing gives the graph that number here (it reads 0) */
 #define KILN_SCREEN_NUMBER_GAME 1u  /* the game's, or what the server holds */
@@ -547,7 +560,7 @@ typedef struct KilnHitShapesStatus {
     uint64_t exports;       /* 16  custom joint export calls completed */
 } KilnHitShapesStatus;      /* 24 bytes */
 
-/* ---- circle orders (since 1.0) ----
+/* ---- circle orders (since 0.2.0-dev.33.42) ----
  * The game's enemy AI can fly (or walk) a creature round a circle (its Circling state), and a fight uses the same circle
  * where the creature's template says so (the Young Dragon's does). A circle order writes that circle's values: the creature
  * keeps its own AI, animations and attacks, and every player sees it, with Kiln or without. A flyer on the ground takes off
@@ -958,7 +971,7 @@ typedef struct KilnCreaturesApi {
     KilnResult(KILN_CALL* make_noise)(const KilnCreatureNoiseRequest* request);
     KilnResult(KILN_CALL* last_noise)(KilnEntity entity, KilnCreatureLastNoise* out);
 
-    /* ---- since 1.0: circle orders (appended; check header.size >= 616) ----
+    /* ---- since 0.2.0-dev.33.42: circle orders (check header.size >= 616; 0.2.0-dev.33.37 to 33.41 answer KILN_ERR_UNAVAILABLE) ----
      * circle_set: `owner`'s order on `entity` (the newest order on a creature wins and the earlier one is gone). It lasts
      *   until circle_stop, release_owner, the creature's death or despawn, or the world's end. A kiln.creature_control lease
      *   or an AI switched off later makes it wait. KILN_ERR_UNAVAILABLE: the creature cannot
@@ -1001,6 +1014,32 @@ typedef struct KilnCreaturesApi {
      * has no name for (empty when it has them all). */
     KilnResult(KILN_CALL* rouse)(KilnOwner owner, KilnEntity entity, uint32_t mode, KilnCreatureRouseResult* out);
     KilnResult(KILN_CALL* rouse_ready)(KilnStr* reason);
+
+    /* ---- since 0.2.0-dev.33.42: a target held in a creature's threat memory (appended; check header.size >= 664) ----
+     * The game keeps a creature's pick (SelectedTargets slot 0) only while its threat memory (DynamicAggro, six slots)
+     * has an entry for it, and a threat (KILN_CREATURE_CMD_ATTACK) makes none for a target without a faction, such as
+     * a door or a training dummy: the pick is dropped at the next step and a fight never starts. aggro_hold writes that
+     * entry, as EMF's enemy orders did (#501). Server tick thread, between steps (KILN_ERR_WRONG_THREAD elsewhere, also
+     * inside a program); attributed synchronous Gate writes under `owner` (NOW, removal KEEP), as calm does.
+     *   KILN_CREATURE_AGGRO_HOLD: while `target` exists. When the target has an entry the caller did not write (the
+     *     game's own, as for an enemy with a faction), it is left as it is. One the caller wrote is kept at Alarmed and
+     *     aggro 100 (call it at every step while it should hold). A raise above 100 seen on HOLD or RELEASE leaves
+     *     the entry to the game. Only an empty slot (entity id 0) can take a new entry, even if a named slot is
+     *     Unknown. With no room nothing is written. The slot layout comes from reflection (keen::ecs::AggroTarget).
+     *   KILN_CREATURE_AGGRO_RELEASE: clear the caller's entry (Unknown, aggro 0, no entity). Issue one RELEASE
+     *     after the series of HOLDs, including after an error with out->held set. A missing target also ends HOLD.
+     * Only the same creature, target and slot are eligible. Reused ids, a slot emptied by calm, a detected raise
+     * or a changed threat pool gain time (where reflected) end ownership. Identical replacements cannot be detected.
+     * Pre retries failed releases under the same owner. After retirement it uses kiln.creatures. A stopping world
+     * forgets the entries. A persistent refusal can leave bytes in place until the world ends.
+     * KILN_OK: out->changed says whether this call wrote or cleared, out->held whether this caller holds the entry.
+     * KILN_ERR_UNAVAILABLE: world, cleanup, entity lifetimes, DynamicAggro, layout or Gate unavailable. A partial
+     * write can leave out->held set. KILN_ERR_NOT_FOUND: creature gone. KILN_ERR_REVOKED: retired owner.
+     * KILN_ERR_INVALID_ARGUMENT: owner, entity or target 0, target == entity, an unknown mode, out NULL or
+     * out->size too small.
+     * aggro_hold_ready: tick thread, no writes. Checks the services and layout, not individual entities or Gate decisions. */
+    KilnResult(KILN_CALL* aggro_hold)(KilnOwner owner, KilnEntity entity, KilnEntity target, uint32_t mode, KilnCreatureAggroResult* out);
+    KilnResult(KILN_CALL* aggro_hold_ready)(KilnStr* reason);
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -1028,8 +1067,11 @@ static_assert(offsetof(KilnCreaturesApi, circle_get) == 608, "KilnCreaturesApi.c
 static_assert(offsetof(KilnCreaturesApi, graph_time_get) == 616, "KilnCreaturesApi.graph_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
 static_assert(offsetof(KilnCreaturesApi, graph_screen_time_get) == 624, "KilnCreaturesApi.graph_screen_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
 static_assert(offsetof(KilnCreaturesApi, rouse) == 632, "KilnCreaturesApi.rouse (no managed mirror in this release)");
-static_assert(sizeof(KilnCreaturesApi) == 648, "KilnCreaturesApi ends after rouse_ready (append rows after it)");
+static_assert(offsetof(KilnCreaturesApi, aggro_hold) == 648, "KilnCreaturesApi.aggro_hold (no managed mirror in this release)");
+static_assert(offsetof(KilnCreaturesApi, aggro_hold_ready) == 656, "KilnCreaturesApi.aggro_hold_ready");
+static_assert(sizeof(KilnCreaturesApi) == 664, "KilnCreaturesApi ends after aggro_hold_ready (append rows after it)");
 static_assert(sizeof(KilnCreatureRouseResult) == 32, "KilnCreatureRouseResult (no managed mirror in this release)");
+static_assert(sizeof(KilnCreatureAggroResult) == 32, "KilnCreatureAggroResult (no managed mirror in this release)");
 static_assert(sizeof(KilnCreatureClipTime) == 28, "KilnCreatureClipTime (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, ClipTime)");
 static_assert(sizeof(KilnCreatureCircleOrder) == 56 && sizeof(KilnCreatureCircleState) == 160,
               "KilnCreatureCircle* layouts (managed mirror: Kiln.Creatures/Circling.cs)");

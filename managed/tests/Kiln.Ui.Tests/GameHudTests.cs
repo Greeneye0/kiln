@@ -94,11 +94,14 @@ public sealed unsafe class GameHudTests
         var entries = (System.Collections.IList)hints.GetField("Entries", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
         var entryType = hints.GetNestedType("Entry", BindingFlags.NonPublic)!;
         var screen = new GameScreen(GameUiState.Play, HudScreen.StorageChest, ScreenKind.None, 0, null, 0, 1);
+        // Rebind persists both slots. A previous run's profile must neither supply this run's defaults nor receive its edits.
+        var previous = KilnPaths.Config;
+        var profile = Directory.CreateTempSubdirectory("kiln-gamehud-");
         KeyBinding? binding = null;
         try
         {
+            KilnPaths.Config = profile.FullName;
             binding = KeyBindings.Register("gamehudtests.rebind", "H", null, "Hint rebind test", "Tests");
-            KeyBindings.Reset(binding.Id); // A previous run may have stopped after saving Ctrl+J.
             var hintA = new GameHint("Bound action") { Binding = binding, Screens = [HudScreen.StorageChest], Order = 1 };
             var hintB = new GameHint("Key F9") { Key = KeyChord.Parse("F9"), Screens = [HudScreen.StorageChest], Order = 2 };
             var hintNoCap = new GameHint("No key cap") { Key = new KeyChord(0xAD, KeyMods.None), Screens = [HudScreen.StorageChest], Order = 3 };
@@ -132,10 +135,11 @@ public sealed unsafe class GameHudTests
         {
             GameHintsRuntime.RemoveOwnedBy(modA);
             GameHintsRuntime.RemoveOwnedBy(modB);
-            if (binding != null) KeyBindings.Reset(binding.Id);
+            KilnPaths.Config = previous == Path.Combine(KilnPaths.Root, "config") ? null! : previous;
             binding?.Dispose();
             modA.Retire();
             modB.Retire();
+            profile.Delete(recursive: true);
         }
     }
 

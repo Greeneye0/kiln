@@ -1193,7 +1193,12 @@
       "change": "{from} を {to} に変更しますか？",
       "bind": "{to} を割り当てますか？今は何も割り当てられていません。"
     },
-    "no_clash": "競合なし"
+    "no_clash": "競合なし",
+    "window": {
+      "name": "ShroudForge のウィンドウを開く",
+      "note": "ShroudForge で設定",
+      "info": "このキーは ShroudForge 自体のウィンドウの「Compatibility, Hotkeys」で設定します。Kiln はゲームの起動時にこれを読み込みます。同じキーを使うモッドのキーは、ここで変更できます。"
+    }
   },
   "network": {
     "on": "Kiln のネットワークはオンです: このゲームと Kiln サーバーの間でモッドが通信できます。",
@@ -2523,7 +2528,11 @@
     "graphics": {
       "name": "グラフィック",
       "preset_default": "既定",
-      "render_scale": "レンダースケール"
+      "render_scale": "レンダースケール",
+      "lighting": "ライティング",
+      "subsurface": "肌に透ける光",
+      "subsurface_about": "肌などのやわらかい素材で光と影の境目がなめらかになり、耳のような薄い部分は光が透けます。この効果を使うモッドだけが対象です。次回の起動から適用されます。",
+      "subsurface_override": "KILN_SUBSURFACE={value} がこの設定より優先されます。"
     }
   },
   "map_pins": {
@@ -2553,5 +2562,9 @@
       "teal": "青緑",
       "grey": "灰"
     }
+  },
+  "sharedkey": {
+    "notice": "{key} で ShroudForge が開き、次の操作も実行されます: {actions}。変更するには、Kiln メニューの「キー」で別のキーを選んでください。",
+    "action": "{action}（{owner}）"
   }
 }

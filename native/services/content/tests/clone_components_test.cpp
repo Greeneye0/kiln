@@ -37,6 +37,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "../../assets/kiln_assets_internal.h"
 #include "../gamedata.h"
 #include "services/kiln_capacity_util.hpp"
 #include "services/kiln_hit_shapes_internal.h"
@@ -158,7 +159,20 @@ KilnAssetsApi assets = [] {
 uintptr_t KILN_CALL api_world(uint32_t kind) { return kind == KILN_WORLD_SERVER ? world_ptr : 0; }
 bool KILN_CALL api_on_world_thread(uint32_t) { return true; }
 uint32_t KILN_CALL api_side() { return KILN_SIDE_SERVER; }
-const void* KILN_CALL api_service(KilnStr, uint32_t) { return nullptr; }
+const void* KILN_CALL api_service(KilnStr name, uint32_t) {
+    if (std::string_view(name.ptr, name.len) != KILN_ASSETS_INTERNAL_SERVICE) return nullptr;
+    static const KilnAssetsInternalApi api = [] {
+        KilnAssetsInternalApi a{};
+        a.header = {sizeof a, KILN_ASSETS_INTERNAL_VERSION};
+        a.serves = [](KilnOwner, const KilnAssetKey* key) -> uint32_t {
+            std::array<uint8_t, 16> g{};
+            std::memcpy(g.data(), key->guid, 16);
+            return !override_res.contains({g, key->type}) && served_res.contains({g, key->type});
+        };
+        return a;
+    }();
+    return &api;
+}
 
 // ---- reflected type graph ---------------------------------------------------------------------------------------
 uintptr_t rec(const TType& t) { return reinterpret_cast<uintptr_t>(&t); }
@@ -565,9 +579,17 @@ uint32_t fnv1a(const void* data, size_t n) {
     for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t*>(data)[i]) * 16777619u;
     return h;
 }
-void logf(int, const char* fmt, ...) {
-    if (!std::getenv("CLONE_TEST_LOG")) return;
+std::vector<std::string> g_warned;  // the log's warnings and errors
+void logf(int level, const char* fmt, ...) {
     va_list ap;
+    if (level >= KILN_LOG_WARN) {
+        char line[1024];
+        va_start(ap, fmt);
+        std::vsnprintf(line, sizeof line, fmt, ap);
+        va_end(ap);
+        g_warned.emplace_back(line);
+    }
+    if (!std::getenv("CLONE_TEST_LOG")) return;
     va_start(ap, fmt);
     std::vfprintf(stderr, fmt, ap);
     std::fputc('\n', stderr);
@@ -1320,6 +1342,9 @@ void test_copy_components() {
     }, &rc);
     check(rc != KILN_OK && bad_donor.value("error", "").find("No_Such_Template") != std::string::npos,
           "copyComponents refuses unknown donor template");
+    check(std::count_if(kc::g_warned.begin(), kc::g_warned.end(), [](const std::string& line) {
+              return line.find("clone Bad_Donor is not made:") != std::string::npos && line.find("No_Such_Template") != std::string::npos;
+          }) == 1, "a refused template copy logs its name and reason once");
 
     const auto bad_missing = define_tmpl({
         {"guid", "20000000-0000-4000-8000-000000000011"}, {"name", "Bad_MissingComp"}, {"base", "Base_Bare"},
@@ -2221,6 +2246,41 @@ void test_overrides_between_worlds() {
 }
 
 // A mod that comes back takes its perk over from the placeholder: the record is written again in Kiln's own block, never in another mod's.
+// The mod is there and the world refused its perk (a mistake in its pack): what names the perk still finds a stand-in, and the
+// mod's own takes it back once it is right. With no stand-in possible either, the listing keeps the mod's own reason.
+void test_placeholder_for_a_refused_perk() {
+    std::printf("-- test_placeholder_for_a_refused_perk\n");
+    const char* guid = "70000000-0000-4000-8000-000000000015";
+    const auto define = [&](const char* name, const char* base, bool placeholder, std::string* error) {
+        kc::gjson def = {{"guid", guid}, {"name", name}, {"base", base}};
+        if (placeholder) def["placeholder"] = {{"mod", "mod_a"}};
+        return define_any(KILN_GD_PERKS, def, error);
+    };
+    const auto entry = [&] {
+        for (const auto& row : kc::gjson::parse(clones_json()))
+            if (row.value("guid", "") == guid) return row;
+        return kc::gjson::object();
+    };
+    uint8_t g[16];
+    kc::guid_parse(guid, g);
+    const uint32_t id = kc::fnv1a(g, 16);
+    std::string error;
+    check(define("Perk_Refused", "No_Such_Perk", false, &error) != KILN_OK && error.find("unknown base perk") != std::string::npos,
+          "setup: the world refuses the mod's perk: " + error);
+    check(fake::perk_map->find(id) == 0, "setup: the game has no perk under its id");
+    check(define("Perk_Refused", "No_Such_Perk", true, &error) != KILN_OK && !entry().value("placeholder", true) &&
+              entry().value("state", "") == "error" && entry().value("error", "").find("unknown base perk") != std::string::npos,
+          "a stand-in the world refuses as well leaves the mod's definition listed with its reason: " + entry().dump());
+    check(define("Perk_Refused", "Base_Perk", true, &error) == KILN_OK && fake::perk_map->find(id) != 0, "a stand-in takes its place " + error);
+    check(entry().value("placeholder", false) && entry().value("state", "") == "registered", "and is listed as one: " + entry().dump());
+    check(define("Perk_Refused", "No_Such_Perk", false, &error) != KILN_OK && fake::perk_map->find(id) != 0 && entry().value("placeholder", false),
+          "the same mistake again leaves the stand-in: " + error);
+    check(define("Perk_Refused", "Base_Perk", false, &error) == KILN_OK && !entry().value("placeholder", true) &&
+              entry().value("state", "") == "registered" && fake::perk_map->find(id) != 0,
+          "the mod's own takes its id back once it is right: " + error + entry().dump());
+    check(define("Perk_Refused", "Base_Perk", true, &error) == KILN_OK && !entry().value("placeholder", true), "and needs no stand-in then");
+}
+
 void test_placeholder_taken_over() {
     std::printf("-- test_placeholder_taken_over\n");
     const auto define = [](const char* guid, const char* name, bool placeholder, std::string* error) {
@@ -2270,41 +2330,6 @@ void test_placeholder_taken_over() {
     const KilnResult rc = define(waited, "Perk_Gone_C", false, &error);
     check(over == dump, "the other mod's bytes are not written over");
     check(rc != KILN_OK && error.find("restart the server") != std::string::npos, "and the answer says what helps: " + error);
-}
-
-// The mod is there and the world refused its perk (a mistake in its pack): what names the perk still finds a stand-in, and the
-// mod's own takes it back once it is right. With no stand-in possible either, the listing keeps the mod's own reason.
-void test_placeholder_for_a_refused_perk() {
-    std::printf("-- test_placeholder_for_a_refused_perk\n");
-    const char* guid = "70000000-0000-4000-8000-000000000015";
-    const auto define = [&](const char* name, const char* base, bool placeholder, std::string* error) {
-        kc::gjson def = {{"guid", guid}, {"name", name}, {"base", base}};
-        if (placeholder) def["placeholder"] = {{"mod", "mod_a"}};
-        return define_any(KILN_GD_PERKS, def, error);
-    };
-    const auto entry = [&] {
-        for (const auto& row : kc::gjson::parse(clones_json()))
-            if (row.value("guid", "") == guid) return row;
-        return kc::gjson::object();
-    };
-    uint8_t g[16];
-    kc::guid_parse(guid, g);
-    const uint32_t id = kc::fnv1a(g, 16);
-    std::string error;
-    check(define("Perk_Refused", "No_Such_Perk", false, &error) != KILN_OK && error.find("unknown base perk") != std::string::npos,
-          "setup: the world refuses the mod's perk: " + error);
-    check(fake::perk_map->find(id) == 0, "setup: the game has no perk under its id");
-    check(define("Perk_Refused", "No_Such_Perk", true, &error) != KILN_OK && !entry().value("placeholder", true) &&
-              entry().value("state", "") == "error" && entry().value("error", "").find("unknown base perk") != std::string::npos,
-          "a stand-in the world refuses as well leaves the mod's definition listed with its reason: " + entry().dump());
-    check(define("Perk_Refused", "Base_Perk", true, &error) == KILN_OK && fake::perk_map->find(id) != 0, "a stand-in takes its place " + error);
-    check(entry().value("placeholder", false) && entry().value("state", "") == "registered", "and is listed as one: " + entry().dump());
-    check(define("Perk_Refused", "No_Such_Perk", false, &error) != KILN_OK && fake::perk_map->find(id) != 0 && entry().value("placeholder", false),
-          "the same mistake again leaves the stand-in: " + error);
-    check(define("Perk_Refused", "Base_Perk", false, &error) == KILN_OK && !entry().value("placeholder", true) &&
-              entry().value("state", "") == "registered" && fake::perk_map->find(id) != 0,
-          "the mod's own takes its id back once it is right: " + error + entry().dump());
-    check(define("Perk_Refused", "Base_Perk", true, &error) == KILN_OK && !entry().value("placeholder", true), "and needs no stand-in then");
 }
 
 // Two mods' perks whose GUIDs have one hash, which is the id in the game's list: the first stays there, the second is refused
@@ -2712,12 +2737,30 @@ void test_added_events() {
         const KilnResult rc = one(add, &err);
         check(rc != KILN_OK && err.find(says) != std::string::npos, std::string(add) + " says \"" + says + "\": " + err);
     };
+    // the log names a refused clone and its reason once: a mod that defines in OnLoad hears nothing back, and the same refusal in the next
+    // world says nothing new
+    const auto told = [](const std::string& name) {
+        return std::count_if(kc::g_warned.begin(), kc::g_warned.end(), [&](const std::string& l) { return l.find("clone " + name + " is not made") != std::string::npos; });
+    };
     refused(R"([{"event": "SpawnImpact#3"}])", "has no SpawnImpact#3 (it has 1 of that kind, counted from 0)");
     refused(R"([{"event": "Nothing"}])", "has no Nothing#0 (it has: SfxNotifierEvent, SpawnImpact)");
     refused(R"([{"event": "SpawnImpact", "time": 2}])", "its time 2 s is past the end of sub-sequence 0 (1 s)");
     refused(R"([{"event": "SpawnImpact", "from": "No_Such_Sequence"}])", "there is no sequence No_Such_Sequence");
     refused(R"([{"event": "SpawnImpact", "subSequence": 2}])", "it has 1 sub-sequence(s), counted from 0: there is no 2");
     refused(R"([{"event": "SpawnImpact", "later": true}])", "unknown key \"later\"");
+    {
+        const uintptr_t none = std::exchange(fake::world_ptr, uintptr_t{0});
+        check(one(R"([{"event": "Nothing"}])", &error) == KILN_OK, "defined before a world is there: " + error);
+        const std::string wrong = "Hits_" + std::to_string(next - 1);
+        check(define_any(KILN_GD_SEQUENCES, kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000038", "name": "Baseless",
+            "base": "No_Such_Sequence"})"), &error) == KILN_OK, "a wrong base, defined before a world is there: " + error);
+        fake::world_ptr = none;
+        check(told(wrong) == 0 && told("Baseless") == 0, "nothing to say yet");
+        register_all();
+        check(told(wrong) == 1 && told("Baseless") == 1, "each refusal is in the log");
+        next_world_listed(), register_all();
+        check(told(wrong) == 1 && told("Baseless") == 1, "and only once for one reason");
+    }
 
     check(one(R"([{"event": "SpawnImpact", "time": 2, "extend": true}])", &error) == KILN_OK, "extend: " + error);
     const GEntry* longer = greg(KILN_GD_SEQUENCES).lookup("Hits_" + std::to_string(next - 1));
@@ -2871,6 +2914,107 @@ void test_event_numbers_after_a_move() {
 
 }  // namespace
 
+// A sequence clone whose resource another mod overrides is what that mod serves, with "addEvents" and without: its block is not written
+// (the added events are not in it, and the definition says so) and not handed out as free room. A clone without "addEvents" is its
+// base's bytes with its own GUID and Kiln's spare room, and nothing else.
+void test_sequence_clone_bytes() {
+    std::printf("-- test_sequence_clone_bytes\n");
+    const ResKey base = res_key("10000000-0000-4000-8000-000000000031", fake::t_sequence);  // Base_Hits
+    std::string error;
+    const char* plain = "60000000-0000-4000-8000-0000000000a1";
+    check(define_any(KILN_GD_SEQUENCES, {{"guid", plain}, {"name", "Hits_Same"}, {"base", "Base_Hits"}}, &error) == KILN_OK, "a clone of the base alone: " + error);
+    std::vector<uint8_t> want = fake::game_res.at(base);
+    const ResKey own = res_key(plain, fake::t_sequence);
+    std::memcpy(want.data(), own.first.data(), 16);
+    want.resize(want.size() + kCloneRoom, 0);
+    const std::vector<uint8_t>& got = *fake::served_res.at(own);
+    check(got == want, "is the base's bytes, its own GUID and the spare room");
+    check(fake::last_near_room_size == kCloneRoom && fake::last_near_room_addr == reinterpret_cast<uintptr_t>(got.data()) + got.size() - kCloneRoom,
+          "and the spare room is free for lists");
+    const auto d = find_def(own.first.data());
+    check(d != g_defs.end() && d->warnings.empty() && d->added.empty() && d->layered_subs.empty(), "with no word about added events");
+
+    const char* twin = "60000000-0000-4000-8000-0000000000a4";
+    const auto twin_key = res_key(twin, fake::t_sequence);
+    auto& same = fake::override_res[twin_key] = want;
+    std::memcpy(same.data(), twin_key.first.data(), 16);
+    fake::last_near_room_size = 0;
+    check(define_any(KILN_GD_SEQUENCES, {{"guid", twin}, {"name", "Hits_Twin"}, {"base", "Base_Hits"}}, &error) == KILN_OK, "identical override");
+    check(!fake::last_near_room_size, "byte equality does not make another mod's block free room");
+
+    const auto overridden = [&](const char* guid, const char* name, const char* add) {
+        const ResKey key = res_key(guid, fake::t_sequence);
+        const std::vector<uint8_t>& over = fake::override_res[key] =
+            fake::make_event_sequence(guid, "By_Another_Mod", 1'000'000'000, {{&fake::t_hit_event, 300'000'000, 0, nullptr, 5.f, "theirs", 0}});
+        const std::vector<uint8_t> before = over;
+        check(over.size() < kCloneRoom, "setup: the override is smaller than a clone's spare room");
+        fake::last_near_room_addr = 0, fake::last_near_room_size = 0;
+        kc::gjson def = {{"guid", guid}, {"name", name}, {"base", "Base_Hits"}};
+        if (add) def["addEvents"] = kc::gjson::parse(add);
+        std::string err;
+        check(define_any(KILN_GD_SEQUENCES, def, &err) == KILN_OK, std::string(name) + ": " + err);
+        const auto it = find_def(key.first.data());
+        check(it != g_defs.end() && it->data == reinterpret_cast<uintptr_t>(over.data()) && !it->own, std::string(name) + " is the other mod's override");
+        check(!fake::last_near_room_addr && !fake::last_near_room_size && over == before, std::string(name) + ": that block is not written and not free room");
+        return it == g_defs.end() ? std::vector<std::string>{} : it->warnings;
+    };
+    check(overridden("60000000-0000-4000-8000-0000000000a2", "Hits_Theirs", nullptr).empty(), "without added events there is nothing to say");
+    const auto said = overridden("60000000-0000-4000-8000-0000000000a3", "Hits_Theirs_Plus", R"([{"event": "SpawnImpact", "time": 0.7, "fields": {"power": 9}}])");
+    check(said.size() == 1 && said[0].find("another mod's override is served for Hits_Theirs_Plus") != std::string::npos,
+          "the definition says that its added events are left out: " + (said.empty() ? std::string("nothing") : said[0]));
+}
+
+void test_sequence_world_override() {
+    const char* guid = "60000000-0000-4000-8000-000000000031";  // Hits_Plus, with two added events
+    const auto key = res_key(guid, fake::t_sequence);
+    const auto id = kc::fnv1a(key.first.data(), 16);
+    const auto own = reinterpret_cast<uintptr_t>(fake::served_res.at(key)->data());
+    auto& other = fake::override_res[key] = fake::make_event_sequence(guid, "Another", 1'000'000'000,
+        {{&fake::t_hit_event, 300'000'000, 0, nullptr, 5.f, "theirs", 0}});
+    const auto served = reinterpret_cast<uintptr_t>(other.data());
+    // This clone was covered from its first put. Its own bytes have never been served before.
+    const auto hidden = res_key("60000000-0000-4000-8000-0000000000a3", fake::t_sequence);
+    auto uncovered = fake::override_res.extract(hidden);
+    next_world_listed(), register_all();
+    const auto d = find_def(key.first.data());
+    check(d != g_defs.end() && d->own == own && d->data == served, "the next world's override is served without losing the clone's own block");
+    check(fake::sequence_map->find(id) == served, "the game's sequence registry follows the override too");
+    const auto* visible = greg(KILN_GD_SEQUENCES).get(kc::fnv1a(hidden.first.data(), 16));
+    check(visible && events_of(visible->addr).size() == 3 && events_of(visible->addr)[2].power == 9.f,
+          "an initially covered clone gets its own added fields when uncovered");
+    auto retired = fake::override_res.extract(key);  // the asset service retains bytes across worlds
+    next_world_listed(), register_all();
+    check(d != g_defs.end() && d->data == own && fake::sequence_map->find(id) == own, "removing the override restores the clone");
+    const auto* e = greg(KILN_GD_SEQUENCES).get(id);
+    check(e && events_of(e->addr).size() == 4 && events_of(e->addr)[1].power == 44.f, "its added event and fields return with it");
+}
+
+void test_event_bounds() {
+    const auto key = res_key("10000000-0000-4000-8000-000000000031", fake::t_sequence);
+    const auto& base = fake::game_res.at(key);
+    std::string why;
+    SeqLayout layout;
+    check(seq_layout(&fake::t_sequence, &layout, &why), "the sequence's reflected layout is readable");
+    const auto readable = [&](const std::vector<uint8_t>& bytes) {
+        uint32_t count = 0;
+        size_t at = 0;
+        std::vector<EventAt> events;
+        return read_sub(bytes.data(), bytes.size(), layout, 0, &count, &at, &events, &why);
+    };
+    auto bytes = base;
+    int32_t rel = 0;
+    std::memcpy(&rel, bytes.data() + 56, 4);
+    std::memset(bytes.data() + 56 + rel + 4, 0, 4);
+    check(!readable(bytes), "a nonempty event cannot point to its own offset word");
+    bytes = base;
+    const uint32_t count = 64;
+    std::memcpy(bytes.data() + 20, &count, 4);
+    check(!readable(bytes), "the full sub-sequence span must fit before a new list is appended");
+    bytes = base;
+    std::memset(bytes.data() + 56, 0, 4);
+    check(!readable(bytes), "a nonempty event list needs an offset");
+}
+
 int main() {
     setup_world();
     test_copy_components();
@@ -2888,6 +3032,9 @@ int main() {
     test_strip_combat_colliders();
     test_added_events();
     test_event_numbers_after_a_move();
+    test_sequence_clone_bytes();
+    test_sequence_world_override();
+    test_event_bounds();
     std::printf("clone-components-test: %d checks passed, %d failed\n", checks - failed, failed);
     return failed ? 1 : 0;
 }

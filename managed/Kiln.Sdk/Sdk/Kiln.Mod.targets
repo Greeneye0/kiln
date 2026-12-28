@@ -92,11 +92,14 @@
        of the mod's own copies what it names, and "shaders" or "surfaces" in it the whole folder.
        textures/ is the same: its .png files, not the pictures' sources (.psd, .kra, .blend) beside them. What code names (a surface,
        an icon) the build cannot see, so the whole folder's pictures go. What JSON names is copied from any folder (KilnNamedFiles).
+       locales/ is the same: its .json files, the mod's texts. A project that copies them itself (which it had to before
+       0.2.0-dev.33.42) keeps its own items, so nothing is there twice.
        KilnPack leaves out KilnPackExclude (default assets/cooked/**: files cooked from the player's own game are made
        on each player's machine and never shipped; docs/kiln/modding/models.md). -->
   <PropertyGroup>
     <_KilnShaderModules Condition="'$(KilnModFolders)' == ''">true</_KilnShaderModules>
     <_KilnTextures Condition="'$(KilnModFolders)' == ''">true</_KilnTextures>
+    <_KilnLocales Condition="'$(KilnModFolders)' == ''">true</_KilnLocales>
     <KilnModFolders Condition="'$(KilnModFolders)' == ''">content;assets;skills;quests;blocks;icons;impact;audio;vfx;models;registries</KilnModFolders>
     <KilnPackExclude Condition="'$(KilnPackExclude)' == ''">assets/cooked/**</KilnPackExclude>
     <!-- spaces, line breaks, commas and empty entries (a trailing ';') name the same folders: an empty entry made the glob /**,
@@ -117,6 +120,11 @@
   <ItemGroup Condition="'$(KilnIncludeModFolders)' != 'false' and '$(_KilnTextures)' == 'true'">
     <_KilnTexture Include="textures/**/*.png" />
     <None Update="@(_KilnTexture)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(KilnIncludeModFolders)' != 'false' and '$(_KilnLocales)' == 'true'">
+    <_KilnCopiedAlready Include="@(None->HasMetadata('CopyToOutputDirectory'));@(Content->HasMetadata('CopyToOutputDirectory'))" />
+    <_KilnLocale Include="locales/*.json" Exclude="@(_KilnCopiedAlready)" />
+    <None Update="@(_KilnLocale)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The mod's icon (docs/kiln/modding/mod-icons.md): a mod-icon.png beside the project file is copied into the mod folder,
@@ -274,6 +282,12 @@
     <KilnNamedFiles ModFolder="$(OutDir)" ProjectDirectory="$(MSBuildProjectDirectory)" PackedFolders="$(_KilnLeftOutFolders)" Written="@(FileWrites)">
       <Output TaskParameter="Files" ItemName="FileWrites" />
     </KilnNamedFiles>
+  </Target>
+
+  <!-- The same once before the bake (Kiln.Bake.targets), which loads the mod's blocks and looks for the pictures they
+       name. Says nothing and counts nothing as written: KilnNamedFiles does both after the bake, when all JSON is there. -->
+  <Target Name="_KilnNamedFilesForBake" BeforeTargets="KilnBake" Condition="'$(_KilnBakeNow)' == 'true' and '$(KilnManifest)' != 'false' and '$(OutDir)' != ''">
+    <KilnNamedFiles ModFolder="$(OutDir)" ProjectDirectory="$(MSBuildProjectDirectory)" PackedFolders="$(_KilnLeftOutFolders)" Written="@(FileWrites)" Quiet="true" />
   </Target>
 
   <!-- The files of the mod folder: the output folder without what kiln/host provides or the loader ignores. -->

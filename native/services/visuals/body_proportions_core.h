@@ -158,6 +158,19 @@ inline void apply_lengths(const Pose& p, const Sizes& s, float hips_follow) {
     set_place(p, kPelvis, kbc::lerp(hips, {hips.x * ratio, hips.y - rise, hips.z * ratio}, kbc::unit_range(hips_follow)));
 }
 
+// The whole body's size, about the character's feet: the size of the joints nothing is above. A model matrix is the joint's
+// own times its parent's, so everything below follows, and what hangs on the body's slots too.
+inline void apply_height(const Pose& p, float height) {
+    if (height == 1.f) return;
+    for (uint32_t j = 0; j < kJoints; ++j) {
+        if (has_parent(p.parents, j)) continue;
+        for (uint32_t i = 0; i < 3; ++i) {
+            p.places[size_t{j} * kFloats + i] *= height;
+            p.sizes[size_t{j} * kFloats + i] *= height;
+        }
+    }
+}
+
 // The thickness a pose's matrices get: one factor per joint, and whether it takes the bone's own axis too.
 struct Thickness {
     uint32_t joints = 0;  // of the hierarchy the pose was made with; another count: left alone

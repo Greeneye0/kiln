@@ -153,4 +153,27 @@ public sealed class HeldTintTests
         WriteInt32LittleEndian(model.AsSpan(12), int.MaxValue);
         Assert.Null(Read());
     }
+
+    [Fact]
+    public void The_dye_channels_of_a_mods_material_are_the_painted_channels_of_its_tint_mask()
+    {
+        // The record as Kiln's cook writes it (tools/vfxcook/tests/test_material.py holds the file to the cook), at the game's own offsets.
+        using var shared = JsonDocument.Parse(File.ReadAllText(Shared("schema/fixtures/material-tint-mask.json")));
+        var record = Convert.FromHexString(shared.RootElement.GetProperty("record").GetString()!);
+        var model = new byte[36];
+        WriteInt32LittleEndian(model.AsSpan(0), 8);
+        WriteInt32LittleEndian(model.AsSpan(4), 1);
+        Guid.NewGuid().TryWriteBytes(model.AsSpan(8));
+        var mask = ItemDyes.Read(model, 0, 16, 0, _ => record, 0, 1, 4, 244, 0x6c, 2, 16);
+        Assert.Equal(shared.RootElement.GetProperty("channels").EnumerateArray().Aggregate(0u, (m, c) => m | 1u << c.GetInt32()), mask);
+        Assert.Equal([true, false, true], Enumerable.Range(0, 3).Select(c => ItemDyes.Has(mask!.Value, c)));
+    }
+
+    private static string Shared(string file, [System.Runtime.CompilerServices.CallerFilePath] string self = "")
+    {
+        foreach (var start in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(self) ?? "" })
+            for (var d = string.IsNullOrEmpty(start) ? null : new DirectoryInfo(start); d != null; d = d.Parent)
+                if (File.Exists(Path.Combine(d.FullName, file))) return Path.Combine(d.FullName, file);
+        throw new FileNotFoundException(file);
+    }
 }

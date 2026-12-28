@@ -73,7 +73,8 @@ internal static class WornVfx
             var name = Effect.Target.Text[(provider.Id.Length + 1)..];
             if (Effect.Target.Block != null
                 ? !provider.Handles.TryGetValue(name, out var h) || h is not BlockHandle<VfxBlock> || h.Guid != Id
-                : !provider.ResourceCopies.TryGetValue(name, out var copy) || copy.Guid != Id) return false;
+                : !provider.ResourceCopies.TryGetValue(name, out var copy) || copy.Guid != Id ||
+                  copy.Type != ResourceCopies.VfxType || copy.Base != Effect.Target.CopyBase) return false;
             WaitingFor = null;
             return true;
         }
@@ -147,12 +148,18 @@ internal static class WornVfx
         Visible.TryGetValue((wearer, place), out var item) && Pieces.TryGetValue((item, place), out var piece) &&
             piece.WaitingFor == null && piece.Ready() ? piece : null;
 
+    internal static void Retire(EntityId who)
+    {
+        lock (Gate) Prune(who);
+    }
+
     // Stop the old piece first, including a replacement on the same bone and a vanity piece with no VFX.
-    private static void Prune()
+    private static void Prune(EntityId? retiring = null)
     {
         foreach (var (key, live) in Playing)
         {
-            if (ReferenceEquals(live.Piece, Look(key.Wearer, key.Place))) continue;
+            // A body can be replaced while the new visible set is still being read. Leave all other wearers alone.
+            if (retiring is { } who ? key.Wearer != who : ReferenceEquals(live.Piece, Look(key.Wearer, key.Place))) continue;
             if (!live.Handle.IsNone) Viewer.Stop(live.Handle);
             Removed.Add(key);
         }
@@ -165,20 +172,29 @@ internal static class WornVfx
         lock (Gate)
         {
             if (Pieces.Count == 0) return;
-            if (Pieces.Values.Any(p => p.Mod.Revoked))
+            ulong? owner = null;
+            var revoked = false;
+            foreach (var (key, piece) in Pieces)
             {
-                foreach (var (key, p) in Pieces.ToArray())
-                    if (p.Mod.Revoked) Pieces.Remove(key);
+                if (piece.Mod.Revoked)
+                {
+                    Pieces.Remove(key);
+                    revoked = true;
+                }
+                else owner ??= piece.Mod.Owner;
+            }
+            if (revoked)
+            {
                 Prune();
                 UnwatchIfEmpty();
-                if (_watch == null) return;
             }
+            if (owner == null) return;
             var session = Viewer.Session;
             if (_session != session) Clear();
             _session = session;
             if (session == 0) return;
             Visible.Clear();
-            Viewer.Read(Pieces.Values.First().Mod.Owner, step, Visible);
+            Viewer.Read(owner.Value, step, Visible);
             Prune();
             foreach (var ((wearer, place), item) in Visible)
             {

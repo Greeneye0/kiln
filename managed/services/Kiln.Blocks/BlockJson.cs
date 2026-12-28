@@ -505,7 +505,7 @@ internal static class BlockJson
                 if (block.ShaderConstants != null && Value.GetProperty("shaderConstants").EnumerateArray().Any(x => !float.IsFinite((float)x.GetDouble())))
                     return Reject("shaderConstants: expected finite float32 numbers");
                 Compiler.CheckMaterial(new BlockContext(mod, $"material {Name}"), block);
-                return claimed.TryAdd(Compiler.MaterialId(mod.Id, Name, block), this) || Reject("another material already uses this id");
+                return block.Edits != null || claimed.TryAdd(Compiler.MaterialId(mod.Id, Name, block), this) || Reject("another material already uses this id");
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {

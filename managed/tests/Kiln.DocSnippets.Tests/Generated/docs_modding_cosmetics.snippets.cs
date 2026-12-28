@@ -29,7 +29,7 @@ namespace DocSnippets.docs_modding_cosmetics_3
     {
         public async Task Run()
         {
-#line 99 "docs/kiln/modding/cosmetics.md"
+#line 97 "docs/kiln/modding/cosmetics.md"
 Blocks.Define("festival-glider", new CosmeticBlock
 {
     Name = "Festival Glider", Slot = CosmeticSlot.Glider,
@@ -51,7 +51,7 @@ namespace DocSnippets.docs_modding_cosmetics_4
     {
         public async Task Run()
         {
-#line 133 "docs/kiln/modding/cosmetics.md"
+#line 131 "docs/kiln/modding/cosmetics.md"
 Blocks.Define("wool-cloak", new CosmeticBlock
 {
     Name = "Wool Cloak", Slot = CosmeticSlot.Cloak,
@@ -72,7 +72,7 @@ namespace DocSnippets.docs_modding_cosmetics_5
 {
     public sealed partial class Snippet : Mod
     {
-#line 172 "docs/kiln/modding/cosmetics.md"
+#line 170 "docs/kiln/modding/cosmetics.md"
 public override void OnLoad() => Events.On<PlayerStorageRestoredEvent>(e =>
 {
     if (e.Key == "kiln:_e1.cloak") _ = MoveOldCloak(e.Player);

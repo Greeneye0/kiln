@@ -3,7 +3,7 @@
 // ui.kilnMenusAndNotices, on by default; Settings > Kiln in the game, Settings > Game & Kiln in the launcher). The line between
 // what goes quiet and what always shows is drawn once, here: Kiln goes quiet about being there (its Mods entry, its footer
 // line, its What's new window), and never about a problem the player has to act on or needs explained (a mod that did not
-// start, a server's refusal, the do-not-save warning, a menu feature a crash turned off, a joined world a mod cannot edit;
+// start, a server's refusal, the do-not-save warning, a menu feature a crash turned off, a joined world a mod cannot edit, one key that does two things;
 // and in the native parts: a broken install, a game build Kiln has not checked, the crash guard's and the overlay's reasons).
 // A notice added later chooses its side in KilnNotice and asks Shown only if it is one that only tells the player something.
 namespace Kiln;
@@ -28,6 +28,8 @@ internal enum KilnNotice
     MenuScrollOff,
     /// <summary>A ShroudForge mod tried to change the blocks of a joined world (ShroudForgeJoinedNotice).</summary>
     JoinedWorldEdit,
+    /// <summary>ShroudForge's key also does something else (SharedKeyNotice).</summary>
+    SharedKey,
 }
 
 internal static class KilnQuiet

@@ -5667,7 +5667,8 @@
         "dlssBalancedScale": "DLSS-Renderskala, Ausgewogen",
         "dlssPerformanceScale": "DLSS-Renderskala, Leistung",
         "dlssUltraPerformanceScale": "DLSS-Renderskala, Ultra-Leistung",
-        "readout": "Anzeige"
+        "readout": "Anzeige",
+        "subsurface": "Licht unter der Haut"
       },
       "upscaler": {
         "title": "Hinter dem FSR 3 des Spiels",
@@ -6652,7 +6653,8 @@
       "optiscaler-log": "Das eigene Log von OptiScaler",
       "shroudforge-log": "Startmeldungen aus dem Protokoll des ShroudForge-Clients",
       "mod-log": "Das eigene Log einer anderen Mod",
-      "mod-data-log": "Das eigene Protokoll einer Mod aus ihrem Datenordner"
+      "mod-data-log": "Das eigene Protokoll einer Mod aus ihrem Datenordner",
+      "kiln-prev-log": "Kilns Log der Sitzung davor"
     },
     "never": {
       "title": "Nie in einem Bericht",

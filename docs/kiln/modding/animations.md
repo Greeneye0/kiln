@@ -204,7 +204,7 @@ is an error, by the clips' hierarchy hash). A mirror of a skeleton that is not s
 pairs: see the report. Scale tracks are swapped between a pair, not reflected. A reworked clip is sampled at 60 frames a second
 and encoded again, so it carries the encoder's error once more (below).
 
-#### A clip of another skeleton: `fromSkeleton` (since 1.0)
+#### A clip of another skeleton: `fromSkeleton` (since 0.2.0-dev.33.42)
 
 `from` also takes a clip that was made for another skeleton, a game creature's walk for a creature that has none. Name that
 skeleton, and the cook moves the clip onto the step's skeleton as [retargeting](#retargeting) does with a glTF file.
@@ -246,10 +246,12 @@ shares more joints with the wyvern, but its "walk" is a flight: its feet never t
 The clip alone does not make the creature walk:
 
 - **Its graph needs a Walk state** (and a Run state, the same clip faster, if it should run), in each of the two graphs
-  (`db95b006-5da5-4b67-9828-c1780ff09a14`, `f7167426-cc59-4d55-adbc-2a8409249aad`). Adding states to a game graph is not
-  something a mod can do yet: neither graph has a layer an overlay could use either. A graph of the mod's own can stand in
-  if it declares every state of the game's under its number (`"id": "0x..."`, the ids are in the [catalog](catalogs.md)),
-  which is 25 states for the wyvern, and be given to the creature with a [resource patch](resource-patches.md) that sets
+  (`db95b006-5da5-4b67-9828-c1780ff09a14`, `f7167426-cc59-4d55-adbc-2a8409249aad`). A `graph` step with
+  `from` and `add` [copies a game graph with states of your own](#one-of-the-games-graphs-with-states-of-your-own), but
+  each gets an id of its own, and the game asks for its walk by the id of Walk; neither graph has a layer an overlay could
+  use either. A graph of the mod's own can stand in if it declares every state of the game's under its number
+  (`"id": "0x..."`, the ids are in the [catalog](catalogs.md)), which is 25 states for the wyvern, and be given to the
+  creature with a [resource patch](resource-patches.md) that sets
   `AnimationGraphResourceComponent2.animationGraph` on its template (`68896cf6-c23c-4cf0-ba8f-886c60fbf9ae`, twin
   `67a47b1c-d594-427d-80c7-7369d2dbbf3b`). Server and players need the same graph. Not tried.
 - **It must move.** Its template lacks the `Move` feature, so its AI never walks it: enable it

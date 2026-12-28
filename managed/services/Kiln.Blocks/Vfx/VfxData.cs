@@ -88,8 +88,8 @@ internal static class VfxData
     /// <param name="radius">The radius of the zone or area it shows: a game VFX's <c>radius</c> follows it unless the reference sets it.</param>
     /// <param name="loops">The place plays it again each time it ends (a zone): <see cref="VfxRef.Loop"/> is an error anywhere else.</param>
     /// <remarks>Since 0.2.0-dev.32.37 every route lays a game VFX's block out from Kiln.Vfx's catalog of the game's VFX, so parameters, <see cref="VfxRef.Tint"/> and
-    /// <see cref="VfxRef.Size"/> work on casts, statuses, effects, deliveries, projectiles and props alike; <see cref="Component"/> without a component list (an item's
-    /// look) refuses them.</remarks>
+    /// <see cref="VfxRef.Size"/> work on casts, statuses, effects, deliveries, projectiles and props. Since 0.2.0-dev.33.42 held templates get the parameter
+    /// components too. A worn look passes its values to the viewer's local play.</remarks>
     public static VfxTarget Lower(BlockContext ctx, VfxRef r, string path, Slot defaultSlot = Slot.Root, float? radius = null, bool loops = false)
     {
         var name = r.Name?.Trim();

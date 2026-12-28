@@ -612,14 +612,14 @@ public void FilledChestsPulseGreen()
 }
 ```
 
-- **A mod's own pictures** (`kiln.RenderTextures`, since 1.0) <a id="render-textures"></a>. `Render.CreateTexture`,
+- **A mod's own pictures** (`kiln.RenderTextures`, since 0.2.0-dev.33.42) <a id="render-textures"></a>. `Render.CreateTexture`,
   `CreateTextureFromPng`, `SetPng` and `SetPixels` run on the kit's kiln.render. A picture waits until the next `Step()`,
   and the one before it stays until then. `kiln.RenderTextures.Pixels(texture)` gives what a texture shows, also when the
   mod did not ask for `readBack`; `All`, `Live` and `Of(texture)` say what the mods made. `RefuseNext = MemoryLimit` or
   `GpuMemory` refuses the next picture, `EndWorld()` and `EndDevice()` end the textures, and
   `kiln.Capabilities.Override(Render.TextureUploadCapability, false)` switches it all off. There is no picture of the game
   to capture: `Capture` answers `Unreadable`, `CaptureWorld` answers `NoWorldSource`, and `Render.TexturesAvailable` is
-  false. Since 1.0, `CaptureAtRevision` records the requested lease and revision
+  false. Since 0.2.0-dev.33.42, `CaptureAtRevision` records the requested lease and revision
   and returns `NoWorldSource`. `ReadCameraPhoto` and `CancelCameraPhoto` return
   that reading with no picture. The kit simulates neither drawing nor visibility. `kiln.RenderTextures.ViewRoom = new
   ViewRoom { State = ViewRoomState.Off, Reason = ViewRoomReason.NoWorld }` sets what `Render.ViewRoom` answers your mod;

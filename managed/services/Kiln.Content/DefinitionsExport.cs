@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Text;
+using System.Text.Json;
 
 namespace Kiln;
 
@@ -12,6 +13,7 @@ namespace Kiln;
 /// placeholder, definition: the normalized data-pack form). Replaced atomically (tmp + rename). Checked every 25 ticks
 /// from the content service tick: the list is read only once <see cref="NewContent.DefinitionsMoved"/> says so, and every
 /// <see cref="FullCompareEverySteps"/> steps for what that revision leaves out (warnings, errors, icon states).
+/// What it read also says which items are stand-ins now (<see cref="StandInItems"/>).
 /// </summary>
 internal static class DefinitionsExport
 {
@@ -20,6 +22,7 @@ internal static class DefinitionsExport
     private static ulong? _seen;
     private static ulong _readAt;
     private static int _warned;
+    private static int _standIns;
 
     public static string FilePath => Path.Combine(KilnPaths.State, "content-definitions.json");
 
@@ -29,11 +32,23 @@ internal static class DefinitionsExport
         try
         {
             var moved = NewContent.DefinitionsMoved(_seen, out var now);
-            if (!moved && _last != null && step - _readAt < FullCompareEverySteps) return;
+            var version = StandInItems.Version;
+            if (!moved && version == _standIns && _last != null && step - _readAt < FullCompareEverySteps) return;
             var json = NewContent.DefinitionsJson();
+            var same = json == _last;
+            // The JSON can be identical after a stand-in was made and taken back between two reads.
+            if (!same || version != _standIns)
+            {
+                if (StandInItems.Set(StandInsOf(json), version) is not { } taken)
+                {
+                    _seen = null; // another writer during the copy: retry at the next check
+                    return;
+                }
+                _standIns = taken;
+            }
             (_seen, _readAt) = (now, step);
             GemForgeRecipes.Read(json);  // recipes at the Gem Forge came or went
-            if (json == _last) return;
+            if (same) return;
             var file = FilePath;
             var text = new StringBuilder(json.Length + 96)
                 .Append("{\"format\": 1, \"written\": \"").Append(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))
@@ -51,6 +66,21 @@ internal static class DefinitionsExport
         {
             Warn(e);
         }
+    }
+
+    /// <summary>As on world load, include a refused item even before its stand-in registers.</summary>
+    private static HashSet<uint> StandInsOf(string json)
+    {
+        var ids = new HashSet<uint>();
+        if (!json.Contains("\"placeholder\"", StringComparison.Ordinal) && !json.Contains("\"refused\"", StringComparison.Ordinal)) return ids;
+        using var doc = JsonDocument.Parse(json);
+        foreach (var e in doc.RootElement.EnumerateArray())
+            if (((e.TryGetProperty("placeholder", out var p) && p.ValueKind == JsonValueKind.True) ||
+                 (e.TryGetProperty("refused", out var r) && r.ValueKind == JsonValueKind.True)) &&
+                e.GetProperty("kind").ValueEquals("item") && !e.GetProperty("state").ValueEquals("orphaned") &&
+                NewContent.ParseId(e.GetProperty("id").GetString()) is > 0 and var id)
+                ids.Add(id);
+        return ids;
     }
 
     internal static void ResetForTests()

@@ -40,6 +40,8 @@
 #include "mesh_glow_shader.h"
 #include "overlay_patch.h"
 #include "shader_swap.h"
+#include "subsurface_shader.h"
+#include "subsurface_mark.h"
 #include "shaders/model_overlay_spv.h"
 #include "ui.h"
 
@@ -97,6 +99,14 @@ __declspec(noinline) bool seh_candidate(const uint32_t* words, size_t count) {
     }
 }
 
+__declspec(noinline) bool seh_mark(const uint32_t* words, size_t count) {
+    __try {
+        return subsurface::mark_candidate(words, count);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 // Overlays are off for the session, for this reason (the first one stands, and is the one log line).
 void overlay_off(const std::string& why) {
     {
@@ -143,7 +153,7 @@ bool link_overlay(Entry& e, const std::vector<uint32_t>& base) {
 }
 
 // Runs once per distinct candidate, under g_swap's lock.
-shader_swap::Verdict patch_entry(Entry& e) {
+shader_swap::Verdict patch_glow(Entry& e) {
     mesh_glow::Info found;
     std::vector<uint32_t> glow;
     const auto verdict = mesh_glow::patch(e.original.data(), e.original.size(), &glow, &found);
@@ -161,7 +171,6 @@ shader_swap::Verdict patch_entry(Entry& e) {
         e.facts[0] = found.member3_offset;
         e.facts[1] = found.member4_offset;
         const bool glow_on = g_glow.load(std::memory_order_acquire);
-        if (link_wanted() && link_overlay(e, glow_on ? glow : e.original)) return shader_swap::Verdict::patched;
         if (!glow_on) return shader_swap::Verdict::leave;
         e.patched = std::move(glow);
         return shader_swap::Verdict::patched;
@@ -175,9 +184,46 @@ shader_swap::Verdict patch_entry(Entry& e) {
     return shader_swap::Verdict::leave;
 }
 
+// Keep both copies. The overlay must see the marked word, while the retry must have no trace of the mark.
+shader_swap::Verdict patch_entry(Entry& e, bool glow, bool mark, subsurface::Info& found, bool& refused) {
+    using V = shader_swap::Verdict;
+    auto result = glow ? patch_glow(e) : V::leave;
+    const auto& base = result == V::patched ? e.patched : e.original;
+    if (mark) {
+        try {
+            auto m = std::make_unique<Entry>();
+            m->key = e.key;
+            m->base = &e;
+            const auto verdict = subsurface::patch_mark(base.data(), base.size(), &m->patched, &found);
+            if (verdict == subsurface::Verdict::patched && !m->patched.empty()) {
+                m->usable = true;
+                e.extra = std::move(m);
+            } else {
+                refused = verdict != subsurface::Verdict::not_candidate;
+            }
+        } catch (...) {
+            refused = true;
+        }
+    }
+    if (e.facts[0] != UINT32_MAX && link_wanted()) {
+        if (link_overlay(e, base)) {
+            result = V::patched;
+            if (e.extra && !link_overlay(*e.extra, e.extra->patched)) e.extra.reset();
+        }
+    }
+    return result;
+}
+
 Entry* entry_for(const VkShaderModuleCreateInfo* info) noexcept {
-    if (!g_on.load(std::memory_order_acquire)) return nullptr;
-    const auto got = g_swap.entry_for(info, &seh_candidate, &patch_entry);
+    bool glow = false, mark = false, refused = false;
+    subsurface::Info found;
+    const auto got = g_swap.entry_for(info, [&](const uint32_t* w, size_t n) {
+        mark = subsurface::wanted() && seh_mark(w, n);
+        glow = g_on.load(std::memory_order_acquire) && seh_candidate(w, n);
+        return mark || glow;
+    }, [&](Entry& e) { return patch_entry(e, glow, mark, found, refused); });
+    // Capability subscribers can query the glow or start another shader build immediately.
+    if (refused) subsurface::refused(subsurface::Part::mark, found.why);
     // an off list from before overlays: the shader stays the game's own
     if (got.fresh && got.off_listed)
         overlay_left_out("the graphics driver refused the glow in one of the shaders before (delete kiln/state/mesh-glow-patch.off "
@@ -217,6 +263,57 @@ void told_refused(const Entry& e, VkResult why) {
 }
 
 shader_swap::Real swap_real(const MeshGlowReal& real) { return {real.create_shader_module, real.create_graphics_pipelines, real.gdpa}; }
+
+subsurface::Shader mark_shader(const Entry& e) { return {subsurface::Part::mark, static_cast<size_t>(e.key.size), e.key.hash}; }
+
+void mark_refused(Entry& e, VkResult why) {
+    if (e.usable.exchange(false)) subsurface::driver_refused(mark_shader(e), why);
+}
+
+struct MarkBatch {
+    const MeshGlowReal& real;
+    VkDevice device;
+    VkPipelineCache cache;
+    uint32_t count;
+    const VkGraphicsPipelineCreateInfo* infos;
+    const VkAllocationCallbacks* allocator;
+    VkPipeline* pipelines;
+
+    std::optional<VkResult> try_batch(const std::vector<shader_swap::Swap::Match>& matched) const {
+        Entry* mark = nullptr;
+        for (const auto& m : matched) {
+            if (!m.entry->allowed()) return {};
+            if (m.entry->base) mark = m.entry;
+        }
+        VkResult r;
+        {
+            subsurface::Attempt guard(mark_shader(*mark));
+            if (!guard) return {};
+            r = real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
+        }
+        const uint32_t attempted = r < VK_SUCCESS ? shader_swap::Swap::attempted_count(count, infos, pipelines) : count;
+        for (const auto& m : matched) {
+            if (m.pipeline >= attempted) continue;
+            Entry* base = m.entry->base;
+            if (pipelines[m.pipeline] && r >= VK_SUCCESS) {
+                if (!base || base->usable.load()) told_patched(base ? *base : *m.entry);
+            } else if (base && r < VK_SUCCESS && r != VK_ERROR_DEVICE_LOST && !pipelines[m.pipeline]) {
+                mark_refused(*m.entry, r);
+            }
+        }
+        return r;
+    }
+
+    VkResult make_base(Entry* base, const VkShaderModuleCreateInfo* info, VkShaderModule* module) const {
+        VkResult r;
+        if (g_swap.create_shader_module(swap_real(real), device, info, allocator, module, &r, base, &told_refused)) return r;
+        return real.create_shader_module(device, info, allocator, module);
+    }
+
+    VkResult retry(const VkGraphicsPipelineCreateInfo* copy) const {
+        return mesh_glow_create_graphics_pipelines(real, device, cache, count, copy, allocator, pipelines);
+    }
+};
 
 // kiln.json "ui": {"overlayPatch": ...} as it is written: 1, 0, or -1 when it says neither.
 int overlay_switch() {
@@ -372,7 +469,28 @@ void mesh_glow_shader_present() {
 
 bool mesh_glow_create_shader_module(const MeshGlowReal& real, VkDevice device, const VkShaderModuleCreateInfo* info,
                                     const VkAllocationCallbacks* allocator, VkShaderModule* module, VkResult* out_result) {
-    return g_swap.create_shader_module(swap_real(real), device, info, allocator, module, out_result, entry_for(info), &told_refused);
+    Entry* entry = entry_for(info);
+    if (!entry || !module) return false;
+    if (entry->extra && entry->extra->allowed() &&
+        subsurface::can_retry(subsurface::Part::mark, device, real.gdpa, real.create_graphics_pipelines != nullptr)) {
+        Entry& m = *entry->extra;
+        bool tried = false;
+        {
+            subsurface::Attempt guard(mark_shader(m));
+            if (guard) tried = g_swap.create_tracked(device, info, module, &m, out_result, [&](const auto* copy) {
+                return real.create_shader_module(device, copy, allocator, module);
+            });
+        }
+        if (tried) {
+            if (*out_result == VK_SUCCESS) {
+                subsurface::patched();
+                return true;
+            }
+            if (*out_result == VK_ERROR_DEVICE_LOST) return true;
+            mark_refused(m, *out_result);
+        }
+    }
+    return g_swap.create_shader_module(swap_real(real), device, info, allocator, module, out_result, entry, &told_refused);
 }
 
 void mesh_glow_destroy_shader_module(VkDevice device, VkShaderModule module) { g_swap.forget_live_module(device, module); }
@@ -382,10 +500,9 @@ void mesh_glow_device_gone(VkDevice device) { g_swap.device_gone(device); }
 VkResult mesh_glow_create_graphics_pipelines(const MeshGlowReal& real, VkDevice device, VkPipelineCache cache, uint32_t count,
                                            const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* allocator,
                                            VkPipeline* pipelines) {
-    if (!g_on.load(std::memory_order_acquire))
-        return real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
     return g_swap.create_graphics_pipelines(swap_real(real), device, cache, count, infos, allocator, pipelines, &told_patched, &told_refused,
-                                            [] { overlay_left_out("kiln/state/mesh-glow-patch.trying can't be written"); });
+                                            [] { overlay_left_out("kiln/state/mesh-glow-patch.trying can't be written"); },
+                                            MarkBatch{real, device, cache, count, infos, allocator, pipelines});
 }
 
 }  // namespace kui

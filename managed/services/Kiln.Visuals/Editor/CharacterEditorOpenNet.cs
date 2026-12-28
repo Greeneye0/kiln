@@ -5,6 +5,7 @@
 // Messages (integers little-endian):
 //   1 server -> client  open:    u64 id (the server's), str the id of the mod that asks
 //   2 client -> server  answer:  u64 id, u32 refusal (CharacterEditorOpenRefusal, 0 = the screen shows), str reason
+//   3 to 5  a barber draft on a joined server: CharacterEditorDraftNet.cs
 using System.Reflection;
 using System.Text;
 
@@ -37,6 +38,7 @@ internal static class CharacterEditorOpenNet
     private static readonly Dictionary<ulong, Asked> Waiting = [];
     private static ulong _next;
     private static NetChannel? _channel;
+    internal static NetChannel? Channel => _channel;
     private static IDisposable? _tick;  // only while something waits
 
     // Test seams.
@@ -47,8 +49,8 @@ internal static class CharacterEditorOpenNet
     internal static Func<long> Now = static () => Environment.TickCount64;
 
     private static NetPeer? LivePeerOf(EntityId player) => Network.Available ? Network.PeerOf(player) : null;
-    private static NetPeer? ReadyPeer(EntityId player) =>
-        PeerOf(player) is { State: NetPeerState.Ready, IsServer: false } peer && peer.HasChannel(ChannelName) ? peer : null;
+    internal static NetPeer? ReadyPeer(EntityId player) =>
+        PeerOf(player) is { State: NetPeerState.Ready, IsServer: false } peer && peer.Player == player && peer.HasChannel(ChannelName) ? peer : null;
     private static bool CurrentServer(NetPeer peer) => peer.IsServer && ReferenceEquals(peer, Server()) &&
         peer.State == NetPeerState.Ready && peer.HasChannel(ChannelName);
     private static bool LiveSendAsk(NetPeer peer, CharacterEditorOpenAsk m) => _channel?.SendTo(peer, m) == true;
@@ -60,7 +62,7 @@ internal static class CharacterEditorOpenNet
     internal static void OpenChannel()
     {
         if (_channel is not null) return;
-        _channel = Network.Channel(ChannelName, "1", required: false)
+        _channel = CharacterEditorDraftNet.Register(Network.Channel(ChannelName, "1", required: false))
             .Register<CharacterEditorOpenAsk>(1, CharacterEditorOpenAsk.Encode,
                 static (ref NetReader r) => CharacterEditorOpenAsk.Decode(ref r),
                 static (m, ctx) => { if (!ctx.OverHiddenLines) OnAsk(ctx.Sender, m); }, NetDirection.ToClient)
@@ -185,12 +187,14 @@ internal static class CharacterEditorOpenNet
 
     internal static void OnPeerLeft(NetPeer peer)
     {
+        CharacterEditorDraftNet.OnPeerLeft(peer);
         foreach (var request in TakeWhere(a => ReferenceEquals(a.Peer, peer)))
             Refuse(request, CharacterEditorOpenRefusal.NoAnswer, "the player left");
     }
 
     internal static void OnServerStopping()
     {
+        CharacterEditorDraftNet.OnServerStopping();
         foreach (var request in TakeWhere(static _ => true))
             Refuse(request, CharacterEditorOpenRefusal.NoAnswer, "the server is stopping");
     }
@@ -242,6 +246,7 @@ internal static class CharacterEditorOpenNet
             Waiting.Clear();
             QuietLocked();
         }
+        CharacterEditorDraftNet.ResetForTests();
         PeerOf = LivePeerOf;
         Server = static () => Network.Server;
         SendAsk = LiveSendAsk;

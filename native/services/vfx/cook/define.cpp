@@ -274,12 +274,16 @@ public:
     }
 
     // "#rrggbb" or "#rgb" -> linear RGB. Colours are written in sRGB; the modules take linear (docs/re/vfx.md 3.6).
-    bool colour(const ojson& v, const std::string& path, float out[3]) {
+    bool colour(const ojson& v, const std::string& path, float out[3], bool straight = false) {
         if (!v.is_string()) {
             err(path, "expected a colour like \"#7fd4ff\", got " + v.dump());
             return false;
         }
         std::string s = v.get<std::string>();
+        if (straight && (s.size() != 7 || s[0] != '#')) {
+            err(path, "expected #rrggbb, got " + v.dump());
+            return false;
+        }
         if (!s.empty() && s[0] == '#') s.erase(0, 1);
         if (s.size() == 3) s = std::string{s[0], s[0], s[1], s[1], s[2], s[2]};
         auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
@@ -291,7 +295,7 @@ public:
         }
         for (int i = 0; i < 3; ++i) {
             const float c = static_cast<float>(hex(s[i * 2]) * 16 + hex(s[i * 2 + 1])) / 255.0f;
-            out[i] = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+            out[i] = straight ? c : c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
         }
         return true;
     }
@@ -917,6 +921,51 @@ void parse_decal(P& p, const ojson& v, const std::string& path, DecalDef* d) {
     number("flattenGrass", 0.f, 1.f, &d->flatten_grass);
 }
 
+void material_png(P& p, const ojson& v, const std::string& path, std::string& out) {
+    if (v.is_string()) out = v.get<std::string>();
+    if (out.size() < 4 || out.find('\0') != std::string::npos ||
+        !std::equal(out.end() - 4, out.end(), ".png", [](unsigned char a, char b) { return std::tolower(a) == b; }))
+        p.err(path, "expected a path to a PNG in your mod, got " + v.dump());
+    else if (!safe_relative_path(out)) p.err(path, out + ": must be relative, inside the mod's folder");
+}
+
+void parse_subsurface(P& p, const ojson& v, MaterialDef& d, bool wrote_translucent) {
+    if (v.is_boolean()) {
+        if (v.get<bool>()) d.scattering.emplace();
+        return;
+    }
+    if (!v.is_object()) return p.err("subsurface", "expected true, false or an object, got " + v.dump());
+    p.unknown(v, "subsurface", {"color", "radius", "strength", "thickness", "mask", "comment"});
+    SubsurfaceDef s;
+    auto number = [&](const char* field, float lo, float hi, float& out) {
+        const auto it = v.find(field);
+        if (it == v.end()) return;
+        const std::string path = std::string("subsurface.") + field;
+        if (!it->is_number() || !std::isfinite(it->get<double>())) return p.err(path, "expected a number, got " + it->dump());
+        const double x = it->get<double>();
+        if (x == 0) out = 0;
+        else {
+            out = static_cast<float>(std::clamp<double>(x, lo, hi));
+            if (x < lo || x > hi) p.warn(path, it->dump() + " is outside " + P::show(lo) + ".." + P::show(hi) + ", using " + P::show(out));
+        }
+    };
+    auto png = [&](const char* field, std::string& out) {
+        const auto it = v.find(field);
+        if (it != v.end()) material_png(p, *it, std::string("subsurface.") + field, out);
+    };
+    if (auto it = v.find("color"); it != v.end()) p.colour(*it, "subsurface.color", s.params.color, true);
+    number("radius", subsurface::kRadiusMin, subsurface::kRadiusMax, s.params.radius);
+    number("strength", 0, 1, s.params.strength);
+    png("thickness", s.thickness);
+    png("mask", s.mask);
+    if (s.params.radius == 0) return p.warn("subsurface.radius", "0 gives no scattering, using the game's light");
+    if (!subsurface::unit5(s.params.strength)) return p.warn("subsurface.strength", "zero at the material's precision, using the game's light");
+    if (s.params.color[0] == 0 && s.params.color[1] == 0 && s.params.color[2] == 0)
+        return p.warn("subsurface.color", "#000000 gives no scattering, using the game's light");
+    if (!s.thickness.empty() && wrote_translucent) p.warn("translucent", "subsurface.thickness sets how much light comes through, ignoring translucent");
+    d.scattering = std::move(s);
+}
+
 void kind_defaults(MaterialDef* d) {
     if (d->kind == "metal") {
         d->metallic = 1;
@@ -968,6 +1017,26 @@ void parse_emissive(P& p, const ojson& v, const std::string& path, MaterialDef* 
     d->has_emissive = true;
 }
 
+// The shine along the strands: a strength, a map, or both with a rotation. The G-buffer holds the strength in 8 bits, 0 to 1.
+void parse_anisotropy(P& p, const ojson& v, MaterialDef* d) {
+    if (v.is_number()) {
+        p.number(v, "anisotropy", 0.f, 1.f, &d->anisotropy);
+        return;
+    }
+    d->anisotropy = 1;
+    if (v.is_string()) {
+        material_png(p, v, "anisotropy", d->anisotropy_map);
+    } else if (v.is_object()) {
+        p.unknown(v, "anisotropy", {"map", "strength", "rotation", "comment"});
+        auto it = v.find("map");
+        if (it != v.end()) material_png(p, *it, "anisotropy.map", d->anisotropy_map);
+        if ((it = v.find("strength")) != v.end()) p.number(*it, "anisotropy.strength", 0.f, 1.f, &d->anisotropy);
+        if ((it = v.find("rotation")) != v.end()) p.number(*it, "anisotropy.rotation", -kHuge, kHuge, &d->anisotropy_rotation);
+    } else {
+        p.err("anisotropy", "expected a strength from 0 to 1, a PNG or {\"map\", \"strength\", \"rotation\"}, got " + v.dump());
+    }
+}
+
 }  // namespace
 
 bool parse_material(const ojson& value, const std::string& name, const std::string& where, MaterialDef* out, Diagnostics* d) {
@@ -982,9 +1051,8 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         d->errors.push_back(where + ": expected an object, got " + value.dump());
         return false;
     }
-    p.unknown(value, "", {"kind", "albedo", "tint", "normal", "params", "metallicRoughness", "occlusion", "roughness", "metallic", "reflectance", "emissive", "alphaTest", "doubleSided",
-                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "translucent", "dissolve", "uvScale", "shader", "shaderConstants", "was",
-                          "replaces", "comment"});
+    p.unknown(value, "", {"kind", "albedo", "tint", "tintMask", "normal", "params", "metallicRoughness", "occlusion", "roughness", "metallic", "reflectance", "emissive", "alphaTest", "doubleSided",
+                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "vertexAlpha", "flipBackNormals", "gradient", "anisotropy", "height", "translucent", "dissolve", "uvScale", "shader", "shaderConstants", "was", "replaces", "comment", "subsurface", "edits"});
     MaterialDef def;
     def.name = name;
     def.id_name = name;
@@ -1010,6 +1078,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     };
     png("albedo", &def.albedo);
     if ((it = value.find("tint")) != value.end()) p.colour(*it, "tint", def.tint);
+    if ((it = value.find("tintMask")) != value.end()) material_png(p, *it, "tintMask", def.tint_mask);
     if ((it = value.find("normal")) != value.end()) {
         if (it->is_string() && !it->get<std::string>().empty()) {
             def.normal = it->get<std::string>();
@@ -1062,6 +1131,21 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     flag("snow", &def.snow);
     flag("wetness", &def.wetness);
     flag("vertexColor", &def.vertex_color);
+    flag("vertexAlpha", &def.vertex_alpha);
+    flag("flipBackNormals", &def.flip_back_normals);
+    flag("gradient", &def.gradient);
+    if ((it = value.find("height")) != value.end()) material_png(p, *it, "height", def.height);
+    if ((it = value.find("anisotropy")) != value.end()) parse_anisotropy(p, *it, &def);
+    // What the game's shaders do with two fields together, and nobody could see from the block.
+    if (!is_surface(def)) {
+        if (def.anisotropy > 0 && def.has_emissive)
+            p.warn("anisotropy", "the game keeps the shine's direction where a glow would stand: this material will not glow. Take \"anisotropy\" or the glow out");
+        if (def.gradient && !def.tint_mask.empty())
+            p.warn("gradient", "with a tintMask the wearer's colours multiply the albedo first, and only the red of the outcome picks the colour from the gradient. "
+                               "Take \"tintMask\" out, unless that is meant");
+        if (def.vertex_alpha && !def.alpha_test && !def.hashed)
+            p.warn("vertexAlpha", "alpha cuts nothing on this material: it needs \"alphaTest\", or the kind cutout, foliage or dithered");
+    }
     if ((it = value.find("translucent")) != value.end()) p.warn_number(*it, "translucent", 0.f, 0.f, 1.f, &def.translucent);
     if ((it = value.find("dissolve")) != value.end()) {
         if (it->is_boolean()) {
@@ -1144,6 +1228,20 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         if ((it = value.find("shader")) != value.end())
             p.err("shader", "a surface shader draws a material of kind \"transparent\": this one draws with the game's own shaders. Take it out, or make the kind transparent");
         if ((it = value.find("shaderConstants")) != value.end()) p.err("shaderConstants", "goes with a surface shader, which only kind \"transparent\" takes");
+    }
+    if ((it = value.find("subsurface")) != value.end()) parse_subsurface(p, *it, def, value.contains("translucent"));
+    if (def.anisotropy > 0 && def.scattering)  // subsurface.h, kPixelKeepsGameLight
+        p.warn("subsurface", "the game lights a surface with \"anisotropy\" by a rule of its own: this material keeps the game's light. Take \"anisotropy\" or \"subsurface\" out");
+    if ((it = value.find("edits")) != value.end()) {
+        Guid g;
+        if (it->is_string() && parse_guid(it->get<std::string>(), &g)) {
+            def.edits = true;
+            def.replaces = g;
+        } else p.err("edits", "expected the GUID of one of the game's materials, got " + it->dump());
+        if (!value.contains("subsurface")) p.err("edits", "say what to change with subsurface");
+        for (auto field = value.begin(); field != value.end(); ++field)
+            if (field.key() != "edits" && field.key() != "comment" && field.key() != "subsurface")
+                p.err(field.key(), "edits takes only subsurface and comment");
     }
     if ((it = value.find("replaces")) != value.end()) {
         Guid g;

@@ -261,7 +261,33 @@ Client 27410447, read statically; the same shapes on 27054636 to 27410447. sigdb
 - `ui/CustomizationPage` in creation mode has one caller, the main menu's creation page, and its end begins a new character in
   a save slot. It is no HUD screen: a world cannot open it this way. **read**
 
-## 12. Open questions
+## 12. Mods' presets as tiles
+
+Client 27410447, read statically; the same shapes on 27054636 to 27410447. sigdb feature `ui.character_editor.presets`,
+`native/services/characters/preset_tiles.h`.
+
+- The page keeps the picked tile of each tab as an **index**. `ui/CustomizationOptionGrid` (`C 0xb91980`) writes only that
+  index, for mouse, keyboard and controller alike. Its own remembered index is replaced by the page's only when the page's
+  +0xb9 is set. **read**
+- `ui/CommitSelections` (`C 0xd45b00`) reads the preset out of the option record at that index (stride 0x38, id +0x18) without
+  comparing it with the count, and applies it only when it differs from draft A's preset. **read**
+- `ui/ApplyPresetSelect` (`C 0xd99a10`) selects every other tab again from the preset's values, never the preset tab.
+  `ResetSelections` (`C 0xda68b0`) marks the first record that has the draft's id. **read**
+- The tab's options have inline room for 64 records. The game fills 25. No label is drawn on a tile, and there is no
+  button for a random choice. **read**
+- `ui/BarberPage`: what turns Apply on (`C 0xbfbb3f`, the result in r15b) compares every field of the two drafts but the preset
+  id. A face that changes nothing else could not be applied. **read**
+
+**What Kiln does.** A mod's tile is a copy of the option record of its **base**, with the base's id. Kiln tells the tiles apart by
+their index alone, so no id the game doesn't know is anywhere in the page, and none can reach the draft, command 0x43, the
+component or the save. The records go in after the game built its tabs, the count last. Before the grid Kiln marks the tile
+of the draft's preset. After it, it compares the index: a locked tile's or one past the list goes back. If the tile's base is already
+the draft's preset, Kiln puts another of the game's own ids into the draft, so the game's commit right after applies the base
+again. When the page returns, the index stands on the base's own tile. Pictures and names are drawn at the tile
+(`ui/CustomizationTilePictureTap`, `ui/CustomizationTileEndTap`), and `ui/BarberChangedTap` turns Apply on when Kiln's half of
+the draft differs.
+
+## 13. Open questions
 
 1. Does a 0x43 pushed in game reach both dispatchers (save write and event), or only the session's? (`C 0x879450`,
    `C 0x879fd0` → `C 0x87a0b0`; `C 0x8572c0` → `C 0x8651e0` → `C 0x863180`.)

@@ -21,7 +21,7 @@ struct MeshGlowReal {
 };
 
 // Returns true when `info` was handled as a G-buffer fragment shader candidate (`*out_result` holds the driver result);
-// false when the module is not a mesh-glow candidate (caller proceeds to fog_create_shader_module / driver).
+// false when neither glow nor the material mark applies (caller proceeds to lighting, fog or the driver).
 bool mesh_glow_create_shader_module(const MeshGlowReal& real, VkDevice device, const VkShaderModuleCreateInfo* info,
                                     const VkAllocationCallbacks* allocator, VkShaderModule* module, VkResult* out_result);
 

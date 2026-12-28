@@ -309,7 +309,7 @@ text is about Kiln's own kind it says "Kiln mods".
   snapshots into `<data>/backups/mod-settings/config-<profile>-<time>/` (the folder "Remove its settings too" writes to,
   with its layout and `removed.json`) and a toast says where the copy is. The backend checks the orphan state again, so a
   stale window or a hand-made call cannot clear an installed mod's file: the whole request is refused (conflict, nothing
-  touched), as it is while a game runs (`game_running`). **A mod's own words** (since 1.0, kiln#505): a Kiln mod's
+  touched), as it is while a game runs (`game_running`). **A mod's own words** (since 0.2.0-dev.33.42, kiln#505): a Kiln mod's
   settings show the names, descriptions, options and section captions of its `locales/<language>.json` in the launcher's
   language (`config_texts`, picked as the game picks them: `shell/settingsWords.ts`), and a config with a caption
   (`config.<file>/name`) has it as its title in the list, the file name under it. The filter finds a setting by the

@@ -316,12 +316,19 @@ def log(run, name, store):
         if newest is None:
             raise PipeError(f"{name} printed nothing in run {run.name}, it did not start yet: pipe status shows its steps")
         return newest.decode(errors="replace").rstrip("\n") + "\npipe: it has not ended; this is what it printed so far"
-    out, tries = [], sorted([*r["tries"], r], key=lambda t: t["began"])
-    for i, t in enumerate(tries, 1):
-        text = store.read(t["log"].removeprefix("sha256:")) if t["log"] else newest if t is tries[-1] else None
-        if tries[1:]:
-            out.append(f"--- try {i} of {len(tries)}: {t['verdict']}" + (f", {t['message']}" if t.get("message") else ""))
-        out.append("(it was never started)" if t["log"] is None and text is None else "(its log is no longer in the store)" if text is None else
-                   text.decode(errors="replace").rstrip("\n"))
+    out = [tries(r, store, newest)]
     out += ["pipe: " + ": ".join(filter(None, (f.get("file"), f["message"]))) for f in r["findings"][:20]]
+    return "\n".join(out)
+
+
+def tries(r, store, newest=None, room=None):
+    """What each try of a result printed, the first one first. newest: the last try's, when the store has none of it.
+    room: so many bytes for all of them together, the end of each."""
+    out, all_ = [], sorted([*r["tries"], r], key=lambda t: t["began"])
+    for i, t in enumerate(all_, 1):
+        text = store.read(t["log"].removeprefix("sha256:")) if t["log"] else newest if t is all_[-1] else None
+        if all_[1:]:
+            out.append(f"--- try {i} of {len(all_)}: {t['verdict']}" + (f", {t['message']}" if t.get("message") else ""))
+        out.append("(it was never started)" if t["log"] is None and text is None else "(its log is no longer in the store)" if text is None else
+                   text[-(room // len(all_)) if room else 0:].decode(errors="replace").rstrip("\n"))
     return "\n".join(out)

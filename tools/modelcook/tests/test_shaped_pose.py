@@ -20,7 +20,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parent.parent / "kfc"), st
 import skindeform as D  # noqa: E402
 import test_skin as T  # noqa: E402
 from anicook import skeleton as K  # noqa: E402
-from cook import native, physics as PH, recipe, skin as S, steps  # noqa: E402
+from cook import physics as PH, recipe, skin as S, steps  # noqa: E402
 from kfc.blob import Decoder  # noqa: E402
 from kfc.blobwrite import Encoder  # noqa: E402
 
@@ -360,10 +360,6 @@ class Beside(Shaped):
         del moves[3]
         self.assertEqual(steps._with_its_joint(moves, self.target, "j3", in_file, "x", said), in_file)
         self.assertRegex(said[0], "'j3' is not in the model's file")
-
-    def test_the_compiled_cook_leaves_it_to_this_one(self):
-        with self.assertRaises(ValueError):
-            native.Request(None, None, None, [], {"target": self.target, "shaped_in_pose": True})
 
 
 class InARecipe(T.RecipeBase):

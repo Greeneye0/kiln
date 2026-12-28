@@ -56,7 +56,7 @@ A clone with a fixed GUID (never change a released one), a name and a base of th
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `addComponents` | array of string |  | Templates: components of the game's types the clone has and its base hasn't, zeroed; its fields fill them in. |
-| `addEvents` | array of object |  | Sequences (since 1.0.0): events the clone gets on top of the base's, each a whole copy of an event of this or another sequence, placed by its time. See docs/kiln/services/gamedata.md#events-added-to-a-sequence-clone. |
+| `addEvents` | array of object |  | Sequences (since 0.2.0-dev.33.42): events the clone gets on top of the base's, each a whole copy of an event of this or another sequence, placed by its time. See docs/kiln/services/gamedata.md#events-added-to-a-sequence-clone. |
 | `base` | string | yes | min length 1 |
 | `copyComponents` | object |  | Templates: component type name to donor template (name, GUID, 0x id, or item:<name>) whose whole component (lists, strings, optionals, variants, refs) is deep-copied onto the clone after addComponents and before growArrays and fields. Added when absent, replaced when present; CurrentTransform and actor essentials are refused. |
 | `description` | string |  |  |

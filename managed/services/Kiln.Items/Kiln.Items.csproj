@@ -14,6 +14,9 @@
     <InternalsVisibleTo Include="Kiln.Blocks" />
     <!-- the voxel material labels and game texts (ContentVoxelMaterials.cs) wait for the game's item list (GameItemTexts.Ready) -->
     <InternalsVisibleTo Include="Kiln.Content" />
+    <!-- the stand-ins for items whose mod is gone (StandInItems): a character keeps its own part instead of one -->
+    <InternalsVisibleTo Include="Kiln.Visuals" />
+    <InternalsVisibleTo Include="Kiln.Visuals.Tests" />
     <!-- the item remap does not count the null item (MissingItem.Id) a game item -->
     <InternalsVisibleTo Include="Kiln.Replication" />
     <InternalsVisibleTo Include="Kiln.Replication.Tests" />
@@ -49,6 +52,7 @@
     <!-- Visuals.SetSlotLook and Kiln's own glider slot (1.0): the item in an extra slot, and the slot's storage -->
     <InternalsVisibleTo Include="Kiln.Visuals" />
     <InternalsVisibleTo Include="Kiln.Visuals.Tests" />
+    <InternalsVisibleTo Include="Kiln.Ui.Preview" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <!-- player storage's client copy (since 0.2.0-dev.30.7): the channel kiln:storage, the players in game, a hosting game's
          own player (PlayerStorageMirror.cs) -->

@@ -322,7 +322,7 @@ internal static unsafe class UiCaps
             return Off(UiNative.T == null ? ServiceCaps.MissingService(Service, "kiln.ui (Kiln's overlay) is not here")
                 : ServiceCaps.MissingService(Render, "kiln.render is not here"));
         if (!RenderNative.HasTextureUpload)
-            return (false, CapabilityReason.ServiceOlder, "kiln.render takes no pictures from mods (older than 1.0)");
+            return (false, CapabilityReason.ServiceOlder, "kiln.render takes no pictures from mods (older than 0.2.0-dev.33.42)");
         return (true, CapabilityReason.None, "");
     }
 

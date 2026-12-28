@@ -560,7 +560,7 @@ A custom humanoid body part on the existing player rig: a worn look in one of th
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `description` | string |  |  |
-| `gradient` | `"none"` \| `"hair"` \| `"beard"` |  | A part in a place: takes the gradient of the character's hair or beard colour (a game material shows it). |
+| `gradient` | `"none"` \| `"hair"` \| `"beard"` |  | A part in a place: takes the gradient of the character's hair or beard colour. A game material that has one shows it, and a material block with gradient. |
 | `hiddenBy` | array of [bodyPart](#bodypart) |  | A part in a place: not drawn while any of these equipment slots draws something. |
 | `hiddenFor` | [anyFit](#anyfit) or array of [anyFit](#anyfit) |  | A part in a place: not drawn while any of these fits is raised ("hood"). |
 | `hiddenWith` | array of [bodyPart](#bodypart) |  | A part in a place: not drawn while the game hides any of these on the character. |
@@ -783,10 +783,11 @@ A character preset (CharacterPresetBlock, experimental KILNX037). Every field le
 | `group` | string |  | The mod's grouping of its presets ("Race", "Class"): pickers show presets by group. min length 1 |
 | `hair` | [lookRef](#lookref) |  | A hair block, one of the game's hairstyles, or "none". |
 | `hairColor` | [lookRef](#lookref) |  | A hair colour block or one of the game's hair colours. |
+| `inCreator` | boolean |  | True: the preset is also a tile in the first tab of the game's own creator and barber, after the game's. Client: Kiln with ui.character_editor.presets. Since 0.2.0-dev.33.42 (mod API 0.2.82). Default `false`. |
 | `name` | string | yes | The preset's name on every picker. min length 1 |
 | `parts` | object |  | Applying this preset replaces custom body parts. For each slot, use a matching bodyParts block name or handle, a game part such as VC_Body_Hands_01, or "none" to hide the part. Use "mod:name" to identify a block from another mod. Omitted slots use the base preset. Missing or mismatched parts also use the base and produce a diagnostic. |
 | `places` | object |  | Parts in mods' places, by place (a bodyPlaces block of this mod by name, or "mod-id:name"): the part's bodyParts block (this mod's by name, or "mod-id:name"). A preset empties every place it doesn't name. Since 0.2.0-dev.33.34. |
-| `preview` | [iconPng](#iconpng) |  | The preset's picture for pickers: a PNG in the mod's folder. |
+| `preview` | [iconPng](#iconpng) |  | The preset's picture for pickers, and with inCreator on its tile: a PNG in the mod's folder. A tile is 2 wide to 3 high (512x768 is best). |
 | `skin` | [lookRef](#lookref) |  | A skin colour block or one of the game's skin colours. |
 | `unlock` | [lookUnlock](#lookunlock) |  |  |
 | `voice` | string |  | One of the game's voices ("Voice 04", its number or id). min length 1 |
@@ -882,7 +883,7 @@ A piece for a vanity slot, or a glider or a cloak that is only looked at: it sho
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `description` | string |  |  |
-| `dyes` | boolean |  | Takes the game's dyes, where its material has a tint mask. Default false. |
+| `dyes` | boolean |  | Takes the game's dyes, where its material has a tint mask: many of the game's do, and a material block with tintMask. Default false. |
 | `itemClass` | [itemClass](#itemclass) |  |  |
 | `look` | [wornLookRef](#wornlookref) | yes |  |
 | `loot` | [loot](#loot) |  |  |
@@ -1140,11 +1141,11 @@ Type: number or [eternalMul](#eternalmul)
 
 ## fitName
 
-Type: `"hat"` \| `"hood"` \| `"noArmor"` \| `"shield"` \| `"tight"` \| `"armsTight01"` \| `"legsBeltTight"` \| `"legsFeetTight"` \| `"legsFeetTight01"`
+Type: `"hat"` \| `"hood"` \| `"noArmor"` \| `"shield"` \| `"tight"` \| `"armsTight01"` \| `"legsBeltTight"` \| `"legsFeetTight"` \| `"legsFeetTight01"` \| `"jaw01"` \| `"jaw02"` \| `"jaw03"` \| `"jaw04"` \| `"jaw05"` \| `"jaw06"` \| `"jaw07"` \| `"jaw08"` \| `"jaw09"` \| `"jaw10"` \| `"jaw11"` \| `"jaw12"` \| `"jaw13"` \| `"jaw14"` \| `"jaw15"` \| `"jaw16"`
 
 ## fits
 
-What a look makes the rest of the character do: "hood" gives hair its hood cut. A name, or a list of names.
+What a look makes the rest of the character do: "hood" gives hair its hood cut. A head says its jaw with it ("jaw02"), so that the beard and hair fit. A name, or a list of names.
 
 Type: [fitName](#fitname) or array of [fitName](#fitname)
 
@@ -1498,6 +1499,7 @@ A chain of 2 to 8 joints the game swings (Kiln.Blocks ModelChainBlock).
 | `rootJoint` | string | yes | The first joint that swings; its parent stays animated. min length 1 |
 | `stiffness` | number |  | Known to work in [1, 1000000]; values outside warn. Default `10000`. |
 | `tipJoint` | string | yes | The last joint, below the root along one branch. min length 1 |
+| `wind` | number |  | How much of the game's breeze moves the chain while the body stands: 0 for none, 1 about as the game's cloth is meant to look beside it, more for lighter hair and ribbons. Tried in numbers up to 10; stronger ones warn. Since 0.2.0-dev.33.42 (mod API 0.2.82). Default `0`. min 0 |
 
 ## modelCloth
 
@@ -2998,7 +3000,7 @@ What an item looks like. Empty: its starter's look.
 | `like` | [itemRef](#itemref) |  | An item whose whole look this takes: held or worn model, dropped model, collection model and icon. A glider like another glider has its wing too (since 1.0). |
 | `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). A potion or food with a GUID here and a "carry" shows it in the right hand too ("None": held plainly); without "carry" the hand stays as it was. Every other item keeps its starter's held model, and a glider its wing (that is animated). |
 | `tint` | string |  | The colour of the parts the game lets you tint. Pattern `^#[0-9a-fA-F]{6}$`. |
-| `vfx` | [vfx](#vfx) |  | An effect on the held model or placed prop. Since 1.0 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. On a glider it is on the wing (since 1.0). For worn armor use look.vfx. Armor loads without this effect and warns once. |
+| `vfx` | [vfx](#vfx) |  | An effect on the held model or placed prop. Since 0.2.0-dev.33.42 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. For worn armor use look.vfx. Armor loads without this effect and warns once. |
 
 ## visualRef
 

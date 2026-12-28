@@ -118,6 +118,7 @@ internal static partial class PlayerModels
     /// <summary>Follow the spawn's check of the current placed template, even for a glider whose wing a mod removed.</summary>
     internal static bool HasWing(ItemId item)
     {
+        if (StandInItems.Has(item.Value)) return false;
         try
         {
             if (Content.GameDataAvailable)
@@ -129,7 +130,7 @@ internal static partial class PlayerModels
 
     private static Guid Model(in PlayerModelRow r)
     {
-        if (r.Item == 0) return default;
+        if (r.Item == 0 || StandInItems.Has(r.Item)) return default;
         var key = (r.Item, r.Place == 0);
         if (Models.TryGetValue(key, out var known)) return known;
         try
@@ -167,7 +168,7 @@ internal static partial class PlayerModels
     }
 
     private static readonly Dictionary<Guid, ItemId> Gliders = [];
-    private static int _glidersOf;
+    private static int _glidersOf, _gliderStandIns;
 
     /// <summary>A glider item that opens this wing; None when no item does, or the items can't be listed here (a joined
     /// client). Since 1.0.</summary>
@@ -179,9 +180,12 @@ internal static partial class PlayerModels
             var all = Items.All;
             lock (Gate)
             {
-                if (all.Count != _glidersOf && all.Count != 0 && GameTypes.Find("keen::EquipmentSlotType") is { } slots)
+                var version = StandInItems.Version;
+                if ((all.Count != _glidersOf || version != _gliderStandIns) && all.Count != 0 &&
+                    GameTypes.Find("keen::EquipmentSlotType") is { } slots)
                 {
                     _glidersOf = all.Count;
+                    _gliderStandIns = version;
                     Gliders.Clear();
                     foreach (var (name, value) in slots.EnumValues)
                     {
@@ -292,7 +296,7 @@ internal static partial class PlayerModels
             foreach (var player in players)
             {
                 var rows = Choices.Where(p => p.Key.Player == player && !p.Key.Local)
-                    .Select(p => Resolve(p.Key, p.Value[^1])).ToArray();
+                    .Select(p => Resolve(p.Key, p.Value[^1])).Where(r => !StandInItems.Has(r.Item)).ToArray();
                 var retry = RetrySend.Remove(player);
                 if (!rows.AsSpan().SequenceEqual(Current(player))) Replace(player, rows);
                 else if (!retry) continue;

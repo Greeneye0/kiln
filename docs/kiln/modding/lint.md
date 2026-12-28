@@ -701,10 +701,10 @@ Fix: share effects between blocks, or split the mod so that a player chooses.
 ### KL321 vfx-parameter
 Error. `"parameters"` on a `vfx` field that Kiln.Blocks refuses when the block loads.
 
-Since 0.2.0-dev.32.37 every route takes parameters (a cast, a status, an effect, an area, a delivery, a projectile, a prop): Kiln ships the layouts of
-the game's VFX and writes the block into the game's own data. Refused: an item's look (its template takes no parameter component); on a VFX block of
-the mod, a name it doesn't have (it has `color`, `size`, `speed`, `brightness`, `count`, since 1.0 `age` and, since 0.2.0-dev.33.28, `number0` to `number7`); and, with the catalog, a name or a type the game VFX
-doesn't have. The value's form decides the type: a number is a float (`3` too), `{"int": 7}` an int, `[x, y, z]` a float3, `"#rrggbb"` or
+Since 0.2.0-dev.33.42, held models and worn armor or vanity pieces take parameters, tint and size too. A VFX block takes
+`color`, `size`, `speed`, `brightness`, `count`, since 1.0 `age` and, since 0.2.0-dev.33.28, `number0` to `number7`. Lint checks the names.
+With a catalog it also checks the names and types on game VFX. A declared `keen::VfxResource` copy uses the original VFX's parameters.
+The value's form decides the type: a number is a float (`3` too), `{"int": 7}` an int, `[x, y, z]` a float3, `"#rrggbb"` or
 `"#rrggbbaa"` a colour (a whole number also fits an unsigned or float parameter, and a true-or-false one as 0 or 1). Also refused: a `tint` on a game VFX
 with no colour, a `size` on one with no `scaleMultiplier`, `scale` or `size`, and any of the three on a VFX that takes a model, a mesh or a joint
 collection, on every route (a summon's `style` too): the game keeps those parameters' loaded references beside the block, which Kiln can't give it,
@@ -713,7 +713,6 @@ in C#. Not every parameter has a known name, because the game stores only their 
 ```text
 blocks/fx.json:7:80: error KL321: Explosion_Fixture_Frost has no parameter "radus", and Kiln refuses the block when it loads; it has radius, color, count; did you mean "radius"?
 blocks/fx.json:9:92: error KL321: "count" of Explosion_Fixture_Frost is an int, and this is a float: Kiln refuses it when the block loads; write it as {"int": n}
-blocks/fx.json:22:95: error KL321: an item's look cannot set a VFX's parameters, tint or size: its template takes no parameter component (Kiln.Blocks refuses it). Put the VFX on an effect, a cast, a status, a delivery, a projectile or a prop, or leave them out
 ```
 
 ### KL322 vfx-texture

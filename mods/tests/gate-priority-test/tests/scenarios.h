@@ -7,9 +7,10 @@
 
 namespace harness {
 
-// GATE_PRIORITY_SLOW=N (1..10) runs steps-60hz N times slower: the same ~240 steps and ~165 pairs with N times the
-// time between updates, keeping the pair beat strictly inside (0.40..0.62) * update_us so a mod that ignores in_update
-// cannot leapfrog the update window at any N.
+// GATE_PRIORITY_SLOW=N (1..10) runs steps-60hz and slow-restore N times slower. steps-60hz: the same ~240 steps and ~165
+// pairs with N times the time between updates, keeping the pair beat strictly inside (0.40..0.62) * update_us so a mod that
+// ignores in_update cannot leapfrog the update window at any N. slow-restore: the same ~100 pairs with N times the restore, and N times the
+// time a median hold may take, always half a restore: a hold that includes the restore is over it at any N.
 inline int slower() {
     const char* v = std::getenv("GATE_PRIORITY_SLOW");
     const int n = v ? std::atoi(v) : 1;
@@ -83,8 +84,10 @@ inline Scenario scenario(const std::string& name) {
         // every priority restore takes 3 ms (SetThreadPriority under Proton, or a preemption right after it; GitHub #58):
         // the files show it in restore_ns, apart from hold_ns, which ends at the Scene word's release (host only: the
         // restore is slowed through memory_host.cpp)
-        s.run_file = world + "seconds=2\nwarmup=1\nrate=50\n";
-        s.restore_us = 3000;
+        const int n = slower();
+        s.run_file = world + "seconds=" + std::to_string(2 * n) + "\nwarmup=1\nrate=" + std::to_string(50 / n) + "\n";
+        s.restore_us = 3000 * n;
+        s.seconds = 2.5 + 2.0 * n;
     } else if (name == "v1-stats") {
         // a Kiln before the restore counters (0.2.0-dev.30.2 and earlier): its hold includes the release and the
         // restore, and the files say so; the restore columns stay empty
@@ -347,9 +350,9 @@ inline int run_scenario(const std::string& name, const std::string& sigdb, KilnN
                                          std::to_string(ok) + ")");
         const auto part = [&](const char* key) { return o.run.value(key, nlohmann::json::object()).value("p50", 0ull); };
         const uint64_t restore_p50 = part("restore_ns"), hold_p50 = part("hold_ns");
-        check(restore_p50 >= 3'000'000 && hold_p50 < 1'500'000,
-              k + "run.json: restore p50 " + std::to_string(restore_p50) + " ns, hold p50 " + std::to_string(hold_p50) +
-                  " ns (not the restore)");
+        check(restore_p50 >= 3'000'000, k + "run.json: restore p50 " + std::to_string(restore_p50) + " ns");
+        check(hold_p50 < 1'500'000ull * slower(),
+              k + "run.json: hold p50 " + std::to_string(hold_p50) + " ns (not the restore)");
         check(!o.gate.empty() && std::stoull(o.gate.back()[14]) >= 3'000'000 &&
                   std::stoull(o.gate.back()[8]) < std::stoull(o.gate.back()[13]),
               k + "gate.csv: the longest restore 3 ms or more, the hold total below the restore total");

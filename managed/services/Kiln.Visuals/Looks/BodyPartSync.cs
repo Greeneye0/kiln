@@ -502,6 +502,7 @@ internal static class BodyPartSync
                     foreach (var (entity, list) in Lists) Pending[entity] = list;
         }
         BodyPlacesClient.FlushRedraws();
+        BodyPlacesClient.FollowStandIns();
         KeyValuePair<uint, PlacedDraw?>[] pending;
         lock (Gate)
         {
@@ -516,6 +517,7 @@ internal static class BodyPartSync
     private static void OnClientTick(in TickInfo _)
     {
         ClientTick();
+        CharacterEditorParts.StartIfWanted();
         PlayerModels.ClientPump(); // after a world change has dropped the old lists, on the thread that reads the hand
     }
 
@@ -538,6 +540,7 @@ internal static class BodyPartSync
         }
         BodyPlacesClient.Reset();
         foreach (var e in written) _host.Native(e, null);
+        CharacterEditorParts.WornMayHaveChanged(any: false);
     }
 
     private static void AdoptSessionLocked()

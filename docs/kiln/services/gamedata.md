@@ -143,8 +143,8 @@ replicated window** (indices `0..15`) plus a **112-row server-side bank** (indic
   Game effects follow their live `buffs.saved` flag, including edits in either direction. Gear may grant effects again.
   The clone path has passed native tests and instruction replay. It has not yet been seen in a real game.
   - `SavedCount` counts eligible `Buff` effects **before** the 16-effect limit. `SavedOver` counts the excess.
-    Kiln keeps eligible effects in the window first, then fills gaps in bank order. A saved clone in the window
-    can therefore take a place a banked game effect would have had in 33.38.
+    Kiln takes eligible effects in the window first, then banked effects. Since 0.2.0-dev.33.42, real effects
+    in the bank take priority over placeholders at the limit. The 128 live slots still allow only 16 in a save.
 - **Switch.** `kiln/config/content.json` with `{"expandedRoom": false}` keeps the game's 16 `Buff` slots (the same
   switch as template room and sequence room). On an unverified build or with the switch off, `gamedata.expanded_buff_slots`
   is off and `Content.Buffs.GetSlotBudget` still answers with authoritative stock-16 counts and the reason.
@@ -482,7 +482,7 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   pack may name the clone. That key is a 32-bit hash, so two GUIDs can share it: a new sequence whose key another
   sequence has, the game's or a mod's, is refused and the log names both (since 0.2.0-dev.33.29; until then it could
   replace the other one). Give it another GUID. Defining your own sequence again still replaces it.
-  Since 1.0.0 a clone can also get events its base has not: [`addEvents`](#events-added-to-a-sequence-clone).
+  Since 0.2.0-dev.33.42 a clone can also get events its base has not: [`addEvents`](#events-added-to-a-sequence-clone).
 - **A template's base by item**: `"base": "item:<name>"` is the template that item places (`equipment.placedEntity`),
   found when the items are there, a mod's new item included.
 - **Components the base lacks**: `"addComponents": ["ComfortProvider"]` gives the clone those components of the game's
@@ -549,10 +549,10 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
 
 ### Events added to a sequence clone
 
-Since 1.0.0. `fields` changes the events a clone has; `addEvents` gives it more. Each added event is a **whole copy of an
+Since 0.2.0-dev.33.42. `fields` changes the events a clone has; `addEvents` gives it more. Each added event is a **whole copy of an
 event of this or another sequence**, with every list, string and reference in it, put into the clone's list by its time.
-Say the sword's heavy attack scales how far its animation carries the body (a `RootMotionScaleModifierEvent`) and the
-daggers' does not: this is the daggers' attack with the sword's event.
+Say the greatsword's uppercut scales how far its animation carries the body (a `RootMotionScaleModifierEvent`) and the
+daggers' heavy attack does not: this is the daggers' attack with the greatsword's event.
 
 ```json
 "sequences": {
@@ -561,7 +561,7 @@ daggers' does not: this is the daggers' attack with the sword's event.
     "name": "MyMod_Daggers_Heavy",
     "base": "Attack_Player_Melee_Heavy_Daggers_1_HitFlee",
     "addEvents": [
-      { "from": "Attack_Player_Melee_Heavy_Sword_Diagonal", "event": "RootMotionScaleModifierEvent",
+      { "from": "Attack_Player_Melee_Heavy_2H_GreatSword_Uppercut", "event": "RootMotionScaleModifierEvent",
         "time": 0.2, "fields": { "scaleMod.z": 1.5, "duration": 0.4 } }
     ]
   }]
@@ -586,7 +586,7 @@ if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
             new GameDataEventCopy
             {
                 Event = "RootMotionScaleModifierEvent",
-                From = "Attack_Player_Melee_Heavy_Sword_Diagonal",
+                From = "Attack_Player_Melee_Heavy_2H_GreatSword_Uppercut",
                 Time = TimeSpan.FromSeconds(0.2),
                 Fields = { ["scaleMod.z"] = 1.5, ["duration"] = 0.4 },
             },
@@ -640,9 +640,11 @@ if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
   game again in between: their `kiln.log` says so.
 - **When it does not work**, the definition's state and error say why, in words: "the base … has no SpawnImpact#3 (it
   has 1 of that kind, counted from 0)", "its time 2 s is past the end of sub-sequence 0 (1 s)", "there is no sequence …".
+  `kiln.log` has the same reason, once: "gamedata: clone MyMod_Daggers_Heavy is not made: …". Look there first when you
+  define in `OnLoad`: no world is there yet, so `Define` can't tell you.
 - **Multiplayer.** The server sends the definition to joining players, who build the same clone. A joined player needs
-  Kiln 1.0.0 or newer: an older Kiln builds the clone without the added events, so their game does not match the
-  server's. Set your mod's minimum Kiln version to 1.0.0. Without Kiln there are no clones at all (see **Clients**
+  Kiln 0.2.0-dev.33.42 or newer: an older Kiln builds the clone without the added events, so their game does not match the
+  server's. Set your mod's minimum Kiln version to 0.2.0-dev.33.42. Without Kiln there are no clones at all (see **Clients**
   above).
 
 ## Perk and buff clones
@@ -811,6 +813,9 @@ if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
   - A missing buff's placeholder keeps its ID and base icon in the registry. Kiln hides the effect and its timer,
     clears the tag and save flags and sets it to end on death. `Kiln.Abilities` requests removal on join, even for
     a permanent effect. This cleanup needs 33.39 and has not yet been seen in a real game.
+  - Since 0.2.0-dev.33.42, a refused buff previously eligible for saving should survive join while its placeholder
+    is in the capture table. If the mod stops defining the buff, the usual removal on join applies. This has
+    not yet been seen in a real game.
 - **Placeholders** (like kiln.content's missing items): every perk and buff clone the server world registered is
   recorded in the world's WorldData (Kiln's bundle `kiln.gamedata`, key `missing-gamedata`, written with every world
   save). At world load (before mods' `OnReady` and the save), a recorded clone that no loaded mod defines gets a
@@ -820,13 +825,16 @@ if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
   loaded are kept as placeholders (saved references stay): buffs gamedata-clones:Kiln_Test_Frostbite (0x9887fff3), …".
   When the mod comes back its definition takes the GUID over ("… is back (pack gamedata-clones): it takes its GUID …
   back from the placeholder"; at the next start no placeholder is made).
-  **A mod that is here, and a perk or buff the world refused** (since 1.0): a mistake in the pack (an unknown base, a name
-  that is taken) leaves the clone out of the game as if its mod were gone, so a recorded one gets the same placeholder, made
-  from the definition the world last took. kiln.log says which and why: "1 perk / buff clone(s) of mods that are here were
-  refused at this start: perks mymod:My_Perk (0x9887fff3): unknown base perk …". `Content.GameDataDefinitions()` then lists the
-  placeholder; the mod's own takes the GUID back when it is defined right, at the latest at the next start. A buff asked for
-  with `Content.Buffs.Define(clone, options)` keeps its refused receipt. If the world refuses the placeholder too, the mod's definition stays
-  listed with its error.
+  **Refused perks and buffs** (since 0.2.0-dev.33.42, not yet seen in a real game). If the world refuses a
+  definition, for example because its base is unknown, Kiln tries the last base that worked in this world.
+  The log names up to 12 refusals and their reasons in one warning per start. Only a registered placeholder
+  counts. A missing base or a full registry can leave an effect without one.
+  A previously saved buff should run down unseen and keep its slot group and death rule. Older world records
+  lack the effective settings from later edits, so Kiln uses the recorded definition and base where possible.
+  `Content.GameDataDefinitions()` lists the placeholder. `Content.Buffs.Define(clone, options)` still reports
+  the refusal. Repairing the definition with the same base and name lets it reclaim the GUID in the session.
+  A change of base or name needs a restart. When another mod owns the name, the placeholder uses its GUID as
+  its name. A per-copy perk override stored by name still refers to whoever owns that name.
   **The rule** (0.2.0-dev.33): a placeholder stays as long as the world's record has the clone. What can still name a
   clone is a loaded mod's item type and a per-copy perk override (`Items.SetPerk`, kept by name in the copy's data), and a
   copy that an offline player carries is in that player's character, which the server does not hold and cannot list; so

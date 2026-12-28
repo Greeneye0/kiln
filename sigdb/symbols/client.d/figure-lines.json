@@ -1,0 +1,242 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.visuals, the swinging lines (chains2) of the figure in the inventory, at the barber and in character creation (docs/re/models.md section 9, The figure's 32 lines). Its scene keeps them in one block of 32 places. The 33rd line gets no place (0xffff), the scene hands that on as 0xffffffff, and the pool's functions, which leave exactly 0xffff alone, then write about 2.7 TB past their block. visuals.figure_lines changes one byte in each of the seven functions that take a place, so that everything from 0xffff up is left alone, and one byte of the scene's settings: 8 blocks. Every changed byte is a wildcard here, so a pattern finds its place with the game's byte and with Kiln's. Proofs: native/services/visuals/tests/figure_lines_sigdb_test.py.",
+  "symbols": {
+    "models/ChainRemoveGuard": {
+      "comment": "The remove of a pool (27410447 0x1212c70), after its compare of the place with 0xffff: the second byte of the near jump past the end (je). It puts the place on the free list and clears the line's numbers in its block.",
+      "find": [
+        {
+          "pattern": "81 FA FF FF 00 00 0F ?? ?? ?? ?? ?? 48 89 74 24 10 57 48 83 EC 20 8B FA 4C 8D 41 {models/pool.room:d8} 48 8B 51 {models/pool.free:d8}",
+          "offset": 7
+        }
+      ]
+    },
+    "models/ChainCollidersGuard": {
+      "comment": "The setter of a line's spheres (0x1215db0): the second byte of its je.",
+      "find": [
+        {
+          "pattern": "48 83 EC 08 4D 8B D8 81 FA FF FF 00 00 0F ?? ?? ?? ?? ?? 4D 8B 48 08 48 89 5C 24 10",
+          "offset": 14
+        }
+      ]
+    },
+    "models/ChainGravityGuard": {
+      "comment": "The setter of a line's gravity (0x1215ea0): its short je.",
+      "find": [
+        {
+          "pattern": "81 FA FF FF 00 00 ?? 3E 48 8B 49 48 44 8B CA 41 83 E1 1F 8B C2 48 C1 E8 05 48 69 D0 00 51 00 00 41 8B 00 48 03 CA 42 89 84 89 80 3C 00 00",
+          "offset": 6
+        }
+      ]
+    },
+    "models/ChainAirGuard": {
+      "comment": "The setter of a line's air speed (0x1215ef0), which nothing in the game calls: its short je.",
+      "find": [
+        {
+          "pattern": "81 FA FF FF 00 00 ?? 3E 48 8B 49 48 44 8B CA 41 83 E1 1F 8B C2 48 C1 E8 05 48 69 D0 00 51 00 00 41 8B 00 48 03 CA 42 89 84 89 00 42 00 00",
+          "offset": 6
+        }
+      ]
+    },
+    "models/ChainMoveGuard": {
+      "comment": "The step of a line's hold from frame to frame (0x1216470): the second byte of its je.",
+      "find": [
+        {
+          "pattern": "81 FA FF FF 00 00 0F ?? ?? ?? ?? ?? 48 8B 49 48 F3 41 0F 10 48 04 44 8B D2 41 83 E2 1F",
+          "offset": 7
+        }
+      ]
+    },
+    "models/ChainPlaceGuard": {
+      "comment": "The setter of where a line hangs, without a movement (0x12163d0): the second byte of its je.",
+      "find": [
+        {
+          "pattern": "81 FA FF FF 00 00 0F ?? ?? ?? ?? ?? 48 8B 49 48 44 8B CA 41 83 E1 1F 8B C2 48 C1 E8 05 48 69 D0 00 51 00 00 48 03 CA 33 C0",
+          "offset": 7
+        }
+      ]
+    },
+    "models/ChainReadGuard": {
+      "comment": "The read of a line's joints (0x1214f40): its short jne to the read. The way without the jump writes the joints' rest pose, so a line without a place hangs in its rest shape.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 48 8D 6C 24 F0 48 81 EC 10 01 00 00 41 8B F8 48 8B F2 48 8B D9 41 81 F8 FF FF 00 00 ?? 46 48 8B 51 08",
+          "offset": 44
+        }
+      ]
+    },
+    "models/FigureLineBlocks": {
+      "comment": "The figure's scene (0x244280: inventory, barber, character creation) fills in its settings: the blocks of its pool of lines, 1, as the low byte of a 32-bit number. The world's scene (0x853200) says 16 in the same place of its settings. A block holds 32 lines.",
+      "find": [
+        {
+          "pattern": "C7 44 24 74 00 00 01 00 C7 44 24 78 ?? 00 00 00 66 C7 45 84 08 60 C7 45 88 20 00 00 00",
+          "offset": 12
+        }
+      ]
+    },
+    "@models/Chain2Init.records": {
+      "comment": "Where a drawn model keeps its lines: the pointer and the number of the records it just made.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "models/Chain2Init",
+            "size": 1024
+          },
+          "pattern": "48 89 86 {models/inst.lines:d32} 48 85 C0 0F 84 ?? ?? ?? ?? 45 33 C9 48 89 9E {models/inst.line_count:d32}"
+        }
+      ]
+    },
+    "@models/Chain2Init.scene": {
+      "comment": "The scene's queue of lines where it has one, else its pool.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "models/Chain2Init",
+            "size": 1024
+          },
+          "pattern": "49 8B 95 {models/render.line_queue:d32} 48 85 D2 74 ?? 4C 8D 45 ?? 48 8D 4D ?? E8 ?? ?? ?? ?? 8B 00 EB ?? 49 8B 8D {models/render.line_pool:d32}"
+        }
+      ]
+    },
+    "@models/Chain2Init.next": {
+      "comment": "The loop's end: a record further.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "models/Chain2Init",
+            "size": 1024
+          },
+          "pattern": "49 81 C6 {models/inst.line_record_bytes:d32} 8B 47 0C 4C 3B F8 0F 82"
+        }
+      ]
+    },
+    "@models/Chain2CpuAdd.full": {
+      "comment": "The add of a pool: no free place left answers 0xffff.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "models/Chain2CpuAdd",
+            "size": 96
+          },
+          "pattern": "48 8B 51 {models/pool.free:d8} 48 8B F9 48 85 D2 75 ?? B8 FF FF 00 00"
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {
+    "visuals.figure_lines": {
+      "comment": "Room for 256 swinging lines on the figure instead of 32, and none past the room is written anywhere (kiln.visuals figure_lines.cpp). Client only. Qualified (static): the same instructions on all six clients.",
+      "symbols": [
+        "models/ChainRemoveGuard",
+        "models/ChainCollidersGuard",
+        "models/ChainGravityGuard",
+        "models/ChainAirGuard",
+        "models/ChainMoveGuard",
+        "models/ChainPlaceGuard",
+        "models/ChainReadGuard",
+        "models/FigureLineBlocks",
+        "models/Chain2Init",
+        "@models/Chain2Init.records",
+        "@models/Chain2Init.scene",
+        "@models/Chain2Init.next",
+        "models/Chain2CpuAdd",
+        "@models/Chain2CpuAdd.full"
+      ],
+      "constants": [
+        "models/inst.lines",
+        "models/inst.line_count",
+        "models/inst.line_record_bytes",
+        "models/render.line_queue",
+        "models/render.line_pool",
+        "models/pool.free",
+        "models/pool.room"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "models/inst.lines": 208,
+              "models/inst.line_count": 216,
+              "models/inst.line_record_bytes": 144,
+              "models/render.line_queue": 2536,
+              "models/render.line_pool": 2528,
+              "models/pool.free": 40,
+              "models/pool.room": 48
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "models/inst.lines": 208,
+              "models/inst.line_count": 216,
+              "models/inst.line_record_bytes": 144,
+              "models/render.line_queue": 2536,
+              "models/render.line_pool": 2528,
+              "models/pool.free": 40,
+              "models/pool.room": 48
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "models/inst.lines": 208,
+              "models/inst.line_count": 216,
+              "models/inst.line_record_bytes": 144,
+              "models/render.line_queue": 2536,
+              "models/render.line_pool": 2528,
+              "models/pool.free": 40,
+              "models/pool.room": 48
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "models/inst.lines": 208,
+              "models/inst.line_count": 216,
+              "models/inst.line_record_bytes": 144,
+              "models/render.line_queue": 2536,
+              "models/render.line_pool": 2528,
+              "models/pool.free": 40,
+              "models/pool.room": 48
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "models/inst.lines": 208,
+              "models/inst.line_count": 216,
+              "models/inst.line_record_bytes": 144,
+              "models/render.line_queue": 2536,
+              "models/render.line_pool": 2528,
+              "models/pool.free": 40,
+              "models/pool.room": 48
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "models/inst.lines": 208,
+              "models/inst.line_count": 216,
+              "models/inst.line_record_bytes": 144,
+              "models/render.line_queue": 2536,
+              "models/render.line_pool": 2528,
+              "models/pool.free": 40,
+              "models/pool.room": 48
+            }
+          }
+        ]
+      }
+    }
+  }
+}

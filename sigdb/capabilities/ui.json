@@ -2946,7 +2946,7 @@
         "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportTextureUploads"
       ],
       "confidence": "checked",
-      "note": "a mod's own picture on a render texture (1.0): a copy into a Kiln-owned image in Kiln's own overlay command buffer; nothing of the game's memory, functions, hooks or picture. Unavailable on a server, with the overlay off, or with a kiln.render older than 1.0"
+      "note": "a mod's own picture on a render texture (0.2.0-dev.33.42): a copy into a Kiln-owned image in Kiln's own overlay command buffer; nothing of the game's memory, functions, hooks or picture. Unavailable on a server, with the overlay off, or with a kiln.render older than 0.2.0-dev.33.42"
     },
     "ui.text_styles": {
       "kind": "managed-row",

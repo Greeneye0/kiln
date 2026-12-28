@@ -5572,7 +5572,8 @@
         "dlssBalancedScale": "DLSS レンダースケール（バランス）",
         "dlssPerformanceScale": "DLSS レンダースケール（パフォーマンス）",
         "dlssUltraPerformanceScale": "DLSS レンダースケール（ウルトラパフォーマンス）",
-        "readout": "情報表示"
+        "readout": "情報表示",
+        "subsurface": "肌に透ける光"
       },
       "upscaler": {
         "title": "ゲームの FSR 3 の代わりに",
@@ -6540,7 +6541,8 @@
       "optiscaler-log": "OptiScaler 自身のログ",
       "shroudforge-log": "ShroudForge クライアントのログにある起動時の記録",
       "mod-log": "ほかのモッド自身のログ",
-      "mod-data-log": "モッドのデータフォルダーにある、モッド自身のログ"
+      "mod-data-log": "モッドのデータフォルダーにある、モッド自身のログ",
+      "kiln-prev-log": "その前のセッションの Kiln のログ"
     },
     "never": {
       "title": "レポートに絶対入らないもの",

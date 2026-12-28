@@ -151,6 +151,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= '
     -I"$here/../../../core/abi" -I"$out" "$here/revive_queue_test.cpp" -o "$out/revive-queue-test"
 "$out/revive-queue-test"
 # blocks and parries (since Kiln 1.0): the HitEvent and ParryEvent walks out of the same cut, and their events
+sed -n '/^\/\/ The hits a guard took and the parries/,/^\/\/ ====/{ /^\/\/ ====/!p; }' "$here/../combat.cpp" > "$out/guard_callbacks.h"
+sed -n '/^constexpr KilnStr kGuardHit/,/^std::atomic<bool> g_guard_registered/{ /g_guard_service/!p; }; /^void guard_reader_status(/,/^}/p; /^void KILN_CALL register_blocks_and_parries(/,/^}/p' "$here/../combat.cpp" > "$out/guard_registration.h"
+sed -n '/^        blocked.swap(g_blocked);/,/^        parried.swap(g_parried);/p' "$here/../combat.cpp" > "$out/guard_swap.h"
+sed -n '/^        g_blocked.clear();/,/^        g_parried.clear();/p' "$here/../combat.cpp" > "$out/guard_reset.h"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= '-D__try=try' '-D__except(...)=catch (...)' \
     -I"$here/../../../core/abi" -I"$out" "$here/guard_queue_test.cpp" -o "$out/guard-queue-test"
 "$out/guard-queue-test"
@@ -171,6 +175,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread \
     -I"$here/../../../core/abi" "$here/speed_test.cpp" -o "$out/speed-test-tsan"
 setarch "$(uname -m)" -R "$out/speed-test-tsan"
+# The combo setter must remember an unavailable link and idle when its last rule goes away.
+sed -n '/^KilnResult activate_combo(/,/^}/p; /^KilnResult KILN_CALL t_set_combo_handover(/,/^}/p; /^KilnResult KILN_CALL t_combo_handover_status(/,/^}/p' \
+    "$here/../action_speed.cpp" > "$out/combo_setter.h"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" -I"$out" "$here/combo_install_test.cpp" -o "$out/combo-install-test"
+"$out/combo-install-test"
 # Exercise both real creature setters with a partial or failed installation of the shared hooks.
 sed -n '/^struct WrapSpec {/,/^};/p; /^WrapSpec g_wraps\[\] = {/,/^};/p; /^uint32_t creature_inputs(/,/^void KILN_CALL creature_world_event(/{ /^void KILN_CALL creature_world_event(/!p; }; /^KilnResult KILN_CALL t_set_creature_rates(/,/^}/p; /^KilnResult KILN_CALL t_set_remote_creature_instances(/,/^}/p; /^void KILN_CALL creature_world_event(/,/^}/p' \
     "$here/../action_speed.cpp" > "$out/creature_setters.h"

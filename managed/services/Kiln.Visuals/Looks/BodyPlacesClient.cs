@@ -18,6 +18,7 @@ internal static class BodyPlacesClient
     private static readonly HashSet<ModContext> Watched = [];
     private static volatile HashSet<uint>? _redraw;
     private static readonly Dictionary<uint, PlacedDraw> Shown = new();
+    private static int _standIns;
 
     /// <summary>Set by the drawing side: writes an entity's list (null: none) into this client's native table.</summary>
     internal static Action<uint, PlacedDraw?>? Write;
@@ -48,6 +49,7 @@ internal static class BodyPlacesClient
             Tried.Clear();
             Shown.Clear();
             _redraw = null;
+            _standIns = StandInItems.Version;
         }
     }
 
@@ -145,9 +147,11 @@ internal static class BodyPlacesClient
         Redraw(entity);
     }
 
-    private static void Redraw(uint entity)
+    /// <summary>All that is drawn on an entity of this client: the server's list, the try-ons and what a mod's model holds.</summary>
+    internal static PlacedDraw? DrawnOn(uint entity) => Rendered(entity, Effective(entity));
+
+    private static PlacedDraw? Rendered(uint entity, PlacedDraw? now)
     {
-        var now = Effective(entity);
         var render = now;
         lock (Gate)
         {
@@ -161,8 +165,16 @@ internal static class BodyPlacesClient
                 render = new PlacedDraw([.. rows.Values.OrderBy(r => r.Place)], now?.Regions ?? []);
             }
         }
+        return render;
+    }
+
+    private static void Redraw(uint entity)
+    {
+        var now = Effective(entity);
+        var render = Rendered(entity, now);
         // A shown-event handler can undo a choice immediately. Its write must be the last one.
         Write?.Invoke(entity, render);
+        CharacterEditorParts.WornMayHaveChanged(any: render is not null);
         Announce(entity, now);
     }
 
@@ -220,6 +232,7 @@ internal static class BodyPlacesClient
         var list = new List<HiddenRegion>();
         foreach (var row in draw.Parts)
         {
+            if (StandInItems.Has(row.Item)) continue;
             var (key, regions) = BodyPlaceCatalog.RegionsOfItem(row.Item);
             list.AddRange(regions.Select(r => new HiddenRegion(new BodyRegionRef(r), key)));
         }
@@ -228,15 +241,37 @@ internal static class BodyPlacesClient
         return list;
     }
 
+    /// <summary>On the client tick, retry just the lists whose visible parts changed. The server can send the
+    /// list before its definition takes the id back from a stand-in in this client's own world.</summary>
+    internal static void FollowStandIns()
+    {
+        var version = StandInItems.Version;
+        if (version == _standIns) return;
+        uint[] entities;
+        lock (Gate)
+        {
+            _standIns = version;
+            entities = [.. Server.Keys.Union(Tried.Keys)];
+        }
+        foreach (var entity in entities)
+        {
+            var now = Effective(entity);
+            lock (Gate)
+                if (PlacedDraws.Same(Shown.GetValueOrDefault(entity), now)) continue;
+            Redraw(entity);  // include rigid attachments and refresh the open editor too
+        }
+    }
+
     private static PlacedDraw? Effective(uint entity)
     {
         lock (Gate)
         {
             Server.TryGetValue(entity, out var server);
-            if (!Tried.TryGetValue(entity, out var tried)) return server;
-            var rows = (server?.Parts ?? []).Where(r => !tried.ContainsKey(r.Place)).ToList();
-            foreach (var choices in tried.Values)
-                if (choices[^1].Row is { } row) rows.Add(row);
+            if (!Tried.TryGetValue(entity, out var tried) && (server is null || !server.Parts.Any(r => StandInItems.Has(r.Item)))) return server;
+            var rows = (server?.Parts ?? []).Where(r => tried?.ContainsKey(r.Place) != true && !StandInItems.Has(r.Item)).ToList();
+            if (tried is not null)
+                foreach (var choices in tried.Values)
+                    if (choices[^1].Row is { } row && !StandInItems.Has(row.Item)) rows.Add(row);
             rows.Sort((a, b) => a.Place.CompareTo(b.Place));
             var regions = server?.Regions ?? [];
             return rows.Count == 0 && regions.Count == 0 ? null : new PlacedDraw(rows, regions);

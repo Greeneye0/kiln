@@ -30,10 +30,15 @@ python3 -I "$here/ranged_sigdb_test.py"
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/server_transport_test.cpp" "$here/../server_transport.cpp" -o "$out/transport"
 # kiln::RawHook intentionally retains each continuation until process exit (kiln_hook.hpp).
 ASAN_OPTIONS=detect_leaks=0 "$out/transport"
+# Mods' presets as tiles of the creator's first tab: no number of a mod's in the page or in what it sends.
+g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/preset_tiles_test.cpp" -o "$out/preset_tiles"
+"$out/preset_tiles"
+g++ "${flags[@]}" -isystem "$here/../../../third_party" "$here/tile_picture_test.cpp" "$here/../tile_picture.cpp" -o "$out/tile_picture"
+"$out/tile_picture"
 # Character editor C11 ABI & host core tests (ASan/UBSan + TSan).
 gcc -std=c11 -Wall -Wextra -Werror -I"$here/../../../core/abi" "$here/character_editor_abi_test.c" -o "$out/char_editor_abi"
 "$out/char_editor_abi"
-g++ "${flags[@]}" -isystem "$here/../../../core/tests/stubs" -I"$here/../../../core/abi" "$here/character_editor_open_test.cpp" "$here/../character_editor_core.cpp" -o "$out/char_editor_open"
+g++ "${flags[@]}" -isystem "$here/../../../core/tests/stubs" -isystem "$here/../../../third_party" -I"$here/../../../core/abi" "$here/character_editor_open_test.cpp" "$here/../character_editor_core.cpp" "$here/../tile_picture.cpp" -o "$out/char_editor_open"
 "$out/char_editor_open"
 "$out/char_editor_open" shutdown
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/character_editor_core_test.cpp" "$here/../character_editor_core.cpp" -o "$out/char_editor_core"

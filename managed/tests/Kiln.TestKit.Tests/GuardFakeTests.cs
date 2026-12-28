@@ -91,6 +91,40 @@ public sealed class GuardFakeTests
     }
 
     [Fact]
+    public void The_step_is_the_Pre_that_reports_the_guard_events()
+    {
+        var (kiln, mod, ada, wolf) = Start();
+        using var _ = kiln;
+        kiln.Combat.Block(ada.Entity, wolf);
+        kiln.Combat.Parry(ada.Entity, wolf);
+        kiln.Step();
+        Assert.Equal(kiln.CurrentStep, Assert.Single(mod.Blocks).Step);
+        Assert.Equal(kiln.CurrentStep, Assert.Single(mod.Parries).Step);
+    }
+
+    [Theory]
+    [InlineData("combat.deaths", false, false)]
+    [InlineData("combat.blocks", false, true)]
+    [InlineData("combat.parries", true, false)]
+    public void Only_available_guard_readers_deliver(string feature, bool blocks, bool parries)
+    {
+        var (kiln, mod, ada, wolf) = Start();
+        using var _ = kiln;
+        kiln.Capabilities.Override(feature, false);
+        kiln.Combat.Block(ada.Entity, wolf);
+        kiln.Combat.Parry(ada.Entity, wolf);
+        kiln.Step();
+        var status = kiln.Run(() => Combat.Status)!;
+        Assert.Equal((blocks, parries, blocks, parries),
+            (status.Blocks, status.Parries, mod.Blocks.Count > 0, mod.Parries.Count > 0));
+        kiln.Capabilities.ClearOverride(feature);
+        kiln.Combat.Block(ada.Entity, wolf);
+        kiln.Combat.Parry(ada.Entity, wolf);
+        kiln.Step();
+        Assert.Equal((blocks ? 2 : 1, parries ? 2 : 1), (mod.Blocks.Count, mod.Parries.Count));
+    }
+
+    [Fact]
     public void A_filter_lets_only_its_players_blocks_through()
     {
         var (kiln, mod, ada, wolf) = Start();

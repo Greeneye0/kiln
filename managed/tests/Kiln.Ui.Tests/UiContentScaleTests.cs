@@ -140,6 +140,28 @@ public sealed unsafe class UiContentScaleTests : IDisposable
     private static float Body => UiGameLook.Tokens.TypeOf(GameTextStyle.UiBody).Size * (UiGameLook.Tokens.TextScale > 0 ? UiGameLook.Tokens.TextScale : 1f);
 
     [Fact]
+    public void A_code_left_in_one_window_cannot_change_the_same_picker_id_in_another()
+    {
+        var mod = Mod();
+        var a = Color.White;
+        var b = new Color(1, 2, 3);
+        var calls = 0;
+        using var first = UiEngine.AddWindow(new UiWindow("First", d => { d.ColorPicker("tint", ref a); calls++; }, new(), mod));
+        using var second = UiEngine.AddWindow(new UiWindow("Second", d => { d.ColorPicker("tint", ref b); calls++; }, new(), mod));
+        FakeUiTable.FieldLabel = "##code";
+        FakeUiTable.Item.Active = 1;
+        FakeUiTable.Type = _ => "#0f0";
+        UiEngine.DrawWindow(_ui, first);
+        FakeUiTable.Item.Active = 0;
+        FakeUiTable.Type = _ => null;
+        UiEngine.DrawWindow(_ui, second);
+        Assert.Equal(2, calls);
+        Assert.Equal(new Color(1, 2, 3), b);
+        UiEngine.DrawWindow(_ui, first);
+        Assert.Equal(new Color(0, 255, 0), a);
+    }
+
+    [Fact]
     public void The_option_starts_at_1_and_changes_nothing()
     {
         Assert.Equal(1f, new UiWindowOptions().ContentScale);

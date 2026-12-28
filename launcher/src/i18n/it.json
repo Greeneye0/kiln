@@ -5667,7 +5667,8 @@
         "dlssBalancedScale": "Scala di rendering DLSS, Bilanciato",
         "dlssPerformanceScale": "Scala di rendering DLSS, Prestazioni",
         "dlssUltraPerformanceScale": "Scala di rendering DLSS, Prestazioni ultra",
-        "readout": "Indicatore"
+        "readout": "Indicatore",
+        "subsurface": "Luce sotto la pelle"
       },
       "upscaler": {
         "title": "Dietro l'FSR 3 del gioco",
@@ -6621,6 +6622,7 @@
       "summary": "Il riepilogo: cosa ha trovato Kiln, il tuo sistema, il gioco e il tuo profilo",
       "findings": "Cosa ha trovato Kiln, per gli strumenti del supporto",
       "kiln-log": "Il log principale di Kiln dall'ultimo avvio del gioco",
+      "kiln-prev-log": "Il log di Kiln della sessione precedente",
       "proxy-log": "Come Kiln è stato caricato nel gioco",
       "eml-log": "Il log di Kiln per le mod EML",
       "tick-stats": "Quanto è durato ogni passo del mondo, minuto per minuto",

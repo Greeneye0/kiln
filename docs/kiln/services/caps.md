@@ -85,7 +85,7 @@ A service says which sides it serves in Kiln's own code, and the core reports it
 - Kiln's managed rows composed from such a service follow it: `ServiceCaps.Cause` and `Static` carry the reason of the
   first row they need that is off ("needs kiln.vfx: ..."), so `vfx.budget` and `blocks.vfx_registration` read
   `wrong-side`; `camera.local` is `wrong-side` when every `camera.local_*` row is; `pets.hud.client`, `ui.text_styles`,
-  `ui.world_outline.through_walls`, `ui.world_outline.shape`, `ui.render_texture`, `ui.world_image`, `ui.world_faces` and
+  `ui.world_outline.through_walls`, `ui.world_outline.shape`, `ui.render_texture`, `ui.render_texture_upload`, `ui.world_image`, `ui.world_faces` and
   `ui.character_preview`
   are `wrong-side` ("needs kiln.render: ...") where the service they need is.
 - Real gaps stay as they were: a service missing for another reason, a symbol that did not resolve, a policy, a fault.
@@ -634,6 +634,7 @@ names the guided check a real game has not passed yet for a row that is on.
 | `gamedata.template_span_overflow` | service row, static | kiln.content at registry startup on both client and server | - | Kiln can add storage when the game's template spans fill up. Requires the verified layout, original code checks and both hooks. See [world load with creature packs](gamedata.md). |
 | `gamedata.expanded_buff_room` | service row, session | kiln.gamedata at the first world | `17-buffs-client` | pending until the first world loads; available when the room of 4,096 buff clones was reserved next to the game's collection; unavailable (`faulted`) with the text "… the room is 1024" on the fallback |
 | `vfx.budget` | service row, static | kiln.vfx with its table (kiln-vfx.dll, game client), before the mods load; lowered (`faulted`) when the guard turns off; Kiln.Vfx says `service-missing` (needs kiln.vfx: a dedicated server has no VFX) / `service-older` without the table | `17-vfx-budget.before` / `17-vfx-budget.after` | `Vfx.ResourceBudget` answers ([vfx.md](vfx.md#the-resource-budget-since-020-dev29)): available when this game build's VFX count limit can be read (`symbol-missing` naming the `caps/vfx.*` constant that did not resolve, or the layout that does not check out). Not off before a world: the budget answers `NotReady` until kiln.vfx read the game's table |
+| `vfx.subsurface` | service row, session | kiln.vfx after the client builds materials and the driver makes the lighting pipeline | not yet seen in a game | Available once the driver accepts the patched lighting pipeline. Unavailable when no mod asks, while waiting for the pipeline, on a server, with the switch or overlay hooks off, or after a refusal. The text says why. |
 | `vfx.expanded_room` | service row, static | kiln.vfx on a game client, before the mods' effects are built; off (`policy`: `"expandedRoom": false`, the client gate, or a game build it is not checked on; `symbol-missing`: the table's sigdb sites; `faulted`: no guard, the values are not the stock ones, the hook that reads the table or a write failed, or the game's table came out smaller than asked; these four are found only in a start that needs more than 2,048) | none yet: no effect past index 2,047 has been seen in a game | The text names what this start's VFX table holds and what the next one can ([vfx.md](vfx.md#the-larger-table-since-020-dev3329)) |
 | `blocks.vfx_registration` | service row, static | kiln.vfx with its table; lowered (`faulted`) when Kiln's VFX are not built this session (no kiln.assets, the particle layouts changed, the build failed) or the guard turns off; Kiln.Vfx and Kiln.Blocks say `service-missing` / `service-older` without the table | `17-vfx-budget.before` / `17-vfx-budget.after` | `Blocks.Define(name, VfxBlock, options)` and `Blocks.GetVfxRegistration` answer: as `vfx.budget`, and a resource's bytes in the game's table can be compared with what Kiln served (`symbol-missing` naming vfx.play's constants or `caps/vfx.table_capacity_offset` otherwise) |
 | `stations.read` | sigdb feature (`server.d/stations.json`, used by the client's hosted world unchanged) | core (sigdb); kiln-items.dll lowers it (`symbol-missing`) when a layout constant does not check out, (`service-missing`) without kiln.world; Kiln.Blocks lowers the four stations rows at its first use (`service-missing`) where kiln.stations is not here (an older kiln-items.dll, the test kit) | C1, C3 | `Bases.*`, `Stations.Read`, `All`, `InBase`, `Nearest`, `Recipe`, `RecipesOf`, `Categories`, `ResolveInputs`, `Plan`; with `items.move` also `Collect`, `CollectToBase` ([stations.md](stations.md)); off on a joined client (no server world) |
@@ -1021,7 +1022,8 @@ per exact game build: the sigdb qualification of a feature names the builds and 
 Native movement reports (since 0.2.0-dev.32.23): `creatures.npc_motion` (kiln.creatures, after typed snapshot calls; missing
 reflection fields/enums carry their reason) and `creatures.calm` (kiln.creatures readiness/calls; synchronous Gate
 and reflected target/state fields required). Since 0.2.0-dev.33.41 also `creatures.rouse` (the same for `rouse`: the
-state and pick fields and `keen::enemy01::State` Combat and Idle; rest states a build lacks are left out, not a refusal). `npc_go_to` also needs existing `creatures.commands`; these report
+state and pick fields and `keen::enemy01::State` Combat and Idle; rest states a build lacks are left out, not a refusal). Since 0.2.0-dev.33.42 also `creatures.aggro_hold` (the threat memory's slots, their state, aggro and entity fields
+and `keen::ecs::AggroTargetState` Unknown and Alarmed, owner cleanup, server world lifecycle and entity lifetime tracking). `npc_go_to` also needs existing `creatures.commands`; these report
 mechanisms do not bypass that sigdb/program gate. See [creatures.md](creatures.md#typed-npc-motion-and-synchronous-calm-since-020-dev3223-mod-api-0247).
 
 ## Rows added in 0.2.0-dev.32.30
@@ -1119,6 +1121,9 @@ release unless the row says so.
 | `visuals.creature_model` | managed row over a client sigdb feature | Kiln.Visuals (`CreatureModels`, Kiln.Creatures `CreatureRef.Model`) | static checks on the archived client builds, host tests; not seen in a game | A creature can be drawn with another model (a dedicated server chooses without drawing). Since 0.2.0-dev.33.28 ([creature-model.md](creature-model.md)) |
 | `visuals.creature_model_static` | client sigdb feature | kiln.visuals | static checks on the archived client builds, host tests; not seen in a game | The same for creatures the game draws once (most of them), since 0.2.0-dev.33.31. Without it they keep their own model and `kiln.log` says why ([creature-model.md](creature-model.md)) |
 | `visuals.prop_model` | service row | kiln.visuals (`PropModels.Capability`) | static checks on the archived client builds, host tests; not seen in a game | One placed piece can be drawn with another model (a dedicated server chooses without drawing). Needs `visuals.creature_model_static`. Since 1.0.0 ([prop-model.md](prop-model.md)) |
+| `visuals.body_preview` | sigdb feature (`client.d/body-preview.json`) and service row, client only (since 0.2.0-dev.33.42) | core (sigdb); kiln.visuals | static checks on every measured client build, host tests; not seen in a game | A body shape is drawn on the figure of the game's own character previews: `CharacterEditor.PreviewShapeAvailable` ([character-editor.md](character-editor.md#body-shape-in-the-preview-since-020-dev3342)) |
+| `visuals.preview_parts` | sigdb feature (`client.d/preview-parts.json`) and service row, client only (since 0.2.0-dev.33.42) | core (sigdb); kiln.visuals | static checks on every measured client build (off on 26430625), host tests; not seen in a game | The figure of the game's own character previews wears mods' body parts: `CharacterEditor.PreviewPartsAvailable` ([character-editor.md](character-editor.md#body-parts-in-the-preview-since-020-dev3342)) |
+| `ui.character_editor.presets` | sigdb feature (`client.d/character-editor-ui.json`) and service row, client only (since 0.2.0-dev.33.42) | core (sigdb); kiln.characters | static checks on every measured client build (off on 26430625), host tests; not seen in a game | A mod's character preset with `inCreator` is a tile in the first tab of the game's creator and barber: `CharacterEditor.PresetTilesAvailable` ([character-editor.md](character-editor.md#mods-presets-in-the-games-own-list-since-020-dev3342)) |
 | `visuals.creature_model_loading` | client sigdb feature | kiln.visuals | static checks on the archived client builds | The model loading fields: a new model is loaded before the swap. Without them Kiln swaps at once and `visuals.creature_model`'s detail says so |
 | `registry.items.game_texts` | native, static | kiln.content | real client UI and joins | A Kiln client can give one stock item a localized name or description at GameStart. Each requested slot needs a verified mapping. A dedicated server reports `wrong-side`. |
 | `registry.perks.game_texts`, `registry.buffs.game_texts` | native, static | kiln.content | real client UI and joins | At GameStart, a client can give one stock perk or buff its own name or description. Each requested slot needs a verified mapping. Buffs also require the collection layout. Dedicated servers report `wrong-side`. See [registry entry texts](registry-and-world-identities.md). |
@@ -1173,6 +1178,7 @@ sides and its inputs.
 | `vfx.texture_pool`, `vfx.data_store` | 33.28 | larger stores for effect pictures and effect data ([vfx.md](vfx.md)) |
 | `render.night_light`, `render.night_fog_glow`, `kiln.nightlight` | 33.34 | `NightLight` and `ClientNightLight` ([nightlight.md](nightlight.md)); not seen |
 | `visuals.body_places`, `visuals.body_regions`, `visuals.body_proportions`, `visuals.bone_layer`, `visuals.own_bones` | 33.34 | places for mod body parts, hidden pieces of the body, proportions and bones; not seen |
+| `visuals.figure_lines` | 33.42 | room for 256 swinging lines (bone chains) on the character in the inventory, at the barber and in character creation, instead of 32 ([models.md](../modding/models.md#limits)). Off on a game version Kiln has not measured, or when another mod changed the same code: then the game's own room stays, and lines past it can crash the game there. If only the room could not be changed, the row says that lines past 32 are left out safely; not seen |
 | `creatures.hit_shapes`, `creatures.animation_time` | 33.37 | `CreatureHitShapes`, and `ActorAnimations.TimeOf` / `ScreenTimeOf`; not seen on a player's screen |
 | `gameplay.offer_reach` | 33.37 | `OfferOptions.Reach` and `From`; not seen |
 | `players.input.secondary_button` | 33.37 | `PlayerInputButtons.SecondaryButton`; not seen |
@@ -1180,6 +1186,7 @@ sides and its inputs.
 | `ui.game_hud_play_hide` | 33.37 | `Ui.GameHud.HidePlayDisplay` ([game-hud.md](game-hud.md)); not seen |
 | `gamedata.expanded_buff_slots` | 33.38 | room for 128 effects on a player ([gamedata.md](gamedata.md)); tried on a dedicated server |
 | `gamedata.buff_clone_save` | 33.39 | effects that a mod marks as saved stay with the character; tried on a dedicated server |
+| `visuals.line_wind` | 33.42 | `wind` on swinging lines ([models.md](../modding/models.md#wind-on-a-chain)); not seen |
 
 ## Rows added in 0.2.0-dev.33.21
 
@@ -1202,6 +1209,12 @@ sides and its inputs.
 |---|---|---|---|---|
 | `tools.callbacks` | service row | kiln.tools | - | Registering a callback through `register_action` is unavailable (`reserved`). [Declarative tool actions](tool-actions.md) have their own `tools.actions` rows. |
 | `eml.archive.codec` | service row | kiln-eml | - | The [archive table](eml-archive.md) leaves `value_decode`, `value_encode` and `loaded_field` empty. This group is unavailable (`reserved`). Archive reads and attributes have separate rows. |
+
+## Rows added in 0.2.0-dev.33.42
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `ui.render_texture_upload` | service row, client (unavailable `wrong-side` on a dedicated server) | kiln-ui.dll (pending `session` until Kiln's overlay draws with Vulkan on the game's device; unavailable when the overlay is off) and Kiln.Ui (`service-missing` without kiln.ui or kiln.render, `service-older` with a kiln.render older than 0.2.0-dev.33.42); the worst report shows | host tests over a fake graphics driver, not run in a game | A mod can put its own picture on a render texture: `RenderTexture.SetPixels` / `SetPng`, `Render.CreateTextureFromPng`, `Render.TexturesUploadAvailable`, kiln.render 0.2.0-dev.33.42 `texture_set_pixels` / `texture_set_png` / `texture_reads` ([render-textures.md](render-textures.md)). It does not need a copy of the game's picture, so it can be available where `ui.render_texture` is not |
 
 ## Rows added in 0.2.0-dev.33.40
 

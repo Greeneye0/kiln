@@ -426,7 +426,7 @@ when a creature hears a noise and switches state, subscribe to `CreatureStateEve
   shifted reflection layouts and server binary disassembly; live in-game creature hearing and investigation reactions
   have not been run yet.
 
-### Circle orders (`CreatureRef.Circle`, since 1.0)
+### Circle orders (`CreatureRef.Circle`, since 0.2.0-dev.33.42)
 
 The game's enemy AI has a Circling state: the creature goes round a centre at a radius and a height, one way or the
 other. The Young Dragon circles its lair with it, and its fight attacks from that circle. A circle order writes those
@@ -487,7 +487,7 @@ string Report(EntityId dragon) =>
   `CreatureRef.Home` near your centre too when the two are far apart.
 - **Numbers.** The game's own dragon circles up to 70 m from the centre and 75 m up. More logs one warning per world and is
   written as asked ([limits](../modding/limits.md#known-to-work-and-above-it)).
-- **Who sees it.** The server runs the AI and replicates the movement, so players with Kiln, with 0.2.0-dev.33.x and
+- **Who sees it.** The server runs the AI and replicates the movement, so players with any version of Kiln and
   without Kiln see it circle. Server world and tick thread only.
 - **Not tried in a running game.** Built from the game's code and data on server 27410843 (field and enum names checked
   against client 27410447 too); covered by native and C# tests against a stand-in world. Open: the take-off, whether it
@@ -917,7 +917,12 @@ Since 1.0, appended after `hit_shapes_status` (`header.size` >= 592): `make_nois
 tick; queues a `keen::ecs::NoiseEvent` for the next `kiln_creatures_noise` step, snapshotting sender `EntityTagContainer` tags
 on the tick thread) and `last_noise(entity, &out)` (offset 584; tick; reads `DynamicEnemy01BehaviorState` noise fields
 by runtime reflection into `KilnCreatureLastNoise`; `Creatures.MakeNoise` and `CreatureRef.LastNoise`).
-Since 1.0, appended after `circle_get` (`header.size` >= 632): `graph_time_get(entity, &out)` (offset 616; tick) and
+
+The tick-thread [circle orders](#circle-orders-creaturerefcircle-since-020-dev3342) follow `last_noise`.
+For `header.size` >= 616, `circle_set`, `circle_stop` and `circle_get` occupy offsets 592, 600 and 608.
+They work since 0.2.0-dev.33.42. Builds 33.37 through 33.41 return `KILN_ERR_UNAVAILABLE` there.
+
+Since 0.2.0-dev.33.37, appended after `circle_get` (`header.size` >= 632): `graph_time_get(entity, &out)` (offset 616; tick) and
 `graph_screen_time_get(entity, &out)` (offset 624; a client world's thread): where in its clip a creature is, as
 `KilnCreatureClipTime` (`status`, `share`, `length`, `state`, `node`, `flags`). They only read the creature's own
 animation instance and graph (`anim_time.cpp`, sigdb `creatures.animation_time`,
@@ -941,6 +946,31 @@ replication. Nothing is held: the game's own logic goes on from the state writte
 again, as EMF's `enemy_order` does at every step. A creature without the enemy AI is `KILN_ERR_UNAVAILABLE` with a
 reason. Capability report: `creatures.rouse` (readiness and calls, coalesced to the next Pre as `calm`'s). Host test:
 `tests/motion_test.cpp` (renumbered states, every rest state, a missing name, refused Gate writes).
+
+**A target held in a creature's threat memory (since 0.2.0-dev.33.42).** Appended after `rouse_ready`; `header.size`
+>= 664: `aggro_hold(owner, entity, target, mode, &out)` (offset 648) and `aggro_hold_ready(&reason)` (offset 656). The
+game keeps a creature's pick only while its threat memory (`DynamicAggro`, six slots) has an entry for it, and a threat
+makes none for a target without a faction: a wolf sent at a door with the threat, the held pick and `rouse` went into
+Combat and out to ReturnHome at every step and never swung (kiln#501). `KILN_CREATURE_AGGRO_HOLD` writes that entry, as
+EMF's enemy orders did. For a live target with no entry, HOLD puts its `entityId`, state Alarmed and aggro 100
+in an empty slot (entity id 0). No named slot is evicted, even in state Unknown. A full list or an existing entry
+from the game or another caller gives `KILN_OK` with `out.held` 0 and a reason. Call HOLD every step to refresh a
+decaying entry. An unchanged entry costs no write. If HOLD or RELEASE sees aggro above 100, it leaves the entry
+to the game even if the value falls again later. A change to a threat pool's last gain time also ends ownership
+where the build exposes that field. A replacement indistinguishable from ordinary decay cannot be detected.
+
+Call `KILN_CREATURE_AGGRO_RELEASE` once after the series of HOLDs, including after an error with `out.held` set.
+It clears the caller's entry (Unknown, aggro 0, no entity) only in the original slot. A missing target also ends
+HOLD. A recycled creature or target id ends ownership without writing. Pre retries an unfinished release under
+the caller, or under kiln.creatures after retirement. A permanent Gate refusal can leave the entry in place.
+A stopping world forgets all claims. The server tick thread must call between steps. `aggro_hold_ready` checks
+cleanup, entity lifetime tracking, synchronous Gate and the reflected layout. It cannot predict a particular
+write's receipt. Writes use `Creature.AggroHold` and mark the threat memory for replication.
+
+EMF's `enemy_order` should hold the entry from the step after its first threat. Renewing the same order keeps
+it. Preemption releases it until the lease resumes. A different order, cancellation, timeout, loss of the target
+or creature, or the mod stopping ends it. This code has not yet been seen in a real game. The successful door
+test in kiln#501 used a separate test mod. See `creatures.aggro_hold` and `tests/motion_test.cpp`.
 
 **The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and
 `attribute_points_per_level`: the two numbers of the game's creature formulas that are in its code, not its data

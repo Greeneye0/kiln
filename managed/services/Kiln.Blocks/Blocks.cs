@@ -556,6 +556,7 @@ internal sealed class ModBlocks(string id, ulong owner)
         BlockRuntime.ForgetWeapons(this);
         QuestCompiler.Forget(this);
         Handles.Clear();
+        ResourceCopies.Clear();
         Lowered.Clear();
         Programs.Clear();
         Broken.Clear();
@@ -606,7 +607,6 @@ internal sealed class ModBlocks(string id, ulong owner)
         VfxBaked = null;
         VfxLates.Clear();
         Carriers.Clear();
-        ResourceCopies.Clear();
         VfxPreloaded = false;
         Data?.Dispose();
         Data = null;

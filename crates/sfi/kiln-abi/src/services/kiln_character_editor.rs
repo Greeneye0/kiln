@@ -8,16 +8,20 @@ pub const KILN_CHAR_EDITOR_AVAIL_HOOKS: i32 = 1;
 pub const KILN_CHAR_EDITOR_AVAIL_IMAGES: i32 = 8;
 pub const KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS: i32 = 2;
 pub const KILN_CHAR_EDITOR_AVAIL_OPEN: i32 = 16;
+pub const KILN_CHAR_EDITOR_AVAIL_PRESETS: i32 = 32;
 pub const KILN_CHAR_EDITOR_AVAIL_PREVIEW: i32 = 4;
 pub const KILN_CHAR_EDITOR_CAM_DEFAULT: i32 = 0;
 pub const KILN_CHAR_EDITOR_CAM_EYES: i32 = 3;
 pub const KILN_CHAR_EDITOR_CAM_FULL_BODY: i32 = 1;
 pub const KILN_CHAR_EDITOR_CAM_HEAD: i32 = 2;
+pub const KILN_CHAR_EDITOR_DRAFT_HAS_MORE: i32 = 1;
 pub const KILN_CHAR_EDITOR_EV_CANCELLED: i32 = 3;
 pub const KILN_CHAR_EDITOR_EV_FINISHED: i32 = 2;
 pub const KILN_CHAR_EDITOR_EV_NONE: i32 = 0;
 pub const KILN_CHAR_EDITOR_EV_OPENED: i32 = 1;
 pub const KILN_CHAR_EDITOR_EV_OPEN_RESULT: i32 = 6;
+pub const KILN_CHAR_EDITOR_EV_PRESET: i32 = 7;
+pub const KILN_CHAR_EDITOR_EV_RESET: i32 = 8;
 pub const KILN_CHAR_EDITOR_EV_ROW_ACTION: i32 = 4;
 pub const KILN_CHAR_EDITOR_EV_TAB_CHANGED: i32 = 5;
 pub const KILN_CHAR_EDITOR_ICON_BEARD: i32 = 4;
@@ -68,6 +72,8 @@ pub const KILN_CHAR_EDITOR_SETUP_BYTES: u32 = 44;
 pub const KILN_CHAR_EDITOR_SHOW_BARBER: i32 = 2;
 pub const KILN_CHAR_EDITOR_SHOW_BOTH: i32 = 3;
 pub const KILN_CHAR_EDITOR_SHOW_CREATOR: i32 = 1;
+pub const KILN_CHAR_EDITOR_TILE_BASE_KNOWN: i32 = 2;
+pub const KILN_CHAR_EDITOR_TILE_LOCKED: i32 = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -184,6 +190,18 @@ pub struct KilnCharEditorEvent {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCharEditorPresetTile {
+    pub size: u32,
+    pub base_preset: u32,
+    pub key: u64,
+    pub flags: u32,
+    pub reserved: u32,
+    pub image_key: u64,
+    pub name: KilnStr,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCharacterEditorApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnCharEditorStatus) -> KilnResult>,
@@ -198,4 +216,8 @@ pub struct KilnCharacterEditorApi {
     pub poll_events: Option<unsafe extern "C" fn(*mut KilnCharEditorEvent, u32, *mut u32) -> KilnResult>,
     pub open: Option<unsafe extern "C" fn(KilnOwner, *mut u64) -> KilnResult>,
     pub cancel_open: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
+    pub set_presets: Option<unsafe extern "C" fn(KilnOwner, *const KilnCharEditorPresetTile, u32) -> KilnResult>,
+    pub mark_preset: Option<unsafe extern "C" fn(u64, u64, u32) -> KilnResult>,
+    pub draft_preset: Option<unsafe extern "C" fn(*const u8, u64) -> KilnResult>,
+    pub supply_png: Option<unsafe extern "C" fn(KilnOwner, u64, *const core::ffi::c_void, u64, u32, u32) -> KilnResult>,
 }

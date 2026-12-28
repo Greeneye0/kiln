@@ -1153,7 +1153,7 @@ export interface ConfigDocument {
   schema: SchemaSnapshot | null;
   errors: ValidationError[];
 }
-/** (1.0, kiln#505) A mod's own words for a config's settings: the `config.*` texts of its `locales/<language>.json`, by
+/** (0.2.0-dev.33.42, kiln#505) A mod's own words for a config's settings: the `config.*` texts of its `locales/<language>.json`, by
  *  language tag ("de", "pt-br"), as the files have them (blank ones left out). The editor picks the launcher's language
  *  (shell/settingsWords.ts). `mod` is null, and `languages` empty, when the file has no snapshot, is Kiln's or EMF's, or its
  *  mod is not here. */

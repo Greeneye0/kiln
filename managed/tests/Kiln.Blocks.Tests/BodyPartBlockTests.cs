@@ -316,6 +316,47 @@ public sealed class BodyPartBlockTests
         }
     }
 
+    [Theory]
+    [InlineData("\"jaw02\"", Fit.Jaw02)]
+    [InlineData("[\"jaw02\", \"hat\"]", Fit.Jaw02 | Fit.Hat)]
+    [InlineData("\"jaw16\"", Fit.Jaw16)]
+    public void A_heads_jaw_in_a_data_file_is_the_same_mask_as_in_code(string fits, Fit code)
+    {
+        var mod = NewMod("bp-jaw", "mod");
+        try
+        {
+            var fromFile = System.Text.Json.JsonSerializer.Deserialize<BodyPartBlock>(
+                $$"""{ "name": "Head", "part": "head", "look": { "model": "models/head.glb", "fits": {{fits}} } }""", BlockJson.SharedOptions)!;
+            Assert.Equal(code, fromFile.Look.Inline!.Fits);
+            var fromCode = new BodyPartBlock
+            {
+                Name = "Head",
+                Part = BodyPartSlot.Head,
+                Look = new WornLook { Model = "models/head.glb", Fits = code },
+            };
+            var (_, file, _) = Compiler.Lower(mod, "head", fromFile);
+            var (_, inCode, _) = Compiler.Lower(mod, "head", fromCode);
+            // the item as it goes to the game's data: the printable copy in Json has no arrays
+            static string[] Mask(Lowered low)
+            {
+                var items = (List<ItemDefinition>)typeof(Lowered).GetField("_items", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(low)!;
+                return (string[])Assert.Single(items).Fields!["equipment.blendShapeMask"];
+            }
+            Assert.Contains(code.HasFlag(Fit.Jaw16) ? "Jaw16" : "Jaw02", Mask(file));
+            Assert.Equal(Mask(inCode), Mask(file));
+            Assert.Equal(inCode.Json["worn"]!["fits"]!.ToJsonString(), file.Json["worn"]!["fits"]!.ToJsonString());
+        }
+        finally
+        {
+            mod.Reset();
+        }
+    }
+
+    [Fact]
+    public void A_jaw_that_is_none_is_refused_in_a_data_file() =>
+        Assert.Contains("jaw17", Assert.Throws<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<BodyPartBlock>(
+            """{ "name": "Head", "part": "head", "look": { "model": "models/head.glb", "fits": "jaw17" } }""", BlockJson.SharedOptions)).Message);
+
     [Fact]
     public void BodyParts_Wear_and_Clear_validate_handle_type_and_slot()
     {

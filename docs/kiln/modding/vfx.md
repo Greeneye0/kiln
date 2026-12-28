@@ -272,7 +272,7 @@ Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
 - **Turned off.** A player (including a player hosting a world, for their own screen) can put `"decals": false` in `kiln/config/vfx.json`, and Kiln turns decals off by itself on a game build that changed what they are written for; a dedicated server has no `kiln.vfx` and only relays plays to Kiln clients. The rest of each effect still plays, a block with only decals isn't built, and `vfx.decals` says why. If a game build only changed what the grass part is written for, decals built without flattening still draw (if detected only at the late check, already-built flattening effects are refused), and `vfx.decals` and the log say so.
 
 ## Attach it
-Since 1.0, put `"vfx": "frost_aura"` in the `look` of armor or a vanity piece, or in a set's worn look. Each viewer attaches it to the visible piece's wearer, including on a late join. [Worn effects](cosmetics.md#an-effect-on-the-wearer) take the same names, offsets, tint, size and parameters as other VFX. Their pictures count toward the game's shared [effect texture pool](#effect-textures).
+Since 0.2.0-dev.33.42, put `"vfx": "frost_aura"` in the `look` of armor or a vanity piece, or in a set's worn look. Each viewer attaches it to the visible piece's wearer, including on a late join. [Worn effects](cosmetics.md#an-effect-on-the-wearer) take the same names, offsets, tint, size and parameters as other VFX. Their pictures count toward the game's shared [effect texture pool](#effect-textures).
 
 A `Vfx` field takes what `Define` returned or a block's name. [blocks.md](blocks.md#vfx) has the table of what each field becomes.
 ```jsonc
@@ -346,9 +346,11 @@ kiln vfx info Explosion_Player_Spell_Fireball_1  # how long it runs, what it tak
 - **Some VFX only have a GUID.** The catalog names every VFX, but entries without `byName` have only a label that nothing finds at run time: write `"game:<guid>"`. `kiln lint` and VS Code do this for you.
 - **In C#,** `<KilnGameIds>Vfx</KilnGameIds>` adds `GameVfx.*` constants: GUIDs, named after what uses them. Without a catalog they don't exist, so a project others build should use strings.
 
-**Parameters.** Some game VFX take named values. Since 0.2.0-dev.32.37 every route but an item's look sets them (a cast, a status, an effect, an area,
-a delivery, a summon's style, a projectile, a prop), with `"tint"` and `"size"` as short forms, on every VFX but one that takes a model, a mesh or
-a joint collection (Kiln writes no block for those on any route: lint KL321 names the parameter):
+**Parameters.** Some game VFX take named values, with `"tint"` and `"size"` as short forms. Since 0.2.0-dev.33.42 you can set them on
+held items and on visible armor and vanity pieces too. Each lit dagger gets its own values. For a worn piece, each viewer starts the
+effect locally. A VFX that takes a model, mesh or joint collection refuses parameters, tint and size on every route.
+Lint names the parameter in [KL321](lint.md#kl321-vfx-parameter).
+
 ```jsonc
 "orange_flash": { "vfx": { "name": "game:VFX_Dummy_Impact", "parameters": { "radius": 2 }, "tint": "#ff9040" } }
 ```

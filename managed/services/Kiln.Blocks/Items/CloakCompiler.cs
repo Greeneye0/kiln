@@ -17,6 +17,7 @@ internal static partial class Compiler
     {
         var ctx = d.Ctx;
         d.Fields["equipment.slot"] = "Invalid";
+        CheckWorn(ctx, look);
         var shown = ApplyPlacedLook(d, look, owner, path);
         // a model of the mod's own has its own colours: the starter's would tint it
         if (!tinted && look.Like == null && look.Model is { } m && !m.StartsWith("item:", StringComparison.Ordinal))

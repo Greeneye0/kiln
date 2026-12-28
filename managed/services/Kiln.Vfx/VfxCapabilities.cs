@@ -30,6 +30,9 @@ internal static class VfxCaps
     /// without a renderer, and the row is off there.</summary>
     public const string SurfaceRow = "vfx.surface_transparent";
 
+    /// <summary>Available after the client made the lighting pipeline with light under the skin.</summary>
+    public const string SubsurfaceRow = "vfx.subsurface";
+
     /// <summary>Kiln.Vfx's row for the night light on the server side: the relay channel is open
     /// (<see cref="NightLight.Available"/> there).</summary>
     public const string NightLightRelayRow = "nightlight.relay";
@@ -58,11 +61,21 @@ internal static class VfxCaps
         var registration = (VfxNative.Has(VfxNative.Member.DefineVfxResult) == null || VfxNative.Has(VfxNative.Member.VfxRegistration) == null) &&
                            Capabilities.Get(RegistrationRow).Reason == CapabilityReason.Unknown;
         var surface = Capabilities.Get(SurfaceRow).Reason == CapabilityReason.Unknown;  // a kiln.vfx that has it reports it before any tick
-        if (!budget && !registration && !surface) return;
+        // The client service reports this before managed mods start. Preserve its live pipeline reports.
+        var skin = Capabilities.Get(SubsurfaceRow).Reason == CapabilityReason.Unknown;
+        if (!budget && !registration && !surface && !skin) return;
         ServiceCaps.Probe(VfxNative.Name);  // kiln.vfx's own row says why it is missing, under this registry binding
         var (reason, text) = VfxNative.T != null
             ? (CapabilityReason.ServiceOlder, "this kiln.vfx has no resource budget or result-bearing VFX definitions (older than 0.2.0-dev.29: update Kiln)")
             : (CapabilityReason.ServiceMissing, "kiln.vfx is not here (a dedicated server has no VFX; in a game client kiln-vfx.dll is missing or off)");
+        if (skin)
+        {
+            if (Client.Available && Client.IsDedicatedServer)
+                ServiceCaps.Report(SubsurfaceRow, CapabilityState.Unavailable, CapabilityReason.WrongSide, "A dedicated server draws no lighting.");
+            else
+                ServiceCaps.Static(SubsurfaceRow, false, reason, VfxNative.T != null
+                    ? "This version of kiln.vfx does not support light under the skin." : text, VfxNative.Name);
+        }
         if (budget) ServiceCaps.Static(BudgetRow, false, reason, text, VfxNative.Name);
         if (registration) ServiceCaps.Static(RegistrationRow, false, reason, text, VfxNative.Name);
         if (surface)

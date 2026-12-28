@@ -20,7 +20,10 @@ MAX_MIP_RANGES = 16       # the texture system aborts beyond it
 # keen::PbrRfxRenderMaterial's texture and feedback slots
 PBR_TEXTURES = {0x04, 0x14, 0x18, 0x1c, 0x20, 0x24, 0x28, 0x2c, 0x30, 0x34, 0x38, 0x4c, 0x50, 0x70, 0x74, 0x78, 0x80, 0x84, 0x88, 0xa4, 0xb8, 0xbc}
 PBR_FEEDBACKS = {0x08, 0x64, 0x68, 0xcc}
-ALBEDO, NORMAL, EMISSIVE, PARAMS = 0x14, 0x1c, 0x24, 0x2c
+ALBEDO, NORMAL, EMISSIVE, PARAMS, HEIGHT, ANISOTROPY = 0x14, 0x1c, 0x24, 0x2c, 0x34, 0x4c
+ANISOTROPY_STRENGTH = 0x54
+TINT_BITS, TINT_MASKS = 0x6c, (0x70, 0x74, 0x78)  # the first layer's: bit i goes with mask i
+TRANSLUCENCY = 0xa4  # with kiln-vfxcook: the map of subsurface
 FLAG = {"EnableDissolve": 1 << 0, "EnableHashedAlpha": 1 << 1, "EnableGradientMap": 1 << 2, "SampleAo": 1 << 3, "SampleOpacity": 1 << 4, "EnableContactShadows": 1 << 5,
         "EnableAnisotropicSpecular": 1 << 6, "FlipBackfaceNormals": 1 << 7, "MultiplyAlphaByVertexAlpha": 1 << 8, "DisableFrostShader": 1 << 9, "DisableSnowShader": 1 << 10,
         "DisableWetnessShader": 1 << 11, "EnableFrostShaderGlitter": 1 << 12, "LegacyTranslucency": 1 << 13, "FoliageTranslucency": 1 << 14}
@@ -135,6 +138,8 @@ def check_material(guid, v, strict=False):
             bad.append("AlphaTested without SampleOpacity")
         if bool(flags & FLAG["FlipBackfaceNormals"]) and "DoubleSided" not in v["flags"]:
             bad.append("FlipBackfaceNormals on a one-sided material")
+        if struct.unpack_from("<I", data, TINT_BITS)[0] != sum(1 << i for i, o in enumerate(TINT_MASKS) if o in offsets):
+            bad.append("the tint bits and the tint masks disagree")
         strength = struct.unpack_from("<f", data, 0xa0)[0]
         if ("Translucent" in v["flags"]) != (strength > 0):
             bad.append("Translucent and translucencyStrength disagree")
@@ -152,8 +157,8 @@ def _check_kiln(v, data):
         bad.append("more than one layer")
     if len(v["textureFeedbacks"]) != 1 or v["textureFeedbacks"][0]["dataOffset"] != 0x64:
         bad.append("not the first layer's feedback")
-    elif v["textureFeedbacks"][0]["renderMaterialImageIndices"] != list(range(len(v["images"]))):
-        bad.append("the feedback doesn't list every image")
+    elif v["textureFeedbacks"][0]["renderMaterialImageIndices"] != [i for i, x in enumerate(v["images"]) if x["dataOffset"] != TRANSLUCENCY][:MAX_FEEDBACK_IMAGES]:
+        bad.append("the feedback doesn't list every image there is room for")
     for i in v["images"]:
         t = i["texture"]
         if t["width"] & (t["width"] - 1) or t["height"] & (t["height"] - 1):
@@ -167,4 +172,21 @@ def _check_kiln(v, data):
         bad.append(f"params is {formats.get(PARAMS)}")
     if EMISSIVE in formats and [i["dataOffset"] for i in v["images"]][0] != EMISSIVE:
         bad.append("the emissive map isn't first")
+    for o in TINT_MASKS:
+        if formats.get(o, "BC4_unorm_block") != "BC4_unorm_block":
+            bad.append(f"the tint mask at +{o:#x} is {formats[o]}")
+    if formats.get(HEIGHT, "BC4_unorm_block") != "BC4_unorm_block":
+        bad.append(f"height is {formats[HEIGHT]}")
+    if formats.get(ANISOTROPY, "BC7_unorm_block") != "BC7_unorm_block":
+        bad.append(f"the direction map is {formats[ANISOTROPY]}")
+    if formats.get(TRANSLUCENCY, "BC4_unorm_block") != "BC4_unorm_block":
+        bad.append(f"the subsurface map is {formats[TRANSLUCENCY]}")
+    strength = struct.unpack_from("<f", data, ANISOTROPY_STRENGTH)[0]
+    if bool(pbr_flags(v) & FLAG["EnableAnisotropicSpecular"]) != (ANISOTROPY in formats) or (ANISOTROPY in formats) != (strength > 0):
+        bad.append("the anisotropy flag, its map and its strength disagree")
+    if not 0 <= strength <= 1:
+        bad.append(f"anisotropy strength {strength}: the G-buffer holds 0..1")
+    order = [i["dataOffset"] for i in v["images"]]
+    if order != [o for o in (EMISSIVE, ALBEDO, NORMAL, PARAMS, HEIGHT, *TINT_MASKS, ANISOTROPY, TRANSLUCENCY) if o in order]:
+        bad.append("the images aren't in the order of the game's own")
     return bad

@@ -1206,7 +1206,12 @@
       "change": "Von {from} auf {to} ändern?",
       "bind": "Auf {to} legen? Hier ist noch nichts belegt."
     },
-    "no_clash": "Keine Überschneidungen"
+    "no_clash": "Keine Überschneidungen",
+    "window": {
+      "name": "ShroudForge-Fenster öffnen",
+      "note": "In ShroudForge festgelegt",
+      "info": "Diese Taste wird in ShroudForges eigenem Fenster unter „Compatibility, Hotkeys“ festgelegt. Kiln liest sie beim Spielstart. Die Taste einer Mod, die dieselbe nutzt, kannst du hier ändern."
+    }
   },
   "network": {
     "on": "Kilns Netzwerk ist an: Mods können zwischen diesem Spiel und einem Kiln-Server Daten austauschen.",
@@ -2556,7 +2561,11 @@
     "graphics": {
       "name": "Grafik",
       "preset_default": "Standard",
-      "render_scale": "Renderskala"
+      "render_scale": "Renderskala",
+      "lighting": "Beleuchtung",
+      "subsurface": "Licht unter der Haut",
+      "subsurface_about": "Haut und andere weiche Materialien bekommen weichere Übergänge zwischen Licht und Schatten, und durch dünne Stellen wie Ohren scheint Licht hindurch. Nur für Mods, die das nutzen. Gilt ab dem nächsten Start.",
+      "subsurface_override": "KILN_SUBSURFACE={value} hat Vorrang vor dieser Einstellung."
     }
   },
   "map_pins": {
@@ -2586,5 +2595,9 @@
       "teal": "Türkis",
       "grey": "Grau"
     }
+  },
+  "sharedkey": {
+    "notice": "{key} öffnet ShroudForge und löst außerdem aus: {actions}. Um das zu ändern, wähle im Kiln-Menü unter „Tasten“ eine andere Taste.",
+    "action": "{action} ({owner})"
   }
 }

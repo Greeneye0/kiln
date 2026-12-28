@@ -3,6 +3,11 @@
   "materials": {
     "good": { "kind": "metal", "albedo": "tex/ok.png" },
     "odd": { "albedo": "tex/odd.png" },
-    "tiny": { "emissive": { "map": "tex/tiny.png", "strength": 2 } }
+    "tiny": { "emissive": { "map": "tex/tiny.png", "strength": 2 } },
+    "skin": { "albedo": "tex/ok.png", "tintMask": "tex/ok.png" },
+    "torn": { "tintMask": "tex/odd.png" },
+    "strand": { "gradient": true, "anisotropy": { "map": "tex/ok.png", "strength": 0.3 }, "height": "tex/ok.png" },
+    "knot": { "anisotropy": "tex/odd.png", "height": "tex/tiny.png" },
+    "skinLight": { "subsurface": { "mask": "tex/odd.png", "thickness": "tex/tiny.png" } }
   }
 }

@@ -243,12 +243,39 @@ void test_abi_compat_both_ways() {
     check(!kc::hitshape::copy_event_out(outGarbage, outGarbage->size, src), ">65536 size rejected");
     check(outGarbage->size == 100000u && bufGarbage[8] == 0xCC, "rejected >65536 size writes nothing");
 
-    // 5. Full 1.0 (232B) and larger future (300B) buffers get full 232B event and size == 232.
+    // 5. Full (232B) and larger future (300B) buffers get full 232B event and size == 232.
     KilnCombatEvent out232{};
     out232.size = 300;
     check(kc::hitshape::copy_event_out(&out232, out232.size, src), "300B future drop_claim succeeds");
     check(out232.size == 232 && out232.hit_shape_present == 1 && std::strcmp(out232.hit_shape_name, "never_copied") == 0,
           "future drop_claim writes 232B and sets size=232");
+}
+
+// A native plugin built for mod API 0.2.80 or 0.2.81 has the 224-byte event (33.37 to 33.41; it ends with hit_shape_name).
+void test_abi_compat_224_bytes() {
+    constexpr uint32_t kOld = 224;
+    static_assert(offsetof(KilnCombatEvent, stamina) == kOld && offsetof(KilnCombatEvent, hit_shape_name) + 64 == kOld);
+    // as the listener: it steps by events[0].size and changes a field of its own prefix
+    KilnCombatEvent batch[2]{};
+    for (uint32_t i = 0; i < 2; ++i) batch[i].size = sizeof(KilnCombatEvent), batch[i].id = 11 + i, batch[i].stamina = 70 + static_cast<int32_t>(i);
+    std::strcpy(batch[1].hit_shape_name, "head");
+    auto* second = reinterpret_cast<KilnCombatEvent*>(reinterpret_cast<uint8_t*>(batch) + batch[0].size);
+    check(second->id == 12 && std::strcmp(second->hit_shape_name, "head") == 0, "a 224B listener finds the second event");
+    second->amount = 55;
+    check(batch[1].amount == 55 && batch[0].stamina == 70 && batch[1].stamina == 71, "its change lands, the new fields stay");
+    // as the drop_claim caller: its 224 bytes are filled as before, and not one byte after them
+    KilnCombatEvent src{};
+    src.size = sizeof(KilnCombatEvent);
+    src.target = 1005, src.hit_shape_present = 1, src.stamina = 25, src.weapon_category_id = 0x12345678u;
+    std::strcpy(src.hit_shape_name, "head");
+    alignas(KilnCombatEvent) uint8_t buf[sizeof(KilnCombatEvent) + 16];
+    std::memset(buf, 0xCC, sizeof buf);
+    auto* out = reinterpret_cast<KilnCombatEvent*>(buf);
+    out->size = kOld;
+    check(kc::hitshape::copy_event_out(out, out->size, src), "224B drop_claim succeeds");
+    check(out->size == kOld && out->target == 1005 && out->hit_shape_present == 1 && std::strcmp(out->hit_shape_name, "head") == 0,
+          "224B drop_claim has its whole event");
+    for (size_t i = kOld; i < sizeof buf; ++i) check(buf[i] == 0xCC, "224B drop_claim never writes past byte 224");
 }
 
 }  // namespace
@@ -298,6 +325,7 @@ int main() {
     test_active_propagated_lookup();
     test_group_leader_zero_tie();
     test_abi_compat_both_ways();
+    test_abi_compat_224_bytes();
     test_propagated_part_attribution();
     std::printf("hit-shape-damage-test: %d checks passed, 0 failed\n", g_checks);
     return 0;

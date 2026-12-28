@@ -22,7 +22,7 @@ from kfc import mesh as kmesh  # noqa: E402
 from kfc.adding import sum  # noqa: E402  # match Python 3.14 float rounding across 3.10+
 from kfc.blobwrite import Encoder  # noqa: E402
 
-from . import geometry as G, skin as S  # noqa: E402
+from . import chains as CH, geometry as G, skin as S  # noqa: E402
 
 # The value every vanilla RenderModel.renderData carries (10470 of 10470, client 1285601).
 RENDER_DATA_CATEGORY = 1497973154
@@ -137,11 +137,15 @@ def content_hash(data):
     return (len(data),) + struct.unpack_from("<3I", d)
 
 
+def check_vertices(n):
+    if n > MAX_VERTICES:
+        raise CookError(f"primitive with {n} vertices: split it (u16 indices, at most {MAX_VERTICES})")
+
+
 def prepare(prim):
     """Fill missing attributes (glTF space), then convert to game space."""
     P = prim["positions"]
-    if len(P) > MAX_VERTICES:
-        raise CookError(f"primitive with {len(P)} vertices: split it (u16 indices, at most {MAX_VERTICES})")
+    check_vertices(len(P))
     if len(prim["indices"]) % 3:
         raise CookError("index count is not a multiple of 3")
     if any(i >= len(P) for i in prim["indices"]):
@@ -320,7 +324,7 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
             if half and (skin or ci or p.get("morphs") or p.get("has_morph_targets")):
                 raise CookError(f"LOD {li} primitive {pi}: a transparent material draws on rigid, unskinned meshes only (no skeleton, cloth or blend shapes)")
             if packed:
-                vb, sb, mb = p.pop("vb"), p.pop("sb"), b""
+                vb, sb, mb = p.pop("vb"), p.pop("sb"), p.pop("mb")
                 nv, ib = p["n"], p.pop("ib")
                 c, r = p["sphere"]
             else:
@@ -419,6 +423,8 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
 
 def encode(types, desc):
     data = Encoder(types).encode("keen::RenderModel", desc)
+    if desc.get("chain"):
+        data = CH.mark_wind(data, desc["chain"]["chains2"])
     # the patch offset kiln.assets uses must hold the hash we computed
     h = desc["renderData"]["hash"]
     assert data[RENDER_DATA_OFFSET:RENDER_DATA_OFFSET + 16] == struct.pack("<4I", h["size"], h["hash0"], h["hash1"], h["hash2"])

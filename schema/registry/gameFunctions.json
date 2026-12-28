@@ -1744,7 +1744,9 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
-        "call"
+        "call",
+        "before",
+        "after"
       ],
       "capability": "ui.character_preview_backend",
       "doc": "Advances character preview animation and camera state for one frame.",
@@ -26116,7 +26118,60 @@
           "reg": "rdx"
         }
       ],
-      "returns": "bool"
+      "returns": "bool",
+      "taps": [
+        {
+          "name": "tilePicture",
+          "symbol": "ui/CustomizationTilePictureTap",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "ui.character_editor.presets",
+          "reads": [
+            {
+              "name": "imageIdPtr",
+              "reg": "rax",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "option",
+              "reg": "rdi",
+              "type": "u64"
+            },
+            {
+              "name": "tabType",
+              "reg": "r13b",
+              "type": "u8"
+            },
+            {
+              "name": "stack",
+              "reg": "rsp",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "Before an option tile's picture is drawn inside CustomizationOptionGrid: rax points to the stack u32 image id, rsp+0x40 is the tile's UiChildFrame, rdi the option's index in the tab."
+        },
+        {
+          "name": "tileEnd",
+          "symbol": "ui/CustomizationTileEndTap",
+          "mode": "observe",
+          "checked": true,
+          "capability": "ui.character_editor.presets",
+          "reads": [
+            {
+              "name": "option",
+              "reg": "rdi",
+              "type": "u64"
+            },
+            {
+              "name": "tabType",
+              "reg": "r13b",
+              "type": "u8"
+            }
+          ],
+          "notes": "After an option tile's picture, lock and border are drawn and before its click test, inside the tile's frame: rdi is the option's index in the tab."
+        }
+      ]
     },
     {
       "id": "ui.barberPage",
@@ -26144,7 +26199,31 @@
           "reg": "rdx"
         }
       ],
-      "returns": "void"
+      "returns": "void",
+      "taps": [
+        {
+          "name": "changed",
+          "symbol": "ui/BarberChangedTap",
+          "mode": "modify",
+          "checked": true,
+          "capability": "ui.character_editor.presets",
+          "reads": [
+            {
+              "name": "changed",
+              "reg": "r15b",
+              "type": "u8"
+            }
+          ],
+          "writes": [
+            {
+              "name": "changed",
+              "reg": "r15b",
+              "type": "u8"
+            }
+          ],
+          "notes": "After the barber compared the draft with the setup it opened with: changed (0 or 1) enables Apply and Reset and makes leaving ask first."
+        }
+      ]
     },
     {
       "id": "ui.pushCustomizationUpdate",
@@ -35430,6 +35509,131 @@
         }
       ],
       "returns": "opaquePtr"
+    },
+    {
+      "id": "visuals.chainUpdate",
+      "displayName": "Swinging Line Update",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "models/ChainUpdate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "after"
+      ],
+      "capability": "visuals.line_wind",
+      "doc": "The game gives the swinging lines (chains2) of one drawn model their colliders and their gravity, once a frame before they are simulated. Watch out: it runs for each such model on several threads at once, so a hook here may neither wait nor allocate. Kiln's own way: the wind field of a chain in physics.json.",
+      "params": [
+        {
+          "name": "render",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "instance",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "model",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "pose",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "visuals.chainWindDirect",
+      "displayName": "Swinging Line Wind: Pool",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "models/ChainWindDirect",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "visuals.line_wind",
+      "doc": "Sets the air speed (f32[3], metres a second in the world's axes) a swinging line meets, straight in the lines' pool. index is the low 16 bits of the line's id, less one. A line with a dragCoefficient of 0 feels nothing of it. Watch out: any index but 0xffff is written to without a check, so call it only after visuals.chainUpdate, with an index of that model's own lines. Kiln's own way: the wind field of a chain in physics.json.",
+      "params": [
+        {
+          "name": "pool",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "index",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "air",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "visuals.chainWindQueued",
+      "displayName": "Swinging Line Wind: Queue",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "models/ChainWindQueued",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "visuals.line_wind",
+      "doc": "visuals.chainWindDirect for a scene with a line queue (the player's world): takes the line's id as it is, and does nothing for a line that isn't being simulated. Watch out: not internally locked; call it only after visuals.chainUpdate, for that model's own lines. Kiln's own way: the wind field of a chain in physics.json.",
+      "params": [
+        {
+          "name": "queue",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "line",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "air",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "visuals.breezeDirection",
+      "displayName": "Breeze Direction",
+      "side": "client",
+      "thread": "any",
+      "symbol": "models/BreezeDirection",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "visuals.line_wind",
+      "doc": "Writes where the game's fixed breeze blows to directionOut (f32[3], a unit vector in the world's axes) and returns the pointer. Cloth follows this direction all the time; the real weather doesn't change it. Kiln's own way: none; it is the same vector in every world.",
+      "params": [
+        {
+          "name": "directionOut",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "any: it reads two constants and writes to directionOut only."
     }
   ]
 }

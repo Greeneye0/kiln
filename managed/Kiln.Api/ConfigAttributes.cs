@@ -134,7 +134,7 @@ public sealed class ItemIconAttribute(string item) : Attribute
 /// it when that is the entry's default. Texts no item has stay in a list until the player removes them. Display only: the
 /// file, its comments and the schema snapshot are the same as without it, and it checks no value your mod reads. On an entry
 /// of another type, or a <c>uint</c> with a <see cref="RangeAttribute"/>, it is ignored (a warning in the mod's log names the
-/// entry). Since 1.0.0.</summary>
+/// entry). Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
 /// <example><code>
 /// [Comment("Never picked up."), ItemPicker]
 /// public List&lt;string&gt; Skip { get; set; } = ["Material_T1_Twigs"];
@@ -159,7 +159,7 @@ public sealed class ItemPickerAttribute(params string[] categories) : Attribute
 /// <para>Display only: the file, its comments, the saved value, what your mod reads, the sync and the checks are the same as
 /// without it, so your mod still decides what it does with the value. Something wrong (no such member, a list or a section, a
 /// value the other setting cannot have, settings that need each other in a circle) is one warning in the mod's log, and the
-/// setting shows as it would without it. A class used for several sections works in each of them. Since 1.0.0.</para></summary>
+/// setting shows as it would without it. A class used for several sections works in each of them. Since 0.2.0-dev.33.42 (mod API 0.2.82).</para></summary>
 /// <example><code>
 /// [ShowWhen(nameof(Motion), Motion.Fountain, Motion.Cascade)] public float Height { get; set; } = 3;
 /// [ShowWhen(nameof(OwnLook))] public string Look { get; set; } = "";        // while OwnLook is on
@@ -190,7 +190,7 @@ public sealed class ShowWhenAttribute(string setting, params object[] values) : 
 /// player opens it. On a section member or the section's class; it counts for the sections inside it too. What the player
 /// opened and closed stays that way until the game closes. A closed section says when it holds changed settings, a refused
 /// value or a change that needs a restart, and a search opens the sections it finds something in. A form with a single section shows
-/// it open. The launcher's and Kilnwarden's forms do the same. Display only. Since 1.0.0.</summary>
+/// it open. The launcher's and Kilnwarden's forms do the same. Display only. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
 /// <example><c>[Collapsed] public FountainSettings Fountain { get; set; } = new();</c></example>
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Class)]
 public sealed class CollapsedAttribute : Attribute;

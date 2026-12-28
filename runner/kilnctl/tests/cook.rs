@@ -143,11 +143,11 @@ fn workers_answer_only_the_single_flag_before_the_data_lock() {
     clips.extend([0; 12]); // empty path and hierarchy hash
     clips.extend(b"\x01\0\0\0\xff\xff");
     clips.extend([0; 80 + 4 + 80 + 2 + 4]);
-    let mut models = b"KMM2\x01\0\0\0".to_vec();
+    let mut models = b"KMM3\x01\0\0\0".to_vec();
     models.extend([0; 12]);
     let mut sounds = b"KSC1\x01\0\0\0\x01\0\0\0\x01\0\0\0".to_vec();
     sounds.extend([0; 10]);
-    for (flag, input, magic) in [("--cook-clips", clips, b"KCR1"), ("--cook-models", models, b"KMR2"), ("--cook-sounds", sounds, b"KSR1")] {
+    for (flag, input, magic) in [("--cook-clips", clips, b"KCR1"), ("--cook-models", models, b"KMR3"), ("--cook-sounds", sounds, b"KSR1")] {
         let mut child = cli(root).arg(flag).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(&input).unwrap();
         let out = child.wait_with_output().unwrap();

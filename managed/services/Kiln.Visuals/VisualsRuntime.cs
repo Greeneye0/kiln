@@ -127,6 +127,7 @@ internal static unsafe partial class VisualsRuntime
         public int NativeSet(ulong owner, in VisualsNative.OverrideEntry entry, in VisualsNative.ColorsData colors)
         {
             var copy = entry;
+            CharacterEditorParts.Overrides(new(in entry));
             if ((entry.Flags & VisualsNative.FlagColors) != 0 || entry.Mode == VisualsNative.ModeKeep)
             {
                 var t2 = VisualsNative.T2;
@@ -142,6 +143,7 @@ internal static unsafe partial class VisualsRuntime
         public int NativeSetBatch(ulong owner, ReadOnlySpan<VisualsNative.OverrideEntry> entries, ReadOnlySpan<VisualsNative.ColorsData> colors)
         {
             if (entries.IsEmpty) return VisualsNative.Ok;
+            CharacterEditorParts.Overrides(entries);
             if (!colors.IsEmpty)
             {
                 if (colors.Length != entries.Length) return VisualsNative.ErrInvalidArgument;
@@ -161,6 +163,7 @@ internal static unsafe partial class VisualsRuntime
         {
             var t = VisualsNative.T;
             if (t == null || t->ClearSlot == null) return VisualsNative.ErrUnavailable;
+            CharacterEditorParts.WornMayHaveChanged(any: false);
             return t->ClearSlot(owner, entityId, slot, flags);
         }
 
@@ -168,6 +171,7 @@ internal static unsafe partial class VisualsRuntime
         {
             var t = VisualsNative.T;
             if (t == null || t->ClearEntity == null) return VisualsNative.ErrUnavailable;
+            CharacterEditorParts.WornMayHaveChanged(any: false);
             return t->ClearEntity(owner, entityId, flags);
         }
 
@@ -175,6 +179,7 @@ internal static unsafe partial class VisualsRuntime
         {
             var t = VisualsNative.T;
             if (t == null || t->ClearOwner == null) return VisualsNative.ErrUnavailable;
+            CharacterEditorParts.WornMayHaveChanged(any: false);
             return t->ClearOwner(owner);
         }
 
@@ -312,7 +317,10 @@ internal static unsafe partial class VisualsRuntime
 
     // Client synced server layer tracking (entities written under _syncOwner)
     private static readonly HashSet<uint> SyncedClientEntities = new();
-    private static readonly Dictionary<uint, uint> SyncedGliders = new();
+    /// <summary>The items the server sent, as it sent them: which of them this client only has a stand-in for changes (the
+    /// server's definitions come after its looks).</summary>
+    private static readonly Dictionary<(uint Entity, uint Slot), (VisualsNative.OverrideEntry Entry, VisualsNative.ColorsData Colors, bool Missing)> SyncedItems = new();
+    private static int _syncedStandIns;  // StandInItems.Version the synced items were last looked at with
     private static uint _syncClientSession;
 
     // Mod lifecycle & EffectiveChanged subscribers
@@ -503,7 +511,8 @@ internal static unsafe partial class VisualsRuntime
             PendingPreviews.Clear();
             PendingCloaks.Clear();
             SyncedClientEntities.Clear();
-            SyncedGliders.Clear();
+            SyncedItems.Clear();
+            _syncedStandIns = StandInItems.Version;
             WatchedMods.Clear();
             _effectiveChanged = [];
 
@@ -615,7 +624,9 @@ internal static unsafe partial class VisualsRuntime
             return entry.Mode == VisualsNative.ModeItem && entry.ItemId != 0 ? new ItemId(entry.ItemId) : null;
         lock (StateLock)
         {
-            if (JoinedClient) return SyncedGliders.TryGetValue(player.Value, out var item) ? new ItemId(item) : null;
+            if (JoinedClient)
+                return SyncedItems.TryGetValue((player.Value, (uint)VisualSlot.Glider), out var glider) && !glider.Missing
+                    ? new ItemId(glider.Entry.ItemId) : null;
             var winner = ServerEntities.GetValueOrDefault(player.Value)?.Slots[(int)VisualSlot.Glider];
             return winner is { Mode: (byte)VisualsNative.ModeItem, ItemId: > 0 } w ? new ItemId(w.ItemId) : null;
         }
@@ -893,6 +904,19 @@ internal static unsafe partial class VisualsRuntime
             BroadcastDeltas(deltas);
 
         RaiseEffectiveChanged(changedEvents);
+    }
+
+    /// <summary>The items in a character's body slots on this client, by slot number (0: hidden): what native draws there.</summary>
+    internal static IReadOnlyDictionary<uint, uint> BodyItemsOn(EntityId character)
+    {
+        var items = new Dictionary<uint, uint>();
+        for (var slot = (uint)VisualSlot.Hair; slot <= (uint)VisualSlot.BodyFeet; slot++)
+        {
+            if (_host.NativeGetEffective(character.Value, slot, out var row, out _) != VisualsNative.Ok) continue;
+            if (row.Mode == VisualsNative.ModeHide) items[slot] = 0;
+            else if (row.Mode == VisualsNative.ModeItem && row.ItemId != 0) items[slot] = row.ItemId;
+        }
+        return items;
     }
 
     internal static VisualOverride? Effective(EntityId entity, VisualSlot slot)
@@ -1303,13 +1327,6 @@ internal static unsafe partial class VisualsRuntime
     private static void OnRawNetworkMessage(NetContext ctx, ushort messageId, ReadOnlySpan<byte> body) =>
         OnWireMessage(ctx.Direction == NetDirection.ToServer || !ctx.Sender.IsServer, messageId, body);
 
-    private static void TrackSynced(in VisualsNative.OverrideEntry entry)
-    {
-        if (entry.Mode != VisualsNative.ModeNone) SyncedClientEntities.Add(entry.EntityId);
-        if (entry.Slot != (uint)VisualSlot.Glider) return;
-        if (entry.Mode == VisualsNative.ModeItem) SyncedGliders[entry.EntityId] = entry.ItemId;
-        else SyncedGliders.Remove(entry.EntityId);
-    }
 
     internal static bool OnWireMessage(bool toServer, ushort messageId, ReadOnlySpan<byte> body)
     {
@@ -1340,20 +1357,12 @@ internal static unsafe partial class VisualsRuntime
                         lock (StateLock)
                         {
                             SyncedClientEntities.Clear();
-                            SyncedGliders.Clear();
+                            SyncedItems.Clear();
                             _syncClientSession = _host.InGame ? _host.ClientWorldSession : 0u;
                         }
                     }
                     if (snapEntries is { Count: > 0 })
-                    {
                         ApplySyncedBatch(syncOwner, snapEntries, snapColors);
-                        lock (StateLock)
-                        {
-                            if (_host.InGame && _syncClientSession == 0) _syncClientSession = _host.ClientWorldSession;
-                            for (var i = 0; i < snapEntries.Count; i++)
-                                TrackSynced(snapEntries[i]);
-                        }
-                    }
                     return true;
 
                 case VisualsWire.MsgDelta:
@@ -1363,15 +1372,7 @@ internal static unsafe partial class VisualsRuntime
                         return false;
                     }
                     if (deltaEntries is { Count: > 0 })
-                    {
                         ApplySyncedBatch(syncOwner, deltaEntries, deltaColors);
-                        lock (StateLock)
-                        {
-                            if (_host.InGame && _syncClientSession == 0) _syncClientSession = _host.ClientWorldSession;
-                            for (var i = 0; i < deltaEntries.Count; i++)
-                                TrackSynced(deltaEntries[i]);
-                        }
-                    }
                     return true;
 
                 case VisualsWire.MsgClearEntity:
@@ -1389,7 +1390,8 @@ internal static unsafe partial class VisualsRuntime
                             for (var i = 0; i < entityIds.Length; i++)
                             {
                                 SyncedClientEntities.Remove(entityIds[i]);
-                                SyncedGliders.Remove(entityIds[i]);
+                                for (var s = 0u; SyncedItems.Count > 0 && s < VisualsNative.SlotCount; s++)
+                                    SyncedItems.Remove((entityIds[i], s));
                             }
                         }
                     }
@@ -1410,6 +1412,40 @@ internal static unsafe partial class VisualsRuntime
     /// <summary>A decoded frame into the sync owner's native entries. Without kiln.visuals v2 here (an older native core
     /// beside this managed one) colours are dropped: a KEEP entry clears the slot, an ITEM entry keeps its item.</summary>
     private static void ApplySyncedBatch(ulong syncOwner, List<VisualsNative.OverrideEntry> entries, List<VisualsNative.ColorsData>? colors)
+    {
+        // Joined games deliver frames, disconnects and both pumps on the client main thread. Track the server's
+        // entries before drawing: the very first delta can turn into NONE here while we wait for its item.
+        lock (StateLock)
+        {
+            if (_host.InGame && _syncClientSession == 0) _syncClientSession = _host.ClientWorldSession;
+            for (var i = 0; i < entries.Count; i++)
+            {
+                var e = entries[i];
+                if (e.Mode != VisualsNative.ModeNone) SyncedClientEntities.Add(e.EntityId);
+                if (e.Mode == VisualsNative.ModeItem)
+                {
+                    var missing = StandInItems.Has(e.ItemId);
+                    SyncedItems[(e.EntityId, e.Slot)] = (e, colors is null ? default : colors[i], missing);
+                    if (missing) entries[i] = WithoutStandIn(e);
+                }
+                else SyncedItems.Remove((e.EntityId, e.Slot));
+            }
+        }
+        DrawSyncedBatch(syncOwner, entries, colors);
+    }
+
+    /// <summary>An item this client only has a stand-in for (of a world of its own) is not drawn: the entity keeps what it has
+    /// there, a hair or beard with the entry's colour.</summary>
+    private static VisualsNative.OverrideEntry WithoutStandIn(VisualsNative.OverrideEntry e)
+    {
+        var tint = VisualsNative.IsBodyStyleSlot(e.Slot) && (e.Flags & VisualsNative.FlagColors) != 0;
+        e.Mode = tint ? VisualsNative.ModeKeep : VisualsNative.ModeNone;
+        e.Flags = tint ? VisualsNative.FlagColors : 0;
+        e.ItemId = e.DyeItemId = 0;
+        return e;
+    }
+
+    private static void DrawSyncedBatch(ulong syncOwner, List<VisualsNative.OverrideEntry> entries, List<VisualsNative.ColorsData>? colors)
     {
         if (colors is null)
         {
@@ -1562,6 +1598,7 @@ internal static unsafe partial class VisualsRuntime
         AppearanceRuntime.Pump(_host.ServerWorldSession);
         if (_host.IsClient || HasClientTrackingState())
             ClientPump();
+        CharacterEditorParts.StartIfWanted();
     }
 
     private static bool HasClientTrackingState()
@@ -1681,6 +1718,7 @@ internal static unsafe partial class VisualsRuntime
 
     internal static void OnClientDisconnected()
     {
+        CharacterEditorDraftNet.OnClientDisconnected();
         CharacterEditorOpening.OnClientDisconnected();
         lock (StateLock) ResetAttachmentClientLocked();
         ClearClientSyncedOverrides();
@@ -1723,9 +1761,10 @@ internal static unsafe partial class VisualsRuntime
             if (PreviewOwnerMasks.Count > 0 || PendingPreviews.Count > 0)
                 _ = SyncPreviewSessionWithValuesLocked(inGame, session, local);
 
-            if (SyncedClientEntities.Count > 0 && !hosting)
+            if (SyncedClientEntities.Count > 0)
             {
-                if (_syncClientSession == 0 && inGame && session != 0)
+                if (hosting) clearSynced = true;  // the sync owner belongs solely to the previous remote server
+                else if (_syncClientSession == 0 && inGame && session != 0)
                     _syncClientSession = session;
                 else if (_syncClientSession != 0 && (!inGame || (session != 0 && session != _syncClientSession)))
                     clearSynced = true;
@@ -1733,6 +1772,30 @@ internal static unsafe partial class VisualsRuntime
         }
 
         if (clearSynced) ClearClientSyncedOverrides();
+        else if (!hosting) FollowStandIns();
+    }
+
+    /// <summary>Reapply only items that changed between missing and present. A native write, even of the
+    /// same item, rebuilds the table for every character and refreshes the editor figure.</summary>
+    private static void FollowStandIns()
+    {
+        var version = StandInItems.Version;
+        if (version == _syncedStandIns) return;
+        List<VisualsNative.OverrideEntry>? entries = null;
+        List<VisualsNative.ColorsData>? colors = null;
+        ulong syncOwner;
+        lock (StateLock)
+        {
+            _syncedStandIns = version;
+            syncOwner = _syncOwner;
+            foreach (var (entry, color, missing) in SyncedItems.Values)
+            {
+                if (StandInItems.Has(entry.ItemId) == missing) continue;
+                (entries ??= []).Add(entry);
+                (colors ??= []).Add(color);
+            }
+        }
+        if (entries is not null && syncOwner != 0 && _host.NativeAvailable) ApplySyncedBatch(syncOwner, entries, colors);
     }
 
     private static void ClearClientSyncedOverrides()
@@ -1741,11 +1804,11 @@ internal static unsafe partial class VisualsRuntime
         lock (StateLock)
         {
             SyncedClientEntities.Clear();
-            SyncedGliders.Clear();
+            SyncedItems.Clear();
             _syncClientSession = 0;
             syncOwner = _syncOwner;
         }
-        if (!_host.IsHosting && syncOwner != 0 && _host.NativeAvailable)
+        if (syncOwner != 0 && _host.NativeAvailable)
             _host.NativeClearOwner(syncOwner);
     }
 

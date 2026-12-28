@@ -29,8 +29,10 @@
 // Every operator new of the arming thread fails while armed: the lookup arms it before it throws, the progress callback (the first thing
 // that thread does after the carry decision) disarms it, so whatever the failure path allocates fails too.
 static thread_local bool g_fail_alloc = false;
+static thread_local unsigned full_images = 0;
 void* operator new(std::size_t n) {
     if (g_fail_alloc) throw std::bad_alloc();
+    if (n == 128 * 128 * 4) ++full_images;
     if (void* p = std::malloc(n ? n : 1)) return p;
     throw std::bad_alloc();
 }
@@ -183,12 +185,13 @@ static void chunk(std::vector<uint8_t>& out, const char* type, const std::vector
     be32(out, crc32(td.data(), td.size()));
 }
 // `cgbi`: as Apple's tools write one, a chunk before the header and the picture data without its two zlib bytes.
-static void write_png(const fs::path& file, uint32_t w, uint32_t h, uint8_t seed, bool cgbi = false) {
+// `keep`: the channels that hold something (bit 0 is R), the others are 0.
+static void write_png(const fs::path& file, uint32_t w, uint32_t h, uint8_t seed, bool cgbi = false, uint32_t keep = 7) {
     std::vector<uint8_t> raw;
     for (uint32_t y = 0; y < h; ++y) {
         raw.push_back(0);
         for (uint32_t x = 0; x < w; ++x)
-            for (int c = 0; c < 4; ++c) raw.push_back(c == 3 ? 255 : static_cast<uint8_t>(x * 7 + y * 3 + c * 50 + seed));
+            for (int c = 0; c < 4; ++c) raw.push_back(c == 3 ? 255 : keep >> c & 1 ? static_cast<uint8_t>(x * 7 + y * 3 + c * 50 + seed) : 0);
     }
     std::vector<uint8_t> z = {0x78, 0x01};
     uint32_t a = 1, b = 0;
@@ -600,6 +603,29 @@ static constexpr uint32_t kStoredMaps = 1;
 static constexpr const char* kStoredEncoder = "bc7-1";
 static constexpr const char* kStoredHash = "1650-730b4439-180854b4-7c18657a";
 
+// The same for a material with a tint mask, on its own so that the hash above is still the one from before there were any.
+static constexpr const char* kStoredTintHash = "4a5-c35f72c3-9fb20b35-a15e2b22";
+// And for the maps of hair: height and the direction of the shine.
+static constexpr const char* kStoredHairHash = "53e-6b4655da-b8b0095f-143d544a";
+
+static std::string records_hash(const fs::path& dir, const fs::path& cache, const ojson& mats) {
+    write_blocks(dir, mats);
+    fs::remove_all(cache);
+    std::string all;
+    kvb::CookOptions opt;
+    opt.cache = disk_cache(cache);
+    opt.read_file = read_file;
+    opt.record_material = [&all](const kvb::MaterialRecord& r) {
+        all += r.name + " " + std::to_string(r.render_flags) + " " + std::to_string(r.block_flags) + "\n";
+        for (size_t i = 0; i < r.maps.size(); ++i)
+            all += std::to_string(r.maps[i].slot) + " " + r.maps[i].what + " " + std::to_string(r.maps[i].width) + "x" + std::to_string(r.maps[i].height) + " " +
+                   std::to_string(r.maps[i].format) + " " + r.maps[i].key + " " + (i < r.chains.size() ? kvb::content_hash_text(r.chains[i]) : "none") + "\n";
+    };
+    const kvb::CookResult r = kvb::cook_mods({read_mod("golden", dir)}, opt);
+    CHECK(r.errors.empty() && r.materials_built == mats.size());
+    return kvb::content_hash_text(kvb::content_hash(all.data(), all.size()));
+}
+
 static void stored_hash(const fs::path& root) {
     const fs::path dir = root / "golden", cache = root / "golden-cache";
     fs::create_directories(dir / "blocks");
@@ -626,27 +652,98 @@ static void stored_hash(const fs::path& root) {
         mats[kind]["kind"] = kind;
         mats[kind]["albedo"] = "tex/a.png";
     }
-    write_blocks(dir, mats);
-    fs::remove_all(cache);
-    std::string all;
-    kvb::CookOptions opt;
-    opt.cache = disk_cache(cache);
-    opt.read_file = read_file;
-    opt.record_material = [&all](const kvb::MaterialRecord& r) {
-        all += r.name + " " + std::to_string(r.render_flags) + " " + std::to_string(r.block_flags) + "\n";
-        for (size_t i = 0; i < r.maps.size(); ++i)
-            all += std::to_string(r.maps[i].slot) + " " + r.maps[i].what + " " + std::to_string(r.maps[i].width) + "x" + std::to_string(r.maps[i].height) + " " +
-                   std::to_string(r.maps[i].format) + " " + r.maps[i].key + " " + (i < r.chains.size() ? kvb::content_hash_text(r.chains[i]) : "none") + "\n";
-    };
-    const kvb::CookResult r = kvb::cook_mods({read_mod("golden", dir)}, opt);
-    CHECK(r.errors.empty() && r.materials_built == mats.size());
-    const std::string hash = kvb::content_hash_text(kvb::content_hash(all.data(), all.size()));
+    const std::string hash = records_hash(dir, cache, mats);
+    write_png(dir / "tex/rgb.png", 64, 64, 5);
+    write_png(dir / "tex/rb.png", 32, 64, 6, false, 5);
+    ojson masked = ojson::object();
+    masked["body"] = kvb::parse_relaxed(R"({"albedo": "tex/a.png", "tintMask": "tex/rgb.png"})");
+    masked["face"] = kvb::parse_relaxed(R"({"tint": "#e0d0c0", "tintMask": "tex/rb.png"})");
+    const std::string tint_hash = records_hash(dir, cache, masked);
+    std::printf("%-58s %s\n", "the records of materials with a tint mask", tint_hash.c_str());
+    ojson hair = ojson::object();
+    hair["plain"] = kvb::parse_relaxed(R"({"kind": "dithered", "albedo": "tex/a.png", "gradient": true, "vertexAlpha": true, "flipBackNormals": false, "anisotropy": 0.5})");
+    hair["mapped"] = kvb::parse_relaxed(R"({"height": "tex/d.png", "anisotropy": {"map": "tex/b.png", "strength": 0.3}})");
+    hair["turned"] = kvb::parse_relaxed(R"({"anisotropy": {"map": "tex/b.png", "rotation": 30}})");
+    const std::string hair_hash = records_hash(dir, cache, hair);
+    std::printf("%-58s %s\n", "the records of hair materials", hair_hash.c_str());
     std::printf("%-58s %s (maps %u, encoder %s)\n", "the records of fixed inputs", hash.c_str(), kvb::kMapsVersion, kvb::kEncoderVersion);
-    const bool stored = kvb::kMapsVersion == kStoredMaps && std::string(kvb::kEncoderVersion) == kStoredEncoder && hash == kStoredHash;
+    const bool stored = kvb::kMapsVersion == kStoredMaps && std::string(kvb::kEncoderVersion) == kStoredEncoder && hash == kStoredHash && tint_hash == kStoredTintHash &&
+                        hair_hash == kStoredHairHash;
     if (!stored)
         std::fprintf(stderr, "what fixed inputs give is not what is stored here: a change to the code that makes maps raises kMapsVersion (cook/vfxcook.h; "
                              "kEncoderVersion for the encoder's bytes), then store the new numbers and hash in test_carry.cpp\n");
     CHECK(stored);
+}
+
+// tintMask across starts: carried with the bits and maps it had, the empty channels left out again; the field added, its PNG painted
+// differently, and the field taken away build that material alone.
+static void tint_masks(const fs::path& root) {
+    const fs::path dir = root / "tint", cache = root / "tint-cache";
+    ojson mats;
+    write_mod(dir, &mats);
+    write_png(dir / "tex/rb.png", 64, 64, 7, false, 5);
+    write_png(dir / "tex/none.png", 16, 16, 7, false, 0);
+    mats["body"] = kvb::parse_relaxed(R"({"albedo": "tex/a.png", "emissive": "tex/c.png", "tintMask": "tex/rb.png"})");
+    mats["bare"] = kvb::parse_relaxed(R"({"albedo": "tex/a.png", "tintMask": "tex/none.png"})");
+    write_blocks(dir, mats);
+    kvb::ModInput mod = read_mod("tint-mod", dir);
+    const Start first = start(mod, cache, nullptr);
+    std::string index = first.index_out;
+    CHECK(first.r.errors.empty() && first.r.materials_built == 6);
+    const auto of = [](const kvb::CookResult& r, const char* name) {
+        return *std::find_if(r.materials.begin(), r.materials.end(), [&](const auto& m) { return m.name == name; });
+    };
+    CHECK(of(first.r, "body").tint_bits == 5 && of(first.r, "body").textures == 6 && of(first.r, "bare").tint_bits == 0 && of(first.r, "bare").textures == 3);
+    std::vector<kvb::MaterialRecord> recs = records_of(index);
+    CHECK(rec(recs, "body").maps.size() == 7 && rec(recs, "bare").maps.size() == 6);  // the empty ones too
+    case_("tint masks: the same again", mod, cache, &index, 6, 0, &index);
+    case_("tint masks: and again, from the carried records", mod, cache, &index, 6, 0, &index);
+    write_png(dir / "tex/none.png", 16, 16, 7, false, 2);
+    case_("tint masks: a channel painted", mod, cache, &index, 5, 1, &index);
+    CHECK(of(start(mod, cache, &index).r, "bare").tint_bits == 2);
+    mats["m1"]["tintMask"] = "tex/rb.png";
+    mats["body"].erase("tintMask");
+    write_blocks(dir, mats);
+    mod = read_mod("tint-mod", dir);
+    case_("tint masks: one added, one taken away", mod, cache, &index, 4, 2, &index);
+    const Start after = start(mod, cache, &index);
+    CHECK(of(after.r, "m1").tint_bits == 5 && of(after.r, "body").tint_bits == 0);
+    fs::remove(dir / "tex/rb.png");
+    case_("tint masks: the PNG gone (today's error)", mod, cache, &index, 5, 0);
+}
+
+// A hair material across starts: with every map a material can have (one more than an index took before), the same again from the index;
+// its flags alone, its strength or its direction changed build that material and no other.
+static void hair_materials(const fs::path& root) {
+    const fs::path dir = root / "hair", cache = root / "hair-cache";
+    ojson mats;
+    write_mod(dir, &mats);
+    write_png(dir / "tex/rgb.png", 64, 64, 5);
+    mats["full"] = kvb::parse_relaxed(
+        R"({"albedo": "tex/a.png", "emissive": "tex/c.png", "tintMask": "tex/rgb.png", "height": "tex/a.png", "anisotropy": {"map": "tex/c.png", "strength": 0.5}})");
+    mats["strand"] = kvb::parse_relaxed(R"({"kind": "dithered", "albedo": "tex/a.png", "gradient": true, "vertexAlpha": true, "anisotropy": 0.3})");
+    write_blocks(dir, mats);
+    kvb::ModInput mod = read_mod("hair-mod", dir);
+    const Start first = start(mod, cache, nullptr);
+    std::string index = first.index_out;
+    CHECK(first.r.errors.empty() && first.r.materials_built == 6);
+    std::vector<kvb::MaterialRecord> recs = records_of(index);
+    CHECK(rec(recs, "full").maps.size() == 9 && rec(recs, "strand").maps.size() == 4);
+    case_("hair: the same again", mod, cache, &index, 6, 0, &index);
+    case_("hair: and again, from the carried records", mod, cache, &index, 6, 0, &index);
+    const auto change = [&](const char* what, const char* name, const char* field, const char* value) {
+        mats[name][field] = kvb::parse_relaxed(value);
+        write_blocks(dir, mats);
+        mod = read_mod("hair-mod", dir);
+        case_(what, mod, cache, &index, 5, 1, &index);
+    };
+    change("hair: with light under the skin, the most maps there are", "full", "subsurface", R"({"mask": "tex/b.png", "thickness": "tex/a.png"})");
+    recs = records_of(index);
+    CHECK(rec(recs, "full").maps.size() == 10 && rec(recs, "full").maps.back().what == "subsurface");
+    case_("hair: all ten maps from the index", mod, cache, &index, 6, 0, &index);
+    change("hair: the gradient off", "strand", "gradient", "false");
+    change("hair: another strength", "strand", "anisotropy", "0.8");
+    change("hair: the direction turned", "full", "anisotropy", R"({"map": "tex/c.png", "strength": 0.5, "rotation": 90})");
 }
 
 // The index cut off at every length (a crash, a full disk) and with single bytes changed: refused, or it reads as what was written.
@@ -929,6 +1026,67 @@ int main(int argc, char** argv) {
     write_png(dir / "tex/a.png", 64, 64, 1);
     write_png(dir / "tex/b.png", 32, 32, 2);
     write_png(dir / "tex/c.png", 64, 64, 3);
+    {
+        // Crossing two narrow pictures produces two full-sized resizes. Reuse
+        // one for the output rather than holding a third copy of the picture.
+        kvb::MapRecipe recipe;
+        recipe.kind = kvb::MapRecipe::Kind::subsurface;
+        recipe.file[0] = "mask";
+        recipe.file[1] = "thickness";
+        kvb::RawImage image;
+        std::string field, why;
+        auto load = [](const std::string& name, kvb::RawImage* in, std::string*) {
+            in->w = name == "mask" ? 128 : 4;
+            in->h = name == "mask" ? 4 : 128;
+            in->px.assign(in->w * in->h * 4, name == "mask" ? 255 : 0);
+            return true;
+        };
+        full_images = 0;
+        CHECK(kvb::map_pixels(recipe, load, &image, &field, &why));
+        CHECK(full_images <= 2);
+        CHECK(image.w == 128 && image.h == 128 && image.px[0] == 255 && image.px.back() == 255);
+        // The same two resizes happen to a glTF metallic-roughness and occlusion pair.
+        recipe.kind = kvb::MapRecipe::Kind::packed;
+        recipe.value[0] = recipe.value[1] = 1;
+        image = {};
+        full_images = 0;
+        CHECK(kvb::map_pixels(recipe, load, &image, &field, &why));
+        CHECK(full_images <= 2);
+        CHECK(image.w == 128 && image.h == 128 && image.px[0] == 255 && image.px[1] == 255 && image.px[2] == 0 && image.px.back() == 255);
+        kvb::ModInput skin;
+        skin.id = "test-mod";
+        skin.dir = dir.string();
+        skin.documents.emplace_back("skin", R"({"materials":{
+            "one":{"subsurface":{"mask":"tex/a.png","thickness":"tex/b.png"}},
+            "two":{"edits":"39745562-5d58-4749-bc64-582e5630324a","subsurface":{"mask":"tex/a.png","thickness":"tex/b.png"}}
+        }})");
+        std::string index;
+        case_("subsurface map shared with an edit", skin, cache, nullptr, 0, 2, &index);
+        case_("both subsurface maps from disk", skin, cache, &index, 2, 0);
+        const auto warm = start(skin, cache, &index);
+        CHECK(warm.r.errors.empty() && warm.r.used_materials == 1 && warm.r.used_streamed_textures == 4);
+        CHECK(warm.r.materials.size() == 2 && warm.r.materials[0].subsurface && warm.r.materials[1].subsurface);
+        // Even with matching file hashes and a matching cache binding, a plain BC4 chain
+        // does not preserve the boundary between mask and thickness.
+        auto old = ojson::parse(index);
+        auto& map = record_json(old, "one")["maps"].back();
+        const std::string key = map["key"], plain = key.substr(0, key.rfind("-skin"));
+        CHECK(plain != key);
+        map["key"] = plain;
+        auto disk = disk_cache(cache);
+        kvb::Bytes chain;
+        CHECK(disk.get(key, &chain) && !chain.empty());
+        chain[0] ^= 1;
+        disk.put(plain, chain);
+        for (const auto& f : fs::directory_iterator(cache)) {
+            auto bind = f.path().stem().string();
+            kvb::Bytes value;
+            if (bind.starts_with("bind-") && disk.get(bind, &value) && std::string(value.begin(), value.end()) == key)
+                disk.put(bind, kvb::Bytes(plain.begin(), plain.end()));
+        }
+        const auto stale = resigned(old);
+        case_("plain BC4 cannot carry a subsurface map", skin, cache, &stale, 0, 2);
+    }
     ojson mats = ojson::object();
     mats["m1"] = kvb::parse_relaxed(R"({"albedo": "tex/a.png", "roughness": 0.5})");
     mats["m2"] = kvb::parse_relaxed(R"({"albedo": "tex/b.png", "normal": {"map": "tex/a.png", "strength": 2}, "metallic": 1})");
@@ -1023,6 +1181,8 @@ int main(int argc, char** argv) {
     case_("a PNG gone (m2 and m5 read it: today's errors)", mod, cache, &after_update, 2, 0);
 
     stored_hash(root);
+    tint_masks(root);
+    hair_materials(root);
     damaged(first_index);
     thread_rule();
     picture_size(root);

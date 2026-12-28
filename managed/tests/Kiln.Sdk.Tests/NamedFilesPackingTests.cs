@@ -27,8 +27,9 @@ public sealed class NamedFilesPackingTests : IDisposable
         """;
 
     /// <summary>KilnPack of what was written, with <paramref name="body"/> in the project and <paramref name="baked"/> as the
-    /// blocks/generated file the SDK's bake makes of C# definitions. Returns what the .kiln holds (none: not packed).</summary>
-    private (int Code, string[] Files, string Output) Pack(string body = "", string? baked = null)
+    /// blocks/generated file the SDK's bake makes of C# definitions. With <paramref name="bakeProgram"/> KilnBake itself runs and
+    /// starts that instead of dotnet. Returns what the .kiln holds (none: not packed).</summary>
+    private (int Code, string[] Files, string Output) Pack(string body = "", string? baked = null, string? bakeProgram = null)
     {
         foreach (var name in new[] { "Kiln.Api", "Kiln.Sdk" })
         {
@@ -46,6 +47,11 @@ public sealed class NamedFilesPackingTests : IDisposable
                 <ItemGroup><FileWrites Include="$(OutDir)blocks/generated/pack-stub.json" /></ItemGroup>
               </Target>
               """;
+        }
+        if (bakeProgram is not null)
+        {
+            body += "<PropertyGroup><KilnBake>true</KilnBake></PropertyGroup>";
+            bake = $"<Import Project=\"{Path.Combine(AppContext.BaseDirectory, "Kiln.Bake.targets")}\" /><PropertyGroup><_KilnBakeDotnet>{bakeProgram}</_KilnBakeDotnet></PropertyGroup>";
         }
         Write("Mod.csproj", $"""
             <Project>
@@ -87,13 +93,14 @@ public sealed class NamedFilesPackingTests : IDisposable
     {
         var block = Material("""
             "albedo": "art/steel.png", "normal": { "map": "art/deep/steel_n.png" }, "metallicRoughness": "./art\\steel_mr.png",
-            "occlusion": "top.png", "emissive": { "map": "vfx/runes.png" }
+            "occlusion": "top.png", "emissive": { "map": "vfx/runes.png" }, "tintMask": "art/skin_mask.png",
+            "anisotropy": { "map": "hair/strands.png", "strength": 0.3 }, "height": "hair/wet.png"
             """);
         if (!fromCode) Write("blocks/m.json", block);
-        foreach (var file in new[] { "art/steel.png", "art/deep/steel_n.png", "art/steel_mr.png", "art/source.png", "top.png", "vfx/runes.png" }) Write(file, file);
+        foreach (var file in new[] { "art/steel.png", "art/deep/steel_n.png", "art/steel_mr.png", "art/skin_mask.png", "art/source.png", "hair/strands.png", "hair/wet.png", "top.png", "vfx/runes.png" }) Write(file, file);
         var (code, files, output) = Pack(baked: fromCode ? block : null);
         Assert.True(code == 0, output);
-        Assert.Equal(["art/deep/steel_n.png", "art/steel.png", "art/steel_mr.png", fromCode ? "blocks/generated/pack-stub.json" : "blocks/m.json", "vfx/runes.png"], files);
+        Assert.Equal(["art/deep/steel_n.png", "art/skin_mask.png", "art/steel.png", "art/steel_mr.png", fromCode ? "blocks/generated/pack-stub.json" : "blocks/m.json", "hair/strands.png", "hair/wet.png", "vfx/runes.png"], files);
         Assert.DoesNotContain("not packed", output);
     }
 
@@ -234,11 +241,47 @@ public sealed class NamedFilesPackingTests : IDisposable
     }
 
     [Fact]
+    public void The_bake_finds_the_pictures_the_blocks_name_and_the_folder_line_comes_once()
+    {
+        // KilnBake itself, with a stand-in for the program it starts: it lists what lies in the mod folder by then
+        Write("blocks/m.json", """{ "format": 1, "characterPresets": { "fox": { "name": "Fox", "preview": "pictures/fox.png" } }, "materials": { "fur": { "kind": "metal", "albedo": "pictures/gone.png" } } }""");
+        Write("pictures/fox.png", "png");
+        Write("spare/unused.png", "png");
+        var bake = Path.Combine(_root, "managed/Kiln.Sdk/bake/Kiln.Sdk.Bake.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(bake)!);
+        File.WriteAllText(bake, """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>""");
+        var (seen, program) = (Path.Combine(_root, "seen.txt"), Path.Combine(_root, OperatingSystem.IsWindows() ? "list.cmd" : "list.sh"));
+        File.WriteAllText(program, OperatingSystem.IsWindows() ? $"@dir /s /b \"%~3\" > \"{seen}\"\r\n" : $"#!/bin/sh\nfind \"$3\" -type f > '{seen}'\n");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var (code, files, output) = Pack(bakeProgram: program);
+        Assert.True(code == 0, output);
+        Assert.Contains("fox.png", File.ReadAllText(seen));
+        Assert.Equal(["blocks/m.json", "pictures/fox.png"], files);
+        Assert.Contains("warning KILN049: ", output);
+        Assert.Single(output.Split('\n'), l => l.Contains("not packed", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_mods_own_folder_list_still_gets_what_its_files_name()
     {
         Write("blocks/m.json", Material("\"albedo\": \"textures/a.png\""));
         Write("textures/a.png", "a");
         Write("textures/spare.png", "spare");
         Assert.Equal(["blocks/m.json", "textures/a.png"], Pack("<PropertyGroup><KilnModFolders>blocks</KilnModFolders></PropertyGroup>").Files);
+    }
+
+    [Fact]
+    public void A_mods_texts_are_packed_once_also_when_the_project_copies_them_itself()
+    {
+        Write("locales/en.json", """{ "hello": "Hello" }""");
+        Write("locales/de.json", """{ "hello": "Hallo" }""");
+        Write("locales/notes.txt", "for the translators");
+        Assert.Equal(["locales/de.json", "locales/en.json"], Pack().Files);
+        // the line a project needed before 0.2.0-dev.33.42, in both spellings, and a file kept out on purpose
+        Assert.Equal(["locales/de.json", "locales/en.json"], Pack("""<ItemGroup><None Include="locales/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>""").Files);
+        Assert.Equal(["locales/de.json", "locales/en.json", "locales/notes.txt"], Pack("""<ItemGroup><None Update="locales/**" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>""").Files);
+        Assert.Equal(["locales/en.json"], Pack("""<ItemGroup><None Update="locales/de.json" CopyToOutputDirectory="Never" /></ItemGroup>""").Files);
+        // a list of the project's own copies what it names
+        Assert.Empty(Pack("<PropertyGroup><KilnModFolders>blocks</KilnModFolders></PropertyGroup>").Files);
     }
 }

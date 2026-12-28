@@ -249,6 +249,10 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
   it and says so. While a new key is asked about, choosing a row keeps the old key and goes there. A key that can't be
   changed (a locked setting of an EMF mod) has a plain cap and says why. More rows than fit scroll. With a keyboard or a
   controller, **Right** from a row's last cell goes to the first of these rows, **Down** on to the buttons, **Left** back.
+- **ShroudForge's own window** (since 0.2.0-dev.33.42): while ShroudForge's window runs beside the game, the key that opens it is a
+  row in the **ShroudForge** group and clashes like any other. ShroudForge reads the keyboard itself, so its key and a mod's action on
+  the same key both act on one press. That row is only shown: its key is set in ShroudForge's own window (**Compatibility >
+  Hotkeys**), which Kiln reads when the game starts. The mod's key can be changed here. Not yet seen in a real game.
 - The menu's own key is a keyboard key or a mouse button and cannot be unbound.
 - **Sort** (since 0.2.0-dev.33.18): the selector beside the search orders the groups with the Mods page's choices: **Name**
   (the list starts in it), **Load order**, **Author** or the day a mod was **added**, each both ways. Kiln's group stays

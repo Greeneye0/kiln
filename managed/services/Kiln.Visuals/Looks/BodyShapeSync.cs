@@ -246,6 +246,12 @@ internal static unsafe class BodyShapeSync
         get { lock (Gate) return new Dictionary<uint, BodyShape>(Received); }
     }
 
+    /// <summary>Joined client, any thread: the shape the server sent of one character, without its proportions (null: none).</summary>
+    internal static BodyShape? ClientShapeOf(EntityId entity)
+    {
+        lock (Gate) return Received.GetValueOrDefault(entity.Value);
+    }
+
     /// <summary>Server (tick thread): the entity's shape (null or normal: the game's size). Sent to Kiln clients when it
     /// changed; a host's own client world draws it at once.</summary>
     internal static void Set(EntityId entity, BodyShape? shape)
@@ -260,6 +266,7 @@ internal static unsafe class BodyShapeSync
             if (normal ? !Shapes.Remove(entity.Value) : Shapes.TryGetValue(entity.Value, out var was) && was == shape) return;
             if (!normal) Shapes[entity.Value] = shape!;
         }
+        CharacterEditorShape.OwnMayHaveChanged(any: true);
         var row = new BodyShapeRow(entity.Value, normal ? BodyShape.Normal : shape!);
         if (_host.IsClient) NativeClient([row], replace: false);   // a host draws and predicts its own world from the same rows
         var limit = _host.MaxMessageBytes;
@@ -308,6 +315,15 @@ internal static unsafe class BodyShapeSync
 
     /// <summary>A joined client: a frame from the server. False when it was dropped (malformed, or sent to the server).</summary>
     internal static bool OnFrame(bool fromServer, ushort message, ReadOnlySpan<byte> body)
+    {
+        if (!Take(fromServer, message, body)) return false;
+        bool any;
+        lock (Gate) any = Received.Count != 0;
+        CharacterEditorShape.OwnMayHaveChanged(any);
+        return true;
+    }
+
+    private static bool Take(bool fromServer, ushort message, ReadOnlySpan<byte> body)
     {
         if (!fromServer || _host.IsServer) return false;   // strictly server -> client; a host draws from its own table
         switch (message)
@@ -372,10 +388,16 @@ internal static unsafe class BodyShapeSync
                 _clientSession = 0;
             }
         }
-        if (drop) NativeClient([], replace: true);
+        if (!drop) return;
+        NativeClient([], replace: true);
+        CharacterEditorShape.OwnMayHaveChanged(any: false);
     }
 
-    private static void OnClientTick(in TickInfo _) => ClientTick();
+    private static void OnClientTick(in TickInfo _)
+    {
+        ClientTick();
+        CharacterEditorShape.StartIfWanted();
+    }
 
     /// <summary>A joined client left its server: what it sent goes.</summary>
     internal static void Disconnected()
@@ -386,6 +408,7 @@ internal static unsafe class BodyShapeSync
             _clientSession = 0;
         }
         if (!_host.IsServer) NativeClient([], replace: true);
+        CharacterEditorShape.OwnMayHaveChanged(any: false);
     }
 
     private static void AdoptSessionLocked()

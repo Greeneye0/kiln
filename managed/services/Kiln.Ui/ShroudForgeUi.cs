@@ -1328,6 +1328,18 @@ internal static class ShroudForgeMenu
     /// <summary>The status file's word for who answers ShroudForge's menu; null while it is not decided (or not this start).</summary>
     internal readonly record struct Claim(string? MenuBy, string? Key, bool Final);
 
+    // the key ShroudForge's own window opens with, in ShroudForge's form; written by the watching thread
+    private static volatile string? _windowKey;
+
+    /// <summary>The key that opens ShroudForge's own window ("SDL:66"), as its settings had it when the game started; null
+    /// while no such window runs (Kiln's page then has the key, as a binding of its own) and when it has no key.</summary>
+    internal static string? WindowKey => _windowKey;
+
+    internal static void WindowKeyForTests(string? key) => _windowKey = key;
+
+    /// <summary>The key of a window ShroudForge's helper runs; null for every other claim (pure: tests).</summary>
+    internal static string? WindowKeyOf(Claim c) => c is { MenuBy: "helper", Key.Length: > 0 } ? c.Key : null;
+
     /// <summary>What kiln/state/shroudforge.json says (pure: tests).</summary>
     internal static Claim Read(JsonElement? doc)
     {
@@ -1365,18 +1377,22 @@ internal static class ShroudForgeMenu
                 }
                 var f = ModCatalog.ReadState(src, "shroudforge.json");
                 var c = Read(f.Current ? f.Doc : null);
+                // a read that failed (the file shared while it is replaced) says nothing new
+                if (f.Current || !f.Exists) _windowKey = WindowKeyOf(c);
                 if (c.MenuBy == "kiln")
                 {
                     Take(c.Key);
                     return;
                 }
                 if (c.Final) return;
-                Thread.Sleep(i < 20 ? 3000 : 15000);
+                SharedKeyNotice.Look();
+                Thread.Sleep(i < 20 || (_windowKey is not null && !SharedKeyNotice.Done) ? 3000 : 15000);
             }
         }
         catch (Exception e)
         {
             UiEngine.Log(LogLevel.Warn, "ShroudForge menu shortcut: " + e.Message);
+            _windowKey = null;  // nobody watches the window any more
         }
     }
 
@@ -1452,6 +1468,7 @@ internal static class ShroudForgeMenu
                 var wait = WaitForSingleObject(h, hosted ? 1000u : 2000u);
                 if (wait != 0 && wait != 258) break;  // WAIT_TIMEOUT: check runtime lifecycle too
                 if (!keep()) break;
+                SharedKeyNotice.Look();
                 if (toasts is not null) PollNews(toasts, ShroudForgeNews.Reload, UiEngine.AddToast, Environment.TickCount64 / 1000.0);
                 if (wait == 0 && hosted) ModToggled(ShroudForgeNews.Reload, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
                 else if (wait == 0) Toggle();

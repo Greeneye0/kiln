@@ -127,7 +127,8 @@ public sealed class PlacedPartInfo
 }
 
 /// <summary>Up to three colours of a part's own (sRGB). A null one is the character's: the skin, eyebrow and eye colour, in
-/// that order. They show on a game material with a tint mask; a material of the mod's own keeps its own colours. Since
+/// that order. They show where the part's material has a tint mask: a game material's, or a material block's
+/// <c>TintMask</c> (since 0.2.0-dev.33.42). A material without one keeps its own colours. Since
 /// 0.2.0-dev.33.34 (experimental).</summary>
 /// <param name="Main">The first colour.</param>
 /// <param name="Second">The second colour.</param>

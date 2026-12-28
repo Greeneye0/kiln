@@ -59,7 +59,7 @@ e.Visible = false;       // hide for now; e.Text = "…" relabels; e.Dispose() r
   - **Always shows** (the player must act, or it says what is wrong): the toast for mods that did not start (and a package's
     refusal); a server's refusal of this client; the do-not-save warning of a kiln-sfi start (the banner, and the line at the
     bottom of the main menu); the toast that the pause menu's scrolling was turned off after a crash; a ShroudForge mod's refused
-    change in a joined world. The notices of kiln.ui, the native core and the launcher do not read the switch at all: a broken
+    change in a joined world; the toast that ShroudForge's key also does something else (`shroudforge.md` "Shortcut"). The notices of kiln.ui, the native core and the launcher do not read the switch at all: a broken
     install, the prompt for a game build Kiln has not checked, the crash guard's and the overlay's reasons.
   - **The entry's precedence.** It shows only while the player's setting is on **and** no mod hid it: the player's off always
     hides it, and `KilnEntryVisible = true` never shows an entry the player hid (it only takes back your own hide, never another
@@ -1281,7 +1281,7 @@ w.Toggle();   // Show / Hide / Open = true; the X button closes it too
     for a hold behaviour of your own; false on a Kiln without kiln.ui.blocks;
   - free drawing: `DrawText`, `DrawRect`, `MeasureText`;
   - a colour picker (since 0.2.0-dev.32.35): `ColorPicker(id, ref color, swatches, size)`, a square and a hue bar to
-    point at, and since 1.0 a box for the colour's code (see [A colour picker](#a-colour-picker-since-020-dev3235) below);
+    point at, and since 0.2.0-dev.33.42 a box for the colour's code (see [A colour picker](#a-colour-picker-since-020-dev3235) below);
   - the mouse (since 0.2.0-dev.30.3): `Pointer`, `ButtonHeld(UiMouseButton)`, `DragSource(kind, payload)` /
     `DropTarget(kind)` (see "The pointer, held buttons and drag and drop" below);
   - frame info: `Width`/`Height`/`Scale`/`DeltaSeconds`/`MenuOpen`/`Capturing`.
@@ -1423,7 +1423,7 @@ if (ui.DropTarget("stack") is { } slot) Client.Post(() => MoveToChest(int.Parse(
 
 ### A colour picker (since 0.2.0-dev.32.35)
 A picker the player points at: a square for saturation (left to right) and brightness (top to bottom), a bar beside it for
-the hue, a box for the colour's code (since 1.0), and an optional row of swatches under them.
+the hue, a box for the colour's code (since 0.2.0-dev.33.42), and an optional row of swatches under them.
 ```csharp
 private Color _cloak = new(176, 32, 32);
 private static readonly Color[] Dyes = [new(176, 32, 32), new(32, 96, 176), new(212, 175, 55), new(40, 40, 40)];
@@ -1447,7 +1447,7 @@ public override void OnLoad() => Ui.Window("Cloak colour", ui =>
   on the square or the bar do not move the pick (only a mouse press picks under the pointer). A mouse drag in
   progress wins over the keys. The D-pad needs the next release's kiln-ui.dll (`UiKey.GamepadDpadUp`, `Down`, `Left`,
   `Right`); on an older one only the keyboard moves the pick, and the swatches work as before.
-- **The box for the colour's code (since 1.0).** Every picker has it, with nothing to change in your mod. It shows the
+- **The box for the colour's code (since 0.2.0-dev.33.42).** Every picker has it, with nothing to change in your mod. It shows the
   colour as `#1E90FF` and takes, typed or pasted, `#1E90FF`, `1E90FF`, `#19F` (short for `#1199FF`) and `30, 144, 255`,
   in capitals or not. A click into it marks the whole text, so a pasted code takes its place.
   - Six digits count at once. A short code or three numbers count when the player presses Enter or leaves the box.
@@ -1457,7 +1457,7 @@ public override void OnLoad() => Ui.Window("Cloak colour", ui =>
   - With a controller, A on the box opens the [letter board](modding/game-look-ui.md#the-letter-board) in the
     picker's place. It has no `#`, which the box does not need. Done takes the code, B leaves it as it was.
 - `ColorPicker` never changes the alpha (`Color.A`); a swatch gives its red, green and blue, and so does the box.
-- **`ColorPickerWithAlpha(id, ref color, swatches = default, size = 0)` (since 1.0)** is the same picker for a colour that
+- **`ColorPickerWithAlpha(id, ref color, swatches = default, size = 0)` (since 0.2.0-dev.33.42)** is the same picker for a colour that
   may be see-through: its box also shows and takes the alpha, as two more digits (`#1E90FF80`), one more in the short form
   (`#19F8`) or a fourth number (`30, 144, 255, 128`). A code without an alpha keeps the one the colour has, and so do the
   square, the bar and the swatches.

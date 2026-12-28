@@ -121,6 +121,28 @@ public sealed class ModelPhysicsTests : IDisposable
         })
             Assert.Equal(field, Assert.Throws<BlockError>(() => NpcPhysics.Check(ctx, Body(bad), "body")).Field);
     }
+
+    // tools/modelcook/tests/test_chains.py hashes the same two requests to the same values
+    [Fact]
+    public void Wind_is_part_of_the_request_and_none_is_the_request_as_before()
+    {
+        static BodyBlock Body(ModelChainBlock chain) => new() { Model = "m.gltf", Chains = [chain] };
+        var plain = new ModelChainBlock { RootJoint = "a", TipJoint = "b" };
+        Assert.Equal("869d53a7e4559ac9dc3cac89456fe220cf80edcd6a418baf36a9f7e7180a5f0e", NpcPhysics.SpecHash(Body(plain with { Wind = 1 })));
+        Assert.Equal("4ab8eb3af9fdd2c8b5b2a292fec3eb7b374b76ab52bfb68ae86ce22904e68ac6", NpcPhysics.SpecHash(Body(
+            plain with { GravityScale = 0.2, AngleLimit = 40, Reach = [0.1, 0.25], Inertia = 0.5, Wind = 1.5 })));
+        Assert.Equal(NpcPhysics.SpecBytes(Body(plain)), NpcPhysics.SpecBytes(Body(plain with { Wind = 0 })));
+        Assert.Equal(NpcPhysics.SpecBytes(Body(plain with { Wind = 1 })), NpcPhysics.SpecBytes(BlockJson.Parse<BodyBlock>(
+            """{ "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "b", "wind": 1 } ] }""")));
+
+        var ctx = new BlockContext(Mod("m"), "pendant");
+        foreach (var fine in new double?[] { null, 0, 0.5, 10 }) NpcPhysics.Check(ctx, Body(plain with { Wind = fine }), "body");
+        Assert.Empty(ctx.Warnings);
+        NpcPhysics.Check(ctx, Body(plain with { Wind = 1e30 }), "body");  // said, never refused
+        Assert.Equal("body.chains[0].wind", Assert.Single(ctx.Warnings).Field);
+        foreach (var bad in new[] { -0.1, double.NaN, double.PositiveInfinity, 1e39 })
+            Assert.Equal("body.chains[0].wind", Assert.Throws<BlockError>(() => NpcPhysics.Check(ctx, Body(plain with { Wind = bad }), "body")).Field);
+    }
 #pragma warning restore KILNX037
 
     [Fact]

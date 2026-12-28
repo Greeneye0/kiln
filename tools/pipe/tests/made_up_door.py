@@ -89,7 +89,8 @@ class Door:
 
     def connect(self, name, folder):
         """name "" is the run's engine, anything else a helper."""
-        p = subprocess.Popen([sys.executable, f"{PIPE}/pipe", "talk", folder, "--begin", str(self.journal.get(name, (0, ""))[0])], env=self.env,
+        p = subprocess.Popen([sys.executable, f"{PIPE}/pipe", "talk", folder, "--begin", str(self.journal.get(name, (0, ""))[0])],
+                             env={**self.env, "PIPE_STORE": f"{os.path.dirname(folder)}/store"},   # that machine's: the logs are there
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.talks[name] = p
         threading.Thread(target=self._read, args=(name, p), daemon=True).start()

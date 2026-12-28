@@ -161,10 +161,10 @@ public sealed record CombatStatus(bool Health, bool Hits, bool Deaths, bool Hold
     /// <see cref="PlayerGaveUpEvent"/> are posted (since 0.2.0-dev.33.23).</summary>
     public bool Revives { get; init; }
     /// <summary>The hits a guard takes are read on this build: <see cref="HitBlockedEvent"/> is posted (capability
-    /// <c>combat.blocks</c>, since Kiln 1.0).</summary>
+    /// <c>combat.blocks</c>, since 0.2.0-dev.33.42).</summary>
     public bool Blocks { get; init; }
     /// <summary>The game's parries are read on this build: <see cref="AttackParriedEvent"/> is posted (capability
-    /// <c>combat.parries</c>, since Kiln 1.0).</summary>
+    /// <c>combat.parries</c>, since 0.2.0-dev.33.42).</summary>
     public bool Parries { get; init; }
     /// <summary>Fall damage events kiln.combat saw (see <see cref="EntityFallEvent"/>).</summary>
     public ulong FallsSeen { get; init; }

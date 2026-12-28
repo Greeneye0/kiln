@@ -388,6 +388,16 @@ public sealed class VisualsRuntimeTests : IDisposable
         ]));
         Assert.True(VisualsRuntime.OnWireMessage(false, VisualsWire.MsgSnapshot, snap));
         Assert.Equal(server, VisualsRuntime.ServerGlider(player));
+        try
+        {
+            StandInItems.Add(server.Value);
+            VisualsRuntime.ClientPump();
+            Assert.Null(VisualsRuntime.ServerGlider(player));
+            Assert.Equal(preview, Visuals.Effective(player, VisualSlot.Glider)!.Value.Item);
+        }
+        finally { StandInItems.Set([]); }
+        VisualsRuntime.ClientPump();
+        Assert.Equal(server, VisualsRuntime.ServerGlider(player));
         VisualsRuntime.OnClientDisconnected();
         Assert.Null(VisualsRuntime.ServerGlider(player));
     }

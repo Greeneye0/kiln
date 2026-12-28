@@ -6,11 +6,11 @@ public sealed partial class KilnHarness
     private HarnessRenderTextures? _renderTextures;
 
     /// <summary>The render textures of this harness's mods (<see cref="Render.CreateTexture"/>): the pictures they set, and the
-    /// graphics card's side of it. Since 1.0.</summary>
+    /// graphics card's side of it. Since 0.2.0-dev.33.42.</summary>
     public HarnessRenderTextures RenderTextures => _renderTextures ??= new HarnessRenderTextures(this);
 }
 
-/// <summary>A render texture as the kit's kiln.render holds it (<see cref="HarnessRenderTextures"/>). Since 1.0.</summary>
+/// <summary>A render texture as the kit's kiln.render holds it (<see cref="HarnessRenderTextures"/>). Since 0.2.0-dev.33.42.</summary>
 /// <param name="Width">Width in pixels.</param>
 /// <param name="Height">Height in pixels.</param>
 /// <param name="State">Its state now.</param>
@@ -38,7 +38,7 @@ public sealed record FakeRenderView(WorldPosition Position, System.Numerics.Quat
 
 /// <summary>
 /// The render textures of a harness (<see cref="KilnHarness.RenderTextures"/>): Kiln.Ui's own <see cref="RenderTexture"/> runs
-/// on them. Since 1.0.
+/// on them. Since 0.2.0-dev.33.42.
 /// </summary>
 /// <remarks>
 /// <para><b>Modelled.</b> A mod's own pictures (<see cref="RenderTexture.SetPixels"/>, <see cref="RenderTexture.SetPng"/>,

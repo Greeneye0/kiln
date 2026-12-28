@@ -481,6 +481,9 @@ internal sealed class SettingsEditor
     /// <summary>Any gesture is held.</summary>
     public bool HoldingAny => _held is not null;
 
+    // A new held value, a commit and a cancellation each invalidate the form's condition results.
+    internal object? Gesture => _held;
+
     /// <summary>A widget gave <paramref name="f"/> <paramref name="value"/>. <paramref name="inGesture"/>: a drag or typing is
     /// running (held until <see cref="End"/>). A locked field takes nothing.</summary>
     public void Change(ISettingsTarget target, string owner, SettingField f, object value, bool inGesture, double nowMs, bool merge = true)

@@ -44,12 +44,14 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
 #include <unordered_set>
 
 #include "../../core/src/services/animation_sequences.h"
+#include "../assets/kiln_assets_internal.h"
 #include "game_build.h"
 #include "gamedata.h"
 #include "gamedata_buff_capture.h"
@@ -149,6 +151,8 @@ struct Def {
     std::map<uintptr_t, Registration> sequence_failures;
     bool orphan = false;
     bool placeholder = false; // made inert (Kiln.Content's missing-content record)
+    bool keeps = false;       // only while this world needs the refused buff in character saves
+    std::shared_ptr<const Def> refused_buff;  // retry the mod's definition, not this world's stand-in, in the next world
     bool starts_on_ground = false;  // templates: "startsOnGround", a new body with Flying starts in NotFlying (ground_start.h)
     bool strip_combat_colliders = false;  // templates: "stripCombatColliders", clears Combat flag from root ColliderResourceComponent shapes (v1-hit-shapes)
     bool stand_in_told = false;  // templates: the log said once that the stand-in stays for this run
@@ -375,17 +379,39 @@ void dress(const Def& d, const TType* t, uint8_t* rec, size_t n) {
         }
     };
     inert(t, 0, 0);
-    // A missing mod's buff placeholder must never re-save or appear as a visible / death-surviving junk effect.
+    // A missing mod's buff placeholder must never re-save or appear as a visible / death-surviving junk effect. One whose mod is
+    // here and was refused holds the saved effect's place until the mod is right again: it saves, and ends on death as that did.
     if (d.section == KILN_GD_BUFFS) {
         auto set_u8 = [&](const char* field_name, uint8_t val) {
             if (const TField* f = t->field(field_name); f && f->offset + 1 <= n) rec[f->offset] = val;
         };
-        set_u8("isSaved", 0);
+        set_u8("isSaved", d.keeps);
         set_u8("hideInUi", 1);
         set_u8("showAsTag", 0);
         set_u8("requiresSameGemForDisplay", 0);
         set_u8("hideDurationInUi", 1);
-        set_u8("despawnOnDeath", 1);
+        const gjson kept = d.keeps ? d.body["placeholder"]["kept"] : gjson::object();
+        if (!d.keeps) set_u8("despawnOnDeath", 1);
+        else if (kept.contains("despawnOnDeath")) set_u8("despawnOnDeath", buff_capture::json_sets_bool_true(kept["despawnOnDeath"]));
+        // RestoreOne selects a slot from this byte. A saved Debuff may be based on a Buff (or even Rested).
+        // New records give the effective group. Older definitions may spell the enum by name or use a set operation.
+        if (const auto group = kept.find("slot"); group != kept.end()) {
+            const auto& slot = group->contains("set") ? (*group)["set"] : *group;
+            const TField* field = t->field("slot");
+            const TType* type = field && field->type() ? field->type()->resolved() : nullptr;
+            if (type && type->en && type->size == 1) {
+                for (const auto& [name, value] : type->en->values) {
+                    if (value < 0 || value > UINT8_MAX) continue;
+                    if (slot.is_string()) {
+                        const auto& text = slot.get_ref<const std::string&>();
+                        if (!std::equal(name.begin(), name.end(), text.begin(), text.end(),
+                                        [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); })) continue;
+                    } else if (!slot.is_number_integer() || slot != value) continue;
+                    set_u8("slot", static_cast<uint8_t>(value));
+                    break;
+                }
+            }
+        }
         if (const TField* f = t->field("color"); f && f->offset + 4 <= n) std::memset(rec + f->offset, 0, 4);
     }
 }
@@ -796,14 +822,21 @@ uint64_t places_kept(bool placeholder, KilnOwner owner) {
     return placeholder && owner_label(owner) != "server sync" ? kStandInReserve : 0;
 }
 
+// d can't be made: the reason goes into its state and, when it is a new one, into the log. A mod that defines in OnLoad hears nothing
+// back (no world is there yet), so the log is where its author looks.
+void refuse(Def& d, std::string why) {
+    if (d.problem != why || d.state == "waiting") LOGW("gamedata: clone %s is not made: %s", d.name.c_str(), why.c_str());
+    d.state = "error", d.problem = std::move(why);
+}
+
 // Whether the world's template table has a place for the clone. false + d.state "error" when it has not.
 bool has_template_room(Def& d, uintptr_t world, uintptr_t* storage, uint64_t* cap) {
     if (!rdv(world + static_cast<uintptr_t>(g_storage), *storage) || !*storage || !rdv(*storage + g_tarr + g_tcap, *cap)) {
-        d.state = "error", d.problem = "the world's template storage is not readable";
+        refuse(d, "the world's template storage is not readable");
         return false;
     }
     if (std::string full = table_full(world, d.guid, places_kept(d.placeholder, d.owner)); !full.empty()) {
-        d.state = "error", d.problem = std::move(full);
+        refuse(d, std::move(full));
         return false;
     }
     return true;
@@ -818,7 +851,7 @@ bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
         if (!has_template_room(d, world, &storage, &cap)) return false;
         std::string span_err;
         if (!span_arena::prepare_for_runtime_clone(holder, d.data, &span_err)) {
-            d.state = "error", d.problem = span_err.empty() ? "the world's template span arena is full" : std::move(span_err);
+            refuse(d, span_err.empty() ? "the world's template span arena is full" : std::move(span_err));
             return false;
         }
         uintptr_t info = 0;
@@ -827,7 +860,7 @@ bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
             info = call_register(holder, reinterpret_cast<const void*>(d.data), d.guid);
         }
         if (!info) {
-            d.state = "error", d.problem = "the game did not register the template (RegisterTemplateInfo returned nothing)";
+            refuse(d, "the game did not register the template (RegisterTemplateInfo returned nothing)");
             return false;
         }
         // The detour did this already (AlreadyApplied), unless its hook is not in: the clone then gets it here at least.
@@ -1039,11 +1072,9 @@ std::string store_clash(const Def& d, const GRegistry& R) {
 bool refuse_clash(Def& d, const GRegistry& R) {
     std::string taken = store_clash(d, R);
     if (taken.empty()) return false;
-    if (d.problem != taken) LOGW("gamedata: %s", taken.c_str());
-    d.state = "error", d.problem = std::move(taken);
+    refuse(d, std::move(taken));
     return true;
 }
-
 // The sequence room ("id map room" below): room for `need` more ids in `world`'s sequence map. false: *err says why, and
 // *wait that only the moment is wrong (not Kiln's Pre of that world: clones_tick tries again).
 bool seq_map_room(uintptr_t world, uintptr_t map, uint64_t need, std::string* err, bool* wait);
@@ -1089,12 +1120,11 @@ bool ensure_seq(Def& d, uintptr_t world, bool replace = true) {
     }
     if (!put) {
         const std::string users = full && g_creature_users ? g_creature_users(world, KILN_GD_SEQUENCES) : std::string();
-        if (outcome.reason != err) LOGW("gamedata: sequence %s in %s world: %s%s", d.name.c_str(), wname(world), err.c_str(), users.c_str());
         outcome.reason = err;
         // A full map that cannot grow stays full; a taken id stays taken; a missing reflected type cannot appear in this
         // session. Discovery/read failures can recover while a world's registries load. Bound those retries too.
         outcome.permanent = taken || full || err.find("not in the reflection") != std::string::npos || ++outcome.attempts >= 20;
-        d.state = "error", d.problem = std::string(wname(world)) + " world: " + err + users;
+        refuse(d, std::string(wname(world)) + " world: " + err + users);
         return false;
     }
     d.sequence_failures.erase(world);
@@ -1116,6 +1146,19 @@ KilnResult put_new(const KilnAssetsApi* A, const KilnAssetKey* key, const std::v
     return A->resource_put(g_owner, key, bytes.data(), bytes.size(), KILN_ASSET_PUT_NEW);
 }
 
+// Equal bytes can belong to another mod. Only our copy has spare room we may give out.
+bool serves_clone(const KilnAssetsApi* A, const KilnAssetKey* key, const Def& d, const uint8_t* original = nullptr) {
+    const auto* t = g_api && g_api->service ? static_cast<const KilnAssetsInternalApi*>(
+        g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION)) : nullptr;
+    if (!t || t->header.size < offsetof(KilnAssetsInternalApi, serves) + sizeof(void*) || !t->serves)
+        return original && std::memcmp(reinterpret_cast<const void*>(d.data), original, d.own_size) == 0;
+    if (!t->serves(g_owner, key)) return false;
+    // serves can retire a covering layer. Check that this is still the same block.
+    const void* p = nullptr;
+    size_t n = 0;
+    return A->resource_data(key, &p, &n) == KILN_OK && reinterpret_cast<uintptr_t>(p) == d.data && n == d.own_size;
+}
+
 // Puts a clone's resource; d.data is what the game gets for it. That is another mod's override when one waited for this key, and only
 // a block of our own ends in kCloneRoom and is ours to write again (d.own).
 bool put_clone(const KilnAssetsApi* A, const KilnAssetKey* key, const std::vector<uint8_t>& bytes, Def& d) {
@@ -1123,8 +1166,9 @@ bool put_clone(const KilnAssetsApi* A, const KilnAssetKey* key, const std::vecto
     size_t n = 0;
     if (put_new(A, key, bytes) != KILN_OK || A->resource_data(key, &p, &n) != KILN_OK || !p) return false;
     d.data = reinterpret_cast<uintptr_t>(p);
-    if (n == bytes.size() && std::memcmp(p, bytes.data(), n) == 0) {
-        d.own = d.data, d.own_size = n;
+    d.own_size = bytes.size();
+    if (n == d.own_size && n >= kCloneRoom && serves_clone(A, key, d, bytes.data())) {
+        d.own = d.data;
         near_alloc_add(d.data + n - kCloneRoom, kCloneRoom);
     }
     return true;
@@ -1227,7 +1271,8 @@ bool seq_layout(const TType* st, SeqLayout* L, std::string* why) {
     const TType* sub = list && list->inner() ? list->inner()->resolved() : nullptr;
     const TField* ev = sub ? sub->field("events") : nullptr;
     const TField* len = sub ? sub->field("length") : nullptr;
-    if (!ev || !len || !sub->size) return *why = "the sequence types of this game build are not the ones Kiln knows", false;
+    if (!ev || !len || subs->offset + 8ull > st->size || ev->offset + 8ull > sub->size || len->offset + 8ull > sub->size)
+        return *why = "the sequence types of this game build are not the ones Kiln knows", false;
     L->subs = subs->offset, L->events = ev->offset, L->length = len->offset, L->stride = sub->size;
     return true;
 }
@@ -1249,13 +1294,16 @@ bool read_sub(const uint8_t* b, size_t len, const SeqLayout& L, uint32_t k, uint
     if (!word(L.subs, &rel) || !word(L.subs + 4ll, &n) || n > 64) return *why = "its sub-sequences are not readable", false;
     *subs = n;
     if (k >= n) return *why = "it has " + std::to_string(n) + " sub-sequence(s), counted from 0: there is no " + std::to_string(k), false;
-    const int64_t at = static_cast<int64_t>(L.subs) + rel + int64_t{k} * L.stride;
-    if (at < 0 || static_cast<uint64_t>(at) + L.stride > len) return *why = "its sub-sequences are not readable", false;
+    const int64_t first = static_cast<int64_t>(L.subs) + rel;
+    if (!rel || first < 0 || static_cast<uint64_t>(first) + uint64_t{n} * L.stride > len)
+        return *why = "its sub-sequences are not readable", false;
+    const int64_t at = first + int64_t{k} * L.stride;
     *sub_at = static_cast<size_t>(at);
     const int64_t header = at + L.events;
     int32_t erel = 0;
     uint32_t count = 0;
-    if (!word(header, &erel) || !word(header + 4, &count) || count > 100000) return *why = "its events are not readable", false;
+    if (!word(header, &erel) || !word(header + 4, &count) || count > 100000 || (count && !erel))
+        return *why = "its events are not readable", false;
     out->clear();
     for (uint32_t i = 0; i < count; ++i) {
         const int64_t el = header + erel + int64_t{i} * 12;
@@ -1263,7 +1311,7 @@ bool read_sub(const uint8_t* b, size_t len, const SeqLayout& L, uint32_t k, uint
         int32_t r = 0;
         if (!word(el, &e.type) || !word(el + 4, &r) || !word(el + 8, &e.size)) return *why = "its events are not readable", false;
         e.payload = el + 4 + r;
-        if (e.payload < 0 || static_cast<uint64_t>(e.payload) + e.size > len) return *why = "an event of it is not readable", false;
+        if ((!r && e.size) || e.payload < 0 || static_cast<uint64_t>(e.payload) + e.size > len) return *why = "an event of it is not readable", false;
         out->push_back(e);
     }
     return true;
@@ -1415,7 +1463,7 @@ bool add_events(Def& d, uintptr_t world, const GEntry& base, const TType* st, st
 
         List& to = lists[spec.into];
         if (!to.read) {
-            if (!read_sub(bytes->data(), bytes->size(), L, spec.into, &nsubs, &to.sub_at, &to.events, &why)) return fail("the clone: " + why);
+            if (!read_sub(bytes->data(), head, L, spec.into, &nsubs, &to.sub_at, &to.events, &why)) return fail("the clone: " + why);
             to.read = true;
         }
         const int64_t time = spec.time >= 0 ? std::llround(spec.time * 1e9) : event_time(from.data(), *pick);
@@ -1424,8 +1472,11 @@ bool add_events(Def& d, uintptr_t world, const GEntry& base, const TType* st, st
         std::memcpy(&length, bytes->data() + to.sub_at + L.length, 8);
         const int64_t written = spec.into == 0 ? length_by_fields(d) : -1;
         const int64_t now = written >= 0 ? written : length;
-        if (spec.extend && (time >= now || time + duration > now)) {
-            const int64_t needed = time + std::max(duration, kExtendAtLeast);
+        if (to.events.size() >= 100000) return fail("the sub-sequence would have more than 100000 events");
+        if (spec.extend && (time >= now || (duration > 0 && (time > INT64_MAX - duration || time + duration > now)))) {
+            const int64_t span = std::max(duration, kExtendAtLeast);
+            if (time > INT64_MAX - span) return fail("the event ends beyond the range of the sequence's length");
+            const int64_t needed = time + span;
             if (written >= 0)
                 return fail("\"extend\": \"fields\" sets \"length\" to " + seconds_text(written) + ", shorter than the " + seconds_text(needed) +
                             " the event needs");
@@ -1502,18 +1553,29 @@ void register_sequence(Def& d, uintptr_t world) {
     const TType* st = type_named("keen::actor::ActorSequenceResource");
     const KilnAssetsApi* A = assets_api();
     if (!st || !S.type || !assets_ok(A)) {
-        d.state = "error", d.problem = "sequence clones need kiln.assets and the sequence types";
+        refuse(d, "sequence clones need kiln.assets and the sequence types");
         return;
     }
     if (refuse_clash(d, S)) return;
+    KilnAssetKey key{};
+    std::memcpy(key.guid, d.guid, 16);
+    key.type = st->hash;
     if (GEntry* g = const_cast<GEntry*>(S.get(fnv1a(d.guid, 16))); g && !g->clone) {
         if (!d.data) {  // see register_template: a clone kiln.assets still serves from an earlier world is ours
-            d.state = "error", d.problem = "the GUID is a game sequence's";
+            refuse(d, "the GUID is a game sequence's");
             return;
         }
         for (GEntry& e : S.entries)
             if (std::memcmp(e.guid, d.guid, 16) == 0) e.clone = true;
-        follow_served(d, res_data(d.guid, st->hash));
+        // A new world may list a different override or uncover the clone put in an earlier world.
+        uint64_t n = 0;
+        if (const auto now = res_data(d.guid, st->hash, &n); now && now != d.data) {
+            follow_served(d, now);
+            if (!d.own && n == d.own_size && n >= kCloneRoom && serves_clone(A, &key, d)) {
+                d.own = now;
+                near_alloc_add(now + n - kCloneRoom, kCloneRoom);
+            }
+        }
     }
     const bool by_item = d.base.rfind("item:", 0) == 0;
     bool item_ready = false;
@@ -1522,12 +1584,10 @@ void register_sequence(Def& d, uintptr_t world) {
     if (!base) {
         // as a template's "item:" base: the game's items come with the registries, clones_tick tries again until they are there
         const bool wait = by_item && !item_ready && reg(KILN_CONTENT_ITEMS).entries.empty();
-        d.state = wait ? "waiting" : "error", d.problem = base_err;
+        if (!wait) return refuse(d, base_err);
+        d.state = "waiting", d.problem = base_err;
         return;
     }
-    KilnAssetKey key{};
-    std::memcpy(key.guid, d.guid, 16);
-    key.type = st->hash;
     if (!d.data) {
         const void* p = nullptr;
         size_t n = 0;
@@ -1538,22 +1598,33 @@ void register_sequence(Def& d, uintptr_t world) {
                 PhaseTimer rt(PH_SEQ_RES);
                 src = res_data(base->guid, st->hash, &size);
             }
+            if (!src || size < st->size || size > kSequenceMax) {
+                refuse(d, "the base sequence's resource is not readable");
+                return;
+            }
             std::vector<uint8_t> bytes(static_cast<size_t>(size) + kCloneRoom);
-            if (!src || size < st->size || size > (16u << 20) || !rd(src, bytes.data(), static_cast<size_t>(size))) {
-                d.state = "error", d.problem = "the base sequence's resource is not readable";
+            if (!rd(src, bytes.data(), static_cast<size_t>(size))) {
+                refuse(d, "the base sequence's resource is not readable");
                 return;
             }
             store_originals(src, static_cast<size_t>(size), bytes.data());  // what rules changed on the base is not the clone's (see apply_fields)
-            if (const TField* rf = st->field("resourceId")) std::memcpy(bytes.data() + rf->offset, d.guid, 16);
+            if (const TField* rf = st->field("resourceId")) {
+                if (rf->offset + 16ull > size) {
+                    refuse(d, "the base sequence's resource id is not readable");
+                    return;
+                }
+                std::memcpy(bytes.data() + rf->offset, d.guid, 16);
+            }
             bool events_wait = false;
             std::string why;
             if (!add_events(d, world, *base, st, &bytes, &events_wait, &why)) {
-                d.state = events_wait ? "waiting" : "error", d.problem = why;
+                if (!events_wait) return refuse(d, why);
+                d.state = "waiting", d.problem = why;
                 return;
             }
             d.added_shape = added_shape_of(d.body);
             if (!put_clone(A, &key, bytes, d)) {
-                d.state = "error", d.problem = "kiln.assets refused the new resource";
+                refuse(d, "kiln.assets refused the new resource");
                 return;
             }
         } else {
@@ -1567,7 +1638,7 @@ void register_sequence(Def& d, uintptr_t world) {
     uintptr_t sd = 0;
     uint32_t sn = 0;
     if (!subs || !blob_array(d.data + subs->offset, &sd, &sn) || !sn) {
-        d.state = "error", d.problem = "the clone has no sub-sequences";
+        refuse(d, "the clone has no sub-sequences");
         return;
     }
     const bool fresh_seq = !S.get(sub_id_of(d.guid, 0));
@@ -2466,12 +2537,12 @@ bool strip_combat_colliders(const Def& d, const TType* type, std::vector<uint8_t
 void register_template(Def& d, uintptr_t world) {
     GRegistry& T = greg(KILN_GD_TEMPLATES);
     if (!g_templates || !T.type) {
-        d.state = "error", d.problem = "template clones are not available on this build (gamedata.template_clones)";
+        refuse(d, "template clones are not available on this build (gamedata.template_clones)");
         return;
     }
     const KilnAssetsApi* A = assets_api();
     if (!assets_ok(A)) {
-        d.state = "error", d.problem = "template clones need kiln.assets (new resources)";
+        refuse(d, "template clones need kiln.assets (new resources)");
         return;
     }
     const uint32_t id = fnv1a(d.guid, 16);
@@ -2479,7 +2550,7 @@ void register_template(Def& d, uintptr_t world) {
         // kiln.assets still serves the clone Kiln built earlier in this process (an earlier world, e.g. a hosted game
         // before a join): the registry listed it with the game's resources. Ours, not the game's.
         if (!d.data) {
-            d.state = "error", d.problem = "the GUID is a game template's";
+            refuse(d, "the GUID is a game template's");
             return;
         }
         g->clone = true;
@@ -2487,7 +2558,7 @@ void register_template(Def& d, uintptr_t world) {
         follow_served(d, g->addr);
     }
     if (const GEntry* n = T.lookup(d.name); n && std::memcmp(n->guid, d.guid, 16) != 0) {
-        d.state = "error", d.problem = "the name " + d.name + " is taken (" + guid_text(n->guid) + ")";
+        refuse(d, "the name " + d.name + " is taken (" + guid_text(n->guid) + ")");
         return;
     }
     const bool by_item = d.base.rfind("item:", 0) == 0;
@@ -2497,7 +2568,8 @@ void register_template(Def& d, uintptr_t world) {
     if (!base) {
         // the game's items come with the registries, a mod's after them: clones_tick tries again until the registry is complete
         const bool wait = by_item && !item_ready && reg(KILN_CONTENT_ITEMS).entries.empty();
-        d.state = wait ? "waiting" : "error", d.problem = base_err;
+        if (!wait) return refuse(d, base_err);
+        d.state = "waiting", d.problem = base_err;
         return;
     }
     if (const std::string bg = resolve_template_base_guid(d.base, &d); !bg.empty() && d.resolved_base != bg) {
@@ -2524,7 +2596,7 @@ void register_template(Def& d, uintptr_t world) {
             // A resource once served is registered by the game's own loop into every later world: with no place for it in
             // this one it is not served at all, so that loop never gets more than a table holds (gamedata_template_room.h).
             if (std::string full = table_full(world, d.guid); !full.empty()) {
-                d.state = "error", d.problem = std::move(full);
+                refuse(d, std::move(full));
                 if (const auto held = template_room::bridge().held_back.load(std::memory_order_acquire)) held(d.mod);
                 return;
             }
@@ -2542,11 +2614,12 @@ void register_template(Def& d, uintptr_t world) {
                         strip_combat_colliders(d, T.type, &bytes, &err);
             }
             if (!built) {
-                d.state = copy_wait ? "waiting" : "error", d.problem = err;
+                if (!copy_wait) return refuse(d, err);
+                d.state = "waiting", d.problem = err;
                 return;
             }
             if (!put_clone(A, &key, bytes, d)) {
-                d.state = "error", d.problem = "kiln.assets refused the new resource";
+                refuse(d, "kiln.assets refused the new resource");
                 return;
             }
         }
@@ -3574,11 +3647,11 @@ bool build_header(std::string* err) {
     return true;
 }
 
-bool active_record(const Def& d);
+bool live_record(const Def& d);
 
 // Effective saveability for one buff clone definition (store_mutex and g_mu held).
 bool buff_clone_will_save_locked(const Def& d) {
-    if (!active_record(d)) return false;
+    if (!live_record(d)) return false;
     const GRegistry& B = greg(KILN_GD_BUFFS);
     const TField* fs = B.type ? B.type->field("isSaved") : nullptr;
     if (!fs) return false;
@@ -3591,7 +3664,7 @@ bool buff_clone_will_save_locked(const Def& d) {
         Slot slot;
         if (copy_fn(saved_addr, &slot)) has_layer = buff_capture::slot_has_explicit_saved_layer(slot, g_defs_owner);
     }
-    return buff_capture::clone_will_save(d.placeholder, d.orphan, own_fields, has_layer, cur != 0);
+    return buff_capture::clone_will_save(d.placeholder && !d.keeps, d.orphan, own_fields || d.keeps, has_layer, cur != 0);
 }
 
 void clear_buff_capture() {
@@ -3837,6 +3910,10 @@ void register_buff(Def& d, uintptr_t world) {
             return;
         }
         std::memcpy(rec.data() + fid->offset, &id, 4);
+        // Rollback from a live repair: dropping its field layers restores the base bytes. Do that
+        // before writing the inert record or the flush can undo its save, death and visibility flags.
+        if (d.placeholder && d.data)
+            if (const GEntry* previous = B.get(id)) apply_fields(d, *previous);
         dress(d, B.type, rec.data(), rec.size());
         put_words(dst, rec.data(), rec.size());
         // its lists become its own: the copy points at its base's, and a value set on the clone would change the base and every
@@ -4025,13 +4102,31 @@ bool take_retired() {  // g_mu held
     return !r.empty();
 }
 
+// The process keeps the record. Permission to save this inert effect ends with its world or the
+// definition that needed it. Clear the game's flag too, even when no new registration follows.
+void stop_keeping(Def& d) {
+    if (!d.keeps) return;
+    d.keeps = false;
+    d.body["placeholder"].erase("kept");
+    ++d.version;
+    ++g_export_changes;
+    if (const TType* t = greg(KILN_GD_BUFFS).type; t && d.data) {
+        auto set = [&](const char* name, uint8_t value) {
+            if (const TField* f = t->field(name); f && f->offset < BM.stride)
+                *reinterpret_cast<volatile uint8_t*>(d.data + f->offset) = value;
+        };
+        set("isSaved", 0);
+        set("despawnOnDeath", 1);
+    }
+}
+
 // A clone record in active use: a loaded mod's (or Kiln's) definition with its record. Everything else that holds a
 // record (a placeholder, an orphan, a definition whose registration failed after it took one, a mod that is gone) is
 // reserved: records are never freed in a process.
-bool active_record(const Def& d) {
-    return d.section == KILN_GD_BUFFS && d.slot != UINT32_MAX && d.data && !d.orphan && !d.placeholder && d.state != "error" &&
-           !g_gone.count(d.owner);
+bool live_record(const Def& d) {  // in use, a placeholder's too
+    return d.section == KILN_GD_BUFFS && d.slot != UINT32_MAX && d.data && !d.orphan && d.state != "error" && !g_gone.count(d.owner);
 }
+bool active_record(const Def& d) { return live_record(d) && !d.placeholder; }
 
 // What a receipt says now, from the definition of its GUID (or none).
 void settle_receipt(const std::array<uint8_t, 16>& id, Receipt& r, const Def* d) {
@@ -4086,7 +4181,12 @@ void publish_budget() {
     bool lost_saved_clone = false;
     BM.placeholders = 0;
     std::unordered_map<std::string, const Def*> by_guid;
-    for (const Def& d : g_defs) {
+    for (Def& d : g_defs) {
+        if (d.refused_buff && g_gone.count(d.refused_buff->owner)) {
+            lost_saved_clone |= d.keeps;
+            stop_keeping(d);
+            d.refused_buff.reset();
+        }
         kiln += active_record(d);
         if (d.section == KILN_GD_BUFFS && d.placeholder && d.state == "registered") ++BM.placeholders;
         if (check_retired && d.section == KILN_GD_BUFFS && g_gone.count(d.owner) &&
@@ -4140,6 +4240,15 @@ bool in_buff_capture(const Def& d) {
     return BM.capture_header && std::binary_search(BM.capture_slots.begin(), BM.capture_slots.end(), d.slot);
 }
 
+// Capture stores the ID, not its slot group. Remember which group and death rule the last good record used.
+std::optional<uint8_t> saved_field(const Def& d, const char* name) {
+    const TType* type = greg(KILN_GD_BUFFS).type;
+    const TField* f = type ? type->field(name) : nullptr;
+    uint8_t value;
+    if (f && d.data && f->offset < BM.stride && rdv(d.data + f->offset, value)) return value;
+    return {};
+}
+
 // One definition as definitions() lists it (store_mutex and g_mu held).
 gjson listing(const Def& d) {
     char id[16];
@@ -4159,7 +4268,13 @@ gjson listing(const Def& d) {
             if (failed) { x["state"] = "error"; x["error"] = why; }
         }
     }
-    if (d.section == KILN_GD_BUFFS) x["willSave"] = in_buff_capture(d);
+    if (d.section == KILN_GD_BUFFS) {
+        x["willSave"] = in_buff_capture(d);
+        if (in_buff_capture(d)) {
+            if (const auto slot = saved_field(d, "slot")) x["savedSlot"] = *slot;
+            if (const auto death = saved_field(d, "despawnOnDeath")) x["savedDespawnOnDeath"] = *death != 0;
+        }
+    }
     if (d.data) x["address"] = d.data;
     if (!d.texts.empty()) x["texts"] = d.texts;
     if (!d.problem.empty() && !x.contains("error")) x["error"] = d.problem;
@@ -4198,13 +4313,16 @@ void buffs_sync() {
     if (!g_batch) sync_buff_capture_locked();
 }
 
-std::unordered_set<uint32_t> saved_buff_clones_locked() {
+std::unordered_set<uint32_t> saved_buff_clones_locked(std::unordered_set<uint32_t>& placeholders) {
     std::lock_guard lock(g_mu);
     // The slot policy can hear of a store flush before the next periodic sync. Share capture's one pass.
     sync_buff_capture_locked();
     std::unordered_set<uint32_t> ids;
     ids.reserve(BM.capture_slots.size());
     for (uint32_t slot : BM.capture_slots) ids.insert(BM.ids[slot]);
+    if (BM.placeholders && !ids.empty())
+        for (const Def& d : g_defs)
+            if (d.keeps && in_buff_capture(d)) placeholders.insert(BM.ids[d.slot]);
     return ids;
 }
 
@@ -4302,7 +4420,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
                 continue;
             }
             if (d.worlds.count(cw)) d.problem.clear();  // in the client world now: an earlier refusal's reason is stale
-            else if (d.state == "error" && d.problem != before)
+            else if (d.section == KILN_GD_PERKS && d.state == "error" && d.problem != before)
                 LOGW("gamedata: %s %s in the client world: %s", section_name(d.section), d.name.c_str(), d.problem.c_str());
             d.state = "registered";
         }
@@ -4887,6 +5005,15 @@ void clones_world_reset() {
     if (std::any_of(g_defs.begin(), g_defs.end(), [](const Def& d) { return d.state == "registered"; })) ++g_export_changes;
     g_defs_layered.clear();  // the store forgets every layer with the world
     for (Def& d : g_defs) {
+        stop_keeping(d);
+        if (auto original = d.refused_buff) {
+            const auto slot = d.slot;
+            const auto version = d.version;
+            d = *original;
+            d.slot = slot;
+            d.version = version + 1;
+            ++g_export_changes;
+        }
         if (d.state == "registered" || d.state == "waiting") d.state = "pending";  // the next world registers them again
         if (d.section == KILN_GD_SEQUENCES && d.data) { d.state = "pending"; d.problem.clear(); }
         d.sequence_failures.clear();
@@ -5147,6 +5274,8 @@ bool parse_definition(KilnOwner owner, uint32_t section, const gjson& j, const s
         if (!j["placeholder"].is_object()) return fail("\"placeholder\" is Kiln's (missing content)");
         d.placeholder = true;
         d.mod = j["placeholder"].value("mod", "");
+        const auto kept = j["placeholder"].find("kept");
+        d.keeps = section == KILN_GD_BUFFS && kept != j["placeholder"].end() && buff_capture::def_fields_sets_is_saved_true(*kept);
     } else {
         d.mod = mod_of_label(owner_label(owner));
     }
@@ -5175,12 +5304,29 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         g_seen_pack.insert(gt);
     }
     std::string state = d.placeholder ? "placeholder" : "defined";
-    std::optional<Def> refused_def;  // the mod's own perk or buff that a stand-in takes the place of
+    std::optional<Def> refused_def;  // the mod's own perk or buff that a placeholder takes the place of
     if (it != g_defs.end()) {
         if (it->section != section) return fail("the GUID is a " + std::string(section_name(it->section)) + " clone's");
-        if (it->base != d.base && it->data) return fail("a registered clone cannot change its base (" + it->base + "); use a new GUID");
-        if (it->name != d.name && it->data) return fail("a registered clone cannot change its name (" + it->name + "); use a new GUID");
-        if (owner != it->owner && !it->orphan && owner_label(owner) == "server sync" && owner_label(it->owner) != "server sync") {
+        const bool stand_in = d.placeholder && (section == KILN_GD_PERKS || section == KILN_GD_BUFFS);
+        if (stand_in && !it->placeholder && !it->orphan && it->state == "error" && !it->data) {
+            // A queued replacement would erase the refusal without ever trying to register the stand-in.
+            if (!active_world() || !g_api->on_world_thread(active_kind()) || !res_ready()) return fail("the world is not ready");
+            refused_def = *it;
+        }
+        // A sync may supply the stand-in a refused local definition needs. A working local clone still wins,
+        // even when the server had to send its stand-in under the GUID instead of the shared name.
+        const bool local = !refused_def && owner != it->owner && !it->orphan && owner_label(owner) == "server sync" &&
+                           owner_label(it->owner) != "server sync";
+        const bool local_wins = local && stand_in && !it->placeholder && it->state == "registered";
+        if (stand_in && it->placeholder && it->name == guid_text(it->guid) &&
+            (!it->body["placeholder"].contains("name") || it->body["placeholder"]["name"] == d.name))
+            d.name = it->name, d.body["name"] = d.name;
+        if (it->placeholder && !d.placeholder && it->data && (it->base != d.base || it->name != d.name))
+            return fail("its placeholder is in the game, made with the base " + it->base + " and the name " + it->name +
+                        ": a definition with others takes its GUID back at the next start, if the game takes it");
+        if (!local_wins && it->base != d.base && it->data) return fail("a registered clone cannot change its base (" + it->base + "); use a new GUID");
+        if (!local_wins && it->name != d.name && it->data) return fail("a registered clone cannot change its name (" + it->name + "); use a new GUID");
+        if (local) {
             // the content sync (a server's definitions, or the round-trip self-check) of a clone this game defines
             // itself: the local definition stays (as ContentSync does for items)
             r["ok"] = true;
@@ -5189,9 +5335,9 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             *report = r.dump();
             return KILN_OK;
         }
-        // A definition the world refused is not in the game: a stand-in takes its place, whether a mod is there or not. Sequences have none.
-        const bool refused = section != KILN_GD_SEQUENCES && it->state == "error" && !it->data;
-        if (d.placeholder && !it->placeholder && !it->orphan && !refused) {
+        // a template its mod refused is not in the game: a stand-in takes its place
+        const bool refused = section == KILN_GD_TEMPLATES && it->state == "error" && !it->data;
+        if (d.placeholder && !it->placeholder && !it->orphan && !refused && !refused_def) {
             // the clone is defined (its mod is here): no placeholder needed
             r["ok"] = true;
             r["state"] = "defined";
@@ -5200,7 +5346,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             *report = r.dump();
             return KILN_OK;
         }
-        if (section == KILN_GD_TEMPLATES && d.placeholder && !it->placeholder && !it->orphan) {
+        if (refused && d.placeholder && !it->placeholder && !it->orphan) {
             // No place for the stand-in either (it needs more of them than the mod's own): the mod's definition stays, and the
             // next world, whose table is larger, takes that one and not the stand-in.
             const uintptr_t w = active_world();
@@ -5220,7 +5366,8 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             *report = r.dump();
             return KILN_OK;
         }
-        if (it->placeholder != d.placeholder) {
+        const bool same_body = same_definition_json(it->body, d.body);
+        if (it->placeholder != d.placeholder || (it->placeholder && (it->keeps || d.keeps) && !same_body)) {
             it->rebuild = it->data != 0;  // inert <-> the mod's record
             it->applied_fields = nullptr;
         }
@@ -5247,18 +5394,21 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
                         ? (it->owner == owner ? "unchanged" : "adopted")
                         : "redefined";
         }
-        if (d.placeholder && !it->placeholder && !it->orphan && section != KILN_GD_TEMPLATES) refused_def = *it;
-        const bool same_body = same_definition_json(it->body, j);
         if (!same_body || it->owner != owner || it->orphan || it->placeholder != d.placeholder) ++g_export_changes;
         if (!it->data) {
             it->base = d.base;
             it->name = d.name;
         }
-        it->owner = owner, it->source = source, it->fields = d.fields, it->body = j, it->orphan = false;
+        it->owner = owner, it->source = source, it->fields = d.fields, it->body = std::move(d.body), it->orphan = false;
         it->texts = d.texts, it->placeholder = d.placeholder, it->starts_on_ground = d.starts_on_ground,
-            it->strip_combat_colliders = d.strip_combat_colliders, it->mod = d.mod;
+            it->strip_combat_colliders = d.strip_combat_colliders, it->mod = d.mod, it->keeps = d.keeps;
         if (state == "redefined" || state == "restored" || refused_def) it->reg_id = {};  // a receipt for the old content no longer names it
-        if (refused_def) it->state = "pending", it->problem.clear(), it->refusal = 0;
+        if (refused_def) {
+            it->state = "pending", it->problem.clear(), it->refusal = 0;
+            // refused because another has its name: the saves know it by its id, so the placeholder goes under its GUID
+            if (const GEntry* other = greg(section).lookup(it->name); other && std::memcmp(other->guid, it->guid, 16) != 0)
+                it->name = guid_text(it->guid), it->body["name"] = it->name;
+        }
         ++it->version;
         // A mod may define the same clone every step. Keep a warm body hash warm, even though the listing version moved.
         if (same_body && it->export_version == it->version - 1) it->export_version = it->version;
@@ -5281,7 +5431,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         }
     }
     if (refused_def && it->state == "error" && !it->data) {
-        // the stand-in was refused too: the mod's definition stays listed, with its own reason
+        // the placeholder was refused too: the mod's definition stays listed, with its own reason
         const std::string why = it->problem;
         refused_def->slot = it->slot;  // a record it took stays its own
         refused_def->version = it->version + 1;
@@ -5290,14 +5440,16 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         return fail(why);
     }
     if (refused_def && refused_def->reg_id != std::array<uint8_t, 16>{}) {
-        // whoever asked for the buff still reads that it was refused, and why: the stand-in is not its buff
+        // whoever asked for the buff still reads that it was refused, and why: the placeholder is not its buff
         std::lock_guard rl(g_rc_mu);
         if (auto rc = g_receipts.find(refused_def->reg_id); rc != g_receipts.end()) {
             rc->second.accepted = false;
-            rc->second.code = refused_def->refusal ? refused_def->refusal : KILN_DEFINE_GAME_REFUSED;
+            rc->second.code = refused_def->refusal ? refused_def->refusal : uint32_t{KILN_DEFINE_GAME_REFUSED};
             rc->second.reason = refused_def->problem;
         }
     }
+    if (!it->placeholder) it->refused_buff.reset();
+    else if (refused_def && section == KILN_GD_BUFFS) it->refused_buff = std::make_shared<Def>(std::move(*refused_def));
     const bool err = it->state == "error";
     r["ok"] = !err;
     r["state"] = err ? "error" : it->state == "waiting" ? "waiting" : state;
@@ -5802,6 +5954,11 @@ std::string clones_json() {
         if (d.section == KILN_GD_BUFFS) {
             const uint8_t ws = in_buff_capture(d) ? 1 : 0;
             add(&ws, 1);
+            if (ws) {
+                const uint8_t slot = saved_field(d, "slot").value_or(UINT8_MAX);
+                const uint8_t death = saved_field(d, "despawnOnDeath").value_or(UINT8_MAX);
+                add(&slot, 1), add(&death, 1);
+            }
         }
         add_s(d.state), add_s(d.problem), add_s(owner_label(d.owner)), add_s(d.mod), add_s(d.source);
         add(&nw, sizeof nw);
@@ -5963,13 +6120,14 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
             it->orphan == was.orphan && it->mod == was.mod)
             continue;  // the pack that threw left it as it was
         // as define_parsed redefines it, with the definition from before the pack: its record is written again from it
-        if (it->placeholder != was.placeholder) {
+        if (it->placeholder != was.placeholder || (it->placeholder && (it->keeps || was.keeps))) {
             it->rebuild = it->data != 0;
             it->applied_fields = nullptr;
         }
         it->owner = was.owner, it->source = was.source, it->fields = was.fields, it->body = was.body, it->orphan = was.orphan;
         it->texts = was.texts, it->placeholder = was.placeholder, it->starts_on_ground = was.starts_on_ground,
-            it->strip_combat_colliders = was.strip_combat_colliders, it->mod = was.mod, it->reg_id = was.reg_id;
+            it->strip_combat_colliders = was.strip_combat_colliders, it->mod = was.mod, it->reg_id = was.reg_id, it->keeps = was.keeps;
+        it->refused_buff = was.refused_buff;
         it->warnings = was.warnings, it->parse_notes = was.parse_notes;
         note_ground_start(*it);
         ++it->version;
@@ -5990,12 +6148,17 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
 void clones_packs_end() {
     std::lock_guard l1(store_mutex());  // before g_mu, as everywhere: owner_label below takes it
     std::lock_guard lock(g_mu);
-    for (Def& d : g_defs)
+    for (Def& d : g_defs) {
+        if (d.refused_buff && owner_label(d.refused_buff->owner).rfind("pack ", 0) == 0 && !g_seen_pack.count(guid_text(d.guid))) {
+            stop_keeping(d);
+            d.refused_buff.reset();
+        }
         if (owner_label(d.owner).rfind("pack ", 0) == 0) {
             const bool orphan = !g_seen_pack.count(guid_text(d.guid));
             if (orphan != d.orphan) ++g_export_changes;
             d.orphan = orphan;
         }
+    }
     publish_budget();  // an orphan's record is reserved, not in use
     sync_buff_capture_locked();
     buff_slots_notify_content_changed();

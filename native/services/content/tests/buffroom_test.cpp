@@ -977,6 +977,11 @@ void test_stand_in_for_a_refused_buff() {
     check(clones_define(9, KILN_GD_BUFFS, stand_in("No_Such_Buff").dump(), false, "", &rep) != KILN_OK && !g_defs.back().placeholder &&
               g_defs.back().refusal == KILN_DEFINE_UNKNOWN_BASE && g_defs.back().reg_id == id,
           "a stand-in the world refuses as well leaves the mod's definition: " + rep);
+    g_res_ready = false;
+    check(clones_define(9, KILN_GD_BUFFS, stand_in("0x9e3779b9").dump(), false, "", &rep) != KILN_OK &&
+              !g_defs.back().placeholder && g_defs.back().reg_id == id && g_defs.back().owner == 5,
+          "an unready world cannot erase a refusal or claim a placeholder");
+    g_res_ready = true;
     check(clones_define(9, KILN_GD_BUFFS, stand_in("0x9e3779b9").dump(), false, "", &rep) == KILN_OK && registered() == 1 &&
               g_defs.back().placeholder,
           "a stand-in takes its place: " + rep);
@@ -989,6 +994,21 @@ void test_stand_in_for_a_refused_buff() {
               !g_defs.back().placeholder && budget().kiln_used == 1 && budget().reserved == 0,
           "the mod's own takes its id and its record back once it is right: " + rep);
     check(receipt(id.data()).r.disposition == KILN_DEFINITION_REFUSED, "and the receipt of the refused one stays refused");
+
+    // refused because another mod's buff has its name: the saves know a buff by its id, so its stand-in goes under another name
+    check(clones_define(6, KILN_GD_BUFFS, kc::gjson{{"guid", guid_of(2)}, {"name", "Shared_Name"}, {"base", "0x9e3779b9"}}.dump(), false, "", &rep) == KILN_OK,
+          "setup: another mod's buff " + rep);
+    const kc::gjson late = {{"guid", guid_of(3)}, {"name", "Shared_Name"}, {"base", "0x9e3779b9"}};
+    check(clones_define(5, KILN_GD_BUFFS, late.dump(), false, "", &rep) != KILN_OK && rep.find("is taken") != std::string::npos, "setup: the name is taken " + rep);
+    check(clones_define(9, KILN_GD_BUFFS, with(late, "placeholder", {{"mod", "test"}}).dump(), false, "", &rep) == KILN_OK &&
+              g_defs.back().placeholder && registered() == 3 && BM.by_id.count(kc::fnv1a(g_defs.back().guid, 16)) == 1,
+          "a buff whose name is taken has a stand-in under its id too: " + rep);
+    const auto alias = kc::guid_text(g_defs.back().guid);
+    check(g_defs.back().name == alias && g_defs.back().body["name"] == alias, "sync exports the unique name");
+    check(clones_define(9, KILN_GD_BUFFS, with(late, "placeholder", {{"mod", "test"}}).dump(), false, "", &rep) == KILN_OK &&
+              registered() == 3 && g_defs.back().name == alias && g_defs.back().body["name"] == alias,
+          "the same stand-in again still uses its GUID, leaving the other mod's name alone");
+
 }
 
 void test_unchanged_live_fields() {

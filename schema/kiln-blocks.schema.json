@@ -879,7 +879,7 @@
             "size": { "type": "number", "minimum": 0, "description": "How big it draws: a Kiln VFX's size factor, a game VFX's scaleMultiplier, scale or size parameter. On a zone or an area a game VFX's radius follows the zone's by itself (by GUID; by name when tint, size or parameters are set too)." },
             "parameters": {
               "type": "object",
-              "description": "Named parameters: a game VFX's own (Vfx.Layout lists them; \"#1a2b3c4d\" names one by its hash), or a Kiln VFX's color, size, speed, brightness, count, age. Since 1.0 a held model takes these too, once per lit hand. Kiln reports unknown names and wrong types with the values the effect accepts.",
+              "description": "Named parameters: a game VFX's own (Vfx.Layout lists them; \"#1a2b3c4d\" names one by its hash), or a Kiln VFX's color, size, speed, brightness, count. Since 0.2.0-dev.33.42 a held model takes these too, once per lit hand. Kiln reports unknown names and wrong types with the values the effect accepts.",
               "additionalProperties": {
                 "oneOf": [
                   { "type": "number", "description": "A float." },
@@ -1424,7 +1424,7 @@
         "icon": { "type": "string", "anyOf": [ { "$ref": "#/$defs/iconPng" }, { "not": { "pattern": "\\.[pP][nN][gG]$" } } ], "x-kiln-message": "item:<name>, an item's GUID, or a PNG in the mod's folder by a path relative to it (no full path, no '..')", "description": "The icon alone: item:<name>, or a PNG in the mod's folder. A PNG asks nothing more of players' games: with clients \"kiln\" a player without the mod sees like's icon, or the starter's." },
         "dropped": { "$ref": "#/$defs/itemRef", "description": "An item whose model this shows lying on the ground." },
         "tint": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "The colour of the parts the game lets you tint." },
-        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the held model or placed prop. Since 1.0 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. On a glider it is on the wing (since 1.0). For worn armor use look.vfx. Armor loads without this effect and warns once." },
+        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the held model or placed prop. Since 0.2.0-dev.33.42 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. For worn armor use look.vfx. Armor loads without this effect and warns once." },
         "animated": { "$ref": "#/$defs/animatedModel" }
       },
       "additionalProperties": false
@@ -2035,9 +2035,9 @@
       },
       "additionalProperties": false
     },
-    "fitName": { "enum": ["hat", "hood", "noArmor", "shield", "tight", "armsTight01", "legsBeltTight", "legsFeetTight", "legsFeetTight01"] },
+    "fitName": { "enum": ["hat", "hood", "noArmor", "shield", "tight", "armsTight01", "legsBeltTight", "legsFeetTight", "legsFeetTight01", "jaw01", "jaw02", "jaw03", "jaw04", "jaw05", "jaw06", "jaw07", "jaw08", "jaw09", "jaw10", "jaw11", "jaw12", "jaw13", "jaw14", "jaw15", "jaw16"] },
     "fits": {
-      "description": "What a look makes the rest of the character do: \"hood\" gives hair its hood cut. A name, or a list of names.",
+      "description": "What a look makes the rest of the character do: \"hood\" gives hair its hood cut. A head says its jaw with it (\"jaw02\"), so that the beard and hair fit. A name, or a list of names.",
       "anyOf": [ { "$ref": "#/$defs/fitName" }, { "type": "array", "items": { "$ref": "#/$defs/fitName" }, "uniqueItems": true } ]
     },
     "bodyPart": {
@@ -2064,7 +2064,7 @@
           "type": "object",
           "description": "Whole models for what the character wears or is: \"shield\", \"female+tight\". The most specific that applies is drawn, and model otherwise.",
           "propertyNames": {
-            "pattern": "^(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01)(\\+(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01))*$"
+            "pattern": "^(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01|jaw(0[1-9]|1[0-6]))(\\+(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01|jaw(0[1-9]|1[0-6])))*$"
           },
           "additionalProperties": { "$ref": "#/$defs/wornModel" }
         },
@@ -2117,7 +2117,7 @@
         "description": { "type": "string" },
         "slot": { "enum": ["head", "upperBody", "arms", "lowerBody", "feet", "glider", "cloak"], "description": "Which vanity slot it goes in. cloak (since 1.0): Kiln's own slot for a cloak on the back, beside the chest piece, which every player gets while a mod with one is loaded. glider (since 1.0): Kiln's own slot for a glider that is only looked at, which every player gets while a mod with one is loaded; its look says like (another glider) or animated (a wing of your own)." },
         "look": { "$ref": "#/$defs/wornLookRef" },
-        "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask. Default false." },
+        "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask: many of the game's do, and a material block with tintMask. Default false." },
         "recipe": { "$ref": "#/$defs/recipe" },
         "loot": { "$ref": "#/$defs/loot" },
         "itemClass": { "$ref": "#/$defs/itemClass" },
@@ -2382,7 +2382,8 @@
         "gravityScale": { "type": "number", "minimum": 0, "maximum": 2.55, "default": 1, "description": "How much of the game's gravity pulls the chain (the game keeps hundredths). Since 0.2.0-dev.33.34, not yet seen in a real game." },
         "angleLimit": { "type": "number", "minimum": 0, "maximum": 180, "description": "Degrees a joint may bend away from its rest, the same at every joint. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game." },
         "reach": { "anyOf": [{ "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 1, "maxItems": 7 }], "description": "Metres a joint may move from where the animated pose has it: one number, or one per joint after the root (the last stands for those after it). Not given: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not yet seen in a real game." },
-        "inertia": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.2, "description": "How much of the body's own motion the joints take over. Since 0.2.0-dev.33.34, not yet seen in a real game." }
+        "inertia": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.2, "description": "How much of the body's own motion the joints take over. Since 0.2.0-dev.33.34, not yet seen in a real game." },
+        "wind": { "type": "number", "minimum": 0, "default": 0, "description": "How much of the game's breeze moves the chain while the body stands: 0 for none, 1 about as the game's cloth is meant to look beside it, more for lighter hair and ribbons. Tried in numbers up to 10; stronger ones warn. Since 0.2.0-dev.33.42 (mod API 0.2.82)." }
       }
     },
     "chainSphere": {
@@ -3214,7 +3215,7 @@
         "hiddenBy": { "type": "array", "items": { "$ref": "#/$defs/bodyPart" }, "uniqueItems": true, "description": "A part in a place: not drawn while any of these equipment slots draws something." },
         "hiddenFor": { "anyOf": [ { "$ref": "#/$defs/anyFit" }, { "type": "array", "items": { "$ref": "#/$defs/anyFit" }, "uniqueItems": true } ], "description": "A part in a place: not drawn while any of these fits is raised (\"hood\")." },
         "hideInFirstPerson": { "type": "boolean", "description": "A part in a place: not drawn on the player's own character in first person." },
-        "gradient": { "enum": ["none", "hair", "beard"], "description": "A part in a place: takes the gradient of the character's hair or beard colour (a game material shows it)." },
+        "gradient": { "enum": ["none", "hair", "beard"], "description": "A part in a place: takes the gradient of the character's hair or beard colour. A game material that has one shows it, and a material block with gradient." },
         "look": {
           "$ref": "#/$defs/wornLookRef"
         },
@@ -6405,7 +6406,8 @@
           "description": "Parts in mods' places, by place (a bodyPlaces block of this mod by name, or \"mod-id:name\"): the part's bodyParts block (this mod's by name, or \"mod-id:name\"). A preset empties every place it doesn't name. Since 0.2.0-dev.33.34.",
           "additionalProperties": { "type": "string", "minLength": 1 }
         },
-        "preview": { "$ref": "#/$defs/iconPng", "description": "The preset's picture for pickers: a PNG in the mod's folder." },
+        "preview": { "$ref": "#/$defs/iconPng", "description": "The preset's picture for pickers, and with inCreator on its tile: a PNG in the mod's folder. A tile is 2 wide to 3 high (512x768 is best)." },
+        "inCreator": { "type": "boolean", "default": false, "description": "True: the preset is also a tile in the first tab of the game's own creator and barber, after the game's. Client: Kiln with ui.character_editor.presets. Since 0.2.0-dev.33.42 (mod API 0.2.82)." },
         "unlock": { "$ref": "#/$defs/lookUnlock" },
         "data": { "description": "The mod's own data of the preset (any JSON value), handed back as CharacterPresetInfo.Data." },
         "was": { "$ref": "#/$defs/name" }

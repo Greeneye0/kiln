@@ -1,0 +1,182 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.visuals body shapes (client only): the two functions that bring the ground a foot solver works with into the character's space, a biped's and a creature's, and where the ray results keep their normals. Both divide a normal by the drawn scale (docs/re/character-editor-body.md 3.10). Every offset is captured from the instruction that uses it.",
+  "symbols": {
+    "@anim/FeetSolver.planes": {
+      "comment": "The biped foot solver's evaluation (27410447 0x92df80): it hands the instance's biped ray results to anim/FeetPlanes, then asks whether the left foot's plane is valid.",
+      "find": [
+        {
+          "pattern": "4D 8B 89 ?? ?? 00 00 E8 {anim/FeetPlanes:rel32} 41 80 7C 24 ?? 00 74"
+        }
+      ]
+    },
+    "@anim/PawSolver.planes": {
+      "comment": "The creature foot solver's evaluation (27410447 0x930140): the same with the creature's ray results, then the count of its feet.",
+      "find": [
+        {
+          "pattern": "4D 8B 89 ?? ?? 00 00 E8 {anim/PawPlanes:rel32} 41 8B 14 24 48 85 D2"
+        }
+      ]
+    },
+    "@anim/FeetPlanes.ground": {
+      "comment": "void (evaluation*, node*, settings*, ray results*, run*) (27410447 0x91bff0): the collider's ground normal, read when its flag is set.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/FeetPlanes",
+            "size": 512
+          },
+          "pattern": "80 7F ?? 00 0F 84 ?? ?? 00 00 F2 0F 10 67 {anim/feet.ground:d8} F3 0F 10 57"
+        }
+      ]
+    },
+    "@anim/FeetPlanes.sides": {
+      "comment": "Its last step, the two feet (27410447 0x91c470).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/FeetPlanes",
+            "size": 576
+          },
+          "pattern": "48 89 44 24 20 48 8B D3 48 8B CE E8 {anim/FeetSides:rel32} 4C 8D 9C 24"
+        }
+      ]
+    },
+    "@anim/FeetSides.left": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/FeetSides",
+            "size": 1232
+          },
+          "pattern": "80 BB ?? ?? 00 00 00 0F 84 ?? ?? 00 00 F2 0F 10 9B {anim/feet.left:d32} F3 0F 10 93 ?? ?? 00 00 44 0F 28 CB"
+        }
+      ]
+    },
+    "@anim/FeetSides.right": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/FeetSides",
+            "size": 1232
+          },
+          "pattern": "80 BB ?? ?? 00 00 00 0F 84 ?? ?? 00 00 F2 0F 10 9B {anim/feet.right:d32} F3 0F 10 93 ?? ?? 00 00 0F 28 F3"
+        }
+      ]
+    },
+    "@anim/PawPlanes.ground": {
+      "comment": "The creature's twin of anim/FeetPlanes (27410447 0x91c230).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PawPlanes",
+            "size": 512
+          },
+          "pattern": "80 7F ?? 00 0F 84 ?? ?? 00 00 F2 0F 10 67 {anim/paws.ground:d8} F3 0F 10 57"
+        }
+      ]
+    },
+    "@anim/PawPlanes.feet": {
+      "comment": "Its last step, every foot (27410447 0x91c940).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PawPlanes",
+            "size": 576
+          },
+          "pattern": "48 89 44 24 20 48 8B D3 48 8B CE E8 {anim/PawFeet:rel32} 4C 8D 9C 24"
+        }
+      ]
+    },
+    "@anim/PawFeet.count": {
+      "comment": "How many feet: a number in the solver's settings (the third argument, kept in rbx).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PawFeet",
+            "size": 256
+          },
+          "pattern": "8B 53 {anim/paws.count:d8} 48 8B 9C 24 ?? ?? 00 00 48 85 D2 0F 84"
+        }
+      ]
+    },
+    "@anim/PawFeet.normal": {
+      "comment": "A foot's ray result in the list: its flag, then the normal.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PawFeet",
+            "size": 896
+          },
+          "pattern": "49 8B 86 {anim/paws.list:d32} 4C 8B 46 ?? 80 7C 07 ?? 00 0F 84 ?? ?? 00 00 F3 0F 10 54 07 ?? F2 0F 10 44 07 {anim/paws.normal:d8}"
+        }
+      ]
+    },
+    "@anim/PawFeet.stride": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PawFeet",
+            "size": 896
+          },
+          "pattern": "48 81 C1 ?? ?? 00 00 48 83 C7 {anim/paws.stride:d8} 48 83 EA 01 0F 85"
+        }
+      ]
+    },
+    "@anim/InstanceBind.who": {
+      "comment": "The making of a graph instance (27410447 0x93b720): the kind of update it gets, then the id of the entity whose program made it.",
+      "find": [
+        {
+          "pattern": "0F B6 46 ?? 88 87 {anim/instance.kind:d32} 8B 46 ?? 89 87 {anim/instance.entity:d32} 0F 10 46 ?? 0F 11 87"
+        }
+      ]
+    },
+    "@anim/ClientGraphUpdate.kind": {
+      "comment": "client_update_animation_graph_2 (27410447 0x30ae18) asks for kind 1. The server world's program asks for 0 or 3 (0x34e911), so in a game that hosts the kind tells the two instances of one character apart.",
+      "find": [
+        {
+          "pattern": "40 88 7D ?? C6 45 ?? {anim/instance.client_kind:d8} 0F 11 4D ?? 48 85 C0 74 04 8B 00 EB 03 41 8B C6"
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {
+    "visuals.body_feet": {
+      "comment": "The ground under the feet of a body Kiln draws at another size (kiln.visuals body_scale.cpp).",
+      "symbols": [
+        "@anim/FeetSolver.planes",
+        "anim/FeetPlanes",
+        "@anim/FeetPlanes.ground",
+        "@anim/FeetPlanes.sides",
+        "anim/FeetSides",
+        "@anim/FeetSides.left",
+        "@anim/FeetSides.right",
+        "@anim/PawSolver.planes",
+        "anim/PawPlanes",
+        "@anim/PawPlanes.ground",
+        "@anim/PawPlanes.feet",
+        "anim/PawFeet",
+        "@anim/PawFeet.count",
+        "@anim/PawFeet.normal",
+        "@anim/PawFeet.stride",
+        "@anim/InstanceBind.who",
+        "@anim/ClientGraphUpdate.kind"
+      ],
+      "constants": [
+        "anim/instance.kind",
+        "anim/instance.entity",
+        "anim/instance.client_kind",
+        "anim/feet.ground",
+        "anim/feet.left",
+        "anim/feet.right",
+        "anim/paws.ground",
+        "anim/paws.list",
+        "anim/paws.stride",
+        "anim/paws.normal",
+        "anim/paws.count"
+      ]
+    }
+  }
+}

@@ -697,7 +697,7 @@
         "startsOnGround": { "type": "boolean", "description": "Experimental (since 0.2.0-dev.33.28). Templates: a new creature of a clone that has Flying starts on the ground, however high it appears, instead of choosing by the ground under it." },
         "addEvents": {
           "type": "array",
-          "description": "Sequences (since 1.0.0): events the clone gets on top of the base's, each a whole copy of an event of this or another sequence, placed by its time. See docs/kiln/services/gamedata.md#events-added-to-a-sequence-clone.",
+          "description": "Sequences (since 0.2.0-dev.33.42): events the clone gets on top of the base's, each a whole copy of an event of this or another sequence, placed by its time. See docs/kiln/services/gamedata.md#events-added-to-a-sequence-clone.",
           "items": {
             "type": "object",
             "required": ["event"],

@@ -1,0 +1,172 @@
+schema  = 1
+id      = "content.kept-over-refusal"
+about   = "A perk and a buff that a mistake in their mod makes the world refuse stay with the player and work again once the mod is repaired; a copied attack keeps its added event over starts"
+level   = "server"
+gate    = false
+touches = [
+  "native/services/content/**",
+  "managed/services/Kiln.Content/**",
+  "managed/services/Kiln.Abilities/**",
+  "mods/tests/kept-content-lab/**",
+]
+limit_s = 600
+
+[server]
+new    = true
+mods   = ["lab-agent", "kept-content-lab"]
+rows   = ["kiln.labbot", "labbot.join", "gamedata.template_clones", "gamedata.buff_clone_save", "abilities.buffs", "abilities.buff_list", "saves.request"]
+config = { "kiln/config/labbot.json" = { keepCharacters = true }, "kiln/config/kept-content-lab.json" = { broken = false } }
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "kcl give"
+mod      = "kept-content-lab"
+within_s = 60
+as       = "good"
+
+[[step]]
+do = "save"
+
+[[step]]
+who = "Ada"
+do  = "leave"
+
+# ---- the mod comes with a mistake ----
+
+[[step]]
+do     = "restart"
+config = { "kiln/config/kept-content-lab.json" = { broken = true } }
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "kcl look"
+mod      = "kept-content-lab"
+within_s = 60
+as       = "refused1"
+
+[[step]]
+do = "save"
+
+[[step]]
+who = "Ada"
+do  = "leave"
+
+# ---- the same mistake, once more: what the last start saved must still name the buff ----
+
+[[step]]
+do     = "restart"
+config = { "kiln/config/kept-content-lab.json" = { broken = true } }
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "kcl look"
+mod      = "kept-content-lab"
+within_s = 60
+as       = "refused2"
+
+[[step]]
+do = "repair"
+as = "reloaded"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "kcl look"
+mod      = "kept-content-lab"
+within_s = 60
+as       = "repaired"
+
+[[step]]
+do = "save"
+
+[[step]]
+who = "Ada"
+do  = "leave"
+
+# ---- the repaired mod ----
+
+[[step]]
+do     = "restart"
+config = { "kiln/config/kept-content-lab.json" = { broken = false } }
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "kcl look"
+mod      = "kept-content-lab"
+within_s = 60
+as       = "after"
+
+# ---- facts ----
+
+[[fact]]
+id     = "a copied attack with an added event has one more, the plain copy as many, at each start and after a reload"
+expect = "copies(good, refused1, refused2, repaired, after)"
+
+[[fact]]
+id     = "the player keeps the buff and the armour's perk while the world refuses them"
+expect = "kept(good, refused1, refused2)"
+
+[[fact]]
+id     = "after the repair in the running server the player still has both, and both are the mod's own"
+expect = "kept(refused2, repaired) and works(repaired)"
+
+[[fact]]
+id     = "after one more start both are there and the mod's own"
+expect = "kept(repaired, after) and works(after)"
+
+[[fact]]
+id     = "Kiln names what was refused, once for each start"
+expect = 'said("were refused at this start", 1) == 0 and said("were refused at this start", 2) == 1 and said("were refused at this start", 3) == 1 and said("were refused at this start", 4) == 0'
+
+[[fact]]
+id     = "no buff was taken off as one of a mod that is gone"
+expect = 'said("restored placeholder buff") == 0'
+
+[[control]]
+id     = "the world refused both in two starts"
+expect = "refused(refused1, refused2)"
+
+[[control]]
+id     = "both were good at first"
+expect = "works(good)"
+
+[[control]]
+id     = "the mod was loaded again"
+expect = "reloaded.ok"

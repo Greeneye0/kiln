@@ -137,7 +137,7 @@ game's data; there is no rounding difference in Kiln and no phase the clock miss
   1.660 s = 1.1446 (`speed_test` `combo_read`, the bytes extracted with tools/kfc). The greatsword's opportunities are the
   same in server 26430253's data. **[data] [dis]**
 
-### Combo hand-over (since Kiln 1.0)
+### Combo hand-over (since 0.2.0-dev.33.42)
 Per-player scaling of `keen::actor::SetActionOportunity.followUpTime` without changing the sequence clock or animation
 graph. Static evidence across all 11 pinned client and server builds (26404334..27410843): **[dis] [refl]**
 

@@ -1,0 +1,21 @@
+{
+  "description": "A head says its jaw in fits, jaw01 to jaw16, alone or in a list; there is no jaw17.",
+  "diagnostics": [
+    {
+      "code": "KL105",
+      "col": 117,
+      "file": "blocks/unknown.json",
+      "line": 4,
+      "message": "\"jaw17\" is not one of \"hat\", \"hood\", \"noArmor\", \"shield\", \"tight\", \"armsTight01\", \"legsBeltTight\", \"legsFeetTight\", \"legsFeetTight01\", \"jaw01\", \"jaw02\", \"jaw03\", ... (25 values)",
+      "severity": "error"
+    },
+    {
+      "code": "KL105",
+      "col": 137,
+      "file": "blocks/unknown.json",
+      "line": 5,
+      "message": "a list is not one of \"hat\", \"hood\", \"noArmor\", \"shield\", \"tight\", \"armsTight01\", \"legsBeltTight\", \"legsFeetTight\", \"legsFeetTight01\", \"jaw01\", \"jaw02\", \"jaw03\", ... (25 values)",
+      "severity": "error"
+    }
+  ]
+}

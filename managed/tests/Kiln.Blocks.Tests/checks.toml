@@ -14,6 +14,8 @@ reads = [
     "schema/fixtures/block-*.json",
     "schema/kiln-blocks.schema.json",
     "schema/kiln-vfx.schema.json",
+    "sigdb/builds/client/*.json",
+    "sigdb/builds/server/*.json",
     "sigdb/typealias/server/*.json",
     "sigdb/types/server/*.json",
 ]

@@ -38,7 +38,7 @@ Sample: `mods/samples/CosmeticSample`: the hood in C# and in data, a cape in dat
 | `Name`, `Description`, `Was` | As every block. Ids follow from the mod id and the name |
 | `Slot` | `Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`. Since 1.0 also `Glider` ([a cosmetic glider](#a-cosmetic-glider)) and `Cloak` ([a cloak](#a-cloak)) |
 | `Look` | A `WornLook`: inline, from `Blocks.Define`, by name, or `"other-mod:name"` |
-| `Dyes` | Takes the game's dyes. They change what a material has a tint mask for, so a game material. A material block has no mask yet |
+| `Dyes` | Takes the game's dyes. They change what a material has a tint mask for: many game materials, and a material block with [`tintMask`](materials.md#skin-and-dyes) (since 0.2.0-dev.33.42) |
 | `Recipe`, `Loot`, `Tweak` | As item blocks ([item-blocks.md](item-blocks.md)) |
 
 A piece has no armour, no stats and no tooltip rows. It is made at one level and one rarity, as its recipe shows.
@@ -64,7 +64,7 @@ A piece has no armour, no stats and no tooltip rows. It is made at one level and
 
 ### An effect on the wearer
 
-Since 1.0, give an armor piece, a set's slot or a vanity piece a `WornLook.Vfx`. These gloves put a glow on both hands, even when the player holds nothing.
+Since 0.2.0-dev.33.42, give an armor piece, a set's slot or a vanity piece a `WornLook.Vfx`. These gloves put a glow on both hands, even when the player holds nothing.
 
 ```csharp
 Blocks.Define("glow", new VfxBlock
@@ -87,9 +87,7 @@ In a block file, write `"look": { "like": "Vanity_TX_noble_Gloves", "vfx": "glow
 
 Only the visible piece glows. Vanity covers armor even if the vanity piece has no effect. Hiding the slot hides its effect too. Each player's game starts the effect when the wearer comes into view, including after joining a world. It stops when the look disappears or the wearer dies. For a steady glow choose an effect that lasts until stopped. A burst plays once.
 
-The effect needs Kiln 1.0 and the mod on the **viewer's** game. A viewer with an older Kiln or without the mod sees the usual look wherever the item itself works. The server sends no extra play messages, so a 1.0 viewer can also show a matching look on an older server. Keep the old block file for installations on 33.x, whose own JSON reader doesn't know this field. The usual [asset requirements](#what-players-games-need) still apply to a model or VFX of your own.
-
-An unknown effect is a block error. If the body lacks a slot, Kiln warns once and the piece still works. The attachments on both body types and the view from a second game still need an in-game check.
+The effect needs Kiln 0.2.0-dev.33.42 and the mod on the **viewer's** game. A viewer with an older Kiln or without the mod sees the usual look wherever the item itself works. The server sends no extra play messages, so a 0.2.0-dev.33.42 viewer can also show a matching look on an older server. Versions before 0.2.0-dev.33.42 refuse the field.
 
 ### A cosmetic glider
 
@@ -228,12 +226,37 @@ BodyParts.Clear(player, BodyPartSlot.Hands);
 - **Replace, add, or hide**: Slots with a preset mesh (`Head`, `Chest`, `Hands`, etc.) replace that mesh when assigned; `BodyPartSlot.EyeBrow` is empty on vanilla presets, so assigning a `BodyPartBlock` adds a mesh there (for example horns or glasses). Pass `LookItemRef.None` to `BodyParts.Wear(character, slot, LookItemRef.None)` or `CharacterLook.WithPart` to hide a slot.
 - **Armour hiding**: Custom body parts participate in `ResolveEquipmentVisuals`'s 24-slot `hideMask` and `blendShapeMask` recomputation, so equipped armour hides underlying custom body parts just like vanilla body parts.
 - **Catalog and profiles**: Every `BodyPartBlock` (as well as `HairBlock` and `BeardBlock`) registers automatically in `CharacterCatalog` (`AllParts`, `Parts(slot)`, `FindPart`) and can be named by block key in server character profiles (`"appearance": { "set": { "parts": { "hands": "my-mod:elder-hands" } } }`).
-- **In a preset**: a `characterPresets` block gives its own parts for the head and neck to feet: `"parts": { "head": "horned-head", "hands": "VC_Body_Hands_Male_04_elder", "feet": "none" }` (a `bodyParts` block of that slot, another mod's as `"mod:name"`, a game part of the slot, or `none`). Applying the preset sets them in place of the character's custom parts; a part of the wrong slot or one that isn't loaded is left out with the mod's error. See [Appearance](../services/appearance.md#mod-looks).
-- **Fit variants and morph targets (since 0.2.0-dev.33.34):** `Hair` accepts `Female`, `Hat`, `Hood` and `Jaw01`..`Jaw16`; `Beard`, `EyeBrow`, `Head`, and the other 11 body slots accept `Female` and `Jaw01`..`Jaw16`. The head's `JawNN` flag drives both morph targets and `Variants` on every body slot (`visuals.body_masks`; checked statically and in host tests, not yet seen in a real game). Game items don't change.
+- **In a preset (since 0.2.0-dev.33.42)**: a `characterPresets` block gives its own parts for the head and neck to feet: `"parts": { "head": "horned-head", "hands": "VC_Body_Hands_Male_04_elder", "feet": "none" }` (a `bodyParts` block of that slot, another mod's as `"mod:name"`, a game part of the slot, or `none`). Applying the preset sets them in place of the character's custom parts; a part of the wrong slot or one that isn't loaded is left out with the mod's error. With `"inCreator": true` players find it in the game's own creator and barber ([below](#a-face-in-the-games-own-list-since-020-dev3342)). See [Appearance](../services/appearance.md#mod-looks).
+- **Fit variants and morph targets (since 0.2.0-dev.33.34):** `Hair` accepts `Female`, `Hat`, `Hood` and `Jaw01`..`Jaw16`; `Beard`, `EyeBrow`, `Head`, and the other 11 body slots accept `Female` and `Jaw01`..`Jaw16`. A head of your own says its jaw with `fits`, in a data file `"fits": "jaw02"` (since 0.2.0-dev.33.42) and in code `Fits = Fit.Jaw02`; without it the beard keeps its plain shape. The head's `JawNN` flag drives both morph targets and `Variants` on every body slot (`visuals.body_masks`; checked statically and in host tests, not yet seen in a real game). Game items don't change.
 - **Jaw shapes in pick lists:** outside beards, jaw shapes are drawn while some character wears a custom hair or body part. Before that, a mod style you look at in the barber or on the character screen shows its plain or `Female` shape.
 - **Older Kiln (0.2.0-dev.33.33 and before):** `JawNN` morph targets on every slot but the beard are ignored there, and the plain or `Female` shape is drawn. `Variants` with a `JawNN` flag on those slots are refused (a data block is left out with the mod's error; a mod that defines one in code fails to load), so a mod that uses them asks for this Kiln: code built with the 0.2.0-dev.33.34 SDK does by itself (mod API 0.2.79), and a data-only mod writes `"apiVersion": "0.2.79"`. Parts without Jaw variants are the same on older and newer Kiln.
 - **Skin tinting in the launcher preview (since 0.2.0-dev.33.34):** A mod body part whose `Look.Materials` maps a glTF material name (or `"*"`) to a game material GUID (such as the game's skin or face material) is drawn with that game material in the launcher's Editor > Appearance 3D preview and tints live with the character's skin, eyebrow, and eye colours. The preview has the materials the game's own characters are made of (skin, faces, eyes, hair, beards). A part mapped to another game material or to a material block shows the glTF's own material there. Which mapping counts is the cook's rule: a step in `assets/cook.json` for the file, else the look.
 - **`clients` level**: `kiln` when reusing a game item's model, with a PNG icon of your own too (since 1.0), `mod` when shipping a glTF/GLB model. Players without Kiln still see the character's vanilla-valid base look. See [Appearance](../services/appearance.md) and `mods/samples/CharacterLooks`.
+
+### A face in the game's own list (since 0.2.0-dev.33.42)
+[Tests only; not yet seen in the game]
+
+A head of your own that players choose like one of the game's faces, in the character creator and at the barber:
+```jsonc
+{ "format": 1,
+  "bodyParts": {
+    "fox-head": { "name": "Fox Head", "part": "head", "look": { "model": "models/fox_head.glb" } }
+  },
+  "characterPresets": {
+    "fox": { "name": "Fox", "base": "Preset 08", "parts": { "head": "fox-head" },
+             "preview": "pictures/fox.png", "inCreator": true }
+  } }
+```
+- `base` is a game preset. Everything you leave out comes from it: body type, voice, hair, beard, colours. Players without
+  Kiln see it, and so does everybody in a world without your mod.
+- `preview` fills the tile. Make it upright, 512 x 768. Without one the tile shows the base's picture with `name` on it.
+- `unlock` locks the tile for players who may not have it. In the creator, anything but `always` locks it.
+- For female and male faces, make two presets with a base of each body type.
+- The server needs the mod too. An older Kiln refuses a block with `inCreator` as an unknown field, so set
+  `"apiVersion": "0.2.82"` in the manifest.
+- The character list in the main menu and the journal show the base's face.
+
+What happens on each kind of server, and how to read the tiles from code: [CharacterEditor](../services/character-editor.md#mods-presets-in-the-games-own-list-since-020-dev3342).
 
 ### Parts in places of your own (since 0.2.0-dev.33.34)
 Not yet seen in a real game. What else a mod can do to the body: [player-body.md](player-body.md). A **place** is a spot on the character that holds one part. Make as many as you want; another
@@ -271,7 +294,7 @@ BodyPlaces.Set(player.Entity, "my-mod:braids", "my-mod:iron-braids", new PartCol
 | `hiddenBy` | Equipment slots: not drawn while one of them draws something |
 | `hiddenFor` | Fits: not drawn while one is raised (`hat`, `hood`, ...) |
 | `hideInFirstPerson` | Not drawn on your own character in first person |
-| `gradient` | `hair` or `beard`: takes that colour's gradient |
+| `gradient` | `hair` or `beard`: takes that colour's gradient, where the material has one: some of the game's do, and since 0.2.0-dev.33.42 a material of your own with [`"gradient": true`](materials.md#hair) |
 
 Nothing given, the part is always drawn. The look is a `WornLook` as everywhere: `model` or `like`, `female`, `variants`,
 `materials`, `hides`, `hidesRegions`, `bones`, `attach`. A `bones` set may be any skeleton for a part in a place; in one
@@ -283,9 +306,10 @@ of the game's 15 slots only a set whose bones all swing is drawn.
   hood, jaw shape: of a part's variants the one with the most raised fits is drawn, whatever the slot), invisibility,
   teleport, shadows and death. A part with `like` takes that item's models; what it hides and which fits it raises come
   from the look's own `hides` and `fits` only.
-- **Colours:** the character's skin, eyebrow and eye colour, or three of the part's own (`PartColors`). Only a *game*
-  material has the tint mask that shows them (`materials`, a game material's GUID); a material of your own keeps its own
-  colours.
+- **Colours:** the character's skin, eyebrow and eye colour, or three of the part's own (`PartColors`). They show
+  where the part's material has a tint mask: a game material (its GUID in `materials`), or since 0.2.0-dev.33.42 a material of your own
+  with [`tintMask`](materials.md#skin-and-dyes). Without a mask it keeps its own colours. Strands take the hair or beard colour instead:
+  `gradient` on the part and [`gradient` on the material](materials.md#hair).
 - **What players need:** a part with files of your own asks `clients: mod`; one like a game item's asks `kiln`. A region
   always asks `mod`: the cook on each player's PC makes its shape from their own game files.
 - **Regions** (`bodyRegions`): `of` is the body slot, and at least one of `volumes` (ellipsoids, metres in the rest pose of
@@ -301,8 +325,10 @@ of the game's 15 slots only a set whose bones all swing is drawn.
   server's log names the regions when more than 4 of one slot are asked for. One of the game's models takes at most 32
   different regions from all mods together (two mods that describe the same region share one). Two different regions that
   overlap on one character can look wrong. The game has room for 65,536 models and 8,192 skinned ones at once, everything it draws included; past that a part isn't drawn and Kiln logs it once.
-- **Not in the game's own previews yet:** the paper doll, the character creator and the barber show the character without
-  parts in places and hidden regions.
+- **In the game's own previews:** the figure at the barber, in the character creator and on the inventory, character and
+  tinting pages wears parts and hides regions as in the world, since 0.2.0-dev.33.42
+  ([the preview](../services/character-editor.md#body-parts-in-the-preview-since-020-dev3342)). A part bound to bones of your own
+  doesn't show there. The journal and the character list of the main menu show the game's body.
 
 ## Making the model
 **Skinned.** Weight the mesh to the player's skeleton. Get it from your own game:
@@ -347,7 +373,9 @@ The build copies a mod's `models/` folder with it, as `blocks/` and `assets/` (`
 ## What players' games need
 A look with a model file of the mod's own needs `clients: "mod"`: every player needs the model, and nothing can send it. A look like a game item's needs `kiln`, with a PNG icon of the mod's own too (since 1.0): a player without the mod sees [the icon the piece has without it](blocks.md#a-png-icon-of-your-own). The build works it out from code and from data files, `kiln lint` checks a manifest that says less, and a block that asks for more than the manifest says is refused when it loads.
 
-With `clients: "mod"`, a player without the mod is refused when joining. If a server lets one in anyway, their game draws nothing in that slot of a player who wears a model it lacks, and they see the armour under it or the body. The lookup that draws a slot misses and leaves it empty. A Kiln client with the mod but without a cook sees the look the block starts from, a vanity piece of the game's, and its log says to run the cook.
+With `clients: "mod"`, a player without the mod is refused when joining. If a player gets in without a particular item, what they see depends on how it is worn. For an actual piece of armour or vanity, Kiln can give the game a "Missing mod item" copy. It can look like the game item it was based on or have no wearable model. For a replacement chosen with `Visuals.Set`, a missing replacement should leave the piece the character actually wears in view (not yet seen in a real game).
+
+A Kiln client with the mod but without a cook sees the look the block starts from, a vanity piece of the game's, and its log says to run the cook.
 
 ## When something is wrong
 | When | What |

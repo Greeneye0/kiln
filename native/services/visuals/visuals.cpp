@@ -35,8 +35,12 @@
 #include "bone_layer.h"
 #include "creature_attachments.h"
 #include "creature_model.h"
+#include "figure_lines.h"
+#include "item_lookup.h"
+#include "line_wind.h"
 #include "model_ref.h"
 #include "own_pose_service.h"
+#include "preview_parts.h"
 #include "seh.h"
 #include "services/kiln_model_ref.h"
 #include "services/kiln_own_bones.h"
@@ -446,7 +450,7 @@ bool mem_current_entity_id(const void* ctx, uint32_t* out_id, void*) {
 
 bool mem_item_registry_find(uint32_t item_id, const void* registry, const void** out_info, void*) {
     if (reinterpret_cast<uintptr_t>(registry) < kMinUserAddr || !out_info || item_id == 0) return false;
-    const auto r = gf::content::itemRegistryFind::call(g_owner, item_id, const_cast<void*>(registry));
+    const auto r = kvis::find_own_item(g_owner, item_id, registry);
     if (!r.ok()) {
         *out_info = nullptr;
         return false;
@@ -774,10 +778,10 @@ void sync_body_hooks_locked(bool force_disarm) {
     }
 }
 
-void sync_visual_hooks(bool force_disarm = false) {
+void sync_equipment_hooks(bool force_disarm) {
     std::lock_guard lk(g_subs.mu);
     sync_body_hooks_locked(force_disarm);
-    kbm::body_masks_sync(!force_disarm && g_subs.ready && g_store.body_mask_entities() > 0);
+    kbm::body_masks_sync(!force_disarm && g_subs.ready && (g_store.body_mask_entities() > 0 || kpp::parts_items()));
     const bool want =
         !force_disarm && g_subs.ready && (g_store.active_count() > 0 || kpl::places_masks_wanted());
     if (want == g_subs.armed) return;
@@ -875,6 +879,11 @@ void sync_visual_hooks(bool force_disarm = false) {
     g_subs.armed = true;
 }
 
+void sync_visual_hooks(bool force_disarm = false) {
+    sync_equipment_hooks(force_disarm);
+    if (!force_disarm) kpp::parts_sync();  // the figure of the character preview may wear what just changed
+}
+
 void on_attachment_draw(AttachmentDraw::ModifyEvent& event) {
     g_draw.plan.apply(event, [](void* ctx, uint32_t* id) { return mem_current_entity_id(ctx, id, nullptr); },
                       &kav::draw_matches);
@@ -957,6 +966,7 @@ void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kbp::physics_retire(owner);
     kcm::creatures_retire(owner);
     kpl::places_retire(owner);
+    kpp::parts_retire(owner);
     kbl::layer_retire(owner);
     kop::retire(owner);
     g_store.retire_owner(owner);
@@ -995,6 +1005,7 @@ KilnResult KILN_CALL api_clear_owner(KilnOwner owner) {
     kbp::physics_retire(owner);
     kcm::creatures_retire(owner);
     kpl::places_retire(owner);
+    kpp::parts_retire(owner);
     kbl::layer_retire(owner);
     kop::retire(owner);
     const KilnResult rc = g_store.clear_owner(owner);
@@ -1043,8 +1054,57 @@ KilnResult KILN_CALL api_placed_parts(KilnOwner owner, uint32_t entity_id, const
     return rc;
 }
 
-const KilnVisualsWingsApi kVisualsTable = {{
-    {sizeof(KilnVisualsWingsApi), KILN_VISUALS_VERSION},
+// ---- the figure of the character preview (preview_parts.cpp) ----
+bool figure_slot(uint32_t visual_slot, uint32_t* engine_slot) {
+    if (visual_slot == KILN_VISUAL_HAIR || visual_slot == KILN_VISUAL_BEARD)
+        *engine_slot = g_layout.body_slot_indices[visual_slot - KILN_VISUAL_HAIR];
+    else if (kvis::is_body_part_slot(visual_slot))
+        *engine_slot = g_layout.body_part_slot_indices[visual_slot - KILN_VISUAL_BODY_HEAD];
+    else
+        return false;
+    return true;
+}
+
+bool figure_worn(uint32_t entity, kpp::Outfit& out) {
+    kvis::EntityEffective worn;
+    if (!g_store.copy_entity_effective(entity, &worn)) return false;
+    for (uint32_t v = KILN_VISUAL_HAIR; v <= KILN_VISUAL_BODY_FEET; ++v) {
+        uint32_t slot = 0;
+        if (!worn.has_slot[v] || !figure_slot(v, &slot) || slot >= kpp::kBodySlots) continue;
+        const KilnVisualOverride& row = worn.slots[v];
+        if (row.mode == KILN_VISUAL_ITEM && row.item_id)
+            out[slot] = {true, row.item_id, (row.flags & KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY) != 0};
+        else if (row.mode == KILN_VISUAL_HIDE)
+            out[slot] = {true, 0, false};
+    }
+    return true;
+}
+
+bool figure_item(uint32_t item, const void* items) {
+    const void* info = nullptr;
+    return mem_item_registry_find(item, items, &info, nullptr) && info;
+}
+
+// What a worn item hides in the world. The game adds that up from its own lookup, which answers a copy for an item this game
+// lacks, so this asks the same way and not as figure_item does.
+uint32_t figure_hides(uint32_t item, const void* items) {
+    uint32_t hides = 0;
+    if (reinterpret_cast<uintptr_t>(items) < kMinUserAddr || item == 0) return 0;
+    const auto r = gf::content::itemRegistryFind::call(g_owner, item, const_cast<void*>(items));
+    if (!r.ok() || !r.value ||
+        !mem_copy_in(reinterpret_cast<uintptr_t>(r.value) + g_layout.item_hide_mask_off, &hides, sizeof hides, nullptr))
+        return 0;
+    return hides;
+}
+
+KilnResult KILN_CALL api_figure(KilnOwner owner, const KilnVisualsFigure* figure, uint32_t* left) {
+    const KilnResult rc = kpp::figure(owner, figure, left);
+    if (rc == KILN_OK) sync_equipment_hooks(false);  // the fits of the head's shape on the parts it wears
+    return rc;
+}
+
+const KilnVisualsFigureApi kVisualsTable = {{{
+    {sizeof(KilnVisualsFigureApi), KILN_VISUALS_VERSION},
     &api_set,
     &api_set_batch,
     &api_clear_slot,
@@ -1067,7 +1127,7 @@ const KilnVisualsWingsApi kVisualsTable = {{
     &api_placed_part_defs,  // parts in mods' places: body_places.cpp
     &api_placed_parts,
     &kpl::placed_part_state,
-}, &kpl::wings};
+}, &kpl::wings}, &api_figure};
 
 void KILN_CALL on_unload(void*) {
     const KilnHandle cap_sub = g_world_cap_sub.exchange(0);
@@ -1100,10 +1160,12 @@ void KILN_CALL on_unload(void*) {
     kba::attach_unload();
     kbm::body_masks_unload();
     kbp::physics_unload();
+    kpp::parts_unload();
     kbr::regions_unload();
     kpl::places_unload();
     kbl::layer_unload();
     kop::unload();
+    klw::wind_unload();
     kiln::retire::shut_down();
 }
 
@@ -1133,8 +1195,10 @@ void KILN_CALL on_ready(void*) {
     kcm::creatures_ready(g_caps);
     kop::ready(g_caps, g_world);  // bones of mods' own (client only)
     kbl::layer_ready(g_caps, g_world);  // bone clips, turns by code and body proportions (client only)
+    klw::wind_ready(g_caps);  // the breeze on swinging lines (client only)
     kpl::places_ready(g_caps, g_world);  // parts in mods' places (client only)
     kbr::regions_ready(g_caps, kpl::places_drawn());  // hidden body regions (client only)
+    kfl::lines_ready();  // the figure's swinging lines (client only)
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
     } else if (kiln_caps_held(g_caps, ks("visuals.attachment_draw"))) {
@@ -1577,6 +1641,10 @@ void KILN_CALL on_ready(void*) {
         g_subs.can_hair_colors = hair_colors_ok;
         g_subs.ready = true;
     }
+    kpp::parts_ready(g_api, g_owner, g_caps, {&figure_slot, &figure_worn, &figure_hides, &figure_item},
+                     g_layout.body_items_valid && g_layout.body_parts_valid && eq_item_offsets_ok
+                         ? nullptr
+                         : "the character's body slots or an item's masks are not in the game's reflection as Kiln knows them");
     sync_visual_hooks();
 }
 
@@ -1599,9 +1667,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kbm::body_masks_init(api, owner);
     kbp::physics_init(api, owner);
     kop::init(api, owner);
+    klw::wind_init(api, owner);
     kbl::layer_init(api, owner);
     kpl::places_init(api, owner);
     kbr::regions_init(api, owner);
+    kfl::lines_init(api, owner);
     g_store.set_placed_masks(&kpl::places_masks, nullptr, &kpl::places_added);
     gf::bind_from(api);
     info->id = ks(KILN_VISUALS_SERVICE);

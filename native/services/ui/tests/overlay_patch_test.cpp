@@ -53,7 +53,7 @@ std::vector<Ins> split(const Words& w) {
     return out;
 }
 
-// The game's own instructions all survive, in order; only the value stored to targets 0..2 changes, to an OpPhi.
+// The game's own instructions all survive, in order; only the value stored to targets 0..3 changes, to an OpPhi.
 void check_preserved(const Words& game, const Words& linked) {
     const uint32_t old_bound = game[3];
     CHECK(linked[0] == game[0] && linked[1] == game[1] && linked[2] == game[2] && linked[4] == 0);
@@ -78,7 +78,7 @@ void check_preserved(const Words& game, const Words& linked) {
         }
         ++at;
     }
-    CHECK(replaced == 3);
+    CHECK(replaced == 4);
 }
 
 void save(const char* dir, const char* name, const Words& w) {

@@ -744,7 +744,7 @@ public static unsafe class NewContent
         return new ContentDefinition(kind, guid, id != null ? ParseId(id) : IdOf(guid), (string)j["name"]!, state ?? "defined", [], null, warning);
     }
 
-    private static uint ParseId(string? s) =>
+    internal static uint ParseId(string? s) =>
         s != null && s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? uint.Parse(s[2..], NumberStyles.HexNumber) : 0;
 
     private static JsonArray Stacks(IReadOnlyList<RecipeIngredient> list)

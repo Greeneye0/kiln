@@ -79,7 +79,7 @@
     "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs#VisualsOverlayRuntime.Set": [
       "internal static void Set("
     ],
-    "managed/services/Kiln.Visuals/VisualsRuntime.cs#VisualsRuntime.ApplySyncedBatch": [
+    "managed/services/Kiln.Visuals/VisualsRuntime.cs#VisualsRuntime.DrawSyncedBatch": [
       "_host.NativeSetBatch(syncOwner, CollectionsMarshal.AsSpan(entries), default"
     ],
     "managed/services/Kiln.Visuals/VisualsRuntime.cs#VisualsRuntime.StartLiveInfrastructure": [
@@ -112,6 +112,12 @@
     "native/core/src/api.cpp#kZoneBoxService": [
       "// kiln-gameplay's exact"
     ],
+    "native/services/assets/store.cpp#op_resource_put": [
+      "KilnResult op_resource_put"
+    ],
+    "native/services/line_wind_format.h#count": [
+      "inline size_t count("
+    ],
     "native/services/visuals/attachment_visibility.h#VisibilityPlan::apply": [
       "if (snapshot() == rows"
     ],
@@ -126,6 +132,12 @@
     ],
     "native/services/visuals/body_attach_core.h#fix_slot_world": [
       "std::memcpy(wt + orient"
+    ],
+    "native/services/visuals/body_feet_core.h#LongerNormals": [
+      "class LongerNormals {"
+    ],
+    "native/services/visuals/body_feet_core.h#feet_factor": [
+      "inline float feet_factor"
     ],
     "native/services/visuals/body_masks.cpp#body_masks_ready": [
       "g_caps = caps;"
@@ -183,6 +195,9 @@
     "native/services/visuals/body_places.cpp#places_ready": [
       "void places_ready(const"
     ],
+    "native/services/visuals/body_places.cpp#preview_step": [
+      "bool preview_step(const"
+    ],
     "native/services/visuals/body_proportions_core.h#apply_lengths": [
       "inline void apply_lengths",
       "set_place(p, c, {v.x"
@@ -199,6 +214,15 @@
     ],
     "native/services/visuals/body_regions.cpp#regions_ready": [
       "void regions_ready(const"
+    ],
+    "native/services/visuals/body_scale.cpp#arm_feet": [
+      "void arm_feet(bool want"
+    ],
+    "native/services/visuals/body_scale.cpp#hk_feet_planes": [
+      "void KILN_CALL hk_feet_planes(void* const* eval, void* node, const void* settings, uint8_t* ground, const void* run);"
+    ],
+    "native/services/visuals/body_scale.cpp#hk_paw_planes": [
+      "void KILN_CALL hk_paw_planes(void* const* eval, void* node, const void* settings, uint8_t* ground, const void* run);"
     ],
     "native/services/visuals/body_scale.cpp#labels_update": [
       "void KILN_CALL labels_update"
@@ -307,6 +331,39 @@
       "event.modelLo = target",
       "event.nextIp = game."
     ],
+    "native/services/visuals/figure_lines.cpp#lines_init": [
+      "void lines_init(const KilnApi"
+    ],
+    "native/services/visuals/figure_lines.cpp#on_files_known": [
+      "void KILN_CALL on_files_known("
+    ],
+    "native/services/visuals/figure_lines.cpp#on_lines_made": [
+      "uint8_t __fastcall on_lines_made("
+    ],
+    "native/services/visuals/figure_lines_core.h#Patcher::apply": [
+      "Outcome apply(Code& code"
+    ],
+    "native/services/visuals/figure_lines_core.h#kGuards": [
+      "kGuards = {{"
+    ],
+    "native/services/visuals/figure_lines_core.h#kRoom": [
+      "constexpr Site kRoom = {"
+    ],
+    "native/services/visuals/figure_lines_core.h#left_out": [
+      "std::optional<LeftOut> left_out("
+    ],
+    "native/services/visuals/line_wind.cpp#on_update": [
+      "void on_update(gf::visuals"
+    ],
+    "native/services/visuals/line_wind.cpp#put_in": [
+      "const char* put_in()"
+    ],
+    "native/services/visuals/line_wind.cpp#wind_ready": [
+      "void wind_ready(const"
+    ],
+    "native/services/visuals/line_wind_core.h#blow": [
+      "template <class Queued"
+    ],
     "native/services/visuals/model_ref.cpp#kTable": [
       "const KilnModelRefApi"
     ],
@@ -344,6 +401,30 @@
     ],
     "native/services/visuals/own_pose.cpp#ready": [
       "void ready(const KilnCapsApi"
+    ],
+    "native/services/visuals/preview_parts.cpp#in_locked": [
+      "bool in_locked() {"
+    ],
+    "native/services/visuals/preview_parts.cpp#on_prefix": [
+      "void on_prefix(Prefix"
+    ],
+    "native/services/visuals/preview_parts.cpp#on_update": [
+      "void on_update(Update"
+    ],
+    "native/services/visuals/preview_shape.cpp#arm": [
+      "KilnResult arm(bool thickness"
+    ],
+    "native/services/visuals/preview_shape.cpp#on_pose_ready": [
+      "void on_pose_ready(const"
+    ],
+    "native/services/visuals/preview_shape.cpp#on_update": [
+      "void on_update(Update"
+    ],
+    "native/services/visuals/preview_subject.cpp#on_prefix": [
+      "void on_prefix(gf::preview"
+    ],
+    "native/services/visuals/preview_subject.cpp#use": [
+      "KilnResult use(User user"
     ],
     "native/services/visuals/visuals.cpp#api_hide_attachments": [
       "g_draw.hook = AttachmentDraw"
@@ -384,7 +465,7 @@
       "g_subs.body_colors =",
       "g_subs.hair_gradient ="
     ],
-    "native/services/visuals/visuals.cpp#sync_visual_hooks": [
+    "native/services/visuals/visuals.cpp#sync_equipment_hooks": [
       "g_subs.preview_after =",
       "g_subs.eq_after = gf",
       "g_subs.glider_mid = gf"

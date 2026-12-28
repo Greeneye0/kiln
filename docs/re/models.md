@@ -520,6 +520,45 @@ No server counterpart is qualified; reflected server types alone do not prove co
 cloth/chain behavior remains unverified in client. Scratch `models.cloth.readers` / `models.chain2.readers` are
 inspection features, not production capabilities.
 
+### The figure's 32 lines, and the ends of the other stores (client 27410447) [dis]
+
+A pool of lines (`0x12112f0(allocator, blocks)`) has blocks of 32 lines, 0x5100 bytes each, and a list of free places, u16 each. Its size is a
+setting of the scene (settings `+0x38`, read at `0x1063c2`), and every function works with any number of blocks. Two scenes make one: the world
+(`0x853200`) with 16 blocks and a queue in front, and the figure of the inventory, the barber and character creation (`0x244280`) with **one** block
+and no queue.
+
+When no place is free, the add (`0x1211810`) answers 0xffff. `0xe92b0` keeps the answer plus one as the line's id, 0x10000. The figure's scene then
+hands on the id's low 16 bits less one, **0xffffffff**, and the pool's functions leave exactly 0xffff alone. So from the 33rd line on each of them
+writes at block 0x7ffffff, 2.7 TB past the pool: a crash, on the frame the line appears. Taking such a line out (`0xe9a3d`) also puts 0xffff on the
+list of free places.
+
+| Function | What | The jump after `cmp place, 0xffff` | Called from |
+|---|---|---|---|
+| `0x1212c70` | takes a line out | `0x1212c76` `0f 84` | `0xe9a4a`, the queue |
+| `0x1215db0` | its spheres | `0x1215dbd` `0f 84` | `0xee739` |
+| `0x1215ea0` | its gravity | `0x1215ea6` `74` | `0xee7cb` |
+| `0x1215ef0` | its air speed | `0x1215ef6` `74` | nothing |
+| `0x1216470` | moves what it hangs on | `0x1216476` `0f 84` | `0xf0540` |
+| `0x12163d0` | puts what it hangs on somewhere else | `0x12163d6` `0f 84` | `0xf058d`, the queue |
+| `0x1214f40` | reads its joints | `0x1214f6c` `75`, to the read | `0xf188f` |
+
+`visuals.figure_lines` (`native/services/visuals/figure_lines_core.h`) changes one byte in each: `84` to `83`, `74` to `73`, `75` to `72`, "0xffff or
+above". The read then writes the joints' rest pose. An eighth byte, `0x244453`, makes the figure's scene ask for 8 blocks.
+
+The other functions that take a place have no guard. `0x1214b50` reads joints: the read above calls it after its jump, and the queue with 16-bit
+places. Nothing in the game calls the rest: `0x12106f0` (adds to a line's weight, the only one that writes), `0x1213550` (draws the joints),
+`0x1214c80` and `0x1214dc0` (joints), `0x1214ac0`, `0x1214b00` and `0x1214f00` (one number each). A mod that calls one has to compare the place itself.
+The queue's own functions compare 16 bits, and it adds a line only while a place is free or after it took one out (`0x1210b94`, `0x1210bec`).
+
+- **Cost:** 145,152 bytes and 448 for the list. The step (`0x1215fc0`) goes through every block, used or not: about 90,000 instructions a block with
+  AVX2 (counted, not measured), so 7 more are roughly 0.1 ms for each frame in which the figure's scene runs.
+- **The world:** its queue knows 2,112 lines (`0x121272c`). A line past them gets id 0, and every function of the queue leaves id 0 alone: it
+  hangs in its rest shape. Of those it knows, 512 have a place in the pool: each frame it sorts them in two orders (`0x1215930`) and takes the first
+  384 of one and 128 more of the other. What the orders go by wasn't read. The others have 0xffff in the queue's table, which it compares as 16 bits,
+  and keep their last shape (`0x1215380`). Neither end writes anywhere else.
+- **Cloth** has no such store: each piece is an NvCloth solver and cloth of its own (`0xe8d7c`, `0xe8dab`) out of the scene's allocator, in both
+  scenes. Within one piece more than 32 spheres or 32 capsules undo all cloth of that model (`0xe8f14`, `0xe8f22`).
+
 ### What Kiln's cook relies on (tools/modelcook, 0.2.0-dev.30) [refl] [data]
 
 Structure and index spaces only; the authoring side is [docs/kiln/modding/models.md#physics](../kiln/modding/models.md#physics).
@@ -565,6 +604,29 @@ animated pose, the line's joints are slots of the model's palette. So a mod's ow
 
 The chain's `gravityScale`, `angleLimitCos`, `motionRadius` and linear inertia of a mod's chain may differ from the table above
 (models.md#assetsphysicsjson); the cook writes them into the same Config2 fields.
+
+### Wind (client 27410447) [dis]
+
+The solver has an air speed per chain and a setter for it, and nothing calls the setter. `visuals.line_wind` makes that call
+(`native/services/visuals/line_wind_core.h`, `sigdb/symbols/client.d/line-wind.json`).
+
+| Address | What |
+|---|---|
+| `0xee0b0` | `void(RenderSystem*, RenderInstance*, model data*, pose span*)`: per model and frame, on the pose job's threads, before the step: each chain's colliders and gravity. It works out the breeze at its start and drops the result |
+| `0x1215ea0` / `0x1215d30` | a chain's gravity, straight into a pool (index) / through the queued front end (id) |
+| `0x1215ef0` / `0x1215f40` | a chain's air speed, the same arguments, m/s in the world's axes. **No caller** |
+| `0x1212c70` | takes a chain out of a pool (both front ends) and sets its gravity and air speed to 0: the next chain in that place starts without wind |
+| `0x100ff0` | where the breeze blows: (−sin 1°, 0, cos 1°). Its speed is 4 + 2.5 × the mean of three cosines (5.87, 2.33 and 0.94 s) of the simulation's clock: 1.5 to 6.5 m/s |
+| `0x197e0`, `0x11340`, `0x89a0` | the step for AVX2, SSE4 and SSE2, chosen at `0x1cd30`: 32 chains a block, three substeps h of a third of the frame (at most 50 ms queued, 33 ms direct) |
+
+- A substep turns the air into the chain's frame and mixes min(1, inverseMass × `dragCoefficient` × h) of (air × h − the joint's motion) into each
+  joint's motion, then come a cap of 1.5 m, damping, gravity, and after them distances, spheres, bend and angle limits; the reach once at the end.
+  A joint's inverse mass is the config's × (1 + 0.35 (i − 1) / (n − 2)), the root's 0.
+- Kiln cooks `dragCoefficient` = 0.5 × `wind` × mass, so the lean doesn't depend on the mass, and marks the chain with `KW1` in the bytes +1 to +3
+  of Chain2: the game reads `propagateRotation` at +0 as one byte. A chain without `wind` keeps drag 0 and no mark. Kiln leaves chains without the
+  mark alone, the game's own too.
+- **Front ends:** the player's world (scene `0x853200`) has the queued one, 512 chains simulated at once out of 2,112 known. The scenes of a figure
+  (inventory, barber, character creation, `0x244280`) step a direct pool of one block, 32 chains for all the figure wears; Kiln makes it 8 blocks, 256 chains (`visuals.figure_lines`).
 
 ## 10. Changing a living creature's model (33.28; client Steam build of 27410447 / server 27410843) **[dis]**
 

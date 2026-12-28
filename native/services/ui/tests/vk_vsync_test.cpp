@@ -224,6 +224,11 @@ void tell_overlay() {}
 void graphics_after_present() {}
 void fog_shader_after_present() {}
 bool compute_patches_on() { return false; }
+namespace subsurface {  // subsurface_shader.cpp: off
+bool hooks() { return false; }
+void after_present() {}
+void forget_device(VkDevice) {}
+}  // namespace subsurface
 void mesh_glow_shader_after_present() {}
 bool mesh_glow_shader_on() { return false; }
 bool mesh_glow_swap_on() { return false; }

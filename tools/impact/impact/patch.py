@@ -127,9 +127,14 @@ def _fmt_pc(pc, node_by_pc):
 def _fmt_path(edges, end_pc, node_by_pc):
     if not edges:
         return f"0 -> {_fmt_pc(end_pc, node_by_pc)}" if end_pc != 0 else "0"
+    # Share prefixes while checking the program. Only materialize a path for a diagnostic.
+    path = []
+    while edges:
+        edges, edge = edges
+        path.append(edge)
     parts = []
     cur = 0
-    for frm, kind, to in edges:
+    for frm, kind, to in reversed(path):
         if not parts:
             parts.append(_fmt_pc(0, node_by_pc) if frm == 0 else f"{_fmt_pc(0, node_by_pc)}..{_fmt_pc(frm, node_by_pc)}")
         elif frm != cur:
@@ -158,6 +163,7 @@ class Editor:
         self.vs = asm.VarState(self.p.data)
         self.vs.cursor = len(self.p.data)
         self.patches = 0
+        self.findings = []
         if new_guid:
             self.p.guid = guid_text(guid_bytes(new_guid))
             self.p.id = program_id(self.p.guid)
@@ -297,8 +303,21 @@ class Editor:
         words = asm.assemble_snippet(code, self.syms, self.p, self.cat, f"patch{self.patches}:{section}",
                                      src=origin, ext_targets=ext)
         new, ext_nodes = _nodes(words, base=False, ext_targets=ext, origin=origin)
+        local = None
         for node, kind, val, _ln in ext_nodes:
             if kind == "pc":
+                # 33.41 interpreted @pc within the snippet, including its trailing label.
+                # A valid base pc always wins, even if a previous edit removed its instruction.
+                if val not in self.base_starts[section]:
+                    if local is None:
+                        local = {i.pc: n for i, n in zip(ops.decode(words), new)}
+                        local[len(words)] = END
+                    if val in local:
+                        node.target = local[val]
+                        self.findings.append(L.Finding("warning", "W_LOCAL_PC",
+                            f"{origin}: @{val} is not a {section} base instruction. Using the 33.41 snippet target. "
+                            "Use a local label to keep that target across game updates.", section))
+                        continue
                 _, target = self._find_base_node(section, val, allow_replaced_entry=True)
                 node.target = target
                 node.explicit_ref = ("pc", val)
@@ -414,6 +433,9 @@ class Editor:
                 if id(n) in old_ids or n.target is None or isinstance(n.target, _PendingLabel):
                     continue
                 if id(n.target) in interior_ids:
+                    if "native" in e["replace"] and n.explicit_ref is None:
+                        n.target = new[0]  # 33.41 redirected the entire call statement
+                        continue
                     raise PatchError(f"branch at {n.origin} targets {n.target.origin}, inside replaced {rng}")
             self._retarget_node(section, old[0], new[0])
             pcs = [o.base_pc for o in old if o.base_pc is not None]
@@ -450,6 +472,9 @@ class Editor:
                 if id(n) in old_ids or n.target is None or isinstance(n.target, _PendingLabel):
                     continue
                 if id(n.target) in interior_ids:
+                    if "native" in e["remove"] and n.explicit_ref is None:
+                        n.target = old[0]  # redirect with the rest of the call below
+                        continue
                     raise PatchError(f"branch at {n.origin} targets {n.target.origin}, inside removed {rng}")
                 if n.target is old[0] and n.explicit_ref is not None:
                     raise PatchError(f"branch at {n.origin} targets {n.target.origin}, inside removed {rng}")
@@ -531,23 +556,26 @@ class Editor:
                 continue
             if o.flow == ops.JUMP:
                 t = insn.args[0]
-                q.append((t, nd, edges + ((pc, o.name.lower(), t),)))
+                q.append((t, nd, (edges, (pc, o.name.lower(), t))))
             elif o.flow == ops.CJUMP:
                 t = insn.args[0]
-                q.append((nxt, nd, edges + ((pc, "fall", nxt),)))
-                q.append((t, nd, edges + ((pc, o.name.lower(), t),)))
+                q.append((nxt, nd, (edges, (pc, "fall", nxt))))
+                q.append((t, nd, (edges, (pc, o.name.lower(), t))))
             else:
                 q.append((nxt, nd, edges))
 
-    def result(self):
+    def result(self, override=False):
         for sec, nodes in self.sec.items():
             for n in nodes:
                 if isinstance(n.target, _PendingLabel):
                     raise PatchError(f"no label {n.target.name!r} in {sec} (referenced from {n.origin})")
         self.p.code = _words(self.sec["code"])
         self.p.shutdown = _words(self.sec["shutdown"])
-        self._verify_stack("code", self.sec["code"], self.p.code)
-        self._verify_stack("shutdown", self.sec["shutdown"], self.p.shutdown)
+        # Only new registrations pass through kiln.abilities' equal-depth verifier.
+        # For a vanilla override the caller's lint pass checks all reachable depths.
+        if not override:
+            self._verify_stack("code", self.sec["code"], self.p.code)
+            self._verify_stack("shutdown", self.sec["shutdown"], self.p.shutdown)
         self.p.data = bytes(self.vs.data)
         # queryCallIds: keep the base's (remapped) entries and add sites of new query calls
         qn = {n.hash for n in self.cat.natives.values() if n.extra.get("query")}
@@ -558,11 +586,13 @@ class Editor:
         return self.p
 
 
-def clone(prog, cat, new_guid, edits=(), keep_sites=False, base_dir=None):
+def clone(prog, cat, new_guid, edits=(), keep_sites=False, base_dir=None, *, findings=None, override=False):
     ed = Editor(prog, cat, new_guid, keep_sites, base_dir)
     for k, e in enumerate(edits):
         try:
             ed.apply(e)
         except (PatchError, asm.AsmError) as ex:
             raise PatchError(f"edit #{k} {json.dumps(e)[:80]}: {ex}")
-    return ed.result()
+    if findings is not None:
+        findings.extend(ed.findings)
+    return ed.result(override=override)

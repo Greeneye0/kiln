@@ -3,7 +3,7 @@
 # not-a-check.toml says what they need. The *_sigdb_test.py files beside them are run by the suites that name them.
 # All of them are compiled by g++ 16 through tools/pipe/cc.py (pipeline/run/host-compilers.sh): the suites always run, and of what they compile
 # only what changed is compiled again. A suite that exits with 77 says why it cannot run here, and `pipe status` lists it.
-# Each sees native/, the game data and the signature tools, and the ones in native-wide the rest too: so a change of the docs or of C# starts 22 of
+# Each sees native/, the game data and the signature tools, and the ones in native-wide the rest too: so a change of the docs or of C# starts 23 of
 # them, not all. `native-inputs` reads the suites and says which one names a place that its entry leaves out.
 schema = 1
 
@@ -53,7 +53,7 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/ui/tests/chat_privacy_test.sh",
             "!native/services/ui/tests/render_harness/run.sh", "!native/services/vfx/tests/bindings_test.sh",
             "!native/services/vfx/tests/run.sh", "!native/services/visuals/tests/bone_service_test.sh",
-            "!native/services/visuals/tests/run.sh",
+            "!native/services/visuals/tests/line_wind_test.sh", "!native/services/visuals/tests/run.sh",
             # they compile or run much and use four cores: native-heavy
             "!native/plugins/emf/tests/host_model_test.sh", "!native/plugins/emf/tests/host_services_test.sh",
             "!native/plugins/emf/tests/conformance_test.sh", "!native/plugins/emf/tests/conformance_more_test.sh",
@@ -167,6 +167,7 @@ discover = [
     "native/services/vfx/tests/run_shader.sh",                                 # tools/vfxcook
     "native/services/vfx/tests/run.sh",                                        # tools/vfxcook, mods/samples/VfxSample
     "native/services/visuals/tests/bone_service_test.sh",                      # tools/modelcook
+    "native/services/visuals/tests/line_wind_test.sh",                         # tools/modelcook (WIND_PER_SECOND)
     "native/services/visuals/tests/run.sh",                                    # tools/modelcook
 ]
 name     = "path"

@@ -1,6 +1,7 @@
 {
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
+    "docs/kiln/modding/materials.md": {"cover": "listed", "fences": {"2": {"wrap": "method"}, "3": {"wrap": "method"}}},
     "docs/kiln/modding/blast-and-grapple.md": {"cover": "listed", "fences": {"7": {"wrap": "file"}, "8": {"wrap": "file"}}},
     "docs/kiln/modding/cosmetics.md": {"cover": "listed", "fences": {"2": {"wrap": "method"}, "3": {"wrap": "method"}, "4": {"wrap": "method"}, "5": {"wrap": "members"}}},
     "docs/kiln/modding/vfx.md": { "cover": "listed", "fences": {
@@ -620,13 +621,7 @@
       "7": { "wrap": "method", "stubs": ["Player player"] },
       "8": { "wrap": "method" }
     } },
-    "docs/kiln/services/character-editor.md": { "cover": "all", "fences": {
-      "1": { "wrap": "members" },
-      "2": { "wrap": "members" },
-      "3": { "wrap": "method" },
-      "4": { "wrap": "method" },
-      "5": { "wrap": "method" }
-    } },
+    "docs/kiln/services/character-editor.md": {"cover": "all", "fences": {"1": {"wrap": "members"}, "2": {"wrap": "members"}, "3": {"wrap": "method"}, "4": {"wrap": "method"}, "5": {"wrap": "method"}, "6": {"wrap": "members"}, "7": {"wrap": "members"}, "8": {"wrap": "method"}, "9": {"wrap": "method"}, "10": {"wrap": "members"}}},
     "docs/kiln/modding/prop-geometry-and-attachments.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
       "2": { "wrap": "file" }

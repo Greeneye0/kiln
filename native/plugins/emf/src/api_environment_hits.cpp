@@ -92,7 +92,8 @@ void environment_hits_shutdown() {
     }
     if (h && S.combat && S.combat->environment_unsubscribe){
         const auto rc=S.combat->environment_unsubscribe(g_owner,h);
-        if(rc!=KILN_OK)logf(KILN_LOG_ERROR,"environment hit subscription could not drain (%d)",rc);
+        // NOT_FOUND: at the end of the process the combat service has let go of every subscription before EMF does
+        if(rc!=KILN_OK&&rc!=KILN_ERR_NOT_FOUND)logf(KILN_LOG_ERROR,"environment hit subscription could not drain (%d)",rc);
     }
     environment_hits_world_stopping();
 }

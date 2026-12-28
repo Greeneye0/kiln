@@ -25,7 +25,9 @@
 #include "body_places_core.h"
 #include "body_regions.h"
 #include "body_regions_core.h"
+#include "game_functions/content.g.h"
 #include "own_pose.h"
+#include "preview_parts.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_types.h"
@@ -42,6 +44,11 @@ static int failures = 0;
             ++failures;                                             \
         }                                                           \
     } while (0)
+
+namespace kpp {
+static bool preview_failed = false;
+void parts_fault(const char* why) { preview_failed = why && std::strstr(why, "AcquireModel"); }
+}  // namespace kpp
 
 namespace kvis::seh {
 bool copy_in(uintptr_t addr, void* dst, size_t n) {
@@ -101,7 +108,19 @@ struct Instance {
 struct Model {
     Guid guid;
     int refs = 0;
+    uint8_t ready = 1;
+    uint32_t mesh = 0;
 };
+struct Mesh {
+    uint8_t generation = 1, loads = 0, error = 0;
+};
+struct Loader {
+    Mesh* entries;
+    uint64_t count;
+    uint64_t* waiting;
+    uint64_t bits;
+};
+static Loader* g_meshes = nullptr;
 static std::map<std::pair<uint64_t, uint64_t>, std::unique_ptr<Model>> g_models;  // the model manager lives with the game
 static Model& model_of(const Guid& g) {
     auto& m = g_models[{g.lo, g.hi}];
@@ -124,7 +143,7 @@ static void enter(const char* name, F* self) {
 
 struct Renderer {
     void* pad[2]{};
-    void* models = &g_models;  // at visuals/scene.models (16)
+    void* models = &g_meshes;  // at visuals/scene.models (16)
     std::map<uint32_t, Instance> instances;
     std::map<uint32_t, Pose> poses;  // a released handle never comes back
     uint32_t next = 1, next_pose = 1;
@@ -235,7 +254,7 @@ static void game_visible(void* r, const Span* h, uint32_t views, bool on) {
 }
 static void* game_acquire(void* models, const uint8_t* guid) {
     enter("AcquireModel", &game_acquire);
-    CHECK(g_in_program && models == &g_models);
+    CHECK(g_in_program && models == &g_meshes);
     ++g_acquired;
     if (g_no_models) return nullptr;
     Model& m = model_of(Guid::of(guid));
@@ -244,7 +263,7 @@ static void* game_acquire(void* models, const uint8_t* guid) {
 }
 static void game_release(void* models, void* model) {
     enter("ReleaseModel", &game_release);
-    CHECK(g_in_program && models == &g_models);
+    CHECK(g_in_program && models == &g_meshes);
     CHECK(--static_cast<Model*>(model)->refs >= 0);
 }
 static void* game_lookup(void* r, uint32_t h) {
@@ -436,10 +455,40 @@ static const Instance* part_of(const Guid& model) {
     return nullptr;
 }
 
+// The item is absent at first. Through the hook even then it names a model, the stand-in copy's.
+namespace gf = kiln::gate::functions;
+static Guid g_item_model, g_copy_model;
+static bool g_item_here = false;
+static KilnResult item_lookup(uint32_t id, KilnCallFrame* frame, bool hooked) {
+    if (id != gf::content::itemRegistryFind::kStableId) return KILN_ERR_NOT_FOUND;
+    CHECK(frame->gpr[0] == 102 && frame->gpr[1] == reinterpret_cast<uintptr_t>(&g_item_model));
+    frame->rax = reinterpret_cast<uintptr_t>(g_item_here ? &g_item_model : hooked ? &g_copy_model : nullptr);
+    return KILN_OK;
+}
+static void* game_select(void* result, const void* item, uint32_t, uint8_t slot) {
+    auto* bytes = static_cast<uint8_t*>(result);
+    if (slot == kHead) {
+        static_cast<const Guid*>(item)->put(bytes);
+        bytes[16] = 1;
+    }
+    return result;
+}
+static void items_setup() {
+    static KilnGateFunctionsApi gate{};
+    gate.header = {sizeof gate, KILN_GATE_FUNCTIONS_VERSION};
+    gate.state = [](uint32_t id) -> uint32_t { return id == gf::content::itemRegistryFind::kStableId ? KILN_GF_STATE_HOOKED : 0; };
+    gate.call = [](KilnOwner, uint32_t id, KilnCallFrame* f) { return item_lookup(id, f, true); };
+    gate.call_ex = [](KilnOwner, uint32_t id, KilnCallFrame* f, int32_t below, uint32_t flags) {
+        CHECK(flags == KILN_GF_CALL_EX_DOWNSTREAM && below == 0);
+        return item_lookup(id, f, below > 0);
+    };
+    gf::bind(&gate);
+}
+
 static KilnWorldApi g_world{};
 static const std::vector<const char*>& declared(int32_t list) {
     static const std::vector<const char*> write{"RenderEquipment"}, read{"RenderTransform", "RenderTeleportCount", "CharacterSetup", "ModelComponent"},
-        scene{"g38::RenderScene"}, none;
+        scene{"g38::RenderScene", "g38::ItemRegistry"}, none;
     return list == KILN_GAME_LIST_WRITE ? write : list == KILN_GAME_LIST_READ ? read : list == KILN_GAME_LIST_SYS_WRITE ? scene : none;
 }
 static void world_setup() {
@@ -492,6 +541,7 @@ static void world_setup() {
         if (name == "ModelComponent") return give(c.equipment.handles, sizeof(uint32_t));
         if (name == "RenderTeleportCount") return give(c.teleport, sizeof c.teleport);
         if (name == "CharacterSetup") return give(c.setup, sizeof c.setup);
+        if (name == "g38::ItemRegistry") return give(&g_item_model, sizeof g_item_model);
         return give(&g_scene, sizeof g_scene);
     };
     g_world.entity_open = [](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity e, KilnObjectRef* ref) -> KilnResult {
@@ -629,9 +679,10 @@ static void api_setup() {
     g_api.size = sizeof g_api;
     g_api.log = [](KilnOwner, int32_t, KilnStr t) { g_log.append(t.ptr, t.len).push_back('\n'); };
     g_api.side = []() -> uint32_t { return KILN_SIDE_CLIENT; };
-    g_api.feature = [](KilnStr name) { return sv(name) != "qualified/visuals.creature_model_loading"; };
+    g_api.feature = [](KilnStr) { return true; };
     g_api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         static const std::map<std::string_view, uintptr_t> all{
+            {"visuals/SelectEquipmentModel", reinterpret_cast<uintptr_t>(&game_select)},
             {"visuals/CreateInstance", reinterpret_cast<uintptr_t>(&game_create)},
             {"visuals/RemoveInstances", reinterpret_cast<uintptr_t>(&game_remove)},
             {"visuals/AcquireModel", reinterpret_cast<uintptr_t>(&game_acquire)},
@@ -653,6 +704,16 @@ static void api_setup() {
     g_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
         static const std::map<std::string_view, int64_t> all{{"body/render.instances", 8},
                                                              {"visuals/scene.models", 16},
+                                                             {"body_masks/result.ok_off", 16},
+                                                             {"visuals/model.ready", offsetof(Model, ready)},
+                                                             {"visuals/model.mesh", offsetof(Model, mesh)},
+                                                             {"visuals/models.meshes", 0},
+                                                             {"visuals/meshes.stride", sizeof(Mesh)},
+                                                             {"visuals/meshes.entries", offsetof(Loader, entries)},
+                                                             {"visuals/meshes.generation", offsetof(Mesh, generation)},
+                                                             {"visuals/meshes.loads", offsetof(Mesh, loads)},
+                                                             {"visuals/meshes.waiting", offsetof(Loader, waiting)},
+                                                             {"visuals/meshes.error", offsetof(Mesh, error)},
                                                              {"body/instance.blend_count", kCount},
                                                              {"body/instance.blend_entries", kEntries}};
         const auto i = all.find(sv(name));
@@ -881,6 +942,24 @@ static void one_part() {
     all_off();
 }
 
+// A part that takes its model from an item: neither draw nor cache the copy. No new list arrives with the real item.
+static void late_item() {
+    g_item_model = kPartA;
+    g_copy_model = kPartB;
+    set_defs({{102, kPlaceA, {}, 1u << kHead}});
+    set_list(1, {{kPlaceA, 102}});
+    uint8_t model[16]{};
+    CHECK(!kpl::preview_model(&g_item_model, 102, 0, model));
+    steps(2);
+    CHECK(parts_up() == 0 && head_shown(1) && state_of(1, kPlaceA) == KILN_VISUALS_PLACED_UNAVAILABLE);
+    g_item_here = true;
+    CHECK(kpl::preview_model(&g_item_model, 102, 0, model) && Guid::of(model) == kPartA);
+    steps(2);
+    CHECK(parts_up() == 1 && part_of(kPartA) && !head_shown(1));
+    all_off();
+    set_defs({{100, kPlaceA, kPartA}, {101, kPlaceB, kPartB}});
+}
+
 // Another skeleton: the game tears the pose down and makes its own instances anew. Two parts, listed in another order.
 static void pose_replaced() {
     set_list(1, {{kPlaceA, 100}, {kPlaceB, 101}});
@@ -1079,7 +1158,19 @@ static void eight_characters() {
         spawn(e);
         set_list(e, {{kPlaceA, 100}});
     }
+    // A preview between world slices must not reset the world's per-step count.
+    kpp::Loads loads;
+    g_slice = 4;
+    g_before_stage = [&] {
+        kpl::PreviewFigure f;
+        f.scene = &g_scene;
+        kpl::PreviewMasks masks;
+        CHECK(kpl::preview_step(f, loads, &masks));
+        CHECK(kpl::preview_drop(f.scene, loads));
+    };
     step();
+    g_before_stage = {};
+    g_slice = 16;
     CHECK(parts_up() == 4);
     step();
     CHECK(parts_up() == 8);
@@ -1196,6 +1287,98 @@ static void owner_gone() {
     CHECK(quiet());
 }
 
+static void preview_cleanup() {
+    set_defs({{100, kPlaceA, kPartA}, {101, kPlaceB, kPartB}});
+    set_list(12, {{kPlaceA, 100}});
+    g_scene.renderer = g_renderer.get();
+    g_in_program = true;
+    alignas(16) kpl::Transform transform{};
+    kpl::PreviewFigure f;
+    f.scene = &g_scene;
+    f.pose = g_renderer->make_pose();
+    f.transform = &transform;
+    f.list = 12;
+    f.sequence = kpl::preview_sequence(f.list);
+    kpl::PreviewMasks masks;
+    kpp::Loads loads;
+    CHECK(!loads.want(kPartB));
+    g_scene_full = true;
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(model_of(kPartA).refs == 1 && model_of(kPartB).refs == 1);
+    g_scene_full = false;
+    // Device reset between Update and emptying the page. No live scene until the next update.
+    kpl::preview_drop(nullptr, loads);
+    kpl::preview_drop(&g_scene, loads);
+    CHECK(!loads.any() && !kpl::preview_has());
+    CHECK(model_of(kPartA).refs == 0 && model_of(kPartB).refs == 0);
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(part_of(kPartA) && part_of(kPartA)->pose == f.pose);
+    // Managed fills the same list for another creator slot, then names the new
+    // figure. An Update already in flight still belongs to the old slot.
+    set_list(12, {{kPlaceB, 101}});
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(!part_of(kPartB) && !model_of(kPartB).refs);
+    f.sequence = kpl::preview_sequence(f.list);
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(part_of(kPartB) && model_of(kPartB).refs == 1);
+    kpl::preview_drop(&g_scene, loads);
+    CHECK(!part_of(kPartB) && !model_of(kPartB).refs);
+    CHECK(!part_of(kPartA) && !model_of(kPartA).refs);
+    g_in_program = false;
+    set_list(12, {});
+}
+
+static void preview_mesh_bounds() {
+    // A stale handle with the right generation in the guard entry. Each span has its own limit.
+    Mesh entries[65]{};
+    uint64_t waiting[2]{};
+    Loader loader{entries, 64, waiting, 65};
+    g_meshes = &loader;
+    model_of(kPartA).mesh = (1u << 16) | 64;
+    g_scene.renderer = g_renderer.get();
+    g_in_program = true;
+    kpl::PreviewFigure f;
+    f.scene = &g_scene;
+    kpl::PreviewMasks masks;
+    const auto loaded = [&] {
+        kpp::Loads loads;
+        CHECK(!loads.want(kPartA));
+        CHECK(kpl::preview_step(f, loads, &masks));
+        const bool ready = loads.want(kPartA);
+        kpl::preview_drop(&g_scene, loads);
+        CHECK(!model_of(kPartA).refs);
+        return ready;
+    };
+    CHECK(!loaded());
+    loader.count = 65;
+    loader.bits = 64;
+    CHECK(!loaded());
+    loader.bits = 65;
+    CHECK(loaded());
+    model_of(kPartA).mesh = 0;
+    g_meshes = nullptr;
+    g_in_program = false;
+}
+
+static void preview_fault() {
+    g_scene.renderer = g_renderer.get();
+    g_in_program = true;
+    kpl::PreviewFigure f;
+    f.scene = &g_scene;
+    kpl::PreviewMasks masks;
+    kpp::Loads loads;
+    CHECK(!loads.want(kPartA));
+    g_fault_in = "AcquireModel";
+    CHECK(!kpl::preview_step(f, loads, &masks));
+    g_fault_in = {};
+    kpl::preview_drop(&g_scene, loads);
+    g_in_program = false;
+    CHECK(kpp::preview_failed);
+    CHECK(kpl::places_drawn() && kbr::regions_active());
+}
+
 static void ready() {
     kpl::places_ready(&g_caps, &g_world);
     kbr::regions_ready(&g_caps, kpl::places_drawn());
@@ -1263,6 +1446,7 @@ int main(int argc, char** argv) {
     types_setup();
     assets_setup();
     world_setup();
+    items_setup();
     g_renderer = std::make_unique<Renderer>();
     kpl::places_init(&g_api, 7);
     kbr::regions_init(&g_api, 7);
@@ -1272,6 +1456,7 @@ int main(int argc, char** argv) {
     wing_stage();
     rigid_row();
     one_part();
+    late_item();
     pose_replaced();
     two_characters();
     raised_then_gone();
@@ -1284,6 +1469,9 @@ int main(int argc, char** argv) {
     many_late_models();
     off_thread_slice();
     owner_gone();
+    preview_cleanup();
+    preview_mesh_bounds();
+    preview_fault();
 
     new_world();
     for (const char* call : {"AcquireModel", "ReleaseModel", "CreateInstance", "InstanceBindPose", "InstanceSetTransforms",

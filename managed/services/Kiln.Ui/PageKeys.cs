@@ -139,7 +139,7 @@ internal sealed class PageKeys : IKilnPage
             _controller = Cells(KeyDevice.Controller, ".c");
             InspectHit = "##kiln.keys." + a.Id + ".name";  // after the id, as the cells' ".k"/".c": never another row's
             Shared = KeysModel.SharedWith(a, clashes);
-            SharedLine = KeysModel.SharedLine(Shared);
+            SharedLine = KeysModel.SecondLine(a, Shared);
             // the inspector's clash row cut short shows "<owner>: <action>" whole on hover, in the texts' language
             Named = KeysModel.Named(a);
             OwnerAndName = a.Group.Length == 0 ? Named : KilnText.T("keyspage.owner_action", ("owner", a.Group), ("action", Named));
@@ -223,8 +223,9 @@ internal sealed class PageKeys : IKilnPage
         }
         var emf = EmfRows();
         var menuKey = KeyBindings.MenuKey;
+        var window = ShroudForgeMenu.WindowKey;  // ShroudForge's own window and its key, while it runs
         var language = GameLanguage.Current;
-        var stamp = 17L;
+        var stamp = 17L + (window is null ? 0 : StringComparer.Ordinal.GetHashCode(window));
         var sameBindings = all.Count == _builtBindings.Length && string.Equals(_builtLanguage, language, StringComparison.Ordinal);
         // a mod may set Help and ContextLabel from any thread: each is read once here, and the check, the stamp and the rows
         // made below all use that one read (never a second one that a set in between would make differ); the array is kept for
@@ -269,7 +270,7 @@ internal sealed class PageKeys : IKilnPage
             texts[i] = (KeysModel.HelpOf(read[i].Help, language), KeysModel.LabelOf(read[i].Label, language));
         _builtBindings = read;
         _reading = [];
-        _groups = KeysModel.Build(all, texts, menuKey, KilnText.T("keyspage.kiln"), KilnText.T("keyspage.menu"), emf);
+        _groups = KeysModel.WithWindow(KeysModel.Build(all, texts, menuKey, KilnText.T("keyspage.kiln"), KilnText.T("keyspage.menu"), emf), window);
         if (_confirmGroup is not null && (!_groups.Any(g => g.Name == _confirmGroup && g.CanReset) || GroupOf(_selected)?.Name != _confirmGroup))
             _confirmGroup = null;
         if (Find(_selected) is null) _index = 0;  // a cell of it that went: Tick, which takes the focus along
@@ -1149,7 +1150,7 @@ internal sealed class PageKeys : IKilnPage
         var rowText = TextOf(a);
         var shared = rowText.Shared;
         var clashing = shared.Count > 0;
-        var twoLines = clashing || a.Subtitle != null;
+        var twoLines = rowText.SharedLine.Length > 0 || a.Subtitle != null;
         int keys = CellsOf(a, KeyDevice.Keyboard), pads = CellsOf(a, KeyDevice.Controller);
         var count = Math.Max(keys, pads);
         var step = d.U(RowHeightUnits(false, PageSettings.Grow(d.T)));
@@ -1200,7 +1201,7 @@ internal sealed class PageKeys : IKilnPage
         if (!visible) return y + h;
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.6f);
         if (clashing) d.Rect(x0, y, x1, y + h, d.C(UiToken.Ember, 0.28f + 0.36f * pulse), Math.Max(1, d.U(1)));
-        // One mouse target for the name and its Shared with line. Leave the keyboard/controller
+        // One mouse target for the name and its second line. Leave the keyboard/controller
         // navigation grid and the two binding columns alone. Never arm a capture here.
         if (!d.Ctx.NavVisible && !d.Ctx.ModalUp && !Capture.Armed && !UiEngine.CaptureJustEnded(BoxId) &&
             d.Hit(rowText.InspectHit, x0, y, key0 - d.U(6), y + h).Clicked)
@@ -1240,7 +1241,7 @@ internal sealed class PageKeys : IKilnPage
         else nameWhole = NameAndContext(d, a, nx, ny, nameRoom, GameTextStyle.UiBody, 23, ink);
         var sharedLine = rowText.SharedLine;
         var shownShared = sharedLine;
-        if (clashing)
+        if (sharedLine.Length > 0)
         {
             var (_, sh) = d.Measure("A", GameTextStyle.UiSecondary, 16);
             var sharedRoom = Math.Max(0, key0 - d.U(12) - sx);
@@ -1250,11 +1251,11 @@ internal sealed class PageKeys : IKilnPage
                 if (shared.Count == 1 && d.Measure(sharedLine, GameTextStyle.UiSecondary, 16).W > sharedRoom)
                     sharedLine = TextOf(shared[0]).OwnerAndName;
             }
-            else DiamondOutline(d, x0 + d.U(17), sy + sh / 2, d.U(9), d.C(UiToken.Ember, 0.80f + 0.20f * pulse));
+            else if (clashing) DiamondOutline(d, x0 + d.U(17), sy + sh / 2, d.U(9), d.C(UiToken.Ember, 0.80f + 0.20f * pulse));
             shownShared = d.Fit(sharedLine, GameTextStyle.UiSecondary, 16, sharedRoom);
-            d.Text(sx, sy, shownShared, GameTextStyle.UiSecondary, 16, UiToken.Ember);
+            d.Text(sx, sy, shownShared, GameTextStyle.UiSecondary, 16, clashing ? UiToken.Ember : UiToken.Muted);
         }
-        // a name or shared clash line cut short shows whole while the pointer is on its row, or one of its cells has the focus
+        // a name or second line cut short shows whole while the pointer is on its row, or one of its cells has the focus
         var hoverY = d.Ui.Pointer is { } pt && pt.X >= x0 && pt.X < key0 && pt.Y >= y && pt.Y < y + h ? pt.Y : float.NaN;
         var rowHover = !float.IsNaN(hoverY);
         var rowFocus = focused && d.Ctx.NavVisible;
@@ -1262,7 +1263,7 @@ internal sealed class PageKeys : IKilnPage
         {
             if (!nameWhole && (shownShared == sharedLine || !rowHover || hoverY < cy))
                 d.Tip(nx, ny, rowText.Named, x1);
-            else if (clashing && shownShared != sharedLine)
+            else if (sharedLine.Length > 0 && shownShared != sharedLine)
                 d.Tip(sx, sy, sharedLine, x1);
         }
         return y + h;
@@ -1305,7 +1306,7 @@ internal sealed class PageKeys : IKilnPage
         var keyboard = device == KeyDevice.Keyboard;
         var key = text.Focus;
         var accepts = a.Accepts(device);
-        var selectable = accepts || (keyboard && a.Emf is not null);  // inspect a locked setting to learn why
+        var selectable = accepts || (keyboard && (a.Emf is not null || a.External));  // inspect a locked setting to learn why
         var focusNew = _focusListening && Capture.Armed && Capture.Id == a.Id && Capture.Device == device && Capture.Index == index;
         if (focusNew) _focusListening = false;
         var focusNow = focusNew || _pendingFocus == key || d.Ctx.WantsFocus(key) || (_restoreCell && _captureCell == key) ||
@@ -1379,7 +1380,7 @@ internal sealed class PageKeys : IKilnPage
         if (!selectable)
         {
             // an EMF mod's key is a keyboard key; the menu opens from the pause menu on a controller
-            CellWords(d, KilnText.T(a.Emf is not null || a.ClickModifier || a.Window is not null ? "keyspage.keyboard_only" : "keyspage.pause_menu"),
+            CellWords(d, KilnText.T(a.KeyboardOnly ? "keyspage.keyboard_only" : "keyspage.pause_menu"),
                 cx, cy, x1 - x0 - d.U(12), UiToken.Muted);
             return item.Focused;
         }
@@ -1699,7 +1700,8 @@ internal sealed class PageKeys : IKilnPage
             var defaultKey = a.OneKey ? a.Default : a.Slot(_column, _index)?.Default ?? (_index < a.Count(_column) ? a.Default : KeyChord.None);
             var def = a.Emf is { } row ? EmfKeys.Show(row.Default)
                 : defaultKey.IsNone ? KilnText.T("keyspage.unbound") : defaultKey.IsPad ? KeysModel.PadWords(defaultKey) : KeyLayout.Show(defaultKey);
-            text = KilnText.T(a.Menu ? "keyspage.info.menu_line" : a.Emf is not null ? "keyspage.info.emf_line" : "keyspage.info.line", ("owner", a.Group), ("default", def));
+            text = a.External ? KilnText.T("keyspage.window.info")
+                : KilnText.T(a.Menu ? "keyspage.info.menu_line" : a.Emf is not null ? "keyspage.info.emf_line" : "keyspage.info.line", ("owner", a.Group), ("default", def));
         }
         else
         {
@@ -2501,7 +2503,7 @@ internal sealed class PageKeys : IKilnPage
     // Unbinds one column's key of the action (column), or both (null: a one-key action).
     private void Unbind(KeyAction a, KeyDevice? column, int index)
     {
-        if (a.Menu || a.Emf is not null) return;
+        if (a.Menu || a.Emf is not null || a.External) return;
         if (Capture.Armed) StopCapture();
         if (column is { } device && a.Slot(device, index) is { Second: true } extra)
         {

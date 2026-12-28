@@ -42,7 +42,7 @@ public sealed class GameDataCloneTests
                 new GameDataEventCopy
                 {
                     Event = "RootMotionScaleModifierEvent#1",
-                    From = "Attack_Player_Melee_Heavy_Sword_Diagonal",
+                    From = "Attack_Player_Melee_Heavy_2H_GreatSword_Uppercut",
                     Time = TimeSpan.FromMilliseconds(250),
                     SubSequence = 1,
                     Extend = true,
@@ -55,7 +55,7 @@ public sealed class GameDataCloneTests
         Assert.Equal(2, events.Count);
         Assert.Equal("{\"event\":\"SpawnImpact\"}", events[0]!.ToJsonString());
         Assert.Equal(
-            "{\"event\":\"RootMotionScaleModifierEvent#1\",\"from\":\"Attack_Player_Melee_Heavy_Sword_Diagonal\",\"time\":0.25,\"subSequence\":1,\"extend\":true,\"fields\":{\"duration\":0.5}}",
+            "{\"event\":\"RootMotionScaleModifierEvent#1\",\"from\":\"Attack_Player_Melee_Heavy_2H_GreatSword_Uppercut\",\"time\":0.25,\"subSequence\":1,\"extend\":true,\"fields\":{\"duration\":0.5}}",
             events[1]!.ToJsonString());
     }
 

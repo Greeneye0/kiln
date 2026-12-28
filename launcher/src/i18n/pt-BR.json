@@ -5667,7 +5667,8 @@
         "dlssBalancedScale": "Escala de renderização DLSS, Equilibrado",
         "dlssPerformanceScale": "Escala de renderização DLSS, Desempenho",
         "dlssUltraPerformanceScale": "Escala de renderização DLSS, Ultra Desempenho",
-        "readout": "Painel de desempenho"
+        "readout": "Painel de desempenho",
+        "subsurface": "Luz sob a pele"
       },
       "upscaler": {
         "title": "Por trás do FSR 3 do jogo",
@@ -6652,7 +6653,8 @@
       "optiscaler-log": "O log do OptiScaler",
       "shroudforge-log": "Mensagens de inicialização do log do cliente ShroudForge",
       "mod-log": "O log de outro mod",
-      "mod-data-log": "O log do próprio mod, da pasta de dados dele"
+      "mod-data-log": "O log do próprio mod, da pasta de dados dele",
+      "kiln-prev-log": "O log do Kiln da sessão anterior"
     },
     "never": {
       "title": "Nunca vai num relatório",

@@ -15,6 +15,9 @@
     "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.ScreenRelayRow": [
       "public const string ScreenRelayRow"
     ],
+    "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.SubsurfaceRow": [
+      "public const string SubsurfaceRow"
+    ],
     "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.SurfaceRow": [
       "public const string SurfaceRow"
     ],
@@ -24,6 +27,18 @@
     "native/core/abi/services/kiln_vfx.h#KILN_VFX_SERVICE": [
       "#define KILN_VFX_SERVICE"
     ],
+    "native/services/ui/mesh_glow_shader.cpp#entry_for": [
+      "Entry* entry_for(const"
+    ],
+    "native/services/ui/mesh_glow_shader.cpp#mesh_glow_create_shader_module": [
+      "bool mesh_glow_create_shader_module"
+    ],
+    "native/services/ui/subsurface_shader.cpp#create_compute": [
+      "bool create_compute("
+    ],
+    "native/services/ui/subsurface_shader.cpp#create_module": [
+      "bool create_module(const"
+    ],
     "native/services/ui/surface_shader.cpp#surface_create_shader_module": [
       "bool surface_create_shader_module"
     ],
@@ -31,7 +46,7 @@
       "else g_registration_row"
     ],
     "native/services/vfx/boot.cpp#build_on_ready": [
-      "kvx::surface::publish_build(r, opt); // kiln"
+      "void build_on_ready("
     ],
     "native/services/vfx/boot.cpp#lower_rows": [
       "KV_W(\"vfx: %s%s off:"
@@ -103,6 +118,9 @@
       "auto start_sub = gf::",
       "auto update_sub = gf"
     ],
+    "native/services/vfx/kiln_vfx_subsurface_internal.h#KILN_VFX_SUBSURFACE_INTERNAL_SERVICE": [
+      "#define KILN_VFX_SUBSURFACE_INTERNAL_SERVICE"
+    ],
     "native/services/vfx/kiln_vfx_surface_internal.h#KILN_VFX_SURFACE_INTERNAL_SERVICE": [
       "#define KILN_VFX_SURFACE_INTERNAL_SERVICE"
     ],
@@ -143,7 +161,13 @@
       "if (!g_at.properties"
     ],
     "native/services/vfx/vfx.cpp#kiln_plugin_main": [
-      "if (api->register_service"
+      "extern \"C\" KILN_EXPORT KilnResult"
+    ],
+    "native/services/vfx/vfx.cpp#skin_report": [
+      "void KILN_CALL skin_report"
+    ],
+    "native/services/vfx/vfx.cpp#skin_wanted": [
+      "uint32_t KILN_CALL skin_wanted"
     ],
     "sigdb/symbols/client.d/vfx.json#caps.vfx.expansion_sites": [
       "\"caps.vfx.expansion_sites"
