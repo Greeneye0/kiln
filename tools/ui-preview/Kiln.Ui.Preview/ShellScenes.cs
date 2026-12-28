@@ -76,11 +76,15 @@ internal static unsafe class ShellScenes
         ["hud-layouts-controller"] = new(1920, 1080, r => HudScenes.Layouts(r, HudScenes.Lay.Three)) { Input = "xbox" },
         ["hud-layouts-before"] = new(1920, 1080, r => HudScenes.LayoutUsed(r, false)),
         ["hud-layouts-after"] = new(1920, 1080, r => HudScenes.LayoutUsed(r, true)),
-        ["hud-layouts-none-800"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.None)) { UiScale = 1 },
-        ["hud-layouts-three-800"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.Three)) { UiScale = 1 },
-        ["hud-layouts-paste-800"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.Pasted)) { UiScale = 1 },
-        ["hud-layouts-before-800"] = new(1280, 800, r => HudScenes.LayoutUsed(r, false)) { UiScale = 1 },
-        ["hud-layouts-after-800"] = new(1280, 800, r => HudScenes.LayoutUsed(r, true)) { UiScale = 1 },
+        ["hud-layouts-none-800"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.None)),
+        ["hud-layouts-three-800"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.Three)),
+        ["hud-layouts-paste-800"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.Pasted)),
+        ["hud-layouts-before-800"] = new(1280, 800, r => HudScenes.LayoutUsed(r, false)),
+        ["hud-layouts-after-800"] = new(1280, 800, r => HudScenes.LayoutUsed(r, true)),
+        // Kiln's UI at full size on a small screen: the foot keeps the buttons that count most, the others scroll with the text
+        ["hud-layouts-none-800-large"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.None)) { UiScale = 1 },
+        ["hud-layouts-three-800-large"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.Three)) { UiScale = 1 },
+        ["hud-layouts-paste-800-large"] = new(1280, 800, r => HudScenes.Layouts(r, HudScenes.Lay.Pasted)) { UiScale = 1 },
         // Kiln's own settings with the row that opens the HUD page: in a world (the button is on) and outside one (greyed, with its reason)
         ["hud-settings"] = new(1920, 1080, r => HudScenes.Settings(r, true)),
         ["hud-settings-outside"] = new(1920, 1080, r => HudScenes.Settings(r, false)) { UiScale = 0.75f },  // the smallest Kiln size: the whole form shows

@@ -175,50 +175,74 @@ internal sealed partial class PageHud
     private readonly record struct FootButton(string Id, string Label, Action Do, bool Off = false, bool Main = false);
 
     // The foot, from the bottom up: the rows of buttons (a row that is too wide goes on in another one under it), over them the
-    // words about the last click. Answers where the room above ends.
-    private float LayoutFoot(SystemDraw d, PageRect r, FootButton[] over, FootButton[] main)
+    // words about the last click. `main` counts more than `over`, and the first of a row more than the next: where a large UI on a
+    // small screen would leave no room for what is above, the last ones go into `rest`, for the end of the text (Rest).
+    // Answers where the room above, from `top` on, ends.
+    private float LayoutFoot(SystemDraw d, PageRect r, float top, FootButton[] over, FootButton[] main, out FootButton[] rest)
     {
-        FootButton[][] rows = over.Length > 0 ? [over, main] : [main];
         var k = d.Kit;
         float x0 = r.X + d.U(InfoX), x1 = r.Right - d.U(InfoX), y = d.FootBottom(r);
-        Action? click = null;
-        for (var i = rows.Length - 1; i >= 0; i--)
+        FootButton[] all = [.. main, .. over];
+        var fit = all.Length;
+        for (; fit > 1; fit--)
         {
-            var compact = !rows[i].Any(b => b.Main);
-            var h = k.ButtonHeight(compact);
-            var gap = d.U(compact ? 10 : 14);
-            // which buttons share a line
-            var lines = new List<List<(FootButton B, float X)>> { new() };
-            var x = x0;
-            foreach (var b in rows[i])
-            {
-                var (w, _) = k.ButtonSize(b.Label, compact);
-                if (lines[^1].Count > 0 && x + w > x1)
-                {
-                    lines.Add([]);
-                    x = x0;
-                }
-                lines[^1].Add((b, x));
-                x += w + gap;
-            }
-            y -= lines.Count * h + (lines.Count - 1) * d.U(10);
-            for (var n = 0; n < lines.Count; n++)
-                foreach (var (b, bx) in lines[n])
-                    if (k.ButtonAt(bx, y + n * (h + d.U(10)), b.Label + "##kiln.hud.lay." + b.Id, b.Main ? UiButtonKind.Primary : UiButtonKind.Secondary,
-                            new UiWidgetOptions { Compact = compact, Disabled = b.Off }))
-                        click = b.Do;
-            y -= d.U(12);
+            var height = FootRow(d, x0, x1, y, main[..Math.Min(fit, main.Length)], false, false, out _)
+                + (fit > main.Length ? FootRow(d, x0, x1, y, over[..(fit - main.Length)], true, false, out _) : 0);
+            if (y - height - top >= d.U(135)) break;
+        }
+        rest = all[fit..];
+        y -= FootRow(d, x0, x1, y, main[..Math.Min(fit, main.Length)], false, true, out var click);
+        if (fit > main.Length)
+        {
+            y -= FootRow(d, x0, x1, y, over[..(fit - main.Length)], true, true, out var other);
+            click ??= other;
         }
         if (_status.Length > 0 && Environment.TickCount64 - _statusAt > StatusMs) _status = "";
         if (_status.Length > 0)
         {
             var tone = _statusTone == UiTone.Warn ? UiToken.Warn : UiToken.Info;
-            y -= d.Line(GameTextStyle.UiSecondary, 18) * 3;
-            d.Paragraph(x0, y, x1 - x0, _status, GameTextStyle.UiSecondary, 18, tone, maxLines: 3);
+            y -= k.ParagraphHeight(_status, GameTextStyle.UiSecondary, 18, x1 - x0, 4, 1.25f);
+            d.Paragraph(x0, y, x1 - x0, _status, GameTextStyle.UiSecondary, 18, tone, lineGap: 1.25f, maxLines: 4);
             y -= d.U(8);
         }
         click?.Invoke();  // after everything is drawn: a click may change the page
         return y;
+    }
+
+    // One row of the foot, its lowest edge at `bottom`; answers its height with the gap over it. Without `draw` it only measures.
+    private static float FootRow(SystemDraw d, float x0, float x1, float bottom, FootButton[] row, bool compact, bool draw, out Action? click)
+    {
+        var k = d.Kit;
+        var h = k.ButtonHeight(compact);
+        click = null;
+        var places = new (int Line, float X)[row.Length];
+        var (line, x) = (0, x0);
+        for (var i = 0; i < row.Length; i++)
+        {
+            var (w, _) = k.ButtonSize(row[i].Label, compact);
+            if (x > x0 && x + w > x1) (line, x) = (line + 1, x0);
+            places[i] = (line, x);
+            x += w + d.U(compact ? 10 : 14);
+        }
+        var height = (line + 1) * h + line * d.U(10);
+        for (var i = 0; draw && i < row.Length; i++)
+        {
+            var b = row[i];
+            if (k.ButtonAt(places[i].X, bottom - height + places[i].Line * (h + d.U(10)), b.Label + "##kiln.hud.lay." + b.Id,
+                    b.Main ? UiButtonKind.Primary : UiButtonKind.Secondary, new UiWidgetOptions { Compact = compact, Disabled = b.Off }))
+                click = b.Do;
+        }
+        return height + d.U(12);
+    }
+
+    // The buttons the foot had no room for, at the end of the text that scrolls.
+    private static float Rest(SystemDraw d, UiBody body, float y, FootButton[] rest, out Action? click)
+    {
+        click = null;
+        if (rest.Length == 0) return y;
+        var height = FootRow(d, body.X0, body.X1, y, rest, true, false, out _);
+        FootRow(d, body.X0, body.X1, y + height, rest, true, true, out click);
+        return y + height + d.U(8);
     }
 
     private FootButton UndoButton(HudAvailability avail) => new("undo", KilnText.T("hudlayouts.undo"),
@@ -231,9 +255,9 @@ internal sealed partial class PageHud
         if (_layoutNameOf != LayoutNowKey) (_layoutNameOf, _layoutName) = (LayoutNowKey, UiLayouts.FreeName());
         var none = UiLayoutStore.All().Count == 0;
         var y = d.InfoTop(r, "icons.statusIcons.location", KilnText.T("hudlayouts.group"), KilnText.T("hudlayouts.now"));
-        var bottom = LayoutFoot(d, r,
+        var bottom = LayoutFoot(d, r, y,
             [new("paste", KilnText.T("hudlayouts.paste"), () => PasteLayout(PasteText())), UndoButton(avail)],
-            [new("save", KilnText.T("hudlayouts.save"), () => SaveLayout(_layoutName), Main: true)]);
+            [new("save", KilnText.T("hudlayouts.save"), () => SaveLayout(_layoutName), Main: true)], out var rest);
         var body = d.Kit.BeginBody("kiln.hud.lay.now", x0, x1, y, bottom);
         y = body.Top;
         y += d.Paragraph(body.X0, y, body.X1 - body.X0, KilnText.T(none ? "hudlayouts.none" : "hudlayouts.now_text"),
@@ -241,7 +265,9 @@ internal sealed partial class PageHud
         y = NameField(d, body, y);
         if (UiLayoutStore.IsReadOnly)
             y += d.Paragraph(body.X0, y, body.X1 - body.X0, KilnText.T("hudlayouts.read_only"), GameTextStyle.UiSecondary, 18, UiToken.Warn) + d.U(8);
+        y = Rest(d, body, y, rest, out var click);
         d.Kit.EndBody(y);
+        click?.Invoke();
     }
 
     // the name field; with `rename`, the name the layout has now, the button that gives it the new one is beside it
@@ -289,7 +315,7 @@ internal sealed partial class PageHud
         var key = LayoutKey(name);
         if (_layoutNameOf != key) (_layoutNameOf, _layoutName) = (key, name);
         var y = d.InfoTop(r, "icons.statusIcons.location", KilnText.T("hudlayouts.caption"), name);
-        var bottom = LayoutFoot(d, r,
+        var bottom = LayoutFoot(d, r, y,
             [
                 new("copy", KilnText.T("hudlayouts.copy"), () => CopyLayout(layout)),
                 new("over", KilnText.T("hudlayouts.save_over"), () => AskSaveOver(name)),
@@ -298,11 +324,13 @@ internal sealed partial class PageHud
             [
                 new("use", KilnText.T("hudlayouts.use"), () => SaidLayout(UiLayouts.Use(name), KilnText.T("hudlayouts.said.used", ("name", name)), name), Off: !avail.CanEdit, Main: true),
                 UndoButton(avail),
-            ]);
+            ], out var rest);
         var body = d.Kit.BeginBody("kiln.hud.lay.one", x0, x1, y, bottom);
         y = Holds(d, body, body.Top, UiLayouts.Info(layout)) + d.U(14);
         y = NameField(d, body, y, name);
+        y = Rest(d, body, y, rest, out var click);
         d.Kit.EndBody(y);
+        click?.Invoke();
     }
 
     internal void RenameLayout(string name)
@@ -322,14 +350,15 @@ internal sealed partial class PageHud
     {
         float x0 = r.X + d.U(InfoX), x1 = r.Right - d.U(InfoX);
         var y = d.InfoTop(r, "icons.statusIcons.location", KilnText.T("hudlayouts.from_code"), layout.Name);
-        var bottom = LayoutFoot(d, r, [],
+        var bottom = LayoutFoot(d, r, y, [],
             [
                 new("keep", KilnText.T("hudlayouts.keep"), () => SavedAs(UiLayoutStore.Add(layout)), Main: true),
                 new("cancel", KilnText.T("hudlayouts.cancel"), ForgetLayoutEdit),
-            ]);
+            ], out var rest);
         var body = d.Kit.BeginBody("kiln.hud.lay.pasted", x0, x1, y, bottom);
         y = body.Top + d.Paragraph(body.X0, body.Top, body.X1 - body.X0, KilnText.T("hudlayouts.preview"), GameTextStyle.UiBody, 22, UiToken.Sub, lineGap: 1.3f) + d.U(12);
-        y = Holds(d, body, y, UiLayouts.Info(layout));
+        y = Rest(d, body, Holds(d, body, y, UiLayouts.Info(layout)), rest, out var click);
         d.Kit.EndBody(y);
+        click?.Invoke();
     }
 }
