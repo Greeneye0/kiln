@@ -464,6 +464,7 @@ public static unsafe class ContentSync
                 {
                     if (OfferTextSync.PeerReady(peer)) RequestOfferExport();
                     if (RequestLostState(peer) is { } lost) _channel?.SendToServer(lost);
+                    KeepLostAnswer(peer);
                 };
                 Network.Disconnected += _ => OnLeave("left the server");
                 Network.ServerReady += _ => { OnLeave(null); EnsureContentAdmission(); };
@@ -1617,7 +1618,10 @@ public static unsafe class ContentSync
                 _refusedSizeState = null;
                 if (_incoming is null || !ReferenceEquals(_incoming.Sender, ctx.Sender) ||
                     _incoming.StateId != m.StateId || _incoming.Parts.Length != m.Parts)
+                {
                     _incoming = new Incoming(ctx.Sender, OfferTextSync.ClientWorld, m.StateId, m.Parts);
+                    _withheld = null;  // the server serves another state now
+                }
                 var inc = _incoming;
                 var limit = Math.Clamp(SyncSettings.Current.MaxContentKiB, 16, 65536) * 1024;
                 // Allow Deflate block overhead for incompressible input. Count a retransmitted part only once.
@@ -1876,6 +1880,22 @@ public static unsafe class ContentSync
     }
 
     private static Withheld? _withheld;
+    // One the last connection only deferred: a server that kept the game connection took that for the answer and sends nothing again
+    // (as _lostState), so the next link finishes it (KeepLostAnswer). Another server ignores the answer to a state it never sent.
+    private static Withheld? _lostWithheld;
+
+    /// <summary>Client: kiln:content reaches a server again. The answer the last link still owed is given on this one.</summary>
+    private static void KeepLostAnswer(NetPeer server)
+    {
+        lock (Lock)
+        {
+            if (!server.IsServer || _lostWithheld is not { } lost) return;
+            _lostWithheld = null;
+            if (_withheld is not null || _pending is not null || _incoming is not null) return;  // this server's own state is here
+            _withheld = new Withheld(server, lost.StateId, lost.Why, lost.Detail) { Deferred = true };
+            _dirty = true;
+        }
+    }
     /// <summary>How long a ready game waits for its own mods' buffs that are not registered yet before it answers without them.</summary>
     internal static readonly TimeSpan OwnBuffsWait = TimeSpan.FromSeconds(10);
 
@@ -2359,6 +2379,7 @@ public static unsafe class ContentSync
             if (LostLocked() is { } lost) _lostState = lost;  // kept past the next connection's own OnLeave (ServerReady)
             _incoming = null;
             _pending = null;
+            if (_withheld is { Deferred: true, Final: false } owed && owed.Why != OwnBuffsMsg.AcceptOff) _lostWithheld = owed;  // acceptContent: _lostState
             _withheld = null;
             // the next connection's state is answered again. Leave() runs at the next Kiln tick, which a game held at its
             // next join may not get first (no menu tick without kiln.ui.tick, nor while a world is there)

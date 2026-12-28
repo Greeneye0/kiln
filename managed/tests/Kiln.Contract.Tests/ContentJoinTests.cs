@@ -244,8 +244,11 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
     }
 
     /// <summary>The state a dropped connection lost (ContentSync._lostState, KR-36MA) is this test's alone.</summary>
-    private static void ForgetLostState() =>
-        typeof(ContentSync).GetField("_lostState", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, null);
+    private static void ForgetLostState()
+    {
+        foreach (var kept in new[] { "_lostState", "_lostWithheld" })
+            typeof(ContentSync).GetField(kept, BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, null);
+    }
 
     private static System.Collections.IDictionary Holds() =>
         (System.Collections.IDictionary)typeof(ContentSync).GetField("ContentHolds", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
@@ -713,6 +716,26 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
         Assert.Null(RejectTo(Peer));
     }
+
+    [Theory]
+    [InlineData("sendContent", true)]
+    [InlineData("sendContent", false)]
+    [InlineData("acceptContent", true)]
+    [InlineData("acceptContent", false)]
+    public void A_link_that_dropped_while_the_game_loaded_still_tells_the_server_its_own_buffs(string off, bool has) => WithSwitchOff(off, () =>
+    {
+        _definitions = Own(buffs: has ? [Rage, Hunt] : [Rage]);
+        var p = JoinHeldGame();
+        SendModState(p);
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.Equal(ContentSync.AckDeferred, Assert.Single(Acks()).Result);  // the server took it as an answer: it sends nothing again by itself
+        ClientLinkDropsAndComesBack(p);
+        _loop.OffTickClient = null;
+        for (var step = 0; step < 3 && Told().Count == 0; step++) BothRolesStep();
+        Assert.Single(Told());
+        if (has) Assert.Null(RejectTo(Peer));
+        else Assert.Contains("lacks 1 of the server's added buffs", RejectTo(Peer));
+    });
 
     [Fact]
     public void A_client_link_that_comes_back_after_the_state_was_applied_asks_for_nothing()
