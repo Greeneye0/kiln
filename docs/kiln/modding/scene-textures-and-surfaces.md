@@ -277,6 +277,8 @@ public string WhatItShows(SceneMesh pane)
   frame it is from, how much of the texture it used, and the camera's `View` and `Projection` at that moment.
 - The picture fills the UV range zero to one, also when the game draws at a lower size than your texture.
 - Several models may show one texture. It costs one copy, however many show it.
+- If the texture ends while the model is still alive, the model shows its own picture again. `ReadTexture` returns
+  `Waiting` and gives the reason in `Detail`. Bind a new texture or call `ClearTexture` to remove the binding.
 - `Update`, `Move` and a new material keep the texture. `ClearTexture` goes back to the model's own picture.
 - `Render.MeshTexturesAvailable` says whether this game build can do it. Otherwise `SetTexture` returns the reason.
 - To see what it costs, read [`Render.ReadFrameCost`](../render.md#what-a-frame-costs-since-10).

@@ -400,12 +400,16 @@ overlay, each due world capture is copied into an image that belongs to the game
   Dynamic resolution and an upscaler change may alter it from one picture to the next without a new image.
 - **Order.** In the upscaler's pass Kiln declares the image as a compute shader's output, as the game's FSR 3 branch does with
   its own, flushes, resolves the views, makes sure its executor is linked, and only then adds the command. The game's own
-  tracker moves the image to a sampled layout before the mesh. Copies and draws run in the order they were recorded, so one
-  image is enough and a draw sees exactly the copy recorded before it.
+  tracker moves the image to a sampled layout before the mesh. At the start of a frame Kiln publishes the newest recorded
+  copy whose frame the game reports complete. A draw later in the copying frame still sees the previous finished picture.
+- **Storage.** Models sharing a texture share the finished image. Kiln keeps up to one further slot per frame in flight
+  for pending copies. Each slot uses four bytes per pixel for colour and another four if depth is requested, at the
+  texture's full size. With two frames in flight a 1024 by 512 picture uses up to 6 MiB for colour or 12 MiB with depth,
+  before alignment and the overlay's own images. A busy slot is never overwritten to force a capture.
 - **Given up.** A command that never reaches the game's list, a cancelled one, a view that does not resolve, a new device or
   world: the picture is dropped and the one before it stays, or none after a new device or world.
-- **Exposure.** The picture holds light as the frame it came from was exposed. The mesh brings it to the exposure of the frame
-  it is drawn in. `AfterScene` shows it as it was.
+- **Exposure.** The copy clamps linear colour to zero through one and stores sRGB in RGBA8. The mesh can adjust for a change
+  in exposure when both values are known. Clipped highlights stay clipped. `AfterScene` keeps the captured exposure.
 - **Materials.** A cooked program samples the same binding 0 and gets the used size in the last frame value, so UV zero to one
   is the picture. Depth and motion passes need no program of their own.
 - **Second views.** The upscaler pass of another view than the player's never feeds a face, a surface or a texture of the

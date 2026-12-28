@@ -649,9 +649,9 @@ if (clock.Available && tile.LastUse != 0 ? clock.IsFinished(tile.LastUse) : tile
   GpuFramesTests.cs`. Not yet tried in a real game.
 
 ## What a frame costs (since 1.0)
-`Render.ReadFrameCost()` tells what one finished frame cost: the graphics card's time for the whole frame, by the game's
-own time stamps, and Kiln's own processor time in the game's renderer. Use it to see what a live picture or a model does to
-the frame rate:
+`Render.ReadFrameCost()` reports the sum of the game's timed graphics command lists for one finished frame and Kiln's
+processor time in the renderer. The graphics sum excludes separate compute queues. Lists can overlap, so use a frame
+profiler for elapsed frame time. A mod can log both measurements while showing a live picture or model.
 
 ```csharp
 // once a second or in every frame, while you look at the numbers
@@ -666,8 +666,8 @@ else
   graphics card has to finish it first. The same `Frame` again means the same measurement.
 - **Kiln's parts** (`KilnTotal` is their sum): `Pictures` hands over pictures of the world, `Copies` records their copies,
   `Meshes` draws mods' models, `Views` runs second views without the game's own drawing of them.
-- **Null means not known.** `Graphics` is null, never a guess, when a frame had more command lists than the game has
-  stamps for (256), when a stamp is missing, or when this game build does not name its stamps (capability
+- **Null means not known.** `Graphics` is null when the game's counter reaches its limit of 256 stamped lists,
+  when a stamp is missing, or when this game build does not name its stamps (capability
   `render.work_time`). Kiln's processor time still comes then. `Detail` says why.
 - **Free while nobody asks.** The first call starts the measuring and answers not `Ready`. It ends about two seconds after
   the last call. Kiln never waits for the graphics card and puts nothing into the game's command lists.
