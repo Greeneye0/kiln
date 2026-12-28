@@ -50,6 +50,39 @@ public sealed class MissingPartsJoinedTests : IDisposable
     private static ItemId? Shown(VisualSlot slot) => Visuals.Effective(P, slot)?.Item;
 
     [Fact]
+    public void The_first_delta_alone_can_be_waiting_for_its_item()
+    {
+        var client = JoinedClient();
+        StandInItems.Add(FirstPart);
+        var delta = Assert.Single(VisualsWire.EncodeDeltaChunks([new VisualsWireChange(P.Value, (byte)VisualSlot.BodyHead,
+            (byte)VisualsNative.ModeItem, 0, FirstPart, 0)], VisualsWire.MaxMessageBytes, VisualsWire.FormatVersionV4));
+        Assert.True(VisualsRuntime.OnWireMessage(false, VisualsWire.MsgDelta, delta));
+        Assert.Equal(0, client.EntryCount);
+        StandInItems.Set([]);
+        VisualsRuntime.ClientPump();
+        Assert.Equal(new ItemId(FirstPart), Shown(VisualSlot.BodyHead));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_new_world_retires_the_joined_world_even_without_a_disconnect(bool hosting)
+    {
+        var client = JoinedClient();
+        StandInItems.Add(FirstPart);
+        Assert.True(VisualsRuntime.OnWireMessage(false, VisualsWire.MsgSnapshot, Snapshot()));
+        Assert.NotEqual(0, client.EntryCount);
+        client.IsHosting = hosting;
+        client.ClientWorldSession++;
+        VisualsRuntime.ClientPump();
+        Assert.Equal(0, client.EntryCount);
+        StandInItems.Set([]);
+        client.IsHosting = false;
+        VisualsRuntime.ClientPump();
+        Assert.Equal(0, client.EntryCount);
+    }
+
+    [Fact]
     public void A_joined_clients_own_stand_in_is_not_drawn_and_the_servers_item_is_once_it_is_there()
     {
         JoinedClient();

@@ -1264,15 +1264,7 @@ internal static unsafe partial class VisualsRuntime
                         }
                     }
                     if (snapEntries is { Count: > 0 })
-                    {
                         ApplySyncedBatch(syncOwner, snapEntries, snapColors);
-                        lock (StateLock)
-                        {
-                            if (_host.InGame && _syncClientSession == 0) _syncClientSession = _host.ClientWorldSession;
-                            for (var i = 0; i < snapEntries.Count; i++)
-                                SyncedClientEntities.Add(snapEntries[i].EntityId);
-                        }
-                    }
                     return true;
 
                 case VisualsWire.MsgDelta:
@@ -1282,18 +1274,7 @@ internal static unsafe partial class VisualsRuntime
                         return false;
                     }
                     if (deltaEntries is { Count: > 0 })
-                    {
                         ApplySyncedBatch(syncOwner, deltaEntries, deltaColors);
-                        lock (StateLock)
-                        {
-                            if (_host.InGame && _syncClientSession == 0) _syncClientSession = _host.ClientWorldSession;
-                            for (var i = 0; i < deltaEntries.Count; i++)
-                            {
-                                if (deltaEntries[i].Mode != VisualsNative.ModeNone)
-                                    SyncedClientEntities.Add(deltaEntries[i].EntityId);
-                            }
-                        }
-                    }
                     return true;
 
                 case VisualsWire.MsgClearEntity:
@@ -1334,13 +1315,19 @@ internal static unsafe partial class VisualsRuntime
     /// beside this managed one) colours are dropped: a KEEP entry clears the slot, an ITEM entry keeps its item.</summary>
     private static void ApplySyncedBatch(ulong syncOwner, List<VisualsNative.OverrideEntry> entries, List<VisualsNative.ColorsData>? colors)
     {
+        // Joined games deliver frames, disconnects and both pumps on the client main thread. Track the server's
+        // entries before drawing: the very first delta can turn into NONE here while we wait for its item.
         lock (StateLock)
+        {
+            if (_host.InGame && _syncClientSession == 0) _syncClientSession = _host.ClientWorldSession;
             for (var i = 0; i < entries.Count; i++)
             {
                 var e = entries[i];
+                if (e.Mode != VisualsNative.ModeNone) SyncedClientEntities.Add(e.EntityId);
                 if (e.Mode == VisualsNative.ModeItem) SyncedItems[(e.EntityId, e.Slot)] = (e, colors is null ? default : colors[i]);
                 else SyncedItems.Remove((e.EntityId, e.Slot));
             }
+        }
         DrawSyncedBatch(syncOwner, entries, colors);
     }
 
@@ -1636,9 +1623,10 @@ internal static unsafe partial class VisualsRuntime
             if (PreviewOwnerMasks.Count > 0 || PendingPreviews.Count > 0)
                 _ = SyncPreviewSessionWithValuesLocked(inGame, session, local);
 
-            if (SyncedClientEntities.Count > 0 && !hosting)
+            if (SyncedClientEntities.Count > 0)
             {
-                if (_syncClientSession == 0 && inGame && session != 0)
+                if (hosting) clearSynced = true;  // the sync owner belongs solely to the previous remote server
+                else if (_syncClientSession == 0 && inGame && session != 0)
                     _syncClientSession = session;
                 else if (_syncClientSession != 0 && (!inGame || (session != 0 && session != _syncClientSession)))
                     clearSynced = true;
@@ -1679,7 +1667,7 @@ internal static unsafe partial class VisualsRuntime
             _syncClientSession = 0;
             syncOwner = _syncOwner;
         }
-        if (!_host.IsHosting && syncOwner != 0 && _host.NativeAvailable)
+        if (syncOwner != 0 && _host.NativeAvailable)
             _host.NativeClearOwner(syncOwner);
     }
 
