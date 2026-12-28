@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 
 #include "../assets/kiln_assets_internal.h"
@@ -50,7 +51,7 @@ struct State {
 };
 State& g_state = *new State();
 
-KilnStr ks(const char* s) { return KilnStr{s, std::char_traits<char>::length(s)}; }
+KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
 
 void logf(int level, const char* fmt, ...) {
     char buf[384];

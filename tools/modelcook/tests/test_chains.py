@@ -409,7 +409,7 @@ class Chains(Game, unittest.TestCase):
         """`wind` becomes the line's dragCoefficient, times the mass so that it doesn't change the lean, and three bytes the game reads nothing from,
         by which Kiln knows the line (native/services/visuals/line_wind_core.h). 0 and no `wind` are the same bytes and the same request."""
         path = self.dir / "wind.gltf"
-        rig(path, links=3, second=("q", 2))
+        rig(path, links=3, second=2)
 
         def ask(**kw):
             return PH.parse_model("wind.gltf", {"chains": [dict({"rootJoint": "p0", "tipJoint": "p2"}, **kw), {"rootJoint": "q0", "tipJoint": "q1"}]}, "x")
@@ -432,6 +432,10 @@ class Chains(Game, unittest.TestCase):
         self.assertEqual((len(windy), sum(a != b for a, b in zip(plain, windy))), (len(plain), 4))  # the mark, and the one byte of 0.5 that isn't 0
         self.assertAlmostEqual(cooked(wind=2, particleMassKg=0.25)[0][0], 0.25)
         self.assertTrue(cooked(wind=1e-30)[1][0])
+        self.assertEqual((CH.without_marks(windy) != windy, CH.without_marks(plain)), (True, plain))
+        at = CH._chain2_offsets(windy)[0]
+        broken = windy[:at + 1] + b"KW2" + windy[at + 4:]
+        self.assertEqual(CH.without_marks(broken), broken)  # only Kiln's own mark is let through by the cook's last check
 
     def test_a_wind_no_number_can_break(self):
         """A step mixes in min(1, inverseMass * drag * h) of the air: past WIND_MOST nothing changes any more, and the product stays a number."""

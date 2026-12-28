@@ -121,8 +121,8 @@ void test_the_breeze_is_the_cloths() {
         low = std::min(low, v), high = std::max(high, v), sum += v;
         CHECK(std::abs(a.x / v - kTo[0]) < 1e-4 && a.y == 0 && std::abs(a.z / v - kTo[2]) < 1e-4);
     }
-    CHECK_IN(low, 1.5, 1.9);   // 4 - 2.5
-    CHECK_IN(high, 6.2, 6.5);  // 4 + 2.5
+    CHECK_IN(low, 1.499, 1.9);   // 4 - 2.5
+    CHECK_IN(high, 6.2, 6.501);  // 4 + 2.5
     CHECK_IN(sum / n, 3.9, 4.1);
 }
 
@@ -194,8 +194,8 @@ struct Scene {
         calls.clear();
         return blow(
             at, b, ctx.data(), no_inst ? nullptr : inst.data(), model.data(),
-            [&](void* q, uint32_t id, const float* v) { CHECK(q == &queue), calls.push_back({true, id, {v[0], v[1], v[2]}}); },
-            [&](void* p, uint32_t i, const float* v) { CHECK(p == &pool), calls.push_back({false, i, {v[0], v[1], v[2]}}); });
+            [&](void* q, uint32_t id, const float* v) { CHECK(q == &queue); calls.push_back({true, id, {v[0], v[1], v[2]}}); },
+            [&](void* p, uint32_t i, const float* v) { CHECK(p == &pool); calls.push_back({false, i, {v[0], v[1], v[2]}}); });
     }
 };
 

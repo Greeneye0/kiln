@@ -404,7 +404,7 @@ def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, 
     dec = Decoder(types)
     d = dec.decode(th, data)
     checks["decodes"] = True
-    checks["reencodes_byte_exact"] = Encoder(types).encode(th, d) == data
+    checks["reencodes_byte_exact"] = Encoder(types).encode(th, d) == CH.without_marks(data)
     memo = memo or Memo()
     memo.fit(d, blob, gltf_docs, target, palette, against)
     h = d["renderData"]["hash"]

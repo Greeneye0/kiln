@@ -308,6 +308,17 @@ def wind_marks(data):
     return [data[o + 1:o + 1 + len(WIND_MARK)] == WIND_MARK for o in _chain2_offsets(data)]
 
 
+def without_marks(data):
+    """An encoded RenderModel as the types alone encode it: WIND_MARK taken out of its chains, anything else in those bytes left where it is."""
+    at = [o for o, marked in zip(_chain2_offsets(data), wind_marks(data)) if marked]
+    if not at:
+        return data
+    out = bytearray(data)
+    for o in at:
+        out[o + 1:o + 1 + len(WIND_MARK)] = bytes(len(WIND_MARK))
+    return bytes(out)
+
+
 def chain_guid(mod, model, root, tip):
     """A chain's GUID: the mod's namespace, model-chain: and the canonical JSON of [model path, root joint, tip joint] (names as the glTF has them)."""
     from anicook.graphgen import derive

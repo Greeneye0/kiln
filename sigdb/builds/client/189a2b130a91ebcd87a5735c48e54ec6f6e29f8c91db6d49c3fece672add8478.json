@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3423,
-    "constants": 3295,
-    "features": 660
+    "symbols": 3432,
+    "constants": 3304,
+    "features": 661
   },
   "features": {
     "abilities.attributes": true,
@@ -728,6 +728,7 @@
     "visuals.equipment": true,
     "visuals.glider": true,
     "visuals.hair_colors": true,
+    "visuals.line_wind": true,
     "visuals.own_bones": true,
     "weather.sample": true,
     "world.component_bits": true,
@@ -1487,11 +1488,15 @@
     "mesh/CloseImage": "0x1056af0",
     "mesh/Defer": "0x102ac70",
     "mesh/TryRing": "0xfeab00",
+    "models/BreezeDirection": "0x100ff0",
     "models/Chain2CpuAdd": "0x1211810",
     "models/Chain2DeferredAdd": "0x1211030",
     "models/Chain2DirectStep": "0x1215fc0",
     "models/Chain2Init": "0xe92b0",
     "models/Chain2Step": "0x1213830",
+    "models/ChainUpdate": "0xee0b0",
+    "models/ChainWindDirect": "0x1215ef0",
+    "models/ChainWindQueued": "0x1215f40",
     "models/ClothColliders": "0xe9bf0",
     "models/ClothFactory": "0x120d330",
     "models/ClothInstance": "0xe87e0",
@@ -4322,9 +4327,18 @@
     "mesh/state.view": "0x1000",
     "mesh/state.viewport": "0xa8",
     "mesh/vertices.stride": "0x22",
+    "models/chain.line_bytes": "0x8c",
+    "models/chain.lines": "0x8",
     "models/chain2.directMaxStepNs": "0x1f78a40",
     "models/cloth.maxColliderParticles": "0x20",
     "models/cloth.maxStepNs": "0x5f5e100",
+    "models/data.chain": "0xe0",
+    "models/inst.line_count": "0xd8",
+    "models/inst.line_record_bytes": "0x90",
+    "models/inst.lines": "0xd0",
+    "models/render.line_pool": "0x9e0",
+    "models/render.line_queue": "0x9e8",
+    "models/render.time": "0x30",
     "net/after_sync.gs_register": "0xf",
     "net/channel": "0xc",
     "net/channel.mode": "0x3",
@@ -10581,6 +10595,36 @@
         "limits/altars.table": "static"
       },
       "features": {}
+    },
+    "line-wind": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@models/ChainUpdate.breeze": "static",
+        "@models/ChainUpdate.gravity": "static",
+        "@models/ChainUpdate.lines": "static",
+        "@models/ChainUpdate.next": "static",
+        "@models/ChainUpdate.time": "static",
+        "models/BreezeDirection": "static",
+        "models/ChainUpdate": "static",
+        "models/ChainWindDirect": "static",
+        "models/ChainWindQueued": "static"
+      },
+      "constants": {
+        "models/chain.line_bytes": "static",
+        "models/chain.lines": "static",
+        "models/data.chain": "static",
+        "models/inst.line_count": "static",
+        "models/inst.line_record_bytes": "static",
+        "models/inst.lines": "static",
+        "models/render.line_pool": "static",
+        "models/render.line_queue": "static",
+        "models/render.time": "static"
+      },
+      "features": {
+        "visuals.line_wind": "static"
+      }
     },
     "lock-sources": {
       "level": "static",

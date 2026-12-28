@@ -82,7 +82,7 @@ void start() {
     };
     g_caps.find = [](KilnStr name, KilnCapRow* out) -> KilnResult {
         if (!g_held || text_of(name) != kRow) return KILN_ERR_NOT_FOUND;
-        out->state = KILN_CAP_UNAVAILABLE, out->reason = KILN_CAP_REASON_POLICY;
+        out->state = KILN_CAP_UNAVAILABLE, out->reason = KILN_CAP_REASON_POLICY, out->text = {KILN_CAP_GATE_TEXT, sizeof KILN_CAP_GATE_TEXT - 1};
         return KILN_OK;
     };
     g_assets.header = {sizeof g_assets, KILN_ASSETS_INTERNAL_VERSION};

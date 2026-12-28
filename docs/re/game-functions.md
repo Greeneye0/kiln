@@ -976,6 +976,10 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.recordTemplatePart` | Read a Record's Template Part | both | any | internal | taps only | `-` | `world/RecordTemplatePart` | - |
 | `world.recordPart` | Read a Record's Part | both | any | internal | taps only | `-` | `world/RecordPart` | - |
 | `gameplay.inventoryActions` | Gameplay: Inventory Actions | both | jobWorker | internal | taps only | `-` | `gameplay/InventoryActions` | upgradeStorage, upgradePaid |
+| `visuals.chainUpdate` | Swinging Line Update | client | jobWorker | internal | observe, after | `visuals.line_wind` | `models/ChainUpdate` | - |
+| `visuals.chainWindDirect` | Swinging Line Wind: Pool | client | jobWorker | internal | call | `visuals.line_wind` | `models/ChainWindDirect` | - |
+| `visuals.chainWindQueued` | Swinging Line Wind: Queue | client | jobWorker | internal | call | `visuals.line_wind` | `models/ChainWindQueued` | - |
+| `visuals.breezeDirection` | Breeze Direction | client | any | internal | call | `visuals.line_wind` | `models/BreezeDirection` | - |
 
 ## Signatures and taps
 
@@ -11708,4 +11712,44 @@ Scope anchor for the mid-function taps in gameplay/InventoryActions, the game's 
 |---|---|---|---|---|---|---|
 | `upgradeStorage` | `items/UpgradeStorage` | modify | yes | `items.container_upgrade` | frameBase:opaquePtr (rbp), action:constOpaquePtr (rdi), programCtx:constOpaquePtr (r13), mayEdit:u8 (bl) | mayEdit:u8 (bl) |
 | `upgradePaid` | `items/UpgradePaid` | modify (mutates memory) | yes | `items.container_upgrade` | frameBase:opaquePtr (rbp), paid:u8 (dil) | paid:u8 (dil) |
+
+### `visuals.chainUpdate`
+
+The game gives the swinging lines (chains2) of one drawn model their colliders and their gravity, once a frame before they are simulated. Watch out: it runs for each such model on several threads at once, so a hook here may neither wait nor allocate. Kiln's own way: the wind field of a chain in physics.json.
+
+- Stable id: `0x00360531`
+- Symbol: `models/ChainUpdate` (client, jobWorker, win64)
+- Stability: internal; capability: `visuals.line_wind`
+- Parameters: render: opaquePtr (rcx), instance: opaquePtr (rdx), model: constOpaquePtr (r8), pose: constOpaquePtr (r9)
+- Returns: `void`
+
+### `visuals.chainWindDirect`
+
+Sets the air speed (f32[3], metres a second in the world's axes) a swinging line meets, straight in the lines' pool. index is the low 16 bits of the line's id, less one. A line with a dragCoefficient of 0 feels nothing of it. Watch out: any index but 0xffff is written to without a check, so call it only after visuals.chainUpdate, with an index of that model's own lines. Kiln's own way: the wind field of a chain in physics.json.
+
+- Stable id: `0x00360532`
+- Symbol: `models/ChainWindDirect` (client, jobWorker, win64)
+- Stability: internal; capability: `visuals.line_wind`
+- Parameters: pool: opaquePtr (rcx), index: u32 (edx), air: constOpaquePtr (r8)
+- Returns: `void`
+
+### `visuals.chainWindQueued`
+
+visuals.chainWindDirect for a scene with a line queue (the player's world): takes the line's id as it is, and does nothing for a line that isn't being simulated. Watch out: not internally locked; call it only after visuals.chainUpdate, for that model's own lines. Kiln's own way: the wind field of a chain in physics.json.
+
+- Stable id: `0x00360533`
+- Symbol: `models/ChainWindQueued` (client, jobWorker, win64)
+- Stability: internal; capability: `visuals.line_wind`
+- Parameters: queue: opaquePtr (rcx), line: u32 (edx), air: constOpaquePtr (r8)
+- Returns: `void`
+
+### `visuals.breezeDirection`
+
+Writes where the game's fixed breeze blows to directionOut (f32[3], a unit vector in the world's axes) and returns the pointer. Cloth follows this direction all the time; the real weather doesn't change it. Kiln's own way: none; it is the same vector in every world.
+
+- Stable id: `0x00360534`
+- Symbol: `models/BreezeDirection` (client, any, win64)
+- Stability: internal; capability: `visuals.line_wind`
+- Parameters: directionOut: opaquePtr (rcx)
+- Returns: `opaquePtr`
 

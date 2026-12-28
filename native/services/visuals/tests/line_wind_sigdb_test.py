@@ -9,11 +9,12 @@ Verifies visuals.line_wind (client.d/line-wind.json):
   - the game calls the update from one place and the setters from none; the setters take the place of the gravity's in the update's own calls
   - the setters write a line's three numbers and nothing else; the solver reads the same three fields
   - the update reads a line's first field as one byte, so the cook's mark behind it (tools/modelcook/cook/chains.py) changes nothing
-  - a flipped byte in any of the patterns turns visuals.line_wind off
+  - a flipped byte in a pattern turns visuals.line_wind off (all but the direction's function, which the update's own call names too)
 Requires Capstone; static in-memory PE inspection only (nothing launched or written).
 """
 import copy
 import hashlib
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -30,6 +31,8 @@ BIN = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
 CLIENTS = {
     "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478": (27410447, BIN / "client-27410447/enshrouded.exe"),
 }
+# older clients: the same code with the same offsets (their addresses are not listed)
+OLDER = ("26430625", "27054636", "27063612", "27093864", "27234833")
 WANT = {
     27410447: {"models/ChainUpdate": 0xEE0B0, "models/ChainWindDirect": 0x1215EF0, "models/ChainWindQueued": 0x1215F40, "models/BreezeDirection": 0x100FF0},
 }
@@ -42,6 +45,7 @@ CONSTANTS = {
     "visuals/inst.transform": 0x38,
 }
 FEATURE = "visuals.line_wind"
+HOLE = re.compile(r"\{[^:{}]+:(\w+)\}")
 FIELDS = (0x4200, 0x4700, 0x4780)  # a block's air speed, 32 lines each
 UPDATE_BYTES = 0x864
 
@@ -109,8 +113,8 @@ def make_case(steam, path):
 
         def test_the_setters_write_the_three_fields_the_solver_reads(self):
             cs = Cs(CS_ARCH_X86, CS_MODE_64)
-            for name, size in (("models/ChainWindDirect", 0x49), ("models/ChainWindQueued", 0x74)):
-                at = WANT[steam][name]
+            for name in ("models/ChainWindDirect", "models/ChainWindQueued"):
+                at, size = WANT[steam][name], len(self.doc["symbols"][name]["find"][0]["pattern"].split())  # the whole function
                 code = list(cs.disasm(self.image.img[at:at + size], at))
                 self.assertEqual(code[-1].mnemonic, "ret", name)
                 writes = [i.op_str for i in code if i.mnemonic in ("mov", "movss") and i.op_str.startswith("dword ptr [")]
@@ -131,18 +135,30 @@ def make_case(steam, path):
 
         def test_a_changed_byte_turns_the_feature_off(self):
             for name in self.doc["features"][FEATURE]["symbols"]:
-                find = self.doc["symbols"][name]["find"][0]
-                hit = self.symbols[name]["rva"]
-                fixed = next(i for i, t in enumerate(find["pattern"].split()) if t not in ("??",) and not t.startswith("{"))
-                _, _, feats = Resolver(flip_byte(self.image, hit + fixed), self.doc).run()
-                self.assertFalse(feats.get(FEATURE), f"client-{steam}: a changed {name} left {FEATURE} on")
+                pattern = HOLE.sub(lambda m: "??" if m[1] == "d8" else "?? ?? ?? ??", self.doc["symbols"][name]["find"][0]["pattern"])
+                begin = WANT[steam].get(name, WANT[steam]["models/ChainUpdate"])
+                hits = [h for h in self.image.find(pattern, limit=256) if begin <= h < begin + UPDATE_BYTES]
+                self.assertEqual(len(hits), 1, f"client-{steam}: {name}")
+                _, _, feats = Resolver(flip_byte(self.image, hits[0]), self.doc).run()  # every pattern begins with a fixed byte
+                # the direction's function is found by the update's call to it too; line_wind.cpp takes nothing from it but a unit vector
+                self.assertEqual(bool(feats.get(FEATURE)), name == "models/BreezeDirection", f"client-{steam}: a changed {name}")
 
     LineWindSigdb.__name__ = LineWindSigdb.__qualname__ = f"LineWindSigdb_{steam}"
     return LineWindSigdb
 
 
+class OlderClients(unittest.TestCase):
+    def test_the_same_offsets(self):
+        doc = subdoc(merged(ROOT / "sigdb/symbols/client.json"), (FEATURE,))
+        for build in OLDER:
+            with self.subTest(client=build):
+                symbols, constants, features = Resolver(Image(BIN / f"client-{build}/enshrouded.exe"), doc).run()
+                self.assertTrue(features.get(FEATURE), {n: r.get("error") for n, r in symbols.items() if not r.get("ok")})
+                self.assertEqual({n: constants[n]["value"] for n in CONSTANTS}, CONSTANTS)
+
+
 def load_tests(loader, _tests, _pattern):
-    suite = unittest.TestSuite()
+    suite = unittest.TestSuite(loader.loadTestsFromTestCase(OlderClients))
     for want, (steam, path) in CLIENTS.items():
         sha = hashlib.sha256(path.read_bytes()).hexdigest()  # a client that isn't there is an error, never a pass
         if sha != want:
