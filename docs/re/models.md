@@ -542,9 +542,12 @@ list of free places.
 | `0x1214f40` | reads its joints | `0x1214f6c` `75`, to the read | `0xf188f` |
 
 `visuals.figure_lines` (`native/services/visuals/figure_lines_core.h`) changes one byte in each: `84` to `83`, `74` to `73`, `75` to `72`, "0xffff or
-above". The read then writes the joints' rest pose. An eighth byte, `0x244453`, makes the figure's scene ask for 8 blocks. Three more functions read
-joints by place (`0x1214b50`, `0x1214c80`, `0x1214dc0`) and one draws them (`0x1213550`): the first is called by the read above, after its jump, and by
-the queue with 16-bit places. Nothing calls the others.
+above". The read then writes the joints' rest pose. An eighth byte, `0x244453`, makes the figure's scene ask for 8 blocks.
+
+The other functions that take a place have no guard. `0x1214b50` reads joints: the read above calls it after its jump, and the queue with 16-bit
+places. Nothing in the game calls the rest: `0x12106f0` (adds to a line's weight, the only one that writes), `0x1213550` (draws the joints),
+`0x1214c80` and `0x1214dc0` (joints), `0x1214ac0`, `0x1214b00` and `0x1214f00` (one number each). A mod that calls one has to compare the place itself.
+The queue's own functions compare 16 bits, and it adds a line only while a place is free or after it took one out (`0x1210b94`, `0x1210bec`).
 
 - **Cost:** 145,152 bytes and 448 for the list. The step (`0x1215fc0`) goes through every block, used or not: about 90,000 instructions a block with
   AVX2 (counted, not measured), so 7 more are roughly 0.1 ms for each frame in which the figure's scene runs.

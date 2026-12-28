@@ -130,17 +130,26 @@ def make_case(steam, path):
                     way = self.code(jump + size, target - jump - size)
                     self.assertTrue(way and not any(o.type == X86_OP_MEM and "+ 0x48]" in i.op_str for i in way for o in i.operands), name)
 
+        @classmethod
+        def named_from(cls):  # what the code calls, jumps to or takes the address of -> from where; one pass over the program
+            if not hasattr(cls, "names"):
+                text, (tva, _) = cls.image.text, cls.image.sections[".text"]
+                cls.names = {}
+                for m in re.finditer(rb"[\xe8\xe9]|\x0f[\x80-\x8f]|[\x48\x4c]\x8d[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]", text):
+                    target = tva + m.end() + 4 + int.from_bytes(text[m.end():m.end() + 4], "little", signed=True)
+                    if tva <= target < tva + len(text):
+                        cls.names.setdefault(target, []).append((tva + m.start(), m[0]))
+            return cls.names
+
         def calls_to(self, target):
-            text, (tva, _) = self.image.text, self.image.sections[".text"]
-            return [tva + m.start() for m in re.finditer(rb"\xe8", text)
-                    if tva + m.start() + 5 + int.from_bytes(text[m.start() + 1:m.start() + 5], "little", signed=True) == target]
+            return [at for at, how in self.named_from().get(target, []) if how == b"\xe8"]
 
         def hits(self, regex):
             text, (tva, _) = self.image.text, self.image.sections[".text"]
             return [tva + m.start() for m in re.finditer(regex, text, re.S)]
 
-        def named_nowhere(self, function):
-            return not self.calls_to(function) and self.image.img.count((self.image.base + function).to_bytes(8, "little")) == 0
+        def named_nowhere(self, function):  # not in the code, and not in the data
+            return function not in self.named_from() and self.image.img.count((self.image.base + function).to_bytes(8, "little")) == 0
 
         def test_no_function_was_missed(self):
             uses = self.hits(rb"[\x48-\x4f]\x69[\xc0-\xff]\x00\x51\x00\x00")  # a place, or a number of blocks, times a block's size
@@ -165,12 +174,22 @@ def make_case(steam, path):
             for reader in readers:
                 take(reader, 0x30, "joints for the queue")
             self.assertTrue(all(self.named_nowhere(r) for r in readers[1:]))
-            by_edx = self.hits(rb"\x81\xfa\xff\xff\x00\x00")
-            near = [h for h in by_edx if abs(h - readers[0]) < 0x4000 and not any(0 < self.at(n) - h < 8 for n in GUARDS)]
-            self.assertEqual(len(near), 1)  # one more function takes a place, to draw a line's joints; nothing calls it
-            self.assertTrue(self.named_nowhere(near[0]))
+            # five more take a place and leave only 0xffff alone: one adds to a line's weight, one draws its joints, three read one number.
+            # Nothing calls them, so they have no guard; a build in which something does fails here
+            pool = range(self.at("models/Chain2CpuAdd") - 0x2000, self.at("models/ChainPlaceGuard") + 0x1000)
+            others = [h for h in self.hits(rb"\x81\xfa\xff\xff\x00\x00") if h in pool and not any(0 < self.at(n) - h < 8 for n in GUARDS)]
+            others = [h - h % 16 for h in others]  # where the function begins: the three small reads keep the pool's address first
+            self.assertEqual(len(others), 5)
+            for function in others:
+                first = next(self.cs.disasm(self.image.img[function:function + 16], function))
+                self.assertIn((first.mnemonic, first.op_str), (("cmp", "edx, 0xffff"), ("mov", "r8, rcx")), hex(function))
+                self.assertTrue(self.named_nowhere(function), hex(function))
             callers = self.calls_to(readers[0])
-            self.assertEqual(sum(near[0] < c < near[0] + 0x100 for c in callers), 1)
+            self.assertEqual(sum(others[1] < c < others[1] + 0x100 for c in callers), 1)
+            # the same size in 4-byte steps: four of the five, and the queue's, which walks the places of its own list
+            steps = [u for u in self.hits(rb"[\x48-\x4f]\x69[\xc0-\xff]\x40\x14\x00\x00")]
+            self.assertEqual(len(steps), 6)
+            self.assertEqual([sum(f < u < f + 0x40 for u in steps) for f in others], [1, 0, 1, 1, 1])
             read = self.at("models/ChainReadGuard")
             self.assertEqual(sum(read < c < read + 0x100 for c in callers), 1)
             if steam == LATEST:
@@ -182,11 +201,12 @@ def make_case(steam, path):
             # the queue's: a 16-bit place out of its own table, compared as 16 bits, so 0xffff is all there is above the places
             self.assertEqual(len(left), 6)
             for u in left:
-                before = self.image.img[u - 0x60:u]
+                before = self.image.img[u - 0x80:u]
                 self.assertTrue(re.search(rb"\x66\x3b[\xc0-\xff]", before) and b"\xff\xff\x00\x00" in before, hex(u))
             if steam == LATEST:
                 self.assertEqual(sorted(left), [0x121423B, 0x1215599, 0x1215AA2, 0x1215D65, 0x1215F75, 0x1216C68])
-                self.assertEqual((readers, near), ([0x1214B50, 0x1214C80, 0x1214DC0], [0x1213550]))
+                self.assertEqual(readers, [0x1214B50, 0x1214C80, 0x1214DC0])
+                self.assertEqual(others, [0x12106F0, 0x1213550, 0x1214AC0, 0x1214B00, 0x1214F00])
 
         def test_two_scenes_set_up_a_pool(self):
             img, room = self.image.img, self.at(ROOM[0])
