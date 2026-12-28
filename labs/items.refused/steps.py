@@ -37,19 +37,20 @@ def same_as_first(record, start):
 
 
 def shown(record, start):
-    """The names the refused items have in a start."""
+    """The names the refused items have in the last look of a start (the first ask for a name can come before Kiln has read it)."""
     looks = _of(record, start, "LOOK")
     if not looks:
         return seen.Unseen(f"start {start} did not look")
-    return sorted({s["shown"] for x in looks for slots in x["places"].values() for s in slots if s["item"] in REFUSED})
+    return sorted({str(s["shown"]) for slots in looks[-1]["places"].values() for s in slots if s["item"] in REFUSED})
 
 
 def full(record):
-    """The places of the first start that hold all three items, each with its value."""
+    """The places of the first start that hold what was put there, each with its value: all three items, the player's storage the gems."""
     looks = _of(record, 1, "LOOK")
     if not looks:
         return seen.Unseen("the first start did not look")
-    return sorted(p for p, slots in looks[-1]["places"].items() if {s["item"] for s in slots if s["value"]} == {"chest", "gem", "plain"})
+    return sorted(p for p, slots in looks[-1]["places"].items()
+                  if sorted(s["item"] for s in slots if s["value"]) == (["gem", "plain"] if p == "extra" else ["chest", "gem", "plain"]))
 
 
 def told(record, start):

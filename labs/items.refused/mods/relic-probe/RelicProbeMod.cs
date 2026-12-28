@@ -123,21 +123,26 @@ public sealed class RelicProbeMod : Mod
             await Saves.Request();  // a new character's storage takes items from its first save on
             for (var s = 0; s < 60 && !_extra.IsReady(player); s++) await Steps(1);
         }
+        // One player's look-alikes lose their values at any join (Kiln.Saves cannot tell which was which): so each gem has a level of its
+        // own, and the chest piece, whose level is fixed, is on a player once: worn
         var fill = new JsonObject();
+        var level = 10;
         foreach (var (place, holder) in Holders(player))
         {
             var got = new JsonObject();
-            foreach (var (name, _) in Wanted) got[name] = await Give(place, name, holder);
+            foreach (var (name, _) in Wanted)
+                if (name != "chest") got[name] = await Give(place, name, holder, new Gear(level++));
+                else if (place is not ("bag" or "extra")) got[name] = await Give(place, name, holder);
             if (place == "bag") got["worn"] = await Wear(player);
             fill[place] = got;
         }
         Say("FILL", fill);
     }
 
-    private async Task<string> Give(string place, string name, EntityId holder)
+    private async Task<string> Give(string place, string name, EntityId holder, Gear? gear = null)
     {
         if (holder.IsNone) return "no such place";
-        var r = await Items.Give(holder, new ItemId(_ids[name]), 1);
+        var r = await Items.Give(holder, new ItemId(_ids[name]), 1, gear);
         if (r.Status != ItemsStatus.Done) return $"{r.Status} {r.Message}";
         var item = r.Changes.FirstOrDefault(c => !c.Ref.IsNone).Ref;
         if (item.IsNone) return "Done, not an item of its own";
