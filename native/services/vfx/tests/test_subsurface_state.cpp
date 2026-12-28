@@ -24,7 +24,7 @@ KilnResult KILN_CALL report(KilnOwner owner, KilnStr key, uint32_t state, uint32
 
 int main() {
     struct Material { int mod, name, guid; bool replaces, subsurface; };
-    struct Replacement { int mod, name, guid; bool served; };
+    struct Replacement { int mod, name, guid; bool served, waiting = false; };
     std::vector<Material> materials{{1, 1, 4, false, false}, {1, 2, 5, true, true}, {2, 3, 5, true, false}};
     std::vector<Replacement> replacements{{1, 2, 5, false}, {2, 3, 5, true}};
     assert(served_count(materials, replacements) == 0);
@@ -32,6 +32,17 @@ int main() {
     assert(served_count(materials, replacements) == 1);
     materials[2].subsurface = true;
     assert(served_count(materials, replacements) == 2);
+
+    // Edits wait for the original bytes. Shader creation may precede that callback.
+    replacements = {{1, 2, 5, false, true}, {2, 3, 5, false, true}};
+    materials[0].subsurface = materials[3].subsurface = false;
+    assert(served_count(materials, replacements) == 1);
+    materials[1].subsurface = false;
+    assert(served_count(materials, replacements) == 0);  // standby edit only
+    replacements[0].waiting = replacements[1].waiting = false;
+    assert(served_count(materials, replacements) == 0);  // neither original was usable
+    replacements[1].served = true;
+    assert(served_count(materials, replacements) == 1);
 
     KilnCapsApi caps{};
     caps.header.size = sizeof caps;

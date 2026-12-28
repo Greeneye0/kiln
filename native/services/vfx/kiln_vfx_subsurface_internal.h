@@ -52,9 +52,18 @@ inline uint32_t served_count(const auto& materials, const auto& replacements) {
     uint32_t count = 0;
     for (const auto& m : materials) {
         if (!m.subsurface) continue;
-        if (!m.replaces || std::any_of(replacements.begin(), replacements.end(), [&](const auto& r) {
-                return r.served && r.guid == m.guid && r.mod == m.mod && r.name == m.name;
-            })) ++count;
+        if (!m.replaces) {
+            ++count;
+            continue;
+        }
+        // For an edit, the first override in load order already owns the request while the game loads its
+        // original bytes. The editor holds all overrides of that GUID together until resources are ready.
+        const auto first = std::find_if(replacements.begin(), replacements.end(), [&](const auto& r) {
+            if (r.guid != m.guid) return false;
+            if constexpr (requires { r.waiting; }) return r.served || r.waiting;
+            return r.served;
+        });
+        if (first != replacements.end() && first->mod == m.mod && first->name == m.name) ++count;
     }
     return count;
 }
