@@ -275,6 +275,13 @@ constexpr uint32_t kMaxImages = 128;
 constexpr uint32_t kMaxImageSide = 512;
 constexpr uint32_t kMaxImageFrames = 64;
 constexpr uint64_t kMaxImageBytes = 64ull << 20;  // RGBA pixels of every picture together
+// kiln#498: a picture that does not fit lets go of those used longest ago (images_to_release). One drawn less than
+// kImageIdleMs ago, or less than kImageIdleFrames overlay frames ago while a window is open, is on the screen and stays
+// (kiln.ui's own rule for its pictures, image_registry.h). One let go keeps its handle and loads again when drawn.
+constexpr uint64_t kImageIdleMs = 2000;
+constexpr uint64_t kImageIdleFrames = 30;
+constexpr uint64_t kImageRetryMs = 100;    // kiln.ui had no room: tried again (the places of freed pictures come back a few frames later)
+constexpr uint64_t kImageGiveUpMs = 3000;  // still no room after this long: said once, and no more tries
 // The width and height in a PNG's IHDR (false when it is not a PNG).
 bool png_size(const uint8_t* data, size_t n, uint32_t* w, uint32_t* h);
 

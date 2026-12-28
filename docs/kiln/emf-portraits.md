@@ -27,7 +27,11 @@ in the same start (a mod with 59 pictures has them all after its first start). A
 `image_load("portrait:<key>")` while its DLL loads waits until the request with that picture is done (at most 120 s
 for all the requests of a start together). Any other thread (a tick, a window callback) gets a handle at once while that picture is being drawn. The
 handle draws nothing until the drawing finishes, then shows the picture; no retry is needed. If the picture cannot be
-loaded after drawing, the log says so once and the handle stays empty. Handles fill in as each request finishes. A failed picture is remembered until the manifest, game archive or renderer changes. A full cache (over
+loaded after drawing, the log says so once and the handle stays empty. Handles fill in as each request finishes.
+The pictures of every EMF mod share EMF's 64 MB of pixels (18 portraits of 24 frames at 192 x 192) and `kiln.ui`'s 960
+pictures. A picture that does not fit lets go of the pictures used longest ago instead of being refused (kiln#498): never
+one drawn in the last 2 seconds or 30 frames, nor one on a map marker or canvas. A picture that was let go keeps its handle,
+draws nothing for a moment and loads again when it is drawn, so a mod with 59 portraits can show them a window at a time. A failed picture is remembered until the manifest, game archive or renderer changes. A full cache (over
 128 folders or 512 MiB) or an entry the renderer refuses is remembered while the folders in `emf/cache/portraits`
 stay as they are: the log says so once, with how many pictures that start leaves undrawn; delete unused folders there
 and the next start draws again. Cache contention (another generator holds the cache) and an I/O error on the cache (a
