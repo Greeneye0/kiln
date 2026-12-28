@@ -86,6 +86,37 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The blend shapes of a part, in the order of their ids. An accessor may be sparse: the numbers of a view
+    /// (or zeros), and others for some of the vertices.
+    fn shapes(&mut self, count: usize, room: &mut usize) -> Option<Vec<Shape>> {
+        let mut shapes: Vec<Shape> = Vec::new();
+        for _ in 0..self.word()? {
+            let id = self.word()?;
+            *room = room.checked_sub(count)?;
+            if shapes.last().is_some_and(|s| s.id >= id) {
+                return None;
+            }
+            let mut deltas = vec![[0.; 3]; count];
+            if let Some(view) = self.view(count, &[3])? {
+                for (i, d) in deltas.iter_mut().enumerate() {
+                    *d = view.get(i)?;
+                }
+            }
+            let changed = self.word()?;
+            if changed > count {
+                return None;
+            }
+            if changed > 0 {
+                let (at, to) = (self.view(changed, &[1])??, self.view(changed, &[3])??);
+                for i in 0..changed {
+                    *deltas.get_mut(at.get::<1>(i)?[0] as usize)? = to.get(i)?;
+                }
+            }
+            shapes.push(Shape { id, deltas });
+        }
+        Some(shapes)
+    }
+
     fn view(&mut self, count: usize, dims: &[usize]) -> Option<Option<View<'a>>> {
         let kind = self.word()?;
         let size = match kind {
@@ -165,6 +196,13 @@ pub(super) struct Part {
     pub slots: BTreeSet<usize>,
     pub indices: Vec<u16>,
     pub posed: Option<Said>,
+    pub shapes: Vec<Shape>,
+}
+
+/// One blend shape of a part: what it adds to each position. id: its place among the game's shapes.
+pub(super) struct Shape {
+    pub id: usize,
+    pub deltas: Vec<V>,
 }
 
 pub(super) fn read(bytes: &[u8], mut vertices: usize, mut indices: usize) -> Option<Model> {
@@ -179,6 +217,7 @@ pub(super) fn read(bytes: &[u8], mut vertices: usize, mut indices: usize) -> Opt
     if shaped && nj == 0 {
         return None;
     }
+    let mut shape_room = super::MAX_DELTAS;
     let mut parts = Vec::new();
     while !r.0.is_empty() {
         let mut p = Part { lod: r.word()?, ..Part::default() };
@@ -259,6 +298,10 @@ pub(super) fn read(bytes: &[u8], mut vertices: usize, mut indices: usize) -> Opt
         if ix.as_ref().is_some_and(|v| v.norm || v.kind == 5126) || (ix.is_none() && ni != n) {
             return None;
         }
+        p.shapes = r.shapes(n, &mut shape_room)?;
+        if nj == 0 && !p.shapes.is_empty() {
+            return None;
+        }
         p.source_normals = normal.is_some();
         p.pos.reserve(n);
         p.normal.reserve(n);
@@ -269,6 +312,9 @@ pub(super) fn read(bytes: &[u8], mut vertices: usize, mut indices: usize) -> Opt
             let mut x = pos.get::<3>(i)?;
             if let Some(t) = &transform {
                 x = geometry::point(&t.m, x);
+                for shape in &mut p.shapes {
+                    shape.deltas[i] = geometry::direction(&t.m, shape.deltas[i]);
+                }
             }
             if let Some(offset) = attach {
                 x = geometry::add(x, offset);
@@ -294,7 +340,7 @@ pub(super) fn read(bytes: &[u8], mut vertices: usize, mut indices: usize) -> Opt
             }
             if let Some(pose) = &mut pose {
                 let turns;
-                ((x, v, w), turns) = pose.place(&joints, &p.weights[i], (x, v, w))?;
+                ((x, v, w), turns) = pose.place(&joints, &p.weights[i], (x, v, w), p.shapes.iter_mut().map(|s| &mut s.deltas[i]))?;
                 turned.push(turns);
             }
             if !x.iter().all(|v| v.is_finite() && v.abs() <= f32::MAX as f64) {

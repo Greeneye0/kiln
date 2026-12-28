@@ -75,7 +75,8 @@ def write_gltf(path, meshes, nodes, skins=(), materials=("cloth",)):
             for name, vals in (pr.get("attributes") or {}).items():  # a scalar float attribute per vertex (_KILN_PIN)
                 at[name] = add(struct.pack(f"<{len(vals)}f", *vals), 5126, "SCALAR", len(pos))
             if pr.get("joints"):
-                at["JOINTS_0"] = add(b"".join(struct.pack("<4B", *v) for v in pr["joints"]), 5121, "VEC4", len(pos))
+                wide = max(map(max, pr["joints"])) > 255
+                at["JOINTS_0"] = add(b"".join(struct.pack("<4H" if wide else "<4B", *v) for v in pr["joints"]), 5123 if wide else 5121, "VEC4", len(pos))
                 at["WEIGHTS_0"] = add(b"".join(struct.pack("<4f", *v) for v in pr["weights"]), 5126, "VEC4", len(pos))
             big = len(pos) > 65535
             idx = add(struct.pack(f"<{len(pr['indices'])}{'I' if big else 'H'}", *pr["indices"]), 5125 if big else 5123, "SCALAR", len(pr["indices"]))

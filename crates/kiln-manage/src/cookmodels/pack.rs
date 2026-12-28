@@ -52,7 +52,8 @@ fn unpack_half(b: &[u8]) -> f64 {
     (if h & 32768 == 0 { scale } else { -scale }) * f64::from(m)
 }
 
-fn streams(p: &Part, off: V, scale: V, slot_of: &[u8], out: &mut Vec<u8>) -> Option<()> {
+/// shapes: the ids of the model's blend shapes. A part without one of them has zeros for it.
+fn streams(p: &Part, off: V, scale: V, slot_of: &[u8], shapes: &BTreeSet<usize>, out: &mut Vec<u8>) -> Option<()> {
     for &v in &p.pos {
         for word in position(mirror(v), off, scale) {
             out.extend(word.to_le_bytes());
@@ -81,6 +82,18 @@ fn streams(p: &Part, off: V, scale: V, slot_of: &[u8], out: &mut Vec<u8>) -> Opt
             }
         }
         out.extend(packed);
+    }
+    for id in shapes {
+        match p.shapes.iter().find(|s| s.id == *id) {
+            Some(shape) => {
+                for &d in &shape.deltas {
+                    for x in mirror(d) {
+                        out.extend(half(x)?.to_le_bytes());
+                    }
+                }
+            }
+            None => out.resize(out.len() + 6 * p.pos.len(), 0),
+        }
     }
     for i in &p.indices {
         out.extend(i.to_le_bytes());
@@ -158,6 +171,7 @@ struct Checks {
     pos: f64,
     normal: f64,
     uv: f64,
+    shape: f64,
     total: u32,
     agree: u32,
     lod0: Vec<(Vec<V>, Vec<V>, Vec<u16>)>,
@@ -172,6 +186,7 @@ impl Checks {
         scale: V,
         palette: &[u16],
         joints: &[V],
+        shapes: &BTreeSet<usize>,
         deltas_out: Option<&mut Vec<(f64, V)>>,
     ) -> Option<()> {
         let n = p.pos.len();
@@ -213,6 +228,16 @@ impl Checks {
                         return None;
                     }
                     ds.push((d, delta));
+                }
+            }
+        }
+        for (at, id) in shapes.iter().enumerate() {
+            for (i, d) in p.shapes.iter().filter(|s| s.id == *id).flat_map(|s| s.deltas.iter().enumerate()) {
+                let row = &raw[(32 + 6 * at) * n + 6 * i..];
+                let back = mirror([0, 2, 4].map(|k| unpack_half(&row[k..])));
+                for k in 0..3 {
+                    // A 16-bit float keeps about 1 part in 2048.
+                    self.shape = self.shape.max((d[k] - back[k]).abs() - d[k].abs() / 1024.);
                 }
             }
         }
@@ -314,7 +339,12 @@ pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
             out.extend(j.to_le_bytes());
         }
     }
-    let mut checks = Checks { pos: 0., normal: 1., uv: 0., total: 0, agree: 0, lod0: Vec::new() };
+    let shapes: BTreeSet<_> = model.parts.iter().flat_map(|p| &p.shapes).map(|s| s.id).collect();
+    out.extend((shapes.len() as u32).to_le_bytes());
+    for &id in &shapes {
+        out.extend((id as u32).to_le_bytes());
+    }
+    let mut checks = Checks { pos: 0., normal: 1., uv: 0., shape: 0., total: 0, agree: 0, lod0: Vec::new() };
     let mut seen_groups: HashMap<u64, Vec<(usize, usize)>> = HashMap::new();
     let mut all_deltas: Vec<(f64, V)> = Vec::new();
     let mut longest = Largest::default();
@@ -332,10 +362,10 @@ pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
             said.write(&mut out);
         }
         let start = out.len();
-        streams(&p, off, scale, &slot_of, &mut out)?;
+        streams(&p, off, scale, &slot_of, &shapes, &mut out)?;
         let mut new_group = false;
         if !model.joints.is_empty() {
-            let group_len = 32 * p.pos.len();
+            let group_len = (32 + 6 * shapes.len()) * p.pos.len();
             let group = &out[start..start + group_len];
             let mut hasher = DefaultHasher::new();
             group.hash(&mut hasher);
@@ -353,6 +383,7 @@ pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
             scale,
             &palette,
             &model.joints,
+            &shapes,
             new_group.then_some(&mut all_deltas),
         )?;
         for pos in vertices(&p) {
@@ -364,7 +395,7 @@ pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
         }
     }
     let away = checks.away_count();
-    doubles(&mut out, &[checks.pos, checks.normal, checks.uv]);
+    doubles(&mut out, &[checks.pos, checks.normal, checks.uv, checks.shape]);
     for v in [checks.total, checks.agree, away] {
         out.extend(v.to_le_bytes());
     }

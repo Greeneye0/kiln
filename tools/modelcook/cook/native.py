@@ -12,6 +12,7 @@ import struct
 import subprocess
 import threading
 
+from kfc import mesh as kmesh
 from kfc.adding import sum
 
 from . import chains, gltf, places, pool, skin
@@ -21,6 +22,7 @@ TIMEOUT = 120
 MAX_INPUT = 128 << 20
 MAX_VERTICES = 1_000_000
 MAX_INDICES = 6_000_000
+MAX_DELTAS = 4_000_000  # vertices times blend shapes of one model
 MAX_BATCH = 16
 WORD = struct.Struct("<I")
 
@@ -183,13 +185,12 @@ class Batches:
 
 def needs_python(doc):
     """Cheap hints from the existing size pass. The actual reader can still decline a mesh."""
-    if any("sparse" in a for a in doc.get("accessors", ())):
-        return True
+    sparse = {i for i, a in enumerate(doc.get("accessors", ())) if "sparse" in a}
     prims = (p for mesh in doc.get("meshes", ()) for p in mesh.get("primitives", ()))
     vertices = indices = 0
     for p in prims:
         at = p["attributes"]
-        if p.get("targets") or "JOINTS_1" in at:
+        if "JOINTS_1" in at or not sparse.isdisjoint([*at.values(), p.get("indices")]):
             return True
         n = doc["accessors"][at["POSITION"]]["count"]
         if n > 65535:
@@ -226,6 +227,7 @@ def _known(kw):
 
 
 _IDENT = skin._identity()
+_SHAPES = {name.lower(): i for i, name in enumerate(kmesh.BLEND_SHAPES)}
 
 
 def _matrix(m, weighted=False):
@@ -263,8 +265,34 @@ def _attribute(out, doc, buffers, index, count, kinds, dims):
         out.extend(WORD.pack(0))
         return
     a = doc["accessors"][index]
-    kind, n = a["componentType"], gltf.NCOMP[a["type"]]
-    if "sparse" in a or kind not in kinds or n not in dims or a["count"] != count or type(a["count"]) is not int:
+    n = gltf.NCOMP[a["type"]]
+    if "sparse" in a or n not in dims or a["count"] != count or type(a["count"]) is not int:
+        raise ValueError
+    _view(out, doc, buffers, a, a["componentType"], n, count, kinds, a.get("normalized"))
+
+
+def _shape(out, doc, buffers, index, count):
+    """The deltas of a blend shape, which Blender writes as a sparse accessor: some vertices of a mesh that otherwise stays."""
+    a = doc["accessors"][index]
+    kind, sparse = a["componentType"], a.get("sparse")
+    if a["type"] != "VEC3" or a["count"] != count or type(a["count"]) is not int or a.get("normalized"):
+        raise ValueError
+    if "bufferView" in a:
+        _view(out, doc, buffers, a, kind, 3, count, (5126,))
+    else:
+        out.extend(WORD.pack(0))
+    changed = sparse["count"] if sparse else 0
+    if type(changed) is not int or not 0 <= changed <= count:
+        raise ValueError
+    out.extend(WORD.pack(changed))
+    if changed:
+        _view(out, doc, buffers, sparse["indices"], sparse["indices"]["componentType"], 1, changed, (5121, 5123, 5125))
+        _view(out, doc, buffers, sparse["values"], kind, 3, changed, (5126,))
+
+
+def _view(out, doc, buffers, a, kind, n, count, kinds, normalized=False):
+    """`count` rows of n numbers of a buffer view. a: what names the view and where in it they begin."""
+    if kind not in kinds:
         raise ValueError
     view = doc["bufferViews"][a["bufferView"]]
     data = buffers[view["buffer"]]
@@ -274,7 +302,7 @@ def _attribute(out, doc, buffers, index, count, kinds, dims):
     end = base + (count - 1) * stride + size
     if stride < size or base < 0 or end > len(data) or end - base + len(out) > MAX_INPUT:
         raise ValueError
-    out.extend(struct.pack("<4I", kind, n, bool(a.get("normalized")), stride))
+    out.extend(struct.pack("<4I", kind, n, bool(normalized), stride))
     out.extend(memoryview(data)[base:end])
 
 
@@ -300,7 +328,8 @@ class Request:
         for c, path, anchor in lines:
             out.extend(struct.pack(f"<{3 + len(path)}I", bool(c.from_set), anchor, len(path), *path))
         self.limit = 2048
-        self.vertices = self.indices = 0
+        self.vertices = self.indices = self.deltas = 0
+        self.shapes = set()  # the model's blend shapes, by their place in kfc's list
         self._skin_headers = {}
         self.flat = set()  # (document, skin, slot) of the bones scaled to nothing where the model was shaped
         for li, path in enumerate(files):
@@ -310,13 +339,14 @@ class Request:
             for prim, layout in zip(doc["primitives"], layouts):
                 self._primitive(li, doc, prim, *layout)
         self._skin_headers = None
+        self.limit += 6 * self.vertices * len(self.shapes) + 4 * len(self.shapes)
         if len(out) > MAX_INPUT or not self.vertices:
             raise ValueError
 
-    def _primitive(self, li, doc, prim, raw, buffers, p, m, sk):
+    def _primitive(self, li, doc, prim, raw, buffers, mesh, p, m, sk):
         out = self.data
         at = p["attributes"]
-        if p.get("targets") or "JOINTS_1" in at or ("indices" in p and p["indices"] is None):
+        if "JOINTS_1" in at or ("indices" in p and p["indices"] is None):
             raise ValueError
         n = raw["accessors"][at["POSITION"]]["count"]
         ni = raw["accessors"][p["indices"]]["count"] if "indices" in p else n
@@ -375,6 +405,23 @@ class Request:
                 raise ValueError
             _attribute(out, raw, buffers, at.get(name), n, kinds, dims)
         _attribute(out, raw, buffers, p.get("indices"), ni, (5121, 5123, 5125), (1,))
+        targets = gltf.morph_accessors(mesh, p)
+        prim["morphs"] = dict.fromkeys(targets, True)  # what skin.morph_names asks: which there are
+        shapes = {}
+        for name, accessor in targets.items() if self.target is not None else ():
+            i = _SHAPES.get(name.lower())
+            if i is not None:
+                if i in shapes:
+                    raise ValueError
+                shapes[i] = accessor
+        out.extend(WORD.pack(len(shapes)))
+        for i in sorted(shapes):
+            out.extend(WORD.pack(i))
+            _shape(out, raw, buffers, shapes[i], n)
+        self.shapes.update(shapes)
+        self.deltas += n * len(shapes)
+        if self.deltas > MAX_DELTAS:
+            raise ValueError
 
     def _posed(self, doc, pi, p, slots, squashed, far, furthest):
         """What skin._to_rest says of a primitive with weight on these slots of its skin."""
@@ -425,6 +472,9 @@ class Request:
                 raise ValueError
         elif palette:
             raise ValueError
+        shapes = get(f"{get('I')[0]}I")
+        if list(shapes) != sorted(self.shapes):
+            raise ValueError
         self.warnings = []
         for doc in self.docs:
             rest = {}
@@ -459,10 +509,11 @@ class Request:
                 n = p["n"]
                 p["vb"] = bytes(take(24 * n))
                 p["sb"] = bytes(take(8 * n)) if nj else b""
+                p["mb"] = bytes(take(6 * n * len(shapes)))
                 p["ib"] = bytes(take(2 * p["ni"]))
             if rest:
                 self.warnings += skin._check_rest(doc, self.target, rest)
-        self.errors = get("3d")
+        self.errors = get("4d")
         total, agree, away = get("III")
         if agree > total or away > total:
             raise ValueError

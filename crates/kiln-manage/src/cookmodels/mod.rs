@@ -17,6 +17,8 @@ const MAX_BATCH: usize = 16;
 const MAX_INPUT: usize = 128 << 20;
 const MAX_VERTICES: usize = 1_000_000;
 const MAX_INDICES: usize = 6_000_000;
+/// Vertices times blend shapes of one model.
+const MAX_DELTAS: usize = 4_000_000;
 
 pub fn is_cli_arg_os(args: &[OsString]) -> bool {
     matches!(args, [_, flag] if flag == "--cook-models")
@@ -149,6 +151,10 @@ mod tests {
         words(&mut f, &[0, 0, 0]);
         words(&mut f, &[5123, 1, 0, 2]);
         f.extend([0, 0, 1, 0, 2, 0, 2, 0, 1, 0, 3, 0]);
+        words(&mut f, &[2, 0, 5126, 3, 0, 12]);
+        floats(&mut f, [0.25; 12]);
+        words(&mut f, &[0, 7, 0, 1, 5125, 1, 0, 4, 3, 5126, 3, 0, 12]);
+        floats(&mut f, [0.5; 3]);
         f
     }
 

@@ -138,9 +138,15 @@ impl Pose {
         })
     }
 
-    /// The vertex at rest, and whether its triangles turn over. joints: where each joint is at rest, in the
-    /// game's space. None leaves the model to Python.
-    pub fn place(&mut self, joints: &[V], weights: &Weights, (p, normal, tangent): Vertex) -> Option<(Vertex, bool)> {
+    /// The vertex at rest, and whether its triangles turn over; its blend shapes' deltas go along. joints: where
+    /// each joint is at rest, in the game's space. None leaves the model to Python.
+    pub fn place<'a>(
+        &mut self,
+        joints: &[V],
+        weights: &Weights,
+        (p, normal, tangent): Vertex,
+        deltas: impl Iterator<Item = &'a mut V>,
+    ) -> Option<(Vertex, bool)> {
         let n = weights.iter().take_while(|x| x.1 > 0).count();
         let mut key = [(0, 0); 4];
         key[..n].copy_from_slice(&weights[..n]);
@@ -152,6 +158,9 @@ impl Pose {
                 s
             }
         };
+        for d in deltas {
+            *d = direction(&s.m, *d);
+        }
         let q = point(&s.m, p);
         let normal = normal.map(|v| unit(direction(&s.m, self.stretch.map_or(v, |m| m.map(|row| super::geometry::dot(row, v))))));
         let tangent = tangent.map(|[x, y, z, w]| {

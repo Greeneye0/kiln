@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: MIT
+"""Models with blend shapes (morph targets named as the game's) from the compiled model maker and from Python, byte for byte, alone and with lines or a pose.
+Set KILN_TEST_MODELS to a built kiln.
+
+    python3 -m unittest discover -s tools/modelcook/tests -p test_compiled_shapes.py
+"""
+import base64
+import json
+import random
+import struct
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import test_compiled_lines as L  # noqa: E402
+import test_compiled_pose as P  # noqa: E402
+import test_mesh_once as M  # noqa: E402
+import test_worn as W  # noqa: E402
+
+NAMES = ("Female", "Hat", "Hood", "hood_down", "Basis2")
+
+
+def thin(rnd, path, width=None):
+    """The file's shapes as Blender writes them: sparse accessors, some on a view of numbers they change, some on none. width: the indices' component."""
+    doc = json.loads(Path(path).read_text())
+    buf = doc["buffers"][0]
+    data = bytearray(base64.b64decode(buf["uri"].split(",")[1]))
+
+    def view(raw):
+        data.extend(bytes(-len(data) % 4))
+        doc["bufferViews"].append(dict(buffer=0, byteOffset=len(data), byteLength=len(raw)))
+        data.extend(raw)
+        return len(doc["bufferViews"]) - 1
+    for p in (p for mesh in doc["meshes"] for p in mesh["primitives"]):
+        for target in p.get("targets", ()):
+            a = doc["accessors"][target["POSITION"]]
+            at = doc["bufferViews"][a["bufferView"]]["byteOffset"]
+            rows = [bytes(data[at + 12 * i:at + 12 * i + 12]) for i in range(a["count"])]
+            changed = [i for i, row in enumerate(rows) if any(row)]
+            if not changed or rnd.random() < .2:
+                if not changed:
+                    del a["bufferView"]  # all zeros: neither a view nor a change
+                continue
+            kind = width or rnd.choice((5121, 5123, 5125))
+            a["sparse"] = dict(count=len(changed), indices=dict(bufferView=view(struct.pack(f"<{len(changed)}{ {5121: 'B', 5123: 'H', 5125: 'I'}[kind]}", *changed)), componentType=kind),
+                               values=dict(bufferView=view(b"".join(rows[i] for i in changed))))
+            if rnd.random() < .5:
+                del a["bufferView"]
+    buf.update(byteLength=len(data), uri="data:application/octet-stream;base64," + base64.b64encode(bytes(data)).decode())
+    Path(path).write_text(json.dumps(doc))
+
+
+class Shapes(L.Models, P.Models, M.Base):
+    @L.needs_kiln
+    def test_random_models(self):
+        rnd = random.Random(66)
+        jobs = []
+        for i in range(24):
+            names = rnd.sample(NAMES, rnd.randint(1, 5))
+            lines = [rnd.randint(2, 6) for _ in range(rnd.randint(1, 3))]
+            job = self.model(f"m{i}", rnd, 5, lines, parts=3, shapes=names) if i % 2 else self.random_model(f"m{i}", rnd, lines if i % 4 else (), clean=True, shapes=names)
+            if i % 3:
+                for path in job[0][0]:
+                    thin(rnd, path)
+            jobs.append(job)
+        reports = [json.loads(report) for _, _, report in self.compare(jobs)]
+        self.assertGreater(sum(bool(r["morphs"]["shapes"]) for r in reports if "morphs" in r), 15)
+        self.assertTrue(any("Basis2" in w for r in reports for w in r["warnings"]))
+
+    def small(self, name, **kw):
+        path = self.root / f"{name}.gltf"
+        W.write_gltf(path, {"Hat": W.QUAD, "Hood": [(0., -0., 0.)] * 4}, node=dict(mesh=0, translation=[.1, .2, .3], scale=[-1, 2, .5]))
+        return ([str(path)], None), dict(guid=P.TC.NEW, mode="new", material=P.TC.fakegame.MATERIAL, **kw), name
+
+    def test_a_model_without_a_skeleton_leaves_them_out(self):
+        with L.CM.python_only():
+            ((_, _, report),), _ = self.make([self.small("alone")])
+        report = json.loads(report)
+        self.assertTrue(report["ok"], report["problems"])
+        self.assertTrue(any("left out" in w for w in report["warnings"]))
+
+    @L.needs_kiln
+    def test_shapes_beside_an_attached_and_a_rigid_model(self):
+        """What hangs on one joint keeps its shapes; a model without a skeleton leaves them out."""
+        worn, still = (json.loads(report) for _, _, report in self.compare([self.small("worn", target=W.target_with(), attach="j2"), self.small("still")]))
+        self.assertEqual(worn["morphs"]["shapes"], ["Hat", "Hood"])
+        self.assertTrue(still["ok"])
+
+    @L.needs_kiln
+    def test_answers_that_are_cut_short_or_about_other_shapes(self):
+        """With a line, a pose and two shapes: everything an answer counts."""
+        rnd = random.Random(9)
+        job = self.random_model("doubt", rnd, (3, 4), clean=True, shapes=("Hood", "Female"))
+        with L.CM.python_only():
+            reference = self.make([job])
+
+        def at(x):  # where the shapes, the slots of the first primitive, its two tallies and its farthest vertices are counted
+            places, i = [], 5 * 24 + 8
+            for size in (2, 2, 4):
+                places.append(i)
+                i += 4 + size * struct.unpack_from("<I", x, i)[0]
+            i += 32
+            places.append(i)
+            i += 4 + 4 * struct.unpack_from("<I", x, i)[0]
+            for _ in range(2):
+                places.append(i + 4)
+                i += 8 + 8 * struct.unpack_from("<I", x, i + 4)[0]
+            return places[2:] + [i]
+
+        def put(which, value, past=0):
+            def f(x):
+                struct.pack_into("<I", x, at(x)[which] + past, value)
+                return x
+            return f
+
+        def cut(part):
+            return lambda x: x[:int(len(x) * part)]
+        changes = [put(which, value) for which in range(5) for value in (2**32 - 1, 2**31, 60000)]
+        changes += [put(0, 0), put(0, 1), put(0, 9, 4), put(0, 0, 8)] + [cut(rnd.random()) for _ in range(12)]
+        self.doubted(job, reference, changes)
+
+    @L.needs_kiln
+    def test_refusals_read_the_same(self):
+        rnd = random.Random(6)
+        job = self.model("huge", rnd, 3, (3,), lods=1, parts=1, shapes=("Hat",) * 9)
+        path = Path(job[0][0][0])
+        good = path.read_text()
+        thin(rnd, path, 5123)
+        doc = json.loads(path.read_text())
+        a = doc["accessors"][doc["meshes"][0]["primitives"][0]["targets"][0]["POSITION"]]
+        data = bytearray(base64.b64decode(doc["buffers"][0]["uri"].split(",")[1]))
+        self.assertIn("sparse", a)
+
+        def broken(at, fmt, value, said):
+            raw = bytearray(data)
+            struct.pack_into(fmt, raw, doc["bufferViews"][at]["byteOffset"], value)
+            path.write_text(json.dumps(dict(doc, buffers=[dict(doc["buffers"][0], uri="data:application/octet-stream;base64," + base64.b64encode(bytes(raw)).decode())])))
+            self.refused(job, said)
+        broken(a["sparse"]["values"]["bufferView"], "<f", 1e6, "does not fit a 16-bit float")
+        broken(a["sparse"]["indices"]["bufferView"], "<H", 60000, "out of range")
+        path.write_text(good.replace('"targetNames": ["Hat"]', '"targetNames": ["Hat", "Hood"]'))
+        self.compare([job])
+
+
+if __name__ == "__main__":
+    unittest.main()

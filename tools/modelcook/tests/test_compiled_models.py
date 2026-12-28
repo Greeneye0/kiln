@@ -63,6 +63,20 @@ class Both:
                 self.assertEqual((type(e.exception), str(e.exception)), first)
             first = type(e.exception), str(e.exception)
 
+    def doubted(self, job, reference, changes):
+        """Each change to the maker's answer (bytearray -> bytes) is noticed, and Python makes the model."""
+        from cook import native
+        real, seen = native._exchange, []
+        for i, change in enumerate(changes):
+            def broken(*a):
+                seen.append(i)
+                return [bytes(change(bytearray(answer))) for answer in real(*a)]
+            with self.subTest(change=i), mock.patch.dict(os.environ, KILN_COOK_MODELS=EXE), mock.patch.object(native, "_exchange", broken), \
+                    mock.patch.object(steps, "_bound", wraps=steps._bound) as python:
+                self.assertEqual(self.make([job]), reference)
+                self.assertTrue(python.called)
+        self.assertEqual(seen, [*range(len(changes))])
+
 
 class Compiled(Both, M.Base):
     @skipUnless(EXE, "set KILN_TEST_MODELS to kiln")
@@ -158,8 +172,10 @@ class Compiled(Both, M.Base):
     def test_unavailable_helper(self):
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
             expected = self.cook(jobs=1)
-        with mock.patch.dict(os.environ, KILN_COOK_MODELS=str(self.root / "absent")):
+        from cook import pool
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=str(self.root / "absent")), mock.patch.object(pool, "_say") as say:
             self.assertEqual(self.cook(jobs=1), expected)
+        say.assert_called_once_with("modelcook: compiled model maker is not available: falling back to Python")
 
     def test_size_pass_identifies_python_only_sources(self):
         from cook import native
@@ -175,9 +191,12 @@ class Compiled(Both, M.Base):
             self.assertGreater(recipe._mesh_bytes(jobs, files)[str(path)], 0)
             self.assertEqual(files, {str(path)} if expected else set())
 
-        check(True)
-        del prim["targets"]
         check(False)
+        doc["accessors"][prim["targets"][0]["POSITION"]]["sparse"] = {}  # as Blender writes shapes
+        check(False)
+        doc["accessors"][prim["attributes"]["POSITION"]]["sparse"] = {}
+        check(True)
+        del doc["accessors"][prim["attributes"]["POSITION"]]["sparse"]
         with mock.patch.object(native, "MAX_VERTICES", 3):
             check(True)
         prim["attributes"]["JOINTS_1"] = 0
@@ -279,7 +298,7 @@ class Compiled(Both, M.Base):
     def test_malformed_and_unsupported(self):
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=EXE):
             path = self.root / "bad.gltf"
-            W.write_gltf(path, {"Hat": W.QUAD})
+            W.write_gltf(path, {"Hat": W.QUAD, "hat": W.QUAD})  # one shape twice: Python says which counts
             args = ([str(path)], None)
             opts = dict(guid=C.NEW, material=C.fakegame.MATERIAL, attach="j2", target=W.target_with())
             plan = [{"model": (args, opts, "one"), "blocks": None}]
@@ -303,13 +322,18 @@ class Compiled(Both, M.Base):
         from cook import native
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
             reference = self.cook(jobs=1)
-        for i, body in enumerate(("exit 1", "printf 'KMR3\\377\\377\\377\\177'", "exec sleep 60", "exec cat /dev/zero")):
+        for i, (body, why) in enumerate((("exit 1", "exit code 1"), ("printf 'KMR3\\377\\377\\377\\177'", "no whole answer"), ("printf 'KMR2\\0\\0\\0\\0'", "no whole answer"),
+                                         ("exec sleep 60", "no answer in 0.3 seconds"), ("exec cat /dev/zero", "no whole answer"))):
             exe = self.root / f"broken{i}"
             exe.write_text("#!/bin/sh\n" + body + "\n")
             exe.chmod(0o700)
             start = time.monotonic()
-            with mock.patch.dict(os.environ, KILN_COOK_MODELS=str(exe)), mock.patch.object(native, "TIMEOUT", .3):
+            with mock.patch.dict(os.environ, KILN_COOK_MODELS=str(exe)), mock.patch.object(native, "TIMEOUT", .3), \
+                    mock.patch.object(native.pool, "_say") as say:
                 self.assertEqual(self.cook(jobs=1), reference)
+            (line,), _ = say.call_args
+            self.assertEqual(say.call_count, 1, "one line, whatever the number of models")
+            self.assertRegex(line, f"^modelcook: compiled model maker failed .*{why}.*: falling back to Python$")
             self.assertLess(time.monotonic() - start, 8)
 
     def test_no_spare_place_means_no_extra_worker(self):

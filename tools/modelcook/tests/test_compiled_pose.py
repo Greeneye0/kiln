@@ -5,7 +5,10 @@
 """
 import copy
 import json
+import os
 import random
+import shutil
+import subprocess
 import sys
 import unittest
 from dataclasses import replace
@@ -21,7 +24,7 @@ import test_compiled_lines as L  # noqa: E402
 import test_compiled_models as CM  # noqa: E402
 import test_mesh_once as M  # noqa: E402
 import test_shaped_pose as SP  # noqa: E402
-from cook import cache as CA, gltf as G, skin as S, steps  # noqa: E402
+from cook import cache as CA, gltf as G, recipe, skin as S, steps  # noqa: E402
 
 
 def back(m):
@@ -32,8 +35,8 @@ def back(m):
         return [[0.] * 4 for _ in range(3)] + [[0., 0., 0., 1.]]
 
 
-class Posed(CM.Both, M.Base):
-    def random_model(self, name, rnd, lines=(), clean=False):
+class Models(CM.Both):
+    def random_model(self, name, rnd, lines=(), clean=False, shapes=()):
         """A tree of joints bent in every way, meshes on it with and without a skin, and lines of its own when asked. clean: no bone is scaled."""
         rest, ends = L.tree(rnd, rnd.randint(2, 20), lines)
         n = len(rest)
@@ -55,12 +58,12 @@ class Posed(CM.Both, M.Base):
             meshes, binds = [], []
             for size in rnd.sample([(1, 1, 1), (2, .5, 1), (-1, 1, 1), (3, 3, 3)], 2):
                 mesh = G._node_matrix(dict(translation=[.1, 0, .2], rotation=[0, .6, 0, .8], scale=size)) if size != (1, 1, 1) else S._identity()
-                meshes.append([L.part(rnd, world, range(n), 50) for _ in range(rnd.randint(1, 2))])
+                meshes.append([L.part(rnd, world, range(n), 50, shapes) for _ in range(rnd.randint(1, 2))])
                 binds.append([G._mat_mul(back(world[j]), mesh) for j in range(n)])
                 these.append(dict(name="shaped", mesh=len(meshes) - 1, skin=len(binds) - 1))
             solid = [j for j in range(n) if S._undo(world[j])]
             for _ in range(rnd.randint(0, 2) if solid else 0):
-                p = L.part(rnd, world, [0], 9)
+                p = L.part(rnd, world, [0], 9, shapes)
                 p["joints"] = p["weights"] = None
                 meshes.append([p])
                 under = rnd.choice(solid)
@@ -89,6 +92,8 @@ class Posed(CM.Both, M.Base):
         target = S.Target.from_game(SP.hierarchy(), SP.T.SKELETON)
         return ([str(path)], None), dict(guid=TC.NEW, mode="new", material=TC.fakegame.MATERIAL, target=target, shaped_in_pose=True, stem=name), name
 
+
+class Posed(Models, M.Base):
     @L.needs_kiln
     def test_random_models(self):
         rnd = random.Random(1812)
@@ -175,6 +180,43 @@ class Posed(CM.Both, M.Base):
                 server = json.loads(steps.server_side(self.k, self.t, files, TC.NEW, Path(files[0]).stem, kw["target"], physics=kw.get("physics"), shaped_in_pose=True))
             self.assertTrue(server.pop("skipped"))
             self.assertEqual(json.dumps(server), json.dumps({k: client[k] for k in server}))
+
+    @L.needs_kiln
+    def test_a_server_in_its_closed_room(self):
+        """A whole mod, by the command and the environment of a server's cook (ServerCookPool.cs), which opens no file outside the mod's copy."""
+        (files, _), kw, name = self.random_model("room", random.Random(4), (3, 2), clean=True)
+        files = [Path(f) for f in files]
+        ask = [{"tool": "animcook", "op": "skeleton", "name": "figure", "gltf": f"src/{name}-skeleton.gltf"},
+               {"op": "model", "gltf": f"src/{files[0].name}", "lods": [f"src/{f.name}" for f in files[1:]], "skeleton": "figure", "shapedInPose": True, "base": "model",
+                "mode": "new", "name": name}]
+        physics = {"format": 1, "models": {f"assets/src/{files[0].name}": {"chains": [c.to_json() for c in kw["physics"].chains]}}}
+        room = self.root / "closed"
+
+        def mod(at):
+            path = M.F.write_mod(at, dict(M.F.RECIPE, steps=ask))
+            for f in [*files, self.root / f"{name}-skeleton.gltf"]:
+                shutil.copy(f, path.parent / "src")
+            (path.parent / "physics.json").write_text(json.dumps(physics))
+            return path
+        path = mod(self.root / "open")
+        with CM.compiled_only():
+            report = recipe.run(path, self.k, self.t, update_manifest=True)
+        self.assertTrue(report["ok"], json.dumps(report)[:2000])
+        there = mod(room / "work")
+        M.F.build(room / "game", "server", self.t, kiln_out=room / "out").close()
+        (room / "receipts").mkdir()
+        env = dict({k: v for k, v in os.environ.items() if not k.startswith("KILN_")}, KILN_SERVER_COOK="1", KILN_SERVER_GAME=str(room / "game"), KILN_SERVER_WORK=str(room / "work"),
+                   KILN_SERVER_MOD=str(room / "mod"), KILN_SERVER_RECEIPTS=str(room / "receipts"), KILN_COOK_RECEIPT="1", KILN_COOK_REPLACED=str(room / "replaced"),
+                   KILN_COOK_PLACES=str(room / "places"), KILN_COOK_JOBS="1", KILN_COOK_PLAY="1", KILN_MODEL_CACHE="0", KILN_OUT=str(room / "out"), PYTHONUTF8="1")
+        tool = Path(recipe.__file__).resolve().parents[1] / "modelcook.py"
+        p = subprocess.run([sys.executable, "-B", "-I", "-X", "utf8", str(tool), "--game", str(room / "game"), "recipe", str(there), "--update-manifest"],
+                           capture_output=True, text=True, encoding="utf-8", env=env, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        client, server = (json.loads((x.parent / f"cooked/{name}.model.json").read_text()) for x in (path, there))
+        self.assertTrue(server.pop("skipped"))
+        self.assertEqual(server["physics"]["chains"], 2)
+        self.assertEqual(server, {k: client[k] for k in server})
+        self.assertEqual((path.parent / "assets.json").read_bytes(), (there.parent / "assets.json").read_bytes())
 
 
 if __name__ == "__main__":

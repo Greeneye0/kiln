@@ -320,7 +320,7 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
             if half and (skin or ci or p.get("morphs") or p.get("has_morph_targets")):
                 raise CookError(f"LOD {li} primitive {pi}: a transparent material draws on rigid, unskinned meshes only (no skeleton, cloth or blend shapes)")
             if packed:
-                vb, sb, mb = p.pop("vb"), p.pop("sb"), b""
+                vb, sb, mb = p.pop("vb"), p.pop("sb"), p.pop("mb")
                 nv, ib = p["n"], p.pop("ib")
                 c, r = p["sphere"]
             else:

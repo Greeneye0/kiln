@@ -330,7 +330,7 @@ def _roundtrip(d, blob, m, gltf_docs, palette, packed=None):
     worst_p, worst_n, worst_uv, worst_m = 0.0, 1.0, 0.0, 0.0
     if packed is not None:
         # The helper read back each stream with the stored f32 scale and offset.
-        worst_p, worst_n, worst_uv = packed.errors
+        worst_p, worst_n, worst_uv, worst_m = packed.errors
         gltf_docs = ()
     worst_h = 0.0  # P/8/none meshes: beyond what an f16 keeps (about 1 part in 2048)
     known = {n.lower(): n for n in kmesh.BLEND_SHAPES}

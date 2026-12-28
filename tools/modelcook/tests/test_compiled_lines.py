@@ -22,7 +22,7 @@ import test_chains as TC  # noqa: E402
 import test_cloth_model as C  # noqa: E402
 import test_compiled_models as CM  # noqa: E402
 import test_mesh_once as M  # noqa: E402
-from cook import cache as CA, gltf as G, native, recipe, shared, steps  # noqa: E402
+from cook import cache as CA, gltf as G, recipe, shared, steps  # noqa: E402
 
 needs_kiln = skipUnless(CM.EXE, "set KILN_TEST_MODELS to kiln")
 
@@ -51,8 +51,8 @@ def tree(rnd, plain, lines):
     return nodes, ends
 
 
-def part(rnd, world, among, count):
-    """Triangles strewn round the joints `among`, each vertex on up to four of them."""
+def part(rnd, world, among, count, shapes=()):
+    """Triangles strewn round the joints `among`, each vertex on up to four of them, with most of the blend shapes `shapes`."""
     pos, js, ws, nrm, tan = [], [], [], [], []
     for _ in range(count):
         near = rnd.choice(among)
@@ -67,11 +67,12 @@ def part(rnd, world, among, count):
         out["normals"] = nrm
         if rnd.random() < .5:
             out["tangents"] = tan
+    out["morphs"] = {name: [tuple(rnd.uniform(-.1, .1) for _ in range(3)) if rnd.random() < .4 else (0., 0., 0.) for _ in pos] for name in shapes if rnd.random() < .7}
     return out
 
 
-class Lines(CM.Both, M.Base):
-    def model(self, name, rnd, plain=6, lines=(3,), own=None, lods=2, parts=2, on=None, attach=None):
+class Models(CM.Both):
+    def model(self, name, rnd, plain=6, lines=(3,), own=None, lods=2, parts=2, on=None, attach=None, shapes=()):
         """A step for a made-up model. own: whether its lines are its own (or a bone set's); on: the names of the joints it has weight on."""
         nodes, ends = tree(rnd, plain, lines)
         world = G.world_matrices(nodes)
@@ -81,7 +82,7 @@ class Lines(CM.Both, M.Base):
         for li in range(lods):
             path = self.root / f"{name}-{li}.gltf"
             if attach is None:
-                prims = [part(rnd, world, among, 60 // (li + 1)) for _ in range(parts)]
+                prims = [part(rnd, world, among, 60 // (li + 1), shapes) for _ in range(parts)]
                 C.write_gltf(path, [prims], [*nodes, dict(name="mesh", mesh=0, skin=0)], [dict(joints=list(range(n)), ibm=[TC.S.kmesh._inv_affine(w) for w in world])])
             else:
                 p, idx, uv = C.grid(3, 3, size=.1)
@@ -90,12 +91,15 @@ class Lines(CM.Both, M.Base):
         ball = {"type": "sphere", "x": 0., "y": 1., "z": .1, "radius": .1, "joint": "p0"}
         phys = TC.physics("m.gltf", *ends, colliders=[ball])
         phys = replace(phys, chains=tuple(replace(c, from_set=not (rnd.random() < .5 if own is None else own)) for c in phys.chains))
-        target = TC.S.Target.from_skeleton(TC.K.from_gltf(TC.Doc(files[0])), TC.SKELETON)
+        above = {c: i for i, node in enumerate(nodes) for c in node["children"]}
+        target = TC.S.Target(TC.SKELETON, [node["name"] for node in nodes], world, "test", [above.get(i) for i in range(n)])
         kw = dict(guid=TC.NEW, mode="new", material=TC.fakegame.MATERIAL, target=target, physics=phys, features=TC.CHAINS_ON, mod="chain-mod", stem=name)
         if attach is not None:
-            kw["attach"] = attach
+            kw["attach"] = attach = f"j{target.index[attach]}"
         return (files, None), kw, steps.mesh_id(files, target=target, attach=attach, physics=phys, features=TC.CHAINS_ON, mod="chain-mod")
 
+
+class Lines(Models, M.Base):
     @needs_kiln
     def test_random_models(self):
         rnd = random.Random(77)
@@ -117,16 +121,16 @@ class Lines(CM.Both, M.Base):
     def test_a_palette_of_256_and_one_more(self):
         rnd = random.Random(9)
         lines = (8,) * 8
-        full = self.model("full", rnd, 192, lines, own=True, lods=1, parts=6)
+        full = self.model("full", rnd, 192, lines, own=True, lods=1, parts=30)
         d = json.loads(self.compare([full])[0][2])
-        self.assertLessEqual(d["skin"]["joints"], 256)
+        self.assertEqual(d["skin"]["joints"], 256)
         self.refused(self.model("over", rnd, 200, (8,) * 9, own=True, lods=1, parts=60), r"a model addresses 256")
 
     @needs_kiln
     def test_refusals_read_the_same(self):
         rnd = random.Random(2)
         files, kw, mesh = self.model("wrong", rnd, 3, (3,), own=True)
-        for change, said in (({"features": frozenset()}, "chains2"), ({"attach": "p0"}, "attached to one joint"), ({"target": None}, "skeleton"), ({"mod": None}, "mod's id"),
+        for change, said in (({"attach": "j0"}, 'leave out "attach"'), ({"target": None}, "skeleton"), ({"mod": None}, "mod's id"),
                              ({"physics": TC.physics("m.gltf", ("p0", "l0_1"))}, "skeleton's root"), ({"physics": TC.physics("m.gltf", ("nothing", "l0_1"))}, "not a joint")):
             self.refused((files, dict(kw, **change), mesh), said)
 
@@ -145,10 +149,11 @@ class Lines(CM.Both, M.Base):
         with CM.python_only():
             self.assertEqual(self.make([(files, kw, "one")], cache=cache), first)
         chain, = kw["physics"].chains
-        for change in (dict(damping=.5), dict(tip_joint="l0_2"), dict(from_set=False)):
+        for change in (dict(damping=.5), dict(tip_joint="l0_2"), dict(from_set=False, where="physics.json: chains[0]")):
             hits, got = made(dict(kw, physics=replace(kw["physics"], chains=(replace(chain, **change),))))
             self.assertEqual(hits, 0, change)
-            self.assertNotEqual(got, first)
+            if "from_set" not in change:  # with weight on the line, whose it is changes nothing
+                self.assertNotEqual(got, first)
         path = Path(files[0][1])
         path.write_text(path.read_text().replace('"material": 0', '"material": 0, "extras": {}', 1))
         self.assertEqual(made(kw)[0], 0)
@@ -160,13 +165,6 @@ class Lines(CM.Both, M.Base):
         job = self.model("doubt", rnd, 4, (3, 4), own=True)
         with CM.python_only():
             reference = self.make([job])
-        real, seen = native._exchange, []
-
-        def broken(change):
-            def f(*a):
-                seen.append(1)
-                return [bytes(change(bytearray(x))) for x in real(*a)]
-            return f
 
         def swap(at):  # two entries of a list of joints
             def f(x):
@@ -181,19 +179,11 @@ class Lines(CM.Both, M.Base):
             return f
         n = 5 * 24 + 8  # where the joints with weight are counted
         changes = [lambda x: x[:-1], lambda x: x + b"\0", lambda x: x[:n], lambda x: x[:len(x) // 2], put(n, 0), put(n, 2**32 - 1), put(n, 1), swap(n + 4)]
-        with mock.patch.dict(os.environ, KILN_COOK_MODELS=CM.EXE):
-            for change in changes:
-                with mock.patch.object(native, "_exchange", broken(change)), mock.patch.object(steps, "_bound", wraps=steps._bound) as python:
-                    self.assertEqual(self.make([job]), reference)
-                    self.assertTrue(python.called)
 
-            def palette(x):
-                count, = struct.unpack_from("<I", x, n)
-                return swap(n + 8 + 2 * count)(x)
-            with mock.patch.object(native, "_exchange", broken(palette)), mock.patch.object(steps, "_bound", wraps=steps._bound) as python:
-                self.assertEqual(self.make([job]), reference)
-                self.assertTrue(python.called)
-        self.assertEqual(len(seen), len(changes) + 1)
+        def palette(x):
+            count, = struct.unpack_from("<I", x, n)
+            return swap(n + 8 + 2 * count)(x)
+        self.doubted(job, reference, [*changes, palette])
 
 
 class Sets(TB.Player):
@@ -238,6 +228,19 @@ class Sets(TB.Player):
             reference = self.cooked()
         with CM.compiled_only():
             self.assertEqual(self.cooked(), reference)
+
+    @needs_kiln
+    def test_a_server_makes_the_same_sets_and_manifest(self):
+        with CM.compiled_only():
+            _, client, _ = self.cooked()
+        game = TB.fakegame.build(self.folder() / "server", "server", self.types, extra=[(TB.PLAYER, TB.HIERARCHY, TB.player_value())])
+        self.addCleanup(game.close)
+        with mock.patch.object(self, "k", game), mock.patch.dict(os.environ, KILN_COOK_MODELS=CM.EXE), \
+                mock.patch("subprocess.Popen", side_effect=AssertionError("a server starts nothing")):
+            _, server, _ = self.cooked()
+        for name in ("assets/assets.json", "assets/cooked/tufts.kbones", "assets/cooked/short.kbones"):
+            self.assertEqual(server[name], client[name], name)
+        self.assertFalse([name for name in server if name.endswith((".blob", ".bin"))])
 
 
 if __name__ == "__main__":

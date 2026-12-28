@@ -213,8 +213,8 @@ def _influences(doc, buffers, at, nv):
     return out
 
 
-def _morphs(doc, buffers, mesh, prim):
-    """{target's name: [position delta per vertex]}. The names are `extras.targetNames` of the mesh or the primitive, as Blender and other tools write them; a target with no position delta
+def morph_accessors(mesh, prim):
+    """{target's name: the accessor of its position deltas}. The names are `extras.targetNames` of the mesh or the primitive, as Blender and other tools write them; a target with no position delta
     changes nothing this format can hold. Deltas of normals and tangents are dropped: the game moves positions only."""
     targets = prim.get("targets")
     if not targets:
@@ -225,8 +225,13 @@ def _morphs(doc, buffers, mesh, prim):
         if "POSITION" not in t:
             continue
         name = names[i] if i < len(names) else f"target{i}"
-        out[name] = [tuple(float(c) for c in v) for v in _accessor(doc, buffers, t["POSITION"])]
+        out[name] = t["POSITION"]
     return out
+
+
+def _morphs(doc, buffers, mesh, prim):
+    """{target's name: [position delta per vertex]} (morph_accessors)."""
+    return {name: [tuple(float(c) for c in v) for v in _accessor(doc, buffers, a)] for name, a in morph_accessors(mesh, prim).items()}
 
 
 def node_parents(nodes):
@@ -298,7 +303,7 @@ def read(path, *, sources=None, layouts=None):
                     mi = p.get("material")
                     mname = doc["materials"][mi].get("name", f"material{mi}") if mi is not None and doc.get("materials") else None
                     prims.append({"material": mi, "material_name": mname, "ancestors": above})
-                    layouts.append((doc, buffers, p, m, skin))
+                    layouts.append((doc, buffers, mesh, p, m, skin))
                     continue
                 raw_pos = _accessor(doc, buffers, at["POSITION"])
                 raw_nrm = _accessor(doc, buffers, at["NORMAL"]) if "NORMAL" in at else None
