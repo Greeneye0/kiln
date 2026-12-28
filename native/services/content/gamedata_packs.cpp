@@ -1310,6 +1310,8 @@ void gd_pack_adds(KilnOwner owner, uint64_t seq_base, const gjson& doc, const st
 void gd_pack_sections(KilnOwner owner, uint64_t seq_base, const gjson& doc, const std::string& source, ApplyResult* out) {
     std::lock_guard lock(store_mutex());
     auto seq = [&] { return seq_base ? seq_base + (++g_seq & 0xFFFFFFFFull) : next_code_seq(); };
+    // What the content sync applies on a joined game (the server's state, the put-back too): its keys are entry_key's, on whatever Kiln
+    const bool synced = owner_label(owner) == "server sync";
     bool any = false;
     // paths are resolved in memory (list headers: added configs, event order): it must hold the effective layers, also
     // right after a re-application dropped the pack owners' layers
@@ -1342,7 +1344,10 @@ void gd_pack_sections(KilnOwner owner, uint64_t seq_base, const gjson& doc, cons
                 out->errors.push_back(k + " " + sel + ": must be an object of paths");
                 continue;
             }
-            const std::vector<const GEntry*> hits = R.select(sel);
+            std::vector<const GEntry*> hits = R.select(sel);
+            // entry_key names one entry: a sequence's plain GUID is its part 0 there, never every part as in a data pack. A later part lacks
+            // what part 0 has (an error, and a server with added buffs refuses the player) or silently takes its value
+            if (synced && hits.size() > 1) hits.resize(1);
             if (hits.empty()) {
                 out->warnings.push_back(k + " " + sel + ": matches nothing");
                 continue;
@@ -2274,6 +2279,19 @@ uint32_t gd_export(gjson& doc, uint32_t kinds) {
             if (f.ref && !g_unconfirmed.empty() && g_unconfirmed.count({f.type_name, guid_text(b)}))
                 doc["@unchecked"][item_ref ? "itemdata" : section_name(sec)][entry_key(sec, *e)].push_back(path);
         };
+        // Kiln before 0.2.0-dev.33.42 takes the plain GUID of a sequence's part 0 in a server's state for every part, as a data pack's, and
+        // reports each path a later part lacks as an error. Its words, by path: the server knows that answer by them, and takes the list
+        // out of what it sends (Kiln.Content SequenceParts.cs)
+        const auto later_parts = [&](const std::string& path) {
+            if (sec != KILN_GD_SEQUENCES || e->sub != 0) return;
+            const std::string key_of = entry_key(sec, *e);
+            for (const GEntry* part : greg(sec).select(key_of)) {
+                std::vector<Resolved> rr;
+                std::string rerr;
+                if (part->sub > 0 && !resolve(greg(sec).root, root_of(sec, *part), path, &rr, &rerr))
+                    doc["@parts"][key_of][path].push_back(std::string(section_name(sec)) + " " + part->name + ": " + rerr);
+            }
+        };
         if (s.sub == kSubUi) {  // a whole list of rows: the receiver makes the same list
             int32_t crel = 0;
             uint32_t cn = 0;
@@ -2301,6 +2319,7 @@ uint32_t gd_export(gjson& doc, uint32_t kinds) {
                 rows.push_back(std::move(row));
             }
             body[si.path] = std::move(rows);
+            later_parts(si.path);
             ++n;
             return;
         }
@@ -2332,12 +2351,14 @@ uint32_t gd_export(gjson& doc, uint32_t kinds) {
                 const std::string path = (prefix.empty() ? "" : prefix + ".") + config_name(id);
                 body[path] = leaf_json(lf, b, true);
                 unchecked(path, lf, b);
+                later_parts(path);
                 ++n;
             }
             return;
         }
         body[key] = leaf_json(si.f, s.current, true);
         unchecked(key, si.f, s.current);
+        later_parts(key);
         ++n;
     });
     return n;
