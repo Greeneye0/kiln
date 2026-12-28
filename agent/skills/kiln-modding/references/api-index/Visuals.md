@@ -119,6 +119,35 @@ enum: Spread, Fade
 - `Item { get; init; } -> ItemId` — The resolved item, or none for an empty slot.
 - `Model { get; init; } -> Guid` — The item's render model, or empty while unavailable.
 
+## PropModelChangedEvent `1.0.0` — A placed piece is now drawn with another model in this game.
+- `Before { get; } -> GameModelRef` — The model it was drawn with.
+- `Entity { get; } -> EntityId` — The piece.
+- `Involves(EntityId entity) -> bool`
+- `Now { get; } -> GameModelRef` — The model it is drawn with now.
+
+## PropModelInfo `1.0.0` — One placed piece's look as this game has it (`PropModels.TryGet`).
+- `Chosen { get; } -> GameModelRef` — The model chosen for it, by a mod or by its looks; `GameModelRef.None` without one.
+- `DisplayName { get; } -> string` — A name to show for the piece, never null or empty.
+- `Entity { get; } -> EntityId` — The piece.
+- `Model { get; } -> GameModelRef` — The model it is drawn with now.
+- `OwnModel { get; } -> GameModelRef` — Its template's own model.
+- `Reason { get; } -> string` — Why the chosen model is not used (`PropModelState.Refused`), "" otherwise.
+- `State { get; } -> PropModelState` — Where the look stands.
+- `Template { get; } -> Guid` — Its template's GUID.
+- `TemplateName { get; } -> string` — The template's name, "" when unknown.
+
+## PropModels `1.0.0` — The model one placed piece is drawn with: a full and an empty shelf, a lit lamp, a sign with another picture.
+- `static Available { get; } -> bool` — Whether a placed piece's model can be changed (or, on a dedicated server, chosen for the players).
+- `const Capability = "visuals.prop_model" -> string` — The capability that says a placed piece's model can be changed on this build.
+- `static Set(EntityId piece, GameModelRef model) -> void` — Chooses the model for `piece` on the server tick thread.
+- `static TryGet(EntityId piece, out PropModelInfo info) -> bool` — The piece's look in this game, also for one nobody changed (then `PropModelInfo.Model` is its template's own).
+
+## PropModelState `1.0.0` — Where a placed piece's look stands in this game.
+enum: Own, Loading, Chosen, Refused
+
+## PropModelStates `1.0.0` — Display names of `PropModelState` values.
+- `static DisplayName(PropModelState state) -> string` — A readable name of `state`, never null or empty.
+
 ## ShownModelColors `0.2.74` — What one creature is shown with (`Visuals.ModelColorsOf`).
 - `Colors { get; init; } -> ModelColors` — The colours that show.
 - `Mine { get; init; } -> bool` — True when they are the calling mod's; false when another mod's show, and always on a joined client.

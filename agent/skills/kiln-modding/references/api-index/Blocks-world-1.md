@@ -121,7 +121,7 @@ enum: None, NotFound, Full, NotSaved
 ## BedBlock — A bed: the game's sleep and rest (a player who sleeps in it gets the game's rested status, by the comfort around them), and comfort of the bed category.
 - `Lies { get; init; } -> SpotBlock?` — Where the player lies.
 - `SkipsNight { get; init; } -> bool` — When every player in the world sleeps at night, in beds that say this, the morning comes.
-- `SpawnPoint { get; init; } -> bool` — A player who dies comes back at the last of these beds they slept in, instead of at the flame altar.
+- `SpawnPoint { get; init; } -> bool` — A player who dies comes back at the last of these beds they used in this world, if it still stands.
 
 ## BlueprintBlock — A new shape on the game's building materials: in the build menu beside the walls and floors, and uses their materials unless MaterialPool selects an opt-in pool.
 - `Cells { get; init; } -> IReadOnlyList<IReadOnlyList<string>>` — The shape, half a metre a cell: layers from the bottom up; in a layer, rows from the back (+z) to the front; in a...
@@ -266,7 +266,8 @@ enum: Hearth, Bed, Chair, Table, Bench, Throne, Bathtub, Sink, Toilet, Shower, C
 - `CraftingStock { get; init; } -> bool?` `0.2.54` — True: the container counts as its base's crafting stock (linked storage: stations and crafting from base storage...
 - `DefaultLoot { get; init; } -> PartRef<LootTableBlock>?` — What it holds when it is placed: a `LootTableBlock` of this mod by name (`"other-mod:name"` for another's), or one...
 - `Lid { get; init; } -> LidBlock?` — How its lid moves.
-- `Slots { get; init; } -> int?` — Inventory slots, 1..120.
+- `Looks { get; init; } -> IReadOnlyList<ContainerLook>?` `1.0.0` — What it looks like by what is in it: the first look whose conditions are met shows, to every player; when none is...
+- `Slots { get; init; } -> int?` — Inventory slots: 8, 16, 24 and so on up to 128, because the game counts them in rows of 8.
 - `StockUpgrade { get; init; } -> ContainerUpgrade?` `1.0.0` — What players pay, in the same window, to make this one container their base's crafting stock, as a Magic chest is.
 - `Upgrade { get; init; } -> ContainerUpgrade?` `1.0.0` — Another container of a mod that players can make of this one, with the upgrade button of the game's storage window...
 - `WindowTitle { get; init; } -> string?` `0.2.54` — A title for the chest's screen (in place of the game's "Storage Chest"), given as the container's name: opt-in.
@@ -276,6 +277,12 @@ enum: Hearth, Bed, Chair, Table, Bench, Throne, Bathtub, Sink, Toilet, Shower, C
 - `Done { get; init; } -> bool` — The change holds now (a filter within a moment: its items are looked up first).
 - `Kept { get; init; } -> bool` — It is kept with the world and there again after a restart, while the mod that set it is loaded.
 - `Message { get; init; } -> string` — What happened, or why nothing did.
+
+## ContainerLook `1.0.0` — One look of a container by its contents (`ContainerBlock.Looks`): a model, and when it shows.
+- `FullAtLeast { get; init; } -> double?` — At least this share of its slots holds something: 0.5 is half of them, 1 all.
+- `FullAtMost { get; init; } -> double?` — At most this share of its slots holds something: 0 is an empty container.
+- `Holds { get; init; } -> ItemSelector?` — It holds at least one of these items (`"game:*_food_*"`, `ItemSelector.Where("category", "food")`).
+- `Model { get; init; } -> string` — The model: a .glb or .gltf in the mod's folder (`kiln cook` finds it in blocks/*.json), `item:<name>` for the model...
 
 ## ContainerRefusedEvent `1.0.0` — A player tried to put items into a container that does not take them (`ContainerBlock.Accepts`, `Containers.SetAccepts`).
 - `Container { get; } -> EntityId` — The container that did not take them.
@@ -567,9 +574,3 @@ enum: OneShot, Repeating
 - `Item { get; } -> ItemId` — The lock's item.
 - `Need { get; } -> int` — How many the lock takes.
 - `Player { get; } -> EntityId` — The player.
-
-## LootChestResult `0.2.44` — The answer of a `LootChests` call.
-- `Chest { get; } -> EntityId` — The chest.
-- `Ok { get; } -> bool` — True when it happened.
-- `Reason { get; } -> string?` — Why not, in plain words; null when `LootChestResult.Ok`.
-- `Status { get; } -> LootChestStatus` — How it went.

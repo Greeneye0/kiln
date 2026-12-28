@@ -339,6 +339,7 @@ enum: EntityGone, ImpactGone, Replaced
 - `Count(ItemId item) -> int` — How many of `item` the inventory holds.
 - `Count(string name) -> int` — How many of the item named `name` (as `HarnessItems.AddItem` named it) it holds.
 - `Kind { get; set; } -> InventoryOwnerKind` `0.2.17` — What kiln.items.inventory_kinds answers for this container (`Items.FindInventoryOwners`)...
+- `MoveTo(TestKit.FakeInventory to, ItemId item, int count = 1) -> int` `1.0.0` — Moves up to `count` x `item` into another inventory, as a player who drags them: what fits goes, gear keeps its item...
 - `Owner { get; } -> EntityId` — The entity whose inventory it is.
 - `Put(ItemId item, int count = 1) -> int` — Puts `count` x `item` in, as if the game had (stacks first, then empty slots; no transaction, no event).
 - `Slots { get; } -> IReadOnlyList<TestKit.FakeSlot>` — Every slot, empty ones included, in the order `Items.Read` lists them.
