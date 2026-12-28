@@ -39,6 +39,7 @@
 
 #include "cmd_window.h"
 #include "device_merge.h"
+#include "frame_stages.h"
 #include "game_functions/render.g.h"
 #include "graphics_aside.h"
 #include "graphics_settings.h"
@@ -850,6 +851,11 @@ void game_fsr(kiln::gate::functions::render::fsr3Dispatch::OverrideEvent& ev) {
 }
 
 void on_fsr_override(kiln::gate::functions::render::fsr3Dispatch::OverrideEvent& ev) {
+    // A second view's FSR 3 pass is the game's alone: the swap, its history and the sizes are the player's view's.
+    if (stages::view_kind() == stages::Kind::secondary) {
+        (void)ev.call_original();
+        return;
+    }
     void* const ctx = ev.ctx;
     auto* const desc = static_cast<uint8_t*>(ev.desc);
     const uint64_t t = now_ms();
