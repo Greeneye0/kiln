@@ -83,6 +83,7 @@ struct Table {
         uint32_t count = 0;
         if (!game || !read(reinterpret_cast<uintptr_t>(game), registry, l.registry_bytes)) return false;
         std::memcpy(&head, registry + l.list, sizeof head);
+        // kiln-game-value: sigdb @preview/PresetFind.records (a list: int32 offset of the records from here, uint32 count)
         if (!head || !read(head, &from, sizeof from) || !read(head + 4, &count, sizeof count) || !from || count > 0xffff) return false;
         const uintptr_t records = head + static_cast<intptr_t>(from);
         for (uint32_t i = 0; i < count; ++i) {

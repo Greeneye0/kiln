@@ -23,7 +23,7 @@
             "visuals/ResolveEquipmentVisuals",
             "visuals/ResolveSpawnEntityMid"
           ],
-          "at": "native/services/visuals/visuals.cpp#sync_visual_hooks"
+          "at": "native/services/visuals/visuals.cpp#sync_equipment_hooks"
         }
       ],
       "evidence": [
@@ -51,7 +51,7 @@
         {
           "symbol": "visuals/ResolveEquipmentVisuals",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp#sync_visual_hooks"
+          "at": "native/services/visuals/visuals.cpp#sync_equipment_hooks"
         }
       ],
       "writes": [
@@ -115,7 +115,7 @@
         {
           "symbol": "visuals/ResolveSpawnEntityMid",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp#sync_visual_hooks"
+          "at": "native/services/visuals/visuals.cpp#sync_equipment_hooks"
         }
       ],
       "writes": [
@@ -190,7 +190,7 @@
         {
           "symbol": "preview/AppearancePrefix",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp#sync_visual_hooks"
+          "at": "native/services/visuals/visuals.cpp#sync_equipment_hooks"
         }
       ],
       "writes": [

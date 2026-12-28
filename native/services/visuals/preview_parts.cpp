@@ -183,6 +183,7 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
     if (!c.active) return;
     c.active = false;
     if (ev.unwinding() || ev.cancelled() || !ev.out) return;
+    // kiln-game-value: not a game value: room for a copy of the records (resolve() refuses a larger stride)
     alignas(16) uint8_t records[kSlots * 0x100];
     const size_t bytes = size_t{g_l.slots} * g_l.stride;
     const auto out = reinterpret_cast<uintptr_t>(ev.out);
