@@ -109,12 +109,12 @@ what it says.
   that can run when no game is found. Cooking against an installed game requires a decoder. Use Python 3.14
   or newer, the `zstandard` package or the system's libzstd. Set `KILN_PYTHON` to the interpreter's path to
   have Kiln check it first.
-- **A dedicated server's operator** runs `kiln cook <server>/kiln/mods/<mod> --game <server>` (`<mod>.kiln` for a
-  package) for each mod with a recipe,
-  after installing or updating the mod and after a game update, and **once after updating Kiln to 0.2.0-dev.27 or
-  newer**: with the default `"warn"` the server keeps loading files cooked by an older Kiln (they have no receipt) and
-  warns about each; the default may change to `local` in a later release. The plain command writes their receipts.
-  [../dedicated-servers.md](../dedicated-servers.md#mods-on-the-server).
+- **Dedicated servers** started by the launcher or `kilnctl` cook due mods automatically before the game runs.
+  The cook reads the server's profile and allowed drop-ins, skips disabled and client-only mods and uses the same
+  tools, identities and receipts as a manual server cook. An unchanged failure warns without repeating the work.
+  To retry after a fix, or when starting the server executable directly, stop it and use
+  `kiln cook <server>/kiln/mods/<mod> --game <server> --force` (use `<mod>.kiln` for a package).
+  See [Mods on the server](../dedicated-servers.md#mods-on-the-server).
 
 The cook tools run by hand (`python3 tools/modelcook/modelcook.py ...`) write no receipt: what they make is for a
 development server with `"cooked": "any"`, or is cooked again through Kiln.
@@ -178,7 +178,7 @@ While it works, a cook with several models or clips prints a line before each: `
 - Test with your client: `kiln build` cooks against your installed game and records the cook there; `kiln deploy` to
   your game's `kiln/mods` copies files your cook made, which are this machine's. Deploying to a server copies files
   cooked from your client: the server warns about them (`"warn"`) or does not load them (`"local"`), and `kiln deploy`
-  says so, until you run `kiln cook <deployed folder> --game <server>`.
+  says so, until a managed start cooks the mod or you run `kiln cook <deployed folder> --game <server>`.
 - **A common mistake: a recipe that only cooks on your PC.** A step names a source file (`"gltf": "local/heavy.gltf"`,
   a texture, a sound) that is on your machine but not in what you ship: it lies outside the mod folder, in a folder your
   pack leaves out, or it was never built from your art files. Your own cook finds it, so the mod looks finished. On
