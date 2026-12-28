@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// kiln.combat blocks and parries (since Kiln 1.0): the HitEvent and ParryEvent queue walks of the kiln_combat_blocks and
-// kiln_combat_parries programs (engine.cpp walk_blocked_queue, walk_parry_queue; cut out by run.sh into
+// kiln.combat blocks and parries (since Kiln 1.0): the HitEvent and ParryEvent queue walks of the shared guard
+// program (engine.cpp walk_blocked_queue, walk_parry_queue; cut out by run.sh into
 // revive_queue_under_test.h) over a fake events-in queue, and the events made of what they copy (guard_events.h).
 #include <atomic>
 #include <cstddef>
@@ -14,6 +14,7 @@
 #include "../combat_internal.h"
 #include "../guard_events.h"
 #include "services/kiln_world.h"
+#include "../../world/kiln_world_slots_internal.h"
 
 namespace kc {
 Engine E;
@@ -42,13 +43,22 @@ namespace {
 // Exercise the worker callbacks, the Pre drain and the server-world reset over the real walks.
 using namespace kc;
 std::atomic<uint32_t> g_interest{0};
-int32_t g_blocks_slot = 0, g_parries_slot = 1;
+KilnWorldApi api{};
+const KilnWorldApi* g_world_api = &api;
+KilnOwner g_owner = 9;
+uintptr_t server = 0;
+uintptr_t world() { return server; }
+void KILN_CALL guard_each(KilnProgramCtx*, uint64_t*, KilnEntity, void*);
 std::mutex g_mu;
 std::vector<BlockedHit> g_blocked;
 std::vector<Parry> g_parried;
 unsigned warnings = 0;
-#define LOGW(fmt, what, limit) ((void)(what), (void)(limit), ++warnings)
+template<class... T> void count_warning(T...) { ++warnings; }
+#define LOGW count_warning
+#define LOGI(...) ((void)0)
+#include "guard_registration.h"
 #include "guard_callbacks.h"
+#undef LOGI
 #undef LOGW
 
 constexpr uint32_t kBlocked = 0x1, kBroken = 0x4;
@@ -257,12 +267,76 @@ int main() {
         CHECK(before > 0 && after == before);
     }
 
+    // Real registration, status and worker over a fake world table. A missing type or layout
+    // leaves the other reader, while a refusal or fault disables both. No raw name-order slots.
+    static int hit_slot = -1, parry_slot = -1;
+    static unsigned calls = 0, asks = 0, state = KILN_PROGRAM_ACTIVE;
+    static bool full = false;
+    api.register_program = [](KilnOwner owner, const KilnProgramDesc* d, KilnHandle* out) -> KilnResult {
+        ++calls;
+        CHECK(owner == g_owner && d->each == &guard_each);
+        CHECK(d->flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X));
+        if (full) return KILN_ERR_UNAVAILABLE;
+        hit_slot = parry_slot = -1;
+        for (uint32_t i = 0; i < d->events_in.count; ++i) {
+            const auto name = d->events_in.items[i];
+            if (name.len == 8 && !std::memcmp(name.ptr, "HitEvent", 8)) hit_slot = int(d->events_in.count - i);
+            else if (name.len == 10 && !std::memcmp(name.ptr, "ParryEvent", 10)) parry_slot = int(d->events_in.count - i);
+            else CHECK(false);
+        }
+        *out = 7;
+        return KILN_OK;
+    };
+    api.program_slot = [](KilnHandle h, int32_t kind, KilnStr name) {
+        ++asks;
+        CHECK(h == 7 && kind == KILN_SLOT_EVENT_IN);
+        return name.len == 8 ? hit_slot : parry_slot;
+    };
+    api.program_info = [](KilnHandle h, KilnWorldProgramInfo* info) -> KilnResult {
+        CHECK(h == 7 && info->size == sizeof *info);
+        info->state = state;
+        return KILN_OK;
+    };
+    auto status = [](bool blocks, bool parries) {
+        KilnCombatStatus s{};
+        guard_reader_status(&s);
+        CHECK(s.blocks == blocks && s.parries == parries);
+    };
+    g_blocks_ok = g_parries_ok = true;
+    status(true, true);
+    server = 1;
+    status(false, false);
+    register_blocks_and_parries(false, false);
+    CHECK(!calls);
+    status(false, false);
+    register_blocks_and_parries(false, true);
+    status(false, true);
+    g_parries_ok = false;
+    register_blocks_and_parries(true, true);
+    status(true, false);
+    g_parries_ok = true;
+    full = true;
+    register_blocks_and_parries(true, true);
+    status(false, false);
+    full = false;
+    calls = 0;
+    register_blocks_and_parries(true, true);
+    CHECK(calls == 1 && hit_slot == 2 && parry_slot == 1);
+    for (auto off : {KILN_PROGRAM_REFUSED, KILN_PROGRAM_SKIPPED, KILN_PROGRAM_FAULTED}) {
+        state = off;
+        status(false, false);
+    }
+    state = KILN_PROGRAM_ACTIVE;
+    status(true, true);
+    warnings = asks = 0;
+
     // No interest: no iterator read. Exactly full (plus a second level of one hit): no warning.
     // Drop a distinct event: say so once per kind. A second Pre and a new world see no repeats.
     {
         set_engine(8);
-        blocked_each(nullptr, nullptr, 0, nullptr);
-        parried_each(nullptr, nullptr, 0, nullptr);
+        const size_t before = g_allocs;
+        guard_each(nullptr, nullptr, 0, nullptr);
+        CHECK(!asks && g_allocs == before);
         std::vector<std::vector<uint8_t>> hits, drains(129, std::vector<uint8_t>(24, 1));
         for (uint32_t i = 1; i <= 256; ++i) hits.push_back(record({kBlocked, i, i, 7, 9, i, -1}));
         hits.push_back(record({kBlocked | kBroken, 256, 256, 7, 9, 256, -1}));
@@ -270,14 +344,14 @@ int main() {
         hits.push_back(record({kBlocked, 258, 258, 7, 9, 258, -1}));
         FakeQueue hq, pq;
         auto hmem = fill(&hq, 8, hits), pmem = fill(&pq, 8, drains);
-        uint64_t iter[] = {reinterpret_cast<uintptr_t>(&hq), reinterpret_cast<uintptr_t>(&pq)};
+        uint64_t iter[] = {0, reinterpret_cast<uintptr_t>(&pq), reinterpret_cast<uintptr_t>(&hq)};
         --hq.count, --pq.count;
         g_interest = KILN_COMBAT_MASK(KILN_COMBAT_BLOCKED);
-        parried_each(nullptr, nullptr, 0, nullptr);
-        blocked_each(nullptr, iter, 0, nullptr);
+        guard_each(nullptr, iter, 0, nullptr);
+        CHECK(asks == 1 && g_blocked.size() == 256 && g_parried.empty());
         g_interest = KILN_COMBAT_MASK(KILN_COMBAT_PARRIED);
-        blocked_each(nullptr, nullptr, 0, nullptr);
-        parried_each(nullptr, iter, 0, nullptr);
+        guard_each(nullptr, iter, 0, nullptr);
+        CHECK(asks == 2);
         CHECK(warnings == 0 && g_blocked.size() == 256 && g_parried.size() == 128);
         CHECK(g_blocked.back().broken);
         auto drain = [] {
@@ -290,17 +364,16 @@ int main() {
         ++hq.count, ++pq.count;
         g_interest = KILN_COMBAT_MASK(KILN_COMBAT_BLOCKED) | KILN_COMBAT_MASK(KILN_COMBAT_PARRIED);
         for (int i = 0; i < 2; ++i) {
-            blocked_each(nullptr, iter, 0, nullptr);
-            CHECK(warnings == (i == 0 ? 1u : 2u));
-            parried_each(nullptr, iter, 0, nullptr);
+            std::swap(hit_slot, parry_slot);
+            std::swap(iter[1], iter[2]);
+            guard_each(nullptr, iter, 0, nullptr);
             CHECK(warnings == 2 && g_blocked.size() == 256 && g_parried.size() == 128);
 #include "guard_reset.h"
             CHECK(drain() == 0);
         }
         g_blocked.resize(4095);
         g_parried.resize(4095);
-        blocked_each(nullptr, iter, 0, nullptr);
-        parried_each(nullptr, iter, 0, nullptr);
+        guard_each(nullptr, iter, 0, nullptr);
         CHECK(g_blocked.size() == 4096 && g_parried.size() == 4096 && warnings == 2);
     }
 

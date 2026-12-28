@@ -169,8 +169,11 @@
     "native/services/combat/combat.cpp#on_ready": [
       "g_inline_layout = kc::inlinehit::resolve("
     ],
+    "native/services/combat/combat.cpp#prepare_guard_readers": [
+      "void prepare_guard_readers"
+    ],
     "native/services/combat/combat.cpp#register_blocks_and_parries": [
-      "void register_blocks_and_parries"
+      "void KILN_CALL register_blocks_and_parries"
     ],
     "native/services/combat/combat.cpp#register_revives": [
       "// The revives program",
@@ -244,6 +247,9 @@
     "native/services/combat/environment_damage.cpp#tick": [
       "if (world->game_program_wrap"
     ],
+    "native/services/combat/guard_readers_internal.h#KilnGuardReadersApi": [
+      "struct KilnGuardReadersApi"
+    ],
     "native/services/combat/hostility.cpp#attach_all": [
       "void attach_all() {"
     ],
@@ -298,6 +304,9 @@
     ],
     "native/services/content/villagercombat.hpp#kGuardRow": [
       "constexpr char kGuardRow"
+    ],
+    "native/services/world/programs.cpp#on_world": [
+      "void on_world(uintptr_t"
     ],
     "sigdb/symbols/server.d/combat-cast.json": [
       "{\n\"format\": 1,"

@@ -47,6 +47,8 @@
 #include "drops_core.h"
 #include "hold_filter.h"
 #include "guard_events.h"
+#include "guard_readers_internal.h"
+#include "../world/kiln_world_slots_internal.h"
 #include "hit_shape_damage.h"
 #include "reflected_hit.h"
 #include "inline_hit.h"
@@ -226,11 +228,12 @@ int32_t g_died_slot = -1;
 KilnHandle g_revived_program = 0;
 int32_t g_revived_slot = -1;
 bool g_revives_ok = false;
-// kiln_combat_blocks and kiln_combat_parries (since Kiln 1.0): the game's HitEvents a guard took, and its ParryEvents; two
-// programs, so that a build without the one keeps the other
-KilnHandle g_blocks_program = 0, g_parries_program = 0;
-int32_t g_blocks_slot = -1, g_parries_slot = -1;
-bool g_blocks_ok = false, g_parries_ok = false;
+// A server or host gives the two guard queues one program, if a place is free at world setup.
+constexpr KilnStr kGuardHit{"HitEvent", 8}, kGuardParry{"ParryEvent", 10};
+KilnHandle g_guard_program = 0;
+bool g_blocks_ok = false, g_parries_ok = false;  // layouts, fixed at ready
+bool g_guard_service = false;
+std::atomic<bool> g_guard_registered{false};  // publishes the handle at first server world setup
 bool g_watch_all = false;  // lab switch (<data>/kiln.combat/watch-all): RESPAWNED for every revived victim
 
 std::atomic<uintptr_t> g_world{0};
@@ -1264,7 +1267,8 @@ void KILN_CALL revived_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) 
 }
 
 // The hits a guard took and the parries (since Kiln 1.0): the game's own HitEvent and ParryEvent, after the step that made
-// them. Nothing is held and no hook runs; while no handler asks for a kind, its callback is one comparison a step.
+// them. Nothing is held and no hook runs. Ask for the current world's iterator slots only for the
+// inputs with a listener. The game's event type indices can be in either order.
 template <class T, size_t N>
 void queue_guard_events(std::vector<T>& waiting, const T (&records)[N], uint32_t n, bool dropped, const char* what) {
     static bool said = false;  // once per kind, under g_mu
@@ -1278,21 +1282,30 @@ void queue_guard_events(std::vector<T>& waiting, const T (&records)[N], uint32_t
     if (warn) LOGW("%s events dropped (limit %zu per step, 4096 waiting; said once)", what, N);
 }
 
-void KILN_CALL blocked_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
-    if (g_blocks_slot < 0 || !(g_interest.load(std::memory_order_relaxed) & KILN_COMBAT_MASK(KILN_COMBAT_BLOCKED))) return;
+void blocked_each(const uint8_t* queue) {
     kc::BlockedHit hits[kMaxBlockedHits];
     uint32_t n = 0;
     bool dropped = false;
-    if (!walk_blocked_queue(reinterpret_cast<const uint8_t*>(iter[g_blocks_slot]), hits, kMaxBlockedHits, &n, &dropped) || !n) return;
+    if (!walk_blocked_queue(queue, hits, kMaxBlockedHits, &n, &dropped) || !n) return;
     queue_guard_events(g_blocked, hits, n, dropped, "block");
 }
-void KILN_CALL parried_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
-    if (g_parries_slot < 0 || !(g_interest.load(std::memory_order_relaxed) & KILN_COMBAT_MASK(KILN_COMBAT_PARRIED))) return;
+void parried_each(const uint8_t* queue) {
     kc::Parry parries[128];
     uint32_t n = 0;
     bool dropped = false;
-    if (!walk_parry_queue(reinterpret_cast<const uint8_t*>(iter[g_parries_slot]), parries, 128, &n, &dropped) || !n) return;
+    if (!walk_parry_queue(queue, parries, 128, &n, &dropped) || !n) return;
     queue_guard_events(g_parried, parries, n, dropped, "parry");
+}
+void KILN_CALL guard_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
+    const uint32_t interest = g_interest.load(std::memory_order_relaxed);
+    if (interest & KILN_COMBAT_MASK(KILN_COMBAT_BLOCKED)) {
+        const int32_t slot = g_world_api->program_slot(g_guard_program, KILN_SLOT_EVENT_IN, kGuardHit);
+        if (slot >= 0) blocked_each(reinterpret_cast<const uint8_t*>(iter[slot]));
+    }
+    if (interest & KILN_COMBAT_MASK(KILN_COMBAT_PARRIED)) {
+        const int32_t slot = g_world_api->program_slot(g_guard_program, KILN_SLOT_EVENT_IN, kGuardParry);
+        if (slot >= 0) parried_each(reinterpret_cast<const uint8_t*>(iter[slot]));
+    }
 }
 
 // ============================================================================ falls, regeneration, attribute heals (worker threads)
@@ -3574,6 +3587,22 @@ KilnResult t_set_listener(KilnCombatListenerFn fn, void* user) {
     return KILN_OK;
 }
 
+void guard_reader_status(KilnCombatStatus* o) {
+    if (!g_guard_registered.load(std::memory_order_acquire)) {
+        // Before a server world, only layout support is known. In a live world without a
+        // registration callback neither reader could have been admitted.
+        o->blocks = g_blocks_ok && !world();
+        o->parries = g_parries_ok && !world();
+        return;
+    }
+    KilnWorldProgramInfo info{};
+    info.size = sizeof info;
+    const bool active = g_guard_program && g_world_api->program_info(g_guard_program, &info) == KILN_OK &&
+                        info.state == KILN_PROGRAM_ACTIVE;
+    o->blocks = active && g_world_api->program_slot(g_guard_program, KILN_SLOT_EVENT_IN, kGuardHit) >= 0;
+    o->parries = active && g_world_api->program_slot(g_guard_program, KILN_SLOT_EVENT_IN, kGuardParry) >= 0;
+}
+
 KilnResult t_status(KilnCombatStatus* out) {
     // Callers built before the fall/regen fields pass the shorter size and get the fields they know.
     if (!out || out->size < offsetof(KilnCombatStatus, falls)) return KILN_ERR_INVALID_ARGUMENT;
@@ -3585,8 +3614,7 @@ KilnResult t_status(KilnCombatStatus* out) {
     o->regen = g_regen_ok;
     o->attr_heals = g_attr_ok;
     o->revives = g_revives_ok;
-    o->blocks = g_blocks_ok;
-    o->parries = g_parries_ok;
+    guard_reader_status(o);
     o->falls_seen = c_falls.load();
     o->falls_canceled = c_falls_canceled.load();
     o->falls_modified = c_falls_modified.load();
@@ -4314,39 +4342,42 @@ void register_revives() {
     LOGI("program kiln_combat_revives registered through kiln.world (RevivedPlayerEvent in iterator slot %d)", g_revived_slot);
 }
 
-// A program of Kiln's own that only reads one of the game's event queues (since Kiln 1.0: blocks and parries). The queue
-// constants are the deaths' (combat.deaths). False with a log line: no such events, nothing else is touched.
-bool register_queue_reader(const char* what, const char* program, const char* event, KilnProgramEachFn each, KilnHandle* handle,
-                           int32_t* slot) {
+// After the mods' declarations, loaders and World.Write. A dedicated server can load its mods
+// only after registration closes, so waiting for the first subscription would lose their events.
+void KILN_CALL register_blocks_and_parries(bool hit_event, bool parry_event) {
+    KilnStr events[2];
+    uint32_t count = 0;
+    if (g_blocks_ok && hit_event) events[count++] = kGuardHit;
+    if (g_parries_ok && parry_event) events[count++] = kGuardParry;
+    if (g_blocks_ok && !hit_event) LOGW("no HitEvent in the server event map: no block events");
+    if (g_parries_ok && !parry_event) LOGW("no ParryEvent in the server event map: no parry events");
+    if (count) {
+        const char* program = g_blocks_ok && hit_event ? "kiln_combat_blocks" : "kiln_combat_parries";
+        KilnProgramDesc d{};
+        d.size = sizeof d;
+        d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X;
+        d.name = KilnStr{program, std::strlen(program)};
+        d.each = &guard_each;
+        d.events_in = KilnNames{events, count, 0};
+        if (KilnResult rc = g_world_api->register_program(g_owner, &d, &g_guard_program); rc != KILN_OK) {
+            g_guard_program = 0;
+            LOGW("kiln.world refused program %s (%d): no block or parry events", program, rc);
+        } else {
+            LOGI("program %s registered through kiln.world (%u guard event queues)", program, count);
+        }
+    }
+    g_guard_registered.store(true, std::memory_order_release);
+}
+
+void prepare_guard_readers() {
+    if (!g_guard_service) return;
     if (!g_world_api) g_world_api = static_cast<const KilnWorldApi*>(
         g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
     if (!g_world_api || g_world_api->header.size < sizeof(KilnWorldApi)) {
         g_world_api = nullptr;
-        LOGW("kiln.world is not available: no %s events", what);
-        return false;
+        LOGW("kiln.world is not available: no block or parry events");
+        return;
     }
-    const KilnStr events[] = {{event, std::strlen(event)}};
-    KilnProgramDesc d{};
-    d.size = sizeof d;
-    d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
-    d.name = KilnStr{program, std::strlen(program)};
-    d.each = each;
-    d.events_in = KilnNames{events, 1, 0};
-    if (KilnResult rc = g_world_api->register_program(g_owner, &d, handle); rc != KILN_OK) {
-        LOGW("kiln.world refused program %s (%d): no %s events", program, rc, what);
-        return false;
-    }
-    *slot = g_world_api->program_slot(*handle, KILN_SLOT_EVENT_IN, events[0]);
-    if (*slot < 0) {
-        LOGW("program %s: no events-in slot; no %s events", program, what);
-        return false;
-    }
-    LOGI("program %s registered through kiln.world (%s in iterator slot %d)", program, event, *slot);
-    return true;
-}
-
-void register_blocks_and_parries() {
-    g_blocks_ok = g_parries_ok = false;
     if (!feat("combat.deaths") || E.evq_shift < 8 || E.evq_shift > 16 || E.evq_count < 0) {
         LOGW("blocks and parries: the event queue constants (combat.deaths) are not resolved: no such events");
         return;
@@ -4357,13 +4388,13 @@ void register_blocks_and_parries() {
         LOGW("%s: no block events", why.c_str());
     } else {
         if (!E.blocked.broken) LOGW("keen::ecs::HitEventFlags has no WasBlockBroken on this build: no block says its guard broke");
-        g_blocks_ok = register_queue_reader("block", "kiln_combat_blocks", "HitEvent", &blocked_each, &g_blocks_program, &g_blocks_slot);
+        g_blocks_ok = true;
     }
     why.clear();
     if (!parry_layout(g_types_api, max_rec, &E.parry, &why))
         LOGW("%s: no parry events", why.c_str());
     else
-        g_parries_ok = register_queue_reader("parry", "kiln_combat_parries", "ParryEvent", &parried_each, &g_parries_program, &g_parries_slot);
+        g_parries_ok = true;
 }
 
 void KILN_CALL on_ready(void*) {
@@ -4459,7 +4490,7 @@ void KILN_CALL on_ready(void*) {
     g_changes = kiln_component_changes_find(g_api);  // 07 S7: Kiln's own attribute writes are named in component watches
     register_deaths();
     register_revives();
-    register_blocks_and_parries();
+    prepare_guard_readers();
 }
 
 
@@ -4480,6 +4511,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         sync_mid_hooks(true);
         g_inline_on = false; g_inline_callbacks.close(); kc::environment::shutdown();
     };
+    static const KilnGuardReadersApi readers{{sizeof(KilnGuardReadersApi), 1}, &register_blocks_and_parries};
+    constexpr char guard_service[] = KILN_GUARD_READERS_SERVICE;
+    g_guard_service = api->register_service(owner, {guard_service, sizeof guard_service - 1}, &readers) == KILN_OK;
+    if (!g_guard_service) LOGW("cannot publish the guard readers: no block or parry events");
     resolve();
     if (g_hits_ok && !install_hooks()) g_hits_ok = false;
     install_mid_hooks();

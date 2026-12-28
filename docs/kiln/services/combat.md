@@ -508,6 +508,9 @@ waits for them, and to change a hit there is `EntityHurtEvent`.
 - **A parry is decided by the game of the player who parries,** which tells the server. The server makes no hit for it, so there
   is no `HitBlockedEvent` with it. `StaminaDrain` is the number in the game's message; who pays it is not known.
 - **Listening for one of them doesn't make the game hold hits.** Without a listener Kiln reads neither.
+- The server or host sets aside one program for both queues if a slot is still free after the other programs register.
+  Mods that load or reload in a running world can listen too.
+- Kiln keeps up to 256 distinct blocked hits and 128 parries per step. It logs the first time it drops events of each kind.
 - `Combat.Status.Blocks` and `.Parries`, and the capabilities `combat.blocks` and `combat.parries`, say whether this version of
   the game can be read. If not, the events don't come, and everything else goes on.
 - Not yet seen with a real client: both events in a real fight.

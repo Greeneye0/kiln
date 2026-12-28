@@ -150,6 +150,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= '
 "$out/revive-queue-test"
 # blocks and parries (since Kiln 1.0): the HitEvent and ParryEvent walks out of the same cut, and their events
 sed -n '/^\/\/ The hits a guard took and the parries/,/^\/\/ ====/{ /^\/\/ ====/!p; }' "$here/../combat.cpp" > "$out/guard_callbacks.h"
+sed -n '/^constexpr KilnStr kGuardHit/,/^std::atomic<bool> g_guard_registered/{ /g_guard_service/!p; }; /^void guard_reader_status(/,/^}/p; /^void KILN_CALL register_blocks_and_parries(/,/^}/p' "$here/../combat.cpp" > "$out/guard_registration.h"
 sed -n '/^        blocked.swap(g_blocked);/,/^        parried.swap(g_parried);/p' "$here/../combat.cpp" > "$out/guard_swap.h"
 sed -n '/^        g_blocked.clear();/,/^        g_parried.clear();/p' "$here/../combat.cpp" > "$out/guard_reset.h"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= '-D__try=try' '-D__except(...)=catch (...)' \
