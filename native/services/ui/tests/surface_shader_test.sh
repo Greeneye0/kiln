@@ -12,5 +12,6 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -DVK_NO
     -I"$here/fog_host" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
     -I"$here/../../../third_party/imgui/vulkan-headers/include" \
     "$here/surface_shader_test.cpp" "$here/../mesh_glow_shader.cpp" "$here/../mesh_glow_patch.cpp" \
-    "$here/../overlay_patch.cpp" -o "$out/surface_shader_test"
+    "$here/../overlay_patch.cpp" "$here/../subsurface_shader.cpp" "$here/../subsurface_lighting.cpp" "$here/../subsurface_mark.cpp" \
+    -o "$out/surface_shader_test"
 "$out/surface_shader_test" "$out"
