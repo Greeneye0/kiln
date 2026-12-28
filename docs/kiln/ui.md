@@ -4508,7 +4508,7 @@ a friend as a short text. In a world: **Kiln's menu > HUD > Layouts**, at the to
 
 - **Save layout** keeps what is on your screen now under a name. **Use** puts it back, all of it at once and without a restart.
   **Undo** brings back what you had before that click, also after you closed the game.
-- **Copy** puts the layout on your clipboard as a text that starts with `KILNUI1:`. Send it to a friend. It is about 700
+- **Copy** puts the layout on your clipboard as a text that starts with `KILNUI1:`. Send it to a friend. It is about 800
   characters for 40 windows and HUD pieces, so it fits into one Discord message (2,000 characters).
 - **Paste** reads such a text from your clipboard, also with other words around it. First you see what is in it: its name, how
   many windows and HUD pieces it places, which HUD pieces it hides, and what belongs to mods you don't have. **Save layout** keeps

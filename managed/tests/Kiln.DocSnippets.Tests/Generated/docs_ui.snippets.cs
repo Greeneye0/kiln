@@ -577,3 +577,39 @@ public override void OnUnload() => _compassHidden?.Dispose();
 #line default
     }
 }
+
+namespace DocSnippets.docs_ui_51
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 4578 "docs/kiln/ui.md"
+// a button of your mod: the layout "Building" while the player builds, and back
+void Toggle()
+{
+    if (Ui.Layouts.LastUsed?.DisplayName == "Building" && Ui.Layouts.CanUndo) Ui.Layouts.Undo();
+    else if (Ui.Layouts.Use("Building") == UiLayoutResult.NotFound)
+        Ui.Toast("Save a layout called Building first: Kiln's menu > HUD > Layouts.");
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_ui_52
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 4588 "docs/kiln/ui.md"
+// your mod comes with a layout: say what it holds, and save it when the player wants it
+void Offer(string code)
+{
+    if (!Ui.Layouts.TryReadCode(code, out var layout, out var reason))
+    {
+        Ui.Toast(reason);
+        return;
+    }
+    if (Ui.Layouts.Find(layout.DisplayName) is null) Ui.Layouts.SaveCode(code);
+    Ui.Toast($"{layout.DisplayName} is under Kiln's menu > HUD > Layouts. It places {layout.Windows} windows and hides {layout.Hidden.Count} HUD pieces.");
+}
+#line default
+    }
+}

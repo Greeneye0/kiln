@@ -35,6 +35,13 @@ was. `MoveTo` and `Resize` still win over everything.
 Inside `UiKit.BeginBody` (a scrolling inspector body) or any child region, `ui.WindowRect` measures that region, not the
 window. `ui.OuterWindowRect` (since 1.0) is the window around it.
 
+## The player's saved layouts (since 1.0)
+
+`Ui.Layouts` is for the layouts a player saves under a name: every window and HUD piece at once, to call up again or to
+share as a short text. Your windows are in them by themselves, when they have `RememberPlacement` and the player moved them,
+and so are your `Hud.Panel`s. Keep a panel's id and a window's `PlacementId` the same from version to version: a saved
+layout finds them by it. The calls and two examples: [ui.md](../ui.md#layouts-from-a-mod).
+
 ## Cleanup
 
 Dispose your windows when your mod unloads (`shelf.Dispose()`), as for any window. A disposed window's

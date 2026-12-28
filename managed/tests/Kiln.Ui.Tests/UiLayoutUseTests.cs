@@ -282,14 +282,16 @@ public sealed unsafe class UiLayoutUseTests : IDisposable
         Drag(window, new UiRect(100, 100, 400, 300));
         Ui.Layouts.Save("A");
         Drag(window, new UiRect(900, 500, 400, 300));
-        // the layout is called up while the window is being drawn: after it was placed, before its place is read
-        _during = () => Ui.Layouts.Use("A");
-        var drawn = Window(Mod("other"), "x");
-        Frame(drawn);
         var again = UiEngine.AddWindow(new UiWindow("Spell list", _ => { _during?.Invoke(); _during = null; },
             new UiWindowOptions { RememberPlacement = true, PlacementId = "list" }, _owners[0]));
         _made.Add(again);
         Frame(again);
+        Frame(again);
+        // the layout is called up while the player drags the window: after it was placed, before its place is read
+        _during = () => Ui.Layouts.Use("A");
+        _rect = new UiRect(1000, 600, 400, 300);
+        Frame(again);
+        Assert.Null(_during);
         Assert.Equal(300f / 1920, UiPlacements.Get("grimoire", true, "list")!.Value.X, 5);
         FlushAll();
         var file = JsonNode.Parse(File.ReadAllText(Path.Combine(_root, "config", "ui-placement.json")))!;
