@@ -242,4 +242,19 @@ public sealed class NamedFilesPackingTests : IDisposable
         Write("textures/spare.png", "spare");
         Assert.Equal(["blocks/m.json", "textures/a.png"], Pack("<PropertyGroup><KilnModFolders>blocks</KilnModFolders></PropertyGroup>").Files);
     }
+
+    [Fact]
+    public void A_mods_texts_are_packed_once_also_when_the_project_copies_them_itself()
+    {
+        Write("locales/en.json", """{ "hello": "Hello" }""");
+        Write("locales/de.json", """{ "hello": "Hallo" }""");
+        Write("locales/notes.txt", "for the translators");
+        Assert.Equal(["locales/de.json", "locales/en.json"], Pack().Files);
+        // the line a project needed before 0.2.0-dev.33.42, in both spellings, and a file kept out on purpose
+        Assert.Equal(["locales/de.json", "locales/en.json"], Pack("""<ItemGroup><None Include="locales/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>""").Files);
+        Assert.Equal(["locales/de.json", "locales/en.json", "locales/notes.txt"], Pack("""<ItemGroup><None Update="locales/**" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>""").Files);
+        Assert.Equal(["locales/en.json"], Pack("""<ItemGroup><None Update="locales/de.json" CopyToOutputDirectory="Never" /></ItemGroup>""").Files);
+        // a list of the project's own copies what it names
+        Assert.Empty(Pack("<PropertyGroup><KilnModFolders>blocks</KilnModFolders></PropertyGroup>").Files);
+    }
 }

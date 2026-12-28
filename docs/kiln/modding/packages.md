@@ -83,10 +83,11 @@ The package is the build's output folder. Kiln.Sdk copies into it:
 | the folders `content`, `assets`, `skills`, `quests`, `blocks`, `icons`, `impact`, `audio`, `vfx`, `models`, `registries`, whole (the default of `KilnModFolders`) | |
 | `shaders/**/*.spv`, without `*.linked.spv` | 0.2.0-dev.33.27 |
 | `textures/**/*.png`: the pictures, not their sources (`.psd`, `.kra`, `.blend`) | 0.2.0-dev.33.40 |
+| `locales/*.json`: the mod's [texts](lifecycle.md#mod-texts-locales) and [settings texts](../config.md); before, the project needs `<None Include="locales/**" CopyToOutputDirectory="PreserveNewest" />` | 0.2.0-dev.33.42 |
 | every picture (`.png`), model (`.glb`, `.gltf`, with the files it names) and sound (`.wav`, `.flac`, `.ogg`, `.mp3`) that a JSON file of the mod names, from any folder of the project; also what the [bake](baked.md) writes of C# effects and materials | 0.2.0-dev.33.40 |
 | `kiln.programs.json`, `mod-icon.png`, `launcher-icon.png`, and what the project copies itself (`CopyToOutputDirectory`) | |
 
-- A `KilnModFolders` of your own replaces the first three rows. The fourth stays.
+- A `KilnModFolders` of your own replaces the first four rows. The fifth stays.
 - **A path that only C# code has** (an icon, a sound, a surface, a file you open) is not seen by the build. Put the file in one of these folders,
   or add `<None Update="art/**" CopyToOutputDirectory="PreserveNewest" />`.
 - A top-level folder with pictures, models or sounds that does not ship is named in one line of the build: `MyMod: not packed: art/ (12 files): ...`.
