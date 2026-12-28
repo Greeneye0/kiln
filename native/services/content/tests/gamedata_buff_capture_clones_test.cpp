@@ -787,6 +787,22 @@ void test_refused_buff_stays_in_the_save() {
     check(clones_define(1, KILN_GD_BUFFS, kept, true, "missing gamedata", &rep) == KILN_OK && saved() && BM.used == 1,
           "the same world can request its stand-in again without losing the effect or reserving a second record");
 
+    make_game();
+    const auto overridden = def("0x11000001", stand_in({{"isSaved", true}, {"despawnOnDeath", true}}));
+    check(clones_define(1, KILN_GD_BUFFS, overridden, false, "missing gamedata", &rep) == KILN_OK && saved(),
+          "setup: the recorded effect saves even on an unsaved base");
+    clones_pack_mark(10);
+    check(clones_define(10, KILN_GD_BUFFS, def("0x11000001", own), true, "pack.json", &rep) == KILN_OK && saved(),
+          "setup: the repair writes a real saved layer");
+    check(clones_pack_rollback(10) == 1 && g_defs.back().placeholder && byte(fake::kSavedOff) == 1 && saved(),
+          "dropping the repair's layer cannot put the unsaved base byte back over the stand-in");
+    clones_pack_unmark();
+
+    make_game();
+    const auto bad = stand_in({{"isSaved", true}, {"despawnOnDeath", {{"reset", "invalid"}}}});
+    check(clones_define(1, KILN_GD_BUFFS, def("0x11000001", bad), false, "missing gamedata", &rep) == KILN_OK && saved(),
+          "a malformed legacy death edit must not terminate a world load");
+
 }
 
 void test_sync_work() {
