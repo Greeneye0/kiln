@@ -157,7 +157,7 @@ def _say_marks(r):
 
 def cmd_recipe(a):
     mod = B.mod_dir_of(a.recipe)
-    doc = B.leaving_out(mod, lambda: recipe.load(a.recipe))
+    doc = B.leaving_out(mod, lambda: recipe.load(a.recipe, extra_looks=False))
     recipe.out_dir(a.recipe, doc)  # before anything is read or written: a cook writes into the mod's assets/cooked only
     others = [] if a.no_dispatch else recipe.other_tools(doc)
     if a.check:
@@ -268,13 +268,13 @@ def _creature(a, real):
 def cmd_looks(a):
     mod_dir = Path(a.mod_dir)
     real = mod_dir / "assets" / "cook.json"
-    if real.exists() and recipe.load(real).get("tool", recipe.TOOL) == recipe.TOOL:
+    if real.exists() and recipe.load(real, extra_looks=False).get("tool", recipe.TOOL) == recipe.TOOL:
         print(f"{real} cooks the looks: modelcook.py recipe {real}")
         return 0
     path, doc = recipe.looks_recipe(mod_dir, a.mod)
     # the steps name the mod's files from assets/, which a mod with only blocks may not have yet
     path.parent.mkdir(parents=True, exist_ok=True)
-    asked = recipe.load(path, doc)
+    asked = recipe.load(path, doc, extra_looks=False)
     if "animcook" in recipe.other_tools(asked) and not _runs_animcook(mod_dir):
         if not cookpaths.installed(real):
             return _creature(a, real)

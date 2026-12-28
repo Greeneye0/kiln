@@ -271,6 +271,50 @@ class TwoLooks(Base):
         path, given = self.recipe_of(root)
         self.assertFalse(recipe.needs_cook(path, given))
 
+    def test_an_older_client_cook_stays_current_until_a_source_changes(self):
+        for name, steps_ in (("looks", None), ("recipe", [])):
+            root = self.mod(f"old-{name}", cosmetics(a=look("red"), b=look("blue", lods=["models/hat1.gltf"])), steps_)
+            real = W.steps_from_blocks
+            with mock.patch.object(W, "steps_from_blocks", lambda *a, others=None, **kw: real(*a, **kw)):
+                self.cook(root)
+            path, given = self.recipe_of(root)
+            self.assertFalse(recipe.needs_cook(path, given))
+            self.blocks(root, cosmetics(a=look("red"), b=look("blue")))
+            self.assertTrue(recipe.needs_cook(path, given))
+
+    def test_server_never_plans_extra_models(self):
+        root = self.mod("plain-server", cosmetics(a=look("red"), b=look("blue", lods=["models/hat1.gltf"])))
+        with mock.patch.object(W, "look_key", side_effect=AssertionError("a server computed a look key")):
+            report = self.server_cook(root)
+        self.assertEqual(len(report["steps"]), 1)
+        self.assertNotIn("../models/hat1.gltf", report["sources"])
+
+    def test_extra_looks_never_write_material_blocks_into_the_mod(self):
+        for installed in (False, True):
+            root = self.mod(f"partial-map-{installed}", cosmetics(a=look("red"), b=look(materials={"other": "blue"})))
+            with mock.patch.object(recipe.CP, "installed", return_value=installed):
+                r = self.cook(root)
+            self.assertNotIn("blocks/models_hat.materials.json", shipped(root))
+            self.assertIn("cosmetics.b", str(r.get("warnings")))
+            self.assertFalse(self.own_list(root))
+
+    def test_repeated_recipe_look_is_made_once(self):
+        red, blue = (dict(look(m), op="worn") for m in ("red", "blue"))
+        root = self.mod("repeat", {}, [blue, blue, red])
+        self.cook(root)
+        self.assertEqual(len(self.own_list(root)), 1)
+        self.assertEqual(self.drawn_with(root, blue), [self.block("blue")])
+        self.assertEqual(self.drawn_with(root, red), [self.block("red")])
+
+    def test_existing_model_never_loses_its_name_to_an_extra_look(self):
+        other = "models/hat-look-90f17e2b.gltf"
+        root = self.mod("taken", cosmetics(a=look("red"), b=look("blue"), c=dict(look("red"), model=other)))
+        TW.write_gltf(root / other, {}, material="cloth")
+        report = self.cook(root)
+        self.assertFalse(self.own_list(root))
+        self.assertIn("cosmetics.b", str(report.get("warnings")))
+        self.assertEqual(self.cooked(root, look("red"), other)["materials"], [self.block("red")])
+
     def test_the_key(self):
         """Kiln.Blocks (OwnLooksTests.cs) and the launcher (modded_looks.rs) work out the same."""
         for said, key in KEYS:

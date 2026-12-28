@@ -176,7 +176,7 @@ def _check_bounds(i, b):
         raise RecipeError(f'step {i} (model): bounds {b!r}: {{"min": [x, y, z], "max": [x, y, z]}} in metres, in the glTF file\'s axes, min not above max')
 
 
-def load(path, given=None):
+def load(path, given=None, *, extra_looks=True):
     """A recipe: the file at `path`, or `given` as if it were there."""
     p = Path(path)
     try:
@@ -235,7 +235,7 @@ def load(path, given=None):
                 blocks.append((f, rest))
 
     W.mark_own_looks([st for st in own_worn if tool_of(doc, st) == TOOL])
-    others = []  # looks that wear another look's file in their own way
+    others = [] if extra_looks else None  # looks that wear another look's file in their own way
     try:
         looks = W.steps_from_blocks(mod_dir, own_worn, blocks=read_blocks(), others=others)
     except W.WornError as e:
@@ -369,7 +369,9 @@ def report_name(doc):
 def needs_cook(path, given=None):
     """True when the outputs are missing or the report does not match this recipe (no game access needed)."""
     p = Path(path)
-    doc = load(p, given)
+    # Older client reports know only the plain steps. Existing sources and outputs (including any extras)
+    # are still checked below. Changes to the looks themselves change their blocks file or recipe.
+    doc = load(p, given, extra_looks=False)
     out_dir(p, doc)
     if not own_steps(doc):
         return False
@@ -387,7 +389,6 @@ def needs_cook(path, given=None):
         # players'. This cook takes the marks out
         return True
     if r.get("game", {}).get("side") == "server":
-        doc = dict(doc, steps=[st for st in doc["steps"] if not _optional(st)])  # nothing a server has or reads
         # a server's cook before 0.2.0-dev.33.28 wrote no side file of the models it skips, and no creature on one of them could be defined there
         said = {s.get("step"): s for s in r.get("steps", [])}
         if any(_may_be_a_body(st) and "sidecar" not in said.get(i, {}) for i, st in own_steps(doc)):
@@ -626,7 +627,7 @@ def _is_marked(have, cooked):
             and (cooked["kind"] == "blob" or cooked.get("type") in CLIENT_ONLY_TYPES) and {k: v for k, v in have.items() if k != "side"} == cooked)
 
 
-def _why_not(st, inputs, mod_dir, pictures, mod_files, installed):
+def _why_not(st, inputs, mod_dir, pictures, mod_files):
     """Why the model of an _optional look can't be made, as far as its step says; None when it can."""
     try:
         for ref in (st.get("material"), *st.get("materialMap", {}).values()):
@@ -635,8 +636,8 @@ def _why_not(st, inputs, mod_dir, pictures, mod_files, installed):
             made = S.gltf_blocks(str(mod_dir / st["file"]), mod_dir, st["materialsStem"], pictures)[2]
             rel = f"blocks/{st['materialsStem']}.materials.json"
             f = CP.fs_path(mod_dir / rel)
-            if installed and rel not in mod_files and not (f.is_file() and f.read_bytes() == made[rel]):
-                return f"it draws with the glTF's own materials, which are in {rel}, and this copy of the mod came without that file: its author has to cook the mod again and ship it"
+            if mod_files.get(rel) != made[rel] and not (f.is_file() and f.read_bytes() == made[rel]):
+                return f"it draws with the glTF's own materials, which are in {rel}, and this look cannot add that file to the mod: map every material or give a default with '*'"
     except (RecipeError, S.StepError, ValueError, KeyError, IndexError, TypeError) as e:
         return str(e) if isinstance(e, (RecipeError, S.StepError)) else f"its glTF's materials do not read ({type(e).__name__}: {e})"
     return None
@@ -909,13 +910,13 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     cache: None/False disables the per-model cache (cook/cache.py); True uses the default cache folder; a path or ModelCache uses that folder."""
     model_cache = CA.resolve(cache)
     p = Path(path).absolute()  # cookpaths puts a relative path on the recipe's folder
-    doc = load(p, given)
+    server = side_of(k) == "server"
+    doc = load(p, given, extra_looks=not server)
     out_dir(p, doc)
     base_dir = p.parent
     out = doc.get("out", "cooked")
     inputs, in_report = {}, {}
     foreign = _foreign_inputs(doc)
-    server = side_of(k) == "server"
     for iid, spec in doc.get("inputs", {}).items():
         if iid in foreign:
             continue  # used only by another tool's steps (e.g. a vanilla sound cue): that tool reads it
@@ -977,7 +978,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                 st = W.as_model_step(st, base_dir.resolve(), mod_dir)
                 if own_look:
                     own_look = {**st, **own_look}
-                    why = _why_not(own_look, inputs, mod_dir, Path(os.path.relpath(base_dir / out / "materials", mod_dir)).as_posix(), mod_files, installed) if own_look["optional"] else None
+                    why = _why_not(own_look, inputs, mod_dir, Path(os.path.relpath(base_dir / out / "materials", mod_dir)).as_posix(), mod_files) if own_look["optional"] else None
                     if why:
                         step = {"i": i, "op": "model", "st": st, "deferred": False, "blocks": [], "own": own_look}
                         plan.append(dict(step, skipped=([], _left_out_look(step, why))))
@@ -1078,7 +1079,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         unreadable = e
 
     boxes = RU.Shared()  # a server's: one mesh's box for all its looks
-    own_looks, left_out = [], []  # models beside the ones assets.json names (cook/worn.py): (entries, report); and what is said of those not made
+    own_looks, left_out = {}, []  # models beside the ones assets.json names (cook/worn.py): (entries, report); and what is said of those not made
 
     def again(step):
         """In an installed mod's manifest, the entries every older cook writes for a step of the recipe's own that names a file a later one names too."""
@@ -1117,9 +1118,14 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         if op == "model":
             r["warnings"] = r.get("warnings", []) + step["warnings"]
         r["step"] = i
+        if "own" in step and step["own"]["optional"] and any(rel in files for rel in f):
+            said = _left_out_look(step, "another model already has that cooked name")
+            reports.append(said)
+            left_out += said["warnings"]
+            continue
         files.update(f)
         if "own" in step:
-            own_looks.append((e, r))
+            own_looks[e[1]["file"]] = (e, r)  # repeated recipe steps, last one wins
             reports.append(r)
             again(step)
             continue
@@ -1154,8 +1160,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     SH.place(looks, man.get("entries", []), CP.installed(p))
     entries = SH.entries(entries, looks)
     if own_looks:
-        own = _share_own_looks(own_looks, looks, files)
-        for rel in [e[0]["file"] for e, _ in own_looks if e[0]["file"] not in files]:
+        own = _share_own_looks(own_looks.values(), looks, files)
+        for rel in [e[0]["file"] for e, _ in own_looks.values() if e[0]["file"] not in files]:
             del outputs[_checked(p, CP.cooked, base_dir / rel, f"the output {rel}")]
         rel = f"{out}/{W.LOOKS_FILE}"
         files[rel] = (json.dumps({"format": 1, "entries": own}, indent=2) + "\n").encode()
