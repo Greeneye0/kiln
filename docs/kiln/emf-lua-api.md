@@ -1084,9 +1084,9 @@ emf.save_world_data("kills=" .. kills)
 - `save_world_data` returns true when Kiln has taken your text; false before a world has loaded, in someone else's game
   (also after you hosted a world earlier), and after your mod reloads until `fn` has run again, so nothing is ever
   written into the wrong world's file or over its data. It writes only when the text changed.
-- The game does not wait for the disk (since 0.2.0-dev.33.41): a thread of its own writes the file right after the call.
-  Save as often as your data changes: while the disk is busy only your newest text waits. `on_world_data` always gives
-  the newest text, also when it is not in the file yet. Kiln waits for the file when the world closes (up to 5 seconds
+- The game does not wait for the disk (since 0.2.0-dev.33.41; tested, not yet seen in a real game): a thread of its own
+  writes the file right after the call. Save as often as your data changes: while the disk is busy only your newest text
+  waits. `on_world_data` always gives the newest text, also when it is not in the file yet. Kiln waits for the file when the world closes (up to 5 seconds
   on a disk that stands still). Only a crash or a killed game can lose the last text: normally that of the last moment,
   on a disk that stands still that of the last seconds. The file itself stays whole, with the text before it.
 - When the file cannot be written (the disk is full, another program holds it), your newest text is kept and tried again

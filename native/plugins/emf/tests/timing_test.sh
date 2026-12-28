@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The four programs of kiln-emf that hold real time against a limit, and so run alone on a machine (native-timing): a write
-# returns within 150 ms while the disk takes 300, the same for the Lua mods' saved data, the portrait worker's deadline, and one entity scan against the other.
+# returns within 150 ms while the disk takes 300, the same for the Lua mods' saved data, the portrait worker's deadline,
+# and one entity scan against the other.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:=$here/../../../build}"
