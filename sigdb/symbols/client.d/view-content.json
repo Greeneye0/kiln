@@ -29,7 +29,7 @@
     },
     "items/SetPlant": {
       "comment": "The scene's own checked setter for a single changed bit. Calls the chunk setter with this scene's chunk store.",
-      "find": [{"pattern":"48 8B 89 30 0A 00 00 48 85 C9 0F 85 {items/Visibility:rel32} C3"}]
+      "find": [{"scope":{"symbol":"render/PlantZones","size":52},"pattern":"48 8B 89 30 0A 00 00 48 85 C9 0F 85 {items/Visibility:rel32} C3"}]
     },
     "@items/Chunk": {
       "find": [{"scope":{"symbol":"items/Visibility","size":160},"pattern":"49 8B 43 18 48 C1 E3 06 48 3B 4C 03 10 0F 83 ?? ?? ?? ?? 4C 8B 44 03 08 48 69 C9 10 01 00 00"}]

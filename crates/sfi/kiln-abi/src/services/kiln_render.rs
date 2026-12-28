@@ -188,22 +188,37 @@ pub const KILN_RENDER_VIEWS_TEXTURE: i32 = 11;
 pub const KILN_RENDER_VIEWS_UNSUPPORTED: i32 = 2;
 pub const KILN_RENDER_VIEWS_WAITING: i32 = 1;
 pub const KILN_RENDER_VIEW_ALL: i32 = 4095;
+pub const KILN_RENDER_VIEW_ALLOCATION: i32 = 1024;
 pub const KILN_RENDER_VIEW_BLOOM: i32 = 64;
 pub const KILN_RENDER_VIEW_BOUNCED_LIGHT: i32 = 1024;
+pub const KILN_RENDER_VIEW_BUDGET: i32 = 16;
+pub const KILN_RENDER_VIEW_CLOTH: i32 = 32;
 pub const KILN_RENDER_VIEW_CONTACT_SHADOWS: i32 = 32;
 pub const KILN_RENDER_VIEW_CORNERS: i32 = 4;
 pub const KILN_RENDER_VIEW_CUT: i32 = 2;
+pub const KILN_RENDER_VIEW_DISABLED: i32 = 1;
+pub const KILN_RENDER_VIEW_DISTANCE: i32 = 512;
 pub const KILN_RENDER_VIEW_ENDED: i32 = 4;
 pub const KILN_RENDER_VIEW_FIXED: i32 = 8;
 pub const KILN_RENDER_VIEW_FOG: i32 = 2;
+pub const KILN_RENDER_VIEW_FULL: i32 = 8;
 pub const KILN_RENDER_VIEW_GRASS: i32 = 8;
 pub const KILN_RENDER_VIEW_GRASS_MOVEMENT: i32 = 16;
 pub const KILN_RENDER_VIEW_HIDDEN: i32 = 1;
+pub const KILN_RENDER_VIEW_INVALID: i32 = 4;
 pub const KILN_RENDER_VIEW_LIVE: i32 = 3;
 pub const KILN_RENDER_VIEW_LOADING: i32 = 2;
+pub const KILN_RENDER_VIEW_LOCAL: i32 = 256;
 pub const KILN_RENDER_VIEW_MAKING: i32 = 1;
+pub const KILN_RENDER_VIEW_MISSING: i32 = 2;
+pub const KILN_RENDER_VIEW_NO_ACTORS: i32 = 2;
+pub const KILN_RENDER_VIEW_NO_OBJECTS: i32 = 1;
+pub const KILN_RENDER_VIEW_NO_SELF: i32 = 4;
 pub const KILN_RENDER_VIEW_OCCLUSION: i32 = 4;
+pub const KILN_RENDER_VIEW_PARTS: i32 = 64;
+pub const KILN_RENDER_VIEW_POSE: i32 = 128;
 pub const KILN_RENDER_VIEW_REFLECTIONS: i32 = 256;
+pub const KILN_RENDER_VIEW_SCANNING: i32 = 2048;
 pub const KILN_RENDER_VIEW_SHADOWS: i32 = 1;
 pub const KILN_RENDER_VIEW_SNOW: i32 = 512;
 pub const KILN_RENDER_VIEW_WAITING: i32 = 0;
@@ -907,6 +922,39 @@ pub struct KilnRenderViews {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderViewContent {
+    pub omit: u32,
+    pub objects: u32,
+    pub actors: u32,
+    pub parts: u32,
+    pub object_range: f32,
+    pub actor_range: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderViewCount {
+    pub ms: f32,
+    pub shown: u32,
+    pub waiting: u32,
+    pub omitted: u32,
+    pub failed: u32,
+    pub removed: u32,
+    pub reasons: u32,
+    pub scanned: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderViewContents {
+    pub frame: u64,
+    pub objects: KilnRenderViewCount,
+    pub plants: KilnRenderViewCount,
+    pub actors: KilnRenderViewCount,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderView {
     pub size: u32,
     pub flags: u32,
@@ -932,6 +980,7 @@ pub struct KilnRenderView {
     pub water: u32,
     pub detail: [f32; 3],
     pub reserved: u32,
+    pub content: KilnRenderViewContent,
 }
 
 #[repr(C)]
@@ -965,6 +1014,7 @@ pub struct KilnRenderViewState {
     pub features: u32,
     pub made: u32,
     pub detail: [core::ffi::c_char; 200],
+    pub content: KilnRenderViewContents,
 }
 
 #[repr(C)]

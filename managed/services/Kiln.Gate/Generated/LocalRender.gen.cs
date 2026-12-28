@@ -35,6 +35,10 @@ public static class LocalRender
         public static readonly global::Kiln.GateField<int> Open = new("localRender", "views.open");
         /// <summary>Of these, the ones whose pictures arrive. (read-only)</summary>
         public static readonly global::Kiln.GateField<int> Live = new("localRender", "views.live");
+        /// <summary>Objects shown in the last drawings of live second views on this client. (read-only)</summary>
+        public static readonly global::Kiln.GateField<int> Objects = new("localRender", "views.objects");
+        /// <summary>Posed groups in the last drawings of live second views on this client. (read-only)</summary>
+        public static readonly global::Kiln.GateField<int> Actors = new("localRender", "views.actors");
     }
     /// <summary>Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline).</summary>
     public static global::Kiln.GateAction Outline(global::Kiln.GateKey key, long entity, long rgba, long? priority = null, long? durationMs = null)

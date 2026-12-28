@@ -820,6 +820,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.viewUpdate` | Render View Update | client | render | internal | call | `-` | `render/ViewUpdate` | - |
 | `render.sceneTick` | Render Scene Tick | client | render | internal | call, observe, before | `-` | `render/SceneTick` | - |
 | `render.viewQuiet` | Render View Workers Idle | client | render | internal | call | `-` | `render/ViewQuiet` | - |
+| `render.plantZones` | Plant Build Zones | client | render | internal | call | `-` | `render/PlantZones` | - |
 | `render.sceneReady` | Render Scene Ready | client | render | internal | call | `-` | `render/SceneReady` | - |
 | `render.sceneEnvironment` | Render Scene Environment | client | render | internal | call | `-` | `render/SceneEnvironment` | - |
 | `render.sceneBind` | Render Scene Bind | client | any | internal | call, observe, before, after | `-` | `render/SceneBind` | - |
@@ -9887,6 +9888,16 @@ Checks whether all four workers of a view have finished. Pass zero for timeout a
 - Stability: internal; capability: `-`
 - Parameters: view: opaquePtr (rcx), timeout: u64 (rdx)
 - Returns: `bool`
+
+### `render.plantZones`
+
+Updates the build and no-build boxes of one scene's plant loader. Both spans hold boxes of 32 bytes. Kiln's own way is Render.CreateView.
+
+- Stable id: `0x00360403`
+- Symbol: `render/PlantZones` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: scene: opaquePtr (rcx), build: constOpaquePtr (rdx), excluded: constOpaquePtr (r8)
+- Returns: `void`
 
 ### `render.sceneReady`
 

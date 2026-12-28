@@ -4940,6 +4940,12 @@ inline constexpr KilnSigArg kParams_Render_ViewQuiet[] = {
     {{"timeout", 7}, KILN_SIG_U64, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Render_PlantZones[] = {
+    {{"scene", 5}, KILN_SIG_PTR, 8u},
+    {{"build", 5}, KILN_SIG_PTR, 8u},
+    {{"excluded", 8}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr KilnSigArg kParams_Render_SceneReady[] = {
     {{"scene", 5}, KILN_SIG_PTR, 8u},
 };
@@ -6639,6 +6645,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"render.viewUpdate", "Render View Update", "render/ViewUpdate", "", 0x00360317u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.sceneTick", "Render Scene Tick", "render/SceneTick", "", 0x00360318u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.viewQuiet", "Render View Workers Idle", "render/ViewQuiet", "", 0x00360402u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"render.plantZones", "Plant Build Zones", "render/PlantZones", "", 0x00360403u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.sceneReady", "Render Scene Ready", "render/SceneReady", "", 0x00360319u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"render.sceneEnvironment", "Render Scene Environment", "render/SceneEnvironment", "", 0x0036031au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.sceneBind", "Render Scene Bind", "render/SceneBind", "", 0x0036031bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -7617,6 +7624,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 3u, kParams_Render_ViewUpdate, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Render_SceneTick, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Render_ViewQuiet, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Render_PlantZones, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Render_SceneReady, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Render_SceneEnvironment, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Render_SceneBind, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
