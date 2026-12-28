@@ -73,7 +73,7 @@ public sealed class WaterSettings
 
 namespace DocSnippets.docs_config_5
 {
-#line 278 "docs/kiln/config.md"
+#line 279 "docs/kiln/config.md"
 public sealed class LookSettings
 {
     [Personal("only changes what you see")] public bool ShowSightRays { get; set; }
