@@ -46,6 +46,24 @@ public sealed class PlacedTextsFakeTests
     }
 
     [Fact]
+    public void Tags_are_kept_read_without_them_and_do_not_count_as_letters()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<SignMod>(new ModManifest("signs"));
+        var ada = kiln.Players.Join("Ada", 76561198000000401, position: new WorldPosition(10, 0, 10));
+        kiln.Step(2);
+        var sign = kiln.PlacedTexts.Place(mod, new WorldPosition(11, 1, 10), Board(), new TextPlace { Name = "raw", At = default, Width = 1, Height = 1, MaxLetters = 20, Formatting = false });
+        Assert.True(kiln.As(mod, () => PlacedTexts.Ask(ada.Entity, sign)).Ok);
+        Assert.True(Assert.Single(kiln.PlacedTexts.Windows).Formatting);
+        const string menu = "[center][b]Exactly twenty here![/b]";
+        Assert.Null(kiln.PlacedTexts.Type(ada, menu));
+        Assert.Equal((menu, "Exactly twenty here!"), kiln.As(mod, () => (PlacedTexts.Get(sign), PlacedTexts.GetPlain(sign))));
+        Assert.True(kiln.As(mod, () => PlacedTexts.Set(sign, "[b]a[/b]", "raw")).Ok);
+        Assert.Equal("[b]a[/b]", kiln.As(mod, () => PlacedTexts.GetPlain(sign, "raw")));
+        Assert.Equal(["Exactly twenty here!", "[b]a[/b]"], kiln.As(mod, () => PlacedTexts.All().Select(t => t.Plain).Order(StringComparer.Ordinal)));
+    }
+
+    [Fact]
     public void Who_may_not_write_and_who_has_no_window_reads_why()
     {
         using var kiln = new KilnHarness();

@@ -6,7 +6,7 @@ namespace DocSnippets.docs_modding_placed_texts_1
 {
     using System.Numerics;
     using Kiln;
-#line 12 "docs/kiln/modding/placed-texts.md"
+#line 13 "docs/kiln/modding/placed-texts.md"
 
 
 
@@ -32,7 +32,7 @@ namespace DocSnippets.docs_modding_placed_texts_2
     {
         public async Task Run()
         {
-#line 75 "docs/kiln/modding/placed-texts.md"
+#line 78 "docs/kiln/modding/placed-texts.md"
 
 
 TextPlace[] sides =
@@ -50,18 +50,13 @@ namespace DocSnippets.docs_modding_placed_texts_3
 {
     public sealed partial class Snippet : Mod
     {
-#line 93 "docs/kiln/modding/placed-texts.md"
-public void Examples(Player player, EntityId sign)
+#line 106 "docs/kiln/modding/placed-texts.md"
+public void WriteMenu(EntityId board)
 {
-    PlacedTextChange set = PlacedTexts.Set(sign, "Smithy\nopen until dusk");
-    if (!set.Ok) Log.Info($"not written: {set.Outcome.DisplayName()} ({set.Message})");
+    PlacedTexts.Set(board, "[center][b]The Copper Kettle[/b]\n• Bread and cheese\n• [color=#aa3311]Honey cake[/color]\n[right][i]open until dusk[/i]");
 
-    string? text = PlacedTexts.Get(sign);                  // null: nothing stands there
-    PlacedTexts.Clear(sign);
-    foreach (PlacedText t in PlacedTexts.All()) Log.Info($"{t.Entity} {t.Place}: {t.Text}");
-
-    // Replace the block's Writers rule so only admins can edit this sign.
-    PlacedTexts.Ask(player.Entity, sign, "text", new TextWriteOptions { Title = "Your shop", MayWrite = p => p.IsAdmin });
+    string? typed = PlacedTexts.Get(board);       // with its tags, as it was written
+    string? words = PlacedTexts.GetPlain(board);  // "The Copper Kettle\n• Bread and cheese\n..." for a log or a search
 }
 #line default
     }
@@ -71,11 +66,33 @@ namespace DocSnippets.docs_modding_placed_texts_4
 {
     public sealed partial class Snippet : Mod
     {
-#line 110 "docs/kiln/modding/placed-texts.md"
+#line 126 "docs/kiln/modding/placed-texts.md"
+public void Examples(Player player, EntityId sign)
+{
+    PlacedTextChange set = PlacedTexts.Set(sign, "Smithy\nopen until dusk");
+    if (!set.Ok) Log.Info($"not written: {set.Outcome.DisplayName()} ({set.Message})");
+
+    string? text = PlacedTexts.Get(sign);                  // null: nothing stands there
+    PlacedTexts.Clear(sign);
+    foreach (PlacedText t in PlacedTexts.All()) Log.Info($"{t.Entity} {t.Place}: {t.Plain}");
+
+    // Replace the block's Writers rule so only admins can edit this sign.
+    PlacedTexts.Ask(player.Entity, sign, "text", new TextWriteOptions { Title = "Your shop", MayWrite = p => p.IsAdmin });
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_placed_texts_5
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 143 "docs/kiln/modding/placed-texts.md"
 [Subscribe]
 public void OnWriting(PlacedTextChangingEvent e)
 {
-    if (e.Text.Contains("http", StringComparison.OrdinalIgnoreCase))
+    // Plain: the words without the tags, so that "ht[b][/b]tp" is found too
+    if (e.Plain.Contains("http", StringComparison.OrdinalIgnoreCase))
     {
         e.Reason = "No links on signs.";
         e.Cancel();
@@ -83,7 +100,7 @@ public void OnWriting(PlacedTextChangingEvent e)
 }
 
 [Subscribe]
-public void OnWritten(PlacedTextChangedEvent e) => Log.Info($"{e.Player} wrote \"{e.Text}\" on {e.Entity} (it said \"{e.Old}\")");
+public void OnWritten(PlacedTextChangedEvent e) => Log.Info($"{e.Player} wrote \"{e.Plain}\" on {e.Entity} (it said \"{e.Old}\")");
 #line default
     }
 }

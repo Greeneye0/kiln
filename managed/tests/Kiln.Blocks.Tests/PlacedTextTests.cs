@@ -422,11 +422,11 @@ public sealed class PlacedTextTests : IDisposable
     [Fact]
     public void Letters_stay_readable_at_night_unless_the_author_says_otherwise()
     {
-        Assert.Equal(0.3f, TextStyleRow.Of(1, Board()).Drawn.Night);
+        Assert.Equal(0.35f, TextStyleRow.Of(1, Board()).Drawn.Night);
         Assert.Equal(0, TextStyleRow.Of(1, Board() with { NightBrightness = 0 }).Drawn.Night);
         Assert.Equal("texts[0].nightBrightness", Field(Prop(null, Board() with { NightBrightness = 1.5f })));
         Assert.False((TextStyleRow.Of(1, Board()) with { Night = float.NaN }).Sound);
-        Assert.Equal((true, 0.3f), ((bool)Lower(Prop(null, Board()))["texts"]![0]!["formatting"]!, (float)Lower(Prop(null, Board()))["texts"]![0]!["nightBrightness"]!));
+        Assert.Equal((true, 0.35f), ((bool)Lower(Prop(null, Board()))["texts"]![0]!["formatting"]!, (float)Lower(Prop(null, Board()))["texts"]![0]!["nightBrightness"]!));
     }
 
     [Fact]

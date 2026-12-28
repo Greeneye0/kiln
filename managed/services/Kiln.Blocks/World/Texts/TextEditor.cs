@@ -21,7 +21,9 @@ internal sealed class TextEditor(TextAsk ask)
     // what is marked in the field, as it was while it had the keys: a click on a button takes them away
     private (int From, int To) _marked = (int.MaxValue, int.MaxValue);
     private bool _give = true, _keys = true;  // the mark goes to the field; so do the keys
-    private bool _picking, _picked;
+    private bool _picked;
+    /// <summary>The player opened the picker for any paint.</summary>
+    internal bool Picking { get; set; }
     private float _below;                     // height of what stands under the field, as drawn last
     private (string Text, int From, int To) _known = ("", -1, -1);
     private (TextAlign? Align, bool Bold, bool Italic, bool List, Color? Paint) _state;
@@ -42,16 +44,20 @@ internal sealed class TextEditor(TextAsk ask)
         var start = d.Cursor;
         var em = start.FontSize > 0 ? start.FontSize : 16 * d.Scale;
         var gap = MathF.Round(em * 0.4f);
+        var aside = gap * 2;
         if (Marks) Tools(d, ref text, start, em, gap);
         var body = d.Cursor;
         if (_below <= 0) _below = em * 5;
         var room = MathF.Max(em * 3, body.AvailHeight - _below - gap);
         var wide = body.AvailWidth;
         var beside = ask.Style is not null && wide >= em * 36;
-        var picker = _picking ? MathF.Min(em * 8, room * 0.6f) : 0;
+        var picker = Picking ? MathF.Min(em * 8, room * 0.6f) : 0;
         var field = beside ? MathF.Floor(wide * 0.56f) : wide;
+        // the picker is a square and a bar; the sign stands beside it if there is room for both
+        var column = wide - field - aside;
+        var both = picker > 0 && column - picker * 1.4f - aside >= em * 9;
         // under the field the sign has what the field can spare
-        var plate = ask.Style is null ? 0 : beside ? room - (picker > 0 ? picker + gap : 0)
+        var plate = ask.Style is null ? 0 : beside ? room - (picker > 0 && !both ? picker + gap : 0)
             : MathF.Min(room * 0.36f, field * ask.Style.Height / ask.Style.Width + em);
         if (!beside && room - plate - (picker > 0 ? picker + gap : 0) < em * 6) plate = 0;
         var tall = beside ? room : room - (plate > 0 ? plate + gap : 0) - (picker > 0 ? picker + gap : 0);
@@ -65,17 +71,18 @@ internal sealed class TextEditor(TextAsk ask)
         Field(d, ref text, most, field, tall);
         if (beside)
         {
-            var (x, y) = (body.X + field + gap, body.Y);
+            var (x, y) = (body.X + field + aside, body.Y);
             if (picker > 0)
             {
                 d.SetCursor(x, y);
                 Picker(d, ref text, picker);
-                y += picker + gap;
+                if (both) x += picker * 1.4f + aside;
+                else y += picker + gap;
             }
-            if (plate > em * 1.5f)
+            if (plate > em * 3)
             {
                 d.SetCursor(x, y);
-                View(d, text, wide - field - gap, plate, em);
+                View(d, text, body.X + wide - x, plate, em);
             }
         }
         else if (plate > 0)
@@ -90,7 +97,8 @@ internal sealed class TextEditor(TextAsk ask)
         // the frame around the contents, the buttons, and a line for each the sign takes
         var tools = start.AvailHeight - body.AvailHeight;
         var frame = d.OuterWindowRect.Height - start.AvailHeight;
-        Wanted = frame + tools + (Rows(ask.Lines) + 1) * em + gap + _below;
+        var rows = ask.Lines == 1 && ask.Style is null ? 2 : Rows(ask.Lines);  // one line with nothing beside it
+        Wanted = frame + tools + (rows + 1) * em + gap + _below;
     }
 
     // ---- the text field ----
@@ -167,7 +175,7 @@ internal sealed class TextEditor(TextAsk ask)
         if (row.Button(TextTexts.AsTheSign, "own", _state.Paint is null)) edit = TextMarks.Paint(text, from, to, null);
         for (var i = 0; i < Paints.Length; i++)
             if (row.Chip(i, Paints[i], _state.Paint == Paints[i])) edit = TextMarks.Paint(text, from, to, Paints[i]);
-        if (row.Button(TextTexts.OtherPaint, "other", _picking)) _picking = !_picking;
+        if (row.Button(TextTexts.OtherPaint, "other", Picking)) Picking = !Picking;
         if (edit is { } e) Apply(ref text, e);
         d.Space(1, gap / 2);
     }
@@ -175,7 +183,7 @@ internal sealed class TextEditor(TextAsk ask)
     /// <summary>Things beside each other as long as they fit, then in the next line.</summary>
     private struct Row(UiDraw d, float right, float gap, float em)
     {
-        private float _end = float.NegativeInfinity, _apart;
+        private float _end = float.NegativeInfinity, _apart, _tall = em * 1.6f;
 
         internal void Apart() => _apart = gap * 2;
         internal void Next() => _end = float.NegativeInfinity;
@@ -183,7 +191,7 @@ internal sealed class TextEditor(TextAsk ask)
         private void Before(float width)
         {
             var space = gap + _apart;
-            if (_end + space + width <= right) d.SameLine(0, space);
+            if (float.IsFinite(_end) && _end + space + width <= right) d.SameLine(0, space);
             _apart = 0;
         }
 
@@ -196,16 +204,22 @@ internal sealed class TextEditor(TextAsk ask)
             var pressed = d.Button($"{label}##kiln-text-{id}", width);
             var at = d.LastItem;
             if (on) d.DrawRect(UiLayer.Window, at.MinX + em * 0.3f, at.MaxY - em * 0.16f, at.MaxX - em * 0.3f, at.MaxY - em * 0.04f, Chosen);
-            _end = at.MaxX;
+            (_end, _tall) = (at.MaxX, at.MaxY - at.MinY);
             return pressed;
         }
 
         internal bool Chip(int n, Color paint, bool on)
         {
-            var side = MathF.Round(em * 1.5f);
+            var side = MathF.Round(_tall);
             Before(side);
+            // as high as the buttons beside it: a thing without a frame starts where their words do
+            var c = d.Cursor;
+            d.SetCursor(c.X, c.Y - (_tall - em) / 2);
             var pressed = d.Selectable($"##kiln-text-paint{n}", false, side, side);
+            // the item reaches into the space around it: the paint does not
             var at = d.LastItem;
+            float cx = (at.MinX + at.MaxX) / 2, cy = (at.MinY + at.MaxY) / 2;
+            at = at with { MinX = cx - side / 2, MaxX = cx + side / 2, MinY = cy - side / 2, MaxY = cy + side / 2 };
             d.DrawRect(UiLayer.Window, at.MinX, at.MinY, at.MaxX, at.MaxY, paint, 3);
             var marked = on || at.Focused || at.Hovered;
             d.DrawRect(UiLayer.Window, at.MinX, at.MinY, at.MaxX, at.MaxY, marked ? Chosen : Edge, 3, on ? 3 : marked ? 2 : 1);
@@ -235,11 +249,12 @@ internal sealed class TextEditor(TextAsk ask)
         var style = ask.Style!.Drawn;
         d.Space(width, height);
         var box = d.LastItem;
-        var perMetre = MathF.Min(width / style.Width, height / style.Height);
-        float w = style.Width * perMetre, h = style.Height * perMetre, x = MathF.Round(box.MinX + (width - w) / 2), y = MathF.Round(box.MinY);
-        var rim = MathF.Max(2, em * 0.12f);
-        d.DrawRect(UiLayer.Window, x, y, x + w, y + h, Plate(style.SurfaceBrightness * 0.7f));
-        d.DrawRect(UiLayer.Window, x + rim, y + rim, x + w - rim, y + h - rim, Plate(style.SurfaceBrightness));
+        // some wood around the place of the text
+        float edge = MathF.Round(em * 0.7f), rim = MathF.Max(2, em * 0.12f);
+        var perMetre = MathF.Min((width - 2 * edge) / style.Width, (height - 2 * edge) / style.Height);
+        float w = style.Width * perMetre, h = style.Height * perMetre, x = MathF.Round(box.MinX + (width - w) / 2), y = MathF.Round(box.MinY + edge);
+        d.DrawRect(UiLayer.Window, x - edge, y - edge, x + w + edge, y + h + edge, Plate(style.SurfaceBrightness * 0.7f));
+        d.DrawRect(UiLayer.Window, x - edge + rim, y - edge + rim, x + w + edge - rim, y + h + edge - rim, Plate(style.SurfaceBrightness));
 
         _letters.Fonts(TextGlyphs.Generation);
         for (var i = 0; i < 4 && _letters.Next(64) is { } next && TextGlyphs.Read(next.Font, next.Letters, out var line, out var ascent) is { } got; i++)

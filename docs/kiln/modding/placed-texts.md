@@ -1,7 +1,8 @@
 # Signs players can write on (since 1.0)
 
 A placed thing of your mod can have **text places**: rectangles on its surface where text stands. Players type it in the game,
-or your mod sets it. It lies flat on the wood, a wall in front hides it, it gets dark at night, every player with Kiln 1.0 sees
+or your mod sets it, and both can [format it](#format-a-text). It lies flat on the wood, a wall in front hides it, it can be read
+at night, every player with Kiln 1.0 sees
 it, and it is saved with the world. A shop sign, a grave, a label on a chest, a notice board, a signpost with two sides.
 
 ## A whole mod
@@ -56,14 +57,16 @@ Props, stations, containers, doors, beds and seats can all have texts. `Write` r
 | `Name` | `"text"` | For more than one on a thing. The save keeps the text under this name: a new name is a new, empty place |
 | `Facing`, `Up` | (0, 0, 1), (0, 1, 0) | Where the text looks, and where the top of a letter points. For the back of a sign `Facing = (0, 0, -1)`; flat on a table `Facing = (0, 1, 0)`, `Up = (0, 0, -1)` |
 | `Font` | `Game` | The game's font, regular, bold, italic or both; `Default` is the font of the player's Kiln windows |
-| `Color` | `#2a1a10` | The paint. `#rrggbbaa` for thin paint |
+| `Color` | by `SurfaceBrightness` | The paint. `#rrggbbaa` for thin paint. Without one Kiln takes a dark brown (`#2a1a10`), or on a board darker than 0.35 a light cream (`#e8dcc0`). `Paint` reads which |
+| `Formatting` | true | Players and mods can [format the text](#format-a-text). False: tags are letters like any other and the window has no buttons for them |
 | `Lines` | 3 | How many lines there can be, wrapped ones too (1 to 65,535) |
-| `MaxLetters` | 80 | How many letters a player can type (1 to 16,000 per message). The server cuts what is longer |
+| `MaxLetters` | 80 | How many letters a player can type (1 to 16,000 per message), tags not counted. The server cuts what is longer |
 | `LetterSize` | as `Lines` fit the height | The largest letters, in metres |
 | `SmallestLetters` | 0.02 | A long text shrinks to this, then ends in "…" |
 | `Wrap` | true | Too long a line goes on in the next. False: it shrinks |
-| `Align` | `Center` | `Left`, `Center`, `Right` |
+| `Align` | `Center` | `Left`, `Center`, `Right`. A line can have [its own](#format-a-text) |
 | `Glows` | false | It shines by itself, also at night: neon, magic runes |
+| `NightBrightness` | 0.35 | How bright the letters stay in the dark, 0 to 1, so that they can be read from a few metres. They turn paler than their paint, with a thin edge, and light nothing up. By day nothing changes. 0: as dark as the board. Not used with `Glows` |
 | `SurfaceBrightness` | 0.45 | How bright the board is in daylight (0.0625 to 1). Try 0.8 for white plaster, 0.2 for black iron. Raise it if the text looks too bright |
 | `SeenFrom` | 24 | Metres. It fades over the last fifth |
 | `DepthBias` | 0.05 | Metres that rough wood may stick out and still not hide the text |
@@ -82,8 +85,38 @@ TextPlace[] sides =
 // Texts = sides, in the PropBlock
 ```
 
+**Dark or light paint?** Without a `Color` Kiln picks the one that can be read on `SurfaceBrightness`, so give a dark board its
+real value. Your own `Color` stays as you wrote it, also dark brown on dark wood.
+
 **To find the numbers,** put the rectangle on the board in Blender and read its centre and size. The prop's axes are the game's:
 y up, z to the front (glTF's as they are; in Blender the front is -Y).
+
+## Format a text
+
+Players use the buttons of the text window; a mod writes the same tags with `Set`:
+
+| Tag | Does |
+|---|---|
+| `[left]`, `[center]`, `[right]` | at the start of a line: where this line stands, all its wrapped parts too. Without one: the place's `Align` |
+| `[b]`...`[/b]`, `[i]`...`[/i]` | bold and italic, also inside each other and over several lines. A font without that cut draws its regular one |
+| `[color=#aa3311]`...`[/color]` | paint. Inside another one, the outer paint goes on after it |
+| `• ` | no tag, just the letter: a line that starts with it goes on under its text when it wraps |
+
+```csharp
+public void WriteMenu(EntityId board)
+{
+    PlacedTexts.Set(board, "[center][b]The Copper Kettle[/b]\n• Bread and cheese\n• [color=#aa3311]Honey cake[/color]\n[right][i]open until dusk[/i]");
+
+    string? typed = PlacedTexts.Get(board);       // with its tags, as it was written
+    string? words = PlacedTexts.GetPlain(board);  // "The Copper Kettle\n• Bread and cheese\n..." for a log or a search
+}
+```
+
+- Tags can be written in small or capital letters. Anything that is no whole tag stays on the sign as it was typed: an unknown one, one that is
+  never closed or never opened, a broken colour, `[center]` in the middle of a line. So a typing mistake never hides a text.
+- Tags do not count as letters. The server still bounds how much of them one text can hold.
+- `Formatting = false` turns all of it off for a place: `[b]` stands there as `[b]`, in the window and for `Set`.
+- Whether the letters glow stays yours (`Glows`), not the player's.
 
 ## From code
 
@@ -97,7 +130,7 @@ public void Examples(Player player, EntityId sign)
 
     string? text = PlacedTexts.Get(sign);                  // null: nothing stands there
     PlacedTexts.Clear(sign);
-    foreach (PlacedText t in PlacedTexts.All()) Log.Info($"{t.Entity} {t.Place}: {t.Text}");
+    foreach (PlacedText t in PlacedTexts.All()) Log.Info($"{t.Entity} {t.Place}: {t.Plain}");
 
     // Replace the block's Writers rule so only admins can edit this sign.
     PlacedTexts.Ask(player.Entity, sign, "text", new TextWriteOptions { Title = "Your shop", MayWrite = p => p.IsAdmin });
@@ -110,7 +143,8 @@ public void Examples(Player player, EntityId sign)
 [Subscribe]
 public void OnWriting(PlacedTextChangingEvent e)
 {
-    if (e.Text.Contains("http", StringComparison.OrdinalIgnoreCase))
+    // Plain: the words without the tags, so that "ht[b][/b]tp" is found too
+    if (e.Plain.Contains("http", StringComparison.OrdinalIgnoreCase))
     {
         e.Reason = "No links on signs.";
         e.Cancel();
@@ -118,7 +152,7 @@ public void OnWriting(PlacedTextChangingEvent e)
 }
 
 [Subscribe]
-public void OnWritten(PlacedTextChangedEvent e) => Log.Info($"{e.Player} wrote \"{e.Text}\" on {e.Entity} (it said \"{e.Old}\")");
+public void OnWritten(PlacedTextChangedEvent e) => Log.Info($"{e.Player} wrote \"{e.Plain}\" on {e.Entity} (it said \"{e.Old}\")");
 ```
 
 `Set` asks the same event with no player by default. Undo and redo restore approved text without asking again.
@@ -127,7 +161,11 @@ The mod's `Reason` goes to the caller and logs. Players see a translated refusal
 ## What players type
 
 - **Plain letters of every language.** Control and format characters go (also those that turn a neighbour's text around), a tab
-  becomes a space, spaces at the ends of lines go. Nothing in a text is a command or a colour code: `<b>` stands there as `<b>`.
+  becomes a space, spaces at the ends of lines go. Only the [tags above](#format-a-text) mean something; nothing in a text is
+  a command, and `<b>` stands there as `<b>`.
+- **The window** opens with room for every line the sign takes, as far as the screen allows. The player can make it larger or
+  smaller, and Kiln remembers its size and place. The buttons work on what is marked, else on the caret's line (bold and italic
+  put their two tags around the caret), and Ctrl+Z takes back what they did. A small view shows the text as it will stand on the sign.
 - **A letter the font lacks** comes from another font Kiln has. If none has it, an open box stands there and the rest of the text
   is as it should be.
 - **The server decides.** Letters and lines are counted there. Whether the player may write, is near enough (`Range`, 10 m) and
@@ -136,7 +174,7 @@ The mod's `Reason` goes to the caller and logs. Players see a translated refusal
   text wins. Both see the change on the sign. There is no separate overwrite alert.
 - **Builders** uses `Bases.MayBuild` on the server. Inside a base this checks the group's EditBase right and any membership
   a mod keeps for that base. Outside bases this check allows everyone. Use `MayWrite` for a different rule.
-- Edit with a keyboard or the controller letter board. Kiln counts Unicode code points after composition. A base letter
+- Edit with a keyboard or the controller letter board. The letter board has no buttons for tags; they can be typed on it. Kiln counts Unicode code points after composition. A base letter
   can carry up to eight combining marks. Extra line breaks turn into spaces.
 - Arabic, Hebrew, Hindi and other scripts that join or run from right to left show letter by letter from left to right, as in
   Kiln's windows. Kiln has no shaping for them yet.

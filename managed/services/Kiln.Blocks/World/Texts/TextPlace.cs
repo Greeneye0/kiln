@@ -73,9 +73,9 @@ public sealed record TextPlace
     /// <summary>The text shines by itself, also at night. False (the default): it is as light or dark as what it stands on.</summary>
     public bool Glows { get; init; }
     /// <summary>How bright the letters stay when it is dark, 0 to 1, so that they can still be read from a few metres. They turn paler
-    /// than their paint with a thin edge, and shine on nothing. By day nothing changes. 0: as dark as what they stand on. Default 0.3.
+    /// than their paint with a thin edge, and shine on nothing. By day nothing changes. 0: as dark as what they stand on. Default 0.35.
     /// Not used with <see cref="Glows"/>.</summary>
-    public float NightBrightness { get; init; } = 0.3f;
+    public float NightBrightness { get; init; } = 0.35f;
     /// <summary>How bright its surface is in daylight, 0.0625 to 1: what Kiln divides by to tell the light from the wood's own
     /// colour. Default 0.45, brown wood; 0.8 for white plaster. Not used with <see cref="Glows"/>.</summary>
     public float SurfaceBrightness { get; init; } = 0.45f;

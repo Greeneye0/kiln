@@ -204,6 +204,16 @@ internal static class TextWindow
         if (MathF.Abs(now.Width - size.Width * d.Scale) > 1 || MathF.Abs(now.Height - size.Height * d.Scale) > 1) w.Placer.Fit(size.Width, size.Height);
     }
 
+    internal static void MarkForTests(int from, int to)
+    {
+        lock (Gate) _editor?.Apply(ref _text, new(_text, from, to));
+    }
+
+    internal static void PickForTests()
+    {
+        lock (Gate) if (_editor is { } e) e.Picking = true;
+    }
+
     internal static void ResetForTests()
     {
         Close();

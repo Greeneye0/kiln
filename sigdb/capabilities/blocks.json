@@ -332,6 +332,7 @@
         "InteractBlock.Write",
         "PlacedTexts.Available",
         "PlacedTexts.Get",
+        "PlacedTexts.GetPlain",
         "PlacedTexts.Set",
         "PlacedTexts.Ask"
       ],
