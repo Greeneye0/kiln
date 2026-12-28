@@ -18,6 +18,7 @@
 
 #include "check.h"
 #include "glue.h"
+#include "marker_rules.h"
 #include "kiln_api.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
@@ -55,6 +56,15 @@ void surfaces_world(const KilnWorldEvent&, std::vector<Note>*) {}
 void surfaces_client_post(std::vector<Note>*) {}
 void surfaces_apply_deletes() {}
 KilnResult game_rules_set(KilnOwner, const KilnMarkerGameRule*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult marker_rules_set(KilnOwner, uint32_t, const KilnMarkerRule*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult marker_rule_hits_copy(KilnMarkerRuleHit*, uint32_t, uint32_t*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult hidden_watch_set(KilnOwner, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult kind_add(KilnOwner, const KilnMarkerKind*, uint32_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult kind_remove(KilnOwner, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult kinds_copy(KilnMarkerKind*, uint32_t, uint32_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult kind_set_on(uint32_t, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult kind_subscribe(KilnOwner, KilnMarkerKindFilterFn, void*) { return KILN_ERR_UNAVAILABLE; }
+IconAnswer icon_answer(uint32_t id, void* ctx) { return CatalogHolder::check(id, ctx); }
 KilnResult game_rows_detail_copy(KilnMarkerGameRowDetail*, uint32_t, uint32_t* count, uint64_t*) {
     if (count) *count = 0;
     return KILN_ERR_UNAVAILABLE;
@@ -82,6 +92,7 @@ struct Fake {
     std::vector<std::string> registered;
     const KilnMarkersApi* markers = nullptr;
     KilnTickFn pre = nullptr, post = nullptr;
+    KilnWorldEventFn lifecycle = nullptr;
 } F;
 
 std::string s(KilnStr v) { return v.ptr ? std::string(v.ptr, v.len) : std::string(); }
@@ -141,7 +152,8 @@ KilnResult KILN_CALL k_world_tick(KilnOwner, uint32_t kind, int32_t phase, KilnT
     if (out) *out = 1;
     return KILN_OK;
 }
-KilnResult KILN_CALL k_subscribe_world(KilnOwner, KilnWorldEventFn, void*, KilnHandle* out) {
+KilnResult KILN_CALL k_subscribe_world(KilnOwner, KilnWorldEventFn fn, void*, KilnHandle* out) {
+    F.lifecycle = fn;
     if (out) *out = 2;
     return KILN_OK;
 }
@@ -252,6 +264,8 @@ int main() {
             CHECK(F.rows["markers.map_text"].text.find("markers.send") != std::string::npos);
             // issue 162: so is the map pin colour; a server sends the Rgba and each player's Kiln picks the colour
             CHECK(row_is("markers.map_color", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE));
+            for (const char* name : {"markers.marker_looks", "markers.kinds", "markers.game_hidden"})
+                CHECK(row_is(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE));
             CHECK(F.rows["markers.map_color"].text.find("markers.send") != std::string::npos);
             CHECK_EQ(F.registered.size(), 3u);  // markers, pins (unavailable on a server), bridge
             catalog_warms_up();
@@ -299,6 +313,26 @@ int main() {
             CHECK_EQ(kmk::pin_pre_calls, 1); CHECK_EQ(kmk::pin_post_calls, 0);
             if (F.post) F.post(nullptr, nullptr);
             CHECK_EQ(kmk::pin_post_calls, 1);
+            CHECK(F.lifecycle);
+            if (!F.lifecycle) return;
+            KilnWorldEvent start{sizeof(KilnWorldEvent), KILN_WORLD_STARTED, KILN_WORLD_CLIENT, 0, 0};
+            F.lifecycle(&start, nullptr);
+            KilnMarkerRule rule{};
+            rule.size = sizeof rule;
+            rule.entity = 123;
+            rule.match = KILN_MARKER_MATCH_ENTITY;
+            rule.look = KILN_MARKER_LOOK_HIDE;
+            uint32_t untitled = 0;
+            CHECK_EQ(kmk::marker_rules().set(2, 1, &rule, 1, &kmk::marker_titles(), &untitled), KILN_OK);
+            KilnWorldEvent server{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_SERVER, 0, 0};
+            F.lifecycle(&server, nullptr);
+            CHECK(kmk::marker_rules().any());
+            F.lifecycle(&start, nullptr);  // replacement without an explicit stop, entity 123 may now be another marker
+            CHECK(!kmk::marker_rules().any());
+            CHECK_EQ(kmk::marker_rules().set(2, 1, &rule, 1, &kmk::marker_titles(), &untitled), KILN_OK);
+            start.event = KILN_WORLD_STOPPING;
+            F.lifecycle(&start, nullptr);
+            CHECK(!kmk::marker_rules().any());
         });
     run_case(
         "a game client without kiln.assets: markers.catalog is off, nothing is registered",

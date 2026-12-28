@@ -91,6 +91,10 @@ class MapColorSignatures(unittest.TestCase):
     def test_the_feature_resolves(self):
         self.assertTrue(self.features.get(FEATURE))
         self.assertTrue(self.features.get("markers.client_map"))
+        self.assertEqual(0x83761D, self.syms["markers/ListCapacity"]["rva"])
+        self.assertEqual(1024, self.consts["markers/list.capacity"]["value"])
+        for name, offset in zip(("main", "custom", "labels", "special"), (0x36EA10, 0x396A38, 0x3BEA60, 0x3E6A88)):
+            self.assertEqual(offset, self.consts[f"markers/{name}.capacity_offset"]["value"])
         self.assertEqual(ICON_DRAW, self.syms["markers/MapIconDraw"]["rva"])
         self.assertEqual(0x80, self.consts["markers/entry.color"]["value"])
         self.assertEqual(8, self.consts["markers/pin_colors.count"]["value"])

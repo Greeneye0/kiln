@@ -627,6 +627,9 @@ bool image_texture(KilnHandle h, ImTextureRef* out);  // render thread
 
 // ---- render.cpp (kiln.render: drawing for mods, the game's camera) ----
 bool render_install();                 // plugin main: the camera hook (feature render.camera)
+// The camera of the frame being rendered, for code that runs inside the frame's render (render.instanceStage), where
+// kiln.render's own snapshot is still the last frame's: metres, a unit direction, the third-person distance.
+bool render_frame_camera(double eye[3], double forward[3], double* distance);
 const void* render_table();            // the KilnRenderApi
 
 // ---- outline.cpp (kiln.render v2's outlines: the game's highlight on an entity's model; outline_core.h) ----
@@ -641,6 +644,11 @@ KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus* out);
 // v5 (0.2.0-dev.32.13): a through-walls request's model shape, and whether shapes work here
 KilnResult KILN_CALL outline_shape(KilnHandle handle, KilnRenderOutlineShape* out, void* head, uint32_t cap);
 KilnResult KILN_CALL outline_shape_status(KilnRenderShapeStatus* out);
+// 1.0: the colour of a running outline, how many colours show at once, the living copy of a COPY outline
+KilnResult KILN_CALL outline_set_color(KilnHandle handle, uint32_t rgba, uint32_t pulse);
+KilnResult KILN_CALL outline_color(KilnHandle handle, KilnRenderOutlineColor* out);
+KilnResult KILN_CALL outline_colors(KilnRenderOutlineColors* out);
+KilnResult KILN_CALL outline_copy(KilnHandle handle, KilnRenderOutlineCopy* out);
 
 // ---- gate_kind.cpp (the Gate's client-owned kind localRender, lane G15) ----
 void gate_attach(const KilnApi* api, KilnOwner owner);  // plugin main, before the game's UI goes in

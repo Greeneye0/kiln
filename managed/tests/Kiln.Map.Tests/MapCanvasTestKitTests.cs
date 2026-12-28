@@ -42,6 +42,21 @@ public sealed class MapCanvasTestKitTests
         if (side != HarnessSide.DedicatedServer)
             Assert.DoesNotContain("dedicated server", canvas.Reason);
         Assert.Null(Map.PanBounds);
+        // since 1.0 (kiln#453): a mod's test runs its drag, its looks and its reads without a map
+        using var hold = Map.Hold();
+        using var look = MapFog.SetLook(new MapFogLook(Opacity: 0.5f));
+        using var tint = Map.TintPlayerArrows(new MapArrowTint(Color.White));
+        Assert.Equal(MapHoldState.Ended, hold.State);
+        Assert.Equal(Map.HoldUnavailableReason, hold.Reason);
+        Assert.NotEmpty(hold.Reason);
+        Assert.Equal(MapSelectRefusal.Unavailable, Map.Select(new MapMarkerPick(new WorldPosition(1, 2, 3))).Refusal);
+        Assert.False(Map.IsHeld);
+        Assert.Null(Map.Selection);
+        Assert.Null(Map.Card);
+        Assert.Null(Map.Filters);
+        Assert.Null(Map.PlayerArrows);
+        Assert.Null(MapFog.Look);
+        Assert.Null(Map.PlayerArrowTint);
         canvas.Update(view with { Visible = false });
         Assert.False(canvas.View.Visible);
         canvas.Dispose();

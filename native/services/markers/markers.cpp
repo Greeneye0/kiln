@@ -47,6 +47,7 @@
 #include "gate_spec.h"
 #include "glue.h"
 #include "map_hits.h"
+#include "marker_rules.h"
 #include "pins_gate.h"
 #include "pins_watch.h"
 #include "store.h"
@@ -116,6 +117,9 @@ uint32_t g_catalog_off_reason = KILN_CAP_REASON_POLICY;
 
 // The rows of the glue; each part reports its own (anchors_ready, surfaces_ready, link_ready).
 void report_rows() {
+    if (g.side != KILN_SIDE_CLIENT)
+        for (const char* name : {"markers.kinds", "markers.marker_looks", "markers.game_hidden"})
+            report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "only a game client draws the map");
     if (g_catalog_reader)
         report(kCatalog, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
     else
@@ -179,6 +183,7 @@ void end_marker_world(const KilnWorldEvent& stop) {
     kmk::link_world(stop);
     std::vector<kmk::Note> notes;
     kmk::surfaces_world(stop, &notes);
+    if (stop.kind == KILN_WORLD_CLIENT) kmk::marker_rules().clear_world();
     g_store.world_stopping(stop.kind);
     dispatch(stop.kind == KILN_WORLD_CLIENT ? kmk::kRoleClient : kmk::kRoleServer, &notes, /*wait=*/true);
 }
@@ -811,7 +816,7 @@ void KILN_CALL on_ready(void*) {
     if (!kiln::gate::functions::bound()) kiln::gate::functions::bind_from(g.api);
     g_caps = static_cast<const KilnCapsApi*>(g.api->service(KM_STR(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
     if (g_caps && g_caps->header.size < sizeof(KilnCapsApi)) g_caps = nullptr;
-    g_store.set_icon_check(&kmk::CatalogHolder::check, &g_catalog);
+    g_store.set_icon_check(g.side == KILN_SIDE_CLIENT ? &kmk::icon_answer : &kmk::CatalogHolder::check, &g_catalog);
     if (g.side != KILN_SIDE_CLIENT) {
         // the catalog comes from the first verified Kiln client over the marker link: the row is on while the link can run,
         // and the catalog warms up (count 0, Markers.Icons.IsReady false) until that client's catalog is accepted
@@ -900,8 +905,43 @@ KilnResult KILN_CALL t_set_pin_scale(KilnOwner owner, double scale) {
     }
 }
 KilnResult KILN_CALL t_pin_scale(double* scale) { return kmk::pin_scale_get(scale); }
+// v5 (surfaces.cpp): rules for single markers, the markers the player has not found, a mod's own kinds
+KilnResult KILN_CALL t_set_marker_rules(KilnOwner owner, uint32_t group, const KilnMarkerRule* rules, uint32_t count) {
+    try { return kmk::marker_rules_set(owner, group, rules, count); }
+    catch (...) { return KILN_ERR_INTERNAL; }
+}
+KilnResult KILN_CALL t_marker_rule_hits(KilnMarkerRuleHit* hits, uint32_t capacity, uint32_t* count, uint64_t* step) {
+    try { return kmk::marker_rule_hits_copy(hits, capacity, count, step); }
+    catch (...) { return KILN_ERR_INTERNAL; }
+}
+KilnResult KILN_CALL t_watch_hidden(KilnOwner owner, uint32_t on) {
+    try { return kmk::hidden_watch_set(owner, on); }
+    catch (...) { return KILN_ERR_INTERNAL; }
+}
+KilnResult KILN_CALL t_add_kind(KilnOwner owner, const KilnMarkerKind* kind, uint32_t* type) {
+    try { return kmk::kind_add(owner, kind, type); }
+    catch (...) { return KILN_ERR_INTERNAL; }
+}
+KilnResult KILN_CALL t_remove_kind(KilnOwner owner, uint32_t type) {
+    try { return kmk::kind_remove(owner, type); }
+    catch (...) { return KILN_ERR_INTERNAL; }
+}
+KilnResult KILN_CALL t_kinds(KilnMarkerKind* kinds, uint32_t capacity, uint32_t* count) {
+    try { return kmk::kinds_copy(kinds, capacity, count); }
+    catch (...) { return KILN_ERR_INTERNAL; }
+}
+KilnResult KILN_CALL t_set_kind_on(uint32_t type, uint32_t on) {
+    try { return kmk::kind_set_on(type, on); }
+    catch (...) { return KILN_ERR_INTERNAL; }
+}
+KilnResult KILN_CALL t_subscribe_kind_filter(KilnOwner owner, KilnMarkerKindFilterFn fn, void* user) {
+    try { return kmk::kind_subscribe(owner, fn, user); }
+    catch (...) { return KILN_ERR_INTERNAL; }
+}
 const KilnMarkersMapApi kMapTable = {{sizeof(KilnMarkersMapApi), KILN_MARKERS_MAP_VERSION}, &t_map_rows, &t_set_game_rules,
-                                     &t_game_rows, &t_game_rows_detail, &t_set_pin_scale, &t_pin_scale};
+                                     &t_game_rows, &t_game_rows_detail, &t_set_pin_scale, &t_pin_scale,
+                                     &t_set_marker_rules, &t_marker_rule_hits, &t_watch_hidden, &t_add_kind,
+                                     &t_remove_kind, &t_kinds, &t_set_kind_on, &t_subscribe_kind_filter};
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;

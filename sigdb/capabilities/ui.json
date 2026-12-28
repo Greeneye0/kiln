@@ -2966,6 +2966,32 @@
       "confidence": "guess",
       "note": "outline drawn through walls (a variant of ui.world_outline)"
     },
+    "ui.world_outline.shape": {
+      "kind": "managed-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "managed",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui",
+          "kiln.render",
+          "render.camera",
+          "assets.resources"
+        ]
+      },
+      "api": [
+        "Ui.World.OutlineShape"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ShapeOutlinesState",
+        "managed/services/Kiln.Ui/UiShapeOutline.cs#Ui.World.ShapeOutlineCapability"
+      ],
+      "confidence": "checked",
+      "note": "a model's shape at a place in the world, drawn by Kiln's overlay from the model's own bytes; no entity, no hook"
+    },
     "ui.world_outline.mesh": {
       "kind": "sigdb-feature",
       "sides": [
@@ -2984,6 +3010,54 @@
       ],
       "confidence": "guess",
       "note": "a through-walls outline's silhouette in the model's shape (reads the instance's pose and model only; kiln.render v5)"
+    },
+    "ui.world_outline.colors": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.world_outline"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the converted colour in XMM3 when a free group 6 or 7 is in use",
+          "at": "native/services/ui/outline_core.h#palette_linear"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/outline.cpp#outline_init"
+      ],
+      "confidence": "guess",
+      "note": "two more outline colours at once (render groups 6 and 7; kiln.render outline_colors)"
+    },
+    "ui.world_outline.copies": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.world_outline"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a second render instance of an outlined creature's model near the camera, bound to the creature's animation; removed with the outline, the creature's death or its model",
+          "at": "native/services/ui/outline_core.h#Copies"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/outline.cpp#outline_init"
+      ],
+      "confidence": "guess",
+      "note": "a living creature's moving shape through walls (kiln.render KILN_RENDER_OUTLINE_COPY)"
     },
     "ui.mesh_glow": {
       "kind": "sigdb-feature",

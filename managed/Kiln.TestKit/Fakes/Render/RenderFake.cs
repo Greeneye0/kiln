@@ -3,7 +3,7 @@
 // GitHub issue #111): a mod's outline requests are recorded with their entity, colour, pulse, priority and duration, and
 // at the start of each step (the next client step, as kiln.render's stage) the native rules decide their state: priority
 // then newest per entity, the game's own highlight first unless the player's setting says mods-first, "off" keeps them
-// waiting, an entity without a model waits, two colours at once and a third shares the nearest, a duration runs out on the
+// waiting, an entity without a model waits, four colours at once and one more shares the nearest, a duration runs out on the
 // harness's virtual time. A test sets the game's side (KilnHarness.Outlines: GameHighlight, HideModel, Setting, Despawn,
 // EndWorld) or pins a request's state (SetState). Render textures are RenderTextureFake.cs's. Drawing (RenderFrameEvent) and the camera are not modelled: the draw
 // functions do nothing, status and camera answer unavailable, render.camera is offline.
@@ -19,6 +19,7 @@ internal sealed class RenderFakeState
     {
         public ulong Handle, Owner;
         public uint Entity, Rgba, Flags, DurationMs;
+        public uint ShownRgba, ShownPulse;
         public int Priority;
         public long Seq, MadeMs;
         public uint State, Reason = RenderFake.Pending, Group, Merged;
@@ -32,6 +33,7 @@ internal sealed class RenderFakeState
     public readonly Dictionary<ulong, FakeTerrain> Regions = [];
     public readonly HashSet<uint> GameHighlights = [];
     public readonly HashSet<uint> NoModel = [];
+    public readonly HashSet<uint> OtherTools = [];  // highlight groups another tool uses (4 to 7)
     public uint Setting;  // 0 game-first, 1 mods-first, 2 off
     public ulong NextHandle = 1;
     public long Seq;
@@ -57,9 +59,9 @@ internal sealed unsafe class RenderFake : IKitFake
         if (_table == null)
         {
             // the whole 1.0 table; what the kit does not answer stays null, and Kiln.Ui and Kiln.Visuals say so
-            var v2 = (RenderNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableCameraPhoto));
+            var v2 = (RenderNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableOutlines));
             var t = &v2->Base;
-            t->Header = new ServiceHeader { Size = (uint)sizeof(RenderNative.TableCameraPhoto), Version = 6 };  // other v7-v9 features remain absent
+            t->Header = new ServiceHeader { Size = (uint)sizeof(RenderNative.TableOutlines), Version = 6 };  // other v7-v9 features remain absent
             t->GetStatus = &Status;
             t->AcquireFrames = &AcquireFrames;
             t->Release = &Release;
@@ -84,11 +86,17 @@ internal sealed unsafe class RenderFake : IKitFake
             ((RenderNative.TableMaterials*)v2)->MeshMaterial = &Material;
             ((RenderNative.TableTerrain*)v2)->TerrainWatch = &FakeTerrain.Watch;
             ((RenderNative.TableTerrain*)v2)->TerrainRead = &FakeTerrain.Read;
+            var outlines = (RenderNative.TableOutlines*)v2;
+            outlines->SetColor = &SetColor;
+            outlines->GetColor = &GetColor;
+            outlines->GetColors = &GetColors;
+            outlines->GetCopy = &GetCopy;
             _table = v2;  // process lifetime
         }
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
-        FakeTables.Features([OutlineRow, RenderTextureFake.Row, FakeTerrain.Observer, FakeTerrain.Refresh]);
+        FakeTables.Features([OutlineRow, Ui.World.OutlineColorsCapability, RenderTextureFake.Row, FakeTerrain.Observer, FakeTerrain.Refresh]);
         FakeTables.Offline(CameraRow, "the game's camera is not modelled by the test kit's fake of kiln.render");
+        FakeTables.Offline(Ui.World.LiveSilhouetteCapability, "the test kit draws no models");
     }
 
     public void Start(KilnHarness harness) { }
@@ -125,8 +133,9 @@ internal sealed unsafe class RenderFake : IKitFake
             "priority, duration and ThroughWalls flag (KilnHarness.Outlines.All, Live, Of, Showing); at the start of the next step the native rules " +
             "decide its state: on one entity the highest priority, then the newest, shows and the others wait (Outshone); the " +
             "game's own highlight shows instead (GameHighlight) unless the player's setting is mods-first; off keeps every " +
-            "request waiting; an entity without a model waits (HideModel); two colours at once and a third shares the nearest " +
-            "(ColorShared); a duration ends on the harness's virtual time. Despawn and EndWorld end requests, SetState pins one. " +
+            "request waiting; an entity without a model waits (HideModel); four colours at once, fewer while other tools use the " +
+            "game's highlight groups (OtherTool), and one more shares the nearest (ColorShared); WorldOutline.SetColor recolours " +
+            "a running one; a duration ends on the harness's virtual time. Despawn and EndWorld end requests, SetState pins one. " +
             "Offline: the game's highlight itself, RenderFrameEvent's drawing (the draw functions do nothing; Render.Available " +
             "is false without kiln.ui) and the camera (render.camera)."));
         rows.Add(RenderTextureFake.Coverage);
@@ -255,9 +264,12 @@ internal sealed unsafe class RenderFake : IKitFake
                 }
             }
         }
-        // two groups for mods (4, 5), one per distinct (colour, pulse); a further pair shares the nearest colour's
+        // a highlight group (4 to 7) per distinct (colour, pulse), those no other tool uses; a further pair shares the nearest's
+        var groups = new List<uint>();
+        for (var g = 4u; g <= 7; g++)
+            if (!st.OtherTools.Contains(g)) groups.Add(g);
         var pairs = new List<(uint Rgba, uint Pulse, uint Group)>();
-        foreach (var r in shown.OrderBy(r => r.Seq))
+        foreach (var r in shown.OrderByDescending(r => r.Priority).ThenBy(r => r.Seq))
         {
             var pulse = r.Flags & RenderNative.OutlinePulse;
             var have = pairs.FindIndex(p => p.Rgba == r.Rgba && p.Pulse == pulse);
@@ -266,15 +278,27 @@ internal sealed unsafe class RenderFake : IKitFake
                 r.Group = pairs[have].Group;
                 continue;
             }
-            if (pairs.Count < 2)
+            if (pairs.Count < groups.Count)
             {
-                var g = pairs.Count == 0 ? 4u : 5u;
+                var g = groups[pairs.Count];
                 pairs.Add((r.Rgba, pulse, g));
                 r.Group = g;
                 continue;
             }
+            if (pairs.Count == 0)  // every group is another tool's: that tool's highlight shows
+            {
+                (r.State, r.Reason) = (Game, Ok);
+                continue;
+            }
             r.Group = pairs.OrderBy(p => Distance(p.Rgba, r.Rgba)).First().Group;
             r.Merged = 1;
+        }
+        foreach (var r in shown)
+        {
+            if (r.State != Shown) continue;
+            var pair = pairs.First(p => p.Group == r.Group);
+            r.ShownRgba = pair.Rgba;
+            r.ShownPulse = pair.Pulse == 0 ? 0u : 1u;
         }
         st.Sets += (ulong)shown.Count;
     }
@@ -351,7 +375,8 @@ internal sealed unsafe class RenderFake : IKitFake
         {
             if (h != null) *h = 0;
             if (owner == 0 || entity == 0 || o == null || h == null || o->Size < (uint)sizeof(RenderNative.Outline) ||
-                (o->Rgba & 0xFF) == 0 || (o->Flags & ~(RenderNative.OutlinePulse | RenderNative.OutlineThroughWalls)) != 0 || o->Reserved != 0)
+                (o->Rgba & 0xFF) == 0 || (o->Flags & ~(RenderNative.OutlinePulse | RenderNative.OutlineThroughWalls | RenderNative.OutlineCopy)) != 0 ||
+                (o->Flags & (RenderNative.OutlineThroughWalls | RenderNative.OutlineCopy)) == RenderNative.OutlineCopy || o->Reserved != 0)
                 return FakeTables.InvalidArgument;
             if (FakeTables.Off(OutlineRow) || KitBackend.Instance.Harness is not { } harness || State is not { } st)
                 return FakeTables.Unavailable;
@@ -458,6 +483,76 @@ internal sealed unsafe class RenderFake : IKitFake
             }
         var bytes = Encoding.UTF8.GetBytes(detail);
         for (var i = 0; i < bytes.Length && i < 159; i++) s->Detail[i] = bytes[i];
+        return FakeTables.Ok;
+    }
+
+    // ---- outline colours and copies (1.0) ----
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetColor(ulong handle, uint rgba, uint pulse)
+    {
+        if ((rgba & 0xFF) == 0 || pulse > 1) return FakeTables.InvalidArgument;
+        if (State is not { } st) return FakeTables.NotFound;
+        lock (st.Lock)
+        {
+            if (Find(st, handle) is not { } r || r.State == Ended) return FakeTables.NotFound;
+            r.Rgba = rgba;
+            r.Flags = (r.Flags & ~RenderNative.OutlinePulse) | (pulse != 0 ? RenderNative.OutlinePulse : 0);
+        }
+        return FakeTables.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetColor(ulong handle, RenderNative.OutlineColor* c)
+    {
+        if (c == null || c->Size < (uint)sizeof(RenderNative.OutlineColor)) return FakeTables.InvalidArgument;
+        *c = new RenderNative.OutlineColor { Size = (uint)sizeof(RenderNative.OutlineColor) };
+        if (State is not { } st) return FakeTables.NotFound;
+        lock (st.Lock)
+        {
+            if (Find(st, handle) is not { } r) return FakeTables.NotFound;
+            c->Rgba = r.Rgba;
+            c->Pulse = (r.Flags & RenderNative.OutlinePulse) != 0 ? 1u : 0u;
+            if (r.State != Shown) return FakeTables.Ok;
+            c->ShownRgba = r.Pinned ? r.Rgba : r.ShownRgba;
+            c->ShownPulse = r.Pinned ? c->Pulse : r.ShownPulse;
+        }
+        return FakeTables.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetColors(RenderNative.OutlineColorCount* c)
+    {
+        if (c == null || c->Size < (uint)sizeof(RenderNative.OutlineColorCount)) return FakeTables.InvalidArgument;
+        *c = default;
+        c->Size = (uint)sizeof(RenderNative.OutlineColorCount);
+        if (State is not { } st) return FakeTables.Ok;
+        lock (st.Lock)
+        {
+            var shown = st.All.Where(r => r.State == Shown).ToArray();
+            c->Taken = (uint)st.OtherTools.Count;
+            c->Room = st.Setting == 2 ? 0 : 4 - c->Taken;
+            c->Used = (uint)shown.Select(r => r.Group).Distinct().Count();
+            c->Wanted = (uint)shown.Select(r => (r.Rgba, r.Flags & RenderNative.OutlinePulse)).Distinct().Count();
+        }
+        return FakeTables.Ok;
+    }
+
+    // No models here: a copy that was asked for reads as off, with the kit's reason.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetCopy(ulong handle, RenderNative.OutlineCopyState* c)
+    {
+        if (c == null || c->Size < (uint)sizeof(RenderNative.OutlineCopyState)) return FakeTables.InvalidArgument;
+        *c = default;
+        c->Size = (uint)sizeof(RenderNative.OutlineCopyState);
+        var bytes = "the test kit draws no models"u8;
+        for (var i = 0; i < bytes.Length; i++) c->Detail[i] = bytes[i];
+        if (handle == 0) return FakeTables.Ok;
+        if (State is not { } st) return FakeTables.NotFound;
+        lock (st.Lock)
+        {
+            if (Find(st, handle) is not { } r) return FakeTables.NotFound;
+            c->State = r.State == Shown && (r.Flags & RenderNative.OutlineCopy) != 0 ? RenderNative.CopyOff : RenderNative.CopyNone;
+        }
         return FakeTables.Ok;
     }
 }
