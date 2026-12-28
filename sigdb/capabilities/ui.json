@@ -3946,7 +3946,7 @@
         {"symbol": "render/FrameStampsReset", "mode": "observe", "at": "native/services/ui/work_time.cpp#read"}
       ],
       "api": ["Render.ReadFrameCost", "kiln_render.h work_read"],
-      "evidence": ["sigdb/symbols/client.d/frame-stamps.json#render.work_time", "native/services/ui/work_time.cpp#on_reset", "native/services/ui/work_time_core.h#finished"],
+      "evidence": ["sigdb/symbols/client.d/frame-stamps.json#render.work_time", "native/services/ui/work_time.cpp#on_reset", "native/services/ui/work_time_core.h#Core::finished"],
       "confidence": "checked",
       "note": "What a frame costs (1.0): the game's own time stamps of its command lists, read by Kiln before the game clears them, without waiting. The link goes in with the first question and out two seconds after the last. Without the row Kiln's processor time is still counted. Read on client 27410447; not yet run in a game"
     },

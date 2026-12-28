@@ -814,6 +814,9 @@
     "native/services/ui/work_time.cpp#read": [
       "KilnResult KILN_CALL"
     ],
+    "native/services/ui/work_time_core.h#Core::finished": [
+      "void finished(uint64_t"
+    ],
     "sigdb/symbols/client.d/backpack-scroll.json": [
       "{\n\"format\": 1,"
     ],
