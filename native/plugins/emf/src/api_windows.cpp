@@ -80,7 +80,8 @@ struct Image {
     uint64_t used = 0;           // g_image_use when it was last drawn, lent or loaded
     bool drawn = false;          // drawn by a window at least once
     uint64_t drawn_ms = 0, drawn_frame = 0;  // when it was last drawn
-    bool lent = false;           // image_native handed out its first frame (a marker or canvas holds it): never let go
+    bool lent = false;           // a canvas snapshot may keep its first frame until shutdown
+    std::weak_ptr<MarkerLoan> markers;  // a marker being set or stored keeps the picture, even while loading
     bool released = false;       // no frames, but wants them: let go to make room, or kiln.ui had no room for it yet
     bool loading = false;        // queued on kiln-emf's disk thread to load again, or loading there
     bool gave_up = false;        // kiln.ui had no room for kImageGiveUpMs: no more tries until image_load asks again
@@ -602,7 +603,7 @@ std::vector<v26::ImageUse> uses_locked(uint32_t self) {
         u.bytes = im.bytes;
         u.frames = static_cast<uint32_t>(im.frames.size());
         u.shown = im.drawn && (now - im.drawn_ms < v26::kImageIdleMs || (open && frame - im.drawn_frame < v26::kImageIdleFrames));
-        u.lent = im.lent;
+        u.lent = im.lent || !im.markers.expired();
         u.busy = u.handle == self || im.loading || im.resolving || !im.pending.empty();
         u.reloadable = !im.file.empty();
         out.push_back(u);
@@ -912,14 +913,13 @@ uint32_t api_image_load(const char* path) {
 
 }  // namespace
 
-// Borrowed until plugin shutdown. Marker icons use the first decoded frame, as EMF does (no fps on a marker). A picture
-// lent here is never let go (kiln#498). True with 0: not loaded yet (a portrait being drawn, or one let go that is loading
-// again): ask again later.
-bool image_native(uint32_t icon, KilnHandle* out) {
+// True with 0: ask again later. Keep a marker's picture from this request through its next successful edit, including
+// the gap between the worker loading the frames and the marker retrying. Canvas snapshots have no corresponding return.
+static bool borrow_image(uint32_t icon, KilnHandle* out, std::shared_ptr<MarkerLoan>* loan) {
     *out = 0;
     auto lend_locked = [&](Image& im) {
         if (im.frames.empty()) return !im.pending.empty() || im.resolving || (im.released && !im.gave_up);
-        im.lent = true;
+        if (!loan) im.lent = true;
         im.used = ++g_image_use;
         *out = im.frames.front();
         return true;
@@ -929,6 +929,10 @@ bool image_native(uint32_t icon, KilnHandle* out) {
         std::lock_guard lock(g_img_mutex);
         if (g_shutdown || !icon || icon > g_images.size()) return false;
         Image& im = g_images[icon - 1];
+        if (loan) {
+            *loan = im.markers.lock();
+            if (!*loan) im.markers = *loan = std::make_shared<MarkerLoan>();
+        }
         if (im.frames.empty()) {
             want_reload_locked(icon, now_ms());
             again = !g_reload_wanted.empty();
@@ -941,8 +945,18 @@ bool image_native(uint32_t icon, KilnHandle* out) {
     return lend_locked(g_images[icon - 1]);
 }
 
+bool image_native(uint32_t icon, KilnHandle* out) { return borrow_image(icon, out, nullptr); }
+
+bool image_native(uint32_t icon, KilnHandle* out, std::shared_ptr<MarkerLoan>& loan) {
+    return borrow_image(icon, out, &loan);
+}
+
 #ifdef KEMF_WINDOWS_TEST
 // the conformance cases' hooks (tests/conformance/test_api_windows.cpp): no picture at all, and how many frames one holds
+uint64_t windows_test_bytes() {
+    std::lock_guard lock(g_img_mutex);
+    return g_image_bytes;
+}
 void windows_test_forget_images() {
     std::lock_guard lock(g_img_mutex);
     if (S.ui)

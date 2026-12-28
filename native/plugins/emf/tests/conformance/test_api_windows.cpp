@@ -44,12 +44,14 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "emf_internal.h"
 #include "services/kiln_ui.h"
+#include "services/kiln_markers.h"
 #include "v26_model.h"
 
 namespace kemf {
@@ -79,6 +81,7 @@ static void run_io() {
     }
 }
 #ifdef KEMF_WINDOWS_TEST
+uint64_t windows_test_bytes();
 void windows_test_forget_images();              // api_windows.cpp: every picture forgotten, its frames freed
 size_t windows_test_frames(uint32_t handle);    // how many frames a handle holds now (no side effects)
 #endif
@@ -118,7 +121,6 @@ void wheel_world_stopping(uint8_t) {}
 void wheel_world_started(uint8_t) {}
 void wheel_shutdown() {}
 void fill_wheel(EmfApi*) {}
-void markers_shutdown() {}
 // a fake portrait worker: nothing is ever being drawn
 bool portraits_wait(const std::string&) { return true; }
 bool portraits_drawing(const std::string&) { return false; }
@@ -223,7 +225,7 @@ void wire_ui() {
         return false;
     };
     g_ui.image_free = [](KilnHandle h) {
-        if (!g_live.erase(h)) return;
+        CHECK(g_live.erase(h) == 1);
         g_freed.push_back(h);
         if (g_linger) g_dying.push_back(g_linger);
     };
@@ -810,6 +812,118 @@ struct Shows {
 };
 bool has_frames(uint32_t handle) { return windows_test_frames(handle) != 0; }
 }  // namespace
+
+namespace {
+// Use the real marker adapter and its retry path. The store holds a borrowed native handle until a successful edit.
+KilnMarkersApi store{};
+std::map<std::string, KilnHandle> icons;
+bool reject_edit = false;
+void marker_store(Fixture& f) {
+    markers_shutdown();
+    icons.clear();
+    reject_edit = false;
+    mod.owner = 18;
+    f.api.service = [](KilnStr name, uint32_t) -> const void* { return str(name) == KILN_MARKERS_SERVICE ? &store : nullptr; };
+    store.header = {sizeof store, KILN_MARKERS_VERSION};
+    store.bind_owner = [](KilnOwner, KilnStr) -> KilnResult { return KILN_OK; };
+    store.release_owner = [](KilnOwner) -> KilnResult { icons.clear(); return KILN_OK; };
+    store.subscribe = [](KilnOwner, KilnMarkerChangedFn, KilnMarkerVisibilityFn, KilnMarkerCatalogFn, void*, KilnHandle*) -> KilnResult {
+        return KILN_ERR_UNAVAILABLE;
+    };
+    store.set_local_ex = [](KilnOwner, const KilnMarkerSpecEx* s, KilnMarkerResult* r) -> KilnResult {
+        if (reject_edit) return KILN_ERR_INVALID_ARGUMENT;
+        icons[str(s->base.key)] = s->image;
+        r->committed = 1;
+        return KILN_OK;
+    };
+    store.send_ex = [](KilnOwner, KilnEntity, const KilnMarkerSpecEx*, KilnMarkerResult*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    store.remove_local = [](KilnOwner, KilnStr k, KilnMarkerResult* r) -> KilnResult {
+        if (reject_edit) return KILN_ERR_UNAVAILABLE;
+        icons.erase(str(k));
+        r->committed = 1;
+        return KILN_OK;
+    };
+    store.clear_local = [](KilnOwner, KilnMarkerResult* r) -> KilnResult {
+        icons.clear();
+        r->committed = 1;
+        return KILN_OK;
+    };
+    fill_markers(&f.table);
+}
+EmfMarker pin(const char* id, uint32_t icon) {
+    EmfMarker m{};
+    m.size = sizeof m;
+    m.id = id;
+    m.flags = EMF_MARKER_WORLD;
+    m.icon = icon;
+    return m;
+}
+}  // namespace
+
+TEST_CASE("image_load: changing one marker through 59 pictures for 200 rounds returns its previous loans") {
+    Fixture f;
+    Pictures pics("marker-cycle");
+    marker_store(f);
+    // Two complete pictures and one spare slot. Every miss exercises a partial upload and its rollback.
+    g_room = 5;
+    for (int i = 0; i < 59; ++i)
+        for (auto name : {"/a.png", "/b.png"}) pics.add(std::to_string(i) + name, png(8, 8));
+    for (int round = 0; round < 200; ++round) {
+        for (uint32_t i = 0; i < 59; ++i) {
+            const auto h = f.table.image_load(std::to_string(i).c_str());
+            REQUIRE(h == i + 1);
+            auto m = pin("one", h);
+            REQUIRE(f.table.marker_set(&m));
+            for (int tries = 0; !icons["one"] && tries < 3; ++tries) {
+                g_now += 100;
+                markers_after_step(nullptr, EMF_WORLD_CLIENT);
+                run_io();
+                markers_after_step(nullptr, EMF_WORLD_CLIENT);
+            }
+            REQUIRE(g_live.count(icons["one"]) == 1);
+            REQUIRE(windows_test_frames(h) == 2);
+            REQUIRE(windows_test_bytes() == g_live.size() * 8 * 8 * 4);
+            REQUIRE(g_loaded.size() == g_live.size() + g_freed.size());
+        }
+    }
+    CHECK(f.table.marker_clear() == 1);
+    markers_shutdown();
+    windows_test_forget_images();
+    CHECK(g_loaded.size() == g_freed.size());
+}
+
+TEST_CASE("image_load: shared marker icons survive failed edits and leave after the last borrower") {
+    Fixture f;
+    Pictures pics("shared-icon");
+    marker_store(f);
+    g_room = 2;
+    for (auto name : {"a", "b", "c", "d"}) pics.add(name, png(8, 8));
+    const auto a = f.table.image_load("a");
+    auto first = pin("first", a), second = pin("second", a);
+    REQUIRE(f.table.marker_set(&first));
+    REQUIRE(f.table.marker_set(&second));
+    const auto borrowed = icons["second"];
+    REQUIRE(f.table.marker_remove("first"));
+    second.icon = f.table.image_load("b");
+    reject_edit = true;
+    CHECK_FALSE(f.table.marker_set(&second));
+    CHECK_FALSE(f.table.marker_remove("second"));
+    reject_edit = false;
+    const auto c = f.table.image_load("c");
+    CHECK(g_live.count(borrowed) == 1);
+    CHECK_FALSE(has_frames(second.icon));
+    REQUIRE(f.table.marker_clear() == 1);
+    g_now += 100;
+    KilnHandle canvas = 0;
+    REQUIRE(image_native(c, &canvas));
+    run_io();
+    REQUIRE(image_native(c, &canvas));
+    REQUIRE(canvas != 0);
+    CHECK(f.table.image_load("d") != 0);
+    CHECK_FALSE(has_frames(a));
+    CHECK(g_live.count(canvas) == 1);
+    markers_shutdown();
+}
 
 TEST_CASE("image_load [kiln#498]: past the 64 MB the picture used longest ago is let go, its handle stays and loads again when drawn, extra case") {
     Fixture f;

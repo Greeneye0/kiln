@@ -56,7 +56,7 @@ static std::vector<Refusal> g_refusals;
 void unsupported(const Mod*, const char*, const char*) {}
 void refuse(const Mod*, const char* fn, const char* why, bool once) { g_refusals.push_back({fn, why ? why : "", once}); }
 void note_call(const char*) {}
-bool image_native(uint32_t, KilnHandle*) { return false; }
+bool image_native(uint32_t, KilnHandle*, std::shared_ptr<MarkerLoan>&) { return false; }
 static uint64_t g_clock_ms = 1000;
 uint64_t now_ms() { return g_clock_ms; }
 void fill_terrain(EmfApi*) {}
