@@ -294,6 +294,27 @@
       "event.modelLo = target",
       "event.nextIp = game."
     ],
+    "native/services/visuals/figure_lines.cpp#lines_init": [
+      "void lines_init(const KilnApi"
+    ],
+    "native/services/visuals/figure_lines.cpp#on_files_known": [
+      "void KILN_CALL on_files_known("
+    ],
+    "native/services/visuals/figure_lines.cpp#on_lines_made": [
+      "uint8_t __fastcall on_lines_made("
+    ],
+    "native/services/visuals/figure_lines_core.h#Patcher::apply": [
+      "Outcome apply(Code& code"
+    ],
+    "native/services/visuals/figure_lines_core.h#kGuards": [
+      "kGuards = {{"
+    ],
+    "native/services/visuals/figure_lines_core.h#kRoom": [
+      "constexpr Site kRoom = {"
+    ],
+    "native/services/visuals/figure_lines_core.h#left_out": [
+      "std::optional<LeftOut> left_out("
+    ],
     "native/services/visuals/model_ref.cpp#kTable": [
       "const KilnModelRefApi"
     ],

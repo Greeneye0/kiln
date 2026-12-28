@@ -655,6 +655,56 @@
       "confidence": "checked",
       "note": "since 0.2.0-dev.33.34, experimental: region files in the mods' assets/cooked, raised per character by the parts stage. Host tests of the join with files the cook wrote (body_regions_test.cpp) and static checks of the calls (body_places_sigdb_test.py); not seen in a real client."
     },
+    "visuals.figure_lines": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals",
+          "kiln.internal.assets"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "models/Chain2Init",
+          "mode": "observe",
+          "at": "native/services/visuals/figure_lines.cpp#on_files_known"
+        }
+      ],
+      "writes": [
+        {
+          "what": "one byte in each of the seven functions that take a line's place in a pool (the jump after the compare with 0xffff: 'equal' becomes '0xffff or above'), and one byte in the settings of the figure's scene (1 block of 32 lines becomes 8), through kiln.internal.hooks v2 patch_code, each from the expected byte. All seven or none; the blocks only with the seven in; another module's byte refuses it. They stay until the process ends",
+          "via": [
+            "models/ChainRemoveGuard",
+            "models/ChainCollidersGuard",
+            "models/ChainGravityGuard",
+            "models/ChainAirGuard",
+            "models/ChainMoveGuard",
+            "models/ChainPlaceGuard",
+            "models/ChainReadGuard",
+            "models/FigureLineBlocks"
+          ],
+          "literals": [
+            "native/services/visuals/figure_lines_core.h#kGuards 0x84 / 0x74 / 0x75 (je, je, jne)",
+            "native/services/visuals/figure_lines_core.h#kRoom 1 (block)"
+          ],
+          "at": "native/services/visuals/figure_lines_core.h#Patcher::apply"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "sigdb/symbols/client.d/figure-lines.json",
+        "native/services/visuals/figure_lines.cpp#lines_init",
+        "native/services/visuals/figure_lines.cpp#on_lines_made",
+        "native/services/visuals/figure_lines_core.h#left_out"
+      ],
+      "confidence": "checked",
+      "note": "0.2.0-dev.33.42: the scene of the figure in the inventory, at the barber and in character creation keeps its swinging lines in one block of 32 places. From the 33rd on the game writes far past the block, and again when it takes such a line out. Now 256, and past any number nothing is written. The hook goes in only when a mod registered a file, and is there for one line in kiln.log when lines find no place. Qualified (static) on clients 26430625, 27054636, 27063612, 27093864, 27234833 and 27410447 (figure_lines_sigdb_test.py); the pool rebuilt with guard bytes in figure_lines_test.cpp; not seen in a real client."
+    },
     "visuals.body_attach": {
       "kind": "sigdb-feature",
       "sides": [
