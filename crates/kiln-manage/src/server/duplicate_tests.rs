@@ -7,7 +7,7 @@ impl Progress for Quiet {
 }
 
 /// A scratch folder with one server in it, `lab`, the way a used one looks.
-struct Fx(PathBuf);
+struct Fx(PathBuf, u16);
 
 impl Drop for Fx {
     fn drop(&mut self) {
@@ -75,7 +75,10 @@ impl Fx {
         for f in ["kiln/state/boot.json", "kiln/logs/kiln.log", "kiln/backups/b/backup.json", "kiln/staged/x", "kiln/control/key.pem"] {
             put(&lab, f, "a run's");
         }
-        Fx(root)
+        // a port of its own: looking whether one is free takes it for a moment, and the tests run side by side
+        static PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+        let port = 27300 + (std::process::id() % 60) as u16 * 32 + PORT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Fx(root, port)
     }
 
     fn lab(&self) -> ServerInstance {
@@ -83,7 +86,7 @@ impl Fx {
     }
 
     fn spec(&self, with_world: bool) -> DuplicateSpec {
-        DuplicateSpec { from: "lab".into(), id: "lab-copy".into(), name: "Lab (tests)".into(), dir: self.0.join("lab-copy"), port: 27300 + (std::process::id() % 800) as u16 * 2 + 1, with_world }
+        DuplicateSpec { from: "lab".into(), id: "lab-copy".into(), name: "Lab (tests)".into(), dir: self.0.join("lab-copy"), port: self.1, with_world }
     }
 
     fn run(&self, spec: &DuplicateSpec) -> Result<Duplicated> {

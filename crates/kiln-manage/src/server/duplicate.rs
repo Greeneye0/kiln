@@ -809,6 +809,8 @@ fn own_profile(dirs: &DataDirs, src: &ServerInstance, done: &mut Duplicated) {
         })();
         if ready.is_err() {
             let _ = profile::delete(dirs, &own.id);
+            // what activating had put into the copy for it already (copy mode): the copy has no profiles of anyone else
+            let _ = std::fs::remove_dir_all(to.join(at::COPY_PROFILES));
         }
         ready
     })();
