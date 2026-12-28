@@ -562,6 +562,45 @@ public sealed class CharacterEditorPresetsTests : IDisposable
         Assert.Empty(Worn.Parts);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_allowed_face_brings_the_locked_hair_and_colour_it_names(bool hosted)
+    {
+        const uint braid = 0x7c000001, ember = 0x7c000002;
+        ModLooks.Register(new ModStyle("faces", "braid", braid, LookItemKind.Hair, Game(3).Hair.Value, [], null, LookUnlock.ModOnly));
+        ModLooks.Register(new ModColor("faces", "ember", ember, "Ember", CharacterColorKind.Skin, new Color(0xb8, 0x45, 0x2c), new Color(0xb8, 0x45, 0x2c),
+            CharacterColorRef.None, LookUnlock.ModOnly));
+        Give(Fox);
+        var plain = ModLooks.Preset(Fox)!;
+        ModLooks.Register(plain with { Look = plain.Look with { Hair = new(braid), Skin = new(ember) } });
+        if (hosted) Host();
+        else
+        {
+            Join();
+            ServerSays();
+        }
+        Barber();
+        Pick(Fox);
+        Close(true);
+        if (hosted) Tick();
+        else Arrive();
+        Assert.Equal((new CharacterPresetRef(Fox), new LookItemRef(braid), new CharacterColorRef(ember)), (Worn.Preset, Worn.Hair, Worn.Skin));
+
+        if (hosted) return;   // mods on this game are never held back
+        PickAnother();
+        Assert.NotEqual(new CharacterColorRef(ember), Worn.Skin);
+
+        void PickAnother()   // the colour alone, without the face: refused as before
+        {
+            Barber(_looks.GameLook(P.Value));
+            PickGame(1);
+            CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Skin = new(ember) });
+            Close(true);
+            Arrive();
+        }
+    }
+
     [Fact]
     public void A_server_that_cant_keep_it_or_lacks_the_mod_has_no_tile()
     {

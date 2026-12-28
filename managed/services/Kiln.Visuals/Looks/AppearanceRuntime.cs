@@ -1294,28 +1294,32 @@ internal static class AppearanceRuntime
     private static long OpeningOf(EntityId p) => CharacterEditorDraftNet.OpeningOf(p) ?? CharacterEditorRuntime.BarberOpening;
 
     /// <summary><paramref name="look"/> with each mod content that isn't in <paramref name="old"/> and that its rule refuses the
-    /// player as it was in <paramref name="old"/>.</summary>
+    /// player as it was in <paramref name="old"/>. What the look's own preset names comes with the preset, whose rule has been
+    /// asked before.</summary>
     private static CharacterLook UnlockedLayer(EntityId p, CharacterLook old, CharacterLook look)
     {
         const string what = "a barber draft";
-        if (look.Hair != old.Hair && Refuses(p, ModLooks.Style(look.Hair.Value)?.Unlock, what)) look = look with { Hair = old.Hair };
-        if (look.Beard != old.Beard && Refuses(p, ModLooks.Style(look.Beard.Value)?.Unlock, what)) look = look with { Beard = old.Beard };
-        if (look.HairColor != old.HairColor && Refuses(p, ModLooks.Color(look.HairColor.Value)?.Unlock, what)) look = look with { HairColor = old.HairColor };
-        if (look.BeardColor != old.BeardColor && Refuses(p, ModLooks.Color(look.BeardColor.Value)?.Unlock, what)) look = look with { BeardColor = old.BeardColor };
-        if (look.Skin != old.Skin && Refuses(p, ModLooks.Color(look.Skin.Value)?.Unlock, what)) look = look with { Skin = old.Skin };
-        if (look.EyeBrows != old.EyeBrows && Refuses(p, ModLooks.Color(look.EyeBrows.Value)?.Unlock, what)) look = look with { EyeBrows = old.EyeBrows };
-        if (look.Eyes != old.Eyes && Refuses(p, ModLooks.Color(look.Eyes.Value)?.Unlock, what)) look = look with { Eyes = old.Eyes };
+        var preset = ModLooks.Preset(look.Preset.Value);
+        var given = preset?.Look;
+        if (look.Hair != old.Hair && look.Hair != given?.Hair && Refuses(p, ModLooks.Style(look.Hair.Value)?.Unlock, what)) look = look with { Hair = old.Hair };
+        if (look.Beard != old.Beard && look.Beard != given?.Beard && Refuses(p, ModLooks.Style(look.Beard.Value)?.Unlock, what)) look = look with { Beard = old.Beard };
+        if (look.HairColor != old.HairColor && look.HairColor != given?.HairColor && Refuses(p, ModLooks.Color(look.HairColor.Value)?.Unlock, what)) look = look with { HairColor = old.HairColor };
+        if (look.BeardColor != old.BeardColor && look.BeardColor != given?.BeardColor && Refuses(p, ModLooks.Color(look.BeardColor.Value)?.Unlock, what)) look = look with { BeardColor = old.BeardColor };
+        if (look.Skin != old.Skin && look.Skin != given?.Skin && Refuses(p, ModLooks.Color(look.Skin.Value)?.Unlock, what)) look = look with { Skin = old.Skin };
+        if (look.EyeBrows != old.EyeBrows && look.EyeBrows != given?.EyeBrows && Refuses(p, ModLooks.Color(look.EyeBrows.Value)?.Unlock, what)) look = look with { EyeBrows = old.EyeBrows };
+        if (look.Eyes != old.Eyes && look.Eyes != given?.Eyes && Refuses(p, ModLooks.Color(look.Eyes.Value)?.Unlock, what)) look = look with { Eyes = old.Eyes };
         // A hairstyle can be named as another part of the body, and a place has a rule of its own.
         foreach (var (slot, item) in look.Parts.ToArray())
         {
             LookItemRef? was = old.Parts.TryGetValue(slot, out var had) ? had : null;
-            if (was != item && Refuses(p, ModLooks.Style(item.Value)?.Unlock, what))
+            if (was != item && !(preset is not null && preset.Parts.TryGetValue(slot, out var own) && own == item) && Refuses(p, ModLooks.Style(item.Value)?.Unlock, what))
                 look = was is { } back ? look.WithPart(slot, back) : look.WithoutPart(slot);
         }
+        var givenPlaces = CharacterLook.PresetPlaces(look.Preset);
         foreach (var (place, part) in look.Places.ToArray())
         {
             var was = old.Places.GetValueOrDefault(place);
-            if (part.Equals(was)) continue;
+            if (part.Equals(was) || part.Equals(givenPlaces.GetValueOrDefault(place))) continue;
             // As with BodyPlaces.Set, a part may be worn in a different place. Its own place still has a say.
             var home = BodyPlaceCatalog.PartByItem(part.Part.Value) is { } def ? BodyPlaceCatalog.ResolvePlace(def.Place) : null;
             if (Refuses(p, BodyPlaceCatalog.Place(place.Key)?.Unlock, what) ||
