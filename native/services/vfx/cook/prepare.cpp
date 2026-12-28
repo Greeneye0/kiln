@@ -169,9 +169,9 @@ private:
                 }
             }
         }
-        // A wide mask and a tall thickness map both expand to the full rectangle.
+        // A wide map and a tall map both expand to the full rectangle before packing.
         // Two uses of the same PNG also hold two images, even though we decode once.
-        if (r.kind == MapRecipe::Kind::subsurface && !r.file[0].empty() && !r.file[1].empty())
+        if ((r.kind == MapRecipe::Kind::subsurface || r.kind == MapRecipe::Kind::packed) && !r.file[0].empty() && !r.file[1].empty())
             pixels = size_t{width} * height * 4 * 2;
         const ByteBudget::Share share(pixels_, pixels);
         RawImage first;  // kept while the second file is the same one
