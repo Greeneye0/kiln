@@ -1287,11 +1287,11 @@ public sealed record GameDataDefinition(GameDataSection Section, Guid Guid, uint
     string Owner, string? Mod, bool IsPlaceholder, string? Error, IReadOnlyList<string> Warnings, string DefinitionJson)
 {
     /// <summary>Additive native field on buff definitions: effective saveability matching character capture
-    /// (true only for explicitly-saved non-placeholder, non-orphaned clones with live <c>isSaved == true</c>);
+    /// (true for clones in the published capture table, including kept placeholders);
     /// null when not reported by native or for non-buff sections.</summary>
     internal bool? WillSave { get; init; }
 
-    /// <summary>The placeholder of a buff whose mod is here: what a character has of it stays in the save (gamedata_clones.cpp).</summary>
+    /// <summary>A refused buff whose placeholder is in the published capture table.</summary>
     internal bool KeptInSave { get; init; }
 
     internal static GameDataDefinition? From(JsonObject o)
@@ -1313,7 +1313,7 @@ public sealed record GameDataDefinition(GameDataSection Section, Guid Guid, uint
             (o["warnings"] as JsonArray)?.Select(x => (string?)x ?? "").ToList() ?? [], o["definition"]?.ToJsonString() ?? "{}")
         {
             WillSave = (bool?)o["willSave"],
-            KeptInSave = ((o["definition"] as JsonObject)?["placeholder"] as JsonObject)?["kept"] is JsonObject,
+            KeptInSave = (bool?)o["placeholder"] == true && (bool?)o["willSave"] == true,
         };
     }
 }
@@ -1497,8 +1497,8 @@ internal static unsafe partial class GameDataMissing
         public string? Mod { get; set; }
         public string? DisplayName { get; set; }
         public string Definition { get; set; } = "{}";
-        /// <summary>A buff that characters' saves had in them. Since 0.2.0-dev.33.42.</summary>
-        public bool Saved { get; set; }
+        /// <summary>Capture's decision, including edits. Null for records from before 0.2.0-dev.33.42.</summary>
+        public bool? Saved { get; set; }
         public DateTime FirstSeen { get; set; }
         public DateTime LastSeen { get; set; }
     }
@@ -1894,6 +1894,7 @@ internal static unsafe partial class GameDataMissing
         h = MixString(h, d.Base);
         h = MixString(h, d.Mod);
         h = MixString(h, d.DefinitionJson);
+        h = MixUInt(h, d.WillSave == true ? 1u : 0u);
         return h;
     }
 
@@ -1932,7 +1933,7 @@ internal static unsafe partial class GameDataMissing
             s.Mod = d.Mod;
             s.Definition = d.DefinitionJson;
             s.DisplayName = DisplayOf(d.DefinitionJson);
-            s.Saved = d.WillSave == true;
+            s.Saved = d.WillSave;
             s.LastSeen = now;
         }
         FinishUnsure();
@@ -2038,7 +2039,7 @@ internal static unsafe partial class GameDataMissing
         var section = seen.Section == "perks" ? GameDataSection.Perks : GameDataSection.Buffs;
         var here = refused || Mods.IsLoaded(mod);
         var of = new JsonObject { ["mod"] = mod, ["name"] = seen.Name, ["displayName"] = seen.DisplayName };
-        if (here && section == GameDataSection.Buffs && KeptInSave(seen) is { } kept) of["kept"] = kept;
+        if (refused && section == GameDataSection.Buffs && KeptInSave(seen) is { } kept) of["kept"] = kept;
         return (section, new JsonObject
         {
             ["guid"] = guid.ToString("D"),
@@ -2056,6 +2057,7 @@ internal static unsafe partial class GameDataMissing
     // death as it did; null: the saves had none. The placeholder of a mod that is gone never saves: its effects are taken off.
     private static JsonObject? KeptInSave(SeenClone seen)
     {
+        if (seen.Saved == false) return null;  // a later edit can turn off an explicit isSaved
         JsonObject? fields = null;
         try
         {
@@ -2065,7 +2067,7 @@ internal static unsafe partial class GameDataMissing
         {
         }
         JsonNode? Field(string name) => fields?.FirstOrDefault(f => f.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value?.DeepClone();
-        if ((seen.Saved ? JsonValue.Create(true) : Field("isSaved")) is not { } saved) return null;
+        if ((seen.Saved == true ? JsonValue.Create(true) : Field("isSaved")) is not { } saved) return null;
         var kept = new JsonObject { ["isSaved"] = saved };
         if (Field("despawnOnDeath") is { } ends) kept["despawnOnDeath"] = ends;
         return kept;
