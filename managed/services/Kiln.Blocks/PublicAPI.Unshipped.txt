@@ -1,4 +1,24 @@
 #nullable enable
+Kiln.AnisotropyBlock
+Kiln.AnisotropyBlock.<Clone>$() -> Kiln.AnisotropyBlock!
+Kiln.AnisotropyBlock.AnisotropyBlock() -> void
+Kiln.AnisotropyBlock.Equals(Kiln.AnisotropyBlock? other) -> bool
+Kiln.AnisotropyBlock.Map.get -> string?
+Kiln.AnisotropyBlock.Map.init -> void
+Kiln.AnisotropyBlock.Rotation.get -> float?
+Kiln.AnisotropyBlock.Rotation.init -> void
+Kiln.AnisotropyBlock.Strength.get -> float?
+Kiln.AnisotropyBlock.Strength.init -> void
+Kiln.MaterialBlock.Anisotropy.get -> Kiln.AnisotropyBlock?
+Kiln.MaterialBlock.Anisotropy.init -> void
+Kiln.MaterialBlock.FlipBackNormals.get -> bool?
+Kiln.MaterialBlock.FlipBackNormals.init -> void
+Kiln.MaterialBlock.Gradient.get -> bool?
+Kiln.MaterialBlock.Gradient.init -> void
+Kiln.MaterialBlock.Height.get -> string?
+Kiln.MaterialBlock.Height.init -> void
+Kiln.MaterialBlock.VertexAlpha.get -> bool?
+Kiln.MaterialBlock.VertexAlpha.init -> void
 Kiln.MaterialBlock.Edits.get -> string?
 Kiln.MaterialBlock.Edits.init -> void
 Kiln.MaterialBlock.Subsurface.get -> Kiln.SubsurfaceBlock?
@@ -19,6 +39,13 @@ Kiln.SubsurfaceBlock.Strength.init -> void
 Kiln.SubsurfaceBlock.SubsurfaceBlock() -> void
 Kiln.SubsurfaceBlock.Thickness.get -> string?
 Kiln.SubsurfaceBlock.Thickness.init -> void
+override Kiln.AnisotropyBlock.Equals(object? obj) -> bool
+override Kiln.AnisotropyBlock.GetHashCode() -> int
+override Kiln.AnisotropyBlock.ToString() -> string!
+static Kiln.AnisotropyBlock.implicit operator Kiln.AnisotropyBlock!(float strength) -> Kiln.AnisotropyBlock!
+static Kiln.AnisotropyBlock.implicit operator Kiln.AnisotropyBlock!(string! map) -> Kiln.AnisotropyBlock!
+static Kiln.AnisotropyBlock.operator !=(Kiln.AnisotropyBlock? left, Kiln.AnisotropyBlock? right) -> bool
+static Kiln.AnisotropyBlock.operator ==(Kiln.AnisotropyBlock? left, Kiln.AnisotropyBlock? right) -> bool
 override Kiln.SubsurfaceBlock.Equals(object? obj) -> bool
 override Kiln.SubsurfaceBlock.GetHashCode() -> int
 override Kiln.SubsurfaceBlock.ToString() -> string!

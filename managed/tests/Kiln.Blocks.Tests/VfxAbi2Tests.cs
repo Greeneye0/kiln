@@ -300,6 +300,31 @@ public sealed class VfxAbi2Tests
             Assert.Contains("tintMask", Lowered(new MaterialBlock { Kind = kind, TintMask = "m.png" }));
     }
 
+    [Fact]
+    public void The_fields_of_hair_reach_the_builder_as_written_and_only_when_written()
+    {
+        static string Lowered(MaterialBlock m) => Compiler.Lower(new ModBlocks("vfx-hair", 1), "strand", m).Item2.Json.ToJsonString();
+        var all = Lowered(new MaterialBlock
+        {
+            Kind = MaterialKind.Dithered, Gradient = true, Anisotropy = new() { Map = "d.png", Strength = 0.25f, Rotation = 90 }, Height = "h.png", VertexAlpha = true, FlipBackNormals = false,
+        });
+        foreach (var part in new[] { "\"gradient\":true", "\"anisotropy\":{\"map\":\"d.png\",\"strength\":0.25,\"rotation\":90}", "\"height\":\"h.png\"", "\"vertexAlpha\":true", "\"flipBackNormals\":false" })
+            Assert.Contains(part, all);
+        Assert.Contains("\"anisotropy\":\"d.png\"", Lowered(new MaterialBlock { Anisotropy = "d.png" }));
+        Assert.Contains("\"anisotropy\":0.5", Lowered(new MaterialBlock { Anisotropy = 0.5f }));
+        var plain = Lowered(new MaterialBlock { Albedo = "a.png" });
+        foreach (var name in new[] { "gradient", "anisotropy", "height", "vertexAlpha", "flipBackNormals" }) Assert.DoesNotContain(name, plain);
+
+        // what a data file says is what code says
+        foreach (var (json, want) in new (string, AnisotropyBlock)[]
+                 {
+                     ("0.5", 0.5f), ("\"d.png\"", "d.png"), ("{\"map\":\"d.png\",\"strength\":0.25,\"rotation\":-45,\"comment\":\"x\"}", new() { Map = "d.png", Strength = 0.25f, Rotation = -45 }),
+                 })
+            Assert.Equal(want, BlockJson.Parse<MaterialBlock>($"{{\"anisotropy\":{json}}}").Anisotropy);
+        foreach (var json in new[] { "true", "{\"angle\":1}", "[0.5]" })
+            Assert.ThrowsAny<Exception>(() => BlockJson.Parse<MaterialBlock>($"{{\"anisotropy\":{json}}}"));
+    }
+
     private static string? VfxError(VfxBlock block) =>
         Record.Exception(() => Compiler.Define(new ModBlocks("vfx-limit", 1) { ManifestClients = "mod" }, "big", block))?.Message;
 

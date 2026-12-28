@@ -145,6 +145,13 @@ internal static partial class Compiler
         Png("tintMask", m.TintMask);
         Png("normal", m.Normal?.Map);
         WarnRange("normal.strength", m.Normal?.Strength, 0, 0, 16);
+        Png("height", m.Height);
+        if (m.Anisotropy is { } shine)
+        {
+            Png("anisotropy.map", shine.Map);
+            Unit("anisotropy.strength", shine.Strength);
+            if (shine.Rotation is { } turn && !(MathF.Abs(turn) <= VfxHuge)) Fail("anisotropy.rotation", $"{turn} is not a usable angle in degrees");
+        }
         Png("params", m.Params);
         Png("metallicRoughness", m.MetallicRoughness);
         Png("occlusion", m.Occlusion);

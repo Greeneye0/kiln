@@ -207,6 +207,7 @@ internal static partial class Compiler
     {
         var ctx = d.Ctx;
         CheckWorn(ctx, look);
+        WarnGradient(ctx, look, owner, path, false, "The game gives it to hair and beards only; a part in a place gets it with \"gradient\"");
         var worn = new JsonObject();
         if (look.Like is { } like)
         {
