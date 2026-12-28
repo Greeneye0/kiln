@@ -19,6 +19,7 @@ kiln_plugin(emf
     src/api_level.cpp
     src/api_components.cpp
     src/api_windows.cpp
+    src/png_decode.cpp
     src/api_wheel.cpp
     src/api_net.cpp
     src/api_net_client.cpp

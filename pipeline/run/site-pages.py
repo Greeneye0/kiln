@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """The site's wiki pages and its list of known problems, as the assistant's data has them (sdk/kiln-mcp-data-*.zip): out of the newest main of
-the site's clone that the private file names (site.repo). Nothing else of the site leaves this machine.
+the site's clone that the private file names (site.repo, and site.folder when the site is a folder of it). Nothing else of the site leaves this machine.
 
     site-pages.py             brings them: site/src/content/kiln-wiki/**, site/public/kiln/known-issues.json
     site-pages.py --verify    they are the site's files, and all of them are there"""
@@ -36,8 +36,12 @@ def main(args):
         run("fetch", "-q", p["site.remote"], p["site.main"])
         commit = run("rev-parse", "FETCH_HEAD").decode().strip()
         os.makedirs(out)
-        with tarfile.open(fileobj=io.BytesIO(run("archive", commit, PAGES, ISSUES))) as t:
-            t.extractall(out, filter="data")
+        inside = f"{p['site.folder']}/" if p.get("site.folder") else ""
+        with tarfile.open(fileobj=io.BytesIO(run("archive", commit, inside + PAGES, inside + ISSUES))) as t:
+            members = [m for m in t.getmembers() if m.name.startswith(inside)]
+            for m in members:
+                m.name = m.name.removeprefix(inside)
+            t.extractall(out, members, filter="data")
         print(f"the site's pages at {commit[:12]}")   # not into a file: the data changes when a page does, not with every commit there
     here = sorted(os.path.relpath(os.path.join(d, n), out) for d, _, names in os.walk(out) for n in names)
     if not any(x.startswith(f"{PAGES}/") for x in here) or ISSUES not in here:
