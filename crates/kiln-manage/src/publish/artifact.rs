@@ -75,7 +75,7 @@ fn open_zip_source(path: &Path) -> Result<std::fs::File> {
     let f = std::fs::File::open(path).map_err(crate::util::io_at(path, "opening"))?;
     let meta = f.metadata().map_err(crate::util::io_at(path, "reading"))?;
     if !meta.is_file() { return refuse("zip-unreadable", None, "the source is not a regular file"); }
-    if meta.len() > policy::MAX_ZIP_BYTES { return refuse("too-large", None, "the source zip is larger than 512 MiB"); }
+    if meta.len() > policy::MAX_ZIP_BYTES { return refuse("too-large", None, policy::ASSET_LIMIT); }
     Ok(f)
 }
 
@@ -86,7 +86,7 @@ impl std::io::Write for BoundedZipWriter {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         use std::io::Seek;
         if self.0.stream_position()?.checked_add(bytes.len() as u64).is_none_or(|n| n > policy::MAX_ZIP_BYTES) {
-            return Err(std::io::Error::other("normalized zip exceeds 512 MiB"));
+            return Err(std::io::Error::other(policy::ASSET_LIMIT));
         }
         std::io::Write::write(&mut self.0, bytes)
     }
@@ -190,9 +190,17 @@ struct Read1 {
     captured: Option<Vec<u8>>,
 }
 
+fn check_member_size(name: &str, bytes: u64) -> Result<()> {
+    if bytes > policy::MAX_MEMBER_BYTES {
+        return refuse("member-too-large", Some(name), format!("it expands to more than {} GiB", policy::MAX_MEMBER_BYTES >> 30));
+    }
+    Ok(())
+}
+
 fn read_member(a: &mut zip::ZipArchive<std::fs::File>, e: &Entry, total: &mut u64, capture: bool) -> Result<Read1> {
     let mut f = a.by_index(e.index).map_err(unreadable)?;
     let declared = f.size();
+    check_member_size(&e.name, declared)?;
     let mut hasher = sha2::Sha256::new();
     let mut pem = PemScan::default();
     let mut head: Vec<u8> = Vec::with_capacity(4); // the member's first four bytes, whatever the chunking
@@ -205,12 +213,10 @@ fn read_member(a: &mut zip::ZipArchive<std::fs::File>, e: &Entry, total: &mut u6
             break;
         }
         bytes = bytes.checked_add(n as u64).ok_or_else(|| Error::from(Refusal::new("member-too-large", Some(&e.name), "it is too large")))?;
-        if bytes > policy::MAX_MEMBER_BYTES {
-            return refuse("member-too-large", Some(&e.name), format!("it expands to more than {} MiB", policy::MAX_MEMBER_BYTES >> 20));
-        }
+        check_member_size(&e.name, bytes)?;
         *total = total.checked_add(n as u64).ok_or_else(|| Error::from(Refusal::new("expanded-too-large", None, "it expands too far")))?;
         if *total > policy::MAX_EXPANDED_BYTES {
-            return refuse("expanded-too-large", None, format!("it expands to more than {} MiB", policy::MAX_EXPANDED_BYTES >> 20));
+            return refuse("expanded-too-large", None, format!("it expands to more than {} GiB", policy::MAX_EXPANDED_BYTES >> 30));
         }
         if bytes > RATIO_FLOOR && bytes / policy::MAX_RATIO > e.compressed.max(1) {
             return refuse("ratio", Some(&e.name), format!("it expands more than {} times", policy::MAX_RATIO));
@@ -305,7 +311,7 @@ pub fn audit(zip: &Path, input: &AuditInput) -> Result<AuditReport> {
     }
     let zip_sha256 = crate::hash::hex(&hasher.finalize());
     if zip_bytes > policy::MAX_ZIP_BYTES {
-        return refuse("too-large", None, format!("it is larger than {} MiB", policy::MAX_ZIP_BYTES >> 20));
+        return refuse("too-large", None, policy::ASSET_LIMIT);
     }
     f.rewind().map_err(crate::util::io_at(zip, "reading"))?;
     let mut a = zip::ZipArchive::new(f).map_err(unreadable)?;
