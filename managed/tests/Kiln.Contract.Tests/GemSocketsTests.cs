@@ -125,6 +125,46 @@ public sealed class GemSocketsTests
     }
 
     [Fact]
+    public void AnItemThatGetsItsUpgradesLevelsBackLacksNothing()
+    {
+        // given with three unlocked upgrades by a Kiln before 0.2.0-dev.33.41, its type has level 11 only: the levels were missing
+        var before = Read(socket: false, level: 11, unlocked: 3);
+        var expected = Gems.RecreatedLevel(before, 11, 11, 55);
+        Assert.Equal(14, expected);
+        var after = Read(level: 14, unlocked: 3);
+        Assert.Empty(Gems.CheckRecreated(Recreated, before with { Level = expected.Value }, null, after, null, null).Missing);
+        Assert.Equal(14, Gems.RecreatedLevel(after, 11, 11, 55));
+        // a level below the type's range that a mod had set is not what its upgrades give
+        Assert.Equal(["level 5 (it has 10)"], Gems.CheckRecreated(Recreated, Read(socket: false, level: 5, unlocked: 0), null, Read(level: 10, unlocked: 0), null, null).Missing);
+        Assert.Equal(["level 11 (it has 15)"], Gems.CheckRecreated(Recreated, Read(socket: false, level: 11, unlocked: 3), null, Read(level: 15, unlocked: 3), null, null).Missing);
+    }
+
+    [Theory]
+    [InlineData(34, 4, 1, 55, 55, 34)]
+    [InlineData(54, 3, 54, 54, 55, 55)]
+    [InlineData(55, 3, 54, 54, 55, 55)]
+    [InlineData(57, 2, 1, 55, 55, null)]
+    [InlineData(57, 2, 1, 55, 60, 57)]
+    [InlineData(40, 3, 11, 11, 55, null)]
+    [InlineData(5, 0, 10, 10, 55, null)]
+    public void TheSocketChecksTheLevelBeforeTakingTheOldItem(int level, int unlocked, int min, int max, int cap, int? expected)
+    {
+        var gear = Read(socket: false, level: level, unlocked: unlocked);
+        Assert.Equal(expected, Gems.RecreatedLevel(gear, min, max, cap));
+    }
+
+    [Theory]
+    [InlineData(33)]
+    [InlineData(35)]
+    [InlineData(38)]
+    public void AlreadyUpgradedGearMustKeepItsExactLevel(int level)
+    {
+        var r = Gems.CheckRecreated(Recreated, Read(socket: false), null, Read(level: level), null, null);
+        Assert.Equal(GemSocketStatus.Incomplete, r.Status);
+        Assert.Equal([$"level 34 (it has {level})"], r.Missing);
+    }
+
+    [Fact]
     public void WhatCannotBeReadBackIsNotCountedAsMissing()
     {
         // no Level component, no rarity in the slot, durability unreadable on the new item (the lab's reads came back

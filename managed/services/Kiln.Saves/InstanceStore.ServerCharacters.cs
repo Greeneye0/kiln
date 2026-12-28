@@ -178,7 +178,7 @@ internal sealed partial class InstanceStore
                 if (!r.PartOnly || !Kept(r.PlacedSlot)) continue;
                 // Even if currently absent, it cannot be retried after a replacement has had
                 // a chance to move into the retained part on a subsequent visit.
-                if (match.Kind != MatchKind.AlreadyAside && replacements.Contains(r.Fields.Stable))
+                if (match.Kind != MatchKind.AlreadyAside && replacements.Contains(input[match.Record].Stable))
                     outcomes[match.Record] = NotCertain(match.Record,
                         "a look-alike in a replaced part could have changed links");
                 // Projecting out the replaced part must not erase ambiguity from an earlier observation:
@@ -195,8 +195,8 @@ internal sealed partial class InstanceStore
                 else if (match.Kind is not (MatchKind.AlreadyAside or MatchKind.SetAside) &&
                          input[match.Record].Observations.Any(o => witnesses.TryGetValue(o.Seen, out var full) &&
                              ((o.Slot >= 0 && !Kept(o.Slot)) ||
-                              full.Entries.Any(e => !Kept(e.Slot) && e.Fields.Stable == r.Fields.Stable)) &&
-                             full.Entries.Any(e => e.Slot != o.Slot && e.Fields.Stable == r.Fields.Stable)))
+                              full.Entries.Any(e => !Kept(e.Slot) && e.Fields.Stable == input[match.Record].Stable)) &&
+                             full.Entries.Any(e => e.Slot != o.Slot && e.Fields.Stable == input[match.Record].Stable)))
                     outcomes[match.Record] = NotCertain(match.Record,
                         "a look-alike in a replaced part at an earlier save or join could have changed links");
                 else outcomes[match.Record] = match.Attached ? match with { Item = indices[match.Item] } : match;

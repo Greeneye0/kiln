@@ -57,9 +57,13 @@ var back = await Gems.ReturnSocketedGems(player);
 - `Gems.AddSocket(item)` (server, tick thread): the game cannot add a component to an existing item entity, so Kiln
   re-creates the item **in the same slot, in one inventory transaction** (the old item entity is taken and the new one
   created: both or neither). Kept: the item, its level, rarity, unlocked upgrades, durability (as a fraction of its max:
-  a broken item stays broken) and dye. Not kept: the item entity (follow `GemSocketResult.After`; nothing keyed to the
-  old one moves: Kiln.Saves' instance data on it counts as destroyed, so a mod that keeps instance data on gear reads it
-  before and sets it on `After`), water in a can. Weapons are always accepted; other gear needs its kind allowed.
+  a broken item stays broken) and dye. Since 0.2.0-dev.33.41 Kiln checks levelled gear before taking it. If the game
+  would cut the level or the level is below the type's minimum, the result is `Refused`. If the range or the game's
+  item level cap cannot be read, it is `Unavailable`. Gear missing levels for unlocked perks can gain them once,
+  up to the cap. A different level on readback gives `Incomplete` (not yet seen in a real game).
+  Follow `GemSocketResult.After` to the new item entity. Water in a can and data keyed to the old entity do not move.
+  Kiln.Saves counts that entity as destroyed. Read instance data before the call and set it on `After`.
+  Weapons need no extra permission. Other gear needs its kind allowed.
   Refusals: `AlreadyHasSocket`, `KindNotAllowed` (with the call that allows it), `Equipped` (worn or held in the hand:
   unequip it first), `NotFound`, `NotGear` (gems, dyes and customization items never hold a gem), `Refused` (the game
   said no, or the item changed before the step it ran: moved, put on, taken in hand; kiln.items checks worn, held and

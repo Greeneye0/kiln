@@ -24,6 +24,8 @@ internal readonly record struct InstanceFields(ItemId Item, int Count, int Level
 /// to be the same item (PLAN D6). Durability and fuel come back from a load as ratios, so they are not in it.</summary>
 internal readonly record struct StableFingerprint(ItemId Item, int Level, ItemId Dye, int PerksAvailable, int PerksUnlocked, ItemId Gem, int GemLevel)
 {
+    public StableFingerprint AtMost(int highest) => Level > highest ? this with { Level = highest } : this;
+
     public override string ToString() =>
         $"{Item} level {Level}{(Dye.IsNone ? "" : $" dye {Dye}")}{(PerksAvailable + PerksUnlocked > 0 ? $" perks {PerksUnlocked}/{PerksAvailable}" : "")}" +
         $"{(Gem.IsNone ? "" : $" gem {Gem} {GemLevel}")}";
@@ -37,7 +39,11 @@ internal readonly record struct InstancePlace(EntityId Holder, int FlatSlot)
 }
 
 /// <summary>One item entity as it is now.</summary>
-internal readonly record struct InstanceItem(ItemInstanceRef Ref, InstancePlace Place, InstanceFields Fields);
+internal readonly record struct InstanceItem(ItemInstanceRef Ref, InstancePlace Place, InstanceFields Fields)
+{
+    // Only for the live read. The fingerprint may be higher than the level on the entity even after a load.
+    public int RawLevel { get; init; }
+}
 
 internal enum HolderKind
 {
@@ -79,6 +85,12 @@ internal interface IInstanceWorld
 
     /// <summary>The server-world step now.</summary>
     ulong Step { get; }
+
+    /// <summary>The game's highest item level, or null when the balancing table cannot be read.</summary>
+    int? HighestLevel => null;
+
+    /// <summary>Discard the previous world's balancing table without reading the new one yet.</summary>
+    void ResetLevelCap() { }
 
     /// <summary>The item now; null when it is gone or the ref's stamp is no longer the id's stamp.</summary>
     /// <exception cref="KilnUnavailableException">The reads cannot answer right now (never "gone" for that).</exception>

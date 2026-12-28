@@ -196,7 +196,14 @@ internal sealed class FakeInstanceWorld : IInstanceWorld
         }
     }
 
-    private static InstanceItem Info(FakeItem i) => new(i.Ref, new InstancePlace(i.Holder, i.Slot), i.Fields);
+    public int? HighestLevel { get; set; } = int.MaxValue;
+
+    /// <summary>How the adapter to the game turns an item's save record into fields (InstanceGame.FieldsOf). The items' own
+    /// fields are then the raw record, which a save writes and a load brings back. Null: the fields as they are.</summary>
+    public Func<ItemInstanceRef, InstanceFields, InstanceFields>? Adapter { get; set; }
+
+    private InstanceItem Info(FakeItem i) => new(i.Ref, new InstancePlace(i.Holder, i.Slot), Adapter?.Invoke(i.Ref, i.Fields) ?? i.Fields)
+        { RawLevel = i.Fields.Level };
 
     public bool IsFollowed(ItemInstanceRef r) => Followed.GetValueOrDefault(r.Entity.Id.Value) > 0 && Items.TryGetValue(r.Entity.Id.Value, out var i) && i.Ref == r;
 

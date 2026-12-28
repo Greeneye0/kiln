@@ -408,6 +408,22 @@ item id and the fingerprint of the save record: a stable part (item id, level, p
 and level, dye) and a volatile part (durability and fuel, compared as ratios within 0.002, because a load rebuilds them
 from ratios). After a load or a join, per holder:
 
+**The level** in the fingerprint is the base level (shown level minus unlocked perks), limited to the item's type range,
+plus the unlocked perks. A save and a load can show different levels and still give the same fingerprint. Since
+0.2.0-dev.33.41 Kiln asks the game's server registry when the type is missing from the item list. This includes the first
+few seconds of a world, when Kiln matches chests. If neither source gives a usable range, Kiln keeps the level it reads.
+A removed type or a changed range can still leave a record waiting.
+
+The game also lowers newly loaded items to its item level cap (currently 55). A weapon upgraded from 55 to 57 comes
+back at 55. Since 0.2.0-dev.33.41 Kiln compares the saved levels at the current world's cap. It keeps the original
+fingerprints on disk so a higher cap can work too. If Kiln cannot read `itemLevelCap`, it warns and tries again on a
+later match. Different levels stay distinct and a possible mix-up can leave data set aside. For a partly read player
+inventory, an optional `blindCap` records which cap a check for look-alikes covered. Older readers ignore it.
+
+Older versions could leave gear data waiting (`NoCandidate`) on every restart. An item that can still be identified
+should get its data back at the next match. If several items could be the one that waited, the record is set aside for
+`InstanceData.Claim`. Seen in chests on a dedicated server without players, not yet seen in a real game with players.
+
 Every record needs its **witness**, the holder's list at the save that placed it. A record without one (saved before
 any save could read its holder, for example an item a player got and left with before the next autosave) is set aside:
 without it nobody knows whether a look-alike stood beside it. A player's other states may lack a list (see "Players"

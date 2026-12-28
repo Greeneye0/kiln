@@ -5,7 +5,7 @@
 // every call (Require), so InstanceData is off, naming items.instances, while kiln.items has no v4 or the feature is off.
 namespace Kiln;
 
-internal sealed class InstanceGame : IInstanceWorld
+internal sealed class InstanceGame(Func<int?>? readLevelCap = null) : IInstanceWorld
 {
     private Action<ItemInstanceRef, InstancePlace, InstancePlace>? _moved;
     private Action<ItemInstanceRef, InstancePlace, ulong>? _gone;
@@ -18,6 +18,8 @@ internal sealed class InstanceGame : IInstanceWorld
     }
 
     public ulong Step => ServiceTick.Step;
+
+    public int? HighestLevel => ReadHighestLevel();
 
     public InstanceItem? Read(ItemInstanceRef item) => ItemInstances.Read(item) is { } info ? Map(info) : null;
 
@@ -83,26 +85,42 @@ internal sealed class InstanceGame : IInstanceWorld
 
     /// <summary>Kiln.Items' item entity as the store sees it. An item in no holder's slot has no place (holder none): the
     /// store keeps its data for the session only.</summary>
-    internal static InstanceItem Map(in ItemInstanceInfo info) => new(info.Item, PlaceOf(info.Location), FieldsOf(info.Record));
+    internal static InstanceItem Map(in ItemInstanceInfo info) => new(info.Item, PlaceOf(info.Location), FieldsOf(in info, ListedLevels, Items.LevelRangeNow))
+        { RawLevel = info.Record.Level };
 
     /// <summary>The flat slot is kept as Kiln.Items numbers it, an opaque number unique in the holder: 0-255 are the
     /// game's own save slots (Generic links), 256 and up the other links (equipment, currency, customization, nested).</summary>
     internal static InstancePlace PlaceOf(in ItemLocation location) =>
         location.IsPlaced ? new InstancePlace(location.Holder, location.FlatSlot) : new InstancePlace(EntityId.None, -1);
 
-    internal static InstanceFields FieldsOf(in ItemRecord r) => FieldsOf(r, TypeLevels);
+    /// <summary>The fields of one item entity. Its type's level range comes from Kiln's item list, and until that is there
+    /// from the game's own registry through <paramref name="now"/>: the holders of a world that just loaded are matched about
+    /// three seconds before the list is built. "No list yet" is never "a type without a range": the record of an item whose
+    /// saved level a load changes would then not find it, although it lies in its slot (up to 0.2.0-dev.33.40).</summary>
+    /// <param name="info">The item, its place and its save record.</param>
+    /// <param name="listed">The type's range from the item list, if this type is listed.</param>
+    /// <param name="now">The range from the game's registry; asked only for an unlisted type with a level.</param>
+    internal static InstanceFields FieldsOf(in ItemInstanceInfo info, Func<ItemId, (int Min, int Max)?> listed,
+        Func<ItemInstanceRef, (int Min, int Max)?> now)
+    {
+        // The list may already exist but lack a modded type. A later save always asks the current list again.
+        return FieldsOf(info.Record, info.Record.Level > 0 ? listed(info.Record.Item) ?? now(info.Item) : null);
+    }
 
-    /// <summary>The fields as a load gives them back: the level with its base (the level without the unlocked enhancements)
-    /// clamped into the item type's level range, as the game does when it loads a world (docs/re/items.md sections 10 and
-    /// 20). A level outside the range (Items.SetLevel with AnyLevel) is then fingerprinted as the level the item has right
-    /// after the load, before Kiln writes it again, so its record still finds it. Inside the range nothing changes.</summary>
-    internal static InstanceFields FieldsOf(in ItemRecord r, Func<ItemId, (int Min, int Max)?>? levels) =>
-        new(r.Item, r.Count, LevelAsLoaded(r.Level, r.PerksUnlocked, levels?.Invoke(r.Item)), r.Durability, r.DurabilityMax, r.Fuel, r.FuelMax, r.Dye,
+    /// <summary>The fields in the form a save load does not change: the level as <see cref="LevelAsLoaded"/> has it, so that
+    /// a level the load moves (Items.SetLevel with AnyLevel, gear given with unlocked enhancements) has the same fingerprint
+    /// at the save and after the load, before Kiln writes the level again. Inside the type's range nothing changes.</summary>
+    internal static InstanceFields FieldsOf(in ItemRecord r, (int Min, int Max)? levels) =>
+        new(r.Item, r.Count, LevelAsLoaded(r.Level, r.PerksUnlocked, levels), r.Durability, r.DurabilityMax, r.Fuel, r.FuelMax, r.Dye,
             r.PerksAvailable, r.PerksUnlocked, r.Gem, r.GemLevel);
 
-    /// <summary>The level a save load gives back for <paramref name="level"/> (pure): its base clamped into
-    /// <paramref name="range"/>, the unlocked enhancements added again. Unchanged without a level, without a range, or for
-    /// a range the game does not use (min 0, max below min).</summary>
+    /// <summary>One number for a saved <paramref name="level"/> and everything a load makes of it (pure): its base (the level
+    /// without the unlocked enhancements) clamped into <paramref name="range"/>, the unlocked enhancements added again. The load
+    /// does not always get that far: a level below the range goes up by at most the enhancements still locked, so 11 with three
+    /// of three unlocked of a type with level 11 stays 11 and is 14 here (docs/re/items.md section 10). A load also sets every
+    /// item to at most <see cref="HighestLevel"/>; that is for the comparison, not in here, because a game update can raise it
+    /// between the save and the load. Unchanged without a level, without a range, or for a range the game does not use (min 0,
+    /// max below min).</summary>
     internal static int LevelAsLoaded(int level, int unlocked, (int Min, int Max)? range)
     {
         if (level <= 0 || range is not { } rg || rg.Min <= 0 || rg.Max < rg.Min) return level;
@@ -110,8 +128,33 @@ internal sealed class InstanceGame : IInstanceWorld
         return Math.Clamp(level - u, rg.Min, rg.Max) + u;
     }
 
-    /// <summary>The item type's level range from the server world's catalog; null when it cannot be read now.</summary>
-    internal static (int Min, int Max)? TypeLevels(ItemId id)
+    private int _highestLevel;
+    private long _highestLevelNext;
+
+    public void ResetLevelCap()
+    {
+        _highestLevel = 0;
+        _highestLevelNext = 0;
+    }
+
+    // The boot table may differ in the next world. Until one valid table answers, keep levels distinct
+    // and try again on a later match. Guessing 55 could put a value on a different item on a modded server.
+    private int? ReadHighestLevel()
+    {
+        if (_highestLevel > 0) return _highestLevel;
+        var now = Environment.TickCount64;
+        if (now < _highestLevelNext) return null;
+        var cap = readLevelCap is null ? Items.ReadItemLevelCap() : readLevelCap();
+        if (cap is > 0 and <= Items.MaxGearLevel) return _highestLevel = cap.Value;
+        if (_highestLevelNext == 0)
+            SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: itemLevelCap is {cap?.ToString() ?? "unavailable"}. Item data keeps different levels distinct until the table can be read.");
+        _highestLevelNext = now + 1000;
+        return null;
+    }
+
+    /// <summary>The item type's level range from the server world's item list. It is empty for
+    /// about three seconds after a world has loaded.</summary>
+    private static (int Min, int Max)? ListedLevels(ItemId id)
     {
         try
         {
