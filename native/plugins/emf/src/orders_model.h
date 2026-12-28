@@ -98,6 +98,9 @@ struct Deps {
     // kiln.build: true only for a successfully read, building-block-clear segment (feet + 1 m).
     std::function<bool(const Vec& from, const Vec& to)> clear_line;
     std::function<bool(uint32_t enemy, bool all, const void* tag)> calm; // synchronous native clearing, false ends STUCK rather than ignoring peaceful
+    // kiln.creatures rouse (#500): fight: at rest with a pick -> Combat; else Combat with no pick left -> Idle. true: it
+    // wrote the state (false: left as it was, or an older kiln.creatures without rouse). May be empty.
+    std::function<bool(uint32_t enemy, bool fight, const void* tag)> rouse;
     // kiln.spawn: the hidden waypoint (0 when it could not be spawned), and its removal
     std::function<uint32_t(const Vec& at, const void* tag)> spawn_waypoint;
     std::function<void(uint32_t entity)> destroy;
@@ -155,6 +158,7 @@ private:
         uint64_t until = 0, last_threat = 0;
         bool cancelled = false;
         bool renewed = false;  // took over the lease of the order it replaced: its target is written at the next step
+        bool roused = false;   // this order put it in Combat (while it held the lease): its end may put it back to Idle
     };
     struct Move {
         uint32_t id = 0, enemy = 0, flags = 0, waypoint = 0, old_waypoint = 0, prior_guard = 0, replaced = 0;
