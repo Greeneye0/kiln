@@ -23,6 +23,8 @@ sys.path[:0] = [str(HERE), str(ROOT / "native/services/vfx/shaders/test")]
 GPC = "renderer/renderer.gpc"
 # VkFormat, numpy dtype, channels. The three storage formats are part of the SPIR-V.
 R32F, RGBA32F, RGBA8UI, R32UI = 100, 109, 41, 98
+FORMATS = {R32F: ("<f4", 1), RGBA32F: ("<f4", 4), RGBA8UI: ("u1", 4), R32UI: ("<u4", 1),
+           37: ("u1", 4), 9: ("u1", 1), 97: ("<f2", 4), 64: ("<u4", 1)}
 OUTPUTS = {"sceneColor": (97, "<f2", 4), "sceneBrightness": (76, "<f2", 1), "bloomEmissiveMask": (9, "u1", 1)}
 
 
@@ -124,7 +126,7 @@ class Renderer:
         return self.buffers[name]
 
     def image(self, name, a, fmt=R32F):
-        dtype, channels = {R32F: ("<f4", 1), RGBA32F: ("<f4", 4), RGBA8UI: ("u1", 4), R32UI: ("<u4", 1)}[fmt]
+        dtype, channels = FORMATS[fmt]
         a = np.ascontiguousarray(a, dtype=dtype)
         d, h, w = a.shape if a.ndim == 3 and channels == 1 else (1, *a.shape[:2])
         stride = a.itemsize * channels
@@ -200,7 +202,8 @@ def differences(a, b, mask):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("mode", choices=("controls", "compare"))
+    ap.add_argument("mode", choices=("controls", "compare", "reference", "noise", "payloads", "time"))
+    ap.add_argument("--size", choices=("2560x1440", "800x440"), default="2560x1440")
     ap.add_argument("--device", default="NVIDIA")
     ap.add_argument("--variant", type=int, choices=(0, 1))
     ap.add_argument("--validate", action="store_true")
@@ -221,8 +224,21 @@ def main():
     dev = device(args, out)
     try:
         renderer = Renderer(dev, args, out)
-        from subsurface_gpu_cases import check
-        check(renderer, differences, args.mode == "controls")
+        w, h = map(int, args.size.split("x"))
+        if args.mode in ("controls", "compare"):
+            from subsurface_gpu_cases import check
+            check(renderer, differences, args.mode == "controls")
+        elif args.mode == "time":
+            from subsurface_gpu_time import measure
+            measure(renderer, w, h)
+        else:
+            from subsurface_gpu_reference import reference, noise, payloads
+            if args.mode == "reference":
+                reference(renderer)
+            elif args.mode == "noise":
+                noise(renderer, w, h)
+            else:
+                payloads(renderer)
         errors = [f for f in dev.validation() if f["severity"] == "error"]
         if errors:
             raise AssertionError(errors)
