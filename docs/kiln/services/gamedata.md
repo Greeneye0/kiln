@@ -646,6 +646,8 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   - A missing buff's placeholder keeps its ID and base icon in the registry. Kiln hides the effect and its timer,
     clears the tag and save flags and sets it to end on death. `Kiln.Abilities` requests removal on join, even for
     a permanent effect. This cleanup needs 33.39 and has not yet been seen in a real game.
+  - The placeholder of a buff whose mod is loaded keeps its save flag, if the saves had the buff in them, and is not
+    removed on join (since 0.2.0-dev.33.42, see "Placeholders"). Not yet seen in a real game.
 - **Placeholders** (like kiln.content's missing items): every perk and buff clone the server world registered is
   recorded in the world's WorldData (Kiln's bundle `kiln.gamedata`, key `missing-gamedata`, written with every world
   save). At world load (before mods' `OnReady` and the save), a recorded clone that no loaded mod defines gets a
@@ -655,6 +657,15 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   loaded are kept as placeholders (saved references stay): buffs gamedata-clones:Kiln_Test_Frostbite (0x9887fff3), …".
   When the mod comes back its definition takes the GUID over ("… is back (pack gamedata-clones): it takes its GUID …
   back from the placeholder"; at the next start no placeholder is made).
+  **A mod that is here, and a perk or buff the world refused** (since 0.2.0-dev.33.42, not yet seen in a real game): a
+  mistake in the mod (an unknown base, a name that is taken) leaves the clone out of the game as if its mod were gone, so a
+  recorded one gets the same placeholder, made from the definition the world last took. An effect that characters' saves had
+  in them stays in the saves: it does nothing, shows nothing and runs down as before. kiln.log says which and why, in one
+  line for each start: "1 perk / buff clone(s) of mods that are here were refused at this start: perks mymod:My_Perk
+  (0x9887fff3): unknown base perk …". `Content.GameDataDefinitions()` lists the placeholder; the mod's own takes the GUID
+  back when it is defined right, at the latest at the next start (at the next start too if its base or name is another than
+  the world last took). `Content.Buffs.Define(clone, options)` still answers with the refusal. If the game no longer has the
+  base either, there is no placeholder: the definition stays listed with its error, and the log has "no placeholder: …".
   **The rule** (0.2.0-dev.33): a placeholder stays as long as the world's record has the clone. What can still name a
   clone is a loaded mod's item type and a per-copy perk override (`Items.SetPerk`, kept by name in the copy's data), and a
   copy that an offline player carries is in that player's character, which the server does not hold and cannot list; so
