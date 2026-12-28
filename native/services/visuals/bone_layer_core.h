@@ -420,6 +420,7 @@ inline Posed on_matrices(void* const* out_span, void* const* in_span, const uint
         [](void* context) {
             Call& c = *static_cast<Call*>(context);
             // Both spans count joints. A matching hierarchy alone says nothing about the space in this call.
+            // kiln-game-value: keen's span: the data pointer, then a 64-bit count (the same in every client build Kiln keeps)
             const auto count = [](void* const* span) { return read<uint64_t>(reinterpret_cast<const uint8_t*>(span + 1)); };
             if (!*c.out_span || count(c.out_span) < c.thickness.joints || count(c.in_span) < c.thickness.joints ||
                 read<uint32_t>(c.hierarchy + c.at.hierarchy_count) != c.thickness.joints) {

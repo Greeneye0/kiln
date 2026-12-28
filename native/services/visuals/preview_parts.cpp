@@ -551,6 +551,7 @@ const char* resolve() {
     uint32_t bytes = 0;
     // kiln-game-value: kiln.types keen::ItemInstanceInfo.itemId, keen::ecs::CharacterSetup, keen::VisualEquippedItems
     a.selection_stride = cst("preview/selection.stride");
+    // kiln-game-value: not a game value: the reflected itemId must have the size of the uint32 Kiln reads
     if (!t || !kiln::game_enum::field(t, "keen::ItemInstanceInfo", "itemId", &offset, &bytes) || bytes != 4 ||
         bytes > a.selection_stride || offset > a.selection_stride - bytes)
         return "keen::ItemInstanceInfo is not in the game's reflection as Kiln knows it";
