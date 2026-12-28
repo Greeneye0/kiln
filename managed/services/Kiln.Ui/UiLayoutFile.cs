@@ -258,11 +258,7 @@ internal static class UiLayoutStore
             var at = _layouts.FindIndex(l => UiLayoutData.SameName(l.Name, from));
             if (at < 0 || _layouts.FindIndex(l => UiLayoutData.SameName(l.Name, to)) is var other && other >= 0 && other != at) return false;
             if (_layouts[at].Name == to) return true;
-            var renamed = _layouts[at] with { Name = to };
-            Pending.Add((from, null));
-            Pending.Add((to, renamed));
-            _layouts[at] = renamed;
-            Schedule();
+            Change(from, _layouts[at] with { Name = to });
             return true;
         }
     }
@@ -288,6 +284,7 @@ internal static class UiLayoutStore
         Schedule();
     }
 
+    // a layout with another name than `name`: that one was renamed, and keeps its place in the list
     private static void Apply(List<UiLayoutData> layouts, string name, UiLayoutData? layout)
     {
         var at = layouts.FindIndex(l => UiLayoutData.SameName(l.Name, name));
@@ -295,8 +292,12 @@ internal static class UiLayoutStore
         {
             if (at >= 0) layouts.RemoveAt(at);
         }
-        else if (at >= 0) layouts[at] = layout;
-        else layouts.Add(layout);
+        else
+        {
+            if (at >= 0) layouts[at] = layout;
+            else layouts.Add(layout);
+            layouts.RemoveAll(l => !ReferenceEquals(l, layout) && UiLayoutData.SameName(l.Name, layout.Name));
+        }
     }
 
     private static void Load()

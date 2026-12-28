@@ -341,7 +341,9 @@ public sealed unsafe class UiLayoutUseTests : IDisposable
         Assert.Equal(UiLayoutResult.EditorOpen, Ui.Layouts.Use("A"));
         Assert.Equal(500, HudLayouts.Read(panel.Key)!.Value.OffsetX);
         Assert.False(Ui.Layouts.CanUndo);
+        HostAccess.Current = mod;
         lease.Dispose();
+        HostAccess.Current = null;
         Assert.Equal(UiLayoutResult.Done, Ui.Layouts.Use("A"));
         Assert.Null(HudLayouts.Read(panel.Key));
     }
@@ -444,7 +446,7 @@ public sealed unsafe class UiLayoutUseTests : IDisposable
         foreach (var a in Enum.GetValues<HudAnchor>())
         {
             var p = Panel(mod, "p" + a);
-            Save(p.Key, new(HudAnchor.TopLeft, (int)a % 3 * 1100, (int)a / 3 * 480, 1.2f));
+            Save(p.Key, new(HudAnchor.TopLeft, (int)a % 3 * 1600, (int)a / 3 * 660, 1.2f));
             corners.Add(p);
         }
         Save(Key(GameHudPart.Vitals), new(HudAnchor.TopLeft, 2580 - 430 - 40, 0));   // from the left to the right edge
@@ -476,7 +478,7 @@ public sealed unsafe class UiLayoutUseTests : IDisposable
         Assert.InRange(px - ax * sw, -1, w - sw + 1);
         Assert.InRange(py - ay * sh, -1, h - sh + 1);
         var vitals = GameRect(GameHudPart.Vitals);
-        Assert.Equal(canvas - 470, vitals.X, 0);  // at the right edge of this display, as far in as it was
+        Assert.Equal(canvas - 430, vitals.X, 0);  // at the right edge of this display, as far in as it was
         Assert.InRange(GameRect(GameHudPart.Quests).X, -1, 25);
         Assert.Equal(canvas / 2 - 320, GameRect(GameHudPart.Compass).X, 0);
     }

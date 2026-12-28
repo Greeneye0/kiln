@@ -35,7 +35,7 @@ internal static class UiLayoutCode
     /// <summary>Far above a real layout (one entry is about 15 characters), so that no text can use up memory or time.</summary>
     internal const int MaxText = 256 * 1024, MaxCode = 128 * 1024, MaxContent = 256 * 1024, MaxEntries = 4000;
 
-    private const int Sum = 3, Fraction = 8191, Steps = 4, MaxSize = 100_000, MaxFraction = 1 << 20;
+    private const int Sum = 3, Fraction = 8192, Steps = 4, MaxSize = 100_000, MaxFraction = 1 << 20;
     private const int MaxOffset = 1 << 24;
 
     // The pieces every game has, by their place in this list (frozen: a code from another Kiln means the same place). New ones
