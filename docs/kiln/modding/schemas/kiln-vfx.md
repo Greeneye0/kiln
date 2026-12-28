@@ -111,6 +111,7 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 | `shadows` | boolean |  | Casts a shadow. Default true. |
 | `snow` | boolean |  | Takes snow. Default true. |
 | `tint` | [colour](#colour) |  | sRGB. Multiplies the albedo; without one it is the colour. Built into the texture: the game's block has no tint of its own. |
+| `tintMask` | [materialPng](#materialpng) |  | Linear. R, G and B: where the colours 0, 1 and 2 of who wears it multiply the albedo (skin, eyebrow and eye colour on a body, the dye's or the item's three on armour). Grey everywhere is one mask, for colour 0. An empty channel costs no texture. May be smaller than the albedo. Since 1.0. |
 | `translucent` | number |  | How much light comes through from behind. Default 0, 1 for kind foliage. Warns above 1. min 0 |
 | `uvScale` | number or array of number |  | Repeats of every map: a number, or [u, v]. Default 1. |
 | `vertexColor` | boolean |  | Multiply the albedo by the model's vertex colour. |
