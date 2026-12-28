@@ -545,3 +545,14 @@ enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 - `SelectedRow { get; init; } -> SlotId?` — The slot of the selected row; null when none is selected.
 - `SelectedWeapon { get; init; } -> UiItemView?` — The selected weapon; null when none is selected.
 - `Session { get; init; } -> ulong` — The client session of the capture.
+
+## GpuFrameClock `0.2.45` — The game's GPU frame clock (`Render.GpuFrames`): the frame counters on the game's own graphics device, read as they are.
+- `GpuFrameClock()`
+- `GpuFrameClock(bool Available, long Next, long Submitted, long Completed, int FramesInFlight, string Detail)`
+- `Available { get; init; } -> bool` — The numbers are the game's own.
+- `Completed { get; init; } -> long` — Every frame up to and including this one has finished on the GPU.
+- `Detail { get; init; } -> string` — Why the clock is not available, in words; empty when it is.
+- `FramesInFlight { get; init; } -> int` — How many frames the GPU may work on at once (2 on the game builds measured).
+- `IsFinished(long frame) -> bool` — The GPU finished every command of `frame` (a `GpuFrameClock.Next` you stamped an image with): true once...
+- `Next { get; init; } -> long` — The frame the game's renderer builds now: stamp each use of an image with it (only while `Available`: it is 0...
+- `Submitted { get; init; } -> long` — The last frame the game handed to the GPU.

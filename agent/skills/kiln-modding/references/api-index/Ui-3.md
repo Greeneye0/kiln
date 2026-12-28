@@ -1,13 +1,5 @@
 # Ui (Kiln.Ui): part 3 of 7
 
-## PadInput `0.2.22` — The game controllers, read only: what the game's last poll of each read (the game polls XInput every frame), for a mod that follows the sticks or the triggers rather...
-- `static Available { get; } -> bool` — True where Kiln reads the controllers: a game client whose Kiln has kiln.ui.input, once Kiln sees the game's XInput...
-- `const Controllers = 4 -> int` — How many controllers XInput has: 0 to 3.
-- `static OnTouchpad(Action<PadTouch> handler) -> IDisposable` `0.2.61` — Calls `handler` with each change of every controller's touchpad (`PadTouch.Controller` says which), in order, on the...
-- `static Read(int controller = 0) -> PadState` — Controller `controller` (0 to 3) as the game's last poll read it; not `PadState.Connected` before a poll, when it is...
-- `static Touchpad(int controller = 0) -> TouchpadStatus` `0.2.61` — Controller slot `controller`'s touchpad: whether touch samples come from it and why (`TouchpadStatus.Reason`).
-- `const TouchpadCapability = "ui.pad_touch" -> string` `0.2.61` — The capability row of the touchpad (`PadInput.Touchpad`, `PadInput.OnTouchpad`): available while a wired DualSense...
-
 ## PadRumble `0.2.56` — The game controllers' rumble motors: a mod plays effects (both motors at a strength, for a time, optionally fading out).
 - `const ActiveController = -1 -> int` — The controller the player last moved (a stick off centre, a button, a trigger).
 - `static Available { get; } -> bool` — True where effects reach the motors: a game client whose Kiln has kiln.ui.input's rumble (0.2.0-dev.32.37) and an...
@@ -391,15 +383,41 @@ enum: Waiting, Ready, Ended, Failed, Unavailable
 - `Texture { get; } -> RenderTexture` — Where its pictures arrive.
 - `Update(RenderViewOptions options) -> string?` — Changes what it is asked for.
 
+## RenderViewContent `1.0.0` — What a second view shows from the loaded world.
+- `ActorRange { get; init; } -> float` — Distance in metres from the eye for adding actors.
+- `Actors { get; init; } -> bool` — Show players, villagers and creatures with their current poses.
+- `LocalPlayer { get; init; } -> bool` — Include the local player when drawing actors.
+- `MaxActorParts { get; init; } -> int` — Maximum number of model parts on a single actor.
+- `MaxActors { get; init; } -> int` — Maximum number of actors.
+- `MaxObjects { get; init; } -> int` — Maximum number of objects, excluding plant zones.
+- `ObjectRange { get; init; } -> float` — Distance in metres from the eye for adding objects.
+- `Objects { get; init; } -> bool` — Show furniture, placed objects, props and plants.
+
 ## RenderViewCost `1.0.0` — What the last measured drawing of a second view cost (`RenderView.ReadCost`).
 - `RenderViewCost()`
 - `RenderViewCost(bool Ready, long Frame, TimeSpan? Graphics, int CommandLists, FrameCost WholeFrame, string Detail)`
+- `Actors { get; init; } -> RenderViewCount` — Players, villagers and creatures, each counted once regardless of its number of parts.
 - `CommandLists { get; init; } -> int` — How many of the frame's stamped command lists belong to the drawing.
+- `ContentFrame { get; init; } -> long` — Game frame of the latest drawing's counts, zero before the first.
 - `Detail { get; init; } -> string` — Why a number is missing, in words; empty when none is.
 - `Frame { get; init; } -> long` — The game's number of the frame it was drawn in, the count of `Render.GpuFrames`.
 - `Graphics { get; init; } -> TimeSpan?` — The graphics card's work for the drawing, from the game's own time stamps.
+- `Objects { get; init; } -> RenderViewCount` — Furniture, props and placed objects.
+- `Plants { get; init; } -> RenderViewCount` — Plant visibility in matching zones.
 - `Ready { get; init; } -> bool` — A drawing has been measured.
 - `WholeFrame { get; init; } -> FrameCost` — The newest finished frame as `Render.ReadFrameCost` gives it.
+
+## RenderViewCount `1.0.0` — Work on one kind of content for the latest drawing, independent of graphics timing.
+- `RenderViewCount()`
+- `RenderViewCount(TimeSpan Processor, int Shown, int Waiting, int Omitted, int Failed, int Removed, RenderViewOmission Reasons, int Scanned)`
+- `Failed { get; init; } -> int` — Failed attempts during this drawing.
+- `Omitted { get; init; } -> int` — Left out during this drawing.
+- `Processor { get; init; } -> TimeSpan` — Processor time spent on this part of the drawing.
+- `Reasons { get; init; } -> RenderViewOmission` — All the reasons for waiting or leaving something out.
+- `Removed { get; init; } -> int` — Copies retired during this drawing.
+- `Scanned { get; init; } -> int` — How many entries Kiln examined in the search.
+- `Shown { get; init; } -> int` — Present in the view's scene, before the game tests what the lens can see.
+- `Waiting { get; init; } -> int` — Known work carried to another drawing.
 
 ## RenderViewFeatures `1.0.0` — What the game draws in a second view of the world (`RenderViewQuality.Features`).
 enum: None, Shadows, Fog, Occlusion, Grass, GrassMovement, ContactShadows, Bloom, Water, Reflections, Snow, BouncedLight, WorldDistance, Standard
@@ -407,8 +425,12 @@ enum: None, Shadows, Fog, Occlusion, Grass, GrassMovement, ContactShadows, Bloom
 ## RenderViewLevel `1.0.0` — One of the game's own steps of quality.
 enum: Low, Medium, High, Ultra
 
+## RenderViewOmission `1.0.0` — Why part of a second view is missing or waiting.
+enum: None, Disabled, Missing, Invalid, Full, Budget, Cloth, Parts, Pose, Local, Distance, Allocation, Scanning
+
 ## RenderViewOptions `1.0.0` — Everything a second view of the world is asked for besides its place.
 - `BudgetMilliseconds { get; init; } -> float` — Milliseconds of graphics time the view may take on average for each of the game's frames, 0.05..1000.
+- `Content { get; init; } -> RenderViewContent` — What to show from the loaded world.
 - `DisplayName { get; init; } -> string?` — A name for logs and tools, or null.
 - `Every { get; init; } -> int` — One drawing in this many of the game's frames, 1..600.
 - `FarPlane { get; init; } -> float` — Metres from the eye to the last thing drawn; 0: the game's own.
@@ -464,19 +486,3 @@ enum: Low, Medium, High, Ultra
 
 ## RenderViewState `1.0.0` — How far a second view of the world is (`RenderView.Read`).
 enum: Waiting, Making, Loading, Live, Ended
-
-## RumbleHandle `0.2.56` — An effect `PadRumble.Play` started: pass it to `PadRumble.Stop`.
-- `RumbleHandle()`
-- `RumbleHandle(ulong Value)`
-- `IsValid { get; } -> bool` — The handle names an effect that was started (it may have ended since).
-- `Value { get; init; } -> ulong` — kiln.ui.input's handle of the effect (0: none).
-
-## SavedWindowPlacement `0.2.61` — What Kiln keeps for a window that remembers its placement (`UiWindow.RememberedPlacement`, since 0.2.0-dev.33.3): the window's point (`SavedWindowPlacement.PivotX`...
-- `SavedWindowPlacement(float X, float Y, float PivotX, float PivotY, float Width, float Height)`
-- `DisplayName { get; } -> string` — A short description for logs and tooltips, never null or empty ("Saved placement: centre at 50%, 40%, 640 x 480").
-- `Height { get; init; } -> float` — The height it had, in pixels at UI scale 1.
-- `PivotX { get; init; } -> float` — The remembered point of the window, as a fraction of its width (0.5 = the centre).
-- `PivotY { get; init; } -> float` — The remembered point of the window, as a fraction of its height (0.5 = the centre).
-- `Width { get; init; } -> float` — The width it had, in pixels at UI scale 1 (an `UiWindowOptions.AutoResize` window is not given it back: it follows...
-- `X { get; init; } -> float` — The pivot point, as a fraction of the viewport's width.
-- `Y { get; init; } -> float` — The pivot point, as a fraction of the viewport's height.

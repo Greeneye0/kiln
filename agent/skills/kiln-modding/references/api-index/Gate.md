@@ -474,7 +474,9 @@ enum: None, Bool, Int, Float, Time, Guid
 - `static readonly Min -> GateField<double>` — Distance where the far lights start fading on this client, in metres.
 
 ## LocalRender.Views `1.0.0` — The `views` fields.
+- `static readonly Actors -> GateField<int>` — Posed groups in the last drawings of live second views on this client.
 - `static readonly Live -> GateField<int>` — Of these, the ones whose pictures arrive.
+- `static readonly Objects -> GateField<int>` — Objects shown in the last drawings of live second views on this client.
 - `static readonly Open -> GateField<int>` — Second views of the world the mods on this client hold now, hidden and waiting ones too.
 - `static readonly Requested -> GateField<int>` — Second views of the world this start of the game made room for: limits.sceneViews as it was before the game's own...
 - `static readonly Room -> GateField<int>` — Second views of the world that can be there at the same time now: 0 without a request, without a world and wherever...

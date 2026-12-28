@@ -1,5 +1,13 @@
 # TestKit (Kiln.TestKit): part 3 of 3
 
+## TestKit.HarnessReplNet `0.2.17` — The fixture and recordings behind Kiln.Replication's filters, touches, item remap and game message hooks.
+- `ConfigureItemRemap(IReadOnlyList<TestKit.FakeReplItemSite> sites, IReadOnlyCollection<ItemId> gameItems, IReadOnlyDictionary<ItemId, ItemId> lookAlikes) -> void` — Replaces the item remap fixture.
+- `Connect(uint machine, uint peer, bool vanilla = true) -> NetPeer` — Connects a peer to `KilnHarness.Repl` and gives it an identity for replication callbacks and injection.
+- `DriveMessage(uint peer, GameChannel channel, MessageDirection direction, ReadOnlySpan<byte> bytes) -> byte[]?` — Runs the registered handlers on a scripted game message and returns the resulting bytes, or null if dropped.
+- `Injections { get; } -> IReadOnlyList<(uint Peer, GameChannel Channel, byte[] Bytes)>` — Inject attempts in call order, with copies of the requested bytes, including refused requests.
+- `Touches { get; } -> IReadOnlyList<EntityId>` — Touch requests in call order, including requests for missing entities or entities without a carrier.
+- `ValidateSend { get; set; } -> Func<GameChannel, ReadOnlyMemory<byte>, bool>?` — Supplies the test's verdict for injected bytes and send rewrites.
+
 ## TestKit.HarnessRoutines `0.2.17` — The fake kiln.routines of a harness (`KilnHarness.Routines`): Kiln.Blocks' own code (`Routines.Assign`, `Remove`, `Resume`, `Inspect`...
 - `Decide(uint npcId) -> string?` — The villager `npcId` reaches a decision.
 - `Finish(uint npcId, bool ok, string? reason = null) -> void` — The game ends the villager's current task state: done (`ok`) or failed (no seat, no path; `reason`, default...

@@ -437,8 +437,8 @@ enum: Primary, Heavy, HeavyAir, DodgeAttack, JumpAttack, PlungeAttack, Block, Pa
 - `Icon { get; init; } -> string?` — The icon: a PNG in the mod's folder, or `item:<name>`.
 - `Like { get; init; } -> ItemRef?` — A game item, or an item of this mod, whose whole look this takes: its models, what it hides and how it fits.
 - `Lods { get; init; } -> IReadOnlyList<string>?` — Coarser files of `WornLook.Model`, from the next level on.
-- `Materials { get; init; } -> IDictionary<string, string>` — What draws it: a glTF material's name to a material block's name or a game material's GUID, and `"*"` for every...
+- `Materials { get; init; } -> IDictionary<string, string>` — Map glTF material names to material blocks or game material GUIDs.
 - `Model { get; init; } -> string?` — The model: a glTF in the mod's folder.
-- `PixelSizes { get; init; } -> IReadOnlyList<double>?` — When each level shows: one per level, 0 first.
+- `PixelSizes { get; init; } -> IReadOnlyList<double>?` — When each level shows.
 - `Variants { get; init; } -> IDictionary<Fit, string>` — Whole models for what the character wears or is: `[Fit.Shield] = "models/coat-shield.glb"`...
 - `Vfx { get; init; } -> VfxRef?` `0.2.82` — An effect on the wearer while this armor or vanity piece is visible.
