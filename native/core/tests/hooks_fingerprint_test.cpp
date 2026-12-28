@@ -592,20 +592,24 @@ void test_jumps_into() {
     put(0x2008, {0x75, 0x14});  // jne 0x201E
     check(look(0x2010, 14) == fp::Inward::None, "one right behind the replaced bytes is none either");
     put(0x2008, {0x75, 0x11});  // jne 0x201B
-    check(look(0x2010, 14) == fp::Inward::Found && from == 0x2008 && to == 0x201B, "a short jump to +11");
+    check(look(0x2010, 14) == fp::Inward::Jump && from == 0x2008 && to == 0x201B, "a short jump to +11");
     check(look(0x2010, 6) == fp::Inward::None, "it does not touch the short detour's 6 bytes");
     put(0x2008, {0x90, 0x90});
     put(0x2060, {0x0F, 0x84, 0xB0, 0xFF, 0xFF, 0xFF});  // je 0x2016, in the chained part
-    check(look(0x2010, 14) == fp::Inward::Found && from == 0x2060 && to == 0x2016, "a near one from the function's chained part");
+    check(look(0x2010, 14) == fp::Inward::Jump && from == 0x2060 && to == 0x2016, "a near one from the function's chained part");
     put(0x2060, {0xE8, 0xAE, 0xFF, 0xFF, 0xFF, 0x90});  // call 0x2013
-    check(look(0x2010, 6) == fp::Inward::Found && from == 0x2060 && to == 0x2013, "a call, into the short detour's bytes");
+    check(look(0x2010, 6) == fp::Inward::Jump && from == 0x2060 && to == 0x2013, "a call, into the short detour's bytes");
     put(0x2060, {0x90, 0x90, 0x90, 0x90, 0x90, 0x90});
     put(0x2016, {0xEB, 0xFB, 0x90, 0x90, 0x90});  // jmp 0x2013, inside the replaced bytes
     check(look(0x2010, 14) == fp::Inward::None, "one from inside the replaced bytes runs in the trampoline");
     put(0x2130, {0x74, 0xE9});  // je 0x211B
-    check(look(0x2110, 14) == fp::Inward::Found && from == 0x2130 && to == 0x211B, "another function, a jump back");
+    check(look(0x2110, 14) == fp::Inward::Jump && from == 0x2130 && to == 0x211B, "another function, a jump back");
     put(0x20A8, {0x74, 0xF1});  // je 0x209B
-    check(look(0x2090, 14) == fp::Inward::Found && from == 0x20A8, "a leaf function between two entries");
+    check(look(0x2090, 14) == fp::Inward::Jump && from == 0x20A8, "a leaf function between two entries");
+    put(0x20A8, {0x90, 0x90});
+    put(0x20C4, {0x96, 0x20, 0x00, 0x00});  // 0x2096
+    check(look(0x2090, 14) == fp::Inward::Table && from == 0x20C4 && to == 0x2096, "a switch table that leads to +6");
+    check(look(0x2090, 6) == fp::Inward::None, "it does not touch the short detour's bytes");
     check(look(0x2220, 14) == fp::Inward::Unknown, "behind the last entry: not known");
     check(look(0x2FF8, 14) == fp::Inward::Unknown, "bytes that cannot be read: not known");
 }

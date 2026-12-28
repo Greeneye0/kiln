@@ -996,7 +996,14 @@ Inward jumps_into(const Pdata& p, uint64_t rva, size_t size, CodeReader read, vo
             if (std::find(starts.begin(), starts.end(), lands) == starts.end()) continue;
             *from = here;
             *to = lands;
-            return Inward::Found;
+            return Inward::Jump;
+        }
+        for (size_t at = static_cast<size_t>(-begin & 3); at + 4 <= code.size(); at += 4) {
+            const uint64_t lands = rd32(code.data() + at);
+            if (std::find(starts.begin(), starts.end(), lands) == starts.end()) continue;
+            *from = begin + at;
+            *to = lands;
+            return Inward::Table;
         }
         return Inward::None;
     };
@@ -1019,8 +1026,8 @@ Inward jumps_into(const Pdata& p, uint64_t rva, size_t size, CodeReader read, vo
         }
         if (end <= begin || end > p.image_size) continue;
         const Inward one = look(begin, end);
-        if (one == Inward::Found) return one;
         if (one == Inward::Unknown) all = one;
+        else if (one != Inward::None) return one;
     }
     return all;
 }

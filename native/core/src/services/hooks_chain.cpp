@@ -1376,8 +1376,8 @@ bool can_put_back(const Target& t, const Brought* brought) {
            std::memcmp(now, original.data(), original.size()) == 0;
 }
 
-// A jump of the function around `addr` into the `size` bytes a detour replaces there ("rva 0x2f421e jumps to +12"), or "":
-// none, or it cannot be told. Reads the exe file's code, in another module the live code.
+// A jump of the function around `addr` into the `size` bytes a detour replaces there ("rva 0x2f421e jumps to +12"), "" for
+// none or when it cannot be told. Reads the exe file's code, in another module the live code.
 std::string jump_into(uintptr_t addr, size_t size, const Place& where) {
     MEMORY_BASIC_INFORMATION m{};
     if (!VirtualQuery(reinterpret_cast<void*>(addr), &m, sizeof m) || m.Type != MEM_IMAGE) return {};
@@ -1396,10 +1396,11 @@ std::string jump_into(uintptr_t addr, size_t size, const Place& where) {
         return (!outside_exe(at) && s.env.file_bytes && s.env.file_bytes(at, out, n)) || read_guarded(at, out, n);
     };
     uint64_t from = 0, to = 0;
-    if (fp::jumps_into(table, addr - base, size, read, &base, &from, &to) != fp::Inward::Found) return {};
+    const fp::Inward found = fp::jumps_into(table, addr - base, size, read, &base, &from, &to);
+    if (found != fp::Inward::Jump && found != fp::Inward::Table) return {};
     const uintptr_t at = base + static_cast<uintptr_t>(from);
     return (outside_exe(at) ? where.module + "+" + hex(static_cast<uintptr_t>(from)) : "rva " + hex(rva_of(at))) +
-           " jumps to +" + std::to_string(base + to - addr);
+           (found == fp::Inward::Table ? ", a switch table, leads to +" : " jumps to +") + std::to_string(base + to - addr);
 }
 
 std::atomic<OwnOwner> g_own_owner{nullptr};
@@ -1579,19 +1580,21 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
             }
         }
     }
+    // A mod may hook where it likes; it is told when the game can run into the middle of its hook. Looked up before the
+    // detour is written: in another module the code is read live.
+    std::string jump;
+    if (const OwnOwner own = g_own_owner.load(std::memory_order_acquire);
+        kind == Kind::Mid && !brought && owner && own && !own(owner))
+        jump = jump_into(addr, t->hook.original_bytes().size(), where);
     end_in_call(*t);
     t->head->store(t->chain_end(), std::memory_order_release);
     // A failure below frees the trampoline or the brought instructions with the target: nothing was written.
     if (bool remember = false; !put_detour(*t, unchecked, no_world, kind, owner, who, why, &remember)) return fail(remember);
 
-    // A mod may hook where it likes; it is told when the game can run into the middle of its hook.
-    if (const OwnOwner own = g_own_owner.load(std::memory_order_acquire);
-        kind == Kind::Mid && !brought && owner && own && !own(owner)) {
-        const size_t size = t->hook.original_bytes().size();
-        if (const std::string jump = jump_into(addr, size, where); !jump.empty())
-            KLOG_W("hooks: mid hook on %s by %s: the function around it jumps into the %zu bytes it replaces (%s); the game "
-                   "can crash there. Choose a place that nothing jumps into", where.text.c_str(), who.c_str(), size, jump.c_str());
-    }
+    if (!jump.empty())
+        KLOG_W("hooks: mid hook on %s by %s: the function around it jumps into the %zu bytes it replaces (%s); the game can "
+               "crash there. Choose a place that nothing jumps into",
+               where.text.c_str(), who.c_str(), t->hook.original_bytes().size(), jump.c_str());
 
     Target* raw = t.release();
     s.targets.push_back(raw);

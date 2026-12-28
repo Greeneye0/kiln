@@ -178,11 +178,13 @@ bool pdata_part(const Pdata& p, uint64_t rva, uint64_t* begin, uint64_t* end);
 // Whether a function jumps into the bytes a detour replaces at `rva` (kiln.hooks, before it writes its 14-byte jump; a
 // mod's mid link). Decodes the function that holds `rva`, every part of it in the exception table (for a place in no
 // entry, a leaf function: the code between the entries around it), and looks for a relative jump or call from outside
-// [rva, rva + size) to an instruction inside it other than the first. `read` copies n bytes of code at an RVA, or says
+// [rva, rva + size) to an instruction inside it other than the first, and for such an instruction's RVA in a switch table
+// (the compiler keeps them as 32-bit RVAs behind the function's code). `read` copies n bytes of code at an RVA, or says
 // false. All values are RVAs.
 enum class Inward : uint8_t {
     None,     // no such jump
-    Found,    // *from is the first one's address, *to where it lands
+    Jump,     // *from is the first one's address, *to where it lands
+    Table,    // the same, *from is the switch table's entry
     Unknown,  // the function's extent or its bytes are not known
 };
 using CodeReader = bool (*)(void* ctx, uint64_t rva, uint8_t* out, size_t n);
