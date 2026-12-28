@@ -165,6 +165,48 @@ fn a_configs_name_within_its_mod_is_its_id_without_the_mods() {
     assert_eq!(file_part("pickup", "Pickup"), "");
     assert_eq!(file_part("weather", "pickup"), "weather");
 }
+#[test]
+fn a_file_made_to_grow_costs_only_its_own_texts() {
+    let temp = TempDir::new(&std::env::temp_dir(), "kiln-config-texts-grow").unwrap();
+    let loc = temp.path().join("locales");
+    fs::create_dir_all(&loc).unwrap();
+    // under 1 MiB, but its keys written out are 400 KB for each of 50,000 texts: 20 GB
+    let bomb = format!(r#"{{ "config": {{ "{}": {{ {} }} }} }}"#, "a".repeat(400_000), vec![r#""b": 1"#; 50_000].join(","));
+    assert!((bomb.len() as u64) < MAX_FILE_BYTES);
+    fs::write(loc.join("de.json"), bomb).unwrap();
+    fs::write(loc.join("fr.json"), "[".repeat(500_000)).unwrap();
+    fs::write(loc.join("en.json"), r#"{ "config.enabled.name": "Pick up" }"#).unwrap();
+    let t = of_mod(temp.path());
+    assert_eq!(t.keys().collect::<Vec<_>>(), ["en"]);
+    // each file is fine alone, together they are more than one mod gets
+    let long = format!(r#"{{ "config.enabled.name": "{}" }}"#, "x".repeat(1_000_000));
+    for c in 'a'..='z' {
+        fs::write(loc.join(format!("x{c}.json")), &long).unwrap();
+    }
+    let t = of_mod(temp.path());
+    assert_eq!(text(&t, "en", "config.enabled.name").as_deref(), Some("Pick up"));
+    assert_eq!(t.len(), 17, "en and 16 of the 26");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_mods_folder_is_not_followed_out_of_it() {
+    use std::os::unix::fs::symlink;
+    let temp = TempDir::new(&std::env::temp_dir(), "kiln-config-texts-links").unwrap();
+    let (outside, a, b) = (temp.path().join("outside"), temp.path().join("a"), temp.path().join("b"));
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("de.json"), r#"{ "config.enabled.name": "not the mod's" }"#).unwrap();
+    fs::create_dir_all(a.join("locales")).unwrap();
+    symlink(outside.join("de.json"), a.join("locales/de.json")).unwrap();
+    fs::write(a.join("locales/en.json"), r#"{ "config.enabled.name": "Pick up" }"#).unwrap();
+    assert_eq!(of_mod(&a).keys().collect::<Vec<_>>(), ["en"], "a linked file");
+    fs::create_dir_all(&b).unwrap();
+    symlink(&outside, b.join("locales")).unwrap();
+    assert_eq!(of_mod(&b), Texts::new(), "a linked locales folder");
+    // the mod's folder itself may be a link: an author's own, into the project
+    symlink(&a, temp.path().join("linked")).unwrap();
+    assert_eq!(of_mod(&temp.path().join("linked")).keys().collect::<Vec<_>>(), ["en"]);
+}
 
 #[cfg(feature = "zip")]
 #[test]
