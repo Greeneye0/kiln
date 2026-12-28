@@ -395,7 +395,7 @@ internal static class NpcPhysics
         var tuning = new (string Name, IReadOnlyList<double>? Values, bool IsList)[]
         {
             ("gravityScale", c.GravityScale is { } g ? [g] : null, false), ("angleLimit", c.AngleLimit is { } a ? [a] : null, false),
-            ("reach", c.Reach, true), ("inertia", c.Inertia is { } i ? [i] : null, false), ("wind", c.Wind is { } v and not 0 ? [v] : null, false),
+            ("reach", c.Reach, true), ("inertia", c.Inertia is { } i ? [i] : null, false), ("wind", c.Wind is { } wind and not 0 ? [wind] : null, false),
         }.Where(t => t.Values != null).ToArray();
         // a chain without any of them, spheres or the optional fields, is written as before there were any
         w.List(tuning.Length > 0 ? 9 : spheres.Count > 0 ? 8 : 7);
