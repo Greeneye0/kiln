@@ -1237,6 +1237,56 @@
       },
       "sha256": "fa88a713be3b77ba1ebeeb3ac3225387fc3a2b9b0364c268631cd58f2eb9ef97"
     },
+    "native/core/abi/services/kiln_bodies.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnBodiesApi": {
+          "align": 8,
+          "fields": {
+            "ask": 56,
+            "header": 0,
+            "kinds": 32,
+            "sources_json": 40,
+            "state": 8,
+            "store": 24,
+            "want": 48,
+            "why": 16
+          },
+          "size": 64
+        },
+        "KilnBodiesKind": {
+          "align": 8,
+          "fields": {
+            "bytes": 8,
+            "count": 4,
+            "graph": 24,
+            "largest_bytes": 16,
+            "size": 0
+          },
+          "size": 40
+        },
+        "KilnBodiesStore": {
+          "align": 8,
+          "fields": {
+            "added_pieces": 16,
+            "asked_bytes": 56,
+            "bodies": 8,
+            "game_bytes": 24,
+            "open": 4,
+            "peak_bytes": 48,
+            "places": 12,
+            "refused": 20,
+            "room_bytes": 32,
+            "size": 0,
+            "spare_bytes": 64,
+            "used_bytes": 40
+          },
+          "size": 72
+        }
+      },
+      "sha256": "c615ca18b16423c43ee4a8d4dd87d5f8539a29d789a4d14d64224370d83748bf"
+    },
     "native/core/abi/services/kiln_body_physics.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -19626,7 +19676,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "dcccee2559290da72b39858c27c6b6b0de103557d3eb82b8be0dd4cf34ad1e91",
+    "src/layout.rs": "ee1e1b2944f9a5a7c144e97d9599b32c1b39558be669395926fa272e71e73826",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19636,6 +19686,7 @@
     "src/services/kiln_audio.rs": "f7218cb1deede54c07501d46b49bcc9e74d6157e6b3d7a5b627bc1b15bfc9ad7",
     "src/services/kiln_base_count.rs": "c12fe9ed109a1ac4076d3a893e770d29411ea7fbbb27b1f894b4315014513042",
     "src/services/kiln_base_rules.rs": "051981ceeb97a78f02f625d8fb573289c0b388bd10a2dd303fa99a20fd53c53a",
+    "src/services/kiln_bodies.rs": "ee1342693f026e357bbbd37a168eb526d358e722426dc7026f7476338c487b61",
     "src/services/kiln_body_physics.rs": "0db3c4b230d1cd75026036dd2a51c9c3d0d20ca135ac85344a28b455783863a9",
     "src/services/kiln_bone_layer.rs": "27eb85d20134c2f5eca8653ac0f270426394984efa2e057a0cb1f62592bd95ba",
     "src/services/kiln_boot.rs": "0b39658851db27fcdc6b7b5345ebd269fedaed2e7f837df0dd00be2e17ef501d",
@@ -19790,7 +19841,7 @@
     "src/services/kiln_world_relevance.rs": "342a997c22a113b567404884700de22d56a1edc647ef40d846773b96cda708bf",
     "src/services/kiln_world_travel.rs": "141080f8c6587c98d2a352c6f285b348bd807cbb83f35801c51d06820483b34f",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "94855962c5894bad89119b6f7d810394fe918ba66e0026a143fa5d06bb436caf"
+    "src/services/mod.rs": "2530952762fde039c703f34ee6b531a816866943d023fa2093a76a7126419568"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"
