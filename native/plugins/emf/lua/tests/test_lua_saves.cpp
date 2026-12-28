@@ -119,6 +119,53 @@ struct SaveRig : Rig {
 };
 }  // namespace
 
+TEST_CASE("world file: a C++ caller still writes before returning and sees a refused rename immediately") {
+    Rig r(L"saves_sdk");
+    emf::WorldFile file("keeper");
+    file.set_dir(r.dir + L"\\..\\config\\keeper");
+    REQUIRE(file.attach(&r.api));
+    fire_load(1);
+    REQUIRE(file.poll([](const std::string&) {}));
+    REQUIRE(file.save("one"));
+    CHECK(on_disk(file.path()) == "one");
+    REQUIRE(file.save_player(1, "hp"));
+    CHECK(on_disk(file.players_path()) == "emf players 1\n0x0000000000000001 2\nhp\n");
+    HANDLE held = CreateFileW(file.path().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    REQUIRE(held != INVALID_HANDLE_VALUE);
+    CHECK_FALSE(file.save("two"));
+    CloseHandle(held);
+    CHECK(file.text() == "one");
+    CHECK(on_disk(file.path()) == "one");
+    CHECK(file.save("two"));
+    CHECK(on_disk(file.path()) == "two");
+}
+
+TEST_CASE("lua saves: deleting a player and switching off the script keep the newest complete players file") {
+    SaveRig r(L"saves_delete");
+    REQUIRE(r.host.start_saves());
+    r.load(1);
+    CHECK(r.reply("keeper.pset 0xaa old") == "true");
+    REQUIRE(r.host.flush_saves(5000) == 0u);
+    ResetEvent(r.disk.gate);
+    CHECK(r.reply("keeper.pset 0xbb stay") == "true");
+    CHECK(r.reply("keeper.pset 0xaa") == "true");
+    r.load(1);
+    CHECK(r.reply("keeper.pget 0xAA") == "");
+    CHECK(r.reply("keeper.pget 0xbb") == "stay");
+    CHECK(r.reply("keeper.pset 0xAA back") == "true");
+    CHECK(r.reply("keeper.pget 0xaa") == "back");
+    r.fake.session = 2;
+    r.load(2);
+    CHECK(r.reply("keeper.pset 0xaa other") == "true");
+    r.fake.mods.front().status = EMF_MOD_DISABLED;
+    r.host.check_reload_now();
+    CHECK(r.disk.said("stopped: the core did not load it") == 1);
+    SetEvent(r.disk.gate);
+    CHECK(r.host.flush_saves(5000) == 0u);
+    CHECK(on_disk(r.players_file) == "emf players 1\n0x00000000000000aa 4\nback\n0x00000000000000bb 4\nstay\n");
+    CHECK(on_disk(r.config + L"\\keeper\\0002.players.txt") == "emf players 1\n0x00000000000000aa 5\nother\n");
+}
+
 TEST_CASE("lua saves: a world step does not wait for the disk, and the text arrives") {
     SaveRig r(L"saves_step");
     REQUIRE(r.host.start_saves());

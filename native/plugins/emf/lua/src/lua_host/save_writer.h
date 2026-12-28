@@ -77,13 +77,14 @@ public:
     }
 
     // Takes `text` over as the newest of `file`. False without a thread: nothing was taken.
-    bool put(const std::string& mod, const std::wstring& file, const std::string& text) {
+    bool put(const std::string& mod, const std::wstring& file, const std::string& text, bool* failed = nullptr) {
         auto newest = std::make_shared<const std::string>(text);
         {
             std::lock_guard<std::mutex> l(m_);
             if (!alive_ || (stopping_ && files_.empty())) return false;
             const auto [it, first] = files_.try_emplace(file, File{mod, newest});
             if (first) it->second.turn = ++turns_;
+            if (failed) *failed = it->second.failures != 0;
             it->second.text = std::move(newest);  // a file whose write failed keeps the time of its next try
         }
         work_.notify_all();

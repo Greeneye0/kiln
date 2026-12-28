@@ -710,7 +710,7 @@ int l_save_world_data(lua_State* L) {
     Script* s = script_of(L);
     size_t n = 0;
     const char* text = luaL_checklstring(L, 1, &n);
-    const bool saved = s->file && s->world_delivered == s->loads && s->file->save(std::string(text, n));
+    const bool saved = s->file && s->world_delivered == s->loads && s->file->save_with(&s->host->saves_later, std::string(text, n));
     lua_pushboolean(L, saved);
     return 1;
 }
@@ -753,7 +753,7 @@ int l_save_player_data(lua_State* L) {
     size_t n = 0;
     const char* text = luaL_checklstring(L, 2, &n);
     const bool saved =
-        s->file && s->world_delivered == s->loads && s->file->save_player(account, std::string(text, n));
+        s->file && s->world_delivered == s->loads && s->file->save_player_with(&s->host->saves_later, account, std::string(text, n));
     lua_pushboolean(L, saved);
     return 1;
 }
@@ -1176,7 +1176,6 @@ void Host::load_all() {
         s->file = std::make_unique<emf::WorldFile>(s->id);
         s->file->set_dir(config + std::wstring(s->id.begin(), s->id.end()));
         if (h.file_clock) s->file->set_clock(h.file_clock);
-        if (h.file_write) s->file->set_write(h.file_write);
         s->file->attach(h.api);  // false without on_load: save_world_data then always answers false
     }
     for (auto& s : h.scripts) {
@@ -1293,7 +1292,7 @@ void Host::tick_body(EmfWorld* world) {
         const ScriptStepTimer step_timer(h, *s, kind);
         if (server && s->file) {  // the world's data: once per session after its save loaded, again after a reload
             std::string text;
-            bool hand = s->file->poll([&](const std::string& t) { text = t; });
+            bool hand = s->file->poll_with(&h.saves_later, [&](const std::string& t) { text = t; });
             if (!hand && s->file->ready() && (s->world_delivered != s->loads || s->world_pending)) {
                 text = s->file->text();  // after a reload, or to an on_world_data registered after the text came
                 hand = true;
@@ -1479,15 +1478,13 @@ void Host::set_file_clock(uint64_t (*now_ms)()) {
 void Host::set_before_look(void (*before)()) { impl_->before_look = before; }
 
 void Host::set_file_write(bool (*write)(const std::wstring&, const std::string&)) {
-    impl_->file_write = write;
-    for (auto& s : impl_->scripts)
-        if (s->file) s->file->set_write(write ? write : &emf::WorldFile::write_file);
+    impl_->saves_later.write = write ? write : &emf::WorldFile::write_file;
 }
 
 bool Host::start_saves(const SaveHooks* tests) {
     Impl& h = *impl_;
     SaveHooks hooks = tests ? *tests : SaveHooks{};
-    if (!hooks.write) hooks.write = h.file_write ? h.file_write : &emf::WorldFile::write_file;
+    if (!hooks.write) hooks.write = h.saves_later.write;
     hooks.failed = [&h](const std::string& mod, const std::wstring& file) {
         h.api->log(mod.c_str(), "could not write %s: its newest data is kept and tried again (further failures for it are not logged)",
                    utf8(file).c_str());
@@ -1508,12 +1505,7 @@ bool Host::start_saves(const SaveHooks* tests) {
         h.api->log("lua", "disk: writing %s's %s took %.0f ms on the Lua host's own thread (the disk is slow%s)%s", mod.c_str(),
                    utf8(file.substr(file.find_last_of(L"\\/") + 1)).c_str(), ms, waited ? "" : "; the game did not wait", more.c_str());
     };
-    if (!h.saves.start(std::move(hooks))) return false;
-    for (auto& s : h.scripts) {
-        std::lock_guard<std::recursive_mutex> l(s->m);
-        if (s->file) s->file->set_later(&h.saves_later);
-    }
-    return true;
+    return h.saves.start(std::move(hooks));
 }
 
 size_t Host::flush_saves(uint32_t timeout_ms) { return impl_->saves.flush(timeout_ms); }

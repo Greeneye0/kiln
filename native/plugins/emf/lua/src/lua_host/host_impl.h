@@ -175,8 +175,8 @@ struct MapActionSlot {
 struct SaveLater final : emf::WorldFile::Later {
     SaveWriter& writer;
     explicit SaveLater(SaveWriter& w) : writer(w) {}
-    bool put(const std::string& mod, const std::wstring& file, const std::string& text) override {
-        return writer.put(mod, file, text);
+    bool put(const std::string& mod, const std::wstring& file, const std::string& text, bool& failed) override {
+        return writer.put(mod, file, text, &failed);
     }
     bool waiting(const std::wstring& file, std::string& text) override { return writer.waiting(file, text); }
     bool failing(const std::wstring& file) override { return writer.failing(file); }
@@ -239,7 +239,6 @@ struct Host::Impl {
     std::atomic<int> moves{0};                           // emf.move requests in flight (each holds one place in the item queue)
     std::function<uint64_t()> now_ms;                    // the clock of the time limit (tests replace it)
     uint64_t (*file_clock)() = nullptr;                  // the world-data files' clock (nullptr: GetTickCount64)
-    bool (*file_write)(const std::wstring&, const std::string&) = nullptr;  // what writes them (nullptr: WorldFile's)
     std::mutex disk_m;                                   // disk_said, disk_skipped
     uint64_t disk_said = 0, disk_skipped = 0;            // the last "disk:" line (GetTickCount64), those left out since
     void (*before_look)() = nullptr;                     // tests: a slow disk for the look at a script's files
