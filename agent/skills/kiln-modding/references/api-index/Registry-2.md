@@ -337,8 +337,8 @@ enum: None, Common, Uncommon, Rare, Epic, Legendary
 enum: ShroudRoot, ElixirWell
 
 ## Registry.LimitsEntry `1.0.0` — An entry of the limits registry.
-- `AnimatedBodies { get; set; } -> int` — How many bodies a world can animate at once.
-- `AnimatedBodyMemory { get; set; } -> int` — Room for the bodies a world animates (players, creatures, villagers), in bytes.
+- `AnimatedBodies { get; set; } -> int` — Places for animated bodies in new server and display worlds.
+- `AnimatedBodyMemory { get; set; } -> int` — Target room in bytes for animated players, creatures and villagers.
 - `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32): the registry's name as words...
 - `DisplayNameSource { get; } -> DisplayNameSource` — Where `LimitsEntry.DisplayName` comes from.
 - `GiftingRange { get; set; } -> double` — How far apart two players may be for one to give the other an item, in metres.
