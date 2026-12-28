@@ -148,12 +148,18 @@ internal static class WornVfx
         Visible.TryGetValue((wearer, place), out var item) && Pieces.TryGetValue((item, place), out var piece) &&
             piece.WaitingFor == null && piece.Ready() ? piece : null;
 
+    internal static void Retire(EntityId who)
+    {
+        lock (Gate) Prune(who);
+    }
+
     // Stop the old piece first, including a replacement on the same bone and a vanity piece with no VFX.
-    private static void Prune()
+    private static void Prune(EntityId? retiring = null)
     {
         foreach (var (key, live) in Playing)
         {
-            if (ReferenceEquals(live.Piece, Look(key.Wearer, key.Place))) continue;
+            // A body can be replaced while the new visible set is still being read. Leave all other wearers alone.
+            if (retiring is { } who ? key.Wearer != who : ReferenceEquals(live.Piece, Look(key.Wearer, key.Place))) continue;
             if (!live.Handle.IsNone) Viewer.Stop(live.Handle);
             Removed.Add(key);
         }

@@ -438,6 +438,32 @@ public sealed class WornVfxTests
         Assert.Equal(6, viewer.Stops.Distinct().Count());
     }
 
+    [Theory]
+    [InlineData(2u, 10ul)]  // new client body
+    [InlineData(1u, 20ul)]  // the host saw a new join before the next scan
+    public void A_reused_player_id_inherits_neither_a_live_attachment_nor_a_finished_one_shot(uint generation, ulong joined)
+    {
+        using var viewer = new Viewer();
+        using var bodies = new WornViewer();
+        var mod = Mod();
+        var gloves = viewer.Commit(mod, "gloves", Piece(CosmeticSlot.Arms, "glow"));
+        viewer.Visible[(Self, CosmeticSlot.Arms)] = gloves;
+        viewer.Visible[(Other, CosmeticSlot.Arms)] = gloves;
+        bodies.Observe(Other, 1, 10);
+        viewer.Tick!(1);
+        viewer.Ended[new(3)] = VfxEndReason.Finished;
+        viewer.Tick(7);
+        bodies.Observe(Other, 1, 10);
+        viewer.Tick(13);
+        Assert.Equal(4, viewer.Plays.Count);
+        Assert.Empty(viewer.Stops);
+        bodies.Observe(Other, generation, joined);
+        viewer.Tick(19);
+        Assert.Equal([4u], viewer.Stops);
+        Assert.Equal(6, viewer.Plays.Count);
+        Assert.All(viewer.Plays.Skip(4), play => Assert.Equal(Other, play.Who));
+    }
+
     [Fact]
     public void Lost_entities_recover_but_one_shots_and_missing_bones_do_not_repeat()
     {

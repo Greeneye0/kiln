@@ -48,6 +48,7 @@ internal sealed class WornViewer : IWornViewer, IDisposable
 
     private readonly record struct Sample(WornSlots Slots, PlayerGearSlots Shown, ulong ConfirmAt);
     private readonly Dictionary<EntityId, Sample> _equipment = [];
+    private readonly Dictionary<EntityId, (uint Generation, ulong Joined)> _bodies = [];
     private readonly HashSet<EntityId> _seen = [];
     private readonly List<IDisposable> _subscriptions = [];
     private Layout? _layout;
@@ -84,7 +85,9 @@ internal sealed class WornViewer : IWornViewer, IDisposable
                     }));
                     _subscriptions.Add(Events.On<PlayerStateChangedEvent>(e =>
                     {
-                        if (e.State is PlayerStateId.Dead or PlayerStateId.Invisible or PlayerStateId.HideHelmet or
+                        if (e.State is PlayerStateId.Dead or PlayerStateId.Invisible)
+                            Changed(e.Player.Entity, e.Entered);
+                        else if (e.State is PlayerStateId.HideHelmet or
                             PlayerStateId.HideUpperbodyArmour or PlayerStateId.HideGloves or PlayerStateId.HideLowerbodyArmour or PlayerStateId.HideFeetArmour)
                             Changed(e.Player.Entity);
                     }));
@@ -101,13 +104,25 @@ internal sealed class WornViewer : IWornViewer, IDisposable
         }
     }
 
-    private void Changed(EntityId who)
+    private void Changed(EntityId who, bool hidden = false)
     {
         lock (WornVfx.Gate)
         {
             _equipment.Remove(who);
+            if (hidden && _tick != null) WornVfx.Retire(who);
             _changed = true;
         }
+    }
+
+    // A player id can change hands between scans without an empty frame in between.
+    internal void Observe(EntityId who, uint generation, ulong joined)
+    {
+        if (_bodies.TryGetValue(who, out var old) && old != (generation, joined))
+        {
+            _equipment.Remove(who);
+            WornVfx.Retire(who);
+        }
+        _bodies[who] = (generation, joined);
     }
 
     private void Disconnected(NetPeer peer)
@@ -121,6 +136,7 @@ internal sealed class WornViewer : IWornViewer, IDisposable
         {
             _clear?.Invoke();
             _equipment.Clear();
+            _bodies.Clear();
             _session = 0;
             _changed = true;
         }
@@ -155,6 +171,7 @@ internal sealed class WornViewer : IWornViewer, IDisposable
         {
             _session = session;
             _equipment.Clear();
+            _bodies.Clear();
             _renderLayout = GameTypes.Find("keen::ecs::RenderEquipment") is { } render &&
                 render.Field("hideMask") is { Type.Size: 4 } hide && hide.Offset >= 0 && hide.Offset <= render.Size - 4
                     ? (render.Size, hide.Offset) : null;
@@ -171,24 +188,31 @@ internal sealed class WornViewer : IWornViewer, IDisposable
             for (var i = 0; i < players.Count; i++)
             {
                 var player = players[i];
-                if (player.InGame && (!player.IsInGameplayKnown || player.IsInGameplay)) Visit(player.Entity);
+                if (player.InGame && (!player.IsInGameplayKnown || player.IsInGameplay)) Visit(player.Entity, player.JoinedStep);
             }
         }
         else
         {
             foreach (var who in JoinedPlayers(local, stackalloc EntityId[17])) Visit(who);
         }
-        foreach (var id in _equipment.Keys)
-            if (!_seen.Contains(id)) _equipment.Remove(id);
+        foreach (var id in _bodies.Keys)
+            if (!_seen.Contains(id))
+            {
+                _equipment.Remove(id);
+                _bodies.Remove(id);
+            }
 
-        void Visit(EntityId who)
+        void Visit(EntityId who, ulong joined = 0)
         {
             if (who.IsNone || !_seen.Add(who)) return;
             var body = WorldConcurrent.OpenForService(owner, who, WorldKind.Client);
             if (!body.IsOk) { _equipment.Remove(who); return; }
-            // PlayerStateWatch covers the host's roster and a guest's local player. Its first
-            // sample is silent. Confirm once after its roster (60 steps) and gear (4) have warmed up.
+            Observe(who, body.Value.Generation, joined);
+            // Health is not part of a gear event. Only a guest looking at another body can lack its actor state.
             var watched = host || who == local;
+            if (!(PlayerStates.CanShowWorn(who) ?? !watched)) { _equipment.Remove(who); return; }
+            // PlayerStateWatch's first sample is silent, including after a gap in its roster.
+            // Confirm after the roster (60 steps) and gear (4) have warmed up again.
             var cached = _equipment.TryGetValue(who, out var sample);
             WornSlots slots = default;
             var haveSlots = true;
@@ -201,14 +225,11 @@ internal sealed class WornViewer : IWornViewer, IDisposable
             else
             {
                 _equipment.Remove(who);
-                // A guest's game may not know another player's state. What it draws of them (the masks below) says what
-                // shows then; only their own body, and a host's roster, waits until it can be read.
-                if (!(PlayerStates.CanShowWorn(who) ?? !watched)) return;
                 var flags = PlayerStates.GearVisibilityOf(who);
                 shown = flags?.Shown ?? (watched ? PlayerGearSlots.None : PlayerGearSlots.All);
                 haveSlots = PlayerStates.TryGetWornItems(who, slots);
                 if (watched && haveSlots && flags != null)
-                    _equipment[who] = new(slots, shown, cached ? ulong.MaxValue : step + 64);
+                    _equipment[who] = new(slots, shown, step + 64);
             }
             if (shown == PlayerGearSlots.None) return;
             var read = WorldConcurrent.ReadBytesForService(owner, body.Value, "Equipment", _bytes);
