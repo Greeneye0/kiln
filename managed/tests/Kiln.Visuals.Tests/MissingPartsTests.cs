@@ -22,7 +22,7 @@ public sealed class MissingPartsTests : IDisposable
         public readonly Dictionary<(uint Entity, VisualSlot Slot), VisualOverride> Styles = [];
         public readonly Dictionary<(uint Entity, VisualSlot Slot), LookPartDraw> Parts = [];
         public readonly Dictionary<uint, PlacedDraw> Places = [];
-        public int Calls, Saves;
+        public int Calls, Saves, SetupWrites;
 
         IReadOnlyList<EntityId> IAppearanceHost.Players => PlayerList;
         public bool Exists(EntityId entity) => Setups.ContainsKey(entity.Value);
@@ -30,6 +30,7 @@ public sealed class MissingPartsTests : IDisposable
 
         public Task<bool>? WriteSetup(EntityId entity, byte[] setup)
         {
+            SetupWrites++;
             Setups[entity.Value] = (byte[])setup.Clone();
             return Task.FromResult(true);
         }
@@ -143,7 +144,7 @@ public sealed class MissingPartsTests : IDisposable
         Assert.Empty(_host.Styles);
 
         // the saved look names them all still, for mods and for the day the mod is back
-        Assert.Equal(0, _host.Saves);
+        Assert.Equal((0, 0), (_host.Saves, _host.SetupWrites));
         var look = Appearance.Of(P)!;
         Assert.Equal(VisualsNative.BodyPartSlotCount, look.Parts.Count);
         Assert.Equal((ModHair, ModBeard), (look.Hair.Value, look.Beard.Value));
@@ -152,15 +153,19 @@ public sealed class MissingPartsTests : IDisposable
         StandInItems.Set([]);
         AppearanceRuntime.Pump(1);
         AssertAllDrawn(P);
-        Assert.Equal(0, _host.Saves);
+        Assert.Equal((0, 0), (_host.Saves, _host.SetupWrites));
     }
 
     [Fact]
-    public void A_mod_that_goes_while_its_part_is_drawn_gives_the_characters_own_back()
+    public void A_stand_in_that_arrives_while_a_part_is_drawn_gives_the_characters_own_back()
     {
         Spawn(P, Key, FullLook());
         AppearanceRuntime.Pump(1);
         AssertAllDrawn(P);
+        var calls = _host.Calls;
+        StandInItems.Add(Pack);   // this character does not wear it
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(calls, _host.Calls);
         foreach (var item in AllItems) StandInItems.Add(item);
         AppearanceRuntime.Pump(1);
         Assert.Empty(_host.Parts);
