@@ -127,5 +127,90 @@ void calm(Fixture& f) {
     marked.clear(); f.fail_write=f.writes.size()+1;CHECK(calm_api(7,20,KILN_CREATURE_CALM_ALL,&r)==KILN_ERR_UNAVAILABLE && r.reason.len);CHECK(r.slots==0 && r.dropped==0);CHECK(marked.size()==1 && marked[0].second==MK_AGGRO);f.fail_write=-1;
     f.types.erase("keen::ecs::AggroTargetState");CHECK(calm_ready_api(&reason)==KILN_ERR_UNAVAILABLE && reason.len);
 }
+// rouse (#500): an enemy at rest that holds a target goes into Combat; one in Combat with no target left back to Idle.
+// Renumbered states, by name; only the state byte is written, through Gate under the caller.
+void rouse(Fixture& f) {
+    enemy(f);  // entity 20 picks 100 (a player); 101 is in its aggro list but gone
+    const std::vector<std::pair<std::string,int64_t>> all={{"Invalid",40},{"Idle",41},{"Dead",42},{"Investigate",44},
+        {"Combat",45},{"ReturnHome",46},{"FleeHome",47},{"WaitAtHome",48},{"ReactToNoise",49},{"Patrol",50},{"TurnAfterPatrol",51},
+        {"WaitAfterPatrol",52},{"Roaming",53},{"Flee",54},{"WaitAfterFlee",55},{"Hit",56},{"Guard",57},{"MoveToMarker",58},
+        {"Sleep",59},{"Stunned",60},{"Falling",61}};
+    const std::set<std::string> rest={"Idle","Investigate","ReturnHome","FleeHome","WaitAtHome","ReactToNoise","Patrol",
+        "TurnAfterPatrol","WaitAfterPatrol","Roaming","Flee","WaitAfterFlee","Guard","Sleep","MoveToMarker"};
+    f.enumeration("keen::enemy01::State",all);
+    auto state=[&]{return f.records.at({20,"DynamicEnemy01BehaviorState",false})[f.leaf("DynamicEnemy01BehaviorState","state",1).second];};
+    auto put_state=[&](uint8_t v){f.set(20,"DynamicEnemy01BehaviorState","state",v);};
+    auto pick=[&](uint32_t id){std::memcpy(f.records.at({20,"SelectedTargets",false}).data()+4,&id,4);};
+    auto text=[](KilnStr s){return std::string(s.ptr?s.ptr:"",s.len);};
+    KilnStr reason{};
+    f.tick=false;CHECK(rouse_ready_api(&reason)==KILN_ERR_WRONG_THREAD);f.tick=true;
+    CHECK(rouse_ready_api(&reason)==KILN_OK && reason.len==0);
+    KilnCreatureRouseResult r{};r.size=sizeof r;
+    CHECK(rouse_api(0,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_ERR_INVALID_ARGUMENT);
+    CHECK(rouse_api(7,0,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_ERR_INVALID_ARGUMENT);
+    CHECK(rouse_api(7,20,2,&r)==KILN_ERR_INVALID_ARGUMENT);
+    CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,nullptr)==KILN_ERR_INVALID_ARGUMENT);
+    r.size=sizeof r-1;CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_ERR_INVALID_ARGUMENT);r.size=sizeof r;
+    put_state(59);const auto none=f.writes.size();  // asleep
+    f.tick=false;CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_ERR_WRONG_THREAD);f.tick=true;
+    f.world.in_program=[]{return 1u;};CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_ERR_WRONG_THREAD);f.world.in_program=nullptr;
+    CHECK(rouse_api(7,999,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_ERR_NOT_FOUND);
+    CHECK(rouse_api(7,10,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_ERR_UNAVAILABLE && text(r.reason).find("enemy AI")!=std::string::npos);  // a villager
+    CHECK(f.writes.size()==none && state()==59);
+    // every rest state goes into Combat while it holds a target; any other state is left as it is
+    for (const auto& [name,value] : all) {
+        put_state(static_cast<uint8_t>(value));marked.clear();const auto before=f.writes.size();
+        r=KilnCreatureRouseResult{};r.size=sizeof r;
+        CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_OK);CHECK(r.before==uint32_t(value));
+        if (rest.count(name)) {
+            CHECK(r.changed==1 && r.after==45 && state()==45 && r.reason.len==0);
+            CHECK(f.writes.size()==before+1 && std::get<0>(f.writes.back())==7 && std::get<2>(f.writes.back())==1);
+            CHECK(marked.size()==1 && marked[0].first==20 && marked[0].second==MK_AI);
+        } else {
+            CHECK(r.changed==0 && r.after==uint32_t(value) && state()==value && r.reason.len && f.writes.size()==before && marked.empty());
+        }
+    }
+    // nothing to fight: no pick, or a pick that is gone
+    put_state(41);pick(0);
+    CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_OK && r.changed==0 && state()==41 && text(r.reason).find("target")!=std::string::npos);
+    pick(101);CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_OK && r.changed==0 && state()==41);
+    pick(100);
+    // a rest state this build has no name for is left out, with a reason; the others still work
+    auto& values=f.types.at("keen::enemy01::State")->values;
+    std::erase_if(values,[](const auto& v){return v.first=="MoveToMarker";});
+    CHECK(rouse_ready_api(&reason)==KILN_OK && text(reason).find("MoveToMarker")!=std::string::npos);
+    put_state(58);CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_OK && r.changed==0 && state()==58 && r.reason.len);
+    put_state(53);CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_OK && r.changed==1 && state()==45);
+    // without Combat (or Idle) on this build nothing can be written
+    std::erase_if(values,[](const auto& v){return v.first=="Combat";});put_state(41);const auto kept=f.writes.size();
+    CHECK(rouse_ready_api(&reason)==KILN_ERR_UNAVAILABLE && reason.len);
+    CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_ERR_UNAVAILABLE && r.reason.len && f.writes.size()==kept && state()==41);
+    values=all;
+    // a state field of another width is refused before any write
+    auto* width=f.types.at("keen::ecs::DynamicEnemy01BehaviorState")->fields[0].type;const auto bytes=width->bytes;width->bytes=2;
+    CHECK(rouse_ready_api(&reason)==KILN_ERR_UNAVAILABLE && reason.len);
+    CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_ERR_UNAVAILABLE && f.writes.size()==kept && state()==41);
+    width->bytes=bytes;
+    // SETTLE: Combat goes back to Idle only when no target is left (none, or one that is gone)
+    put_state(45);pick(100);
+    CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_SETTLE,&r)==KILN_OK && r.changed==0 && state()==45 && r.reason.len);
+    pick(0);marked.clear();
+    CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_SETTLE,&r)==KILN_OK && r.changed==1 && r.before==45 && r.after==41 && state()==41);
+    CHECK(marked.size()==1 && marked[0].second==MK_AI && std::get<0>(f.writes.back())==7);
+    put_state(45);pick(101);CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_SETTLE,&r)==KILN_OK && r.changed==1 && state()==41);
+    pick(0);put_state(56);CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_SETTLE,&r)==KILN_OK && r.changed==0 && state()==56);  // a hit
+    put_state(59);CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_SETTLE,&r)==KILN_OK && r.changed==0 && state()==59);       // asleep
+    // Gate refuses (an OK ticket with a refused receipt, or no ticket): unavailable, nothing marked
+    pick(100);put_state(59);marked.clear();
+    auto write=f.gate.write;auto result=f.gate.result;
+    f.gate.write=[](KilnOwner,const KilnGateWrite*,uint64_t* ticket)->KilnResult{*ticket=42;return KILN_OK;};
+    f.gate.result=[](uint64_t,KilnGateResult* out)->KilnResult{out->outcome=KILN_GATE_REFUSED;return KILN_OK;};
+    CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_ERR_UNAVAILABLE && r.reason.len && r.changed==0 && marked.empty() && state()==59);
+    f.gate.write=write;f.gate.result=result;
+    f.fail_write=static_cast<int>(f.writes.size());
+    CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_ERR_UNAVAILABLE && r.reason.len && marked.empty() && state()==59);
+    f.fail_write=-1;
+    CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_OK && r.changed==1 && state()==45);
 }
-int main(){Fixture f;KilnApi core{};boot(f,core);snapshot(f);commands(f);calm(f);std::printf("kiln.creatures motion: %d checks, %d failed\n",checks,failures);return failures?1:0;}
+}
+int main(){Fixture f;KilnApi core{};boot(f,core);snapshot(f);commands(f);calm(f);rouse(f);std::printf("kiln.creatures motion: %d checks, %d failed\n",checks,failures);return failures?1:0;}

@@ -770,6 +770,23 @@ this release. `header.size` >= 632: `graph_time_get(entity, &out)` (offset 616; 
 answer about their own copy, whatever Kiln the other has. In C#: `ActorAnimations.TimeOf` and `ScreenTimeOf`
 ([animations.md](../modding/animations.md#where-in-its-clip-a-creature-is)).
 
+**An enemy at rest into its fight, and back (since 0.2.0-dev.33.41).** Appended after `graph_screen_time_get`;
+`header.size` >= 648: `rouse(owner, entity, mode, &out)` (offset 632) and `rouse_ready(&reason)` (offset 640). A threat
+alone (`command` ATTACK, the game's AddThreatTargetEvent) does not start a fight with a target that has no faction, such
+as a training dummy or a door: an idle, roaming or sleeping creature keeps doing what it did. `KILN_CREATURE_ROUSE_FIGHT`
+writes `DynamicEnemy01BehaviorState.state` from a rest state to Combat while the creature's pick (SelectedTargets slot 0)
+names an entity that exists; `KILN_CREATURE_ROUSE_SETTLE` writes Combat back to Idle while it has no pick, or one that
+is gone. The rest states are read by name from the running build (`keen::enemy01::State` Idle, Investigate, ReturnHome,
+FleeHome, WaitAtHome, ReactToNoise, Patrol, TurnAfterPatrol, WaitAfterPatrol, Roaming, Flee, WaitAfterFlee, Guard,
+Sleep, MoveToMarker); one a build has no name for is left out, and `rouse_ready` names it while still answering
+`KILN_OK`. Any other state (an attack, a hit, a fall, its death) is left as it is: `KILN_OK` with `out.changed` 0 and a
+reason. The byte goes through the same attributed synchronous Gate write as `calm` (RAW_WRITE + NOW + SESSION under the
+caller's owner, removal KEEP, source `Creature.Rouse`; no raw fallback), and the AI component is marked for
+replication. Nothing is held: the game's own logic goes on from the state written, so a caller that wants it kept calls
+again, as EMF's `enemy_order` does at every step. A creature without the enemy AI is `KILN_ERR_UNAVAILABLE` with a
+reason. Capability report: `creatures.rouse` (readiness and calls, coalesced to the next Pre as `calm`'s). Host test:
+`tests/motion_test.cpp` (renumbered states, every rest state, a missing name, refused Gate writes).
+
 **The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and
 `attribute_points_per_level`: the two numbers of the game's creature formulas that are in its code, not its data
 (MaxHealth's growth per level, `(1 + level x growth)^4`; a player's expected attribute points per level in an attack's
