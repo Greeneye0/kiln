@@ -376,6 +376,9 @@ public abstract partial class ConfigFile
     internal bool StartsClosed(string path) =>
         Sections(_nodes).Any(s => s.Collapsed && string.Equals(s.Path, path, StringComparison.OrdinalIgnoreCase));
 
+    internal string? SectionComment(string path) =>
+        Sections(_nodes).FirstOrDefault(s => string.Equals(s.Path, path, StringComparison.OrdinalIgnoreCase))?.Comment;
+
     /// <summary>Key paths waiting for a restart (file value differs from the running value).</summary>
     public IReadOnlyList<string> PendingRestart => Entries.Where(e => e.PendingRestart).Select(e => e.Path).ToArray();
 

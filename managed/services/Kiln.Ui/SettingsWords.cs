@@ -48,6 +48,9 @@ internal readonly struct SettingsWords
     /// <summary>What a setting does: <c>config.&lt;path&gt;.description</c>, else its <c>[Comment]</c>.</summary>
     public string? Description(ConfigEntry e) => Find(e.Path, ".description", singleLine: false) ?? e.Comment;
 
+    public string? SectionDescription(ConfigFile file, string path) =>
+        Find(path, ".description", singleLine: false) ?? file.SectionComment(path);
+
     /// <summary>An option of an enum: <c>config.&lt;path&gt;.options.&lt;Option&gt;</c>, else its name in words.</summary>
     public string Option(string path, string option) => Find(path, ".options." + option, singleLine: true) ?? SettingsText.Humanize(option);
 
@@ -182,7 +185,7 @@ internal readonly struct SettingsWords
             var sec = path[..dot];
             bare.Add(prefix + sec);
             valid.Add(prefix + sec + ".name");
-            valid.Add(prefix + sec + ".description");  // the launcher shows it beside the caption; the game has the caption alone
+            valid.Add(prefix + sec + ".description");
             AddStars(bare, prefix, sec, "");
             AddStars(valid, prefix, sec, ".name");
             AddStars(valid, prefix, sec, ".description");

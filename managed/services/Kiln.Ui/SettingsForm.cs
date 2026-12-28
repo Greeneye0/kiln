@@ -93,6 +93,7 @@ internal sealed record SettingField
 
     /// <summary>The caption of the group it starts or belongs to; null: the owner's first, uncaptioned group.</summary>
     public string? Section { get; init; }
+    public string? SectionDescription { get; init; }
 
     /// <summary>The section's own name, the same in every language ("lights-client/fountain"); null: its caption is.</summary>
     public string? SectionId { get; init; }
@@ -797,15 +798,22 @@ internal static class ConfigFields
             var readOnly = ConfigScreens.ReadOnly(f);
             var words = SettingsWords.Of(f);
             var caption = files.Count > 1 || captionFiles ? words.File() ?? FileCaption(f) : null;
-            (string? Path, bool Closed) section = (null, false);
+            (string? Path, bool Closed, string? Description) section = default;
             foreach (var e in entries)
             {
                 var key = Key(f, e);
                 if (key == skip) continue;
                 var dot = e.Path.LastIndexOf('.');
                 if (dot > 0 && (section.Path is not { } p || p.Length != dot || !e.Path.StartsWith(p, StringComparison.Ordinal)))
-                    section = (e.Path[..dot], f.StartsClosed(e.Path[..dot]));
-                fields.Add(Field(f, e, readOnly, caption, words) with { SectionStartsClosed = dot > 0 && section.Closed });
+                {
+                    var path = e.Path[..dot];
+                    section = (path, f.StartsClosed(path), words.SectionDescription(f, path));
+                }
+                fields.Add(Field(f, e, readOnly, caption, words) with
+                {
+                    SectionStartsClosed = dot > 0 && section.Closed,
+                    SectionDescription = dot > 0 ? section.Description : null,
+                });
             }
         }
         // an entry outside every section, among sectioned ones, would read as part of the section drawn before it

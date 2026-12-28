@@ -238,7 +238,7 @@ Since 0.2.0-dev.33.42 the Settings form shows a mod's settings in the language o
 | `config.<path>.description` | what it does | its `[Comment]` |
 | `config.<path>.options.<Option>` | an enum's option, by its name in the code | the name in words ("Take all") |
 | `config.<section>.name` | the caption over a section's settings | the section's key in words |
-| `config.<section>.description` | the line beside the caption in the launcher (since 0.2.0-dev.33.43; the game shows the caption alone) | the section's `[Comment]` |
+| `config.<section>.description` | the description beside the caption in the launcher and below it in the game | the section's `[Comment]` |
 | `config.*.<setting>.name`, `.description`, `.options.<Option>` | the same setting in every section | its own text above, then as there |
 | `config.<file>/name` | the caption of one config of a mod that has several | the file's name in words |
 

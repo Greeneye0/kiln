@@ -17,7 +17,7 @@ public sealed class LootSettings
     [Range(1, 50, 1, Unit = "m")] public int Radius { get; set; } = 15;
     public Pickup Mode { get; set; } = Pickup.TakeAll;
     public Offering Offering { get; set; } = Offering.Spark;
-    public LimitSettings Limits { get; set; } = new();
+    [Comment("Limits for each item.")] public LimitSettings Limits { get; set; } = new();
 }
 
 public sealed class LimitSettings
@@ -167,7 +167,7 @@ public sealed class SettingsWordsTests : IDisposable
             "mode": { "name": "Verhalten", "options": { "TakeAll": "Alles nehmen", "LeaveRest": "Rest liegen lassen" } },
             "offering": { "name": "Opfergabe", "options": { "Spark": "wird nicht gebraucht" } },
             "limits": {
-              "name": "Grenzen",
+              "name": "Grenzen", "description": "Grenzen pro Gegenstand.",
               "yourLimit": { "name": "Deine Grenze", "description": "So viele von jedem Gegenstand {{höchstens}} behältst du." },
               "currency": { "name": "Währung", "runes": { "name": "Runen" } }
             }
@@ -212,6 +212,7 @@ public sealed class SettingsWordsTests : IDisposable
         Assert.Equal(["TakeAll", "LeaveRest", "Never"], mode.Choices.Select(c => c.Value));                // the value stays the option's name
         Assert.Equal("Alles nehmen", SettingsText.Value(mode, "TakeAll"));
         var limit = Field("limits.yourLimit");
+        Assert.Equal("Grenzen pro Gegenstand.", limit.SectionDescription);
         Assert.Equal(("Deine Grenze", "Grenzen"), (limit.Label, limit.Section));
         Assert.Equal("So viele von jedem Gegenstand {höchstens} behältst du.", limit.Description);          // braces as in Mod.Text
         Assert.Equal("Grenzen · Währung", Field("limits.currency.runes").Section);
@@ -234,6 +235,7 @@ public sealed class SettingsWordsTests : IDisposable
         KilnText.Configure("fr");  // neither fr.json nor en.json
         Assert.Equal(("Enabled", "Picks up what lies near you."), (Field("enabled").Label, Field("enabled").Description));
         Assert.Equal(["Take all", "Leave rest", "Never"], Field("mode").Choices.Select(c => c.Label));
+        Assert.Equal("Limits for each item.", Field("limits.yourLimit").SectionDescription);
         Assert.Equal("Limits · Currency", Field("limits.currency.runes").Section);
         KilnText.Configure("de");
         Assert.Equal(("Radius", null), (Field("radius").Label, Field("radius").Description));  // German has none for this one
@@ -922,6 +924,7 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
             Key = Mod + "/mode",
             Label = "Automatisch aufheben",
             Section = longSection,
+            SectionDescription = "Grenzen pro Gegenstand.",
             Kind = SettingControl.Choice,
             Value = "Long",
             Default = "Long",
@@ -938,6 +941,7 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
         page.Draw(_ui, ctx);
         ctx.Nav.EndFrame();
 
+        Assert.Contains(Texts, t => t.InBody && t.Text == field.SectionDescription);
         // Long translated section caption fits within the form body width
         var sec = Dividers.Single(d => d.InBody).Caption;
         Assert.True(Measure(sec, GameTextStyle.UiCaption) <= x1 - x0 + 0.5f,

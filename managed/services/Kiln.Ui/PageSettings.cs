@@ -1148,6 +1148,8 @@ internal sealed partial class PageSettings : IKilnPage
                 }
                 else if (cy >= bandY0 && cy <= bandY1) SettingsDraw.Divider(ui, x0, cy, SettingsDraw.Fit(ui, sec, GameTextStyle.UiCaption, x1 - x0), s);
                 y = cy + CaptionToField * s * g;
+                if (isOpen && shown[group.Start].SectionDescription is { Length: > 0 } description)
+                    y = SettingsDraw.Paragraph(ui, t, description, GameTextStyle.UiSecondary, UiToken.Sub, x0, y, x1 - x0, s) + 4 * s;
             }
             first = false;
             if (!isOpen) continue;
