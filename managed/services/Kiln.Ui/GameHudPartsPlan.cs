@@ -179,12 +179,25 @@ internal static class GameHudPartsPlan
     // The layout of a game part is the difference from the game's own place: OffsetX and OffsetY move the part (UI units), then
     // the scale happens about kiln-core's pivot at the moved place. Nothing in it depends on the display or on where the game
     // puts the part, so a saved layout holds on another aspect ratio, UI scale or game update. The anchor is not used.
+    // A layout from a wider display can name a place that is off this one: a part whose centre would leave the screen is put
+    // back inside, whole (Ui.Layouts; what the editor makes never leaves it).
     private static Result PlanOne(Input input, Parent under, float spaceW, float spaceH)
     {
+        var r = At(input, input.Layout, under, spaceW, spaceH);
+        if (!SpaceUsable(spaceW, spaceH)) return r;
+        float cx = r.Screen.X + r.Screen.Width / 2, cy = r.Screen.Y + r.Screen.Height / 2;
+        if (cx >= 0 && cx <= spaceW && cy >= 0 && cy <= spaceH) return r;
+        var x = Math.Clamp(r.Screen.X, 0, Math.Max(0, spaceW - r.Screen.Width));
+        var y = Math.Clamp(r.Screen.Y, 0, Math.Max(0, spaceH - r.Screen.Height));
+        return At(input, MoveTo(input.Game, input.Layout, input.Options.Resizable, under, spaceW, spaceH, x, y), under, spaceW, spaceH);
+    }
+
+    private static Result At(Input input, HudPanelLayout layout, Parent under, float spaceW, float spaceH)
+    {
         var game = input.Game;
-        var dx = Math.Clamp(input.Layout.OffsetX, -MoveMax, MoveMax);
-        var dy = Math.Clamp(input.Layout.OffsetY, -MoveMax, MoveMax);
-        var s = input.Options.Resizable ? Math.Clamp(input.Layout.Scale, ScaleMin, ScaleMax) : 1;
+        var dx = Math.Clamp(layout.OffsetX, -MoveMax, MoveMax);
+        var dy = Math.Clamp(layout.OffsetY, -MoveMax, MoveMax);
+        var s = input.Options.Resizable ? Math.Clamp(layout.Scale, ScaleMin, ScaleMax) : 1;
         var place = new UiRect(game.X + dx, game.Y + dy, game.Width, game.Height);
         var own = Forward(place, s, under.ShiftX, under.ShiftY, spaceW, spaceH);
         var screen = under.Apply(own with { X = own.X + under.ShiftX, Y = own.Y + under.ShiftY });

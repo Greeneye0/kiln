@@ -2759,3 +2759,47 @@ Kiln.CraftingPanelOptions.PlacementId.get -> string?
 Kiln.CraftingPanelOptions.PlacementId.init -> void
 Kiln.CraftingScreen.IsGemForge.get -> bool
 Kiln.CraftingScreen.IsGemForge.init -> void
+Kiln.UiLayoutInfo
+Kiln.UiLayoutInfo.<Clone>$() -> Kiln.UiLayoutInfo!
+Kiln.UiLayoutInfo.Deconstruct(out string! DisplayName, out int Windows, out int HudPieces, out System.Collections.Generic.IReadOnlyList<string!>! Hidden, out System.Collections.Generic.IReadOnlyList<string!>! MissingMods, out int MissingPlaces) -> void
+Kiln.UiLayoutInfo.DisplayName.get -> string!
+Kiln.UiLayoutInfo.DisplayName.init -> void
+Kiln.UiLayoutInfo.Equals(Kiln.UiLayoutInfo? other) -> bool
+Kiln.UiLayoutInfo.Hidden.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.UiLayoutInfo.Hidden.init -> void
+Kiln.UiLayoutInfo.HudPieces.get -> int
+Kiln.UiLayoutInfo.HudPieces.init -> void
+Kiln.UiLayoutInfo.MissingMods.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.UiLayoutInfo.MissingMods.init -> void
+Kiln.UiLayoutInfo.MissingPlaces.get -> int
+Kiln.UiLayoutInfo.MissingPlaces.init -> void
+Kiln.UiLayoutInfo.UiLayoutInfo(string! DisplayName, int Windows, int HudPieces, System.Collections.Generic.IReadOnlyList<string!>! Hidden, System.Collections.Generic.IReadOnlyList<string!>! MissingMods, int MissingPlaces) -> void
+Kiln.UiLayoutInfo.Windows.get -> int
+Kiln.UiLayoutInfo.Windows.init -> void
+Kiln.UiLayoutResult
+Kiln.UiLayoutResult.BadName = 5 -> Kiln.UiLayoutResult
+Kiln.UiLayoutResult.Done = 0 -> Kiln.UiLayoutResult
+Kiln.UiLayoutResult.EditorOpen = 2 -> Kiln.UiLayoutResult
+Kiln.UiLayoutResult.NameTaken = 4 -> Kiln.UiLayoutResult
+Kiln.UiLayoutResult.NotFound = 1 -> Kiln.UiLayoutResult
+Kiln.UiLayoutResult.Unavailable = 3 -> Kiln.UiLayoutResult
+Kiln.Ui.Layouts
+override Kiln.UiLayoutInfo.Equals(object? obj) -> bool
+override Kiln.UiLayoutInfo.GetHashCode() -> int
+override Kiln.UiLayoutInfo.ToString() -> string!
+static Kiln.UiLayoutInfo.operator !=(Kiln.UiLayoutInfo? left, Kiln.UiLayoutInfo? right) -> bool
+static Kiln.UiLayoutInfo.operator ==(Kiln.UiLayoutInfo? left, Kiln.UiLayoutInfo? right) -> bool
+static Kiln.Ui.Layouts.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.UiLayoutInfo!>!
+static Kiln.Ui.Layouts.Applied -> System.Action<Kiln.UiLayoutInfo?>?
+static Kiln.Ui.Layouts.Available.get -> bool
+static Kiln.Ui.Layouts.CanUndo.get -> bool
+static Kiln.Ui.Layouts.Find(string! name) -> Kiln.UiLayoutInfo?
+static Kiln.Ui.Layouts.LastUsed.get -> Kiln.UiLayoutInfo?
+static Kiln.Ui.Layouts.Remove(string! name) -> Kiln.UiLayoutResult
+static Kiln.Ui.Layouts.Rename(string! name, string! newName) -> Kiln.UiLayoutResult
+static Kiln.Ui.Layouts.SaveCode(string! text) -> Kiln.UiLayoutInfo?
+static Kiln.Ui.Layouts.Save(string! name) -> Kiln.UiLayoutInfo?
+static Kiln.Ui.Layouts.ToCode(string! name) -> string?
+static Kiln.Ui.Layouts.TryReadCode(string! text, out Kiln.UiLayoutInfo? layout, out string? reason) -> bool
+static Kiln.Ui.Layouts.Undo() -> Kiln.UiLayoutResult
+static Kiln.Ui.Layouts.Use(string! name) -> Kiln.UiLayoutResult

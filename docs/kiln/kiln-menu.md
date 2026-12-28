@@ -275,6 +275,8 @@ mod's name, then **Line boxes**, the boxes Kiln keeps for the lines mods show at
 their state (*Moved*, *Scaled x1.25*, and a **Hidden** badge); untouched ones show *As it belongs* in the side panel. A part the
 game has not shown yet (such as the boss bar) is greyed with the reason.
 
+- **Layouts**, at the top of the list, keeps where your windows and HUD pieces are under a name: **Save layout**, **Use**, **Undo**,
+  and **Copy** and **Paste** to share one as a short text ([your layouts](ui.md#your-layouts-since-10)).
 - **Hide** / **Show** (**H**, or **X** / Square on a controller) and **Reset** work on the chosen row and apply at once. **Reset
   all** puts every entry back where it belongs. They need no screen of their own, so they work in the pause menu too.
 - **Arrange on screen** (**A**, or **Y** / Triangle) closes the menu and opens the arrange mode over your game (below). It

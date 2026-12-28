@@ -4505,6 +4505,110 @@ bar (the test character shows stamina as a ring), a controller on the page, in t
 resolutions, Kiln sizes and languages, a profile switch, a mod's own bar edits next to the player's (the table's merge was seen
 through the debug bridge), and the unavailable states on an older core or game build.
 
+## Your layouts (since 1.0)
+
+Moved your windows and your HUD the way you like them? Save that as a layout, call it up again with one click, and share it with
+a friend as a short text. In a world: **Kiln's menu > HUD > Layouts**, at the top of the list.
+
+- **Save layout** keeps what is on your screen now under a name. **Use** puts it back, all of it at once and without a restart.
+  **Undo** brings back what you had before that click, also after you closed the game.
+- **Copy** puts the layout on your clipboard as a text that starts with `KILNUI1:`. Send it to a friend. It is about 800
+  characters for 40 windows and HUD pieces, so it fits into one Discord message (2,000 characters).
+- **Paste** reads such a text from your clipboard, also with other words around it. First you see what is in it: its name, how
+  many windows and HUD pieces it places, which HUD pieces it hides, and what belongs to mods you don't have. **Save layout** keeps
+  it. Nothing on your screen changes until you click **Use**.
+- **Save over**, **Rename** and **Remove** are there for each saved layout. Remove takes only the saved layout away: your screen
+  stays as it is.
+
+**What a layout holds:** where your windows and mods' screens are and how big they are, where the pieces of the HUD are, how big
+they are and which ones are hidden, and the place and order of the health, mana and stamina bars. **What it doesn't hold:**
+colours, text size, the look of windows, keys and see-through settings. They stay as you have them.
+
+- What a layout doesn't name stays where it is: a window you never moved, or a mod you installed after you saved it. The game's
+  HUD pieces are always named, so one that was at its own place goes back there.
+- A window its mod fixed in place stays fixed.
+- Places of mods you don't have are kept. They count once you install the mod.
+- Your friend's screen may have another size. Mods' HUD panels keep to the corner, edge or middle they are nearest to, the
+  game's pieces keep to their side of the screen, and windows keep their place as a part of the screen. Everything is moved back
+  inside where it would stick out.
+- While a HUD editor has changes you did not apply, **Use** and **Undo** wait: apply or discard them first.
+- Your layouts are the same in every profile. What is on your screen, and Undo, belong to the profile you play.
+
+### The files
+
+`<game>/kiln/data/kiln-ui/layouts.json` holds the layouts. It is outside the profiles, so a layout you made in one is there in
+the next. `_ui-layout-undo.json` in the profile's config folder holds the name of the layout used last and what was there before
+it. Close the game before you edit or delete one. Kiln writes them about half a second after a change and when the game quits, as a
+whole new file put in place. A file it can't read, or one a newer Kiln wrote, is left as it is: then what you save stays only until you
+close the game, and the page says so.
+
+```json
+{
+  "version": 1,
+  "layouts": [
+    {
+      "name": "Raid",
+      "width": 1920,
+      "mods": {
+        "@kiln": { "hud": {
+          "game-vitals": { "anchor": "TopLeft", "offsetX": 700, "offsetY": -40, "scale": 1.25, "hidden": false, "follow": 0.5 },
+          "game-compass": null
+        } },
+        "my-mod": { "windows": { "list": { "x": 0.25, "y": 0.5, "width": 400, "height": 300 } } }
+      },
+      "bars": { "mana": { "dx": 120, "dy": -40, "hidden": false }, "order": ["health", "mana", "stamina"], "statusUp": false }
+    }
+  ]
+}
+```
+
+The entries are the ones of `ui-placement.json` and `_hud-layout.json`; `null` means "at its own place". `width` is the width of
+the display it was made on, for a height of 1080, and `follow` says how much of a difference in width a piece of the game's HUD
+goes along with (0.5: it was moved from the left to the middle).
+
+### Layouts from a mod
+
+`Ui.Layouts` does what the page does. The layouts are the player's own: change one when they asked for it, for example with a
+button of your mod. Any thread. On a server there are none, and every call does nothing.
+
+| Do | Read it back |
+|---|---|
+| `Save(name)`: what is on the screen now, over a layout of that name | `All`, `Find(name)`: a `UiLayoutInfo` with the name and what it holds |
+| `Use(name)`, `Undo()`: a `UiLayoutResult` | `LastUsed`, `CanUndo`, the event `Applied` (`null` after an undo) |
+| `Rename(name, newName)`, `Remove(name)` | `All`, `Find(name)` |
+| `SaveCode(text)`: a layout from a code, "Raid (2)" where the name is taken | `ToCode(name)`, `TryReadCode(text, out layout, out reason)`: what a code holds, or why it holds nothing |
+
+```csharp
+// a button of your mod: the layout "Building" while the player builds, and back
+void Toggle()
+{
+    if (Ui.Layouts.LastUsed?.DisplayName == "Building" && Ui.Layouts.CanUndo) Ui.Layouts.Undo();
+    else if (Ui.Layouts.Use("Building") == UiLayoutResult.NotFound)
+        Hud.Toast("Save a layout called Building first: Kiln's menu > HUD > Layouts.");
+}
+```
+
+```csharp
+// your mod comes with a layout: say what it holds, and save it when the player wants it
+void Offer(string code)
+{
+    if (!Ui.Layouts.TryReadCode(code, out var layout, out var reason))
+    {
+        Hud.Toast(reason);
+        return;
+    }
+    if (Ui.Layouts.Find(layout.DisplayName) is null) Ui.Layouts.SaveCode(code);
+    Hud.Toast($"{layout.DisplayName} is under Kiln's menu > HUD > Layouts. It places {layout.Windows} windows and hides {layout.Hidden.Count} HUD pieces.");
+}
+```
+
+`Use` answers `EditorOpen` while a HUD editor has the arrangement (your own `Hud.BeginArrangement` counts too): nothing changed,
+so try again when it is closed. A window's place is in a layout only when it has `RememberPlacement`, and a panel's when it is a
+`Hud.Panel`.
+
+Tested without a game (Kiln.Ui's own code over a model of its windows, at 1280x800, 1920x1080, 3440x1440 and 3840x2160). Not yet
+seen in a running game.
+
 ## The EMF HUD layout, read once
 
 A player who arranged the HUD with EMF's HUD editor has `<game>/emf/hud/<name>.json` files (format 1). The first time Kiln runs
