@@ -98,6 +98,7 @@ enum: Terrain, Buildings, Roofs, Props, Characters, BuildingDecorations, Scatter
 - `Shadows { get; init; } -> bool?` — Casts a shadow.
 - `Snow { get; init; } -> bool?` — Takes snow.
 - `Tint { get; init; } -> string?` — `#rrggbb`, sRGB: multiplies the albedo.
+- `TintMask { get; init; } -> string?` `1.0.0` — Where the material takes the colours of who wears it: a PNG, linear, whose R, G and B are the masks of colours 0, 1...
 - `Translucent { get; init; } -> float?` — 0 to 1: how much light comes through from behind.
 - `UvScale { get; init; } -> MaterialUvScale?` — Repeats of every map: a number, or `(u, v)`.
 - `VertexColor { get; init; } -> bool?` — Multiply the albedo by the model's vertex colour.
