@@ -956,6 +956,25 @@ fn repository_mods_name_premade_looks() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// KL314 and a character preset's parts: they are body parts under the words of an armor's look (docs/kiln/modding/cosmetics.md),
+/// a block of the mod, another mod's, a game part or "none". The armor's look beside it still wants a look block.
+#[test]
+fn a_presets_parts_are_no_armor_look() {
+    let d = tmp("preset-parts");
+    std::fs::create_dir_all(d.join("blocks")).unwrap();
+    std::fs::write(d.join("kiln.mod.json"), r#"{"id":"preset-parts","version":"1.0.0","apiVersion":"0.2.82","side":"both"}"#).unwrap();
+    std::fs::write(d.join("blocks/fox.json"), r#"{ "format": 1,
+  "bodyParts": { "fox-head": { "name": "Fox Head", "part": "head", "look": { "like": "VC_Body_Head_Male_04_elder" } } },
+  "characterPresets": {
+    "fox": { "name": "Fox", "base": "Preset 08", "parts": { "head": "fox-head", "chest": "other-mod:chest", "arms": "VC_Body_Arms_Male_04_elder", "legs": "none", "feet": "none" } }
+  },
+  "armor": { "fox-hat": { "name": "Fox Hat", "slot": "head", "look": { "head": "fox-head" } } } }"#).unwrap();
+    let r = run(&[d], &opts());
+    let refs: Vec<&str> = r.diagnostics.iter().filter(|d| d.code == "KL314").map(|d| d.message.as_str()).collect();
+    assert_eq!(refs.len(), 1, "{refs:?}");
+    assert!(refs[0].contains("\"fox-head\" is a body part block; this field takes a look"), "{refs:?}");
+}
+
 // ----------------------------------------------------------------------------------------------- contract ----
 
 fn normalize_report(v: &mut Value, root: &str) {
