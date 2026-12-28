@@ -271,7 +271,7 @@ Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(new Chara
 | Block | Fields |
 |---|---|
 | `CharacterColorBlock` (`characterColors`) | `Kind` (`skin`, `hair`, `beard`, `eyes`, `eyeBrows`), `Color` (`#rrggbb`), `Tips` (hair and beard: the colour at the tips; default the colour), `Base` (the game colour of the kind the bytes keep; default the closest), `Unlock`, `Was` |
-| `CharacterPresetBlock` (`characterPresets`) | `Base` (a game preset, required: every field left out is its), `Group` (the mod's word for it: "Race", "Ancestry"; Kiln gives it no meaning), `Body`, `Voice`, `Hair`, `Beard` (`none` for none), `HairColor`, `BeardColor`, `Skin`, `EyeBrows`, `Eyes` (a mod's block or a game name), `Parts` (head and neck to feet: a `bodyParts` block of that slot, by name, `mod:name` or its handle, one of the game's parts of the slot such as `VC_Body_Chest_01`, or `none` to hide it; see below), `Places` (parts in mods' [places](#places-and-parts), since 0.2.0-dev.33.34: `{ "my-mod:back": "my-mod:pack" }`, or block names of this mod), `Preview`, `Unlock`, `Data` (any JSON: the mod's own, read back as `CharacterPresetInfo.Data`), `Was` |
+| `CharacterPresetBlock` (`characterPresets`) | `Base` (a game preset, required: every field left out is its), `Group` (the mod's word for it: "Race", "Ancestry"; Kiln gives it no meaning), `Body`, `Voice`, `Hair`, `Beard` (`none` for none), `HairColor`, `BeardColor`, `Skin`, `EyeBrows`, `Eyes` (a mod's block or a game name), `Parts` (head and neck to feet: a `bodyParts` block of that slot, by name, `mod:name` or its handle, one of the game's parts of the slot such as `VC_Body_Chest_01`, or `none` to hide it; see below), `Places` (parts in mods' [places](#places-and-parts), since 0.2.0-dev.33.34: `{ "my-mod:back": "my-mod:pack" }`, or block names of this mod), `Preview`, `InCreator` (since 1.0: also a tile in the game's own creator and barber; default false), `Unlock`, `Data` (any JSON: the mod's own, read back as `CharacterPresetInfo.Data`), `Was` |
 | `HairBlock`, `BeardBlock` | `Colors` (the colours a picker offers it in: mod colours or the game's), `Unlock`, `Preview` |
 
 Colours and presets are server data (`clients: none`): a Kiln client draws a mod's colour from the colour itself, sent with
@@ -283,8 +283,9 @@ ready for Kiln-made gradients.
 `Unlock` says who may pick it: `always` (the default), `mods` (only a mod gives it: `LookUnlock.ModOnly`),
 `knowledge:<name>` (a knowledge the character has, `LookUnlock.Knowledge`), or in code `LookUnlock.When(test, "VIP")`.
 A picker asks `LookUnlock.Allows` (`CharacterColorInfo.Unlock`, `CharacterPresetInfo.Unlock`, `LookItemInfo.Unlock`);
-mods always may (`Appearance.Set`). The game's own creator and barber lists don't offer mod colours and presets (pickers
-and mods do); a mod's hairstyle or beard is in the barber's and the character screen's lists of Kiln clients, with the
+mods always may (`Appearance.Set`). The game's own creator and barber offer a mod's preset as a tile when its block says
+`"inCreator": true` (since 1.0, [how](character-editor.md#mods-presets-in-the-games-own-list-since-10)). They don't offer mod
+colours (pickers and mods do). A mod's hairstyle or beard is in the barber's and the character screen's lists of Kiln clients, with the
 preview of the game style it is like, for everyone. So the server checks what comes in through the game's bytes: a barber
 pick the rule refuses is put back (the bytes and the layer as they were), and a joining character whose bytes hold a
 refused one (made in the creator) gets its base. A mod's content in a joining character's bytes moves to the layer, so
@@ -566,15 +567,15 @@ save editor that shows a character's look puts the layer's set fields over the b
   preview has no size of its own yet) or a free hair colour's gradient (the preview binds its gradient in `preview/Update`,
   not hooked). Not seen in a real client. The character creator's and barber's 3D preview draws a draft's mod hairstyles,
   beards and body tints through [CharacterEditor](character-editor.md).
-- Preset preview tiles drawn from a look, body shape in presets and body shape sliders in the creator are later phases;
+- A preset's tile in the game's own list shows its `Preview` or its base's picture; tiles drawn from a look, body shape in presets and body shape sliders in the creator are later phases;
   creator and barber tabs are mods' own ([CharacterEditor](character-editor.md), `EditorTab`).
 - A free hair colour (a tint, or a mod's hair colour) is drawn with a game hair colour's gradient (its `Base`, else the
   nearest); exact colours need Kiln-made gradient images.
 - The game's barber and character screen lists show a mod hairstyle with its base style's preview and offer it to
   everyone: its `Preview` and `Unlock` are for Kiln's pickers, and the server puts back a refused barber pick (a refused
   one a character joins with gets its base).
-- In the game, no picker of Kiln's shows `Preview`s or asks `Unlock` yet: there only mods read them, through
-  `CharacterCatalog` (a mod's `EditorTab` can show them). The launcher's save editor shows a mod look's `Preview` and
+- In the game, `Preview` and `Unlock` count for presets with `inCreator` ([since 1.0](character-editor.md#mods-presets-in-the-games-own-list-since-10)).
+  Those of other presets, of colours and of styles are read only by mods, through `CharacterCatalog` (a mod's `EditorTab` can show them). The launcher's save editor shows a mod look's `Preview` and
   a lock that names its rule (since 0.2.0-dev.33.18); it does not run the rule.
 - A preset's `Parts` show in the creator's and barber's 3D preview since 1.0
   ([CharacterEditor](character-editor.md#body-parts-in-the-preview-since-10)); the launcher's race pick clears them (its

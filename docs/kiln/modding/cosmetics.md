@@ -159,12 +159,37 @@ BodyParts.Clear(player, BodyPartSlot.Hands);
 - **Replace, add, or hide**: Slots with a preset mesh (`Head`, `Chest`, `Hands`, etc.) replace that mesh when assigned; `BodyPartSlot.EyeBrow` is empty on vanilla presets, so assigning a `BodyPartBlock` adds a mesh there (for example horns or glasses). Pass `LookItemRef.None` to `BodyParts.Wear(character, slot, LookItemRef.None)` or `CharacterLook.WithPart` to hide a slot.
 - **Armour hiding**: Custom body parts participate in `ResolveEquipmentVisuals`'s 24-slot `hideMask` and `blendShapeMask` recomputation, so equipped armour hides underlying custom body parts just like vanilla body parts.
 - **Catalog and profiles**: Every `BodyPartBlock` (as well as `HairBlock` and `BeardBlock`) registers automatically in `CharacterCatalog` (`AllParts`, `Parts(slot)`, `FindPart`) and can be named by block key in server character profiles (`"appearance": { "set": { "parts": { "hands": "my-mod:elder-hands" } } }`).
-- **In a preset**: a `characterPresets` block gives its own parts for the head and neck to feet: `"parts": { "head": "horned-head", "hands": "VC_Body_Hands_Male_04_elder", "feet": "none" }` (a `bodyParts` block of that slot, another mod's as `"mod:name"`, a game part of the slot, or `none`). Applying the preset sets them in place of the character's custom parts; a part of the wrong slot or one that isn't loaded is left out with the mod's error. See [Appearance](../services/appearance.md#mod-looks).
+- **In a preset**: a `characterPresets` block gives its own parts for the head and neck to feet: `"parts": { "head": "horned-head", "hands": "VC_Body_Hands_Male_04_elder", "feet": "none" }` (a `bodyParts` block of that slot, another mod's as `"mod:name"`, a game part of the slot, or `none`). Applying the preset sets them in place of the character's custom parts; a part of the wrong slot or one that isn't loaded is left out with the mod's error. With `"inCreator": true` players find it in the game's own creator and barber ([below](#a-face-in-the-games-own-list-since-10)). See [Appearance](../services/appearance.md#mod-looks).
 - **Fit variants and morph targets (since 0.2.0-dev.33.34):** `Hair` accepts `Female`, `Hat`, `Hood` and `Jaw01`..`Jaw16`; `Beard`, `EyeBrow`, `Head`, and the other 11 body slots accept `Female` and `Jaw01`..`Jaw16`. The head's `JawNN` flag drives both morph targets and `Variants` on every body slot (`visuals.body_masks`; checked statically and in host tests, not yet seen in a real game). Game items don't change.
 - **Jaw shapes in pick lists:** outside beards, jaw shapes are drawn while some character wears a custom hair or body part. Before that, a mod style you look at in the barber or on the character screen shows its plain or `Female` shape.
 - **Older Kiln (0.2.0-dev.33.33 and before):** `JawNN` morph targets on every slot but the beard are ignored there, and the plain or `Female` shape is drawn. `Variants` with a `JawNN` flag on those slots are refused (a data block is left out with the mod's error; a mod that defines one in code fails to load), so a mod that uses them asks for this Kiln: code built with the 0.2.0-dev.33.34 SDK does by itself (mod API 0.2.79), and a data-only mod writes `"apiVersion": "0.2.79"`. Parts without Jaw variants are the same on older and newer Kiln.
 - **Skin tinting in the launcher preview (since 0.2.0-dev.33.34):** A mod body part whose `Look.Materials` maps a glTF material name (or `"*"`) to a game material GUID (such as the game's skin or face material) is drawn with that game material in the launcher's Editor > Appearance 3D preview and tints live with the character's skin, eyebrow, and eye colours. The preview has the materials the game's own characters are made of (skin, faces, eyes, hair, beards). A part mapped to another game material or to a material block shows the glTF's own material there. Which mapping counts is the cook's rule: a step in `assets/cook.json` for the file, else the look.
 - **`clients` level**: `kiln` when reusing a game item's model, with a PNG icon of your own too (since 1.0), `mod` when shipping a glTF/GLB model. Players without Kiln still see the character's vanilla-valid base look. See [Appearance](../services/appearance.md) and `mods/samples/CharacterLooks`.
+
+### A face in the game's own list (since 1.0)
+[Tests only; not yet seen in the game]
+
+A head of your own that players choose like one of the game's faces, in the character creator and at the barber:
+```jsonc
+{ "format": 1,
+  "bodyParts": {
+    "fox-head": { "name": "Fox Head", "part": "head", "look": { "model": "models/fox_head.glb" } }
+  },
+  "characterPresets": {
+    "fox": { "name": "Fox", "base": "Preset 08", "parts": { "head": "fox-head" },
+             "preview": "pictures/fox.png", "inCreator": true }
+  } }
+```
+- `base` is a game preset. Everything you leave out comes from it: body type, voice, hair, beard, colours. Players without
+  Kiln see it, and so does everybody in a world without your mod.
+- `preview` fills the tile. Make it upright, 512 x 768. Without one the tile shows the base's picture with `name` on it.
+- `unlock` locks the tile for players who may not have it. In the creator, anything but `always` locks it.
+- For female and male faces, make two presets with a base of each body type.
+- The server needs the mod too. Kiln 33.x refuses a block with `inCreator` as an unknown field, so set `"apiVersion": "1.0.0"` in
+  the manifest.
+- The character list in the main menu and the journal show the base's face.
+
+What happens on each kind of server, and how to read the tiles from code: [CharacterEditor](../services/character-editor.md#mods-presets-in-the-games-own-list-since-10).
 
 ### Parts in places of your own (since 0.2.0-dev.33.34)
 Not yet seen in a real game. What else a mod can do to the body: [player-body.md](player-body.md). A **place** is a spot on the character that holds one part. Make as many as you want; another

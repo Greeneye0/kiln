@@ -9,12 +9,13 @@ barber near. The API is experimental (`KILNX037`): opt in with `<NoWarn>$(NoWarn
 
 | Part | Where | What |
 |---|---|---|
-| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 1.0 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft`, `Open`, `CanOpen`, `OpenUnavailableReason`, `CanOpenFor`, `CurrentOpener` |
+| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 1.0 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft`, `PresetTiles`, `PresetTilesAvailable`, `Open`, `CanOpen`, `OpenUnavailableReason`, `CanOpenFor`, `CurrentOpener` |
 | Opening the barber screen | `Editor/CharacterEditorOpen.cs`, `CharacterEditorOpenNet.cs` | `CharacterEditorOpenResult`, `CharacterEditorOpenRefusal`; the optional channel `kiln:character_editor` v1 |
 | Whole drafts on a joined server | `Editor/CharacterEditorDraftNet.cs` | `KeepsWholeDraft`; the same channel ([below](#a-draft-on-a-server-the-player-joined)) |
+| Mods' presets as tiles | `Editor/CharacterEditorPresets.cs`, `native/services/characters/preset_tiles.h` | `inCreator` of a `characterPresets` block ([below](#mods-presets-in-the-games-own-list-since-10)); on a joined server the same channel says which it has |
 | Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
 | Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
-| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (1.0) adds `open` and `cancel_open` |
+| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (1.0) adds `open`, `cancel_open`, `set_presets`, `mark_preset` and `draft_preset` |
 | Server looks | [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog`, `CharacterLookChangingEvent` / `CharacterLookChangedEvent` |
 | Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | Adds a native "Looks" tab with colour swatches, preset tiles, tint strength slider, proportions toggle and preview reset |
 
@@ -29,6 +30,7 @@ barber near. The API is experimental (`KILNX037`): opt in with `<NoWarn>$(NoWarn
 | `ui.character_editor.native` | `CharacterEditor.NativeTabsAvailable` | Native custom tabs and control rows inside the creator and barber |
 | `ui.character_editor.preview` | `CharacterEditor.PreviewAvailable` | 3D draft preview overrides on the creator and barber model |
 | `ui.character_editor.open` (1.0) | `CharacterEditor.CanOpen` | Opening the barber screen from a mod |
+| `ui.character_editor.presets` (1.0) | `CharacterEditor.PresetTilesAvailable` | Mods' presets as tiles in the first tab of the game's creator and barber |
 | `visuals.body_preview` (1.0) | `CharacterEditor.PreviewShapeAvailable` | A body shape on the figure in the game's previews |
 | `visuals.preview_parts` (1.0) | `CharacterEditor.PreviewPartsAvailable` | Mods' body parts and hidden regions on that figure |
 
@@ -340,6 +342,63 @@ Events.On<CharacterLookChangingEvent>(e =>
 });
 ```
 
+## Mods' presets in the game's own list (since 1.0)
+
+[Tests only; not yet seen in the game]
+
+A [`characterPresets`](appearance.md#mod-looks) block with `"inCreator": true` is also a tile in the first tab of the game's
+character creator and barber, after the game's own. Nothing else is needed: no code, no tab of your own. An example with a head
+of its own is in [cosmetics.md](../modding/cosmetics.md#a-face-in-the-games-own-list-since-10).
+
+- **Picking it** does what one of the game's tiles does, with the values of the preset's `base`, and the block's own fields over
+  them: body type, voice, hair, beard, colours, `parts` and `places`. The figure shows it at once. The tile is marked as chosen, also
+  when the character comes back to the barber, and stays marked after a change of hair or colour. Cancelling, resetting and going back work as with the
+  game's tiles.
+- **The picture** is the block's `preview`: upright, 2 wide to 3 high, best at 512 x 768 (at most 1024 x 1024). Kiln cuts
+  another shape to 2:3 around its middle. Without one, the tile shows the base's picture with the preset's name on it.
+- **The order** is the same every time: by mod, then by the order in the block file.
+- **The tab holds 64 tiles** with the game's own. What doesn't fit has no tile and is named in one warning in the log. Mods'
+  own pickers still have it.
+- **Reloading or removing a mod** while the screen is open changes the list. If the chosen tile goes, the base's is marked.
+
+**What is saved.** The game's own bytes always hold the base: the page, the change it sends, the character and the save
+never contain an id of a mod's. The preset itself is in Kiln's layer, like every [mod look](appearance.md#mod-looks). A character that visits a world
+without the mod shows the base there and has its face back in a world with it.
+
+| Where | Tile | Kept |
+|---|---|---|
+| creator | yes | with the new character, for every Kiln world |
+| barber, hosted world | yes | yes |
+| barber, joined server with Kiln 1.0 | the presets that server has too | yes |
+| barber, joined server with Kiln 33.x or no Kiln | no | - |
+| client build 26430625, a build Kiln hasn't checked, a 33.x client | no | - |
+
+A player without Kiln sees the base's face. One with Kiln but without the mod's files sees the colours and styles they can draw, and the
+game's part where a model is missing.
+
+**Locked tiles.** A preset whose [`unlock`](appearance.md#mod-looks) says no is drawn with the game's lock and can't be picked. The page has no room for a reason.
+
+- In the creator there is no character to ask about yet: every rule but `always` locks the tile.
+- At the barber the server's rule decides, in a hosted world and on a joined server. It is asked when the screen opens and every ten seconds
+  after that, so a fresh unlock can take that long to show. The server asks again when the choice arrives.
+- An allowed preset brings the styles and colours it names, also those with `"unlock": "mods"`. Picked alone they stay locked.
+
+`CharacterEditor.PresetTiles` lists the presets that have a tile now, and `CharacterPresetInfo.InCreator` says whether a preset asks for
+one:
+
+```csharp
+void LogTiles()
+{
+    if (!CharacterEditor.PresetTilesAvailable) return;
+    foreach (var preset in CharacterEditor.PresetTiles) Log.Info($"{preset.DisplayName} is in the game's own list");
+}
+```
+
+`CharacterEditor.CurrentLook` names the picked preset, and the server's `CharacterLookChangingEvent` handlers can refuse it, as with any
+choice at the barber. The main menu's character list and the journal draw the base's face.
+
+If no preset asks for a tile, Kiln leaves the game's list alone and sends nothing.
+
 ## Not proven yet
 
 This service is built from static reverse engineering of the game (`docs/re/character-editor-creator.md`) and unit
@@ -356,5 +415,6 @@ tests; it has not yet run in a live client. Until it has:
 - Body parts on the preview: how soon a part's model is there, the seams beside the game's own parts, and the change
   between the creator's characters.
 - A whole draft on a joined server, with a real connection between the two.
+- Mods' presets as tiles: their pictures and names on screen, scrolling to the chosen one, and picking with a controller.
 - It is qualified on client builds 27054636 to 27410447; on 26430625 and any unmeasured build the service is off
   (`Available`, `NativeTabsAvailable`, `PreviewAvailable` and `CanOpen` stay `false`).
