@@ -548,7 +548,7 @@ static KilnEnvironmentDamageFn environment_fn=nullptr;
 static void test_environment(EmfApi&t){
     const_cast<KilnApi*>(g_api)->session=[](KilnSessionInfo*out)->KilnResult{out->sessions[0]=1;return KILN_OK;};
     combat.environment_subscribe=[](KilnOwner o,KilnEnvironmentDamageFn fn,void*,KilnHandle*out)->KilnResult{CHECK(o==g_owner);environment_fn=fn;*out=123;return KILN_OK;};
-    combat.environment_unsubscribe=[](KilnOwner,KilnHandle)->KilnResult{environment_fn=nullptr;return KILN_OK;};
+    combat.environment_unsubscribe=[](KilnOwner,KilnHandle)->KilnResult{environment_fn=nullptr;return KILN_ERR_NOT_FOUND;};  // as at the end of the process: gone already
     combat.environment_status=[](uint32_t*out)->KilnResult{*out=30;return KILN_OK;};
     const_cast<KilnWorldApi*>(S.world)->position=[](KilnEntity e,KilnVec3*out)->KilnResult{
         if(e!=2000)return KILN_ERR_NOT_FOUND;
@@ -570,7 +570,7 @@ static void test_environment(EmfApi&t){
     }
     environment_fn(&e,nullptr);environment_hits_world_stopping();environment_hits_after_step(server(),0);CHECK(seen_a.hits.size()==1);
     e.session=2;environment_fn(&e,nullptr);environment_hits_after_step(server(),0);CHECK(seen_a.hits.size()==1);
-    environment_hits_shutdown();CHECK(environment_fn==nullptr);
+    kiln_lines.clear();environment_hits_shutdown();CHECK(environment_fn==nullptr && kiln_lines.empty());
 }
 
 int main(int argc, char** argv) {
