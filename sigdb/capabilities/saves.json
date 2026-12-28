@@ -140,7 +140,7 @@
         "layouts": [
           "keen::ecs::InventoryEmptyState.isEmpty",
           "keen::ecs::InventorySetup.availableSlotCount",
-          "keen::ecs::UsedItem"
+          "keen::ecs::UsedItem@size"
         ]
       },
       "hooks": [

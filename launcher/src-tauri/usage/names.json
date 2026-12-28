@@ -1092,6 +1092,7 @@
 "saves/ChestReader",
 "saves/ChestReaderCreate",
 "saves/EcsSnapshot",
+"saves/FurnitureWriteResult",
 "saves/LoadSavegameStep",
 "saves/PublishCharacters",
 "saves/RequestServerSave",
