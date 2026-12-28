@@ -1240,6 +1240,26 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         Assert.DoesNotContain("raise maxContentKiB", reason);
     }
 
+    [Theory]
+    [InlineData("sendContent")]
+    [InlineData("acceptContent")]
+    public void Kept_buffs_refused_buffs_and_item_stand_ins_do_not_supply_active_buffs(string off) => WithSwitchOff(off, () =>
+    {
+        var defs = JsonNode.Parse(Own(buffs: [Rage, Hunt]))!.AsArray();
+        defs[0]!["placeholder"] = true;
+        defs[0]!["willSave"] = true;
+        defs[1]!["state"] = "error";
+        defs[1]!["error"] = "unknown base buff";
+        var item = defs[0]!.DeepClone();
+        item["section"] = "items";
+        defs.Add(item);
+        _definitions = defs.ToJsonString();
+        SendModState(JoinHeldGame());
+        WorldRuns();
+        Assert.Empty(Assert.Single(Told()).Buffs);
+        Assert.Contains("lacks 2", RejectTo(Peer));
+    });
+
     [Fact]
     public void A_refused_definition_marked_orphaned_is_not_a_registered_buff() => WithSwitchOff("sendContent", () =>
     {

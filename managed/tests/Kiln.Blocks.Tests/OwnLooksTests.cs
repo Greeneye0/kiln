@@ -128,6 +128,23 @@ public sealed class OwnLooksTests : IDisposable
     }
 
     [Fact]
+    public void Game_parts_hair_beards_and_both_cloak_slots_use_the_selected_model()
+    {
+        var look = Look("blue") with { Attach = null };
+        var own = Cooked(Compiler.LookKey(look, true)).ToString();
+        void Check<T>(string name, T block) where T : class, IBlock
+        {
+            var worn = Compiler.Lower(_mod, name, block).Low.Json["worn"];
+            Assert.Equal(own, (string?)worn?["model"]);
+        }
+        Check("face", new BodyPartBlock { Name = "Face", Part = BodyPartSlot.Head, Look = look });
+        Check("hair", new HairBlock { Name = "Hair", Look = look });
+        Check("beard", new BeardBlock { Name = "Beard", Look = look });
+        Check("cape", new CosmeticBlock { Name = "Cape", Slot = CosmeticSlot.Cloak, Look = look });
+        Check("cloak", new ArmorBlock { Name = "Cloak", Slot = ArmorSlot.Cloak, Look = look });
+    }
+
+    [Fact]
     public void A_look_without_a_cooked_model_of_its_own_shows_the_files()
     {
         Cooked("90f17e2b", served: false);   // on the disk, and kiln.assets refused it
