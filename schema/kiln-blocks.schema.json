@@ -859,7 +859,7 @@
           "properties": {
             "name": { "type": "string", "minLength": 1 },
             "slot": { "enum": ["root", "head", "chest", "leftHand", "rightHand", "feet", "weapon"] },
-            "offset": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "Metres from the slot, in the slot's own axes." },
+            "offset": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "Metres from the slot in its own axes. Since 0.2.0-dev.33.42 a held effect uses all three coordinates, including zero. Omit for the template's offset (0.8 m along local Y on a rigid item)." },
             "attach": { "type": "boolean", "description": "Follows the slot while it plays (default), or stays where it started. What an effect spawns stays where the effect happened." },
             "seconds": { "type": "number", "exclusiveMinimum": 0, "description": "On an effect, how long it plays. Default: the VFX's own length. Since 0.2.0-dev.32.37 a game VFX with a duration parameter also runs that long (by GUID; by name when tint, size or parameters are set too)." },
             "loop": { "type": "boolean", "description": "On a zone: it plays again every seconds (needed for a game VFX; a Kiln VFX's own length by default), at the zone's first hit after that, until the zone ends. Elsewhere an error. Since 0.2.0-dev.32.37." },
@@ -867,7 +867,7 @@
             "size": { "type": "number", "minimum": 0, "description": "How big it draws: a Kiln VFX's size factor, a game VFX's scaleMultiplier, scale or size parameter. On a zone or an area a game VFX's radius follows the zone's by itself (by GUID; by name when tint, size or parameters are set too)." },
             "parameters": {
               "type": "object",
-              "description": "Named parameters: a game VFX's own (Vfx.Layout lists them; \"#1a2b3c4d\" names one by its hash), or a Kiln VFX's color, size, speed, brightness, count. Every place takes them (cast, status, effect, area, delivery, projectile, prop) except a held item's look; a name or type the VFX does not have is refused at load with what it takes.",
+              "description": "Named parameters: a game VFX's own (Vfx.Layout lists them; \"#1a2b3c4d\" names one by its hash), or a Kiln VFX's color, size, speed, brightness, count. Since 0.2.0-dev.33.42 a held model takes these too, once per lit hand. Kiln reports unknown names and wrong types with the values the effect accepts.",
               "additionalProperties": {
                 "oneOf": [
                   { "type": "number", "description": "A float." },
@@ -1405,7 +1405,7 @@
         "icon": { "type": "string", "anyOf": [ { "$ref": "#/$defs/iconPng" }, { "not": { "pattern": "\\.[pP][nN][gG]$" } } ], "x-kiln-message": "item:<name>, an item's GUID, or a PNG in the mod's folder by a path relative to it (no full path, no '..')", "description": "The icon alone: item:<name>, or a PNG in the mod's folder (then clients \"mod\")." },
         "dropped": { "$ref": "#/$defs/itemRef", "description": "An item whose model this shows lying on the ground." },
         "tint": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "The colour of the parts the game lets you tint." },
-        "vfx": { "$ref": "#/$defs/vfx", "description": "A VFX on the thing itself while it is there: in the hand while held (right hand, at the grip, by default), or on what stands there for a placed thing." },
+        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the held model or placed prop. Since 0.2.0-dev.33.42 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. For worn armor use look.vfx. Armor loads without this effect and warns once." },
         "animated": { "$ref": "#/$defs/animatedModel" }
       },
       "additionalProperties": false
@@ -2023,6 +2023,7 @@
       "else": { "properties": { "attach": { "anyOf": [ { "enum": ["Head", "Chest", "Pelvis", "FootL", "FootR", "HandL", "HandR", "HandPalmL", "HandPalmR", "KneeL", "KneeR", "ArmL", "Block"] }, { "pattern": "^[jJ][0-9]+$" } ] } } },
       "properties": {
         "like": { "$ref": "#/$defs/itemRef", "description": "A game item, or an item of this mod, whose whole look this takes. What else the look says wins." },
+        "vfx": { "$ref": "#/$defs/vfx", "description": "An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest, both hands, both knees or both feet. Set slot for one attachment. Since 0.2.0-dev.33.42." },
         "model": { "$ref": "#/$defs/wornModel", "description": "Skinned on the player's skeleton, or a plain mesh with attach. A morph target named Female is the shape on a female body." },
         "female": { "$ref": "#/$defs/wornModel", "description": "A second file for a female body, instead of a morph target." },
         "variants": {
@@ -2069,7 +2070,7 @@
     },
     "armorLook": {
       "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/visual" }, { "$ref": "#/$defs/wornLook" } ],
-      "description": "A set's look for a slot: a look, a worn look, or either by name."
+      "description": "A set's look for a slot, inline or by name. An inline look with vfx and no visual-only fields is a worn look."
     },
     "wornLookRef": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/wornLook" } ], "description": "A worn look: inline, or a block of wornLooks by name." },
     "cosmetic": {

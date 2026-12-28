@@ -12,3 +12,4 @@ Kiln.RenderTextureContent.World = 2 -> Kiln.RenderTextureContent
 const Kiln.Render.TextureUploadCapability = "ui.render_texture_upload" -> string!
 static Kiln.Render.CreateTextureFromPng(System.ReadOnlySpan<byte> png, string? displayName = null, bool mipmaps = true, bool readBack = false) -> Kiln.RenderTexture!
 static Kiln.Render.TexturesUploadAvailable.get -> bool
+Kiln.UiDraw.ColorPickerWithAlpha(string! id, ref Kiln.Color color, System.ReadOnlySpan<Kiln.Color> swatches = default(System.ReadOnlySpan<Kiln.Color>), float size = 0) -> bool

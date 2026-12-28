@@ -48,6 +48,7 @@ A piece has no armour, no stats and no tooltip rows. It is made at one level and
 |---|---|
 | `Model` | A `.glb` or `.gltf` in the mod's folder. Also `item:<name>`, or the GUID of a model your `assets/assets.json` serves |
 | `Like` | A game item, or one of this mod, whose whole look this takes: models, what it hides, its fits. What else the look says wins |
+| `Vfx` | An [effect on the wearer](#an-effect-on-the-wearer) while this armor or vanity look is visible. Since 0.2.0-dev.33.42 |
 | `Attach` | For a mesh with no skin: the slot it sits on (`WornAttach.Head`, `Chest`, `Pelvis`, `FootLeft`, `HandRight`, ...) or `j<index>` |
 | `Female` | A second file for a female body, instead of a morph target |
 | `Bones` | The [bone set](character-bones.md) the model is weighted to, by block name: bones of your own on the player. Since 0.2.0-dev.33.34, not yet seen in a real game |
@@ -59,6 +60,35 @@ A piece has no armour, no stats and no tooltip rows. It is made at one level and
 | `Icon` | A PNG in the mod's folder, or `item:<name>`. Default: the game draws the model |
 
 `wornLooks` in `blocks/*.json` holds looks to name from several pieces. Armor takes one too: `ArmorBlock.Look`, and an armor set's slots ([item-blocks.md](item-blocks.md)).
+
+### An effect on the wearer
+
+Since 0.2.0-dev.33.42, give an armor piece, a set's slot or a vanity piece a `WornLook.Vfx`. These gloves put a glow on both hands, even when the player holds nothing.
+
+```csharp
+Blocks.Define("glow", new VfxBlock
+{
+    Particles = [new ParticleBlock { Rate = 4, Lifetime = 1 }]
+});
+Blocks.Define("glowing_gloves", new CosmeticBlock
+{
+    Name = "Glowing gloves", Slot = CosmeticSlot.Arms,
+    Look = new WornLook { Like = "Vanity_TX_noble_Gloves", Vfx = "glow" }
+});
+```
+
+In a block file, write `"look": { "like": "Vanity_TX_noble_Gloves", "vfx": "glow" }`. A `model` of your own works too. The effect follows the wearer's head, chest, both hands, both knees or both feet according to the piece. A `slot` picks one attachment instead. For example, to keep the glow on the left hand and move it 5 cm along that hand's Y axis, use the full [VFX reference](blocks.md#vfx).
+
+```json
+{ "name": "glow", "slot": "leftHand", "offset": [0, 0.05, 0],
+  "tint": "#4080ff", "size": 1.5, "parameters": { "speed": 0.8 } }
+```
+
+Only the visible piece glows. Vanity covers armor even if the vanity piece has no effect. Hiding the slot hides its effect too. Each player's game starts the effect when the wearer comes into view, including after joining a world. It stops when the look disappears or the wearer dies. For a steady glow choose an effect that lasts until stopped. A burst plays once.
+
+The effect needs Kiln 0.2.0-dev.33.42 and the mod on the **viewer's** game. A viewer with an older Kiln or without the mod sees the usual look wherever the item itself works. The server sends no extra play messages, so a 0.2.0-dev.33.42 viewer can also show a matching look on an older server. Older versions of Kiln refuse a block with this field: put `"kiln": ">=0.2.0-dev.33.42"` in the manifest's `dependencies`, or keep the old block file for them. The usual [asset requirements](#what-players-games-need) still apply to a model or VFX of your own.
+
+An unknown effect is a block error. If the body lacks a slot, Kiln warns once and the piece still works. The attachments on both body types and the view from a second game still need an in-game check.
 
 ## Hair and beards
 Hair styles and beards are items of the game's kind, drawn on the head from the character's choice. Their look is a `WornLook`, cooked like a cosmetic's.
@@ -214,7 +244,7 @@ The build copies a mod's `models/` folder with it, as `blocks/` and `assets/` (`
 ## What players' games need
 A look with a file or a PNG icon of the mod's own needs `clients: "mod"`: every player needs the model, and nothing can send it. A look like a game item's needs `kiln`. The build works it out from code and from data files, `kiln lint` checks a manifest that says less, and a block that asks for more than the manifest says is refused when it loads.
 
-A player without the mod is refused when joining, as for any `mod` mod. If a server lets one in anyway, their game draws nothing in that slot of a player who wears the piece, and they see the armour under it or the body. The lookup that draws a slot misses and leaves it empty. A Kiln client with the mod but without a cook sees the look the block starts from, a vanity piece of the game's, and its log says to run the cook.
+With `clients: "mod"`, a player without the mod is refused when joining. If a server lets one in anyway, their game draws nothing in that slot of a player who wears a model it lacks, and they see the armour under it or the body. The lookup that draws a slot misses and leaves it empty. A Kiln client with the mod but without a cook sees the look the block starts from, a vanity piece of the game's, and its log says to run the cook.
 
 ## When something is wrong
 | When | What |

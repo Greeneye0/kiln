@@ -1,6 +1,7 @@
 {
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
+    "docs/kiln/modding/cosmetics.md": {"cover": "listed", "fences": {"2": {"wrap": "method"}}},
     "docs/kiln/services/audio.md": {"cover": "listed", "fences": {"2": {"wrap": "method", "stubs": ["EntityId creature", "float speed"]}, "4": {"wrap": "method", "stubs": ["EntityId horse", "System.Collections.Generic.HashSet<SoundId> hooves"]}, "5": {"wrap": "method", "stubs": ["System.Collections.Concurrent.ConcurrentDictionary<EntityId, float> horses", "System.Collections.Generic.HashSet<SoundId> hooves", "VfxId dust", "Color ground"]}, "6": {"wrap": "method", "stubs": ["Task fight"]}}},
     "docs/kiln/modding/sounds.md": {"cover": "listed", "fences": {"3": {"wrap": "method", "stubs": ["Task fight"]}}},
     "docs/kiln/services/air-currents.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "members" } } },
@@ -76,7 +77,7 @@
       "1": { "wrap": "method", "stubs": ["bool holdToRepeat"] },
       "2": { "wrap": "method" }
     } },
-    "docs/kiln/modding/item-blocks.md": { "cover": "listed", "fences": { "4": { "wrap": "method" }, "16": { "wrap": "method" } } },
+    "docs/kiln/modding/item-blocks.md": { "cover": "listed", "fences": { "3": { "wrap": "method" }, "4": { "wrap": "method" }, "16": { "wrap": "method" } } },
     "docs/kiln/modding/community-libraries.md": { "cover": "listed", "fences": {
       "3": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] },
       "4": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] }
@@ -187,15 +188,16 @@
       "7": { "wrap": "method", "stubs": ["UiDraw ui"], "types": ["public sealed class Cat { public int Id; public bool Shown; public string Name = \"\"; public int Cost; }", "public sealed partial class Snippet { private readonly Cat[] _cats = []; }"] },
       "8": { "wrap": "method", "stubs": ["bool compact"], "types": ["public sealed partial class Snippet { private void Draw(UiDraw ui) { } }"] },
       "19": { "wrap": "members", "stubs": ["void Preview(Color c) { }"] },
-      "32": { "wrap": "method" },
-      "33": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
-      "37": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
-      "38": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
-      "39": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
-      "40": { "wrap": "file" },
+      "20": { "wrap": "members" },
+      "33": { "wrap": "method" },
+      "34": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
+      "38": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
+      "39": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
+      "40": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
       "41": { "wrap": "file" },
-      "42": { "wrap": "members" },
-      "43": { "wrap": "members" }
+      "42": { "wrap": "file" },
+      "43": { "wrap": "members" },
+      "44": { "wrap": "members" }
     } },
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "method": "public override void OnLoad()" },

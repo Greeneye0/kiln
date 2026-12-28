@@ -28,6 +28,12 @@ internal static unsafe class HudScenes
         /// <summary>The page's player bars: the row chosen ("bar:mana"), and what the scene did there.</summary>
         public string? Row { get; init; }
         public int Slot { get; init; } = -2;
+        /// <summary>What the colour picker's code box holds after the player left it (a text that is no colour is marked).</summary>
+        public string? Code { get; init; }
+        /// <summary>The box's letter board is up, as a controller opens it.</summary>
+        public bool CodeBoard { get; init; }
+        /// <summary>The box's texts in German (runtime/locales has them in English only so far).</summary>
+        public bool CodeGerman { get; init; }
         public bool Draft { get; init; }
         public bool BarsOff { get; init; }
         public bool PanelOff { get; init; }
@@ -184,6 +190,25 @@ internal static unsafe class HudScenes
             if (s.Draft)
                 page.BarsEditor.Edit(l => BarsOps.MoveInOrder(BarsOps.Move(l, HudBar.Mana, 40, -10), HudBar.Stamina, -1));
             r.Settle(3);
+            if (s.CodeGerman) German(r);
+            if (s.Code is not null || s.CodeBoard)
+            {
+                var box = UiColorMath.StateOf("", "hudbars." + row["bar:".Length..] + "." + s.Slot).Code;
+                r.Owned.Add(new Undo(() =>
+                {
+                    box.Board?.Close();
+                    box.Board = null;
+                    box.Forget();
+                }));
+                if (s.Code is { } code)
+                {
+                    var color = default(Color);
+                    (box.Text, box.Edited) = (code, true);
+                    box.Finish(ref color, true);
+                }
+                if (s.CodeBoard) (box.Board = new UiLetterBoard(UiColorCode.MaxBytes)).Open(box.Text);
+                r.Settle(3);
+            }
             if (s.Esc)
             {
                 // what Esc does with unsaved bars (the shell's Back key is not simulated here); never answered: the next scene starts with no question up
@@ -200,6 +225,46 @@ internal static unsafe class HudScenes
         }
         Plates.Mouse(-1000, -1000, 0);
         r.Settle(2);
+    }
+
+    // Kiln in German, with a German text for the code box: a longer language has to fit too.
+    private static void German(PlateRun r)
+    {
+        var (look, locales) = (PlayerLook.Current, KilnText.Directory);
+        var dir = System.IO.Directory.CreateTempSubdirectory("kiln-preview-de").FullName;
+        var texts = System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(PlatesSettings.RuntimeLocales()!, "de.json")))!;
+        texts["colorcode"] = new System.Text.Json.Nodes.JsonObject
+        {
+            ["wrong_alpha"] = "Das ist keine Farbangabe. Bitte so schreiben: #1E90FF, #1E90FF80 oder 30, 144, 255.",
+        };
+        System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "de.json"), texts.ToJsonString());
+        KilnText.Directory = dir;
+        PlayerLook.Use(look with { Language = "de" });
+        r.Owned.Add(new Undo(() =>
+        {
+            KilnText.Directory = locales;
+            PlayerLook.Use(look);
+            System.IO.Directory.Delete(dir, true);
+        }));
+        r.Settle(3);
+    }
+
+    /// <summary>A mod's own window with a colour picker, one with an alpha and one without.</summary>
+    public static void ModPicker(PlateRun r)
+    {
+        var (glow, cloak) = (new Color(30, 144, 255, 128), new Color(176, 32, 32));
+        var window = new UiWindow("Cloak colour", ui =>
+        {
+            ui.Text("Glow");
+            ui.ColorPickerWithAlpha("glow", ref glow);
+            ui.Text("Cloak");
+            ui.ColorPicker("cloak", ref cloak, [new(176, 32, 32), new(32, 96, 176), new(212, 175, 55), new(40, 40, 40)]);
+        }, new UiWindowOptions { Position = (0.5f, 0.5f), Width = 420, Height = 900 }, null);
+        r.Owned.Add(window);
+        void Draw(UiDraw ui) => UiEngine.DrawWindow(ui, window);
+        Ui.Frame += Draw;
+        r.Owned.Add(new Undo(() => Ui.Frame -= Draw));
+        r.Settle();
     }
 
     // ---- Kiln's settings: the row that opens the HUD page ----

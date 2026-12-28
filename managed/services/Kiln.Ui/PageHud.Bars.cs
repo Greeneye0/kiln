@@ -337,7 +337,7 @@ internal sealed partial class PageHud
     }
 
     // The picker for one colour: Game default and Done, then the saturation / value square with its hue bar and the swatches
-    // (UiDraw.ColorPicker). A colour set keeps the alpha it had (none: the game's).
+    // (UiDraw.ColorPickerWithAlpha). A colour set keeps the alpha it had (none: the game's) unless its code names one.
     private float PickBody(SystemDraw d, UiBody body, HudBar? bar, int slot, BarsLayout layout, BarEditsSupport support, bool canEdit)
     {
         var ui = d.Ui;
@@ -355,13 +355,13 @@ internal sealed partial class PageHud
         if (k.ButtonAt(x0 + dw + d.U(12), y, KilnText.T("hudbars.done") + "##kiln.hud.bars.done", UiButtonKind.Primary, new UiWidgetOptions { Compact = true }))
             _pick = null;
         y += k.ButtonHeight(compact: true) + d.U(12);
-        var seed = current is { } cur ? BarColors.ToColor(cur) : SeedOf(bar, slot);
+        var seed = current is { } cur ? BarColors.Shown(cur) : SeedOf(bar, slot);
         var side = Math.Min(d.U(170), Math.Max(d.U(90), x1 - x0 - d.U(64)));
         k.At(x0, y);
         var id = "hudbars." + (bar is { } b ? BarWord(b) : "panel") + "." + slot;
         var picked = seed;
-        if (ui.ColorPicker(id, ref picked, BarColors.Presets, side) && can)
-            SetPicked(bar, slot, BarColors.From(picked, current));
+        if (ui.ColorPickerWithAlpha(id, ref picked, BarColors.Presets, side) && can)
+            SetPicked(bar, slot, BarColors.Picked(picked, seed, current));
         return ui.Cursor.ScreenY + d.U(10);
     }
 

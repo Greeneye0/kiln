@@ -65,6 +65,16 @@ internal static partial class Compiler
 
     private static void CheckWorn(BlockContext ctx, WornLook l)
     {
+        CheckWornModel(ctx, l);
+        if (l.Vfx is { } vfx)
+        {
+            VfxData.Lower(ctx, vfx, "vfx");
+            if (ctx.Low != null) ctx.Low.Json["vfx"] = JsonSerializer.SerializeToNode(vfx, BlockJson.SharedOptions);
+        }
+    }
+
+    private static void CheckWornModel(BlockContext ctx, WornLook l)
+    {
         if (l.Like == null && l.Model == null) throw new BlockError(ctx.Block, "model", "a look says what it is: a model, or an item it looks like");
         // on a bone set, "attach" also names a bone of the set, which only the cook can check
         if (l.Attach is { } a && l.Bones == null && !Attachable.Contains(a) && !(a.Length > 1 && a[0] is 'j' or 'J' && a[1..].All(char.IsAsciiDigit)))
@@ -206,8 +216,16 @@ internal static partial class Compiler
     private static void ApplyWorn(Draft d, WornLook look, string owner, CosmeticSlot slot, string path)
     {
         var ctx = d.Ctx;
-        CheckWorn(ctx, look);
+        CheckWornModel(ctx, look);
         var worn = new JsonObject();
+        if (look.Vfx is { } effect)
+        {
+            var vfx = WornEffect.Lower(ctx, effect, owner, $"{path}.vfx", slot);
+            worn["vfx"] = JsonSerializer.SerializeToNode(effect, BlockJson.SharedOptions);
+            worn["vfxSlots"] = new JsonArray(vfx.Slots.Select(s => (JsonNode)JsonValue.Create(s.ToString())!).ToArray());
+            var item = BlockIds.Fnv(d.Guid);
+            d.Low.AfterCommit(() => WornVfx.Register(ctx.Mod, item, slot, vfx));
+        }
         if (look.Like is { } like)
         {
             var n = ctx.ItemName(like, $"{path}.like");
@@ -321,8 +339,10 @@ internal static partial class Compiler
         {
             path = $"set.{slot.Key}";
             (visual, worn, owner) = ResolveArmorLook(ctx, fromSet, path);
+            if (fromSet.Worn is { Name: null } && a.Set?.Name is { } set && set.IndexOf(':') is > 0 and var colon)
+                owner = set[..colon];
         }
-        ApplyVisual(d, visual, a.Visual != null ? "visual" : path == "look" ? "slot.visual" : path);
+        ApplyVisual(d, visual, a.Visual != null ? "visual" : path == "look" ? "slot.visual" : path, armor: true);
         if (worn != null) ApplyWorn(d, worn, owner, WornSlotOf(ctx, slot, path), path);
     }
 

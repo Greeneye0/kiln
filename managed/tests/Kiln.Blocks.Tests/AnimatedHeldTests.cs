@@ -151,6 +151,20 @@ public sealed class AnimatedHeldTests : IDisposable
     }
 
     [Theory]
+    [InlineData(VfxSlot.LeftHand, "l", "r")]
+    [InlineData(VfxSlot.RightHand, "r", "l")]
+    public void A_hand_slot_lights_only_that_moving_dagger(VfxSlot slot, string lit, string dark)
+    {
+        var look = new VisualBlock { Animated = Moving, Vfx = new VfxRef(Ember) { Slot = slot, Offset = default } };
+        var j = Lower(Weapon(WeaponClass.Daggers, look));
+        var f = Template(j, $"held-test.cinderbrand.moving.{lit}")["fields"]!;
+        Assert.Equal(Ember, (string?)f["VfxComponentResource.vfx"]);
+        Assert.Equal("Root", (string?)f["VfxComponent.slot"]);
+        Assert.Equal(0f, (float?)f["VfxComponent.attachmentOffset.localOffset.y"]);
+        Assert.Equal("none", (string?)Template(j, $"held-test.cinderbrand.moving.{dark}")["fields"]!["VfxComponentResource.vfx"]);
+    }
+
+    [Theory]
     [InlineData("""{ "graph": "g" }""", "visual.animated.model")]
     [InlineData("""{ "model": "m" }""", "visual.animated.graph")]
     [InlineData("""{ }""", "visual.animated")]
@@ -191,7 +205,7 @@ public sealed class AnimatedHeldTests : IDisposable
     public void One_model_goes_in_the_slot_of_the_starters_visual(string slot)
     {
         var problems = new List<string>();
-        var rules = Compiler.AnimatedRules("weapon w", "visual.animated", "m.w.moving", false, new HeldRow(slot, []), null, problems);
+        var rules = Compiler.HeldRules("weapon w", "visual.animated", "m.w.moving", false, new HeldRow(slot, []), null, problems);
         Assert.Empty(problems);
         var (template, r) = Assert.Single(rules);
         Assert.Equal("m.w.moving", template);
@@ -202,10 +216,10 @@ public sealed class AnimatedHeldTests : IDisposable
     public void A_starter_held_in_no_hand_is_reported()
     {
         var problems = new List<string>();
-        Assert.Empty(Compiler.AnimatedRules("weapon w", "visual.animated", "t", false, new HeldRow(null, []), null, problems));
+        Assert.Empty(Compiler.HeldRules("weapon w", "visual.animated", "t", false, new HeldRow(null, []), null, problems));
         Assert.Contains("held in no hand", Assert.Single(problems));
         problems.Clear();
-        Assert.Empty(Compiler.AnimatedRules("weapon w", "visual.animated", "t", false, null, null, problems));
+        Assert.Empty(Compiler.HeldRules("weapon w", "visual.animated", "t", false, null, null, problems));
         Assert.Contains("no visual template", Assert.Single(problems));
         // a starter that is a parent of one child: the child's slot
         Assert.Equal("HandL", HeldHands.One(new HeldRow("None", ["HandL"]), out _));
@@ -216,14 +230,14 @@ public sealed class AnimatedHeldTests : IDisposable
     {
         var problems = new List<string>();
         // the starter's pair has the left first; the parent copied lists the right first
-        var rules = Compiler.AnimatedRules("weapon w", "visual.animated", "t", true, new HeldRow(null, ["HandL", "HandR"]), new HeldRow(null, ["HandR", "HandL"]), problems);
+        var rules = Compiler.HeldRules("weapon w", "visual.animated", "t", true, new HeldRow(null, ["HandL", "HandR"]), new HeldRow(null, ["HandR", "HandL"]), problems);
         Assert.Empty(problems);
         var byName = rules.ToDictionary(x => x.Template, x => x.Rules);
         Assert.Equal("HandL", (string)byName["t.l"]["SlotAttachment.attachmentSlot"]!);
         Assert.Equal("HandR", (string)byName["t.r"]["SlotAttachment.attachmentSlot"]!);
         Assert.Equal("t.r", (string)byName["t"]["SubEntities.subEntities[0].templateRef"]!);
         Assert.Equal("t.l", (string)byName["t"]["SubEntities.subEntities[1].templateRef"]!);
-        Assert.Empty(Compiler.AnimatedRules("weapon w", "visual.animated", "t", true, new HeldRow("HandR", []), null, problems));
+        Assert.Empty(Compiler.HeldRules("weapon w", "visual.animated", "t", true, new HeldRow("HandR", []), null, problems));
         Assert.Contains("one thing in each hand", Assert.Single(problems));
     }
 

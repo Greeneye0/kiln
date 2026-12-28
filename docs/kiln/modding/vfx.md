@@ -164,6 +164,8 @@ Computed from the alphas, not yet seen in the game: in the middle of its column 
 `"flipbook": { "columns": 2, "rows": 2 }` plays a grid of frames, once over a particle's life, or at `fps`. The PNG has to divide evenly into the grid.
 
 ## Attach it
+Since 0.2.0-dev.33.42, put `"vfx": "frost_aura"` in the `look` of armor or a vanity piece, or in a set's worn look. Each viewer attaches it to the visible piece's wearer, including on a late join. [Worn effects](cosmetics.md#an-effect-on-the-wearer) take the same names, offsets, tint, size and parameters as other VFX. Their pictures count toward the game's shared [effect texture pool](#effect-textures).
+
 A `Vfx` field takes what `Define` returned or a block's name. [blocks.md](blocks.md#vfx) has the table of what each field becomes.
 ```jsonc
 { "format": 1,

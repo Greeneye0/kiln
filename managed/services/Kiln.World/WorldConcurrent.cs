@@ -424,8 +424,10 @@ public static unsafe partial class WorldConcurrent
     /// <exception cref="ArgumentException"><paramref name="entity"/> is <c>default</c>, or no component name.</exception>
     /// <exception cref="InvalidOperationException">Not inside a Kiln task or on the tick.</exception>
     public static ConcurrentCopy ReadBytes(ConcurrentEntity entity, string component, Span<byte> into, ReadMode mode = ReadMode.Stable)
+        => ReadBytesForService(Caller("WorldConcurrent.ReadBytes"), entity, component, into, mode);
+
+    internal static ConcurrentCopy ReadBytesForService(ulong owner, ConcurrentEntity entity, string component, Span<byte> into, ReadMode mode = ReadMode.Stable)
     {
-        var owner = Caller("WorldConcurrent.ReadBytes");
         var r = RefOf(entity);
         var hash = Hash(component);
         var quiet = Quiet(mode);
