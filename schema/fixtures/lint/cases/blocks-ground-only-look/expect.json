@@ -1,6 +1,6 @@
 {
   "catalog": false,
-  "description": "A look whose model of the mod's own shows lying on the ground only (KL316): a weapon, a tool, an arrow and a watering can have a held model of their own, and a potion or food (an ability's item too) is held in no hand unless its look says \"carry\". No warning for a potion with \"carry\", a material (never held), a look with a vfx, or a block that points equipment.visualEntity itself.",
+  "description": "A look whose model of the mod's own shows lying on the ground only (KL316): a weapon, a tool, an arrow and a watering can have a held model of their own, and a glider's wing is \"animated\", and a potion or food (an ability's item too) is held in no hand unless its look says \"carry\". No warning for a potion with \"carry\", a material (never held), a look with a vfx, or a block that points equipment.visualEntity (a glider: equipment.placedEntity) itself.",
   "diagnostics": [
     {
       "code": "KL316",
@@ -52,17 +52,33 @@
     },
     {
       "code": "KL316",
-      "col": 70,
+      "col": 86,
       "file": "blocks/looks.json",
       "line": 22,
+      "message": "block \"wing\": its model shows lying on the ground only, not as the wing: a wing is a skinned model. Name one in \"animated\": { \"model\": ... }",
+      "severity": "warning"
+    },
+    {
+      "code": "KL316",
+      "col": 70,
+      "file": "blocks/looks.json",
+      "line": 25,
       "message": "block \"honey\": its model shows lying on the ground only, not in the hand: the game holds food in no hand. Give the look a \"carry\" (Kiln then makes a held template with your model; \"None\" holds it plainly), or point \"tweak\": { \"equipment.visualEntity\": ... } at a template of your own",
+      "severity": "warning"
+    },
+    {
+      "code": "KL316",
+      "col": 86,
+      "file": "blocks/looks.json",
+      "line": 26,
+      "message": "block \"glow\": its model shows lying on the ground only, not as the wing: a wing is a skinned model. Name one in \"animated\": { \"model\": ... }",
       "severity": "warning"
     },
     {
       "code": "KL316",
       "col": 101,
       "file": "blocks/looks.json",
-      "line": 25,
+      "line": 29,
       "message": "block \"call\": its model shows lying on the ground only, not in the hand: the game holds a potion in no hand. Give the look a \"carry\" (Kiln then makes a held template with your model; \"None\" holds it plainly), or point \"tweak\": { \"equipment.visualEntity\": ... } at a template of your own",
       "severity": "warning"
     },
@@ -71,7 +87,7 @@
       "col": 1,
       "file": "kiln.mod.json",
       "line": 1,
-      "message": "no game-data catalog: 1 reference(s) to the game's items, templates, ... were not checked (make one with `kiln catalog`, or pass --catalog)",
+      "message": "no game-data catalog: 2 reference(s) to the game's items, templates, ... were not checked (make one with `kiln catalog`, or pass --catalog)",
       "severity": "info"
     }
   ]

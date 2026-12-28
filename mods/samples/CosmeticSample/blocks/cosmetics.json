@@ -37,6 +37,13 @@
       "slot": "head",
       "look": { "like": "Vanity_TX_Helmet_05_tricorn" },
       "recipe": { "needs": { "Material_T1_Plant_Fibre": 2 } }
+    },
+    // A glider that is only looked at. Kiln gives every player a slot for it while this mod is loaded.
+    "festival-glider": {
+      "name": "Festival Glider",
+      "slot": "glider",
+      "look": { "like": "Tool_Glider_T4_REWARD" },
+      "recipe": { "needs": { "Material_T1_Plant_Fibre": 4 } }
     }
   }
 }

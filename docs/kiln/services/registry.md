@@ -110,6 +110,8 @@ type listings, decoder/Kiln versions and the regmap. Legacy boot writers' affect
 writes, and their copied documents are evaluated once during deferred preparation, preserving both relative values and
 writer attribution. First-use decoding/preparation can cost more than a later commit; use ModLoad when that work should
 happen before a world. An unmapped or unproven field is refused, never inferred from a similar game field.
+Since 0.2.0-dev.33.36 a field that this game version never reads is taken instead, and `kiln.log` says so once
+([which fields](registry-and-world-identities.md#j1--not-applicable-reason-12)).
 
 ### Deferred preparation and the worlds' threads
 

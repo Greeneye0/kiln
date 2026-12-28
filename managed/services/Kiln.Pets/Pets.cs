@@ -53,8 +53,8 @@ namespace Kiln;
 /// <seealso cref="PetDefinition"/>
 /// <seealso cref="PetsClient"/>
 /// <seealso cref="PetChangeEvent"/>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/services/pets.md">Pets service</seealso>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/pets.md">Pets: the modder's guide</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/services/pets.md">Pets service</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/pets.md">Pets: the modder's guide</seealso>
 public static partial class Pets
 {
     static Pets() => Caps.Rows.Ensure();

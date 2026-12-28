@@ -743,7 +743,7 @@ pub fn font_step(dir: &str) -> String {
 }
 
 /// Where the proper fix is written down.
-pub const FIX_URL: &str = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/launcher/app.md#webkits-sandbox-linux";
+pub const FIX_URL: &str = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/launcher/app.md#webkits-sandbox-linux";
 
 /// What turning the sandbox off means (the launcher's page and what it loads: tauri.conf.json's CSP).
 pub const OFF_MEANS: &str = "Turning the sandbox off: the launcher's page then runs without WebKit's process sandbox. It shows \

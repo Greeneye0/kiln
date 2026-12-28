@@ -40,6 +40,16 @@ if (Visuals.Available)
 - **Vanilla client compatibility**: `MainHand`, `Shield`, and `Glider` spawn server-replicated entities, so both vanilla and Kiln clients see swapped weapons, swapped or hidden shields, and swapped gliders. Armour overrides render on Kiln clients via `kiln:visuals` v1 while vanilla clients continue to see the real equipped or native vanity armour cleanly.
 - **Shield hide and animation stance**: Hiding `VisualSlot.Shield` sets the shield hide bit in `VisualEquipmentMask` without clearing `resolved[Shield].itemInfo`, preserving `SingleAndShield` idle and block stances.
 
+## What a player is seen in (since 1.0)
+
+`Visuals.Seen(player, slot)` answers what a player is seen in right now: the item, the entity that is drawn, and where to play an
+effect on it. `SeenGearChangedEvent` tells when it changes. A mod's look counts before the vanity piece, and the vanity piece
+before the armour. It works on a server for every player and on a client for the own player and those it has near. An open wing is
+an entity of its own with five slots; a weapon and a shield have none, so `AttachTo` names the player and the part of the body
+they hang on. `Empty` (nothing is there) and `Unknown` (it can't be read now) are two answers. Nothing is watched while no mod
+listens. `SeenGear.Is("Armor_T0_Fur_Chest")` says whether it is a certain piece, by name or id, on a server and a client alike;
+`DisplayName` (never empty) and `Name` (the internal one) say what it is called. The page [effects on what a player wears](../modding/worn-effects.md) has the slots, the wing and an example.
+
 ## Villagers and NPCs
 
 Villagers and other NPCs do not carry the player-only `Equipment` + `PlayerState` components that the game's `equipment_visuals` system queries, so `kiln.visuals` registers a server-only ECS program (`kiln_visuals_entities`) to manage their held `visualEntity` attachments directly:
@@ -190,13 +200,13 @@ A new colour replaces the previous one. Clearing the multiplier leaves the dyes 
 
 From the top:
 
-1. a local try-on on that client (`SetLocalPreview`, with or without colours);
-2. any mod's override of the slot (`Set`: `Show`, `Hide`, `Recolor`), by priority, then owner id: whatever its priority,
-   it wins over item colours;
-3. the item's colours (`SetItemColors`);
-4. the game: the worn piece with its dye.
+1. A local try-on on that client (`SetLocalPreview`). It never selects the shared wing, even on a host.
+2. A mod's `Set` override (`Show`, `Hide`, `Recolor`), by priority, then owner id.
+3. An extra equipment slot linked with [`SetSlotLook`](#show-an-extra-slots-item-since-10) since 1.0.
+4. The worn item's colours (`SetItemColors`).
+5. The game's worn piece with its dye.
 
-Clearing a layer shows the next. Kiln's item-colour entries use the native base layer
+Clearing a layer shows the next. Kiln's entries for extra slots and item colours use the native base layer
 (`KILN_VISUAL_FLAG_BASE_LAYER`), which every entry without it beats.
 
 ### Kiln clients only
@@ -326,7 +336,7 @@ if (Visuals.Available && Visuals.BodyAvailable)
 - **Hair and beard colours**: the game draws hair through a colour gradient texture, one per hair colour preset. A free
   colour is drawn with the gradient of the game's hair colour nearest to it (`CharacterCatalog.Nearest`, swatch distance);
   `VisualOverride.GradientColor` names the preset outright. A colour no preset is close to comes out as the nearest one:
-  Kiln-made gradient textures for exact colours are planned.
+  Kiln makes no gradient textures of its own for exact colours.
 - **Hair and beard layer their style and their colour apart.** The style (a `Show` item or `Hide`) goes to the best entry
   that has one, the colour to the best entry with colours that doesn't hide, so one mod's recolour (or a try-on colour)
   colours another mod's hairstyle instead of putting the character's own back. A style entry with colours of its own
@@ -540,6 +550,60 @@ private void Calm(EntityId horse)
   hooked. A change goes over `kiln:visuals_colors` v1 (`required: false`), and a player who joins is sent every coloured
   creature.
 
+## Show an extra slot's item (since 1.0)
+
+The slot still needs a game check.
+
+An [extra equipment slot](../modding/inventory.md#extra-equipment-slots) of your mod can be a cosmetic slot. One call says where its
+item is shown, and Kiln follows the slot from then on: when a player joins, changes the item, empties the slot or leaves.
+
+```csharp
+if (Capabilities.Is("items.storage"))
+{
+    var circlet = Items.RegisterEquipmentSlot("circlet", "Circlet", circletItem, StorageFilter.Items(circletItem), group: "Appearance");
+    Visuals.SetSlotLook(circlet, VisualSlot.Head);
+}
+
+// for a glider there is one slot for all mods, Kiln's own
+Visuals.AddGliderSlot();
+```
+
+- Register links on the server. On a client joined to another server, `SetSlotLook` does nothing,
+  `ClearSlotLook` returns false and `AddGliderSlot` returns null. `SlotLookOf`, `SlotLooks` and `GliderSlot` read local
+  registrations. The server sends the winning looks and the player's sheet (`Items.LocalExtraEquipment`).
+- It works for the five armour slots, `Shield`, `MainHand` and `Glider`. The worn item keeps its stats, and only its look changes.
+- Every `Visuals.Set` of a mod wins over it, whatever its priority. It wins over the colours of the worn item ([precedence](#precedence)).
+  The shown item keeps its own dye and colours.
+- When several extra slots show in the same place, the first one with an item wins, in the order of the character sheet.
+- With nothing worn in that place nothing is shown, unless you pass `VisualOverrideFlags.ApplyWhenEmpty`. Without a worn glider
+  nobody glides, whatever a cosmetic slot holds.
+- A change shows within about half a second. A wing is made when a glide starts, so a new glider shows from the next glide on.
+- The link ends when your mod or the slot's mod unloads, or with `ClearSlotLook`. The item stays in its slot, and what happens to it
+  when a mod goes away is the [extra slots' own rule](player-storage.md#saving-travel-removal-and-trust).
+- Players without Kiln see swapped weapons, shields and gliders of the game too, because the server makes them. Armour shows on Kiln
+  clients only, like every armour override.
+
+`Visuals.AddGliderSlot()` gives every player Kiln's slot for a glider that is only looked at. Call it in `OnLoad` and don't check whether
+another mod did: there is never a second one. It takes any glider, the game's, a mod's or a
+[cosmetic one](../modding/cosmetics.md#a-cosmetic-glider). It stays while any requester is loaded. After the last one unloads,
+Kiln waits 1,800 server steps for a reload, then [tries to return the item](player-storage.md#saving-travel-removal-and-trust).
+If registration has to wait, read `Visuals.GliderSlot` later and check `slot.Status(player).Restored` before using it.
+Mods can't redirect Kiln's link. Players without Kiln have no box. A 33.x client with extra-slot support can use the existing
+sheet protocol with English labels. On a 33.x server there is no shared cosmetic slot.
+
+### Worn or shown
+
+| Ask | Answer |
+|---|---|
+| `Items.Equipped`, `player.Equipment`, `PlayerGlideEvent.Glider` | the **worn** glider: it flies, with its stats |
+| `PlayerGlideEvent.ShownGlider` | the shared wing's item when the start was observed, including the worn one if no override applied. The end event remembers that item. A joined client uses the server look it has received so far |
+| `Visuals.Effective(entity, VisualSlot.Glider)` | the local winner right now, including a try-on, or null for no override. A change in mid-air does not replace the open wing |
+| `Visuals.GliderSlot?.Equipped(player)` | the glider in the cosmetic slot, shown or not |
+| `GliderWing.Of(entity)` | no item: the turn a mod gave the wing |
+
+Two events tell of a change. Worn: `PlayerEquipmentChangedEvent`. Cosmetic: `ExtraEquipmentChangedEvent`, also when a player joins with
+something in the slot.
+
 ## Replication (`kiln:visuals` v1, `kiln:visuals2`, `kiln:visuals3`, `kiln:visuals4`)
 
 - Opened automatically at startup by `VisualsStartup` as `Network.Channel("kiln:visuals", "1", required: false)`, and
@@ -598,3 +662,5 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 - `Visuals.SetOverlay` / `ClearOverlay` / `ClearOverlays` → `Visuals.OverlayOf(entity, key)`, `Visuals.OverlaysOf(entity)`.
 - `Visuals.SetLocalOverlayPreview` / `ClearLocalOverlayPreview` → `Visuals.LocalOverlayPreview(key)`.
 - `Visuals.SetModelColors` / `ClearModelColors` → `Visuals.ModelColorsOf(entity)`.
+- `Visuals.SetSlotLook` / `ClearSlotLook` → `Visuals.SlotLookOf(slot)`, `Visuals.SlotLooks`.
+- `Visuals.AddGliderSlot` → `Visuals.GliderSlot`.

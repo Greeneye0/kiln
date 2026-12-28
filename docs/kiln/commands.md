@@ -196,6 +196,66 @@ The console folder waits up to 10 seconds for async completion. A command can st
 resumes. Check the server log before retrying. With `--json`, check each line's `running` flag for pending work.
 
 ## Kiln's own commands
+These come with Kiln, without any mod of your own. Type them in the chat, or use the
+[console folder or `kilnctl cmd`](#console-folder-and-kilnctl-cmd) without the `/`. `/help` lists the ones you may
+run, and `/help <name>` explains one. Admins and the console also see its permission node. Only commands from
+active services appear. The tables give the default permissions. "Admin" means Kiln's admin check ([Permissions](#permissions)).
+
+### For everyone
+| Command | What it does |
+|---|---|
+| `/help [command]`, `/?` | lists the commands you can use, or explains one |
+| `/quests`, `/quest <id>`, `/quest start <id>`, `/quest abandon <id>` | your mod quests: the list, one quest's steps, start it, give it up ([Quests](services/quests.md)) |
+| `/talk [number\|end]` | talks to the quest character next to you and answers a conversation |
+| `/talents [tree] [unlock <node>\|lock <node>\|respec]` | your points and nodes in the talent trees of mods ([Skills](services/skills.md)). `/talents <tree> grant <points> [player]` is for admins |
+| `/cast <ability>` | casts an ability a mod added ([Abilities](services/abilities.md)) |
+
+### For admins
+| Command | What it does |
+|---|---|
+| `/kick <player> [reason...]` | kicks a player who is in the game (they can join again) |
+| `/ban <player\|steamid> [<n>m\|<n>h\|<n>d] [reason...]` | bans a player by Steam id in Kiln's ban list, kept for every world of this server, and kicks them if they are in the game |
+| `/unban <steamid\|accountid>`, `/bans` | removes a ban; lists the bans |
+| `/creative ...` | creative mode for one player ([below](#creative-onoff-player-creative-status-kilnrules)) |
+| `/unlimitedflight on\|off\|status` | unlimited gliding for yourself ([below](#unlimitedflight-onoffstatus-kilnrules)) |
+| `/noclip [on\|off [player]]`, `/noclip status` | flying through terrain and walls. Only where the server's `rules.json` sets `allowNoClip` ([Rules](services/rules.md)) |
+| `/rides list`, `/rides end <id>` | lists or ends riding sessions. Copy the full `world/body/generation/sequence` from the list |
+| `/instances [player\|entity]`, `/instances claim\|discard ...`, `/instances entities [mod] [page]` | the data mods keep on single items and creatures: show it, hand a record to a holder, throw it away ([Saves](services/saves.md)) |
+| `/playerstorage list <player>`, `/playerstorage release <player> <key>` | what this server keeps in a character's extra storage; `release` tries to return a held or parked item to the backpack |
+| `/kiln.buffs [player\|entityId]` | the room for effects (buffs) on a character and who holds it |
+| `/kiln.templates` | the room left for creature templates and action sequences, and what each mod uses ([Room for creatures](services/gamedata.md#room-for-creatures)) |
+| `/questadmin list\|status\|reload\|state\|start\|complete\|fail\|reset\|step\|advance\|signal ...` | the mod quests of the world or of a player ([Quests](services/quests.md)) |
+| `/chars list\|reset\|delete ...`, `/profile list\|capture ...`, `/world-quests reset` | server characters and saved profiles (servers only) |
+| `/creature ...` | creatures: `status`, `near`, `inspect`, `set`, `ai`, `reset`, `spawn`, `dummy`, `despawn`, `variants`, `catalog`, `cmd`, `watch`, `ready`, `rules`, `attack`, `aiswitch`, `target`, `animals` ([Creatures](services/creatures.md)) |
+| `/build ...` | world edits: `pos1`, `pos2`, `sel`, `capture`, `paste`, `list`, `undo`, `redo`, `history`, `dig`, `add`, `flatten`, `smooth`, `paint`, `prop`, `bases`, `release`, `status` ([Build](services/build.md#commands-build-admin-only)) |
+| `/structure list\|place\|event\|forget ...` | the structures that mods bring as data files |
+| `/repl stats\|watch\|capture\|component ...` | the network inspector: what the server sends each player (read only) |
+
+### Developer tools
+| Command | What it does | Who |
+|---|---|---|
+| `/devtools bindings\|hooks`, `/devtools status\|log\|resources`, `/devtools systems\|types`, `/devtools open <window>` | the last two forms toggle client windows. The others print text | everyone; `status`, `log` and `resources` admin |
+| `/types <words>`, `/type <name>` | the game's types and their fields | everyone |
+| `/systems [find <words>\|off\|top [count]]`, `/systems profile on\|off`, `/systems allon` | the game's systems and how long each takes | everyone; `profile` and `allon` admin |
+| `/system <name> on\|off` | switches one of the game's systems off or on until switched back or a restart | admin |
+| `/component <entity> <component> [path] [value]` | reads a value of an entity; with a value, writes it | everyone; writing is for admins |
+
+### Kiln.Admin's commands
+Kiln.Admin is the server's admin tool. The server pack installs it. These are all for admins, except `/team`.
+
+| Command | What it does |
+|---|---|
+| `/level <player> [level]` | shows or sets a player's level |
+| `/xp <player> <amount>` | gives experience |
+| `/skillpoints <player> [amount]` | shows or gives skill points |
+| `/skill <player> list\|unlock <node> [force]\|lock <node> [force]\|respec` | the game's skill tree of a player |
+| `/knowledge <world\|player> get\|grant\|revoke <id or name> [value]`, `/knowledge <world\|player> count` | what the world or a player knows (unlocks, recipes) |
+| `/journal <world\|player> [quest]` | the state of the game's own journal quests |
+| `/rays [seconds]` | which mods used the shared ray checks ([below](#rays-seconds-kilnadmin)) (since 1.0) |
+| `/team create\|invite\|join\|decline\|leave\|remove\|lead\|list` | player teams, where the server allows them; also typed as `!team` |
+
+A mod's own commands are listed by `/help` too. EMF mods' commands are explained in [EMF](emf.md#commands).
+
 ### `/rays [seconds]` (Kiln.Admin)
 Since 1.0, Admin level: which mods used the ray checks that all mods share, added up over the next seconds (default 5, up to
 60; at most 8 from the console folder and `kilnctl cmd`) and answered once. What it shows:

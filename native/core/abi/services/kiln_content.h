@@ -472,7 +472,7 @@ typedef struct KilnContentApi {
     /* item_definitions: what item_definition_version tells of, for names and icons, with the same promise: it never waits for a
      * definition, a world's build, a data pack or definitions(). JSON array, the oldest change first, of the item's definition
      * when it is newer than `since` (else []), or for item_id 0 of every item's that is: {"kind": "item", "id", "guid",
-     * "iconFile"?, "definition": {"displayName"?, "description"?, "texts"?, "registryId"?, "registryKind"?}, "baseGuid"?,
+     * "name" (its internal name), "mod", "iconFile"?, "definition": {"displayName"?, "description"?, "texts"?, "registryId"?, "registryKind"?}, "baseGuid"?,
      * "iconGuid"?, "rootBase"?, "version"}, each part as in definitions(); baseGuid, iconGuid and rootBase once a world built
      * the item. For item_id 0 also {"id", "gone": true, "version"} for an item taken out. *out_version (set with KILN_OK only):
      * pass it as the next call's `since` with the same item_id. UTF-8, copied into buffer (NUL-terminated, cut at cap);

@@ -204,6 +204,8 @@ def start(k, t, jobs, wanted, sizes, python_files=None):
 
     def eligible(job):
         args, kw, _ = job
+        if kw.get("shaped_in_pose"):  # each vertex by its own weights: steps.model does it (skin._to_rest)
+            return False
         if kw.get("physics") is not None or (kw.get("attach") is not None and kw.get("target") is None):
             return False
         return not python_files or python_files.isdisjoint(args[0])
@@ -252,7 +254,7 @@ class Request:
         self.mesh, self.read, self.docs = mesh, set(), []
         self.target = target = kw.get("target")
         attach = kw.get("attach")
-        if kw.get("physics") is not None or (attach is not None and target is None):
+        if kw.get("physics") is not None or kw.get("shaped_in_pose") or (attach is not None and target is None):
             raise ValueError
         self.joint = steps.attach_joint(k, t, target, attach) if attach is not None else None
         self.data = out = bytearray(WORD.pack(len(target) if target else 0))

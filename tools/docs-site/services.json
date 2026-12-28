@@ -265,7 +265,7 @@
         },
         {
           "name": "blocks.animated_held",
-          "members": 1
+          "members": 2
         },
         {
           "name": "blocks.apply",

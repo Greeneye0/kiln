@@ -263,9 +263,9 @@ else:
         result = self.build("documented")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         page = (self.out / "docs-work/modding/README.md").read_text()
-        self.assertIn("[Caps](https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/services/caps.md)", page)
-        self.assertIn("[Fields](https://github.com/frostdev-ops/kiln/tree/main/docs/kiln/modding/schemas/)", page)
-        self.assertIn("[caps]: https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/services/caps.md#states", page)
+        self.assertIn("[Caps](https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/services/caps.md)", page)
+        self.assertIn("[Fields](https://github.com/Kiln-Team/kiln/tree/main/docs/kiln/modding/schemas/)", page)
+        self.assertIn("[caps]: https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/services/caps.md#states", page)
         self.assertIn("[Local](local.md)", page)
         self.assertIn("`[example](../services/caps.md)`", page)
         self.assertIn("```md\n[example](../services/caps.md)\n```", page)
@@ -303,7 +303,7 @@ else:
         self.assertIn("local.md", staged)
         self.assertNotIn("private.md", staged)
         page = (self.out / "docs-work/modding/README.md").read_text()
-        self.assertIn("[Caps](https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/services/caps.md)", page)
+        self.assertIn("[Caps](https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/services/caps.md)", page)
 
     def test_an_export_without_its_list_fails_staging(self):
         self.export()

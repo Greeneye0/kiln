@@ -4,7 +4,7 @@
 #   source=release       downloads the packages named by `packages` from the GitHub release `tag` and pushes them; stays
 #                        listed by default (tick `unlist` only if you intentionally want an unlisted release).
 # No key is stored anywhere. The job asks nuget.org for a short-lived one with GitHub's OIDC token (NuGet/login), through the
-# trusted-publishing policy "kiln" on nuget.org (owner frostdev, repository frostdev-ops/kiln, workflow file nuget-publish.yml,
+# trusted-publishing policy "kiln" on nuget.org (owner frostdev, repository Kiln-Team/kiln, workflow file nuget-publish.yml,
 # environment nuget; scopes: push and unlist/relist, package glob Kiln.*). The job runs in the environment `nuget`, so it waits
 # for a reviewer's approval before it starts. Nothing here ever pushes a package whose id (read from the .nuspec inside the
 # package, not from the file name) does not start with "Kiln.".

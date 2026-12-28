@@ -4,6 +4,7 @@
 (skindeform.py) is compared with where Blender's own armature modifier puts it. Weights are stored in 255ths, so a vertex between joints that moved a metre apart can be off by 2 mm. Needs `blender` on PATH; no game.
 
     python3 tools/modelcook/tests/run_blender_check.py [WORK_DIR]
+    python3 tools/modelcook/tests/run_blender_check.py glider [WORK_DIR]   a wing built in Blender on a made-up file of `kiln skeleton glider`, cooked with "shapedInPose"
 """
 import json
 import subprocess
@@ -32,7 +33,44 @@ def nearest_all(a, b):
     return [min(sum((p[k] - q[k]) ** 2 for k in range(3)) for q in b) ** 0.5 for p in a]
 
 
+def joints_of(path):
+    """The matrix of each joint as a glTF's nodes have them, in the game's space."""
+    doc = D.Doc(path)
+    world = D._gltf_world(doc, {})
+    return [S._mirror(world[j]) for j in doc.doc["skins"][0]["joints"]]
+
+
+def glider(reference, hier, guid, work):
+    """A file of `kiln skeleton glider` through Blender: the wing built there is cooked with the setting and posed again as the file's bones stand."""
+    glb, ev = Path(work) / "my_wing.glb", Path(work) / "my_wing.eval.json"
+    r = subprocess.run(["blender", "-b", "--factory-startup", "--python", str(HERE / "blender_glider_author.py"), "--", str(reference), str(glb), str(ev)], capture_output=True, text=True, timeout=500)
+    print("\n".join(x for x in r.stdout.splitlines() if x.startswith("BLENDER") or "Error" in x or "Traceback" in x))
+    if not ev.exists():
+        print(r.stdout[-2000:], r.stderr[-2000:])
+        return 1
+    doc = gltf.read(glb)
+    warnings = S.bind(doc, S.Target.from_game(hier, guid), True)
+    lod = [dict(RM.prepare(p), material_slot=0) for p in doc["primitives"]]
+    desc, blob = RM.build([lod], [MATERIAL], {"debugName": "", "materials": [], "meshlets": [], "meshes": [], "lods": []}, "wing",
+                          skin={"hierarchy": guid, "hierarchyJointCount": hier["jointCount"], "globalScale": 1.0})
+    d = Decoder(TYPES).decode("keen::RenderModel", RM.encode(TYPES, desc))
+    got = [p for ps in D.mirrored(D.cooked_posed(d, blob, hier, joints_of(reference))) for p in ps]
+    want = json.loads(ev.read_text())["shaped"]
+    worst = max(nearest_all(got, want) + nearest_all(want, got))
+    moved = max(nearest_all([p for ps in D.mirrored(D.cooked_posed(d, blob, hier, D.rest_pose(hier))) for p in ps], want))
+    print("warnings:", warnings)
+    print(f"RESULT largest {worst * 1000:.3f} mm over {len(want)} of Blender's vertices; control: at rest the model is up to {moved * 1000:.0f} mm away from there")
+    return 0 if worst < 5e-4 and moved > 0.1 and not warnings else 1
+
+
 def main():
+    if sys.argv[1:2] == ["glider"]:
+        import test_glider_template as made
+        made.Template.setUpClass()
+        reference, _ = made.Template().write()
+        work = Path(sys.argv[2]) if len(sys.argv) > 2 else reference.parent
+        work.mkdir(parents=True, exist_ok=True)
+        return glider(reference, made.Template.h, made.T.SKELETON, work)
     work = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.mkdtemp())
     work.mkdir(parents=True, exist_ok=True)
     glb, ev = work / "creature.glb", work / "creature.eval.json"

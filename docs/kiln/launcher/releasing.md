@@ -162,9 +162,9 @@ Direct builds only (the Nexus Mods build has none, above).
 
   | Channel | In the UI | frostdev.io | GitHub |
   |---|---|---|---|
-  | stable | "Stable (none yet)", only where chosen | `https://frostdev.io/kiln/updates/stable/latest.json` | `https://github.com/frostdev-ops/kiln/releases/latest/download/latest.json` |
-  | dev | "Release" | `https://frostdev.io/kiln/updates/dev/latest.json` | `https://github.com/frostdev-ops/kiln/releases/download/updates-dev/latest.json` |
-  | beta (0.2.0-dev.29) | "Beta (test builds)" | `https://frostdev.io/kiln/updates/beta/latest.json` | `https://github.com/frostdev-ops/kiln/releases/download/updates-beta/latest.json` |
+  | stable | "Stable (none yet)", only where chosen | `https://frostdev.io/kiln/updates/stable/latest.json` | `https://github.com/Kiln-Team/kiln/releases/latest/download/latest.json` |
+  | dev | "Release" | `https://frostdev.io/kiln/updates/dev/latest.json` | `https://github.com/Kiln-Team/kiln/releases/download/updates-dev/latest.json` |
+  | beta (0.2.0-dev.29) | "Beta (test builds)" | `https://frostdev.io/kiln/updates/beta/latest.json` | `https://github.com/Kiln-Team/kiln/releases/download/updates-beta/latest.json` |
 
   GitHub's "latest" release skips pre-releases, so the dev channel has a fixed pre-release, `updates-dev`, whose
   `latest.json` each dev release replaces; the beta channel has its own, `updates-beta`. Files:
@@ -380,7 +380,7 @@ must be at both addresses before such a launcher is offered, and must stay there
 launcher:
 - `https://frostdev.io/kiln/downloads/<name>/runtime/`: publish.sh puts the folder there under the release's name
   (`kiln-<name>`, a test build's with `-beta.<n>`);
-- `https://github.com/frostdev-ops/kiln/releases/download/v<name>/`: github-draft.sh puts both on the draft of the tag
+- `https://github.com/Kiln-Team/kiln/releases/download/v<name>/`: github-draft.sh puts both on the draft of the tag
   `v<name>`. A draft's files cannot be downloaded: this address works once publish.sh has published the release.
 
 publish.sh sees to the order. It stops before it uploads anything when the draft does not hold both files whole (size, and the
