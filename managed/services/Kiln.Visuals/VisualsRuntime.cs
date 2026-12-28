@@ -316,6 +316,10 @@ internal static unsafe partial class VisualsRuntime
 
     // Client synced server layer tracking (entities written under _syncOwner)
     private static readonly HashSet<uint> SyncedClientEntities = new();
+    /// <summary>The items the server sent, as it sent them: which of them this client only has a stand-in for changes (the
+    /// server's definitions come after its looks).</summary>
+    private static readonly Dictionary<(uint Entity, uint Slot), (VisualsNative.OverrideEntry Entry, VisualsNative.ColorsData Colors)> SyncedItems = new();
+    private static int _syncedStandIns;  // StandInItems.Version the synced items were last looked at with
     private static uint _syncClientSession;
 
     // Mod lifecycle & EffectiveChanged subscribers
@@ -493,6 +497,8 @@ internal static unsafe partial class VisualsRuntime
             PreviewOwnerMasks.Clear();
             PendingPreviews.Clear();
             SyncedClientEntities.Clear();
+            SyncedItems.Clear();
+            _syncedStandIns = StandInItems.Version;
             WatchedMods.Clear();
             _effectiveChanged = [];
 
@@ -1253,6 +1259,7 @@ internal static unsafe partial class VisualsRuntime
                         lock (StateLock)
                         {
                             SyncedClientEntities.Clear();
+                            SyncedItems.Clear();
                             _syncClientSession = _host.InGame ? _host.ClientWorldSession : 0u;
                         }
                     }
@@ -1302,7 +1309,11 @@ internal static unsafe partial class VisualsRuntime
                         lock (StateLock)
                         {
                             for (var i = 0; i < entityIds.Length; i++)
+                            {
                                 SyncedClientEntities.Remove(entityIds[i]);
+                                for (var s = 0u; SyncedItems.Count > 0 && s < VisualsNative.SlotCount; s++)
+                                    SyncedItems.Remove((entityIds[i], s));
+                            }
                         }
                     }
                     return true;
@@ -1323,6 +1334,30 @@ internal static unsafe partial class VisualsRuntime
     /// beside this managed one) colours are dropped: a KEEP entry clears the slot, an ITEM entry keeps its item.</summary>
     private static void ApplySyncedBatch(ulong syncOwner, List<VisualsNative.OverrideEntry> entries, List<VisualsNative.ColorsData>? colors)
     {
+        lock (StateLock)
+            for (var i = 0; i < entries.Count; i++)
+            {
+                var e = entries[i];
+                if (e.Mode == VisualsNative.ModeItem) SyncedItems[(e.EntityId, e.Slot)] = (e, colors is null ? default : colors[i]);
+                else SyncedItems.Remove((e.EntityId, e.Slot));
+            }
+        DrawSyncedBatch(syncOwner, entries, colors);
+    }
+
+    /// <summary>An item this client only has a stand-in for (of a world of its own) is not drawn: the entity keeps what it has
+    /// there, a hair or beard with the entry's colour.</summary>
+    private static void WithoutStandIn(ref VisualsNative.OverrideEntry e)
+    {
+        if (e.Mode != VisualsNative.ModeItem || !StandInItems.Has(e.ItemId)) return;
+        var tint = VisualsNative.IsBodyStyleSlot(e.Slot) && (e.Flags & VisualsNative.FlagColors) != 0;
+        e.Mode = tint ? VisualsNative.ModeKeep : VisualsNative.ModeNone;
+        e.Flags = tint ? VisualsNative.FlagColors : 0;
+        e.ItemId = e.DyeItemId = 0;
+    }
+
+    private static void DrawSyncedBatch(ulong syncOwner, List<VisualsNative.OverrideEntry> entries, List<VisualsNative.ColorsData>? colors)
+    {
+        foreach (ref var e in CollectionsMarshal.AsSpan(entries)) WithoutStandIn(ref e);
         if (colors is null)
         {
             _host.NativeSetBatch(syncOwner, CollectionsMarshal.AsSpan(entries), default);
@@ -1611,6 +1646,27 @@ internal static unsafe partial class VisualsRuntime
         }
 
         if (clearSynced) ClearClientSyncedOverrides();
+        else if (!hosting) FollowStandIns();
+    }
+
+    /// <summary>The synced items again once this client's stand-ins changed: the server's definitions brought an item, or it is
+    /// gone.</summary>
+    private static void FollowStandIns()
+    {
+        List<VisualsNative.OverrideEntry> entries;
+        List<VisualsNative.ColorsData> colors;
+        ulong syncOwner;
+        lock (StateLock)
+        {
+            var version = StandInItems.Version;
+            if (version == _syncedStandIns) return;
+            _syncedStandIns = version;
+            syncOwner = _syncOwner;
+            if (SyncedItems.Count == 0 || syncOwner == 0) return;
+            entries = [.. SyncedItems.Values.Select(v => v.Entry)];
+            colors = [.. SyncedItems.Values.Select(v => v.Colors)];
+        }
+        if (_host.NativeAvailable) DrawSyncedBatch(syncOwner, entries, colors);
     }
 
     private static void ClearClientSyncedOverrides()
@@ -1619,6 +1675,7 @@ internal static unsafe partial class VisualsRuntime
         lock (StateLock)
         {
             SyncedClientEntities.Clear();
+            SyncedItems.Clear();
             _syncClientSession = 0;
             syncOwner = _syncOwner;
         }

@@ -70,7 +70,7 @@
     "managed/services/Kiln.Visuals/VisualsNative.cs#VisualsNative": [
       "{\npublic const string Service = \"kiln.visuals\";"
     ],
-    "managed/services/Kiln.Visuals/VisualsRuntime.cs#VisualsRuntime.ApplySyncedBatch": [
+    "managed/services/Kiln.Visuals/VisualsRuntime.cs#VisualsRuntime.DrawSyncedBatch": [
       "_host.NativeSetBatch(syncOwner, CollectionsMarshal.AsSpan(entries), default"
     ],
     "managed/services/Kiln.Visuals/VisualsRuntime.cs#VisualsRuntime.StartLiveInfrastructure": [
