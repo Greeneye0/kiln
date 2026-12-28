@@ -209,6 +209,12 @@ internal static class TextWindow
         lock (Gate) _editor?.Apply(ref _text, new(_text, from, to));
     }
 
+    /// <summary>The middle of a button or paint of the window as drawn last.</summary>
+    internal static (float X, float Y) PlaceForTests(string id)
+    {
+        lock (Gate) return _editor!.Places[id];
+    }
+
     internal static void PickForTests()
     {
         lock (Gate) if (_editor is { } e) e.Picking = true;

@@ -34,6 +34,9 @@ internal sealed class TextEditor(TextAsk ask)
 
     internal (int From, int To) Marked => _marked;
 
+    /// <summary>The middle of each button and paint, as drawn last.</summary>
+    internal readonly Dictionary<string, (float X, float Y)> Places = [];
+
     private bool Marks => ask.Style?.Marks == true;
 
     internal static int Rows(int lines) => Math.Max(6, lines);
@@ -162,7 +165,7 @@ internal sealed class TextEditor(TextAsk ask)
             _state = (TextMarks.AlignOf(text, from, to, own), TextMarks.Has(text, from, to, false), TextMarks.Has(text, from, to, true),
                 TextMarks.Listed(text, from, to), TextMarks.PaintOf(text, from, to));
         }
-        var row = new Row(d, start.ScreenX + start.AvailWidth, gap, em);
+        var row = new Row(d, start.ScreenX + start.AvailWidth, gap, em, Places);
         TextMarks.Edit? edit = null;
         if (row.Button(TextTexts.Left, "left", _state.Align == TextAlign.Left)) edit = TextMarks.Align(text, from, to, TextAlign.Left, own);
         if (row.Button(TextTexts.Center, "center", _state.Align == TextAlign.Center)) edit = TextMarks.Align(text, from, to, TextAlign.Center, own);
@@ -181,7 +184,7 @@ internal sealed class TextEditor(TextAsk ask)
     }
 
     /// <summary>Things beside each other as long as they fit, then in the next line.</summary>
-    private struct Row(UiDraw d, float right, float gap, float em)
+    private struct Row(UiDraw d, float right, float gap, float em, Dictionary<string, (float X, float Y)> places)
     {
         private float _end = float.NegativeInfinity, _apart, _tall = em * 1.6f;
 
@@ -203,6 +206,7 @@ internal sealed class TextEditor(TextAsk ask)
             Before(width);
             var pressed = d.Button($"{label}##kiln-text-{id}", width);
             var at = d.LastItem;
+            places[id] = ((at.MinX + at.MaxX) / 2, (at.MinY + at.MaxY) / 2);
             if (on) d.DrawRect(UiLayer.Window, at.MinX + em * 0.3f, at.MaxY - em * 0.16f, at.MaxX - em * 0.3f, at.MaxY - em * 0.04f, Chosen);
             (_end, _tall) = (at.MaxX, at.MaxY - at.MinY);
             return pressed;
@@ -219,6 +223,7 @@ internal sealed class TextEditor(TextAsk ask)
             // the item reaches into the space around it: the paint does not
             var at = d.LastItem;
             float cx = (at.MinX + at.MaxX) / 2, cy = (at.MinY + at.MaxY) / 2;
+            places[$"paint{n}"] = (cx, cy);
             at = at with { MinX = cx - side / 2, MaxX = cx + side / 2, MinY = cy - side / 2, MaxY = cy + side / 2 };
             d.DrawRect(UiLayer.Window, at.MinX, at.MinY, at.MaxX, at.MaxY, paint, 3);
             var marked = on || at.Focused || at.Hovered;

@@ -277,6 +277,7 @@ internal static unsafe class ShellScenes
         ["sign-board-window-800"] = new(1280, 800, r => SignScenes.Board(r, SignScenes.Menu)),
         ["sign-board-window-800-large"] = new(1280, 800, r => SignScenes.Board(r, SignScenes.Menu)) { TextScale = 1.4f },
         ["sign-board-window-4k"] = new(3840, 2160, r => SignScenes.Board(r, SignScenes.Menu)),
+        ["sign-board-window-click"] = new(1920, 1080, SignScenes.Click),
         ["sign-formatted"] = new(1920, 1080, SignScenes.Formatted),
         ["sign-paints"] = new(1920, 1080, SignScenes.Paints),
         // the shell's other pages at those sizes (the plates' fixtures)

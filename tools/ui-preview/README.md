@@ -121,7 +121,8 @@ Signs players write on (Kiln.Blocks' placed texts, `Kiln.Ui.Preview/SignScenes.c
 window a player types in), `sign-boards` (Kiln's own letters, layout and pictures on boards the preview paints; the boards and their
 light are a stand-in, not the game's picture).
 Formatted signs: `sign-board-window` (`-marked`, `-paints`, `-dark`, `-plain`, `-large` at 1920x1080; `-800`, `-800-large` at
-1280x800; `-4k` at 3840x2160) is the window with its buttons and its view of the sign; `sign-formatted` and `sign-paints` are boards
+1280x800; `-4k` at 3840x2160) is the window with its buttons and its view of the sign,
+`sign-board-window-click` presses them with the mouse and fails when the text is not what it should be; `sign-formatted` and `sign-paints` are boards
 by day, at dusk and at night, left to right.
 (`gate.sh` = `preview.sh --plates` plus `--branch`.) Output in `$KILN_OUT/preview/plates/` (`$KILN_OUT/gate/<branches>/...`
 with `--branch`): `report.md` (the result first; per plate: state, data source, per region colour, structure and coverage

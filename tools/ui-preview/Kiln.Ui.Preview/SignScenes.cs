@@ -44,6 +44,49 @@ internal static unsafe class SignScenes
         if (TextWindow.State.Text != text) throw new InvalidOperationException($"The board should still say '{text}', got '{TextWindow.State.Text}'");
     }
 
+    /// <summary>What a player does with the mouse: marks words, presses Bold, types on, takes it back with Ctrl+Z, then paints them.</summary>
+    public static void Click(PlateRun r)
+    {
+        const string plain = "Bread and cheese\nHoney cake";
+        Board(r, plain, (0, 5));
+        Says(plain, "marked");
+        Press(TextWindow.PlaceForTests("bold"));
+        Says("[b]Bread[/b] and cheese\nHoney cake", "Bold pressed");
+        Press(TextWindow.PlaceForTests("bold"));  // the words are still marked: off again
+        Says(plain, "Bold pressed again");
+        Press(TextWindow.PlaceForTests("italic"));
+        Says("[i]Bread[/i] and cheese\nHoney cake", "Italic pressed");
+        const int ctrl = 1 << 12, z = 571;  // ImGuiMod_Ctrl, ImGuiKey_Z
+        Plates.Key(ctrl, 1);
+        Plates.Key(z, 1);
+        r.Frame();
+        Plates.Key(z, 0);
+        Plates.Key(ctrl, 0);
+        for (var i = 0; i < 3; i++) r.Frame();
+        Says(plain, "Ctrl+Z");
+        TextWindow.MarkForTests(0, 5);
+        for (var i = 0; i < 4; i++) r.Frame();
+        Press(TextWindow.PlaceForTests("paint2"));
+        Says("[color=#a32b1c]Bread[/color] and cheese\nHoney cake", "a paint pressed");
+        Press(TextWindow.PlaceForTests("center"));
+        Says("[center][color=#a32b1c]Bread[/color] and cheese\nHoney cake", "Center pressed");
+
+        void Press((float X, float Y) at)
+        {
+            var mouse = (delegate* unmanaged[Cdecl]<float, float, int, void>)System.Runtime.InteropServices.NativeLibrary.GetExport(Plates.Lib, "kiln_preview_mouse");
+            foreach (var down in (ReadOnlySpan<int>)[0, 0, 1, 1, 0, 0])
+            {
+                mouse(at.X, at.Y, down);
+                r.Frame();
+            }
+            for (var i = 0; i < 4; i++) r.Frame();
+        }
+        static void Says(string text, string after)
+        {
+            if (TextWindow.State.Text != text) throw new InvalidOperationException($"After {after} the field should say '{text}', got '{TextWindow.State.Text}'");
+        }
+    }
+
     // each: the text, its style, how light it is there (1 noon, 0.12 a clear night)
     private static readonly (string Text, SurfaceTextStyle Style, float Light)[] Signs =
     [
@@ -59,7 +102,7 @@ internal static unsafe class SignScenes
     ];
 
     private static SurfaceTextStyle Style(UiFont font = UiFont.Game, bool glows = false, Color? paint = null, int lines = 3) =>
-        new(font, paint ?? new Color(42, 26, 16), 0.8f, 0.35f, 0, 0.02f, lines, true, TextAlign.Center, glows, 0.45f, 24, 0.05f);
+        new(font, paint ?? new Color(42, 26, 16), 0.8f, 0.35f, 0, 0.02f, lines, true, TextAlign.Center, glows, 0.45f, 24, 0.05f, Night: 0.35f);
 
     public static void Boards(PlateRun r)
     {

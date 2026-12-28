@@ -390,6 +390,21 @@ public sealed class SurfaceTextTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_market_of_300_signs_at_night_can_be_read_to_the_last_one()
+    {
+        var board = Board();
+        for (var i = 0; i < 300; i++)
+            board.Set(Text((ulong)i + 1, $"Bread and cheese {i}", x: (i % 20 - 9.5) * 0.8, z: 5 + i / 20 * 1.2, style: Style(lines: 3) with { Night = 0.35f }));
+        Look(board, 12);
+        _stage.Brightness = 0.02f;
+        Look(board, 40);
+        output.WriteLine($"300 different signs at night: {board.Stats}");
+        Assert.Equal((300, 600), (board.Stats.Drawn, board.Stats.Pictures));
+        Assert.Equal(300, _stage.Surfaces.Count(s => s.Live && s.Quad.Under && s.Quad.Opacity == 1));
+        Assert.True(board.Stats.Sheets < TextBoard.MostSheets);
+    }
+
+    [Fact]
     public void Turned_off_glowing_or_unread_a_text_has_no_pale_letters()
     {
         _stage.Brightness = 0.02f;
