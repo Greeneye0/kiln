@@ -93,7 +93,7 @@ internal sealed partial class PageHud : IKilnPage
         var groups = HudList.Groups(data.Entries);
         var flat = HudList.Flat(groups);
         if (_chosen is not null && IsLayoutKey(_chosen) && !LayoutRowExists(_chosen)) _chosen = LayoutNowKey;  // removed by a mod
-        if (_chosen is null || (!IsBarKey(_chosen) && !IsLayoutKey(_chosen) && flat.All(e => e.Key != _chosen))) _chosen = flat.FirstOrDefault(e => e.Editable)?.Key ?? flat.FirstOrDefault()?.Key ?? BarKeys[0];
+        if (_chosen is null || (!IsBarKey(_chosen) && !IsLayoutKey(_chosen) && flat.All(e => e.Key != _chosen))) _chosen = LayoutNowKey;  // the first row
         if (ctx.WantsFocus(FocusList) || ctx.WantsDefaultFocus()) _focusRow = true;
         var chosen = flat.FirstOrDefault(e => e.Key == _chosen);
         _canArrange = avail.CanArrange;

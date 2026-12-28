@@ -244,12 +244,20 @@ internal sealed partial class PageHud
         d.Kit.EndBody(y);
     }
 
-    private float NameField(SystemDraw d, UiBody body, float y)
+    // the name field; with `rename`, the name the layout has now, the button that gives it the new one is beside it
+    private float NameField(SystemDraw d, UiBody body, float y, string? rename = null)
     {
+        var width = body.X1 - body.X0;
+        var label = KilnText.T("hudlayouts.rename");
+        var (button, _) = d.Kit.ButtonSize(label, compact: true);
+        if (rename is not null) width = Math.Max(width / 2, width - button - d.U(12));
         d.Text(body.X0, y, KilnText.T("hudlayouts.name"), GameTextStyle.UiSecondary, 19, UiToken.Sub);
         y += d.Line(GameTextStyle.UiSecondary, 19) + d.U(6);
         d.At(body.X0, y);
-        d.Ui.TextBox("##kiln.hud.lay.name", ref _layoutName, "", UiLayoutData.MaxName * 4, new UiWidgetOptions { Width = (body.X1 - body.X0) / d.S });
+        d.Ui.TextBox("##kiln.hud.lay.name", ref _layoutName, "", UiLayoutData.MaxName * 4, new UiWidgetOptions { Width = width / d.S });
+        if (rename is not null && d.Kit.ButtonAt(body.X0 + width + d.U(12), y + d.U(5), label + "##kiln.hud.lay.rename", UiButtonKind.Secondary,
+                new UiWidgetOptions { Compact = true, Disabled = _layoutName == rename }))
+            RenameLayout(rename);
         return y + d.Kit.ButtonHeight() + d.U(12);
     }
 
@@ -283,18 +291,17 @@ internal sealed partial class PageHud
         var y = d.InfoTop(r, "icons.statusIcons.location", KilnText.T("hudlayouts.caption"), name);
         var bottom = LayoutFoot(d, r,
             [
+                new("copy", KilnText.T("hudlayouts.copy"), () => CopyLayout(layout)),
                 new("over", KilnText.T("hudlayouts.save_over"), () => AskSaveOver(name)),
-                new("rename", KilnText.T("hudlayouts.rename"), () => RenameLayout(name), Off: _layoutName == name),
                 new("remove", KilnText.T("hudlayouts.remove"), () => AskRemoveLayout(name)),
             ],
             [
                 new("use", KilnText.T("hudlayouts.use"), () => SaidLayout(UiLayouts.Use(name), KilnText.T("hudlayouts.said.used", ("name", name)), name), Off: !avail.CanEdit, Main: true),
-                new("copy", KilnText.T("hudlayouts.copy"), () => CopyLayout(layout)),
                 UndoButton(avail),
             ]);
         var body = d.Kit.BeginBody("kiln.hud.lay.one", x0, x1, y, bottom);
         y = Holds(d, body, body.Top, UiLayouts.Info(layout)) + d.U(14);
-        y = NameField(d, body, y);
+        y = NameField(d, body, y, name);
         d.Kit.EndBody(y);
     }
 

@@ -317,13 +317,13 @@ internal static unsafe class HudScenes
     // (HudLayout.Plan) puts each piece where the layout says.
     public static void LayoutUsed(PlateRun r, bool after)
     {
-        var vitals = new HudPanelLayout(HudAnchor.TopLeft, 745, -40, 1.25f);
+        var vitals = new HudPanelLayout(HudAnchor.TopLeft, 745, -160, 1.25f);
         var places = new Dictionary<string, HudPanelLayout>
         {
             ["game-vitals"] = vitals, ["game-buffs"] = new(HudAnchor.TopLeft, 0, 0), ["game-hotbar"] = new(HudAnchor.TopLeft, -540, 0),
             ["game-compass"] = Home with { Hidden = true }, ["game-shroud"] = Home with { Hidden = true },
-            ["game-quests"] = new(HudAnchor.TopLeft, 0, -190), ["game-chat"] = new(HudAnchor.TopLeft, 0, -500),
-            ["altar-timer"] = new(HudAnchor.BottomRight, -40, -40), ["hearth-note"] = new(HudAnchor.BottomRight, -40, -120), ["lamps"] = new(HudAnchor.BottomRight, -40, -180),
+            ["game-chat"] = new(HudAnchor.TopLeft, 0, -270),
+            ["altar-timer"] = new(HudAnchor.BottomRight, -40, -220), ["hearth-note"] = new(HudAnchor.BottomRight, -40, -290), ["lamps"] = new(HudAnchor.BottomRight, -40, -344),
         };
         r.Menu = false;
         Plates.MenuStatus(false);
