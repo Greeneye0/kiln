@@ -29,6 +29,7 @@ export const qk = {
   library: (k: ModKind | null) => ["library_list", k] as const,
   configs: (t: api.ConfigTarget) => ["config_list", t] as const,
   config: (t: api.ConfigTarget, f: string) => ["config_read", t, f] as const,
+  configTexts: (t: api.ConfigTarget, f: string) => ["config_texts", t, f] as const,
   nativeState: (t: api.ConfigTarget) => ["config_native_state", t] as const,
   kilnJson: (g: GameId) => ["config_kiln_read", g] as const,
   logs: (t: api.LogTarget) => ["logs_list", t] as const,

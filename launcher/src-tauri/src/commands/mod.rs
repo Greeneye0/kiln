@@ -122,6 +122,7 @@ pub const NAMES: &[&str] = &[
     "config_list",
     "config_open_folder",
     "config_read",
+    "config_texts",
     "config_set",
     "config_write",
     "config_reset",
