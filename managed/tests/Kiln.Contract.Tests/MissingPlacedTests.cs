@@ -879,8 +879,10 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     {
         _cloneStandInRefusal = "unknown base perk Base_Clone";
         WorldWithClones([Sharp], [Sharp with { Refused = "unknown base perk Perk_Typo" }]);
-        Assert.Contains(AllLines(), l => l.Contains("no placeholder: unknown base perk Base_Clone", StringComparison.Ordinal));
-        Assert.EndsWith("unknown base perk Perk_Typo", Assert.Single(RefusedClones()), StringComparison.Ordinal);
+        var line = Assert.Single(RefusedClones());
+        Assert.Contains("unknown base perk Perk_Typo", line, StringComparison.Ordinal);
+        Assert.Contains("no placeholder: unknown base perk Base_Clone", line, StringComparison.Ordinal);
+        Assert.Single(AllLines(), l => l.Contains("no placeholder:", StringComparison.Ordinal));
     }
 
     [Fact]
