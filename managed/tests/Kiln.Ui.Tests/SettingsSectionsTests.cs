@@ -45,6 +45,26 @@ public sealed class MovingConfig
 public sealed unsafe partial class SettingsRestoreAndHistoryTests
 {
     [Fact]
+    public void A_focused_caption_that_disappears_returns_to_the_section_switch()
+    {
+        var (page, ctx, config, _, mod) = OpenLamps<GatedConfig>();
+        try
+        {
+            LampFrame(page, ctx);
+            FakeUiTable.FocusedSelectable = Head("garden");
+            LampFrame(page, ctx);
+            Assert.Equal("section:" + LampMod + "/garden", ctx.Nav.Remembered(ShellSection.Settings, "owner:" + LampMod));
+            FakeUiTable.FocusedSelectable = _lastFocusedWidgetId = null;
+            config.Set("water", false);
+            LampFrame(page, ctx);
+            Assert.DoesNotContain(Head("garden"), _selectables);
+            Assert.Equal(Row("water"), _lastFocusedWidgetId);
+            Assert.Equal("field:" + LampMod + "/water", ctx.Nav.Remembered(ShellSection.Settings, "owner:" + LampMod));
+        }
+        finally { FakeUiTable.FocusedSelectable = null; CloseLamps(mod); }
+    }
+
+    [Fact]
     public void A_menu_save_keeps_unseen_file_edits_in_hidden_greyed_and_folded_rows()
     {
         var (page, ctx, config, _, mod) = OpenLamps<LampConfig>();

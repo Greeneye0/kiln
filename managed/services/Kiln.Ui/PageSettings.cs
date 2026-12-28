@@ -1053,11 +1053,18 @@ internal sealed partial class PageSettings : IKilnPage
         var searching = SettingsDirectory.Term(_formTerm).Length > 0;
         // rows a screen or more away from the region's view are laid out, not drawn (a form of hundreds of settings): the
         // controller's and the keys' focus moves through the rows drawn, which reach a screen past each edge
+        var groups = Groups(owner, shown);
         var wanted = ctx.Nav.FocusWanted;
         string? redirect = null;
         if (!searching && ctx.Nav.IsOpen)
         {
             redirect = VisibleController(wanted is not null && wanted.StartsWith("field:", StringComparison.Ordinal) ? wanted[6..] : _lastFocus);
+            // A file edit can hide the whole section while its caption has keyboard or controller focus.
+            if (wanted is null && _lastCaption is not null && !HasCaption(groups, _lastCaption))
+            {
+                redirect = VisibleController(_lastCaptionField);
+                defaultFocus = redirect is null;
+            }
             if (redirect is not null)
             {
                 if (wanted is not null) ctx.WantsFocus(wanted);
@@ -1077,8 +1084,7 @@ internal sealed partial class PageSettings : IKilnPage
                 defaultFocus = true;
             }
         }
-        var groups = Groups(owner, shown);
-        if (wanted is not null && wanted.StartsWith(SectionPrefix, StringComparison.Ordinal) && (searching || !groups.Any(x => x.Closes && x.FocusKey == wanted)))
+        if (wanted is not null && wanted.StartsWith(SectionPrefix, StringComparison.Ordinal) && (searching || !HasCaption(groups, wanted)))
         {
             ctx.WantsFocus(wanted);  // a section that is gone, or that a search shows open
             wanted = null;
@@ -1134,7 +1140,11 @@ internal sealed partial class PageSettings : IKilnPage
                         defaultFocus && firstEditable is null && firstCaption == group.FocusKey;
                     if (asked || group.FocusKey == _lastCaption || cy >= bandY0 && cy <= bandY1)
                     {
-                        if (CaptionDraw(ui, ctx, t, owner, shown, group, isOpen, x0, x1, cy, asked)) captionNow = group.FocusKey;
+                        if (CaptionDraw(ui, ctx, t, owner, shown, group, isOpen, x0, x1, cy, asked))
+                        {
+                            captionNow = group.FocusKey;
+                            if (ctx.Nav.IsOpen) _lastCaptionField = shown[group.Start].Key;
+                        }
                         if (isOpen) isOpen = IsOpen(owner.Id, group, searching);
                         focusRequested |= asked;
                     }

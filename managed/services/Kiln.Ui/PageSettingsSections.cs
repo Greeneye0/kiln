@@ -32,7 +32,7 @@ internal sealed partial class PageSettings
     private readonly List<SettingField> _drawn = [];
     private IReadOnlyList<SettingField> _visible = [];
     private string? _openFor;  // a setting the form is opened on: its section opens
-    private string? _focusCaption;
+    private string? _focusCaption, _lastCaptionField;
     private readonly Dictionary<string, string> _hiddenBy = new(StringComparer.Ordinal);
     private float? _focusedTop;
     private (string Owner, string File) _valuesOf;
@@ -55,7 +55,7 @@ internal sealed partial class PageSettings
         _visible = [];
         _shown = (null, "", [], null);
         _formPlan = [];
-        _lastCaption = _focusCaption = null;
+        _lastCaption = _focusCaption = _lastCaptionField = null;
         _focusedTop = null;
         _hiddenBy.Clear();
         _openFor = null;
@@ -145,6 +145,13 @@ internal sealed partial class PageSettings
 
     private bool IsOpen(string ownerId, FieldGroup g, bool searching) =>
         searching || !g.Closes || (_sections.TryGetValue((ownerId, g.Id), out var open) ? open : !g.StartsClosed);
+
+    private static bool HasCaption(FieldGroup[] groups, string key)
+    {
+        foreach (var g in groups)
+            if (g.Closes && g.FocusKey == key) return true;
+        return false;
+    }
 
     private static FieldGroup? GroupOf(FieldGroup[] groups, IReadOnlyList<SettingField> shown, string key)
     {
