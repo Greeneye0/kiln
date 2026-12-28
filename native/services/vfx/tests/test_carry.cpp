@@ -727,7 +727,7 @@ static void hair_materials(const fs::path& root) {
     const Start first = start(mod, cache, nullptr);
     std::string index = first.index_out;
     CHECK(first.r.errors.empty() && first.r.materials_built == 6);
-    const std::vector<kvb::MaterialRecord> recs = records_of(index);
+    std::vector<kvb::MaterialRecord> recs = records_of(index);
     CHECK(rec(recs, "full").maps.size() == 9 && rec(recs, "strand").maps.size() == 4);
     case_("hair: the same again", mod, cache, &index, 6, 0, &index);
     case_("hair: and again, from the carried records", mod, cache, &index, 6, 0, &index);
