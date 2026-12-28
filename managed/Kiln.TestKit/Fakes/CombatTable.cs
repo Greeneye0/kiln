@@ -452,10 +452,13 @@ internal sealed unsafe class CombatFake
         }
     }
 
+    private static bool GuardReader(string feature) => !FakeTables.Off(DeathsFeature) && !FakeTables.Off(feature);
+
     // A hit a guard took, as kiln.combat reports the game's HitEvent (since Kiln 1.0): at the next step, no health changed.
     public void Block(uint blocker, uint attacker, uint source, int stamina, bool broken, uint guardMaterial, uint sourceMaterial,
         byte attacks, WorldPosition? at)
     {
+        if (!GuardReader("combat.blocks") || (_interest & CombatAbi.Mask(CombatAbi.Blocked)) == 0) return;
         var e = NewEvent(CombatAbi.Blocked, blocker, attacker, source, 0, -1, -1, -1, CombatAbi.OriginGame,
             impactId: (uint)(Interlocked.Increment(ref _ids) & 0x00FFFFFF));
         e.HitFlags = CombatAbi.HitFlagBlocked | (broken ? CombatAbi.HitFlagBlockBroken : 0);
@@ -470,6 +473,7 @@ internal sealed unsafe class CombatFake
 
     public void Parry(uint parrier, uint attacker, int stamina)
     {
+        if (!GuardReader("combat.parries") || (_interest & CombatAbi.Mask(CombatAbi.Parried)) == 0) return;
         var e = NewEvent(CombatAbi.Parried, parrier, attacker, attacker, 0, -1, -1, -1, CombatAbi.OriginGame);
         e.Stamina = stamina;
         lock (_lock) _events.Add(e);
@@ -621,7 +625,9 @@ internal sealed unsafe class CombatFake
             s.Hits = FakeTables.Off(HitsFeature) ? (byte)0 : (byte)1;
             s.Deaths = FakeTables.Off(DeathsFeature) ? (byte)0 : (byte)1;
             // the revives, blocks and parries programs ride on the deaths' queue
-            s.Revives = s.Blocks = s.Parries = s.Deaths;
+            s.Revives = s.Deaths;
+            s.Blocks = GuardReader("combat.blocks") ? (byte)1 : (byte)0;
+            s.Parries = GuardReader("combat.parries") ? (byte)1 : (byte)0;
             s.Holding = (_interest & (CombatAbi.Mask(CombatAbi.Hurt) | CombatAbi.Mask(CombatAbi.Heal))) != 0 ? (byte)1 : (byte)0;
             s.Interest = _interest;
             s.HitsSeen = _seen;
