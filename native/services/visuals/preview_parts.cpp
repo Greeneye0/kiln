@@ -571,6 +571,7 @@ KilnResult KILN_CALL figure(KilnOwner owner, const KilnVisualsFigure* in, uint32
     if (any && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     {
         std::lock_guard lock(g_mu);
+        if (!any && g_figure_owner && g_figure_owner != owner) return KILN_OK;
         if (g_figure.kind != f.kind || g_figure.save_slot != f.save_slot || g_figure.entity != f.entity) g_filled = {};
         g_figure = f;
         g_figure_owner = any ? owner : 0;

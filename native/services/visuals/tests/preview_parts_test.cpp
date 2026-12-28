@@ -567,6 +567,19 @@ void twins_in_the_creator() {
     all_off(shared);
 }
 
+void another_caller() {
+    Preview p;
+    g_lists = {12};
+    CHECK(put_on(KILN_VISUALS_FIGURE_OWN, 12, {}, false, 0, 12) == KILN_OK);
+    KilnVisualsFigure f{sizeof f, KILN_VISUALS_FIGURE_OWN, 0, 12, 12, 0, 0, 0, nullptr};
+    CHECK(kpp::figure(kOwner + 1, &f, nullptr) == KILN_OK);
+    CHECK(kpp::figure(kOwner, nullptr, nullptr) == KILN_OK);
+    p.frame(kOwn, Setup(50, 0, 0));
+    CHECK(g_stage.last.list == 12 && g_subs.size() == 5);
+    kpp::parts_retire(kOwner + 1);
+    all_off(p);
+}
+
 void owners() {
     Preview p;
     CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 12, {{99, 1}}, true) == KILN_ERR_INVALID_ARGUMENT);
@@ -643,6 +656,7 @@ int main() {
     scenario("parts in mods' places", parts_in_mods_places);
     scenario("emptied or rebuilt", emptied_or_rebuilt);
     scenario("twins in the creator", twins_in_the_creator);
+    scenario("another caller", another_caller);
     scenario("owners", owners);
     scenario("a link refused", a_link_refused);
     scenario("models not asked for go", models_not_asked_for_go);
