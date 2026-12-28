@@ -48,6 +48,21 @@ std::string shown_name() {  // the text of the item's own name tag
     }
     return {};
 }
+// The item's name as Kiln's item names read it (item_definition_version, then item_definitions only where the version moved).
+std::string row_name() {
+    static uint64_t seen = 0;
+    static std::string name;
+    uint64_t now = 0;
+    const uint32_t id = id_of_text(kBlade);
+    if (kc::nc_item_definition_version_api(id, &now) != KILN_OK) return "no row";
+    if (now == seen) return name;
+    std::string text(1 << 16, 0);
+    size_t len = 0;
+    if (kc::nc_item_definitions_api(id, seen, text.data(), text.size(), &len, &seen) != KILN_OK) return "not read";
+    const auto rows = nlohmann::json::parse(text.c_str());
+    if (rows.size() != 1) return "rows: " + rows.dump();
+    return name = rows[0].value("displayName", "");
+}
 // The server's world comes up: its items, then the ready callback on its thread, where the stand-ins are defined.
 void world_ready() {
     items_go_in(KILN_WORLD_SERVER, fake::server_world);
@@ -70,6 +85,7 @@ void is_the_item(const std::string& when) {
     check(!e.value("placeholder", false) && !e.value("refused", false) && !e.contains("error") && e.value("state", "") == "registered",
           "it is the mod's own: " + e.dump().substr(0, 220));
     check(shown_name() == "Star Gem", "under its own name: " + shown_name());
+    check(row_name() == "Star Gem", "also for Kiln's item names: " + row_name());
     check(kc::map_count(fake::server_reg.addr() + kc::E.items_map) == 2, "once (and the like item)");
 }
 void is_the_stand_in(const std::string& when) {
@@ -79,6 +95,7 @@ void is_the_stand_in(const std::string& when) {
           "the listing shows the stand-in: " + e.dump().substr(0, 220));
     check(e.value("error", "").find("a config its like item lacks") != std::string::npos, "with the item's own reason: " + e.value("error", ""));
     check(shown_name() == "[Missing: test-items:item]", "under the stand-in's name: " + shown_name());
+    check(row_name() == "[Missing: test-items:item]", "also for Kiln's item names: " + row_name());
     check(kc::map_count(fake::server_reg.addr() + kc::E.items_map) == 2, "once (and the like item)");
 }
 
@@ -240,6 +257,20 @@ void case_only_client_refuses() {
     check(kc::nc_registry_registered(KILN_CONTENT_ITEMS, "test-items:item", &why), "the entry is registered in the active server world");
 }
 
+// A player in somebody's server: only the client's world, and the server sent the stand-in.
+void case_joined_client() {
+    start({});
+    add_named(kRefused);
+    items_go_in(KILN_WORLD_CLIENT, fake::client_world);
+    kc::ready_world = fake::client_world;
+    check(in_client() == 0 && listed().value("refused", false), "the joined player's world refuses the mod's item");
+    check(stand_in(kLastGood).empty() && in_client() != 0, "the stand-in is in it");
+    check(shown_name() == "[Missing: test-items:item]" && row_name() == "[Missing: test-items:item]",
+          "under the stand-in's name, for the game and for Kiln's item names: " + shown_name() + " / " + row_name());
+    check(add_named(kGood) && in_client() != 0, "the item is right again");
+    check(shown_name() == "Star Gem" && row_name() == "Star Gem", "and has its own name back in both: " + shown_name() + " / " + row_name());
+}
+
 void case_rollback_to_kept() {
     start({});
     add_named(kRefused);
@@ -332,6 +363,7 @@ int main() {
         {"the mod goes", &case_mod_goes},
         {"accepted by the client only", &case_client_takes_it},
         {"refused by the client only", &case_only_client_refuses},
+        {"a joined player's world", &case_joined_client},
         {"a pack rolls back to a stand-in", &case_rollback_to_kept},
         {"the owner of the stand-in goes", &case_owner_of_stand_in_goes},
         {"another item takes the old name", &case_name_reused},
