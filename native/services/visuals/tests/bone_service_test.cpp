@@ -27,6 +27,7 @@
 #include "bone_run.h"
 #include "bone_test_skeleton.h"
 #include "game_functions/combat.g.h"
+#include "game_functions/preview.g.h"
 #include "own_pose.h"
 #include "own_pose_service.h"
 #include "seh.h"
@@ -41,7 +42,7 @@
 namespace {
 
 using PoseTap = kiln::gate::functions::combat::graphEval::tap_poseReady;
-constexpr KilnOwner kSelf = 7, kMod = 100, kOther = 101;
+constexpr KilnOwner kSelf = 7, kMod = 100, kOther = 101, kThird = 102;
 constexpr uint32_t kJ = kbl::kJoints;
 constexpr float kPi = 3.14159265f;
 
@@ -303,8 +304,27 @@ constexpr int32_t kGraph = 0, kPose = 1;
 KilnHandle g_next = 1;
 std::vector<Wrap> g_wraps;
 std::vector<Tap> g_taps;
-KilnHandle g_link = 0;
-void* g_link_fn = nullptr;
+std::recursive_mutex g_gate_mu;  // the lists of taps and subscriptions, and whoever runs them
+// Before and after the update of a character preview (KILN_GF_PHASE_*).
+struct Sub {
+    KilnHandle handle;
+    uint32_t phase;
+    KilnGameFuncFn fn;
+    void* user;
+    KilnGameFuncDestroyFn destroy;
+};
+std::vector<Sub> g_subs;
+// The links after anim/PoseMatrices, each in a place of its own that calls on to the ones below it.
+using MatricesFn = void (*)(void*, void*, const void*);
+std::atomic<MatricesFn> g_chain[2];
+KilnHandle g_link_at[2];
+KilnHandle g_link = 0;  // any of them
+template <int kBelow>
+void run_links(void* out, void* in, const void* hierarchy) {
+    for (int i = kBelow - 1; i >= 0; --i)
+        if (const MatricesFn fn = g_chain[i].load()) return fn(out, in, hierarchy);
+    pose_matrices(out, in, hierarchy);
+}
 KilnTickFn g_pre = nullptr;
 std::vector<std::pair<KilnTaskFn, void*>> g_posted;
 std::mutex g_posted_mu;
@@ -406,20 +426,47 @@ void fake_core() {
 
     g_hooks.header = {sizeof g_hooks, KILN_HOOKS_VERSION};
     g_hooks.raw_detour = [](KilnOwner, uintptr_t target, const KilnHookOrder*, void* fn, void** original, KilnHandle* out) -> KilnResult {
-        assert(target == reinterpret_cast<uintptr_t>(&pose_matrices) && !g_link);
-        *original = reinterpret_cast<void*>(&pose_matrices);
-        return g_link_fn = fn, *out = g_link = g_next++, KILN_OK;
+        assert(target == reinterpret_cast<uintptr_t>(&pose_matrices));
+        static constexpr MatricesFn kNext[] = {&run_links<0>, &run_links<1>};
+        const int at = g_chain[0].load() ? 1 : 0;
+        assert(!g_chain[at].load());
+        *original = reinterpret_cast<void*>(kNext[at]);
+        g_link = g_link_at[at] = *out = g_next++;
+        g_chain[at] = reinterpret_cast<MatricesFn>(fn);
+        return KILN_OK;
     };
-    g_hooks.revoke = [](KilnHandle h) -> KilnResult { return h == g_link ? (g_link = 0, KILN_OK) : KILN_ERR_NOT_FOUND; };
+    g_hooks.revoke = [](KilnHandle h) -> KilnResult {
+        for (int i = 0; i < 2; ++i)
+            if (h && h == g_link_at[i]) {
+                g_chain[i] = nullptr, g_link_at[i] = 0;
+                return g_link = g_link_at[1 - i], KILN_OK;
+            }
+        return KILN_ERR_NOT_FOUND;
+    };
 
     g_gate.header = {sizeof g_gate, KILN_GATE_FUNCTIONS_VERSION};
     g_gate.tap_state = [](uint32_t, uint32_t) -> uint32_t { return KILN_GF_STATE_RESOLVED; };
+    g_gate.state = [](uint32_t) -> uint32_t { return KILN_GF_STATE_RESOLVED; };
+    g_gate.subscribe = [](KilnOwner, const KilnGameFuncSubDesc* d, KilnGameFuncFn fn, void* user, KilnHandle* out) -> KilnResult {
+        assert(d->func_id == kiln::gate::functions::preview::update::kStableId);
+        std::lock_guard lock(g_gate_mu);
+        g_subs.push_back({g_next, d->phase, fn, user, d->destroy_user});
+        return *out = g_next++, KILN_OK;
+    };
     g_gate.subscribe_tap = [](KilnOwner, const KilnGameFuncTapDesc* d, KilnGameTapFn fn, void* user, KilnHandle* out) -> KilnResult {
         assert(d->tap_index == PoseTap::kTapIndex);
+        std::lock_guard lock(g_gate_mu);
         g_taps.push_back({g_next, fn, user, d->destroy_user});
         return *out = g_next++, KILN_OK;
     };
     g_gate.unsubscribe = [](KilnHandle h) -> KilnResult {
+        std::lock_guard lock(g_gate_mu);  // the core too returns only once no handler of it runs
+        for (auto it = g_subs.begin(); it != g_subs.end(); ++it)
+            if (it->handle == h) {
+                if (it->destroy) it->destroy(it->user);
+                g_subs.erase(it);
+                return KILN_OK;
+            }
         for (auto it = g_taps.begin(); it != g_taps.end(); ++it)
             if (it->handle == h) {
                 if (it->destroy) it->destroy(it->user);
@@ -555,8 +602,10 @@ void evaluate_pass(Actor& a, uint8_t pass, bool changed, bool from_finished) {
     put<uint64_t>(stack + at_of("anim/stack.joints"), stride);
     KilnRegisters regs{};
     regs.rdi = reinterpret_cast<uintptr_t>(a.instance.data()), regs.rcx = reinterpret_cast<uintptr_t>(stack), regs.r15 = pass;
-    if (!g_eval_skip_tap)
+    if (!g_eval_skip_tap) {
+        std::lock_guard lock(g_gate_mu);
         for (const Tap& t : g_taps) t.fn(&regs, 0, t.user);
+    }
     for (uint32_t part = 0; part < 3; ++part)
         for (uint32_t j = kJ; j < stride; ++j)
             for (uint32_t k = 0; k < 4; ++k) assert(top[(part * stride + j) * 4 + k] == kPad);
@@ -600,9 +649,43 @@ void step() {
     for (auto& [handle, p] : g_game->poses) {
         void* out[2] = {g_game->matrices_of(handle), nullptr};
         void* in[2] = {g_game->locals_of(handle), nullptr};
-        if (g_link) reinterpret_cast<void (*)(void*, void*, const void*)>(g_link_fn)(out, in, p.hierarchy.data());
-        else pose_matrices(out, in, p.hierarchy.data());
+        run_links<2>(out, in, p.hierarchy.data());
     }
+}
+// The game's own character preview and one update of it (client 0x2464a0): the figure's graph, its joints into its pose, the
+// matrices; all on the thread that calls.
+struct Preview {
+    Actor figure;
+    std::vector<uint8_t> object = std::vector<uint8_t>(0x1000), options = std::vector<uint8_t>(0x1000);
+    explicit Preview(bool two_pass) {
+        figure.pose = g_game->make({});
+        figure.instance[at_of("anim/instance.two_pass")] = two_pass;
+        put(object.data() + at_of("preview/figure.scene"), g_game->scene.data());
+        put(object.data() + at_of("preview/figure.graph"), figure.instance.data());
+        put(object.data() + at_of("preview/figure.pose"), figure.pose);
+        options[at_of("preview/options.valid")] = 1;
+    }
+    const float* matrices() const { return g_game->matrices_of(figure.pose); }
+    float height_of(uint32_t joint) const { return matrices()[joint * 16 + 13]; }
+};
+constexpr uintptr_t kFromTheGame = 0x1800, kFromKiln = 0x9000;
+void around(Preview& p, uint32_t phase, uintptr_t caller) {
+    std::lock_guard lock(g_gate_mu);
+    KilnCallFrame frame{};
+    frame.gpr[0] = reinterpret_cast<uintptr_t>(p.object.data()), frame.gpr[1] = reinterpret_cast<uintptr_t>(p.options.data());
+    KilnGameFuncCall call{};
+    call.size = sizeof call, call.func_id = kiln::gate::functions::preview::update::kStableId, call.frame = &frame, call.caller = caller;
+    for (const Sub& s : g_subs)
+        if (s.phase == phase) s.fn(&call, s.user);
+}
+void update(Preview& p, uintptr_t caller = kFromTheGame, Actor* meanwhile = nullptr) {
+    around(p, KILN_GF_PHASE_BEFORE, caller);
+    if (meanwhile) evaluate(*meanwhile, true);
+    evaluate(p.figure, true);
+    std::memcpy(g_game->locals_of(p.figure.pose), p.figure.finished.data(), kJ * 48);
+    void *out[2] = {g_game->matrices_of(p.figure.pose), nullptr}, *in[2] = {g_game->locals_of(p.figure.pose), nullptr};
+    run_links<2>(out, in, g_game->player_hierarchy.data());
+    around(p, KILN_GF_PHASE_AFTER, caller);
 }
 void steps(int n) {
     for (int i = 0; i < n; ++i) step();
@@ -618,14 +701,14 @@ void start(uint32_t characters) {
     assert(kop::pose_register(&g_api, kSelf) == KILN_OK && kbl::layer_register(&g_api, kSelf) == KILN_OK && g_layer && g_own);
     kop::ready(&g_caps, &g_world);
     kbl::layer_ready(&g_caps, &g_world);
-    for (const char* row : {"visuals.own_bones", "visuals.bone_layer", "visuals.body_proportions"}) assert(g_rows.at(row) == KILN_CAP_AVAILABLE);
+    for (const char* row : {"visuals.own_bones", "visuals.bone_layer", "visuals.body_proportions", "visuals.body_preview"}) assert(g_rows.at(row) == KILN_CAP_AVAILABLE);
 }
 void stop() {
     kbl::layer_unload();
     kop::unload();
-    assert(g_wraps.empty() && g_taps.empty() && !g_link && !g_game->wrong);
+    assert(g_wraps.empty() && g_taps.empty() && g_subs.empty() && !g_link && !g_game->wrong);
 }
-bool nothing_in_the_game() { return g_wraps.empty() && g_taps.empty() && !g_link; }
+bool nothing_in_the_game() { return g_wraps.empty() && g_taps.empty() && g_subs.empty() && !g_link; }
 int said(const std::string& words) {
     std::lock_guard lock(g_log_mu);
     return static_cast<int>(std::count_if(g_log.begin(), g_log.end(), [&](const std::string& l) { return l.find(words) != std::string::npos; }));
@@ -1219,6 +1302,132 @@ void threads() {
     stop();
 }
 
+KilnResult show(KilnOwner owner, float height, const std::vector<KilnBoneSizeRow>& rows) {
+    return g_layer->preview(owner, height, rows.data(), static_cast<uint32_t>(rows.size()), sizeof(KilnBoneSizeRow));
+}
+bool same(const float* a, const float* b, uint32_t floats) {
+    for (uint32_t i = 0; i < floats; ++i)
+        if (std::fabs(a[i] - b[i]) > 1e-4f) return false;
+    return true;
+}
+
+// The figure in the game's own character preview: the shape is on it with the next picture, the same way as on the character
+// in the world, on both graphs the game gives it, and on nobody else.
+void figure() {
+    start(2);
+    KilnBoneStatus status{};
+    status.size = sizeof status;
+    assert(nothing_in_the_game() && g_layer->status(&status) == KILN_OK && (status.flags & KILN_BONE_STATUS_PREVIEW));
+    Preview barber(true), bag(false);
+    Actor& world = *g_game->find(1000);
+    for (Preview* p : {&barber, &bag}) {
+        update(*p);
+        assert(as_the_game_has_it(p->figure));
+    }
+    const std::vector<float> plain(barber.matrices(), barber.matrices() + kJ * 16);
+    const std::vector<KilnBoneSizeRow> rows = {{2, 0, 1.2f, 1}, {3, 0, 1.2f, 1}, {6, 0, 1.2f, 1}, {7, 0, 1.2f, 1}, {17, 0, 1, 1.3f}, {40, 0, 1.1f, 2}};
+
+    // in at once and without a step: the character creator has no world
+    assert(show(kMod, 1.25f, rows) == KILN_OK);
+    assert(g_subs.size() == 2 && g_taps.size() == 1 && g_link && g_wraps.empty() && !g_step);
+    for (Preview* p : {&barber, &bag})
+        for (int again = 0; again < 3; ++again) {
+            update(*p, kFromTheGame, &world);
+            const float* m = p->matrices();
+            assert(std::fabs(p->figure.finished[3 * 12 + 4] - 0.42f * 1.2f) < 1e-5f);                                      // a longer thigh
+            assert(std::fabs(axis_length(m + 17 * 16, 0) - 1.3f * 1.25f) < 1e-3f);                                       // the head
+            assert(std::fabs(axis_length(m + 40 * 16, 0) - 1.25f) < 1e-3f && std::fabs(axis_length(m + 40 * 16, 1) - 2.5f) < 1e-3f);  // an arm
+            assert(as_the_game_has_it(world));
+        }
+    // the height is of the whole body: every place 1.25 times as far from the feet as without it
+    const std::vector<float> tall(barber.matrices(), barber.matrices() + kJ * 16);
+    assert(show(kMod, 1, rows) == KILN_OK);
+    update(barber), update(bag);
+    for (uint32_t j = 0; j < kJ; ++j)
+        for (uint32_t i = 12; i < 15; ++i) assert(std::fabs(tall[j * 16 + i] - 1.25f * barber.matrices()[j * 16 + i]) < 1e-4f);
+    // the same sizes on a character in the world: the same matrices
+    size(1000, rows);
+    steps(3);
+    update(barber), update(bag);
+    assert(same(barber.matrices(), g_game->matrices_of(world.pose), kJ * 16) && same(bag.matrices(), g_game->matrices_of(world.pose), kJ * 16));
+    assert(as_the_game_has_it(*g_game->find(1001)));
+    assert(g_layer->proportions(kMod, 1000, nullptr, 0, 0) == KILN_OK);
+    steps(5);
+    assert(as_the_game_has_it(world) && g_subs.size() == 2 && g_link);  // the layer in the world goes, this one stays
+
+    // not the game's own preview (UiCharacterPreview shows others), and one the game empties
+    update(barber, kFromKiln);
+    assert(as_the_game_has_it(barber.figure));
+    bag.options[at_of("preview/options.valid")] = 0;
+    update(bag);
+    assert(as_the_game_has_it(bag.figure));
+    bag.options[at_of("preview/options.valid")] = 1;
+
+    // a slider that moves; and the figure the game made anew (another body type) has another pose
+    for (float thick : {1.4f, 0.8f, 3.f}) {
+        assert(show(kMod, 1, {{40, 0, 1, thick}}) == KILN_OK);
+        update(barber);
+        assert(std::fabs(axis_length(barber.matrices() + 40 * 16, 1) - thick) < 1e-3f);
+    }
+    const uint32_t before = barber.figure.pose;
+    barber.figure.pose = g_game->make({});
+    put(barber.object.data() + at_of("preview/figure.pose"), barber.figure.pose);
+    update(barber);
+    assert(std::fabs(axis_length(barber.matrices() + 40 * 16, 1) - 3) < 1e-3f);
+    steps(1);
+    assert(std::fabs(axis_length(g_game->matrices_of(before) + 40 * 16, 1) - 1) < 1e-3f);
+
+    // lengths alone need no link after the matrices; back to normal takes everything out
+    assert(show(kMod, 1, {{3, 0, 1.2f, 1}}) == KILN_OK && !g_link && g_subs.size() == 2);
+    update(barber);
+    assert(std::fabs(barber.figure.finished[3 * 12 + 4] - 0.42f * 1.2f) < 1e-5f && std::fabs(axis_length(barber.matrices() + 40 * 16, 1) - 1) < 1e-3f);
+    assert(show(kMod, 1, {{3, 0, 1, 1}}) == KILN_OK && nothing_in_the_game());
+    update(barber), update(bag);
+    assert(as_the_game_has_it(barber.figure) && same(barber.matrices(), plain.data(), kJ * 16));
+
+    // whoever set it last has it; one that stops takes only its own along
+    assert(show(kMod, 1.1f, {}) == KILN_OK && show(kOther, 1.5f, {}) == KILN_OK);
+    kbl::layer_retire(kMod);
+    update(barber);
+    assert(std::fabs(barber.height_of(17) - 1.5f * plain[17 * 16 + 13]) < 1e-3f);
+    kbl::layer_retire(kOther);
+    assert(nothing_in_the_game());
+    update(barber);
+    assert(same(barber.matrices(), plain.data(), kJ * 16));
+
+    // nothing that is no size; what was there stays
+    assert(show(kThird, 1.5f, {}) == KILN_OK);
+    for (float bad : {0.f, -1.f, NAN, INFINITY}) assert(show(kThird, bad, {}) == KILN_ERR_INVALID_ARGUMENT);
+    assert(show(0, 1.1f, {}) == KILN_ERR_INVALID_ARGUMENT && show(kThird, 1, {{3, 0, NAN, 1}}) == KILN_ERR_INVALID_ARGUMENT);
+    assert(g_layer->preview(kThird, 1, rows.data(), 1, 4) == KILN_ERR_INVALID_ARGUMENT);
+    update(barber);
+    assert(std::fabs(barber.height_of(17) - 1.5f * plain[17 * 16 + 13]) < 1e-3f && said("faulted") == 0);
+    stop();  // with a shape still set
+    update(barber);
+    assert(as_the_game_has_it(barber.figure));
+}
+
+// A slider and the game's drawing on threads of their own.
+void figure_threads() {
+    start(1);
+    Preview p(true);
+    std::atomic<bool> end{false};
+    std::thread slider([&] {
+        for (uint32_t i = 0; !end; ++i) {
+            const float f = 1 + 0.01f * static_cast<float>(i % 50);
+            assert(show(kMod, i % 7 ? f : 1, i % 5 ? std::vector<KilnBoneSizeRow>{{40, 0, f, f}} : std::vector<KilnBoneSizeRow>{}) == KILN_OK);
+        }
+    });
+    int drawn = 0;
+    for (const auto until = kbr::Clock::now() + std::chrono::seconds(3); kbr::Clock::now() < until; ++drawn) update(p);
+    end = true;
+    slider.join();
+    assert(show(kMod, 1.5f, {{40, 0, 1, 2}}) == KILN_OK);
+    update(p);
+    assert(drawn > 50 && std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 3) < 1e-3f && said("faulted") == 0);
+    stop();
+}
+
 // What a step costs. The game's own part (evaluate, submit, matrices) is measured once without the services and taken off.
 double microseconds_a_step(int n, const std::function<void()>& before = {}) {
     std::vector<double> times;
@@ -1288,6 +1497,8 @@ int main(int argc, char** argv) {
                                                             {"many", &many},
                                                             {"refused", &refused},
                                                             {"threads", &threads},
+                                                            {"figure", &figure},
+                                                            {"figure_threads", &figure_threads},
                                                             {"bench", &bench}};
         all.at(what)();
     }

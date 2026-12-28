@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3423,
-    "constants": 3295,
-    "features": 660
+    "symbols": 3425,
+    "constants": 3298,
+    "features": 661
   },
   "features": {
     "abilities.attributes": true,
@@ -719,6 +719,7 @@
     "visuals.body_masks": true,
     "visuals.body_places": true,
     "visuals.body_places_blend": true,
+    "visuals.body_preview": true,
     "visuals.body_proportions": true,
     "visuals.bone_layer": true,
     "visuals.colors_preview": true,
@@ -4603,6 +4604,9 @@
     "preview/factory.shared": "0x50",
     "preview/factory.size": "0x60",
     "preview/factory.status": "0x20",
+    "preview/figure.graph": "0xd8",
+    "preview/figure.pose": "0xf8",
+    "preview/figure.scene": "0x20",
     "preview/frame.context.disp8": "0xc8",
     "preview/image.desc_format": "0x15",
     "preview/image.descs": "0x190",
@@ -6820,6 +6824,23 @@
       "features": {
         "visuals.body_places": "static",
         "visuals.body_places_blend": "static"
+      }
+    },
+    "body-preview": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@preview/Update.figure_graph": "static",
+        "@preview/Update.figure_submit": "static"
+      },
+      "constants": {
+        "preview/figure.graph": "static",
+        "preview/figure.pose": "static",
+        "preview/figure.scene": "static"
+      },
+      "features": {
+        "visuals.body_preview": "static"
       }
     },
     "bone-layer": {
