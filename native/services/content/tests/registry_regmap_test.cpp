@@ -1067,8 +1067,13 @@ int main(int argc, char** argv) {
             bool spells_ok = true;
             const int spells_unproven = spells_rows_unproven(one, side, &spells_ok);
             CHECK(spells_ok);
-            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - kCostsUnprovenByData - local_unproven - attr_gear_unproven - spells_unproven - fishing_unproven - unavailable &&
-                  unproven == kCostsUnprovenByData + local_unproven + attr_gear_unproven + spells_unproven + fishing_unproven);
+            // 1.0: room for a second view of the world (limits.sceneViews) needs places in the game's start that are not all known on
+            // this older client; a server has no such row
+            const int views_unproven = std::string(side) == "client";
+            if (views_unproven)
+                CHECK(one.mapping("limits", "sceneViews", &why) == Mapping::Unproven && why.find("on this older game version") != std::string::npos);
+            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - kCostsUnprovenByData - local_unproven - attr_gear_unproven - spells_unproven - fishing_unproven - views_unproven - unavailable &&
+                  unproven == kCostsUnprovenByData + local_unproven + attr_gear_unproven + spells_unproven + fishing_unproven + views_unproven);
             if (std::string(side) == "client") {
                 // review3 N4: row for row only where the client's layout of the registry's root type is the server's (a
                 // later client layout may differ legitimately: those rows are unproven); never ok where the server is not

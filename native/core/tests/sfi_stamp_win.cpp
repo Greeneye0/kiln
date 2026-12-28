@@ -44,6 +44,7 @@
 #include "../src/entry_internal.h"
 #include "../src/gate_internal.h"
 #include "../src/mod_values_host.h"
+#include "../src/native_reload.h"
 #include "../src/tick_post_internal.h"
 #include "../src/tickstats_internal.h"
 #include "../src/ui_values_host.h"

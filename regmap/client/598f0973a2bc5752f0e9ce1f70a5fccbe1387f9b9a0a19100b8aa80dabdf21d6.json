@@ -142,7 +142,8 @@
     "items.fishingBait.boosts[].weightFactor": "no lab round trip of it on this build yet",
     "items.fishingRod.shoeWeightFactor": "no lab round trip of it on this build yet",
     "items.fishingRod.trashWeightFactor": "no lab round trip of it on this build yet",
-    "items.itemClass": "no lab round trip of it on this build yet"
+    "items.itemClass": "no lab round trip of it on this build yet",
+    "limits.sceneViews": "no lab round trip of it on this build yet"
   },
   "regmap": 1,
   "regmapDigest": "360c6958ad913cc2ca6be8e2555b709c1506d46a1524cafaa6e1d53e8757f673",

@@ -161,7 +161,8 @@
     "items.itemClass": "no lab round trip of it on this build yet",
     "items.overcharge": "no lab round trip of it on this build yet",
     "items.parryPower": "no lab round trip of it on this build yet",
-    "items.placedTemplate": "no lab round trip of its write on this build yet"
+    "items.placedTemplate": "no lab round trip of its write on this build yet",
+    "limits.sceneViews": "not every place it needs while the game starts is known on this older game version"
   },
   "regmap": 1,
   "regmapDigest": "360c6958ad913cc2ca6be8e2555b709c1506d46a1524cafaa6e1d53e8757f673",

@@ -72,11 +72,12 @@ check('scene::probes_due()' in vk and 'probes && scene::record_probes(ff)' in vk
 check('sd.jitter_x, sd.jitter_y, &copy.patch' in glue, 'probe rays must follow the selected depth copy')
 check('!surfaces && !probes' in vk and '!surfaces_drawn && !probed' in vk and 'captured || probed' in vk,
       'read alone must submit and wait at TRANSFER')
-check('sizeof(kTable) == 600' in render and
+check('sizeof(kTable) == 608' in render and
       render.index('&kui::scene::probe_read') < render.index('&kui::stages::watch') <
       render.index('&kui::mesh::submit') < render.index('&kui::mesh::read') < render.index('&kui::mesh::material') < render.index('&kui::rtex::texture_photo') <
-      render.index('&kui::region::request') < render.index('&kui::region::read') < render.index('&kui::rtex::camera_photo'),
-      'kiln.render probe, stage, mesh, region and photo tail')
+      render.index('&kui::region::request') < render.index('&kui::region::read') < render.index('&kui::rtex::camera_photo') <
+      render.index('&kui::outline_set_color') < render.index('&kui::outline_copy') < render.index('&kui::wview::query'),
+      'kiln.render probe, stage, mesh, region, photo, outline and view room tail')
 check('VK_SAMPLER_MIPMAP_MODE_LINEAR' in glue and 'mip_sampler_set(' in glue,
       'the mip chain samplers are not linear with a real maxLod (1.0)')
 src = rtex[rtex.index('bool surface_source('):]
