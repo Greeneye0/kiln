@@ -1618,6 +1618,28 @@ KilnHandle image_load(KilnOwner owner, const void* png, size_t len) {
     return load_rgba(owner, px.get(), static_cast<uint32_t>(w), static_cast<uint32_t>(h), nullptr);
 }
 
+bool image_decode_png(const void* png, size_t len, std::vector<uint8_t>* rgba, uint32_t* w, uint32_t* h) {
+    if (!png || !rgba || !w || !h || len < 8 || len > (64u << 20)) return false;
+    int x = 0, y = 0, n = 0;
+    const auto* bytes = static_cast<const stbi_uc*>(png);
+    // the header's size first: a file that claims a huge picture is refused before anything is made for it
+    if (!stbi_info_from_memory(bytes, static_cast<int>(len), &x, &y, &n) || x <= 0 || y <= 0 || x > 16384 || y > 16384)
+        return false;  // overlay_store_core.cpp kMaxSide
+    struct Free {
+        void operator()(stbi_uc* p) const { stbi_image_free(p); }
+    };
+    const std::unique_ptr<stbi_uc, Free> px(stbi_load_from_memory(bytes, static_cast<int>(len), &x, &y, &n, 4));
+    if (!px) return false;
+    try {
+        rgba->assign(px.get(), px.get() + static_cast<size_t>(x) * static_cast<size_t>(y) * 4);
+    } catch (...) {
+        return false;
+    }
+    *w = static_cast<uint32_t>(x);
+    *h = static_cast<uint32_t>(y);
+    return true;
+}
+
 // The same image from pixels (kiln.assets' texture_rgba: the game's item icons, Kiln.Ui's Ui.ItemImage).
 KilnHandle image_load_rgba(KilnOwner owner, const uint8_t* rgba, uint32_t w, uint32_t h) {
     return load_rgba(owner, rgba, w, h, nullptr);

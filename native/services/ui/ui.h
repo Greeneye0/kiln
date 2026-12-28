@@ -537,6 +537,8 @@ KilnResult look_info(KilnUiLookInfo* out);                                      
 KilnHandle font_load(KilnOwner owner, const void* data, size_t len);                   // any thread; 0 refused
 void font_free(KilnHandle font);                                                       // any thread
 KilnHandle image_load(KilnOwner owner, const void* png, size_t len);
+// A PNG's pixels without an image (RGBA8, rows tight), within image_load's limits. Any thread.
+bool image_decode_png(const void* png, size_t len, std::vector<uint8_t>* rgba, uint32_t* w, uint32_t* h);
 KilnHandle image_load_rgba(KilnOwner owner, const uint8_t* rgba, uint32_t w, uint32_t h);  // w*h*4 bytes, copied
 int32_t image_state(KilnHandle h);  // image_budget.h: unknown, waiting, ready, failed
 bool image_size(KilnHandle h, uint32_t* w, uint32_t* hgt);
