@@ -389,6 +389,30 @@ class InARecipe(T.RecipeBase):
             struct.pack_into("<16f", blob, at + 64 * i, *[m[r][c] for c in range(4) for r in range(4)])
         T.write_glb(out, doc, blob)
 
+    def test_worn_pose_is_a_setting_of_the_file(self):
+        step = {"op": "worn", "model": "assets/src/posed.glb", "skeleton": "figure", "materials": {"*": "@mat"}}
+        shaped = dict(step, shapedInPose=True, globalScale=1.25)
+
+        def cook(name, *steps):
+            p = self.mod(name, [self.SKEL, *steps])
+            self.pose(p.parent / "src/posed.glb", p.parent / "src/figure.glb")
+            report = recipe.run(p, self.kfc, T.TYPES, update_manifest=True)
+            self.assertTrue(report["ok"])
+            return {f.name: f.read_bytes() for f in (p.parent / "cooked").iterdir() if "report" not in f.name}
+
+        # A look cannot select a pose. Only the last step writes the model that will be shown.
+        off = dict(shaped, shapedInPose=False)
+        self.assertNotEqual(cook("off", off), cook("on", shaped))
+        self.assertEqual(cook("off-on", off, shaped), cook("on-alone", shaped))
+        self.assertEqual(cook("on-off", shaped, off), cook("off-alone", off))
+        # A different material mapping selects a model. It keeps the file's pose and scale when omitted.
+        made = cook("other", dict(step, materials={"*": self.material}), shaped)
+        (extra,) = json.loads(made["looks.v1.json"])["entries"]
+        self.assertEqual(extra["patch"][0]["blob"], "cooked/assets_src_posed.blob")
+        side = json.loads(made[Path(extra["file"]).stem + ".model.json"])
+        self.assertEqual(side["globalScale"], 1.25)
+        self.assertEqual(side["boundingBox"], json.loads(made["assets_src_posed.model.json"])["boundingBox"])
+
     def test_the_setting(self):
         plain_report, plain, _, plain_blob = self.cooked("shape-plain")
         self.assertTrue(any("shapedInPose" in w for w in plain_report["steps"][0]["warnings"]))

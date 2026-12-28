@@ -26,6 +26,7 @@ MAX_VERTICES = 1_000_000
 MAX_INDICES = 6_000_000
 MAX_DELTAS = 4_000_000  # vertices times blend shapes of one model
 MAX_BATCH = 16
+PER_LOOK = 64 << 10  # a further RenderModel, side file, list entry and report held by the cook until it writes them
 WORD = struct.Struct("<I")
 
 
@@ -127,7 +128,10 @@ class Batches:
         # A new meter would always return "idle" on its first sample.
         self.meter = places.BusyMeter()
         largest = max(sum(sizes.get(f, 0) for f in files) for files, _ in self.todo.values())
-        self.each = max(pool.PER_HELPER, (100 << 20) + pool.PER_BYTE * largest)
+        # The first model is in the mesh estimate. Further looks share the request and its reply,
+        # but the cook keeps their individual outputs even after the mesh has been released.
+        further = len(jobs) - len(self.todo)
+        self.each = max(pool.PER_HELPER, (100 << 20) + pool.PER_BYTE * largest) + PER_LOOK * further
 
     def take(self, mesh):
         if mesh in self.todo:

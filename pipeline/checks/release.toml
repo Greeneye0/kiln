@@ -292,7 +292,7 @@ limit_s = 120
 est_s   = 3
 owner   = "release"
 protects = "cooking a mod on a machine without our sources"
-why     = "kiln cooks a made-up game with the cook tools it carries (no checkout), soundcook's helper included"
+why     = "kiln cooks a made-up game with the tools it carries, including soundcook, and its compiled helper matches Python for models with several looks"
 
 [check.check-server-pack]
 run     = "pipeline/run/check-server-pack.sh"

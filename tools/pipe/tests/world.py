@@ -657,7 +657,8 @@ why = "no secret in any file"
         return run(f"{self.base}/bin/gh", *args)
 
     def pipe(self, *args, **env):
-        r = subprocess.run([sys.executable, f"{PIPE}/pipe", *args], cwd=self.kiln, env=self.env(**env), text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=110)
+        # Only against a hang. 110 s was too short for a whole made-up "go" on a machine that also built a release (0.2.0-dev.33.42).
+        r = subprocess.run([sys.executable, f"{PIPE}/pipe", *args], cwd=self.kiln, env=self.env(**env), text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=400)
         return types.SimpleNamespace(code=r.returncode, out=r.stdout)
 
     def inputs(self):

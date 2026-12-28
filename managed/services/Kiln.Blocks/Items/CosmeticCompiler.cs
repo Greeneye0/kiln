@@ -98,7 +98,7 @@ internal static partial class Compiler
         if (l.Lods is { Count: > 0 } && (l.Model == null || !IsGltf(l.Model))) throw new BlockError(ctx.Block, "lods", "levels of detail are files of a glTF of yours: it needs a model file");
         if (l.PixelSizes is { } ps)
         {
-            if (ps.Count != 1 + (l.Lods?.Count ?? 0)) throw new BlockError(ctx.Block, "pixelSizes", $"{ps.Count} pixel sizes for {1 + (l.Lods?.Count ?? 0)} level(s): give one per level");
+            if (ps.Count == 0 || l.Lods is { Count: > 0 } && ps.Count != 1 + l.Lods.Count) throw new BlockError(ctx.Block, "pixelSizes", $"{ps.Count} pixel sizes for {1 + (l.Lods?.Count ?? 0)} level(s): give one per level");
             if (ps[0] != 0) throw new BlockError(ctx.Block, "pixelSizes", $"the first is {ps[0]}: it has to be 0, the level drawn at any size");
             for (var i = 1; i < ps.Count; i++)
                 if (ps[i] <= ps[i - 1]) throw new BlockError(ctx.Block, "pixelSizes", $"{ps[i]} after {ps[i - 1]}: each level's has to be larger than the one before");
@@ -108,7 +108,7 @@ internal static partial class Compiler
 
     /// <summary>Where a file of a look is and what it should say. A file that isn't there is the author's mistake on any machine. A file that isn't cooked isn't: a dedicated server has no models to
     /// cook, and a player's first start may run before the cook.</summary>
-    private static void CheckWornFile(BlockContext ctx, Lowered low, WornLook look, string owner, string file, string path, CosmeticSlot? slot, bool isModel, bool gameSlot = false)
+    private static void CheckWornFile(BlockContext ctx, Lowered low, WornLook look, string owner, string file, string stem, JsonElement? extra, string path, CosmeticSlot? slot, bool isModel, bool gameSlot = false)
     {
         if (file.Contains("..") || Path.IsPathRooted(file)) throw new BlockError(ctx.Block, path, $"\"{file}\": a file in the mod's folder, with a relative path");
         var dir = BlocksBridge.ModDirectory(owner);
@@ -116,20 +116,20 @@ internal static partial class Compiler
         if (!File.Exists(Path.Combine(dir, file)))
             throw new BlockError(ctx.Block, path, $"\"{file}\" is not in the mod's folder. {BlockFiles.NotPacked}");
         if (!BlocksBridge.IsClient) return;
-        var side = Path.Combine(dir, "assets", "cooked", WornStem(file) + ".model.json");
-        if (!File.Exists(side))
+        var side = Path.Combine(dir, "assets", "cooked", stem + ".model.json");
+        if (extra == null && !File.Exists(side))
         {
             WarnWorn(ctx, low, $"block {ctx.Block}, {path}: {file} is not cooked, so it shows the look it starts from. Run kiln cook. A look in blocks/*.json is found by itself; one in code needs a line in assets/cook.json's steps: {WornStep(look, file, isModel)}");
             return;
         }
-        using var doc = JsonDocument.Parse(File.ReadAllText(side));
-        var root = doc.RootElement;
+        using var doc = extra == null ? JsonDocument.Parse(File.ReadAllText(side)) : null;
+        var root = extra ?? doc!.RootElement;
         var onSet = root.TryGetProperty("boneSet", out var set) && set.ValueKind == JsonValueKind.Object ? set : (JsonElement?)null;
         CheckWornBones(ctx, path, file, look.Bones, owner, onSet, gameSlot || slot != null);
         if (onSet == null && root.TryGetProperty("skeleton", out var sk) && sk.GetString() is { } skeleton && !string.Equals(skeleton, PlayerSkeleton, StringComparison.OrdinalIgnoreCase))
             throw new BlockError(ctx.Block, path, $"{file} is cooked on skeleton {skeleton}, not the player's: cook it with \"skeleton\": \"@player\", the default of a worn step");
-        if (isModel && !string.Equals(look.Attach ?? "", root.TryGetProperty("attach", out var at) ? at.GetString() : "", StringComparison.OrdinalIgnoreCase))
-            throw new BlockError(ctx.Block, "attach", $"{file} is cooked with attach {(root.TryGetProperty("attach", out var a2) ? a2.GetString() : "none")}, and the look says {look.Attach ?? "none"}: a look in code says it in its assets/cook.json step too");
+        if (isModel && look.Attach != null && !string.Equals(look.Attach, root.TryGetProperty("attach", out var at) ? at.GetString() : "", StringComparison.OrdinalIgnoreCase))
+            WarnWorn(ctx, low, $"block {ctx.Block}, {path}: {file} is cooked with attach {(root.TryGetProperty("attach", out var a2) ? a2.GetString() : "none")}, and the look says {look.Attach}. Showing the cooked attachment. Run kiln cook and check the worn steps in assets/cook.json.");
         if (slot is { } s && root.TryGetProperty("morphs", out var morphs))
         {
             var heard = FitsOfSlot(s, look.Hides?.Contains(BodyPart.Shield) == true);
@@ -188,8 +188,9 @@ internal static partial class Compiler
         }
         if (!IsGltf(value)) throw new BlockError(ctx.Block, path, $"\"{value}\": a .glb or .gltf file in the mod's folder, item:<name>, or a model's GUID");
         ctx.Need(ClientsLevel.Mod, path, "a model of the mod's own has to be on every player's game: nothing can send it (a look like a game item's asks no more than kiln)");
-        CheckWornFile(ctx, low, look, owner, value, path, slot, isModel, gameSlot);
-        return WornModelGuid(owner, value).ToString();
+        var (cooked, stem, extra) = WornModelOf(ctx, low, look, owner, value, path, isModel);
+        CheckWornFile(ctx, low, look, owner, value, stem, extra, path, slot, isModel, gameSlot);
+        return cooked.ToString();
     }
 
     /// <summary>The models for the character's fits. The client draws the first entry whose mask is exactly the raised flags it looks at, and the plain model when none is, so a female fit alone would

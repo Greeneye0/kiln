@@ -89,10 +89,19 @@ public sealed class CookMeshPackingTests : IDisposable
         ] }
         """;
 
+    private const string Looks = """
+        { "format": 1, "entries": [
+          { "kind": "resource", "type": "keen::RenderModel", "file": "cooked/a-look-90f17e2b.bin", "patch": [ { "offset": 272, "blob": "cooked/a.blob" } ] }
+        ] }
+        """;
+
     private void Mod()
     {
         Write("mod/assets/assets.json", Shared);
         foreach (var f in new[] { "a.bin", "a.blob", "b.bin", "c.bin", "c.blob" }) Write($"mod/assets/cooked/{f}", f);
+        Write("mod/assets/cooked/looks.v1.json", Looks);
+        Write("mod/assets/cooked/a-look-90f17e2b.bin", "blue");
+        Write("mod/assets/cooked/a-look-90f17e2b.model.json", "{}");
         Write("mod/assets/data/shared.blob", "s");
         Write("mod/assets/data/d.bin", "d");
     }
@@ -103,7 +112,7 @@ public sealed class CookMeshPackingTests : IDisposable
         Mod();
         File.SetAttributes(Path.Combine(_root, "mod/assets/assets.json"), FileAttributes.ReadOnly);  // some source control does this
         var files = Pack("assets/cooked/**");
-        Assert.DoesNotContain("assets/cooked/a.blob", files.Keys);
+        Assert.DoesNotContain(files.Keys, f => f.StartsWith("assets/cooked/", StringComparison.Ordinal));
         var entries = JsonNode.Parse(files["assets/assets.json"])!["entries"]!.AsArray();
         var lines = entries.Select(e => $"{(string?)e!["kind"]} {(string?)e["file"]} {(string?)e["patch"]?[0]?["blob"]}".Trim()).ToArray();
         Assert.Equal(new[]
@@ -157,6 +166,9 @@ public sealed class CookMeshPackingTests : IDisposable
         Assert.Equal(Shared, files["assets/assets.json"]);
         Assert.Contains("assets/cooked/a.blob", files.Keys);
         Assert.DoesNotContain("assets/cooked/b.blob", files.Keys);
+        Assert.Equal(Looks, files["assets/cooked/looks.v1.json"]);
+        Assert.Equal("blue", files["assets/cooked/a-look-90f17e2b.bin"]);
+        Assert.Equal("{}", files["assets/cooked/a-look-90f17e2b.model.json"]);
     }
 
     [Theory]
