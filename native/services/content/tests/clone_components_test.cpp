@@ -2685,6 +2685,32 @@ void test_sequence_world_override() {
     check(e && events_of(e->addr).size() == 4 && events_of(e->addr)[1].power == 44.f, "its added event and fields return with it");
 }
 
+void test_event_bounds() {
+    const auto key = res_key("10000000-0000-4000-8000-000000000031", fake::t_sequence);
+    const auto& base = fake::game_res.at(key);
+    std::string why;
+    SeqLayout layout;
+    check(seq_layout(&fake::t_sequence, &layout, &why), "the sequence's reflected layout is readable");
+    const auto readable = [&](const std::vector<uint8_t>& bytes) {
+        uint32_t count = 0;
+        size_t at = 0;
+        std::vector<EventAt> events;
+        return read_sub(bytes.data(), bytes.size(), layout, 0, &count, &at, &events, &why);
+    };
+    auto bytes = base;
+    int32_t rel = 0;
+    std::memcpy(&rel, bytes.data() + 56, 4);
+    std::memset(bytes.data() + 56 + rel + 4, 0, 4);
+    check(!readable(bytes), "a nonempty event cannot point to its own offset word");
+    bytes = base;
+    const uint32_t count = 64;
+    std::memcpy(bytes.data() + 20, &count, 4);
+    check(!readable(bytes), "the full sub-sequence span must fit before a new list is appended");
+    bytes = base;
+    std::memset(bytes.data() + 56, 0, 4);
+    check(!readable(bytes), "a nonempty event list needs an offset");
+}
+
 int main() {
     setup_world();
     test_copy_components();
@@ -2701,6 +2727,7 @@ int main() {
     test_event_numbers_after_a_move();
     test_sequence_clone_bytes();
     test_sequence_world_override();
+    test_event_bounds();
     std::printf("clone-components-test: %d checks passed, %d failed\n", checks - failed, failed);
     return failed ? 1 : 0;
 }

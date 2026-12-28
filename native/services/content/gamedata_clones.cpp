@@ -1237,7 +1237,8 @@ bool seq_layout(const TType* st, SeqLayout* L, std::string* why) {
     const TType* sub = list && list->inner() ? list->inner()->resolved() : nullptr;
     const TField* ev = sub ? sub->field("events") : nullptr;
     const TField* len = sub ? sub->field("length") : nullptr;
-    if (!ev || !len || !sub->size) return *why = "the sequence types of this game build are not the ones Kiln knows", false;
+    if (!ev || !len || subs->offset + 8ull > st->size || ev->offset + 8ull > sub->size || len->offset + 8ull > sub->size)
+        return *why = "the sequence types of this game build are not the ones Kiln knows", false;
     L->subs = subs->offset, L->events = ev->offset, L->length = len->offset, L->stride = sub->size;
     return true;
 }
@@ -1259,13 +1260,16 @@ bool read_sub(const uint8_t* b, size_t len, const SeqLayout& L, uint32_t k, uint
     if (!word(L.subs, &rel) || !word(L.subs + 4ll, &n) || n > 64) return *why = "its sub-sequences are not readable", false;
     *subs = n;
     if (k >= n) return *why = "it has " + std::to_string(n) + " sub-sequence(s), counted from 0: there is no " + std::to_string(k), false;
-    const int64_t at = static_cast<int64_t>(L.subs) + rel + int64_t{k} * L.stride;
-    if (at < 0 || static_cast<uint64_t>(at) + L.stride > len) return *why = "its sub-sequences are not readable", false;
+    const int64_t first = static_cast<int64_t>(L.subs) + rel;
+    if (!rel || first < 0 || static_cast<uint64_t>(first) + uint64_t{n} * L.stride > len)
+        return *why = "its sub-sequences are not readable", false;
+    const int64_t at = first + int64_t{k} * L.stride;
     *sub_at = static_cast<size_t>(at);
     const int64_t header = at + L.events;
     int32_t erel = 0;
     uint32_t count = 0;
-    if (!word(header, &erel) || !word(header + 4, &count) || count > 100000) return *why = "its events are not readable", false;
+    if (!word(header, &erel) || !word(header + 4, &count) || count > 100000 || (count && !erel))
+        return *why = "its events are not readable", false;
     out->clear();
     for (uint32_t i = 0; i < count; ++i) {
         const int64_t el = header + erel + int64_t{i} * 12;
@@ -1273,7 +1277,7 @@ bool read_sub(const uint8_t* b, size_t len, const SeqLayout& L, uint32_t k, uint
         int32_t r = 0;
         if (!word(el, &e.type) || !word(el + 4, &r) || !word(el + 8, &e.size)) return *why = "its events are not readable", false;
         e.payload = el + 4 + r;
-        if (e.payload < 0 || static_cast<uint64_t>(e.payload) + e.size > len) return *why = "an event of it is not readable", false;
+        if ((!r && e.size) || e.payload < 0 || static_cast<uint64_t>(e.payload) + e.size > len) return *why = "an event of it is not readable", false;
         out->push_back(e);
     }
     return true;
@@ -1425,7 +1429,7 @@ bool add_events(Def& d, uintptr_t world, const GEntry& base, const TType* st, st
 
         List& to = lists[spec.into];
         if (!to.read) {
-            if (!read_sub(bytes->data(), bytes->size(), L, spec.into, &nsubs, &to.sub_at, &to.events, &why)) return fail("the clone: " + why);
+            if (!read_sub(bytes->data(), head, L, spec.into, &nsubs, &to.sub_at, &to.events, &why)) return fail("the clone: " + why);
             to.read = true;
         }
         const int64_t time = spec.time >= 0 ? std::llround(spec.time * 1e9) : event_time(from.data(), *pick);
@@ -1434,8 +1438,11 @@ bool add_events(Def& d, uintptr_t world, const GEntry& base, const TType* st, st
         std::memcpy(&length, bytes->data() + to.sub_at + L.length, 8);
         const int64_t written = spec.into == 0 ? length_by_fields(d) : -1;
         const int64_t now = written >= 0 ? written : length;
-        if (spec.extend && (time >= now || time + duration > now)) {
-            const int64_t needed = time + std::max(duration, kExtendAtLeast);
+        if (to.events.size() >= 100000) return fail("the sub-sequence would have more than 100000 events");
+        if (spec.extend && (time >= now || (duration > 0 && (time > INT64_MAX - duration || time + duration > now)))) {
+            const int64_t span = std::max(duration, kExtendAtLeast);
+            if (time > INT64_MAX - span) return fail("the event ends beyond the range of the sequence's length");
+            const int64_t needed = time + span;
             if (written >= 0)
                 return fail("\"extend\": \"fields\" sets \"length\" to " + seconds_text(written) + ", shorter than the " + seconds_text(needed) +
                             " the event needs");
@@ -1557,13 +1564,23 @@ void register_sequence(Def& d, uintptr_t world) {
                 PhaseTimer rt(PH_SEQ_RES);
                 src = res_data(base->guid, st->hash, &size);
             }
+            if (!src || size < st->size || size > kSequenceMax) {
+                d.state = "error", d.problem = "the base sequence's resource is not readable";
+                return;
+            }
             std::vector<uint8_t> bytes(static_cast<size_t>(size) + kCloneRoom);
-            if (!src || size < st->size || size > (16u << 20) || !rd(src, bytes.data(), static_cast<size_t>(size))) {
+            if (!rd(src, bytes.data(), static_cast<size_t>(size))) {
                 d.state = "error", d.problem = "the base sequence's resource is not readable";
                 return;
             }
             store_originals(src, static_cast<size_t>(size), bytes.data());  // what rules changed on the base is not the clone's (see apply_fields)
-            if (const TField* rf = st->field("resourceId")) std::memcpy(bytes.data() + rf->offset, d.guid, 16);
+            if (const TField* rf = st->field("resourceId")) {
+                if (rf->offset + 16ull > size) {
+                    d.state = "error", d.problem = "the base sequence's resource id is not readable";
+                    return;
+                }
+                std::memcpy(bytes.data() + rf->offset, d.guid, 16);
+            }
             bool events_wait = false;
             std::string why;
             if (!add_events(d, world, *base, st, &bytes, &events_wait, &why)) {
