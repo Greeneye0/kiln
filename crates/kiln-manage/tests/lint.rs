@@ -324,6 +324,31 @@ fn held_and_worn_effects_take_play_settings_and_check_their_names() {
     assert!(found[0].2.contains("speeed"), "{}", r.to_text());
 }
 
+#[test]
+fn worn_and_held_copies_use_the_game_effects_parameters() {
+    let dir = tmp("vfx-look-copies");
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    std::fs::write(dir.join("kiln.mod.json"), r#"{ "id": "fx", "version": "1.0.0", "apiVersion": "0.2", "license": "MIT", "clients": "mod", "boot": true }"#).unwrap();
+    std::fs::write(dir.join("blocks/copies.json"), r#"{ "format": 1, "resourceCopies": {
+        "frost": { "type": "keen::VfxResource", "resource": "0000f001-0000-4000-8000-000000000001", "guid": "11111111-2222-3333-4444-555555555555" }
+    } }"#).unwrap();
+    let blocks = r#"{ "format": 1,
+      "looks": { "lit": { "vfx": { "name": "frost", "parameters": { "radius": 2 } } } },
+      "weapons": { "blade": { "name": "Blade", "class": "sword", "visual": { "vfx": { "name": "11111111-2222-3333-4444-555555555555", "parameters": { "radius": 3 } } } } },
+      "wornLooks": { "hat": { "like": "Armor_T0_Fur_Helmet", "vfx": { "name": "fx:frost", "parameters": { "radius": 1 } } } }
+    }"#;
+    let file = dir.join("blocks/a.json");
+    std::fs::write(&file, blocks).unwrap();
+    let catalog = LintOptions { catalog: Some(fixtures().join("catalog/client.json")), ..Default::default() };
+    for options in [&opts(), &catalog] {
+        let r = run(&[dir.clone()], options);
+        assert!(r.diagnostics.iter().all(|d| d.code != "KL320" && d.code != "KL321" && !d.message.contains("no vfx block")), "{}", r.to_text());
+    }
+    std::fs::write(file, blocks.replace("radius", "raadius")).unwrap();
+    let r = run(&[dir], &catalog);
+    assert_eq!(codes_of(&r, "KL321").len(), 3, "{}", r.to_text());
+}
+
 /// KL326: a hook module of ABI 2 (its hook reads what 0.2.0-dev.33.28 added) while the manifest lets an older Kiln load the mod.
 #[test]
 fn a_newer_hook_module_wants_a_newer_kiln() {

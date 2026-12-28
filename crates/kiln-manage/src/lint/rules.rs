@@ -71,9 +71,24 @@ pub fn kschem_header(b: &[u8]) -> Result<(usize, usize), (Span, String)> {
 struct Out<'a> {
     diags: Vec<Diagnostic>,
     mods: &'a [LMod],
+    vfx_copies: HashMap<String, &'a str>,
 }
 
-impl Out<'_> {
+impl<'a> Out<'a> {
+    fn copied_vfx(&self, m: &LMod, name: &str) -> Option<&'a str> {
+        if self.vfx_copies.is_empty() {
+            return None;
+        }
+        let guid = name.strip_prefix("game:").unwrap_or(name);
+        if is_guid(guid) {
+            self.vfx_copies.get(&guid.to_ascii_lowercase())
+        } else if name.contains(':') {
+            self.vfx_copies.get(name)
+        } else {
+            self.vfx_copies.get(&format!("{}:{name}", m.id.as_deref()?))
+        }.copied()
+    }
+
     fn push(&mut self, d: Diagnostic) {
         self.diags.push(d);
     }
@@ -120,7 +135,7 @@ fn deps_of(m: &LMod) -> HashSet<String> {
 
 pub(crate) fn run(l: &mut Linter) {
     let schema_errors: HashSet<String> = l.diags.iter().filter(|d| d.severity == Severity::Error && (d.code.starts_with("KL0") || d.code.starts_with("KL1"))).map(|d| d.file.clone()).collect();
-    let mut out = Out { diags: vec![], mods: &l.mods };
+    let mut out = Out { diags: vec![], mods: &l.mods, vfx_copies: vfx_copies(&l.mods) };
     let cat = l.catalog.as_ref();
     let defs = Defs::collect(&l.mods);
     let code = Code::collect(&l.mods);
@@ -3005,7 +3020,9 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         let sure = if !super::isolated() && !code.any { Severity::Error } else { Severity::Warning };
         block_cook(out, m, f);
         for (name, kinds, what, span) in names {
-            if states.contains(&span.start) || name.contains(':') || code.mentions(&name) || (kinds.contains(&"vfx") && is_guid(&name)) {
+            if states.contains(&span.start) || name.contains(':') || code.mentions(&name)
+                || (kinds.contains(&"vfx") && (is_guid(&name) || out.copied_vfx(m, &name).is_some()))
+            {
                 continue;
             }
             // a game status: its id or GUID. The catalog knows the ids.
@@ -3410,6 +3427,28 @@ fn rarity_rolls_crafted(out: &mut Out, m: &LMod, files: &[&LFile]) {
             }
         }
     }
+}
+
+/// A copied game VFX still takes the parameters of its base resource (VfxData.LowerGameOrCopy).
+fn vfx_copies(mods: &[LMod]) -> HashMap<String, &str> {
+    let mut copies = HashMap::new();
+    for m in mods {
+        for f in m.files.iter().filter(|f| f.kind == "blocks") {
+            for copy in f.root.as_ref().and_then(|r| r.get("resourceCopies")).and_then(Node::as_object).into_iter().flatten() {
+                if copy.value.get("type").and_then(Node::as_str) != Some("keen::VfxResource") {
+                    continue;
+                }
+                let Some(base) = copy.value.get("resource").and_then(Node::as_str) else { continue };
+                if let Some(id) = &m.id {
+                    copies.insert(format!("{id}:{}", copy.key), base);
+                }
+                if let Some(guid) = copy.value.get("guid").and_then(Node::as_str).filter(|g| is_guid(g)) {
+                    copies.insert(guid.to_ascii_lowercase(), base);
+                }
+            }
+        }
+    }
+    copies
 }
 
 /// The play settings every VFX block takes (`VfxParameterBlock.Names` in Kiln.Blocks).
@@ -3823,8 +3862,9 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
             }
         }
         for u in vfx_uses(root) {
+            let base = out.copied_vfx(m, u.name);
             if let Some(p) = u.parameters {
-                if !u.is_game() {
+                if base.is_none() && !u.is_game() {
                     // a VFX block (a mod's own) takes Kiln's play settings
                     for mm in p.as_object().into_iter().flatten() {
                         if !KILN_VFX_PARAMETERS.contains(&mm.key.as_str()) {
@@ -3833,14 +3873,14 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
                     }
                 }
             }
-            if !u.is_game() {
+            if base.is_none() && !u.is_game() {
                 continue;
             }
             let Some(c) = cat.filter(|c| c.vfx_count > 0) else {
                 skipped += 1;
                 continue;
             };
-            let key = u.game_name();
+            let key = base.unwrap_or_else(|| u.game_name());
             let lower = key.to_ascii_lowercase();
             let hit = c.vfx.get(if is_guid(key) { lower.as_str() } else { key });
             let Some(info) = hit else {
