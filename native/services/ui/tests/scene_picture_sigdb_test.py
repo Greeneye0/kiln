@@ -15,8 +15,8 @@ What is checked:
      a lost site holds exactly its own feature.
 
     python3 -I native/services/ui/tests/scene_picture_sigdb_test.py [client.exe ...]
-Without arguments it takes KILN_CLIENT_EXE and the measured clients under /mnt/Dongus/kiln-wave/sfi/out/binaries when
-they exist (a missing one is skipped; with none, only the shape is checked).
+Without arguments it takes the client KILN_CLIENT_EXE names (a client nobody measured is skipped; with none, only the
+shape is checked).
 """
 import copy
 import hashlib
@@ -33,7 +33,6 @@ from peimg import Image  # noqa: E402
 from sides import merged  # noqa: E402
 from sigdb_check import Resolver  # noqa: E402
 
-BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
 # fragment: (feature, requires, names it borrows, one site whose loss must hold only this feature)
 FRAGMENTS = {
     'scene-picture.json': ('render.scene_picture', ['render.capture_world', 'ui.native_images'], set(),
@@ -135,10 +134,6 @@ def main():
     if not exes:
         env = os.environ.get('KILN_CLIENT_EXE')
         exes = [env] if env else []
-        for build in sorted(BUILDS):
-            p = BIN / f'client-{build}' / 'enshrouded.exe'
-            if p.exists() and str(p) not in exes:
-                exes.append(str(p))
     if not exes:
         print(f'scene picture sigdb: {checks} checks passed (no client exe here: the shape only)')
         return
