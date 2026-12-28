@@ -22,7 +22,7 @@ python3 -I - "$here/../../../managed" "$out" <<'PY'
 import pathlib, re, sys
 root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 relayed = {'kiln.internal.gate.net', 'kiln.internal.gate.records', 'kiln.internal.saves.io',
-           'kiln.internal.saves.loading', 'kiln.internal.world.lifetime'}
+           'kiln.internal.saves.loading', 'kiln.internal.saves.furniture', 'kiln.internal.world.lifetime'}
 names = {}
 for f in sorted(root.rglob('*.cs')):
     rel = f.relative_to(root)
@@ -32,12 +32,12 @@ for f in sorted(root.rglob('*.cs')):
         if line.lstrip().startswith(('//', '///', '*')):
             continue
         for m in re.finditer(r'"(kiln\.internal\.[A-Za-z0-9_.\-]+)"', line):
-            if m.group(1) not in relayed:
-                names.setdefault(m.group(1), f'managed/{rel.as_posix()}:{no}')
-if len(names) < 10:
-    sys.exit(f'test-service-access: only {len(names)} Kiln-internal names under {root}: wrong path?')
-(out / 'managed_internal_names.inc').write_text(''.join(f'{{"{n}", "{w}"}},\n' for n, w in sorted(names.items())))
-print(f'managed Kiln-internal names: {len(names)}')
+            names.setdefault(m.group(1), f'managed/{rel.as_posix()}:{no}')
+direct = len(names.keys() - relayed)
+if direct < 10:
+    sys.exit(f'test-service-access: only {direct} direct Kiln-internal names under {root}: wrong path?')
+(out / 'managed_internal_names.inc').write_text(''.join(f'{{"{n}", "{w}", {str(n in relayed).lower()}}},\n' for n, w in sorted(names.items())))
+print(f'managed Kiln-internal names: {direct} direct, {len(names) - direct} through kiln.saves')
 PY
 # The production build identity (KILN_VERSION + KILN_BUILD), stamped and without build metadata.
 for variant in stamped unstamped; do

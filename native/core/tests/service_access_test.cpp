@@ -451,12 +451,14 @@ void resource_rules_host_view() {
 }
 
 // Every Kiln-internal name Kiln's own managed code asks the host for (test-service-access.sh lists the
-// "kiln.internal.*" literals under managed/, outside the tests, leaving out the kiln.saves relays it names) resolves in
+// "kiln.internal.*" literals under managed/, outside the tests) resolves in
 // the managed host view: as one of the core's own tables, or as the table a Kiln service of this build published under
 // it. A name added on the managed side without the host view (bug-body-scale-3319: kiln.internal.body_physics) fails here.
+// Kiln.Saves and Kiln.Network get the relayed tables through gate_table. They stay out of the direct host view.
 struct ManagedName {
     const char* name;
     const char* where;
+    bool relayed;
 };
 const ManagedName kManagedNames[] = {
 #include "managed_internal_names.inc"
@@ -472,6 +474,13 @@ void managed_names_resolve() {
     check(std::size(kManagedNames) >= 10, "the managed sources name their Kiln-internal tables");
     for (const ManagedName& m : kManagedNames) {
         const KilnStr n{m.name, std::strlen(m.name)};
+        if (m.relayed) {
+            check(!api_service_managed_host(n, 1), "the host cannot bypass the kiln.saves relay");
+            api_register_service_services(7, n, &tbl);
+            check(!api_service_managed_host(n, 1) && !api_service(n, 1),
+                  "a published name cannot expose a kiln.saves relay to the host or plugins");
+            continue;
+        }
         bool ok = api_service_managed_host(n, 1) != nullptr;  // the core's own
         if (!ok) ok = api_register_service_services(7, n, &tbl) == KILN_OK && api_service_managed_host(n, 1) == &tbl;
         if (!ok) std::fprintf(stderr, "  %s (%s): Kiln's managed code asks for it, the managed host view never resolves it\n",
