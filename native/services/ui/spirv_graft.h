@@ -4,6 +4,8 @@
 #pragma once
 #include "spirv_uses.h"
 #include <algorithm>
+#include <bitset>
+#include <cstring>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -104,6 +106,138 @@ struct Module {
         return result;
     }
 };
+
+// Check the single-function subset we splice. In particular a phi uses
+// its value on the named edge, not at the start of the destination block.
+inline bool valid_ssa(const Module& m) {
+    constexpr unsigned limit = 1024;
+    struct Block {
+        std::bitset<limit> incoming, dom;
+        Words parents, children;
+    };
+    Words index(m.defs.size());
+    std::vector<Block> blocks;
+    for (auto x : m.code) {
+        if (x.op == OpLabel) {
+            if (x.wc != 2 || blocks.size() >= limit) return false;
+            index[x.id()] = uint32_t(blocks.size());
+            blocks.emplace_back();
+        }
+        if (x.type() && (m[x.type()].op < TypeVoid || m[x.type()].op > TypeFunction)) return false;
+        if (x.op == OpExtInst && (x.wc < 6 || m[x[3]].op != Import)) return false;
+        if (x.op == Import && (x.wc != 6 || std::memcmp(x.w+2,"GLSL.std.450",13))) return false;
+        if (x.op == OpLoad && (x.wc != 4 || m[m[x[3]].type()].op != TypePointer || m[m[x[3]].type()][3] != x.type()))
+            return false;
+        if (x.op == OpFunction && (m[x[4]].op != TypeFunction || m[x[1]].op != TypeVoid)) return false;
+    }
+    if (blocks.empty() || m.code[m.body+1].op != OpLabel) return false;
+    bool terminated = true, phis = false;
+    for (size_t i=m.body+1; i+1<m.code.size(); ++i) {
+        auto x = m.code[i];
+        if (x.op == OpLabel) {
+            if (!terminated) return false;
+            terminated = false;
+            phis = true;
+            continue;
+        }
+        if (terminated || (x.op == OpPhi && !phis)) return false;
+        phis = x.op == OpPhi;
+        auto edge = [&](Id target) {
+            if (m[target].op != OpLabel || !index[target]) return false;
+            auto from = index[x.block], to = index[target];
+            if (!blocks[to].incoming[from]) {
+                blocks[to].incoming.set(from);
+                blocks[to].parents.push_back(from);
+                blocks[from].children.push_back(to);
+            }
+            return true;
+        };
+        switch (x.op) {
+            case OpBranch:
+                if (x.wc != 2 || !edge(x[1])) return false;
+                terminated = true;
+                break;
+            case OpBranchConditional:
+                if (x.wc != 4 || m[m[x[1]].type()].op != TypeBool || !edge(x[2]) || !edge(x[3])) return false;
+                terminated = true;
+                break;
+            case OpSwitch:
+                if (x.wc < 3 || x.wc%2 == 0 || m[m[x[1]].type()].op != TypeInt) return false;
+                for (uint32_t k=2; k<x.wc; k+=2) if (!edge(x[k])) return false;
+                terminated = true;
+                break;
+            case OpReturn: case OpUnreachable:
+                if (x.wc != 1) return false;
+                terminated = true;
+                break;
+            case OpLoopMerge:
+                if (x.wc != 4 || m[x[2]].op != OpLabel) return false;
+                [[fallthrough]];
+            case OpSelectionMerge:
+                if (m[x[1]].op != OpLabel || (x.op == OpSelectionMerge && x.wc != 3)) return false;
+                if (auto op = m.code[i+1].op; op != OpBranchConditional && op != OpSwitch && op != OpBranch) return false;
+                break;
+            case OpStore: case OpImageWrite: case OpControlBarrier: case OpNop: break;
+            default: if (!x.type() || x.wc < 4) return false;
+        }
+    }
+    if (!terminated) return false;
+    // Unreachable merge labels in the game's shader contain only OpUnreachable.
+    Words order{0};
+    std::bitset<limit> live(1);
+    for (size_t i=0; i<order.size(); ++i) {
+        for (auto n : blocks[order[i]].children) {
+            if (live[n]) continue;
+            live.set(n);
+            order.push_back(n);
+        }
+    }
+    blocks[0].dom.set(0);
+    for (size_t i=1; i<order.size(); ++i) blocks[order[i]].dom = live;
+    bool changed;
+    do {
+        changed = false;
+        for (size_t i=1; i<order.size(); ++i) {
+            auto n = order[i];
+            auto& b = blocks[n];
+            auto d = live;
+            for (auto parent : b.parents) d &= blocks[parent].dom;
+            d.set(n);
+            if (b.dom != d) { b.dom = d; changed = true; }
+        }
+    } while (changed);
+
+    for (size_t i=m.body+1; i+1<m.code.size(); ++i) {
+        auto x = m.code[i];
+        auto n = index[x.block];
+        if (!live[n] && x.op != OpLabel && x.op != OpUnreachable) return false;
+        auto available = [&](Id value, Id at) {
+            auto def = m[value];
+            if (!def.type() || def.op == OpFunction) return false;
+            if (!def.block) return true;
+            if (def.block == at) return x.op == OpPhi || def.w < x.w;
+            return bool(blocks[index[at]].dom[index[def.block]]);
+        };
+        if (x.op == OpPhi) {
+            if (x.wc < 5 || x.wc%2 == 0) return false;
+            auto missing = blocks[n].incoming;
+            for (uint32_t k=3; k<x.wc; k+=2) {
+                Id from = x[k+1];
+                if (m[from].op != OpLabel || !missing[index[from]] || m[x[k]].type() != x.type() || !available(x[k],from))
+                    return false;
+                missing.reset(index[from]);
+            }
+            if (missing.any()) return false;
+        } else {
+            bool ok = true;
+            auto use = [&](uint32_t k){ if (!available(x[k],x.block)) ok = false; };
+            for_each_ssa_use_slot(x.op,x.wc,use);
+            if (x.op == OpControlBarrier) for (uint32_t k=1; k<x.wc; ++k) use(k);
+            if (!ok) return false;
+        }
+    }
+    return true;
+}
 
 inline void emit(Words& w, uint32_t op, std::initializer_list<uint32_t> args) {
     w.push_back((uint32_t(args.size()+1)<<16) | op);

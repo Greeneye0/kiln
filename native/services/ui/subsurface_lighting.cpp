@@ -260,6 +260,7 @@ Verdict patch(const uint32_t* w, size_t n, Words* out, Info* info, ModeOfLight m
     if (!lighting_candidate(w,n)) return done(Verdict::not_candidate,"not DeferredLighting");
     Module m;
     if (!m.parse(w,n)) return done(Verdict::malformed,"broken SPIR-V instruction or id");
+    if (!valid_ssa(m)) return done(Verdict::refused,"invalid shader control flow or SSA values");
     Match a{m};
     if (!a.u || !a.f || !a.b || !a.v || !a.v4 || !a.u2 || !a.f0 || !a.u0 || !a.gbuffer())
         return done(Verdict::refused,"missing or ambiguous G-buffer, depth or shadow reads");
@@ -267,6 +268,9 @@ Verdict patch(const uint32_t* w, size_t n, Words* out, Info* info, ModeOfLight m
     if (!a.lights()) return done(Verdict::refused,"unknown sun or local diffuse lighting");
     Words result;
     if (!rewrite(a,result,mode)) return done(Verdict::refused,"could not link scattering blocks");
+    Module linked;
+    if (!linked.parse(result.data(),result.size()) || !valid_ssa(linked))
+        return done(Verdict::refused,"invalid control flow or values after linking");
     *out = std::move(result);
     return done(Verdict::patched,"");
 }

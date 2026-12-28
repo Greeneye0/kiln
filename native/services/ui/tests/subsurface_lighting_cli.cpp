@@ -4,6 +4,7 @@
 #include "../subsurface_lighting.h"
 #include <cstdio>
 #include <fstream>
+#include <iostream>
 #include <string>
 #include <string_view>
 
@@ -13,6 +14,18 @@ Verdict lighting_probe(const uint32_t*, size_t, std::vector<uint32_t>*, Info*, b
 
 int main(int argc, char** argv) {
     using namespace kui::subsurface;
+    // Scan all modules in one process. Never write any of the inputs.
+    if (argc == 2 && std::string_view(argv[1]) == "--candidates") {
+        for (std::string path; std::getline(std::cin,path);) {
+            std::ifstream file(path,std::ios::binary|std::ios::ate);
+            auto len = file.tellg();
+            if (len < 0 || len%4) return 2;
+            std::vector<uint32_t> input(size_t(len)/4);
+            if (!file.seekg(0).read(reinterpret_cast<char*>(input.data()),len)) return 2;
+            if (lighting_candidate(input.data(),input.size())) std::cout << path << '\n';
+        }
+        return 0;
+    }
     std::string_view mode = argc == 4 ? argv[1] : "";
     if (argc != 3 && (argc != 4 || (mode != "--no-neighbours" && mode != "--unmarked"))) {
         std::fprintf(stderr,"usage: patch [--no-neighbours|--unmarked] INPUT.spv OUTPUT.spv\n");
