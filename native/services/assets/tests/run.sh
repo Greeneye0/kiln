@@ -303,4 +303,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 "$out/test_disk_map"
 }
 par disk_map t_disk_map
+
+# Room for the game's resource data: the sums over a .kfc (healthy, at the limit, over it, damaged) and the change of the game's area.
+t_resource_room() {
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/.." \
+  "$here/test_resource_room.cpp" -o "$out/test_resource_room"
+"$out/test_resource_room"
+}
+par resource_room t_resource_room
 par_wait
