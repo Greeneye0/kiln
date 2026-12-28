@@ -707,6 +707,40 @@ public sealed class CharacterEditorPresetsTests : IDisposable
         Assert.Equal(4, _told.Count);
     }
 
+    [Fact]
+    public void Another_character_under_the_same_number_and_another_world_are_told_anew()
+    {
+        var allowed = true;
+        Give(Fox, unlock: LookUnlock.When(_ => allowed));
+        Join();
+        ServerSays();
+        Assert.Equal([(Fox, true)], Assert.Single(_told).Tiles);
+        allowed = false;
+        _looks.Keys[P.Value] = new CharacterKey(8, Guid.NewGuid());
+        ServerSays();
+        Assert.Equal([(Fox, false)], _told[^1].Tiles);
+        CharacterEditorPresets.OnServerStopping();
+        ServerSays();
+        Assert.Equal(3, _told.Count);
+    }
+
+    [Fact]
+    public void A_rules_answer_ends_with_the_world()
+    {
+        Give(Fox, unlock: LookUnlock.When(static _ => true));
+        Host();
+        Barber();
+        Tick();
+        Frame();
+        Assert.False(Assert.Single(_host.Tiles).Locked);
+        CharacterEditorDraftNet.OnServerStopping();
+        Frame();
+        Assert.True(Assert.Single(_host.Tiles).Locked);
+        Tick();
+        Frame();
+        Assert.False(Assert.Single(_host.Tiles).Locked);
+    }
+
     // ---- pictures ----
 
     // Native reads the picture (characters/tests/tile_picture_test.cpp); here only which file goes where.

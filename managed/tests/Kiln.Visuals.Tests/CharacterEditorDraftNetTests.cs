@@ -976,6 +976,38 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Assert.Equal(worn with { NewProportions = game.NewProportions, Shape = Tall }, Appearance.Of(P));
     }
 
+    [Fact]
+    public void A_preset_that_left_takes_its_base_and_what_it_hid_along()
+    {
+        CharacterCatalog.RegisterPart(new(ModFeet), BodyPartSlot.Feet, "m:boots", "Boots", "m");
+        var worn = _original.WithPart(BodyPartSlot.Feet, new(ModFeet));
+        Assert.True(Appearance.Set(P, worn));
+        var other = CharacterCatalog.Presets.First(p => !p.IsMod && p.Id != _original.Preset).Id;
+        ModLooks.Register(new ModPreset("faces", "bare", Locked, "Bare", null, other, _original with { Preset = new(Locked) },
+            new Dictionary<BodyPartSlot, LookItemRef> { [BodyPartSlot.Feet] = LookItemRef.None }, null, null, LookUnlock.Always));
+        var game = _original with { Preset = other };
+        Submit(Draft(1, new() { Preset = Locked, Parts = new() { ["Feet"] = 0 } }, game));
+        ModLooks.Forget("faces");
+        _looks.Setups[P.Value] = Component(game);
+        AppearanceRuntime.Pump(1);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(worn, Appearance.Of(P));
+    }
+
+    [Fact]
+    public void One_of_the_games_presets_is_still_that_choice_after_the_wait()
+    {
+        var preset = ModLooks.Preset(ModLooksTests.Tiefling)!;
+        Assert.True(Appearance.Set(P, _original.WithPreset(new(preset.Id))));
+        var game = _looks.GameLook(P.Value) with { NewProportions = !_original.NewProportions };
+        Submit(Draft(1, new() { GamePreset = true }, game));
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(_changing);
+        _looks.Setups[P.Value] = Component(game);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(game, Appearance.Of(P));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
