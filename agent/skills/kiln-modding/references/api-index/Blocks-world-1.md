@@ -434,6 +434,49 @@ enum: UpTo, Add
 - `WaterPerCraft { get; init; } -> int` — Water one craft needs (Fuel units, 64 per charge by default); 0 when the recipe needs none or the options pour none.
 - `WaterStock { get; init; } -> int` — Water in the base's water sources (units).
 
+## FurnitureStorage `1.0.0` — What a piece of furniture holds, for `GameFurnitureBlock.Holds`.
+- `Accepts { get; init; } -> ItemSelector?` — The items players may put in, as `ContainerBlock.Accepts`.
+- `AreaDeposit { get; init; } -> bool` — The area deposit puts items into it, as into a Magic chest.
+- `CraftingStock { get; init; } -> bool` — What is in it counts as its base's crafting stock, as with a Magic chest.
+- `Looks { get; init; } -> IReadOnlyList<ContainerLook>?` — What the piece looks like by what is in it, as `ContainerBlock.Looks`.
+- `Slots { get; init; } -> int` — Inventory slots: whole rows of 8, up to 128.
+- `WindowTitle { get; init; } -> string?` — The window's title until a player renames the piece.
+
+## GameFurniture `1.0.0` — The placed pieces of `GameFurnitureBlock`s: who uses them, which there are, and how each one stands.
+- `static Available { get; } -> bool` — True while a server world runs whose placed pieces can get a prompt.
+- `const Capability = "blocks.game_furniture" -> string` — The capability this needs: `blocks.game_furniture`.
+- `static Of(EntityId entity) -> GameFurnitureInfo?` — What a block makes of this placed piece, or null when no block names it.
+- `static OnUse(BlockHandle<GameFurnitureBlock> block, Action<GameFurnitureUse> handler) -> IDisposable` — Calls `handler` (tick thread, as your mod) each time a player uses a piece of `block`, or sits down on it, once the...
+- `static Placed(BlockHandle<GameFurnitureBlock> block) -> IReadOnlyList<GameFurnitureInfo>` — The pieces of `block` that stand in the world now.
+
+## GameFurnitureBlock `1.0.0` — Pieces of furniture the game already has, and what they can do from now on: hold items (`GameFurnitureBlock.Holds`), be sat on (`GameFurnitureBlock.Sits`), or show a...
+- `Holds { get; init; } -> FurnitureStorage?` — The pieces hold items, as a chest does.
+- `OnInteract { get; init; } -> PartRef<InteractBlock>?` — The pieces' prompt and what a use does: its word, the player's movement, what it takes and what follows.
+- `Pieces { get; init; } -> IReadOnlyList<ItemRef>` — The pieces, by the item that places them: `GameItems` constants, `"other-mod:name"`, or a pattern with `*` over the...
+- `Sits { get; init; } -> SpotBlock?` — The pieces can be sat on: where the player sits, in the piece's own axes, and which way they face.
+
+## GameFurnitureInfo `1.0.0` — A placed piece of furniture and what a `GameFurnitureBlock` makes of it.
+- `GameFurnitureInfo(EntityId Entity, string Block, ItemId Item, GameFurnitureBlock Settings, InteractBlock? Interaction, GameFurnitureStatus Status, string? Why)`
+- `Block { get; init; } -> string` — The block that counts for it: `"mod:name"`.
+- `DisplayName { get; } -> string` — The piece's name as players see it, never null or empty.
+- `Entity { get; init; } -> EntityId` — The piece.
+- `Interaction { get; init; } -> InteractBlock?` — Its interaction, also when the block names one of another block.
+- `Item { get; init; } -> ItemId` — The item that placed it, which taking it down gives back.
+- `Settings { get; init; } -> GameFurnitureBlock` — The block as it was defined.
+- `Status { get; init; } -> GameFurnitureStatus` — Where the piece stands.
+- `Why { get; init; } -> string?` — Why it is refused, in words; null otherwise.
+
+## GameFurnitureStatus `1.0.0` — Where a placed piece stands with its `GameFurnitureBlock`.
+enum: Waiting, Ready, Refused
+
+## GameFurnitureUse `1.0.0` — A player used a piece of furniture, or sat down on it.
+- `GameFurnitureUse()`
+- `GameFurnitureUse(EntityId Player, EntityId Entity, string Block, ItemId Item)`
+- `Block { get; init; } -> string` — The block that gave it the prompt: `"mod:name"`.
+- `Entity { get; init; } -> EntityId` — The piece.
+- `Item { get; init; } -> ItemId` — The item that placed the piece.
+- `Player { get; init; } -> EntityId` — The player's entity.
+
 ## GameShape `0.2.44` — One of the game's building or terrain shapes, as a `ScaledShapeBlock` names it.
 - `GameShape(string Id, string DebugName, Guid Item, uint ItemId, int SizeX, int SizeY, int SizeZ, int Cells, bool Terrain)`
 - `Cells { get; init; } -> int` — What a placement of it fills in the open: its cells, or for a terrain shape its fill in whole cells.
@@ -553,24 +596,3 @@ enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 - `Hint { get; init; } -> string?` — What a player whose press it refuses is told (without a Kiln-side length limit).
 - `Item { get; init; } -> ItemId` — The item the lock takes (a key, a lockpick, any item).
 - `Mode { get; init; } -> LootChestLockMode` — Once open, open for good; or locked again whenever the chest is refilled.
-
-## LootChestLockMode `0.2.44` — When a paid lock locks again.
-enum: OneShot, Repeating
-
-## LootChestPolicy `0.2.44` — What a loot chest holds, when it fills again, and its lock.
-- `Entries { get; init; } -> IReadOnlyList<LootChestEntry>?` — The loot, written here: entries, rolled as a loot table's are (`LootChestPolicy.Rolls`, `LootChestPolicy.Pick`).
-- `GearLevel { get; init; } -> int` — The level gear is given at, 1..255; 0: the item's own lowest.
-- `Lock { get; init; } -> LootChestLock?` — The lock, or null for none.
-- `MaxRarity { get; init; } -> ItemRarity?` — The rarest rarity gear comes out at: each piece of gear in a fill gets a rarity drawn evenly from Common up to this one.
-- `Pick { get; init; } -> LootPick` — With `LootChestPolicy.Entries`: what one roll does (every entry its own chance, or one by weight).
-- `RefillSeconds { get; init; } -> int` — Seconds from the moment the chest is seen empty to its next fill, nonnegative; 0: it is filled once and never again.
-- `Rolls { get; init; } -> int` — With `LootChestPolicy.Entries`: how many times they roll, at least 1.
-- `Slots { get; init; } -> int` — At most this many stacks go in per fill, picked at random from what rolled (0: all of them).
-- `Table { get; init; } -> string?` — The loot, as a loot table block of a mod: `"mod:name"` (a `LootTableHandle`'s `ToString()`).
-
-## LootChestRefusedEvent `0.2.44` — A loot chest's lock refused a player's press: they hold too few of its item, or the take found too few.
-- `Chest { get; } -> EntityId` — The chest.
-- `Have { get; } -> int` — How many the player held when Kiln looked.
-- `Item { get; } -> ItemId` — The lock's item.
-- `Need { get; } -> int` — How many the lock takes.
-- `Player { get; } -> EntityId` — The player.

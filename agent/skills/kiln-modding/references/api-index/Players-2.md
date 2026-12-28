@@ -1,5 +1,10 @@
 # Players (Kiln.Players): part 2 of 2
 
+## PlayerLeftEvent — A player left (disconnect, kick, shutdown).
+- `Player { get; } -> Player` — The player who left, as they were last seen in game.
+- `Sequence { get; } -> ulong` — kiln.players' running event number.
+- `Step { get; } -> ulong` — The server-world step of the leave.
+
 ## PlayerLevelChangedEvent — A player's level changed: a natural level-up (the game's player_level), a Kiln change (`PlayerLevelChangedEvent.Request` is its id) or anything else the game did.
 - `Entity { get; } -> EntityId` — The player's entity.
 - `NewLevel { get; } -> int` — The level after the change.
@@ -210,6 +215,8 @@ enum: Server, ClientPrediction, Replicated
 - `static Check(EntityId player, PlayerStateId state) -> bool?` — True or false, or null when it cannot be read: no such player, or the state does not exist here.
 - `static ClientActions { get; } -> IReadOnlyList<PlayerClientActionInfo>` — The actions a client can send on this build, named by the game's own fields: "changeEquipmentAction"...
 - `static EndUpdraft(EntityId player) -> bool` `1.0.0` — Ends the updraft that is lifting the player: its action stops and the pushes it still had are taken away.
+- `static EnemiesNear(EntityId player, double reach = 20) -> IReadOnlyList<NearbyEnemy>?` `1.0.0` — The enemies near a player, nearest first, by the rule the game has for tools that may not be used with enemies...
+- `const EnemiesNearbyReach = 20 -> double` `1.0.0` — How far the game itself looks for "enemies nearby": this many metres to each side, up and down (a box, not a ball).
 - `static EquipmentOf(EntityId player) -> PlayerEquipment?` — What the player has equipped and holds.
 - `static Find(string gameName, PlayerStateSource source = PlayerStateSource.None) -> PlayerStateId?` — Finds a state by the game's name, in one source or in all (the first match).
 - `const GearVisibilityCapability = "players.gear_visibility" -> string` `0.2.58` — Capability row for per-slot gear visibility writes (`players.gear_visibility`): requires `kiln.playerstate`...

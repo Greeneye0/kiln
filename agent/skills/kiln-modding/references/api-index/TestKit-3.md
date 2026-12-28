@@ -195,6 +195,7 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `Loaded { get; } -> bool` — Whether the world has loaded (the first step after the server started).
 - `Revision { get; } -> uint` — The revision of the newest written save (0: never saved).
 - `Save(int maxSteps = 100) -> uint` — Saves the world now, as an admin's "save now": asks the game for a save and steps the server until the world file is...
+- `StopSaving(DateTimeOffset? since = null) -> void` `1.0.0` — Simulates an unsafe world snapshot.
 
 ## TestKit.HarnessWorldTables `0.2.4` — Scripted process boot data, not a game or renderer.
 - `Dependency(string mod, string dependency) -> void` — Declares that `mod` depends on `dependency`, as if its manifest listed it.

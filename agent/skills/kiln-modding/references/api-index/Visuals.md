@@ -162,7 +162,7 @@ enum: Own, Loading, Chosen, Refused
 - `Slot { get; init; } -> VisualSlot` — The slot asked for.
 - `State { get; init; } -> SeenGearState` — What was found.
 
-## SeenGearChangedEvent `1.0.0` — What a player is seen in changed, in one slot: a piece put on or off, a vanity piece, a look a mod set, a weapon drawn or put away, a wing opened or closed.
+## SeenGearChangedEvent `1.0.0` — What a player is seen in changed, in one slot: a piece put on or off, a vanity piece, a look a mod set, a weapon drawn or put away, a wing opened or closed, a cloak.
 - `Before { get; } -> SeenGear` — What was seen there before.
 - `Involves(EntityId entity) -> bool` — For event filters (`EventFilter`): the player.
 - `Now { get; } -> SeenGear` — What is seen there now.
@@ -217,6 +217,7 @@ enum: Unknown, Empty, OnBody, OwnEntity
 enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 
 ## Visuals `0.2.51` — Entity equipment and glider visual overrides (armour, shields, main-hand weapons, and gliders) with priority layering across mods, client-only local try-on preview...
+- `static AddCloakSlot() -> ExtraEquipmentSlot?` `1.0.0` — Give players a slot for a cloak, beside the chest piece they wear.
 - `static AddGliderSlot() -> ExtraEquipmentSlot?` `1.0.0` — Give players a slot for a glider that is only looked at: the wing they see is this one, while flight, stamina and...
 - `static Available { get; } -> bool` — True when equipment visual overrides (`Visuals.EquipmentCapability`) are active in this process.
 - `static Clear(EntityId entity, VisualSlot slot) -> void` — Clears the calling mod's server-authoritative visual override for `slot` on `entity`, falling back to any...
@@ -233,6 +234,7 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static ClearOverlay(EntityId entity, string key = "", float fadeTime = 0) -> bool` `1.0.0` — Takes this mod's layer with `key` off `entity`, at once or fading to nothing over `fadeTime` seconds.
 - `static ClearOverlays(EntityId entity, float fadeTime = 0) -> bool` `1.0.0` — Takes every layer this mod put on `entity` off, as `Visuals.ClearOverlay` does one.
 - `static ClearSlotLook(ExtraEquipmentSlot slot) -> bool` `1.0.0` — Stop showing the extra slot's item: takes back this mod's `Visuals.SetSlotLook`.
+- `static CloakSlot { get; } -> ExtraEquipmentSlot?` `1.0.0` — The local registration for a cloak, including during the reload grace period, or null if absent...
 - `static ColorsAvailable { get; } -> bool` `0.2.54` — True when tint colours (`Visuals.ColorsCapability`) are available in this process.
 - `const ColorsCapability = "visuals.colors" -> string` `0.2.54` — Capability row for tint colours (`VisualOverride.Colors`, `Visuals.SetItemColors`): kiln.visuals v2 with its...
 - `static Effective(EntityId entity, VisualSlot slot) -> VisualOverride?` — Returns the current effective winning visual override for `slot` on `entity` across all active layers (including...
@@ -279,7 +281,7 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static TryGetModelBounds(GameModelRef model, out Vector3 min, out Vector3 max) -> bool` `0.2.63` — Reads the local bounding box of a prop template's model or an item's icon model before placement.
 
 ## VisualSlot `0.2.51` — Equipment, glider or body slot targeted by a visual override (`Visuals`).
-enum: Head, UpperBody, Arms, LowerBody, Feet, Shield, MainHand, Glider
+enum: Head, UpperBody, Arms, LowerBody, Feet, Shield, MainHand, Glider, Cloak `1.0.0`
 
 ## WeaponGlow `0.2.65` — Emissive glow parameters for an entity's held weapon mesh (`Visuals.SetHeldGlow`).
 - `WeaponGlow()`

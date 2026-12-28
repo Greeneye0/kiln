@@ -51,6 +51,7 @@
 ## ArmorSet — A family of looks, one per slot.
 - `Arms { get; init; } -> ArmorLook?` — The look for the arms slot: a `VisualBlock` or a `WornLook`.
 - `Chest { get; init; } -> ArmorLook?` — The look for the chest slot: a `VisualBlock` or a `WornLook`.
+- `Cloak { get; init; } -> ArmorLook?` `1.0.0` — The look for the cloak slot: a `WornLook`.
 - `Feet { get; init; } -> ArmorLook?` — The look for the feet slot: a `VisualBlock` or a `WornLook`.
 - `Head { get; init; } -> ArmorLook?` — The look for the head slot: a `VisualBlock` or a `WornLook`.
 - `Key { get; init; } -> string` — How JSON names a premade.
@@ -62,6 +63,7 @@
 ## ArmorSlot — Where a piece is worn.
 - `static readonly Arms -> ArmorSlot` — The arms slot.
 - `static readonly Chest -> ArmorSlot` — The chest slot.
+- `static readonly Cloak -> ArmorSlot` `1.0.0` — The cloak slot, on the back beside the chest piece.
 - `static readonly Feet -> ArmorSlot` — The feet slot.
 - `static readonly Head -> ArmorSlot` — The head slot.
 - `Key { get; init; } -> string` — How JSON names a premade.
@@ -126,7 +128,7 @@ enum: Head, Hair, EyeBrow, Beard, Neck, Collar, Chest, Waist, Crotch, UpperArms,
 - `Was { get; init; } -> string?` — The name this block had before a rename.
 
 ## CosmeticSlot — Which slot it goes in.
-enum: Head, UpperBody, Arms, LowerBody, Feet, Glider `1.0.0`
+enum: Head, UpperBody, Arms, LowerBody, Feet, Glider `1.0.0`, Cloak `1.0.0`
 
 ## DropPlace — A place in the game's drop tables: where an item goes into a table the game already has.
 - `Chance { get; init; } -> double` — 0..1.

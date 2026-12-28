@@ -358,6 +358,7 @@ enum: None, DryRun, InPlace `0.2.51`
 - `DisplayName { get; } -> string` — The name on the character sheet, never null.
 - `Equip(EntityId player, InventorySlot from) -> Task<MoveResult>` — Moves one item from the character's backpack into this empty slot.
 - `Equipped(EntityId player) -> InventorySlot?` — The actual item in this character's slot, or null for empty or unavailable.
+- `EquipWorn(EntityId player, EquipmentSlot worn) -> Task<MoveResult>` `1.0.0` — Takes what the character wears in one of the game's own slots into this empty slot: for a mod whose piece used to go...
 - `FullId { get; } -> string` — The mod id and slot id separated by a colon.
 - `Group { get; } -> string` — The section on the character sheet.
 - `Icon { get; } -> ItemId` — The item icon shown when empty.

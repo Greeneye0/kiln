@@ -1,5 +1,26 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
+## LootChestLockMode `0.2.44` — When a paid lock locks again.
+enum: OneShot, Repeating
+
+## LootChestPolicy `0.2.44` — What a loot chest holds, when it fills again, and its lock.
+- `Entries { get; init; } -> IReadOnlyList<LootChestEntry>?` — The loot, written here: entries, rolled as a loot table's are (`LootChestPolicy.Rolls`, `LootChestPolicy.Pick`).
+- `GearLevel { get; init; } -> int` — The level gear is given at, 1..255; 0: the item's own lowest.
+- `Lock { get; init; } -> LootChestLock?` — The lock, or null for none.
+- `MaxRarity { get; init; } -> ItemRarity?` — The rarest rarity gear comes out at: each piece of gear in a fill gets a rarity drawn evenly from Common up to this one.
+- `Pick { get; init; } -> LootPick` — With `LootChestPolicy.Entries`: what one roll does (every entry its own chance, or one by weight).
+- `RefillSeconds { get; init; } -> int` — Seconds from the moment the chest is seen empty to its next fill, nonnegative; 0: it is filled once and never again.
+- `Rolls { get; init; } -> int` — With `LootChestPolicy.Entries`: how many times they roll, at least 1.
+- `Slots { get; init; } -> int` — At most this many stacks go in per fill, picked at random from what rolled (0: all of them).
+- `Table { get; init; } -> string?` — The loot, as a loot table block of a mod: `"mod:name"` (a `LootTableHandle`'s `ToString()`).
+
+## LootChestRefusedEvent `0.2.44` — A loot chest's lock refused a player's press: they hold too few of its item, or the take found too few.
+- `Chest { get; } -> EntityId` — The chest.
+- `Have { get; } -> int` — How many the player held when Kiln looked.
+- `Item { get; } -> ItemId` — The lock's item.
+- `Need { get; } -> int` — How many the lock takes.
+- `Player { get; } -> EntityId` — The player.
+
 ## LootChestResult `0.2.44` — The answer of a `LootChests` call.
 - `Chest { get; } -> EntityId` — The chest.
 - `Ok { get; } -> bool` — True when it happened.

@@ -104,6 +104,13 @@ enum: Server, Prediction
 - `Player { get; } -> PlayerRef` — The player that was kicked (or was to be).
 - `Reason { get; } -> string?` — Why not; null when `KickResult.Ok`.
 
+## NearbyEnemy `1.0.0` — An enemy near a player (`PlayerStates.EnemiesNear`).
+- `NearbyEnemy()`
+- `NearbyEnemy(EntityId Entity, WorldPosition Position, double Distance)`
+- `Distance { get; init; } -> double` — Metres from the player to it, in a straight line.
+- `Entity { get; init; } -> EntityId` — The creature.
+- `Position { get; init; } -> WorldPosition` — Where it stands, in metres.
+
 ## Player — A player as kiln.players saw them at the last server-world step.
 - `AccountId { get; init; } -> ulong` — The game's account id for the player; 0 when unknown.
 - `Aim { get; } -> PlayerAim?` `0.2.2` — Where the player's camera is and where it looks (`PlayerStates.AimOf`); null before the player's client sent a camera.
@@ -115,6 +122,8 @@ enum: Server, Prediction
 - `Check(PlayerStateId state) -> bool?` — True or false, or null when this state cannot be read here.
 - `CurrentAction { get; } -> PlayerAction?` — The action the player runs now: null when none.
 - `EndUpdraft() -> bool` `1.0.0` — Ends the updraft lifting this player (`PlayerStates.EndUpdraft`).
+- `EnemiesNear(double reach = 20) -> IReadOnlyList<NearbyEnemy>?` `1.0.0` — The enemies near this player, nearest first (`PlayerStates.EnemiesNear`).
+- `EnemiesNearby { get; } -> bool?` `1.0.0` — Whether an enemy is within `PlayerStates.EnemiesNearbyReach` metres of the player, asleep or awake...
 - `Entity { get; init; } -> EntityId` — The player's entity (1..16 on this build: slot + 1).
 - `Equipment { get; } -> PlayerEquipment?` — What the player wears and holds.
 - `static explicit operator PlayerRef(Player player) -> PlayerRef` — This player as a `PlayerRef`: the Steam id, the character id and, while the player is in game, the session entity...
@@ -442,6 +451,11 @@ enum: None, Movement, Glider, Dodge, Building, Attack `1.0.0`, Cast `1.0.0`, Blo
 ## PlayerConsumeKind — What a consumable does, by the game's own sequence for it.
 enum: Other, Food, Drink, Potion, Bandage, Scroll
 
+## PlayerEnemiesNearbyEvent `1.0.0` — Enemies came near a player, or the last one is gone (`Player.EnemiesNearby`).
+- `Enemies { get; } -> IReadOnlyList<NearbyEnemy>` — The enemies near the player at this look, nearest first; empty when there are none any more.
+- `Nearby { get; } -> bool` — True: there are enemies near the player now.
+- `Player { get; } -> Player` — The player.
+
 ## PlayerEquipment — What a player wears and holds at one moment.
 - `Held { get; } -> PlayerItem` — What is in the player's hand: what the running action uses, else the selected action bar slot.
 - `HotbarIndex { get; } -> int` — The selected action bar slot; -1 unknown.
@@ -595,8 +609,3 @@ enum: Unavailable, Stale, Fresh
 - `Name { get; } -> string` — The player's name, "" when unknown.
 - `Player { get; } -> PlayerRef` — The player (Steam id 0 when the connection named only an account).
 - `Reason { get; } -> string` — What the player was told.
-
-## PlayerLeftEvent — A player left (disconnect, kick, shutdown).
-- `Player { get; } -> Player` — The player who left, as they were last seen in game.
-- `Sequence { get; } -> ulong` — kiln.players' running event number.
-- `Step { get; } -> ulong` — The server-world step of the leave.
