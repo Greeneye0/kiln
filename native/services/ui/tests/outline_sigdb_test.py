@@ -4,8 +4,7 @@
 ui.world_outline.copies in sigdb/symbols/client.d/outline.json, outline.cpp); no game process.
 
 On every static client copy there is (KILN_CLIENT_EXE, KILN_CLIENT_NEW_EXE and the wave's copies; read as files, never
-run): both features resolve, each palette function's tap sits between Group2's conversion and the load of Group3's
-colour, on one whole eight-byte store, and the four palette entries follow each other.
+run): each extra colour tap follows its own conversion call, where the game first consumes XMM3.
 """
 import os
 import sys
@@ -58,11 +57,13 @@ for exe in exes:
     first = consts['outline/pal.group1']['value']
     check([consts[f'outline/pal.group{k}']['value'] - first for k in (2, 3, 4)] == [4, 8, 12], f'four palette entries in a row on {where}')
     for fn in ('Palette0', 'Palette1'):
-        at, call = found[f'outline/{fn}.Entries']['rva'], found[f'outline/{fn}.Group2']['rva']
-        store = bytes(image.img[at:at + 4])
-        check(call + 5 <= at < call + 64, f"{fn}: the tap follows Group2's call on {where}")
-        check(store == bytes.fromhex('f30f1185'), f'{fn}: the tap sits on one whole store on {where}')
-        load = bytes([0x8B, 0x53, consts['outline/pal.group3']['value'], 0xE8])
-        check(load in bytes(image.img[at + 8:at + 128]), f"{fn}: Group3's colour is loaded after it on {where}")
+        for k in (3, 4):
+            at = found[f'outline/{fn}.Group{k}']['rva']
+            before = bytes(image.img[at - 30:at])
+            load = bytes([0x8B, 0x53, consts[f'outline/pal.group{k}']['value'], 0xE8])
+            check(load in before, f"{fn}: Group{k}'s colour load and conversion on {where}")
+            start = before.index(load) + 8
+            check(bytes.fromhex('0f1018') in before[start:], f'{fn}: xmm3 loaded from result on {where}')
+            check(bytes(image.img[at:at + 4]) == bytes.fromhex('f30f59c3'), f'{fn}: mulss xmm0,xmm3 on {where}')
 
 print(f'outline sigdb: {checks} checks PASSED on {len(exes)} client copies')

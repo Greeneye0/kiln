@@ -20558,21 +20558,48 @@
           "notes": "Checked mid-hook on render thread replacing Group 2 highlight RGBA colour in EDX."
         },
         {
-          "name": "entries",
-          "symbol": "outline/Palette0.Entries",
-          "mode": "observe",
+          "name": "group3",
+          "symbol": "outline/Palette0.Group3",
+          "mode": "modify",
           "checked": true,
-          "mutatesMemory": true,
           "reads": [
             {
-              "name": "palette",
-              "reg": "rbx",
-              "type": "opaquePtr"
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
             }
           ],
-          "writes": [],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
           "capability": "ui.world_outline.colors",
-          "notes": "Checked mid-hook on render thread before the colours of groups 3 and 4 are read from the palette resource (RBX). A colour changed there stays until it is written back."
+          "notes": "Replaces the converted Group 3 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
+        },
+        {
+          "name": "group4",
+          "symbol": "outline/Palette0.Group4",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "capability": "ui.world_outline.colors",
+          "notes": "Replaces the converted Group 4 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
         }
       ],
       "calls": [
@@ -20663,21 +20690,48 @@
           "notes": "Checked mid-hook on render thread replacing Group 2 highlight RGBA colour in EDX."
         },
         {
-          "name": "entries",
-          "symbol": "outline/Palette1.Entries",
-          "mode": "observe",
+          "name": "group3",
+          "symbol": "outline/Palette1.Group3",
+          "mode": "modify",
           "checked": true,
-          "mutatesMemory": true,
           "reads": [
             {
-              "name": "palette",
-              "reg": "rbx",
-              "type": "opaquePtr"
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
             }
           ],
-          "writes": [],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
           "capability": "ui.world_outline.colors",
-          "notes": "Checked mid-hook on render thread before the colours of groups 3 and 4 are read from the palette resource (RBX). A colour changed there stays until it is written back."
+          "notes": "Replaces the converted Group 3 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
+        },
+        {
+          "name": "group4",
+          "symbol": "outline/Palette1.Group4",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "capability": "ui.world_outline.colors",
+          "notes": "Replaces the converted Group 4 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
         }
       ],
       "calls": [

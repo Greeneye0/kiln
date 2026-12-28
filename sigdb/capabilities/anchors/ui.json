@@ -687,8 +687,8 @@
     "native/services/ui/outline_core.h#Copies": [
       "class Copies {"
     ],
-    "native/services/ui/outline_core.h#PaletteKeeper": [
-      "struct PaletteKeeper {"
+    "native/services/ui/outline_core.h#palette_linear": [
+      "inline std::array<float, 4> palette_linear(uint32_t c) {"
     ],
     "native/services/ui/overlay_patch.h#kTintOffset": [
       "constexpr uint32_t kTintOffset"

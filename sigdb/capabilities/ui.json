@@ -3025,8 +3025,8 @@
       },
       "writes": [
         {
-          "what": "the third and fourth colour of the game's highlight palette, only while an outline needs them and no other tool uses their groups; the game's own colours come back afterwards",
-          "at": "native/services/ui/outline_core.h#PaletteKeeper"
+          "what": "the converted colour in XMM3 when a free group 6 or 7 is in use",
+          "at": "native/services/ui/outline_core.h#palette_linear"
         }
       ],
       "evidence": [

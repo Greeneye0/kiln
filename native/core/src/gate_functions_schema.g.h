@@ -3463,7 +3463,8 @@ inline constexpr TapDesc kTaps_Client_CursorTrace[] = {
 inline constexpr TapDesc kTaps_Render_OutlinePalette0[] = {
     {"group1", "outline/Palette0.Group1", "ui.world_outline", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RDX, KILN_GF_REG_RDX},
     {"group2", "outline/Palette0.Group2", "ui.world_outline", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RDX, KILN_GF_REG_RDX},
-    {"entries", "outline/Palette0.Entries", "ui.world_outline.colors", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RBX, 0ull},
+    {"group3", "outline/Palette0.Group3", "ui.world_outline.colors", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_XMM3, KILN_GF_REG_XMM3},
+    {"group4", "outline/Palette0.Group4", "ui.world_outline.colors", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_XMM3, KILN_GF_REG_XMM3},
 };
 
 inline constexpr CallDesc kCalls_Render_OutlinePalette0[] = {
@@ -3476,7 +3477,8 @@ inline constexpr CallDesc kCalls_Render_OutlinePalette0[] = {
 inline constexpr TapDesc kTaps_Render_OutlinePalette1[] = {
     {"group1", "outline/Palette1.Group1", "ui.world_outline", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RDX, KILN_GF_REG_RDX},
     {"group2", "outline/Palette1.Group2", "ui.world_outline", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RDX, KILN_GF_REG_RDX},
-    {"entries", "outline/Palette1.Entries", "ui.world_outline.colors", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RBX, 0ull},
+    {"group3", "outline/Palette1.Group3", "ui.world_outline.colors", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_XMM3, KILN_GF_REG_XMM3},
+    {"group4", "outline/Palette1.Group4", "ui.world_outline.colors", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_XMM3, KILN_GF_REG_XMM3},
 };
 
 inline constexpr CallDesc kCalls_Render_OutlinePalette1[] = {
@@ -6258,8 +6260,8 @@ inline constexpr FuncDesc kFunctions[] = {
     {"chat.hudChatGate", "HUD Chat Visibility Gate", "chatui/HudChatGate", "chat.ui.offline", 0x003601ecu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Chat_HudChatGate, 1u},
     {"chat.openGate", "Chat Open Hotkey Gate", "chatui/ChatOpenGate", "chat.ui.offline", 0x003601edu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Chat_OpenGate, 1u},
     {"client.cursorTrace", "Client Cursor And Crosshair Trace", "client/CrosshairObserved", "", 0x003601eeu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Client_CursorTrace, 2u},
-    {"render.outlinePalette0", "Outline Colour Palette Pass 0", "outline/Palette0.Group1", "ui.world_outline", 0x003601efu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Render_OutlinePalette0, 3u, nullptr, nullptr, 0, kCalls_Render_OutlinePalette0, 4u},
-    {"render.outlinePalette1", "Outline Colour Palette Pass 1", "outline/Palette1.Group1", "ui.world_outline", 0x003601f0u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Render_OutlinePalette1, 3u, nullptr, nullptr, 0, kCalls_Render_OutlinePalette1, 4u},
+    {"render.outlinePalette0", "Outline Colour Palette Pass 0", "outline/Palette0.Group1", "ui.world_outline", 0x003601efu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Render_OutlinePalette0, 4u, nullptr, nullptr, 0, kCalls_Render_OutlinePalette0, 4u},
+    {"render.outlinePalette1", "Outline Colour Palette Pass 1", "outline/Palette1.Group1", "ui.world_outline", 0x003601f0u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Render_OutlinePalette1, 4u, nullptr, nullptr, 0, kCalls_Render_OutlinePalette1, 4u},
     {"render.instanceUpload", "Render Instance Data Upload", "outline/InstanceUpload", "ui.mesh_glow", 0x00360266u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Render_InstanceUpload, 1u},
     {"items.createPide", "Items: Create Pide", "items/CreatePide", "", 0x003601f1u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Items_CreatePide, 2u},
     {"items.armorSlot", "Items: Armor Slot", "items/ArmorSlot", "items.gear.armor", 0x003601f2u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Items_ArmorSlot, 2u},

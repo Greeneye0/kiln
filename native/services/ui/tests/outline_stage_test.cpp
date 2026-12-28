@@ -35,6 +35,7 @@ struct alignas(8) Bytes {
 std::map<uint32_t, Bytes>& g_instances = *new std::map<uint32_t, Bytes>;  // handle -> render instance
 uint8_t* g_instance = nullptr;                                            // creature 0's
 Bytes g_resource, g_render_model, g_palette;
+std::map<uint32_t, std::array<float, 4>> g_linear;
 uint32_t g_health[2] = {100, 100};
 KilnGameFuncFn g_stage_fn = nullptr, g_set_fn = nullptr;  // Kiln's hooks on InstanceStage and SetGroups
 void *g_stage_user = nullptr, *g_set_user = nullptr;
@@ -43,6 +44,8 @@ std::map<uint32_t, std::pair<KilnHandle, KilnGameTapFn>> g_entry_taps;  // palet
 KilnWorldEventFn g_world_fn = nullptr;
 int g_created = 0, g_moved = 0, g_jumped = 0;
 bool g_camera = true;
+bool g_fail_transform = false, g_destroy_on_bind = false;
+bool g_refuse_bind = false, g_refuse_remove = false, g_health_unavailable = false;
 uint8_t g_code[32];  // the two conversion calls of each group and the conversion itself
 void* instance_of(void*, uint32_t handle, bool) {
     const auto it = g_instances.find(handle);
@@ -87,6 +90,7 @@ void fakes() {
         assert(cap >= 4);
         if (hash == 13) {
             assert(cap == sizeof g_health);
+            if (g_health_unavailable) return KILN_ERR_UNAVAILABLE;
             std::memcpy(out, g_health, sizeof g_health);
             *need = sizeof g_health;
             return KILN_OK;
@@ -138,7 +142,7 @@ void fakes() {
     g_gate.tap_state = [](uint32_t, uint32_t) -> uint32_t { return KILN_GF_STATE_RESOLVED; };
     g_gate.subscribe_tap = [](KilnOwner, const KilnGameFuncTapDesc* d, KilnGameTapFn fn, void*, KilnHandle* out) -> KilnResult {
         *out = g_next++;
-        if (d->tap_index == 2) g_entry_taps[d->func_id] = {*out, fn};
+        if (d->tap_index >= 2) g_entry_taps[2 * d->func_id + d->tap_index - 2] = {*out, fn};
         return KILN_OK;
     };
     g_gate.subscribe = [](KilnOwner, const KilnGameFuncSubDesc* d, KilnGameFuncFn fn, void* user, KilnHandle* out) -> KilnResult {
@@ -187,12 +191,16 @@ void fakes() {
             std::memcpy(&g_instances[h][kPoseAt], reinterpret_cast<const void*>(static_cast<uintptr_t>(frame->gpr[2])), kout::kPoseBytes);
             frame->rax = h;
         } else if (id == gf::removeInstances::kStableId) {
+            if (g_refuse_remove) return g_refuse_remove = false, KILN_ERR_UNAVAILABLE;
             for (uint64_t i = 0; i < models->count; ++i) g_instances.erase(handle(i));
         } else if (id == gf::instanceBind::kStableId) {
+            if (g_refuse_bind) return KILN_ERR_UNAVAILABLE;
             const uint32_t binding = static_cast<uint32_t>(frame->gpr[2]);
             for (uint64_t i = 0; i < models->count; ++i) std::memcpy(&g_instances[handle(i)][kBindingAt], &binding, 4);
+            if (g_destroy_on_bind) g_instances.erase(handle(0));
         } else {
             assert(id == gf::instanceTransform::kStableId);
+            if (g_fail_transform) return KILN_ERR_UNAVAILABLE;
             const auto* poses = reinterpret_cast<const Span*>(static_cast<uintptr_t>(frame->gpr[2]));
             assert(poses->count == models->count);
             for (uint64_t i = 0; i < models->count; ++i)
@@ -207,7 +215,7 @@ void fakes() {
     g_core.service = &service;
     g_core.side = [] { return static_cast<uint32_t>(KILN_SIDE_CLIENT); };
     g_core.log = [](KilnOwner, int32_t, KilnStr) {};
-    g_core.feature = [](KilnStr name) { return std::string_view(name.ptr, name.len).starts_with("ui.world_outline"); };
+    g_core.feature = [](KilnStr name) { return std::string_view(name.ptr, name.len).starts_with("ui.world_outline") || std::string_view(name.ptr, name.len) == "world.lifecycle"; };
     g_core.constant = [](KilnStr name, int64_t* out) -> KilnResult {
         const std::string_view n(name.ptr, name.len);
         if (n == "outline/scene.renderer") *out = kRendererAt;
@@ -224,10 +232,12 @@ void fakes() {
     };
     g_core.path = [](int32_t, char*, size_t, size_t*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
     g_core.post_world = [](KilnOwner, uint32_t, KilnTaskFn, void*) -> KilnResult { return KILN_OK; };
-    g_core.subscribe_world_tick = [](KilnOwner, uint32_t, int32_t, KilnTickFn fn, void*, KilnHandle*) -> KilnResult {
+    g_core.subscribe_world_tick = [](KilnOwner, uint32_t, int32_t, KilnTickFn fn, void*, KilnHandle* h) -> KilnResult {
+        *h = g_next++;
         g_pre_fn = fn;
         return KILN_OK;
     };
+    g_core.unsubscribe = [](KilnHandle) -> KilnResult { g_pre_fn = nullptr; return KILN_OK; };
     g_core.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         const std::string_view n(name.ptr, name.len);
         const bool four = n.find("Group4ColourCall") != n.npos;
@@ -271,7 +281,7 @@ void step(int times = 1) {
         KilnTickInfo tick{};
         tick.size = sizeof tick;
         tick.step = ++g_step_no;
-        g_pre_fn(&tick, nullptr);
+        if (g_pre_fn) g_pre_fn(&tick, nullptr);
         for (int32_t p = 0; p < 3; ++p) {
             if (!g_runs[p]) continue;
             uint32_t id[4 * kCreatures] = {};
@@ -292,6 +302,7 @@ void step(int times = 1) {
             KilnRegisters r{};
             r.rbx = reinterpret_cast<uintptr_t>(&g_palette);
             tap.second(&r, 0, nullptr);
+            std::memcpy(g_linear[f].data(), &r.xmm3, sizeof r.xmm3);
         }
         if (g_stage_fn) {
             KilnCallFrame f{};
@@ -344,7 +355,17 @@ KilnRenderOutlineColors colors() {
     return c;
 }
 
-int colours(bool other_tool) {
+bool converted(int index, uint32_t colour) {
+    int passes = 0;
+    for (const auto& [key, value] : g_linear) {
+        if (static_cast<int>(key % 2) != index) continue;
+        if (value != kout::palette_linear(colour)) return false;
+        ++passes;
+    }
+    return passes == 2;
+}
+
+int colours(bool other_tool, bool prelit = false, bool idle = false) {
     const uint32_t original = 0x11223344u;
     std::memcpy(&g_palette[kEntry3], &original, 4);
     std::memcpy(&g_palette[kEntry4], &original, 4);
@@ -352,23 +373,40 @@ int colours(bool other_tool) {
     step(12);
     assert(!g_set_fn && g_entry_taps.empty());  // two colours: nothing more is hooked than before 1.0
     assert(entry(kEntry3) == original && entry(kEntry4) == original);
+    if (prelit) tool_sets(2, 6);
     h[2] = outline(2, 0xFF0000FFu);
     step(12);
-    assert(g_set_fn && g_entry_taps.size() == 2);
-    assert(group_of(0) != group_of(1) && group_of(2) == 6 && entry(kEntry3) == 0xFF0000FFu && entry(kEntry4) == original);
+    if (prelit) {
+        kui::outline_clear(100);
+        step(2);
+        assert(group_of(2) == 6);
+        return 0;
+    }
+    if (idle) {
+        assert(entry(kEntry3) == original && entry(kEntry4) == original);  // no game resource left changed
+        kui::outline_clear(100);
+        step(2);
+        assert(!g_set_fn && g_entry_taps.empty() && !g_hooks_in && g_wraps.empty() && !g_pre_fn);
+        outline(0, 0xFFC000FFu);
+        step(8);
+        assert(g_pre_fn && group_of(0) == 4);
+        return 0;
+    }
+    assert(g_set_fn && g_entry_taps.size() == 4);
+    assert(group_of(0) != group_of(1) && group_of(2) == 6 && converted(0, 0xFF0000FFu) && converted(1, 0));
     assert(colors().room == 4 && colors().used == 3 && colors().wanted == 3 && !colors().detail[0]);
     assert(kui::outline_set_color(h[2], 0x0000FFFFu, 0) == KILN_OK);
     step();
-    assert(group_of(2) == 6 && entry(kEntry3) == 0xFFFF0000u);  // the same group in the new colour, in the same frame
+    assert(group_of(2) == 6 && converted(0, 0xFFFF0000u));  // the same group in the new colour, in the same frame
     if (other_tool) {
         tool_sets(1, 6);  // a tool lights the second creature in group 6
         step(2);
-        assert(group_of(1) == 6 && group_of(2) == 7 && entry(kEntry3) == original && entry(kEntry4) == 0xFFFF0000u);
+        assert(group_of(1) == 6 && group_of(2) == 7 && converted(0, 0) && converted(1, 0xFFFF0000u));
         assert(colors().taken == 1 && colors().room == 3);
         g_code[10] = 0xE9;  // and another redirects the conversion of the last group
-        step(kForeignEvery + 1);
+        step(2);
         assert(group_of(2) == 4 || group_of(2) == 5);
-        assert(entry(kEntry4) == original && colors().room == 2);
+        assert(converted(1, 0) && entry(kEntry4) == original && colors().room == 2);
         assert(group_of(1) == 6);
         return 0;
     }
@@ -394,6 +432,18 @@ int copy(std::string_view what) {
     KilnHandle none = 0;
     assert(kui::outline_add(100, kCreature, &alone, &none) == KILN_ERR_INVALID_ARGUMENT);  // needs THROUGH_WALLS
     const KilnHandle h = outline(0, 0xFFC000FFu, KILN_RENDER_OUTLINE_THROUGH_WALLS | KILN_RENDER_OUTLINE_COPY);
+    if (what == "copy_bind_fault") {
+        g_refuse_bind = true;
+        step(10);
+        assert(g_created == 1 && g_instances.size() == kCreatures && !copy_of(0).copies);
+        return 0;
+    }
+    if (what == "copy_reentry") {
+        g_destroy_on_bind = true;
+        step(8);
+        assert(g_instances.size() == kCreatures);
+        return 0;
+    }
     step(10);
     assert(g_created == 1 && g_stage_fn && g_jumped == 1 && copy_of(h).state == KILN_RENDER_COPY_SHOWN && copy_of(0).copies == 1);
     Bytes& c = g_instances[0x02000001u];
@@ -405,17 +455,38 @@ int copy(std::string_view what) {
     std::memcpy(&g_instance[kPoseAt + 16], &walked, 8);
     step();
     assert(g_moved == 1 && g_created == 1);
-    if (what == "copy_dies") {
+    if (what == "copy_remove_fault") {
+        g_refuse_remove = true;
+        assert(kui::outline_remove(h) == KILN_OK);
+        step(5);
+        assert(g_instances.size() == kCreatures && !copy_of(0).copies && !g_pre_fn);
+        return 0;
+    } else if (what == "copy_health_fault") {
+        g_health_unavailable = true;
+        step();
+        assert(g_instances.size() == kCreatures && !copy_of(0).copies);
+    } else if (what == "copy_fault") {
+        g_fail_transform = true;
+        g_camera = false;
+        step(2);
+        assert(!g_instances.count(0x02000001u) && copy_of(0).copies == 0);
+    } else if (what == "copy_dies") {
+        step();  // immediately after the previous health poll
         g_health[0] = 0;
-        step(kDeathEvery + 1);
+        step();
         assert(!g_instances.count(0x02000001u) && copy_of(h).state == KILN_RENDER_COPY_DEAD && group_of(0));
     } else if (what == "copy_world_end") {
         KilnWorldEvent e{};
         e.size = sizeof e;
         e.event = KILN_WORLD_STOPPING;
         e.kind = KILN_WORLD_CLIENT;
+        e.session = 5;
         g_world_fn(&e, nullptr);
         assert(!g_instances.count(0x02000001u) && copy_of(0).copies == 0);
+        assert(!group_of(0) && !g_stage_fn);
+        assert(!colors().used && !colors().wanted);
+        step(2);
+        assert(g_created == 1 && !g_book.live());
         return 0;
     } else {
         g_camera = false;  // no camera: parked out of sight, back with the next one
@@ -455,14 +526,28 @@ void logf(int, const char* fmt, ...) {
 int main(int argc, char** argv) {
     const std::string_view what = argc > 1 ? argv[1] : "";
     fakes();
+    if (what == "off") {
+        g_core.path = [](int32_t, char* b, size_t, size_t* n) -> KilnResult {
+            *b = '.'; *n = 1; return KILN_OK;
+        };
+        assert(kui::outline_init());
+        KilnRenderOutlineStatus s{};
+        s.size = sizeof s;
+        assert(kui::outline_status(&s) == KILN_OK && s.setting == kout::kOff);
+        assert(colors().room == 0 && !g_pre_fn);
+        outline(0, 0x010101FF);
+        step(12);
+        assert(!g_hooks_in && g_wraps.empty());
+        return 0;
+    }
     assert(kui::outline_init());
     if (what == "drawn") g_runs[0] = g_runs[1] = g_runs[2] = true;
     else if (what == "moved_only") g_runs[1] = true;
     else if (what == "posed_only") g_runs[2] = true;
     else if (what == "stopped") g_runs[0] = g_runs[1] = true;
-    else if (what == "colours" || what == "other_tool" || what.starts_with("copy")) {
+    else if (what == "colours" || what == "prelit" || what == "idle" || what == "other_tool" || what.starts_with("copy")) {
         g_runs[0] = true;
-        const int rc = what.starts_with("copy") ? copy(what) : colours(what == "other_tool");
+        const int rc = what.starts_with("copy") ? copy(what) : colours(what == "other_tool", what == "prelit", what == "idle");
         std::printf("outline stage, %s: passed\n", argv[1]);
         return rc;
     } else return 2;

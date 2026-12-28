@@ -115,21 +115,55 @@
         }
       ]
     },
-    "outline/Palette0.Entries": {
-      "comment": "the first palette function between Group2's call and the load of Group3's colour: rbx is still the RenderSystemResource, and the colours of Group3 and Group4 (edx = [rbx + pal.group3 / pal.group4]) are read after this place. Kiln's observing mid hook keeps its colours for those two in the resource from here, only while an outline needs them. It leaves the two calls alone: other tools redirect them",
+    "outline/Palette0.Group3": {
+      "comment": "Group3's converted colour in XMM3 at mulss xmm0,xmm3. Leave the preceding conversion call free for tools that redirect it.",
       "find": [
         {
-          "pattern": "8B 53 {outline/pal.group1:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 48 8D 4C 24 70 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 0F 28 C3 0F C6 C3 AA 0F C6 DB FF F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 {outline/pal.group2:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 48 8D 4C 24 70 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 0F 28 C3 0F C6 C3 AA 0F C6 DB FF F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 {outline/pal.group3:d8} E8 ?? ?? ?? ?? 0F 10 18 48 8D 4C 24 70 0F 28 C6 0F 28 CE F3 0F 59 C3 0F 28 D6 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 0F 28 C3 0F C6 C3 AA 0F C6 DB FF F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 {outline/pal.group4:d8} E8 ?? ?? ?? ??",
-          "offset": 123
+          "scope": {
+            "symbol": "outline/Palette0.Group2",
+            "size": 320
+          },
+          "pattern": "8B 53 {outline/pal.group3:d8} E8 ?? ?? ?? ?? 0F 10 18 48 8D 4C 24 70 0F 28 C6 0F 28 CE F3 0F 59 C3 0F 28 D6 F3 0F 11 85 ?? ?? ?? ??",
+          "offset": 22
         }
       ]
     },
-    "outline/Palette1.Entries": {
-      "comment": "the second palette function between Group2's call and the load of Group3's colour: rbx is still the RenderSystemResource, and the colours of Group3 and Group4 (edx = [rbx + pal.group3 / pal.group4]) are read after this place. Kiln's observing mid hook keeps its colours for those two in the resource from here, only while an outline needs them. It leaves the two calls alone: other tools redirect them",
+    "outline/Palette0.Group4": {
+      "comment": "Group4's converted colour in XMM3 at mulss xmm0,xmm3. Leave the preceding conversion call free for tools that redirect it.",
       "find": [
         {
-          "pattern": "8B 53 {outline/pal.group1:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 0F 28 CE 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 48 8D 8D ?? ?? ?? ?? 0F 28 C3 0F 28 D6 0F C6 C3 AA F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE 0F C6 DB FF F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 {outline/pal.group2:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 48 8D 8D ?? ?? ?? ?? 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 0F 28 C3 0F C6 C3 AA 0F C6 DB FF F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 {outline/pal.group3:d8} E8 ?? ?? ?? ?? 0F 28 C6 48 8D 8D ?? ?? ?? ?? 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 0F 28 C3 0F C6 C3 AA 0F C6 DB FF F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 {outline/pal.group4:d8}",
-          "offset": 127
+          "scope": {
+            "symbol": "outline/Palette0.Group2",
+            "size": 320
+          },
+          "pattern": "8B 53 {outline/pal.group4:d8} E8 ?? ?? ?? ?? 0F 28 C6 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ??",
+          "offset": 20
+        }
+      ]
+    },
+    "outline/Palette1.Group3": {
+      "comment": "Group3's converted colour in XMM3 at mulss xmm0,xmm3. Leave the preceding conversion call free for tools that redirect it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "outline/Palette1.Group2",
+            "size": 320
+          },
+          "pattern": "8B 53 {outline/pal.group3:d8} E8 ?? ?? ?? ?? 0F 28 C6 48 8D 8D ?? ?? ?? ?? 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ??",
+          "offset": 27
+        }
+      ]
+    },
+    "outline/Palette1.Group4": {
+      "comment": "Group4's converted colour in XMM3 at mulss xmm0,xmm3. Leave the preceding conversion call free for tools that redirect it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "outline/Palette1.Group2",
+            "size": 320
+          },
+          "pattern": "8B 53 {outline/pal.group4:d8} E8 ?? ?? ?? ?? 0F 28 C6 48 8D 8D ?? ?? ?? ?? 0F 28 CE 0F 28 D6 48 8B D3 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ??",
+          "offset": 30
         }
       ]
     },
@@ -266,8 +300,10 @@
     "ui.world_outline.colors": {
       "symbols": [
         "outline/SetGroups",
-        "outline/Palette0.Entries",
-        "outline/Palette1.Entries"
+        "outline/Palette0.Group3",
+        "outline/Palette0.Group4",
+        "outline/Palette1.Group3",
+        "outline/Palette1.Group4"
       ],
       "constants": [
         "outline/pal.group3",

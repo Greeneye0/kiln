@@ -30910,7 +30910,8 @@
           "taps": [
             "group1",
             "group2",
-            "entries"
+            "group3",
+            "group4"
           ],
           "thread": "render",
           "params": [],
@@ -30941,19 +30942,33 @@
               ]
             },
             {
-              "name": "entries",
-              "mode": "observe",
+              "name": "group3",
+              "mode": "modify",
               "checked": true,
               "reads": [
-                "palette:opaquePtr@rbx"
+                "linear:xmm128@xmm3"
               ],
-              "writes": []
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
+            },
+            {
+              "name": "group4",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "linear:xmm128@xmm3"
+              ],
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
             }
           ],
           "capability": "ui.world_outline",
           "tapCapabilities": [
             "ui.world_outline",
             "ui.world_outline",
+            "ui.world_outline.colors",
             "ui.world_outline.colors"
           ],
           "callingConvention": "win64",
@@ -30970,8 +30985,13 @@
               "order": null
             },
             {
-              "symbol": "outline/Palette0.Entries",
-              "mutatesMemory": true,
+              "symbol": "outline/Palette0.Group3",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette0.Group4",
+              "mutatesMemory": false,
               "order": null
             }
           ],
@@ -31009,7 +31029,8 @@
           "taps": [
             "group1",
             "group2",
-            "entries"
+            "group3",
+            "group4"
           ],
           "thread": "render",
           "params": [],
@@ -31040,19 +31061,33 @@
               ]
             },
             {
-              "name": "entries",
-              "mode": "observe",
+              "name": "group3",
+              "mode": "modify",
               "checked": true,
               "reads": [
-                "palette:opaquePtr@rbx"
+                "linear:xmm128@xmm3"
               ],
-              "writes": []
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
+            },
+            {
+              "name": "group4",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "linear:xmm128@xmm3"
+              ],
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
             }
           ],
           "capability": "ui.world_outline",
           "tapCapabilities": [
             "ui.world_outline",
             "ui.world_outline",
+            "ui.world_outline.colors",
             "ui.world_outline.colors"
           ],
           "callingConvention": "win64",
@@ -31069,8 +31104,13 @@
               "order": null
             },
             {
-              "symbol": "outline/Palette1.Entries",
-              "mutatesMemory": true,
+              "symbol": "outline/Palette1.Group3",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette1.Group4",
+              "mutatesMemory": false,
               "order": null
             }
           ],
