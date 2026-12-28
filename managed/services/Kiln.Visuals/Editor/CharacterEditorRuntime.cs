@@ -498,6 +498,7 @@ internal static unsafe class CharacterEditorRuntime
     }
     private static readonly Dictionary<DraftKey, Draft> Staged = [];
     private static DraftKey _openedDraft;
+    private static ushort _openedSlot;
     private static long _barberOpening;
     internal static long BarberOpening => Volatile.Read(ref _barberOpening);
     private static (DraftKey Owner, Draft Draft, long Opening)? _pendingBarberDraft;
@@ -647,7 +648,10 @@ internal static unsafe class CharacterEditorRuntime
             game = DecodeSetup(st.DraftSetup);
             slot = st.Mode == CharacterEditorNative.ModeCreator ? st.Slot : null;
             var id = slot is null ? Guid.Empty : ReadCharacterKey(in st).Id;
-            staged = ResolveEffectiveOverlay(Staged.GetValueOrDefault(DraftKey.For(st.Mode, id, st.Slot)), game);
+            var key = DraftKey.For(st.Mode, id, st.Slot);
+            // Native may already be on another character while the UI still holds the last OPENED.
+            if (key != _openedDraft || slot is { } current && current != _openedSlot) return null;
+            staged = ResolveEffectiveOverlay(Staged.GetValueOrDefault(key), game);
             previewed = EditorPreviews.Values.Where(p => p.Look is not null).MaxBy(p => p.LookSet)?.Look;
             hair = Shows(VisualSlot.Hair);
             beard = Shows(VisualSlot.Beard);
@@ -1373,6 +1377,7 @@ internal static unsafe class CharacterEditorRuntime
                     var opened = DraftKey.For(ev.Mode, key.Id, ev.Slot);
                     if (_cachedMode != CharacterEditorMode.None && _openedDraft != opened) Staged.Remove(_openedDraft);
                     _openedDraft = opened;
+                    _openedSlot = ev.Slot;
                     _cachedMode = mode;
                     _cachedCharacter = key;
                     _cachedName = name;

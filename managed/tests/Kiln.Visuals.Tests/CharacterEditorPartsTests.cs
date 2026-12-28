@@ -310,6 +310,27 @@ public sealed class CharacterEditorPartsTests : IDisposable
     }
 
     [Fact]
+    public void A_new_world_does_not_inherit_the_barbers_preview()
+    {
+        Open();
+        CharacterEditor.SetPreview(Game.WithPart(BodyPartSlot.Head, new(Head)));
+        ++_host.ClientWorldSession;  // player number reused, still no close event
+        Frame();
+        Assert.True(Shown.IsGame);
+    }
+
+    [Fact]
+    public void The_old_preview_never_moves_to_a_new_creators_slot()
+    {
+        _host.Slot = 2;
+        Open(CharacterEditorNative.ModeCreator);
+        CharacterEditor.SetPreview(Game.WithPart(BodyPartSlot.Head, new(Head)));
+        _host.Slot = 3;
+        Frame(); // native already changed slot, the UI hasn't seen the new OPENED yet
+        Assert.True(Shown.IsGame);
+    }
+
+    [Fact]
     public void Where_native_cannot_do_it_nothing_is_said()
     {
         _host.PreviewPartsAvailable = false;
