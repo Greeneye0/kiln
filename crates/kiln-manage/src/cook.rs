@@ -2071,21 +2071,27 @@ fn left_out_by_another_kiln(last: Option<&CookedMod>, folder: &Path, tools: &str
 /// The first Kiln whose cook writes rows for a model's shapes into its cloth (tools/modelcook/cook/fabric.py `mesh_resource`).
 const CLOTH_SHAPE_ROWS_FROM: &str = "0.2.0-dev.33.41";
 
-/// A mod with a model that has both cloth and shapes, cooked by tools older than [`CLOTH_SHAPE_ROWS_FROM`], is cooked again by newer
-/// ones: the game reads rows such a cloth does not have when it raises a shape. No other mod is.
+/// A mod with a model that has both cloth and shapes, cooked by tools that did not write those rows, is cooked again by newer
+/// ones: the game reads rows such a cloth does not have when it raises a shape. No other mod is. The 0.2 builds are told apart by their
+/// version, 1.0 and later by what the side file says: a 1.0 test build from before the rows has a version above [`CLOTH_SHAPE_ROWS_FROM`].
 fn cloth_without_shape_rows(last: Option<&CookedMod>, folder: &Path, tools: &str) -> Option<CookReason> {
     let from = SemVersion::try_parse(CLOTH_SHAPE_ROWS_FROM)?;
-    let older = |v: &str| SemVersion::try_parse(v).is_none_or(|v| v.compare(&from).is_lt());
-    (last?.kiln.as_deref().is_none_or(older) && !older(tools) && has_cloth_beside_shapes(folder)).then_some(CookReason::NewerKiln)
+    let one = SemVersion::try_parse("1.0.0-0")?;
+    let since = |v: &str| SemVersion::try_parse(v).filter(|v| v.compare(&from).is_ge());
+    since(tools)?;
+    let by_version = last?.kiln.as_deref().and_then(since).is_some_and(|v| v.compare(&one).is_lt());
+    (!by_version && has_cloth_without_shape_rows(folder)).then_some(CookReason::NewerKiln)
 }
 
-/// Whether a side file the cook wrote beside a model (`<model>.model.json`) names both cloth and shapes.
-fn has_cloth_beside_shapes(folder: &Path) -> bool {
+/// Whether a side file the cook wrote beside a model (`<model>.model.json`) names both cloth and shapes, and no row for each shape
+/// (`shapeRows`, tools/modelcook/cook/steps.py `_asked`).
+fn has_cloth_without_shape_rows(folder: &Path) -> bool {
     fn walk(d: &Path, depth: u32) -> bool {
         depth < 16 && std::fs::read_dir(d).into_iter().flatten().flatten().any(|e| match e.file_type() {
             Ok(t) if t.is_dir() => walk(&e.path(), depth + 1),
             Ok(t) if t.is_file() && e.file_name().to_string_lossy().ends_with(".model.json") => crate::util::read_json::<serde_json::Value>(&e.path())
-                .ok().flatten().is_some_and(|v| v["physics"]["cloth"].as_u64() > Some(0) && v["morphs"].as_array().is_some_and(|m| !m.is_empty())),
+                .ok().flatten().is_some_and(|v| v["physics"]["cloth"].as_u64() > Some(0)
+                    && v["morphs"].as_array().is_some_and(|m| !m.is_empty() && v["physics"]["shapeRows"].as_u64() != Some(m.len() as u64))),
             _ => false,
         })
     }

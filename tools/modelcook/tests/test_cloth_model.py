@@ -787,7 +787,7 @@ class Recipes(unittest.TestCase):
         self.assertEqual(cook(), (["banner", "cape"], [0] * 27))
         self.assertEqual(cook(), ([], [0] * 27))
         side = json.loads((rp.parent / "cooked" / "cape.model.json").read_text())  # what the launcher finds such a mod by (kiln-manage, cook.rs)
-        self.assertEqual((side["physics"]["cloth"], side["morphs"]), (1, ["Female"]))
+        self.assertEqual((side["physics"]["cloth"], side["physics"]["shapeRows"], side["morphs"]), (1, 1, ["Female"]))
 
     @held("modelcook.cloth")
     def test_a_held_row_without_the_key_refuses_the_build_on_both_sides(self):

@@ -437,6 +437,8 @@ def _asked(side, attach, physics):
     asked = _own_physics(physics)
     if asked is not None and (asked.cloth or asked.chains):  # what Kiln.Blocks checks a body's cloth and chains against (physics.spec_hash): a body asks for what was cooked, or is refused
         side["physics"] = {"spec": PH.spec_hash(asked), "cloth": len(asked.cloth), "chains": len(asked.chains)}
+        if asked.cloth and side.get("morphs"):  # the cloth has a row for each shape: without this Kiln cooks the mod again (kiln-manage cook.rs)
+            side["physics"]["shapeRows"] = len(side["morphs"])
     return json.dumps(side, indent=1).encode() + b"\n"
 
 
