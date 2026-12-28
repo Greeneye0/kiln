@@ -324,6 +324,133 @@ public sealed class PlacedTextTests : IDisposable
         Assert.Equal(ask, TextAsk.Decode(ref r));
     }
 
+    // ---- tags ----
+
+    [Fact]
+    public void Tags_are_kept_as_typed_do_not_count_and_a_read_gives_the_text_without_them()
+    {
+        Mod(Board(letters: 6));
+        const string typed = "[center][b]Menu[/b]\n[color=#aa3311]x[/color]";
+        Assert.True(Write(A, typed).Ok);
+        Assert.Equal(typed, PlacedTextRules.Get(A, "text"));
+        Assert.Equal("Menu\nx", PlacedTextRules.GetPlain(A, "text"));
+        Assert.Equal("Menu\nx", Assert.Single(PlacedTextRules.All()).Plain);
+        Assert.Equal("Menu\nx", _game.Posted.OfType<PlacedTextChangingEvent>().Single().Plain);
+        Ticks();
+        var changed = _game.Posted.OfType<PlacedTextChangedEvent>().Single();
+        Assert.Equal((typed, "Menu\nx"), (changed.Text, changed.Plain));
+        Assert.Equal(typed, _screens.Texts.Single());
+        Restart();
+        Mod(Board(letters: 6));
+        Ticks();
+        Assert.Equal(typed, PlacedTextRules.Get(A, "text"));
+    }
+
+    [Theory]
+    [InlineData("[b]abcdefgh[/b]", 5, "[b]abcde[/b]")]                          // cut inside a tag: still closed
+    [InlineData("[center]ab[color=#AA3311]cdefgh", 40, "[center]ab[color=#AA3311]cdefgh")] // not closed: letters, as typed
+    [InlineData("[right]ab [i]cd[/i]", 3, "[right]ab")]
+    [InlineData("[b][/b]", 5, "")]                                             // nothing to read
+    [InlineData("[center]", 5, "")]
+    [InlineData("[b] [/b]\n[i][/i]", 5, "")]
+    [InlineData("[left]a\n[right]b", 5, "[left]a\n[right]b")]
+    [InlineData("a\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301[b]\u0301\u0301[/b]b", 30, "\u00e1\u0301\u0301\u0301\u0301\u0301\u0301\u0301[b]\u0301[/b]b")] // no tower of marks by way of tags
+    public void Limits_count_what_is_read_and_close_what_they_cut(string text, int letters, string kept) =>
+        Assert.Equal(kept, PlainText.Of(text, letters, 3, marks: true));
+
+    [Fact]
+    public void A_long_text_of_tags_stays_within_its_length_and_cleaning_twice_changes_nothing()
+    {
+        foreach (var piece in new[] { "[b]", "[b]x[/b]", "[color=#aa3311]x[/color]", "[b][i][color=#aa3311]x[/color][/i][/b]\n", "[", "[b]a[i]b[/b]c[/i]" })
+        {
+            var hostile = string.Concat(Enumerable.Repeat(piece, 60_000 / piece.Length));
+            var kept = PlainText.Of(hostile, 80, 3, marks: true);
+            Assert.True(PlainText.Letters(kept) <= PlainText.WithTags(80), piece);
+            Assert.True(PlainText.Letters(TextMarks.Read(kept).Plain) <= 80, piece);
+            Assert.Equal(kept, PlainText.Of(kept, 80, 3, marks: true));
+        }
+        Assert.Equal(16000, PlainText.WithTags(16000));
+        var random = new Random(3);
+        string[] parts = ["[b]", "[/b]", "[i]", "[/i]", "[color=#aa3311]", "[/color]", "[center]", "[", "b]", "a", "bc ", " ", "\n", "\u0301", "\u200b", "\U0001f600"];
+        for (var n = 0; n < 20000; n++)
+        {
+            var text = string.Concat(Enumerable.Range(0, random.Next(1, 30)).Select(_ => parts[random.Next(parts.Length)]));
+            int letters = random.Next(1, 20), lines = random.Next(1, 4);
+            var kept = PlainText.Of(text, letters, lines, marks: true);
+            Assert.Equal(kept, PlainText.Of(kept, letters, lines, marks: true));
+            var read = TextMarks.Read(kept);
+            Assert.True(read.Letters.Length <= letters && read.Aligns.Length <= lines, text);
+        }
+    }
+
+    [Fact]
+    public void A_place_without_formatting_takes_tags_as_letters()
+    {
+        Mod(Board(letters: 8) with { Formatting = false });
+        Write(A, "[b]abc[/b]");
+        Assert.Equal("[b]abc[/", PlacedTextRules.Get(A, "text"));
+        Assert.Equal("[b]abc[/", PlacedTextRules.GetPlain(A, "text"));
+        Assert.False(_screens.Styles.Values.Single().Drawn.Marks);
+        PlacedTextRules.Ask(Player, A, "text", TextWriteOptions.Default, "m");
+        Assert.False(_game.Windows.Single().Ask.Style!.Marks);
+    }
+
+    [Fact]
+    public void Undo_brings_a_text_back_with_its_tags()
+    {
+        Mod();
+        Write(A, "[b]Smithy[/b]");
+        var values = PropValues.Capture(A);
+        Write(A, "other");
+        PropValues.Apply(A, values, Player);
+        Ticks();
+        Assert.Equal("[b]Smithy[/b]", PlacedTextRules.Get(A, "text"));
+    }
+
+    [Theory]
+    [InlineData(0.45f, null, "#2a1a10")]
+    [InlineData(0.8f, null, "#2a1a10")]
+    [InlineData(0.15f, null, "#e8dcc0")]     // light letters on a dark board
+    [InlineData(0.15f, "#101010", "#101010")]  // the author's own stays
+    public void Paint_that_nobody_named_can_be_read_on_its_surface(float surface, string? color, string paint)
+    {
+        var p = Board() with { SurfaceBrightness = surface, Color = color };
+        Assert.Equal(paint, p.Paint);
+        Assert.Equal(PlacedTextColor.Parse(paint), TextStyleRow.Of(1, p).Drawn.Paint);
+    }
+
+    [Fact]
+    public void Letters_stay_readable_at_night_unless_the_author_says_otherwise()
+    {
+        Assert.Equal(0.3f, TextStyleRow.Of(1, Board()).Drawn.Night);
+        Assert.Equal(0, TextStyleRow.Of(1, Board() with { NightBrightness = 0 }).Drawn.Night);
+        Assert.Equal("texts[0].nightBrightness", Field(Prop(null, Board() with { NightBrightness = 1.5f })));
+        Assert.False((TextStyleRow.Of(1, Board()) with { Night = float.NaN }).Sound);
+        Assert.Equal((true, 0.3f), ((bool)Lower(Prop(null, Board()))["texts"]![0]!["formatting"]!, (float)Lower(Prop(null, Board()))["texts"]![0]!["nightBrightness"]!));
+    }
+
+    [Fact]
+    public void The_window_learns_what_it_writes_on_whatever_follows_the_message()
+    {
+        var ask = new TextAsk(1, "Sign", "[b]a[/b]", 40, 2, TextStyleRow.Of(0, Board() with { Formatting = false, NightBrightness = 0.4f }));
+        for (var zeros = 0; zeros < 4; zeros++)
+            foreach (var m in new[] { ask, ask with { Style = null } })
+            {
+                var w = new NetWriter();
+                TextAsk.Encode(m, w);
+                var r = new NetReader([.. w.WrittenSpan, .. new byte[zeros]]);
+                Assert.Equal(m, TextAsk.Decode(ref r));
+                Assert.Equal(zeros, r.Remaining);
+            }
+        var bad = new NetWriter();
+        TextAsk.Encode(ask with { Style = ask.Style! with { Width = float.NaN } }, bad);
+        var read = new NetReader(bad.WrittenSpan);
+        Assert.Null(TextAsk.Decode(ref read).Style);  // the window opens without its picture of the sign
+        var size = new NetWriter();
+        TextStyleRow.Write(ask.Style!, size);
+        Assert.True(size.WrittenSpan.Length <= TextStyleRow.Bytes);
+    }
+
     [Fact]
     public void The_last_player_to_confirm_wins_and_the_first_sees_the_same_sign()
     {
@@ -441,7 +568,7 @@ public sealed class PlacedTextTests : IDisposable
         Ticks();
         var after = Assert.IsType<PlacedTextChangedEvent>(_game.Posted[1]);
         Assert.Equal((A, Player, "", "Smithy\nopen"), (after.Entity, after.Player, after.Old, after.Text));
-        Assert.Equal([new PlacedText(A, "text", "Smithy\nopen")], PlacedTextRules.All());
+        Assert.Equal([new PlacedText(A, "text", "Smithy\nopen", "Smithy\nopen")], PlacedTextRules.All());
 
         Assert.Equal(PlacedTextOutcome.Done, Write(A, null).Outcome);
         Assert.Null(PlacedTextRules.Get(A, "text"));

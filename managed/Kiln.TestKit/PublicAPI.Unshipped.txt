@@ -54,9 +54,11 @@ Kiln.TestKit.KilnHarness.SupplyTerrainChunk(int x, int y, int z, int sizeX, int 
 Kiln.TestKit.FakeInventory.MoveTo(Kiln.TestKit.FakeInventory! to, Kiln.ItemId item, int count = 1) -> int
 Kiln.TestKit.FakeTextWindow
 Kiln.TestKit.FakeTextWindow.<Clone>$() -> Kiln.TestKit.FakeTextWindow!
-Kiln.TestKit.FakeTextWindow.Deconstruct(out Kiln.EntityId Player, out string! Title, out string! Text, out int MaxLetters, out int Lines) -> void
+Kiln.TestKit.FakeTextWindow.Deconstruct(out Kiln.EntityId Player, out string! Title, out string! Text, out int MaxLetters, out int Lines, out bool Formatting) -> void
 Kiln.TestKit.FakeTextWindow.Equals(Kiln.TestKit.FakeTextWindow? other) -> bool
-Kiln.TestKit.FakeTextWindow.FakeTextWindow(Kiln.EntityId Player, string! Title, string! Text, int MaxLetters, int Lines) -> void
+Kiln.TestKit.FakeTextWindow.FakeTextWindow(Kiln.EntityId Player, string! Title, string! Text, int MaxLetters, int Lines, bool Formatting) -> void
+Kiln.TestKit.FakeTextWindow.Formatting.get -> bool
+Kiln.TestKit.FakeTextWindow.Formatting.init -> void
 Kiln.TestKit.FakeTextWindow.Lines.get -> int
 Kiln.TestKit.FakeTextWindow.Lines.init -> void
 Kiln.TestKit.FakeTextWindow.MaxLetters.get -> int

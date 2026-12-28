@@ -50,5 +50,7 @@ internal static partial class Compiler
         ["lines"] = p.Lines,
         ["maxLetters"] = p.MaxLetters,
         ["glows"] = p.Glows,
+        ["formatting"] = p.Formatting,
+        ["nightBrightness"] = p.NightBrightness,
     }).ToArray());
 }

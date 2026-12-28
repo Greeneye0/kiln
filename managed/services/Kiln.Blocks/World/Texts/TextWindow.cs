@@ -269,12 +269,9 @@ internal static class PlacedTextView
         var normal = Vector3.Normalize(Vector3.Cross(u, r));
         // a mirrored thing (one negative scale) turns the cross product round, never the side its board faces
         if (Vector3.Dot(normal, Turned(facing)) < 0) normal = -normal;
-        var c = s.Color;
         return new SurfaceText(Key((row.Entity, row.Style)),
             new WorldPosition(row.Pose.Position.X + at.X, row.Pose.Position.Y + at.Y, row.Pose.Position.Z + at.Z),
-            Vector3.Normalize(r), Vector3.Normalize(u), normal, r.Length(), u.Length(),
-            new SurfaceTextStyle(s.Font, new Color((byte)(c >> 24), (byte)(c >> 16), (byte)(c >> 8), (byte)c), s.Width, s.Height, s.LetterSize, s.Smallest,
-                s.Lines, s.Wrap, s.Align, s.Glows, s.SurfaceBrightness, s.SeenFrom, s.DepthBias), row.Text);
+            Vector3.Normalize(r), Vector3.Normalize(u), normal, r.Length(), u.Length(), s.Drawn, row.Text);
     }
 
     internal static void ResetForTests(ISurfaceTexts? drawing = null)

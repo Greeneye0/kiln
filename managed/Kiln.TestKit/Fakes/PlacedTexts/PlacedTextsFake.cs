@@ -30,7 +30,7 @@ internal sealed class PlacedTextsFake : IKitFake
     public void AddCoverage(List<CoverageRow> rows) => rows.Add(new CoverageRow("Text on placed things (since 1.0)",
         CoverageKind.RecordingFake, [PlacedTexts.Capability],
         "Kiln.Blocks' own PlacedTexts code on the kit's world: KilnHarness.PlacedTexts.Place puts a thing with text places there, as a " +
-        "block of a mod would have them; Set, Get, Clear, CopyTo, Ask, CanWrite and both events as in the game, kept with the harness's " +
+        "block of a mod would have them; Set, Get, GetPlain, Clear, CopyTo, Ask, CanWrite and both events as in the game, kept with the harness's " +
         "saved data. Windows has the text windows that opened, Type is the player confirming one, MayBuild and HasKiln say what the " +
         "player may and has. Offline: the drawing, the messages to other players, and the block itself (a PropBlock needs kiln.content)"));
 
@@ -56,7 +56,7 @@ internal sealed class PlacedTextsFake : IKitFake
         public bool Ask(EntityId player, TextAsk ask)
         {
             state.Open[player.Value] = ask;
-            state.Windows.Add(new(player, ask.Title, ask.Text, ask.Letters, ask.Lines));
+            state.Windows.Add(new(player, ask.Title, ask.Text, ask.Letters, ask.Lines, ask.Style?.Marks == true));
             return true;
         }
 

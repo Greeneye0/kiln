@@ -12,16 +12,16 @@ namespace Kiln;
 
 /// <summary>A text place as a player's game gets it, under a number of the server's session.</summary>
 internal sealed record TextStyleRow(uint Id, Vector3 At, float Width, float Height, Vector3 Facing, Vector3 Up, UiFont Font, uint Color,
-    float LetterSize, float Smallest, ushort Lines, bool Wrap, TextAlign Align, bool Glows, float SurfaceBrightness, float SeenFrom, float DepthBias)
+    float LetterSize, float Smallest, ushort Lines, bool Wrap, TextAlign Align, bool Glows, float SurfaceBrightness, float SeenFrom, float DepthBias, bool Marks, float Night)
 {
     internal const int Bytes = 100;
 
     internal static TextStyleRow Of(uint id, TextPlace p)
     {
-        var c = PlacedTextColor.Parse(p.Color ?? TextPlace.BrownPaint) ?? default;
+        var c = PlacedTextColor.Parse(p.Paint) ?? default;
         return new(id, p.At, p.Width, p.Height, Vector3.Normalize(p.Facing), Vector3.Normalize(p.Up), p.Font,
             (uint)c.R << 24 | (uint)c.G << 16 | (uint)c.B << 8 | c.A, p.LetterSize ?? 0, p.SmallestLetters, (ushort)p.Lines, p.Wrap, p.Align,
-            p.Glows, p.SurfaceBrightness, p.SeenFrom, p.DepthBias);
+            p.Glows, p.SurfaceBrightness, p.SeenFrom, p.DepthBias, p.Formatting, p.NightBrightness);
     }
 
     internal bool Same(TextPlace place) => Of(Id, place) == this;
@@ -34,18 +34,22 @@ internal sealed record TextStyleRow(uint Id, Vector3 At, float Width, float Heig
         V(w, s.Facing);
         V(w, s.Up);
         w.Byte((byte)s.Font).UInt32(s.Color).Single(s.LetterSize).Single(s.Smallest).UInt16(s.Lines).Bool(s.Wrap).Byte((byte)s.Align).Bool(s.Glows)
-            .Single(s.SurfaceBrightness).Single(s.SeenFrom).Single(s.DepthBias);
+            .Single(s.SurfaceBrightness).Single(s.SeenFrom).Single(s.DepthBias).Bool(s.Marks).Single(s.Night);
     }
 
     internal static TextStyleRow Read(ref NetReader r) => new(r.UInt32(), V(ref r), r.Single(), r.Single(), V(ref r), V(ref r), (UiFont)r.Byte(), r.UInt32(),
-        r.Single(), r.Single(), r.UInt16(), r.Bool(), (TextAlign)r.Byte(), r.Bool(), r.Single(), r.Single(), r.Single());
+        r.Single(), r.Single(), r.UInt16(), r.Bool(), (TextAlign)r.Byte(), r.Bool(), r.Single(), r.Single(), r.Single(), r.Bool(), r.Single());
 
     /// <summary>A server is not trusted either: numbers that would break the drawing are left out.</summary>
     internal bool Sound => At.Length() <= 1e9f && Facing.Length() is > 0.5f and < 2 && Up.Length() is > 0.5f and < 2 &&
         Vector3.Cross(Facing, Up).Length() > 1e-3f && Width is > 0 and <= 65536 && Height is > 0 and <= 65536 &&
         LetterSize is >= 0 and <= 65536 && Smallest is > 0 and <= 65536 && Lines >= 1 &&
         SurfaceBrightness is >= 0.0625f and <= 1 && SeenFrom > 0 && float.IsFinite(SeenFrom) &&
-        DepthBias is >= 0 and <= 1000 && Enum.IsDefined(Font) && Enum.IsDefined(Align);
+        DepthBias is >= 0 and <= 1000 && Night is >= 0 and <= 1 && Enum.IsDefined(Font) && Enum.IsDefined(Align);
+
+    /// <summary>As Kiln.Ui draws it.</summary>
+    internal SurfaceTextStyle Drawn => new(Font, Kiln.Color.FromRgba(Color), Width, Height, LetterSize, Smallest, Lines, Wrap, Align, Glows,
+        SurfaceBrightness, SeenFrom, DepthBias, Marks, Night);
 
     internal static bool Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
     internal static void V(NetWriter w, Vector3 v) => w.Single(v.X).Single(v.Y).Single(v.Z);
@@ -105,11 +109,18 @@ internal sealed record TextUpdate(bool Reset, TextStyleRow[] Styles, (uint Entit
 }
 
 /// <summary>Server to client: open the text window.</summary>
-internal sealed record TextAsk(uint Token, string Title, string Text, int Letters, int Lines)
+/// <param name="Style">The place, so that the window can show the sign and its buttons; null: neither.</param>
+internal sealed record TextAsk(uint Token, string Title, string Text, int Letters, int Lines, TextStyleRow? Style = null)
 {
     public const ushort Id = 2;
-    public static void Encode(TextAsk m, NetWriter w) => w.UInt32(m.Token).String(Wire.Cut(m.Title, 512)).String(m.Text).UInt16((ushort)m.Letters).UInt16((ushort)m.Lines);
-    public static TextAsk Decode(ref NetReader r) => new(r.UInt32(), r.String(512), r.String(PlacedTextRow.MaxText), Math.Clamp((int)r.UInt16(), 1, 16000), Math.Max((int)r.UInt16(), 1));
+    public static void Encode(TextAsk m, NetWriter w)
+    {
+        w.UInt32(m.Token).String(Wire.Cut(m.Title, 512)).String(m.Text).UInt16((ushort)m.Letters).UInt16((ushort)m.Lines).Bool(m.Style is not null);
+        if (m.Style is { } s) TextStyleRow.Write(s, w);
+    }
+
+    public static TextAsk Decode(ref NetReader r) => new(r.UInt32(), r.String(512), r.String(PlacedTextRow.MaxText), Math.Clamp((int)r.UInt16(), 1, PlainText.Longest),
+        Math.Max((int)r.UInt16(), 1), r.Bool() && TextStyleRow.Read(ref r) is { Sound: true } s ? s : null);
 }
 
 /// <summary>Server to client: a confirmed text was taken (<paramref name="Token"/>'s window closes), or why not.</summary>

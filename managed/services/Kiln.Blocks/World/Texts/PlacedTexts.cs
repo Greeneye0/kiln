@@ -6,8 +6,10 @@ namespace Kiln;
 /// <summary>One text on one placed thing.</summary>
 /// <param name="Entity">The placed thing.</param>
 /// <param name="Place">The name of its <see cref="TextPlace"/>.</param>
-/// <param name="Text">What it says: plain letters, lines split with <c>\n</c>. Never empty.</param>
-public sealed record PlacedText(EntityId Entity, string Place, string Text);
+/// <param name="Text">What it says as it was written, tags included (<see cref="TextPlace.Formatting"/>), lines split with <c>\n</c>.
+/// Never empty.</param>
+/// <param name="Plain">The same without its tags: for a log, chat or a search.</param>
+public sealed record PlacedText(EntityId Entity, string Place, string Text, string Plain);
 
 /// <summary>What became of a change to a placed text, or of a player's try to write one. Since 1.0.</summary>
 public enum PlacedTextOutcome
@@ -85,10 +87,11 @@ public sealed record TextWriteOptions
 [ServerOnly]
 public sealed class PlacedTextChangingEvent : CancelableEvent, IEntityEvent
 {
+    private readonly bool _formatting;
     private string _text;
 
-    internal PlacedTextChangingEvent(EntityId entity, EntityId player, string place, string old, string text) =>
-        (Entity, Player, Place, Old, _text) = (entity, player, place, old, text);
+    internal PlacedTextChangingEvent(EntityId entity, EntityId player, string place, string old, string text, bool formatting) =>
+        (Entity, Player, Place, Old, _text, _formatting) = (entity, player, place, old, text, formatting);
 
     /// <summary>The placed thing.</summary>
     public EntityId Entity { get; }
@@ -98,8 +101,10 @@ public sealed class PlacedTextChangingEvent : CancelableEvent, IEntityEvent
     public string Place { get; }
     /// <summary>What it says until now; empty: nothing.</summary>
     public string Old { get; }
-    /// <summary>What it will say; empty: nothing. What you set is made plain and cut to the place's limits.</summary>
+    /// <summary>What it will say, tags included; empty: nothing. What you set is cleaned and cut to the place's limits.</summary>
     public string Text { get => _text; set => _text = value ?? ""; }
+    /// <summary><see cref="Text"/> without its tags: what a player reads. Look for words here.</summary>
+    public string Plain => TextMarks.Plain(_text, _formatting);
     /// <summary>Why you canceled it, for the answer of <see cref="PlacedTexts.Set"/> and logs.</summary>
     public string? Reason { get; set; }
     /// <summary>True when <paramref name="entity"/> is the placed thing or the player.</summary>
@@ -114,8 +119,10 @@ public sealed class PlacedTextChangingEvent : CancelableEvent, IEntityEvent
 [ServerOnly]
 public sealed class PlacedTextChangedEvent : KilnEvent, IEntityEvent
 {
-    internal PlacedTextChangedEvent(EntityId entity, EntityId player, string place, string old, string text) =>
-        (Entity, Player, Place, Old, Text) = (entity, player, place, old, text);
+    private readonly bool _formatting;
+
+    internal PlacedTextChangedEvent(EntityId entity, EntityId player, string place, string old, string text, bool formatting) =>
+        (Entity, Player, Place, Old, Text, _formatting) = (entity, player, place, old, text, formatting);
 
     /// <summary>The placed thing.</summary>
     public EntityId Entity { get; }
@@ -125,8 +132,10 @@ public sealed class PlacedTextChangedEvent : KilnEvent, IEntityEvent
     public string Place { get; }
     /// <summary>What it said before; empty: nothing.</summary>
     public string Old { get; }
-    /// <summary>What it says now; empty: nothing.</summary>
+    /// <summary>What it says now, tags included; empty: nothing.</summary>
     public string Text { get; }
+    /// <summary><see cref="Text"/> without its tags: what a player reads.</summary>
+    public string Plain => TextMarks.Plain(Text, _formatting);
     /// <summary>True when <paramref name="entity"/> is the placed thing or the player.</summary>
     /// <param name="entity">The entity.</param>
     public bool Involves(EntityId entity) => entity == Entity || entity == Player;
@@ -141,7 +150,10 @@ public sealed class PlacedTextChangedEvent : KilnEvent, IEntityEvent
 /// A blueprint (<c>Schematic</c>) brings it along, and undo puts it back. A mod that moves a thing by placing it anew calls
 /// <see cref="CopyTo"/>.</para>
 /// <para>While the block's mod is not loaded the text is not shown and stays in the save.</para>
-/// <para>Every text is plain: no control characters, no markup, at most as many letters and lines as its place takes.</para>
+/// <para>Every text is cleaned: no control characters, at most as many letters and lines as its place takes. Tags format it:
+/// <c>[b]..[/b]</c>, <c>[i]..[/i]</c>, <c>[color=#rrggbb]..[/color]</c>, and <c>[left]</c>, <c>[center]</c> or <c>[right]</c> at the start
+/// of a line. They do not count as letters, and one that is broken or not closed is shown as typed.
+/// <see cref="TextPlace.Formatting"/> turns them off.</para>
 /// </remarks>
 /// <example><code>
 /// Events.On&lt;InteractionResultEvent&gt;(e =>
@@ -185,7 +197,7 @@ public static class PlacedTexts
         return PlacedTextRules.PlacesOf(entity);
     }
 
-    /// <summary>What a placed thing says; null: nothing there.</summary>
+    /// <summary>What a placed thing says, as it was written: with its tags. Null: nothing there.</summary>
     /// <param name="entity">The placed thing.</param>
     /// <param name="place">The name of its text place.</param>
     [ServerOnly, TickThreadOnly]
@@ -195,6 +207,18 @@ public static class PlacedTexts
         Name(place);
         Services.RequireTickThread("PlacedTexts.Get");
         return PlacedTextRules.Get(entity, place);
+    }
+
+    /// <summary>What a placed thing says without the tags that format it: for a log, chat or a search. Null: nothing there.</summary>
+    /// <param name="entity">The placed thing.</param>
+    /// <param name="place">The name of its text place.</param>
+    [ServerOnly, TickThreadOnly]
+    public static string? GetPlain(EntityId entity, string place = DefaultPlace)
+    {
+        if (!ModContext.TryCaller("PlacedTexts.GetPlain", out _)) return null;
+        Name(place);
+        Services.RequireTickThread("PlacedTexts.GetPlain");
+        return PlacedTextRules.GetPlain(entity, place);
     }
 
     /// <summary>Every text on placed things in this world whose mod is loaded.</summary>

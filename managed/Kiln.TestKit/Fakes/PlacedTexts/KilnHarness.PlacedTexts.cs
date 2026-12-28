@@ -14,9 +14,10 @@ public sealed partial class KilnHarness
 /// <param name="Player">The player's entity.</param>
 /// <param name="Title">What stands over it.</param>
 /// <param name="Text">What it opened with; empty for a bare sign.</param>
-/// <param name="MaxLetters">How many letters it takes.</param>
+/// <param name="MaxLetters">How many letters it takes; tags do not count.</param>
 /// <param name="Lines">How many lines it takes.</param>
-public sealed record FakeTextWindow(EntityId Player, string Title, string Text, int MaxLetters, int Lines);
+/// <param name="Formatting">It has the buttons that put tags in (<see cref="TextPlace.Formatting"/>).</param>
+public sealed record FakeTextWindow(EntityId Player, string Title, string Text, int MaxLetters, int Lines, bool Formatting);
 
 /// <summary>Placed things with text (<see cref="KilnHarness.PlacedTexts"/>). Kiln's own code sets, checks, cuts and keeps the texts and
 /// posts the events; the test says which thing has text places and is the player who types. Since 1.0.</summary>
@@ -68,7 +69,7 @@ public sealed class HarnessPlacedTexts
 
     /// <summary>The player types into the window that is open for them and confirms.</summary>
     /// <param name="player">The player.</param>
-    /// <param name="text">What they typed.</param>
+    /// <param name="text">What they typed, with the tags the window's buttons put in, such as <c>[b]..[/b]</c>.</param>
     /// <returns>Null: it stands on the thing now, and the window closed. Else the line the window shows: it stays open.</returns>
     /// <exception cref="InvalidOperationException">No window is open for this player.</exception>
     public string? Type(FakePlayer player, string text)

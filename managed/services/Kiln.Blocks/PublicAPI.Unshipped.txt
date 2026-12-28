@@ -618,6 +618,7 @@ Kiln.PlacedTextChangedEvent.Involves(Kiln.EntityId entity) -> bool
 Kiln.PlacedTextChangedEvent
 Kiln.PlacedTextChangedEvent.Old.get -> string!
 Kiln.PlacedTextChangedEvent.Place.get -> string!
+Kiln.PlacedTextChangedEvent.Plain.get -> string!
 Kiln.PlacedTextChangedEvent.Player.get -> Kiln.EntityId
 Kiln.PlacedTextChangedEvent.Text.get -> string!
 Kiln.PlacedTextChange.Equals(Kiln.PlacedTextChange? other) -> bool
@@ -637,13 +638,14 @@ Kiln.PlacedTextChangingEvent.Involves(Kiln.EntityId entity) -> bool
 Kiln.PlacedTextChangingEvent
 Kiln.PlacedTextChangingEvent.Old.get -> string!
 Kiln.PlacedTextChangingEvent.Place.get -> string!
+Kiln.PlacedTextChangingEvent.Plain.get -> string!
 Kiln.PlacedTextChangingEvent.Player.get -> Kiln.EntityId
 Kiln.PlacedTextChangingEvent.Reason.get -> string?
 Kiln.PlacedTextChangingEvent.Reason.set -> void
 Kiln.PlacedTextChangingEvent.Text.get -> string!
 Kiln.PlacedTextChangingEvent.Text.set -> void
 Kiln.PlacedText.<Clone>$() -> Kiln.PlacedText!
-Kiln.PlacedText.Deconstruct(out Kiln.EntityId Entity, out string! Place, out string! Text) -> void
+Kiln.PlacedText.Deconstruct(out Kiln.EntityId Entity, out string! Place, out string! Text, out string! Plain) -> void
 Kiln.PlacedText.Entity.get -> Kiln.EntityId
 Kiln.PlacedText.Entity.init -> void
 Kiln.PlacedText.Equals(Kiln.PlacedText? other) -> bool
@@ -658,7 +660,9 @@ Kiln.PlacedTextOutcome.NoWindow = 7 -> Kiln.PlacedTextOutcome
 Kiln.PlacedTextOutcome.NoWorld = 1 -> Kiln.PlacedTextOutcome
 Kiln.PlacedTextOutcomes
 Kiln.PlacedTextOutcome.TooFar = 6 -> Kiln.PlacedTextOutcome
-Kiln.PlacedText.PlacedText(Kiln.EntityId Entity, string! Place, string! Text) -> void
+Kiln.PlacedText.PlacedText(Kiln.EntityId Entity, string! Place, string! Text, string! Plain) -> void
+Kiln.PlacedText.Plain.get -> string!
+Kiln.PlacedText.Plain.init -> void
 Kiln.PlacedText.Place.get -> string!
 Kiln.PlacedText.Place.init -> void
 Kiln.PlacedTexts
@@ -695,6 +699,8 @@ Kiln.TextPlace.Facing.get -> System.Numerics.Vector3
 Kiln.TextPlace.Facing.init -> void
 Kiln.TextPlace.Font.get -> Kiln.UiFont
 Kiln.TextPlace.Font.init -> void
+Kiln.TextPlace.Formatting.get -> bool
+Kiln.TextPlace.Formatting.init -> void
 Kiln.TextPlace.Glows.get -> bool
 Kiln.TextPlace.Glows.init -> void
 Kiln.TextPlace.Height.get -> float
@@ -708,6 +714,9 @@ Kiln.TextPlace.MaxLetters.get -> int
 Kiln.TextPlace.MaxLetters.init -> void
 Kiln.TextPlace.Name.get -> string!
 Kiln.TextPlace.Name.init -> void
+Kiln.TextPlace.NightBrightness.get -> float
+Kiln.TextPlace.NightBrightness.init -> void
+Kiln.TextPlace.Paint.get -> string!
 Kiln.TextPlace.SeenFrom.get -> float
 Kiln.TextPlace.SeenFrom.init -> void
 Kiln.TextPlace.SmallestLetters.get -> float
@@ -766,6 +775,7 @@ static Kiln.PlacedTexts.Clear(Kiln.EntityId entity, string! place = "text", Kiln
 static Kiln.PlacedTexts.CopyTo(Kiln.EntityId from, Kiln.EntityId to, Kiln.EntityId player = default(Kiln.EntityId)) -> Kiln.PlacedTextChange!
 static Kiln.PlacedTexts.Drawn.get -> Kiln.PlacedTextStats
 static Kiln.PlacedTexts.Get(Kiln.EntityId entity, string! place = "text") -> string?
+static Kiln.PlacedTexts.GetPlain(Kiln.EntityId entity, string! place = "text") -> string?
 static Kiln.PlacedTexts.PlacesOf(Kiln.EntityId entity) -> System.Collections.Generic.IReadOnlyList<Kiln.TextPlace!>!
 static Kiln.PlacedTexts.Set(Kiln.EntityId entity, string! text, string! place = "text", Kiln.EntityId player = default(Kiln.EntityId)) -> Kiln.PlacedTextChange!
 static Kiln.PlacedTextStats.operator !=(Kiln.PlacedTextStats left, Kiln.PlacedTextStats right) -> bool

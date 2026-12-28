@@ -217,6 +217,9 @@ internal static class PlacedTextRules
             ? piece.Texts.GetValueOrDefault(place) : null;
     }
 
+    internal static string? GetPlain(EntityId entity, string place) =>
+        Get(entity, place) is { } text ? TextMarks.Plain(text, PlaceOf(KindOf(entity), place)?.Formatting ?? false) : null;
+
     internal static IReadOnlyList<PlacedText> All()
     {
         if (!World.Running) return [];
@@ -225,7 +228,7 @@ internal static class PlacedTextRules
         foreach (var id in Pieces.Keys.ToArray())
             if (Find(new(id)) is { } piece && World.Exists(new(id)) && Owner(piece) is { } kind)
                 foreach (var place in kind.Places)
-                    if (piece.Texts.TryGetValue(place.Name, out var text)) all.Add(new PlacedText(new EntityId(id), place.Name, text));
+                    if (piece.Texts.TryGetValue(place.Name, out var text)) all.Add(new PlacedText(new EntityId(id), place.Name, text, TextMarks.Plain(text, place.Formatting)));
         return all;
     }
 
@@ -261,21 +264,21 @@ internal static class PlacedTextRules
         if (PlaceOf(kind, place) is not { } at)
             return new(PlacedTextOutcome.NoPlace, null, false, kind is null ? $"entity {entity} is no block with texts" : $"{kind.Mod}:{kind.Block} has no text place \"{place}\"");
         var old = Find(entity)?.Texts.GetValueOrDefault(place) ?? "";
-        var now = PlainText.Of(text, at.MaxLetters, at.Lines);
+        var now = PlainText.Of(text, at.MaxLetters, at.Lines, at.Formatting);
         if (now == old) return new(PlacedTextOutcome.Done, old, true, "it says that already");
         var session = _session;
         var life = World.Incarnation(entity);
-        var ask = new PlacedTextChangingEvent(entity, by, place, old, now);
+        var ask = new PlacedTextChangingEvent(entity, by, place, old, now, at.Formatting);
         World.Post(ask);
         if (ask.Canceled) return new(PlacedTextOutcome.Canceled, old, false, ask.Reason ?? "a mod did not take it");
-        now = PlainText.Of(ask.Text, at.MaxLetters, at.Lines);  // a handler may have changed it, or the world
+        now = PlainText.Of(ask.Text, at.MaxLetters, at.Lines, at.Formatting);  // a handler may have changed it, or the world
         if (!World.Running || session != World.Session || !World.Exists(entity) ||
             life != 0 && World.Incarnation(entity) != life || !ReferenceEquals(kind, KindOf(entity)))
             return new(PlacedTextOutcome.Gone, null, false, $"the placed thing {entity} changed while writing");
         old = Find(entity)?.Texts.GetValueOrDefault(place) ?? "";
         if (now == old) return new(PlacedTextOutcome.Done, old, true, "it says that already");
         var kept = Put(entity, kind!, new Dictionary<string, string> { [place] = now });
-        Changed.Enqueue(new PlacedTextChangedEvent(entity, by, place, old, now));
+        Changed.Enqueue(new PlacedTextChangedEvent(entity, by, place, old, now, at.Formatting));
         return new(PlacedTextOutcome.Done, now, kept, kept ? "set" : "set until the world closes: the world keeps no data for it");
     }
 
@@ -333,7 +336,7 @@ internal static class PlacedTextRules
             var item = (string?)o["item"] is { } hex && uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var i) ? i : 0;
             var texts = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (place, text) in o["texts"] as JsonObject ?? [])
-                if (PlainText.Of((string?)text, 16000, ushort.MaxValue) is { Length: > 0 } plain) texts[place] = plain;
+                if (PlainText.Of((string?)text, PlainText.Longest, ushort.MaxValue) is { Length: > 0 } plain) texts[place] = plain;
             return ((string?)o["mod"] ?? "", item, texts);
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return null; }
@@ -401,7 +404,7 @@ internal static class PlacedTextRules
                 var style = StyleOf(kind, place);
                 piece.Shown.Add(style.Id);
                 // the place's limits can have become smaller with an update of its mod: the record keeps the whole text
-                var row = new PlacedTextRow(id, style.Id, pose, PlainText.Of(text, place.MaxLetters, place.Lines));
+                var row = new PlacedTextRow(id, style.Id, pose, PlainText.Of(text, place.MaxLetters, place.Lines, place.Formatting));
                 if (Shown.TryGetValue((id, style.Id), out var was) && was == row) continue;
                 Shown[(id, style.Id)] = row;
                 Sink.Set(row);
@@ -500,7 +503,7 @@ internal static class PlacedTextRules
         Windows[player.Value] = new Window(token, entity, World.Incarnation(entity), kind, place, options.Range, options.MayWrite, mod,
             World.NowMs + (long)WindowLife.TotalMilliseconds, _session);
         EnsureTick();
-        if (World.Ask(player, new TextAsk(token, PlainText.Of(title, 100, 1), can.Text ?? "", at.MaxLetters, at.Lines)))
+        if (World.Ask(player, new TextAsk(token, PlainText.Of(title, 100, 1), can.Text ?? "", at.MaxLetters, at.Lines, TextStyleRow.Of(0, at))))
             return new(PlacedTextOutcome.Done, can.Text, false, "the window is open");
         Windows.Remove(player.Value);
         return new(PlacedTextOutcome.NoWindow, can.Text, false, "the window did not go out to the player");
@@ -569,7 +572,7 @@ internal static class PlacedTextRules
         var texts = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (name, text) in o)
             if (name.Length is > 0 and <= 32 && text is JsonValue v && v.TryGetValue<string>(out var raw) &&
-                PlainText.Of(raw, 16000, ushort.MaxValue) is { Length: > 0 } plain) texts[name] = plain;
+                PlainText.Of(raw, PlainText.Longest, ushort.MaxValue) is { Length: > 0 } plain) texts[name] = plain;
         if (texts.Count == 0) return;
         EnsureTick();
         Enter();
@@ -606,7 +609,7 @@ internal static class PlacedTextRules
         foreach (var place in now?.Keys ?? []) next.TryAdd(place, "");
         Put(entity, kind, next);
         foreach (var (place, text) in next)
-            if ((now?.GetValueOrDefault(place) ?? "") is var old && old != text) Changed.Enqueue(new PlacedTextChangedEvent(entity, EntityId.None, place, old, text));
+            if ((now?.GetValueOrDefault(place) ?? "") is var old && old != text) Changed.Enqueue(new PlacedTextChangedEvent(entity, EntityId.None, place, old, text, PlaceOf(kind, place)?.Formatting == true));
         return true;
     }
 

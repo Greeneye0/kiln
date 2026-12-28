@@ -47,8 +47,15 @@ public sealed record TextPlace
     /// <summary>The letters: <see cref="UiFont.Default"/> is the one the player's Kiln windows use, the others are the
     /// game's. A letter the font lacks comes from another one. Default <see cref="UiFont.Game"/>.</summary>
     public UiFont Font { get; init; } = UiFont.Game;
-    /// <summary>The paint, <c>"#rrggbb"</c> or <c>"#rrggbbaa"</c>. Null: a dark brown, <c>#2a1a10</c>.</summary>
+    /// <summary>The paint, <c>"#rrggbb"</c> or <c>"#rrggbbaa"</c>. Null: one that can be read on <see cref="SurfaceBrightness"/>, a dark
+    /// brown (<c>#2a1a10</c>) or on a dark surface, below 0.35, a light cream (<c>#e8dcc0</c>). <see cref="Paint"/> says which.</summary>
     public string? Color { get; init; }
+    /// <summary>The paint its letters have when the text names none: <see cref="Color"/>, or the one Kiln chose.</summary>
+    public string Paint => Color ?? (SurfaceBrightness < DarkSurface ? CreamPaint : BrownPaint);
+    /// <summary>Players and mods can format the text with tags: <c>[b]</c>, <c>[i]</c> and <c>[color=#rrggbb]</c> around letters,
+    /// <c>[left]</c>, <c>[center]</c> or <c>[right]</c> at the start of a line. The text window has buttons for them. False: tags are
+    /// letters like any other, and the window has no such buttons. Default true.</summary>
+    public bool Formatting { get; init; } = true;
     /// <summary>The largest letters, in metres (the font's size: a capital is about 0.7 of it). Null: as large as
     /// <see cref="Lines"/> lines fit in <see cref="Height"/>.</summary>
     public float? LetterSize { get; init; }
@@ -56,7 +63,7 @@ public sealed record TextPlace
     public float SmallestLetters { get; init; } = 0.02f;
     /// <summary>How many lines there can be, wrapped ones included, 1 to 65,535. Default 3.</summary>
     public int Lines { get; init; } = 3;
-    /// <summary>How many letters a text can have, 1 to 16,000. The server cuts what is longer. Default 80. Above 500 is not
+    /// <summary>How many letters a text can have, 1 to 16,000; tags do not count. The server cuts what is longer. Default 80. Above 500 is not
     /// tried: Kiln says so in the log.</summary>
     public int MaxLetters { get; init; } = 80;
     /// <summary>A line too long for <see cref="Width"/> goes on in the next. False: each typed line stays one, and shrinks.</summary>
@@ -65,6 +72,10 @@ public sealed record TextPlace
     public TextAlign Align { get; init; } = TextAlign.Center;
     /// <summary>The text shines by itself, also at night. False (the default): it is as light or dark as what it stands on.</summary>
     public bool Glows { get; init; }
+    /// <summary>How bright the letters stay when it is dark, 0 to 1, so that they can still be read from a few metres. They turn paler
+    /// than their paint with a thin edge, and shine on nothing. By day nothing changes. 0: as dark as what they stand on. Default 0.3.
+    /// Not used with <see cref="Glows"/>.</summary>
+    public float NightBrightness { get; init; } = 0.3f;
     /// <summary>How bright its surface is in daylight, 0.0625 to 1: what Kiln divides by to tell the light from the wood's own
     /// colour. Default 0.45, brown wood; 0.8 for white plaster. Not used with <see cref="Glows"/>.</summary>
     public float SurfaceBrightness { get; init; } = 0.45f;
@@ -76,7 +87,8 @@ public sealed record TextPlace
     /// <summary>Who may write in the text window by default.</summary>
     public TextWriters Writers { get; init; } = TextWriters.Builders;
 
-    internal const string BrownPaint = "#2a1a10";
+    internal const string BrownPaint = "#2a1a10", CreamPaint = "#e8dcc0";
+    private const float DarkSurface = 0.35f;
 
     /// <summary>What is wrong with it (the field, and why), or null.</summary>
     internal (string Field, string Why)? Problem()
@@ -97,6 +109,7 @@ public sealed record TextPlace
         if (MaxLetters is < 1 or > 16000) return ("maxLetters", $"{MaxLetters} is not 1 to 16000: a text goes to a player in one message");
         if (!Enum.IsDefined(Align)) return ("align", $"{(int)Align} is not left, center or right");
         if (!(SurfaceBrightness is >= 0.0625f and <= 1)) return ("surfaceBrightness", $"{SurfaceBrightness} is not 0.0625 to 1");
+        if (!(NightBrightness is >= 0 and <= 1)) return ("nightBrightness", $"{NightBrightness} is not 0 to 1");
         if (!(SeenFrom > 0 && float.IsFinite(SeenFrom))) return ("seenFrom", $"{SeenFrom} is not a positive distance");
         if (!(DepthBias is >= 0 and <= 1000)) return ("depthBias", $"{DepthBias} is not 0 to 1000 metres");
         if (!Enum.IsDefined(Writers)) return ("writers", $"{(int)Writers} is not builders or everyone");
