@@ -512,6 +512,7 @@ internal static unsafe class MissingContent
                 return;
             }
             if (_world == null || !due || !NewContent.DefinitionsMoved(_seen, out var now)) return;
+            ContentNames.Moved();
             var defs = NewContent.Definitions();
             var n = defs.Count(d => d.Kind == ContentKind.Items && d.Worlds.Contains("server") && !d.IsPlaceholder);
             if (n != _lastCount) Update(AsKiln(() => WorldData.Get<Record>(Key)), defs);

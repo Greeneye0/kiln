@@ -127,6 +127,32 @@ public sealed class NewItemTextsAtOnceTests : IDisposable
     }
 
     [Fact]
+    public void A_name_follows_when_a_stand_in_shows_in_an_items_place_and_when_it_goes()
+    {
+        ContentNames.Clock = () => 100;  // no read is due by its age
+        var reads = 0;
+        var listing = Listing("registered");
+        ContentNames.ListingOverride = () =>
+        {
+            Interlocked.Increment(ref reads);
+            return Volatile.Read(ref listing);
+        };
+        var shard = new ItemId(NewContent.IdOf(Shard));
+        ContentNames.Read();
+        Assert.Equal("Frost Shard", Items.DisplayName(shard));
+
+        foreach (var name in new[] { "[Missing: texts-lab-test:frost-shard]", "Frost Shard" })
+        {
+            Volatile.Write(ref listing, Listing("registered").Replace("\"Frost Shard\"", "\"" + name + "\"", StringComparison.Ordinal));
+            var before = reads;
+            ContentNames.Moved();
+            Assert.NotNull(Items.DisplayName(shard));  // never waits: the name it has, and the list is read meanwhile
+            Assert.True(SpinWait.SpinUntil(() => Items.DisplayName(shard) == name, TimeSpan.FromSeconds(10)), name);
+            Assert.Equal(before + 1, reads);  // once per change, however often the name is asked
+        }
+    }
+
+    [Fact]
     public void FindNow_reads_for_an_item_registered_since_the_last_read()
     {
         // Kiln.Ui's item icons ask FindNow (a worker that may wait): within the backoff it answered null for the item just registered
