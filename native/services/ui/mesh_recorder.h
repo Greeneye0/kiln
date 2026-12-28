@@ -479,6 +479,7 @@ Reason create(Graphics& g, const Draw& draw, const Target& t, const Program& pro
 // before opening the pass. A frame-owned descriptor or upload is never reused by another frame.
 class Recorder {
     std::vector<Objects> resources;
+    std::vector<Vertex> projected;  // render-thread scratch shared by successive passes and draws
     static bool same(const Target& t, const Objects& o) {
         return o.graphics == t.graphics && o.backend == t.backend && o.graph == t.graph;
     }
@@ -494,6 +495,7 @@ public:
             release(g, o);
             return true;
         });
+        if (resources.empty()) std::vector<Vertex>().swap(projected);
     }
     template<class Graphics, class Keep> void collect(Graphics& g, const Target& t, Keep keep) {
         std::erase_if(resources, [&](Objects& o) {
@@ -501,6 +503,7 @@ public:
             release(g, o);
             return true;
         });
+        if (resources.empty()) std::vector<Vertex>().swap(projected);
     }
     template<class Graphics> Reason record(Graphics& g, const Draw& draw, const Target& t, const Program& prog) {
         if (!draw.live) return Reason::dead;
@@ -536,7 +539,6 @@ public:
         const bool make = it == resources.end();
         if (!g.space().room(bytes, make && !model.picture ? 2 : 1)) return Reason::space;
         if (!g.preflight(room)) return Reason::command;
-        std::vector<Vertex> projected;
         try { projected.resize(vertices.size()); }
         catch (...) { return Reason::space; }
         for (size_t i = 0; i < projected.size(); ++i) {

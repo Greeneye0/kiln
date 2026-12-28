@@ -7,6 +7,15 @@ using namespace kui::mesh;
 
 #include <thread>
 #include <string>
+#ifdef KILN_COUNT_NEW
+// Count scalar operator new in this executable. Keep the allocator and sanitizer interceptors intact.
+static thread_local size_t allocations;
+extern "C" void* __real__Znwm(size_t);
+extern "C" void* __wrap__Znwm(size_t n) {
+    ++allocations;
+    return __real__Znwm(n);
+}
+#endif
 namespace {
 struct Fake {
     enum Fail { none, device, bindings_, layout_, vertices_, stride_, pipeline_, image_, pressure,
@@ -180,6 +189,12 @@ void final_frame() {
     Recorder r;
     Draw d(11,1,1,0,triangle());
     assert(r.record(g,d,target,stock) == Reason::ready);
+#ifdef KILN_COUNT_NEW
+    g.clear();
+    const auto before = allocations;
+    assert(r.record(g,d,target,stock) == Reason::ready);
+    assert(allocations == before);
+#endif
     d.live = false;
     r.collect(g,target,drop);
     r.closing(g,0,1,2);

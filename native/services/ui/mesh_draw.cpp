@@ -295,7 +295,7 @@ KilnResult KILN_CALL texture(KilnOwner owner, KilnHandle id, KilnHandle source, 
             uint32_t w{},h{};
             const char* why="";
             if (!rtex::texture_size(owner,source,&w,&h)) return refuse(KILN_ERR_NOT_FOUND,"This owner has no such texture.");
-            // Shared by every mesh that shows it: one image, however many leases.
+            // Every mesh showing this texture shares its published picture and pending copies.
             scene=scene_pictures::keep(owner,source,w,h,false,&why);
             if (!scene) return refuse(KILN_ERR_UNAVAILABLE,why);
             // The texture may have ended before its lease was registered. From here on drop() sees the lease.
