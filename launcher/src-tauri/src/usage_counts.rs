@@ -1,7 +1,8 @@
 //! Usage counts (Kiln 1.0): after a game this launcher started has ended, one `POST` to frostdev.io saying which of
-//! Kiln's own hooks, game functions and registries are in the loaded mods' code, and in how many of those mods each
-//! (capped at 3). What is in the message is made by [`kiln_manage::usage_counts`]; here is when it is made, where it
-//! goes and what is kept of it. The player's text is a promise: Kiln's privacy page, "Which Kiln features are used".
+//! Kiln's own hooks, game functions, registries, events and API areas are in the loaded mods' code, in how many of those
+//! mods each (capped at 3), and how many other names of each kind there were (a number, never the name). What is in the
+//! message is made by [`kiln_manage::usage_counts`]; here is when it is made, where it goes and what is kept of it. The
+//! player's text is a promise: Kiln's privacy page, "Which Kiln features are used".
 //!
 //! - On by default, one switch (`usageCounts`). Off: nothing is made, read or sent, and the kept last message is deleted
 //!   ([`keep_choice`]).
@@ -599,7 +600,10 @@ mod tests {
             [format!("Content-Length: {}", body.len()), "Content-Type: application/json".to_string(), "Host: frostdev.io".to_string(), format!("User-Agent: {AGENT}")],
             "no cookie, no credential, nothing else"
         );
-        assert_eq!(body, r#"{"v":1,"kiln":"1.0.0+beta.2","used":{"hooks":{"items/AttrFind":1}}}"#);
+        assert_eq!(
+            body,
+            r#"{"v":1,"kiln":"1.0.0+beta.2","used":{"api":{"Kiln.Api":1,"Kiln.Sigs":1},"events":{"Kiln.PlayerJoinedEvent":1},"hooks":{"items/AttrFind":1}},"other":{"events":1,"hooks":1}}"#
+        );
         for secret in SECRETS {
             assert!(!request.to_lowercase().contains(secret), "{secret} is in {request}");
         }

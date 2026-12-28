@@ -1,7 +1,7 @@
 //! Kiln's usage counts (docs/kiln/launcher/app.md, "What the launcher sends"): after a game, which of Kiln's own hooks,
-//! game functions and registries are in the loaded mods' code, and how many of those mods have each (1, 2, or 3 and
-//! more). It says nothing about what ran. Events, API areas and the number of other names are read here too but are not
-//! part of what leaves ([`WIDER`]).
+//! game functions, registries, events and API areas are in the loaded mods' code, how many of those mods have each (1,
+//! 2, or 3 and more), and how many other names of each kind there were (a number, never the name). It says nothing about
+//! what ran.
 //!
 //! Read, after the game has ended: `kiln/state/mods.json` for the mods that were loaded; what each of their DLLs refers
 //! to (metadata only, [`clr`]); `kiln/state/registry.json` for the registries they added or changed something in; and
@@ -28,12 +28,11 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// Whether a message also holds the events, the API areas and how many names of each kind were not on Kiln's list.
 ///
-/// **Off, and it stays off until three things are done:** the text players were given (Kiln's privacy page, "Which Kiln
-/// features are used") names them and that longer text is approved and published, `settings.usage` says so in every
-/// language (launcher/src/i18n), and docs/kiln/launcher/app.md does. Until then a message holds the hooks, the game
-/// functions, the registries and the Kiln version, and nothing else (test
+/// On for 1.0 (approved December 27, 2026): `settings.usage.sendMore` in every language (`launcher/src/i18n`),
+/// `docs/kiln/launcher/app.md` ("Which of Kiln's features are in your mods' code"), and the shipped-message tests all
+/// cover events, API areas and how many other names of each kind there were (test
 /// `the_shipped_message_holds_what_players_were_told_and_nothing_else`).
-const WIDER: bool = false;
+const WIDER: bool = true;
 
 /// The largest message the receiving side takes.
 pub const MESSAGE_MAX: usize = 64 * 1024;
@@ -70,7 +69,7 @@ enum Kind {
 impl Kind {
     const ALL: [Kind; 5] = [Kind::Hooks, Kind::GameFunctions, Kind::Registries, Kind::Events, Kind::Api];
 
-    /// Part of every message; the others only with [`WIDER`].
+    /// Part of every message even when [`WIDER`] is off; events and API areas are included when [`WIDER`] is on.
     fn told(self) -> bool {
         matches!(self, Kind::Hooks | Kind::GameFunctions | Kind::Registries)
     }
@@ -129,8 +128,8 @@ impl Names {
     }
 }
 
-/// What one message says: listed names with the number of mods that name each (at most 3), and with [`WIDER`] per kind
-/// how many different names were not on the list.
+/// What one message says: listed names with the number of mods that name each (at most 3), and per kind how many
+/// different names were not on the list (a number, never the name; included when [`WIDER`] is on).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Counts {
     pub used: BTreeMap<&'static str, BTreeMap<String, u8>>,

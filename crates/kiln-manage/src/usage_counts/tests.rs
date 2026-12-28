@@ -212,14 +212,13 @@ fn no_word_of_the_players_mods_is_in_the_bytes() {
     );
     let text = |counts: Option<Counts>| String::from_utf8(message("1.0.0+beta.2", &counts.expect("a mod was loaded")).unwrap()).unwrap();
     let shipped = text(game.shipped());
-    assert_eq!(shipped, r#"{"v":1,"kiln":"1.0.0+beta.2","used":{"registries":{"items":1}}}"#);
-    let text = text(game.wider());
+    assert_eq!(shipped, text(game.wider()));
     for secret in secrets {
-        assert!(!text.to_lowercase().contains(&secret.to_lowercase()), "{secret} is in {text}");
+        assert!(!shipped.to_lowercase().contains(&secret.to_lowercase()), "{secret} is in {shipped}");
     }
     // what is there: Kiln's own names, and how many there were besides
     assert_eq!(
-        serde_json::from_str::<Value>(&text).unwrap(),
+        serde_json::from_str::<Value>(&shipped).unwrap(),
         json!({"v": 1, "kiln": "1.0.0+beta.2",
             "used": {"api": {"Kiln.Api": 1, "Kiln.Hooks": 1, "Kiln.Sigs": 1}, "events": {"Kiln.PlayerJoinedEvent": 1}, "registries": {"items": 1}},
             "other": {"api": 1, "events": 1, "gameFunctions": 2, "hooks": 3, "registries": 1}})
@@ -311,22 +310,38 @@ fn a_game_with_everything() -> Game {
     game
 }
 
-/// The list players were told of (Kiln's privacy page, "Which Kiln features are used"): hooks, game functions, registries
-/// and the Kiln version. A longer message needs a longer text first: see [`WIDER`].
+/// The list players are told of (`settings.usage.sendMore` and `docs/kiln/launcher/app.md`): Kiln's own hooks, game
+/// functions, registries, events and API areas, how many other names of each kind there were (a number, never the name),
+/// and the Kiln version. See [`WIDER`].
 #[test]
 fn the_shipped_message_holds_what_players_were_told_and_nothing_else() {
     let bytes = message("1.0.0", &a_game_with_everything().shipped().unwrap()).unwrap();
     assert_eq!(
-        String::from_utf8(bytes).unwrap(),
-        r#"{"v":1,"kiln":"1.0.0","used":{"gameFunctions":{"items.equipItem":1},"hooks":{"items/AttrFind":1},"registries":{"items":1}}}"#
+        serde_json::from_slice::<Value>(&bytes).unwrap(),
+        json!({"v": 1, "kiln": "1.0.0",
+            "used": {
+                "hooks": {"items/AttrFind": 1}, "gameFunctions": {"items.equipItem": 1}, "registries": {"items": 1},
+                "events": {"Kiln.PlayerJoinedEvent": 1}, "api": {"Kiln.Api": 1, "Kiln.Hooks": 1, "Kiln.Sigs": 1}},
+            "other": {"hooks": 1, "gameFunctions": 1, "registries": 1, "events": 1}})
     );
 }
 
 #[test]
 fn the_wider_message_adds_events_areas_and_how_many_other_names() {
-    let bytes = message("1.0.0", &a_game_with_everything().wider().unwrap()).unwrap();
+    let game = a_game_with_everything();
+    let root = game.dir.path().to_path_buf();
+    let to_host = move |p: &str| p.strip_prefix("Z:\\").map(|rel| root.join(rel.replace('\\', "/")));
+    let fresh = written_between(SystemTime::now() - Duration::from_secs(60), SystemTime::now());
+    let session = Session { game_dir: game.dir.path(), to_host: &to_host, fresh: &fresh };
+    let narrow = message("1.0.0", &summary(&names(), &session, false).unwrap()).unwrap();
     assert_eq!(
-        serde_json::from_slice::<Value>(&bytes).unwrap(),
+        String::from_utf8(narrow).unwrap(),
+        r#"{"v":1,"kiln":"1.0.0","used":{"gameFunctions":{"items.equipItem":1},"hooks":{"items/AttrFind":1},"registries":{"items":1}}}"#
+    );
+    let wider = message("1.0.0", &game.wider().unwrap()).unwrap();
+    assert_eq!(wider, message("1.0.0", &game.shipped().unwrap()).unwrap());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&wider).unwrap(),
         json!({"v": 1, "kiln": "1.0.0",
             "used": {
                 "hooks": {"items/AttrFind": 1}, "gameFunctions": {"items.equipItem": 1}, "registries": {"items": 1},
