@@ -699,6 +699,8 @@
     "ui.values.tooltip_lines": true,
     "ui.world_faces.depth": true,
     "ui.world_outline": true,
+    "ui.world_outline.colors": true,
+    "ui.world_outline.copies": true,
     "ui.world_outline.mesh": true,
     "upscale.swap": true,
     "vfx.data_store": true,
@@ -761,9 +763,7 @@
     "world.travel_rules": true,
     "world.travel_rules.glide": true,
     "world.write": true,
-    "worldtables.preview_layout": true,
-    "ui.world_outline.colors": true,
-    "ui.world_outline.copies": true
+    "worldtables.preview_layout": true
   },
   "symbols": {
     "AddLogListener": "0x88c7d0",
@@ -1551,12 +1551,16 @@
     "outline/Palette0.Group1.Group3ColourCall": "0x1263e5",
     "outline/Palette0.Group1.Group4ColourCall": "0x126443",
     "outline/Palette0.Group2": "0x126387",
+    "outline/Palette0.Group3": "0x1263f8",
+    "outline/Palette0.Group4": "0x126454",
     "outline/Palette1.Group1": "0x142436",
     "outline/Palette1.Group1.Group1ColourCall": "0x142436",
     "outline/Palette1.Group1.Group2ColourCall": "0x142496",
     "outline/Palette1.Group1.Group3ColourCall": "0x1424f6",
     "outline/Palette1.Group1.Group4ColourCall": "0x142556",
     "outline/Palette1.Group2": "0x142496",
+    "outline/Palette1.Group3": "0x14250e",
+    "outline/Palette1.Group4": "0x142571",
     "outline/SceneForward": "0xf8410",
     "outline/SceneSetGroups": "0xf8410",
     "outline/SetDissolve": "0x113c60",
@@ -2936,11 +2940,7 @@
     "worldtables/PreviewAllocCall": "0x88d1a0",
     "worldtables/PreviewResize": "0x5a6d0",
     "worldtables/PreviewRotate": "0x59b85",
-    "worldtables/PreviewSizeCheck": "0x523bc",
-    "outline/Palette0.Group3": "0x1263f8",
-    "outline/Palette0.Group4": "0x126454",
-    "outline/Palette1.Group3": "0x14250e",
-    "outline/Palette1.Group4": "0x142571"
+    "worldtables/PreviewSizeCheck": "0x523bc"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -4407,6 +4407,7 @@
     "outline/data.glow_sp": "0x7c",
     "outline/data.sp": "0x50",
     "outline/data.tint_sp": "0x70",
+    "outline/inst.binding": "0x130",
     "outline/inst.dissolve": "0x80",
     "outline/inst.dissolve_edge": "0x84",
     "outline/inst.group": "0x78",
@@ -4415,6 +4416,8 @@
     "outline/inst.transparency": "0x7c",
     "outline/pal.group1": "0x58",
     "outline/pal.group2": "0x5c",
+    "outline/pal.group3": "0x60",
+    "outline/pal.group4": "0x64",
     "outline/res.model": "0x38",
     "outline/scene.renderer": "0xa0",
     "pins/client_state.registry": "0x3ed0",
@@ -6234,10 +6237,7 @@
     "worldtables/preview.inline": "0x48",
     "worldtables/preview.inline_bytes": "0x800",
     "worldtables/preview.inline_cap": "0x400",
-    "worldtables/rotate.allocator": "0x40",
-    "outline/inst.binding": "0x130",
-    "outline/pal.group3": "0x60",
-    "outline/pal.group4": "0x64"
+    "worldtables/rotate.allocator": "0x40"
   },
   "services": {
     "core": {
