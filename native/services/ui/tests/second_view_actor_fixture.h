@@ -38,6 +38,7 @@ struct Rig {
 Rig* target;
 unsigned made, destroyed, posed, bind_limit = 64;
 double expected_x;
+int64_t pose_cost;
 bool break_cloth;
 Address move_locals;
 Id new_group(void* scene, const Guid* guid) {
@@ -75,6 +76,7 @@ void submit(void* scene, Id id, const Span* joints) {
     CHECK(p.first && reinterpret_cast<Instance*>(p.first)->transform.point[0] == fixed(expected_x));
     std::memcpy(reinterpret_cast<void*>(target->joints.at(p.start * 48)), joints->data, joints->size * 48);
     ++posed;
+    us += pose_cost;
 }
 void actors() {
     Models a, b;
@@ -89,11 +91,12 @@ void actors() {
     sync.actors = std::make_unique<Actors>();
     Options opt{0, 256, 1, 24, 160, 120};
     Shot shot{};
+    uint64_t now = 500;
     auto draw = [&] {
         const auto live = a.live;
         Instance before[64];
         std::memcpy(before, a.row, sizeof before);
-        CHECK(sync.update(g_mem, clock_us, 500, a.scene.at(), b.scene.at(), shot, opt));
+        CHECK(sync.update(g_mem, clock_us, now, a.scene.at(), b.scene.at(), shot, opt));
         CHECK(live == a.live && !std::memcmp(before, a.row, sizeof before));
     };
     auto clear = [&] {
@@ -180,7 +183,8 @@ void actors() {
     }
     advance = 301;
     draw();
-    CHECK(!b.live && made == destroyed && sync.cost.actors.waiting);
+    CHECK(std::popcount(b.live) == 3 && sync.cost.actors.shown == 1);
+    clear();
     advance = 0;
     break_cloth = true;
     draw();
@@ -302,6 +306,29 @@ void actors() {
     CHECK(b.live);
     opt.omit = KILN_RENDER_VIEW_NO_ACTORS;
     draw();
+    clear();
+
+    // Posing one group consumes the slice. Rotate without dropping or partly updating its neighbour.
+    opt.omit = 0;
+    opt.actors = 2;
+    src.add(0, skeleton.at(), 0, 1, body.at(), 5, 9);
+    draw();
+    draw();
+    CHECK(sync.cost.actors.shown == 2);
+    const auto allocated = made, freed = destroyed;
+    src.joints.set(0, 311u);
+    src.joints.set(8 * 48, 411u);
+    pose_cost = 301;
+    draw();
+    CHECK(sync.cost.actors.shown == 2 && sync.cost.actors.waiting && !sync.cost.actors.removed && current());
+    draw();
+    CHECK(made == allocated && destroyed == freed && dst.joints.get<unsigned>(0) == 311 &&
+          dst.joints.get<unsigned>(4 * 48) == 411 && current());
+    // Even a deferred group must lose bad cloth before the game's next simulation.
+    b.row[1].pieces = 1;
+    draw();
+    CHECK(sync.cost.actors.shown == 1 && sync.cost.actors.reasons & KILN_RENDER_VIEW_CLOTH);
+    pose_cost = 0;
     clear();
 }
 }  // namespace furniture

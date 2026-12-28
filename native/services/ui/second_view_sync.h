@@ -144,7 +144,7 @@ struct Sync {
             if (exclude && !skip) {
                 actors->clear(s, to, c);
                 c.reasons = KILN_RENDER_VIEW_LOCAL | KILN_RENDER_VIEW_MISSING;
-            } else actors->update(s, from, to, limit, c, skip);
+            } else actors->update(s, from, to, limit, c, skip, now);
         }
         c.ms = limit.elapsed();
         return s.safe;

@@ -59,7 +59,15 @@ struct Actor {
     Twin group;
     double d;
     uint32_t start, count;
-    Pose pose;
+    // Keep just the identity, without the intervening bytes of the game record.
+    struct Snapshot {
+        Address skeleton, first;
+        uint32_t start, count, allocation;
+        bool operator==(const Pose& p) const {
+            return skeleton == p.skeleton && first == p.first && start == p.start && count == p.count && allocation == p.allocation;
+        }
+    } pose;
+    uint64_t last;
 };
 struct Actors {
     Queue q;
@@ -71,7 +79,7 @@ struct Actors {
     std::unique_ptr<Bad[]> bad{new Bad[capacity]};
     std::array<uint64_t, capacity / 64> blocked{};
     alignas(16) uint8_t joints[1024 * 48];
-    uint32_t page = 0;
+    uint32_t page = 0, cursor = 0;
     Actors() {
         live.reserve(capacity);
         parts.reserve(capacity);
@@ -136,7 +144,7 @@ struct Actors {
         live.clear();
         parts.clear();
         q.reset();
-        page = 0;
+        page = cursor = 0;
     }
     bool valid(Step& s, const Groups& from, const Groups& to, const Actor& a, Pose& p) const {
         Pose other;
@@ -148,7 +156,7 @@ struct Actors {
         return separate(from.locals + size_t(p.start) * 48, size, to.locals + size_t(other.start) * 48, size);
     }
     // On admission and again every drawing. A changed chain is rebuilt, never posed by a partly matching skeleton.
-    uint32_t pose(Step& s, const Groups& from, const Groups& to, Actor& a, Limit limit) {
+    uint32_t pose(Step& s, const Groups& from, const Groups& to, Actor& a, uint64_t now, bool refresh) {
         Pose p;
         if (!valid(s, from, to, a, p)) return KILN_RENDER_VIEW_POSE;
         if (a.count > s.opt.parts) return KILN_RENDER_VIEW_PARTS;
@@ -162,11 +170,12 @@ struct Actors {
             if (!i && (a.d = x.transform.distance(s.shot)) > squared(double(s.opt.actor_range) + 20))
                 return KILN_RENDER_VIEW_DISTANCE;
             if (!sound(s.m, y)) { ban(a.group.source, part); return KILN_RENDER_VIEW_CLOTH; }
-            if (!s.apply(part, x, y, true)) return KILN_RENDER_VIEW_INVALID;
+            if (refresh && !s.apply(part, x, y, true)) return KILN_RENDER_VIEW_INVALID;
             current = x.next;
-            if (limit.spent()) return KILN_RENDER_VIEW_BUDGET;
         }
         if (current || !a.count) return KILN_RENDER_VIEW_PARTS;
+        // Deferring a pose never defers safety checks. Never feed bad cloth to the next scene step.
+        if (!refresh) return a.pose == p && now - a.last <= 500 ? 0u : uint32_t(KILN_RENDER_VIEW_POSE);
         // Borrow no source pointer across a game call. A failed read never passes a truncated pose to the renderer.
         Pose check;
         if (!valid(s, from, to, a, check) || !(check == p) ||
@@ -175,10 +184,11 @@ struct Actors {
         const Span span{joints, p.count};
         s.call.pose(s.scene(), a.group.own, &span);
         if (!s.recheck()) return KILN_RENDER_VIEW_INVALID;
-        a.pose = p;
+        a.pose = {p.skeleton, p.first, p.start, p.count, p.allocation};
+        a.last = now;
         return 0;
     }
-    uint32_t create(Step& s, const Groups& from, Groups& to, Actor& a, Limit limit) {
+    uint32_t create(Step& s, const Groups& from, Groups& to, Actor& a, Limit limit, uint64_t now) {
         Guid model;
         Pose p;
         if (!from.read(s.m, a.group.source, p, a.group.guid)) return KILN_RENDER_VIEW_POSE;
@@ -196,6 +206,7 @@ struct Actors {
             if (limit.spent()) return KILN_RENDER_VIEW_BUDGET;
         }
         if (ids.empty() || !from.entry(s.m, a.group.source)) return KILN_RENDER_VIEW_INVALID;
+        // Preflight can wait. Once started, finish this one validated group even if a call overruns.
         a.group.own = s.call.make_group(s.scene(), &a.group.guid);
         // The first group can allocate the first page. A later one can move the page list.
         Pose check;
@@ -212,7 +223,6 @@ struct Actors {
         if (!valid(s, from, to, a, check) || !(p == check)) return KILN_RENDER_VIEW_POSE;
         for (auto& id : ids) {
             Instance x, y;
-            if (limit.spent()) return KILN_RENDER_VIEW_BUDGET;
             if (!s.from.read(s.m, id, x) || x.group != a.group.source || !s.model(x, model)) return KILN_RENDER_VIEW_INVALID;
             const auto made = s.call.create(s.scene(), &model, &x.transform);
             if (!s.recheck()) return KILN_RENDER_VIEW_INVALID;
@@ -228,7 +238,7 @@ struct Actors {
         const Span batch{ids.data(), ids.size()};
         s.call.bind(s.scene(), &batch, a.group.own);
         if (!s.recheck()) return KILN_RENDER_VIEW_INVALID;
-        return pose(s, from, to, a, limit);
+        return pose(s, from, to, a, now, true);
     }
     void discover(Step& s, Groups& from, Limit limit, Count& c, Id local) {
         while (page < from.pages.count && !limit.spent()) {
@@ -265,63 +275,105 @@ struct Actors {
         }
         q.ready = page >= from.pages.count;
     }
-    // Compact surviving groups and parts together. There is no per-part allocation, even on rollback.
-    void update(Step& s, Groups& from, Groups& to, Limit limit, Count& c, Id local) {
+    // Refresh whole poses in rotation. Keep the dense part ranges in storage order for one compaction pass.
+    void update(Step& s, Groups& from, Groups& to, Limit limit, Count& c, Id local, uint64_t now) {
         if (q.begin(s.shot, s.opt.actor_range, page)) page = 0;
-        // Leave the last fifth for the final handle/cloth check between the step and recording.
+        // Reserve the last fifth for the final handle/cloth check between the step and recording.
         limit.stop *= 0.8;
-        uint32_t n = 0, write = 0;
-        for (auto& a : live) {
+        const auto size = uint32_t(live.size());
+        uint32_t next = size;
+        for (uint32_t n = 0; n < size; ++n) {
+            const auto i = (cursor + n) % size;
+            auto& a = live[i];
+            const bool refresh = !limit.spent();
             const auto reason = a.group.source == local ? uint32_t(KILN_RENDER_VIEW_LOCAL) :
-                limit.spent() ? uint32_t(KILN_RENDER_VIEW_BUDGET) : pose(s, from, to, a, limit);
-            if (reason || n >= s.opt.actors) {
-                if (reason == KILN_RENDER_VIEW_BUDGET) { ++c.waiting; c.reasons |= reason; }
-                else if (!reason || reason == KILN_RENDER_VIEW_LOCAL || reason == KILN_RENDER_VIEW_DISTANCE)
-                    omit(c, reason ? reason : uint32_t(KILN_RENDER_VIEW_FULL));
+                pose(s, from, to, a, now, refresh);
+            if (reason) {
+                if (reason == KILN_RENDER_VIEW_LOCAL || reason == KILN_RENDER_VIEW_DISTANCE) omit(c, reason);
                 else fail(c, reason);
                 drop(s, to, a);
                 if (!s.safe) return;
+                a.count = 0;
                 ++c.removed;
-                continue;
+            } else if (!refresh) {
+                if (next == size) next = i;
+                ++c.waiting;
+                c.reasons |= KILN_RENDER_VIEW_BUDGET;
             }
-            if (write != a.start) std::memmove(parts.data() + write, parts.data() + a.start, a.count * sizeof(Twin));
-            a.start = write;
-            write += a.count;
-            live[n++] = a;
         }
-        parts.resize(write);
-        live.resize(n);
+        // A smaller maximum keeps the closest survivors, even if they moved since admission.
+        Candidate cutoff{};
+        const bool trim = size - c.removed > s.opt.actors;
+        if (trim) {
+            q.reset();
+            page = 0;
+            for (const auto& a : live) if (a.count) q.candidates.push_back({a.d, a.group.source});
+            auto at = q.candidates.begin() + s.opt.actors;
+            std::nth_element(q.candidates.begin(), at, q.candidates.end(), [](auto& x, auto& y) { return y < x; });
+            cutoff = *at;
+            q.reset();
+        }
+        cursor = 0;
+        if (c.removed || trim) {
+            uint32_t n = 0, write = 0;
+            for (uint32_t i = 0; i < size; ++i) {
+                auto& a = live[i];
+                if (!a.count) continue;
+                if (trim && !(cutoff < Candidate{a.d, a.group.source})) {
+                    drop(s, to, a);
+                    if (!s.safe) return;
+                    omit(c, KILN_RENDER_VIEW_FULL);
+                    ++c.removed;
+                    continue;
+                }
+                if (i == next) cursor = n;
+                if (write != a.start) std::memmove(parts.data() + write, parts.data() + a.start, a.count * sizeof(Twin));
+                a.start = write;
+                write += a.count;
+                live[n++] = a;
+            }
+            parts.resize(write);
+            live.resize(n);
+        } else if (next < size) cursor = next;
         if (!q.ready) discover(s, from, limit, c, local);
         // The nearest new group gets one attempt. Leave the rest in distance order for the next drawing.
         while (q.ready && !q.candidates.empty() && !limit.spent()) {
             Actor a{};
             a.group.source = q.pop();
             if (a.group.source == local || present[a.group.source & 65535] || banned(s, a.group.source)) continue;
+            uint32_t replace = uint32_t(live.size());
             if (live.size() >= s.opt.actors) {
-                auto farthest = std::max_element(live.begin(), live.end(), [](auto& x, auto& y) { return x.d < y.d; });
                 Pose p;
                 Guid guid;
                 if (!from.read(s.m, a.group.source, p, guid) || !within_range(s, p, a.d, s.opt.actor_range)) continue;
+                auto farthest = std::max_element(live.begin(), live.end(), [](auto& x, auto& y) { return x.d < y.d; });
                 if (farthest == live.end() || farthest->d <= a.d) {
                     omit(c, KILN_RENDER_VIEW_FULL, uint32_t(q.candidates.size() + 1));
                     q.candidates.clear();
                     break;
                 }
-                drop(s, to, *farthest);
-                if (!s.safe) return;
-                ++c.removed;
-                parts.erase(parts.begin() + farthest->start, parts.begin() + farthest->start + farthest->count);
-                for (auto i = farthest + 1; i != live.end(); ++i) i->start -= farthest->count;
-                live.erase(farthest);
+                replace = uint32_t(farthest - live.begin());
             }
             a.start = uint32_t(parts.size());
-            const auto why = create(s, from, to, a, limit);
+            const auto why = create(s, from, to, a, limit, now);
             if (why) {
                 drop(s, to, a);
                 parts.resize(a.start);
-                if (why == KILN_RENDER_VIEW_BUDGET) { ++c.waiting; c.reasons |= why; }
+                if (why == KILN_RENDER_VIEW_BUDGET) q.push({a.d, a.group.source});
                 else fail(c, why);
             } else {
+                // Keep a working actor if a closer candidate was invalid or could not be made.
+                if (replace < live.size()) {
+                    auto victim = live.begin() + replace;
+                    drop(s, to, *victim);
+                    if (!s.safe) return;
+                    ++c.removed;
+                    parts.erase(parts.begin() + victim->start, parts.begin() + victim->start + victim->count);
+                    a.start -= victim->count;
+                    for (auto i = victim + 1; i != live.end(); ++i) i->start -= victim->count;
+                    live.erase(victim);
+                    if (cursor > replace) --cursor;
+                }
                 live.push_back(a);
                 present[a.group.source & 65535] = a.group.source;
             }
