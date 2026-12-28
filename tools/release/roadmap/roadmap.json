@@ -10230,7 +10230,30 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.42",
+      "status": "next",
+      "title": "Light under the skin",
+      "summary": "A small patch: mods can let light spread under the skin, and updating the server image takes a much smaller download.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Light under the skin",
+          "text": "Softer edges between light and shadow, and light that shines through thin parts such as ears, for mods that use it.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Smaller server image updates",
+          "text": "An update of the Docker image downloads only what changed.",
+          "area": "servers",
+          "kind": "improved"
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "World light",

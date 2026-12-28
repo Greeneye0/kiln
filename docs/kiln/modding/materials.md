@@ -92,9 +92,8 @@ A mistake names the block and the field: `frost-fx: blocks/m.json: materials.ste
 On skin, wax or other soft surfaces, sunlight should spread a little across the edge of a shadow while highlights stay sharp.
 On thin parts such as ears, light from behind should show through.
 
-**Not yet seen in a real game.** Older versions of Kiln refuse a block with a field they don't know. For either
-`subsurface` or `edits`, put `"kiln": ">=<this Kiln>"` in the manifest's `dependencies`, replacing `<this Kiln>`
-with the version that first ships these fields or a newer one.
+Since 0.2.0-dev.33.42. **Not yet seen in a real game.** Older versions of Kiln refuse a block with a field they don't
+know. For either `subsurface` or `edits`, put `"kiln": ">=0.2.0-dev.33.42"` in the manifest's `dependencies`.
 
 Start with `"subsurface": true` for skin. To control where light comes through, give it a thickness map.
 
