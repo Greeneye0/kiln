@@ -3798,12 +3798,19 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
         }
         // A material's maps: what the builder refuses, said earlier. Bigger than a particle's, as a surface is close to the camera.
         for b in root.get("materials").and_then(Node::as_object).into_iter().flatten() {
-            let map = |key: &str| b.value.get(key).and_then(|v| v.as_str().map(|t| (t, v.span)).or_else(|| v.get("map").and_then(|x| x.as_str().map(|t| (t, x.span)))));
-            for key in ["albedo", "tintMask", "anisotropy", "height", "normal", "params", "metallicRoughness", "occlusion", "emissive"] {
-                let Some((name, span)) = map(key) else { continue };
-                if name.starts_with('#') {
-                    continue;
-                }
+            let map = |key: &'static str| {
+                let v = b.value.get(key)?;
+                let file = v.get("map").unwrap_or(v);
+                let name = file.as_str()?;
+                (key != "emissive" || !name.starts_with('#')).then_some((key, name, file.span))
+            };
+            let surface = |(key, path)| {
+                let file = b.value.get("subsurface")?.get(key)?;
+                Some((path, file.as_str()?, file.span))
+            };
+            let maps = ["albedo", "tintMask", "anisotropy", "height", "normal", "params", "metallicRoughness", "occlusion", "emissive"];
+            let scattering = [("mask", "subsurface/mask"), ("thickness", "subsurface/thickness")];
+            for (key, name, span) in maps.into_iter().filter_map(map).chain(scattering.into_iter().filter_map(surface)) {
                 let Some((w, h)) = png_size(&normalize(&m.root.join(name.replace('\\', "/")))) else { continue };
                 let at = format!("/materials/{}/{key}", ptr_seg(&b.key));
                 if !w.is_power_of_two() || !h.is_power_of_two() {
