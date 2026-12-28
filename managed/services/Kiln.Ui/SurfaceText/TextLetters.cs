@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MIT
+// The letters texts are made of (since 1.0): read once from the overlay's fonts and kept. The overlay gives letters only inside its
+// frame, so what is missing waits here for the next one.
+namespace Kiln;
+
+internal sealed class TextLetters
+{
+    /// <summary>Letters kept, all fonts together. Above it a font starts again with what is asked next.</summary>
+    internal const int Kept = 2048;
+    // The game's fonts come from its data and may load after the first text: a letter another font lent is asked again.
+    private const long AgainEvery = 3000;
+    private const int AgainAtMost = 40;
+
+    private sealed class Face
+    {
+        public readonly Dictionary<int, GlyphInk> Ink = [];
+        public readonly HashSet<int> Wanted = [], Lent = [];
+        public float Line;
+        public int Version, Again;
+        public long Next;
+    }
+
+    /// <summary>A letter as read: its picture, and whether another font than the one asked for lent it.</summary>
+    internal readonly record struct Read(int Letter, GlyphInk Ink, bool Lent);
+
+    private readonly object _lock = new();
+    private readonly Dictionary<UiFont, Face> _faces = [];
+
+    /// <summary>Letters wait to be read: the overlay's frame is needed.</summary>
+    internal bool Waiting { get { lock (_lock) return _faces.Values.Any(f => f.Wanted.Count > 0); } }
+
+    /// <summary>The letters of <paramref name="text"/>, its font's line height and the font's version (a new one: pictures made
+    /// before look different now). Null: they are asked for, come again.</summary>
+    internal (IReadOnlyDictionary<int, GlyphInk> Ink, float Line, int Version)? For(UiFont font, string text)
+    {
+        lock (_lock)
+        {
+            if (!_faces.TryGetValue(font, out var face)) _faces[font] = face = new();
+            var ink = new Dictionary<int, GlyphInk>();
+            var whole = true;
+            foreach (var letter in TextLayout.Needs(text))
+            {
+                if (face.Ink.TryGetValue(letter, out var g)) ink[letter] = g;
+                else (whole, _) = (false, face.Wanted.Add(letter));
+            }
+            return whole && face.Line > 0 ? (ink, face.Line, face.Version) : null;
+        }
+    }
+
+    internal int VersionOf(UiFont font)
+    {
+        lock (_lock) return _faces.TryGetValue(font, out var face) ? face.Version : 0;
+    }
+
+    /// <summary>What to read next: up to <paramref name="most"/> letters of one font.</summary>
+    internal (UiFont Font, int[] Letters)? Next(int most)
+    {
+        lock (_lock)
+        {
+            foreach (var (font, face) in _faces)
+                if (face.Wanted.Count > 0) return (font, face.Wanted.Take(most).ToArray());
+            return null;
+        }
+    }
+
+    internal void Take(UiFont font, float line, IEnumerable<Read> letters, long now)
+    {
+        lock (_lock)
+        {
+            if (!_faces.TryGetValue(font, out var face)) return;
+            if (_faces.Values.Sum(f => f.Ink.Count) > Kept)
+            {
+                face.Ink.Clear();
+                face.Lent.Clear();
+            }
+            var changed = face.Line > 0 && face.Line != line;
+            face.Line = line;
+            foreach (var (letter, ink, lent) in letters)
+            {
+                face.Wanted.Remove(letter);
+                if (face.Lent.Contains(letter) && !lent) changed = true;
+                if (lent) face.Lent.Add(letter);
+                else face.Lent.Remove(letter);
+                face.Ink[letter] = ink.Found ? ink : TextLayout.Missing(line);
+            }
+            if (changed) face.Version++;
+            if (face.Lent.Count > 0 && face.Next == 0) face.Next = now + AgainEvery;
+        }
+    }
+
+    /// <summary>Asks once more for letters another font lent, for the first two minutes.</summary>
+    internal void Again(long now)
+    {
+        lock (_lock)
+            foreach (var face in _faces.Values)
+            {
+                if (face.Lent.Count == 0 || face.Next == 0 || now < face.Next || face.Again >= AgainAtMost) continue;
+                face.Again++;
+                face.Next = now + AgainEvery;
+                face.Wanted.UnionWith(face.Lent);
+            }
+    }
+
+    internal void Clear()
+    {
+        lock (_lock) _faces.Clear();
+    }
+}

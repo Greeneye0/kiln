@@ -1,0 +1,444 @@
+// SPDX-License-Identifier: MIT
+// Texts drawn on things in the world (1.0) with no game: how a text fits its rectangle, the letters' life, pictures in sheets, and
+// which texts are drawn from where. The numbers for a market of 300 signs are counted here. What a text says and who may write it:
+// managed/tests/Kiln.Blocks.Tests/PlacedTextTests.cs.
+using System.Numerics;
+using Xunit;
+
+namespace Kiln;
+
+public sealed class SurfaceTextTests(ITestOutputHelper output)
+{
+    private const float Line = 120;  // of 96 pixels to the em
+
+    private static GlyphInk Ink(int letter) => letter == ' ' ? new(true, 30, 0, 0, 0, 0, [])
+        : new(true, 60, 5, 20, 50, 70, Enumerable.Repeat((byte)255, 50 * 70).ToArray());
+    private static Dictionary<int, GlyphInk> Letters(string text) => TextLayout.Needs(text).ToDictionary(c => c, Ink);
+    private static SurfaceTextStyle Style(float width = 1, float height = 0.5f, int lines = 3, float size = 0, float smallest = 0.02f, bool wrap = true,
+        TextAlign align = TextAlign.Center, bool glows = false, float seen = 24) =>
+        new(UiFont.Game, new Color(42, 26, 16), width, height, size, smallest, lines, wrap, align, glows, 0.45f, seen, 0.05f);
+    private static TextFitted Fit(string text, SurfaceTextStyle style) => TextLayout.Fit(text, style, Letters(text), Line)!;
+    // the lines as the letters stand: their number in each row
+    private static int[] Rows(TextFitted f) => [.. f.Glyphs.GroupBy(g => MathF.Round(g.Y)).OrderBy(g => g.Key).Select(g => g.Count())];
+
+    // ---- how a text fits ----
+
+    [Fact]
+    public void A_short_text_is_as_large_as_its_lines_fit()
+    {
+        var f = Fit("Inn", Style(lines: 2));
+        Assert.Equal(0.5f / (2 * 1.25f), f.Letters, 4);
+        Assert.False(f.Cut);
+        // in the middle: 170 pixels of ink from 5 to 175 of 180
+        var m = f.MetresPerPixel;
+        Assert.Equal(0.5f, f.X + f.Width * m / 2, 2);
+        Assert.Equal(170, f.Width);
+        Assert.InRange(f.Height, 70, 71);  // the line may stand between two pixels
+    }
+
+    [Fact]
+    public void A_long_text_wraps_at_words_then_shrinks_then_ends_in_dots()
+    {
+        Assert.Equal([4, 4], Rows(Fit("aaaa bbbb", Style(width: 0.5f, height: 0.25f, lines: 2, size: 0.1f))));
+        var small = Fit("aaaaaaaaaaaaaaa", Style(width: 0.5f, height: 0.25f, lines: 2, size: 0.1f));
+        Assert.Equal([15], Rows(small));  // a word is not torn while smaller letters do
+        Assert.True(small.Letters < 0.06f);
+        var cut = Fit(new string('a', 400), Style(width: 0.5f, height: 0.05f, lines: 2, size: 0.1f, smallest: 0.02f));
+        Assert.True(cut.Cut);
+        Assert.Equal(2, Rows(cut).Length);
+        Assert.Equal(0.02f, cut.Letters, 4);
+        Assert.True((cut.X + cut.Width * cut.MetresPerPixel) <= 0.5f + 1e-3f);
+    }
+
+    [Fact]
+    public void Typed_lines_stay_and_without_wrapping_they_only_shrink()
+    {
+        Assert.Equal([1, 2, 3], Rows(Fit("a\nbb\nccc", Style())));
+        var one = Fit("aaaa bbbb cccc dddd eeee", Style(width: 0.5f, wrap: false));
+        Assert.Equal([20], Rows(one));
+    }
+
+    [Fact]
+    public void Scripts_without_spaces_break_between_letters_but_not_before_a_full_stop()
+    {
+        var f = Fit("你好世界你好世界。", Style(width: 0.25f, height: 0.4f, lines: 3, size: 0.1f));  // four letters in a line
+        Assert.Equal([4, 3, 2], Rows(f));
+    }
+
+    [Fact]
+    public void Left_and_right_stand_at_their_edge()
+    {
+        var left = Fit("ab", Style(align: TextAlign.Left));
+        var right = Fit("ab", Style(align: TextAlign.Right));
+        Assert.Equal(5 * left.MetresPerPixel, left.X, 4);
+        Assert.Equal(1 - 5 * right.MetresPerPixel, right.X + right.Width * right.MetresPerPixel, 2);
+    }
+
+    [Fact]
+    public void Spaces_only_have_no_picture_and_a_letter_no_font_has_is_a_box()
+    {
+        Assert.Null(TextLayout.Fit("  ", Style(), Letters("  "), Line));
+        var box = TextLayout.Missing(Line);
+        Assert.False(box.Found);
+        Assert.True(box.Coverage[0] == 255 && box.Coverage[box.Height / 2 * box.Width + box.Width / 2] == 0);
+        var ink = Letters("a\u0ac5b");
+        ink[0x0ac5] = box;
+        Assert.Equal(3, TextLayout.Fit("a\u0ac5b", Style(), ink, Line)!.Glyphs.Count);
+    }
+
+    [Fact]
+    public void A_picture_is_averaged_down_and_stays_inside_its_size()
+    {
+        var f = Fit("ab", Style());
+        var full = TextLayout.Picture(f, 1);
+        Assert.Equal(f.Width * f.Height, full.Length);
+        Assert.Equal(2 * 50 * 70, full.Count(c => c == 255));
+        var (w, h) = TextLayout.SizeAt(f, 8);
+        var small = TextLayout.Picture(f, 8);
+        Assert.Equal(w * h, small.Length);
+        Assert.Equal(full.Sum(c => (long)c) / 64.0, small.Sum(c => (long)c), 300.0);
+    }
+
+    // ---- letters ----
+
+    [Fact]
+    public void Letters_are_asked_once_and_again_while_another_font_lends_them()
+    {
+        var letters = new TextLetters();
+        Assert.False(letters.Waiting);
+        Assert.Null(letters.For(UiFont.Game, "ab"));
+        Assert.True(letters.Waiting);
+        var next = letters.Next(64)!.Value;
+        Assert.Equal(['a', 'b', ' ', '…'], next.Letters.Select(l => (char)l));
+        letters.Take(UiFont.Game, Line, next.Letters.Select(l => new TextLetters.Read(l, Ink(l), Lent: l == 'b')), 0);
+        Assert.False(letters.Waiting);
+        var have = letters.For(UiFont.Game, "ba")!.Value;
+        Assert.Equal(0, have.Version);
+        letters.Again(10_000);  // the game's font may have come in meanwhile
+        Assert.Equal(['b'], letters.Next(64)!.Value.Letters.Select(l => (char)l));
+        letters.Take(UiFont.Game, Line, [new('b', Ink('b'), Lent: false)], 10_000);
+        Assert.Equal(1, letters.VersionOf(UiFont.Game));  // pictures are made again
+        letters.Again(100_000);
+        Assert.False(letters.Waiting);
+    }
+
+    [Fact]
+    public void Letters_kept_have_an_end()
+    {
+        var letters = new TextLetters();
+        for (var i = 0; i < 6; i++)
+        {
+            var text = string.Concat(Enumerable.Range(0x4e00 + i * 600, 600).Select(c => (char)c));
+            letters.For(UiFont.Game, text);
+            while (letters.Next(64) is { } n) letters.Take(n.Font, Line, n.Letters.Select(l => new TextLetters.Read(l, Ink(l), false)), 0);
+        }
+        Assert.NotNull(letters.For(UiFont.Game, "\u5b00"));
+        letters.For(UiFont.Game, "\u4e00");
+        Assert.True(letters.Waiting);  // the first went when there were too many
+    }
+
+    // ---- sheets ----
+
+    [Fact]
+    public void Pictures_in_a_sheet_never_overlap_and_their_room_comes_back()
+    {
+        var rows = new SheetRows(1024, 512);
+        var random = new Random(5);
+        var have = new List<SheetRect>();
+        for (var i = 0; i < 4000; i++)
+        {
+            if (have.Count > 0 && random.Next(3) == 0)
+            {
+                var at = random.Next(have.Count);
+                rows.Give(have[at]);
+                have.RemoveAt(at);
+            }
+            else if (rows.Take(random.Next(1, 200), random.Next(1, 90)) is { } r)
+            {
+                Assert.True(r.X >= 4 && r.Y >= 4 && r.X + r.Width <= 1020 && r.Y + r.Height <= 508);
+                foreach (var o in have)
+                    Assert.False(r.X - 8 < o.X + o.Width && o.X - 8 < r.X + r.Width && r.Y - 8 < o.Y + o.Height && o.Y - 8 < r.Y + r.Height);
+                have.Add(r);
+            }
+        }
+        Assert.Equal(have.Count, rows.Count);
+        foreach (var r in have) rows.Give(r);
+        Assert.NotNull(rows.Take(1016, 504));  // all of it is one again
+        Assert.Null(new SheetRows(1024, 512).Take(1020, 20));
+    }
+
+    // ---- what is drawn ----
+
+    private sealed class Image(int width, int height) : ITextImage
+    {
+        public byte[]? Pixels, OnCard;
+        public int Uploads;
+        public bool Gone, Disposed;
+        public bool Set(byte[] rgba) { Pixels = rgba; Uploads++; return true; }
+        public void Frame() => OnCard = Pixels;
+        public bool Shown => OnCard is not null && OnCard == Pixels;
+        public bool Failed => Gone;
+        public long Bytes => width * (long)height * 4 * 4 / 3;
+        public void Dispose() => Disposed = true;
+    }
+
+    private sealed class Surface(Stage stage) : ITextSurface
+    {
+        public TextQuad Quad;
+        public bool Update(TextQuad quad) { Quad = quad; stage.Updates++; return Live; }
+        public bool Live { get; set; } = true;
+        public TextLight Light => stage.Bright ? TextLight.Known : TextLight.Unknown;
+        public bool InView => true;
+        public void Dispose() => stage.Surfaces.Remove(this);
+    }
+
+    private sealed class Stage : ITextStage
+    {
+        public long Now { get; set; } = 1000;
+        public WorldPosition Eye = new(0, 1.7, 0);
+        public float Yaw;
+        public bool Sees = true, Bright = true, LightOn, FramesOn, Room = true;
+        public int Updates, Made;
+        public readonly List<Image> Images = [];
+        public readonly List<Surface> Surfaces = [];
+
+        public bool Look(out RenderCamera camera, out float width, out float height)
+        {
+            camera = new(Eye, Quaternion.CreateFromAxisAngle(Vector3.UnitY, Yaw), 0.9f);
+            (width, height) = (2560, 1440);
+            return Sees;
+        }
+        ITextImage? ITextStage.Image(int width, int height)
+        {
+            if (!Room) return null;
+            var i = new Image(width, height);
+            Images.Add(i);
+            return i;
+        }
+        ITextSurface ITextStage.Surface(TextQuad quad)
+        {
+            var s = new Surface(this) { Quad = quad };
+            Surfaces.Add(s);
+            Made++;
+            return s;
+        }
+        public void Run(Action work) => work();
+        public void Light(bool on) => LightOn = on;
+        public void Frames(bool on) => FramesOn = on;
+        public int Live => Images.Count(i => !i.Disposed);
+    }
+
+    private readonly Stage _stage = new();
+
+    private TextBoard Board() => new(_stage);
+    // one look, and the overlay frames until the next
+    private void Look(TextBoard board, int times = 1)
+    {
+        for (var i = 0; i < times; i++)
+        {
+            board.Step();
+            while (_stage.FramesOn && board.Letters.Next(64) is { } n)
+                board.Letters.Take(n.Font, Line, n.Letters.Select(l => new TextLetters.Read(l, Ink(l), false)), _stage.Now);
+            foreach (var image in _stage.Images) image.Frame();
+            _stage.Now += 125;
+        }
+    }
+    // it faces -z, toward somebody at the origin who looks along +z
+    private static SurfaceText Text(ulong key, string text, double x = 0, double z = 4, SurfaceTextStyle? style = null) =>
+        new(key, new(x, 1.7, z), Vector3.UnitX, Vector3.UnitY, -Vector3.UnitZ, 1, 1, style ?? Style(), text);
+
+    [Fact]
+    public void With_no_text_nothing_is_asked_of_the_game()
+    {
+        var board = Board();
+        Look(board, 50);
+        Assert.True(board.Idle);
+        Assert.Equal((0, 0, false, false), (_stage.Images.Count, _stage.Made, _stage.LightOn, _stage.FramesOn));
+    }
+
+    [Fact]
+    public void A_text_in_view_gets_a_surface_where_its_ink_is()
+    {
+        var board = Board();
+        board.Set(Text(1, "Inn"));
+        Look(board, 5);
+        var s = Assert.Single(_stage.Surfaces).Quad;
+        Assert.Equal(1, s.Opacity);
+        Assert.Equal((0.0, 4.0), (Math.Round(s.Center.X, 2), Math.Round(s.Center.Z, 2)));
+        Assert.True(s.Width is > 0.2f and < 1 && s.Height < 0.5f);
+        // the part of the sheet it shows holds the paint, and the paint's colour also where there is no letter
+        var image = (Image)s.Image;
+        int x = (int)MathF.Round(s.Uv.Z * 1024), y = (int)MathF.Round(s.Uv.W * 512), w = (int)MathF.Round(s.Uv.X * 1024), h = (int)MathF.Round(s.Uv.Y * 512);
+        var ink = 0;
+        for (var j = -1; j <= h; j++)
+            for (var i = -1; i <= w; i++)
+            {
+                var p = ((y + j) * 1024 + x + i) * 4;
+                Assert.Equal((42, 26, 16), (image.OnCard![p], image.OnCard[p + 1], image.OnCard[p + 2]));
+                if (image.OnCard[p + 3] == 255) ink++;
+                if (j < 0 || i < 0 || j == h || i == w) Assert.Equal(0, image.OnCard[p + 3]);
+            }
+        Assert.True(ink > 0);
+        Assert.True(_stage.LightOn);
+        Assert.False(_stage.FramesOn);
+        var before = (_stage.Updates, image.Uploads);
+        Look(board, 20);
+        Assert.Equal(before, (_stage.Updates, image.Uploads));  // it stands still: nothing more to do
+    }
+
+    [Theory]
+    [InlineData(4, 0f, true)]
+    [InlineData(30, 0f, false)]        // beyond SeenFrom
+    [InlineData(-4, 0f, false)]        // seen from behind
+    [InlineData(4, 1.5707f, true)]     // so near that the direction does not count
+    [InlineData(15, 3.1415f, false)]   // at the player's back
+    public void Only_what_is_near_in_front_and_in_view_is_drawn(double z, float yaw, bool drawn)
+    {
+        var board = Board();
+        board.Set(Text(1, "Inn", z: z));
+        _stage.Yaw = yaw;
+        Look(board, 6);
+        Assert.Equal(drawn ? 1 : 0, _stage.Surfaces.Count);
+    }
+
+    [Fact]
+    public void In_the_dark_a_text_waits_for_the_light_and_a_glowing_one_does_not()
+    {
+        _stage.Bright = false;
+        var board = Board();
+        board.Set(Text(1, "Inn"));
+        Look(board, 4);
+        Assert.True(Assert.Single(_stage.Surfaces).Quad.Opacity < 0.01f);
+        _stage.Bright = true;
+        Look(board);
+        Assert.Equal(1, _stage.Surfaces[0].Quad.Opacity);
+        board.Clear();
+        _stage.Bright = false;
+        board.Set(Text(2, "Neon", style: Style(glows: true)));
+        Look(board, 4);
+        Assert.Equal(1, Assert.Single(_stage.Surfaces).Quad.Opacity);
+        Assert.False(_stage.LightOn);
+    }
+
+    [Fact]
+    public void A_new_text_replaces_the_old_without_a_gap_and_the_old_picture_goes()
+    {
+        var board = Board();
+        board.Set(Text(1, "old"));
+        Look(board, 5);
+        var old = Assert.Single(_stage.Surfaces).Quad.Uv;
+        board.Set(Text(1, "newer"));
+        for (var i = 0; i < 5; i++)
+        {
+            Look(board);
+            Assert.Single(_stage.Surfaces);
+        }
+        Assert.NotEqual(old, _stage.Surfaces[0].Quad.Uv);
+        Assert.Equal(2, board.Stats.Pictures);
+        Look(board, 90);
+        Assert.Equal(1, board.Stats.Pictures);
+        board.Set(Text(1, ""));
+        Assert.Empty(_stage.Surfaces);
+    }
+
+    [Fact]
+    public void Coming_closer_brings_a_finer_picture()
+    {
+        var board = Board();
+        board.Set(Text(1, "Inn", z: 20));
+        Look(board, 5);
+        var far = _stage.Surfaces[0].Quad.Uv.X;
+        _stage.Eye = new(0, 1.7, 18.5);
+        Look(board, 5);
+        Assert.True(_stage.Surfaces[0].Quad.Uv.X > far * 2);
+    }
+
+    /// <summary>The coordinator's question: what does a market of 300 signs cost?</summary>
+    [Fact]
+    public void A_market_of_300_signs()
+    {
+        var board = Board();
+        var words = new[] { "Fresh fish", "Bread and cheese", "Smithy\nopen all night", "Potions", "Wool, cloth and rope", "Do not feed the wolves" };
+        for (var i = 0; i < 300; i++)
+            board.Set(Text((ulong)i + 1, $"{words[i % words.Length]} {i}", x: (i % 20 - 9.5) * 0.8, z: 5 + i / 20 * 1.2, style: Style(lines: 3)));
+        Look(board, 12);
+        var all = board.Stats;
+        output.WriteLine($"300 different signs in view: {all}, uploads {_stage.Images.Sum(i => i.Uploads)}");
+        Assert.Equal((300, 300, 300), (all.Known, all.Drawn, all.Pictures));
+        Assert.InRange(all.Sheets, 1, 16);
+        Assert.True(all.Bytes <= 45_000_000);
+        var (updates, uploads) = (_stage.Updates, _stage.Images.Sum(i => i.Uploads));
+        Look(board, 40);
+        Assert.Equal((updates, uploads), (_stage.Updates, _stage.Images.Sum(i => i.Uploads)));  // standing still costs a look
+
+        _stage.Yaw = MathF.PI;  // turned away: only what is within arm's reach stays
+        Look(board, 2);
+        Assert.True(board.Stats.Drawn < 40);
+        Look(board, 200);
+        output.WriteLine($"turned away for a while: {board.Stats}");
+        Assert.True(_stage.Live <= 2);
+
+        board.Clear();
+        for (var i = 0; i < 300; i++) board.Set(Text((ulong)i + 1, "For sale", x: (i % 20 - 9.5) * 0.8, z: 5 + i / 20 * 1.2));
+        _stage.Yaw = 0;
+        Look(board, 12);
+        output.WriteLine($"300 equal signs: {board.Stats}");
+        Assert.Equal(300, board.Stats.Drawn);
+        Assert.True(board.Stats.Pictures <= 4 && board.Stats.Sheets == 1);
+    }
+
+    [Fact]
+    public void More_texts_than_there_is_room_for_never_take_more_than_their_share()
+    {
+        var board = Board();
+        for (var i = 0; i < 2000; i++) board.Set(Text((ulong)i + 1, $"Number {i} of a very long row of signs", x: i % 40 / 4.0 - 5, z: 1.5 + i / 40 * 0.05, style: Style(width: 2, height: 1)));
+        Look(board, 40);
+        Assert.True(_stage.Live <= TextBoard.MostSheets);
+        Assert.True(board.Stats.Drawn <= TextBoard.Most);
+    }
+
+    [Fact]
+    public void A_very_wide_text_gets_a_sheet_of_its_own()
+    {
+        var board = Board();
+        board.Set(Text(1, new string('a', 200), style: Style(width: 12, height: 0.1f, lines: 1, size: 0.08f)));
+        Look(board, 5);
+        Assert.Single(_stage.Surfaces);
+        Assert.Contains(_stage.Images, i => i.Bytes > new Image(1024, 512).Bytes);
+    }
+
+    [Fact]
+    public void An_image_that_ends_is_made_again_and_none_at_all_is_no_error()
+    {
+        var board = Board();
+        board.Set(Text(1, "Inn"));
+        Look(board, 5);
+        _stage.Images[0].Gone = true;  // another world, the overlay off for a moment
+        Look(board);
+        Assert.Empty(_stage.Surfaces);
+        Look(board, 25);
+        Assert.Single(_stage.Surfaces);
+        _stage.Surfaces[0].Live = false;
+        Look(board, 5);
+        Assert.True(Assert.Single(_stage.Surfaces).Live);
+        board.Clear();
+        _stage.Room = false;
+        board.Set(Text(1, "Inn"));
+        Look(board, 60);
+        Assert.Empty(_stage.Surfaces);
+    }
+
+    [Fact]
+    public void After_the_last_text_everything_is_given_back()
+    {
+        var board = Board();
+        board.Set(Text(1, "Inn"));
+        board.Set(Text(2, "Out", x: 1));
+        Look(board, 5);
+        board.Remove(1);
+        board.Remove(2);
+        Look(board);
+        Assert.True(board.Idle);
+        Assert.Equal((0, 0, false, false), (_stage.Surfaces.Count, _stage.Live, _stage.LightOn, _stage.FramesOn));
+    }
+}
