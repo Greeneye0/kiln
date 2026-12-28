@@ -202,11 +202,15 @@ std::string loader_in_process() {
     for (DWORD i = 0; i < n; ++i) {
         if (mods[i] == GetModuleHandleW(nullptr)) continue;
         wchar_t p[MAX_PATH] = L"";
+        try {
         if (!GetModuleFileNameW(mods[i], p, MAX_PATH)) continue;
         const fs::path f(p);
         if (!system.empty() && kcompat::lower(path_utf8(f)).rfind(system, 0) == 0) continue;
         if (kiln_module(mods[i], f) || !kcompat::module_is_file(mods[i], f)) continue;
         if (GetProcAddress(mods[i], "DirectInput8Create") && is_loader_file(f)) return path_utf8(f);
+        } catch (...) {  // one module must not end the look, and with it this host's start
+            H.logf(KILN_LOG_WARN, "%s could not be looked at (%s): it counts as not another DLL mod loader", to_utf8(p).c_str(), kcompat::caught_text().c_str());
+        }
     }
     return {};
 }

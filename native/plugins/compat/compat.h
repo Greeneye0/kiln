@@ -126,6 +126,17 @@ inline bool write_status_file(const std::filesystem::path& p, std::string_view d
     return MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 }
 
+// The text of the exception being handled: call it only inside a catch block.
+inline std::string caught_text() {
+    try {
+        throw;
+    } catch (const std::exception& e) {
+        return e.what();
+    } catch (...) {
+        return "an exception without a text";
+    }
+}
+
 inline bool exists(const std::filesystem::path& p) {
     std::error_code ec;
     return std::filesystem::exists(p, ec);

@@ -4,6 +4,8 @@
 #include "../../compat/compat.h"
 #include <psapi.h>
 
+#include <atomic>
+
 namespace kshroud {
 // The PDB path in a PE file's debug directory is the folder it was built in, not what the file is: a mod built under a
 // folder named for Shroudtopia (or a build tree named for a lane) must not read as Shroudtopia's loader. Zeroes the path
@@ -47,7 +49,23 @@ inline bool names_shroudtopia(std::string& d, bool entry = false) {
            (entry && l.find("createmodinstance") != std::string::npos);
 }
 
-inline std::string own_loader_in_process(const std::filesystem::path& game) {
+// One line per start about a module whose look threw (`p`: its path, empty when even that could not be read).
+inline void note_unread(void (*note)(const std::string&), const wchar_t* p, const char* what) noexcept {
+    static std::atomic<bool> said{false};
+    if (!note || said.exchange(true)) return;
+    try {
+        const std::wstring path(p);
+        const auto slash = path.find_last_of(L"\\/");
+        const std::string name = kcompat::to_utf8(slash == std::wstring::npos ? path : path.substr(slash + 1));
+        note("looking for Shroudtopia's own loader: the loaded module " + (name.empty() ? "(name not readable)" : name) +
+             " could not be looked at (" + what + "); it counts as not that loader and the look goes on (said once per start)");
+    } catch (...) {
+    }
+}
+
+// An exception from one module (an allocation, a file, another mod's hook under one of these calls) ends the look at that
+// module only: it counts as not the loader, and `note` gets a line about the first one.
+inline std::string own_loader_in_process(const std::filesystem::path& game, void (*note)(const std::string&)) {
     HMODULE modules[2048]{};
     DWORD needed = 0;
     if (!K32EnumProcessModules(GetCurrentProcess(), modules, sizeof modules, &needed)) return {};
@@ -55,6 +73,7 @@ inline std::string own_loader_in_process(const std::filesystem::path& game) {
     for (size_t i = 0; i < count; ++i) {
         if (modules[i] == GetModuleHandleW(nullptr)) continue;
         wchar_t p[32768]{};
+        try {
         const auto n = GetModuleFileNameW(modules[i], p, static_cast<DWORD>(std::size(p)));
         if (!n || n == std::size(p)) continue;
         const std::filesystem::path file(p);
@@ -83,6 +102,11 @@ inline std::string own_loader_in_process(const std::filesystem::path& game) {
         kcompat::read_file(p, &d);
         if (names_shroudtopia(d))
             return "a Shroudtopia loader proxy is loaded (" + kcompat::to_utf8(p) + ")";
+        } catch (const std::exception& e) {
+            note_unread(note, p, e.what());
+        } catch (...) {
+            note_unread(note, p, "an exception without a text");
+        }
     }
     return {};
 }
