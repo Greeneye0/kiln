@@ -276,8 +276,14 @@ public readonly record struct CraftingScreen(bool AtStation, uint Workshop, uint
     /// <summary>On a factory screen, the station's entity: the entity the game's screen is about (play data +0x2c50). Entities
     /// the game replicates have the server's ids, so a mod's server half can find the station by it (check that the player is
     /// near it before acting). <see cref="EntityId.None"/> elsewhere and on a build where Kiln does not read it. Since
-    /// 0.2.0-dev.29.15.</summary>
+    /// 0.2.0-dev.29.15. Since 1.0 also on the Gem Forge's screen: the forge.</summary>
     public EntityId Station { get; init; }
+
+    /// <summary>The Gem Forge's own screen (<see cref="HudScreen.ShroudForge"/>), as a panel with
+    /// <see cref="CraftingPanelOptions.AtGemForge"/> gets it: no crafting menu is open there, so <see cref="Recipe"/> is 0 and
+    /// <see cref="GameScreen.Crafting"/> stays null. <see cref="Workshop"/> is the workshop the forge crafts for: the Workbench's in the
+    /// game's data, or the one of recipes at <c>"gem-forge"</c> while a mod has one. Since 1.0.</summary>
+    public bool IsGemForge { get; init; }
 }
 
 /// <summary>The game screen of the last UI frame. <c>StationWorkshop</c>: the workshop id of the crafting station the
@@ -297,7 +303,8 @@ public readonly record struct GameScreen(GameUiState State, HudScreen Hud, Scree
 
     /// <summary>The entity the open screen is about, on the screens the game draws as a chest-style transfer screen: a storage
     /// chest's (<see cref="HudScreen.StorageChest"/>, <see cref="HudScreen.CommerceProductChest"/>) and a production
-    /// station's (<see cref="HudScreen.FactoryCrafting"/>, also <see cref="CraftingScreen.Station"/>). Entities the game
+    /// station's (<see cref="HudScreen.FactoryCrafting"/>, also <see cref="CraftingScreen.Station"/>), and since 1.0 the Gem
+    /// Forge's (<see cref="HudScreen.ShroudForge"/>). Entities the game
     /// replicates have the server's ids: send it to your server half, which checks the player may use it and is near it
     /// before acting. <see cref="EntityId.None"/> on other screens, on a build where Kiln does not read it, and for the frame or
     /// two before the game names it (a later change of it is a screen change: <see cref="Ui.Screens.Changed"/>). Since
@@ -321,8 +328,8 @@ public readonly record struct GameScreen(GameUiState State, HudScreen Hud, Scree
     internal static bool PopupOpenAt(ulong frame, UiNative.Popups? popups) =>
         popups is { } p && (p.Flags & ~UiNative.PopupTooltip) != 0 && frame != 0 && (p.Frame == frame || p.Frame == frame + 1);
 
-    /// <summary>The HUD screens whose <see cref="Target"/> Kiln reads (the chest-style transfer screen's three modes).</summary>
-    internal static bool TargetScreen(HudScreen h) => h is HudScreen.StorageChest or HudScreen.CommerceProductChest or HudScreen.FactoryCrafting;
+    /// <summary>The HUD screens whose <see cref="Target"/> Kiln reads (the chest-style transfer screen's three modes, the Gem Forge's).</summary>
+    internal static bool TargetScreen(HudScreen h) => h is HudScreen.StorageChest or HudScreen.CommerceProductChest or HudScreen.FactoryCrafting or HudScreen.ShroudForge;
 
     /// <summary>The game's text language key ("de-de", ...).</summary>
     public string Language => GameLanguage.KeyOf(LanguageId);

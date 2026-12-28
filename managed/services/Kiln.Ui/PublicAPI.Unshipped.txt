@@ -2672,3 +2672,7 @@ Kiln.TerrainSnapshot.RefreshRequested.get -> bool
 Kiln.TerrainSnapshot.Refreshed.get -> bool
 Kiln.TerrainSnapshot.Revision.get -> ulong
 static Kiln.Render.WatchTerrain(System.Numerics.Vector3 minimum, System.Numerics.Vector3 maximum, bool refresh = true, int capacityBytes = 8388608, string? displayName = null) -> Kiln.TerrainRegion!
+Kiln.CraftingPanelOptions.AtGemForge.get -> bool
+Kiln.CraftingPanelOptions.AtGemForge.init -> void
+Kiln.CraftingScreen.IsGemForge.get -> bool
+Kiln.CraftingScreen.IsGemForge.init -> void

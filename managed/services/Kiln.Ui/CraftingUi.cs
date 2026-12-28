@@ -43,6 +43,10 @@ public sealed record CraftingPanelOptions
     /// menu's tabs) has nothing to show there. <see cref="CraftingScreen.Workshop"/> may be 0 or another station's there.
     /// Since 0.2.0-dev.29.15.</summary>
     public bool AtFactories { get; init; }
+    /// <summary>Also show at the Gem Forge's own screen (<see cref="HudScreen.ShroudForge"/>, <see cref="CraftingScreen.IsGemForge"/>), with the
+    /// forge's entity in <see cref="CraftingScreen.Station"/>: the place for a mod's own action there, such as a button that opens its
+    /// page. Off by default: the forge draws no crafting menu. Since 1.0.</summary>
+    public bool AtGemForge { get; init; }
 }
 
 /// <summary>A tab or subcategory Kiln added to the game's crafting menu.</summary>
@@ -147,6 +151,7 @@ public static unsafe partial class Ui
         private static readonly List<CraftingMenuAddition> Additions = new();
         private static volatile bool _visible;
         private static volatile bool _factory;  // the open screen is a production station's (only AtFactories panels show)
+        private static volatile bool _forge;    // the open screen is the Gem Forge's own (only AtGemForge panels show)
         private static StrongBox<CraftingScreen> _current = new(default);
 
         /// <summary>The crafting menu open now (station or own, workshop, selected recipe), or null.</summary>
@@ -157,7 +162,7 @@ public static unsafe partial class Ui
 
         /// <summary>A panel drawn next to every open crafting menu (or those <see cref="CraftingPanelOptions.When"/>
         /// picks), with the menu's <see cref="CraftingScreen"/>; at production stations' screens too with
-        /// <see cref="CraftingPanelOptions.AtFactories"/>. Render thread, every frame while shown. Owned by the calling mod;
+        /// <see cref="CraftingPanelOptions.AtFactories"/>, at the Gem Forge's with <see cref="CraftingPanelOptions.AtGemForge"/>. Render thread, every frame while shown. Owned by the calling mod;
         /// Dispose removes it. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
         /// adds no panel: its handle disposes nothing (since 1.0).</summary>
         public static IDisposable AddPanel(UiText title, Action<UiDraw, CraftingScreen> draw, CraftingPanelOptions? options = null)
@@ -432,20 +437,30 @@ public static unsafe partial class Ui
         // UI thread (Screens.OnScreen)
         internal static void ScreenChanged(GameScreen prev, GameScreen cur)
         {
-            Volatile.Write(ref _current, new StrongBox<CraftingScreen>(cur.Crafting ?? default));
-            bool was = _visible, wasFactory = _factory;
-            _factory = cur.Crafting is { IsFactory: true };
-            _visible = cur.Crafting is not null;
+            // the Gem Forge's own screen has no crafting menu (GameScreen.Crafting stays null): only the panels get a CraftingScreen
+            CraftingScreen? c = cur.Crafting ?? GemForgeScreen(cur);
+            Volatile.Write(ref _current, new StrongBox<CraftingScreen>(c ?? default));
+            bool was = _visible, wasFactory = _factory, wasForge = _forge;
+            _factory = c is { IsFactory: true };
+            _forge = c is { IsGemForge: true };
+            _visible = c is not null;
             if (!_visible) LetGo(null);  // the screen closed: a focused panel's focus goes with it
-            if (was != _visible || wasFactory != _factory) Recount();
+            if (was != _visible || wasFactory != _factory || wasForge != _forge) Recount();
         }
 
-        /// <summary>A crafting screen is open (a menu or a factory screen; tests).</summary>
+        /// <summary>The Gem Forge's own screen as its panels see it; null at any other screen.</summary>
+        internal static CraftingScreen? GemForgeScreen(GameScreen s) =>
+            s.State == GameUiState.Play && s.Hud == HudScreen.ShroudForge
+                ? new CraftingScreen(true, s.StationWorkshop, 0, false) { IsGemForge = true, Station = s.Target }
+                : null;
+
+        /// <summary>A crafting screen is open (a menu, a factory screen or the Gem Forge's; tests).</summary>
         internal static bool Visible => _visible;
 
         /// <summary>Whether a panel shows on the open screen: every one at a crafting menu, those with
-        /// <see cref="CraftingPanelOptions.AtFactories"/> at a factory screen.</summary>
-        private static bool Shows(Panel p) => !_factory || p.Options.AtFactories;
+        /// <see cref="CraftingPanelOptions.AtFactories"/> at a factory screen, those with
+        /// <see cref="CraftingPanelOptions.AtGemForge"/> at the Gem Forge's.</summary>
+        private static bool Shows(Panel p) => _factory ? p.Options.AtFactories : !_forge || p.Options.AtGemForge;
 
         /// <summary>The screen the panels draw with: the open one, a factory's station entity read now (the game may set it a
         /// frame after the screen opens, or name another station without closing the screen).</summary>
@@ -454,7 +469,7 @@ public static unsafe partial class Ui
             get
             {
                 var c = Volatile.Read(ref _current).Value;
-                return c.IsFactory ? c with { Station = new EntityId(UiNative.ScreenTarget()) } : c;
+                return c.IsFactory || c.IsGemForge ? c with { Station = new EntityId(UiNative.ScreenTarget()) } : c;
             }
         }
 
@@ -489,7 +504,7 @@ public static unsafe partial class Ui
             Panel[] ps;
             lock (Lock) ps = _panels;
             if (ps.Length == 0) { FocusFrameEnd(); return; }
-            if (_factory && !ps.Any(p => p.Options.AtFactories))  // no panel for factory screens: nothing at all
+            if ((_factory || _forge) && !ps.Any(Shows))  // no panel for factory screens or the Gem Forge's: nothing at all
             {
                 FocusFrameEnd();
                 return;
