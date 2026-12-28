@@ -1285,7 +1285,7 @@
           "size": 72
         }
       },
-      "sha256": "c615ca18b16423c43ee4a8d4dd87d5f8539a29d789a4d14d64224370d83748bf"
+      "sha256": "4e2d7610342ea194eff60d8bbf9c579057542ec4c35369db39a04f06e387fedd"
     },
     "native/core/abi/services/kiln_body_physics.h": {
       "function_macros": [],
@@ -19902,7 +19902,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "ee1e1b2944f9a5a7c144e97d9599b32c1b39558be669395926fa272e71e73826",
+    "src/layout.rs": "62bb260ea4c762f99666422caad2e979de351281230411efd27027d9d03ec965",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",

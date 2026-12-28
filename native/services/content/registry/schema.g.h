@@ -495,7 +495,7 @@ inline constexpr Field kFields[] = {
     {0x000e000eu, "world", "playableAreas[].max.z", Kind::Float, Kind::Float, true, true, -100000.0, 100000.0, 0u, "", "", "playableAreas", false, Applies::Restart, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x000f0001u, "limits", "maxAltars", Kind::Int, Kind::Int, true, true, 1.0, 255.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x000f03b3u, "limits", "animatedBodyMemory", Kind::Int, Kind::Int, true, true, 26214400.0, 2147483647.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "bytes", "", false, 0u, "", 0, Side::Both, "serverOnly"},
-    {0x000f03b4u, "limits", "animatedBodies", Kind::Int, Kind::Int, true, true, 2048.0, 16384.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x000f03b4u, "limits", "animatedBodies", Kind::Int, Kind::Int, true, true, 2048.0, 65535.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x000f03b2u, "limits", "uiTextureBytes", Kind::Int, Kind::Int, true, true, 134217728.0, 2147483647.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "bytes", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x000f0002u, "limits", "giftingRange", Kind::Float, Kind::Float, true, true, 0.0, 1000000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x00100001u, "lootRules", "rarityWeights.common", Kind::Float, Kind::Float, true, true, 0.0, 1000000000000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},

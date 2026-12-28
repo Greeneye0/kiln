@@ -268,7 +268,7 @@ namespace DocSnippets.docs_modding_animations_9
 {
     public sealed partial class Snippet : Mod
     {
-#line 1530 "docs/kiln/modding/animations.md"
+#line 1531 "docs/kiln/modding/animations.md"
 [Command("bodies", Description = "Room for animated bodies on this server")]
 public void Bodies(CommandContext ctx)
 {
@@ -276,11 +276,11 @@ public void Bodies(CommandContext ctx)
     {
         ctx.Reply(AnimatedBodies.Room == AnimatedBodyRoom.Off
             ? $"Kiln adds no room here: {AnimatedBodies.OffReason}"
-            : "The game's own room, unread: no mod here needs more");
+            : "No watched server store is open");
         return;
     }
     ctx.Reply($"{store.Bodies} of {store.Places} bodies, {store.UsedBytes >> 20} of {store.RoomBytes >> 20} MiB " +
-              $"(the game's own {store.GameBytes >> 20}), at most {store.PeakBytes >> 20}, {store.Refused} refused");
+              $"(the game's own {store.GameBytes >> 20}), at most {store.PeakBytes >> 20}, {store.Refused} failed requests");
     foreach (var kind in AnimatedBodies.Kinds(WorldKind.Server))
         ctx.Reply($"{kind.Count} on graph {kind.Graph}: {kind.BytesEach >> 10} KiB each");
     foreach (var source in AnimatedBodies.Sources())

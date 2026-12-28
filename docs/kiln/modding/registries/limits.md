@@ -21,8 +21,8 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
 | `maxAltars` | int 1..255 | restart | number | 0.1.0 | mapped | restart | The most Flame Altars the game allows at any Flame level: its altar check answers the smaller of balance.altarsPerFlameLevel at the world's Flame level and this. The game's own is 16, so raise both to allow more. The two are apart on purpose: the table is the progression (how many at each level), this is one ceiling over every level, and raising it past 16 is the choice to take what that costs, so a table edit (a relative one, add 5, too) never crosses 16 by itself; kiln.log says when the table asks for more than this allows. Past 16 the game's bases still count 16: altars past the 16th give build zones without the base features (comfort, base chests, survivor beds, animals, the journal), the network message of a world's zones counts them in one byte, and a player's game draws at most 32 zone borders at once. |
-| `animatedBodyMemory` | int bytes 26214400..2147483647 | restart | number | 1.0.0 | mapped | serverOnly | Room for the bodies a world animates (players, creatures, villagers), in bytes. The game has 44 MiB in the server's world and 25 MiB in what a player sees, and stops animating bodies when it is full. A larger value lets both grow: Kiln adds memory when the game's own is full, the first piece as large as what this asks for (at most 256 MiB a piece), so unused room costs nothing. Not a ceiling: a store that needs more still grows while the machine has memory to spare. A mod with player states or an animation graph gets this growth without a value here. Each game takes its own value: a server's for its world, a player's for what they see. AnimatedBodies.Read tells what is in use. Since 1.0. |
-| `animatedBodies` | int 2048..16384 | restart | number | 1.0.0 | mapped | serverOnly | How many bodies a world can animate at once. The game's own is 2,048, in the server's world and in what a player sees; one more is made without animation. Each place costs 4,048 bytes for the whole session, used or not, so 4,096 places cost 8 MiB more in each of the two. Kept at the game's own when the machine has no memory to spare for them. Nobody has tried more than 2,048 in a game. Each game takes its own value. Since 1.0. |
+| `animatedBodyMemory` | int bytes 26214400..2147483647 | restart | number | 1.0.0 | mapped | serverOnly | Target room in bytes for animated players, creatures and villagers. The game starts with 44 MiB in the server world and 25 MiB on screen. A higher value requests growth for new worlds and sizes the first extra piece. Each piece is at most 256 MiB. Growth can continue past the target while the machine has memory to spare. Mods with player or villager states or an animation graph already request growth. Each process uses its own setting. Tests only since 1.0. |
+| `animatedBodies` | int 2048..65535 | restart | number | 1.0.0 | mapped | serverOnly | Places for animated bodies in new server and display worlds. The game has 2,048. Each additional place needs a 4,048-byte record from creation. Kiln warns about untested increases and keeps the original count if it cannot verify enough contiguous space. The 16-bit list allows 65,535 places. Each process uses its own setting. Prediction keeps eight places. Tests only since 1.0. |
 | `uiTextureBytes` | int bytes 134217728..2147483647 | restart | number | 1.0.0 | mapped | localOnly | Memory reserved for the game's UI pictures at startup, in bytes. The game reserves 128 MiB. A larger budget costs more graphics memory. Local to this client. Since 1.0. Read by game clients only. |
 | `giftingRange` | float m 0..1000000 | restart | number | 0.1.0 | mapped | restart | How far apart two players may be for one to give the other an item, in metres. The game's own is 50 m. The host checks the gift; a player's game uses it to offer the gift. |
 
@@ -54,13 +54,14 @@ installed only for a value that is not the game's. These limits apply at the nex
   your images need it. A large allocation can fail on computers with less video memory.
 - `"field": "animatedBodyMemory", "op": { "min": 134217728 }` (since 1.0): room for 128 MiB of animated bodies (players,
   creatures, villagers) in each world this process runs. The game has 44 MiB in a server's world and 25 MiB on a player's screen.
-  Nothing is taken ahead: Kiln adds it when the game's own is full, and goes on past the number while the machine has memory to
-  spare. Mods that bring player states or an animation graph don't need this, they already get it
+  The target sets the first growth step, up to 256 MiB. Growth can continue past the target while the machine has memory to
+  spare. Mods that bring player states, villager states or an animation graph already request growth
   ([room for animated bodies](../animations.md#room-for-animated-bodies-since-10)). A player's prediction keeps the game's 16 MiB
   as the start and grows the same way.
 - `"field": "animatedBodies", "op": { "min": 4096 }` (since 1.0): how many bodies a world can animate at once; the game's own is
   2,048. Each place takes 4,048 bytes from the start of the world, so 4,096 cost 8 MB more. Without the memory for it the game's
-  number stays, and `kiln.log` says so. A player's prediction keeps its 8.
+  number stays, and `kiln.log` says so. A player's prediction keeps its 8. The 16-bit list can describe up to 65,535 places.
+  The record array must fit in one allocation, so the usable count can be lower. Both increases warn and are untested in game.
 
 ## Edit it from C#
 

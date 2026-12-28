@@ -5489,7 +5489,7 @@
           "readOnly": false,
           "joinedClient": "serverOnly",
           "min": 2048,
-          "max": 16384
+          "max": 65535
         }
       },
       "retired": {},
