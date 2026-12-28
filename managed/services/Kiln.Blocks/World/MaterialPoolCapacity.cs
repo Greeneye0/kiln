@@ -112,6 +112,7 @@ internal static unsafe partial class WorldTablesNative
         fixed(byte* pm=m,pl=list)rc=t->PrunePending(new Str{Ptr=pm,Len=(nuint)m.Length},new Str{Ptr=pl,Len=(nuint)list.Length});
         if(rc==2)return false;
         ResultCode(rc,capability);
+        WorldTablesGate.PoolGone(mod,key);
         return true;
     }
     internal static DefinitionRegistrationResult DefinePool(ulong owner,string name,string document,DefinitionTiming timing)=>PoolCall(owner,name,document,timing,Guid.Empty);
@@ -165,6 +166,7 @@ internal static partial class Compiler
         }
         var result=WorldTablesNative.DefinePool(mod.Owner,name,doc.ToJsonString(),options.Timing);
         if(result.Ok)RecordPoolHandle(mod,name,block,node,result.State==DefinitionRegistrationState.Registered?TableBlockStatus.Registered:TableBlockStatus.Pending);
+        if(result.Ok && result.State!=DefinitionRegistrationState.Registered)WorldTablesGate.PoolWaits(mod.Id,name);
         WorldTablesEvents.Enable();
         return result;
     }

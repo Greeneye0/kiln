@@ -81,4 +81,21 @@ public sealed class MaterialPoolTests
             _=tough;
         } finally {WorldTablesNative.Baking=false; WorldTablesNative.ForgetBaked("bake-kinds");}
     }
+    // kiln#507: what a server keeps for its next start is what a refused player and the server's log are told about.
+    [Fact]
+    public void A_material_kept_for_the_next_start_is_known_to_the_join_check()
+    {
+        var guid=BlockIds.Derive("waits-test","material","moss");
+        var status="registered";
+        WorldTablesNative.TestDefine=_=>new System.Text.Json.Nodes.JsonObject {["errors"]=new System.Text.Json.Nodes.JsonArray(),["blocks"]=new System.Text.Json.Nodes.JsonArray(
+            new System.Text.Json.Nodes.JsonObject {["name"]="moss",["kind"]="buildingMaterial",["guid"]=guid.ToString(),["status"]=status})}.ToJsonString();
+        try {
+            var mod=new ModBlocks("waits-test",1) {ManifestClients="mod"};
+            Compiler.Lower(mod,"moss",new BuildingMaterialBlock {Name="Moss"}).Low.RunAfterCommitForTests();
+            Assert.DoesNotContain(WorldTablesGate.WaitingNow(),w=>w.Mod=="waits-test");
+            status="pending";
+            Compiler.Lower(mod,"moss",new BuildingMaterialBlock {Name="Moss"}).Low.RunAfterCommitForTests();
+            Assert.Equal(new(guid.ToString("N"),null,"moss (mod waits-test)","waits-test"),Assert.Single(WorldTablesGate.WaitingNow(),w=>w.Mod=="waits-test"));
+        } finally {WorldTablesNative.TestDefine=null;}
+    }
 }

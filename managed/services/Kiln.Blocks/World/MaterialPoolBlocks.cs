@@ -69,6 +69,7 @@ internal static partial class Compiler
             if(!result.Ok)throw new BlockError(ctx.Block,"materialPool",result.Reason??result.Code.ToString());
             status=result.State==DefinitionRegistrationState.Registered?TableBlockStatus.Registered:TableBlockStatus.Pending;
             low.Json["status"]=status==TableBlockStatus.Registered?"registered":"pending";
+            if(status==TableBlockStatus.Pending)low.AfterCommit(()=>WorldTablesGate.PoolWaits(ctx.Mod.Id,name));
         }
         low.Json["materialPool"]=node.DeepClone();
         if(!WorldTablesNative.Baking)WorldTablesEvents.Enable();
