@@ -47,10 +47,12 @@ static std::set<KilnOwner> resources, blobs;
 static void check(bool b, const char* why) { ++checks; if (!b) { ++failures; std::printf("FAIL %s\n", why); } }
 static void (KILN_CALL* ready)(void*);
 static unsigned reads;
+static bool throw_read;
 static kvb::Bytes original, served;
 static KilnResult KILN_CALL when_ready(void(KILN_CALL* fn)(void*), void*) { ready = fn; return KILN_OK; }
 static KilnResult KILN_CALL read_material(const KilnAssetKey* key, void* data, size_t cap, size_t* n) {
     ++reads;
+    if (throw_read) throw std::runtime_error("material unavailable");
     if (key->type != kvb::kTypeMaterial || original.empty() || cap < original.size()) return KILN_ERR_NOT_FOUND;
     std::memcpy(data, original.data(), original.size());
     *n = original.size();
@@ -249,6 +251,13 @@ int main() {
         check(serve(edits) && served.empty(), "whole replacement also waits when another mod edits the key");
         ready(nullptr);
         check(served == whole.data, "missing original does not block a whole replacement");
+        build_forget();
+        served.clear();
+        check(serve(edits), "prepare with a failing reader");
+        throw_read = true;
+        ready(nullptr);
+        throw_read = false;
+        check(served == whole.data, "an exception reading an edit must not suppress a whole replacement");
         build_forget();
         served.clear();
         check(serve(edits), "prepare once more");

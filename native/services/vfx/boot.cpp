@@ -754,18 +754,26 @@ void finish_material_edits(bool ready) {
         key.type = kvb::kTypeMaterial;
         Bytes original;
         size_t size = 0;
-        if (ready && g_assets->resource_read) {
+        if (ready && g_assets->resource_read) try {
             original.resize(64u << 10);  // the largest of 3,526 resources is 2,395 bytes
             if (g_assets->resource_read(&key, original.data(), original.size(), &size) != KILN_OK || size > original.size()) size = 0;
             original.resize(size);
+        } catch (...) {
+            original.clear();  // a failed read must not hold a whole replacement or the next GUID
         }
         for (Reskin& r : g_reskins) {
             if (r.guid != first.guid || !r.waiting) continue;
             r.waiting = false;
             if (!r.edit) continue;
             std::string warning;
-            if (original.empty()) warning = "cannot read the game's material";
-            r.skipped = original.empty() || !kvb::apply_material_edit(original, *r.edit, &r.data, &warning);
+            try {
+                if (original.empty()) warning = "cannot read the game's material";
+                r.skipped = original.empty() || !kvb::apply_material_edit(original, *r.edit, &r.data, &warning);
+            } catch (...) {
+                r.skipped = true;
+                KV_W("vfx: %s: materials.%s.edits: could not prepare the edit, left out", r.mod.c_str(), r.name.c_str());
+                warning.clear();
+            }
             r.edit.reset();
             if (!warning.empty())
                 KV_W("vfx: %s: materials.%s.edits: %s%s", r.mod.c_str(), r.name.c_str(), warning.c_str(), r.skipped ? ", edit left out" : "");
