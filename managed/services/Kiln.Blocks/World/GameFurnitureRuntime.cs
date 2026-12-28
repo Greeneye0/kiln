@@ -159,6 +159,7 @@ internal static partial class GameFurnitureRuntime
 
     /// <summary>Looks over the whole world so far (tests: there is none per step).</summary>
     internal static int Looks { get; private set; }
+    internal static bool Listening => _tick != null || _seen != null || _listening;
 
     // ---- blocks --------------------------------------------------------------------------------------------------------
 
@@ -244,12 +245,13 @@ internal static partial class GameFurnitureRuntime
     internal static void Step(ulong step)
     {
         _step = step;
-        if (!_dirty && _rules.Count == 0 && Pieces.Count == 0 && Plans.Count == 0) return;
+        if (!_dirty && _rules.Count == 0 && Pieces.Count == 0 && Plans.Count == 0 && !Listening) return;
         var w = World;
         if (_listening) StepStorage(w, step);
         if (!w.Running)
         {
             if (_session != -1) Leave();
+            SleepIfIdle();
             return;
         }
         if (_session != w.Session)
@@ -267,6 +269,21 @@ internal static partial class GameFurnitureRuntime
             p.Queued = false;
             if (!ReferenceEquals(Pieces.GetValueOrDefault(p.Entity), p)) continue;  // it left the world
             if (p.Due > step || !Advance(w, p)) Queue(p);
+        }
+        if (_rules.Count == 0 && Pieces.Count == 0) SleepIfIdle();
+    }
+
+    private static void SleepIfIdle()
+    {
+        lock (Gate)
+        {
+            if (Plans.Count != 0 || Pieces.Count != 0 || (_storeUsed && _storeDirty)) return;
+            _tick?.Dispose();
+            _seen?.Dispose();
+            _tick = _seen = null;
+            Leave();
+            ResetStorage();
+            _dirty = false;
         }
     }
 

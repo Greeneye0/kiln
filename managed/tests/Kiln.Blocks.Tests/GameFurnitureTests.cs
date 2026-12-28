@@ -382,6 +382,7 @@ public sealed class GameFurnitureTests : IDisposable
     [Fact]
     public void With_no_block_nothing_is_asked_for_and_nothing_is_read()
     {
+        Assert.False(GameFurnitureRuntime.Listening);
         Assert.Equal(EntityCategories.None, EntitySeen.Wanted);
         _room.Put(2000, Mirror);
         Run(200);
@@ -392,6 +393,11 @@ public sealed class GameFurnitureTests : IDisposable
         GameFurnitureRuntime.Forget("furn-test");
         Run(5);
         Assert.Equal(EntityCategories.None, EntitySeen.Wanted);
+        Assert.False(GameFurnitureRuntime.Listening);
+        Define("mirrors", Look);
+        Run(10);
+        Assert.True(GameFurnitureRuntime.Listening);
+        Assert.Equal(GameFurnitureStatus.Ready, Info(2000).Status);
     }
 
     [Fact]
@@ -527,6 +533,36 @@ public sealed class GameFurnitureTests : IDisposable
 
     // ---- storage ---------------------------------------------------------------------------------------------------------
 
+    private sealed class UnreadableItems : IJournalItems
+    {
+        public bool? HoldsItems(Guid template) => false;  // a cabinet has no inventory in game data
+        public bool? LiveInventory(EntityId entity) => entity.Value == 2000;
+        public InventoryContents? Read(EntityId entity) => throw new NotSupportedException("inventory read failed");
+        public JournalGear? Gear(InventorySlot slot) => throw new NotSupportedException();
+        public int? Fuel(EntityId itemEntity) => throw new NotSupportedException();
+        public Task<JournalGive> Give(EntityId container, JournalStack stack, SlotId slot) => throw new NotSupportedException();
+        public Task<string?> SetFuel(EntityId itemEntity, int units) => throw new NotSupportedException();
+        public Task NextTick() => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void KeepFilledContainers_protects_an_unreadable_live_inventory_even_on_a_plain_template()
+    {
+        var prior = JournalItems.IO;
+        try
+        {
+            JournalItems.IO = new UnreadableItems();
+            var cabinet = new PlacedProp(new EntityId(2000), Room.TemplateGuid(Cabinet), "cabinet", default, Quaternion.Identity,
+                Vector3.One, Cabinet, TemplateKind.Prop, default);
+            var plain = cabinet with { Entity = new EntityId(2001) };
+            Assert.Null(Build.KeptFilled(plain));
+            Assert.Null(JournalItems.Snapshot(plain));
+            Assert.Equal(PropRemoveRefusal.ItemsUnreadable, Build.KeptFilled(cabinet)?.Refusal);
+            Assert.Equal("inventory read failed", JournalItems.Snapshot(cabinet)?.Unread);
+        }
+        finally { JournalItems.IO = prior; }
+    }
+
     private static readonly GameFurnitureBlock Pantry = new() { Pieces = ["Prop_Decoration_T1_Cabinet_*"], Holds = new() { Slots = 48 } };
 
     [Fact]
@@ -629,6 +665,7 @@ public sealed class GameFurnitureTests : IDisposable
         GameFurnitureRuntime.Forget("furn-test");
         Run(5);
         Assert.Empty(_room.Told[^1]);
+        Assert.False(GameFurnitureRuntime.Listening);
     }
 
     [Fact]

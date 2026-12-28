@@ -22,8 +22,7 @@ public enum PropRemoveRefusal
     HoldsItems = 3,
     /// <summary><see cref="BuildOptions.KeepFilledContainers"/>: what the prop's inventory holds could not be read (the
     /// capability <c>kiln.items</c> is off, or the game has not set the inventory up yet, as for a prop placed this tick),
-    /// so it was left where it is rather than risk its items. Never for a prop whose template has no inventory by game data
-    /// (kiln.gamedata): that one is removed.</summary>
+    /// so it was left where it is. A prop with no inventory on either the template or the live piece can still be removed.</summary>
     ItemsUnreadable = 4,
     /// <summary><see cref="BuildFlags.RespectZones"/>: a protection zone denies the actor breaking there, or the zones could
     /// not be checked (<see cref="PropRemoveResult.Zone"/>), so the prop was left where it is. Since 1.0.</summary>
@@ -129,8 +128,8 @@ public static partial class Build
 
     // KeepFilledContainers (since 0.2.0-dev.32.18): the refusal for a prop whose inventory holds items or cannot be read, or
     // null when it may go (it has no inventory, or every slot is empty). "Has an inventory" is the journal's own rule
-    // (JournalItems.Snapshot): when items cannot be read, a prop whose template has no inventory by game data (kiln.gamedata:
-    // a rock, a tree) holds nothing and goes; any other is kept. Fails closed: an inventory the game has not set up yet cannot
+    // (JournalItems.Snapshot): on a failed read both the template and the live piece must be known to have no inventory.
+    // An inventory the game has not set up yet cannot
     // be told empty (its slots are not meaningful until then), so it is kept as unreadable.
     internal static PropRemoveResult? KeptFilled(PlacedProp p)
     {
@@ -138,7 +137,7 @@ public static partial class Build
         try { c = JournalItems.IO.Read(p.Entity); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException)
         {
-            if (JournalItems.IO.HoldsItems(p.Template) == false) return null;
+            if (JournalItems.NoInventory(p)) return null;
             return new(p.Entity, PropRemoveRefusal.ItemsUnreadable, p, 0) { Why = e.Message };
         }
         if (c is null) return null;
