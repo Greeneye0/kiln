@@ -10266,6 +10266,13 @@
           "gamePending": true
         },
         {
+          "title": "Effects from a mod with a mistake in it",
+          "text": "A saved effect that Kiln can't accept stays in the save and works again once the mod is repaired.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Taller characters stand on the ground",
           "text": "Players and creatures that a mod makes taller no longer stand a few centimeters above it.",
           "area": "content",
