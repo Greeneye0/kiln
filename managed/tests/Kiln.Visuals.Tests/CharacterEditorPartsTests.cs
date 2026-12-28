@@ -99,6 +99,26 @@ public sealed class CharacterEditorPartsTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_look_shown_while_its_screen_closes_is_not_on_the_next_one(bool one)
+    {
+        Open();
+        var look = Now.WithPart(BodyPartSlot.Head, new(Head));
+        CharacterEditorRuntime.CallerOwnerOverride = () =>
+        {
+            CharacterEditorRuntime.CallerOwnerOverride = () => _owner;
+            Close(false);
+            Open();
+            return _owner;
+        };
+        if (one) CharacterEditor.SetPreview(VisualOverride.Hide(VisualSlot.Hair));
+        else CharacterEditor.SetPreview(look);
+        Assert.Empty(_host.PreviewParts);
+        Assert.Empty(_host.Previews);
+    }
+
+    [Theory]
     [InlineData(CharacterEditorNative.ModeCreator, true)]
     [InlineData(CharacterEditorNative.ModeCreator, false)]
     [InlineData(CharacterEditorNative.ModeBarber, true)]
