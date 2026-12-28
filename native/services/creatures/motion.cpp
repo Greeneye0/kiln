@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder creatureState (typed movement facts; calm's synchronous bytes are owned Gate raw NOW writes, never untracked)
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <optional>
@@ -57,10 +58,15 @@ uint64_t sequence = 0;
 bool cleanup_ready = false, closing = false;
 // At most one claim per physical slot. Keep it visible to retirement and stop even during a Gate call.
 // The tick thread alone touches game memory. queue_mu protects both lists, never across a Gate write.
+// The three threat pools in AggroTarget carry the game's last gain times, even when total aggro decays.
+constexpr float kHeldAggro = 100.0f;  // EMF's kOrderAggro
+using Gains=std::array<int64_t,3>;
 struct Held {
     KilnOwner owner;
     KilnEntity entity, target;
     uint32_t slot, creature_birth, target_birth;
+    Gains gains{};
+    float ceiling=kHeldAggro;
     bool orphan=false, releasing=false;
 };
 using SlotKey=std::pair<KilnEntity,uint32_t>;
@@ -140,6 +146,8 @@ std::optional<RouseLayout> rouse_known;
 struct AggroLayout {
     uint32_t start=0, stride=0, count=0, id=0, state=0, aggro=0;
     uint8_t unknown=0, alarmed=0;
+    std::array<uint32_t,3> gain_offsets{};
+    size_t pools=0;
 };
 std::optional<AggroLayout> aggro_known;
 bool aggro_layout(kiln::movement::Fields& f) {
@@ -168,11 +176,15 @@ bool aggro_layout(kiln::movement::Fields& f) {
         f.why="keen::ecs::AggroTargetState: Unknown or Alarmed missing or invalid"; return false;
     }
     a.unknown=static_cast<uint8_t>(unknown); a.alarmed=static_cast<uint8_t>(alarmed);
+    // Some layouts have fewer pools or no lastGain. Never infer the stride or read beyond the reflected array.
+    for (; a.pools<a.gain_offsets.size(); ++a.pools) {
+        const std::string path="targets[0].aggroPools["+std::to_string(a.pools)+"].lastGain";
+        if (!field(path.c_str(),8,a.gain_offsets[a.pools])) { f.why.clear(); break; }
+    }
     aggro_known=a; return true;
 }
-constexpr float kHeldAggro = 100.0f;  // EMF's kOrderAggro
 uint64_t float_bits(float v) { uint32_t u=0; std::memcpy(&u,&v,4); return u; }
-struct AggroSlot { uint32_t id = 0; uint8_t state = 0; float aggro = 0; };
+struct AggroSlot { uint32_t id = 0; uint8_t state = 0; float aggro = 0; Gains gains{}; };
 struct AggroMemory {
     const AggroLayout& layout;
     const uint8_t* first = nullptr;
@@ -183,11 +195,13 @@ struct AggroMemory {
     }
     const uint8_t* slot(uint32_t i) const { return first+i*layout.stride; }
     bool read(uint32_t i,AggroSlot& out) const {
-        return first && i < layout.count && seh_read(slot(i)+layout.id,&out.id,4) &&
+        if (!first || i >= layout.count) return false;
+        for (size_t pool=0; pool<layout.pools; ++pool)
+            if (!seh_read(slot(i)+layout.gain_offsets[pool],&out.gains[pool],8)) return false;
+        return seh_read(slot(i)+layout.id,&out.id,4) &&
             seh_read(slot(i)+layout.state,&out.state,1) && seh_read(slot(i)+layout.aggro,&out.aggro,4);
     }
 };
-// Empties slot i only while the entry is still ours. A lost receipt can still mean a write.
 bool claim_active(const Held& h) {
     std::lock_guard lock(queue_mu);
     const auto it=held.find({h.entity,h.slot});
@@ -199,7 +213,7 @@ bool clear_slot(const AggroMemory& mem,const Held& h,bool& changed,std::string& 
     changed=false; AggroSlot now;
     if (!mem.read(i,now)) { why="DynamicAggro slot unavailable"; return false; }
     if (now.id != h.target) { why="Its slot no longer names the target (emptied or taken): left as it is"; return true; }
-    if (!(now.aggro <= kHeldAggro)) { why="The game raised the entry's aggro: it is the game's now, left as it is"; return true; }
+    if (!(now.aggro <= h.ceiling) || now.gains != h.gains) { why="The game gained threat: left as it is"; return true; }
     const auto& a=mem.layout;
     const auto at=reinterpret_cast<uintptr_t>(mem.slot(i));
     const Edit edits[]={{at+a.state,1,a.unknown,MK_AGGRO},{at+a.aggro,4,0,MK_AGGRO},{at+a.id,4,0,MK_AGGRO}};
@@ -533,13 +547,15 @@ KilnResult KILN_CALL aggro_hold_api(KilnOwner owner, KilnEntity entity, KilnEnti
         out->held=0;
     };
     if (!w || !world()) { out->reason=kstr("No server world"); return KILN_ERR_UNAVAILABLE; }
-    if (!entity_exists(entity)) { forget(); return KILN_ERR_NOT_FOUND; }
-    if (mode == KILN_CREATURE_AGGRO_RELEASE && !mine) return left("No entry of this caller names the target");
     if (!lifetime) return no("Entity lifetime tracking unavailable");
+    // A placed object can have no template. The ledger sees the record itself.
     uint32_t creature_birth=0, target_birth=0;
-    const bool gone=!entity_exists(target);
-    if (lifetime->current(entity,&creature_birth) != KILN_OK || !creature_birth ||
-        (!gone && (lifetime->current(target,&target_birth) != KILN_OK || !target_birth))) {
+    const auto creature_rc=lifetime->current(entity,&creature_birth);
+    if (creature_rc == KILN_ERR_NOT_FOUND && !entity_exists(entity)) { forget(); return KILN_ERR_NOT_FOUND; }
+    if (mode == KILN_CREATURE_AGGRO_RELEASE && !mine) return left("No entry of this caller names the target");
+    const auto target_rc=lifetime->current(target,&target_birth);
+    const bool gone=target_rc == KILN_ERR_NOT_FOUND && !entity_exists(target);
+    if (creature_rc != KILN_OK || !creature_birth || (!gone && (target_rc != KILN_OK || !target_birth))) {
         out->reason=kstr("Entity lifetime unavailable"); return KILN_ERR_UNAVAILABLE;
     }
     if (mine && (mine->creature_birth != creature_birth || (!gone && mine->target_birth != target_birth))) {
@@ -552,12 +568,20 @@ KilnResult KILN_CALL aggro_hold_api(KilnOwner owner, KilnEntity entity, KilnEnti
     const AggroMemory mem(w,entity);
     if (!mem.first) { out->reason=kstr("No threat memory (DynamicAggro)"); return KILN_ERR_UNAVAILABLE; }
     const auto& layout=mem.layout;
+    // A lost receipt can mean that the id was written or cleared. If the aggro zero went through
+    // but the id clear failed, even a small subsequent gain belongs to the game.
+    auto read_back=[&] {
+        AggroSlot after;
+        if (!claim_active(*mine) || !mem.read(mine->slot,after)) return;
+        if (after.id != target || after.gains != mine->gains) { forget(); return; }
+        std::lock_guard lock(queue_mu);
+        const auto it=held.find({entity,mine->slot});
+        if (it!=held.end()) it->second.ceiling=std::min(kHeldAggro,after.aggro);
+    };
     if (mode == KILN_CREATURE_AGGRO_RELEASE || gone) {
         bool changed=false; std::string why;
         if (!clear_slot(mem,*mine,changed,why)) {
-            // A missing final receipt may have cleared the id. Do not claim a later entry with the same id.
-            AggroSlot after;
-            if (mem.read(mine->slot,after) && after.id != target) forget();
+            read_back();
             return no(why);
         }
         forget();
@@ -578,7 +602,9 @@ KilnResult KILN_CALL aggro_hold_api(KilnOwner owner, KilnEntity entity, KilnEnti
             if (!mine || mine->slot != i) { forget(); return left("The target has an entry of its own: left as it is"); }
             if (!mem.read(i,now)) return no("DynamicAggro slot unavailable");
             // A later HOLD must never adopt a raise as its own, even if aggro decays before RELEASE.
-            if (!(now.aggro <= kHeldAggro)) { forget(); return left("The game raised the entry's aggro: left as it is"); }
+            if (!(now.aggro <= mine->ceiling) || now.gains != mine->gains) {
+                forget(); return left("The game gained threat: left as it is");
+            }
             slot=i; refresh=true; break;
         }
         if (!id && slot == KILN_CREATURE_AGGRO_NO_SLOT) slot=i;
@@ -586,18 +612,20 @@ KilnResult KILN_CALL aggro_hold_api(KilnOwner owner, KilnEntity entity, KilnEnti
     if (!refresh) {
         forget();
         if (slot == KILN_CREATURE_AGGRO_NO_SLOT) return left("No empty threat slot: existing threats left as they are");
+        if (!mem.read(slot,now) || now.id) return no("DynamicAggro slot unavailable");
         std::lock_guard lock(queue_mu);
         if (closing) return no("Server world stopping");
         // As for npc_go_to, check liveness under the retirement lock, once per new claim.
         if (const auto alive=g_api->post(owner,&noop,nullptr); alive != KILN_OK) return alive;
-        held[{entity,slot}]={owner,entity,target,slot,creature_birth,target_birth};
-        mine=held.at({entity,slot});
+        mine=Held{owner,entity,target,slot,creature_birth,target_birth,now.gains};
+        held[{entity,slot}]=*mine;
         out->slot=slot; out->held=1;
-    } else if (mine->releasing) {
+    } else if (mine->releasing || mine->ceiling != kHeldAggro) {
         std::lock_guard lock(queue_mu);
         auto it=held.find({entity,slot});
         if (it == held.end() || it->second.orphan) return no("The order ended");
         it->second.releasing=false;
+        it->second.ceiling=kHeldAggro;
     }
     const auto at=reinterpret_cast<uintptr_t>(mem.slot(slot));
     Edit edits[3]; size_t count=0;
@@ -611,6 +639,7 @@ KilnResult KILN_CALL aggro_hold_api(KilnOwner owner, KilnEntity entity, KilnEnti
         if (!r.applied) {
             if (maybe) mark_request(entity,MK_AGGRO);
             if (!maybe && !refresh) forget();
+            else read_back();
             return no("Synchronous aggro hold refused by Gate");
         }
     }

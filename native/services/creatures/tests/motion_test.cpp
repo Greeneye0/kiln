@@ -12,7 +12,8 @@ Layout L; Fns fn; Features F;
 bool on_tick(){return motion_fixture::Fixture::current->tick;}
 uintptr_t world(){return 1;}
 bool seh_read(const void* p,void* out,size_t n){if(!p)return false;std::memcpy(out,p,n);return true;}
-bool entity_exists(KilnEntity e){return motion_fixture::Fixture::current->generations.count(e);}
+KilnEntity no_template=0;
+bool entity_exists(KilnEntity e){return e!=no_template && motion_fixture::Fixture::current->generations.count(e);}
 bool program_commands_active(){return motion_fixture::Fixture::current->commands;}
 std::vector<std::pair<KilnEntity,uint32_t>> marked;
 void mark_request(KilnEntity e,uint32_t bits){marked.emplace_back(e,bits);}
@@ -98,7 +99,9 @@ template<class T> T raw(Fixture& f,const char* c,size_t off){T v{};std::memcpy(&
 void enemy(Fixture& f) {
     auto* u32=f.type("u32",4,KILN_TYPE_U32);auto* u8=f.type("u8",1,KILN_TYPE_U8);
     auto* id=f.type("EntityId",4);id->fields={{"id",0,u32}};
-    f.array("DynamicAggro","targets","keen::ecs::AggroTarget",32,2,{{"state",3,u8},{"aggro",8,u32},{"entityId",20,id}});
+    auto* pool=f.type("AggroPoolData",8);pool->fields={{"lastGain",0,f.type("Time",8)}};
+    auto* pools=f.type("pool array",8,KILN_TYPE_STATIC_ARRAY);pools->inner=pool;
+    f.array("DynamicAggro","targets","keen::ecs::AggroTarget",32,2,{{"state",3,u8},{"aggro",8,u32},{"entityId",20,id},{"aggroPools",24,pools}});
     f.array("SelectedTargets","targets","SelectedTarget",32,1,{{"targetEntityId",4,id},{"targetRootEntityId",12,id}});
     f.enumeration("keen::ecs::AggroTargetState",{{"Unknown",17}});f.enumeration("keen::enemy01::State",{{"Idle",21},{"Combat",22}});
     f.present(20,"DynamicAggro");f.present(20,"SelectedTargets");f.present(100,"PlayerState");
@@ -410,6 +413,22 @@ void aggro(Fixture& f) {
     };
     CHECK(call(7,20,300,RELEASE,r)==KILN_ERR_UNAVAILABLE && !id(1));
     f.gate.result=result;slot(1,300,19,25.f);motion_pre();CHECK(id(1)==300 && held.empty());
+    // A door can have a live incarnation without a template. A gain in a threat pool is the game's,
+    // even when decay or a prior partial RELEASE leaves aggro below 100.
+    for (auto mode : {HOLD,RELEASE}) {
+        slot(1,0,17,0.f);put(32+24,uint64_t{8});
+        CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.held);
+        put(32+24,uint64_t{9});put(32+8,40.f);
+        CHECK(call(7,20,300,mode,r)==KILN_OK && !r.held && !r.changed && id(1)==300 && aggro(1)==40.f);
+        call(7,20,300,RELEASE,r);
+    }
+    slot(1,0,17,0.f);no_template=300;
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.held && id(1)==300);no_template=0;
+    call(7,20,300,RELEASE,r);
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.held);
+    f.fail_write=static_cast<int>(f.writes.size())+2;
+    CHECK(call(7,20,300,RELEASE,r)==KILN_ERR_UNAVAILABLE && r.held && aggro(1)==0.f);
+    f.fail_write=-1;put(32+8,25.f);motion_pre();CHECK(id(1)==300 && aggro(1)==25.f && held.empty());
     // without Alarmed, or with a field of another width, nothing can be written
     auto& values=f.types.at("keen::ecs::AggroTargetState")->values;auto saved=values;
     std::erase_if(values,[](const auto& v){return v.first=="Alarmed";});const auto kept=f.writes.size();
