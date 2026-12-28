@@ -1347,7 +1347,7 @@ internal sealed partial class InstanceStore
             var asMade = RunMatch(w, entry, items, storageHolders);
             // The join: the character file the client brought. A later file is this one or a later save's; earlier ones are
             // gone. Settled only when the items are as the loader made them (else the read may not be the file).
-            var id = NextJoinId(entry, items, w.HighestLevel);
+            var id = NextJoinId(entry, items, w.HighestLevel ?? int.MaxValue);
             entry.Witness[id] = new Witness(items.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), asMade, ++entry.WitnessOrder);
             entry.States.RemoveAll(st => st.Id == id || st.PreInit ||
                 ((st.Entity != entity || st.Visit != visit) &&
@@ -1813,12 +1813,13 @@ internal sealed partial class InstanceStore
     {
         h.Matched = true;
         var recs = h.Records.ToArray();
-        var highest = w.HighestLevel;
+        var cap = w.HighestLevel;
+        var highest = cap ?? int.MaxValue;
         var saved = AtMost(h.Witness, highest);
         foreach (var r in recs) r.SatOut |= r.WaitedVisit != 0 && r.WaitedVisit != h.BoundVisit;
         // A player's record set aside before 0.2.0-dev.32.18 only for a state that was not read, or a static world
         // holder's record set aside before 0.2.0-dev.33.11 only for the 0.5 m radius, is checked once more by rule 2.
-        var input = recs.Select(r => new MatchRecord(r.Slot, AtMost(r.Fields, highest).Stable, r.Seen, r.Aside, r.OnlyTrusted, r.Alternatives(highest, saved),
+        var input = recs.Select(r => new MatchRecord(r.Slot, AtMost(r.Fields, highest).Stable, r.Seen, r.Aside, r.OnlyTrusted, r.Alternatives(cap ?? 1, saved),
             Retry: r.Aside && ((h.Key.Kind == HolderKind.Player && r.Reason == InstanceMatcher.LegacyUnreadReason) ||
                                (h.Key.Kind == HolderKind.World && !h.Key.Mobile && InstanceMatcher.IsLegacyStaticRecordReason(r.Reason))),
             SatOut: r.SatOut)).ToArray();
@@ -1852,10 +1853,28 @@ internal sealed partial class InstanceStore
             activeStorageGroups: activeStorageGroups, crossGroupLookAlikes: crossGroupLookAlikes);
         if (h.Key.Kind == HolderKind.Player && recs.Any(r => r.PartOnly))
             MatchRetainedPart(recs, input, saved, now, slotMatch, outcomes, activeStorageGroups, crossGroupLookAlikes);
+        // With no table, an exact level alone cannot rule out a taller twin which the game lowered to it.
+        // Include untagged items in every saved list. A partial list above must cover even the lowest possible cap.
+        var tallest = cap is null ? input.Select(r => r.Stable)
+            .Concat(saved.Values.SelectMany(witness => witness.Entries.Select(e => e.Fields.Stable)))
+            .GroupBy(f => f with { Level = 0 }).ToDictionary(g => g.Key, g => g.Max(f => f.Level)) : null;
         int attached = 0, aside = 0, parked = 0, retried = 0;
-        foreach (var o in outcomes)
+        foreach (var proposal in outcomes)
         {
+            var o = proposal;
             var r = recs[o.Record];
+            if (o.Attached)
+            {
+                var item = items[o.Item];
+                // A newly arrived 57 cannot be a saved 55 lowered on load. Check the actual level, since
+                // normalising a low base plus perks can itself take the fingerprint above the cap.
+                var reason = item.RawLevel > highest && item.Fields.Level != r.Fields.Level
+                    ? "the item is still above the level cap at a different level"
+                    : tallest is not null && r.Fields.Level > 0 && tallest[r.Fields.Stable with { Level = 0 }] > r.Fields.Level
+                        ? "the game may have lowered a look-alike to this level while the cap was unknown" : null;
+                if (reason is not null)
+                    o = new MatchOutcome(o.Record, input[o.Record].Retry ? MatchKind.AlreadyAside : MatchKind.SetAside, -1, reason);
+            }
             switch (o.Kind)
             {
                 case MatchKind.AlreadyAside when input[o.Record].Retry:

@@ -197,6 +197,65 @@ public sealed class InstanceLevelRangeTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("swap")]
+    [InlineData("removed")]
+    [InlineData("split")]
+    public void AChangedChestNeverGivesACappedRecordToItsLookAlike(string change)
+    {
+        var gear = Gear(Axe, 55, 2);
+        Filled((0, gear with { Level = 57, Count = 2 }, 7), (1, gear, null));
+        var world = As(FakeInstanceWorld.Load(_h.World.SaveGame()), How.NoListYet);
+        var chest = world.HolderAt(InstanceHarness.ChestTemplate, InstanceHarness.A);
+        var first = world.At(chest, 0);
+        var second = world.At(chest, 1);
+        world.SetFields(first, gear with { Count = 2 });
+        if (change == "swap") world.Swap(first, second, seen: false);
+        if (change == "removed") world.Destroy(first, seen: false);
+        if (change == "split")
+        {
+            world.SetFields(first, gear);
+            world.Give(chest, 2, gear);
+        }
+        _h.Restart(1, world);
+        Assert.All(world.Items.Values, i => Assert.Null(_h.Count(i.Ref)));
+        Assert.Empty(_h.Of<InstanceDataRestoredEvent>());
+        Assert.Equal(7, Assert.Single(_h.Parked()).Value!.Count);
+        _h.Save(2);
+        Start(2, How.NoListYet);
+        Assert.Equal(7, Assert.Single(_h.Parked()).Value!.Count);
+        Assert.Empty(_h.Of<InstanceDataRestoredEvent>());
+    }
+
+    [Fact]
+    public void AnUnreadableCapCannotMakeTheOnlySurvivorCertain()
+    {
+        var sword = Gear(Axe, 55, 2);
+        Filled((0, sword, 7), (1, sword with { Level = 57 }, null));
+        var world = As(FakeInstanceWorld.Load(_h.World.SaveGame()), How.NoListYet);
+        world.HighestLevel = null;
+        var chest = world.HolderAt(InstanceHarness.ChestTemplate, InstanceHarness.A);
+        world.Destroy(world.At(chest, 0), seen: false);
+        var other = world.At(chest, 1);
+        world.SetFields(other, sword); // the server did apply 55, but this reader cannot establish the cap
+        _h.Restart(1, world);
+        Assert.Null(_h.Count(other));
+        Assert.Equal(7, Assert.Single(_h.Parked()).Value!.Count);
+    }
+
+    [Fact]
+    public void ALevelThatIsStillAboveTheCapCannotBeTheResultOfALoadAtALowerLevel()
+    {
+        Filled((0, Gear(Axe, 55, 2), 7));
+        var world = As(FakeInstanceWorld.Load(_h.World.SaveGame()), How.NoListYet);
+        var chest = world.HolderAt(InstanceHarness.ChestTemplate, InstanceHarness.A);
+        world.Destroy(world.At(chest, 0), seen: false);
+        var other = world.Give(chest, 0, Gear(Axe, 57, 2));
+        _h.Restart(1, world);
+        Assert.Null(_h.Count(other));
+        Assert.Equal(7, Assert.Single(_h.Parked()).Value!.Count);
+    }
+
     [Fact]
     public void ARecordAboveTheHighestLevelThatWaitedComesBackWhereOnlyOneItemFits()
     {

@@ -39,7 +39,11 @@ internal readonly record struct InstancePlace(EntityId Holder, int FlatSlot)
 }
 
 /// <summary>One item entity as it is now.</summary>
-internal readonly record struct InstanceItem(ItemInstanceRef Ref, InstancePlace Place, InstanceFields Fields);
+internal readonly record struct InstanceItem(ItemInstanceRef Ref, InstancePlace Place, InstanceFields Fields)
+{
+    // Only for the live read. The fingerprint may be higher than the level on the entity even after a load.
+    public int RawLevel { get; init; }
+}
 
 internal enum HolderKind
 {
@@ -82,8 +86,8 @@ internal interface IInstanceWorld
     /// <summary>The server-world step now.</summary>
     ulong Step { get; }
 
-    /// <summary>The game's highest item level: a load sets every item down to it.</summary>
-    int HighestLevel => int.MaxValue;
+    /// <summary>The game's highest item level, or null when the balancing table cannot be read.</summary>
+    int? HighestLevel => null;
 
     /// <summary>Discard the previous world's balancing table without reading the new one yet.</summary>
     void ResetLevelCap() { }

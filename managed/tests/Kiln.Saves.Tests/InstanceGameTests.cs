@@ -126,7 +126,7 @@ public sealed class InstanceGameTests : IDisposable
     public void NoTableCannotMakeDifferentLevelsEqual()
     {
         Assert.False(ReflectedResources.Available);
-        Assert.Equal(int.MaxValue, new InstanceGame().HighestLevel);
+        Assert.Null(new InstanceGame().HighestLevel);
     }
 
     [Theory]
@@ -140,7 +140,7 @@ public sealed class InstanceGameTests : IDisposable
         var table = invalid;
         var game = new InstanceGame(() => { reads++; return table; });
         var storage = new StorageInstanceWorld(game, p => p, p => [p], _ => true);
-        Assert.Equal(int.MaxValue, storage.HighestLevel);
+        Assert.Null(storage.HighestLevel);
         Assert.Equal(1, reads);
         storage.ResetLevelCap();
         table = 60;

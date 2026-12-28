@@ -19,7 +19,7 @@ internal sealed class InstanceGame(Func<int?>? readLevelCap = null) : IInstanceW
 
     public ulong Step => ServiceTick.Step;
 
-    public int HighestLevel => ReadHighestLevel();
+    public int? HighestLevel => ReadHighestLevel();
 
     public InstanceItem? Read(ItemInstanceRef item) => ItemInstances.Read(item) is { } info ? Map(info) : null;
 
@@ -85,7 +85,8 @@ internal sealed class InstanceGame(Func<int?>? readLevelCap = null) : IInstanceW
 
     /// <summary>Kiln.Items' item entity as the store sees it. An item in no holder's slot has no place (holder none): the
     /// store keeps its data for the session only.</summary>
-    internal static InstanceItem Map(in ItemInstanceInfo info) => new(info.Item, PlaceOf(info.Location), FieldsOf(in info, ListedLevels, Items.LevelRangeNow));
+    internal static InstanceItem Map(in ItemInstanceInfo info) => new(info.Item, PlaceOf(info.Location), FieldsOf(in info, ListedLevels, Items.LevelRangeNow))
+        { RawLevel = info.Record.Level };
 
     /// <summary>The flat slot is kept as Kiln.Items numbers it, an opaque number unique in the holder: 0-255 are the
     /// game's own save slots (Generic links), 256 and up the other links (equipment, currency, customization, nested).</summary>
@@ -138,17 +139,17 @@ internal sealed class InstanceGame(Func<int?>? readLevelCap = null) : IInstanceW
 
     // The boot table may differ in the next world. Until one valid table answers, keep levels distinct
     // and try again on a later match. Guessing 55 could put a value on a different item on a modded server.
-    private int ReadHighestLevel()
+    private int? ReadHighestLevel()
     {
         if (_highestLevel > 0) return _highestLevel;
         var now = Environment.TickCount64;
-        if (now < _highestLevelNext) return int.MaxValue;
+        if (now < _highestLevelNext) return null;
         var cap = readLevelCap is null ? Items.ReadItemLevelCap() : readLevelCap();
         if (cap is > 0 and <= Items.MaxGearLevel) return _highestLevel = cap.Value;
         if (_highestLevelNext == 0)
             SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: itemLevelCap is {cap?.ToString() ?? "unavailable"}. Item data keeps different levels distinct until the table can be read.");
         _highestLevelNext = now + 1000;
-        return int.MaxValue;
+        return null;
     }
 
     /// <summary>The item type's level range from the server world's item list. It is empty for
