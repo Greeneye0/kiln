@@ -469,4 +469,9 @@ bool build_sections(uintptr_t world, std::string* why) {
 
 const char* res_via() { return g_via; }
 
+namespace {
+bool section_read(uint32_t section) { return greg(section).read; }
+[[maybe_unused]] const bool g_section_read_hooked = (gd_section_read_hook() = &section_read, true);
+}  // namespace
+
 }  // namespace kc::gd
