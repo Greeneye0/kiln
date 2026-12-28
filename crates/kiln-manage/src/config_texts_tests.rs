@@ -72,6 +72,31 @@ fn the_config_texts_of_a_package_are_read_from_it() {
 }
 
 #[test]
+fn of_a_key_written_twice_the_later_one_counts_in_the_files_order() {
+    let of = |json: &str| config_keys(json.as_bytes()).unwrap();
+    let name = |json: &str| of(json).get("config.a.name").cloned();
+    // the names' order in the alphabet says the other way round in each of these
+    assert_eq!(name(r#"{ "config.a.name": "dotted", "config": { "a": { "name": "nested" } } }"#).as_deref(), Some("nested"));
+    assert_eq!(name(r#"{ "config": { "a.name": "short", "a": { "name": "long" } } }"#).as_deref(), Some("long"));
+    // two objects of one name: both count, as in Kiln
+    let both = of(r#"{ "config": { "a": { "name": "A" } }, "config": { "b": { "name": "B" } } }"#);
+    assert_eq!(both.into_iter().collect::<Vec<_>>(), [("config.a.name".to_string(), "A".to_string()), ("config.b.name".to_string(), "B".to_string())]);
+    // a later blank one hides the earlier text
+    assert_eq!(name(r#"{ "config.a.name": "dotted", "config": { "a": { "name": " " } } }"#), None);
+    // a number is written as the file has it
+    assert_eq!(name(r#"{ "config.a.name": 1.50 }"#).as_deref(), Some("1.50"));
+}
+
+#[test]
+fn a_byte_that_is_not_utf_8_costs_its_letter_and_not_the_file() {
+    let t = config_keys(b"{ \"config.a.name\": \"Gr\xF6\xDFe\", \"config.b.name\": \"Farbe\" }").expect("read, as Kiln reads it");
+    assert_eq!(t.get("config.a.name").map(String::as_str), Some("Gr\u{fffd}\u{fffd}e"));
+    assert_eq!(t.get("config.b.name").map(String::as_str), Some("Farbe"));
+    let utf16: Vec<u8> = "\u{feff}{ \"config.a.name\": \"Größe\" }".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert_eq!(config_keys(&utf16).unwrap().get("config.a.name").map(String::as_str), Some("Größe"));
+}
+
+#[test]
 fn a_mod_in_kiln_mods_is_found_by_its_id_a_folder_before_a_package() {
     let temp = TempDir::new(&std::env::temp_dir(), "kiln-config-texts-mods").unwrap();
     let mods = temp.path().join("kiln/mods");
@@ -139,4 +164,27 @@ fn a_configs_name_within_its_mod_is_its_id_without_the_mods() {
     assert_eq!(file_part("Pickup-Menus-Client", "pickup"), "Menus-Client");
     assert_eq!(file_part("pickup", "Pickup"), "");
     assert_eq!(file_part("weather", "pickup"), "weather");
+}
+
+#[cfg(feature = "zip")]
+#[test]
+fn a_package_in_kiln_mods_is_found_by_the_id_inside_it_whatever_it_is_called() {
+    use std::io::Write;
+    let temp = TempDir::new(&std::env::temp_dir(), "kiln-config-texts-packages").unwrap();
+    let package = |file: &str, id: &str| {
+        let mut zip = zip::ZipWriter::new(fs::File::create(temp.path().join(file)).unwrap());
+        zip.start_file("kiln.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(format!(r#"{{"id":"{id}","name":"{id}","version":"1.0.0","apiVersion":"0.2","entry":"Pickup.dll","license":"MIT"}}"#).as_bytes()).unwrap();
+        drop(zip.finish().unwrap());
+    };
+    package("a-other.kiln", "other");
+    package("pickup-1.2.0.kiln", "pickup");
+    package("sky.kiln", "weather");  // called after another mod's id
+    fs::write(temp.path().join("notes.txt"), "no mod").unwrap();
+    let find = |id: &str| in_mods_dir(temp.path(), id);
+    assert_eq!(find("Pickup"), Some(temp.path().join("pickup-1.2.0.kiln")));
+    assert_eq!(find("weather"), Some(temp.path().join("sky.kiln")));
+    assert_eq!(find("sky"), None, "the id inside counts, not the file's name");
+    package("pickup.kiln", "pickup");
+    assert_eq!(find("pickup"), Some(temp.path().join("pickup.kiln")), "the one called after the id is opened first");
 }

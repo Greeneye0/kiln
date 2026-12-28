@@ -1565,10 +1565,10 @@ const targetKey = (t: ConfigTarget) => JSON.stringify(t);
 /** A remote server's configs are its admin pages' (commands/config.rs `config_dir` refuses it): every config command
  *  fails, so its Configs window shows "Configs unavailable" and no "Open config folder". */
 const REMOTE_CONFIGS = "Remote servers edit configs through the admin pages.";
-/** Where a target's configs are on disk, with `config_dir`'s refusals (commands/config.rs): what "Open config folder" opens. */
 /** A mock mod's settings texts by language (kiln#505), as config_texts gives them; none by default. */
 export const mockConfigTexts = new Map<string, ConfigTexts["languages"]>();
 
+/** Where a target's configs are on disk, with `config_dir`'s refusals (commands/config.rs): what "Open config folder" opens. */
 function configFolderPath(t: ConfigTarget): string {
   if ("profile" in t) return profiles.has(t.profile) ? `${mockDataDir()}/profiles/${t.profile}/config` : reject("not_found", `No profile '${t.profile}'.`);
   if ("server" in t) {

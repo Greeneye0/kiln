@@ -304,26 +304,26 @@ text is about Kiln's own kind it says "Kiln mods".
   never marked. The window shows the installed files as before, then a heading "Not installed: kept for when you add it
   back" with "Clear all", then the marked files (an orphan never opens first). A marked file is read-only (form and raw
   file) with a hint that changes do nothing until the mod is back. **Clear settings** is a small bin on each such row and
-  a button in the file's card; Clear all is on the heading. **A mod's own words** (since 1.0, kiln#505): a Kiln mod's
-  settings show the names, descriptions, options and section captions of its `locales/<language>.json` in the launcher's
-  language (`config_texts`, picked as the game picks them: `shell/settingsWords.ts`), and a config with a caption
-  (`config.<file>/name`) has it as its title in the list, the file name under it. The filter finds a setting by the words
-  shown and by its key. Without texts, or for a mod that is not here, the code's words, as before; the web admin's pages
-  keep the code's words (the mod's files may be on another machine). Each asks first (an inline strip naming the files and saying
+  a button in the file's card; Clear all is on the heading. Each asks first (an inline strip naming the files and saying
   an installed mod's settings are never touched), then `config_clear_orphans` moves the files and their `.schema/`
   snapshots into `<data>/backups/mod-settings/config-<profile>-<time>/` (the folder "Remove its settings too" writes to,
   with its layout and `removed.json`) and a toast says where the copy is. The backend checks the orphan state again, so a
   stale window or a hand-made call cannot clear an installed mod's file: the whole request is refused (conflict, nothing
-  touched), as it is while a game runs (`game_running`). **Open config folder** (since 1.0, kiln#349), above the list
-  and in the empty window, shows the folder in the file manager (`config_open_folder`): the profile's `config/`, or
-  `kiln/config` of a server or game; the window names only whose, the backend knows where, and a profile only by its id
-  (`..`, a separator or a drive in its place is `not_found`, for every config command). A folder that is not there yet:
-  the nearest one above it. When it cannot open, a toast says "Could not open the folder" and why. A remote server has
-  no button: `config_list` refuses it (`unsupported`), so its window says "Configs unavailable". The Configs page of a
-  running server is the web admin's (`admin/pages/AdminConfigsPage.tsx`) and does not share the component: for a server
-  on this PC the launcher hands it the same button (`ConfigFolderButton`, the server named, `config_open_folder`) for
-  its head, on the settings view and not on "Locked for players". A remote server has none there either (and the
-  backend refuses one, as above); the web admin has none.
+  touched), as it is while a game runs (`game_running`). **A mod's own words** (since 1.0, kiln#505): a Kiln mod's
+  settings show the names, descriptions, options and section captions of its `locales/<language>.json` in the launcher's
+  language (`config_texts`, picked as the game picks them: `shell/settingsWords.ts`), and a config with a caption
+  (`config.<file>/name`) has it as its title in the list, the file name under it. The filter finds a setting by the
+  words shown and by its key. Without texts, or for a mod that is not here, the code's words, as before; the web admin's
+  pages keep the code's words (the mod's files may be on another machine). **Open config folder** (since 1.0, kiln#349),
+  above the list and in the empty window, shows the folder in the file manager (`config_open_folder`): the profile's
+  `config/`, or `kiln/config` of a server or game; the window names only whose, the backend knows where, and a profile
+  only by its id (`..`, a separator or a drive in its place is `not_found`, for every config command). A folder that is
+  not there yet: the nearest one above it. When it cannot open, a toast says "Could not open the folder" and why. A
+  remote server has no button: `config_list` refuses it (`unsupported`), so its window says "Configs unavailable". The
+  Configs page of a running server is the web admin's (`admin/pages/AdminConfigsPage.tsx`) and does not share the
+  component: for a server on this PC the launcher hands it the same button (`ConfigFolderButton`, the server named,
+  `config_open_folder`) for its head, on the settings view and not on "Locked for players". A remote server has none
+  there either (and the backend refuses one, as above); the web admin has none.
 - **Above the list**: Filter (words in the name or id) and Kind (when more than one kind is present), shown with more
   than six rows; then the actions, one group on one line: Check for updates, Load order, Engines, Catalog (Nexus builds),
   Notes (N) when the last activation said something about mod folders (below), Last adds, Add mods (the file dialog:

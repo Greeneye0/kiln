@@ -107,22 +107,24 @@ fn is_tag(tag: &str) -> bool {
         && parts.all(|p| (2..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
 }
 
-/// A locale file's `config.*` texts; None when it is not one `{ ... }` object of JSON.
+/// A locale file's `config.*` texts; None when it is not one `{ ... }` object of JSON. In the file's order, as Locale.cs
+/// reads it: of a key written twice (also once nested and once dotted) the later one counts. Decoded as .NET reads a text
+/// file: a byte that is not UTF-8 costs that letter, not the file.
 fn config_keys(bytes: &[u8]) -> Option<BTreeMap<String, String>> {
-    let (_, node) = crate::jsonc::parse_tree_bytes(bytes).ok()?;
-    let serde_json::Value::Object(root) = node.to_value() else { return None };
-    fn flatten(obj: &serde_json::Map<String, serde_json::Value>, prefix: &str, into: &mut BTreeMap<String, String>) {
-        for (k, v) in obj {
-            let key = if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") };
-            let text = match v {
-                serde_json::Value::Object(inner) => {
+    use crate::jsonc::{JValue, Member};
+    let node = crate::jsonc::parse_tree(&crate::manifest::decode_text(bytes)).ok()?;
+    let JValue::Object(root) = node.value else { return None };
+    fn flatten(members: Vec<Member>, prefix: &str, into: &mut BTreeMap<String, String>) {
+        for m in members {
+            let key = if prefix.is_empty() { m.key } else { format!("{prefix}.{}", m.key) };
+            let text = match m.value.value {
+                JValue::Object(inner) => {
                     flatten(inner, &key, into);
                     continue;
                 }
-                serde_json::Value::String(s) => s.clone(),
-                serde_json::Value::Number(n) => n.to_string(),
-                serde_json::Value::Bool(b) => if *b { "True" } else { "False" }.to_string(),  // as JsonElement.ToString()
-                _ => continue,
+                JValue::String(s) | JValue::Number(s) => s,
+                JValue::Bool(b) => if b { "True" } else { "False" }.to_string(),  // as JsonElement.ToString()
+                JValue::Null | JValue::Array(_) => continue,
             };
             if key.starts_with("config.") && !text.trim().is_empty() {
                 into.insert(key, text);
@@ -132,19 +134,23 @@ fn config_keys(bytes: &[u8]) -> Option<BTreeMap<String, String>> {
         }
     }
     let mut out = BTreeMap::new();
-    flatten(&root, "", &mut out);
+    flatten(root, "", &mut out);
     Some(out)
 }
 
 /// The mod `id` in a game's or a server's `kiln/mods`: its folder (whatever the folder is called), else its package; a
-/// folder wins over a package of the same id, as in Kiln.Host. Ids are compared without case.
+/// folder wins over a package of the same id, as in Kiln.Host. Ids are compared without case. The package called after the
+/// id is opened first: the Configs window asks this for every config, and each package it has to open costs a read.
 pub fn in_mods_dir(mods: &Path, id: &str) -> Option<PathBuf> {
     let mut entries: Vec<PathBuf> = std::fs::read_dir(mods).ok()?.flatten().map(|e| e.path()).collect();
     entries.sort();
     let is = |p: &Path| crate::mod_package::id_of(p).is_some_and(|x| x.eq_ignore_ascii_case(id));
-    entries.iter().find(|p| p.is_dir() && is(p))
-        .or_else(|| entries.iter().find(|p| p.is_file() && crate::mod_package::is_package(p) && is(p)))
-        .cloned()
+    if let Some(folder) = entries.iter().find(|p| p.is_dir() && is(p)) {
+        return Some(folder.clone());
+    }
+    entries.retain(|p| p.is_file() && crate::mod_package::is_package(p));
+    entries.sort_by_key(|p| !p.file_stem().is_some_and(|s| s.eq_ignore_ascii_case(id)));  // stable: the rest by name
+    entries.into_iter().find(|p| is(p))
 }
 
 /// The mod `id` as the profile lists it, switched on or off: that version's folder in the Library, or the package it holds.
