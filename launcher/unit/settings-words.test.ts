@@ -6,7 +6,7 @@ import { chainOf, cleanText, settingsWords } from "../src/shell/settingsWords";
 
 const schema = {
   format: 1, source: "kiln", file: "pickup-server.json", id: "pickup-server", mod: "pickup",
-  sections: [{ path: "limits", comment: null, synced: false }, { path: "fountain.colour", comment: null, synced: false }],
+  sections: [{ path: "limits", comment: "What you keep", synced: false }, { path: "fountain.colour", comment: null, synced: false }],
   entries: [
     { path: "enabled", type: "bool", comment: "Pick things up", default: true, requiresRestart: false, synced: false },
     { path: "mode", type: "enum", comment: null, default: "TakeAll", requiresRestart: false, synced: false, options: ["TakeAll", "LeaveRest"] },
@@ -34,6 +34,7 @@ test("the config's own key, then the mod's, then the setting in every section, i
       "config.limits.name": "Limits",
       "config.limits.yourLimit.description": "How many\r\nyou keep",
       "config.*.enabled.name": "On",
+      "config.limits.description": "What stays in the chest",
       "config.server/name": "Server settings",
     },
   }), schema, "de-DE");
@@ -46,6 +47,7 @@ test("the config's own key, then the mod's, then the setting in every section, i
   expect(w.descriptions["limits.yourLimit"]).toBe("How many\nyou keep");  // descriptions keep their line breaks
   expect(w.descriptions.enabled).toBeUndefined();  // the [Comment] stays
   expect(w.sectionLabels).toEqual({ limits: "Limits" });
+  expect(w.sectionDescriptions).toEqual({ limits: "What stays in the chest" });  // none for a section without a text
   expect(w.file).toBe("Server-Einstellungen");
 });
 
@@ -70,7 +72,7 @@ test("names are one line, braces are written once, and no texts give no words", 
   expect(cleanText(" \n ", false)).toBeNull();
   expect(cleanText(undefined, true)).toBeNull();
   expect(chainOf("es-MX")).toEqual(["es-mx", "es-419", "es", "en", "en-us"]);
-  const none = { labels: {}, descriptions: {}, optionLabels: {}, sectionLabels: {}, file: null };
+  const none = { labels: {}, descriptions: {}, optionLabels: {}, sectionLabels: {}, sectionDescriptions: {}, file: null };
   expect(settingsWords(null, schema, "de")).toEqual(none);
   expect(settingsWords(texts({}), schema, "de")).toEqual(none);
   expect(settingsWords({ mod: null, file: "", languages: {} }, schema, "de")).toEqual(none);

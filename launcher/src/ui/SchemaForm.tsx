@@ -41,6 +41,8 @@ export interface SchemaFormProps {
   descriptions?: Record<string, string>;
   /** Section captions by section path, one per level ("map", "map.compass"); a level without one is its key in words. */
   sectionLabels?: Record<string, string>;
+  /** The line beside a section's caption, by section path, in place of the section's comment. */
+  sectionDescriptions?: Record<string, string>;
   /** A long comment shows its first clause, with More for the rest (Settings: one line of help per row). */
   clamp?: boolean;
   /** The sections the player opened (true) and closed, by schema and section: a page that draws one form after another keeps
@@ -281,7 +283,7 @@ class FormRows extends Component<{
   render() { return <div ref={this.root} className={"k-sform" + (this.props.tree ? " tree" : "")}>{this.props.children}</div>; }
 }
 
-export function SchemaForm({ schema, conditionEntries, values, onChange, onReset, errors = [], pending = [], disabled, filter, labels, optionLabels, descriptions, sectionLabels, clamp, folds }: SchemaFormProps) {
+export function SchemaForm({ schema, conditionEntries, values, onChange, onReset, errors = [], pending = [], disabled, filter, labels, optionLabels, descriptions, sectionLabels, sectionDescriptions, clamp, folds }: SchemaFormProps) {
   const t = useT();
   const own = useRef<SectionFolds>(new Map());
   const open = folds ?? own.current;
@@ -394,6 +396,7 @@ export function SchemaForm({ schema, conditionEntries, values, onChange, onReset
         const key = `${schema.id}/${g.section?.path ?? ""}`;
         const folds = !!g.section && folding && !searching;
         const shown = !folds || isOpen(key, g.section);
+        const hint = g.section && (sectionDescriptions?.[g.section.path] ?? g.section.comment);
         const title = g.section && <span className="k-sform-section-title">
           {g.section.path.split(".").map((part, i, parts) => sectionLabels?.[parts.slice(0, i + 1).join(".")] ?? label(part)).join(" · ")}</span>;
         return (
@@ -406,7 +409,7 @@ export function SchemaForm({ schema, conditionEntries, values, onChange, onReset
                   </button>
                 ) : title}
                 {g.section.synced && <span className="k-word-sm k-tone-info" title={t("ui.schemaForm.syncedTitle")}>{t("ui.schemaForm.synced")}</span>}
-                {g.section.comment && <span className="k-hint">{g.section.comment}</span>}
+                {hint && <span className="k-hint">{hint}</span>}
                 {!shown && <ClosedMarks rows={g.rows} values={values} errors={errors} pending={pending} />}
               </div>
             )}

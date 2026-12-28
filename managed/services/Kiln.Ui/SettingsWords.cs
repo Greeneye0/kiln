@@ -182,8 +182,10 @@ internal readonly struct SettingsWords
             var sec = path[..dot];
             bare.Add(prefix + sec);
             valid.Add(prefix + sec + ".name");
+            valid.Add(prefix + sec + ".description");  // the launcher shows it beside the caption; the game has the caption alone
             AddStars(bare, prefix, sec, "");
             AddStars(valid, prefix, sec, ".name");
+            AddStars(valid, prefix, sec, ".description");
         }
     }
 

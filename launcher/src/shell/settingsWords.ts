@@ -15,6 +15,8 @@ export interface SettingsWords {
   optionLabels: Record<string, Record<string, string>>;
   /** Per section path and each of its levels ("map", "map.compass"). */
   sectionLabels: Record<string, string>;
+  /** Per section path: the line beside its caption. */
+  sectionDescriptions: Record<string, string>;
   /** The config's caption, `config.<file>/name` (a mod with several configs); null without one. */
   file: string | null;
 }
@@ -72,7 +74,7 @@ const byPath = <T>(): Record<string, T> => Object.create(null) as Record<string,
 
 /** The words of one config's settings in `language`, from its mod's texts. Empty without texts. */
 export function settingsWords(texts: ConfigTexts | null | undefined, schema: SchemaSnapshot | null | undefined, language: string): SettingsWords {
-  const words: SettingsWords = { labels: byPath(), descriptions: byPath(), optionLabels: byPath(), sectionLabels: byPath(), file: null };
+  const words: SettingsWords = { labels: byPath(), descriptions: byPath(), optionLabels: byPath(), sectionLabels: byPath(), sectionDescriptions: byPath(), file: null };
   const languages = texts?.languages ?? {};
   if (!texts || Object.keys(languages).length === 0) return words;
   const file = texts.file;
@@ -105,6 +107,8 @@ export function settingsWords(texts: ConfigTexts | null | undefined, schema: Sch
     }
   }
   for (const s of schema.sections ?? []) {
+    const description = find(s.path, ".description", false);
+    if (description !== null) words.sectionDescriptions[s.path] = description;
     const parts = s.path.split(".");
     for (let i = 1; i <= parts.length; i++) {
       const level = parts.slice(0, i).join(".");

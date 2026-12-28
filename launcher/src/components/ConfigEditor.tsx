@@ -155,7 +155,7 @@ function ConfigFile({ target, file, folds, readOnly, orphan, name, onClear }: { 
       )}
       {doc.isLoading ? <Skeleton lines={5} /> : doc.error ? <EmptyState title={t("configEditor.cantRead")} hint={errorText(doc.error)} /> : d && (mode === "form" ? (
         <SchemaForm schema={d.schema!} values={d.values} errors={d.errors} disabled={locked || set.isPending} filter={filter} folds={folds}
-          labels={words.labels} optionLabels={words.optionLabels} descriptions={words.descriptions} sectionLabels={words.sectionLabels}
+          labels={words.labels} optionLabels={words.optionLabels} descriptions={words.descriptions} sectionLabels={words.sectionLabels} sectionDescriptions={words.sectionDescriptions}
           onChange={(path, value) => set.mutate({ path, value })} onReset={(path) => reset.mutate(path)} />
       ) : (
         <RawEditor doc={d} file={file} readOnly={locked} onSave={async (text) => { onDoc(await api.configWrite(target, file, text)); }} />
