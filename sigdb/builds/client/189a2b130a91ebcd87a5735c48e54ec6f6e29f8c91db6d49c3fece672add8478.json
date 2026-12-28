@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2828,
-    "constants": 3064,
-    "features": 589
+    "symbols": 2839,
+    "constants": 3072,
+    "features": 590
   },
   "features": {
     "abilities.attributes": true,
@@ -656,6 +656,7 @@
     "visuals.figure_lines": true,
     "visuals.glider": true,
     "visuals.hair_colors": true,
+    "visuals.line_wind": true,
     "visuals.own_bones": true,
     "visuals.preview_parts": true,
     "weather.sample": true,
@@ -1326,6 +1327,7 @@
     "menu/ResolveCharacterSlot.stride": "0xe349e8",
     "menu/ResolveWorldSlot.stride": "0xe34cf8",
     "menu/UiFrameCtx": "0x287c4d8",
+    "models/BreezeDirection": "0x100ff0",
     "models/Chain2CpuAdd": "0x1211810",
     "models/Chain2DeferredAdd": "0x1211030",
     "models/Chain2DirectStep": "0x1215fc0",
@@ -1338,6 +1340,9 @@
     "models/ChainPlaceGuard": "0x12163d7",
     "models/ChainReadGuard": "0x1214f6c",
     "models/ChainRemoveGuard": "0x1212c77",
+    "models/ChainUpdate": "0xee0b0",
+    "models/ChainWindDirect": "0x1215ef0",
+    "models/ChainWindQueued": "0x1215f40",
     "models/ClothColliders": "0xe9bf0",
     "models/ClothFactory": "0x120d330",
     "models/ClothInstance": "0xe87e0",
@@ -3630,16 +3635,24 @@
     "menu/world.record_size": "0x190",
     "menu/world.records": "0x9d0",
     "menu/world.storage_stride": "0xfa0",
+    "models/chain.line_bytes": "0x8c",
+    "models/chain.lines": "0x8",
     "models/chain2.directMaxStepNs": "0x1f78a40",
     "models/cloth.maxColliderParticles": "0x20",
     "models/cloth.maxStepNs": "0x5f5e100",
+    "models/data.chain": "0xe0",
     "models/inst.line_count": "0xd8",
     "models/inst.line_record_bytes": "0x90",
     "models/inst.lines": "0xd0",
+    "models/line_queue.pool": "0x8",
+    "models/line_queue.room": "0x840",
+    "models/line_queue.slots": "0x57ad8",
+    "models/pool.blocks": "0x48",
     "models/pool.free": "0x28",
     "models/pool.room": "0x30",
     "models/render.line_pool": "0x9e0",
     "models/render.line_queue": "0x9e8",
+    "models/render.time": "0x30",
     "net/after_sync.gs_register": "0xf",
     "net/channel": "0xc",
     "net/channel.mode": "0x3",
@@ -9337,6 +9350,37 @@
         "limits/altars.table": "static"
       },
       "features": {}
+    },
+    "line-wind": {
+      "level": "static",
+      "date": "2026-12-28",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@models/BreezeDirection.body": "static",
+        "@models/Chain2Step.windSlots": "static",
+        "@models/ChainUpdate.breeze": "static",
+        "@models/ChainUpdate.gravity": "static",
+        "@models/ChainUpdate.lines": "static",
+        "@models/ChainUpdate.next": "static",
+        "@models/ChainUpdate.time": "static",
+        "models/BreezeDirection": "static",
+        "models/ChainUpdate": "static",
+        "models/ChainWindDirect": "static",
+        "models/ChainWindQueued": "static"
+      },
+      "constants": {
+        "models/chain.line_bytes": "static",
+        "models/chain.lines": "static",
+        "models/data.chain": "static",
+        "models/line_queue.pool": "static",
+        "models/line_queue.room": "static",
+        "models/line_queue.slots": "static",
+        "models/pool.blocks": "static",
+        "models/render.time": "static"
+      },
+      "features": {
+        "visuals.line_wind": "static"
+      }
     },
     "lock-sources": {
       "level": "static",

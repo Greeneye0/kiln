@@ -20,7 +20,7 @@ from kfc import mesh as kmesh  # noqa: E402
 from kfc.adding import sum  # noqa: E402  # match Python 3.14 float rounding across 3.10+
 from kfc.blobwrite import Encoder  # noqa: E402
 
-from . import geometry as G, skin as S  # noqa: E402
+from . import chains as CH, geometry as G, skin as S  # noqa: E402
 
 # The value every vanilla RenderModel.renderData carries (10470 of 10470, client 1285601).
 RENDER_DATA_CATEGORY = 1497973154
@@ -360,6 +360,8 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
 
 def encode(types, desc):
     data = Encoder(types).encode("keen::RenderModel", desc)
+    if desc.get("chain"):
+        data = CH.mark_wind(data, desc["chain"]["chains2"])
     # the patch offset kiln.assets uses must hold the hash we computed
     h = desc["renderData"]["hash"]
     assert data[RENDER_DATA_OFFSET:RENDER_DATA_OFFSET + 16] == struct.pack("<4I", h["size"], h["hash0"], h["hash1"], h["hash2"])

@@ -348,6 +348,7 @@ struct SoundNote {
     std::atomic<bool> told{false};  // said once that the game reads Kiln's content file itself
 };
 constexpr uint32_t kSoundType = 0xdf74e485u;  // fnv1a("keen::SoundResource")
+constexpr uint32_t kRenderModelType = 0x177394c7u;  // fnv1a("keen::RenderModel") (registry.cpp asserts it)
 void sound_note_read(SoundNote& note, uint64_t bytes);  // hk_ReadFile answered `bytes` of it; says so once
 bool content_reads_visible();                           // hooks.cpp: the game reads Kiln's container through Kiln's ReadFile
 uint32_t store_sound_take(const uint8_t guid[16]);      // KILN_ASSETS_SOUND_* (kiln_assets_internal.h)
@@ -660,6 +661,7 @@ KilnResult KILN_CALL op_vfx_set_room_request(KilnOwner owner, uint32_t(KILN_CALL
 uint32_t store_vfx_need_room(uint32_t extra_vfx);
 void store_vfx_data_notify(std::string_view mod, std::string_view id, uint32_t bytes);
 void store_vfx_set_data_sink(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, uint32_t bytes, void* user), void* user);
+void KILN_CALL store_on_windy_model(void(KILN_CALL* fn)(void* user), void* user);  // kiln_assets_internal.h on_windy_model
 // The participants of a boot generation whose content is required, and the owners their manifests loaded under: their
 // effects are listed first. Takes its own lock only.
 void vfx_required_mods(std::set<std::string> mods);

@@ -33,6 +33,7 @@
 #include "nlohmann/json.hpp"
 
 #include "../vfx/cook/contenthash.h"  // the game's ContentHash (a streamed sound's bytes are checked against it)
+#include "../line_wind_format.h"
 #include "assets.h"
 #include "container_disk.h"
 #include "kiln_assets_internal.h"
@@ -2073,14 +2074,46 @@ uint32_t store_serves(KilnOwner owner, const KilnAssetKey* key) {
     return 0;
 }
 
+namespace {
+struct Windy {
+    std::mutex mu;
+    std::atomic<bool> seen{false};
+    void(KILN_CALL* fn)(void* user) = nullptr;
+    void* user = nullptr;
+};
+Windy g_windy;
+
+// After a put, no lock held: the first model with a line that has a wind is told on (kiln_assets_internal.h on_windy_model).
+KilnResult note_windy(KilnResult r, const KilnAssetKey* key, const void* data, size_t len) {
+    if (r != KILN_OK || key->type != kRenderModelType || g_windy.seen.load(std::memory_order_relaxed) || !kiln::line_wind::count(data, len)) return r;
+    void(KILN_CALL* fn)(void*) = nullptr;
+    void* user = nullptr;
+    {
+        const std::lock_guard lock(g_windy.mu);
+        if (!g_windy.seen.exchange(true)) fn = g_windy.fn, user = g_windy.user;
+    }
+    if (fn) fn(user);
+    return r;
+}
+}  // namespace
+
 KilnResult op_resource_put(KilnOwner owner, const KilnAssetKey* key, const void* data, size_t len, uint32_t flags) {
-    return resource_put(owner, key, data, len, flags, {});
+    return note_windy(resource_put(owner, key, data, len, flags, {}), key, data, len);
+}
+
+void KILN_CALL store_on_windy_model(void(KILN_CALL* fn)(void* user), void* user) {
+    {
+        const std::lock_guard lock(g_windy.mu);
+        g_windy.fn = fn, g_windy.user = user;
+        if (!g_windy.seen.load(std::memory_order_relaxed)) return;
+    }
+    if (fn) fn(user);
 }
 
 KilnResult KILN_CALL op_vfx_resource_put(KilnOwner owner, KilnStr mod, const KilnAssetKey* key,
                                       const void* data, size_t len, uint32_t flags) {
     if (!mod.ptr && mod.len) return KILN_ERR_INVALID_ARGUMENT;
-    return resource_put(owner, key, data, len, flags, mod.len ? std::string_view(mod.ptr, mod.len) : std::string_view{});
+    return note_windy(resource_put(owner, key, data, len, flags, mod.len ? std::string_view(mod.ptr, mod.len) : std::string_view{}), key, data, len);
 }
 
 // An owner takes back its own copy, and this thread read that one: the owner's next put is composed over the copy beneath, not
@@ -2982,13 +3015,12 @@ std::string store_memory_json() {
 // The mods that registered a RenderModel whose debugName (a BlobString {i32 rel, u32 length} at offset 0, what the game's
 // log calls the model) is `name`, ", " between them; "" when none did (a game model, Kiln's own, no such name).
 std::string store_model_mods(std::string_view name) {
-    constexpr uint32_t kRenderModel = 0x177394c7u;  // FNV-1a of "keen::RenderModel" (registry.cpp asserts it)
     if (name.empty()) return {};
     std::set<std::pair<KilnOwner, std::string>> found;  // whose, and the mod it names ("": the owner's)
     {
         const std::lock_guard<std::mutex> lock(g_mu);
         for (const ResItem& it : g_items) {
-            if (it.key.type != kRenderModel || it.skipped || !it.bytes || it.size < 8) continue;
+            if (it.key.type != kRenderModelType || it.skipped || !it.bytes || it.size < 8) continue;
             int32_t rel = 0;
             uint32_t length = 0;
             std::memcpy(&rel, it.bytes, 4);

@@ -21,6 +21,8 @@ Kiln.MaterialBlock.Height.get -> string?
 Kiln.MaterialBlock.Height.init -> void
 Kiln.MaterialBlock.VertexAlpha.get -> bool?
 Kiln.MaterialBlock.VertexAlpha.init -> void
+Kiln.ModelChainBlock.Wind.get -> double?
+Kiln.ModelChainBlock.Wind.init -> void
 Kiln.MaterialBlock.Edits.get -> string?
 Kiln.MaterialBlock.Edits.init -> void
 Kiln.MaterialBlock.Subsurface.get -> Kiln.SubsurfaceBlock?

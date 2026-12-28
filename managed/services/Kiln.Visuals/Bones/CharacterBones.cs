@@ -144,7 +144,7 @@ public static class CharacterBones
 
     /// <summary>The bone sets of the loaded mods. Any thread.</summary>
     public static IReadOnlyList<BoneSetInfo> Sets =>
-        [.. BoneCatalog.Sets.Select(s => new BoneSetInfo(s.Full, s.Mod, s.Bones, s.DisplayName))];
+        [.. BoneCatalog.Sets.Select(s => new BoneSetInfo(s.Full, s.Mod, s.Bones, s.Lines ?? [], s.DisplayName))];
 
     /// <summary>The bone clips of the loaded mods. Any thread.</summary>
     public static IReadOnlyList<BoneClipInfo> Clips =>

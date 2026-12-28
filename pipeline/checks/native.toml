@@ -51,7 +51,7 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/ui/tests/chat_privacy_test.sh",
             "!native/services/ui/tests/render_harness/run.sh", "!native/services/vfx/tests/bindings_test.sh",
             "!native/services/vfx/tests/run.sh", "!native/services/visuals/tests/bone_service_test.sh",
-            "!native/services/visuals/tests/run.sh",
+            "!native/services/visuals/tests/line_wind_test.sh", "!native/services/visuals/tests/run.sh",
             # they compile or run much and use four cores: native-heavy
             "!native/plugins/emf/tests/host_model_test.sh", "!native/plugins/emf/tests/host_services_test.sh",
             "!native/plugins/emf/tests/conformance_test.sh", "!native/plugins/emf/tests/conformance_more_test.sh",
@@ -164,6 +164,7 @@ discover = [
     "native/services/vfx/tests/run_shader.sh",                                 # tools/vfxcook
     "native/services/vfx/tests/run.sh",                                        # tools/vfxcook, mods/samples/VfxSample
     "native/services/visuals/tests/bone_service_test.sh",                      # tools/modelcook
+    "native/services/visuals/tests/line_wind_test.sh",                         # tools/modelcook (WIND_PER_SECOND)
     "native/services/visuals/tests/run.sh",                                    # tools/modelcook
 ]
 name     = "path"
