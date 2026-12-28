@@ -14,8 +14,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
-from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -353,23 +351,13 @@ class Graphs(unittest.TestCase):
         self.assertEqual((st.sync, st.blend_in), (True, 0.0))
 
 
-def stored(raw):
-    """A zstd frame that holds `raw` as it is (raw blocks): a Python before 3.14 reads zstd but cannot write it."""
-    out = bytearray(b"\x28\xb5\x2f\xfd\xa0" + struct.pack("<I", len(raw)))
-    for at in range(0, max(len(raw), 1), 1 << 17):
-        block = raw[at:at + (1 << 17)]
-        out += struct.pack("<I", (at + (1 << 17) >= len(raw)) | len(block) << 3)[:3] + block
-    return bytes(out)
-
-
 def game_of(folder, resources, stem="enshrouded", types=None):
     """A made-up game folder holding `resources` [(guid, type name, bytes)]. -> its Kfc."""
     import test_kfc
     t = types or FG.types()
     game = Path(folder)
     game.mkdir(parents=True, exist_ok=True)
-    with mock.patch.object(test_kfc, "zstd", test_kfc.zstd or SimpleNamespace(compress=stored)):
-        test_kfc.build_kfc(game, [(guid, t.get(name)["hash"], 0, raw) for guid, name, raw in resources], [b"unused"], chunk_size=4096)
+    test_kfc.build_kfc(game, [(guid, t.get(name)["hash"], 0, raw) for guid, name, raw in resources], [b"unused"], chunk_size=4096)
     for f in sorted(game.glob("test*")):
         f.replace(game / (stem + f.name[len("test"):]))
     kfc = game / f"{stem}.kfc"

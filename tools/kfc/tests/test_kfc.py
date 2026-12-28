@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -27,6 +28,15 @@ except ImportError:  # pragma: no cover
 
 
 # ---------------------------------------------------------------- synthetic KFC4
+def _stored_frame(raw):
+    """A zstd frame that holds `raw` as it is (raw blocks): a Python before 3.14 reads zstd but cannot write it."""
+    out = bytearray(b"\x28\xb5\x2f\xfd\xa0" + struct.pack("<I", len(raw)))
+    for at in range(0, max(len(raw), 1), 1 << 17):
+        block = raw[at:at + (1 << 17)]
+        out += struct.pack("<I", (at + (1 << 17) >= len(raw)) | len(block) << 3)[:3] + block
+    return bytes(out)
+
+
 def build_kfc(dirpath, resources, contents, chunk_size=64):
     """resources: [(guid text, type hash, part, bytes)], contents: [bytes | (hash 4-tuple, bytes)]. Writes test.kfc, test.kfc_resources,
     test_000.dat, test_001.dat; returns {content index: ContentHash}. Small chunks so resources span chunk borders."""
@@ -42,7 +52,7 @@ def build_kfc(dirpath, resources, contents, chunk_size=64):
     packed = bytearray()
     for off in range(0, len(stream), chunk_size):
         raw = bytes(stream[off:off + chunk_size])
-        z = zstd.compress(raw)
+        z = zstd.compress(raw) if zstd is not None else _stored_frame(raw)
         foff = len(packed)
         packed += z
         stored = (len(z) + 4095) // 4096 * 4096
@@ -116,6 +126,25 @@ class ZstdBackendTests(unittest.TestCase):
     def test_a_backend_is_named(self):
         from kfc import archive
         self.assertIn(archive.zstd_backend(), ("stdlib", "zstandard", "libzstd"))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux library discovery")
+    def test_server_loads_libzstd_without_tools_or_a_temporary_file(self):
+        import os
+        from kfc import archive
+        with mock.patch.dict(os.environ, KILN_SERVER_COOK="1"), mock.patch.object(archive, "_libzstd", None), \
+                mock.patch("ctypes.util.find_library", side_effect=FileNotFoundError("no usable temporary directory")) as probe, \
+                mock.patch("ctypes.CDLL") as load:
+            self.assertIs(archive._system_libzstd(), load.return_value)
+            load.assert_called_once_with("libzstd.so.1")
+            probe.assert_not_called()
+
+    def test_make_a_game_fixture_without_a_zstd_writer(self):
+        data = bytes(range(256)) * 513
+        guid = "1d622bd9-8170-41b1-822e-d3984b386d95"
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(sys.modules[__name__], "zstd", None):
+            build_kfc(folder, [(guid, 1, 0, data)], [b"unused"], chunk_size=len(data))
+            with closing(Kfc(folder)) as game:
+                self.assertEqual(game.read(ResourceKey(guid, 1)), data)
 
     @unittest.skipIf(zstd is None, "needs Python 3.14 compression.zstd to make the frames")
     def test_the_system_library_decompresses_what_the_stdlib_does(self):
