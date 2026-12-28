@@ -58,7 +58,11 @@ fn the_launchers_cook_makes_a_packages_files_where_its_host_reads_them() {
         return;
     }
     // SAFETY: the only test of this binary, and nothing else reads the environment while it is set.
-    unsafe { std::env::set_var("KILN_OUT", root.join("out")) };
+    unsafe {
+        std::env::set_var("KILN_OUT", root.join("out"));
+        std::env::set_var("XDG_STATE_HOME", root.join("state"));
+        std::env::remove_var("KILN_DISABLE");
+    }
     let locate = Locate::from_process(None, Some(root.join("data/cooktools")), None);
     let tools = match cooktools::locate(&locate) {
         Ok(t) => t,
@@ -117,5 +121,63 @@ fn the_launchers_cook_makes_a_packages_files_where_its_host_reads_them() {
     assert_eq!(cook::plan(&inst).unwrap()[0].reason, None);
     let run = cook::cook_due(&dirs, &inst, None, &locate, &mut |_, _, _, _| panic!("nothing is cooked"), &|| false).unwrap();
     assert!(run.mods.is_empty());
+
+    #[cfg(feature = "server")]
+    server_cook(&root, &dirs, &shipped);
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[cfg(feature = "server")]
+fn server_cook(root: &Path, dirs: &DataDirs, shipped: &Path) {
+    use kiln_manage::server::{instance, run};
+    let dir = root.join("server");
+    assert!(Command::new("python3").arg(repo().join("tools/modelcook/tests/fakegame.py")).arg(&dir)
+        .args(["--side", "server", "--kiln-out"]).arg(root.join("out")).status().unwrap().success());
+    std::fs::create_dir_all(dir.join("kiln/mods")).unwrap();
+    std::fs::write(dir.join(kiln_manage::install::PROXY), b"proxy").unwrap();
+    std::fs::write(dir.join("kiln/kiln-core.dll"), b"core").unwrap();
+    let package = dir.join("kiln/mods/sword.kiln");
+    std::fs::copy(shipped, &package).unwrap();
+    let instance = instance::windows_instance("fake", "Test server", &dir);
+    let content = mod_package::content(&package).unwrap();
+    let folder = dir.join("kiln/data/fake-sword/.kiln-content").join(&content.sha256);
+
+    #[derive(Default)]
+    struct Report(Vec<String>);
+    impl kiln_manage::task::Progress for Report {
+        fn report(&mut self, _: Option<f32>, line: &str) { self.0.push(line.into()); }
+    }
+    let start = || {
+        let mut report = Report::default();
+        let result = run::start_via(Some(dirs), &instance, &mut report, &mut |i, _, _, _| run::status(i)).unwrap();
+        assert!(result.cook.is_none(), "{:?}", report.0);
+        report.0.iter().any(|line| line.contains("cooking mod 1 of 1: Fake Sword"))
+    };
+    assert!(start());
+    let report: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join("assets/cooked/cook-report.json")).unwrap()).unwrap();
+    assert_eq!(report["game"]["side"], "server");
+    assert!(!folder.join("assets/cooked/a.bin").exists(), "the client model is skipped");
+    assert!(content.complete(&folder));
+    let (listed, intact) = cook::check_receipts(&dir, &folder);
+    assert!(listed > 0 && intact);
+    assert!(!start(), "the next start is current");
+    // A hand cook from before the launcher kept a server record left just these reports and receipts.
+    std::fs::remove_file(dir.join("kiln/state/cooked.json")).unwrap();
+    assert!(!start(), "a previous hand cook is current");
+    assert!(cook::read_state(&dir).mods["fake-sword"].ok);
+    // A built-in server cook running under Wine records the same folder using its Windows spelling.
+    for (path, _) in cook::receipts_of(&dir, &folder) {
+        let mut doc: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        doc["mod"] = kiln_manage::winpath::unix_to_z(&folder).unwrap().into();
+        std::fs::write(path, doc.to_string()).unwrap();
+    }
+    assert_eq!(cook::check_receipts(&dir, &folder), (listed, true));
+    assert!(!start(), "a Wine server's receipts are current");
+    // A changed recipe cannot adopt those receipts, even if its old outputs are intact.
+    std::fs::remove_file(dir.join("kiln/state/cooked.json")).unwrap();
+    std::fs::remove_file(folder.join("assets/cook.json")).unwrap();
+    std::fs::write(folder.join("assets/cook.json"), b"{}").unwrap();
+    assert!(start());
+    assert!(content.complete(&folder));
+    assert_eq!(std::fs::read(&package).unwrap(), std::fs::read(shipped).unwrap());
 }

@@ -117,3 +117,16 @@ test("a flow keeps each stage its step's task names, with when it began", async 
   expect(st.stages?.map((s) => s.id)).toEqual(["preparing", "process", "world", "running"]);
   expect(st.stages!.every((s, i, a) => s.at >= 0 && (i === 0 || s.at >= a[i - 1].at))).toBe(true);
 });
+
+test("a server cook shows its own time and leaves the full world estimate after it finishes", () => {
+  const track = startTrack({ runner: "steam", cooking: true });
+  expect(track).toEqual(["preparing", "cooking", "wine", "process", "world", "running"]);
+  const s = step("start", { stages: [{ id: "preparing", at: 0 }, { id: "cooking", at: 1000 }] });
+  const now = T0 + 600_000;
+  const active = { stage: "cooking", since: T0 + 1000, left: null, over: false };
+  expect(startView(flow("start", s), { stage: "cooking" }, now, { track, lastStartS: 8 })).toEqual(active);
+  expect(startView(undefined, undefined, now, { track, cookSince: T0 + 1000, lastStartS: 8 })).toEqual(active);
+  s.stages!.push({ id: "wine", at: 600_000 });
+  expect(startView(flow("start", s), { stage: "wine" }, now + 1000, { track, lastStartS: 8 }))
+    .toEqual({ stage: "wine", since: now, left: 7, over: false });
+});

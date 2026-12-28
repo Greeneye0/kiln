@@ -3390,6 +3390,9 @@
       "control": "Port sterowania"
     },
     "overview": {
+      "cookingMod": "Przygotowywanie moda {number} z {total} · Upłynęło {time} · {name}",
+      "cookWarning": "Nie udało się przygotować niektórych modów",
+      "cookAdvice": "Serwer używa dostępnych plików. Usuń przyczynę błędu, a następnie zaktualizuj mod lub przy zatrzymanym serwerze uruchom kiln cook <mod> --game <server> --force.",
       "fileBridge": "Most plikowy",
       "sshTunnel": "Tunel SSH",
       "openWebPanel": "Otwórz panel webowy",
@@ -3429,6 +3432,7 @@
       "process": "Proces",
       "stages": "Etapy startu",
       "stage": {
+        "cooking": "Przygotowywanie modów",
         "stopping": "Zatrzymywanie",
         "preparing": "Przygotowanie",
         "wine": "Wine",
@@ -3437,6 +3441,7 @@
         "running": "Działa"
       },
       "stageHint": {
+        "cooking": "Duże mody mogą wymagać kilku minut",
         "stopping": "Najpierw zapisywany jest świat",
         "remote": "kilnctl uruchamia go przez SSH",
         "preparing": "Sprawdza folder i konfigurację Kiln",

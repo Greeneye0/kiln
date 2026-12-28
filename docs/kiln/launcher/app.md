@@ -430,6 +430,14 @@ the form.
 
 ## Cooking mods
 
+**Starting a local server.** After the backup, the launcher prepares the server's own enabled mods, including
+packages, on starts and restarts. If any need cooking, Overview shows **Preparing mods**, each active mod's name
+and number, and how long it has been cooking. Large mods can take minutes. The world-loading estimate and timeout
+exclude that time. Canceling during preparation or quitting the launcher stops the tools and the start. A failed
+cook leaves a warning on Overview and in the Console. The server starts with the files available.
+[Server mods](../dedicated-servers.md#mods-on-the-server) explains how to retry. An SSH start uses the remote
+machine's `kilnctl`. The launcher does no local cooking for rented or control-port servers.
+
 A mod with a cook recipe (`assets/cook.json`, `impact/cook.json`, or looks and sounds declared in its blocks) has files
 that are made on each PC from that PC's game: models, animations, sounds, Impact programs. They are never shipped, and
 the game loads only the ones a cook on this PC made ([../modding/cooking.md](../modding/cooking.md)). The launcher makes

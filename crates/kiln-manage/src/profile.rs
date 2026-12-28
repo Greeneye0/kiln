@@ -1494,6 +1494,11 @@ pub(crate) struct ManagedDropins {
 }
 
 pub(crate) fn managed_dropins(game: &Path, all: bool) -> ManagedDropins {
+    managed_dropins_with(game, all, crate::mod_package::manifest)
+}
+
+/// A cook will verify the whole package when planning it. It only needs the manifest here to select candidates.
+pub(crate) fn managed_dropins_with(game: &Path, all: bool, package: impl Fn(&Path) -> Result<crate::manifest::KilnManifest>) -> ManagedDropins {
     let mut result = ManagedDropins::default();
     let owned = if all { Default::default() } else { crate::runtime_parts::owned(game) };
     if !all && owned.is_empty() { return result; }
@@ -1519,7 +1524,7 @@ pub(crate) fn managed_dropins(game: &Path, all: bool) -> ManagedDropins {
         }
     }
     for path in packages {
-        if let Ok(manifest) = crate::mod_package::manifest(&path)
+        if let Ok(manifest) = package(&path)
             && !result.folder_ids.contains(&manifest.id)
         {
             result.sources.push(Candidate { dir: path.display().to_string(), manifest: Some(manifest), error: None });

@@ -8,6 +8,7 @@
 pub mod add;
 /// (0.2.0-dev.32.14) Which running process is a server's run after a launcher restart: the run record, adoption.
 pub mod adopt;
+pub mod autocook;
 pub mod backup;
 /// The Console view's source: the capture file of a windowless start, levels, following.
 pub mod console;
@@ -72,6 +73,9 @@ pub struct ServerStatus {
     pub uptime_s: Option<u64>,
     /// Whole seconds from process spawn until readiness on the last successful local start.
     pub last_start_s: Option<u64>,
+    /// The local start's active cooks and any warnings that survived the start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cook: Option<autocook::Status>,
     pub players: Option<u32>,
     pub kiln: Option<String>,
     /// Kiln in the server folder, running or not: the runtime version of its install receipt (`kiln/.install.json`),

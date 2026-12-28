@@ -440,6 +440,16 @@ pub fn cook(a: CookArgs, json: bool) -> Result<i32> {
     // a .kiln (a server's kiln/mods/<id>.kiln) is only read: cooked in the folder that game's Kiln.Host unpacks it into
     let package = a.project.as_deref().filter(|p| p.is_file() && kiln_manage::mod_package::is_package(p));
     let game = a.game.clone().or_else(|| package.and_then(|_| tools::client_dir()));
+    // A hand cook and the pre-start cook share a game lock, including unpacking and recording the result.
+    let server = game.as_deref().filter(|dir| !a.check && dir.join(kiln_manage::game::SERVER_EXE).is_file()
+        && dir.join("kiln").is_dir()).map(kiln_manage::game::inspect).transpose()?;
+    // The start drops its cook lock before Wine prepares the prefix. Its operation lock still covers that gap.
+    let _operation = server.as_ref().map(|s| kiln_manage::server::run::lock_operation(&s.path)).transpose()?;
+    let _lock = server.as_ref().map(|s| kiln_manage::state::lock_game(&s.path, std::time::Duration::from_secs(10), &|| false)).transpose()?;
+    if let Some(s) = &server && kiln_manage::proc::find_game(s)?.is_some() {
+        return Err(kiln_manage::Error::new(kiln_manage::ErrorCode::GameRunning,
+            format!("the game in {} is running: stop it before cooking", s.path.display())).into());
+    }
     let done = |r: Value| -> Result<i32> {
         if json {
             out::print_json(&r);
@@ -480,6 +490,12 @@ pub fn cook(a: CookArgs, json: bool) -> Result<i32> {
     if let Some(why) = package.and_then(|pkg| kiln_manage::cook::package_changed(pkg, &p.dir)) {
         out::say(json, why);
         r["ok"] = json!(false);
+    }
+    if let Some(server) = server && r["ok"] == true && p.dir.join("kiln.mod.json").is_file()
+        && r["recipes"].as_array().is_some_and(|rs| !rs.is_empty() && rs.iter().all(|row| row["cooked"] == true))
+        && let Err(e) = kiln_manage::cook::record_server_cook(&server, &p.dir, Some(kiln_manage::version().to_owned()))
+    {
+        out::say(json, format!("kiln: could not record the server cook: {}", e.message));
     }
     done(r)
 }
@@ -831,6 +847,11 @@ mod package_cook_tests {
         package(&ledger, "ledger", &[]);
         let args = |check: bool| CookArgs { project: Some(ledger.clone()), check, force: false, no_cache: false, game: Some(srv.clone()) };
 
+        let starting = kiln_manage::server::run::lock_operation(&srv).unwrap();
+        let busy = cook(args(false), true).expect_err("a hand cook waits for the entire start");
+        assert_eq!(busy.downcast_ref::<kiln_manage::Error>().unwrap().code, kiln_manage::ErrorCode::Busy);
+        assert!(!srv.join("kiln/data").exists());
+        drop(starting);
         let mut running = std::process::Command::new(&exe).arg("60").current_dir(&srv).spawn().unwrap();
         let game = kiln_manage::game::inspect(&srv).unwrap();
         let t0 = std::time::Instant::now();
