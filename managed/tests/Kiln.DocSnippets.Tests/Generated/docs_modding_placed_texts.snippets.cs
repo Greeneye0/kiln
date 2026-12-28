@@ -15,7 +15,7 @@ public sealed class SignMod : Mod
     public override void OnLoad() => Blocks.Define("hanging-sign", new PropBlock
     {
         Name = "Hanging Sign",
-        Visual = new VisualBlock { Model = "hanging-sign" },     // a cooked model of yours, or Like = a game item
+        Visual = new VisualBlock { Like = "Prop_Decoration_T4_Banner_Wall" },
         Placement = new PlacementBlock { On = Surface.Wall },
         Recipe = new RecipeBlock { Needs = { ["Material_T1_Twigs"] = 4 } },
         Texts = [new TextPlace { At = new Vector3(0, 0.3f, 0.04f), Width = 0.8f, Height = 0.35f }],
@@ -60,11 +60,9 @@ public void Examples(Player player, EntityId sign)
     PlacedTexts.Clear(sign);
     foreach (PlacedText t in PlacedTexts.All()) Log.Info($"{t.Entity} {t.Place}: {t.Text}");
 
-    // the window, with a rule of your own in place of the block's Writers: only its owner writes on it
-    PlacedTexts.Ask(player.Entity, sign, "text", new TextWriteOptions { Title = "Your shop", MayWrite = p => IsOwner(p, sign) });
+    // Replace the block's Writers rule so only admins can edit this sign.
+    PlacedTexts.Ask(player.Entity, sign, "text", new TextWriteOptions { Title = "Your shop", MayWrite = p => p.IsAdmin });
 }
-
-private bool IsOwner(Player player, EntityId sign) => player.IsAdmin;
 #line default
     }
 }
@@ -73,7 +71,7 @@ namespace DocSnippets.docs_modding_placed_texts_4
 {
     public sealed partial class Snippet : Mod
     {
-#line 112 "docs/kiln/modding/placed-texts.md"
+#line 110 "docs/kiln/modding/placed-texts.md"
 [Subscribe]
 public void OnWriting(PlacedTextChangingEvent e)
 {
