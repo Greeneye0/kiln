@@ -6,7 +6,6 @@ using Kiln;
 using Kiln.TestKit;
 using Xunit;
 
-#pragma warning disable KILNX002  // MapMarkerTypes is experimental
 
 namespace MapTests;
 
@@ -88,24 +87,24 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
         var picture = Guid.NewGuid();
         var h = As(mod, () => MapMarkerTypes.Register(Root with
         {
-            Texture = picture, Size = 1.5f, Section = 2, AboveFog = true, DotRgba = 0x10203040, StartsOn = false,
+            Texture = picture, Size = 1.5f, Section = 2, AboveFog = true, DotColor = Color.FromRgba(0x10203040), StartsOn = false,
         }));
         var k = Assert.Single(MapMarkerTypes.All);
         Assert.NotEqual(0u, h.Icon.Id);
-        Assert.Equal(new MapMarkerTypeInfo("kinds.a", "root", "Elixir root", h.Icon, new MarkerIcon(50), picture, 1.5f, true, false, 2, true, 0x10203040, false), k);
+        Assert.Equal(new MapMarkerTypeInfo("kinds.a", "root", "Elixir root", h.Icon, new MarkerIcon(50), picture, 1.5f, true, false, 2, true, Color.FromRgba(0x10203040), false), k);
         Assert.Equal("kinds.a:root", k.FullId);
         Assert.Equal((328u, 91ul), (_kinds[0].Size, _kinds[0].Owner));
-        Assert.Equal(k, h.Kind);
+        Assert.Equal(k, h.Type);
         Assert.Equal(k, MapMarkerTypes.Find(h.Icon));
         Assert.Equal(k, MapMarkerTypes.Find("kinds.a", "root"));
         Assert.Null(MapMarkerTypes.Find("kinds.b", "root"));
         Assert.Null(MapMarkerTypes.Find(MarkerIcon.None));
         _kinds[0] = _kinds[0] with { Flags = _kinds[0].Flags | MapNative.KindListed };
-        Assert.True(h.Kind!.Listed);
+        Assert.True(h.Type!.Listed);
         h.Dispose();
         h.Dispose();
         Assert.Empty(MapMarkerTypes.All);
-        Assert.Null(h.Kind);
+        Assert.Null(h.Type);
     }
 
     [Fact]
@@ -113,7 +112,7 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
     {
         As(Mod("kinds.a", 91), () => MapMarkerTypes.Register(Root));
         var k = Assert.Single(MapMarkerTypes.All);
-        Assert.Equal((Guid.Empty, 1f, true, 0, false, (uint?)null, true), (k.Texture, k.Size, k.InFilter, k.Section, k.AboveFog, k.DotRgba, k.On));
+        Assert.Equal((Guid.Empty, 1f, true, 0, false, (Color?)null, true), (k.Texture, k.Size, k.InFilter, k.Section, k.AboveFog, k.DotColor, k.On));
         Assert.Equal(MapNative.KindInFilter, _kinds[0].Flags);
     }
 
@@ -144,10 +143,10 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
     {
         var mod = Mod("kinds.a", 91);
         var h = As(mod, () => MapMarkerTypes.Register(Root));
-        Assert.Contains("not a mod's kind", Assert.Throws<ArgumentException>(() =>
+        Assert.Contains("not a mod's type", Assert.Throws<ArgumentException>(() =>
             As(mod, () => MapMarkerTypes.Register(new MapMarkerTypeSpec("other", "Other", h.Icon)))).Message);
         MapRuntime.IsClientOverride = () => true;
-        Assert.Contains("marker kind", Assert.Throws<ArgumentException>(() =>
+        Assert.Contains("marker type", Assert.Throws<ArgumentException>(() =>
             As(mod, () => MapCustomPins.RegisterKind(new MapCustomPinKindSpec("pin", "Pin", h.Icon)))).Message);
     }
 
@@ -160,8 +159,8 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
         Assert.Equal(first.Icon, second.Icon);
         Assert.Equal("Root", Assert.Single(MapMarkerTypes.All).DisplayName);
         first.Dispose();
-        Assert.Null(first.Kind);
-        Assert.NotNull(second.Kind);
+        Assert.Null(first.Type);
+        Assert.NotNull(second.Type);
         second.Dispose();
         Assert.Empty(_kinds);
     }
@@ -176,8 +175,8 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
         h.Dispose();
         MapFilterFile.Forget();  // the next start reads the file
         Assert.Contains("\"kinds.a:root\":false", File.ReadAllText(FilePath));
-        Assert.False(As(mod, () => MapMarkerTypes.Register(Root)).Kind!.On);
-        Assert.True(As(mod, () => MapMarkerTypes.Register(Root with { Id = "roots" })).Kind!.On);  // no choice yet: StartsOn
+        Assert.False(As(mod, () => MapMarkerTypes.Register(Root)).Type!.On);
+        Assert.True(As(mod, () => MapMarkerTypes.Register(Root with { Id = "roots" })).Type!.On);  // no choice yet: StartsOn
         Assert.True(MapMarkerTypes.SetOn(h.Icon, true));
         MapFilterFile.Settle();
         Assert.Contains("\"kinds.a:root\":true", File.ReadAllText(FilePath));
@@ -192,7 +191,7 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
         h.Dispose();
         MapMarkerTypeStore.Changed(h.Icon.Id, false, true);
         MapFilterFile.Forget();
-        Assert.False(As(mod, () => MapMarkerTypes.Register(Root)).Kind!.On);
+        Assert.False(As(mod, () => MapMarkerTypes.Register(Root)).Type!.On);
     }
 
     [Theory]
@@ -201,7 +200,7 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
     public void A_newer_file_survives_a_change_even_if_it_arrived_after_the_first_read(bool late)
     {
         Directory.CreateDirectory(_dir);
-        const string newer = """{"format":2,"kinds":{"kinds.a:root":false},"profiles":[1]}""";
+        const string newer = """{"format":2,"types":{"kinds.a:root":false},"profiles":[1]}""";
         if (late) _ = MapFilterFile.Get("other");
         File.WriteAllText(FilePath, newer);
         MapFilterFile.Put("kinds.a:other", true);
@@ -214,12 +213,12 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
     [InlineData("")]
     [InlineData("{}")]
     [InlineData("{ broken")]
-    [InlineData("""{"format":1,"kinds":null}""")]
-    [InlineData("""{"format":1,"kinds":{"kept":"invalid"}}""")]
+    [InlineData("""{"format":1,"types":null}""")]
+    [InlineData("""{"format":1,"types":{"kept":"invalid"}}""")]
     public void Broken_choices_never_replace_the_good_copy(string broken)
     {
         Directory.CreateDirectory(_dir);
-        const string good = """{"format":1,"kinds":{"kept":false}}""";
+        const string good = """{"format":1,"types":{"kept":false}}""";
         File.WriteAllText(FilePath, broken);
         File.WriteAllText(FilePath + ".prev", good);
         MapFilterFile.Put("next", true);
@@ -233,9 +232,9 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
     public void Partly_damaged_choices_recover_only_the_bad_values_from_the_previous_copy()
     {
         Directory.CreateDirectory(_dir);
-        const string backup = """{"format":1,"kinds":{"current":false,"repair":true}}""";
+        const string backup = """{"format":1,"types":{"current":false,"repair":true}}""";
         File.WriteAllText(FilePath + ".prev", backup);
-        File.WriteAllText(FilePath, """{"format":1,"kinds":{"current":true,"repair":12}}""");
+        File.WriteAllText(FilePath, """{"format":1,"types":{"current":true,"repair":12}}""");
         Assert.True(MapFilterFile.Get("current"));
         Assert.True(MapFilterFile.Get("repair"));
         MapFilterFile.Put("next", false);
@@ -277,7 +276,7 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
                 return MapNative.Ok;
             };
             using var rules = As(mod, () => MapGameMarkers.SetMarkerRules(
-                [new MapMarkerRule { Type = new MarkerIcon(11), Icon = h.Icon, Title = "My root" }]));
+                [new MapMarkerRule { Type = new MarkerIcon(11), DrawAs = h.Icon, Title = "My root" }]));
             Assert.True(As(mod, () => Map.Select(pick with { Icon = new MarkerIcon(11) })).Ok);
             Assert.Equal(11u, FakeMapV7.Selects.Last().Pick.Type);
             Assert.Equal("My root", Map.Card!.Title);
@@ -297,8 +296,8 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
     {
         Directory.CreateDirectory(_dir);
         File.WriteAllText(FilePath, "{ not json");
-        File.WriteAllText(FilePath + ".prev", """{"format":1,"kinds":{"kinds.a:root":false,"odd":"text"}}""");
-        Assert.False(As(Mod("kinds.a", 91), () => MapMarkerTypes.Register(Root)).Kind!.On);
+        File.WriteAllText(FilePath + ".prev", """{"format":1,"types":{"kinds.a:root":false,"odd":"text"}}""");
+        Assert.False(As(Mod("kinds.a", 91), () => MapMarkerTypes.Register(Root)).Type!.On);
     }
 
     [Fact]
@@ -306,7 +305,7 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
     {
         var (a, b) = (Mod("kinds.a", 91), Mod("kinds.b", 92));
         var seen = new List<(string? Mod, string Kind, bool On, bool ByPlayer)>();
-        Action<MapMarkerTypeFilterEvent> note = e => seen.Add((ModContext.CurrentMod?.Info.Id, e.Kind.FullId, e.On, e.ByPlayer));
+        Action<MapMarkerTypeFilterEvent> note = e => seen.Add((ModContext.CurrentMod?.Info.Id, e.Type.FullId, e.On, e.ByPlayer));
         Action<MapMarkerTypeFilterEvent> throws = _ => throw new InvalidOperationException("a mod's bug");
         As(a, () => { MapMarkerTypes.FilterChanged += throws; MapMarkerTypes.FilterChanged += note; return 0; });
         As(b, () => { MapMarkerTypes.FilterChanged += note; return 0; });
@@ -338,7 +337,7 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
         MapMarkerTypeStore.KindsOverride = () => new MapNative.MarkerKind[MapMarkerTypes.MaxTypes];
         Assert.Contains("already 64", Assert.Throws<ArgumentException>(() => As(mod, () => MapMarkerTypes.Register(Root))).Message);
         _rc = MapNative.Unavailable;
-        Assert.Contains("CatalogChanged", Assert.Throws<InvalidOperationException>(() => As(mod, () => MapMarkerTypes.Register(Root))).Message);
+        Assert.Contains("CatalogChanged", Assert.Throws<KilnUnavailableException>(() => As(mod, () => MapMarkerTypes.Register(Root))).Message);
         MapMarkerTypeStore.CapOverride = () => (false, "markers.types is off");
         Assert.False(MapMarkerTypes.Available);
         Assert.Equal("markers.types is off", MapMarkerTypes.UnavailableReason);
@@ -361,7 +360,7 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
         Assert.Equal(0, MapMarkerTypeStore.HeldCount);
         h.Dispose();  // kiln-markers dropped the kind with the owner: nothing is sent
         Assert.Single(_kinds);
-        Assert.Null(h.Kind);
+        Assert.Null(h.Type);
     }
 
     [Fact]
@@ -371,7 +370,7 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
         var mod = Mod("kinds.late", 94);
         string State() => $"{_adds} {MapMarkerTypeStore.HeldCount} {_kinds[0].On}";
         LateCalls.LateCall(mod, () => MapMarkerTypes.Register(Root).Dispose(), State, LateCallShapes.OnTick | LateCallShapes.DeadOnWorker,
-            e => e is InvalidOperationException && e.Message.Contains("is unloading", StringComparison.Ordinal));
+            static _ => false);
         LateCalls.LateCall(mod, () => MapMarkerTypes.Register(Root).Dispose(), State, LateCallShapes.NullUnderFlow, static _ => false);
         LateCalls.LateCall(mod, () => MapMarkerTypes.SetOn(kept.Icon, false), State, LateCallShapes.OnTick | LateCallShapes.DeadOnWorker, static _ => false);
         LateCalls.LateCall(mod, () => MapMarkerTypes.SetOn(kept.Icon, false), State, LateCallShapes.NullUnderFlow, static _ => false);

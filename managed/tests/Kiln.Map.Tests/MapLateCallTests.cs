@@ -79,13 +79,15 @@ public sealed unsafe class MapLateCallTests : MapTestBase, IDisposable
 
     private static void OnClick(MapClick _) { }
 
+    private static void OnRelease(MapRelease release) => _clicks++;
+
     private static void OnOpening(MapGameMenuOpening _) { }
 
     // everything a call of these members could leave behind, as one comparable line
     private string State() => string.Join(' ',
         $"canvases={FakeMapV5.Created.Count} limits={FakeMapV5.Limits.Count} asked={_asked.Count} reveals={_reveals.Count}",
         $"ranges={_ranges.Count} zooms={_zooms.Count} rules={_rules.Count} menu={MapMenuModel.All.Count}",
-        $"bindings={MapGameMenu.BindingCount} opening={MapGameMenu.OpeningCount} clicked={MapRuntime.ClickedCount}",
+        $"bindings={MapGameMenu.BindingCount} opening={MapGameMenu.OpeningCount} clicked={MapRuntime.ClickedCount} released={MapRuntime.ReleasedCount}",
         $"offers={MapOfferServer.HeldCount}");
 
     [Fact]
@@ -224,6 +226,7 @@ public sealed unsafe class MapLateCallTests : MapTestBase, IDisposable
 
     [Theory]
     [InlineData(nameof(LateMapCode.Clicked))]
+    [InlineData(nameof(LateMapCode.Released))]
     [InlineData(nameof(LateMapCode.Opening))]
     [InlineData(nameof(LateMapCode.Menu))]
     [InlineData(nameof(LateMapCode.Provider))]
@@ -310,6 +313,8 @@ internal static class LateMapCode
     private static int _clicks;
 
     internal static void Clicked() => Map.Clicked += OnClick;
+
+    internal static void Released() => Map.Released += OnRelease;
 
     internal static void Opening() => MapGameMenu.Opening += OnOpening;
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// MapCustomPins (since 1.0, experimental KILNX002): custom pin kind registration, readback, mod unload cleanup,
+// MapCustomPins (since 1.0): custom pin kind registration, readback, mod unload cleanup,
 // late calls, player place/edit/remove, per-character atomic JSON persistence with .prev recovery, mod-removed
 // fallback preservation (player pins never lost), hit testing, MapMenu integration, and click-to-edit.
 using System.Numerics;
@@ -7,7 +7,6 @@ using Kiln;
 using Kiln.TestKit;
 using Xunit;
 
-#pragma warning disable KILNX002
 
 namespace MapTests;
 
@@ -73,7 +72,7 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         using var reg = As(mod, () => MapCustomPins.RegisterKind(new MapCustomPinKindSpec("herb", "Herb Spot", Chest)
         {
             IconPng = png,
-            DefaultRgba = 0x99d999ffu,
+            DefaultColor = Color.FromRgba(0x99d999ff),
             ShowOnCompass = true,
         }));
 
@@ -81,20 +80,20 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         Assert.Equal(_charKey, MapCustomPins.ActiveCharacter);
         var kind = MapCustomPins.FindKind("herbalist", "herb");
         Assert.NotNull(kind);
-        Assert.Equal(("herbalist:herb", "Herb Spot", Chest, 0x99d999ffu, true, false, true),
-            (kind.FullId, kind.DisplayName, kind.FallbackIcon, kind.DefaultRgba, kind.ShowOnCompass, kind.ShowInWorld, kind.HasCustomIcon));
+        Assert.Equal(("herbalist:herb", "Herb Spot", Chest, Color.FromRgba(0x99d999ff), true, false, true),
+            (kind.FullId, kind.DisplayName, kind.FallbackIcon, kind.DefaultColor, kind.ShowOnCompass, kind.ShowInWorld, kind.HasCustomIcon));
         Assert.Single(MapCustomPins.Kinds);
 
-        var pin = MapCustomPins.Place(kind, Spot, "Saffron patch");
+        var pin = MapCustomPins.Place(kind, Spot, "Saffron patch")!;
         Assert.Equal("Saffron patch", pin.DisplayName);
         Assert.Equal(pin, MapCustomPins.Get(pin.Id));
         Assert.Single(MapCustomPins.Pins);
         Assert.Contains(_synced, p => p.Id == pin.Id);
 
-        var edited = MapCustomPins.Update(pin.Id, note: "Saffron + Chamomile", rgba: 0x9a732bffu, showInWorld: true);
+        var edited = MapCustomPins.Update(pin.Id, note: "Saffron + Chamomile", color: Color.FromRgba(0x9a732b80), showInWorld: true);
         Assert.NotNull(edited);
-        Assert.Equal(("Saffron + Chamomile", 0x9a732bffu, true, true),
-            (edited.Note, edited.Rgba, edited.ShowOnCompass, edited.ShowInWorld));
+        Assert.Equal(("Saffron + Chamomile", Color.FromRgba(0x9a732b80), true, true),
+            (edited.Note, edited.Color, edited.ShowOnCompass, edited.ShowInWorld));
         Assert.Equal(edited, MapCustomPins.Get(pin.Id));
 
         Assert.True(MapCustomPins.Remove(pin.Id));
@@ -117,7 +116,7 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
     {
         // a mod's Place that read the character just before the player left wrote [its pin] over that character's file
         var kind = CaveKind();
-        var p1 = MapCustomPins.Place(kind, Spot, "Amber vein");
+        var p1 = MapCustomPins.Place(kind, Spot, "Amber vein")!;
         var first = _charKey!;
         _charKey = "aaaaaaaabbbbccccddddeeeeeeeeeeee";
         Assert.Empty(MapCustomPins.Pins);  // the second character is the active one now
@@ -132,9 +131,9 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
     {
         // two changes at once take their lists in one order and could write them in the other: the older one won
         var kind = CaveKind();
-        var p1 = MapCustomPins.Place(kind, Spot, "First");
+        var p1 = MapCustomPins.Place(kind, Spot, "First")!;
         var older = MapCustomPins.Pins.ToArray();
-        var p2 = MapCustomPins.Place(kind, Spot with { X = 3700 }, "Second");
+        var p2 = MapCustomPins.Place(kind, Spot with { X = 3700 }, "Second")!;
         Assert.True(MapCustomPinStore.SaveFile(_charKey!, older, seq: 1));  // the first Place's list, written last
         var first = _charKey!;
         _charKey = "aaaaaaaabbbbccccddddeeeeeeeeeeee";
@@ -150,17 +149,17 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         var reg = As(mod, () => MapCustomPins.RegisterKind(new MapCustomPinKindSpec("cave", "Hidden Cave", Chest)
         {
             IconPng = [0x89, 0x50, 0x4E, 0x47],
-            DefaultRgba = 0x66ccccffu,
+            DefaultColor = Color.FromRgba(0x66cccc80),
         }));
         var kind = MapCustomPins.FindKind("cartographer", "cave")!;
-        var p1 = MapCustomPins.Place(kind, Spot, "Amber vein");
-        var p2 = MapCustomPins.Place(kind, new WorldPosition(4000, 810, 1600), "");
+        var p1 = MapCustomPins.Place(kind, Spot, "Amber vein")!;
+        var p2 = MapCustomPins.Place(kind, new WorldPosition(4000, 810, 1600), "")!;
         Assert.Equal("Hidden Cave", p2.DisplayName);  // empty note falls back to KindDisplayName, never empty
 
         // Switch to a second character: isolated pin set!
         _charKey = "aaaaaaaabbbbccccddddeeeeeeeeeeee";
         Assert.Empty(MapCustomPins.Pins);
-        var otherPin = MapCustomPins.Place(kind, new WorldPosition(1000, 500, 1000), "Alt camp");
+        var otherPin = MapCustomPins.Place(kind, new WorldPosition(1000, 500, 1000), "Alt camp")!;
         Assert.Single(MapCustomPins.Pins);
 
         // Unload/remove the mod AND simulate a fresh game session on the first character without the mod loaded!
@@ -171,7 +170,8 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         _charKey = "11111111222233334444555555555555";
         var reloaded = MapCustomPins.Pins;
         Assert.Equal(2, reloaded.Count);
-        Assert.Contains(reloaded, p => p.Id == p1.Id && p.Note == "Amber vein" && p.FallbackIcon == Chest && p.KindDisplayName == "Hidden Cave");
+        Assert.Contains(reloaded, p => p.Id == p1.Id && p.Note == "Amber vein" && p.FallbackIcon == Chest && p.KindDisplayName == "Hidden Cave" &&
+            p.Color == Color.FromRgba(0x66cccc80));  // its transparency too
         Assert.Contains(reloaded, p => p.Id == p2.Id && p.DisplayName == "Hidden Cave");
         // Player can STILL edit and remove pins after the defining mod is gone!
         var updated = MapCustomPins.Update(p1.Id, note: "Still editable without mod");
@@ -191,8 +191,8 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         var mod = Mod("backup.mod", 503);
         using var reg = As(mod, () => MapCustomPins.RegisterKind(new MapCustomPinKindSpec("ruin", "Ruin", Chest)));
         var kind = MapCustomPins.FindKind("backup.mod", "ruin")!;
-        var p1 = MapCustomPins.Place(kind, Spot, "First");
-        var p2 = MapCustomPins.Place(kind, Spot with { X = 3700 }, "Second");  // writes p1 into .prev, p1+p2 into main
+        var p1 = MapCustomPins.Place(kind, Spot, "First")!;
+        var p2 = MapCustomPins.Place(kind, Spot with { X = 3700 }, "Second")!;  // writes p1 into .prev, p1+p2 into main
         var path = MapCustomPinStore.PathOf(_charKey!);
         Assert.True(File.Exists(path));
         Assert.True(File.Exists(path + ".prev"));
@@ -223,7 +223,7 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         Assert.Contains(placeRow.Children, c => c.Label == "Shrine");
 
         // Place a pin at Spot and hit-test at its projected screen pixel
-        var pin = MapCustomPins.Place(kind, Spot, "Ancient Shrine");
+        var pin = MapCustomPins.Place(kind, Spot, "Ancient Shrine")!;
         var px = view.WorldToScreen(Spot);
         Assert.Equal(pin.Id, MapCustomPinUi.HitTest(view, px)?.Id);
 
@@ -258,7 +258,7 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
 
         // Dedicated server / no active character refuses Place cleanly
         _charKey = null;
-        Assert.Throws<InvalidOperationException>(() => MapCustomPins.Place(kind, Spot));
+        Assert.Null(MapCustomPins.Place(kind, Spot));
         Assert.False(MapCustomPins.OpenCreateWindow(kind, Spot));
 
         // Late call registers nothing
@@ -269,8 +269,7 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         {
             LateCalls.LateCall(lateMod, () => MapCustomPins.RegisterKind(new MapCustomPinKindSpec("late", "Late", Chest)).Dispose(),
                 () => $"kinds={MapCustomPins.Kinds.Count}",
-                LateCallShapes.OnTick | LateCallShapes.DeadOnWorker,
-                e => e is InvalidOperationException && e.Message.Contains("is unloading", StringComparison.Ordinal));
+                LateCallShapes.OnTick | LateCallShapes.DeadOnWorker, static _ => false);
             LateCalls.LateCall(lateMod, () => MapCustomPins.RegisterKind(new MapCustomPinKindSpec("late", "Late", Chest)).Dispose(),
                 () => $"kinds={MapCustomPins.Kinds.Count}",
                 LateCallShapes.NullUnderFlow, static _ => false);
@@ -285,7 +284,7 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         Assert.False(MapCustomPinStore.HasSavedFilesOnDisk());
         MapMenuModel.TestCaller = ("mod.map", "Map Mod");
         using var reg = MapCustomPins.RegisterKind(new MapCustomPinKindSpec("herb", "Herb", Chest));
-        var pin = MapCustomPins.Place(MapCustomPins.FindKind("mod.map", "herb")!, new WorldPosition(1, 2, 3), "Keep me");
+        var pin = MapCustomPins.Place(MapCustomPins.FindKind("mod.map", "herb")!, new WorldPosition(1, 2, 3), "Keep me")!;
         Assert.True(MapCustomPinStore.HasSavedFilesOnDisk());
 
         // Removing the last pin leaves an empty file on disk, so future launches should not arm map hooks for 0 pins
@@ -299,7 +298,7 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         var mod = Mod("snapshot.mod", 507);
         using var reg = As(mod, () => MapCustomPins.RegisterKind(new MapCustomPinKindSpec("camp", "Camp", Chest)));
         var kind = MapCustomPins.FindKind("snapshot.mod", "camp")!;
-        var pin = MapCustomPins.Place(kind, Spot, "Safe camp");
+        var pin = MapCustomPins.Place(kind, Spot, "Safe camp")!;
         var view = ViewOf(Data());
         var px = view.WorldToScreen(Spot);
 
@@ -363,19 +362,19 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
 
         current = new(true, true, true, 1, new EntityId(10), worldA, char1, null, Guid.Empty, null, null, "Aldric");
         Assert.Equal("w-11111111111111111111111111111111__c-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", MapCustomPins.ActiveCharacter);
-        var pA1 = MapCustomPins.Place(kind, Spot, "World A Char 1");
+        var pA1 = MapCustomPins.Place(kind, Spot, "World A Char 1")!;
 
         // Different world, same character -> isolated
         current = current with { WorldSession = 2, HostedWorldId = worldB };
         Assert.Equal("w-22222222222222222222222222222222__c-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", MapCustomPins.ActiveCharacter);
         Assert.Empty(MapCustomPins.Pins);
-        var pB1 = MapCustomPins.Place(kind, Spot, "World B Char 1");
+        var pB1 = MapCustomPins.Place(kind, Spot, "World B Char 1")!;
 
         // Same world A, different character -> isolated
         current = current with { WorldSession = 3, HostedWorldId = worldA, HostedCharacterId = char2 };
         Assert.Equal("w-11111111111111111111111111111111__c-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", MapCustomPins.ActiveCharacter);
         Assert.Empty(MapCustomPins.Pins);
-        var pA2 = MapCustomPins.Place(kind, Spot, "World A Char 2");
+        var pA2 = MapCustomPins.Place(kind, Spot, "World A Char 2")!;
 
         // Back to World A + Char 1 -> still only pA1
         current = current with { WorldSession = 4, HostedWorldId = worldA, HostedCharacterId = char1 };
@@ -387,7 +386,7 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         current = new(true, true, true, 7, new EntityId(10), null, char1, null, Guid.Empty, null, null, "Aldric");
         Assert.Equal("hosted__c-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", MapCustomPins.ActiveCharacter);
         Assert.Empty(MapCustomPins.Pins);
-        var pNew = MapCustomPins.Place(kind, Spot, "Before first save");
+        var pNew = MapCustomPins.Place(kind, Spot, "Before first save")!;
 
         current = current with { HostedWorldId = worldC };
         Assert.Equal("w-33333333333333333333333333333333__c-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", MapCustomPins.ActiveCharacter);
@@ -439,14 +438,14 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         current = new(true, true, false, 1, new EntityId(10), null, Guid.Empty, NetPeerState.Vanilla, Guid.Empty, null, null, "Aldric");
         var aldricKey = MapCustomPins.ActiveCharacter!;
         Assert.StartsWith("vanilla__n-aldric-", aldricKey);
-        var pAldric = MapCustomPins.Place(kind, Spot, "Aldric's camp");
+        var pAldric = MapCustomPins.Place(kind, Spot, "Aldric's camp")!;
 
         current = current with { WorldSession = 2, LocalCharacterName = "Mira" };
         var miraKey = MapCustomPins.ActiveCharacter!;
         Assert.StartsWith("vanilla__n-mira-", miraKey);
         Assert.NotEqual(aldricKey, miraKey);
         Assert.Empty(MapCustomPins.Pins);
-        var pMira = MapCustomPins.Place(kind, Spot, "Mira's camp");
+        var pMira = MapCustomPins.Place(kind, Spot, "Mira's camp")!;
 
         // Switch back to Aldric -> only Aldric's pin
         current = current with { WorldSession = 3, LocalCharacterName = "Aldric" };
@@ -560,7 +559,7 @@ public sealed class MapCustomPinsTests : MapTestBase, IDisposable
         var entry = new MapCustomPinStore.KindEntry
         {
             Owner = null,
-            Info = new MapCustomPinKind("m", "k", "K", new MarkerIcon(1), 0xffffffff, false, false, true),
+            Info = new MapCustomPinKind("m", "k", "K", new MarkerIcon(1), Color.White, false, false, true),
             PngBytes = [1, 2, 3],
         };
         var loaded = new UiImage { Handle = 77 };
