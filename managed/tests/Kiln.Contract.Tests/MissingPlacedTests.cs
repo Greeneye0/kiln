@@ -1039,22 +1039,24 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void A_perk_and_a_buff_the_world_refuses_are_kept_as_placeholders(bool beforeTheLoad)
+    public void A_perk_and_a_buff_the_world_refuses_are_kept_as_placeholders(bool hosted)
     {
         var perk = Guid.Parse("88888888-1111-4111-8111-111111111111");
         var buff = Guid.Parse("77777777-1111-4111-8111-111111111111");
         ModsBackend.Current = new LoadedMods("perkmod", "gemmod");
         Clones.Add((perk, "perks", "sharp", false));
         Clones.Add((buff, "buffs", "warm", false));
-        HostedWorldWithTheItem();
+        if (hosted) HostedWorldWithTheItem();
+        else
+        {
+            StartServer(WorldA, 4);
+            Run(120);
+            Save();
+        }
         Applied.Clear();
+        lock (Backend.Lines) Backend.Lines.Clear();
         _refusedClones = "unknown base perk Perk_Typo";
-        StartClient();
-        Host(WorldA, 5, loads: false);
-        Ready();
-        if (beforeTheLoad) Loading(WorldA, 5);
-        _state = 2;
-        Loaded(WorldA, 5);
+        NextStart(5);
         Run(120);
 
         var doc = Assert.Single(Applied);
@@ -1071,14 +1073,26 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
 
         // the save after it keeps the record of what the mod had, so the next start has them again
         Save();
-        Leave();
+        if (hosted) Leave();
         Applied.Clear();
-        Clones.RemoveAll(c => c.Placeholder);
-        StartClient();
-        Host(WorldA, 6, loads: false);
-        Ready();
-        Loading(WorldA, 6);
+        NextStart(6);
         Assert.Equal("sharp", (string?)Assert.Single(Applied)["perks"]!["add"]![0]!["name"]);
+
+        // a hosted world is announced before the game reads it, a server's registries come up with its record open
+        void NextStart(uint revision)
+        {
+            if (!hosted)
+            {
+                StartServer(WorldA, revision);
+                return;
+            }
+            StartClient();
+            Host(WorldA, revision, loads: false);
+            Ready();
+            Loading(WorldA, revision);
+            _state = 2;
+            Loaded(WorldA, revision);
+        }
     }
 
     [Fact]
