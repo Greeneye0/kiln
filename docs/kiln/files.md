@@ -62,7 +62,11 @@ A file that is not there means the defaults apply. Kiln writes most of them the 
 | `sync.json` | whether your game takes a server's settings while you play there | [sync.md](sync.md) |
 | `keybinds.json` | the keys you changed in Kiln's menu | [ui.md](ui.md) |
 | `menus-client.json`, `game-look-client.json`, `backdrop-client.json`, `ui-placement.json`, `_hud-layout.json` | how Kiln's menu, windows and the HUD look on your screen | [ui.md](ui.md) |
+| `_ui-layout-undo.json` | the UI layout you used last in this profile, and what was there before it (Undo) | [ui.md](ui.md#your-layouts-since-10) |
 | `native.json`, the `.schema` folder | which native mods are on, and what each setting is. Kiln and the launcher keep them: leave them alone | [native-mods.md](native-mods.md), [config.md](config.md) |
+
+Your saved UI layouts are the same in every profile, so they are not in a settings folder: `<game folder>/kiln/data/kiln-ui/layouts.json`
+([ui.md](ui.md#your-layouts-since-10)).
 
 A dedicated server has a few more: see [its settings](dedicated-servers.md#kilns-server-settings-kilnconfig).
 
@@ -79,8 +83,8 @@ server's does, and yours does not count.
   `config rules: reloaded from the file: allowCharacterFlight`. A setting marked **Restart** in the launcher ("Requires
   a restart" in the game) counts once its mod loads again, usually at the next start of the game.
 - `rules/creative.json` counts from the next time you turn Creative on.
-- **Close the game first** for EMF mods' `.ini` files, `keybinds.json`, `ui-placement.json` and `_hud-layout.json`. Kiln
-  reads them when the game starts, and may write over your change while it runs. In the game, change them in Kiln's menu.
+- **Close the game first** for EMF mods' `.ini` files, `keybinds.json`, `ui-placement.json`, `_hud-layout.json` and
+  `layouts.json`. Kiln reads them when the game starts, and may write over your change while it runs. In the game, change them in Kiln's menu.
 - To get the defaults back, close the game, then rename or delete the file.
 - **Creative says a power is "Not available: This server's creative setup leaves it out"?** Then `rules/creative.json`
   does not name that power. Kiln's own file leaves some out, such as **No fall damage** (**Invulnerability** already

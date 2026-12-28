@@ -276,7 +276,9 @@
       "47": { "wrap": "file" },
       "48": { "wrap": "file" },
       "49": { "wrap": "members" },
-      "50": { "wrap": "members" }
+      "50": { "wrap": "members" },
+      "51": { "wrap": "members" },
+      "52": { "wrap": "members" }
     } },
     "docs/kiln/services/items.md": { "cover": "listed", "fences": {
       "8": { "wrap": "method", "method": "public override void OnLoad()" },

@@ -34,7 +34,7 @@ public static partial class Ui
     /// hidden, each saved under a name (F10 &gt; HUD &gt; Layouts). The same layouts are there in every profile. Any thread; on a
     /// server there are none and every change does nothing. Since Kiln 1.0.</summary>
     /// <remarks>They are the player's own. Change one when the player asked for it, for example with a button of your mod.
-    /// docs/kiln/modding/ui.md, "Layouts".</remarks>
+    /// docs/kiln/ui.md, "Layouts from a mod".</remarks>
     public static class Layouts
     {
         /// <summary>Whether layouts can be saved and used here: a game client with Kiln's overlay.</summary>
