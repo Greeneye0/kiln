@@ -409,7 +409,9 @@ Group3 6, Group4 7. Each render instance carries one; the renderer colours it fr
   cursor type.
 - Other tools on this build: Greeneye's Quick Deposit uses group 6 (Group3) and recolours it green by redirecting the
   group-6 conversion calls; Find and The Worst Map Mod use group 7 (Group4) and recolour it through the converter.
-  Kiln takes groups 4 and 5 and leaves 6 and 7 to them.
+  The game itself never sets 6 or 7 either. Kiln takes 4 and 5, and since 1.0 also 6 and 7 while it has seen no other tool
+  set them: it watches SetGroups and reads the group bytes of the instances it looks at, while more than two colours are
+  asked for. A tool that sets one gets it back at once.
 
 ### Where the group lives and how it is set [static]
 - A model's handle is `keen::ecs::ModelComponent.modelHandle` (u32 = generation << 24 | index) on the entity in the client
@@ -440,7 +442,14 @@ resource (rbx) and convert each colour with `ColorConvert(float4* out, u32 colou
 call ColorConvert`, then scale by the intensity into the frame's constants (16 bytes per group). Kiln's mid hooks sit on
 the calls for Group1 (`[rbx+0x58]`) and Group2 (`[rbx+0x5c]`) in both functions (`outline/Palette0.Group1` ...
 `outline/Palette1.Group2`) and replace edx with Kiln's colour (pulsed by time) while Kiln uses the group; otherwise the
-game's transparent entry passes. The calls of Group3/Group4 (Quick Deposit's and Find's) are not touched.
+game's transparent entry passes. On 27410447 and 27234833 the optional Group3 and Group4 taps
+(`outline/Palette0.Group3` through `outline/Palette1.Group4`, feature `ui.world_outline.colors`) sit after the calls
+to `0x127510`, at RVAs `1263f8`, `126454`, `14250e` and `142571`. The converter takes RCX (output) and EDX (colour).
+The game loads the returned float4 with `movups xmm3,[rax]`. Only XMM3 changes, at `mulss xmm0,xmm3`, before the game
+applies intensity. No stack argument or palette resource changes. This leaves the calls free for other tools.
+A third requested colour starts the taps and the watch on SetGroups. A redirected conversion or observed tool group
+keeps that colour out of use. A tool that lit an unrelated model before the watch and never changes it or redirects a
+conversion cannot be identified from this setter alone.
 
 ### Through walls
 The group is a property of the instance drawn with the model (`RenderInstanceData`), so the highlight is depth-tested
@@ -452,7 +461,30 @@ reads the request's entity position from its `keen::ecs::RenderTransform` (176 b
 Kiln.Ui projects a box there and draws its hull on its UI layer. The model's own bounds (the 432-byte render instance's)
 were not mapped: the box is a fixed 1.2 m.
 
+### A second instance of a creature's model [static]
+Client 27410447, since 1.0 (`KILN_RENDER_OUTLINE_COPY`, feature `ui.world_outline.copies`; addresses in
+`sigdb/symbols/client.d/outline.json`). No depth-free pass takes a highlight (above), so a creature's moving shape needs a
+second instance that stands in front of the walls:
+- The renderer makes an instance from a model GUID, which the model resource keeps at +0x18, and destroys it by handle. A
+  handle whose generation no longer matches gives no instance (above), so a stale one reaches nothing.
+- An instance names the animation it is skinned with at +0x130. A second instance with the same value takes the same bone
+  matrices: nothing is animated twice.
+- The copy's place: each point p of the source goes to eye + k (p - eye), with one factor k below 1 for the whole model.
+  Every point stays on its ray from the eye, so the copy covers the same pixels, nearer. A uniform scale and a new origin
+  do that, without a change to the bones. It is set before the frame's instances are packed (`render.instanceStage`) with
+  the camera of that frame; making, binding and removing happen in Kiln's stage on the client step.
+- Not read: whether the copy is left out of the shadow passes. It is a small model near the camera, so a small shadow is
+  possible.
+
+### Does Kiln's own silhouette follow a fast camera? [static] [host test]
+Yes, by reading; nothing was changed in 1.0. `render.cpp` `snapshot()` projects with the camera the game captured at the
+end of the visual frame that is being presented (its stamp is the number of the present under way), not with the one
+before. Only when that capture is missing does it take the player's input camera, which can be a frame off. The host test
+"visual camera alignment and fallback checks" covers both. See "Final-camera overlay alignment".
+
 ### Open (real-game checks)
+- The living copy (1.0): its look close to a wall and at the near plane, its shadow, its cost with many, the end at a death.
+- Four colours at once, and Quick Deposit, Find or The Worst Map Mod taking a group back.
 - Hover an outlined dynamic entity (a chest) with the building cursor, then move away: does Kiln's outline come back, or
   does the cursor leave a stale ValidState on it (a zero `HighlightColor` does not reset the group, above)?
 - Two palette functions: which passes they feed (both are hooked).

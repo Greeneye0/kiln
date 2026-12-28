@@ -11,7 +11,7 @@ namespace Kiln;
 /// lease now, the observers' counters and threads, an entity created with an explicit id and only a position). Present
 /// only on a lab server started with the file <c>kiln/control/markers.lab</c>; every member answers null (or
 /// <see cref="EntityId.None"/>) anywhere else. Not part of the mod API.</summary>
-[Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+[Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static unsafe class MarkersLab
 {
@@ -43,7 +43,7 @@ public static unsafe class MarkersLab
     private static Table* T => Services.Get<Table>("kiln.markers.lab", 1);
 
     /// <summary>Lab only: true on a lab server with kiln.markers.lab.</summary>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     [AnyThread]
     public static bool Available => T != null;
@@ -52,7 +52,7 @@ public static unsafe class MarkersLab
     /// thread: <c>Ready</c> (with where it is), <c>FollowMissing</c>, <c>InvalidPosition</c> or <c>AnchorEnded</c>, with
     /// its incarnation (a new capture of a recreated entity has another). Null without the lab table, for a released or
     /// foreign lease, or off the world's thread.</summary>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     [ServerOnly, TickThreadOnly]
     public static (string State, ulong Incarnation, EntityId Entity, WorldPosition Position)? FollowNow(MarkerAnchor anchor)
@@ -76,7 +76,7 @@ public static unsafe class MarkersLab
     /// <summary>Lab only: the anchors' counters: the threads the create/destroy observers ran on (and how many of them are
     /// not a world's own thread: the game's workers), incarnations watched, leases, stored references, observer calls,
     /// incarnations ended and minted. Null without the lab table.</summary>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     [AnyThread]
     public static (int Threads, int OtherThreads, int Watched, int Leases, int References, ulong Creates, ulong Destroys, ulong NetworkCreates, ulong Ended,
@@ -93,7 +93,7 @@ public static unsafe class MarkersLab
     /// <summary>Lab only: the game's immediate create on the server world with <paramref name="requestedId"/> (0: the
     /// engine picks), the template and only a position: no SpawnTime, nothing Kiln.Spawn adds. Not tracked: destroy it
     /// yourself. <see cref="EntityId.None"/> when refused or without the lab table.</summary>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     [ServerOnly, TickThreadOnly]
     public static EntityId CreateRaw(uint requestedId, Guid template, WorldPosition position)

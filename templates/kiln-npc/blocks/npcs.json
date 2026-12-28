@@ -1,6 +1,6 @@
 {
   // A friendly NPC on a game NPC's body ("fisher", "villager"): its talk, its wares, its roster entry, and where it first stands.
-  "$schema": "https://raw.githubusercontent.com/frostdev-ops/kiln/main/schema/kiln-blocks.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Kiln-Team/kiln/main/schema/kiln-blocks.schema.json",
   "format": 1,
   "npcs": {
     "maren": {

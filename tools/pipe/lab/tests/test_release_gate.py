@@ -178,8 +178,9 @@ class SelfUpdate(unittest.TestCase):
 
     def seen(self, **changes):
         log = ["update: Kiln Launcher 0.2.0-dev.9.1 (pid 7, Appimage, updates in place), channel dev", f"update: automatic check (dev): frostdev.io offers {self.NEW}",
-               f"update: {self.NEW} from frostdev.io is in place; it runs after a restart", f"update: restarting into {self.NEW}", f"update: updated from 0.2.0-dev.9.1 to {self.NEW}"]
-        return {**dict(source="frostdev", new=self.NEW, game_before="0.2.0-dev.9.1+x", game_install=0, started=True, offered=True, pressed=True, heard=True, buttons=[], in_place=True,
+               f"update: {self.NEW} from frostdev.io is in place; it runs after a restart", f"update: restarting into {self.NEW}", f"update: updated from 0.2.0-dev.9.1 to {self.NEW}",
+               f"runtime: Kiln {self.MANIFEST['kiln']['runtime']} downloaded (Pack, 0 bytes) and checked"]
+        return {**dict(source="frostdev", new=self.NEW, game_before="0.2.0-dev.9.1+x", game_install=0, started=True, offered=True, pressed=True, heard=True, buttons=[], download=True, in_place=True,
                        restarted=True, runs=True, updated=True, file="a" * 64, game_after=self.MANIFEST["kiln"]["runtime"], log=log,
                        settings={"savesKeep": 7, "updateCheck": True, "updateChannel": "dev"}, asked=[[1, "https://frostdev.io/kiln/updates/dev/latest.json", 200]]), **changes}
 
@@ -188,16 +189,18 @@ class SelfUpdate(unittest.TestCase):
 
     def test_a_good_one(self):
         verdict, message, facts = self.judged()
-        self.assertEqual(("PASS", 9), (verdict, len(facts)), message)
+        self.assertEqual(("PASS", 11), (verdict, len(facts)), message)
 
     def test_what_is_the_releases_fault_is_red(self):
         for changes, words in (
                 (dict(offered=False, log=["update: automatic check (dev): up to date (frostdev.io)"]), "does not offer 0.2.0-dev.9.2: update: automatic check (dev): up to date"),
                 (dict(in_place=False, restarted=False, runs=False, updated=False, log=["update: install failed: frostdev.io: the signature does not match the file"]), "it downloads this"),
+                (dict(download=False), "downloads and verifies the pinned runtime from frostdev.io"),
+                (dict(log=self.seen()["log"][:-1]), "the shipped launcher resumes and checks the pack"),
                 (dict(file="b" * 64), "the file is the one that the manifest names"), (dict(runs=False, updated=False), "this release's launcher runs after it"),
                 (dict(game_after="0.2.0-dev.9.1+x"), "this release's Kiln is in the game"),
                 (dict(settings={"savesKeep": 3, "updateCheck": True, "updateChannel": "dev"}), "the player's settings are kept"),
-                (dict(source="github", asked=[[1, "https://github.com/frostdev-ops/kiln/releases/download/updates-dev/latest.json", 200]]), "it comes from GitHub")):
+                (dict(source="github", asked=[[1, "https://github.com/Kiln-Team/kiln/releases/download/updates-dev/latest.json", 200]]), "it comes from GitHub")):
             with self.subTest(words):
                 verdict, message, _ = self.judged(**changes)
                 self.assertEqual(("FAIL", True), (verdict, words in message), message)
@@ -225,13 +228,15 @@ class SelfUpdate(unittest.TestCase):
             os.makedirs(f"{tmp}/linux")
             Path(f"{tmp}/linux/Kiln.AppImage").write_text("x")
             inside = module("gate-self-update-inside")
-            found = inside.feeds(tmp, "dev")
+            pin = {kind: {"name": name, "urls": [f"https://{host}/runtime/{name}" for host in inside.HOSTS]} for kind, name in (("zip", "a.zip"), ("pack", "a.tar.zst"))}
+            runtime = {u for artifact in pin.values() for u in artifact["urls"]}
+            found = inside.feeds(tmp, "dev", pin)
             self.assertEqual({"https://frostdev.io/kiln/updates/dev/latest.json", "https://frostdev.io/kiln/updates/beta/latest.json",
-                              "https://github.com/frostdev-ops/kiln/releases/download/updates-dev/latest.json", url}, set(found))
-            self.assertIn("https://github.com/frostdev-ops/kiln/releases/latest/download/latest.json", inside.feeds(tmp, "stable"))
+                              *(at + "download/updates-dev/latest.json" for at in inside.GITHUB), url, *runtime}, set(found))
+            self.assertLess({at + "latest/download/latest.json" for at in inside.GITHUB}, set(inside.feeds(tmp, "stable", pin)))
         feed = (REPO / "launcher/src-tauri/src/selfupdate/feed.rs").read_text(encoding="utf-8")
-        for address in ("https://frostdev.io/kiln/updates/{channel}/latest.json", inside.GITHUB + "latest/download/latest.json", inside.GITHUB + "download/updates-dev/latest.json"):
-            self.assertIn(f'"{address}"', feed)
+        self.assertIn('"https://frostdev.io/kiln/updates/{channel}/latest.json"', feed)
+        self.assertTrue(any(all(f'"{at}{rest}"' in feed for rest in ("latest/download/latest.json", "download/updates-dev/latest.json")) for at in inside.GITHUB))
 
 
 class ServerUpdate(Folder):
@@ -320,7 +325,7 @@ elif args[0].endswith("-setup.exe"):
 elif "--selftest" in args:
     says = open(args[0]).read()
     red = fault == "a red check"
-    json.dump(dict(ok=not red, distribution="direct", releaseBuild=True, kiln=says, checks=[dict(name="data_dirs", ok=not red, detail="x")]),
+    json.dump(dict(ok=not red, distribution="direct", releaseBuild=True, kiln=says, runtimeMarker="" if fault == "no runtime address" else "KILN-LAUNCHER-RUNTIME:fetch", checks=[dict(name="data_dirs", ok=not red, detail="x")]),
               open(args[-1].removeprefix("Z:").replace(chr(92), "/"), "w"))
 """
 
@@ -348,6 +353,7 @@ elif "--selftest" in args:
     def test_each_fault_is_named(self):
         for fault, want, words in (("refuses", "FAIL", "the setup ends well"), ("leaves the old one", "FAIL", "it is another one"), ("goes elsewhere", "FAIL", "where the last one was"),
                                    ("eats the settings", "FAIL", "the player's settings are kept"), ("a red check", "FAIL", "passes its --selftest"),
+                                   ("no runtime address", "FAIL", "passes its --selftest"),
                                    ("last refuses", "INFRA", "left 0 launchers")):
             with self.subTest(fault):
                 self.setUp()
@@ -403,8 +409,9 @@ class Catalogue(unittest.TestCase):
     def test_each_lab_gets_both_kilns(self):
         entry = checks()["check"]["gate-lab"]
         self.assertLessEqual({"gate-kiln", "gate-kiln-last", "gate-labbot", "gate-labbot-last", "gate-own-mods", "gate-ready", "gate-lab-mods", "fetch-last-source"}, set(entry["deps"]))
-        steps = {**checks()["step"], **checks("last-release")["step"], **checks("managed")["step"]}
-        for name, e in steps.items():
+        steps = {**tomllib.loads((REPO / "pipeline/steps.toml").read_text(encoding="utf-8"))["step"],
+                 **checks()["step"], **checks("last-release")["step"], **checks("managed")["step"]}
+        for name, e in checks()["step"].items():
             for d in e.get("deps", []):
                 if name.startswith("gate-") and not d.startswith("stage:"):
                     self.assertIn(d, steps, name)

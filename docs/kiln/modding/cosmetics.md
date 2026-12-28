@@ -6,7 +6,7 @@ Cosmetic blocks and their models, materials and icons work from a folder or a `.
 
 For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBytes`, `Exists`, `Enumerate`). Use `Context.DataDirectory` (`kiln/data/<id>/`) for writable state; settings stay under `kiln/config/`. Kiln’s `.kiln-content/<sha256>/` subtree is host-owned and replaced on package updates, not a place for mod writes.
 
-The game has five vanity slots: head, upper body, arms, lower body and feet. A piece in one is drawn in place of the armour in the same slot, which keeps its stats. A `CosmeticBlock` makes such a piece, and a `WornLook` says what it looks like: a model of your own, or a game item's look.
+The game has five vanity slots: head, upper body, arms, lower body and feet. A piece in one is drawn in place of the armour in the same slot, which keeps its stats. A `CosmeticBlock` makes such a piece, and a `WornLook` says what it looks like: a model of your own, or a game item's look. Since 1.0 a piece can also be a [glider that is only looked at](#a-cosmetic-glider).
 
 ```csharp
 Blocks.Define("frost-hood", new CosmeticBlock
@@ -30,13 +30,13 @@ Blocks.Define("frost-hood", new CosmeticBlock
       "look": { "model": "models/frost-hood.gltf", "attach": "Head", "fits": "hood", "hides": [ "hair" ] },
       "recipe": { "needs": { "Material_T1_Plant_Fibre": 12 } } } } }
 ```
-Sample: `mods/samples/CosmeticSample`: the hood in C# and in data, a cape in data, and a look like a game item's. Its models are made by `make_models.py`, with no game data, and it has no recipe. Set `<KilnServices>Blocks</KilnServices>` in the project.
+Sample: `mods/samples/CosmeticSample`: the hood in C# and in data, a cape in data, a look like a game item's, and a cosmetic glider. Its models are made by `make_models.py`, with no game data, and it has no recipe. Set `<KilnServices>Blocks</KilnServices>` in the project.
 
 ## CosmeticBlock
 | Field | What |
 |---|---|
 | `Name`, `Description`, `Was` | As every block. Ids follow from the mod id and the name |
-| `Slot` | `Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet` |
+| `Slot` | `Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`. Since 1.0 also `Glider` ([a cosmetic glider](#a-cosmetic-glider)) |
 | `Look` | A `WornLook`: inline, from `Blocks.Define`, by name, or `"other-mod:name"` |
 | `Dyes` | Takes the game's dyes. They change what a material has a tint mask for, so a game material. A material block has no mask yet |
 | `Recipe`, `Loot`, `Tweak` | As item blocks ([item-blocks.md](item-blocks.md)) |
@@ -49,6 +49,7 @@ A piece has no armour, no stats and no tooltip rows. It is made at one level and
 | `Model` | A `.glb` or `.gltf` in the mod's folder. Also `item:<name>`, or the GUID of a model your `assets/assets.json` serves |
 | `Like` | A game item, or one of this mod, whose whole look this takes: models, what it hides, its fits. What else the look says wins |
 | `Vfx` | An [effect on the wearer](#an-effect-on-the-wearer) while this armor or vanity look is visible. Since 1.0 |
+| `Animated` | Only for a [cosmetic glider](#a-cosmetic-glider): its wing. Since 1.0 |
 | `Attach` | For a mesh with no skin: the slot it sits on (`WornAttach.Head`, `Chest`, `Pelvis`, `FootLeft`, `HandRight`, ...) or `j<index>` |
 | `Female` | A second file for a female body, instead of a morph target |
 | `Bones` | The [bone set](character-bones.md) the model is weighted to, by block name: bones of your own on the player. Since 0.2.0-dev.33.34, not yet seen in a real game |
@@ -89,6 +90,38 @@ Only the visible piece glows. Vanity covers armor even if the vanity piece has n
 The effect needs Kiln 1.0 and the mod on the **viewer's** game. A viewer with an older Kiln or without the mod sees the usual look wherever the item itself works. The server sends no extra play messages, so a 1.0 viewer can also show a matching look on an older server. Keep the old block file for installations on 33.x, whose own JSON reader doesn't know this field. The usual [asset requirements](#what-players-games-need) still apply to a model or VFX of your own.
 
 An unknown effect is a block error. If the body lacks a slot, Kiln warns once and the piece still works. The attachments on both body types and the view from a second game still need an in-game check.
+
+### A cosmetic glider
+
+Since 1.0. With `Slot = CosmeticSlot.Glider` the piece supplies the wing, streaks and sound. Flight, stamina and stats stay with the worn glider. The [wing model](item-blocks.md#a-gliders-wing) has been seen in 33.39. The cosmetic slot still needs a game check.
+
+```csharp
+Blocks.Define("festival-glider", new CosmeticBlock
+{
+    Name = "Festival Glider", Slot = CosmeticSlot.Glider,
+    Look = new WornLook { Like = "Tool_Glider_T4_REWARD" },          // another glider's wing
+});
+Blocks.Define("owl-glider", new CosmeticBlock
+{
+    Name = "Owl Glider", Slot = CosmeticSlot.Glider,
+    Look = new WornLook { Animated = new AnimatedModel { Model = "owl_wing" } },  // a wing of your own, a model step of assets/cook.json
+});
+```
+```jsonc
+{ "format": 1,
+  "cosmetics": {
+    "festival-glider": { "name": "Festival Glider", "slot": "glider", "look": { "like": "Tool_Glider_T4_REWARD" },
+      "recipe": { "needs": { "Material_T1_Plant_Fibre": 4 } } } } }
+```
+
+- **Its slot comes by itself.** The game has no cosmetic slot for a glider, so Kiln adds one to every player's Character page while a mod with such a piece is loaded, one for all mods. A mod without a piece of its own asks for it with [`Visuals.AddGliderSlot()`](inventory.md#extra-equipment-slots). The slot takes every other glider too.
+- **You still need to wear a glider.** The cosmetic has equipment type `Invalid`. The game refuses it in the real glider slot, including quick equip. Kiln warns and ignores a `tweak` that would set its equipment type.
+- `Look` takes `Like` (another glider), `Animated` (a wing of your own), `Vfx` (an effect on the wing while gliding) and `Icon`. It says `Like` or `Animated`. What else a `WornLook` has is for the body: it does nothing here, and a warning says so. The wing, its skeleton and its cook step are as for [a glider's wing](item-blocks.md#a-gliders-wing).
+- `Dyes` does nothing: the game does not dye gliders.
+- A piece like a game glider needs `clients: kiln`. One with `Animated` needs `clients: mod`.
+- A new piece shows from the next glide on. The wing that is open keeps its look.
+- To hear when a player puts one in or takes it out, use `ExtraEquipmentChangedEvent`. For the wing they are seen with, use `PlayerGlideEvent.ShownGlider`.
+- If the mod goes away, the shared slot can stay open for other mods. A piece already there stays retrievable while its item exists. On restore, Kiln can return a known stand-in (`[Missing: ...]`) to the backpack. Without an item definition the record stays parked. [Storage and recovery](../services/player-storage.md#saving-travel-removal-and-trust) explains the conditions.
 
 ## Hair and beards
 Hair styles and beards are items of the game's kind, drawn on the head from the character's choice. Their look is a `WornLook`, cooked like a cosmetic's.

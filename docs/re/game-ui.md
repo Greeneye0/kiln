@@ -1838,6 +1838,8 @@ For where Kiln's equipment panel can stand (kiln#408). RVAs are 27410447's. Read
   rows with labels end about 70 units under the canvas' middle; the tool and ring rows under them have no labels.
 - The slot tiles on that picture are 127 units square, in rows 172 apart whose tops are -401, -229, -57, 115 and 287
   from the canvas' middle, and in columns 138 apart; the outer left column (tools at 115, rings at 287) starts at -566.
+  In the tool row the outer slot is the grappling hook, the inner one (-428 to -301) the glider **[seen]**. Between that and
+  the character about 140 units are free on that picture; Kiln's box for the cosmetic glider stands there (-290 to -163).
   The level bar, "All Attributes" and the buffs are inside the info box on the right **[seen]**. Kiln's boxes for modded
   slots (kiln#408, Equipment Manager on) stand on this grid left of the outer left column.
 - So the left of the screen is empty from the edge to the labels: 344 units of 1920. A canvas of 16:10, 4:3 or 5:4

@@ -36,6 +36,14 @@ inline constexpr size_t kMaxRegistryRows = 1024;
 inline constexpr size_t kMaxRegistryBytes = size_t{1} << 20;
 inline constexpr size_t kMaxTextureBytes = size_t{1} << 16;
 inline constexpr size_t kNameMax = 128;
+// keen::MapMarkerType as the registry holds it (docs/re/map.md, "Marker types"): the fields Kiln reads or, for a mod's
+// own kind (marker_kinds.h), writes into a copy.
+inline constexpr size_t kTypeRecordSize = 80;
+struct TypeField {
+    static constexpr size_t id = 0x10, category = 0x14, filterable = 0x17, fast_travel = 0x18, custom = 0x19, icon = 0x1c,
+                            muted_icon = 0x2c, display_size = 0x3c, above_fog = 0x40, show_label = 0x41, show_range = 0x42,
+                            dot = 0x48;
+};
 
 struct IconRow {
     uint32_t id = 0;
@@ -45,6 +53,7 @@ struct IconRow {
     std::string name;   // the texture's debug name
     std::string alias;  // name without a leading "mapmarker_", ASCII lower-cased
     std::string key;    // "type:" + eight lower-case hex digits
+    std::array<uint8_t, kTypeRecordSize> record{};  // the type as the registry holds it (a client's own read only)
 };
 
 // One row of the registry before its texture is read.
@@ -52,11 +61,13 @@ struct RegistryRow {
     uint32_t id = 0;
     uint32_t flags = 0;
     uint8_t image[16] = {};
+    std::array<uint8_t, kTypeRecordSize> record{};
 };
 
 class Catalog {
 public:
     std::vector<IconRow> rows;          // sorted by id
+    std::vector<uint32_t> registry_ids;  // includes types with no image, also reserved by the game
     std::array<uint8_t, 32> digest{};
     uint32_t map_rows() const;
     std::string digest_hex() const;
@@ -67,7 +78,8 @@ public:
 using ReadResource = bool (*)(const uint8_t guid[16], uint32_t type, size_t limit, std::vector<uint8_t>* out, void* ctx);
 
 // The registry's image-backed rows (unsorted, in registry order). False and `why` on anything malformed.
-bool parse_registry(const uint8_t* p, size_t n, std::vector<RegistryRow>* out, std::string* why);
+bool parse_registry(const uint8_t* p, size_t n, std::vector<RegistryRow>* out, std::string* why,
+                    std::vector<uint32_t>* ids = nullptr);
 // A UiTextureResource's debug name: strict UTF-8, 1 to 128 bytes, no control characters (one trailing NUL is dropped).
 bool parse_texture_name(const uint8_t* p, size_t n, std::string* name, std::string* why);
 // "type:%08x" and the alias rule.

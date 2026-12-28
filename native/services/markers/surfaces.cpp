@@ -219,6 +219,9 @@ struct GameSnapshotUpdater {
 #include "glue.h"
 #include "map_hits.h"
 #include "map_list.h"
+#include "marker_kinds.h"
+#include "marker_looks.h"
+#include "marker_rules.h"
 #include "pin_size.h"
 #include "select.h"
 #include "visibility.h"
@@ -429,6 +432,7 @@ void latch_map(const char* why) {
     if (g_map_latched) return;
     g_map_latched = true;
     g_map_latch_reason = why;
+    draw_looks().clear();
     logf(KILN_LOG_WARN, "markers: %s: native map icons are off until the game restarts", why);
     update_map_row();
     update_game_rules_row();
@@ -576,7 +580,34 @@ void post_hits(const std::vector<uint32_t>& order) {
     map_hits().publish(std::move(hits), g_hits_step);
 }
 
-void post_map(uint64_t epoch, const std::vector<uint32_t>& order) {
+// kiln.markers.map v5: a row whose icon is a mod's own kind. The kind's type goes into the entry only while the game's
+// lookup answers for it (marker_kinds.h); else, and once the kind is gone, the base type's. Without a text of its own its
+// tooltip is the kind's name, not the base type's.
+struct KindRow {
+    uint32_t icon;
+    std::string_view name;
+};
+KindRow kind_row(const KindSet& kinds, uint32_t icon) {
+    if (kinds.records.empty() || !kinds.record(icon)) return {icon, {}};
+    const Kind* k = kinds.find(icon);
+    std::string_view name;
+    const char* text = nullptr;
+    uint64_t hash = 0;
+    if (k && marker_titles().intern(k->name, &text, &hash)) name = {text, k->name.size()};
+    if (k && marker_kinds_on() && marker_kinds_now().record(icon)) return {icon, name};
+    return {marker_kinds().base_of(icon), name};
+}
+
+// The rows the player turned off with their kind in the map's filter are not on the map.
+void drop_kinds_off(const KindSet& kinds, std::vector<uint32_t>* order) {
+    if (kinds.kinds.empty()) return;
+    std::erase_if(*order, [&](uint32_t i) {
+        const Kind* k = kinds.find(g_rows[i].rec.icon);
+        return k && !k->on;
+    });
+}
+
+void post_map(uint64_t epoch, const std::vector<uint32_t>& order, const KindSet& kinds) {
     if (!g.sw->map.load() || (order.empty() && !g_appended.n)) return row_sizes().publish(g_layout, nullptr, 0);
     uint8_t* ui = ui_data(epoch);
     if (!ui) return row_sizes().publish(g_layout, nullptr, 0);
@@ -585,7 +616,11 @@ void post_map(uint64_t epoch, const std::vector<uint32_t>& order) {
     for (uint32_t i : order) {
         const Record& rec = g_rows[i].rec;
         // issue 162: the pin colour nearest to its Rgba, with markers.map_color on
-        g_maprows.push_back(map_row(g_cand[i].x, g_cand[i].y, g_cand[i].z, rec.icon, rec.label_mode, rec.text, text_on, rec.rgba, g_color_on));
+        const KindRow kind = kind_row(kinds, rec.icon);
+        const bool named = !kind.name.empty() && (rec.label_mode != KILN_MARKER_LABEL_NATIVE_TOOLTIP || std::string_view(rec.text).empty());
+        g_maprows.push_back(map_row(g_cand[i].x, g_cand[i].y, g_cand[i].z, kind.icon,
+                                    named ? static_cast<uint32_t>(KILN_MARKER_LABEL_NATIVE_TOOLTIP) : rec.label_mode,
+                                    named ? kind.name : std::string_view(rec.text), text_on, rec.rgba, g_color_on));
         if ((rec.appearance & KILN_MARKER_APPEAR_MAP_SCALE) && rec.map_scale > 0) g_maprows.back().scale = rec.map_scale;
     }
     AppendCall c{ui, g_maprows.data(), static_cast<uint32_t>(g_maprows.size()), 0, ListState::Ok};
@@ -647,6 +682,7 @@ bool guarded_rewrite(RewriteCall* c) {
 
 bool game_wanted(std::shared_ptr<const RuleSet>* rules, bool* snapshot);
 void game_step(uint8_t* ui, const RuleSet& rules, bool snapshot);
+void kinds_step(uint8_t* ui);
 
 // After a SimStep returned. Only the client world's, on its own thread, touches the kept rows (the server world of a
 // hosted game steps on its GameServer thread; the prediction world's kind is 1). A ticked step without our Post drops them
@@ -658,7 +694,8 @@ void step_end(uintptr_t storage, bool ticked) {
     std::shared_ptr<const RuleSet> rules;
     bool snapshot = false;
     const bool game = game_wanted(&rules, &snapshot);
-    if (!keep && !game) return;
+    const bool kinds = marker_kinds_wanted() && !g_map_latched;
+    if (!keep && !game && !kinds) return;
     const uintptr_t w = g.api->world(KILN_WORLD_CLIENT);
     if (!w || storage != w + static_cast<uintptr_t>(g_world_storage)) return;
     uint64_t epoch = 0;
@@ -667,6 +704,7 @@ void step_end(uintptr_t storage, bool ticked) {
     uint8_t* ui = ui_data(epoch);
     if (!ui) return;
     if (game) game_step(ui, *rules, snapshot);
+    if (kinds) kinds_step(ui);
     if (!keep || epoch != g_keep.epoch || g_map_latched) return;
     RewriteCall c{ui, epoch, 0, ListState::Ok};
     if (!guarded_rewrite(&c)) return latch_map("writing the native map list faulted");
@@ -744,6 +782,13 @@ uint64_t g_rules_seen = ~0ull;
 uint32_t g_rules_check_ticks = 0;
 detail::GameSnapshotUpdater g_snap_updater;
 bool g_game_retirement = false;
+// v5: the rules for single markers (marker_rules.h), on the same rows
+MarkerRulePass g_marks;
+uint64_t g_marks_seen = ~0ull;
+std::atomic<uint64_t> g_hits_asked_ms{0};
+uint64_t g_marker_hits_step = 0;
+std::vector<uint32_t> g_slot_types;
+int g_kinds_refresh = 0;  // client steps that still tell the map to look its markers up again after a change of kinds
 int g_game_rules_reported = -1;
 std::string g_game_rules_text;
 
@@ -752,6 +797,11 @@ void reset_game_rows() {
     g_had_game_rules = false;
     g_snap_updater.clear();
     game_snapshot().clear();
+    g_marks.use(nullptr);
+    g_marks_seen = ~0ull;
+    draw_looks().clear();
+    marker_hits().clear();
+    marker_kinds_reset();
 }
 bool g_hidden_ok = false;  // markers.game_hidden resolved and qualified for this build
 int g_hidden_state = 0;    // 0 not asked, 1 in, -1 refused (kiln.log says why)
@@ -770,6 +820,9 @@ void on_hidden_test(gf::markers::replicateHiddenTest::tap_hiddenTest::ModifyEven
 
 void KILN_CALL game_owner_retiring(KilnOwner owner, void*) {
     game_rules().drop(owner); // GameRules atomically marks retired and drops, under the same mutex as set
+    marker_rules().drop(owner);  // v5's, the same way
+    hidden_watch().drop(owner);
+    marker_kinds().drop(owner);
     g_rules_gen.fetch_add(1, std::memory_order_release);
 }
 
@@ -864,7 +917,17 @@ void game_setup(bool steps) {
     }
 }
 
-// step_end: whether the game's rows are wanted at this step (rules set, or a reader asked for the snapshot).
+// Whether a reader asked within the last kSnapshotKeepMs; an older question is forgotten.
+bool asked_lately(std::atomic<uint64_t>* at) {
+    uint64_t asked = at->load(std::memory_order_relaxed);
+    if (!asked) return false;
+    if (steady_ms() < asked + kSnapshotKeepMs) return true;
+    at->compare_exchange_strong(asked, 0, std::memory_order_relaxed);
+    return false;
+}
+
+// step_end: whether the game's rows are wanted at this step (rules set, a watch on the markers not found yet, or a reader
+// asked for the snapshot).
 bool game_wanted(std::shared_ptr<const RuleSet>* rules, bool* snapshot) {
     if (!g_game_on.load(std::memory_order_relaxed) || g_map_latched) {
         g_show_on = false;
@@ -881,20 +944,9 @@ bool game_wanted(std::shared_ptr<const RuleSet>* rules, bool* snapshot) {
     } else {
         *rules = none;
     }
-    bool want_snap = !(*rules)->rules.empty();
-    if (!want_snap) {
-        const uint64_t asked = g_game_asked_ms.load(std::memory_order_relaxed);
-        if (asked != 0) {
-            if (steady_ms() < asked + kSnapshotKeepMs) {
-                want_snap = true;
-            } else {
-                uint64_t expected = asked;
-                g_game_asked_ms.compare_exchange_strong(expected, 0, std::memory_order_relaxed);
-            }
-        }
-    }
-    *snapshot = want_snap;
-    if ((*rules)->show && g_hidden_ok && g_hidden_state == 0) {
+    *snapshot = !(*rules)->rules.empty() || asked_lately(&g_game_asked_ms);
+    const bool show = (*rules)->show || hidden_watch().any();
+    if (show && g_hidden_ok && g_hidden_state == 0) {
         auto sub = gf::markers::replicateHiddenTest::tap_hiddenTest::modify(g.owner, &on_hidden_test, 0, 0,
                                                                             "markers/ReplicateHiddenTest");
         if (!sub.ok()) {
@@ -909,8 +961,9 @@ bool game_wanted(std::shared_ptr<const RuleSet>* rules, bool* snapshot) {
             logf(KILN_LOG_INFO, "markers: the game's hidden map markers are listed while a SHOW rule is set (markers.game_hidden)");
         }
     }
-    g_show_on = (*rules)->show && g_hidden_state == 1;
-    return !(*rules)->rules.empty() || *snapshot || g_had_game_rules;
+    g_show_on = show && g_hidden_state == 1;
+    const bool single = g_game_rules_on.load(std::memory_order_relaxed) && marker_rules().any();
+    return !(*rules)->rules.empty() || single || g_show_on || *snapshot || g_had_game_rules;
 }
 
 struct GameCall {
@@ -920,6 +973,7 @@ struct GameCall {
     bool done;  // the list changed (or the snapshot was taken)
     ListState state;
     bool changed = false, refused = false;
+    const uint8_t* data = nullptr;  // the list's first row, for the draw's table
 };
 
 // The game's rows under game_step's fault guard (C++ objects live here, not in the guarded frame).
@@ -935,13 +989,19 @@ void game_apply(GameCall* c) {
     const uint64_t game = tail ? g_appended.base : count;
     uint64_t kept = 0;
     const uint64_t total = g_game_pass.apply(data, game, count, g_layout, g_game_tag, *c->rules, g_game_visibility,
-                                            &kept, &c->changed);
+                                            &kept, &c->changed, &g_marks);
     if (total == kGameRowsRefused) { c->refused = true; return; }
     if (total != count) std::memcpy(h + 8, &total, 8);
     if (tail) {
         g_appended.base = kept; // own rows moved behind the kept game rows; restore may reclaim some of their room
         g_appended.n = total - kept;
     }
+    g_slot_types.clear();
+    if (g_marks.active() && (g_marks.set()->looks & kDrawLooks)) {
+        g_slot_types.resize(static_cast<size_t>(kept));
+        for (uint64_t i = 0; i < kept; ++i) std::memcpy(&g_slot_types[i], data + i * g_layout.entry_size + g_layout.type, 4);
+    }
+    c->data = data;
     c->done = true;
 }
 
@@ -954,7 +1014,71 @@ bool guarded_game(GameCall* c) {
     }
 }
 
+// The picture of a marker type: a kind's, else the icon catalog's.
+bool picture_of(uint32_t type, std::array<uint8_t, 16>* image, void*) {
+    if (const TypeRecord* r = marker_kinds_now().record(type)) {
+        std::memcpy(image->data(), r->data() + TypeField::icon, 16);
+        return true;
+    }
+    const auto catalog = g.catalog ? g.catalog->get() : nullptr;
+    const IconRow* icon = catalog ? catalog->by_id(type) : nullptr;
+    if (!icon) return false;
+    std::memcpy(image->data(), icon->image, 16);
+    return true;
+}
+
+// v5, after the rows: which rule each marker got for the reader, and what the draw changes for the map.
+void marks_step(const GameCall& c) {
+    if (c.done && g_marks.active() && (g_marks.set()->looks & kDrawLooks) && marker_looks_on()) {
+        draw_looks().publish(c.data, g_layout.entry_size, g_marks.slots(), g_slot_types, &picture_of, nullptr);
+        marker_looks_step();
+    } else if (draw_looks().any()) {
+        draw_looks().clear();
+    }
+    if (!asked_lately(&g_hits_asked_ms)) return;
+    std::vector<KilnMarkerRuleHit> hits;
+    g_marks.collect(&hits);
+    marker_hits().publish(std::move(hits), ++g_marker_hits_step);
+}
+
+struct KindsCall {
+    uint8_t* ui;
+    bool changed;
+};
+
+bool guarded_kinds(KindsCall* c) {
+    __try {
+        c->changed = marker_kinds_step(c->ui);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void kinds_step(uint8_t* ui) {
+    KindsCall c{ui, false};
+    if (!guarded_kinds(&c)) return marker_kinds_fault();
+    // the rows get a new kind's type at the next Post, so the map has to look again after that one, too
+    if (c.changed) g_kinds_refresh = 3;
+    if (g_kinds_refresh > 0) {
+        --g_kinds_refresh;
+        if (g_map_cache) (void)g_map_cache->invalidate_markers(1);
+    }
+}
+
 void game_step(uint8_t* ui, const RuleSet& rules, bool snapshot) {
+    // ui_data may have reset the pass for a replacement UI since game_wanted ran.
+    const bool had_marks = g_marks.active();
+    if (g_game_rules_on.load(std::memory_order_relaxed)) {
+        if (const uint64_t gen = marker_rules().generation(); gen != g_marks_seen) {
+            g_marks.use(marker_rules().get());
+            g_marks_seen = gen;
+        }
+    } else if (g_marks.set()) {
+        g_marks.use(nullptr);
+        g_marks_seen = ~0ull;
+    }
+    if (had_marks && !g_marks.active()) marker_hits().clear();
     GameCall c{ui, &rules, snapshot, false, ListState::Ok};
     if (!guarded_game(&c)) return latch_map("changing the game's rows of the native map list faulted");
     if (c.state != ListState::Ok) return latch_map("the native map list's header failed its guards (data pointer, capacity or count)");
@@ -962,15 +1086,19 @@ void game_step(uint8_t* ui, const RuleSet& rules, bool snapshot) {
         g_game_on = false;
         g_show_on = false;
         game_snapshot().clear();
+        draw_looks().clear();
+        marker_hits().clear();
         report(kGameRows, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
                "markers.game_visibility: a live game byte is not in this build's translation; no rows were written");
         update_game_rules_row();
         return;
     }
-    if (c.done && c.changed && (g_had_game_rules || !rules.rules.empty())) {
+    marks_step(c);
+    const bool any_rules = !rules.rules.empty() || g_marks.active() || g_show_on;
+    if (c.done && c.changed && (g_had_game_rules || any_rules)) {
         if (!g_map_cache || g_map_cache->invalidate_markers(1) != KILN_OK) update_game_rules_row();
     }
-    g_had_game_rules = !rules.rules.empty();
+    g_had_game_rules = any_rules;
     if (c.done && snapshot) {
         const auto catalog = g.catalog ? g.catalog->get() : nullptr;
         const uint64_t catalog_id = catalog && g.catalog ? g.catalog->generation() : 0;
@@ -1342,7 +1470,7 @@ KilnEntity local_player() {
 void surfaces_ready() {
     if (g.side != KILN_SIDE_CLIENT) {
         static const char kSide[] = "drawn and native map surfaces are a game client's; a server sends markers (markers.send)";
-        for (const char* name : {kMap, kCompass, kWorld, kNameplates, kTextStyles, kGameRows, kGameRules, kGameHidden, "markers.game_identity", "markers.map_pin_size"}) report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, kSide);
+        for (const char* name : {kMap, kCompass, kWorld, kNameplates, kTextStyles, kGameRows, kGameRules, "markers.game_identity", "markers.map_pin_size"}) report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, kSide);
         return;
     }
     g_render = static_cast<const KilnRenderApi*>(g.api->service(str(KILN_RENDER_SERVICE), 1));
@@ -1358,6 +1486,8 @@ void surfaces_ready() {
     update_map_row();
     game_setup(steps_setup());
     pin_size_setup();
+    marker_looks_setup();
+    marker_kinds_setup();
     drawn_setup();
     for (const char* name : {kCompass, kWorld}) {
         if (g_drawn_ok)
@@ -1389,6 +1519,7 @@ void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes) {
         g_ui = 0;
         g_ui_epoch = 0;
         map_hits().clear();
+        g_show_on = false;
         reset_game_rows();
         // the frame callback draws nothing from here; the lease goes
         compass_control().set_hidden(0);
@@ -1401,6 +1532,7 @@ void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes) {
 void surfaces_client_post(std::vector<Note>* notes) {
     if (g.side != KILN_SIDE_CLIENT) return;
     pin_size_client_post();
+    marker_kinds().deliver();  // the filter's changes since the last step, to whoever asked
     g_keep.begin_post();  // post_map keeps what it writes at this Post
     g_keep_refs = nullptr;
     uint64_t epoch = 0;
@@ -1462,7 +1594,10 @@ void surfaces_client_post(std::vector<Note>* notes) {
     const uint32_t next_hidden = limit_active ? hidden : 0;
     if (compass_control().hidden() != next_hidden) compass_control().set_hidden(next_hidden);
     g_vis.step(epoch, g_rows, g_adm, notes);
-    post_map(epoch, order[kSurfMap]);
+    const auto changed = marker_kinds().generation() ? marker_kinds().get() : nullptr;
+    const auto& kinds = changed ? *changed : marker_kinds_now();
+    drop_kinds_off(kinds, &order[kSurfMap]);
+    post_map(epoch, order[kSurfMap], kinds);
     post_hits(order[kSurfMap]);
     post_frame(order[kSurfWorld], order[kSurfCompass]);
 }
@@ -1489,6 +1624,7 @@ bool catalog_has(uint32_t type, void*) {
     const auto c = g.catalog ? g.catalog->get() : nullptr;
     return !c || c->by_id(type) != nullptr;
 }
+bool icon_known(uint32_t type, void*) { return catalog_has(type, nullptr) || marker_kinds().has(type); }
 }  // namespace
 
 KilnResult game_rules_set(KilnOwner owner, const KilnMarkerGameRule* rules, uint32_t count) {
@@ -1506,6 +1642,59 @@ KilnResult game_rules_set(KilnOwner owner, const KilnMarkerGameRule* rules, uint
     const KilnResult set_rc = game_rules().set(owner, rules, count); // retired check and publication share the retirement/drop mutex
     if (set_rc == KILN_OK) g_rules_gen.fetch_add(1, std::memory_order_release);
     return set_rc;
+}
+
+// ---- v5: rules for single markers, the markers not found yet, a mod's own kinds ----
+
+KilnResult marker_rules_set(KilnOwner owner, uint32_t group, const KilnMarkerRule* rules, uint32_t count) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    if (const KilnResult rc = check_marker_rules(rules, count, &icon_known, nullptr); rc != KILN_OK) return rc;
+    if (g.side != KILN_SIDE_CLIENT || (count && (!g_game_on.load() || !g_game_rules_on.load()))) return KILN_ERR_UNAVAILABLE;
+    uint32_t untitled = 0;
+    const KilnResult rc = marker_rules().set(owner, group, rules, count, &marker_titles(), &untitled);
+    if (untitled)
+        logf(KILN_LOG_WARN, "markers: %u map marker rules lost their title: the mods used up the room for different titles in "
+                            "this game session (4 MB)", untitled);
+    return rc;
+}
+
+KilnResult marker_rule_hits_copy(KilnMarkerRuleHit* hits, uint32_t capacity, uint32_t* count, uint64_t* step) {
+    if (g.side != KILN_SIDE_CLIENT || !g_game_on) return KILN_ERR_UNAVAILABLE;
+    g_hits_asked_ms.store(std::max<uint64_t>(1, steady_ms()), std::memory_order_relaxed);
+    return marker_hits().copy(hits, capacity, count, step);
+}
+
+KilnResult hidden_watch_set(KilnOwner owner, uint32_t on) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    if (g.side != KILN_SIDE_CLIENT || (on && (!g_game_on || !g_hidden_ok || !g_game_retirement))) return KILN_ERR_UNAVAILABLE;
+    return hidden_watch().set(owner, on != 0);
+}
+
+KilnResult kind_add(KilnOwner owner, const KilnMarkerKind* kind, uint32_t* type) {
+    if (!kind || !type) return KILN_ERR_INVALID_ARGUMENT;
+    *type = 0;
+    const auto catalog = g.side == KILN_SIDE_CLIENT && g.catalog ? g.catalog->get() : nullptr;
+    if (!catalog || !g_game_retirement) return KILN_ERR_UNAVAILABLE;
+    return marker_kinds().add(owner, *kind, *catalog, type);
+}
+
+KilnResult kind_remove(KilnOwner owner, uint32_t type) {
+    return owner ? marker_kinds().remove(owner, type) : KILN_ERR_INVALID_ARGUMENT;
+}
+
+KilnResult kinds_copy(KilnMarkerKind* kinds, uint32_t capacity, uint32_t* count) {
+    return marker_kinds().copy(kinds, capacity, count);
+}
+
+KilnResult kind_set_on(uint32_t type, uint32_t on) { return marker_kinds().set_on(type, on != 0, false); }
+
+KilnResult kind_subscribe(KilnOwner owner, KilnMarkerKindFilterFn fn, void* user) {
+    return marker_kinds().subscribe(owner, fn, user);
+}
+
+IconAnswer icon_answer(uint32_t id, void* ctx) {
+    const IconAnswer a = CatalogHolder::check(id, ctx);
+    return a == IconAnswer::Unknown && marker_kinds().has(id) ? IconAnswer::Ok : a;
 }
 
 KilnResult game_rows_detail_copy(KilnMarkerGameRowDetail* rows, uint32_t capacity, uint32_t* count, uint64_t* step) {

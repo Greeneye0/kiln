@@ -68,6 +68,8 @@ public sealed class GameFilesPackingTests : IDisposable
 
     private const string Region = "assets/cooked/aaaaaaaa-1111-4000-8000-000000000001.bbbbbbbb-1111-4000-8000-000000000001.region";
     private const string Body = """{"asset":{"version":"2.0"},"nodes":[{"name":"Armature"},{"name":"reference_body.001","mesh":0}]}""";
+    private const string Wing = "{\"asset\":{\"version\":\"2.0\"},\"nodes\":[{\"name\":\"reference_wing\",\"mesh\":0},{\"name\":\"my_wing\",\"mesh\":1}],\"animations\":[{\"name\":\"reference_fly\"},{\"name\":\"flap\"}]}";
+    private const string OwnReference = "{\"asset\":{\"version\":\"2.0\"},\"nodes\":[{\"name\":\"reference_stone\",\"mesh\":0}],\"animations\":[{}]}";
     private const string Clean = """{"asset":{"version":"2.0","generator":"no reference_body here"},"nodes":[{"name":"reference_body"},{"name":"plume","mesh":0}]}""";
 
     /// <summary>A mod with everything a mod can put on the player's body, as it lies in its author's folder after a cook.</summary>
@@ -122,6 +124,18 @@ public sealed class GameFilesPackingTests : IDisposable
         Assert.Contains("models/part.gltf", files!);
         Assert.Contains("warning KILN048: models/part.gltf still holds reference_body", output);
         Assert.Contains("warning KILN048: models/far.glb still holds reference_body", output);
+        Assert.DoesNotContain("models/set.gltf still", output);
+    }
+
+    [Fact]
+    public void The_games_wing_and_its_flight_left_in_a_model_are_a_warning()
+    {
+        Mod();
+        Write("mod/models/part.gltf", Wing);
+        Write("mod/models/set.gltf", OwnReference);
+        var (files, output) = Pack("assets/cooked/**");
+        Assert.Contains("models/part.gltf", files!);
+        Assert.Contains("warning KILN048: models/part.gltf still holds reference_wing, reference_fly, the game's own", output);
         Assert.DoesNotContain("models/set.gltf still", output);
     }
 }

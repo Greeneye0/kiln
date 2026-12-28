@@ -7,7 +7,16 @@ using Xunit;
 namespace VisualsTests;
 
 [CollectionDefinition("VisualsRuntime", DisableParallelization = true)]
-public sealed class VisualsRuntimeCollection;
+public sealed class VisualsRuntimeCollection : ICollectionFixture<PlainBackend>;
+
+/// <summary>The backend these tests run on, taken before the first test. The test kit puts its own in as soon as the runtime
+/// prepares code that names a harness, so a test class with a harness cannot read it itself; it gives this one back.</summary>
+public sealed class PlainBackend
+{
+    private readonly IKilnBackend _backend = Backend.Current;
+
+    internal void Restore() => Backend.Current = _backend;
+}
 
 [Collection("VisualsRuntime")]
 public sealed class VisualsRuntimeTests : IDisposable
@@ -101,9 +110,11 @@ public sealed class VisualsRuntimeTests : IDisposable
 
         /// <summary>Calls that carried colours (set_ex / set_batch_ex).</summary>
         public int ExCalls { get; private set; }
+        public bool FailSet { get; set; }
 
         public int NativeSet(ulong owner, in VisualsNative.OverrideEntry entry, in VisualsNative.ColorsData colors)
         {
+            if (FailSet) throw new KeyNotFoundException("test row unavailable");
             if (!NativeAvailable) return VisualsNative.ErrUnavailable;
             if (_revoked.Contains(owner)) return VisualsNative.ErrRevoked;
             var needsEx = (entry.Flags & VisualsNative.FlagColors) != 0 || entry.Mode == VisualsNative.ModeKeep;
@@ -332,6 +343,30 @@ public sealed class VisualsRuntimeTests : IDisposable
         {
             Visuals.EffectiveChanged -= sub;
         }
+    }
+
+    [Fact]
+    public void A_local_try_on_cannot_choose_the_hosts_or_joined_players_shared_wing()
+    {
+        _host.IsClient = _host.IsHosting = true;
+        var player = _host.LocalPlayer;
+        var server = new ItemId(500);
+        var preview = new ItemId(501);
+        Visuals.Set(player, VisualOverride.Show(VisualSlot.Glider, server));
+        Visuals.SetLocalPreview(VisualOverride.Show(VisualSlot.Glider, preview));
+        Assert.Equal(preview, Visuals.Effective(player, VisualSlot.Glider)!.Value.Item);
+        Assert.Equal(server, VisualsRuntime.ServerGlider(player));
+        Visuals.Clear(player, VisualSlot.Glider);
+        Assert.Null(VisualsRuntime.ServerGlider(player));
+        _host.IsHosting = false;
+        var snap = Assert.Single(VisualsWire.EncodeSnapshotChunks([
+            new VisualsWireEntity(player.Value, 1 << (int)VisualSlot.Glider,
+                [new((byte)VisualSlot.Glider, (byte)VisualsNative.ModeItem, 0, server.Value, 0)]),
+        ]));
+        Assert.True(VisualsRuntime.OnWireMessage(false, VisualsWire.MsgSnapshot, snap));
+        Assert.Equal(server, VisualsRuntime.ServerGlider(player));
+        VisualsRuntime.OnClientDisconnected();
+        Assert.Null(VisualsRuntime.ServerGlider(player));
     }
 
     [Fact]

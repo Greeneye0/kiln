@@ -139,6 +139,8 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
   succeeds) or releases (`AlreadyReleased`) the pet, the mod unloads (`DefinitionUnloaded`), or the world stops
   (`WorldEnded`). A search that never got through because queries stayed used up or the ground stayed unloaded is
   `GroundNotLooked`: nothing is known about the ground, and the same request can be made again.
+  Since 0.2.0-dev.33.36 ground with a hazard (tar, lava, deadly fog) comes last: a safe spot first (also a crowded one),
+  then a spot whose edge touches the hazard, and only then one on it (not yet seen in a real game).
 - **Revive:** quoted before anything starts (`ItemCosts.Check`, a read: nothing moves); a mod may refuse (`PetRevivingEvent`); the
   channel runs in simulation time (leaving range, the owner leaving or going down always cancel; moving past
   `MaxOwnerDisplacement` and being hurt when the definition says so); at completion everything is checked again, an inert

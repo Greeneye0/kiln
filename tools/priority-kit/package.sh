@@ -31,7 +31,7 @@ readme = """Kiln priority kit (GitHub issue #58: native Windows vs Proton thread
 
 The steps, what the kit changes, what to send back and how to undo it are in the Kiln repository, in
 docs/kiln/priority-kit.md (also linked from issue #58):
-  https://github.com/frostdev-ops/kiln/issues/58
+  https://github.com/Kiln-Team/kiln/issues/58
 
 In short, on Windows, in PowerShell in this folder:
   .\\tests\\world-ecs-fault.exe > fault-test.txt

@@ -34,6 +34,13 @@ pub const KILN_RENDER_CAPTURE_READBACK: i32 = 2;
 pub const KILN_RENDER_CAPTURE_REPEAT: i32 = 1;
 pub const KILN_RENDER_CAPTURE_STOP: i32 = 4;
 pub const KILN_RENDER_CAPTURE_WORLD: i32 = 8;
+pub const KILN_RENDER_COPY_DEAD: i32 = 4;
+pub const KILN_RENDER_COPY_NONE: i32 = 0;
+pub const KILN_RENDER_COPY_NO_ROOM: i32 = 3;
+pub const KILN_RENDER_COPY_OFF: i32 = 6;
+pub const KILN_RENDER_COPY_REFUSED: i32 = 5;
+pub const KILN_RENDER_COPY_SHOWN: i32 = 1;
+pub const KILN_RENDER_COPY_WAITING: i32 = 2;
 pub const KILN_RENDER_DEPTH_PLAIN: i32 = 2;
 pub const KILN_RENDER_DEPTH_TESTED: i32 = 0;
 pub const KILN_RENDER_DEPTH_TESTED_OR_PLAIN: i32 = 1;
@@ -64,6 +71,7 @@ pub const KILN_RENDER_FACES_TOTAL_LIMIT: i32 = 7;
 pub const KILN_RENDER_FACES_UNAVAILABLE: i32 = 3;
 pub const KILN_RENDER_FACES_WORLD: i32 = 5;
 pub const KILN_RENDER_GLOW_FLAG_NONE: i32 = 0;
+pub const KILN_RENDER_OUTLINE_COPY: i32 = 8;
 pub const KILN_RENDER_OUTLINE_DESPAWNED: i32 = 17;
 pub const KILN_RENDER_OUTLINE_ENDED: i32 = 3;
 pub const KILN_RENDER_OUTLINE_EXPIRED: i32 = 19;
@@ -270,6 +278,39 @@ pub struct KilnRenderOutlineStatus {
     pub no_model: u32,
     pub sets: u64,
     pub steps: u64,
+    pub detail: [core::ffi::c_char; 160],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderOutlineColor {
+    pub size: u32,
+    pub rgba: u32,
+    pub pulse: u32,
+    pub shown_rgba: u32,
+    pub shown_pulse: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderOutlineColors {
+    pub size: u32,
+    pub room: u32,
+    pub used: u32,
+    pub wanted: u32,
+    pub taken: u32,
+    pub reserved: u32,
+    pub detail: [core::ffi::c_char; 160],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderOutlineCopy {
+    pub size: u32,
+    pub state: u32,
+    pub copies: u32,
+    pub max_copies: u32,
     pub detail: [core::ffi::c_char; 160],
 }
 
@@ -872,5 +913,8 @@ pub struct KilnRenderApi {
     pub terrain_watch: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *const KilnTerrainRequest, *mut KilnHandle) -> KilnResult>,
     pub terrain_read: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnTerrainSnapshot, *mut u8, usize) -> KilnResult>,
     pub camera_photo: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *const KilnCameraPhotoRequest, *mut KilnCameraPhoto) -> KilnResult>,
-    pub view_room: Option<unsafe extern "C" fn(*mut KilnRenderViews) -> KilnResult>,
+    pub outline_set_color: Option<unsafe extern "C" fn(KilnHandle, u32, u32) -> KilnResult>,
+    pub outline_color: Option<unsafe extern "C" fn(KilnHandle, *mut KilnRenderOutlineColor) -> KilnResult>,
+    pub outline_colors: Option<unsafe extern "C" fn(*mut KilnRenderOutlineColors) -> KilnResult>,
+    pub outline_copy: Option<unsafe extern "C" fn(KilnHandle, *mut KilnRenderOutlineCopy) -> KilnResult>,
 }

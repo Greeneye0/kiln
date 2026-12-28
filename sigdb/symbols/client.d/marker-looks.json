@@ -1,0 +1,465 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.markers.map v5 on the game client (GitHub issue 453; docs/re/map.md, \"One marker's look\" and \"The map filter's list\"; addresses of clients 26430625 and 27410447). markers.marker_looks: a before and an after on markers/MapIconDraw change the draw item for one draw: the type's record (a copy with the custom-pin byte and the dot's colour), the picture's reference and the size, and the opacity is pushed on the UI context the item's scope leads to. markers.kinds: a mod's own marker type is answered at markers/TypeRecord (an after, only where the game has no record) with a copy of its base type's record, and stands in the filter's list, which kiln.markers fills up after each client step; the filter's clicks on it end in Kiln (an override of markers/TypeFilterSet) because the game's own list of hidden types is saved with the character, and Kiln follows markers/TypeFilterSolo and TypeFilterReset. The fixed constants must equal their captures: a layout change turns the feature off. Checked by tools/sigport/tests/test_markers_map_rules.py.",
+  "symbols": {
+    "@markers/MapIconDraw.scope": {
+      "comment": "the icon draw takes its UI scope from the draw item (27410447 0xd9443a, 26430625 0xd7a55a) and the scope's node right after: where the opacity of one draw is pushed",
+      "find": [
+        {
+          "pattern": "48 8B 4B {markers/item.scope:d8} F3 44 0F 10 43 40 F3 0F 10 73 18 F3 0F 10 7B 1C 48 8B 49 {ui/scope.node:d8} 48 89 BC 24"
+        }
+      ]
+    },
+    "@markers/MapIconDraw.icon": {
+      "comment": "the icon draw's read of the picture's reference (16 bytes, the guid of a keen::UiTextureResource) from the draw item (26430625 0xd7a74c)",
+      "find": [
+        {
+          "pattern": "0F 10 43 {markers/item.icon:d8} 8B C6 C7 45 B8 02 02 00 00 C1 E8 18"
+        }
+      ]
+    },
+    "@markers/MapIconDraw.record": {
+      "comment": "the icon draw's read of the type's record, the draw item's first pointer (mov rax, [rbx]; 26430625 0xd7a5a2)",
+      "find": [
+        {
+          "pattern": "48 8B 03 F3 44 0F 11 44 24 28 0F 28 E9"
+        }
+      ]
+    },
+    "@markers/MapIconDraw.dot": {
+      "comment": "the colour of a marker that is drawn small, from the type's record (26430625 0xd7a85d)",
+      "find": [
+        {
+          "pattern": "8B 40 {markers/type.dot:d8} 89 85 B8 01 00 00 EB"
+        }
+      ]
+    },
+    "@markers/MapIconDraw.custom": {
+      "comment": "the icon draw's test for a custom-pin type (26430625 0xd7a5fb): only then it takes the entry's colour byte and draws the coloured pin under the picture",
+      "find": [
+        {
+          "pattern": "40 38 78 {markers/type.custom:d8} 0F 84 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 41 0F 28 D8 F3 0F 59 5B 44"
+        }
+      ]
+    },
+    "@markers/IconLayer.icon": {
+      "comment": "the icon layer's rebuild copies a type's picture, or its muted one, into the draw item (26430625 0xda4cf2)",
+      "find": [
+        {
+          "pattern": "48 8D 46 {markers/type.icon:d8} EB ?? 39 41 C0 0F 94 C0 EB ?? 48 8D 46 {markers/type.muted_icon:d8} 0F 10 00 0F 11 43 30"
+        }
+      ]
+    },
+    "@markers/TypeFilterBuild.call": {
+      "comment": "the call that fills the map filter's list from the marker registry (26430625 0xe96240, 27410447 0xeb71a0): a type with its filterable byte set, its category and whether it is on; it stops the game when the list is full",
+      "find": [
+        {
+          "pattern": "48 8D 9F {markers/filter.list:d32} 89 87 ?? ?? ?? ?? 48 8B D3 48 8B CD E8 ?? ?? ?? ?? 0F B6 83 {markers/filter.count_from_list:d32}"
+        }
+      ]
+    },
+    "@markers/TypeFilterBuild.capacity": {
+      "comment": "the append's test of the filter list's count against its capacity of 40 (26430625 0xe962da)",
+      "find": [
+        {
+          "pattern": "0F 93 44 24 45 3C {markers/filter.capacity:d8} 74 ?? 8B C8 48 8B 44 24 40 48 89 04 CE"
+        }
+      ]
+    },
+    "@markers/TypeFilterBuild.type": {
+      "comment": "what the filter's list takes from a type's record (26430625 0xe962a8): filterable, category and id",
+      "find": [
+        {
+          "pattern": "80 7B {markers/type.filterable:d8} 00 74 ?? 0F B6 43 {markers/type.category:d8} 48 8D 53 {markers/type.id:d8}"
+        }
+      ]
+    },
+    "@markers/TypeFilterCheck": {
+      "comment": "whether the map draws a type (26430625 0xd64eaf): its on byte in the filter's list, and yes for a type that is not in it",
+      "find": [
+        {
+          "pattern": "0F B6 8F {markers/filter.count:d32} 48 8D 87 {markers/filter.list:d32} 48 8D 14 C8 48 3B C2 74 ?? 39 18 74 ?? 48 83 C0 08 48 3B C2 75 ?? B0 01 48 8B 5C 24 30 48 83 C4 20 5F C3 0F B6 40 {markers/filter.on:d8}"
+        }
+      ]
+    },
+    "@markers/TypeFilterSort": {
+      "comment": "the filter list's sort by category (26430625 0x2f64b0)",
+      "find": [
+        {
+          "pattern": "44 38 47 {markers/filter.category:d8} 73 ?? 48 83 C7 08"
+        }
+      ]
+    },
+    "markers/TypeFilterSolo": {
+      "comment": "hides every filterable type but one (26430625 0xeb30a0, 27410447 0xed4460; void(target, u32 type)): the right click on a type in the map's filter. Its one caller is ui/GameCommandDispatch",
+      "find": [
+        {
+          "pattern": "85 D2 0F 84 F7 00 00 00 48 89 5C 24 20 56 48 83 EC 20 48 89 6C 24 30 8B DA 33 ED 48 8B F1 39 A9 68 01 00 00"
+        }
+      ]
+    },
+    "markers/TypeFilterReset": {
+      "comment": "empties the hidden types (26430625 0xe7a6c0, 27410447 0xe9b600; void(target)): the right click on the only type that is on. Its one caller is ui/GameCommandDispatch",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 83 B9 68 01 00 00 00 48 8B D9 74 34 4C 8B 81 40 01 00 00 48 B8 F8 FF FF FF FF FF FF 1F"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "markers/item.record": {
+      "value": 0,
+      "comment": "the type's record: the draw item's first pointer, guarded by @markers/MapIconDraw.record (no displacement to capture)"
+    },
+    "markers/item.scope": {
+      "value": 8
+    },
+    "markers/item.icon": {
+      "value": 48
+    },
+    "markers/type.size": {
+      "value": 80,
+      "comment": "sizeof(keen::MapMarkerType), as the registry's values lie"
+    },
+    "markers/type.id": {
+      "value": 16
+    },
+    "markers/type.category": {
+      "value": 20
+    },
+    "markers/type.filterable": {
+      "value": 23
+    },
+    "markers/type.custom": {
+      "value": 25
+    },
+    "markers/type.icon": {
+      "value": 28
+    },
+    "markers/type.muted_icon": {
+      "value": 44
+    },
+    "markers/type.dot": {
+      "value": 72,
+      "comment": "the small dot's colour, 0xAABBGGRR"
+    },
+    "markers/filter.list": {
+      "min_votes": 2,
+      "comment": "the map filter's list in the client's UI play data: {u32 type, u8 category, u8 on, 2 unused} each"
+    },
+    "markers/filter.count": {
+      "comment": "its count (u8), right behind the 40 entries"
+    },
+    "markers/filter.count_from_list": {
+      "value": 320
+    },
+    "markers/filter.capacity": {
+      "value": 40
+    },
+    "markers/filter.category": {
+      "value": 4
+    },
+    "markers/filter.on": {
+      "value": 5
+    }
+  },
+  "features": {
+    "markers.marker_looks": {
+      "symbols": [
+        "markers/MapIconDraw",
+        "@markers/MapIconDraw.size",
+        "@markers/MapIconDraw.scope",
+        "@markers/MapIconDraw.icon",
+        "@markers/MapIconDraw.record",
+        "@markers/MapIconDraw.dot",
+        "@markers/MapIconDraw.custom",
+        "ui/OpacityPush",
+        "ui/OpacityPop",
+        "ui/DrawImageSubUv"
+      ],
+      "constants": [
+        "markers/item.record",
+        "markers/item.scope",
+        "markers/item.icon",
+        "markers/item.size",
+        "markers/type.size",
+        "markers/type.custom",
+        "markers/type.dot",
+        "markers/entry.size",
+        "ui/scope.node",
+        "ui/node.owner",
+        "ui/owner.ctx"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "markers/item.record": 0,
+              "markers/item.scope": 8,
+              "markers/item.icon": 48,
+              "markers/item.size": 64,
+              "markers/type.size": 80,
+              "markers/type.custom": 25,
+              "markers/type.dot": 72,
+              "markers/entry.size": 160,
+              "ui/scope.node": 8,
+              "ui/node.owner": 80,
+              "ui/owner.ctx": 24
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "markers/item.record": 0,
+              "markers/item.scope": 8,
+              "markers/item.icon": 48,
+              "markers/item.size": 64,
+              "markers/type.size": 80,
+              "markers/type.custom": 25,
+              "markers/type.dot": 72,
+              "markers/entry.size": 160,
+              "ui/scope.node": 8,
+              "ui/node.owner": 80,
+              "ui/owner.ctx": 24
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "markers/item.record": 0,
+              "markers/item.scope": 8,
+              "markers/item.icon": 48,
+              "markers/item.size": 64,
+              "markers/type.size": 80,
+              "markers/type.custom": 25,
+              "markers/type.dot": 72,
+              "markers/entry.size": 160,
+              "ui/scope.node": 8,
+              "ui/node.owner": 80,
+              "ui/owner.ctx": 24
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "markers/item.record": 0,
+              "markers/item.scope": 8,
+              "markers/item.icon": 48,
+              "markers/item.size": 64,
+              "markers/type.size": 80,
+              "markers/type.custom": 25,
+              "markers/type.dot": 72,
+              "markers/entry.size": 160,
+              "ui/scope.node": 8,
+              "ui/node.owner": 80,
+              "ui/owner.ctx": 24
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "markers/item.record": 0,
+              "markers/item.scope": 8,
+              "markers/item.icon": 48,
+              "markers/item.size": 64,
+              "markers/type.size": 80,
+              "markers/type.custom": 25,
+              "markers/type.dot": 72,
+              "markers/entry.size": 160,
+              "ui/scope.node": 8,
+              "ui/node.owner": 80,
+              "ui/owner.ctx": 24
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "markers/item.record": 0,
+              "markers/item.scope": 8,
+              "markers/item.icon": 48,
+              "markers/item.size": 64,
+              "markers/type.size": 80,
+              "markers/type.custom": 25,
+              "markers/type.dot": 72,
+              "markers/entry.size": 160,
+              "ui/scope.node": 8,
+              "ui/node.owner": 80,
+              "ui/owner.ctx": 24
+            }
+          }
+        ],
+        "runtime_requirement": "kiln-markers requires qualified/markers.marker_looks and the hook at the game's map icon draw. Static analysis only; without it a rule can still hide a marker and give it a title, and its picture, colour, size and opacity stay the game's."
+      }
+    },
+    "markers.kinds": {
+      "symbols": [
+        "markers/TypeRecord",
+        "markers/TypeFilterSet",
+        "markers/TypeFilterSolo",
+        "markers/TypeFilterReset",
+        "@markers/TypeFilterBuild.call",
+        "@markers/TypeFilterBuild.capacity",
+        "@markers/TypeFilterBuild.type",
+        "@markers/TypeFilterCheck",
+        "@markers/TypeFilterSort",
+        "@markers/MapIconDraw.dot",
+        "@markers/MapIconDraw.custom",
+        "@markers/IconLayer.icon"
+      ],
+      "constants": [
+        "markers/filter.list",
+        "markers/filter.count",
+        "markers/filter.count_from_list",
+        "markers/filter.capacity",
+        "markers/filter.category",
+        "markers/filter.on",
+        "markers/type.size",
+        "markers/type.id",
+        "markers/type.category",
+        "markers/type.filterable",
+        "markers/type.custom",
+        "markers/type.icon",
+        "markers/type.muted_icon",
+        "markers/type.dot"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "markers/filter.list": 4254368,
+              "markers/filter.count": 4254688,
+              "markers/filter.count_from_list": 320,
+              "markers/filter.capacity": 40,
+              "markers/filter.category": 4,
+              "markers/filter.on": 5,
+              "markers/type.size": 80,
+              "markers/type.id": 16,
+              "markers/type.category": 20,
+              "markers/type.filterable": 23,
+              "markers/type.custom": 25,
+              "markers/type.icon": 28,
+              "markers/type.muted_icon": 44,
+              "markers/type.dot": 72
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "markers/filter.list": 4268144,
+              "markers/filter.count": 4268464,
+              "markers/filter.count_from_list": 320,
+              "markers/filter.capacity": 40,
+              "markers/filter.category": 4,
+              "markers/filter.on": 5,
+              "markers/type.size": 80,
+              "markers/type.id": 16,
+              "markers/type.category": 20,
+              "markers/type.filterable": 23,
+              "markers/type.custom": 25,
+              "markers/type.icon": 28,
+              "markers/type.muted_icon": 44,
+              "markers/type.dot": 72
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "markers/filter.list": 4268144,
+              "markers/filter.count": 4268464,
+              "markers/filter.count_from_list": 320,
+              "markers/filter.capacity": 40,
+              "markers/filter.category": 4,
+              "markers/filter.on": 5,
+              "markers/type.size": 80,
+              "markers/type.id": 16,
+              "markers/type.category": 20,
+              "markers/type.filterable": 23,
+              "markers/type.custom": 25,
+              "markers/type.icon": 28,
+              "markers/type.muted_icon": 44,
+              "markers/type.dot": 72
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "markers/filter.list": 4268144,
+              "markers/filter.count": 4268464,
+              "markers/filter.count_from_list": 320,
+              "markers/filter.capacity": 40,
+              "markers/filter.category": 4,
+              "markers/filter.on": 5,
+              "markers/type.size": 80,
+              "markers/type.id": 16,
+              "markers/type.category": 20,
+              "markers/type.filterable": 23,
+              "markers/type.custom": 25,
+              "markers/type.icon": 28,
+              "markers/type.muted_icon": 44,
+              "markers/type.dot": 72
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "markers/filter.list": 4268144,
+              "markers/filter.count": 4268464,
+              "markers/filter.count_from_list": 320,
+              "markers/filter.capacity": 40,
+              "markers/filter.category": 4,
+              "markers/filter.on": 5,
+              "markers/type.size": 80,
+              "markers/type.id": 16,
+              "markers/type.category": 20,
+              "markers/type.filterable": 23,
+              "markers/type.custom": 25,
+              "markers/type.icon": 28,
+              "markers/type.muted_icon": 44,
+              "markers/type.dot": 72
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "markers/filter.list": 4268144,
+              "markers/filter.count": 4268464,
+              "markers/filter.count_from_list": 320,
+              "markers/filter.capacity": 40,
+              "markers/filter.category": 4,
+              "markers/filter.on": 5,
+              "markers/type.size": 80,
+              "markers/type.id": 16,
+              "markers/type.category": 20,
+              "markers/type.filterable": 23,
+              "markers/type.custom": 25,
+              "markers/type.icon": 28,
+              "markers/type.muted_icon": 44,
+              "markers/type.dot": 72
+            }
+          }
+        ],
+        "runtime_requirement": "kiln-markers requires qualified/markers.kinds and its hooks on the type lookup and the map filter's three switches. Static analysis only; without it the markers of a mod's own kind are drawn as the game's type it is based on."
+      }
+    }
+  }
+}

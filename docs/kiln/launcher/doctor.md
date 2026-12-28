@@ -35,6 +35,14 @@ protection only when the player chooses that item on its own.
 | `model-room-full` | (0.2.0-dev.33.35) At the last start the game had no room for a model (`kiln.log`, "model memory: no room for"): the first one left out, its mod where Kiln knows it, and how many. The game keeps the models it has loaded in one block of graphics memory (400 to 600 MB, by the card's memory). A warning. Not yet seen in a real game | Advice: restart the game; fewer different mounts, creatures and building pieces at once; update the mods; send a support report. Never to remove a mod |
 | `compat-layers` | Per-user (`HKCU\...\AppCompatFlags\Layers`) breaking compatibility layers (`RUNASADMIN`, `RUNASHIGHEST`, `ELEVATECREATEPROCESS`, older Windows modes) on the game's exes, `shroudforge\shroudforge.exe`, `kiln-launcher.exe` or the running launcher's own exe | Clear those layers for this account (display settings stay; a value left with only markers such as `~` goes); Undo puts the exact original values back |
 | `compat-layers-all-users` | All-users (`HKLM\...\AppCompatFlags\Layers`) breaking compatibility layers: exactly the values the `appcompat-layer` fix in **Windows settings** changes (the launcher only as `kiln-launcher.exe`) | Advice, never changed here: **Fix** under **Windows settings** (one administrator prompt, with Undo), or untick by hand under “Change settings for all users” |
+| `outside-mods` | A mod that changes the game directly, in places Kiln and its mods use too, is on in the profile or lies in the game folder. A warning | Advice: ask the mod's author for a Kiln version. Nothing is switched off or moved |
+| `emf-lua-host` | A separate EMF Lua host (the `lua` mod) is switched on next to the one Kiln brings: says which of the two Kiln runs. A warning, or a note when the separate one is used and has no known problem | Remove the separate copy from the profile on Play or move it out of `emf/mods`, or keep it with `emf.luaHost` in `kiln/kiln.json` |
+| `community-libraries` | Enabled mods need [community libraries](../modding/community-libraries.md) that this installation cannot give them. A warning | Follow the steps shown, then scan again |
+| `community-libraries-fixture` | The mod uses a test version of the library API. A warning | Get a build for the installed API. Editing its manifest cannot rebuild it |
+| `community-libraries-dedicated` | The mod uses game function observations that need a dedicated server. A warning | Keep the mod and its consumers in the dedicated server profile only |
+| `runtime-in-library` | The Library holds Kiln or .NET runtime DLLs imported as mods. A warning | Advice: close the game, take them out of any profile, then use **Settings > Mods & profiles > Library > Clean up** |
+| `voxel-store-capped` | At the last start Kiln could not make the game's building memory any larger. A warning | Advice: check free RAM and `voxelStoreMaxMiB` in `kiln/config/build.json` |
+| `voxel-store-over-vanilla` | A world has grown past the game's own building memory. A note: players without Kiln cannot join it by default | Back up the saves before opening that world without Kiln |
 
 Both compatibility checks read the registry's 64-bit view, where Windows' Compatibility tab writes. Values a 32-bit
 program wrote under `WOW6432Node` are not read. The "run as an administrator" words are used only when every flag is
@@ -325,8 +333,7 @@ and their Undo need a Windows restart.
 IFEO and compatibility-layer fixes use the normal confirmation. The two that lower a protection have their own
 confirmation: what is lowered, for which programs, why, and a box the player ticks. They are never offered together
 with other fixes. **Keep the protection** is remembered in `<launcher data>/doctor/choices.json`; the finding then
-shows quietly with **Show the fix again**. These follow the owner's rule that security trade-offs are the player's
-choice. The Windows settings are not exposed over MCP. The helper is the launcher exe in the player's own folder, so
+shows quietly with **Show the fix again**. A security trade-off is the player's choice. The Windows settings are not exposed over MCP. The helper is the launcher exe in the player's own folder, so
 the prompt names a program the player installed, with the same trust as the launcher.
 
 ## Integration
@@ -343,7 +350,6 @@ the prompt names a program the player installed, with the same trust as the laun
 - The [support report](support-report.md) includes a redacted summary of known repairs. It omits the private
   snapshots, filenames, free text and errors from the history attachment.
 
-## Later
+## Not covered
 
-From the catalog's later list: the overlay start guard, the Proton DLL override, a mod-crash bisect and Crucible pack
-repair. Not covered yet: the system-wide exploit protection setting, and servers on rented or remote hosts.
+Doctor does not check the system-wide exploit protection setting, or servers on rented or remote hosts.

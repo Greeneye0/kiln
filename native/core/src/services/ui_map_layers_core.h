@@ -132,6 +132,7 @@ public:
     uint64_t generation(KilnHandle layer) const;  // tests: the layer's tile generation now, 0 unknown
     void draw(const DrawPass& pass);      // one drawing call of the map (main thread)
     bool any_visible() const;             // a visible layer exists (the host's early out)
+    bool hides_terrain() const;           // a visible layer has KILN_MAP_LAYER_HIDE_TERRAIN
     size_t count() const;
     void reset();                         // tests
 
@@ -177,6 +178,8 @@ private:
 
     Engine& e_;
     mutable std::mutex mu_;
+    void publish_terrain_locked();
+    std::atomic<bool> hide_terrain_{false};
     std::map<KilnHandle, LayerPtr> layers_;  // mu_
     KilnHandle next_handle_ = 1;             // mu_
     uint64_t next_seq_ = 1;                  // mu_

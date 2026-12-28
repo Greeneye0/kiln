@@ -278,7 +278,7 @@ public static class Affixes
 
     /// <summary>Lab only: treats <paramref name="wearer"/> (a player-template entity a lab spawned) as a player whose worn
     /// and held items count. False takes it out again.</summary>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     [ServerOnly]
     [TickThreadOnly]
@@ -290,7 +290,7 @@ public static class Affixes
 
     /// <summary>Lab only: what the engine did since start (passes, stat changes started and ended, ones the game ended
     /// by itself and Kiln started again).</summary>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static string LabStatus => AffixRuntime.Describe();
 

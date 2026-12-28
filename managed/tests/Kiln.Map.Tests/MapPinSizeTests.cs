@@ -142,7 +142,7 @@ public sealed unsafe class MapPinSizeTests : MapTestBase, IDisposable
     [Fact]
     public void A_table_older_than_v4_has_no_pin_size()
     {
-        Assert.Equal(56, sizeof(MapNative.MarkersTable));
+        Assert.Equal(56, MapNative.MarkersV4Size);
         Assert.Equal(40, (int)Marshal.OffsetOf<MapNative.MarkersTable>(nameof(MapNative.MarkersTable.SetPinScale)));
         Assert.Equal(48, (int)Marshal.OffsetOf<MapNative.MarkersTable>(nameof(MapNative.MarkersTable.PinScale)));
         MapNative.MarkersTable table = default;

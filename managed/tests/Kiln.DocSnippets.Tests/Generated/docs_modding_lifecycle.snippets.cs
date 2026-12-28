@@ -19,3 +19,21 @@ if (Mods.SkippedStarts.FirstOrDefault(s => s.Id == "my-mod") is { } held && Mods
         }
     }
 }
+
+namespace DocSnippets.docs_modding_lifecycle_7
+{
+    using static DocSnippets.docs_modding_lifecycle_7.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId player => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 357 "docs/kiln/modding/lifecycle.md"
+var reply = TextIn(Players.LanguageOf(player) ?? "en-us", "shop.buy", 12);
+#line default
+        }
+    }
+}

@@ -513,7 +513,7 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
             return StorageNative.InvalidArgument;
         var key = def->Key.ToString();
         if (!KeyRule.IsMatch(key) || def->Slots is < 1 or > StorageNative.MaxSlots || def->Death > StorageNative.DeathFollowGame ||
-            def->Flags != 0 || def->Filter.Flags > 7 || def->Filter.IdCount > StorageNative.MaxFilterIds ||
+            def->Flags is not (0 or StorageNative.RefreshGliders) || def->Filter.Flags > 7 || def->Filter.IdCount > StorageNative.MaxFilterIds ||
             (def->Filter.IdCount > 0 && def->Filter.Ids == null))
             return StorageNative.InvalidArgument;
         var ids = new uint[def->Filter.IdCount];
@@ -524,6 +524,16 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
         }
         lock (_lock)
         {
+            if (def->Flags == StorageNative.RefreshGliders)
+            {
+                var current = _registrations.Find(r => r.Key == key && r.Owner == owner);
+                if (key != "kiln:_e1.glider" || owner == 0 || current == null || ids.Length == 0 ||
+                    current.Slots != def->Slots || current.Death != def->Death || current.Categories != def->Filter.Categories ||
+                    current.FilterFlags != def->Filter.Flags) return StorageNative.InvalidArgument;
+                current.Ids = ids;
+                *outHandle = current.Handle;
+                return StorageNative.Ok;
+            }
             if (_registrations.Any(r => r.Key == key)) return StorageNative.InvalidArgument;
             if (_registrations.Count(r => r.Owner == owner) >= StorageNative.MaxPerMod) return StorageNative.Unavailable;
             if (_registrations.Count >= StorageNative.MaxStorages) return StorageNative.Unavailable;

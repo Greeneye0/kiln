@@ -1,6 +1,6 @@
 {
   // Blocks as data: the same fields as in C#. A field that takes a block takes it inline, or by name.
-  "$schema": "https://raw.githubusercontent.com/frostdev-ops/kiln/main/schema/kiln-blocks.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Kiln-Team/kiln/main/schema/kiln-blocks.schema.json",
   "format": 1,
   "spells": {
     "frostnova": {

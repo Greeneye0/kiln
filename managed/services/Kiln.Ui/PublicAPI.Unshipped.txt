@@ -2672,6 +2672,87 @@ Kiln.TerrainSnapshot.RefreshRequested.get -> bool
 Kiln.TerrainSnapshot.Refreshed.get -> bool
 Kiln.TerrainSnapshot.Revision.get -> ulong
 static Kiln.Render.WatchTerrain(System.Numerics.Vector3 minimum, System.Numerics.Vector3 maximum, bool refresh = true, int capacityBytes = 8388608, string? displayName = null) -> Kiln.TerrainRegion!
+Kiln.OutlineColors
+Kiln.OutlineColors.Deconstruct(out int Room, out int Used, out int Wanted, out int TakenByOthers, out string! Why) -> void
+Kiln.OutlineColors.Equals(Kiln.OutlineColors other) -> bool
+Kiln.OutlineColors.OutlineColors() -> void
+Kiln.OutlineColors.OutlineColors(int Room, int Used, int Wanted, int TakenByOthers, string! Why) -> void
+Kiln.OutlineColors.Room.get -> int
+Kiln.OutlineColors.Room.init -> void
+Kiln.OutlineColors.TakenByOthers.get -> int
+Kiln.OutlineColors.TakenByOthers.init -> void
+Kiln.OutlineColors.Used.get -> int
+Kiln.OutlineColors.Used.init -> void
+Kiln.OutlineColors.Wanted.get -> int
+Kiln.OutlineColors.Wanted.init -> void
+Kiln.OutlineColors.Why.get -> string!
+Kiln.OutlineColors.Why.init -> void
+override Kiln.OutlineColors.GetHashCode() -> int
+static Kiln.OutlineColors.operator !=(Kiln.OutlineColors left, Kiln.OutlineColors right) -> bool
+static Kiln.OutlineColors.operator ==(Kiln.OutlineColors left, Kiln.OutlineColors right) -> bool
+~override Kiln.OutlineColors.Equals(object obj) -> bool
+~override Kiln.OutlineColors.ToString() -> string
+Kiln.SilhouetteReason.CreatureDead = 7 -> Kiln.SilhouetteReason
+Kiln.SilhouetteReason.LiveUnavailable = 8 -> Kiln.SilhouetteReason
+Kiln.SilhouetteReason.NoLiveRoom = 9 -> Kiln.SilhouetteReason
+Kiln.SilhouetteShape.Live = 3 -> Kiln.SilhouetteShape
+Kiln.WorldOutline.Color.get -> Kiln.Color
+Kiln.WorldOutline.Pulse.get -> bool
+Kiln.WorldOutline.SetColor(Kiln.Color color, bool? pulse = null) -> bool
+Kiln.WorldOutline.ShownColor.get -> Kiln.Color?
+Kiln.ShapeOutline
+Kiln.ShapeOutline.Active.get -> bool
+Kiln.ShapeOutline.Color.get -> Kiln.Color
+Kiln.ShapeOutline.Dispose() -> void
+Kiln.ShapeOutline.Model.get -> Kiln.GameModelRef
+Kiln.ShapeOutline.MoveTo(Kiln.WorldPosition position, System.Numerics.Quaternion? rotation = null, float? scale = null) -> bool
+Kiln.ShapeOutline.Position.get -> Kiln.WorldPosition
+Kiln.ShapeOutline.Pulse.get -> bool
+Kiln.ShapeOutline.Rotation.get -> System.Numerics.Quaternion
+Kiln.ShapeOutline.Scale.get -> float
+Kiln.ShapeOutline.SetColor(Kiln.Color color, bool? pulse = null) -> bool
+Kiln.ShapeOutline.State.get -> Kiln.ShapeOutlineState
+Kiln.ShapeOutlineOptions
+Kiln.ShapeOutlineOptions.<Clone>$() -> Kiln.ShapeOutlineOptions!
+Kiln.ShapeOutlineOptions.Color.get -> Kiln.Color
+Kiln.ShapeOutlineOptions.Color.init -> void
+Kiln.ShapeOutlineOptions.Duration.get -> System.TimeSpan?
+Kiln.ShapeOutlineOptions.Duration.init -> void
+Kiln.ShapeOutlineOptions.Equals(Kiln.ShapeOutlineOptions? other) -> bool
+Kiln.ShapeOutlineOptions.GlowIntensity.get -> float
+Kiln.ShapeOutlineOptions.GlowIntensity.init -> void
+Kiln.ShapeOutlineOptions.Pulse.get -> bool
+Kiln.ShapeOutlineOptions.Pulse.init -> void
+Kiln.ShapeOutlineOptions.Rotation.get -> System.Numerics.Quaternion
+Kiln.ShapeOutlineOptions.Rotation.init -> void
+Kiln.ShapeOutlineOptions.Scale.get -> float
+Kiln.ShapeOutlineOptions.Scale.init -> void
+Kiln.ShapeOutlineOptions.ShapeOutlineOptions() -> void
+override Kiln.ShapeOutlineOptions.Equals(object? obj) -> bool
+override Kiln.ShapeOutlineOptions.GetHashCode() -> int
+override Kiln.ShapeOutlineOptions.ToString() -> string!
+static Kiln.ShapeOutlineOptions.operator !=(Kiln.ShapeOutlineOptions? left, Kiln.ShapeOutlineOptions? right) -> bool
+static Kiln.ShapeOutlineOptions.operator ==(Kiln.ShapeOutlineOptions? left, Kiln.ShapeOutlineOptions? right) -> bool
+Kiln.ShapeOutlineState
+Kiln.ShapeOutlineState.Expired = 19 -> Kiln.ShapeOutlineState
+Kiln.ShapeOutlineState.ModUnloaded = 20 -> Kiln.ShapeOutlineState
+Kiln.ShapeOutlineState.NoModel = 3 -> Kiln.ShapeOutlineState
+Kiln.ShapeOutlineState.NoShape = 4 -> Kiln.ShapeOutlineState
+Kiln.ShapeOutlineState.NotInView = 2 -> Kiln.ShapeOutlineState
+Kiln.ShapeOutlineState.Reading = 0 -> Kiln.ShapeOutlineState
+Kiln.ShapeOutlineState.Removed = 16 -> Kiln.ShapeOutlineState
+Kiln.ShapeOutlineState.Shown = 1 -> Kiln.ShapeOutlineState
+Kiln.ShapeOutlineState.SwitchedOff = 5 -> Kiln.ShapeOutlineState
+Kiln.ShapeOutlineState.Unavailable = 6 -> Kiln.ShapeOutlineState
+Kiln.ShapeOutlineState.WorldEnded = 18 -> Kiln.ShapeOutlineState
+const Kiln.Ui.World.LiveSilhouetteCapability = "ui.world_outline.copies" -> string!
+const Kiln.Ui.World.OutlineColorsCapability = "ui.world_outline.colors" -> string!
+const Kiln.Ui.World.ShapeOutlineCapability = "ui.world_outline.shape" -> string!
+static Kiln.Ui.World.ClearShapeOutlines() -> void
+static Kiln.Ui.World.LiveSilhouettesAvailable.get -> bool
+static Kiln.Ui.World.OutlineColors.get -> Kiln.OutlineColors
+static Kiln.Ui.World.OutlineShape(Kiln.GameModelRef model, Kiln.WorldPosition position, Kiln.ShapeOutlineOptions? options = null) -> Kiln.ShapeOutline!
+static Kiln.Ui.World.ShapeOutlinesAvailable.get -> bool
 Kiln.ViewRoomState
 Kiln.ViewRoomState.None = 0 -> Kiln.ViewRoomState
 Kiln.ViewRoomState.Waiting = 1 -> Kiln.ViewRoomState

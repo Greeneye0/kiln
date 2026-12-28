@@ -40,7 +40,7 @@ test("a DLL Windows refused: the banners say an antivirus may be blocking it, na
   await expect(toast).toContainText(RAW);
   await failed.getByRole("button", { name: "Antivirus help" }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as Mock).__kilnMock.opened()))
-    .toContain("https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/launcher/app.md#antivirus");
+    .toContain("https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/launcher/app.md#antivirus");
   // Play says it too, until dismissed
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Play" }).click();
   const onPlay = page.locator(".k-hero-banner .k-banner").filter({ hasText: `Update to ${INSTALLED} failed` });

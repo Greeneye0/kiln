@@ -76,9 +76,9 @@ public sealed unsafe class CombatCustomHitShapeTests : FakeTableTest
     }
 
     [Fact]
-    public void Event_struct_is_224_bytes_and_reports_hit_shape_name_and_damage_factor()
+    public void Event_struct_is_232_bytes_and_reports_hit_shape_name_and_damage_factor()
     {
-        Assert.Equal(224, sizeof(CombatNative.Event));
+        Assert.Equal(232, sizeof(CombatNative.Event));
 
         var hurts = new List<EntityHurtEvent>();
         var kbs = new List<EntityKnockbackEvent>();
@@ -214,7 +214,7 @@ public sealed unsafe class CombatCustomHitShapeTests : FakeTableTest
             Assert.Equal(123, ((CombatNative.Event*)(pRaw + futureStride))->Amount);
         }
 
-        // Trailing bytes 224..256 of both events must survive intact.
+        // Trailing bytes 232..256 of both events must survive intact.
         for (var i = sizeof(CombatNative.Event); i < futureStride; i++)
         {
             Assert.Equal((byte)0xAB, raw[i]);

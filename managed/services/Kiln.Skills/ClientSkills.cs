@@ -276,7 +276,8 @@ public readonly record struct ClientSkillPoints(EntityId Player, int Total, int 
 /// <param name="Id">The node's id (the game's SkillNodeId, as <see cref="SkillNode.Id"/>).</param>
 /// <param name="Index">Its tree index.</param>
 /// <param name="Type">What kind of node it is.</param>
-/// <param name="ClassAlignment">0 Warrior, 1 Mage, 2 Ranger, 3 Neutral.</param>
+/// <param name="ClassAlignment">0 Warrior, 1 Mage, 2 Ranger, 3 Neutral. As an item's class (<c>ItemClass</c>, which counts from 1):
+/// <c>ItemClassNames.FromSkillNode(node.ClassAlignment)</c>, never a cast.</param>
 /// <param name="Cost">Skill points (per level for a node with levels).</param>
 /// <param name="MaxLevel">0: one unlock; else levels 1..MaxLevel.</param>
 /// <param name="Level">The local player's level: 0 locked, 1 for a plain node, up to <paramref name="MaxLevel"/>.</param>

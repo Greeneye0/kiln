@@ -263,6 +263,7 @@
             "glider.pitchSpeed",
             "glider.rollSpeed",
             "altarSlot",
+            "itemClass",
             "fishingRod.shoeWeightFactor",
             "fishingRod.trashWeightFactor",
             "fishingBait.boosts",

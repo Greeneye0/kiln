@@ -37,6 +37,8 @@ public abstract class BlockHandle
     internal FurnitureKinds.Parts Placed { get; init; }
     /// <summary>The original donor of an upgrade removed from this template, for a derived block that sets its own target.</summary>
     internal string? UpgradeSource { get; init; }
+    /// <summary>A glider: the wing a block that looks like it shows. Null: no glider.</summary>
+    internal WingOf? Wing { get; init; }
     /// <summary>The block's type, for what names a block of the wrong kind.</summary>
     internal abstract Type BlockType { get; }
 

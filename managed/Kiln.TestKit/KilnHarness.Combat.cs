@@ -21,6 +21,7 @@ public sealed partial class KilnHarness
         var fake = CombatFake;
         global::Kiln.Players.DownedCheck = p => fake.HealthOf(p.Value)?.Dead;
         global::Kiln.Combat.RespawnRunning = static _ => false;
+        global::Kiln.Combat.BodyMaterialSource = p => fake.BodyMaterials.TryGetValue(p.Value, out var id) ? id : null;
     }
 }
 
@@ -106,7 +107,8 @@ public sealed class FakeHit
 /// The fake kiln.combat of a harness (<see cref="KilnHarness.Combat"/>): Kiln.Combat's own code (<c>Combat.GetHealth</c>,
 /// <c>SetHealth</c>, <c>Heal</c>, <c>Damage</c>, <c>Kill</c>, god mode, <c>EntityHurtEvent</c>, <c>EntityHealEvent</c>,
 /// <c>EntityDamagedEvent</c>, <c>EntityDeathEvent</c>, <c>PlayerRespawnEvent</c>, and since 0.2.0-dev.33.23
-/// <c>PlayerDownedEvent</c>, <c>PlayerRevivedEvent</c> and <c>PlayerGaveUpEvent</c>) runs on it.
+/// <c>PlayerDownedEvent</c>, <c>PlayerRevivedEvent</c> and <c>PlayerGaveUpEvent</c>, since Kiln 1.0 <c>HitBlockedEvent</c> and
+/// <c>AttackParriedEvent</c>) runs on it.
 /// </summary>
 /// <remarks>
 /// <para><b>Modelled.</b> Health is what the test gives an entity of the fake world or a fake player
@@ -197,6 +199,57 @@ public sealed class HarnessCombat
     /// <exception cref="InvalidOperationException">It is not dead.</exception>
     public void Revive(EntityId player, int health, EntityId reviver = default) =>
         _harness.Run(() => Fake.Revive(player.Value, health, reviver.Value));
+
+    /// <summary>A guard takes a hit of the game's: <c>HitBlockedEvent</c> at the next step. The kit has no guards and no
+    /// stamina, so the test says that it was blocked and what it cost; nobody's health or stamina changes. A hit that is not
+    /// blocked is <see cref="Hit"/>. Since Kiln 1.0.</summary>
+    /// <param name="blocker">Who blocked: a fake player or an entity of the fake world.</param>
+    /// <param name="attacker">Who hit; none for a trap.</param>
+    /// <param name="staminaCost">The stamina the event names.</param>
+    /// <param name="guardBroken">The hit also broke the guard (the same event).</param>
+    /// <param name="guardMaterial">What was struck: the shield's or the weapon's material.</param>
+    /// <param name="sourceMaterial">What hit.</param>
+    /// <param name="attacks">The kinds of attack.</param>
+    /// <param name="source">The weapon or projectile; the attacker itself when none.</param>
+    /// <param name="position">Where they met; the blocker's position when none.</param>
+    /// <exception cref="ArgumentException">No blocker.</exception>
+    public void Block(EntityId blocker, EntityId attacker = default, int staminaCost = 0, bool guardBroken = false,
+        HitMaterial? guardMaterial = null, HitMaterial? sourceMaterial = null, AttackCategories attacks = AttackCategories.Melee,
+        EntityId source = default, WorldPosition? position = null)
+    {
+        if (blocker.IsNone) throw new ArgumentException("somebody has to block", nameof(blocker));
+        ArgumentOutOfRangeException.ThrowIfNegative(staminaCost);
+        _harness.Run(() => Fake.Block(blocker.Value, attacker.Value, source.IsNone ? attacker.Value : source.Value, staminaCost, guardBroken,
+            guardMaterial?.Id ?? 0, sourceMaterial?.Id ?? 0, (byte)attacks, position));
+    }
+
+    /// <summary>Somebody parries an attack: <c>AttackParriedEvent</c> at the next step, and no hit, as in the game. Since
+    /// Kiln 1.0.</summary>
+    /// <param name="parrier">Who parries.</param>
+    /// <param name="attacker">Whose attack it is.</param>
+    /// <param name="staminaDrain">The stamina drain the event names.</param>
+    /// <exception cref="ArgumentException">No parrier.</exception>
+    public void Parry(EntityId parrier, EntityId attacker, int staminaDrain = 0)
+    {
+        if (parrier.IsNone) throw new ArgumentException("somebody has to parry", nameof(parrier));
+        ArgumentOutOfRangeException.ThrowIfNegative(staminaDrain);
+        _harness.Run(() => Fake.Parry(parrier.Value, attacker.Value, staminaDrain));
+    }
+
+    /// <summary>Says what a player's body is made of (<c>Combat.BodyMaterial</c>). The kit does not work it out from the armour a
+    /// fake player wears: until a test says it, it can't be read (null). Since Kiln 1.0.</summary>
+    /// <param name="player">The player's entity.</param>
+    /// <param name="material">The material; null: it can't be read.</param>
+    /// <exception cref="ArgumentException">No player.</exception>
+    public void SetBodyMaterial(EntityId player, HitMaterial? material)
+    {
+        if (player.IsNone) throw new ArgumentException("no player", nameof(player));
+        _harness.Run(() =>
+        {
+            if (material is { } m) Fake.BodyMaterials[player.Value] = m.Id;
+            else Fake.BodyMaterials.Remove(player.Value);
+        });
+    }
 
     /// <summary>Every hit, mods' and the game's, in the order they were dealt.</summary>
     public IReadOnlyList<FakeHit> Hits => _harness.Run(() => (IReadOnlyList<FakeHit>)[.. Fake.Hits.Select(h => new FakeHit(h))]);

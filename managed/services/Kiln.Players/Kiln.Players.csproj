@@ -30,6 +30,9 @@
     <InternalsVisibleTo Include="Kiln.Abilities.Tests" />
     <!-- a status's "invisible": true holds the player invisible under its own key (Players.SetInvisibleBy, 0.2.0-dev.32.37) -->
     <InternalsVisibleTo Include="Kiln.Blocks" />
+    <!-- the glider a player is seen with (PlayerGlideEvent.ShownGlider, 1.0) -->
+    <InternalsVisibleTo Include="Kiln.Visuals" />
+    <InternalsVisibleTo Include="Kiln.Visuals.Tests" />
   </ItemGroup>
   <ItemGroup>
     <!-- RespawnKind by the game's PlayerSpawnType names (0.2.0-dev.32.37) -->

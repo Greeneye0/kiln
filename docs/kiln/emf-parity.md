@@ -589,7 +589,7 @@ portraits and their appearance in Beastmaster remain unchecked. See [eml.md](eml
   rays and water and `kiln.build` loading, the shroud answered unknown, the reset box not read
   ([row](#v28-to-v40-emf-063-to-068), [what is still missing](#part-4-stopped-native-prerequisites)). Counts:
   **103 full / 39 partial / 2 not yet**. Host test `tests/ground_test.cpp` (ASan/UBSan); no game or Lua run.
-  Markers (owner: no Kiln-side limits): kiln.markers keeps no limit on local markers (128 per mod and 512 in all before)
+  Markers (no Kiln-side limits): kiln.markers keeps no limit on local markers (128 per mod and 512 in all before)
   nor on the server's sent markers in all (1024 before), and kiln-emf none on waiting marker calls (1024 before). The
   limits of the marker link stay, now 128 per mod per player, 512 per player in total (owner option B: 128 per mod
   across all players before); raising them is a protocol change.

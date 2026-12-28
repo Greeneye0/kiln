@@ -721,7 +721,7 @@ Thanks XHL (BD Manager), whose reference named the screen's data.
 |---|---|
 | `ClientSkills.Available` | the view works here |
 | `Points` | `ClientSkillPoints`: `Player`, `Total`, `Spent` (shadow nodes included), `Available` (total minus spent, at least 0: the screen's "available"), `UnlockedNodes`, `TreeNodes`, `Step`, `Age`; null before the first copy |
-| `Nodes` | every node by tree index: `ClientSkillNode` `Id`, `Index`, `Type`, `ClassAlignment`, `Cost`, `MaxLevel`, `Level`, `Unlocked`, `Shadow`, `UiX`, `UiY`, `Incoming`, `Outgoing`, `Spent` |
+| `Nodes` | every node by tree index: `ClientSkillNode` `Id`, `Index`, `Type`, `ClassAlignment` (as on the server: 0 Warrior, 1 Mage, 2 Ranger, 3 Neutral), `Cost`, `MaxLevel`, `Level`, `Unlocked`, `Shadow`, `UiX`, `UiY`, `Incoming`, `Outgoing`, `Spent` |
 | `Unlocked` | the nodes with a level above 0 |
 | `Links` | `ClientSkillLink` `Id`, `From`, `To`, `Bidirectional` |
 | `Find(id)` | one node, or null |
@@ -1343,7 +1343,9 @@ int level = Skills.LevelOf("mymod:talents", "a", h);              // one node: n
 - `strips`: login-guard records;
 - `resource(which)`: expanded / game / copy path, with the round-trip check;
 - the shadow table: `shadow_on`, `shadow_nodes`, `shadow_get`, `shadow_set`, `shadow_changes`, and the diagnostics
-  `spent`, `is_unlocked`, `game_request`. `game_request` sends a **clientless** player entity's unlock input through the game's handler. Unlock/unlearn/reset (ops 0-2) refuse **before writing** for a player with an attached client, including the host of a local world: the game's queued input can overwrite the request or replay an older action. `kiln.players` live records establish ownership at each call, not its last-step player snapshot; missing or unreadable records also refuse with a reason. This is not a supported native paid-respec path for a real player's loadout manager (kiln#175): that is
+  `spent`, `is_unlocked`, `game_request`. kiln.skills keeps the last 256 shadow changes (the newest ones since
+  0.2.0-dev.33.39). If more come before Kiln.Skills reads them, kiln.log has `skills: shadow changes <from>..<to> were
+  dropped by kiln.skills ... and are not applied`. `game_request` sends a **clientless** player entity's unlock input through the game's handler. Unlock/unlearn/reset (ops 0-2) refuse **before writing** for a player with an attached client, including the host of a local world: the game's queued input can overwrite the request or replay an older action. `kiln.players` live records establish ownership at each call, not its last-step player snapshot; missing or unreadable records also refuse with a reason. This is not a supported native paid-respec path for a real player's loadout manager (kiln#175): that is
 [the local player's client](#from-the-local-players-client-unlock-unlearn-reset) (`ClientSkills.Unlock`, `kiln.client.skill_input`). The clientless diagnostic path stays available; its test-only operations (3 and up) are refused unless `<kiln>/data/skills/lab-ops` exists. Where it writes comes from the running build's reflection (kiln.types, `native/services/skills/game_request.h`), never a size compiled in: `PlayerInput` is 1472 bytes on server 26430253 / client 26430625 and 1480 on server 27054986 / client 27054636 / 27063612 (its `ClientCursorInput` grew after the action), `fromClient.unlockSkillAction` is at +0x180 on all of them, and sigdb's `skills/input.unlock` (where the game's own input handler reads `skillId`) must agree. A part the build does not describe (or a capture that disagrees) is off: the request answers false (`GameTree.GameRequest`) and kiln.log says why once (`GameTree.GameRequest op N is off on this build: ...`); kiln.skills' ready lines name the layout it found. Before 0.2.0-dev.32.9 a fixed 1472 refused every request on the 12-01 builds (kiln#175).
 
 - `kiln.skills.client` v1 (since 0.2.0-dev.31.13, its own table, `native/core/abi/services/kiln_skills_client.h`): `state`,

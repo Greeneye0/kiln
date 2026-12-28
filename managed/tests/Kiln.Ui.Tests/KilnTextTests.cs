@@ -30,6 +30,26 @@ public sealed class KilnTextTests : IDisposable
     private void File(string name, string json) => System.IO.File.WriteAllText(Path.Combine(_dir, name), json);
 
     [Fact]
+    public void Equipment_only_translates_a_mods_Appearance_section_when_the_glider_shares_it()
+    {
+        File("de.json", """{ "language": { "name": "Deutsch" }, "equipment_manager": { "appearance": "Aussehen" } }""");
+        KilnText.Configure("de");
+        var hat = new ExtraEquipmentSlotView("mod:hat", "Hat", "Appearance", new(1), default, 0, 0);
+        var glider = new ExtraEquipmentSlotView(CosmeticGliderSlot.FullId, "Cosmetic glider", "Appearance", new(2), default, 0, 0);
+        static EquipmentSheet Copy(params ExtraEquipmentSlotView[] slots)
+        {
+            var w = new NetWriter();
+            EquipmentSheet.Encode(new EquipmentSheet(1, 1, slots, [], ItemsStatus.Done), w);
+            var r = new NetReader(w.WrittenSpan);
+            return EquipmentSheet.Decode(ref r);
+        }
+        Assert.Equal("Appearance", Assert.Single(Copy(hat).Slots).Group);
+        var both = Copy(hat, glider);
+        Assert.All(both.Slots, s => Assert.Equal("Aussehen", s.Group));
+        Assert.Equal("Appearance", Assert.Single(Copy(both.Slots[0]).Slots).Group);
+    }
+
+    [Fact]
     public void English_is_built_in_without_any_file()
     {
         Assert.Equal("Mods", KilnText.T("native.menu.mods"));

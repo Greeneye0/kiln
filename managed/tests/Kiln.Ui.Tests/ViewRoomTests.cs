@@ -66,8 +66,8 @@ public sealed unsafe class ViewRoomTests : IDisposable
         Assert.Equal(288, sizeof(RenderNative.Views));
         Assert.Equal(256, (int)Marshal.OffsetOf<RenderNative.Views>(nameof(RenderNative.Views.TerrainBytes)));
         Assert.Equal(56, (int)Marshal.OffsetOf<RenderNative.Views>(nameof(RenderNative.Views.Detail)));
-        Assert.Equal(576, sizeof(RenderNative.TableViewRoom));
-        Assert.Equal(568, (int)((byte*)&_table->ViewRoom - (byte*)_table));
+        Assert.Equal(608, sizeof(RenderNative.TableViewRoom));
+        Assert.Equal(600, (int)((byte*)&_table->ViewRoom - (byte*)_table));
     }
 
     [Fact]
@@ -100,9 +100,9 @@ public sealed unsafe class ViewRoomTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, 568u, 0)]  // a kiln.render without the tail
-    [InlineData(true, 576u, 0)]   // the tail is empty
-    [InlineData(false, 576u, 1)]  // the call fails
+    [InlineData(false, 600u, 0)]  // a kiln.render without the tail
+    [InlineData(true, 608u, 0)]   // the tail is empty
+    [InlineData(false, 608u, 1)]  // the call fails
     public void NeverThrowsWithoutIt(bool empty, uint size, int result)
     {
         Head.Header.Size = size;

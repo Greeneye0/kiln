@@ -1,7 +1,7 @@
 # The priority kit: the engine gate on native Windows and on Proton
 
-A tester kit for [GitHub #58](https://github.com/frostdev-ops/kiln/issues/58), part of the Kiln tasks plan
-([#45](https://github.com/frostdev-ops/kiln/issues/45)). It measures what Wine can't prove for task-thread writes
+A tester kit for [GitHub #58](https://github.com/Kiln-Team/kiln/issues/58), part of the Kiln tasks plan
+([#45](https://github.com/Kiln-Team/kiln/issues/45)). It measures what Wine can't prove for task-thread writes
 ([world.md](services/world.md#world-writes-from-task-threads)).
 
 When a Kiln task writes a component, it takes the engine's own write gate between frames. While Kiln holds the gate,

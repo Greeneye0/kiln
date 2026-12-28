@@ -36,7 +36,7 @@ static const std::pair<const char*, const char*> kAttrGearRows[] = {
 // with the stamp's reason until a lab proves them on a build, then mapped there
 static const std::pair<const char*, const char*> kSpellsRows[] = {
     {"items", "placedTemplate"}, {"items", "ability"}, {"items", "debuff"}, {"items", "debuffDuration"}, {"items", "bonus.shroudTime"},
-    {"creatures", "visibilityRange"}};
+    {"creatures", "visibilityRange"}, {"items", "itemClass"}};
 
 // kiln#331: all fishing fields, including the rod and bait rows in the items registry.
 static bool fishing_row(const std::string& reg, const std::string& field) {
@@ -1279,6 +1279,7 @@ int main(int argc, char** argv) {
                     }
                 }
                 CHECK(cur.mapping("creatures", "visibilityRange", &why) == Mapping::Mapped);
+                CHECK(cur.mapping("items", "itemClass", &why) == Mapping::Mapped);
                 int cur_unproven = 0, fishing = 0;
                 for (const gen::Field& f : gen::kFields) {
                     if (fishing_row(f.registry, f.path)) {

@@ -4534,5 +4534,12 @@ static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.Registr
 Kiln.Registry.RegistryStage.Lore.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>!
 Kiln.Registry.LimitsEntry.UiTextureBytes.get -> int
 Kiln.Registry.LimitsEntry.UiTextureBytes.set -> void
+Kiln.Registry.ItemEntry.ItemClass.get -> Kiln.Registry.RegistryItemClass
+Kiln.Registry.ItemEntry.ItemClass.set -> void
+Kiln.Registry.RegistryItemClass
+Kiln.Registry.RegistryItemClass.Mage = 2 -> Kiln.Registry.RegistryItemClass
+Kiln.Registry.RegistryItemClass.None = 0 -> Kiln.Registry.RegistryItemClass
+Kiln.Registry.RegistryItemClass.Ranger = 3 -> Kiln.Registry.RegistryItemClass
+Kiln.Registry.RegistryItemClass.Warrior = 1 -> Kiln.Registry.RegistryItemClass
 Kiln.Registry.LimitsEntry.SceneViews.get -> int
 Kiln.Registry.LimitsEntry.SceneViews.set -> void

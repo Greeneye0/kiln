@@ -115,6 +115,71 @@
         }
       ]
     },
+    "outline/Palette0.Group3": {
+      "comment": "Group3's converted colour in XMM3 at mulss xmm0,xmm3. Leave the preceding conversion call free for tools that redirect it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "outline/Palette0.Group2",
+            "size": 320
+          },
+          "pattern": "8B 53 {outline/pal.group3:d8} E8 ?? ?? ?? ?? 0F 10 18 48 8D 4C 24 70 0F 28 C6 0F 28 CE F3 0F 59 C3 0F 28 D6 F3 0F 11 85 ?? ?? ?? ??",
+          "offset": 22
+        }
+      ]
+    },
+    "outline/Palette0.Group4": {
+      "comment": "Group4's converted colour in XMM3 at mulss xmm0,xmm3. Leave the preceding conversion call free for tools that redirect it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "outline/Palette0.Group2",
+            "size": 320
+          },
+          "pattern": "8B 53 {outline/pal.group4:d8} E8 ?? ?? ?? ?? 0F 28 C6 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ??",
+          "offset": 20
+        }
+      ]
+    },
+    "outline/Palette1.Group3": {
+      "comment": "Group3's converted colour in XMM3 at mulss xmm0,xmm3. Leave the preceding conversion call free for tools that redirect it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "outline/Palette1.Group2",
+            "size": 320
+          },
+          "pattern": "8B 53 {outline/pal.group3:d8} E8 ?? ?? ?? ?? 0F 28 C6 48 8D 8D ?? ?? ?? ?? 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ??",
+          "offset": 27
+        }
+      ]
+    },
+    "outline/Palette1.Group4": {
+      "comment": "Group4's converted colour in XMM3 at mulss xmm0,xmm3. Leave the preceding conversion call free for tools that redirect it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "outline/Palette1.Group2",
+            "size": 320
+          },
+          "pattern": "8B 53 {outline/pal.group4:d8} E8 ?? ?? ?? ?? 0F 28 C6 48 8D 8D ?? ?? ?? ?? 0F 28 CE 0F 28 D6 48 8B D3 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ??",
+          "offset": 30
+        }
+      ]
+    },
+    "@outline/InstanceBinding": {
+      "comment": "body/InstanceBindPose reads the animation binding an instance has now: inst.binding (a handle, 0 none). Kiln reads it from a creature's instance to bind its outline copy to the same animation",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/InstanceBindPose",
+            "size": 256
+          },
+          "pattern": "8B 80 {outline/inst.binding:d32} 44 8B C0 3B C3 0F 84",
+          "offset": 0
+        }
+      ]
+    },
     "outline/InstanceUpload": {
       "comment": "0.2.0-dev.33.10 (kiln#325): RenderInstanceData packer call to UploadInstance (+23 from pattern start). At the call, r15 is the Renderer*, edx is the instance index, and r9 is the populated 128-byte RenderInstanceData on the stack. Checked mid-hook injects Kiln's 23 unused glow bits into member 3 (bits 8..23, RGB565) and member 4 (bits 1..7, HDR intensity) without writing any field on the 432-byte CPU RenderInstance.",
       "find": [
@@ -187,6 +252,14 @@
     "outline/pal.group2": {
       "value": 92
     },
+    "outline/pal.group3": {
+      "value": 96,
+      "comment": "the third colour of RenderSystemResource.highlightColorPalette (render group 6)"
+    },
+    "outline/pal.group4": {
+      "value": 100,
+      "comment": "the fourth colour of the same palette (render group 7)"
+    },
     "outline/inst.resource": {
       "value": 264,
       "comment": "0.2.0-dev.32.13 (mesh silhouettes): a render instance (outline/Instance's record) -> its model resource (a pointer at +0x108). Read as GreeneyeDS' Quick Deposit (glow.cpp) and Find 1.2.22 (nativehighlight.cpp, updated for the 2026-12-01 game update) read it (MIT); no displacement Kiln captures here: static only, checked by kiln.render's guarded reads (a model whose head does not read as keen::RenderModel is not drawn)"
@@ -198,6 +271,10 @@
     "outline/inst.pose": {
       "value": 56,
       "comment": "0.2.0-dev.32.13: the render instance's pose, a keen::WorldTransform at +0x38 (layout from kiln.types). GreeneyeDS' Quick Deposit and Find (MIT, their Spatial), static only"
+    },
+    "outline/inst.binding": {
+      "value": 304,
+      "comment": "a render instance's animation binding (a handle, 0 none); captured in body/InstanceBindPose"
     }
   },
   "features": {
@@ -220,6 +297,19 @@
         "outline/pal.group2"
       ]
     },
+    "ui.world_outline.colors": {
+      "symbols": [
+        "outline/SetGroups",
+        "outline/Palette0.Group3",
+        "outline/Palette0.Group4",
+        "outline/Palette1.Group3",
+        "outline/Palette1.Group4"
+      ],
+      "constants": [
+        "outline/pal.group3",
+        "outline/pal.group4"
+      ]
+    },
     "ui.world_outline.mesh": {
       "symbols": [
         "outline/Instance"
@@ -228,6 +318,25 @@
         "outline/inst.resource",
         "outline/res.model",
         "outline/inst.pose"
+      ]
+    },
+    "ui.world_outline.copies": {
+      "symbols": [
+        "outline/Instance",
+        "outline/SetGroups",
+        "visuals/CreateInstance",
+        "visuals/RemoveInstances",
+        "body/InstanceBindPose",
+        "@outline/InstanceBinding",
+        "render/InstanceTransform",
+        "render/InstanceStage"
+      ],
+      "constants": [
+        "outline/inst.resource",
+        "outline/inst.binding",
+        "outline/res.model",
+        "outline/inst.pose",
+        "visuals/model.guid"
       ]
     },
     "ui.self_invisible": {

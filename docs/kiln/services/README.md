@@ -3,7 +3,7 @@
 Kiln can hold a capability off until a real-game test. The core's list (`native/core/gates/*.json`) holds only the
 release policy's `kiln-sfi.sf18`. Since 0.2.0-dev.32.6 a game build's record can also hold single features on that build,
 with a reason players read ([sigport.md](../sigport.md#holds)). Each release's notes list what a real game has not
-confirmed under "Not yet tried in a real game".
+confirmed under "Not yet seen in a real game".
 
 A service is one capability (teleport, items, chat, ...) with three layers. Which services and features a build has
 available is generated from a boot's `capabilities.json`: [../status.generated.md](../status.generated.md). The template is `example`:
@@ -73,6 +73,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [air-currents.md](air-currents.md) | Kiln.Rules air currents for open gliders (since mod API 0.2.80, 0.2.0-dev.33.37) |
 | [rule-zones.md](rule-zones.md) | Rule zones and altar classes (Kiln.Rules): areas with switchable rules (no building, no terraforming, no glider, no respawn here, visitors only), exemptions by group, the smallest zone deciding, kept with the world; a Flame Altar's class gating fast travel to it (since 0.2.0-dev.32.16) |
 | [saves.md](saves.md) | kiln.saves: save events and persistent mod data |
+| [server-characters.md](server-characters.md) | Server characters and character profiles on a dedicated server: each character's own progress on one world, what the first join copies, the built-in and your own profiles, admin commands (off by default) |
 | [screen.md](screen.md) | kiln.screen / ScreenEffects: full-screen effects |
 | [nightlight.md](nightlight.md) | kiln.nightlight / NightLight, ClientNightLight (Kiln.Vfx): how dark the night is drawn, torches aside (since 0.2.0-dev.33.34, mod API 0.2.79) |
 | [settings.md](settings.md) | kiln.settings: the server's game settings, live |

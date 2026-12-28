@@ -88,7 +88,8 @@ void abi() {
     // 0.2.0-dev.33.28 model colours (424..456); 1.0 the pixel upload (456..480, #440)
     CHECK(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, glow_set) == 352 &&
           offsetof(KilnRenderApi, overlay_image_create) == 384 && offsetof(KilnRenderApi, model_colors_set) == 424 &&
-          offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, surface_probe) == 480 && offsetof(KilnRenderApi, stages_watch) == 496 && offsetof(KilnRenderApi, mesh_draw) == 512 && offsetof(KilnRenderApi, mesh_material) == 528 && offsetof(KilnRenderApi, texture_photo) == 536 && offsetof(KilnRenderApi, terrain_watch) == 544 && offsetof(KilnRenderApi, terrain_read) == 552 && offsetof(KilnRenderApi, camera_photo) == 560 && offsetof(KilnRenderApi, view_room) == 568 && sizeof(KilnRenderApi) == 576);
+          offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, surface_probe) == 480 && offsetof(KilnRenderApi, stages_watch) == 496 && offsetof(KilnRenderApi, mesh_draw) == 512 && offsetof(KilnRenderApi, mesh_material) == 528 && offsetof(KilnRenderApi, texture_photo) == 536 && offsetof(KilnRenderApi, terrain_watch) == 544 && offsetof(KilnRenderApi, terrain_read) == 552 && offsetof(KilnRenderApi, camera_photo) == 560 && offsetof(KilnRenderApi, outline_set_color) == 568 && offsetof(KilnRenderApi, outline_copy) == 592 &&
+          offsetof(KilnRenderApi, view_room) == 600 && sizeof(KilnRenderApi) == 608);
     CHECK(sizeof(KilnRenderGpuFrames) == 168 && offsetof(KilnRenderGpuFrames, completed) == 24 &&
           offsetof(KilnRenderGpuFrames, frames_in_flight) == 32 && offsetof(KilnRenderGpuFrames, detail) == 40);
 }

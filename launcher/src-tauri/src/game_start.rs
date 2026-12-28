@@ -266,7 +266,7 @@ mod tests {
                 text.unwrap_or_else(|| panic!("release.py needle {n:?} cannot be compared as written"))
             })
             .collect();
-        for want in ["frostdev.io/kiln/updates", "tauri-plugin-updater", "tauri_plugin_updater", "plugin:updater|", "github.com/frostdev-ops/kiln/releases/download/v"] {
+        for want in ["frostdev.io/kiln/updates", "tauri-plugin-updater", "tauri_plugin_updater", "plugin:updater|", "github.com/Kiln-Team/kiln/releases/download/v"] {
             assert!(needles.iter().any(|n| n == want), "release.py lost the needle {want}: {needles:?}");
         }
         // (1.0) the usage counts go to the same host, in every build too

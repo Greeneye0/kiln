@@ -27,7 +27,10 @@ pub const KILN_MAP_CANVAS_WHY_NO_ROTATION: i32 = 11;
 pub const KILN_MAP_CANVAS_WHY_OFF_SCREEN: i32 = 8;
 pub const KILN_MAP_CANVAS_WHY_SCREEN: i32 = 4;
 pub const KILN_MAP_CANVAS_WHY_UNAVAILABLE: i32 = 1;
+pub const KILN_MAP_CARD_TEXT: u32 = 512;
+pub const KILN_MAP_CARD_TITLE: u32 = 160;
 pub const KILN_MAP_DONE: i32 = 1;
+pub const KILN_MAP_FILTERS: u32 = 40;
 pub const KILN_MAP_FOG_PRESENT: i32 = 4;
 pub const KILN_MAP_FOG_RANGE_MAX: f32 = 64.0;
 pub const KILN_MAP_FOG_RANGE_MIN: f32 = 0.0625;
@@ -35,11 +38,31 @@ pub const KILN_MAP_FOG_READ: i32 = 1;
 pub const KILN_MAP_FOG_REVEAL: i32 = 2;
 pub const KILN_MAP_FOG_ZOOM_STEPS: i32 = 8;
 pub const KILN_MAP_FRAMES: u32 = 120;
+pub const KILN_MAP_HOLD_ACTIVE: i32 = 2;
+pub const KILN_MAP_HOLD_INPUT: i32 = 1;
+pub const KILN_MAP_HOLD_NONE: i32 = 1;
+pub const KILN_MAP_HOLD_OFF: i32 = 0;
+pub const KILN_MAP_HOLD_POINT: i32 = 2;
+pub const KILN_MAP_HOLD_TAIL: u32 = 4;
+pub const KILN_MAP_HOLD_WAITING: i32 = 3;
 pub const KILN_MAP_INPUT_WAIT_MS: u32 = 5000;
 pub const KILN_MAP_LAYER_ABOVE_FOG: i32 = 1;
 pub const KILN_MAP_LAYER_BELOW_FOG: i32 = 0;
 pub const KILN_MAP_LAYER_HIDDEN: i32 = 1;
+pub const KILN_MAP_LAYER_HIDE_TERRAIN: i32 = 2;
 pub const KILN_MAP_LAYER_NAME: u32 = 128;
+pub const KILN_MAP_LOOK_FOG_COLOUR: i32 = 1;
+pub const KILN_MAP_LOOK_FOG_OPACITY: i32 = 2;
+pub const KILN_MAP_LOOK_OTHER_ARROWS: i32 = 8;
+pub const KILN_MAP_LOOK_OWN_ARROW: i32 = 4;
+pub const KILN_MAP_LOOK_TERRAIN: i32 = 16;
+pub const KILN_MAP_MARKER_FOUND: i32 = 1;
+pub const KILN_MAP_MARKER_PLACE: i32 = 2;
+pub const KILN_MAP_MENU_FILTERS: i32 = 2;
+pub const KILN_MAP_MENU_MARKER: i32 = 3;
+pub const KILN_MAP_MENU_MARKERS: i32 = 1;
+pub const KILN_MAP_MENU_NONE: i32 = 0;
+pub const KILN_MAP_MENU_PIN: i32 = 4;
 pub const KILN_MAP_OP_CENTER: i32 = 4;
 pub const KILN_MAP_OP_CLOSE: i32 = 1;
 pub const KILN_MAP_OP_OPEN: i32 = 2;
@@ -50,6 +73,9 @@ pub const KILN_MAP_PAN_ACTIVE: i32 = 2;
 pub const KILN_MAP_PAN_IDLE: i32 = 1;
 pub const KILN_MAP_PAN_LIMIT_NEXT_WORLD: i32 = 1;
 pub const KILN_MAP_PAN_OFF: i32 = 0;
+pub const KILN_MAP_PLAYERS: u32 = 128;
+pub const KILN_MAP_PLAYER_AT_MARKER: i32 = 2;
+pub const KILN_MAP_PLAYER_OWN: i32 = 1;
 pub const KILN_MAP_REASON: u32 = 160;
 pub const KILN_MAP_REFUSED: i32 = 2;
 pub const KILN_MAP_REQUESTS: u32 = 8;
@@ -96,6 +122,7 @@ pub const KILN_MAP_TILE_PENDING: i32 = 2;
 pub const KILN_MAP_V4_SIZE: u32 = 160;
 pub const KILN_MAP_V5_SIZE: u32 = 216;
 pub const KILN_MAP_V6_SIZE: u32 = 224;
+pub const KILN_MAP_V7_SIZE: u32 = 312;
 pub const KILN_MAP_VERSION: u32 = 4;
 pub const KILN_MAP_VIEW_CLIP: i32 = 2;
 pub const KILN_MAP_VIEW_CURSOR: i32 = 8;
@@ -355,6 +382,107 @@ pub struct KilnMapPanLimitInfo {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnMapMarker {
+    pub flags: u32,
+    pub r#type: u32,
+    pub marker: u32,
+    pub name: u32,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnMapPick {
+    pub size: u32,
+    pub r#type: u32,
+    pub marker: u32,
+    pub radius: f32,
+    pub x: f64,
+    pub z: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnMapHoldInfo {
+    pub size: u32,
+    pub kind: u32,
+    pub state: u32,
+    pub holds: u32,
+    pub owner: KilnOwner,
+    pub frames: u64,
+    pub pick: KilnMapPick,
+    pub reason: [core::ffi::c_char; 160],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnMapSelection {
+    pub size: u32,
+    pub menu: u32,
+    pub selected: KilnMapMarker,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnMapCard {
+    pub size: u32,
+    pub reserved: u32,
+    pub marker: KilnMapMarker,
+    pub title: [core::ffi::c_char; 160],
+    pub text: [core::ffi::c_char; 512],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnMapLook {
+    pub size: u32,
+    pub flags: u32,
+    pub fog_red: f32,
+    pub fog_green: f32,
+    pub fog_blue: f32,
+    pub fog_opacity: f32,
+    pub own_arrow: u32,
+    pub other_arrows: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnMapLookInfo {
+    pub size: u32,
+    pub available: u32,
+    pub looks: u32,
+    pub reserved: u32,
+    pub owner: KilnOwner,
+    pub showing: [KilnOwner; 4],
+    pub look: KilnMapLook,
+    pub reason: [core::ffi::c_char; 160],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnMapFilter {
+    pub r#type: u32,
+    pub category: u8,
+    pub on: u8,
+    pub reserved: u16,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnMapPlayer {
+    pub flags: u32,
+    pub offset_x: f32,
+    pub offset_y: f32,
+    pub reserved: u32,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnMapApi {
     pub header: KilnServiceHeader,
     pub view: Option<unsafe extern "C" fn(*mut KilnMapView) -> KilnResult>,
@@ -384,4 +512,15 @@ pub struct KilnMapApi {
     pub pan_limit_remove: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub pan_info: Option<unsafe extern "C" fn(*mut KilnMapPanInfo) -> KilnResult>,
     pub pan_limit_info: Option<unsafe extern "C" fn(KilnHandle, *mut KilnMapPanLimitInfo) -> KilnResult>,
+    pub hold: Option<unsafe extern "C" fn(KilnOwner, *const KilnMapPick, *mut KilnHandle) -> KilnResult>,
+    pub hold_remove: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
+    pub hold_info: Option<unsafe extern "C" fn(KilnHandle, *mut KilnMapHoldInfo) -> KilnResult>,
+    pub selected: Option<unsafe extern "C" fn(*mut KilnMapSelection) -> KilnResult>,
+    pub select: Option<unsafe extern "C" fn(KilnOwner, *const KilnMapPick, *mut u32) -> KilnResult>,
+    pub card: Option<unsafe extern "C" fn(*mut KilnMapCard) -> KilnResult>,
+    pub look_set: Option<unsafe extern "C" fn(KilnOwner, *const KilnMapLook, *mut KilnHandle) -> KilnResult>,
+    pub look_remove: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
+    pub look_info: Option<unsafe extern "C" fn(KilnHandle, *mut KilnMapLookInfo) -> KilnResult>,
+    pub filters: Option<unsafe extern "C" fn(*mut KilnMapFilter, u32, *mut u32) -> KilnResult>,
+    pub players: Option<unsafe extern "C" fn(*mut KilnMapPlayer, u32, *mut u32) -> KilnResult>,
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The kit's fake kiln.render (Fakes/Render/): Ui.World.Outline's own code on it (0.2.0-dev.30.3, GitHub issue #111). The
 // requests as recorded, the rules of the next step (priority then newest, the game's highlight and the player's setting,
-// an entity without a model, two colours and a shared third, durations on virtual time), Despawn, EndWorld, SetState,
+// an entity without a model, four colours and a shared fifth, a new colour, other tools, durations on virtual time), Despawn, EndWorld, SetState,
 // ClearOutlines and the row a test switches off.
 using System.Runtime.InteropServices;
 using Xunit;
@@ -21,7 +21,9 @@ public sealed unsafe class RenderFakeTests
         // The other appended functions remain null.
         var t = (uint*)KitBackend.Instance.Service("kiln.render", 1);  // KilnServiceHeader { size, version }
         Assert.True(t != null);
-        Assert.Equal((576u, 6u), (t[0], t[1]));
+        Assert.Equal((608u, 6u), (t[0], t[1]));
+        var outlines = (RenderNative.TableOutlines*)t;
+        Assert.True(outlines->SetColor != null && outlines->GetColor != null && outlines->GetColors != null && outlines->GetCopy != null);
         Assert.True(((RenderNative.TableCameraPhoto*)t)->CameraPhoto != null);
         Assert.True(((RenderNative.TableViewRoom*)t)->ViewRoom != null);
         var terrain = (RenderNative.TableTerrain*)t;
@@ -140,21 +142,92 @@ public sealed unsafe class RenderFakeTests
     }
 
     [Fact]
-    public void TwoColoursShowAndAThirdSharesTheNearest()
+    public void FourColoursShowAndOneMoreSharesTheNearest()
     {
         using var kiln = new KilnHarness();
         kiln.Step();
-        var green = kiln.Run(() => Ui.World.Outline(new EntityId(1), new OutlineOptions { Color = new Color(0, 200, 0) }));
-        var red = kiln.Run(() => Ui.World.Outline(new EntityId(2), new OutlineOptions { Color = new Color(220, 0, 0) }));
-        var green2 = kiln.Run(() => Ui.World.Outline(new EntityId(3), new OutlineOptions { Color = new Color(0, 200, 0) }));
-        var orange = kiln.Run(() => Ui.World.Outline(new EntityId(4), new OutlineOptions { Color = new Color(240, 60, 0) }));
+        WorldOutline Ask(uint entity, Color color) =>
+            kiln.Run(() => Ui.World.Outline(new EntityId(entity), new OutlineOptions { Color = color }));
+        var green = Ask(1, new Color(0, 200, 0));
+        var red = Ask(2, new Color(220, 0, 0));
+        var green2 = Ask(3, new Color(0, 200, 0));
+        Ask(4, new Color(0, 0, 220));
+        Ask(5, new Color(240, 240, 240));
+        var orange = Ask(6, new Color(240, 60, 0));
         kiln.Step();
+        Assert.Equal([4, 5, 4, 6, 7, 5], kiln.Outlines.Live.Select(o => o.Group));
         Assert.Equal((false, false, false, true), (green.ColorShared, red.ColorShared, green2.ColorShared, orange.ColorShared));
-        Assert.Equal([4, 5, 4, 5], kiln.Outlines.Live.Select(o => o.Group));
+        Assert.Equal(((Color?)red.Color, new Color(240, 60, 0)), (orange.ShownColor, orange.Color));
+        Assert.Equal(new OutlineColors(4, 4, 5, 0, ""), kiln.Run(() => Ui.World.OutlineColors));
         kiln.Run(Ui.World.ClearOutlines);
         Assert.Empty(kiln.Outlines.Live);
         Assert.All(kiln.Outlines.All, o => Assert.Equal(OutlineReason.Removed, o.Reason));
         Assert.Equal(OutlineState.Ended, orange.State);
+        Assert.Null(orange.ShownColor);
+    }
+
+    [Fact]
+    public void AnotherToolTakesAGroupAndGivesItBack()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        var three = new[] { Color.Green, Color.Red, Color.White }.Select((c, i) =>
+            kiln.Run(() => Ui.World.Outline(new EntityId((uint)i + 1), new OutlineOptions { Color = c }))).ToArray();
+        kiln.Step();
+        Assert.Equal([4, 5, 6], kiln.Outlines.Live.Select(o => o.Group));
+        kiln.Outlines.OtherTool(6);
+        kiln.Step();
+        Assert.Equal([4, 5, 7], kiln.Outlines.Live.Select(o => o.Group));  // it moves on
+        kiln.Outlines.OtherTool(7);
+        kiln.Step();
+        Assert.True(three[2].ColorShared);
+        Assert.Equal((2, 2), (kiln.Run(() => Ui.World.OutlineColors.Room), kiln.Run(() => Ui.World.OutlineColors.TakenByOthers)));
+        kiln.Outlines.OtherTool(6, false);
+        kiln.Step();
+        Assert.False(three[2].ColorShared);
+        Assert.Throws<ArgumentOutOfRangeException>(() => kiln.Outlines.OtherTool(3));
+    }
+
+    [Fact]
+    public void ANewColourKeepsTheOutline()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        var a = kiln.Run(() => Ui.World.Outline(Chest, new OutlineOptions { Color = Color.Green }));
+        var b = kiln.Run(() => Ui.World.Outline(Bench, new OutlineOptions { Color = Color.Green }));
+        kiln.Step();
+        Assert.Equal(kiln.Outlines.Of(a)!.Group, kiln.Outlines.Of(b)!.Group);
+        Assert.True(a.SetColor(Color.Red, pulse: true));
+        Assert.Equal(Color.Green, a.ShownColor);  // still the last step's colour
+        Assert.Equal(OutlineState.Shown, a.State);  // no gap
+        kiln.Step();
+        Assert.Equal((Color.Red, true, OutlineState.Shown), (kiln.Outlines.Of(a)!.Color, kiln.Outlines.Of(a)!.Pulse, a.State));
+        Assert.Equal((Color.Green, (Color?)Color.Green), (b.Color, b.ShownColor));  // the other keeps its colour
+        Assert.NotEqual(kiln.Outlines.Of(a)!.Group, kiln.Outlines.Of(b)!.Group);
+        Assert.Equal(Color.Green, a.Options.Color);
+        Assert.Throws<ArgumentException>(() => a.SetColor(Color.Red.WithAlpha(0)));
+        a.Dispose();
+        Assert.False(a.SetColor(Color.White));
+        kiln.Outlines.Setting = FakeOutlineSetting.Off;
+        kiln.Step();
+        Assert.Equal(0, kiln.Run(() => Ui.World.OutlineColors.Room));
+    }
+
+    [Fact]
+    public void ALivingCopyNeedsThroughWallsAndIsOffHere()
+    {
+        using var kiln = new KilnHarness(); kiln.Step();
+        Assert.False(kiln.Run(() => Ui.World.LiveSilhouettesAvailable));
+        var table = (nint*)KitBackend.Instance.Service("kiln.render", 1);
+        var add = (delegate* unmanaged[Cdecl]<ulong, uint, void*, ulong*, int>)table[14];
+        uint* options = stackalloc uint[6] { 24, Color.Green.Rgba, 0, 8, 0, 0 };
+        ulong handle = 0;
+        Assert.Equal(1, add(1, Chest.Value, options, &handle));
+        options[3] = 2 | 8;
+        Assert.Equal(0, add(1, Chest.Value, options, &handle));
+        Assert.True(Assert.Single(kiln.Outlines.All).Live);
+        kiln.Step();
+        Assert.Equal(RenderNative.CopyOff, RenderNative.ReadCopy(handle)!.Value.State);
     }
 
     [Fact]
