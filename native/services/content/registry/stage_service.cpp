@@ -564,6 +564,7 @@ bool report_name(const std::string& registry, const std::string& id, std::string
 
 Env make_env() {
     Env e;
+    e.explain_limit_refusals = &limits::explain_body_refusals;
     KilnBuildInfo bi{};
     bi.size = sizeof bi;
     if (g_api && g_api->build_info && g_api->build_info(&bi) == KILN_OK) {

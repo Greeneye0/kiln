@@ -152,6 +152,7 @@ struct Env {
     // that observes base_progress::decode_progress() and reports slow (> 2 s) decodes to kiln.progress and kiln.log.
     // Unset in unit tests that do not test progress observation.
     std::function<std::shared_ptr<void>()> observe_decode;
+    std::function<void(std::vector<Refusal>&)> explain_limit_refusals;
 };
 
 // The boot back-end's part of one resource: the registry rows of each boot-routed field, evaluated over the value the old

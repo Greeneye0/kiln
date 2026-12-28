@@ -92,7 +92,8 @@ bool read_game_value(const std::string& name, double* out, std::string* why) {
     if (bodies_value(name)) {
         int64_t v = 0;
         const char* at = name == "animatedBodies" ? "build/bodies.count" : g_env.client ? "build/bodies.client_heap" : "build/bodies.server_heap";
-        if (!g_env.feature || !g_env.feature("qualified/build.body_store_dynamic") || !g_env.constant || !g_env.constant(at, &v) || v <= 0)
+        if (!g_env.feature || !g_env.feature("qualified/build.body_store_dynamic") ||
+            (g_env.client && !g_env.feature("qualified/build.body_store_display")) || !g_env.constant || !g_env.constant(at, &v) || v <= 0)
             return *why = "Kiln has not measured this game build's animated bodies", false;
         return *out = static_cast<double>(v), true;
     }
@@ -196,6 +197,21 @@ bool base_value(const std::string& name, json* out, std::string* why) {
     return true;
 }
 
+// An older build can refuse the field before a BootResource exists. Only an actual edit may publish
+// the unavailable reason. Merely enumerating the base values must leave kiln.bodies asleep.
+void explain_body_refusals(std::vector<Refusal>& refused) {
+    for (auto& row : refused) {
+        if (row.registry != "limits" || !bodies_value(row.field)) continue;
+        std::lock_guard lk(g_mu);
+        double game = 0;
+        std::string why;
+        if (game_value(row.field, &game, &why)) continue;
+        std::string reason;
+        if (g_env.ask_bodies && !g_env.ask_bodies(0, 0, &reason) && !reason.empty()) why = reason;
+        if (!why.empty() && row.reason.find(why) == std::string::npos) row.reason += " (" + why + ")";
+    }
+}
+
 Answers answers() {
     Answers a;
     a.altar_cap = a_cap.load(), a.game_altar_cap = a_game_cap.load(), a.altar_table = a_table.load(), a.altar_registry = a_registry.load(),
@@ -217,6 +233,10 @@ size_t apply(const stage::BootResource& rb, std::vector<stage::BootOutcome>* out
         if (!known(name)) why = "Kiln has no hook for this field on this build";
         else if (!game_value(name, &game, &why)) {}
         if (!why.empty()) {
+            if (bodies_value(name) && g_env.ask_bodies) {
+                std::string reason;
+                if (!g_env.ask_bodies(0, 0, &reason) && !reason.empty()) why = reason;
+            }
             o.why = why;
             outcomes->push_back(std::move(o));
             continue;
@@ -254,12 +274,16 @@ size_t apply(const stage::BootResource& rb, std::vector<stage::BootOutcome>* out
         } else if (bodies_value(name)) {
             // Smaller than the game's own is the game's own: a server's 44 MiB and a player's 25 share one field.
             const bool more = v.as_double() > game;
-            if (more && !ask_bodies(name, v.as_double(), game, &why)) {
+            if ((more || g_hooked.count(name)) && !ask_bodies(name, v.as_double(), game, &why)) {
                 o.why = "no more room for animated bodies: " + why;
                 outcomes->push_back(std::move(o));
                 continue;
             }
-            if (more) g_hooked.insert(name);
+            if (more) {
+                g_hooked.insert(name);
+                log(1, "registry: limits." + name + " = " + v.text_of() + " exceeds the game's " + base.text_of() +
+                           ". This increase has not been tested in a running game.");
+            } else g_hooked.erase(name);
         } else if (differs && !ensure_hook(name, &why)) {
             o.why = "Kiln's hook of the game's code could not go in (" + why + ")";
             outcomes->push_back(std::move(o));

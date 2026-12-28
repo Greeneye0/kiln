@@ -203,7 +203,10 @@ int main() {
         bool measured = true;
         auto e = env();
         e.client = client;
-        e.feature = [&](const char* n) { return measured && std::string(n) == "qualified/build.body_store_dynamic"; };
+        e.feature = [&](const char* n) {
+            return measured && (std::string(n) == "qualified/build.body_store_dynamic" ||
+                                (client && std::string(n) == "qualified/build.body_store_display"));
+        };
         e.constant = [](const char* n, int64_t* out) {
             const std::string s = n;
             if (s == "build/bodies.count") return *out = 2048, true;
@@ -236,6 +239,10 @@ int main() {
         CHECK(apply({{"animatedBodies", 4096}}) == 1 && asked.size() == 2 && asked.back() == (std::pair<uint64_t, uint32_t>{134217728, 4096}),
               "bodies: more places too, with the memory asked for before");
         CHECK(lm::answering().empty() && !lm::probe_set("animatedBodies", 4096, &why), "bodies: no hook of kiln.content's own, no probe");
+        CHECK(apply({{"animatedBodies", 2048}}) == 1 && asked.back() == (std::pair<uint64_t, uint32_t>{134217728, 0}),
+              "bodies: reverting places withdraws only that request");
+        CHECK(apply({{"animatedBodyMemory", stock}}) == 1 && asked.back() == (std::pair<uint64_t, uint32_t>{0, 0}),
+              "bodies: reverting the last request lets the next world keep its own heap");
         off = "it is off in kiln/config/build.json (bodyStoreDynamic)";
         CHECK(apply({{"animatedBodies", 8192}}) == 0 && !out.front().ok && out.front().why.find("bodyStoreDynamic") != std::string::npos,
               "bodies: kiln.build's reason is the outcome's");
@@ -243,8 +250,17 @@ int main() {
         measured = false;
         lm::bind(e);
         asked.clear();
-        CHECK(!lm::base_value("animatedBodies", &base, &why) && apply({{"animatedBodies", 4096}}) == 0 && asked.empty() && out.front().why == why,
-              "bodies: a game build that is not measured refuses with its reason");
+        CHECK(!lm::base_value("animatedBodies", &base, &why) && asked.empty(), "bodies: a base read never requests a hook");
+        off = why;
+        CHECK(apply({{"animatedBodies", 4096}}) == 0 && asked.size() == 1 && out.front().why == why,
+              "bodies: even an unresolved base must notify kiln.bodies for OffReason");
+        std::vector<Refusal> refused(1);
+        refused[0].registry = "limits";
+        refused[0].field = "animatedBodyMemory";
+        refused[0].reason = "unmapped";
+        lm::explain_body_refusals(refused);
+        CHECK(asked.size() == 2 && refused[0].reason.find(why) != std::string::npos,
+              "bodies: even when refused before boot, an unsupported build reports why");
     }
     // ---- the answers
     CHECK(lm::altar_answer(16, 16, 0, std::nullopt) == 16, "no cap: the game's own answer");

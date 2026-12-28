@@ -81,6 +81,7 @@ void reset();  // host tests: forget the values, the answers and the hooks
 
 // The game's own value of a hook value, from its code (model::set_hook_values). false + *why: not found on this build.
 bool base_value(const std::string& name, json* out, std::string* why);
+void explain_body_refusals(std::vector<Refusal>& refused);
 
 // The answers the hooks give now (read by the hooks at each call, lock-free).
 struct Answers {
