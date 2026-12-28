@@ -142,7 +142,7 @@ void frame(uintptr_t app) {
     clock.size = sizeof clock;
     const uintptr_t graph = needed() ? native_images::graph_of(app) : 0;
     if (graph && gpu_frames::query(&clock) == KILN_OK && clock.available) {
-        core.pump(graph, clock.next, clock.completed);
+        core.pump(graph, clock.next, clock.completed, clock.frames_in_flight);
         targets.pump(graph, clock.next, clock.completed);
         say_fault();
     }

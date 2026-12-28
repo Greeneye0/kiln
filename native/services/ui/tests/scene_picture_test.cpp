@@ -91,12 +91,12 @@ void nobody() {
     // Used and given back: the same silence as before the first use.
     const auto l = r.core.bind(A, 1, 1280, 720, true);
     CHECK(l && r.core.busy() && r.core.leased());
-    for (uint64_t f = 50; f < 60; ++f) r.draw(1, f, f - 3);
-    CHECK(r.game.live.size() == 2);
+    for (uint64_t f = 50; f < 60; ++f) CHECK(r.draw(1, f, f - 2));
+    CHECK(r.game.live.size() == 6);  // newest finished pair and two writes
     CHECK(r.core.unbind(l) && !r.core.unbind(l));
     CHECK(!r.core.leased() && r.core.busy() && !r.core.unposed());
     r.core.pump(G, 60, 58);
-    CHECK(r.game.live.size() == 2);  // the GPU is still at the last frame that wrote them
+    CHECK(r.game.live.size() == 6);  // the GPU is still at the last frame that wrote them
     r.core.pump(G, 61, 59);
     CHECK(r.game.live.empty() && !r.core.busy() && !r.game.double_free);
     const int a = r.game.allocations, b = r.game.releases;
@@ -133,20 +133,57 @@ void first_picture_waits() {
     CHECK(r.core.latest(l, &d, &why) && d.serial == s.picture.serial);
 }
 
+void publication() {
+    Rig r;
+    const auto l = r.core.bind(A, 1, 640, 360, true);
+    r.core.pump(G, 9, 7);
+    r.core.pump(G, 10, 8);
+    Write first, pending;
+    CHECK(r.core.begin(1, G, pass(10, 0, 640, 360, true), &first));
+    r.core.executed(first.serial);
+    r.core.pose(0, 10, camera(10));
+    r.core.pump(G, 11, 9);
+    r.core.pump(G, 12, 10);
+    CHECK(r.core.begin(1, G, pass(12, 0, 256, 256, true), &pending));
+    Description d;
+    Shown s;
+    CHECK(r.core.latest(l, &d, nullptr) && d.frame == 10 && d.camera.view[12] == 10);
+    CHECK(r.core.sample(l, G, 12, &s, nullptr) && s.picture.serial == d.serial && s.picture.width == 640);
+    CHECK(s.color == first.color && s.depth == first.depth && s.color != pending.color && s.depth != pending.depth);
+    // An abandoned pass may never have reached the executor.
+    r.core.pump(G, 14, 12);
+    CHECK(r.core.latest(l, &d, nullptr) && d.frame == 10);
+    CHECK(r.core.begin(1, G, pass(14, 0, 256, 256, true), &pending));
+    r.core.executed(pending.serial);
+    r.core.pose(0, 14, camera(14));
+    r.core.pump(G, 15, 13);
+    CHECK(r.core.latest(l, &d, nullptr) && d.frame == 10);
+    r.core.pump(G, 16, 14);
+    CHECK(r.core.sample(l, G, 16, &s, nullptr) && s.picture.serial == pending.serial &&
+          s.color == pending.color && s.depth == pending.depth && s.picture.camera.view[12] == 14);
+    r.core.close(G);
+    r.core.pump(G2, 1, 0);
+    CHECK(r.core.begin(1, G2, pass(1), &first));
+    r.core.drop(1);
+    r.core.pump(G2, 3, 1);
+    CHECK(!r.core.busy() && r.game.live.empty() && !r.game.double_free);
+}
+
 void newest_one_only() {
     Rig r;
     const auto l = r.core.bind(A, 1, 1280, 720, false);
     r.draw(1, 10, 7);
     r.draw(1, 11, 10);
     Shown s;
-    // Two copies wait for the GPU: a draw recorded after them samples the newest.
+    // Two copies wait for the GPU. A draw samples the newest finished one.
     CHECK(r.draw(1, 12, 10));
-    CHECK(r.core.sample(l, G, 12, &s, nullptr) && s.picture.frame == 12);
+    CHECK(r.core.sample(l, G, 12, &s, nullptr) && s.picture.frame == 10);
     // The picture rests for many frames: it stays, with its own camera and frame, and nothing is copied or made.
     const int a = r.game.allocations;
     for (uint64_t f = 13; f < 40; ++f) {
         r.core.pump(G, f, f - 2);
-        CHECK(r.core.sample(l, G, f, &s, nullptr) && s.picture.frame == 12 && s.picture.camera.view[12] == 12);
+        const auto expected = std::min<uint64_t>(f - 2, 12);
+        CHECK(r.core.sample(l, G, f, &s, nullptr) && s.picture.frame == expected && s.picture.camera.view[12] == float(expected));
     }
     CHECK(r.game.allocations == a && r.core.counts().made == 1);
     // An abandoned copy leaves the one before it.
@@ -212,7 +249,7 @@ void sizes() {
     CHECK(used_size(middle, 1920, 1080, 1024, 1024, &w, &h) && w == 960 && h == 540);
     CHECK(!used_size(none, 1920, 1080, 64, 64, &w, &h) && !used_size(bad, 1920, 1080, 64, 64, &w, &h));
     CHECK(!used_size(all, 0, 1080, 64, 64, &w, &h));
-    // The size used changes from picture to picture inside one image: nothing is made again.
+    // Size changes reuse the published and writing slots.
     Rig r;
     const auto l = r.core.bind(A, 1, 1024, 1024, false);
     r.core.pump(G, 1, 0);
@@ -226,14 +263,22 @@ void sizes() {
         Shown s;
         CHECK(r.core.sample(l, G, frame, &s, nullptr) && s.picture.width == std::min(side, 1024u) && s.width == 1024);
     }
-    CHECK(r.game.allocations == 1);
+    CHECK(r.game.allocations == 2);
 }
 
 void owners() {
     Rig r;
     const auto a = r.core.bind(A, 1, 64, 64, false), a2 = r.core.bind(A, 1, 64, 64, true), b = r.core.bind(B, 2, 64, 64, false);
-    for (uint64_t f = 10; f < 14; ++f) r.draw(1, f, f - 1), r.draw(2, f, f - 1);
-    CHECK(r.game.live.size() == 3);  // one colour for both leases of the texture, one depth
+    for (uint64_t f = 10; f < 14; ++f) {
+        r.core.pump(G, f, f - 1);
+        for (KilnHandle texture : {1, 2}) {
+            Write w;
+            CHECK(r.core.begin(texture, G, pass(f), &w));
+            r.core.executed(w.serial);
+        }
+    }
+    CHECK(r.game.live.size() == 6);  // both leases share the same two slots
+    CHECK(!r.core.bind(B, 1, 64, 64, false));
     CHECK(r.core.unbind(a));
     Shown s;
     CHECK(r.core.sample(a2, G, 14, &s, nullptr));
@@ -244,9 +289,9 @@ void owners() {
     CHECK(!r.core.bind(A, 3, 64, 64, false));     // a mod that has gone gets nothing new
     CHECK(!r.core.unbind(a2));
     r.core.pump(G, 15, 13);
-    CHECK(r.game.live.size() == 3);  // sampled in frame 14
+    CHECK(r.game.live.size() == 6);  // sampled in frame 14
     r.core.pump(G, 16, 14);
-    CHECK(r.game.live.size() == 1);
+    CHECK(r.game.live.size() == 2);
     // The texture ends while its copy is recorded and not yet run.
     Write w;
     CHECK(r.core.begin(2, G, pass(16), &w));
@@ -255,7 +300,7 @@ void owners() {
     r.core.pose(0, 16, camera(1));
     CHECK(!r.core.leased() && !r.core.expects(2));
     r.core.pump(G, 17, 15);
-    CHECK(r.game.live.size() == 1);
+    CHECK(r.game.live.size() == 2);
     r.core.pump(G, 18, 16);
     CHECK(r.game.live.empty() && !r.core.busy() && !r.game.double_free);
 }
@@ -268,9 +313,9 @@ void world_and_device() {
     Shown s;
     const char* why = nullptr;
     CHECK(!r.core.sample(l, G, 14, &s, &why) && r.core.leased());
-    CHECK(r.draw(1, 14, 13) && r.game.live.size() == 1);  // the old pair went back, a new colour came
+    CHECK(r.draw(1, 14, 13) && r.game.live.size() == 2);  // the old slots went back, a new pair came
     r.draw(1, 15, 14);
-    CHECK(r.core.sample(l, G, 15, &s, nullptr) && s.picture.frame == 15);
+    CHECK(r.core.sample(l, G, 15, &s, nullptr) && s.picture.frame == 14);
     // The game closes its graph: everything of it goes back there and then, nothing afterwards.
     r.core.close(G);
     CHECK(r.game.live.empty() && !r.game.double_free);
@@ -334,6 +379,7 @@ void failures() {
 }  // namespace
 
 int main() {
+    publication();
     nobody();
     first_picture_waits();
     newest_one_only();

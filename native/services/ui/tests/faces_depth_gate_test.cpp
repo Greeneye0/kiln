@@ -454,6 +454,7 @@ void kept_picture_cases() {
           "kept picture: the command carries the images, the frame and the size used");
     g_pictures.executed(w.items[0].serial);
     g_pictures.pump(graph, 52, 51);
+    g_game.depth_ids.insert(g_picture_engine.next);
     kpicture::Shown shown;
     check(g_pictures.sample(lease, graph, 52, &shown, nullptr) && shown.picture.frame == 51 && shown.picture.exposure == 0.75f &&
               shown.picture.session == 19 && shown.picture.depth,
@@ -482,6 +483,7 @@ void kept_picture_cases() {
     check(g_world.size() == 1 && g_world[0].pictures.count == 1 && !g_world[0].pictures.items[0].depth && !g_world[0].pictures.depth,
           "no matched depth: the colour is kept without one");
     // K5. The second view's picture goes to its own texture with its number.
+    g_pictures.pump(graph, 55, 54);
     g_due_view = 5;
     clear_pass();
     c = record_view(Kind::secondary, 5, 55, graph);
@@ -490,11 +492,12 @@ void kept_picture_cases() {
     g_due_view = 0;
     // K6. The mod goes between the record and the execute: the command still names an image that lives, and later passes
     //     ask nothing.
+    g_pictures.pump(graph, 56, 55);
     clear_pass();
     c = record_view(Kind::primary, 0, 56, graph);
     g_pictures.retire(kOwner);
     g_pictures.pump(graph, 57, 54);
-    check(g_pictures.counts().dying == 2, "gone while queued: the images wait for the GPU");
+    check(g_pictures.counts().dying == 4, "gone while queued: both pairs wait for the GPU");
     execute(c);
     g_pictures.pump(graph, 58, 56);
     check(!g_pictures.counts().dying && !g_pictures.busy(), "gone while queued: given back after that frame");

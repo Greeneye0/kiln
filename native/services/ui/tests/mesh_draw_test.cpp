@@ -206,21 +206,24 @@ void scene_texture(kui::stages::Frame& f,kui::stages::Stage& s,KilnRenderMesh d,
     MaterialVertex sent{};
     std::memcpy(&sent,memory.data,sizeof sent);
     assert(sent.frame[0]==4 && sent.frame[3]==float(1+639+359*4096) && sent.parameters==(std::array<float,4>{}));
-    // Another size inside the same image, and a mod's own program over it.
+    // A new size must stay hidden until the new copy finishes, even with a mod's own program.
     capture(256,256,2.f);
     KilnRenderMaterial tint{};
     tint.size=sizeof tint; tint.kind=KILN_MATERIAL_PROGRAM; tint.fragment[0]=16; tint.parameters[0]=.25f;
     assert(material(11,mesh,&tint)==KILN_OK);
     step(); scenes.pump(graph.ptr(),f.number,f.completed);
     aa(); std::memcpy(&sent,memory.data,sizeof sent);
+    assert(described==51 && sent.frame[3]==float(1+639+359*4096));
+    step(); scenes.pump(graph.ptr(),f.number,f.completed);
+    aa(); std::memcpy(&sent,memory.data,sizeof sent);
     assert(passes=="C" && sent.frame[0]==1 && sent.frame[3]==float(1+255+255*4096) && sent.parameters[0]==.25f &&
-           material_builds==built+2 && game_images.made==1);
+           material_builds==built+2 && game_images.made==3 && described==52);
     // Its program is refused by the driver: Kiln's plain one shows the same picture.
     tint.fragment[0]=17; reject_program=true;
     assert(material(11,mesh,&tint)==KILN_OK);
     reject_program=true;
     step(); aa(); reject_program=false;
-    assert(passes=="C" && *status.detail && described==51);
+    assert(passes=="C" && *status.detail && described==52);
     // After the game's anti-aliasing the picture stays as it was taken.
     tint.kind=KILN_MATERIAL_STOCK; tint.fragment[0]=0; tint.parameters[0]=0;
     d.stage=KILN_RENDER_AFTER_SCENE; d.depth=0;
@@ -231,7 +234,7 @@ void scene_texture(kui::stages::Frame& f,kui::stages::Stage& s,KilnRenderMesh d,
     KilnHandle twin{};
     assert(submit(11,0,&d,&twin)==KILN_OK);
     t.size=sizeof t;
-    assert(kui::mesh::texture(11,twin,texture_id,&t)==KILN_OK && t.state==KILN_MESH_TEXTURE_SHOWN && game_images.made==1);
+    assert(kui::mesh::texture(11,twin,texture_id,&t)==KILN_OK && t.state==KILN_MESH_TEXTURE_SHOWN && game_images.made==3);
     d.move=1; d.transform[12]=3;
     assert(submit(11,mesh,&d,&next)==KILN_OK && queue.find(11,mesh)->model->texture==texture_id);
     d.move=0;

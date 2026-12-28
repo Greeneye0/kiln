@@ -7,8 +7,8 @@
 //
 // One record a render texture that something in the game's frame shows (a lease). Its images belong to the game's
 // graph, so the game's own barrier tracker moves them between Kiln's copy and the passes that sample them. Every copy
-// goes through one image pair: copies and draws run on the graphics queue in the order they were recorded, so a draw
-// sees exactly the copy recorded before it. What a reader gets is that copy's description, never "this frame's".
+// gets a free slot. Only the pump promotes executed copies after completion. A draw and a reader always get the same
+// finished slot, even if a newer pass is in progress, skipped or cancelled.
 //
 // Threads: bind, unbind, drop, retire, invalidate, latest: any. pump, begin, abandon, pose, sample, close: the game's
 // render thread. executed: the game's command executor. No engine call is made with the lock held.
@@ -97,19 +97,35 @@ inline constexpr uint32_t kWritesAPass = 4;        // the textures one pass copi
 inline constexpr uint64_t kAllocateAgain = 60;     // render frames until another try after the game made no image
 
 class Core {
-    struct Made {
+    struct Slot {
+        Ref color, depth;
         Description what;
         bool executed = false;
     };
     struct Entry {
         KilnOwner owner = 0;
         uint32_t width = 0, height = 0, leases = 0, depth_leases = 0;
-        Ref color, depth;
+        uint64_t graph = 0;
         uint64_t last_use = 0;    // the last game frame that names the images
         uint64_t retry = 0;       // no allocation before this frame
         bool allocating = false;
-        bool defined = false;     // the GPU finished at least one copy: the image holds texels
-        std::vector<Made> made;   // oldest first; the last one is what a pass recorded now would sample
+        static constexpr size_t none = SIZE_MAX;
+        size_t published = none;
+        std::vector<Slot> slots;  // one published, plus at most one per frame in flight
+        size_t free_slot() const {
+            for (size_t i = 0; i < slots.size(); ++i) if (!slots[i].what.serial) return i;
+            return none;
+        }
+        void finish(uint64_t completed) {
+            for (size_t i = 0; i < slots.size(); ++i) {
+                auto& s = slots[i];
+                if (i == published || !s.what.serial || s.what.frame > completed) continue;
+                if (s.executed && (published == none || slots[published].what.serial < s.what.serial)) {
+                    if (published != none) slots[published].what.serial = 0;
+                    published = i;
+                } else s.what.serial = 0;
+            }
+        }
         const char* why = "Waiting for the game to make room for the picture.";
     };
     struct Lease {
@@ -136,12 +152,13 @@ class Core {
         if (entries_.empty()) unposed_.store(false, std::memory_order_relaxed);
     }
     void let_go(Entry& e) {
-        for (Ref* r : {&e.color, &e.depth}) {
-            if (*r) dying_.push_back({*r, e.last_use});
-            *r = {};
-        }
-        e.made.clear();
-        e.defined = false;
+        for (const auto& s : e.slots)
+            for (const auto& ref : {s.color, s.depth}) if (ref) dying_.push_back({ref, e.last_use});
+        e.slots.clear();
+        e.published = Entry::none;
+        e.graph = e.last_use = e.retry = 0;
+        e.allocating = false;
+        e.why = "Waiting for the game to make room for the picture.";
     }
     void unbind_locked(std::unordered_map<uint64_t, Lease>::iterator it) {
         const auto lease = it->second;
@@ -182,6 +199,7 @@ public:
         std::lock_guard lock(mu_);
         if (off_ || gone_.count(owner)) return 0;
         Entry& e = entries_[texture];
+        if (e.leases && (e.owner != owner || e.width != width || e.height != height)) return 0;
         if (!e.leases) {
             e.owner = owner;
             e.width = width;
@@ -232,9 +250,9 @@ public:
     }
 
     // The game's render thread, before its frame is recorded.
-    void pump(uint64_t graph, uint64_t next, uint64_t completed) {
+    void pump(uint64_t graph, uint64_t next, uint64_t completed, uint32_t flight = 2) {
         if (!busy() || !graph) return;
-        struct Want { KilnHandle texture; uint32_t w, h; bool depth; Ref ref; Call result; };
+        struct Want { KilnHandle texture; size_t slot; uint32_t w, h; bool color, depth; Ref rgb{}, z{}; };
         std::vector<Want> wants;
         std::vector<Ref> done;
         {
@@ -245,47 +263,55 @@ public:
                 return true;
             });
             for (auto& [texture, e] : entries_) {
-                if (e.color && e.color.graph != graph) let_go(e);
-                for (auto it = e.made.begin(); it != e.made.end();) {
-                    const bool passed = it->what.frame <= completed;
-                    // The GPU is past that frame and the executor never saw the command: nothing was copied.
-                    if (passed && !it->executed) { it = e.made.erase(it); continue; }
-                    if (passed) e.defined = true;
-                    ++it;
-                }
-                // Only the newest one can still be asked for, and the one a pending copy would fall back to.
-                while (e.made.size() > 1 && e.made[1].executed && e.made[1].what.frame <= completed)
-                    e.made.erase(e.made.begin());
+                if (e.graph && e.graph != graph) let_go(e);
+                e.graph = graph;
+                e.finish(completed);
                 if (e.allocating || next < e.retry) continue;
-                if (!e.color) wants.push_back({texture, e.width, e.height, false, {}, Call::failed});
-                else if (e.depth_leases && !e.depth) wants.push_back({texture, e.width, e.height, true, {}, Call::failed});
-                else continue;
+                size_t i = e.free_slot();
+                if (i == Entry::none) {
+                    if (e.slots.size() > flight) continue;
+                    i = e.slots.size();
+                    e.slots.emplace_back();
+                }
+                const auto& s = e.slots[i];
+                const bool depth = e.depth_leases && !s.depth;
+                if (s.color && !depth) continue;
+                wants.push_back({texture, i, e.width, e.height, !s.color, depth});
                 e.allocating = true;
             }
         }
         bool faulted = false;
         for (auto& ref : done)
             if (!faulted && e_.release(graph, &ref) == Call::faulted) faulted = true;
-        for (auto& w : wants)
-            if (!faulted && (w.result = e_.allocate(graph, w.w, w.h, w.depth, &w.ref)) == Call::faulted) faulted = true;
+        if (done.empty() && wants.empty()) return;
+        for (auto& w : wants) {
+            auto make = [&](bool depth, Ref& ref) {
+                if (faulted) return;
+                const auto result = e_.allocate(graph, w.w, w.h, depth, &ref);
+                faulted = result == Call::faulted;
+                if (result != Call::ok || ref.graph != graph) ref = {};
+            };
+            if (w.color) make(false, w.rgb);
+            if (w.depth && (!w.color || w.rgb)) make(true, w.z);
+        }
         std::lock_guard lock(mu_);
         if (faulted) return fault_locked();
         for (auto& w : wants) {
             Entry* e = find(w.texture);
-            const bool good = w.result == Call::ok && w.ref.graph == graph && w.ref.id;
-            // Released, or released and bound again with another size while the game made the image.
-            const bool mine = e && e->allocating && e->width == w.w && e->height == w.h && !(w.depth ? e->depth : e->color);
-            if (e) e->allocating = false;
-            if (!mine) {
-                if (good) dying_.push_back({w.ref, 0});
+            if (!e || !e->allocating || e->graph != graph || w.slot >= e->slots.size()) {
+                for (const auto& ref : {w.rgb, w.z}) if (ref) dying_.push_back({ref, 0});
                 continue;
             }
-            if (!good) {
+            e->allocating = false;
+            Slot& s = e->slots[w.slot];
+            if (w.rgb) s.color = w.rgb;
+            if (w.z) s.depth = w.z;
+            if (!s.color || (w.depth && !s.depth)) {
                 e->retry = next + kAllocateAgain;
                 e->why = "The game could not make the image. Kiln tries again.";
                 continue;
             }
-            (w.depth ? e->depth : e->color) = w.ref;
+            e->retry = 0;
             e->why = kNoPicture;
         }
         update();
@@ -297,14 +323,18 @@ public:
         if (!leased()) return false;
         std::lock_guard lock(mu_);
         Entry* e = find(texture);
-        Made m{what, false};
-        if (!e || !what.frame || !e->color || e->color.graph != graph ||
-            !used_size(what.window, what.width, what.height, e->width, e->height, &m.what.width, &m.what.height)) return false;
-        m.what.serial = ++serial_;
-        m.what.depth = what.depth && e->depth;
-        m.what.posed = false;
-        *out = {m.what.serial, texture, e->color, m.what.depth ? e->depth : Ref{}, m.what.width, m.what.height};
-        e->made.push_back(m);
+        if (!e || !what.frame || e->graph != graph) return false;
+        const auto i = e->free_slot();
+        if (i == Entry::none || !e->slots[i].color) return false;
+        auto& s = e->slots[i];
+        Description d = what;
+        if (!used_size(what.window, what.width, what.height, e->width, e->height, &d.width, &d.height)) return false;
+        d.serial = ++serial_;
+        d.depth = what.depth && e->depth_leases && s.depth;
+        d.posed = false;
+        s.what = d;
+        s.executed = false;
+        *out = {d.serial, texture, s.color, d.depth ? s.depth : Ref{}, d.width, d.height};
         e->last_use = std::max(e->last_use, what.frame);
         unposed_.store(true, std::memory_order_relaxed);
         return true;
@@ -315,18 +345,19 @@ public:
         if (!leased()) return false;
         std::lock_guard lock(mu_);
         const auto it = entries_.find(texture);
-        return it != entries_.end() && (it->second.color || !it->second.retry);
+        return it != entries_.end() && (!it->second.retry || it->second.published != Entry::none);
     }
     // No command was appended for it after all.
     void abandon(uint64_t serial) {
         std::lock_guard lock(mu_);
-        for (auto& [h, e] : entries_) std::erase_if(e.made, [&](const Made& m) { return m.what.serial == serial; });
+        for (auto& [h, e] : entries_)
+            for (auto& s : e.slots) if (!s.executed && s.what.serial == serial) s.what.serial = 0;
     }
     // Kiln's command ran and recorded the copy into the game's command buffer.
     void executed(uint64_t serial) {
         std::lock_guard lock(mu_);
         for (auto& [h, e] : entries_)
-            for (auto& m : e.made) if (m.what.serial == serial) m.executed = true;
+            for (auto& s : e.slots) if (s.what.serial == serial) s.executed = true;
     }
     // The view's call returned: only now do its matrices belong to the pictures it recorded in this frame.
     void pose(uint64_t view, uint64_t frame, const Camera& camera) {
@@ -335,8 +366,8 @@ public:
         bool left = false;
         std::lock_guard lock(mu_);
         for (auto& [h, e] : entries_)
-            for (auto& m : e.made) {
-                if (m.what.posed) continue;
+            for (auto& m : e.slots) {
+                if (!m.what.serial || m.what.posed) continue;
                 if (m.what.view != view || m.what.frame != frame) { left |= m.what.frame >= frame; continue; }
                 if (!valid) continue;
                 m.what.camera = camera;
@@ -344,19 +375,17 @@ public:
             }
         unposed_.store(left, std::memory_order_relaxed);
     }
-    // The picture a pass recorded now in `graph` and `frame` samples: the latest copy recorded before it. The first one
-    // waits until the GPU finished it, so an image without texels is never shown. Marks the images' use.
+    // A later pass in the same frame still gets the last completed copy. Marks the images' use.
     bool sample(uint64_t lease, uint64_t graph, uint64_t frame, Shown* out, const char** why) {
         std::lock_guard lock(mu_);
         const auto l = leases_.find(lease);
         Entry* e = l == leases_.end() ? nullptr : find(l->second.texture);
         const auto no = [&](const char* text) { if (why) *why = text; return false; };
         if (!e) return no(off_ ? "The game's images are off after a failed call." : "The texture has ended.");
-        if (!e->color) return no(e->why);
-        if (e->color.graph != graph || !frame) return no("The graphics device changed.");
-        if (!e->defined || e->made.empty()) return no(kNoPicture);
-        const auto& m = e->made.back().what;
-        *out = {e->color, m.depth ? e->depth : Ref{}, e->width, e->height, m};
+        if (e->published == Entry::none) return no(e->why);
+        if (e->graph != graph || !frame) return no("The graphics device changed.");
+        const auto& s = e->slots[e->published];
+        *out = {s.color, s.what.depth ? s.depth : Ref{}, e->width, e->height, s.what};
         e->last_use = std::max(e->last_use, frame);
         return true;
     }
@@ -368,8 +397,8 @@ public:
         const auto no = [&](const char* text) { if (why) *why = text; return false; };
         if (it == entries_.end()) return no(off_ ? "The game's images are off after a failed call." : "The texture has ended.");
         const Entry& e = it->second;
-        if (!e.defined || e.made.empty()) return no(e.color ? kNoPicture : e.why);
-        *out = e.made.back().what;
+        if (e.published == Entry::none) return no(e.why);
+        *out = e.slots[e.published].what;
         return true;
     }
     // The game closes `graph`: the last legal moment to give its images back. Its device owns the free queue.
@@ -377,7 +406,7 @@ public:
         std::vector<Ref> refs;
         {
             std::lock_guard lock(mu_);
-            for (auto& [h, e] : entries_) if (e.color.graph == graph || e.depth.graph == graph) let_go(e);
+            for (auto& [h, e] : entries_) if (e.graph == graph) let_go(e);
             std::erase_if(dying_, [&](const Dying& d) {
                 if (d.ref.graph != graph) return false;
                 refs.push_back(d.ref);
@@ -394,7 +423,8 @@ public:
     Counts counts() const {
         std::lock_guard lock(mu_);
         Counts c{entries_.size(), leases_.size(), 0, dying_.size(), 0};
-        for (const auto& [h, e] : entries_) c.images += bool(e.color) + bool(e.depth), c.made += e.made.size();
+        for (const auto& [h, e] : entries_)
+            for (const auto& s : e.slots) c.images += bool(s.color) + bool(s.depth), c.made += s.what.serial != 0;
         return c;
     }
 };
