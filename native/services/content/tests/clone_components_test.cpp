@@ -15,6 +15,7 @@
 //  5. "addEvents" on a sequence clone: events copied whole (strings too) from the base and from another sequence, in time order, with
 //     their own "fields"; the clone's "fields" paths still count the base's events; every copy of an event with an "eventGuid" has its own;
 //     "extend" grows the length; what is refused and what each refusal says.
+//  6. A sequence clone without "addEvents" is its base's bytes, its GUID and the spare room; one whose resource another mod overrides.
 #include <windows.h>
 
 #include <algorithm>
@@ -79,6 +80,9 @@ struct AssetKeyCmp {
 std::map<std::pair<std::array<uint8_t, 16>, uint32_t>, std::vector<uint8_t>, AssetKeyCmp> game_res;
 std::map<std::pair<std::array<uint8_t, 16>, uint32_t>, std::unique_ptr<std::vector<uint8_t>>, AssetKeyCmp> served_res;
 
+// Another mod's overrides: kiln.assets serves one in place of the resource made for its key, once that one is there.
+std::map<std::pair<std::array<uint8_t, 16>, uint32_t>, std::vector<uint8_t>, AssetKeyCmp> override_res;
+
 // Simple in-memory store that writes effective bytes to live memory and preserves originals.
 std::map<uintptr_t, kc::Slot> slots;
 
@@ -89,12 +93,17 @@ std::map<KilnOwner, std::string> owner_labels = {
     {11, "mod mod_a"},
 };
 
-uintptr_t __fastcall fake_register(uintptr_t, const void* data, const uint8_t*, uint8_t) {
-    ++tstorage.count;
-    return reinterpret_cast<uintptr_t>(data);
+// The world's template infos, GUID -> data. RegisterTemplateInfo with force 0 leaves a GUID it has as it is (docs/re/gamedata.md).
+std::map<std::array<uint8_t, 16>, uintptr_t> infos;
+uintptr_t __fastcall fake_register(uintptr_t, const void* data, const uint8_t* guid, uint8_t) {
+    std::array<uint8_t, 16> g{};
+    std::memcpy(g.data(), guid, 16);
+    const auto [it, added] = infos.emplace(g, reinterpret_cast<uintptr_t>(data));
+    if (added) ++tstorage.count;
+    return it->second;
 }
 
-// One of the game's id maps (the perk registry's): id -> resource data, 64 slots.
+// One of the game's id maps (the perk or the sequence registry's): id -> resource data, 64 slots.
 struct GameMap {
     alignas(8) uint8_t header[128] = {};
     uint64_t bits = 0, values[64] = {};
@@ -113,7 +122,7 @@ struct GameMap {
         return 0;
     }
 };
-std::unique_ptr<GameMap> perk_map;  // this world's
+std::unique_ptr<GameMap> perk_map, sequence_map;  // this world's
 
 KilnResult KILN_CALL assets_put(KilnOwner, const KilnAssetKey* key, const void* data, size_t size, uint32_t) {
     if (!key || !data || !size) return KILN_ERR_INVALID_ARGUMENT;
@@ -131,8 +140,10 @@ KilnResult KILN_CALL assets_data(const KilnAssetKey* key, const void** data, siz
     std::memcpy(g.data(), key->guid, 16);
     auto it = served_res.find({g, key->type});
     if (it == served_res.end()) return KILN_ERR_NOT_FOUND;
-    if (data) *data = it->second->data();
-    if (size) *size = it->second->size();
+    const auto over = override_res.find({g, key->type});
+    std::vector<uint8_t>& bytes = over == override_res.end() ? *it->second : over->second;
+    if (data) *data = bytes.data();
+    if (size) *size = bytes.size();
     return KILN_OK;
 }
 
@@ -734,8 +745,10 @@ uintptr_t res_data(const uint8_t g[16], uint32_t type, uint64_t* size) {
     std::array<uint8_t, 16> k{};
     std::memcpy(k.data(), g, 16);
     if (auto it = fake::served_res.find({k, type}); it != fake::served_res.end()) {
-        if (size) *size = it->second->size();
-        return reinterpret_cast<uintptr_t>(it->second->data());
+        const auto over = fake::override_res.find({k, type});
+        std::vector<uint8_t>& bytes = over == fake::override_res.end() ? *it->second : over->second;
+        if (size) *size = bytes.size();
+        return reinterpret_cast<uintptr_t>(bytes.data());
     }
     if (auto it = fake::game_res.find({k, type}); it != fake::game_res.end()) {
         if (size) *size = it->second.size();
@@ -751,6 +764,16 @@ void GRegistry::add(GEntry e) {
     by_name.emplace(e.name, idx);
     by_lower.emplace(lower(e.name), idx);
     entries.push_back(std::move(e));
+}
+void GRegistry::rename(uint32_t id, const std::string& name) {
+    const auto it = by_id.find(id);
+    if (it == by_id.end()) return;
+    GEntry& e = entries[it->second];
+    if (const auto n = by_name.find(e.name); n != by_name.end() && n->second == it->second) by_name.erase(n);
+    if (const auto n = by_lower.find(lower(e.name)); n != by_lower.end() && n->second == it->second) by_lower.erase(n);
+    e.name = name;
+    by_name.emplace(name, it->second);
+    by_lower.emplace(lower(name), it->second);
 }
 const GEntry* GRegistry::get(uint32_t id) const {
     auto it = by_id.find(id);
@@ -794,7 +817,19 @@ uint32_t section_of(const std::string& n) {
 Node root_of(uint32_t section, const GEntry& e) { return Node{greg(section).type, e.addr}; }
 std::string entry_key(uint32_t, const GEntry& e) { return guid_text(e.guid); }
 uint64_t generation() { return 1; }
-void sequence_clone_entries(GRegistry&, const uint8_t[16], const std::string&, uintptr_t, uint32_t, size_t) {}
+// gamedata_res.cpp's, for a sequence with one sub-sequence.
+void sequence_clone_entries(GRegistry& S, const uint8_t guid[16], const std::string& name, uintptr_t subs, uint32_t, size_t) {
+    const uint32_t id = fnv1a(guid, 16);
+    if (S.get(id)) {
+        S.entries[S.by_id.at(id)].clone = true;
+        S.rename(id, name);
+        return;
+    }
+    GEntry e;
+    e.id = id, e.name = name, e.addr = subs, e.sub = 0, e.clone = true;
+    std::memcpy(e.guid, guid, 16);
+    S.add(std::move(e));
+}
 }  // namespace gd
 }  // namespace kc
 
@@ -1974,6 +2009,54 @@ KilnResult define_any(uint32_t section, const kc::gjson& def, std::string* error
     return rc;
 }
 
+// The world ends (every changed byte goes back, content.cpp world_reset) and the next one begins: the game's own start reads what is served
+// now into its registries, and build_sections lists the same.
+void next_world_listed() {
+    for (auto& [addr, s] : fake::slots) std::memcpy(reinterpret_cast<void*>(addr), s.original, s.n);
+    fake::slots.clear();
+    changes_world_reset();
+    clones_world_reset();
+    fake::infos.clear();
+    fake::perk_map = std::make_unique<fake::GameMap>();
+    fake::sequence_map = std::make_unique<fake::GameMap>();
+    g_perk_maps.push_back({fake::world_ptr, fake::perk_map->at()});
+    g_seq_maps.push_back({fake::world_ptr, fake::sequence_map->at()});
+    const struct { uint32_t section; const TType *entry, *resource; const char* name; } lists[] = {
+        {KILN_GD_TEMPLATES, &fake::t_template, &fake::t_template, "name"},
+        {KILN_GD_PERKS, &fake::t_perk, &fake::t_perk, "debugName"},
+        {KILN_GD_SEQUENCES, &fake::t_sub_sequence, &fake::t_sequence, "name"},
+    };
+    for (const auto& l : lists) {
+        GRegistry& r = greg(l.section);
+        r.clear();
+        r.section = l.section, r.type = l.entry, r.available = true;
+        std::vector<std::array<uint8_t, 16>> guids;
+        res_list(l.resource->hash, &guids);
+        for (const auto& g : std::set<std::array<uint8_t, 16>>(guids.begin(), guids.end())) {
+            const uintptr_t data = res_data(g.data(), l.resource->hash);
+            GEntry e;
+            e.id = kc::fnv1a(g.data(), 16), e.addr = data;
+            std::memcpy(e.guid, g.data(), 16);
+            std::string err;
+            uint32_t n = 0;
+            if (l.section == KILN_GD_TEMPLATES) fake::infos.emplace(g, data);
+            else check(map_put(l.section == KILN_GD_PERKS ? fake::perk_map->at() : fake::sequence_map->at(), e.id, data, "test", &err), "setup: " + err);
+            if (l.section == KILN_GD_SEQUENCES) {
+                check(blob_array(data + l.resource->field("subSequences")->offset, &e.addr, &n) && n == 1, "setup: a sub-sequence");
+                e.sub = 0;
+            }
+            e.name = blob_string(e.addr + l.entry->field(l.name)->offset);
+            if (e.name.empty() || r.by_name.count(e.name)) e.name = kc::guid_text(e.guid);
+            r.add(std::move(e));
+        }
+    }
+}
+void register_all() {
+    std::lock_guard l1(kc::store_mutex());
+    std::lock_guard lock(g_mu);
+    for (Def& d : g_defs) register_def(d, fake::world_ptr);
+}
+
 // "stripCombatColliders": true clears only the Combat bit from combinedFlags.isA and dataArray[*].flags.isA across
 // every collider mode, disables Combat-only shapes (isA -> 0), and keeps Interaction/Steering shapes intact.
 void test_strip_combat_colliders() {
@@ -2513,6 +2596,48 @@ void test_event_numbers_after_a_move() {
 
 }  // namespace
 
+// A sequence clone whose resource another mod overrides is what that mod serves, with "addEvents" and without: its block is not written
+// (the added events are not in it, and the definition says so) and not handed out as free room. A clone without "addEvents" is its
+// base's bytes with its own GUID and Kiln's spare room, and nothing else.
+void test_sequence_clone_bytes() {
+    std::printf("-- test_sequence_clone_bytes\n");
+    const ResKey base = res_key("10000000-0000-4000-8000-000000000031", fake::t_sequence);  // Base_Hits
+    std::string error;
+    const char* plain = "60000000-0000-4000-8000-0000000000a1";
+    check(define_any(KILN_GD_SEQUENCES, {{"guid", plain}, {"name", "Hits_Same"}, {"base", "Base_Hits"}}, &error) == KILN_OK, "a clone of the base alone: " + error);
+    std::vector<uint8_t> want = fake::game_res.at(base);
+    const ResKey own = res_key(plain, fake::t_sequence);
+    std::memcpy(want.data(), own.first.data(), 16);
+    want.resize(want.size() + kCloneRoom, 0);
+    const std::vector<uint8_t>& got = *fake::served_res.at(own);
+    check(got == want, "is the base's bytes, its own GUID and the spare room");
+    check(fake::last_near_room_size == kCloneRoom && fake::last_near_room_addr == reinterpret_cast<uintptr_t>(got.data()) + got.size() - kCloneRoom,
+          "and the spare room is free for lists");
+    const auto d = find_def(own.first.data());
+    check(d != g_defs.end() && d->warnings.empty() && d->added.empty() && d->layered_subs.empty(), "with no word about added events");
+
+    const auto overridden = [&](const char* guid, const char* name, const char* add) {
+        const ResKey key = res_key(guid, fake::t_sequence);
+        const std::vector<uint8_t>& over = fake::override_res[key] =
+            fake::make_event_sequence(guid, "By_Another_Mod", 1'000'000'000, {{&fake::t_hit_event, 300'000'000, 0, nullptr, 5.f, "theirs", 0}});
+        const std::vector<uint8_t> before = over;
+        check(over.size() < kCloneRoom, "setup: the override is smaller than a clone's spare room");
+        fake::last_near_room_addr = 0, fake::last_near_room_size = 0;
+        kc::gjson def = {{"guid", guid}, {"name", name}, {"base", "Base_Hits"}};
+        if (add) def["addEvents"] = kc::gjson::parse(add);
+        std::string err;
+        check(define_any(KILN_GD_SEQUENCES, def, &err) == KILN_OK, std::string(name) + ": " + err);
+        const auto it = find_def(key.first.data());
+        check(it != g_defs.end() && it->data == reinterpret_cast<uintptr_t>(over.data()) && !it->own, std::string(name) + " is the other mod's override");
+        check(!fake::last_near_room_addr && !fake::last_near_room_size && over == before, std::string(name) + ": that block is not written and not free room");
+        return it == g_defs.end() ? std::vector<std::string>{} : it->warnings;
+    };
+    check(overridden("60000000-0000-4000-8000-0000000000a2", "Hits_Theirs", nullptr).empty(), "without added events there is nothing to say");
+    const auto said = overridden("60000000-0000-4000-8000-0000000000a3", "Hits_Theirs_Plus", R"([{"event": "SpawnImpact", "time": 0.7, "fields": {"power": 9}}])");
+    check(said.size() == 1 && said[0].find("another mod's override is served for Hits_Theirs_Plus") != std::string::npos,
+          "the definition says that its added events are left out: " + (said.empty() ? std::string("nothing") : said[0]));
+}
+
 int main() {
     setup_world();
     test_copy_components();
@@ -2527,6 +2652,7 @@ int main() {
     test_strip_combat_colliders();
     test_added_events();
     test_event_numbers_after_a_move();
+    test_sequence_clone_bytes();
     std::printf("clone-components-test: %d checks passed, %d failed\n", checks - failed, failed);
     return failed ? 1 : 0;
 }
