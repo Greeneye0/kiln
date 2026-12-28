@@ -2078,6 +2078,12 @@ std::vector<ChainRow> read_rows(const registry::FieldRef& ref) {
             out.push_back(r);
     return out;
 }
+// A new item's first value (its add's "fields") that its like item has no place for: which field, and what to do instead.
+std::string first_value_refusal(const std::shared_ptr<Binding>& b, const char* what) {
+    const std::string name = kiln_field_name(b->ref);
+    return name + " needs " + what + " its like item lacks, and a new item's first values do not add one: leave " + name +
+           " out of them and edit the item once it is added";
+}
 // An item config the item lacks (attr-gear R1): kiln.gamedata builds it from its exemplar (gd_item_config_add), the registry puts it
 // in the item's configs as its own layer of the list header (the list below, then the adds), and its value is an ordinary slot of
 // the element (compare-before-write, rollback, Conflicts) evaluated as an existing config's is; its tooltip row is added beside it.
@@ -2096,7 +2102,7 @@ void bind_impact_add(const std::shared_ptr<Binding>& b, const std::string& path,
         fields_target().insert_or_assign(b->ref, LiveField{b->spec, {}, [v](const std::vector<SlotBytes>&, std::vector<double>*) { return std::optional<Value>(v); }});
         return;
     }
-    if (g.initializing_entry) return (void)fail(b, "a new item's first values do not add a config its like item lacks: edit the item once it is added");
+    if (g.initializing_entry) return (void)fail(b, first_value_refusal(b, "a config"));
     if (g.standin_mode) return (void)fail(b, "a replayed package does not add a config to an item that has none");
     if (g.planning) return (void)(g.planning->dependent = true);  // its layers read the pass's other adds: the turn lands the classic way
     GdConfigAdd a;
@@ -2256,7 +2262,7 @@ void bind_row(const std::shared_ptr<Binding>& b, const RowSpec& spec) {
         fields_target().insert_or_assign(b->ref, LiveField{b->spec, {}, [v](const std::vector<SlotBytes>&, std::vector<double>*) { return std::optional<Value>(v); }});
         return;
     }
-    if (g.initializing_entry) return (void)fail(b, "a new item's first values do not add a tooltip row its like item lacks: edit the item once it is added");
+    if (g.initializing_entry) return (void)fail(b, first_value_refusal(b, "a tooltip row"));
     if (g.standin_mode) return (void)fail(b, "a replayed package does not add a tooltip row to an item that has none");
     if (g.planning) return (void)(g.planning->dependent = true);
     GdItemRows L;
