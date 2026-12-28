@@ -180,9 +180,22 @@ internal static unsafe class ServerCookPreflight
         var jobs = new List<ServerCookJob>();
         foreach (var job in due)
         {
-            if (job.Reason == ServerCookReason.LastFailed && job.Last is { Ok: false } last && last.RetryKey == retry)
-                ReportDue(job, $"{last.Error} Change the mod or save kiln/config/cook.json to retry.");
-            else jobs.Add(job);
+            if (job.Reason == ServerCookReason.LastFailed && job.Last is { Ok: false, RetryKey: { } key } last)
+            {
+                // The launcher already tried this exact mod and game. Remember both environments
+                // so neither side retries on every restart. A custom cook.json belongs to the host.
+                var launcher = key.StartsWith("launcher:", StringComparison.Ordinal);
+                var firstCheck = launcher && key.Length == "launcher:".Length + 64
+                    && !File.Exists(Path.Combine(configDir, ServerCookConfig.FileName));
+                if (firstCheck || key == retry || (launcher && key.EndsWith(":" + retry, StringComparison.Ordinal)))
+                {
+                    if (firstCheck) ServerCookPool.RecordFailure(gameDir, gameBuild, job, last.Kiln,
+                        last.Error ?? "The previous cook failed.", key + ":" + retry);
+                    ReportDue(job, $"{last.Error} Change the mod or save kiln/config/cook.json to retry.");
+                    continue;
+                }
+            }
+            jobs.Add(job);
         }
         if (jobs.Count == 0) return Done();
 

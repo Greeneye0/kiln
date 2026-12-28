@@ -129,7 +129,8 @@ what it says.
   slots for additional Python processes within the same memory budget. A Windows job limits each mod's
   cook to 2 GiB by default where supported. Use `memoryLimitMb` to change this. Kiln also checks free memory.
   For local starts, the launcher or `kilnctl` checks the server's mods before starting the game.
-  It can use compiled tools. The server skips work that is already current.
+  It can use compiled tools. The server skips work that is already current. If you have a server
+  `cook.json` or Kiln needs to restore an interrupted cook, the 1.0 server handles the cook itself.
 - **Manual cooking** is optional on 1.0. With the server stopped, run
   `kiln cook <server>/kiln/mods/<mod> --game <server>` with the SDK command above. For a package, use
   `<id>.kiln` in place of `<mod>`. Kiln puts the results in the server's unpacked copy and leaves the

@@ -490,6 +490,19 @@ if action == "hold":
     std::fs::write(game.join("kiln/kiln-core.dll"), []).unwrap();
     start(true, false);
     assert!(calls().is_empty(), "disabled: {}", calls());
+    // A 1.0 host owns recovery and custom settings, but an ordinary start still cooks here.
+    let settings = game.join("kiln/config/cook.json");
+    let pending = game.join("kiln/state/server-cook/fixture/pending.json");
+    let version = game.join("kiln/cooktools/VERSION");
+    for path in [&settings, &pending, &version] { std::fs::create_dir_all(path.parent().unwrap()).unwrap(); }
+    std::fs::write(version, "1.0.0").unwrap();
+    std::fs::write(&settings, r#"{"enabled":false}"#).unwrap();
+    start(false, false);
+    std::fs::remove_file(settings).unwrap();
+    std::fs::write(&pending, "{}").unwrap();
+    start(false, false);
+    std::fs::remove_file(pending).unwrap();
+    assert!(calls().is_empty() && cook::read_state(&game).mods.is_empty());
     let first = start(false, false);
     if mode == "missing" {
         let warning = autocook::status(&game).unwrap();

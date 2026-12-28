@@ -255,12 +255,32 @@ fn sources(install: &crate::game::GameInstall, file: Option<&crate::profile::Pro
     mods
 }
 
+// The 1.0 host alone can roll back a pending publication and enforce a custom pool budget,
+// interpreter or opt-out. Let it own those starts, before even unpacking a package. A 33.x
+// installation has no such preflight, even if files from a newer server pack remain.
+fn has_host_cook(dir: &Path) -> bool {
+    super::run::installed_kiln(dir).and_then(|v| v.trim_start_matches('v').split('.').next()?.parse::<u32>().ok())
+        .map_or_else(|| dir.join("kiln/cooktools/VERSION").is_file(), |major| major >= 1)
+}
+
+fn host_prepares(install: &crate::game::GameInstall, file: Option<&crate::profile::ProfileFile>) -> bool {
+    let dir = &install.path;
+    let config = match file.and_then(|f| f.config_dir.as_deref()) {
+        Some(path) => crate::launch::game_path(install, path),
+        None => Some(dir.join("kiln/config")),
+    };
+    let settings = config.is_none_or(|c| c.join("cook.json").try_exists().unwrap_or(true));
+    let pending = || std::fs::read_dir(dir.join("kiln/state/server-cook")).into_iter().flatten()
+        .any(|e| e.is_err() || e.is_ok_and(|e| e.path().join("pending.json").try_exists().unwrap_or(true)));
+    (settings || pending()) && has_host_cook(dir)
+}
+
 #[cfg(feature = "cooktools")]
 pub(crate) fn retry_key(install: &crate::game::GameInstall) -> String {
     // needs_cook has already checked the mod identity and game build. A tool/runtime update or a new Python setting
     // also deserves another attempt. No environment value or user path is written to the record.
     let key = (crate::version(), super::run::installed_kiln(&install.path), std::env::var_os("KILN_PYTHON"));
-    crate::hash::sha256_hex(format!("{key:?}").as_bytes())
+    format!("launcher:{}", crate::hash::sha256_hex(format!("{key:?}").as_bytes()))
 }
 
 #[cfg(feature = "cooktools")]
@@ -290,12 +310,17 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
         }
         if monitor.canceled() { return Err(canceled()); }
         cook::mend(&install.path, &job, &|| cook::used_elsewhere(dirs, install, &job.folder).is_some());
-        if job.reason == Some(CookReason::LastFailed)
-            && let Some(last) = &job.last && !last.ok && last.retry_key.as_deref() == Some(&retry_key(install)) {
-            monitor.warn(&job.name, last.error.as_deref().unwrap_or("the previous cook failed"));
-        } else {
-            due.push(job);
+        if job.reason == Some(CookReason::LastFailed) && let Some(last) = &job.last && !last.ok
+            && let Some(key) = last.retry_key.as_deref() {
+            // A host-only failure is retried by that host when its interpreter or settings change.
+            // For a launcher failure it appends its own key on the first check of the same inputs.
+            if !key.starts_with("launcher:") && has_host_cook(&install.path) { continue; }
+            if key.strip_prefix(&retry_key(install)).is_some_and(|tail| tail.is_empty() || tail.starts_with(':')) {
+                monitor.warn(&job.name, last.error.as_deref().unwrap_or("the previous cook failed"));
+                continue;
+            }
         }
+        due.push(job);
     }
     if due.is_empty() { return Ok(()); }
     monitor.progress.stage("cooking");
@@ -326,7 +351,8 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
         }
     };
     // As before Play: one broken animation or body block is left out, the rest of the mod is cooked.
-    let opts = CookOptions { game: Some(install.path.clone()), force: true, clean: true, limits: Limits::LAUNCHER,
+    let limits = Limits { run: None, quiet: Some(Duration::from_secs(300)), ..Limits::LAUNCHER };
+    let opts = CookOptions { game: Some(install.path.clone()), force: true, clean: true, limits,
         leave_out: true, ..CookOptions::default() };
     let run = crate::cook_pool::cook_play_events(dirs, install, &due, &tools, &opts, &mut |event| {
         let mut m = report.borrow_mut();
@@ -381,6 +407,7 @@ pub(super) fn prepare(dirs: Option<&DataDirs>, instance: &super::instance::Serve
         let mut install = crate::game::inspect_with(dir, &[], &dirs.root)?;
         if instance.prefix.is_some() { install.prefix = instance.prefix.clone(); }
         let file = crate::profile::read_game_profile(dir)?;
+        if host_prepares(&install, file.as_ref()) { return Ok(()); }
         let folders = sources(&install, file.as_ref());
         #[cfg(feature = "cooktools")]
         cook(dirs, &install, file.as_ref(), folders, &mut m)?;
