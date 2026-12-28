@@ -110,7 +110,8 @@ struct RoomHost final : Host {
 RoomHost g_room;
 uint32_t g_memory_links = 0;
 unsigned content_queries = 0, table_reads = 0;
-uintptr_t fail_read_once;
+uintptr_t fail_read_once, slow_read_once;
+int64_t us;
 struct PoolHost final : MemoryHost {
     bool read(void* out, uintptr_t at, size_t n) override { return at > 0xffff && (std::memcpy(out, reinterpret_cast<const void*>(at), n), true); }
     bool layout(MemoryLayout& l) override { return l = {0x10, 0x18, 0x70, 0xb8, 0xa80, 0xf0, 0xf4, 1}, true; }
@@ -154,6 +155,7 @@ Ledger& scenes() { static Ledger l; return l; }
 Reserve& reserve() { static Reserve r(g_room, scenes()); return r; }
 SceneMemory& memory() { static SceneMemory m(g_pool, g_trees); return m; }
 bool copy(void* out, const void* from, size_t n) {
+    if (uintptr_t(from) == slow_read_once) { slow_read_once = 0; us += 301; }
     if (uintptr_t(from) == fail_read_once) { fail_read_once = 0; return false; }
     if (g->player && uintptr_t(from) == g->player->scene.at(0x1b0)) ++table_reads;
     return std::memcpy(out, from, n), true;
@@ -485,7 +487,7 @@ void nothing_left() {
 #include "second_view_actor_fixture.h"
 
 // Real view lifetime, with the checked stores and typed renderer calls from the content fixtures.
-enum class Exit { close, retire, world, lost_and_quit };
+enum class Exit { close, retire, world, lost_and_quit, content_fault };
 void populated(Exit how) {
     using namespace furniture;
     auto v = asked(1);
@@ -515,6 +517,18 @@ void populated(Exit how) {
     frame(6);
     CHECK(std::popcount(b.live) == 3 && state(h).content.actors.shown == 1 && state(h).content.objects.shown == 1);
     const auto count = removed, groups = destroyed;
+    if (how == Exit::content_fault) {
+        // The host stub maps the Windows fault boundary to a C++ catch.
+        const auto logs = g_logged;
+        for (auto& slot : g_game.slots) if (slot.view)
+            slot.content.calls.pose = [](void*, Id, const Span*) { ++g->faults; throw 1; };
+        frame(6);
+        CHECK(g->faults == 1 && g_logged == logs + 1 && g_last_line.find("second view content") != std::string::npos);
+        CHECK(state(h).state == KILN_RENDER_VIEW_ENDED && g_links.empty() && g_fed.empty());
+        for (const auto& s : g_game.slots) CHECK(!s.content.objects && !s.content.plants && !s.content.actors);
+        CHECK(removed == count && destroyed == groups && memory().held() == 1);
+        return;
+    }
     if (how == Exit::close || how == Exit::retire) {
         if (how == Exit::close) CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
         else views_retire(g_mod++);
@@ -881,7 +895,8 @@ int main(int argc, char** argv) {
     open_world();
     if (argc > 1) {
         views_ready(true);
-        fault_once(argv[1]);
+        if (std::string_view(argv[1]) == "content") populated(Exit::content_fault);
+        else fault_once(argv[1]);
         std::printf("fault in %s: %u checks, %u failed\n", argv[1], checks, failed);
         return failed ? 1 : 0;
     }

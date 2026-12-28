@@ -37,7 +37,7 @@ struct Models {
 Models* own;
 Address replace_on_create;
 unsigned created, removed, batches, dirty, moves, flags, zones, plants, refuse;
-int64_t us, advance;
+int64_t advance;
 Clock clock_us{[] { return us; }, [](int64_t t) { return t / 1000.; }};
 Id create(void* scene, const Guid* guid, const Transform* a) {
     CHECK(uintptr_t(scene) == own->address() && guid->low && guid->high);

@@ -181,6 +181,13 @@ void actors() {
         draw();
         CHECK(!b.live && made == destroyed);
     }
+    // Defer a preflight that ran out of time, leaving the candidate first in the queue.
+    sync.actors->q.radius = opt.actor_range;
+    sync.actors->q.ready = true;
+    sync.actors->q.push({25., 5u << 16 | 2u});
+    slow_read_once = uintptr_t(&a.row[4]);
+    draw();
+    CHECK(!slow_read_once && !b.live && sync.cost.actors.waiting == 1 && sync.actors->q.ready);
     advance = 301;
     draw();
     CHECK(std::popcount(b.live) == 3 && sync.cost.actors.shown == 1);
@@ -324,6 +331,15 @@ void actors() {
     draw();
     CHECK(made == allocated && destroyed == freed && dst.joints.get<unsigned>(0) == 311 &&
           dst.joints.get<unsigned>(4 * 48) == 411 && current());
+    // A stale pose is never kept forever when every refresh takes the whole allowance.
+    now += 501;
+    draw();
+    CHECK(sync.cost.actors.shown == 1 && sync.cost.actors.removed == 1 &&
+          (sync.cost.actors.reasons & KILN_RENDER_VIEW_POSE));
+    pose_cost = 0;
+    draw();
+    CHECK(sync.cost.actors.shown == 2);
+    pose_cost = 301;
     // Even a deferred group must lose bad cloth before the game's next simulation.
     b.row[1].pieces = 1;
     draw();

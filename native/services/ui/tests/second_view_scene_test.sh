@@ -12,7 +12,7 @@ for name in second_view_scene_test second_view_glue_test; do
     "${CXX:-g++}" "${flags[@]}" "$here/$name.cpp" -o "$out/$name"
     "$out/$name" || bad=1
 done
-for fault in viewCreate sceneBind sceneTick sceneReady sceneEnvironment viewUpdate terrainRequest viewQuiet viewDestroy; do
+for fault in viewCreate sceneBind sceneTick sceneReady sceneEnvironment viewUpdate terrainRequest viewQuiet viewDestroy content; do
     "$out/second_view_glue_test" "$fault" || bad=1
 done
 exit "${bad:-0}"
