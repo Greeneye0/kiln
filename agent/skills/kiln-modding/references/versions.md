@@ -286,7 +286,6 @@ the full release notes (especially each release's "Not yet" section). Later bull
 - **dev.33.42:** nothing of it was seen in a real game: worn and held effects, light under the skin, skin and hair materials,
   render textures with a mod's own picture, settings texts, item pages and folding sections, the color code box, `ComboHandover`,
   block and parry events, added sequence events, circle orders, `fromSkeleton` clips, preset faces as tiles, `wind` on chains, a
-  creature an EMF mod sends at a door (a
-  test mod that did the same worked).
+  creature an EMF mod sends at a door (a test mod that did the same worked).
 
 If Nexus integration is off in your launcher, import downloaded archives by hand.
