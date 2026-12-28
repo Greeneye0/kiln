@@ -24,3 +24,5 @@ w.writeframes(b"".join(struct.pack("<hh", int(12000 * math.sin(i / 20)), int(120
 "$helper" cook "$d/tone.wav" --pcm "$d/tone.pcm" --qoa "$d/tone.qoa"
 [[ -s $d/tone.pcm && -s $d/tone.qoa ]] || { echo "the helper cooked nothing"; exit 1; }
 "$kiln" cook "$d/mod" --game "$d/client" --check
+# The Python-only checks have no built kiln. Exercise the staged model maker against the same sources.
+KILN_TEST_MODELS="$kiln" python3.14 -B tools/modelcook/tests/test_compiled_looks.py
