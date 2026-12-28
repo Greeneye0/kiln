@@ -11,7 +11,7 @@ A lab with a new world and one bot. Two mods: "rules" gives cabinets 48 slots, s
 counts, and knows nothing of the rules. On a Linux runner, since it starts the server again and again:
   1     both: places the pieces, fills them, saves, is killed
   2, 3  both: a filled one is emptied, an empty one filled, and back; a clean stop, a kill
-  4     Kiln without the rules: the filled pieces are the game's storage boxes
+  4     Kiln without the rules: the filled pieces are the game's storage boxes. A bot opens one, takes a stack out and puts it back
   5     the game without Kiln (its dinput8.dll is moved away), until it wrote the world itself
   6     the last released Kiln (pipeline/checks/last-release.toml) without the rules
   7     both: they are themselves again. A bot opens one, takes a stack out and puts it back, and sits in the bath; one is copied, one removed and undone
@@ -47,7 +47,7 @@ STARTS = {
     1: [f"place {n} {item}" for n, item in PIECES.items()] + ["fill full 0", "fill one 0", "empty one 1", "rename named Supplies", "fill shelf 0", "fill big 0", "fill plain 0", "save", "look b"],
     2: ["look a", "empty one", "fill empty 5", "save", "look b"],
     3: ["look a", "fill one 3", "empty empty", "save", "look b"],
-    4: ["look a", "save", "look b"],
+    4: ["look a", "use full", "carry full", "save", "look b"],
     6: ["look a", "save", "look b"],
     7: ["look a", "use full", "carry full", "use tub", "look b", "copy full", "look c", "remove shelf", "undo shelf", "look d", "save", "look e"],
     8: ["look a", "empty full 20", "fill empty 7", "look b", "save-and-die"],
@@ -226,11 +226,16 @@ def same(want, got, what, names=tuple(PIECES)):
     check(not wrong, f"{what}: {sum(len(stacks(got, n)) for n in names)} stacks, each where it was" + (f"; {'; '.join(wrong)}" if wrong else ""))
 
 
+def opens(look, name):
+    """The game offers a chest while a player is in the world, so its own chest beside the pieces says whether there is a prompt now."""
+    return bool(look[name]) and look[name][0]["prompt"] == (name == "tub" or look["plain"][0]["prompt"])
+
+
 def themselves(look, what):
     for name, item in PIECES.items():
         piece = look[name][0] if look[name] else {}
         kind = piece.get("template")
-        check(name == "plain" or (kind == look_of[name] and piece.get("slots") == SLOTS.get(name) and piece.get("prompt")),
+        check(name == "plain" or (kind == look_of[name] and piece.get("slots") == SLOTS.get(name) and opens(look, name)),
               f"{what}, {name}: {kind}, {piece.get('slots')} slots, title {piece.get('title')!r}, prompt {piece.get('prompt')}")
     check(look["named"][0]["title"] == "Supplies", f"{what}: a player's name stays ({look['named'][0]['title']!r})")
 
@@ -260,11 +265,14 @@ def judge():
         same(last, got, f"start {number}, {how}")
         same(last, told[number]["look b"], f"start {number}, after its save")
         for name in ("full", "one", "shelf", "big", "named"):
-            check(got[name] and got[name][0]["template"] != look_of[name] and got[name][0]["prompt"], f"start {number}, {name}: {got[name][0]['template']}, {got[name][0]['slots']} slots, title {got[name][0]['title']!r}, opens" if got[name] else f"start {number}, {name}: gone")
+            check(got[name] and got[name][0]["template"] != look_of[name] and opens(got, name), f"start {number}, {name}: {got[name][0]['template']}, {got[name][0]['slots']} slots, title {got[name][0]['title']!r}" if got[name] else f"start {number}, {name}: gone")
         check(got["named"] and got["named"][0]["title"] == "Supplies", f"start {number}: a player's name stays")
         for name in ("empty", "tub"):
             check(got[name] and got[name][0]["template"] == look_of[name], f"start {number}, {name}: as the game has it")
 
+    t = told[4]
+    check(t["use full"]["offered"] and t["use full"]["accepted"], f"without the mod a player opens the box: {t['use full']}")
+    check(t["carry full"]["taken"] and t["carry full"]["back"], f"... takes a stack out and puts it back: {t['carry full']}")
     t = told[7]
     same(last, t["look a"], "start 7, with the mod again")
     themselves(t["look a"], "start 7")
@@ -272,6 +280,8 @@ def judge():
     check(t["use tub"]["offered"] and t["use tub"]["accepted"] and t["use tub"]["moved"] > 0.5, f"a player sits down in the bath: {t['use tub']}")
     check(t["carry full"]["taken"] and t["carry full"]["carried"] == t["carry full"]["count"] and t["carry full"]["back"], f"a player takes a stack out and puts it back: {t['carry full']}")
     same(last, t["look b"], "after the player")
+    check(t["look b"]["plain"][0]["prompt"], "with a player there the game offers its own chest")
+    themselves(t["look b"], "start 7, with a player there")
     same(last, t["look c"], "after a copy was made")
     check(t["copy full"]["props"] >= 1 and len(t["look c"]["full-copy"]) == 1 and not stacks(t["look c"], "full-copy"), f"the copy is there once and empty: {t['copy full']}")
     r = t["remove shelf"]

@@ -90,6 +90,8 @@ public sealed class GameFurnitureTests : IDisposable
         public string? Stopped { get; set; }
         public bool SetsUp = true;
         public bool Hosts { get; set; } = true;
+        public bool Dedicated { get; set; } = true;
+        public LoadingSave? Reading { get; set; }
         public bool NamesReady { get; set; } = true;
         public int NameCount => Known.Length;
         public IReadOnlyList<(uint Id, string Name)> Names() => Known;
@@ -181,8 +183,11 @@ public sealed class GameFurnitureTests : IDisposable
         public bool IsTickThread => true;
         public bool HasFeature(string name) => false;
         public nint Service(string name, uint minVersion) => 0;
-        public void Log(ulong owner, LogLevel level, string text) { }
+        public readonly List<string> Lines = [];
+        public void Log(ulong owner, LogLevel level, string text) => Lines.Add(text);
     }
+
+    private static int Said(string text) => ((TickThread)Backend.Current).Lines.Count(l => l.Contains(text, StringComparison.Ordinal));
 
     private void Run(int steps)
     {
@@ -555,6 +560,42 @@ public sealed class GameFurnitureTests : IDisposable
         Assert.Equal(0, _room.Reads);  // and nothing of a world was asked for
         Run(500);
         Assert.Single(_room.Told);
+    }
+
+    [Theory]
+    [InlineData(true, false, 0)]   // a dedicated server knows its save first, then come the registries, then it reads
+    [InlineData(true, true, 1)]    // ... and one that read before they came
+    [InlineData(false, false, 1)]  // a hosted game reads at once
+    public void A_world_read_before_the_registries_are_there_is_said_and_only_then(bool dedicated, bool readFirst, int said)
+    {
+        (_room.NamesReady, _room.Dedicated) = (false, dedicated);
+        Define("cabinets", Pantry);
+        var save = new LoadingSave("w", 5, 0);
+        _room.Reading = save;
+        GameFurnitureRuntime.BeforeRead(save);
+        Run(3);
+        if (readFirst) _room.Reading = null;
+        Run(2);
+        _room.NamesReady = true;
+        Run(3);
+        _room.Reading = null;
+        Run(100);
+        Assert.Equal(said, Said("the registries were not ready as the game read world w"));
+        Assert.Single(_room.Told);
+    }
+
+    [Fact]
+    public void A_name_nothing_has_is_said_once_the_catalog_is_there()
+    {
+        _room.ItemCount = 0;
+        Define("cabinets", new() { Pieces = ["Prop_Decoration_*_Cabinet_*"], Holds = new() { Slots = 16 } });
+        Define("nothing", new() { Pieces = ["Prop_Nothing_*"], Holds = new() { Slots = 16 } });
+        Run(60);
+        Assert.Equal(0, Said("names no piece"));
+        _room.ItemCount = 6;
+        Run(120);
+        Assert.Equal(1, Said("names no piece"));
+        Assert.Equal(1, Said("furn-test:nothing: \"Prop_Nothing_*\" names no piece"));
     }
 
     [Fact]

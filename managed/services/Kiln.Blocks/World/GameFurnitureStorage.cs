@@ -24,6 +24,7 @@ internal static partial class GameFurnitureRuntime
     private static bool _storeUsed, _listening;
     private static int _storeNames = -1;
     private static string? _storeOff;
+    private static LoadingSave? _unready;  // the save a dedicated server will read, chosen before the registries were there
     private static HashSet<uint> _stored = new();                         // items whose pieces kiln.saves keeps with what they hold
     private static readonly Dictionary<uint, string> _notStored = new();  // and the ones it can't, with the reason
     private static readonly Dictionary<(string Mod, string Block), HashSet<Guid>> _looks = new();
@@ -37,18 +38,28 @@ internal static partial class GameFurnitureRuntime
         SavesRuntime.Loading += BeforeRead;
     }
 
-    /// <summary>The game is about to read a world (a hosted game reads it in the same step it chooses it): the last moment to say which pieces hold items.</summary>
-    private static void BeforeRead(LoadingSave save)
+    /// <summary>The game is about to read a world: the last moment to say which pieces hold items for a hosted game, which reads it in the step it chooses it.
+    /// A dedicated server knows its save before its registries are there and reads it some 240 steps later: <see cref="StepStorage"/> says it in between.</summary>
+    internal static void BeforeRead(LoadingSave save)
     {
         if (!_storeDirty) return;
         if (World.NamesReady) StoreRules(World);
-        else BlocksBridge.Log(LogLevel.Warn, $"game furniture: the registries are not ready as the game reads world {save.World}: furniture that held items stays a storage box until it is loaded again");
+        else if (World.Dedicated) _unready = save;
+        else TooEarly(save);
     }
+
+    private static void TooEarly(LoadingSave save) => BlocksBridge.Log(LogLevel.Warn, "game furniture: the registries were not ready as the game read world " +
+        $"{save.World}: furniture that held items stays a storage box, with everything in it, until the world is loaded again");
 
     // On a server, each step: when a block came or went, and when another mod brought items.
     private static void StepStorage(IFurnitureWorld w, ulong step)
     {
         if (!_storeDirty && !(_storeUsed && step % ResolveEvery == 0 && w.NamesReady && w.NameCount != _storeNames)) return;
+        if (_unready is { } save && !ReferenceEquals(w.Reading, save))
+        {
+            _unready = null;
+            TooEarly(save);
+        }
         if (w.Hosts && w.NamesReady) StoreRules(w);
     }
 
@@ -61,6 +72,7 @@ internal static partial class GameFurnitureRuntime
             _storeDirty = false;
             plans = [.. Plans.Values.OrderBy(p => p.Order)];
         }
+        _unready = null;
         _storeNames = w.NameCount;
         _notStored.Clear();
         var pieces = new List<SavedFurniture>();
@@ -116,7 +128,7 @@ internal static partial class GameFurnitureRuntime
                         Note($"both|{item}|{held.Plan.Id}|{plan.Id}", $"game furniture: {DisplayNames.Item(item, null).Name} is named by {held.Plan.Id} and {plan.Id}; {plan.Id}, defined later, counts");
                     rules[item] = (plan, template);
                 }
-                if (tell && places == 0) Note($"none|{plan.Id}|{named.Value}", $"game furniture: {plan.Id}: \"{named.Value}\" names no piece of furniture the game has (yet)");
+                if (tell && places == 0 && names.Count > 0) Note($"none|{plan.Id}|{named.Value}", $"game furniture: {plan.Id}: \"{named.Value}\" names no piece of furniture the game has (yet)");
             }
         return rules;
     }
@@ -208,7 +220,7 @@ internal static partial class GameFurnitureRuntime
     private static void ResetStorage()
     {
         if (_listening) SavesRuntime.Loading -= BeforeRead;
-        (_listening, _storeDirty, _storeUsed, _storeNames, _storeOff) = (false, false, false, -1, null);
+        (_listening, _storeDirty, _storeUsed, _storeNames, _storeOff, _unready) = (false, false, false, -1, null, null);
         _stored = new();
         _notStored.Clear();
         _looks.Clear();

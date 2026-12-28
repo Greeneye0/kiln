@@ -64,6 +64,10 @@ internal interface IFurnitureWorld
 
     /// <summary>A world runs here, or will: a dedicated server, or a player who hosts.</summary>
     bool Hosts { get; }
+    /// <summary>A dedicated server, which knows its save long before it reads it; a hosted game reads it in the step it chooses it.</summary>
+    bool Dedicated { get; }
+    /// <summary>The save that was chosen and that the game has not read yet.</summary>
+    LoadingSave? Reading { get; }
     /// <summary>The names of every item and what each one places are known. True before a dedicated server reads its world.</summary>
     bool NamesReady { get; }
     int NameCount { get; }
@@ -620,6 +624,8 @@ internal sealed class GameFurnitureWorld : IFurnitureWorld
     // ---- storage
 
     public bool Hosts => Client.IsDedicatedServer || Client.IsHosting;
+    public bool Dedicated => Client.IsDedicatedServer;
+    public LoadingSave? Reading => SavesRuntime.Reading;
     public bool NamesReady => Content.Ready && Content.GameDataAvailable;
     public int NameCount => Content.Items.Count;
     public IReadOnlyList<(uint Id, string Name)> Names() => [.. Content.Items.Select(i => (i.Id, i.Name))];
