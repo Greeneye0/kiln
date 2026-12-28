@@ -106,6 +106,7 @@ struct RoomHost final : Host {
 };
 RoomHost g_room;
 uint32_t g_memory_links = 0;
+unsigned content_queries = 0, table_reads = 0;
 struct PoolHost final : MemoryHost {
     bool read(void* out, uintptr_t at, size_t n) override { return at > 0xffff && (std::memcpy(out, reinterpret_cast<const void*>(at), n), true); }
     bool layout(MemoryLayout& l) override { return l = {0x10, 0x18, 0x70, 0xb8, 0xa80, 0xf0, 0xf4, 1}, true; }
@@ -148,7 +149,10 @@ namespace wview {
 Ledger& scenes() { static Ledger l; return l; }
 Reserve& reserve() { static Reserve r(g_room, scenes()); return r; }
 SceneMemory& memory() { static SceneMemory m(g_pool, g_trees); return m; }
-bool copy(void* out, const void* from, size_t n) { return std::memcpy(out, from, n), true; }
+bool copy(void* out, const void* from, size_t n) {
+    if (g->player && uintptr_t(from) == g->player->scene.at(0x1b0)) ++table_reads;
+    return std::memcpy(out, from, n), true;
+}
 KilnResult KILN_CALL query(KilnRenderViews* out) { return reserve().read(*out), KILN_OK; }
 }  // namespace wview
 namespace stages {
@@ -473,6 +477,7 @@ void nothing_left() {
 
 void nobody_asks() {
     CHECK(frame(10) == "TDTDTDTDTDTDTDTDTDTD" && g_links.empty() && !g_scopes && !g->requests);
+    CHECK(!content_queries && !table_reads);
     KilnHandle h = 0;
     const auto v = asked();
     views_ready(false);
@@ -488,6 +493,7 @@ void nobody_asks() {
     CHECK(frame(5) == "TDTDTDTDTD");
     CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
     g_refused.clear();
+    CHECK(!content_queries && !table_reads);
 }
 
 void a_life() {
@@ -507,6 +513,7 @@ void a_life() {
     g->told = 0;
     const std::string nine = frame(9);
     CHECK(nine.find("TtdD") != std::string::npos && std::count(nine.begin(), nine.end(), 't') == 3 && std::count(nine.begin(), nine.end(), 'd') == 3);
+    CHECK(content_queries > 0 && table_reads > 0);
     CHECK(g_posed == drawn + 3 && g->told == 9 * 16'000'000 && g->requests > asks);
     CHECK(g->mesher_seen > 1);
     const auto s = state(h);
@@ -531,7 +538,9 @@ void a_life() {
     v.flags |= KILN_RENDER_VIEW_HIDDEN;
     set(v, h);
     frame(2);
+    const auto reads = table_reads;
     CHECK(frame(60).find_first_of("tdcjx") == std::string::npos);
+    CHECK(table_reads == reads);
     v.flags &= ~uint32_t(KILN_RENDER_VIEW_HIDDEN);
     set(v, h);
     CHECK(frame(6).find("td") != std::string::npos);
@@ -541,7 +550,9 @@ void a_life() {
     const std::string end = frame(6);
     CHECK(std::count(end.begin(), end.end(), 'x') == 1 && end.find_first_of("td") == std::string::npos);
     nothing_left();
+    const auto reads_after_close = table_reads;
     CHECK(frame(3) == "TDTDTD");
+    CHECK(table_reads == reads_after_close);
 }
 
 void an_opening() {
@@ -773,7 +784,10 @@ int main(int argc, char** argv) {
     };
     gfn::bind(&gate);
     KilnApi api{};
-    api.feature = [](KilnStr) { return true; };
+    api.feature = [](KilnStr name) {
+        if (std::string_view(name.ptr, name.len).starts_with("render.view_")) ++content_queries;
+        return true;
+    };
     api.constant = [](KilnStr key, int64_t* out) -> KilnResult {
         const auto p = kPlaces.find(std::string_view(key.ptr, key.len));
         CHECK(p != kPlaces.end());
