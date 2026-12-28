@@ -712,10 +712,10 @@ public sealed class GreenThumb : Mod
 
     public override void OnLoad()
     {
-        if (!Gathering.Available) return;   // Capabilities.Why("items.gathering") says why
+        if (!Gathering.Available) return;       // Capabilities.Why("items.gathering") says why
         Context.Tick.Pre += (in TickInfo tick) =>
         {
-            if (tick.Step % 25 != 0) return;   // about once a second
+            if (tick.Step % 25 != 0 || !Players.Available) return;   // about once a second
             foreach (var player in Players.All)
                 _farmers[player.Entity] = Skills.Has(player.Entity, "green-thumb:farming", "double-wheat");
         };
@@ -733,6 +733,7 @@ public sealed class GreenThumb : Mod
 A tree that gives resin besides, once, when it falls:
 
 ```csharp
+if (!Gathering.Available) return;
 Gathering.OnReward(reward =>
 {
     if (reward.Source == GatherSource.Node && reward.Last && trees.Contains(reward.Template))

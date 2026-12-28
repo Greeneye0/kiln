@@ -358,6 +358,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gate_functions.h `KilnGateFunctionsApi.call_at` @232 `1.0.0`
 - kiln_gate_functions.h `KilnGateFunctionsApi.call_link` @240 `1.0.0`
 
+## services/kiln_gather.h — service `kiln.gather`
+### KilnGatherApi — 32 bytes
+- kiln_gather.h `KilnGatherApi.listen` @8 `1.0.0` — fn and out required.
+- kiln_gather.h `KilnGatherApi.unlisten` @16 `1.0.0` — NOT_FOUND for a removed or unknown handle
+- kiln_gather.h `KilnGatherApi.status` @24 `1.0.0`
+
 ## services/kiln_gemcraft.h — service `kiln.gemcraft`
 ### KilnGemcraftApi — 120 bytes
 - kiln_gemcraft.h `KilnGemcraftApi.status` @8 `0.2.5`

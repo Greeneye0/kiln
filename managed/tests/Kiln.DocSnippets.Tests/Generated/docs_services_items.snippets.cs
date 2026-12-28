@@ -14,10 +14,10 @@ public sealed class GreenThumb : Mod
 
     public override void OnLoad()
     {
-        if (!Gathering.Available) return;   // Capabilities.Why("items.gathering") says why
+        if (!Gathering.Available) return;       // Capabilities.Why("items.gathering") says why
         Context.Tick.Pre += (in TickInfo tick) =>
         {
-            if (tick.Step % 25 != 0) return;   // about once a second
+            if (tick.Step % 25 != 0 || !Players.Available) return;   // about once a second
             foreach (var player in Players.All)
                 _farmers[player.Entity] = Skills.Has(player.Entity, "green-thumb:farming", "double-wheat");
         };
@@ -46,6 +46,7 @@ namespace DocSnippets.docs_services_items_9
         public async Task Run()
         {
 #line 736 "docs/kiln/services/items.md"
+if (!Gathering.Available) return;
 Gathering.OnReward(reward =>
 {
     if (reward.Source == GatherSource.Node && reward.Last && trees.Contains(reward.Template))
@@ -62,7 +63,7 @@ namespace DocSnippets.docs_services_items_10
     {
         public async Task Run()
         {
-#line 746 "docs/kiln/services/items.md"
+#line 747 "docs/kiln/services/items.md"
 Events.On<ItemsReceivedEvent>(e =>
 {
     if (e.Fresh) Log.Info($"{e.Player} gathered {e.Count} x {e.DisplayName} ({e.RewardSource}, reward {e.RewardId})");
@@ -78,7 +79,7 @@ namespace DocSnippets.docs_services_items_11
     {
         public override void OnLoad()
         {
-#line 787 "docs/kiln/services/items.md"
+#line 788 "docs/kiln/services/items.md"
 // a shelf of my mod tells its players what they put in and took out
 var shelf = Blocks.Define("bookshelf", new ContainerBlock { Name = "Bookshelf", Slots = 16 });
 Items.OnContentsChanged(shelf.PlacedTemplate, e =>
@@ -105,7 +106,7 @@ namespace DocSnippets.docs_services_items_27
     {
         public async Task Run()
         {
-#line 2549 "docs/kiln/services/items.md"
+#line 2550 "docs/kiln/services/items.md"
 if (!Capabilities.Is("items.transfer")) return;
 if (!Capabilities.Is("items.move")) return;
 using var keep = Items.Transfers.KeepAmount(wood, 10, player);
@@ -130,7 +131,7 @@ namespace DocSnippets.docs_services_items_28
     {
         public async Task Run()
         {
-#line 2568 "docs/kiln/services/items.md"
+#line 2569 "docs/kiln/services/items.md"
 if (!Capabilities.Is("items.deposit")) return;
 if (!Capabilities.Is("items.transfer")) return;
 var target = DepositTarget.ForStation(station);
@@ -155,7 +156,7 @@ namespace DocSnippets.docs_services_items_29
     {
         public async Task Run()
         {
-#line 2596 "docs/kiln/services/items.md"
+#line 2597 "docs/kiln/services/items.md"
 if (!Capabilities.Is("items.station_use")) return;
 var blocked = station;
 Events.On<StationUsedEvent>(use =>

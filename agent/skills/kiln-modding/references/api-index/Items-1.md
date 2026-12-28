@@ -481,6 +481,41 @@ enum: None, Fish, Boot, Treasure, Other, All
 - `Matches(string? search) -> bool` — Whether every word of `search` (split at spaces; case and accents ignored) is in the item's name, its English name...
 - `Named { get; init; } -> bool` — The name is a real one (the game's, Kiln's English, a mod's), not one made from the debug name: the items a player...
 
+## Gathering `1.0.0` — Fresh rewards from gathering: who gets what, and when.
+- `static Available { get; } -> bool` — True when `Gathering.OnReward` works here: kiln.items found every place on this build where the game hands a fresh...
+- `static OnReward(Action<GatherReward> handler, int priority = 0) -> IDisposable` — Calls `handler` for every fresh reward, once, after the game's own bonuses and before the items go into the bag or...
+
+## GatherLine `1.0.0` — One item of a `GatherReward`.
+- `Added { get; } -> bool` — True when a mod added this line.
+- `Amount { get; set; } -> int` — How many.
+- `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it; "Nothing" when `GatherLine.Item` is none.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `GatherLine.DisplayName` comes from.
+- `GameAmount { get; } -> int` — The game's own amount here, its bonuses included, whatever other handlers did; 0 for an added line.
+- `GameItem { get; } -> ItemId` — The game's own item here, whatever other handlers did; none for an added line.
+- `Item { get; set; } -> ItemId` — The item.
+- `Level { get; } -> int` — The level the game rolled for it (`GatherSource.Breakable`); 0 otherwise.
+
+## GatherReward `1.0.0` — A fresh reward that is about to be delivered (`Gathering.OnReward`): a plant taken, one blow on a tree or a rock, one dig, one broken object.
+- `Add(ItemId item, int amount) -> GatherLine` — One more item.
+- `Causer { get; } -> EntityId` — The entity that did it: the player, a bomb, a trap, a creature; none when the game does not say.
+- `Clear() -> void` — Takes every line out: nothing is given.
+- `DisplayName { get; } -> string` — The name of what was gathered from, as `TemplateInfo.DisplayName` gives it; a word for the source when it has no...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `GatherReward.DisplayName` comes from.
+- `Entity { get; } -> EntityId` — What was gathered from; none for `GatherSource.Terrain`.
+- `Id { get; } -> ulong` — This reward's number, never used twice while the server runs.
+- `Last { get; } -> bool` — True when this used it up: the tree falls, the rock is gone, the plant is taken.
+- `Lines { get; } -> IReadOnlyList<GatherLine>` — What is delivered: the game's lines as the handlers before yours left them.
+- `Planted { get; } -> bool?` — Whether a player planted it (a crop on a farm) or it grew there by itself; null when that is not known and for...
+- `Player { get; } -> EntityId` — The player who did it, also through a bomb they threw; none when nobody did, a creature or a trap did, or the game...
+- `Position { get; } -> WorldPosition?` — Where it was gathered (metres); null when it could not be read.
+- `Remove(GatherLine line) -> bool` — Takes a line out: that part is not given.
+- `Source { get; } -> GatherSource` — What gave it.
+- `Template { get; } -> Guid` — The template of `GatherReward.Entity`: the kind of plant, tree, rock or barrel (`Spawn.Template` has its name).
+- `ToBag { get; } -> bool` — True when it goes into an inventory at once; false when it is laid on the ground.
+
+## GatherSource `1.0.0` — What gave a fresh reward.
+enum: None, Plant, Node, Terrain, Breakable, Regrowth, Fishing
+
 ## Gear — Gear parameters for `Items.Give`.
 - `Gear()`
 - `Gear(int? Level = null, ItemRarity? Rarity = null)`
@@ -542,22 +577,3 @@ enum: Code, Upgrade, Game
 - `Slots { get; init; } -> IReadOnlyList<EquipmentSlotChange>` — The equipment slots a commit changed (a copy).
 - `Status { get; init; } -> GearLayoutStatus` — The outcome.
 - `Ticket { get; init; } -> ulong` — kiln.items' ticket (0 when refused before it was queued).
-
-## GearLayoutSlot `0.2.34` — One gear slot of an `GearLayout`: what it holds now and what it holds afterwards.
-- `GearLayoutSlot(EquipmentSlot Slot, ItemInstanceRef Worn, SlotId ReturnTo, ItemInstanceRef Incoming, SlotId Source)`
-- `static Clear(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; the slot is left empty.
-- `static Empty(EquipmentSlot slot) -> GearLayoutSlot` — The slot must be empty now and stays empty (an expectation only).
-- `static Fill(EquipmentSlot slot, ItemInstanceRef incoming, SlotId source) -> GearLayoutSlot` — The slot is empty now and gets `incoming` from `source`.
-- `Incoming { get; init; } -> ItemInstanceRef` — The item the slot holds afterwards (with its kiln.items stamp), or none.
-- `static Replace(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo, ItemInstanceRef incoming, SlotId source) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; it gets `incoming` from `source`.
-- `ReturnTo { get; init; } -> SlotId` — Where `Worn` goes: empty now, or the `Source` of an item this layout equips (its replacement's own cell, say).
-- `Slot { get; init; } -> EquipmentSlot` — A gear slot: vanity, armour, the rings, the shield, the hook or the glider (not the ranged weapon, arrow, spell and...
-- `Source { get; init; } -> SlotId` — Where `Incoming` is now.
-- `Worn { get; init; } -> ItemInstanceRef` — The item the slot holds now (with its kiln.items stamp), or none.
-
-## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
-enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable, Unsupported `0.2.35`
-
-## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
-- `From { get; } -> ItemRarity` — The rarity before.
-- `To { get; } -> ItemRarity` — The rarity now.

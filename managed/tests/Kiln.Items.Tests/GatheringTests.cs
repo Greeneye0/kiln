@@ -151,10 +151,12 @@ public sealed unsafe class GatheringTests : IDisposable
         Assert.Equal((40, 112, 168, 32), (sizeof(GatherNative.Line), sizeof(GatherNative.Reward), sizeof(GatherNative.Status), sizeof(GatherNative.Table)));
         Assert.Equal(16, (int)Marshal.OffsetOf<GatherNative.Line>(nameof(GatherNative.Line.Item)));
         Assert.Equal(32, (int)Marshal.OffsetOf<GatherNative.Line>(nameof(GatherNative.Line.Level)));
-        var r = default(GatherNative.Reward);
-        long At(void* p) => (byte*)p - (byte*)&r;
-        Assert.Equal((8L, 16L, 32L, 48L), (At(&r.Id), At(&r.Causer), At(r.Template), At(r.Position)));
-        Assert.Equal((72L, 80L, 88L, 96L, 104L), (At(&r.Lines), At(&r.Count), At(&r.Set), At(&r.Game), At(&r.GameCount)));
+        var reward = default(GatherNative.Reward);
+        var r = (nint)(&reward);
+        Assert.Equal((8, 16, 32, 48), ((int)((nint)(&reward.Id) - r), (int)((nint)(&reward.Causer) - r), (int)((nint)reward.Template - r),
+            (int)((nint)reward.Position - r)));
+        Assert.Equal((72, 80, 88, 96, 104), ((int)((nint)(&reward.Lines) - r), (int)((nint)(&reward.Count) - r), (int)((nint)(&reward.Set) - r),
+            (int)((nint)(&reward.Game) - r), (int)((nint)(&reward.GameCount) - r)));
         var s = default(GatherNative.Status);
         Assert.Equal((16L, 40L), ((byte*)&s.Rewards - (byte*)&s, s.Reason - (byte*)&s));
         Assert.Equal((0, 1, 2, 3, 4, 5, 6), ((int)GatherSource.None, (int)GatherSource.Plant, (int)GatherSource.Node, (int)GatherSource.Terrain,
