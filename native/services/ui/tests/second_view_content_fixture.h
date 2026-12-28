@@ -193,6 +193,12 @@ void run() {
     opt.omit = 0;
     draw(3103);
     CHECK(b.live);
+    // A replacement model table at the same scene must never receive the old handles.
+    const auto kept = b.live;
+    b.scene.set(0x1b0, uintptr_t(a.row));
+    CHECK(!sync.update(g_mem, clock_us, 3104, a.scene.at(), b.scene.at(), shot, opt));
+    CHECK(!sync.finish(g_mem, b.scene.at()) && b.live == kept);
+    b.scene.set(0x1b0, uintptr_t(b.row));
     CHECK(sync.finish(g_mem, b.scene.at()) && sync.finish(g_mem, b.scene.at()) && created == removed);
     CHECK(!sync.update(g_mem, clock_us, 3104, a.scene.at(), a.scene.at(), shot, opt));
 }

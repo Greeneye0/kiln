@@ -46,7 +46,11 @@ struct Plants {
         bool operator==(const Zones& b) const { return count == b.count && !std::memcmp(bytes, b.bytes, count * 32); }
         void keep(const Zones& b) { count = b.count; std::memcpy(bytes, b.bytes, count * 32); }
     };
-    struct Chunk { Id id; uint32_t first, count; };
+    struct Chunk {
+        Id id;
+        uint32_t first, count;
+        bool operator==(const Chunk&) const = default;
+    };
     struct Grid {
         Address loader, chunks, cells, bits, marks;
         uint32_t x, y;
@@ -66,11 +70,15 @@ struct Plants {
             Address data;
             uint8_t kind;
             // kiln-game-value: sigdb @items/Cells and @items/Chunk, loaded data and its handle
-            if (!m.get(p + 0x18, &data) || !data || !m.get(p + 0x40, &chunk.id)) return false;
+            if (!m.get(p + 0x18, &data)) return false;
+            if (!data) { chunk = {}; return true; }  // no loaded cell here
+            if (!m.get(p + 0x40, &chunk.id)) return false;
             const auto e = pages.entry(m, chunk.id, 0x110);
             // kiln-game-value: sigdb @items/Chunk and @items/Bits, fields relative to the entry
             return e && m.get(e + 0xf0, &kind) && kind == 1 && m.get(e + 0xe4, &chunk.first) &&
-                   m.get(e + 0xe8, &chunk.count) && chunk.count <= 200000 && chunk.first <= UINT32_MAX - chunk.count;
+                   m.get(e + 0xe8, &chunk.count) && chunk.count <= 200000 && chunk.first <= UINT32_MAX - chunk.count &&
+                   range(bits, ((uint64_t(chunk.first) + chunk.count + 63) / 64) * 8) &&
+                   range(marks, ((uint64_t(chunk.first) + chunk.count + 8191) / 8192) * 8);
         }
     };
     Zones build, excluded;
@@ -92,12 +100,16 @@ struct Plants {
         }
         c.shown = last;
         if (now < next) return;
-        if (limit.spent()) { c.reasons = KILN_RENDER_VIEW_BUDGET; return; }
+        if (limit.spent()) { c.reasons = KILN_RENDER_VIEW_BUDGET; c.waiting = 1; return; }
         Grid a, b;
         auto& m = s.m;
-        if (!a.load(m, s.from.scene) || !b.load(m, s.to.scene) || a.x != b.x || a.y != b.y ||
-            a.loader == b.loader || a.chunks == b.chunks || a.cells == b.cells || a.pages.pages == b.pages.pages ||
-            a.bits == b.bits || a.bits == b.marks || a.marks == b.marks || a.marks == b.bits) {
+        auto grids = [&] {
+            return a.load(m, s.from.scene) && b.load(m, s.to.scene) && a.x == b.x && a.y == b.y &&
+                a.loader != b.loader && a.chunks != b.chunks && a.cells != b.cells &&
+                (!a.pages.count || !b.pages.count || a.pages.pages != b.pages.pages) &&
+                a.bits != b.bits && a.bits != b.marks && a.marks != b.marks && a.marks != b.bits;
+        };
+        if (!grids()) {
             cell = bit = matched = last = c.shown = 0;
             next = now + 500;
             return fail(c, KILN_RENDER_VIEW_INVALID);
@@ -115,6 +127,11 @@ struct Plants {
                 const Span x{build.bytes, build.count}, y{excluded.bytes, excluded.count};
                 s.call.zones(s.scene(), &x, &y);
                 sent = b.loader;
+                if (!grids() || sent != b.loader) {
+                    reset();
+                    next = now + 500;
+                    return fail(c, KILN_RENDER_VIEW_INVALID);
+                }
             }
         }
         const auto cells = a.x * a.y;
@@ -122,7 +139,13 @@ struct Plants {
             if (limit.spent()) { c.reasons |= KILN_RENDER_VIEW_BUDGET; c.waiting = cells - cell; return; }
             Chunk x, y;
             ++c.scanned;
-            if (!a.read(m, cell, x) || !b.read(m, cell, y) || x.count != y.count) {
+            const bool valid = a.read(m, cell, x) && b.read(m, cell, y);
+            if (valid && (!x.id || !y.id || (!x.count && !y.count))) {
+                ++cell;
+                bit = 0;
+                continue;
+            }
+            if (!valid || x.count != y.count) {
                 ++cell;
                 bit = 0;
                 ++c.omitted;
@@ -144,15 +167,16 @@ struct Plants {
                 uint64_t changes = (desired ^ (have >> (j % 64))) & (UINT64_MAX >> (64 - n));
                 while (changes) {
                     const auto k = std::countr_zero(changes);
-                    if (!b.pages.entry(m, y.id, 0x110) || !a.pages.entry(m, x.id, 0x110)) {
+                    Chunk from, to;
+                    if (!a.read(m, cell, from) || from != x || !b.read(m, cell, to) || to != y) {
                         fail(c, KILN_RENDER_VIEW_INVALID);
-                        bit = x.count;
                         break;
                     }
                     s.call.plant(s.scene(), y.id, bit + k, uint8_t((desired >> k) & 1));
                     changes &= changes - 1;
                     if (changes && limit.spent()) { c.waiting = cells - cell; c.reasons |= KILN_RENDER_VIEW_BUDGET; return; }
                 }
+                if (changes) break;  // the cell changed under us
                 bit += n;
                 if (bit < x.count && limit.spent()) { c.waiting = cells - cell; c.reasons |= KILN_RENDER_VIEW_BUDGET; return; }
             }

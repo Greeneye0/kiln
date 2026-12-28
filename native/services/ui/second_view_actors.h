@@ -97,7 +97,15 @@ struct Actors {
     }
     // Remove all parts before their group, including a partly constructed one.
     void drop(Step& s, const Groups& to, const Actor& a) {
-        for (uint32_t i = 0; i < a.count; ++i) s.drop(parts[a.start + i].own);
+        ids.clear();
+        for (uint32_t i = 0; i < a.count; ++i) {
+            const auto id = parts[a.start + i].own;
+            if (s.to.live(s.m, id)) ids.push_back(id);
+        }
+        if (!ids.empty()) {
+            const Span batch{ids.data(), ids.size()};
+            s.call.remove(s.scene(), &batch);
+        }
         if (a.group.own && to.entry(s.m, a.group.own)) s.call.destroy(s.scene(), a.group.own);
         present[a.group.source & 65535] = 0;
     }
@@ -121,7 +129,6 @@ struct Actors {
     uint32_t pose(Step& s, const Groups& from, const Groups& to, Actor& a, Limit limit) {
         Pose p;
         if (!valid(s, from, to, a, p)) return KILN_RENDER_VIEW_POSE;
-        if (!near(s, p, a.d, double(s.opt.actor_range) + 20)) return KILN_RENDER_VIEW_DISTANCE;
         if (a.count > s.opt.parts) return KILN_RENDER_VIEW_PARTS;
         Address current = p.first;
         for (uint32_t i = 0; i < a.count; ++i) {
@@ -130,8 +137,10 @@ struct Actors {
             Guid guid;
             if (current != s.from.at(part.source) || !s.from.read(s.m, part.source, x) || x.group != a.group.source ||
                 !s.model(x, guid) || part.guid != guid || !s.same(part, x, y) || y.group != a.group.own) return KILN_RENDER_VIEW_INVALID;
+            if (!i && (a.d = x.transform.distance(s.shot)) > squared(double(s.opt.actor_range) + 20))
+                return KILN_RENDER_VIEW_DISTANCE;
             if (!sound(s.m, y)) { ban(a.group.source, part); return KILN_RENDER_VIEW_CLOTH; }
-            if (!s.follow(part, x, a.group.own)) return KILN_RENDER_VIEW_INVALID;
+            if (!s.apply(part, x, y, true)) return KILN_RENDER_VIEW_INVALID;
             current = x.next;
             if (limit.spent()) return KILN_RENDER_VIEW_BUDGET;
         }
@@ -167,8 +176,14 @@ struct Actors {
         // The first group can allocate the first page. A later one can move the page list.
         Pose check;
         if (!a.group.own) return KILN_RENDER_VIEW_ALLOCATION;
-        if (!to.load(s.m, s.to.scene) || to.pages.pages == from.pages.pages || to.locals == from.locals ||
-            !valid(s, from, to, a, check) || !(p == check)) return KILN_RENDER_VIEW_POSE;
+        Groups grown;
+        if (!grown.load(s.m, s.to.scene) || grown.pages.pages == from.pages.pages || grown.locals == from.locals) {
+            // The storage changed under us. Leave the unverified allocation to the scene's destructor.
+            a.group.own = 0;
+            return KILN_RENDER_VIEW_INVALID;
+        }
+        to = grown;
+        if (!valid(s, from, to, a, check) || !(p == check)) return KILN_RENDER_VIEW_POSE;
         for (auto& id : ids) {
             Instance x, y;
             if (limit.spent()) return KILN_RENDER_VIEW_BUDGET;

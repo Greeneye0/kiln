@@ -95,6 +95,9 @@ struct Sync {
     std::unique_ptr<Actors> actors;
     KilnRenderViewContents cost{};
     Address scene = 0;
+    // Identity only. Never read through these addresses across steps or use a saved id on replacement storage.
+    Address rows = 0, generations = 0;
+    bool same_store(const Table& t) const { return !rows || (rows == t.rows && generations == t.generations); }
     const KilnApi* services = nullptr;
     KilnOwner owner = 0;
     Local local;
@@ -167,7 +170,12 @@ struct Sync {
         s.to.scene = owned;
         const bool source = (objects || actors) && s.from.load(m, player);
         const bool dest = (objects || actors) && s.to.load(m, owned);
+        if (dest && !same_store(s.to)) return false;
         const bool tables = source && dest && s.from.away(s.to);
+        if (tables) {
+            rows = s.to.rows;
+            generations = s.to.generations;
+        }
         if (!tables && (!dest || source || s.from.rows == s.to.rows || s.from.generations == s.to.generations ||
                         s.from.active == s.to.active) &&
             ((objects && !objects->shown.empty()) || (actors && !actors->live.empty()))) return false;
@@ -196,7 +204,7 @@ struct Sync {
         Limit limit{clock, clock.now()};
         Groups from, to;
         Step s{m, calls, {}, {}, {}, {}};
-        if (scene != owned || !s.from.load(m, player) || !s.to.load(m, owned) || !s.from.away(s.to) ||
+        if (scene != owned || !s.from.load(m, player) || !s.to.load(m, owned) || !same_store(s.to) || !s.from.away(s.to) ||
             !from.load(m, player) || !to.load(m, owned)) return false;
         for (const auto& a : actors->live) {
             Pose p;
@@ -219,7 +227,7 @@ struct Sync {
     bool finish(Mem& m, Address owned) {
         if (!scene || ((!objects || objects->shown.empty()) && (!actors || actors->live.empty()))) return true;
         Step s{m, calls, {}, {}, {}, {}};
-        if (owned != scene || !s.to.load(m, owned)) return false;
+        if (owned != scene || !s.to.load(m, owned) || !same_store(s.to)) return false;
         if (actors && !actors->live.empty()) {
             Groups to;
             if (!to.load(m, owned)) return false;

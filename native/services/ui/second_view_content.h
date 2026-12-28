@@ -221,9 +221,11 @@ struct Step {
     bool same(const Twin& t, const Instance& original, Instance& copy) const {
         return from.live(m, t.source) && to.read(m, t.own, copy) && original.model && copy.model == original.model;
     }
-    bool follow(const Twin& t, const Instance& a, Id group = 0) const {
+    bool follow(const Twin& t, const Instance& a) const {
         Instance b;
-        if (!same(t, a, b) || b.group != group) return false;
+        return same(t, a, b) && !b.group && apply(t, a, b, false);
+    }
+    bool apply(const Twin& t, const Instance& a, const Instance& b, bool animated) const {
         const Span ids{&t.own, 1}, where{&a.transform, 1};
         if (std::memcmp(&a.transform, &b.transform, sizeof(Transform))) call.move(scene(), &ids, &where, 0);
         if (a.flag != b.flag) {
@@ -238,7 +240,7 @@ struct Step {
             return to.live(m, t.own) && m.put(target + offset, src);
         };
         if (!set(offsetof(Instance, colour), a.colour, b.colour) ||
-            (!group && !set(offsetof(Instance, visibility), a.visibility, b.visibility)) ||
+            (!animated && !set(offsetof(Instance, visibility), a.visibility, b.visibility)) ||
             !set(offsetof(Instance, parameters), a.parameters, b.parameters) ||
             !set(offsetof(Instance, tint), a.tint, b.tint) ||
             !set(offsetof(Instance, shapes), a.shapes, b.shapes) ||
@@ -337,7 +339,7 @@ struct Step {
             ++n;
             const Twin t{id, call.create(scene(), &guid, &a.transform), guid};
             Instance b;
-            if (!t.own || !same(t, a, b) || !rigid(b) || !follow(t, a)) {
+            if (!t.own || !same(t, a, b) || !rigid(b) || !apply(t, a, b, false)) {
                 drop(t.own);
                 fail(c, KILN_RENDER_VIEW_INVALID);
                 continue;
