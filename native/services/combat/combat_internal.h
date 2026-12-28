@@ -180,8 +180,9 @@ struct RevivePair {
 };
 bool walk_revived_queue(const uint8_t* queue, RevivePair* out, uint32_t cap, uint32_t* count);
 // HitEvent queue walk (since Kiln 1.0): the hits a guard took, and only those; every other record costs one flags read.
-// Writes up to cap; the levels of one hit (a weak spot and its creature) come as one, the first. false on a fault or
+// Writes up to cap (at most kMaxBlockedHits); the levels of one hit (a weak spot and its creature) come as one, the first. false on a fault or
 // without a layout.
+inline constexpr uint32_t kMaxBlockedHits = 256;
 struct BlockedHit {
     uint32_t target, part, attacker, source;
     uint32_t flags, impact, material_a, material_b, weapon;

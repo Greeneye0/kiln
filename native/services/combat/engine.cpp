@@ -303,20 +303,39 @@ bool walk_blocked_queue(const uint8_t* q, BlockedHit* out, uint32_t cap, uint32_
     *count = 0;
     const BlockedLayout l = E.blocked;
     if (l.rec <= 0 || !l.blocked) return false;
-    return walk_queue(q, l.rec, [=](const uint8_t* record) {
+    // Search kept hits even after the output filled. Index them by (impact, root), keeping output in
+    // arrival order. At most 256 insertions, then at most nine comparisons even in a crowded queue.
+    uint16_t order[kMaxBlockedHits];
+    uint32_t used = 0;
+    if (cap > kMaxBlockedHits) cap = kMaxBlockedHits;
+    return walk_queue(q, l.rec, [=, &order, &used](const uint8_t* record) {
         const uint32_t flags = field_at<uint32_t>(record, l.flags);
-        if (!(flags & l.blocked) || *count >= cap) return;
+        if (!(flags & l.blocked)) return;
         BlockedHit h{};
         h.part = field_at<uint32_t>(record, l.target);
         h.target = field_at<uint32_t>(record, l.root_target);
         if (!h.target) h.target = h.part;
         h.impact = field_at<uint32_t>(record, l.impact);
         const bool broken = l.broken && (flags & l.broken);
-        for (uint32_t i = 0; h.impact && i < *count; ++i)
-            if (out[i].impact == h.impact && out[i].target == h.target) {
-                if (broken) out[i].broken = true, out[i].flags |= l.broken;  // whichever level broke the guard
-                return;
+        if (h.impact) {
+            uint32_t lo = 0, hi = used;
+            while (lo < hi) {
+                const uint32_t mid = (lo + hi) / 2;
+                BlockedHit& prior = out[order[mid]];
+                if (prior.impact == h.impact && prior.target == h.target) {
+                    if (broken) prior.broken = true, prior.flags |= l.broken;  // whichever level broke the guard
+                    return;
+                }
+                if (prior.impact < h.impact || (prior.impact == h.impact && prior.target < h.target)) lo = mid + 1;
+                else hi = mid;
             }
+            if (*count < cap) {
+                for (uint32_t i = used; i > lo; --i) order[i] = order[i - 1];
+                order[lo] = static_cast<uint16_t>(*count);
+                ++used;
+            }
+        }
+        if (*count >= cap) return;
         h.attacker = field_at<uint32_t>(record, l.root_source);
         h.source = field_at<uint32_t>(record, l.source);
         h.flags = flags;

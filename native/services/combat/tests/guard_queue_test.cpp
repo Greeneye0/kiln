@@ -144,6 +144,16 @@ int main() {
         CHECK(out[1].target == 300 && !out[1].broken && out[2].impact == 41 && !out[2].broken && out[3].stamina == 13 && out[4].stamina == 14);
         CHECK(kc::walk_blocked_queue(raw(q), out, 2, &n) && n == 2);  // no more room: the walk still succeeds
     }
+    // The output fills on a weak spot. Its parent's broken bit still belongs to that last hit,
+    // even if a different hit between the two levels did not fit.
+    {
+        set_engine(8);
+        FakeQueue q;
+        auto mem = fill(&q, 8, {record({kBlocked, 3, 4, 5, 5, 40, -10}), record({kBlocked, 6, 6, 5, 5, 40, -11}),
+                                record({kBlocked | kBroken, 3, 3, 5, 5, 40, -10})});
+        CHECK(kc::walk_blocked_queue(raw(q), out, 1, &n) && n == 1);
+        CHECK(out[0].part == 4 && out[0].broken && (out[0].flags & kBroken));
+    }
     // no root target: the entity the hit landed on; nobody behind the hit stays nobody
     {
         set_engine(8);

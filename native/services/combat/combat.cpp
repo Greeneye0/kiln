@@ -1267,9 +1267,9 @@ void KILN_CALL revived_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) 
 // them. Nothing is held and no hook runs; while no handler asks for a kind, its callback is one comparison a step.
 void KILN_CALL blocked_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
     if (g_blocks_slot < 0 || !(g_interest.load(std::memory_order_relaxed) & KILN_COMBAT_MASK(KILN_COMBAT_BLOCKED))) return;
-    kc::BlockedHit hits[256];
+    kc::BlockedHit hits[kMaxBlockedHits];
     uint32_t n = 0;
-    if (!walk_blocked_queue(reinterpret_cast<const uint8_t*>(iter[g_blocks_slot]), hits, 256, &n) || n == 0) return;
+    if (!walk_blocked_queue(reinterpret_cast<const uint8_t*>(iter[g_blocks_slot]), hits, kMaxBlockedHits, &n) || n == 0) return;
     std::lock_guard lock(g_mu);
     for (uint32_t i = 0; i < n && g_blocked.size() < 4096; ++i) g_blocked.push_back(hits[i]);
 }
