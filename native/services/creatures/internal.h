@@ -386,6 +386,8 @@ KilnResult KILN_CALL calm_api(KilnOwner, KilnEntity, uint32_t, KilnCreatureCalmR
 KilnResult KILN_CALL calm_ready_api(KilnStr*);
 KilnResult KILN_CALL rouse_api(KilnOwner, KilnEntity, uint32_t, KilnCreatureRouseResult*);
 KilnResult KILN_CALL rouse_ready_api(KilnStr*);
+KilnResult KILN_CALL aggro_hold_api(KilnOwner, KilnEntity, KilnEntity, uint32_t, KilnCreatureAggroResult*);
+KilnResult KILN_CALL aggro_hold_ready_api(KilnStr*);
 void motion_pre();
 void motion_ready();
 void motion_emit(const std::function<bool(const KilnNpcCommand&)>&);

@@ -534,6 +534,7 @@ const KilnCreaturesApi kTable = {
     &circle_get_later,  // 1.0's (rows_1_0.h)
     &graph_time_get_api, &graph_screen_time_get_api,
     &rouse_api, &rouse_ready_api,
+    &aggro_hold_api, &aggro_hold_ready_api,
 };
 
 }  // namespace
