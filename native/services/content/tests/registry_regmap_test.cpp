@@ -24,6 +24,9 @@ static int g_fail = 0, g_pass = 0;
         else { ++g_fail; std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } \
     } while (0)
 
+// The animated body store was measured on server 27410843 and client 27410447 (revision 1326332).
+static constexpr const char* kBodyStoreLimits[] = {"animatedBodyMemory", "animatedBodies"};
+
 // dev.32 (lane attr-gear, items 0.1.10 and abilities' releases[] members): proven in the lab on server 27235125 (41bef056, 12-11,
 // against 27094742) and mirrored to client 27234833 (598f0973); unproven with the stamp's reason on every older build's record
 static const std::pair<const char*, const char*> kAttrGearRows[] = {
@@ -334,6 +337,13 @@ int main(int argc, char** argv) {
                     if (state != map::BuildRow::Ok) CHECK(!said.empty());  // no committed record keeps a row off without saying why
                 }
                 CHECK(rm.mapping("movement", "slope.steepFloor", &why) == Mapping::Mapped && why.empty());
+                for (const char* field : kBodyStoreLimits) {
+                    const Mapping body = rm.mapping("limits", field, &why);
+                    if (rm.build.game_build == "1326332")
+                        CHECK(body == Mapping::Mapped && why.empty());
+                    else
+                        CHECK(body == Mapping::Unmapped && why.find("store of animated bodies") != std::string::npos);
+                }
                 const bool world_setting = rm.build.game_build == "1287369";
                 const Mapping fishing = rm.mapping("difficultyPresets", "fishingDifficulty", &why);
                 CHECK(world_setting ? fishing == Mapping::Mapped : fishing != Mapping::Mapped && why.find("each player has their own") != std::string::npos &&
@@ -912,7 +922,9 @@ int main(int argc, char** argv) {
                 for (const std::string& e : r) std::printf("  routing: %s\n", e.c_str());
                 CHECK(r.empty());
             }
-            // S6: every applicable R1 field is mapped or explicitly unproven; opposite-side fields are unavailable
+            // On 1287369 only the two body limits checked above lack a mapping. Every other applicable field
+            // must be mapped or explicitly unproven. Opposite-side fields remain unavailable.
+            constexpr int body_unmapped = static_cast<int>(std::size(kBodyStoreLimits));
             int mapped = 0, unproven = 0, unmapped = 0, unavailable = 0;
             for (const gen::Field& f : gen::kFields) {
                 std::string why;
@@ -927,7 +939,7 @@ int main(int argc, char** argv) {
                 if (m == Mapping::Unmapped) std::printf("  unmapped on %s: %s\n", side, why.c_str());
             }
             std::printf("regmap %s: %d mapped, %d unproven, %d unmapped\n", side, mapped, unproven, unmapped);
-            CHECK(unmapped == 0 && mapped + unproven + unavailable == static_cast<int>(std::size(gen::kFields)));
+            CHECK(unmapped == body_unmapped && mapped + unproven + unmapped + unavailable == static_cast<int>(std::size(gen::kFields)));
             // review2 N9: the shipped behaviour of the records, not only their counts. A proven row applies; a row the game's
             // read time is not traced for stays off with that reason; the client record mirrors the server proof row for row
             // (owner ruling 2026-11-23: no client proof of its own), and keeps the server's reasons.
@@ -1072,7 +1084,7 @@ int main(int argc, char** argv) {
             const int views_unproven = std::string(side) == "client";
             if (views_unproven)
                 CHECK(one.mapping("limits", "sceneViews", &why) == Mapping::Unproven && why.find("on this older game version") != std::string::npos);
-            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - kCostsUnprovenByData - local_unproven - attr_gear_unproven - spells_unproven - fishing_unproven - views_unproven - unavailable &&
+            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - kCostsUnprovenByData - local_unproven - attr_gear_unproven - spells_unproven - fishing_unproven - views_unproven - body_unmapped - unavailable &&
                   unproven == kCostsUnprovenByData + local_unproven + attr_gear_unproven + spells_unproven + fishing_unproven + views_unproven);
             if (std::string(side) == "client") {
                 // review3 N4: row for row only where the client's layout of the registry's root type is the server's (a
