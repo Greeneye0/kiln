@@ -175,6 +175,7 @@ struct Layer {
     bool sized = false;
     float hips_follow = 1;
     Sizes sizes;
+    float height = 1;  // of the figure in a character preview; in the world the entity's transform has it
     bool empty() const { return ops.empty() && !sized; }
 };
 
@@ -267,6 +268,7 @@ inline void apply(const Pose& pose, const Layer& layer) {
         }
     }
     if (layer.sized) apply_lengths(pose, layer.sizes, layer.hips_follow);
+    apply_height(pose, layer.height);
 }
 
 // ---- the game's memory, by offsets from the signatures ----
@@ -340,12 +342,10 @@ inline bool run_plain(void (*fn)(void*), void* context) {
 
 enum class Posed { NotOurs, NotThisPass, NotThisPose, Applied, Faulted };
 
-// One finished pose of the graph evaluator: acts once a frame, in the last evaluation of the instance.
-inline Posed on_pose(uint8_t* instance, const uint8_t* stack, uint8_t pass, const Published<Layer>& table, const Layout& at,
-                     Run run = run_plain, PoseNote* note = nullptr) {
-    const auto layer = table.find(reinterpret_cast<uintptr_t>(instance));
-    if (!layer) return Posed::NotOurs;
-    const bool has_lengths = layer->sized && layer->sizes.any_length();
+// One finished pose of the graph evaluator under a layer: acts once a frame, in the last evaluation of the instance.
+inline Posed lay_over(uint8_t* instance, const uint8_t* stack, uint8_t pass, const Layer& layer, const Layout& at,
+                      Run run = run_plain, PoseNote* note = nullptr) {
+    const bool has_lengths = layer.sized && layer.sizes.any_length();
     if (note) *note = PoseNote{has_lengths, false, false, {}};
     struct Call {
         uint8_t* instance;
@@ -356,7 +356,7 @@ inline Posed on_pose(uint8_t* instance, const uint8_t* stack, uint8_t pass, cons
         bool has_lengths;
         PoseNote* note;
         Posed result;
-    } call{instance, stack, pass, *layer, at, has_lengths, note, Posed::Faulted};
+    } call{instance, stack, pass, layer, at, has_lengths, note, Posed::Faulted};
     const bool ran = run(
         [](void* context) {
             Call& c = *static_cast<Call*>(context);
@@ -380,6 +380,13 @@ inline Posed on_pose(uint8_t* instance, const uint8_t* stack, uint8_t pass, cons
         },
         &call);
     return ran ? call.result : Posed::Faulted;
+}
+
+// The same for the instances in the published table.
+inline Posed on_pose(uint8_t* instance, const uint8_t* stack, uint8_t pass, const Published<Layer>& table, const Layout& at,
+                     Run run = run_plain, PoseNote* note = nullptr) {
+    const auto layer = table.find(reinterpret_cast<uintptr_t>(instance));
+    return layer ? lay_over(instance, stack, pass, *layer, at, run, note) : Posed::NotOurs;
 }
 
 // The matrix builder's arguments: the spans start with their data pointer. Keyed by where the local joints are.

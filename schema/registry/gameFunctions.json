@@ -1744,7 +1744,9 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
-        "call"
+        "call",
+        "before",
+        "after"
       ],
       "capability": "ui.character_preview_backend",
       "doc": "Advances character preview animation and camera state for one frame.",
