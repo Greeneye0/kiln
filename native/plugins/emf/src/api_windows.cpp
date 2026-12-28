@@ -505,9 +505,9 @@ struct Decoded {
     uint64_t bytes = 0;
 };
 
-// Reads a PNG file, or a folder of PNG frames, and decodes it into `out` (`why` says why not). Every file and its size are
-// checked before any is decoded. Touches no shared state, so it runs without g_img_mutex.
-bool decode_image(const std::filesystem::path& file, Decoded* out, std::string* why) {
+// Decode one file at a time, without g_img_mutex. Keep the pixels but never 64 encoded files of up to 64 MB each.
+// Nothing is evicted or charged until every frame has decoded.
+bool decode_image(const std::filesystem::path& file, Decoded* out, std::string* why) try {
     auto refused = [&](const std::string& w) { *why = w; return false; };
     std::vector<std::filesystem::path> files;
     std::error_code ec;
@@ -528,17 +528,19 @@ bool decode_image(const std::filesystem::path& file, Decoded* out, std::string* 
         return refused("no such file or folder");
     }
     Decoded d;
-    std::vector<std::string> data(files.size());
+    d.frames.resize(files.size());
     for (size_t i = 0; i < files.size(); ++i) {
+        if (g_shutdown) return false;
+        std::string data;
         uint32_t w = 0, h = 0;
         std::ifstream input(files[i], std::ios::binary);
         char chunk[8192];
-        while (input && data[i].size() <= v26::kMaxImageBytes) {
+        while (input) {
             input.read(chunk, sizeof chunk);
-            data[i].append(chunk, static_cast<size_t>(input.gcount()));
+            if (data.size() + static_cast<size_t>(input.gcount()) > v26::kMaxImageBytes) return refused("PNG file exceeds 64 MB");
+            data.append(chunk, static_cast<size_t>(input.gcount()));
         }
-        if (data[i].size() > v26::kMaxImageBytes) return refused("PNG file exceeds 64 MB");
-        if (!input.eof() || !v26::png_size(reinterpret_cast<const uint8_t*>(data[i].data()), data[i].size(), &w, &h))
+        if (!input.eof() || !v26::png_size(reinterpret_cast<const uint8_t*>(data.data()), data.size(), &w, &h))
             return refused(path_utf8(files[i].filename()) + " is not a PNG");
         if (w > v26::kMaxImageSide || h > v26::kMaxImageSide) return refused("larger than 512 x 512 pixels");
         if (d.w && (w != d.w || h != d.h)) return refused("its frames are not all the same size");
@@ -546,17 +548,15 @@ bool decode_image(const std::filesystem::path& file, Decoded* out, std::string* 
         d.h = h;
         d.bytes += uint64_t{w} * h * 4;
         if (d.bytes > v26::kMaxImageBytes) return refused("the 64 MB for pictures are used up");
-    }
-    d.frames.resize(files.size());
-    for (size_t i = 0; i < files.size(); ++i) {
-        uint32_t w = 0, h = 0;
-        if (!png_rgba(reinterpret_cast<const uint8_t*>(data[i].data()), data[i].size(), v26::kMaxImageSide, &d.frames[i], &w, &h) ||
+        if (!png_rgba(reinterpret_cast<const uint8_t*>(data.data()), data.size(), v26::kMaxImageSide, &d.frames[i], &w, &h) ||
             w != d.w || h != d.h)
             return refused(path_utf8(files[i].filename()) + " could not be decoded");
-        std::string().swap(data[i]);
     }
     *out = std::move(d);
     return true;
+} catch (const std::bad_alloc&) {
+    *why = "out of memory";
+    return false;
 }
 
 bool can_load_pixels() {
@@ -566,16 +566,17 @@ bool can_load_pixels() {
 
 // Hands the frames to kiln.ui, which copies the pixels (no lock held). False when kiln.ui had no room for one: the frames
 // handed over before it are freed again, and *placed says how many there were.
-bool upload(const Decoded& d, std::vector<KilnHandle>* out, size_t* placed) {
+bool upload(Decoded& d, std::vector<KilnHandle>* out, size_t* placed) {
     out->clear();
     *placed = 0;
     try {
         out->reserve(d.frames.size());  // no allocation between receiving a handle and recording it
-        for (const auto& px : d.frames) {
+        for (auto& px : d.frames) {
             if (g_shutdown) break;
             const KilnHandle h = S.ui->image_load_rgba(g_owner, px.data(), d.w, d.h);
             if (!h) break;
             out->push_back(h);
+            std::vector<uint8_t>().swap(px);  // kiln.ui now holds its own copy
         }
         if (out->size() == d.frames.size()) return true;
     } catch (const std::bad_alloc&) {

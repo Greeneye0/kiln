@@ -8,8 +8,7 @@
 // window is "handed over" when kiln-emf subscribes its frame callback and draws it from there (the title, the widgets
 // it draws and the capture flag are what a case reads), a click is the fake button answering true during that frame,
 // and a step of the asked world is windows_after_step(). What stands in for the fake picture loader is real PNG files
-// under a temporary folder (EMF's folder rules are the production code's) and a fake kiln.ui image_load that reads the
-// width out of the PNG header.
+// under a temporary folder, the production decoder and a fake kiln.ui that collects the RGBA uploads.
 //
 // A case tagged [differs] asserts what kiln-emf does where that is not what EMF does; the tag's text names the row in
 // docs/kiln/emf-parity.md. [differs?] is a difference the parity table does not say is deliberate (the case asserts
@@ -53,6 +52,17 @@
 #include "services/kiln_ui.h"
 #include "services/kiln_markers.h"
 #include "v26_model.h"
+#include "png_decode.h"
+
+// Compare to the unmodified decoder used by kiln.ui image_load (style.cpp).
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#define STBI_NO_STDIO
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#include "stb/stb_image.h"
+#pragma GCC diagnostic pop
 
 namespace kemf {
 const KilnApi* g_api = nullptr;
@@ -336,7 +346,8 @@ struct Fixture {
 };
 
 // a real PNG of the given size (RGBA, 8 bits, deflate without compression), every pixel the same: kiln-emf decodes it
-std::string png(uint32_t width, uint32_t height) {
+std::string png(uint32_t width, uint32_t height, std::string raw = {}, uint8_t depth = 8, uint8_t color = 6,
+                bool interlaced = false) {
     static const auto table = [] {
         std::vector<uint32_t> t(256);
         for (uint32_t n = 0; n < 256; ++n) {
@@ -354,8 +365,7 @@ std::string png(uint32_t width, uint32_t height) {
     auto be = [](std::string& s, uint32_t v) {
         for (int shift = 24; shift >= 0; shift -= 8) s.push_back(static_cast<char>((v >> shift) & 0xFF));
     };
-    std::string raw;
-    for (uint32_t y = 0; y < height; ++y) {
+    if (raw.empty()) for (uint32_t y = 0; y < height; ++y) {
         raw.push_back('\0');  // no filter
         for (uint32_t x = 0; x < width; ++x) raw.append("\x80\x40\x20\xff", 4);
     }
@@ -387,8 +397,15 @@ std::string png(uint32_t width, uint32_t height) {
     std::string out("\x89PNG\r\n\x1a\n", 8), ihdr;
     be(ihdr, width);
     be(ihdr, height);
-    ihdr.append("\x08\x06\x00\x00\x00", 5);
+    ihdr.push_back(static_cast<char>(depth));
+    ihdr.push_back(static_cast<char>(color));
+    ihdr.append(2, 0);
+    ihdr.push_back(interlaced ? 1 : 0);
     chunk(out, "IHDR", ihdr);
+    if (color == 3) {
+        chunk(out, "PLTE", std::string("\xff\x11\x22\x33\x44\x55", 6));
+        chunk(out, "tRNS", std::string("\0\x80", 2));
+    }
     chunk(out, "IDAT", z);
     chunk(out, "IEND", "");
     return out;
@@ -1001,6 +1018,68 @@ TEST_CASE("image_load: a disk upload interrupted by shutdown stops and returns e
     CHECK(windows_test_bytes() == 0);
     CHECK_FALSE(image_native(h, &out));
     windows_test_forget_images();
+}
+
+TEST_CASE("image_load: decode each frame before reading the next and keep the whole picture or nothing") {
+    Fixture f;
+    Pictures pics("bad-folder");
+    pics.add("frames/a.png", png(8, 8).substr(0, 43));  // truncated after the header
+    pics.add("frames/b.png", png(8, 9));
+    CHECK(f.table.image_load("frames") == 0);
+    CHECK(logged("a.png could not be decoded"));
+    CHECK(g_loaded.empty());
+    CHECK(windows_test_bytes() == 0);
+}
+
+TEST_CASE("image_load: RGBA matches kiln.ui's PNG decoder on grey, 16-bit, transparent palette and Adam7") {
+    const std::vector<std::string> samples = {
+        png(2, 1, std::string("\0\x13\x85", 3), 8, 0),
+        png(1, 1, std::string("\0\x12\x34\x56\x78\x9a\xbc\xde\xf0", 9), 16, 6),
+        png(2, 1, std::string("\0\0\1", 3), 8, 3),
+        png(2, 2, std::string("\0\x11\0\x22\0\x33\x44", 7), 8, 0, true)
+    };
+    for (const auto& s : samples) {
+        const auto* data = reinterpret_cast<const uint8_t*>(s.data());
+        int x, y, channels;
+        std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> ref(
+            stbi_load_from_memory(data, static_cast<int>(s.size()), &x, &y, &channels, 4), &stbi_image_free);
+        REQUIRE(ref != nullptr);
+        std::vector<uint8_t> pixels;
+        uint32_t w, h;
+        REQUIRE(png_rgba(data, s.size(), 512, &pixels, &w, &h));
+        CHECK(w == static_cast<uint32_t>(x));
+        CHECK(h == static_cast<uint32_t>(y));
+        REQUIRE(pixels.size() == w * h * 4);
+        CHECK(std::memcmp(pixels.data(), ref.get(), pixels.size()) == 0);
+    }
+}
+
+TEST_CASE("image_load: malformed sizes, missing RGBA slot, and all 64 frames of a 512 square picture") {
+    Fixture f;
+    Pictures pics("maximum");
+    std::string bad = png(8, 8);
+    bad[16] = 1;  // IHDR claims over 16 million pixels across
+    pics.add("wide.png", bad);
+    CHECK(f.table.image_load("wide.png") == 0);
+    CHECK(logged("larger than 512"));
+    bad = png(8, 8);
+    bad[19] = 9;  // the scanlines do not contain the promised pixels
+    pics.add("short.png", bad);
+    CHECK(f.table.image_load("short.png") == 0);
+    CHECK(logged("short.png could not be decoded"));
+    KilnUiApi old = g_ui;
+    old.header.size = offsetof(KilnUiApi, image_load_rgba);
+    S.ui = &old;
+    CHECK(f.table.image_load("full") == 0);
+    CHECK(logged("no image_load_rgba"));
+    S.ui = &g_ui;
+    CHECK(g_loaded.empty());
+    const auto big = png(512, 512);
+    for (int i = 0; i < 64; ++i) pics.add("full/" + std::to_string(i) + ".png", big);
+    const auto handle = f.table.image_load("full");
+    CHECK(windows_test_frames(handle) == 64);
+    CHECK(windows_test_bytes() == v26::kMaxImageBytes);
+    CHECK(g_live.size() == 64);
 }
 
 TEST_CASE("image_load: an exception on a later frame returns the reservation and earlier frames") {

@@ -4,6 +4,17 @@
 
 #include <climits>
 #include <cstring>
+#include <cstdlib>
+
+// stb grows IDAT and inflated scanlines by doubling. A valid 64 MiB input fits even after rounding up,
+// and malformed chunk lengths or deflate streams cannot ask for unbounded scratch space.
+static void* png_realloc(void* p, size_t bytes) {
+    return bytes <= (128u << 20) ? std::realloc(p, bytes) : nullptr;
+}
+#define STBI_MALLOC(sz) std::malloc(sz)
+#define STBI_REALLOC(p, sz) png_realloc(p, sz)
+#define STBI_FREE(p) std::free(p)
+#define STBI_NO_FAILURE_STRINGS  // stb writes unknown PNG chunk names to a shared static buffer otherwise
 
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
