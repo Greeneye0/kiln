@@ -52,6 +52,9 @@ constexpr uint32_t kOfferComponents[] = {0x78EE0F23u /* InteractionOfferRuntime 
                                          0x37C4CFE7u /* InventoryEmptyState */};
 // An inventory's pages are entities of their own, which would stay behind with everything in them: never taken off again.
 constexpr uint32_t kStays[] = {0xC24DF82Au, 0xB4AD5EC0u, 0x37C4CFE7u};
+bool permanent(uint32_t hash) {
+    return std::find(std::begin(kStays), std::end(kStays), hash) != std::end(kStays);
+}
 uint32_t g_player_input = 0;  // hash of PlayerInput: players are refused
 
 // The component's size as kiln.types reflects it from the game's type table; 0 = unknown (no kiln.types, an older
@@ -134,7 +137,7 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
             const auto it = g_owned.find(key);
             if (it != g_owned.end() && it->second.owner == ch.owner) {
                 // An add only owns what reached the engine queue; a failed remove must remain retryable.
-                if ((ch.op == KILN_GAMEPLAY_COMPONENT_ADD && rc != KILN_OK) ||
+                if (permanent(ch.hash) || (ch.op == KILN_GAMEPLAY_COMPONENT_ADD && rc != KILN_OK) ||
                     (ch.op == KILN_GAMEPLAY_COMPONENT_REMOVE && rc == KILN_OK)) g_owned.erase(it);
                 else it->second.pending = false;
             }
@@ -206,10 +209,13 @@ KilnResult component_change(KilnOwner owner, KilnEntity e, uint32_t hash, const 
     if (op == KILN_GAMEPLAY_COMPONENT_ADD && (!data || size == 0 || size > 256)) return KILN_ERR_INVALID_ARGUMENT;
     if (std::find(std::begin(kOfferComponents), std::end(kOfferComponents), hash) == std::end(kOfferComponents))
         return KILN_ERR_INVALID_ARGUMENT;
-    if (op == KILN_GAMEPLAY_COMPONENT_REMOVE && std::find(std::begin(kStays), std::end(kStays), hash) != std::end(kStays)) return KILN_ERR_INVALID_ARGUMENT;
+    // These four parts belong to Kiln.Blocks. A mod's offer may never create storage that the save does not know about.
+    const bool furniture = permanent(hash) || hash == 0xB5E29B48u;
+    if ((furniture && owner != 0) || (op == KILN_GAMEPLAY_COMPONENT_REMOVE && permanent(hash))) return KILN_ERR_INVALID_ARGUMENT;
     if (op == KILN_GAMEPLAY_COMPONENT_ADD) {
         // the engine copies the component's full size from `data`: a shorter or longer payload is a caller bug
         const uint32_t want = reflected_size(hash);
+        if (furniture && !want) return KILN_ERR_UNAVAILABLE;
         if (want && size != want) {
             static std::atomic<bool> warned{false};
             if (!warned.exchange(true))

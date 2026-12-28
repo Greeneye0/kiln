@@ -90,16 +90,28 @@ int main() {
           "a type kiln.types does not list falls back to the 1..256 bound");
     reset();
     // a seat on a piece of the game's furniture: the guest's place is allowed too, nothing else is
-    check(component_change(10, 42, 0xB5E29B48u, big, 48, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_OK, "a guest's place is queued");
+    check(component_change(10, 42, 0xB5E29B48u, big, 48, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_ERR_INVALID_ARGUMENT, "a mod cannot add a seat through the offer queue");
+    reset();
+    check(component_change(0, 42, 0xC24DF82Au, big, 1, KILN_GAMEPLAY_COMPONENT_ADD) != KILN_OK, "unknown inventory layout never uses the short buffer");
+    reset();
+    types.type_by_hash = [](uint32_t h) -> const KilnType* { return reinterpret_cast<const KilnType*>(static_cast<uintptr_t>(h)); };
+    types.type_info = [](const KilnType* type, KilnTypeInfo* out) -> KilnResult {
+        const auto kind = reinterpret_cast<uintptr_t>(type);
+        out->type_size = kind == 0xB5E29B48u ? 48 : kind == 0xC24DF82Au ? 84 : kind == 0xB4AD5EC0u ? 1 : kind == 0x37C4CFE7u ? 2 : 56;
+        return KILN_OK;
+    };
+    check(component_change(0, 42, 0xB5E29B48u, big, 48, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_OK, "a guest's place is queued");
     check(component_change(10, 43, 0xB19528A9u, big, 64, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_ERR_INVALID_ARGUMENT,
           "an inventory's page is not a component this call changes");
     reset();
     // storage in one: its three parts go on and never come off, or the pages would be left behind
     for (const auto& [part, size] : {std::pair{0xC24DF82Au, 84u}, std::pair{0xB4AD5EC0u, 1u}, std::pair{0x37C4CFE7u, 2u}}) {
         present = false;
-        check(component_change(10, 42, part, big, size, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_OK, "a part of an inventory is queued");
+        check(component_change(10, 42, part, big, size, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_ERR_INVALID_ARGUMENT, "another caller cannot add an inventory");
+        check(component_change(0, 42, part, big, size, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_OK, "a part of an inventory is queued");
         apply();
-        check(component_change(10, 42, part, nullptr, 0, KILN_GAMEPLAY_COMPONENT_REMOVE) == KILN_ERR_INVALID_ARGUMENT, "and stays, also for who put it there");
+        check(component_change(0, 42, part, nullptr, 0, KILN_GAMEPLAY_COMPONENT_REMOVE) == KILN_ERR_INVALID_ARGUMENT, "and stays, also for who put it there");
+        check(g_owned.empty(), "a permanent component needs no removal right");
     }
     reset();
     // more pieces than the 4,096 records it had until 1.0 (a prompt takes three)
