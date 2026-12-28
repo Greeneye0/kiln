@@ -414,18 +414,17 @@ impl<'a> Models<'a> {
         // a look that wears another look's file in its own way has a model of its own: whichever does, the block report says it
         let mut own_looks: HashMap<String, NamedModel> = HashMap::new();
         for (name, attach, mats, bones, look) in &named {
-            if let (Some(look), Some(file)) = (look, lower.get(&name.to_ascii_lowercase())) {
+            let key = name.to_ascii_lowercase();
+            if let (Some(look), Some(file)) = (look, lower.get(&key)) {
                 let guid = derive_guid(mod_id, "model", &format!("{name}-look-{look}"));
-                if let Some(Some(set)) = bones {
+                // Hash what was written. The cook takes omitted fields from the file's plain model.
+                if let Some(set) = bones.as_ref().and_then(Option::as_ref).or_else(|| bone_hints.get(&key).and_then(Option::as_ref)) {
                     boned.entry(guid.clone()).or_insert_with(|| set.clone());
                 }
-                // Hash what was written. The cook takes omitted fields from the file's plain model.
-                let key = name.to_ascii_lowercase();
                 let at = attach.clone().or_else(|| hints.get(&key).cloned());
                 let mapping = mats.clone().filter(|m| !m.is_empty()).or_else(|| mat_hints.get(&key).cloned()).or_else(|| mats.clone());
                 own_looks.entry(guid).or_insert_with(|| (file.clone(), at, mapping));
             }
-            let key = name.to_ascii_lowercase();
             if let Some(a) = attach {
                 if !bone_hints.contains_key(&key) {
                     hints.entry(key.clone()).or_insert_with(|| a.clone());
@@ -1642,7 +1641,7 @@ mod tests {
         let id = "two-looks";
         let dir = root.join("mods").join(id);
         let (red, blue) = ("00000000-0000-0000-0000-00000000b0d1", "00000000-0000-0000-0000-00000000fac3");
-        for name in ["hat", "cap"] {
+        for name in ["hat", "cap", "rig"] {
             put(&dir.join(format!("models/{name}.glb")), &glb(&json!({ "asset": { "version": "2.0" } })));
         }
         let look = |file: &str, m: &str, attach: &str| json!({ "model": file, "attach": attach, "materials": { "*": m } });
@@ -1654,7 +1653,10 @@ mod tests {
         }} }}"#, look("models/hat.glb", red, "Head"), look("models/hat.glb", blue, "Hips"));
         put(&dir.join("blocks/hats.json"), format!("\u{feff}{blocks}").as_bytes());
         let step = |m: &str| json!({ "op": "worn", "model": "models/cap.glb", "attach": "Head", "materials": { "*": m } });
-        put(&dir.join("assets/cook.json"), serde_json::to_vec(&json!({ "format": 1, "steps": [step(red), step(blue)] })).unwrap().as_slice());
+        let mut last = step(blue);
+        last["bones"] = json!("cap");
+        let rig = json!({ "op": "boneSet", "name": "cap", "model": "models/rig.glb" });
+        put(&dir.join("assets/cook.json"), serde_json::to_vec(&json!({ "format": 1, "steps": [rig, step(red), last] })).unwrap().as_slice());
         let own = |file: &str, look: &Value| derive_guid(id, "model", &format!("{file}-look-{}", look_key(look, true).unwrap()));
         let plain = |file: &str| derive_guid(id, "model", file);
         let hat_b = own("models/hat", &look("", blue, "Hips"));
@@ -1674,6 +1676,10 @@ mod tests {
             assert_eq!((&model(k)["materials"], &model(k)["attach"]), (&json!({ "*": m }), &json!(attach)), "{k}");
         }
         assert_eq!(model("a")["gltf"], model("b")["gltf"]);
+        for k in ["c", "d"] {
+            assert_eq!(model(k)["bones"], true, "{k}");
+            assert_eq!(model(k)["rig"], "modded/looks/two-looks/models/rig.glb", "{k}");
+        }
         assert!(v["problems"].as_array().is_none_or(Vec::is_empty), "{}", v["problems"]);
         let _ = std::fs::remove_dir_all(&root);
     }
