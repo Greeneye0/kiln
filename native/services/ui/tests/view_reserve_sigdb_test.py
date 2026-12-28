@@ -7,6 +7,7 @@ values on the build they were found on, that a server has none of it, and that o
 import copy
 import json
 import os
+import re
 from pathlib import Path
 import sys
 
@@ -19,6 +20,10 @@ from sides import merged
 parts = root / 'sigdb/symbols'
 view = json.loads((parts / 'client.d/render-view.json').read_text())
 feature = view['features']['render.scene_views']
+for source in ('scene_memory.cpp', 'view_room.cpp'):
+    glue = (Path(__file__).resolve().parents[1] / source).read_text()
+    keys = set(re.findall(r'\bat\("([^"]+)"', glue))
+    assert keys and keys <= set(feature['constants']), (source, keys - set(feature['constants']))
 own = {k: v for k, v in view['constants'].items() if k.startswith('views/')}
 votes = {}
 for name, entry in view['symbols'].items():
@@ -35,7 +40,9 @@ print(f'scene views: {len(own)} places with their witnesses, one feature')
 KNOWN = {'views/tasks_asked.queues': 0x20, 'views/tasks.queues': 0xc8, 'views/pool.used': 0x18, 'views/pool.made': 0x28, 'views/root.tasks': 0x148,
          'views/root.drawn_most': 0x16c90, 'views/root.drawn': 0x16c94, 'views/root.scenes': 0x16a08, 'views/scenes.made': 0x40, 'views/scene.root': 0x18,
          'views/view.scene': 0xa0, 'views/view_asked.parts': 4, 'views/fog_asked.tiles': 0x20, 'views/fog.tiles': 0x18, 'views/upscaler.fsr3': 1,
-         'views/memory.spilled': 0xb8, 'views/scene.tree': 0xa80, 'build/tlsf.flags': 0x70, 'build/tlsf.heap': 8, 'build/heap.name_ptr': 8, 'build/heap.name_len': 0x10}
+         'views/memory.spilled': 0xb8, 'views/memory.count': 0xc8, 'views/memory.peak_count': 0xcc, 'views/memory.peak_bytes': 0xc0,
+         'build/tlsf.spinlock': 0xf8, 'build/tlsf.is_frozen': 0x108,
+         'views/scene.tree': 0xa80, 'build/tlsf.flags': 0x70, 'build/tlsf.heap': 8, 'build/heap.name_ptr': 8, 'build/heap.name_len': 0x10}
 
 
 def copies(side):
@@ -64,7 +71,9 @@ for path in map(Path, sys.argv[1:] or copies('CLIENT') + servers):
     found = {k: values[k]['value'] for k in KNOWN}
     if '27410447' in str(path):
         assert found == KNOWN, found
-    for name in ('@views/DrawnCheck', '@views/FogTiles', '@views/TaskQueues', '@views/SceneTake', '@views/UpscalerKind', '@views/PoolSpilled', '@views/SceneTree'):  # one changed instruction: nothing of it
+    assert symbols['views/GeneralTake']['rva'] == symbols['views/GeneralGive']['rva']
+    for name in ('@views/DrawnCheck', '@views/FogTiles', '@views/TaskQueues', '@views/SceneTake', '@views/UpscalerKind',
+                 '@views/PoolSpilled', '@views/GeneralGive', '@views/GeneralTake', '@views/PoolReturned', '@views/SceneTree'):
         wrong = copy.deepcopy(small)
         strategy = wrong['symbols'][name]['find'][0]
         strategy['pattern'] = strategy['pattern'].replace('{', 'CC {', 1)

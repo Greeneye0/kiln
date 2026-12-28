@@ -32,14 +32,12 @@ struct Wrapped {
 Wrapped g_links[unsigned(MemoryLink::count)];
 template <class Fn> Fn next(MemoryLink l) { return reinterpret_cast<Fn>(g_links[unsigned(l)].next); }
 
-SceneMemory* g_memory = nullptr;  // set before a link goes in, for good: the pool's wrapper runs on every request of the game's
-
 using Allocate = void* (*)(void*, void*, uint64_t, uint64_t, uint8_t, uint8_t);
 void* pool_allocate(void* self, void* answer, uint64_t bytes, uint64_t alignment, uint8_t flags, uint8_t extra) {
-    return g_memory->pool_allocate(self, answer, bytes, alignment, flags, extra, next<Allocate>(MemoryLink::pool_allocate));
+    return memory().pool_allocate(self, answer, bytes, alignment, flags, extra, next<Allocate>(MemoryLink::pool_allocate));
 }
 void* tree_create(void* allocator, void* description) {
-    return g_memory->tree_create(allocator, description, next<void* (*)(void*, void*)>(MemoryLink::tree_create));
+    return memory().tree_create(allocator, description, next<void* (*)(void*, void*)>(MemoryLink::tree_create));
 }
 
 struct GameMemory final : MemoryHost {
@@ -58,8 +56,15 @@ struct GameMemory final : MemoryHost {
             return uint32_t(v);
         };
         const uint32_t heap = at("build/tlsf.heap");
-        out = {heap + at("build/heap.name_ptr"), heap + at("build/heap.name_len"), at("build/tlsf.flags"), at("build/tlsf.spilled"), at("views/scene.tree")};
-        return all && out.scene_tree && out.pool_flags && out.pool_spilled && out.pool_name != out.pool_name_length;
+        out = {heap + at("build/heap.name_ptr"), heap + at("build/heap.name_len"), at("build/tlsf.flags"), at("views/memory.spilled"),
+               at("views/scene.tree"), at("build/tlsf.spinlock"), at("build/tlsf.is_frozen")};
+        const auto count = at("views/memory.count"), peak = at("views/memory.peak_count"), high = at("views/memory.peak_bytes");
+        uintptr_t give = 0;
+        return all && out.scene_tree && out.pool_flags && out.pool_spilled && out.pool_name != out.pool_name_length &&
+               out.pool_spilled % 8 == 0 && out.pool_spilled > out.pool_flags && high == out.pool_spilled + 8 &&
+               count == high + 8 && peak == count + 4 && out.spin > peak && out.spin % 4 == 0 && out.frozen > out.spin &&
+               g_api->symbol && g_api->symbol({"views/GeneralTake", 17}, &out.general) == KILN_OK && out.general &&
+               g_api->symbol({"views/GeneralGive", 17}, &give) == KILN_OK && out.general == give;
     }
     uint64_t left() override {
         MEMORYSTATUSEX m{};
@@ -72,7 +77,6 @@ struct GameMemory final : MemoryHost {
             return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&g_tree), &self) != 0;
         }();
         if (!stays) return false;
-        g_memory = &memory();
         const auto* api = gf::bound();
         Wrapped& link = g_links[unsigned(l)];
         KilnHookOrder order{};

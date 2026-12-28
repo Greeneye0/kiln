@@ -71,7 +71,13 @@ struct Pool {
     char gap[0x50]{};
     uint8_t flags = 0;
     char gap2[0x47]{};
-    uint64_t spilled = 0;
+    uint64_t spilled = 0, peak = 0;
+    uint32_t count = 0, peak_count = 0;
+    char gap3[0x28]{};
+    uint32_t spin = 0;
+    char gap4[12]{};
+    uint8_t frozen = 0;
+    std::atomic<unsigned> returned{0};
     // the stand-in's own from here on
     uint32_t lock = 0;
     int64_t room = 0;
@@ -81,6 +87,7 @@ struct Pool {
 static_assert(offsetof(Pool, name) == 0x10 && offsetof(Pool, flags) == 0x70 && offsetof(Pool, spilled) == 0xb8);
 
 struct Host final : MemoryHost {
+    Pool* general = nullptr;
     unsigned links = 0, lines = 0;
     std::atomic<unsigned> reads{0}, asked{0};  // the game's workers ask too
     std::set<unsigned> in;
@@ -95,7 +102,7 @@ struct Host final : MemoryHost {
         return readable && at > 4096 && (std::memcpy(out, reinterpret_cast<const void*>(at), n), true);
     }
     bool layout(MemoryLayout& out) override {
-        out = {0x10, 0x18, 0x70, 0xb8, 0xa80};  // kiln-game-value: not a game value: the stand-in's own layout
+        out = {0x10, 0x18, 0x70, 0xb8, 0xa80, offsetof(Pool, spin), offsetof(Pool, frozen), uintptr_t(&general)};
         return known;
     }
     uint64_t left() override { return ++asked, free.load(); }
@@ -112,7 +119,9 @@ struct World {
     Host host;
     std::unique_ptr<TreeMemory> tree = std::make_unique<TreeMemory>(&Pages::take, &Pages::give);
     SceneMemory memory{host, *tree};
-    Pool general{"Fallback", 0}, render{"Game_Render"}, sound{"Game_Audio"};
+    Pool general{"Fallback", 2}, render{"Game_Render"}, sound{"Game_Audio"};
+    Table vtable{};
+    uint64_t rounding = 0;
     void* root[4]{&render};
     alignas(8) uint8_t scene[0xb00]{};
     std::vector<Call> calls;
@@ -121,6 +130,12 @@ struct World {
     bool general_empty = false;
 
     World() {
+        host.general = &general;
+        general.table = &vtable;
+        vtable.release = [](void* pool, void* ptr, uint8_t flags) {
+            CHECK(ptr && !flags);
+            ++static_cast<Pool*>(pool)->returned;
+        };
         render.general = sound.general = &general;
         calls.reserve(4096);
     }
@@ -139,13 +154,13 @@ struct World {
         const bool fits = &p == &general ? !general_empty : p.room >= int64_t(bytes);
         if (fits) {
             if (&p != &general) p.room -= int64_t(bytes);
-            a = {uintptr_t(0x10000) + calls.size() * 16, bytes, 7};
+            a = {uintptr_t(0x10000) + calls.size() * 16, bytes + rounding, 7};
         } else if (!((p.flags | flags) & (kMayFail | kNoGeneral)) && p.general) {
             allocate(p.general, &a, bytes, alignment, uint8_t(flags & 8), extra);
             if (a.at) p.spilled += a.bytes;
         }
         --p.lock;
-        if (!a.at && !((p.flags | flags) & kMayFail)) ended = true;
+        if (p.frozen || (!a.at && !((p.flags | flags) & kMayFail))) ended = true;
         return answer;
     }
     void* allocate(void* self, void* answer, uint64_t bytes, uint64_t alignment, uint8_t flags, uint8_t extra) {
@@ -261,16 +276,16 @@ void second_try() {
     w.render.room = 1000;
     CHECK(w.strict(&w.render, 1000) && w.calls.size() == 1);  // fits: one call, as it came
     // full: the strict way in, and a direct request with other words
-    const struct { uint8_t flags, second; } rows[] = {{12, 8}, {4, 0}, {0x84, 0x80}, {5, 1}};
+    const struct { uint8_t flags, second; } rows[] = {{12, 12}, {4, 4}, {0x84, 4}, {5, 4}};
     for (const auto& r : rows) {
         w.calls.clear();
         CHECK(w.ask(&w.render, 1000, r.flags, 9));
-        CHECK(w.calls.size() == 3);  // the game's answer, the second try, and general memory from inside of it
-        CHECK(w.calls[1].self == &w.render && w.calls[1].bytes == 1000 && w.calls[1].alignment == 64 && w.calls[1].flags == r.second && w.calls[1].extra == 9);
-        CHECK(w.calls[2].self == &w.general && w.calls[2].flags == (r.flags & 8));  // zeroed memory stays zeroed memory
+        CHECK(w.calls.size() == 2);
+        CHECK(w.calls[1].self == &w.general && w.calls[1].bytes == 1000 && w.calls[1].alignment == 64 && w.calls[1].flags == r.second && w.calls[1].extra == 9);
     }
     auto v = w.read();
     CHECK(v.moved == 4 && v.moved_bytes == 4000 && !v.empty && w.render.spilled == 4000);
+    CHECK(w.render.peak == 4000 && w.render.peak_count == 4 && w.render.count == 4);
     // what is not this shortage: the answer stands, and nothing is asked twice
     const auto untouched = [&](void* self, uint64_t bytes, uint8_t flags, uint32_t empty) {
         w.calls.clear();
@@ -283,15 +298,25 @@ void second_try() {
     untouched(&w.render, 0, 12, 0);                                    // nothing was asked for
     untouched(&w.render, kMostRequest + 1, 12, 1);
     CHECK(w.ask(&w.render, kMostRequest, 12));                         // 64 MiB, and not a byte more
-    w.render.spilled = kMostSpilled + 1;
+    w.general.frozen = 1;
     untouched(&w.render, 1000, 12, 1);
-    w.render.spilled = kMostSpilled;                                   // what is there already counts, not what comes
-    CHECK(w.ask(&w.render, 1000, 12) && w.render.spilled == kMostSpilled + 1000);
+    w.general.frozen = 0;
+    w.render.spilled = kMostSpilled + 1;
+    CHECK(!w.ask(&w.render, 1000, 12) && w.general.returned == 1);
+    w.render.spilled = kMostSpilled - 1000;
+    w.rounding = 8;
+    CHECK(!w.ask(&w.render, 1000, 12) && w.general.returned == 2 && w.render.spilled == kMostSpilled - 1000);
+    w.render.spin = 17;
+    CHECK(!w.ask(&w.render, 992, 12) && w.render.spin == 17 && w.general.returned == 3);
+    w.render.spin = 0;
+    CHECK(w.ask(&w.render, 992, 12) && w.render.spilled == kMostSpilled && w.render.peak == kMostSpilled);
+    w.rounding = 0;
+    CHECK(!w.ask(&w.render, 1, 12) && w.general.returned == 4);
     w.render.spilled = 0;
     w.render.flags = 0x80 | kMayFail;                                  // a pool that never takes general memory
     untouched(&w.render, 1000, 12, 1);
     w.render.flags = 0x80;
-    w.host.free = 2 * 1000 + kKeepFree - 1;                            // the second try may not fail, so there must be room for it
+    w.host.free = 2 * 1000 + kKeepFree - 1;
     untouched(&w.render, 1000, 12, 1);
     w.host.free = 2 * 1000 + kKeepFree;
     CHECK(w.ask(&w.render, 1000, 12));
@@ -303,12 +328,13 @@ void second_try() {
     w.general_empty = true;
     w.calls.clear();
     const auto before = w.read();
-    CHECK(!w.ask(&w.render, 1000, 12) && w.calls.size() == 3 && w.read().empty == before.empty + 1 && w.read().moved == before.moved);
+    CHECK(!w.ask(&w.render, 1000, 12) && w.calls.size() == 2 && w.read().empty == before.empty + 1 && w.read().moved == before.moved);
+    CHECK(!w.ended);  // commit disappeared between the estimate and the retry
     w.general_empty = false;
     // a request that takes general memory by itself is the game's own business
     w.calls.clear();
     CHECK(w.ask(&w.render, 1000, 8) && w.calls.size() == 2 && w.read().moved == before.moved);
-    CHECK(!w.render.lock && !w.general.lock);  // the game's locks are the game's: there is no write into it at all
+    CHECK(!w.render.lock && !w.general.lock && !w.render.spin);
     h.end();
     CHECK(!w.host.links && w.host.lines == 1 && w.host.last.find("stayed empty") != std::string::npos && !w.memory.held());
     w.calls.clear();
@@ -340,7 +366,8 @@ void workers() {
     for (auto& t : all) t.join();
     w.host.pools = nullptr;
     const auto v = w.read();
-    CHECK(got == 800 && v.moved == 800 && v.moved_bytes == 80000 && !v.empty && w.render.spilled == 80000 && !w.ended);
+    CHECK(got && got + w.general.returned == 800 && v.moved == got && v.moved_bytes == got * 100 && v.empty == 800 - got);
+    CHECK(w.render.count == got && w.render.spilled == got * 100 && !w.ended && !w.render.spin);
 }
 
 void holds() {
@@ -371,6 +398,7 @@ void holds() {
     CHECK(v.state == KILN_RENDER_VIEWS_OFF && v.reason == KILN_RENDER_VIEWS_MEMORY && !v.room && v.detail[0]);
     CHECK(w.read(KILN_RENDER_VIEWS_READY, 1).state == KILN_RENDER_VIEWS_READY);  // one that is there stays there
     w.host.free = 8ull << 30;
+    CHECK(bytes_of({UINT32_MAX, UINT32_MAX}).total() == UINT64_MAX && !w.memory.hold(w.at(), UINT64_MAX));
     CHECK(w.read().state == KILN_RENDER_VIEWS_READY);  // nothing remembers the shortage
     w.host.refuse = 0;
     refused(KILN_RENDER_VIEWS_UNSUPPORTED);

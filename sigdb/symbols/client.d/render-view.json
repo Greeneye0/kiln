@@ -339,6 +339,24 @@
         }
       ]
     },
+    "@views/GeneralTake": {
+      "find": [{
+        "scope": { "symbol": "build/TlsfAllocatorAllocInternal", "size": 448 },
+        "pattern": "48 8B 0D {views/GeneralTake:rel32} 48 85 C9 75 11 48 89 74 24 40 48 89 74 24 48"
+      }]
+    },
+    "@views/GeneralGive": {
+      "find": [{
+        "scope": { "symbol": "build/TlsfAllocatorFreeInternal", "size": 448 },
+        "pattern": "48 8B 0D {views/GeneralGive:rel32} 33 DB 48 85 C9 75 1E 48 89 5C 24 20"
+      }]
+    },
+    "@views/PoolReturned": {
+      "find": [{
+        "scope": { "symbol": "build/TlsfAllocatorFreeInternal", "size": 448 },
+        "pattern": "48 8B 40 08 FF 8E {views/memory.count:d32} 48 29 86 {views/memory.spilled:d32}"
+      }]
+    },
     "@views/PoolSpilled": {
       "comment": "A pool of the game's took general memory for a request it had no room for: the bytes it has there now, and the most it ever had. Flag 4 of a request (it may fail) or 2 (from this pool only) keeps it from that, and the answer is empty.",
       "find": [
@@ -347,7 +365,7 @@
             "symbol": "build/TlsfAllocatorAllocInternal",
             "size": 448
           },
-          "pattern": "49 8B 56 08 48 03 97 {views/memory.spilled:d32} 48 89 97 {views/memory.spilled:d32} 48 3B 97 ?? ?? ?? ?? 76 07"
+          "pattern": "8B 87 {views/memory.count:d32} FF C0 89 87 {views/memory.count:d32} 3B 87 {views/memory.peak_count:d32} 76 06 89 87 {views/memory.peak_count:d32} 49 8B 56 08 48 03 97 {views/memory.spilled:d32} 48 89 97 {views/memory.spilled:d32} 48 3B 97 {views/memory.peak_bytes:d32} 76 07 48 89 97 {views/memory.peak_bytes:d32}"
         }
       ]
     },
@@ -424,8 +442,11 @@
       "min_votes": 1,
       "comment": "The kind of an upscaler's record while the game upscales with FSR 3."
     },
+    "views/memory.count": { "min_votes": 3, "comment": "Outstanding blocks in general memory." },
+    "views/memory.peak_count": { "min_votes": 2, "comment": "Most outstanding blocks in general memory." },
+    "views/memory.peak_bytes": { "min_votes": 2, "comment": "Most outstanding bytes in general memory." },
     "views/memory.spilled": {
-      "min_votes": 2,
+      "min_votes": 3,
       "comment": "u64 in one of the game's pools: its bytes in general memory now."
     },
     "views/scene.tree": {
@@ -471,6 +492,11 @@
         "@build/TlsfAllocatorFreeInternal.fields",
         "@build/TlsfHeapGetName.fields",
         "@views/PoolSpilled",
+        "@views/PoolReturned",
+        "@views/GeneralTake",
+        "@views/GeneralGive",
+        "views/GeneralTake",
+        "views/GeneralGive",
         "@views/SceneTree"
       ],
       "constants": [
@@ -494,6 +520,11 @@
         "preview/renderer_config.max_scenes",
         "preview/renderer_config.max_views",
         "views/memory.spilled",
+        "views/memory.count",
+        "views/memory.peak_count",
+        "views/memory.peak_bytes",
+        "build/tlsf.spinlock",
+        "build/tlsf.is_frozen",
         "views/scene.tree",
         "build/tlsf.heap",
         "build/tlsf.flags",

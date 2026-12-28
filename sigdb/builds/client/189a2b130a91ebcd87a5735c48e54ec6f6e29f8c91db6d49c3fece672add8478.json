@@ -99,8 +99,8 @@
     }
   },
   "declared": {
-    "symbols": 3440,
-    "constants": 3312,
+    "symbols": 3445,
+    "constants": 3315,
     "features": 661
   },
   "features": {
@@ -2815,6 +2815,8 @@
     "vfx/SetTransform": "0x1a73c0",
     "vfx/TextureLoaderCreate": "0x18a0a0",
     "vfx/TextureLoaderEffectsReturn": "0x19ab8a",
+    "views/GeneralGive": "0x20441d8",
+    "views/GeneralTake": "0x20441d8",
     "views/PoolTake": "0x88c940",
     "visuals/AcquireModel": "0x103320",
     "visuals/AcquireModelFill": "0x103427",
@@ -6085,6 +6087,9 @@
     "vfx/vfx_slot.resource": "0x10",
     "views/fog.tiles": "0x18",
     "views/fog_asked.tiles": "0x20",
+    "views/memory.count": "0xc8",
+    "views/memory.peak_bytes": "0xc0",
+    "views/memory.peak_count": "0xcc",
     "views/memory.spilled": "0xb8",
     "views/pool.made": "0x28",
     "views/pool.used": "0x18",
@@ -12582,7 +12587,10 @@
         "@views/DrawnCheck": "static",
         "@views/DrawnReset": "static",
         "@views/FogTiles": "static",
+        "@views/GeneralGive": "static",
+        "@views/GeneralTake": "static",
         "@views/PoolMake": "static",
+        "@views/PoolReturned": "static",
         "@views/PoolSpilled": "static",
         "@views/PoolTake": "static",
         "@views/RendererScenes": "static",
@@ -12614,11 +12622,16 @@
         "render/ViewCreate": "static",
         "render/ViewDestroy": "static",
         "render/ViewUpdate": "static",
+        "views/GeneralGive": "static",
+        "views/GeneralTake": "static",
         "views/PoolTake": "static"
       },
       "constants": {
         "views/fog.tiles": "static",
         "views/fog_asked.tiles": "static",
+        "views/memory.count": "static",
+        "views/memory.peak_bytes": "static",
+        "views/memory.peak_count": "static",
         "views/memory.spilled": "static",
         "views/pool.made": "static",
         "views/pool.used": "static",

@@ -13,7 +13,7 @@
 //                 pages from Windows, counted, given back by the game itself when it destroys the tree (TreeMemory).
 //   the rest      what a full pool cannot give comes from the game's general memory, unless the caller said "it may fail":
 //                 those come back empty, and cloth, effects and flames are missing, in the player's own view too. While a
-//                 second view is there such a request is made once more without that word (SceneMemory::pool_allocate).
+//                 second view is there the game gets one fallible request directly on its fallback pool (SceneMemory::pool_allocate).
 // Both only from the first preparation of a second view until the game has given back the last of it. A mod that asked for room
 // at the start (limits.sceneViews) and shows nothing has no link of this in the game.
 #pragma once
@@ -36,7 +36,7 @@ inline constexpr uint8_t kNoGeneral = 2;  // kiln-game-value: kept: read in clie
 inline constexpr uint8_t kMayFail = 4;    // kiln-game-value: kept: read in client 27410447, 0x8c302c: answer empty instead of taking general memory
 inline constexpr uint64_t kMostRequest = 64ull << 20;  // one request that is made again; larger ones stay the game's answer
 inline constexpr uint64_t kMostSpilled = 1ull << 30;   // what the pool may have in general memory before a request is made again
-inline constexpr uint64_t kKeepFree = 512ull << 20;    // what Windows must still have after it: out of general memory the game ends
+inline constexpr uint64_t kKeepFree = 512ull << 20;    // advisory commit headroom, never a guarantee of memory
 inline constexpr std::string_view kRenderPool = "Game_Render";  // kiln-game-value: kept: read in client 27410447, the name of the renderer's pool
 
 // ---- what a second view costs ----
@@ -50,11 +50,15 @@ struct ViewBlock {
 // fog are taken from what such images usually are. The terrain's tree is counted when it is there (TreeMemory).
 struct ViewBytes {
     uint64_t picture = 0, shadows = 0, fog = 0;
-    constexpr uint64_t total() const { return picture + shadows + fog; }
+    constexpr uint64_t total() const {
+        return shadows > UINT64_MAX - picture || fog > UINT64_MAX - picture - shadows ? UINT64_MAX : picture + shadows + fog;
+    }
 };
 constexpr ViewBytes bytes_of(const ViewBlock& b) {
     const auto tiles = [&](uint32_t side) { return b.fog_tile ? (uint64_t(side) + b.fog_tile - 1) / b.fog_tile : 0; };
-    return {uint64_t(b.width) * b.height * 8, uint64_t(b.shadow_maps) * b.shadow_size * b.shadow_size * 4, tiles(b.width) * tiles(b.height) * b.fog_slices * 8};
+    const auto multiply = [](uint64_t a, uint64_t b) { return b && a > UINT64_MAX / b ? UINT64_MAX : a * b; };
+    return {multiply(uint64_t(b.width) * b.height, 8), multiply(uint64_t(b.shadow_size) * b.shadow_size, uint64_t(b.shadow_maps) * 4),
+            multiply(tiles(b.width) * tiles(b.height), uint64_t(b.fog_slices) * 8)};
 }
 
 // ---- the tree's memory ----
@@ -180,6 +184,8 @@ struct MemoryLayout {
     uint32_t pool_flags = 0;                       // u8, the words of a request that hold for all of them
     uint32_t pool_spilled = 0;                     // u64, bytes of this pool in general memory now
     uint32_t scene_tree = 0;                       // the scene's own terrain
+    uint32_t spin = 0, frozen = 0;
+    uintptr_t general = 0;                        // same pool pointer in the game's allocation and free paths
 };
 enum class MemoryLink : unsigned { pool_allocate, tree_create, count };
 
@@ -205,7 +211,7 @@ public:
     SceneMemory(MemoryHost& host, TreeMemory& tree) : host_(host), tree_(tree) {}
 
     // One of these for each second view, from before the first thing is made for it until the game has given back the last
-    // (the scene destroyed and its trees gone). Made and ended on the owning thread, the game's main thread.
+    // (the scene destroyed and its trees gone). Serialize creation and retirement on the renderer's owning thread.
     class Hold {
     public:
         Hold() = default;
@@ -234,6 +240,7 @@ public:
         return h;
     }
     uint32_t held() const { return held_.load(std::memory_order_relaxed); }
+    bool creating() const { return maker_.load(std::memory_order_acquire) == std::this_thread::get_id(); }
 
     // Around the one call that makes a second view, on the thread that calls it. The first tree the game makes on this thread
     // meanwhile is the view's and gets its own memory; every other tree, and every other thread's, is made as always.
@@ -266,14 +273,14 @@ public:
 
     // ---- the game's calls, any thread ----
     // `answer` is three words, the address first. The strict way in (render/MemoryAllocateStrict) ends here too, so a request is
-    // made again once, whichever way it came: the second one no longer says that it may fail, and what the pool passes on to
-    // general memory from in there is another pool's request.
+    // made again once, whichever way it came. Never clear AllowNull. Even a fresh memory estimate can be out of date.
     template <class Next>
     void* pool_allocate(void* self, void* answer, uint64_t bytes, uint64_t alignment, uint8_t flags, uint8_t extra, Next next) {
         void* out = next(self, answer, bytes, alignment, flags, extra);
-        if (!answer || got(answer) || !again(uintptr_t(self), bytes, flags)) return out;
-        out = next(self, answer, bytes, alignment, uint8_t(flags & ~kMayFail), extra);
-        if (got(answer)) {
+        const uintptr_t pool = uintptr_t(self);
+        if (!pool || pool != pool_.load(std::memory_order_acquire) || (flags & (kMayFail | kNoGeneral)) != kMayFail ||
+            !bytes || !answer || out != answer || got(answer)) return out;
+        if (retry(pool, answer, bytes, alignment, flags, extra, next)) {
             helped_.fetch_add(1, std::memory_order_relaxed);
             helped_bytes_.fetch_add(bytes, std::memory_order_relaxed);
         } else {
@@ -282,7 +289,7 @@ public:
         return out;
     }
     template <class Next> void* tree_create(void* allocator, void* description, Next next) {
-        if (maker_.load(std::memory_order_acquire) != std::this_thread::get_id() || called_) return next(allocator, description);
+        if (!creating() || called_) return next(allocator, description);
         called_ = true;
         void* tree = next(tree_.allocator(), description);
         made_ = uintptr_t(tree);
@@ -331,12 +338,16 @@ private:
         if (!root) return KILN_RENDER_VIEWS_NO_WORLD;
         if (held()) {
             if (root != root_) return KILN_RENDER_VIEWS_LAYOUT;  // the renderer was made anew under a view of the old one
-        } else if (!host_.layout(at_)) {
-            return KILN_RENDER_VIEWS_UNSUPPORTED;
+        } else {
+            MemoryLayout layout{};
+            if (!host_.layout(layout)) return KILN_RENDER_VIEWS_UNSUPPORTED;
+            // A callback from the previous hold may still be returning. Never rewrite its layout.
+            if (!at_.general) at_ = layout;
+            else if (at_.general != layout.general) return KILN_RENDER_VIEWS_LAYOUT;
         }
         uintptr_t pool = 0;
         if (!host_.read(&pool, root, sizeof pool) || !named(pool)) return KILN_RENDER_VIEWS_LAYOUT;  // its first word
-        if (host_.left() < bytes + kKeepFree) return KILN_RENDER_VIEWS_MEMORY;
+        if (bytes > UINT64_MAX - kKeepFree || host_.left() < bytes + kKeepFree) return KILN_RENDER_VIEWS_MEMORY;
         if (!held()) {
             for (unsigned i = 0; i != unsigned(MemoryLink::count); ++i) {
                 if (host_.attach(MemoryLink(i))) continue;
@@ -373,18 +384,53 @@ private:
         return pool && host_.read(&text, pool + at_.pool_name, sizeof text) && host_.read(&length, pool + at_.pool_name_length, sizeof length) &&
                length == name.size() && host_.read(name.data(), text, name.size()) && std::string_view(name.data(), name.size()) == kRenderPool;
     }
-    // An empty answer that is worth one more try. A request that did not say it may fail never comes back empty: the game took
-    // general memory for it already, or ended. For the same reason there must be memory left: the second try no longer may fail.
-    bool again(uintptr_t self, uint64_t bytes, uint8_t flags) {
-        if (!self || self != pool_.load(std::memory_order_acquire)) return false;  // nobody holds, or another pool
-        if ((flags & (kMayFail | kNoGeneral)) != kMayFail || !bytes) return false;
-        uint8_t always = 0;
-        uint64_t spilled = 0;
-        const bool may = bytes <= kMostRequest && host_.read(&always, self + at_.pool_flags, sizeof always) && !(always & (kMayFail | kNoGeneral)) &&
-                         host_.read(&spilled, self + at_.pool_spilled, sizeof spilled) && spilled <= kMostSpilled &&
-                         host_.left() >= 2 * bytes + kKeepFree;  // general memory grows by twice what it is asked for
-        if (!may) empty_.fetch_add(1, std::memory_order_relaxed);
-        return may;
+    // Mirror only the four counters at 8c30c2. Free (8c63cf) subtracts the actual block size even after the last hold.
+    // Try once, never wait. No call into the game or Kiln while holding its lock.
+    struct Spill { uint64_t bytes, peak_bytes; uint32_t count, peak_count; };
+    bool charge(uintptr_t pool, uint64_t actual) {
+        // kiln-game-value: kept: TLSF spinlock, client 27410447 8bf3c0, also used by voxel_store_dynamic.h
+        constexpr uint32_t locked = 0x80000000u;
+        std::atomic_ref<uint32_t> lock(*reinterpret_cast<uint32_t*>(pool + at_.spin));
+        uint32_t free = 0;
+        if (!lock.compare_exchange_strong(free, locked, std::memory_order_acquire)) return false;
+        auto* address = reinterpret_cast<void*>(pool + at_.pool_spilled);
+        Spill s;
+        std::memcpy(&s, address, sizeof s);
+        const bool fits = actual && actual <= kMostSpilled && s.bytes <= kMostSpilled - actual && s.count < UINT32_MAX &&
+                          pool == pool_.load(std::memory_order_acquire) && !*reinterpret_cast<uint8_t*>(pool + at_.frozen);
+        if (fits) {
+            s.bytes += actual;
+            ++s.count;
+            s.peak_bytes = std::max(s.peak_bytes, s.bytes);
+            s.peak_count = std::max(s.peak_count, s.count);
+            std::memcpy(address, &s, sizeof s);
+        }
+        lock.exchange(0, std::memory_order_release);
+        return fits;
+    }
+    template<class T> bool get(uintptr_t address, T& value) { return host_.read(&value, address, sizeof value); }
+    template<class Next>
+    bool retry(uintptr_t pool, void* answer, uint64_t bytes, uint64_t alignment, uint8_t flags, uint8_t extra, Next& next) {
+        uintptr_t general = 0, table = 0;
+        uint8_t always = 0, frozen = 0;
+        // kiln-game-value: kept: allocator table slot 2, client 27410447 14013e8, as for TreeMemory.
+        void (*give)(void*, void*, uint8_t) = nullptr;
+        if (bytes > kMostRequest || !get(pool + at_.pool_flags, always) || (always & (kMayFail | kNoGeneral)) ||
+            !get(at_.general, general) || !general || general == pool || !get(general + at_.frozen, frozen) || frozen ||
+            !get(general, table) || !table || !get(table + 2 * sizeof(void*), give) || !give ||
+            host_.left() < 2 * bytes + kKeepFree || pool != pool_.load(std::memory_order_acquire)) return false;
+        // As at 8c308e the fallback only inherits zero-fill. Keep AllowNull too. The original three words stay
+        // untouched until we can return the block through the render pool's normal free path.
+        struct Answer { uintptr_t at, size, third; } block{};
+        void* source = reinterpret_cast<void*>(general);
+        auto* result = next(source, &block, bytes, alignment, uint8_t((flags & 8) | kMayFail), extra);
+        if (!block.at) return false;
+        if (result != &block || block.size < bytes || !charge(pool, block.size)) {
+            give(source, reinterpret_cast<void*>(block.at), 0);
+            return false;
+        }
+        std::memcpy(answer, &block, sizeof block);
+        return true;
     }
 };
 
