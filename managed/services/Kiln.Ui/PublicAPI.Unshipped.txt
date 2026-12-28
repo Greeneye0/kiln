@@ -3117,3 +3117,78 @@ static Kiln.ViewOpening.operator ==(Kiln.ViewOpening left, Kiln.ViewOpening righ
 ~override Kiln.RenderViewCost.ToString() -> string
 ~override Kiln.ViewOpening.Equals(object obj) -> bool
 ~override Kiln.ViewOpening.ToString() -> string
+Kiln.RenderViewContent
+Kiln.RenderViewContent.<Clone>$() -> Kiln.RenderViewContent!
+Kiln.RenderViewContent.ActorRange.get -> float
+Kiln.RenderViewContent.ActorRange.init -> void
+Kiln.RenderViewContent.Actors.get -> bool
+Kiln.RenderViewContent.Actors.init -> void
+Kiln.RenderViewContent.Equals(Kiln.RenderViewContent? other) -> bool
+Kiln.RenderViewContent.LocalPlayer.get -> bool
+Kiln.RenderViewContent.LocalPlayer.init -> void
+Kiln.RenderViewContent.MaxActorParts.get -> int
+Kiln.RenderViewContent.MaxActorParts.init -> void
+Kiln.RenderViewContent.MaxActors.get -> int
+Kiln.RenderViewContent.MaxActors.init -> void
+Kiln.RenderViewContent.MaxObjects.get -> int
+Kiln.RenderViewContent.MaxObjects.init -> void
+Kiln.RenderViewContent.ObjectRange.get -> float
+Kiln.RenderViewContent.ObjectRange.init -> void
+Kiln.RenderViewContent.Objects.get -> bool
+Kiln.RenderViewContent.Objects.init -> void
+Kiln.RenderViewContent.RenderViewContent() -> void
+Kiln.RenderViewCost.Actors.get -> Kiln.RenderViewCount
+Kiln.RenderViewCost.Actors.init -> void
+Kiln.RenderViewCost.ContentFrame.get -> long
+Kiln.RenderViewCost.ContentFrame.init -> void
+Kiln.RenderViewCost.Objects.get -> Kiln.RenderViewCount
+Kiln.RenderViewCost.Objects.init -> void
+Kiln.RenderViewCost.Plants.get -> Kiln.RenderViewCount
+Kiln.RenderViewCost.Plants.init -> void
+Kiln.RenderViewCount
+Kiln.RenderViewCount.Deconstruct(out System.TimeSpan Processor, out int Shown, out int Waiting, out int Omitted, out int Failed, out int Removed, out Kiln.RenderViewOmission Reasons, out int Scanned) -> void
+Kiln.RenderViewCount.Equals(Kiln.RenderViewCount other) -> bool
+Kiln.RenderViewCount.Failed.get -> int
+Kiln.RenderViewCount.Failed.init -> void
+Kiln.RenderViewCount.Omitted.get -> int
+Kiln.RenderViewCount.Omitted.init -> void
+Kiln.RenderViewCount.Processor.get -> System.TimeSpan
+Kiln.RenderViewCount.Processor.init -> void
+Kiln.RenderViewCount.Reasons.get -> Kiln.RenderViewOmission
+Kiln.RenderViewCount.Reasons.init -> void
+Kiln.RenderViewCount.Removed.get -> int
+Kiln.RenderViewCount.Removed.init -> void
+Kiln.RenderViewCount.RenderViewCount() -> void
+Kiln.RenderViewCount.RenderViewCount(System.TimeSpan Processor, int Shown, int Waiting, int Omitted, int Failed, int Removed, Kiln.RenderViewOmission Reasons, int Scanned) -> void
+Kiln.RenderViewCount.Scanned.get -> int
+Kiln.RenderViewCount.Scanned.init -> void
+Kiln.RenderViewCount.Shown.get -> int
+Kiln.RenderViewCount.Shown.init -> void
+Kiln.RenderViewCount.Waiting.get -> int
+Kiln.RenderViewCount.Waiting.init -> void
+Kiln.RenderViewOmission
+Kiln.RenderViewOmission.Allocation = 1024 -> Kiln.RenderViewOmission
+Kiln.RenderViewOmission.Budget = 16 -> Kiln.RenderViewOmission
+Kiln.RenderViewOmission.Cloth = 32 -> Kiln.RenderViewOmission
+Kiln.RenderViewOmission.Disabled = 1 -> Kiln.RenderViewOmission
+Kiln.RenderViewOmission.Distance = 512 -> Kiln.RenderViewOmission
+Kiln.RenderViewOmission.Full = 8 -> Kiln.RenderViewOmission
+Kiln.RenderViewOmission.Invalid = 4 -> Kiln.RenderViewOmission
+Kiln.RenderViewOmission.Local = 256 -> Kiln.RenderViewOmission
+Kiln.RenderViewOmission.Missing = 2 -> Kiln.RenderViewOmission
+Kiln.RenderViewOmission.None = 0 -> Kiln.RenderViewOmission
+Kiln.RenderViewOmission.Parts = 64 -> Kiln.RenderViewOmission
+Kiln.RenderViewOmission.Pose = 128 -> Kiln.RenderViewOmission
+Kiln.RenderViewOmission.Scanning = 2048 -> Kiln.RenderViewOmission
+Kiln.RenderViewOptions.Content.get -> Kiln.RenderViewContent!
+Kiln.RenderViewOptions.Content.init -> void
+override Kiln.RenderViewContent.Equals(object? obj) -> bool
+override Kiln.RenderViewContent.GetHashCode() -> int
+override Kiln.RenderViewContent.ToString() -> string!
+override Kiln.RenderViewCount.GetHashCode() -> int
+static Kiln.RenderViewContent.operator !=(Kiln.RenderViewContent? left, Kiln.RenderViewContent? right) -> bool
+static Kiln.RenderViewContent.operator ==(Kiln.RenderViewContent? left, Kiln.RenderViewContent? right) -> bool
+static Kiln.RenderViewCount.operator !=(Kiln.RenderViewCount left, Kiln.RenderViewCount right) -> bool
+static Kiln.RenderViewCount.operator ==(Kiln.RenderViewCount left, Kiln.RenderViewCount right) -> bool
+~override Kiln.RenderViewCount.Equals(object obj) -> bool
+~override Kiln.RenderViewCount.ToString() -> string
