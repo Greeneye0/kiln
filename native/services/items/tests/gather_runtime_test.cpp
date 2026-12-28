@@ -537,6 +537,10 @@ void blows() {
     });
     Blow(picks, true).strike();
     check(sum(g_ground, kLog) == 100000 && g_ground.size() <= kPieces, "a hundred thousand logs: more and bigger pieces, none lost");
+    listen([](std::vector<KilnGatherLine>) { return std::vector<KilnGatherLine>{added(kResin, UINT32_MAX)}; });
+    Blow(picks, true).strike();
+    check(!t_blow.ours && g_ground.size() == game.size() && sum(g_ground, kLog) == sum(game, kLog),
+          "a reward that would exhaust its own marks leaves the original blow intact");
     listen(&other_item);
     Blow(1, true).strike();
     check(g_ground.size() == 1 && sum(g_ground, kResin) == 7 && !g_ground[0].template_kept, "another item");

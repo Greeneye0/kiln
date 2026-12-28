@@ -87,10 +87,11 @@ void stacks() {
     check(p.pieces.empty(), "nothing left: nothing");
     std::vector<Line> many(300, change(KILN_GATHER_ITEM, kWood, 1, -1));
     make_plan(many, game, 0xFFFF, stack_of, &p);
-    check(p.pieces.size() == kPieces && total(p, kWood) + p.left_out == many.size(),
-          "separate added lines cannot bypass the loose piece limit");
+    check(total(p, kWood) == many.size() && !p.left_out, "the stack growth threshold cannot erase separate added lines");
     make_plan({change(KILN_GATHER_AMOUNT, kWood, 65535, 0), change(KILN_GATHER_AMOUNT, kResin, 65536, 1)}, game, 0xFFFF, stack_of, &p);
     check(total(p, kWood) == 65535 && total(p, kResin) == 65536 && p.left_out == 0, "both sides of the u16 boundary fit");
+    make_plan({change(KILN_GATHER_AMOUNT, kWood, 65535, 0), change(KILN_GATHER_AMOUNT, kResin, 65536, 1)}, game, 0xFF, stack_of, &p);
+    check(total(p, kWood) == 65535 && total(p, kResin) == 65536 && p.left_out == 0, "a byte per broken piece still carries two large lines");
 }
 
 void through_listeners() {

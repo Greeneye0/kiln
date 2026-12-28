@@ -11,6 +11,7 @@
 #include <mutex>
 #include <vector>
 
+#include "gather_mark.h"
 #include "services/kiln_gather.h"
 
 namespace kitems::gather {
@@ -69,7 +70,7 @@ uint64_t split(uint32_t amount, uint32_t stack, uint32_t biggest, uint32_t room,
     return left;
 }
 
-constexpr uint32_t kPieces = 256;  // loose entities per reward, or stacks before inventory calls grow
+constexpr uint32_t kPieces = 256;  // stack growth threshold, not a limit on reward lines
 
 struct Piece {
     int32_t origin = -1;  // the game's line, -1: added
@@ -79,7 +80,7 @@ struct Piece {
 };
 struct Plan {
     std::vector<Piece> pieces;
-    uint64_t left_out = 0;    // items that did not fit in kPieces of the biggest size
+    uint64_t left_out = 0;    // a loose reward that cannot fit in the mark table, even with full pieces
     uint32_t unknown = 0;     // an item id this server does not know, 0: none
     bool grown = false;       // pieces bigger than one stack
 };
@@ -101,7 +102,8 @@ void make_plan(const std::vector<Line>& lines, const std::vector<Line>& game, ui
     const bool loose = biggest <= UINT16_MAX;
     for (size_t i = 0; i < lines.size(); ++i) {
         Line l = lines[i];
-        after -= needed(l);
+        const uint64_t minimum = needed(l);
+        after -= minimum;
         uint32_t stack = 0;
         if (l.change != KILN_GATHER_KEEP) {
             stack = stack_of(l.item);
@@ -112,7 +114,7 @@ void make_plan(const std::vector<Line>& lines, const std::vector<Line>& game, ui
             }
         }
         const size_t used = out->pieces.size();
-        if (loose && used >= kPieces) {
+        if (loose && used >= Ground::kRoom) {
             out->left_out += l.amount;
             continue;
         }
@@ -120,8 +122,11 @@ void make_plan(const std::vector<Line>& lines, const std::vector<Line>& game, ui
             out->pieces.push_back({l.origin, l.change, l.item, l.amount});
             continue;
         }
-        const uint32_t room = used + after < kPieces ? static_cast<uint32_t>(kPieces - used - after) : 1u;
-        out->left_out += split(l.amount, stack, biggest, room, [&](uint32_t n) {
+        // More than 256 pieces can be necessary even with full counts, e.g. 65,535 / 255.
+        // A single reward must not evict its own pickup marks or expand into millions of entities.
+        const uint64_t target = used + after < kPieces ? kPieces - used - after : 1;
+        const uint64_t room = std::min<uint64_t>(std::max(minimum, target), loose ? Ground::kRoom - used : UINT32_MAX);
+        out->left_out += split(l.amount, stack, biggest, static_cast<uint32_t>(room), [&](uint32_t n) {
             out->grown = out->grown || n > stack;
             out->pieces.push_back({l.origin, l.change, l.item, n, l.pickup_level, l.pickup_rarity});
         });

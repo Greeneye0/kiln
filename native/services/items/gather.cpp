@@ -293,9 +293,11 @@ bool ask(const KilnGatherReward& head, uint32_t biggest, Scratch& s) {
         items_log(KILN_LOG_WARN, "gathering: a mod asked for item %u, which this server does not know; it is left out", s.plan.unknown);
     if (s.plan.grown && !g_said_grown.exchange(true))
         items_log(KILN_LOG_WARN, "gathering: a mod gives so much at once that one piece holds more than a stack (never tried in the game)");
-    if (s.plan.left_out && !g_said_left.exchange(true))
-        items_log(KILN_LOG_WARN, "gathering: a mod gives more than %u loose items can carry; %llu are left out", kPieces,
-                  static_cast<unsigned long long>(s.plan.left_out));
+    if (s.plan.left_out) {
+        if (!g_said_left.exchange(true))
+            items_log(KILN_LOG_WARN, "gathering: one reward would overflow the %zu loose item marks; keeping the game's reward", Ground::kRoom);
+        return false;
+    }
     return true;
 }
 
