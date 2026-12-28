@@ -1,7 +1,6 @@
 //! Kiln's usage counts (docs/kiln/launcher/app.md, "What the launcher sends"): after a game, which of Kiln's own hooks,
-//! game functions, registries, events and API areas are in the loaded mods' code, how many of those mods have each (1,
-//! 2, or 3 and more), and how many other names of each kind there were (a number, never the name). It says nothing about
-//! what ran.
+//! game functions, registries, events and API areas are in the loaded mods' code, and how many of those mods have each
+//! (1, 2, or 3 and more). It says nothing about what ran.
 //!
 //! Read, after the game has ended: `kiln/state/mods.json` for the mods that were loaded; what each of their DLLs refers
 //! to (metadata only, [`clr`]); `kiln/state/registry.json` for the registries they added or changed something in; and
@@ -25,14 +24,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
-
-/// Whether a message also holds the events, the API areas and how many names of each kind were not on Kiln's list.
-///
-/// On for 1.0 (approved December 27, 2026): `settings.usage.sendMore` in every language (`launcher/src/i18n`),
-/// `docs/kiln/launcher/app.md` ("Which of Kiln's features are in your mods' code"), and the shipped-message tests all
-/// cover events, API areas and how many other names of each kind there were (test
-/// `the_shipped_message_holds_what_players_were_told_and_nothing_else`).
-const WIDER: bool = true;
 
 /// The largest message the receiving side takes.
 pub const MESSAGE_MAX: usize = 64 * 1024;
@@ -68,11 +59,6 @@ enum Kind {
 
 impl Kind {
     const ALL: [Kind; 5] = [Kind::Hooks, Kind::GameFunctions, Kind::Registries, Kind::Events, Kind::Api];
-
-    /// Part of every message even when [`WIDER`] is off; events and API areas are included when [`WIDER`] is on.
-    fn told(self) -> bool {
-        matches!(self, Kind::Hooks | Kind::GameFunctions | Kind::Registries)
-    }
 
     /// The message's key.
     fn key(self) -> &'static str {
@@ -128,51 +114,32 @@ impl Names {
     }
 }
 
-/// What one message says: listed names with the number of mods that name each (at most 3), and per kind how many
-/// different names were not on the list (a number, never the name; included when [`WIDER`] is on).
+/// What one message says: listed names with the number of mods that name each (at most 3).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Counts {
     pub used: BTreeMap<&'static str, BTreeMap<String, u8>>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub other: BTreeMap<&'static str, u32>,
 }
 
 #[derive(Default)]
 struct Tally {
     /// kind -> listed name -> the mods that name it.
     used: [BTreeMap<String, BTreeSet<String>>; 5],
-    /// kind -> names outside the list: only their number leaves ([`Tally::counts`]).
-    other: [BTreeSet<String>; 5],
     /// A mod was loaded.
     any: bool,
-    /// [`WIDER`].
-    wider: bool,
 }
 
 impl Tally {
-    fn name(&mut self, kind: Kind, listed: Option<&str>, mod_id: &str, raw: &str) {
-        // what the message does not hold is not gathered either
-        if !self.wider && (!kind.told() || listed.is_none()) {
-            return;
-        }
-        match listed {
-            Some(n) => {
-                self.used[kind as usize].entry(n.to_string()).or_default().insert(mod_id.to_string());
-            }
-            None => {
-                self.other[kind as usize].insert(raw.to_string());
-            }
+    fn name(&mut self, kind: Kind, listed: Option<&str>, mod_id: &str) {
+        if let Some(n) = listed {
+            self.used[kind as usize].entry(n.to_string()).or_default().insert(mod_id.to_string());
         }
     }
 
     fn counts(self) -> Counts {
         let mut out = Counts::default();
-        for (kind, (used, other)) in Kind::ALL.into_iter().zip(self.used.into_iter().zip(self.other)) {
+        for (kind, used) in Kind::ALL.into_iter().zip(self.used) {
             if !used.is_empty() {
                 out.used.insert(kind.key(), used.into_iter().map(|(name, mods)| (name, mods.len().min(3) as u8)).collect());
-            }
-            if !other.is_empty() {
-                out.other.insert(kind.key(), other.len() as u32);
             }
         }
         out
@@ -195,11 +162,7 @@ pub fn written_between(from: SystemTime, to: SystemTime) -> impl Fn(&Path) -> bo
 /// What the session's loaded mods use; None when no mod was loaded, or reading them took over [`TIME`]: then there is
 /// nothing to send.
 pub fn summarize(names: &Names, session: &Session) -> Option<Counts> {
-    summary(names, session, WIDER)
-}
-
-fn summary(names: &Names, session: &Session, wider: bool) -> Option<Counts> {
-    let mut tally = Tally { wider, ..Default::default() };
+    let mut tally = Tally::default();
     from_mods(names, session, &mut tally, Instant::now() + TIME)?;
     from_registry(names, session, &mut tally);
     from_hooks(names, session, &mut tally);
@@ -383,7 +346,7 @@ fn from_mods(names: &Names, session: &Session, tally: &mut Tally, end: Instant) 
 fn from_references(names: &Names, refs: &clr::References, own: &BTreeSet<&str>, id: &str, tally: &mut Tally) {
     for a in &refs.assemblies {
         if a.starts_with("Kiln.") && !own.contains(a.as_str()) {
-            tally.name(Kind::Api, names.listed(Kind::Api, a), id, a);
+            tally.name(Kind::Api, names.listed(Kind::Api, a), id);
         }
     }
     for t in &refs.types {
@@ -397,7 +360,7 @@ fn from_references(names: &Names, refs: &clr::References, own: &BTreeSet<&str>, 
         let interface = top.starts_with('I') && top[1..].starts_with(|c: char| c.is_ascii_uppercase());
         if top.ends_with("Event") && !interface {
             let full = format!("{}.{top}", t.namespace);
-            tally.name(Kind::Events, names.listed(Kind::Events, &full), id, &full);
+            tally.name(Kind::Events, names.listed(Kind::Events, &full), id);
         }
         // a typed hook class, Kiln.Sigs.<Area>.<Name>: the symbol <area>/<Name>, or <Name> alone
         if t.assembly == "Kiln.Sigs"
@@ -405,7 +368,7 @@ fn from_references(names: &Names, refs: &clr::References, own: &BTreeSet<&str>, 
         {
             let full = format!("{area}/{top}");
             let symbol = names.typed_hooks.get(&folded(&full)).or_else(|| names.typed_hooks.get(&folded(top)));
-            tally.name(Kind::Hooks, symbol.map(String::as_str), id, &full);
+            tally.name(Kind::Hooks, symbol.map(String::as_str), id);
         }
     }
     // a game function: the field Kiln.GameFunctions.<Area>.<Name>
@@ -417,7 +380,7 @@ fn from_references(names: &Names, refs: &clr::References, own: &BTreeSet<&str>, 
             && outer == "GameFunctions"
         {
             let function = format!("{area}.{field}").to_lowercase();
-            tally.name(Kind::GameFunctions, names.functions.get(&function).map(String::as_str), id, &function);
+            tally.name(Kind::GameFunctions, names.functions.get(&function).map(String::as_str), id);
         }
     }
 }
@@ -438,7 +401,7 @@ fn from_registry(names: &Names, session: &Session, tally: &mut Tally) {
     let mut changed = |registry: Option<&str>, who: Option<&str>| {
         let (Some(registry), Some(who)) = (registry, who.and_then(mod_of)) else { return };
         tally.any = true;
-        tally.name(Kind::Registries, names.listed(Kind::Registries, registry), who, registry);
+        tally.name(Kind::Registries, names.listed(Kind::Registries, registry), who);
     };
     for field in list(&doc, "fields") {
         for w in list(field, "writers") {
@@ -492,14 +455,12 @@ fn from_hooks(names: &Names, session: &Session, tally: &mut Tally) {
                 continue;
             }
             tally.any = true;
-            match text(target, "symbol") {
-                Some(s) => tally.name(Kind::Hooks, names.listed(Kind::Hooks, s), id, s),
-                // a place without a name: counted once, by an address that does not leave
-                None => tally.name(Kind::Hooks, None, id, text(target, "rva").unwrap_or_default()),
+            if let Some(s) = text(target, "symbol") {
+                tally.name(Kind::Hooks, names.listed(Kind::Hooks, s), id);
             }
             // "items.equipItem", with "#tap" or "+0x10" for a place inside it
             if let Some(f) = text(target, "gameFunction").and_then(|f| f.split(['#', '+']).next()) {
-                tally.name(Kind::GameFunctions, names.functions.get(&f.to_lowercase()).map(String::as_str), id, f);
+                tally.name(Kind::GameFunctions, names.functions.get(&f.to_lowercase()).map(String::as_str), id);
             }
         }
     }

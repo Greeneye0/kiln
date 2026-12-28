@@ -968,15 +968,13 @@ started with the launcher has closed, the launcher sends one `POST` to `https://
 `Content-Type: application/json`, the agent `kiln-launcher`, no cookie and no id:
 
 ```json
-{"v":1,"kiln":"1.0.0","used":{"api":{"Kiln.Api":2},"events":{"…":1},"gameFunctions":{"…":1},"hooks":{"…":2},"registries":{"items":3}},"other":{"hooks":1}}
+{"v":1,"kiln":"1.0.0","used":{"api":{"Kiln.Api":2},"events":{"…":1},"gameFunctions":{"…":1},"hooks":{"…":2},"registries":{"items":3}}}
 ```
 
 - `kiln`: the version of Kiln that ran, with `+beta.N` for a test build.
 - `used`: which of Kiln's own hooks, game functions, registries, events and API areas are in your mods' code, from Kiln's
   own list (`launcher/src-tauri/usage/names.json`, made from Kiln's sources by `tools/launcher/usage_names.py`). The
   number is how many of the loaded mods have it (3: three or more). It does not say that any of it ran.
-- `other` (omitted when none): how many other names of each kind (`hooks`, `gameFunctions`, `registries`, `events`,
-  `api`) were not on Kiln's list — a number, never the name.
 - No mod's name, id, version, author or file name, no number of mods, no name a mod made up, no account, install or
   device id, no game, server, world or character name, no path and no error text.
 
