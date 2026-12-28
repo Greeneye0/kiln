@@ -1503,7 +1503,7 @@
   },
   "hudlayouts": {
     "group": "Layouts",
-    "now": "Your layout now",
+    "now": "Current layout",
     "used": "Used last",
     "default_name": "Layout {n}",
     "caption": "Layout",

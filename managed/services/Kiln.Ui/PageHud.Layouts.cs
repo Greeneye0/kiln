@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The HUD page's layouts (PageHud.cs is the page): the group "Layouts" at the top of the list, with "Your layout now" and a row
+// The HUD page's layouts (PageHud.cs is the page): the group "Layouts" at the top of the list, with "Current layout" and a row
 // for each saved layout. The inspector of the first saves what is on the screen under a name and takes one from a pasted code
 // (shown first, saved with a click of its own); the inspector of a layout uses, copies, renames, saves over and removes it. Undo
 // is there after a layout was used. What a layout is and does: UiLayouts.cs. Render thread.
@@ -248,7 +248,7 @@ internal sealed partial class PageHud
     private FootButton UndoButton(HudAvailability avail) => new("undo", KilnText.T("hudlayouts.undo"),
         () => SaidLayout(UiLayouts.Undo(), KilnText.T("hudlayouts.said.undone"), ""), Off: !avail.CanEdit || !UiLayouts.CanUndo);
 
-    // "Your layout now": save it, or paste one.
+    // "Current layout": save it, or paste one.
     private void NowBody(SystemDraw d, PageRect r, HudAvailability avail)
     {
         float x0 = r.X + d.U(InfoX), x1 = r.Right - d.U(InfoX);
