@@ -350,3 +350,24 @@ TEST_CASE("lua saves: a look from before a reload says nothing about the script 
     CloseHandle(g_look_gate);
     g_look_gate = nullptr;
 }
+
+TEST_CASE("lua: the slow line names the emf call that took most of the step, and no call when the script itself was slow") {
+    SaveRig r(L"slow_call");
+    r.load(1);  // no save thread: the write is the step's
+    r.disk.delay_ms = 120;
+    r.run_command("keeper.soon x");
+    r.host.tick(kServer);
+    CHECK(r.disk.said("slow: keeper took ") == 1);
+    CHECK(r.disk.said(" ms in one world step, most of it in one call of emf.save_world_data (said at most once a minute") == 1);
+    r.disk.delay_ms = 0;
+    Rig other(L"slow_script");
+    other.api.log = &disk_log;
+    add_script(other.dir, "spinner", "emf.on_tick(function(w)\n"
+                                     "  local t = os.clock() while os.clock() - t < 0.12 do emf.session() end\n"
+                                     "end)\n");
+    Host host(&other.api, other.dir);
+    host.load_all();
+    host.tick(kServer);
+    CHECK(r.disk.said("slow: spinner took ") == 1);
+    CHECK(r.disk.said("most of it") == 1);
+}

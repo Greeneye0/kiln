@@ -29,6 +29,7 @@ constexpr size_t kBusMaxPayload = 64 * 1024;
 constexpr size_t kBusMaxPending = 4096;
 constexpr size_t kBusMaxPerMod = 256;
 constexpr const char* kScriptKey = "emf.script";
+constexpr uint64_t kLongCallMs = 25;  // an emf call from here on is remembered for the "slow:" line
 
 std::wstring wide(const std::string& s) {
     if (s.empty()) return L"";
@@ -103,7 +104,9 @@ struct ScriptStepTimer {
     int kind;
     double start;
     ScriptStepTimer(Host::Impl& host, const Script& script, int k)
-        : h(host), s(script), kind(k), start(perf_now(host)) {}
+        : h(host), s(script), kind(k), start(perf_now(host)) {
+        const_cast<Script&>(s).long_call_ms = 0;
+    }
     ScriptStepTimer(const ScriptStepTimer&) = delete;
     ScriptStepTimer& operator=(const ScriptStepTimer&) = delete;
     ~ScriptStepTimer() {
@@ -126,11 +129,45 @@ struct ScriptStepTimer {
             say = it == h.slow_said.end() || now - it->second >= 60000;
             if (say) h.slow_said[s.id] = now;
         }
+        std::string most;  // one emf call was most of it: that one is named
+        if (s.long_call_ms && static_cast<double>(s.long_call_ms) * 2 >= ms)
+            most = std::string(", most of it in one call of emf.") + s.long_call;
         if (say && h.api && h.api->log)
-            h.api->log("lua", "slow: %s took %.0f ms in one world step (said at most once a minute; lua.perf in the "
-                              "console has the numbers)", s.id.c_str(), ms);
+            h.api->log("lua", "slow: %s took %.0f ms in one world step%s (said at most once a minute; lua.perf in the "
+                              "console has the numbers)", s.id.c_str(), ms, most.c_str());
     }
 };
+
+// Every function of the emf table is called through this one (upvalues: the function, its name), so that the "slow:"
+// line can name a call that took most of a step. GetTickCount64 only reads memory (a few nanoseconds); its steps of
+// about 16 ms are fine enough for this.
+int l_timed(lua_State* L) {
+    const uint64_t start = GetTickCount64();
+    const int results = lua_tocfunction(L, lua_upvalueindex(1))(L);
+    const uint64_t ms = GetTickCount64() - start;
+    if (ms >= kLongCallMs) {
+        Script* s = script_of(L);
+        if (s && ms > s->long_call_ms) {
+            s->long_call_ms = ms;
+            std::snprintf(s->long_call, sizeof s->long_call, "%s", lua_tostring(L, lua_upvalueindex(2)));
+        }
+    }
+    return results;
+}
+
+void time_calls(lua_State* L) {  // the emf table is on top of the stack
+    lua_pushnil(L);
+    while (lua_next(L, -2)) {
+        if (lua_type(L, -2) == LUA_TSTRING && lua_iscfunction(L, -1)) {  // none of them has upvalues of its own
+            lua_pushvalue(L, -2);
+            lua_pushvalue(L, -2);
+            lua_pushvalue(L, -2);  // key, function; key, function, key
+            lua_pushcclosure(L, l_timed, 2);
+            lua_rawset(L, -5);  // a field that is there may be set while lua_next runs
+        }
+        lua_pop(L, 1);
+    }
+}
 
 // Every kHookEvery instructions (in coroutines too, they inherit the hook): adds the time since the last look to the
 // call's, at most kStretchMs of it. A disk write or a slow game call is one long stretch; a loop keeps making stretches.
@@ -1011,6 +1048,7 @@ bool Host::Impl::load(Script& s) {
     lua_pushstring(L, folder.c_str());
     lua_setfield(L, -2, "dir");
     open_bindings(L, s);
+    time_calls(L);
     lua_setglobal(L, "emf");
     lua_pushcfunction(L, l_log);
     lua_setglobal(L, "print");

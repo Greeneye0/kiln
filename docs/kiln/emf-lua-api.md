@@ -120,8 +120,8 @@ A script error or an endless loop does not crash or freeze the game. EMF runs ev
   screen. The mod is **paused**: its callbacks stop until you save one of its files again, then it reloads.
 - A call that runs longer than 1 second (an endless loop) is stopped the same way, with the line it was running;
   `pcall` cannot catch that stop. Waiting is not running: when your script waits for a disk or for a slow `emf` call,
-  at most about 50 ms of that wait counts. A step that took long is named in the log (`slow: ... took ... ms`) and the
-  mod keeps running.
+  at most about 50 ms of that wait counts. A step that took long is named in the log (`slow: ... took ... ms`, with the
+  `emf` call that took most of it, if one did) and the mod keeps running.
 - The one thing outside this limit is a `__gc` finalizer (a function in a metatable that Lua calls when it frees an
   object). It works on your own tables, and the log names it once, but an endless loop in one freezes the game. The
   metatables of the host's own objects (files, events, worlds and their fields) are locked: `getmetatable` gives

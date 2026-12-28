@@ -119,6 +119,9 @@ struct Script {
     // functions per world kind (only a script that has some for this world is waited for). Changed only under m.
     std::atomic<uint32_t> bus_kind_subs[3]{};
     std::atomic<uint32_t> event_kind_subs[3]{};
+    // The longest emf call of this step that took kLongCallMs or more (host.cpp l_timed), for the "slow:" line.
+    uint64_t long_call_ms = 0;
+    char long_call[48] = "";
     std::string perf_names[3];  // "<id> (server)" etc., made once (under m) for perf_report
     uint64_t loads = 0;                                // +1 per load: answers meant for an older load are dropped
     // data per world: <game>\emf\config\<id>\<slot>.txt (lives as long as the script; attached once)
