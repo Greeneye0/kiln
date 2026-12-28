@@ -600,7 +600,7 @@ void table_and_plan() {
               t->canvas_update && t->canvas_destroy && t->canvas_info && t->pan_limit && t->pan_limit_remove &&
               t->pan_info,
           "the table has v5's slots (the version stays 4: callers check header.size)");
-    CHECK(t->header.size == KILN_MAP_V6_SIZE && t->pan_limit_info, "and 1.0's pan_limit_info after them");
+    CHECK(t->header.size >= KILN_MAP_V6_SIZE && t->pan_limit_info, "and 1.0's pan_limit_info after them");
     KilnHandle h = 0;
     KilnMapCanvasDesc d = desc("Minimap", {1000, 1000, 2000, 2000}, 1600, 40, 280, 280);
     fake::client_side = false;

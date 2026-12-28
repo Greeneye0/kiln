@@ -26,7 +26,7 @@ internal static unsafe class FakeRender
     public static void Install(bool v2 = true)
     {
         Free();
-        Table = (RenderNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableV5));
+        Table = (RenderNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableOutlines));
         Table->Base.Header = new ServiceHeader
         {
             Size = v2 ? (uint)sizeof(RenderNative.TableV2) : (uint)sizeof(RenderNative.Table), Version = v2 ? 2u : 1u,
@@ -73,7 +73,8 @@ internal static unsafe class FakeRender
     {
         if (AddRc != 0) return AddRc;
         if (owner == 0 || entity == 0 || o == null || o->Size < 24 || (o->Rgba & 0xFF) == 0 || o->Reserved != 0 ||
-            (o->Flags & ~(Table->Base.Header.Version >= 9 ? 7u : Table->Base.Header.Version >= 3 ? 3u : 1u)) != 0)
+            (o->Flags & ~((Table->Base.Header.Version >= 9 ? 7u : Table->Base.Header.Version >= 3 ? 3u : 1u) |
+                (Table->Base.Header.Size >= (uint)sizeof(RenderNative.TableOutlines) ? 8u : 0u))) != 0)
             return 1;  // v3 (0.2.0-dev.30.5) takes THROUGH_WALLS, v9 (0.2.0-dev.32.28) NO_SHAPES; an older core refuses an unknown flag
         var handle = NextHandle++;
         Added.Add((owner, entity, *o, handle));
@@ -130,7 +131,7 @@ internal static unsafe class FakeRender
 }
 
 [Collection(UiSerial.Name)]
-public sealed unsafe class WorldOutlineTests : IDisposable
+public sealed unsafe partial class WorldOutlineTests : IDisposable
 {
     private readonly IKilnBackend _previous;
     private static readonly HashSet<string> Rows = [Ui.World.OutlineCapability];
@@ -545,7 +546,7 @@ public sealed unsafe class WorldOutlineTests : IDisposable
         Assert.Equal(80, sizeof(RenderNative.OutlineShape));
         Assert.Equal(184, sizeof(RenderNative.ShapeStatus));
         Assert.Equal(176, sizeof(RenderNative.TableV5));
-        Assert.Equal([0, 1, 2], Enum.GetValues<SilhouetteShape>().Select(v => (int)v));
+        Assert.Equal([0, 1, 2, 3], Enum.GetValues<SilhouetteShape>().Select(v => (int)v));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

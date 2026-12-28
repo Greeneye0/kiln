@@ -16985,7 +16985,8 @@
           "stability": "internal",
           "symbol": "outline/SetGroups",
           "modes": [
-            "call"
+            "call",
+            "observe"
           ],
           "taps": [],
           "thread": "clientMain",
@@ -30955,7 +30956,9 @@
           "modes": [],
           "taps": [
             "group1",
-            "group2"
+            "group2",
+            "group3",
+            "group4"
           ],
           "thread": "render",
           "params": [],
@@ -30984,12 +30987,36 @@
               "writes": [
                 "rgba:u32@edx"
               ]
+            },
+            {
+              "name": "group3",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "linear:xmm128@xmm3"
+              ],
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
+            },
+            {
+              "name": "group4",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "linear:xmm128@xmm3"
+              ],
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
             }
           ],
           "capability": "ui.world_outline",
           "tapCapabilities": [
             "ui.world_outline",
-            "ui.world_outline"
+            "ui.world_outline",
+            "ui.world_outline.colors",
+            "ui.world_outline.colors"
           ],
           "callingConvention": "win64",
           "sret": false,
@@ -31001,6 +31028,16 @@
             },
             {
               "symbol": "outline/Palette0.Group2",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette0.Group3",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette0.Group4",
               "mutatesMemory": false,
               "order": null
             }
@@ -31038,7 +31075,9 @@
           "modes": [],
           "taps": [
             "group1",
-            "group2"
+            "group2",
+            "group3",
+            "group4"
           ],
           "thread": "render",
           "params": [],
@@ -31067,12 +31106,36 @@
               "writes": [
                 "rgba:u32@edx"
               ]
+            },
+            {
+              "name": "group3",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "linear:xmm128@xmm3"
+              ],
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
+            },
+            {
+              "name": "group4",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "linear:xmm128@xmm3"
+              ],
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
             }
           ],
           "capability": "ui.world_outline",
           "tapCapabilities": [
             "ui.world_outline",
-            "ui.world_outline"
+            "ui.world_outline",
+            "ui.world_outline.colors",
+            "ui.world_outline.colors"
           ],
           "callingConvention": "win64",
           "sret": false,
@@ -31084,6 +31147,16 @@
             },
             {
               "symbol": "outline/Palette1.Group2",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette1.Group3",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette1.Group4",
               "mutatesMemory": false,
               "order": null
             }
@@ -38718,7 +38791,8 @@
           "stability": "internal",
           "symbol": "markers/TypeFilterSet",
           "modes": [
-            "call"
+            "call",
+            "override"
           ],
           "taps": [],
           "thread": "clientMain",
@@ -42391,6 +42465,87 @@
               "order": null
             }
           ]
+        },
+        "markers.typeFilterSolo": {
+          "id": 930,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "markers/TypeFilterSolo",
+          "modes": [
+            "call",
+            "after",
+            "override"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "markerTypes:opaquePtr@rcx",
+            "type:u32@edx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "markers.typeFilterReset": {
+          "id": 931,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "markers/TypeFilterReset",
+          "modes": [
+            "call",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "markerTypes:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.mapCardTexts": {
+          "id": 938,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "markers/TooltipTexts",
+          "modes": [
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "marker:constOpaquePtr@rcx",
+            "title:opaquePtr@rdx",
+            "text:opaquePtr@r8",
+            "colour:opaquePtr@r9"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         },
         "ui.settingOptionBool": {
           "id": 945,

@@ -336,6 +336,7 @@
 - `HideModel(EntityId entity, bool hidden = true) -> void` — `entity` has no model instance (hidden, not streamed in, a voxel model), or has one again; applies at the next step.
 - `Live { get; } -> IReadOnlyList<TestKit.FakeOutline>` — The requests that have not ended, oldest first.
 - `Of(WorldOutline outline) -> TestKit.FakeOutline?` — The request behind `outline` (null: not this harness's, or it ended before the kit saw it).
+- `OtherTool(int group, bool on = true) -> void` `1.0.0` — Another tool uses one of the game's four highlight groups for tools and mods (as Greeneye's Quick Deposit and Find...
 - `SetState(WorldOutline outline, OutlineState state, OutlineReason reason = OutlineReason.None) -> void` — Pins the state of `outline`'s request (the steps no longer decide it): what `WorldOutline.State` and...
 - `Setting { get; set; } -> TestKit.FakeOutlineSetting` — The player's kiln.json `"ui": {"outlines": ...}`; applies at the next step.
 - `Showing(EntityId entity) -> TestKit.FakeOutline?` — The request whose colour `entity`'s model shows now, or null.

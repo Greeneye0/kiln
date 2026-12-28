@@ -408,9 +408,15 @@
       "10": { "wrap": "method" },
       "11": { "wrap": "method", "stubs": ["MarkerIcon chestType", "MarkerIcon wellType", "MarkerIcon shrineType"] },
       "12": { "wrap": "members" },
-      "13": { "wrap": "members", "types": ["public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }"] },
-      "14": { "wrap": "method" },
-      "15": { "wrap": "method" }
+      "13": { "wrap": "method" },
+      "14": { "wrap": "method", "stubs": ["MapGameMarker row"], "types": ["public sealed partial class Snippet { private IDisposable? _point; }"] },
+      "15": { "wrap": "method" },
+      "16": { "wrap": "method", "stubs": ["EntityId root", "MarkerIcon rootIcon", "MarkerIcon spireType", "WorldPosition camp"] },
+      "17": { "wrap": "method", "stubs": ["MarkerIcon spireType"] },
+      "18": { "wrap": "method", "stubs": ["MarkerIcon spireType", "Guid campPicture", "WorldPosition camp"] },
+      "19": { "wrap": "members", "types": ["public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }"] },
+      "20": { "wrap": "method" },
+      "21": { "wrap": "method" }
     } },
     "docs/kiln/services/pins.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["uint chestIcon"] }
@@ -627,7 +633,7 @@
       "2": { "wrap": "members" },
       "3": { "wrap": "members" }
     } },
-    "docs/kiln/modding/map-views-and-pan.md": { "cover": "listed", "fences": { "2": { "wrap": "file" }, "3": { "wrap": "file" } } },
+    "docs/kiln/modding/map-views-and-pan.md": { "cover": "listed", "fences": { "2": { "wrap": "file" }, "3": { "wrap": "file" }, "5": { "wrap": "file" } } },
     "docs/kiln/services/map-views-and-pan.md": { "cover": "listed", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/services/markers.md": { "cover": "listed", "fences": { "8": { "wrap": "method" } } },
     "docs/kiln/services/players.md": { "cover": "listed", "fences": {
@@ -650,6 +656,11 @@
       "1": { "wrap": "file" },
       "2": { "wrap": "file" },
       "3": { "wrap": "file" }
+    } },
+    "docs/kiln/render.md": { "cover": "listed", "fences": {
+      "6": { "wrap": "file" },
+      "7": { "wrap": "method", "stubs": ["ItemId chest", "WorldPosition place"] },
+      "8": { "wrap": "file" }
     } }
   }
 }

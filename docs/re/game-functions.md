@@ -77,7 +77,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.imageRegister` | UI Image Register | client | clientMain | internal | call | `ui.native_images` | `ui/UiImageRegister` | - |
 | `ui.bindImage` | UI Bind Image | client | render | internal | call | `ui.native_images` | `ui/BindImage` | - |
 | `ui.imageUnregister` | UI Image Unregister | client | clientMain | internal | call | `ui.native_images` | `ui/UiImageUnregister` | - |
-| `render.outlineSetGroups` | Outline Set Groups | client | clientMain | internal | call | `ui.world_outline` | `outline/SetGroups` | - |
+| `render.outlineSetGroups` | Outline Set Groups | client | clientMain | internal | call, observe | `ui.world_outline` | `outline/SetGroups` | - |
 | `render.outlineSetTransparency` | Outline Set Transparency | client | clientMain | internal | call | `ui.self_invisible` | `outline/SetTransparency` | - |
 | `render.outlineSetDissolve` | Outline Set Dissolve | client | clientMain | internal | call | `ui.self_invisible` | `outline/SetDissolve` | - |
 | `render.outlineSetDissolveEdge` | Outline Set Dissolve Edge | client | clientMain | internal | call | `ui.self_invisible` | `outline/SetDissolveEdge` | - |
@@ -563,8 +563,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `chat.hudChatGate` | HUD Chat Visibility Gate | client | clientMain | internal | taps only | `chat.ui.offline` | `chatui/HudChatGate` | gate |
 | `chat.openGate` | Chat Open Hotkey Gate | client | clientMain | internal | taps only | `chat.ui.offline` | `chatui/ChatOpenGate` | gate |
 | `client.cursorTrace` | Client Cursor And Crosshair Trace | client | clientMain | internal | taps only | `-` | `client/CrosshairObserved` | crosshairObserved, cursorQueryObserved |
-| `render.outlinePalette0` | Outline Colour Palette Pass 0 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette0.Group1` | group1, group2 |
-| `render.outlinePalette1` | Outline Colour Palette Pass 1 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette1.Group1` | group1, group2 |
+| `render.outlinePalette0` | Outline Colour Palette Pass 0 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette0.Group1` | group1, group2, group3, group4 |
+| `render.outlinePalette1` | Outline Colour Palette Pass 1 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette1.Group1` | group1, group2, group3, group4 |
 | `render.instanceUpload` | Render Instance Data Upload | client | render | internal | taps only | `ui.mesh_glow` | `outline/InstanceUpload` | upload |
 | `items.createPide` | Items: Create Pide | both | jobWorker | internal | taps only | `-` | `items/CreatePide` | pideSpawn, pideRarity |
 | `items.armorSlot` | Items: Armor Slot | both | jobWorker | internal | taps only | `items.gear.armor` | `items/ArmorSlot` | armorSlotBase, armorSlotEnd |
@@ -730,7 +730,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.menuWindow` | Context Menu Window | client | clientMain | internal | observe, before, after | `-` | `ui/MenuWindow` | - |
 | `ui.mapViewportUpdate` | Map Viewport Update | client | clientMain | internal | call | `-` | `ui/MapViewportUpdate` | - |
 | `ui.mapPulse` | Map Pulse | client | clientMain | internal | call | `-` | `ui/MapPulse` | - |
-| `markers.typeFilterSet` | Marker Type Filter Set | client | clientMain | internal | call | `-` | `markers/TypeFilterSet` | - |
+| `markers.typeFilterSet` | Marker Type Filter Set | client | clientMain | internal | call, override | `-` | `markers/TypeFilterSet` | - |
+| `markers.typeFilterSolo` | Marker Type Filter Solo | client | clientMain | internal | call, after, override | `-` | `markers/TypeFilterSolo` | - |
+| `markers.typeFilterReset` | Marker Type Filter Reset | client | clientMain | internal | call, after | `-` | `markers/TypeFilterReset` | - |
 | `quests.byId` | Quest By Id | client | clientMain | internal | call | `-` | `quests/ById` | - |
 | `quests.activeForMarker` | Active Quest For Marker | client | clientMain | internal | call | `-` | `quests/ActiveForMarker` | - |
 | `ui.pregameCommand` | Pregame Command | client | clientMain | internal | observe, before, after | `-` | `ui/PregameCommand` | - |
@@ -774,6 +776,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `players.writeMotion` | Write Motion | both | jobWorker | internal | call | `-` | `players/WriteMotion` | - |
 | `ui.hintDivider` | Hint Divider | client | clientMain | internal | call | `-` | `ui/HintDivider` | - |
 | `ui.mapInput` | World Map Input | client | clientMain | internal | observe, before, override | `-` | `ui/MapInput` | - |
+| `ui.mapCardTexts` | Map Card Texts | client | clientMain | internal | observe, before, after | `-` | `markers/TooltipTexts` | - |
 | `ui.mapFilterMenu` | Map Filter Menu | client | clientMain | internal | observe, before, after, override | `-` | `ui/MapFilterMenu` | - |
 | `ui.mapMarkerMenu` | Map Marker Menu | client | clientMain | internal | observe, before, after | `-` | `ui/MapMarkerMenu` | - |
 | `markers.mapPlayers` | Map Player Markers | client | clientMain | internal | observe, before, after | `-` | `markers/MapPlayers` | - |
@@ -6837,6 +6840,8 @@ First outline palette colour conversion function (no parent function entry symbo
 |---|---|---|---|---|---|---|
 | `group1` | `outline/Palette0.Group1` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
 | `group2` | `outline/Palette0.Group2` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
+| `group3` | `outline/Palette0.Group3` | modify | yes | `ui.world_outline.colors` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
+| `group4` | `outline/Palette0.Group4` | modify | yes | `ui.world_outline.colors` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
@@ -6859,6 +6864,8 @@ Second outline palette colour conversion function (no parent function entry symb
 |---|---|---|---|---|---|---|
 | `group1` | `outline/Palette1.Group1` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
 | `group2` | `outline/Palette1.Group2` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
+| `group3` | `outline/Palette1.Group3` | modify | yes | `ui.world_outline.colors` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
+| `group4` | `outline/Palette1.Group4` | modify | yes | `ui.world_outline.colors` | linear:xmm128 (xmm3) | linear:xmm128 (xmm3) |
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
@@ -8898,6 +8905,26 @@ Sets the world map's built-in visibility filter for one marker type ID (hidden =
 - Parameters: markerTypes: opaquePtr (rcx), type: u32 (edx), hidden: u8 (r8b)
 - Returns: `void`
 
+### `markers.typeFilterSolo`
+
+Leaves one marker type on in the world map's filter and hides every other type the filter lists: the right click on a type in it. markerTypes is the same object as in markers.typeFilterSet. Watch out: the hidden types are saved with the character, so a call changes what the player finds on the map next time. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerKinds for a mod's own.
+
+- Stable id: `0x003603a2`
+- Symbol: `markers/TypeFilterSolo` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: markerTypes: opaquePtr (rcx), type: u32 (edx)
+- Returns: `void`
+
+### `markers.typeFilterReset`
+
+Shows every marker type in the world map's filter again: the right click on the only type that is on. markerTypes is the same object as in markers.typeFilterSet. Watch out: it empties the hidden types that are saved with the character. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerKinds for a mod's own.
+
+- Stable id: `0x003603a3`
+- Symbol: `markers/TypeFilterReset` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: markerTypes: opaquePtr (rcx)
+- Returns: `void`
+
 ### `quests.byId`
 
 Looks up the journal quest entry matching quest or objective ID id and returns a read-only pointer to it, or null if not found. Watch out: the returned pointer is owned by the live client UI/journal state and should only be read on the client main thread during the same frame. Kiln's own way: Quests.Of, Quests.Progress, and Quests.Find.
@@ -9365,7 +9392,7 @@ Draws a thin 2-unit full-height white vertical divider between two key hints in 
 
 ### `ui.mapInput`
 
-Handles the mouse, the keys and the controller on the open world map for one frame: panning, zooming and clicks on markers. Watch out: it runs every frame while the map is open, and a hook that skips it leaves the map without any input. Kiln's own way: Map.Clicked, Map.LimitPan, Map.CenterOn and MapGameMenu.
+Handles the mouse, the keys and the controller on the open world map for one frame: panning, zooming and clicks on markers. Watch out: it runs every frame while the map is open, and a hook that skips it leaves the map without any input. Kiln's own way: Map.Hold (the map stands still while a mod drags), Map.Select, Map.Clicked, Map.LimitPan, Map.CenterOn and MapGameMenu.
 
 - Stable id: `0x003602f6`
 - Symbol: `ui/MapInput` (client, clientMain, win64)
@@ -9377,9 +9404,19 @@ Handles the mouse, the keys and the controller on the open world map for one fra
 |---|---|---|---|---|---|
 | `ui.mapInput#pinEditor` | World Map Input: Edit a custom pin name | `ui.pinEditor` | client | `ui/MapInput.PinEditorCall` | Edit a custom pin name. |
 
+### `ui.mapCardTexts`
+
+Writes the title and the text of one marker for the world map's hover card, the head of its marker menu and its marker list. title and text are the game's own string objects and colour is a u32; the caller owns all three. Watch out: it runs in every frame while a card or menu is open, and not only for the marker under the cursor. Kiln's own way: Map.Card and MapGameMarkers.SetRules.
+
+- Stable id: `0x003603aa`
+- Symbol: `markers/TooltipTexts` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: marker: constOpaquePtr (rcx), title: opaquePtr (rdx), text: opaquePtr (r8), colour: opaquePtr (r9)
+- Returns: `void`
+
 ### `ui.mapFilterMenu`
 
-Draws the box with the marker filters on the world map for one frame. Watch out: a hook that skips it also takes the clicks on the filters away. Kiln's own way: MapGameMarkers.SetRules and Map.AddLayer.
+Draws the box with the marker filters on the world map for one frame. Watch out: a hook that skips it also takes the clicks on the filters away. Kiln's own way: Map.Filters, MapGameMarkers.SetRules and Map.AddLayer.
 
 - Stable id: `0x003602f7`
 - Symbol: `ui/MapFilterMenu` (client, clientMain, win64)
@@ -9403,7 +9440,7 @@ Fills the list of entries for the menu that opens on a map marker (Remove Marker
 
 ### `markers.mapPlayers`
 
-Builds the list of player arrows the world map draws in this frame. listOut is {pointer to the entries, u64 count}. Watch out: the list is built anew in every frame while the map is open, so keep no pointer to an entry. Kiln's own way: Players.All, Players.PositionOf and Map.AddLayer.
+Builds the list of player arrows the world map draws in this frame. listOut is {pointer to the entries, u64 count}. Watch out: the list is built anew in every frame while the map is open, so keep no pointer to an entry. The function does not read mapState. Kiln's own way: Map.PlayerArrows, Map.TintPlayerArrows, Players.All, Players.PositionOf and Map.AddLayer.
 
 - Stable id: `0x003602f9`
 - Symbol: `markers/MapPlayers` (client, clientMain, win64)
