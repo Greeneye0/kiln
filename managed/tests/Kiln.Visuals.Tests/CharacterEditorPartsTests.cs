@@ -330,6 +330,26 @@ public sealed class CharacterEditorPartsTests : IDisposable
         Assert.True(Shown.IsGame);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_clear_from_the_last_screen_leaves_the_new_preview_alone(bool useNull)
+    {
+        Open();
+        CharacterEditorRuntime.CallerOwnerOverride = () =>
+        {
+            CharacterEditorRuntime.CallerOwnerOverride = () => _owner;
+            Close(false);
+            Open();
+            CharacterEditor.SetPreview(Game.WithPart(BodyPartSlot.Head, new(Head)));
+            return _owner;
+        };
+        if (useNull) CharacterEditor.SetPreview((CharacterLook?)null);
+        else CharacterEditor.ClearPreview();
+        Assert.Equal(Rows((HeadSlot, Head)), Shown.Items);
+        Assert.Single(_host.Previews);
+    }
+
     [Fact]
     public void Where_native_cannot_do_it_nothing_is_said()
     {

@@ -470,7 +470,7 @@ internal static unsafe class CharacterEditorRuntime
     private static CharacterKey _cachedCharacter;
     private static string _cachedName = "";
     private static CharacterLook? _cachedLook;
-    private static long _screen;  // editors closed so far: a preview meant for one of them is none for the next
+    private static long _screen;  // changes at either edge, including an opening after a missed close
     private static CharacterLook? _openedLook;  // the game's fields when the editor that is open was opened
     // FINISHED for one creator can still be queued when the next character reads or edits its draft.
     private sealed record Draft(LookOverlayValue Overlay, CharacterLook Game);
@@ -1009,14 +1009,6 @@ internal static unsafe class CharacterEditorRuntime
         lock (Gate) return _screen;
     }
 
-    // The screen closed between a preview's entry here and the call into native: that one came after the clearing.
-    private static void DropLatePreview(ulong owner)
-    {
-        lock (Gate)
-            if (EditorPreviews.ContainsKey(owner)) return;  // set anew for the next screen
-        _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerEditor);
-    }
-
     internal static void SetPreview(CharacterLook? look, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.SetPreview";
@@ -1027,7 +1019,7 @@ internal static unsafe class CharacterEditorRuntime
         var owner = RequireOwner(api, callerAssembly, out var mod);
         if (look is null)
         {
-            ClearPreviewCore(owner, mod, api);
+            ClearPreviewCore(owner, mod, api, screen);
             return;
         }
         if (!_host.NativeAvailable || !_host.PreviewAvailable)
@@ -1043,11 +1035,11 @@ internal static unsafe class CharacterEditorRuntime
             state.Look = look;
             state.LookSet = Interlocked.Increment(ref _nextToken);
             native = BuildPreviewStruct(state.Look, state.BodySlots);
+            // Native just copies the row. Keep its write in the same order as the managed choices and clears.
+            var rc = _host.SetPreview(owner, CharacterEditorNative.PreviewLayerEditor, in native);
+            if (rc == ErrRevoked && mod is { Gone: true }) return;
+            CheckNativeResult(rc, CharacterEditor.PreviewCapability, api);
         }
-
-        var rc = _host.SetPreview(owner, CharacterEditorNative.PreviewLayerEditor, in native);
-        CheckNativeResult(rc, CharacterEditor.PreviewCapability, api);
-        if (screen != Screen()) DropLatePreview(owner);
         CharacterEditorShape.Refresh();
         CharacterEditorParts.Refresh();
     }
@@ -1090,14 +1082,13 @@ internal static unsafe class CharacterEditorRuntime
             native = BuildPreviewStruct(state.Look, state.BodySlots);
             hasAny = native.Flags != 0;
             if (!hasAny) EditorPreviews.Remove(owner);
+            if (!_host.NativeAvailable) return;
+            var rc = hasAny
+                ? _host.SetPreview(owner, CharacterEditorNative.PreviewLayerEditor, in native)
+                : _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerEditor);
+            if (rc == ErrRevoked && mod is { Gone: true }) return;
+            CheckNativeResult(rc, CharacterEditor.PreviewCapability, api);
         }
-
-        if (!_host.NativeAvailable) return;
-        var rc = hasAny
-            ? _host.SetPreview(owner, CharacterEditorNative.PreviewLayerEditor, in native)
-            : _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerEditor);
-        CheckNativeResult(rc, CharacterEditor.PreviewCapability, api);
-        if (screen != Screen()) DropLatePreview(owner);
         CharacterEditorParts.Refresh();
     }
 
@@ -1107,17 +1098,21 @@ internal static unsafe class CharacterEditorRuntime
         if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
+        var screen = Screen();
         var owner = RequireOwner(api, callerAssembly, out var mod);
-        ClearPreviewCore(owner, mod, api);
+        ClearPreviewCore(owner, mod, api, screen);
     }
 
-    private static void ClearPreviewCore(ulong owner, ModContext? mod, string api)
+    private static void ClearPreviewCore(ulong owner, ModContext? mod, string api, long screen)
     {
         if (Unloaded(api, mod) || !WatchMod(mod)) return;
         lock (Gate)
+        {
+            if (mod is { Gone: true } || screen != _screen) return;
             EditorPreviews.Remove(owner);
-        if (_host.NativeAvailable)
-            _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerEditor);
+            if (_host.NativeAvailable)
+                _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerEditor);
+        }
         CharacterEditorShape.Drop(owner);
         CharacterEditorShape.Refresh();
         CharacterEditorParts.Refresh();
@@ -1377,6 +1372,7 @@ internal static unsafe class CharacterEditorRuntime
                     var opened = DraftKey.For(ev.Mode, key.Id, ev.Slot);
                     if (_cachedMode != CharacterEditorMode.None && _openedDraft != opened) Staged.Remove(_openedDraft);
                     _openedDraft = opened;
+                    _screen++;
                     _openedSlot = ev.Slot;
                     _cachedMode = mode;
                     _cachedCharacter = key;
