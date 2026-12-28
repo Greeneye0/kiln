@@ -898,8 +898,8 @@ fn locale_keys(out: &mut Out, texts: &mut HashMap<String, Vec<u8>>, m: &LMod) {
 /// KL212 over one mod's settings texts (kiln#505): a `config.*` name, description or option whose setting, section or option the mod's code never names is
 /// a hint, most likely a typo in its path. Lint has no list of a mod's settings (they exist once the mod runs), so it goes by the words of the mod's C# (F#, VB)
 /// sources and assemblies: a member's name or a `[ConfigKey]`, compared without case, `-` and `_`. Only keys that end in `.name` or `.description` or have
-/// `.options.`, since a mod may keep other texts of its own under `config.`; a config's caption (`config.<file>/name`) and the file part are not checked. Without
-/// code in the folder, or with a project that also compiles code from elsewhere, nothing is said. The exact check is the line Kiln logs for a key that matches
+/// `.options.`, since a mod may keep other texts of its own under `config.`; a config's caption (`config.<file>/name`), the file part and a name with letters
+/// outside ASCII are not checked. Without code in the folder, or with a project that also compiles code from elsewhere, nothing is said. The exact check is the line Kiln logs for a key that matches
 /// no setting.
 fn config_text_names(out: &mut Out, m: &LMod) {
     if super::isolated() {
@@ -907,11 +907,8 @@ fn config_text_names(out: &mut Out, m: &LMod) {
     }
     let Ok(rd) = std::fs::read_dir(m.root.join("locales")) else { return };
     let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json"))).collect();
-    if paths.is_empty() {
-        return;
-    }
     paths.sort();
-    let Some(words) = config_code_words(m) else { return };
+    let mut code: Option<CodeWords> = None;  // read at the first settings text: most mods with texts have none
     for p in paths {
         let Ok(text) = std::fs::read_to_string(&p) else { continue };  // not UTF-8: locale_keys says so
         let d = display(&p);
@@ -920,24 +917,40 @@ fn config_text_names(out: &mut Out, m: &LMod) {
         let mut keys = vec![];
         locale_flatten(members, "", &mut keys);
         for (key, span) in keys {
-            let Some(word) = config_text_unknown(&key, &words) else { continue };
+            let parts = config_text_parts(&key);
+            if parts.is_empty() {
+                continue;
+            }
+            if code.is_none() {
+                code = config_code_words(m);
+            }
+            let Some(words) = &code else { return };
+            let Some(word) = parts.into_iter().find(|w| !words.has(w)) else { continue };
             out.push(Diagnostic::new(&d, codes::LOCALE_KEY, span, &format!(
-                "\"{key}\": the mod's code has no setting, section or option called \"{word}\" (a member or a [ConfigKey], case aside), so this text shows nowhere; a typo in the path? When the mod runs, Kiln logs the keys that match no setting"
+                "\"{key}\": the mod's code has no setting, section or option called \"{word}\" (a member or a [ConfigKey], case aside), so this text most likely shows nowhere; a typo in the path? When the mod runs, Kiln logs the keys that match no setting"
             )).severity(Severity::Hint));
         }
     }
 }
 
-/// The first part of a settings text's path (or its option) that is none of `words`; None when all are there or the key is no setting's name, description
-/// or option. `*` (any section) and the file part before `/` are skipped.
-fn config_text_unknown(key: &str, words: &HashSet<String>) -> Option<String> {
-    let rest = key.strip_prefix("config.")?;
+/// The parts of a settings text's path, and its option, that the mod's code must name; empty when the key is no setting's name, description or option.
+/// `*` (any section), the file part before `/` and a part [`config_code_words`] cannot see (letters outside ASCII) are left out.
+fn config_text_parts(key: &str) -> Vec<&str> {
+    let Some(rest) = key.strip_prefix("config.") else { return vec![] };
     let rest = rest.split_once('/').map_or(rest, |(_, path)| path);
-    let (path, option) = match rest.split_once(".options.") {
-        Some((path, option)) => (path, Some(option)),
-        None => (rest.strip_suffix(".name").or_else(|| rest.strip_suffix(".description"))?, None),
+    let (path, option) = match rest.rsplit_once(".options.") {
+        Some((path, option)) if !option.contains('.') => (path, Some(option)),
+        // also a setting in a section called "options" (hud.options.scale.name)
+        _ => match rest.strip_suffix(".name").or_else(|| rest.strip_suffix(".description")) {
+            Some(path) => (path, None),
+            None => return vec![],
+        },
     };
-    path.split('.').chain(option).filter(|w| !w.is_empty() && *w != "*").find(|w| !words.contains(&config_word(w))).map(str::to_string)
+    path.split('.').chain(option).filter(|w| !w.is_empty() && w.bytes().all(config_word_byte)).collect()
+}
+
+fn config_word_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
 }
 
 /// A name as compared: lower case, without `-` and `_` ("YourLimit", "yourLimit" and "your-limit" are one).
@@ -945,20 +958,41 @@ fn config_word(w: &str) -> String {
     w.chars().filter(|c| *c != '-' && *c != '_').flat_map(char::to_lowercase).collect()
 }
 
-/// The words of a mod's code: every name-like run of its sources and of its assemblies (whose member names and attribute texts are ASCII). None without
+/// The words of a mod's code, as [`config_word`] makes them. An assembly keeps a name that is the end of another one only as that end ("On" in "AlwaysOn",
+/// "Enabled" in "set_Enabled"), so there the end of a word counts too.
+struct CodeWords {
+    words: HashSet<String>,
+    assembly: HashSet<String>,
+}
+
+impl CodeWords {
+    fn has(&self, name: &str) -> bool {
+        let w = config_word(name);
+        self.words.contains(&w) || self.assembly.contains(&w) || self.assembly.iter().any(|x| x.ends_with(&w))
+    }
+}
+
+/// The words of a mod's code: every name-like run of its sources and of its assemblies (whose member names and attribute texts are UTF-8). None without
 /// code to read, or when a project also compiles another folder's code or references a project other than Kiln's (its members may live there) and no
 /// assembly is here.
-fn config_code_words(m: &LMod) -> Option<HashSet<String>> {
+fn config_code_words(m: &LMod) -> Option<CodeWords> {
     let mut all = Vec::new();
     walk_files(&m.root, 0, &mut all);
-    let (mut words, mut sources, mut assemblies, mut elsewhere) = (HashSet::new(), false, false, false);
+    let mut code = CodeWords { words: HashSet::new(), assembly: HashSet::new() };
+    let (mut sources, mut assemblies, mut elsewhere) = (false, false, false);
     for p in all {
         let ext = p.extension().and_then(|x| x.to_str()).map(str::to_ascii_lowercase);
         match ext.as_deref() {
             Some(x @ ("cs" | "fs" | "vb" | "dll")) if p.metadata().is_ok_and(|md| md.len() < 32 << 20) => {
                 let Ok(bytes) = std::fs::read(&p) else { continue };
-                if x == "dll" { assemblies = true } else { sources = true }
-                for run in bytes.split(|b| !(b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')).filter(|r| !r.is_empty() && r.len() <= 128) {
+                let words = if x == "dll" {
+                    assemblies = true;
+                    &mut code.assembly
+                } else {
+                    sources = true;
+                    &mut code.words
+                };
+                for run in bytes.split(|b| !config_word_byte(*b)).filter(|r| !r.is_empty() && r.len() <= 128) {
                     let run = String::from_utf8_lossy(run);
                     words.insert(config_word(&run));
                     if run.contains('-') {
@@ -970,6 +1004,7 @@ fn config_code_words(m: &LMod) -> Option<HashSet<String>> {
                 // Kiln's own projects (a mod inside Kiln's repository) hold no setting of the mod
                 elsewhere |= std::fs::read_to_string(&p).is_ok_and(|t| {
                     t.contains("<Compile Include")
+                        || t.contains(".projitems")
                         || t.split("<ProjectReference").skip(1).any(|r| {
                             let include = r.split_once("Include=\"").and_then(|(_, x)| x.split_once('"')).map_or("", |(x, _)| x);
                             !include.rsplit(['/', '\\']).next().unwrap_or("").starts_with("Kiln.")
@@ -979,7 +1014,7 @@ fn config_code_words(m: &LMod) -> Option<HashSet<String>> {
             _ => {}
         }
     }
-    (assemblies || (sources && !elsewhere)).then_some(words)
+    (assemblies || (sources && !elsewhere)).then_some(code)
 }
 
 // --------------------------------------------------------------------------------------------- references ----

@@ -795,6 +795,21 @@ fn config_texts_naming_nothing_in_the_mods_code_are_hints() {
     assert_eq!(dll.len(), 1, "{dll:?}");
     assert!(dll[0].1.contains("config.ghost.name"), "{dll:?}");
 
+    // an assembly keeps a name that ends another one only as that end: "On" in "AlwaysOn", "Enabled" in "set_Enabled"
+    let ends = run("dll-ends", &[("Pickup.dll", b"MZ\x90\0\0<Module>\0set_Enabled\0AlwaysOn\0Mode\0")],
+        r#"{ "config": { "enabled": { "name": "On" }, "mode": { "options": { "On": "On", "AlwaysOn": "Always", "Onn": "Typo" } } } }"#);
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert!(ends[0].1.contains("config.mode.options.Onn"), "{ends:?}");
+    // in a source the whole word has to be there
+    let whole = run("source-ends", &[("PickupConfig.cs", b"enum Mode { AlwaysOn }")], r#"{ "config": { "mode": { "options": { "On": "On" } } } }"#);
+    assert_eq!(whole.len(), 1, "{whole:?}");
+
+    // a section called "options", and names lint cannot read out of the code (letters outside ASCII)
+    let names = run("names", &[("HudConfig.cs", "class Hud { Options Options; } class Options { float Scale; float Größe; }".as_bytes())],
+        r#"{ "config": { "hud": { "options": { "scale": { "name": "Scale" }, "größe": { "name": "Size" }, "scael": { "name": "Typo" } } } } }"#);
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert!(names[0].1.contains("called \"scael\""), "{names:?}");
+
     // no code here to compare with (a data-only folder, or code built elsewhere): nothing is said
     assert!(run("none", &[], r#"{ "config": { "ghost": { "name": "Boo" } } }"#).is_empty());
     // a project referencing Kiln's own projects is still read; one referencing another project may keep its settings there
@@ -803,6 +818,8 @@ fn config_texts_naming_nothing_in_the_mods_code_are_hints() {
     assert_eq!(run("kiln-ref", &[("PickupConfig.cs", source), ("Pickup.csproj", kiln)], ghost).len(), 1);
     let shared = br#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="..\Shared\Shared.csproj" /></ItemGroup></Project>"#;
     assert!(run("other-ref", &[("PickupConfig.cs", source), ("Pickup.csproj", shared)], ghost).is_empty());
+    let items = br#"<Project Sdk="Microsoft.NET.Sdk"><Import Project="..\Shared\Shared.projitems" Label="Shared" /></Project>"#;
+    assert!(run("shared-items", &[("PickupConfig.cs", source), ("Pickup.csproj", items)], ghost).is_empty());
 }
 
 #[test]
