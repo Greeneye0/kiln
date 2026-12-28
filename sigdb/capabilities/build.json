@@ -1404,7 +1404,7 @@
         "client"
       ],
       "producer": "kiln.build",
-      "class": 4,
+      "class": 1,
       "inputs": {
         "constants": [
           "build/bodies.client_heap",
@@ -1419,7 +1419,7 @@
         "docs/re/build.md#20-the-heap-of-animated-bodies-10"
       ],
       "confidence": "checked",
-      "note": "Since 1.0. The sizes of a player's own two heaps of animated bodies, for build.body_store_dynamic on the game client. Measured on client 27410447 only."
+      "note": "Since 1.0. The sizes of a player's own two heaps of animated bodies, for build.body_store_dynamic on the game client, whose row has the hook and the writes. Measured on client 27410447 only."
     },
     "build.fog_job_overflow": {
       "kind": "sigdb-feature",
