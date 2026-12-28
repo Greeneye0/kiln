@@ -57,6 +57,7 @@
 //! | [`playonce`] | `kiln/play-once.ini` |
 //! | [`prestart`] | what kiln-eml is doing before the game's window exists (`kiln/state/eml.json`, phase running) |
 //! | [`config`] | offline mod configs, `.schema/` snapshots, `config/native.json` |
+//! | [`config_texts`] | a mod's own words for its settings (`locales/*.json` `config.*` texts) for the offline editor |
 //! | [`jsonc`] | JSONC CST value edits |
 //! | [`saves`] | save slots, save backups, the save editor's commands |
 //! | [`logs`] | log files, tail/follow, crash reports |
@@ -160,6 +161,7 @@ pub mod replaced;
 pub mod settings_files;
 pub mod mod_settings;
 pub mod config_orphans;
+pub mod config_texts;
 pub(crate) mod durable;
 pub mod engine_mods;
 pub mod emf_deps;
