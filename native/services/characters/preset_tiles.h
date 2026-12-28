@@ -46,6 +46,7 @@ struct PresetLayout {
 };
 
 inline constexpr size_t kMaxOptions = 64;       // kiln-game-value: sigdb ui/BuildCustomizationTabs (a tab's inline capacity)
+inline constexpr uint32_t kMaxModTiles = 39;   // kiln-game-value: sigdb ui/BuildCustomizationTabs (64 less 25 game faces)
 inline constexpr size_t kOptionBytes = 0x38;    // kiln-game-value: sigdb @ui/CommitSelections.preset (the record's size)
 
 struct PresetTile {
@@ -63,6 +64,7 @@ public:
     KilnResult set(KilnOwner owner, const KilnCharEditorPresetTile* tiles, uint32_t count) {
         if (!owner || (count && !tiles)) return KILN_ERR_INVALID_ARGUMENT;
         std::vector<PresetTile> next;
+        count = std::min(count, kMaxModTiles);
         next.reserve(count);
         for (uint32_t i = 0; i < count; ++i) {
             const auto& t = tiles[i];
@@ -159,7 +161,7 @@ public:
             options_ = options.data;
             own_ = count_ = options.count;
             for (const PresetTile& t : tiles) {
-                if (count_ >= room) break;
+                if (count_ >= room || shown_.size() >= kMaxModTiles) break;
                 uint8_t record[kOptionBytes]{};
                 const auto from = index_of(t.base, own_);
                 if (from < 0 && !(t.flags & KILN_CHAR_EDITOR_TILE_BASE_KNOWN)) continue;
@@ -214,8 +216,8 @@ public:
     }
 
     bool index(uint64_t& out) {
-        struct { uintptr_t data; uint64_t count; } selected{};
-        if (!state_ || !mem_.get(state_, selected) || !selected.data || selected.count <= tab_) return false;
+        struct { uintptr_t data; uint64_t count, cap; } selected{};
+        if (!state_ || !mem_.get(state_, selected) || !selected.data || selected.count > selected.cap || selected.count <= tab_) return false;
         index_at_ = selected.data + static_cast<uintptr_t>(tab_) * 8;
         return mem_.get(index_at_, out);
     }

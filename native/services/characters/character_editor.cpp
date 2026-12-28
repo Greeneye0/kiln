@@ -587,7 +587,8 @@ private:
 void sync_vanilla_selections_from_draft(void* state_ptr, const SmallArrayHeader* tabs_hdr, const uint8_t draft_b[44]) {
     if (!state_ptr || !tabs_hdr || !tabs_hdr->data) return;
     SmallArrayHeader sel_hdr{};
-    if (!rd(reinterpret_cast<uintptr_t>(state_ptr), sel_hdr) || !sel_hdr.data || sel_hdr.count < kVanillaTabCount) return;
+    if (!rd(reinterpret_cast<uintptr_t>(state_ptr), sel_hdr) || !sel_hdr.data || sel_hdr.count > sel_hdr.cap ||
+        sel_hdr.count < kVanillaTabCount) return;
 
     const auto read_u32 = [](const uint8_t* p) {
         uint32_t v = 0;
@@ -611,7 +612,7 @@ void sync_vanilla_selections_from_draft(void* state_ptr, const SmallArrayHeader*
     for (uint32_t ti = 0; ti < 9 && ti < tabs_hdr->count; ++ti) {
         const uintptr_t tab_addr = tabs_base + static_cast<uintptr_t>(ti) * static_cast<uintptr_t>(g_l.tab_stride);
         SmallArrayHeader opt_hdr{};
-        if (!rd(tab_addr + kTabOptionsOff, opt_hdr) || !opt_hdr.data) continue;
+        if (!rd(tab_addr + kTabOptionsOff, opt_hdr) || !opt_hdr.data || opt_hdr.count > opt_hdr.cap) continue;
         const uint64_t opt_count = std::min<uint64_t>(opt_hdr.count, kTabOptionsInlineCap);
         const auto opts_base = reinterpret_cast<uintptr_t>(opt_hdr.data);
         for (uint64_t oi = 0; oi < opt_count; ++oi) {
@@ -815,19 +816,19 @@ void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
 
     SmallArrayHeader hdr{};
     const auto tabs_addr = reinterpret_cast<uintptr_t>(ev.tabs);
-    if (!rd(tabs_addr, hdr) || !hdr.data) return;
+    if (!rd(tabs_addr, hdr) || !hdr.data || hdr.count > hdr.cap || hdr.count > kMaxInlineTabs) return;
     // Recorded even when Kiln appends nothing (faulted, no mod tabs): the tab bar hook moves a stale Kiln index back.
     t_page.tabs_data = reinterpret_cast<uintptr_t>(hdr.data);
     t_page.tab_count = hdr.count;
     if (g_tiles && g_tiles->on) g_tiles->page.append(t_page.tabs_data, hdr.count, g_core.presets().list());
     if (g_native_faulted.load(std::memory_order_relaxed) || hdr.count < kVanillaTabCount || hdr.cap < kMaxInlineTabs ||
-        hdr.count >= hdr.cap)
+        hdr.count >= kMaxInlineTabs)
         return;
 
     const auto slots = g_core.compute_slots(mode);
     if (slots.empty()) return;
 
-    const size_t max_add = static_cast<size_t>(hdr.cap - hdr.count);
+    const size_t max_add = static_cast<size_t>(kMaxInlineTabs - hdr.count);
     const size_t add_n = std::min(slots.size(), max_add);
     const auto base = reinterpret_cast<uintptr_t>(hdr.data);
 
@@ -889,9 +890,11 @@ void sync_page_to_draft(void* state) {
     uint8_t draft_b[KILN_CHAR_EDITOR_SETUP_BYTES]{};
     if (!seh_read(draft_b, reinterpret_cast<uintptr_t>(t_page.draft) + static_cast<uintptr_t>(g_l.draft_shown), sizeof(draft_b))) return;
     uint64_t cur = 0, before = 0, after = 0;
-    uintptr_t picks = 0;
-    const bool shown = rd(st, picks) && rd(st + static_cast<uintptr_t>(g_l.page_current_tab), cur) && cur < kVanillaTabCount &&
-                       rd(picks + cur * sizeof(uint64_t), before);
+    SmallArrayHeader selected{};
+    if (!rd(st, selected) || !selected.data || selected.count > selected.cap) return;
+    const auto picks = reinterpret_cast<uintptr_t>(selected.data);
+    const bool shown = rd(st + static_cast<uintptr_t>(g_l.page_current_tab), cur) && cur < kVanillaTabCount &&
+                       cur < selected.count && cur < t_page.tab_count && rd(picks + cur * sizeof(uint64_t), before);
     SmallArrayHeader hdr{};
     hdr.data = reinterpret_cast<void*>(t_page.tabs_data);
     hdr.count = t_page.tab_count;

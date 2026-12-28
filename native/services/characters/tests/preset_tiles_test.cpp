@@ -58,6 +58,7 @@ struct Game {
     Game() {
         put(state, uint64_t{reinterpret_cast<uintptr_t>(selected)});
         put(state + 8, uint64_t{kTabs});
+        put(state + 16, uint64_t{kTabs});
         put(draft + 8, preset_id(3));
         put(draft + 44 + 8, preset_id(3));
         put(draft + 44 + 12, hair_id(2));
@@ -373,6 +374,20 @@ void room() {
     p.before_grid(reinterpret_cast<uintptr_t>(brief.state), reinterpret_cast<uintptr_t>(brief.draft), 0);
     p.after_page(reinterpret_cast<uintptr_t>(brief.draft));
     CHECK(brief.selected[0] == 60 && brief.state[0xb9] == 0);
+    // The count alone cannot promise space for a pick.
+    Game short_picks;
+    auto short_page = page(short_picks, kPresets, 64);
+    Game::put(short_picks.state + 16, uint64_t{0});
+    short_picks.selected[0] = 60;
+    short_page.before_grid(reinterpret_cast<uintptr_t>(short_picks.state), reinterpret_cast<uintptr_t>(short_picks.draft), 0);
+    CHECK(short_picks.selected[0] == 60 && short_picks.state[0xb9] == 0);
+    // A smaller game list doesn't expand the mod budget.
+    Game fewer;
+    CHECK(page(fewer, 20, 64).count() == 20 + 39);
+    PresetTiles list;
+    std::vector<KilnCharEditorPresetTile> many;
+    for (uint32_t i = 0; i < 50; ++i) many.push_back(tile(i, preset_id(i % kPresets)));
+    CHECK(list.set(7, many.data(), 50) == KILN_OK && list.list().size() == 39);
     // A locked tile picked from an index that is no record's: back to the draft's own, not to that one.
     Game g;
     auto q = page(g, kPresets, 64);
