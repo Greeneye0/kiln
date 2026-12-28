@@ -77,7 +77,8 @@ inline bool json_sets_bool_true(const nlohmann::json& v, int depth = 0) noexcept
         return std::isfinite(d) && d != 0.0;
     }
     if (v.is_object()) {
-        if (v.value("reset", false) == true) return false;
+        // Older world records can carry an unvalidated edit. Never throw from this noexcept reader.
+        if (const auto reset = v.find("reset"); reset != v.end() && (!reset->is_boolean() || reset->get<bool>())) return false;
         const auto it = v.find("set");
         if (it != v.end()) return json_sets_bool_true(*it, depth + 1);
     }
@@ -108,7 +109,7 @@ inline bool slot_has_explicit_saved_layer(const Slot& slot, KilnOwner defs_owner
 }
 
 // Single source of truth for whether a buff clone will be captured into a character save.
-// Placeholders and orphaned pack clones never save. An inherited `isSaved: true` (from a game buff base or an
+// Missing placeholders and orphaned pack clones never save. An inherited `isSaved: true` (from a game buff base or an
 // ancestor clone) stays unsaved unless the clone's own Def.fields or an active non-defs_owner layer sets it.
 inline bool clone_will_save(bool placeholder, bool orphan, bool own_fields_sets_saved_true,
                             bool has_non_defs_layer, bool current_saved_byte) noexcept {

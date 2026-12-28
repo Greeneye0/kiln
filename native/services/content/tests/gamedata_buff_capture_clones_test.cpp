@@ -114,6 +114,8 @@ void init_types() {
         all_types.push_back(&t);
     };
     named(t_u8, "keen::uint8", "uint8", K_U8, 1);
+    t_u8.en = std::make_shared<kc::EnumInfo>();
+    t_u8.en->values = {{"Buff", 1}, {"Debuff", 2}};
     named(t_bool, "bool", "bool", K_BOOL, 1);
     named(t_u32, "keen::uint32", "uint32", K_U32, 4);
     named(t_u64, "keen::uint64", "uint64", K_U64, 8);
@@ -641,6 +643,168 @@ void test_end_to_end_clones_and_store() {
     g_gone.clear();
 }
 
+// A buff its character's save keeps, whose mod is here and which the world refused: its stand-in does nothing and is not seen, but
+// goes on into the next save, or that save would be the one that loses it. The one of a mod that is gone does not (above).
+void test_refused_buff_stays_in_the_save() {
+    make_game();
+    const auto bs_lay = make_bs_layout();
+    const auto mem = bs::default_memory_ops();
+    std::string rep;
+    const char* g = "aaaa0001-0000-4000-8000-00000000000a";
+    const uint32_t id = id_of_guid(g);
+    const auto def = [&](const char* base, gjson more) {
+        gjson d = {{"guid", g}, {"name", "Refused"}, {"base", base}};
+        d.update(more);
+        return d.dump();
+    };
+    const auto byte = [&](uint32_t off) {
+        uint8_t v = 0xee;
+        if (const GEntry* e = greg(KILN_GD_BUFFS).get(id)) rdv(e->addr + off, v);
+        return v;
+    };
+    const auto saved = [&] { return bc::global_swap().header() && bs::capture_type_is_saved(bc::global_swap().header(), id, bs_lay, mem); };
+    const gjson own = {{"fields", {{"isSaved", true}}}};
+    const auto stand_in = [](gjson kept) { return gjson{{"placeholder", {{"mod", "mod_a"}, {"name", "Refused"}, {"kept", std::move(kept)}}}}; };
+
+    check(clones_define(10, KILN_GD_BUFFS, def("No_Such_Buff", own), false, "pack.json", &rep) != KILN_OK && !saved(), "setup: the world refuses the mod's buff");
+    check(clones_define(1, KILN_GD_BUFFS, def("0x11000001", stand_in({{"isSaved", true}})), false, "missing gamedata", &rep) == KILN_OK && saved() && policy_saves(id),
+          "the stand-in of a refused buff is in the next save: " + rep);
+    check(byte(fake::kSavedOff) == 1 && byte(fake::kHideUiOff) == 1 && byte(fake::kShowTagOff) == 0, "and is not seen");
+    check(byte(fake::kDespawnOff) == 0, "it ends on death only if the buff did: here as its base");
+    check(find_listing("Refused").value("willSave", false) && find_listing("Refused").value("placeholder", false), "the listing says both");
+    // All 16 eligible active effects should still fit if the 17th is a saved stand-in. Capture can precede cleanup.
+    {
+        std::array<bs::BuffRow, bs::kWindow> rows{};
+        rows[0] = {1, id, 0};
+        for (unsigned i = 1; i < rows.size(); ++i) {
+            char body[200];
+            std::snprintf(body, sizeof body,
+                          R"({"guid":"aaaa0011-0000-4000-8000-%012u","name":"Active%u","base":"0x11000001","fields":{"isSaved":true}})", i, i);
+            if (clones_define(10, KILN_GD_BUFFS, body, false, "pack.json", &rep) != KILN_OK) break;
+            rows[i] = {i + 1, BM.ids.back(), 0};
+        }
+        bs::Manager mgr(bs_lay);
+        mgr.begin_world(fake::kWorld, 0x8000);
+        mgr.set_policy(bs::build_policy_snapshot(bs_lay, {}));
+        mgr.set_active(true);
+        const uintptr_t win = reinterpret_cast<uintptr_t>(rows.data()), container = win - bs_lay.buffs_off;
+        const bs::PlayerRecord pr{1, 0x11, 1, container};
+        mgr.sync_players(fake::kWorld, &pr, 1);
+        auto* owner = mgr.find_by_entity(1);
+        if (owner) {
+            owner->bank_active = true;
+            owner->hwm = bs::kBank;
+            owner->bank.back() = {17, kGameSavedId, 0};
+        }
+        const auto capture = mgr.on_capture_buffs(fake::kWorld, 1, container, win, bc::global_swap().header(), 0, 0x9000, 1, 0x9000);
+        check(capture.saved_total == 17 && capture.saved_over == 1, "the stand-in counts against the same 16 saved rows");
+        check(capture.redirect && capture.first_omitted_saved == id && capture.scratch_ptr[0].type == kGameSavedId &&
+                  rows[0].type == id && owner && owner->bank.back().type == kGameSavedId,
+              "a kept stand-in cannot displace a real effect from the last bank row or change live rows");
+        KilnBuffRoomBudget budget{};
+        budget.size = sizeof budget;
+        check(mgr.service_budget(1, container, true, true, &budget) == KILN_OK && budget.capacity == 128 &&
+                  budget.saved == 17 && budget.saved_over == 1, "the 128-row budget counts the kept effect before the save limit");
+        mgr.on_capture_after(fake::kWorld, 1, 0x9000);
+        rows[1].clear();
+        const auto fit = mgr.on_capture_buffs(fake::kWorld, 1, container, win, bc::global_swap().header(), 0, 0x9000, 1, 0x9000);
+        check(fit.redirect && fit.saved_total == 16 && !fit.saved_over && fit.scratch_ptr[0].type == id &&
+                  fit.scratch_ptr[1].type == kGameSavedId, "both stay in the save when there is room");
+    }
+    check(clones_define(10, KILN_GD_BUFFS, def("No_Such_Buff", own), false, "pack.json", &rep) != KILN_OK && saved(), "the same mistake again changes nothing");
+    check(clones_define(10, KILN_GD_BUFFS, def("0x11000001", own), false, "pack.json", &rep) == KILN_OK && saved() && byte(fake::kHideUiOff) == 0,
+          "the repaired buff takes its place back and saves as before: " + rep);
+    check(clones_define(10, KILN_GD_BUFFS, def("0x11000001", {{"fields", gjson::object()}}), false, "pack.json", &rep) == KILN_OK && !saved(),
+          "and then its own definition decides again: " + rep);
+
+    make_game();
+    check(clones_define(1, KILN_GD_BUFFS, def("0x11000002", stand_in({{"isSaved", true}, {"despawnOnDeath", true}})), false, "missing gamedata", &rep) == KILN_OK &&
+              saved() && byte(fake::kDespawnOff) == 1, "one that ended on death still does: " + rep);
+    make_game();
+    check(clones_define(1, KILN_GD_BUFFS, def("0x11000002", stand_in({{"isSaved", false}})), false, "missing gamedata", &rep) == KILN_OK && !saved() &&
+              byte(fake::kSavedOff) == 0, "one the mod did not save is not saved now either: " + rep);
+
+    const auto kept = def("0x11000002", stand_in({{"isSaved", true}, {"slot", "Debuff"}, {"despawnOnDeath", false}}));
+    const auto missing = def("0x11000002", {{"placeholder", {{"mod", "mod_a"}, {"name", "Refused"}}}});
+    check(clones_define(1, KILN_GD_BUFFS, kept, false, "missing gamedata", &rep) == KILN_OK && saved() &&
+              byte(fake::kDespawnOff) == 0, "replacing a missing placeholder with a kept one rebuilds the record");
+    check(byte(fake::kSlotOff) == 2, "the saved Debuff stays out of the Buff window even on a Buff base");
+    check(clones_define(1, KILN_GD_BUFFS, missing, false, "missing gamedata", &rep) == KILN_OK &&
+              !saved() && byte(fake::kSavedOff) == 0 && byte(fake::kDespawnOff) == 1, "the missing one's cleanup flags return");
+
+    make_game();
+    set_owner_label(40, "server sync");
+    check(clones_define(10, KILN_GD_BUFFS, def("No_Such_Buff", own), false, "pack.json", &rep) != KILN_OK, "local refusal before sync");
+    ApplyResult synced{};
+    gd_pack_add(40, KILN_GD_BUFFS, gjson::array({gjson::parse(kept)}), "server sync", &synced);
+    check(synced.errors.empty() && saved() && g_defs.back().placeholder && g_defs.back().owner == 40, "server stand-in fills a refused local definition");
+    check(clones_define(40, KILN_GD_BUFFS, def("0x11000002", own), false, "server sync", &rep) == KILN_OK &&
+              !g_defs.back().placeholder && saved(), "a later server repair replaces its stand-in");
+    check(clones_define(10, KILN_GD_BUFFS, def("0x11000002", own), false, "pack.json", &rep) == KILN_OK &&
+              clones_define(40, KILN_GD_BUFFS, kept, false, "server sync", &rep) == KILN_OK &&
+              !g_defs.back().placeholder && g_defs.back().owner == 10, "a working local definition still wins");
+
+    make_game();
+    check(clones_define(1, KILN_GD_BUFFS, kept, false, "missing gamedata", &rep) == KILN_OK && saved() &&
+              byte(fake::kSlotOff) == 2, "cold placeholder uses the recorded group");
+    check(find_listing("Refused").value("savedSlot", 255) == 2, "the registered group is available for the world record");
+    const auto before = clones_export_fingerprint();
+    clones_pack_mark(10);
+    const auto edit = def("0x11000002", {{"fields", {{"isSaved", false}, {"despawnOnDeath", true}}}});
+    check(clones_define(10, KILN_GD_BUFFS, edit, true, "pack.json", &rep) == KILN_OK && !saved(), "a repair can turn saving off");
+    check(clones_pack_rollback(10) == 1 && clones_export_fingerprint() == before && g_defs.back().owner == 1 &&
+              g_defs.back().placeholder && saved() && byte(fake::kDespawnOff) == 0, "pack rollback must restore the stand-in and capture");
+    clones_pack_unmark();
+    clones_world_reset();
+    check(!g_defs.back().keeps && !g_defs.back().body["placeholder"].contains("kept"),
+          "a different world does not inherit permission to save a hidden effect");
+    for (bool unload : {false, true}) {
+        make_game();
+        check(clones_define(10, KILN_GD_BUFFS, def("No_Such_Buff", own), true, "pack.json", &rep) != KILN_OK &&
+                  clones_define(1, KILN_GD_BUFFS, kept, true, "missing gamedata", &rep) == KILN_OK && saved(),
+              "a refused pack's stand-in saves before removal");
+        if (unload) {
+            on_owner_retiring(10, nullptr);
+            publish_budget();
+        } else {
+            clones_packs_begin();
+            clones_packs_end();
+        }
+        check(!saved() && !policy_saves(id) && !find_listing("Refused").value("willSave", true),
+              unload ? "retiring the refused owner ends capture" : "dropping the refused definition from a pack ends capture");
+        g_gone.clear();
+    }
+
+    make_game();
+    check(clones_define(10, KILN_GD_BUFFS, def("No_Such_Buff", own), true, "pack.json", &rep) != KILN_OK &&
+              clones_define(1, KILN_GD_BUFFS, kept, true, "missing gamedata", &rep) == KILN_OK && saved(), "setup for a second world");
+    const auto slot = g_defs.back().slot;
+    const auto version = g_defs.back().version;
+    clones_world_reset();
+    check(!g_defs.back().placeholder && g_defs.back().owner == 10 && g_defs.back().base == "No_Such_Buff" &&
+              g_defs.back().slot == slot && g_defs.back().version > version,
+          "a new world retries the mod's original definition with the same reservation");
+    check(clones_define(1, KILN_GD_BUFFS, kept, true, "missing gamedata", &rep) == KILN_OK && saved() && BM.used == 1,
+          "the same world can request its stand-in again without losing the effect or reserving a second record");
+
+    make_game();
+    const auto overridden = def("0x11000001", stand_in({{"isSaved", true}, {"despawnOnDeath", true}}));
+    check(clones_define(1, KILN_GD_BUFFS, overridden, false, "missing gamedata", &rep) == KILN_OK && saved(),
+          "setup: the recorded effect saves even on an unsaved base");
+    clones_pack_mark(10);
+    check(clones_define(10, KILN_GD_BUFFS, def("0x11000001", own), true, "pack.json", &rep) == KILN_OK && saved(),
+          "setup: the repair writes a real saved layer");
+    check(clones_pack_rollback(10) == 1 && g_defs.back().placeholder && byte(fake::kSavedOff) == 1 && saved(),
+          "dropping the repair's layer cannot put the unsaved base byte back over the stand-in");
+    clones_pack_unmark();
+
+    make_game();
+    const auto bad = stand_in({{"isSaved", true}, {"despawnOnDeath", {{"reset", "invalid"}}}});
+    check(clones_define(1, KILN_GD_BUFFS, def("0x11000001", bad), false, "missing gamedata", &rep) == KILN_OK && saved(),
+          "a malformed legacy death edit must not terminate a world load");
+
+}
+
 void test_sync_work() {
     make_game();
     std::string rep;
@@ -718,6 +882,7 @@ void test_sync_work() {
 int main() {
     fake::init_types();
     test_end_to_end_clones_and_store();
+    test_refused_buff_stays_in_the_save();
     test_sync_work();
     std::printf("gamedata_buff_capture_clones_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -155,6 +155,9 @@ internal static unsafe partial class GameDataMissing
             if (!HasServerWorld) return;
             MissingContent.WorldLoaded(e.NewWorld);  // a hosted world's item stand-ins are placed now: which came too late is part of the answer
             if (e.NewWorld) return;
+            // Whichever arrives last, the hosted world's record or the registries, places the stand-ins.
+            if (Saves.WorldDataReady && Saves.WorldId is { } id && id != _world && TryReadStatus(out var status) && status.Ready != 0)
+                OnReady(false);
             CheckLoaded(force: false);
         }
         catch (Exception ex)

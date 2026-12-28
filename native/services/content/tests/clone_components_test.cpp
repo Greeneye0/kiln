@@ -1786,6 +1786,43 @@ void test_placeholder_taken_over() {
     check(block[block.size() - kCloneRoom + 64] == 0xAB, "and what near memory placed in the block's spare room is still there");
 }
 
+KilnResult define_any(uint32_t section, const kc::gjson& def, std::string* error = nullptr);
+
+// The mod is there and the world refused its perk (a mistake in its pack): what names the perk still finds a stand-in, and the
+// mod's own takes it back once it is right. With no stand-in possible either, the listing keeps the mod's own reason.
+void test_placeholder_for_a_refused_perk() {
+    std::printf("-- test_placeholder_for_a_refused_perk\n");
+    const char* guid = "70000000-0000-4000-8000-000000000015";
+    const auto define = [&](const char* name, const char* base, bool placeholder, std::string* error) {
+        kc::gjson def = {{"guid", guid}, {"name", name}, {"base", base}};
+        if (placeholder) def["placeholder"] = {{"mod", "mod_a"}};
+        return define_any(KILN_GD_PERKS, def, error);
+    };
+    const auto entry = [&] {
+        for (const auto& row : kc::gjson::parse(kc::gd::clones_json()))
+            if (row.value("guid", "") == guid) return row;
+        return kc::gjson::object();
+    };
+    uint8_t g[16];
+    kc::guid_parse(guid, g);
+    const uint32_t id = kc::fnv1a(g, 16);
+    std::string error;
+    check(define("Perk_Refused", "No_Such_Perk", false, &error) != KILN_OK && error.find("unknown base perk") != std::string::npos,
+          "setup: the world refuses the mod's perk: " + error);
+    check(fake::perk_map->find(id) == 0, "setup: the game has no perk under its id");
+    check(define("Perk_Refused", "No_Such_Perk", true, &error) != KILN_OK && !entry().value("placeholder", true) &&
+              entry().value("state", "") == "error" && entry().value("error", "").find("unknown base perk") != std::string::npos,
+          "a stand-in the world refuses as well leaves the mod's definition listed with its reason: " + entry().dump());
+    check(define("Perk_Refused", "Base_Perk", true, &error) == KILN_OK && fake::perk_map->find(id) != 0, "a stand-in takes its place " + error);
+    check(entry().value("placeholder", false) && entry().value("state", "") == "registered", "and is listed as one: " + entry().dump());
+    check(define("Perk_Refused", "No_Such_Perk", false, &error) != KILN_OK && fake::perk_map->find(id) != 0 && entry().value("placeholder", false),
+          "the same mistake again leaves the stand-in: " + error);
+    check(define("Perk_Refused", "Base_Perk", false, &error) == KILN_OK && !entry().value("placeholder", true) &&
+              entry().value("state", "") == "registered" && fake::perk_map->find(id) != 0,
+          "the mod's own takes its id back once it is right: " + error + entry().dump());
+    check(define("Perk_Refused", "Base_Perk", true, &error) == KILN_OK && !entry().value("placeholder", true), "and needs no stand-in then");
+}
+
 // Two mods' perks whose GUIDs have one hash, which is the id in the game's list: the first stays there, the second is refused
 // with both names, and what is defined after it still loads. The first defined again is still its own.
 void test_perk_id_of_another() {
@@ -1844,7 +1881,7 @@ ResKey res_key(const char* guid, const TType& t) {
     kc::guid_parse(guid, k.first.data());
     return k;
 }
-KilnResult define_any(uint32_t section, const kc::gjson& def, std::string* error = nullptr) {
+KilnResult define_any(uint32_t section, const kc::gjson& def, std::string* error) {
     std::string rep;
     const KilnResult rc = clones_define(10, section, def.dump(), false, "content/test.json", &rep);
     if (error) *error = kc::gjson::parse(rep, nullptr, false).value("error", "");
@@ -2147,6 +2184,7 @@ int main() {
     test_forward_template_refs();
     test_blocks_owner_base_resolution_and_remove_components();
     test_placeholder_taken_over();
+    test_placeholder_for_a_refused_perk();
     test_perk_id_of_another();
     test_span_arena_runtime_clone_refusal();
     test_strip_combat_colliders();

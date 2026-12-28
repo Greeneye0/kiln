@@ -143,8 +143,8 @@ replicated window** (indices `0..15`) plus a **112-row server-side bank** (indic
   Game effects follow their live `buffs.saved` flag, including edits in either direction. Gear may grant effects again.
   The clone path has passed native tests and instruction replay. It has not yet been seen in a real game.
   - `SavedCount` counts eligible `Buff` effects **before** the 16-effect limit. `SavedOver` counts the excess.
-    Kiln keeps eligible effects in the window first, then fills gaps in bank order. A saved clone in the window
-    can therefore take a place a banked game effect would have had in 33.38.
+    Kiln takes eligible effects in the window first, then banked effects. Since 0.2.0-dev.33.42, real effects
+    in the bank take priority over placeholders at the limit. The 128 live slots still allow only 16 in a save.
 - **Switch.** `kiln/config/content.json` with `{"expandedRoom": false}` keeps the game's 16 `Buff` slots (the same
   switch as template room and sequence room). On an unverified build or with the switch off, `gamedata.expanded_buff_slots`
   is off and `Content.Buffs.GetSlotBudget` still answers with authoritative stock-16 counts and the reason.
@@ -646,6 +646,9 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   - A missing buff's placeholder keeps its ID and base icon in the registry. Kiln hides the effect and its timer,
     clears the tag and save flags and sets it to end on death. `Kiln.Abilities` requests removal on join, even for
     a permanent effect. This cleanup needs 33.39 and has not yet been seen in a real game.
+  - Since 0.2.0-dev.33.42, a refused buff previously eligible for saving should survive join while its placeholder
+    is in the capture table. If the mod stops defining the buff, the usual removal on join applies. This has
+    not yet been seen in a real game.
 - **Placeholders** (like kiln.content's missing items): every perk and buff clone the server world registered is
   recorded in the world's WorldData (Kiln's bundle `kiln.gamedata`, key `missing-gamedata`, written with every world
   save). At world load (before mods' `OnReady` and the save), a recorded clone that no loaded mod defines gets a
@@ -655,6 +658,16 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   loaded are kept as placeholders (saved references stay): buffs gamedata-clones:Kiln_Test_Frostbite (0x9887fff3), …".
   When the mod comes back its definition takes the GUID over ("… is back (pack gamedata-clones): it takes its GUID …
   back from the placeholder"; at the next start no placeholder is made).
+  **Refused perks and buffs** (since 0.2.0-dev.33.42, not yet seen in a real game). If the world refuses a
+  definition, for example because its base is unknown, Kiln tries the last base that worked in this world.
+  The log names up to 12 refusals and their reasons in one warning per start. Only a registered placeholder
+  counts. A missing base or a full registry can leave an effect without one.
+  A previously saved buff should run down unseen and keep its slot group and death rule. Older world records
+  lack the effective settings from later edits, so Kiln uses the recorded definition and base where possible.
+  `Content.GameDataDefinitions()` lists the placeholder. `Content.Buffs.Define(clone, options)` still reports
+  the refusal. Repairing the definition with the same base and name lets it reclaim the GUID in the session.
+  A change of base or name needs a restart. When another mod owns the name, the placeholder uses its GUID as
+  its name. A per-copy perk override stored by name still refers to whoever owns that name.
   **The rule** (0.2.0-dev.33): a placeholder stays as long as the world's record has the clone. What can still name a
   clone is a loaded mod's item type and a per-copy perk override (`Items.SetPerk`, kept by name in the copy's data), and a
   copy that an offline player carries is in that player's character, which the server does not hold and cannot list; so
