@@ -2163,11 +2163,28 @@ void bind_impact(const std::shared_ptr<Binding>& b, const std::string& path, con
         if (!in_range(b->spec, v, why) || !to_game(vf, nullptr, b->spec, v, out, why, kiln_field_name(b->ref))) return fail(b, *why);
         return true;
     };
+    // A new item's first value is written into its own unpublished copy, no layer lies over anything there: what the tooltip row
+    // follows is this value over the like item's, whichever of the two is written first.
+    const LayerEval first = g.initializing_entry ? ev : LayerEval{};
+    SlotBytes likes{};
+    if (first && !rd(s.addr, likes.data(), vf.bytes)) return (void)fail(b, "the config value is not readable");
     if (!put_at(b, s.kind, s.id, s.field, -1, s.addr, vf.bytes, std::move(ev))) return (void)fail(b, "the config value is not readable");
     track_scalar(b, s.addr, vf);
     if (!s.tip) {
         // attr-gear: a config the item has without its row (a staff's 0 s charge time): the field's row is written or added
-        if (row && row->loca) {
+        GdValueSlot own;
+        if (first && row && row->loca && gd_item_row_slot(b->entry, row->loca, &own, &why)) {  // a row the item has takes the number
+            put_at(b, own.kind, own.id, own.field, -1, own.addr, 4, [first, likes, vf, spec = *row](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+                SlotBytes now{};
+                if (!first(likes.data(), vf.bytes, now.data(), why)) return false;
+                int32_t n = 0;
+                std::memcpy(&n, below, 4);
+                if (std::memcmp(now.data(), likes.data(), vf.bytes) != 0 && !row_number(spec, as_double(decode(vf, now.data())), &n))
+                    return *why = "the tooltip row's number cannot be shown in its format", false;
+                std::memcpy(out, &n, 4);
+                return true;
+            });
+        } else if (row && row->loca) {
             std::vector<LiveSlot> slots = {{s.addr, static_cast<uint8_t>(vf.bytes)}};
             if (!add_row(b, s.addr, vf, *row, &slots)) return;
             if (slots.size() > 1)
@@ -2180,10 +2197,15 @@ void bind_impact(const std::shared_ptr<Binding>& b, const std::string& path, con
     const uintptr_t at = s.addr;
     const uint8_t format = s.tip_format;
     const bool standin = g.standin_mode;  // review-j3c: a stand-in's row follows it over the game's value (tip_under)
-    LayerEval tip = [b, vf, at, format, standin](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+    LayerEval tip = [b, vf, at, format, standin, first, likes](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
         uint8_t now[kSlotBytes] = {}, under[kSlotBytes] = {};
-        store_effective(at, vf.bytes, now);
-        tip_under(standin, b->band, at, vf.bytes, under);
+        if (first) {
+            std::memcpy(under, likes.data(), vf.bytes);
+            if (!first(under, vf.bytes, now, why)) return false;
+        } else {
+            store_effective(at, vf.bytes, now);
+            tip_under(standin, b->band, at, vf.bytes, under);
+        }
         if (std::memcmp(now, under, vf.bytes) == 0) {  // the registry changes nothing here: the row as it is below
             std::memcpy(out, below, 4);
             return true;
