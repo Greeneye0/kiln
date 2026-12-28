@@ -5,7 +5,7 @@
 // patched shader bit for bit as it leaves the game's: every value the game computes goes through a select or a phi whose
 // unmarked side is the game's own value, and nothing the game computes is moved or reordered.
 //
-// Everything is matched by shape; no id, offset or hash of any build is assumed. An unknown shape is refused and `out` is
+// Matches by resource layout and data flow, independent of instruction offsets, ids and hashes. An unknown shape is refused and `out` is
 // left alone, so the caller keeps the game's shader.
 //
 // Plain C++20: no windows.h, no Vulkan, no game memory. Host tests: tests/subsurface_lighting_test.cpp.

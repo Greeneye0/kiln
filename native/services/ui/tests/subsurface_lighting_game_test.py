@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Scan the installed shader containers and validate both DeferredLighting variants."""
+from array import array
 import hashlib
 import os
 from pathlib import Path
@@ -12,6 +13,60 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import fog_patch_tools as tools  # noqa: E402
+
+
+def instructions(path):
+    words = array("I", path.read_bytes())
+    at = 5
+    result = []
+    while at < len(words):
+        n = words[at] >> 16
+        assert n and at + n <= len(words)
+        result.append([words[at] & 65535, *words[at+1:at+n]])
+        at += n
+    return words[3], result
+
+
+def check_original(original, patched):
+    """Remove added instructions and follow the unmarked edge of each edit.
+    This must recover every instruction, operand and decoration in order."""
+    bound, before = instructions(original)
+    _, after = instructions(patched)
+    body = next(i for i, x in enumerate(before) if x[0] == 54)  # OpFunction
+    assert before[:body] == after[:body]
+    restored, unmarked, guards = [], {}, {}
+    changed = set()
+    label = 0
+    for x in after[body:]:
+        op = x[0]
+        if op == 248:  # OpLabel
+            label = x[1]
+        if op == 250 and x[2] >= bound and label < bound:  # OpBranchConditional
+            guards[x[3]] = (label, x[1])
+        # All added instructions define a fresh id or branch to fresh labels.
+        if op in (246, 247, 248, 249):
+            added = x[1] >= bound
+        elif op in (250, 251):
+            added = x[2] >= bound
+        else:
+            added = op not in (56, 62, 99, 224, 253, 255) and x[2] >= bound
+        if added:
+            if op == 169 and x[5] < bound:  # OpSelect
+                unmarked[x[2]] = x[5]
+            if op == 166 and x[3] < bound:  # OpLogicalOr
+                unmarked[x[2]] = x[3]
+            if op == 245 and label in guards:  # OpPhi
+                assert x[4] == guards[label][0] and len(x) == 7
+                unmarked[x[2]], unmarked[label] = x[3], x[4]
+            continue
+        for k, value in enumerate(x[1:], 1):
+            if value in unmarked:
+                changed.add(value)
+                x[k] = unmarked[value]
+        restored.append(x)
+    assert len(guards) == 3 and len({cond for _, cond in guards.values()}) == 1
+    assert len(changed) >= 6  # glow, translucency, sun test, two sums, culling threshold
+    assert before[body:] == restored, "game instruction or operand changed on the unmarked path"
 
 
 def main():
@@ -45,10 +100,13 @@ def main():
             for option in ([], ["--no-neighbours"], ["--unmarked"]):
                 target = Path(folder) / "patched.spv"
                 subprocess.run([cli, *option, path, target], check=True)
+                check_original(path, target)
+                if not option:
+                    print(f"patched sha256={hashlib.sha256(target.read_bytes()).hexdigest()}")
                 check = tools.spirv_val(target)
                 if not check or not check[0]:
                     sys.exit(check[1] if check else "spirv-val required for installed lighting test")
-        print("Both lighting variants and both timing options passed spirv-val (Vulkan 1.3, scalar layout)")
+        print("Original instructions preserved. Both variants and timing options passed spirv-val (Vulkan 1.3, scalar layout)")
 
 
 if __name__ == "__main__":
