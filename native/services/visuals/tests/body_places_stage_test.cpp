@@ -1080,7 +1080,19 @@ static void eight_characters() {
         spawn(e);
         set_list(e, {{kPlaceA, 100}});
     }
+    // A preview between world slices must not reset the world's per-step count.
+    kpp::Loads loads;
+    g_slice = 4;
+    g_before_stage = [&] {
+        kpl::PreviewFigure f;
+        f.scene = &g_scene;
+        kpl::PreviewMasks masks;
+        CHECK(kpl::preview_step(f, loads, &masks));
+        CHECK(kpl::preview_drop(f.scene, loads));
+    };
     step();
+    g_before_stage = {};
+    g_slice = 16;
     CHECK(parts_up() == 4);
     step();
     CHECK(parts_up() == 8);

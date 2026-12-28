@@ -242,10 +242,13 @@ struct Live {
         if (!waiting || !read(waiting + (index >> 6) * sizeof word, &word)) return false;
         return !loads && !(word >> (index & 63) & 1);
     }
-    bool may_make() { return !faulted && g_makes < kMakesPerStep; }
+    // A preview Update is a step of its own and can run between two slices of one world step.
+    int preview_makes = 0;
+    int& makes() { return in_world ? g_makes : preview_makes; }
+    bool may_make() { return !faulted && makes() < kMakesPerStep; }
     uint32_t create(const Guid& g, const void* transform) {
         if (faulted) return 0;
-        ++g_makes;
+        ++makes();
         uint8_t bytes[16];
         g.put(bytes);
         uint32_t h = 0;
@@ -1220,7 +1223,6 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
             p.list = f.list;
         }
         const PlanEntity* planned = p.plan.find(kPreviewCharacter);
-        g_makes = 0;
         if (!game.faulted) p.runner.begin(++p.steps, planned ? &p.plan : nullptr, game);
         std::vector<Guid> regions;
         if (planned && !game.faulted) {
