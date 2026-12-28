@@ -25,6 +25,7 @@
 
 #include "../assets/kiln_assets_internal.h"  // whose effect a served blob is, for the memory line
 #include "boot.h"
+#include "kiln_vfx_subsurface_internal.h"
 #include "services/kiln_progress.h"
 #include "cook/vfxcook.h"
 #include "core.h"
@@ -66,6 +67,7 @@ struct Built {
     uint32_t served_size = 0;
 };
 std::map<kvb::Guid, Built> g_built;
+uint32_t g_subsurface_count = 0;
 std::set<kvb::Guid> g_foreign;  // Kiln VFX whose GUID the game's table resolves to other data: refused like unknown ones
 std::atomic<int> g_own_checks{0};          // updates left to check that the game's table holds Kiln's own data for Kiln's VFX
 std::atomic<bool> g_any_foreign{false};
@@ -1368,6 +1370,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             std::lock_guard lk(g_mu);
             for (const kvb::BuiltBlock& b : r.blocks)
                 g_built[b.guid] = Built{b.definition, b.loops ? 0 : static_cast<int64_t>(static_cast<double>(b.stop_after) * 1e9), b.mod + ":" + b.name};
+            g_subsurface_count = subsurface::served_count(r.materials, g_reskins);
             for (const kvb::BuiltMaterialBlock& m : r.materials) {
                 // Replacements share the game material's GUID across mods: they are known by mod and GUID.
                 if (m.replaces) g_reskin_defs[{m.mod, m.guid}] = m.definition;
@@ -1424,6 +1427,11 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
     }
 }
 
+uint32_t subsurface::built_count() {
+    std::lock_guard lk(g_mu);
+    return g_subsurface_count;
+}
+
 // A boot generation's prepared build that is not published (chapter 08): what kiln.assets serves for it goes, and nothing is known built.
 void build_forget() {
     texpool::set_mods({});
@@ -1435,6 +1443,7 @@ void build_forget() {
             if (r.owner) g_assets->revert_owner(r.owner);
     }
     g_built.clear();
+    g_subsurface_count = 0;
     g_reskins.clear();
     g_reskin_defs.clear();
     g_material_records.clear();

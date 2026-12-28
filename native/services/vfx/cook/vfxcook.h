@@ -641,6 +641,7 @@ struct BuiltMaterialBlock {
     uint32_t textures = 0;
     uint64_t definition = 0;
     bool replaces = false;  // built under a game material's GUID, served as an override
+    bool subsurface = false;
 };
 // What one material block was built from and into (kiln-vfx's boot build records it): its definition (the hash of its block's JSON,
 // as BuiltMaterialBlock.definition), every file it read with the hash of that file's bytes, and what the build gave that a report or the
@@ -667,6 +668,7 @@ struct MaterialRecord {
     };
     std::vector<Map> maps;
     uint32_t age = 0;  // starts since it was last built or carried (the index drops old ones)
+    bool subsurface = false;
 };
 
 // ---- the carry-over index (kiln-vfx: <data>/vfx/cache/index.json, carry.cpp) ----------------------------------------------------

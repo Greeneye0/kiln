@@ -19,6 +19,8 @@
 #include "game.h"
 #include "kiln_boot_collector.hpp"
 #include "ledger.h"
+#include "kiln_vfx_subsurface_internal.h"
+#include "services/kiln_ui.h"
 #include "nlohmann/json.hpp"
 #include "services/kiln_caps.h"
 #include "texture_pool_hook.h"
@@ -175,6 +177,18 @@ void KILN_CALL on_copied_vfx_data(KilnStr mod, KilnStr id, uint32_t bytes, void*
     });
 }
 
+subsurface::State g_skin;
+uint32_t KILN_CALL skin_wanted() { return g_skin.wanted(); }
+void KILN_CALL skin_report(uint32_t state, uint32_t reason, const char* why) {
+    try {
+        g_skin.report(state, reason, why);
+    } catch (...) {
+    }
+}
+const KilnVfxSubsurfaceInternalApi kSkin = {
+    {sizeof(KilnVfxSubsurfaceInternalApi), KILN_VFX_SUBSURFACE_INTERNAL_VERSION}, &skin_wanted, &skin_report,
+};
+
 // Before the game's entry point: ordinary client files are served before resource enumeration,
 // including with a boot profile. Retain failures for the required-participant check in prepare.
 void KILN_CALL on_ready(void*) {
@@ -186,6 +200,8 @@ void KILN_CALL on_ready(void*) {
     if (!g_boot_build) {
         g_held_failures.clear();
         build_on_ready(g_api, g_owner, nullptr, g_held_build ? &g_held_failures : nullptr);
+        if (g_api->side() == KILN_SIDE_CLIENT)
+            g_skin.publish(subsurface::built_count(), g_api->service(KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, 1) != nullptr);
     }
 }
 
@@ -245,7 +261,7 @@ uint64_t now_ms() { return GetTickCount64(); }
 // say wrong-side instead of service-missing. Keep "services" in step with the register_service calls below
 // (native/core/tests/test-caps.sh checks it).
 extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
-    return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_VFX_SERVICE "\"]}";
+    return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_VFX_SERVICE "\",\"kiln.internal.vfx.subsurface\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -289,6 +305,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (rc == KILN_OK) {
         core_set_build_hooks(&build_on_update, &build_refuses, &build_one_shot_ns, &build_name);
         budget_start(api, owner);  // the rows of the appended members, with the table (before the mods load)
+        if (api->side() == KILN_SIDE_CLIENT) {
+            static_assert(std::string_view{"kiln.internal.vfx.subsurface"} == KILN_VFX_SUBSURFACE_INTERNAL_SERVICE);
+            g_skin.start(static_cast<const KilnCapsApi*>(api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1)), owner);
+            if (api->register_service(owner, KilnStr{"kiln.internal.vfx.subsurface", sizeof(KILN_VFX_SUBSURFACE_INTERNAL_SERVICE) - 1}, &kSkin) != KILN_OK)
+                skin_report(KILN_VFX_SUBSURFACE_OFF, KILN_CAP_REASON_FAULTED, "Kiln could not register the service for light under the skin.");
+        }
         // The larger VFX table: before kiln.assets' manifests are put (its on_ready), which may ask for it.
         if (!cfg.sim && api->side() == KILN_SIDE_CLIENT) expansion::start({api, owner, cfg.expanded_room, &guard_on, &table_read});
         info->on_ready = &on_ready;

@@ -24,7 +24,8 @@ echo "mesh_glow_test: TSan PASSED"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -DVK_NO_PROTOTYPES '-D__declspec(x)=' \
     -I"$here/fog_host" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
     -I"$here/../../../third_party/imgui/vulkan-headers/include" \
-    "$here/mesh_glow_shader_test.cpp" "$ui/mesh_glow_patch.cpp" -o "$out/mesh_glow_shader_test"
+    "$here/mesh_glow_shader_test.cpp" "$ui/mesh_glow_patch.cpp" "$ui/subsurface_shader.cpp" \
+    "$ui/subsurface_lighting.cpp" "$ui/subsurface_mark.cpp" -o "$out/mesh_glow_shader_test"
 
 "$out/mesh_glow_shader_test" "$out"
 

@@ -42,6 +42,7 @@
     "kiln.item.lore": "kiln.content: a GUID derivation purpose for an item's text tag (newcontent.cpp kTextPurpose)",
     "kiln.item.name": "kiln.content: a GUID derivation purpose for an item's text tag (newcontent.cpp kTextPurpose)",
     "kiln.recipe.name": "kiln.content: a GUID derivation purpose for a recipe's name tag",
+    "subsurface-patch.trying": "The crash marker for the game's lighting and model shaders in kiln/state",
     "storage.kind": "a sigdb constant (world storage's kind member) kiln.content looks up, not a row",
     "world.storage": "a sigdb constant (the world's storage offset) kiln.content and others look up, not a row",
     "taming.steps": "a field of the Gate's petState kind (gate_schema.g.h, pet_state.h), not a capability row",
