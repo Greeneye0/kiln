@@ -101,7 +101,16 @@ public sealed unsafe class UiLayoutUseTests : IDisposable
 
     // "ImGui": the window is where it was last put, unless a test dragged it
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void GetRect(float* x, float* y, float* w, float* h) => (*x, *y, *w, *h) = (_rect.X, _rect.Y, _rect.Width, _rect.Height);
+    private static void GetRect(float* x, float* y, float* w, float* h)
+    {
+        (*x, *y, *w, *h) = (_rect.X, _rect.Y, _rect.Width, _rect.Height);
+        var during = _during;
+        _during = null;
+        during?.Invoke();
+    }
+
+    // runs once, after a window was placed and before Kiln notes where it was drawn: where a call from another thread can land
+    private static Action? _during;
 
     private void Display(float w, float h, float scale = 1)
     {
@@ -282,28 +291,21 @@ public sealed unsafe class UiLayoutUseTests : IDisposable
         Drag(window, new UiRect(100, 100, 400, 300));
         Ui.Layouts.Save("A");
         Drag(window, new UiRect(900, 500, 400, 300));
-        var again = UiEngine.AddWindow(new UiWindow("Spell list", _ => { _during?.Invoke(); _during = null; },
-            new UiWindowOptions { RememberPlacement = true, PlacementId = "list" }, _owners[0]));
-        _made.Add(again);
-        Frame(again);
-        Frame(again);
-        // the layout is called up while the player drags the window: after it was placed, before its place is read
+        // the player drags on, and the layout is called up in the middle of a frame
         _during = () => Ui.Layouts.Use("A");
         _rect = new UiRect(1000, 600, 400, 300);
-        Frame(again);
+        Frame(window);
         Assert.Null(_during);
         Assert.Equal(300f / 1920, UiPlacements.Get("grimoire", true, "list")!.Value.X, 5);
         FlushAll();
         var file = JsonNode.Parse(File.ReadAllText(Path.Combine(_root, "config", "ui-placement.json")))!;
         Assert.Equal(300d / 1920, (double)file["mods"]!["grimoire"]!["windows"]!["list"]!["x"]!, 5);
         // the next drag counts again
-        Frame(again);
+        Frame(window);
         _rect = new UiRect(0, 0, 400, 300);
-        Frame(again);
+        Frame(window);
         Assert.Equal(200f / 1920, UiPlacements.Get("grimoire", true, "list")!.Value.X, 5);
     }
-
-    private static Action? _during;
 
     [Fact]
     public void A_drag_and_a_layout_in_the_same_second_are_both_on_disk()
