@@ -991,8 +991,10 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Assert.Null(Said(ModLooksTests.Tiefling, "Head", heads[0]).Parts);
     }
 
-    [Fact]
-    public void A_preset_that_left_takes_its_base_and_what_it_hid_along()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_preset_that_left_takes_its_base_and_what_it_hid_along(bool beforeReceipt)
     {
         CharacterCatalog.RegisterPart(new(ModFeet), BodyPartSlot.Feet, "m:boots", "Boots", "m");
         var worn = _original.WithPart(BodyPartSlot.Feet, new(ModFeet));
@@ -1001,8 +1003,9 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         ModLooks.Register(new ModPreset("faces", "bare", Locked, "Bare", null, other, _original with { Preset = new(Locked) },
             new Dictionary<BodyPartSlot, LookItemRef> { [BodyPartSlot.Feet] = LookItemRef.None }, null, null, LookUnlock.Always));
         var game = _original with { Preset = other };
+        if (beforeReceipt) ModLooks.Forget("faces");
         Submit(Draft(1, new() { Preset = Locked, Parts = new() { ["Feet"] = 0 } }, game));
-        ModLooks.Forget("faces");
+        if (!beforeReceipt) ModLooks.Forget("faces");
         _looks.Setups[P.Value] = Component(game);
         AppearanceRuntime.Pump(1);
         AppearanceRuntime.Pump(1);

@@ -58,6 +58,10 @@ internal sealed class LookOverlayValue
     // mod's. It can be that one's base, and then the game's bytes say nothing of the choice.
     internal bool GamePreset { get; set; }
 
+    // Only the receiving server sets this. A face may have left before the
+    // draft arrived, as well as during the wait for the game's setup.
+    internal bool MissingPreset { get; set; }
+
     /// <summary>Custom body-part overrides for the 13 non-Hair/non-Beard slots keyed by <see cref="BodyPartSlot"/> name
     /// (value 0 hides the slot; non-zero draws that item on Kiln clients). Null when empty, and then not written, so an
     /// overlay without parts saves exactly as before.</summary>
@@ -1468,7 +1472,7 @@ internal static class AppearanceRuntime
             // Content can leave after receipt while this draft waits for the component or an earlier write. A preset
             // that left must not clear every worn style and part first, nor leave what it hid behind.
             var known = CharacterEditorDraftNet.Known(draft, out _);
-            presetLeft = draft.Preset != 0 && known.Preset == 0;
+            presetLeft = draft.MissingPreset || draft.Preset != 0 && known.Preset == 0;
             if (presetLeft && known.Parts is { } parts)
                 foreach (var hidden in parts.Where(static p => p.Value == 0).Select(static p => p.Key).ToArray()) parts.Remove(hidden);
             draft = known;

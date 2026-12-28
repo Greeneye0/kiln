@@ -268,7 +268,8 @@ internal static class CharacterEditorDraftNet
             if (invalidSize || read.Shape is not null && layer.Shape is null)
                 Log(LogLevel.Warn, $"player {from.Player.Value}: kept the previous body size because a requested factor was not finite and positive");
             if (unknown.Count != 0) Log(LogLevel.Info, $"player {from.Player.Value}: the barber draft goes on without {string.Join(", ", unknown.Take(8))}: not this server's");
-            if (layer.IsEmpty) return;
+            layer.MissingPreset = read.Preset != 0 && layer.Preset == 0 && !CharacterCatalog.IsGamePreset(new(read.Preset));
+            if (layer.IsEmpty && !layer.MissingPreset) return;
             v.Draft = (layer, CharacterLook.DecodeComponent(m.Setup), now);
         }
     }
