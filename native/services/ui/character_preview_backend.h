@@ -522,8 +522,10 @@ public:
         for (auto& [id, i] : instances_) {
             if (i.destroyed) continue;
             if (i.client == client) {
-                if (engine_.destroy(client, i.preview) == Call::faulted) fault("destroying a preview instance at the client's shutdown");
-                else if (scenes_) scenes_->give(i.scene);
+                const Call result = engine_.destroy(client, i.preview);
+                if (result == Call::faulted) fault("destroying a preview instance at the client's shutdown");
+                // Even a clean refusal (no client allocator) leaves an engine scene outstanding until renderer reset.
+                if (result == Call::ok && scenes_) scenes_->give(i.scene);
             }
             i.destroyed = true;  // destroyed, foreign or faulted and abandoned: never touched again
         }
@@ -578,7 +580,9 @@ public:
         if (!i.destroyed) {
             if (!frame_.client) return false;
             if (frame_.client == i.client) {
-                if (engine_.destroy(i.client, i.preview) == Call::faulted) fault("destroying a preview instance");
+                const Call result = engine_.destroy(i.client, i.preview);
+                if (result == Call::failed) return false; // wait for the client allocator, keep the same ticket
+                if (result == Call::faulted) fault("destroying a preview instance");
                 else if (scenes_) scenes_->give(i.scene);
             }
         }

@@ -244,7 +244,7 @@ static void pure_rules() {
 // ---------------- part 1: the backend over a fake engine ----------------
 struct FakeEngine final : Engine {
     unsigned creates = 0, destroys = 0, allocs = 0, releases = 0, updates = 0, renders = 0;
-    bool fail_create = false, fault_render = false, pending = false, fault_alloc = false, skip_render = false;
+    bool fail_create = false, fail_destroy = false, fault_render = false, pending = false, fault_alloc = false, skip_render = false;
     bool not_vulkan = false, cube = false, fault_texture = false;
     std::vector<uint64_t> attempted;  // every target a render was asked for, recorded or not
     uint64_t next_ref = 0x5000;
@@ -265,6 +265,7 @@ struct FakeEngine final : Engine {
     }
     Call destroy(uintptr_t client, uintptr_t preview) override {
         ++destroys;
+        if (fail_destroy) return Call::failed;
         destroyed_with = client;
         live_previews.erase(preview);
         return Call::ok;
@@ -900,6 +901,23 @@ static void backend_shares_scenes() {
     // and so does the client's end
     b.teardown(0xC1);
     CHECK(scenes.counts().previews == 0 && b.live_engine_previews() == 0);
+
+    // The client allocator could not be read. A failed destroy never gave the engine scene back.
+    e.fail_create = false;
+    auto f = frame_at(t, t);
+    f.max_engine_instances = 2;
+    b.begin_frame(f);
+    uint64_t id = 0;
+    CHECK(b.create_instance(64, 64, 0, 0, id) == KILN_OK);
+    e.fail_destroy = true;
+    CHECK(!b.destroy_instance(id) && scenes.counts().previews == 1);
+    e.fail_destroy = false;
+    CHECK(b.destroy_instance(id) && !scenes.counts().previews);
+    CHECK(b.create_instance(64, 64, 0, 0, id) == KILN_OK);
+    e.fail_destroy = true;
+    b.teardown(f.client);
+    CHECK(scenes.counts().previews == 1 && !b.live_engine_previews());
+    b.end_frame();
 }
 
 static void backend_scene_pool_budget() {
