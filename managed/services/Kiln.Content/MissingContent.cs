@@ -74,7 +74,7 @@ internal static unsafe class MissingContent
 
     /// <summary>An item whose mod is here, but which this world refused.</summary>
     /// <param name="Kept">Its stand-in was in the registry before the game read the save.</param>
-    private sealed record RefusedItem(uint Id, string Label, string Why, bool Kept);
+    private sealed record RefusedItem(Guid Guid, uint Id, string Label, string Why, bool Kept);
 
     /// <summary>A game client's pass in the menu is over (once a process).</summary>
     internal static bool MenuDone { get; private set; }
@@ -160,6 +160,7 @@ internal static unsafe class MissingContent
             }
             if (!Saves.WorldDataReady) return;
             if (Saves.WorldId is not null && Saves.WorldId != _world) OnReady(false, late: true);
+            else if (!_runs && _refused.Count != 0) Refused(NewContent.Definitions(), late: true);
         }
         catch (Exception e) { Log(LogLevel.Warn, $"world load placeholder check failed: {e.Message}"); }
         finally { _runs = true; }
@@ -304,7 +305,7 @@ internal static unsafe class MissingContent
             kept = Bodies().Any(In) && !late;
             if (kept) _placed.Add($"{label} (0x{item.Id:x8})");
         }
-        _refused.Add(new RefusedItem(item.Id, label, item.Problem ?? "no reason given", kept));
+        _refused.Add(new RefusedItem(item.Guid, item.Id, label, item.Problem ?? "no reason given", kept));
         return kept;
 
         IEnumerable<JsonObject> Bodies()
@@ -397,6 +398,19 @@ internal static unsafe class MissingContent
     {
         var refused = defs.Where(d => d.Kind == ContentKind.Items && d.IsPlaceholder && (d.State == "error" || (late && !d.Worlds.Contains("server"))))
             .Select(d => d.Guid).ToHashSet();
+        if (late && _refused.Count != 0)
+        {
+            // Define can queue a stand-in while perk identities settle. Until it registers the listing still shows the mod's item.
+            var registered = defs.Where(d => d.Kind == ContentKind.Items && d.Worlds.Contains("server")).Select(d => d.Guid).ToHashSet();
+            for (var i = 0; i < _refused.Count; i++)
+            {
+                var item = _refused[i];
+                if (!item.Kept || registered.Contains(item.Guid)) continue;
+                refused.Add(item.Guid);
+                _refused[i] = item with { Kept = false };
+                _placed.Remove($"{item.Label} (0x{item.Id:x8})");
+            }
+        }
         for (var i = 0; i < _atLastSave.Count; i++)
             if (!_atLastSave[i].Lost && refused.Contains(_atLastSave[i].Guid)) _atLastSave[i] = _atLastSave[i] with { Lost = true };
     }
