@@ -10250,6 +10250,13 @@
           "text": "An update of the Docker image downloads only what changed.",
           "area": "servers",
           "kind": "improved"
+        },
+        {
+          "title": "Long hair and an armor from two mods",
+          "text": "The character in the inventory and at the barber has room for 256 swinging lines instead of 32. With more, the game could crash there.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     }
