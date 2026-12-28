@@ -115,7 +115,8 @@ public sealed class CharacterEditorPartsTests : IDisposable
         Assert.Equal(mode == CharacterEditorNative.ModeCreator ? (ushort)3 : null, Shown.SaveSlot);
         Assert.True(Shown.Own.IsNone);
         CharacterEditor.SetDraft(Now.WithPlace("m:tail", new PlacedPart(new(Tail))).WithoutPart(BodyPartSlot.Head));
-        Assert.Equal((Rows((ChestSlot, Chest)), Tail), (Shown.Items, Assert.Single(Shown.Draw!.Parts).Item));
+        Assert.Equal(Rows((ChestSlot, Chest)), Shown.Items);
+        Assert.Equal(Tail, Assert.Single(Shown.Draw!.Parts).Item);
         Assert.Empty(Shown.Draw!.Regions);
         CharacterEditor.SetDraft(Now.WithoutPart(BodyPartSlot.Chest).WithPart(BodyPartSlot.Hands, LookItemRef.None).WithoutPlaces());
         Assert.Equal(0u, Assert.Single(Shown.Items).Item);   // hidden is something too
