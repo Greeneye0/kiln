@@ -45,11 +45,12 @@ static void check(bool ok, const char* what) {
 struct Mod {
     std::map<std::string, std::vector<uint8_t>> files;  // blob name -> bytes; a missing name cannot be read
     std::string not_made;                               // a blob this game's cook did not make
-    bool serve = true;                                  // whether Kiln can take a blob
+    bool serve = true;
+    std::map<std::string, HashK> meshes;                                  // whether Kiln can take a blob
     int added = 0;
     std::vector<std::string> fails;
 
-    bool run(const char* list, std::vector<uint8_t>* res) {
+    bool run(const char* list, std::vector<uint8_t>* res, bool look = false) {
         const fs::path base = "mod/assets";
         auto read = [&](const fs::path& p, std::vector<uint8_t>* out, std::string* why) {
             const auto it = files.find(p.lexically_relative(base).generic_string());
@@ -65,7 +66,7 @@ struct Mod {
         };
         auto fail = [&](const std::string& m) { fails.push_back(m); };
         auto add = [&](const std::vector<uint8_t>&) { return serve ? (++added, true) : false; };
-        return patch_resource(json::parse(list), base, res, read, made_here, fail, add);
+        return patch_resource(json::parse(list), base, res, read, made_here, fail, add, look ? &meshes : nullptr);
     }
 };
 
@@ -86,6 +87,20 @@ int main() {
         std::memcpy(&b, res.data() + 32, 16);
         check(ok && m.fails.empty() && m.added == 2 && a.size == 2 && a.h0 == 8 && b.size == 1 && b.h0 == 10 && res[16] == 0xEE,
               "a good list writes each blob's hash at its offset and serves both blobs");
+    }
+    {
+        Mod m;
+        m.files = {{"coat.blob", {7, 7}}};
+        const char* patch = R"([{"blob": "coat.blob", "offset": 0}])";
+        auto res = blank;
+        check(!m.run(patch, &res, true) && !m.added, "a stale list cannot patch a look onto another mesh");
+        const auto expected = content_hash_of(m.files["coat.blob"].data(), 2);
+        std::memcpy(res.data(), &expected, sizeof expected);
+        check(m.run(patch, &res, true), "a matching mesh loads");
+        m.files.clear();
+        check(m.run(patch, &res, true) && m.added == 1, "another colour reuses the mesh already served");
+        res = blank;
+        check(!m.run(patch, &res, true), "another colour still has to match the shared mesh");
     }
     struct Case {
         const char* what;

@@ -277,6 +277,16 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 }
 par patch_resource t_patch_resource
 
+# The list of the looks' own models beside assets.json (assets.cpp append_own_looks, cut out like patch_resource above).
+sed -n '/^template <class Exists, class Read, class MadeHere>/,/^}/p' "$here/../assets.cpp" > "$out/own_looks.inc"
+[[ -s $out/own_looks.inc ]] || { echo "append_own_looks not found in assets.cpp" >&2; exit 1; }
+t_own_looks() {
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$out" -I"$here/../../../third_party" "$here/test_own_looks.cpp" -o "$out/test_own_looks"
+"$out/test_own_looks"
+}
+par own_looks t_own_looks
+
 t_scan() {
 # Reading a mod's files from its own folder, the portable half (scan.cpp): the identity scan, the alias verdict, the
 # by-name check of the assets folder and below.

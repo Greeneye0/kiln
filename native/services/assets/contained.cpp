@@ -101,7 +101,7 @@ CookedIds cooked_ids_of(const std::vector<std::filesystem::path>& mod_dirs) {
 }
 
 bool read_contained(const std::filesystem::path& base, const std::filesystem::path& file, std::vector<uint8_t>* out, std::string* why,
-                    const CookedIds* cooked_ids, CookedPolicy policy, bool* unproven, bool follow_links) {
+                    const CookedIds* cooked_ids, CookedPolicy policy, bool* unproven, bool follow_links, int64_t limit) {
     namespace fs = std::filesystem;
     const fs::path rel = file.lexically_normal().lexically_relative(base.lexically_normal());
     if (rel.empty() || *rel.begin() == L"..") {
@@ -149,7 +149,7 @@ bool read_contained(const std::filesystem::path& base, const std::filesystem::pa
     }
     // 4. the bytes come from that same handle
     LARGE_INTEGER size{};
-    if (!GetFileSizeEx(h, &size) || size.QuadPart < 0 || size.QuadPart > (1ll << 31)) {
+    if (!GetFileSizeEx(h, &size) || size.QuadPart < 0 || size.QuadPart > limit) {
         CloseHandle(h);
         *why = "cannot read " + narrow(file.wstring());
         return false;
