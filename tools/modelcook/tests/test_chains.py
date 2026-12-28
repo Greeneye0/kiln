@@ -693,6 +693,34 @@ class Recipes(Game, unittest.TestCase):
         self.assertEqual(side["physics"]["chains"], 1)
         self.assertEqual(side["joints"], d["skinningMap"])
 
+    def test_a_changed_wind_makes_the_model_again_and_nothing_else_does(self):
+        """`wind` is in the model cache's key (cook/cache.py) and in what a mesh is known by (steps.mesh_id), through the request's hash."""
+        made, real = [], steps.model
+
+        def cook(**wind):
+            rp = self.mod("chains-wind")
+            (rp.parent / "physics.json").write_text(json.dumps({"format": 1, "models": {"assets/src/pendant.gltf": {"chains": [
+                dict({"rootJoint": "p0", "tipJoint": "p2"}, **wind)]}}}))
+            made.clear()
+            with mock.patch.object(recipe.S, "model", side_effect=lambda *a, **kw: made.append(1) or real(*a, **kw)):
+                r = recipe.run(rp, self.k, self.types, update_manifest=True, cache=self.dir / "chains-wind-cache")
+            self.assertTrue(r["ok"], json.dumps(r["steps"])[:2000])
+            files = {f.name: f.read_bytes() for f in (rp.parent / "cooked").iterdir() if f.name.startswith("pendant.")}
+            return len(made), files, CH.wind_marks(files["pendant.bin"])
+
+        n, still, marks = cook()
+        self.assertEqual((n, marks), (1, [False]))
+        self.assertEqual(cook(wind=0), (0, still, [False]))  # no wind: the model that is there, byte for byte
+        n, one, marks = cook(wind=1)
+        self.assertEqual((n, marks, one["pendant.bin"] != still["pendant.bin"]), (1, [True], True))
+        self.assertEqual(one["pendant.blob"], still["pendant.blob"])  # the mesh has nothing of it
+        self.assertEqual(cook(wind=1), (0, one, [True]))
+        n, two, _ = cook(wind=2)
+        self.assertEqual((n, two["pendant.bin"] != one["pendant.bin"]), (1, True))
+        self.assertEqual(cook(), (0, still, [False]))
+        ids = [steps.mesh_id(["pendant.gltf"], physics=physics("pendant.gltf", ("p0", "p2"), **wind)) for wind in ({}, {"wind": 0}, {"wind": 1}, {"wind": 2})]
+        self.assertEqual((ids[0] == ids[1], len(set(ids))), (True, 3))
+
     def test_a_server_says_the_same_of_the_chains_as_a_client(self):
         """A creature block asks for the chains its model was cooked with, on a dedicated server too, which cooks no model."""
         server = fakegame.build(self.dir / "chains-server-game", "server", self.types)
