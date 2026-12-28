@@ -11,6 +11,8 @@ pub(crate) const VANILLA_HEADER: &str = ".vanilla-header";
 thread_local! { pub(crate) static BEFORE_PUBLISH: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) }; }
 #[cfg(test)]
 thread_local! { static TEMP_OPEN: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) }; }
+#[cfg(test)]
+thread_local! { static TEMP_RECORDED: crate::cleanup::TestPoint = const { std::cell::Cell::new(None) }; }
 // kiln-eml: deterministic validation/seal race seam; production has no callback here.
 #[cfg(test)]
 thread_local! { static AFTER_STAGE_VALIDATED: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) }; }
@@ -371,8 +373,13 @@ fn copy_via_temp(src: &Path, dst: &Path, own_record: bool) -> io::Result<()> {
     let tmp = dst.with_extension(format!("kiln-{}", uuid::Uuid::new_v4()));
     let record = if own_record { crate::cleanup::record_temp(dst, &tmp)? } else { None };
     failpoint!(if record.is_some(), "temp.recorded", dst);
+    #[cfg(test)]
+    if record.is_some() { crate::cleanup::test_point(&TEMP_RECORDED, &tmp); }
+    // A recorded name alone is not ours to delete before create_new succeeds or after the move.
+    let mut owns_temp = false;
     let result = (|| {
         let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        owns_temp = true;
         #[cfg(test)]
         TEMP_OPEN.with(|check| { if let Some(check) = check.take() { check(&tmp); } });
         copy_counted(&mut File::open(src)?, &mut f)?;
@@ -386,11 +393,12 @@ fn copy_via_temp(src: &Path, dst: &Path, own_record: bool) -> io::Result<()> {
             Some(_) => io::Error::new(io::ErrorKind::ResourceBusy, MoveRefused(e)),
             None => e,
         })?;
+        owns_temp = false;
         failpoint!("temp.replaced", dst);
         Ok(())
     })();
-    let _ = fs::remove_file(&tmp);
-    if !tmp.try_exists().unwrap_or(true) {
+    if owns_temp { let _ = fs::remove_file(&tmp); }
+    if !owns_temp || !tmp.try_exists().unwrap_or(true) {
         if let Some(record) = record {
             // The rename/removal must persist before its write-ahead cleanup proof can disappear.
             sync_dir(dst.parent().unwrap())?;
@@ -426,18 +434,24 @@ pub fn atomic_write(dst: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = dst.with_extension(format!("kiln-{}", uuid::Uuid::new_v4()));
     let record = crate::cleanup::record_temp(dst, &tmp)?;
     failpoint!(if record.is_some(), "temp.recorded", dst);
+    #[cfg(test)]
+    if record.is_some() { crate::cleanup::test_point(&TEMP_RECORDED, &tmp); }
+    // A recorded name alone is not ours to delete before create_new succeeds or after the move.
+    let mut owns_temp = false;
     let result = (|| {
         let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        owns_temp = true;
         f.write_all(bytes)?;
         sync_file(&f, dst)?;
         drop(f);
         failpoint!("temp.written", dst);
         replace(&tmp, dst)?;
+        owns_temp = false;
         failpoint!("temp.replaced", dst);
         Ok(())
     })();
-    let _ = fs::remove_file(&tmp);
-    if !tmp.try_exists().unwrap_or(true) {
+    if owns_temp { let _ = fs::remove_file(&tmp); }
+    if !owns_temp || !tmp.try_exists().unwrap_or(true) {
         if let Some(record) = record {
             // The rename/removal must persist before its write-ahead cleanup proof can disappear.
             sync_dir(dst.parent().unwrap())?;
@@ -2032,6 +2046,25 @@ pub(crate) mod tests {
         assert_eq!(stage_copy(&game.join("enshrouded.kfc.bak"), &stage.join("g.kfc")).unwrap_err().to_string(), PLAIN);
         IN_USE_COPY.with(|c| c.set(None));
         fs::remove_dir_all(game).unwrap();
+    }
+    #[test]
+    fn a_temp_name_taken_before_creation_is_never_ours_to_remove() {
+        let root = std::env::temp_dir().join(format!("kiln-temp-taken-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let src = root.join("g.kfc");
+        fs::write(&src, "live").unwrap();
+        for copy in [true, false] {
+            TEMP_RECORDED.with(|h| h.set(Some(|tmp| fs::write(tmp, "another file").unwrap())));
+            let dst = root.join("g.kfc.bak");
+            let result = if copy { atomic_copy(&src, &dst) } else { atomic_write(&dst, b"backup") };
+            assert!(result.is_err() && !dst.exists());
+            crate::prune(&root, "g");
+            let files: Vec<_> = fs::read_dir(&root).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("g.kfc.kiln-")).collect();
+            assert_eq!(files.len(), 1, "the other file was deleted (copy={copy})");
+            assert_eq!(fs::read(files[0].path()).unwrap(), b"another file");
+            fs::remove_file(files[0].path()).unwrap();
+        }
+        fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn killed_resource_temp_has_durable_cleanup_proof_before_any_copy() {
