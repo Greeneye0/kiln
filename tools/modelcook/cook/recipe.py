@@ -808,7 +808,7 @@ def _make_models(k, t, plan, jobs, say, sources=None, cache=None, exe_sha256=Non
                     shared.used(mesh)
                     if made is not None:
                         sources |= read
-                    if made is not None and cache is not None and keys[n][0] is not None and made[2].get("ok"):
+                    if made is not None and cache is not None and keys[n][0] is not None and made[2].get("ok") and CA.sources_unchanged(args[0], memo):
                         attempted = True
                         cache.put(keys[n][0], made[0], made[1], made[2], keys[n][1], written=written_blobs, digest=put_digest)
                 n += 1

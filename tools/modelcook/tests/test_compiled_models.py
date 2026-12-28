@@ -8,7 +8,7 @@ import random
 import struct
 import sys
 import time
-from contextlib import redirect_stderr
+from contextlib import contextmanager, redirect_stderr
 from pathlib import Path
 from unittest import mock, skipUnless
 
@@ -24,7 +24,63 @@ from cook import recipe, steps  # noqa: E402
 EXE = os.environ.get("KILN_TEST_MODELS")
 
 
-class Compiled(M.Base):
+def python_only():
+    return mock.patch.dict(os.environ, KILN_COOK_MODELS="")
+
+
+@contextmanager
+def compiled_only():
+    """Every mesh from the compiled maker, or the test fails."""
+    with mock.patch.dict(os.environ, KILN_COOK_MODELS=EXE), mock.patch.object(steps, "_bound", side_effect=AssertionError("Python made the mesh")):
+        yield
+
+
+class Both:
+    """Model steps made both ways, for a test case with a game (k, t)."""
+
+    def make(self, jobs, want=1, **kw):
+        plan = [{"model": j, "blocks": None} for j in jobs]
+        read = set()
+        cooked = [answer for _, answer in recipe._make_models(self.k, self.t, plan, want, None, read, **kw)]
+        # Preserve signed zero, float text and insertion order as the report writer does.
+        return [(files, entries, json.dumps(report)) for files, entries, report in cooked], read
+
+    def compare(self, jobs):
+        with python_only():
+            reference = self.make(jobs)
+        with compiled_only():
+            made = self.make(jobs, 4)
+        for i, (a, b) in enumerate(zip(reference[0], made[0])):
+            self.assertEqual(a, b, f"model {i}")
+        self.assertEqual(made, reference)
+        return reference[0]
+
+    def refused(self, job, said):
+        """The step fails with the same words both ways."""
+        for path in ("", EXE):
+            with self.subTest(path or "Python"), mock.patch.dict(os.environ, KILN_COOK_MODELS=path):
+                with self.assertRaisesRegex(Exception, said) as e:
+                    self.make([job])
+                if path:
+                    self.assertEqual((type(e.exception), str(e.exception)), first)
+                first = type(e.exception), str(e.exception)
+
+    def doubted(self, job, reference, changes):
+        """Each change to the maker's answer (bytearray -> bytes) is noticed, and Python makes the model."""
+        from cook import native
+        real, seen = native._exchange, []
+        for i, change in enumerate(changes):
+            def broken(*a):
+                seen.append(i)
+                return [bytes(change(bytearray(answer))) for answer in real(*a)]
+            with self.subTest(change=i), mock.patch.dict(os.environ, KILN_COOK_MODELS=EXE), mock.patch.object(native, "_exchange", broken), \
+                    mock.patch.object(steps, "_bound", wraps=steps._bound) as python:
+                self.assertEqual(self.make([job]), reference)
+                self.assertTrue(python.called)
+        self.assertEqual(seen, [*range(len(changes))])
+
+
+class Compiled(Both, M.Base):
     @skipUnless(EXE, "set KILN_TEST_MODELS to kiln")
     def test_whole_recipe_and_reports_including_multiple_looks(self):
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
@@ -73,21 +129,6 @@ class Compiled(M.Base):
             files = [str(path)] * (1 + i % 2)
             jobs.append(((files, None), kw, steps.mesh_id(files)))
         self.compare(jobs)
-
-    def compare(self, jobs):
-        plan = [{"model": j, "blocks": None} for j in jobs]
-
-        def make(want):
-            read = set()
-            cooked = [answer for _, answer in recipe._make_models(self.k, self.t, plan, want, None, read)]
-            # Preserve signed zero, float text and insertion order as the report writer does.
-            return [(files, entries, json.dumps(report)) for files, entries, report in cooked], read
-        with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
-            reference = make(1)
-        with mock.patch.dict(os.environ, KILN_COOK_MODELS=EXE), \
-                mock.patch.object(steps, "_bound", side_effect=AssertionError("Python made the mesh")):
-            self.assertEqual(make(4), reference)
-        return reference[0]
 
     @skipUnless(EXE, "set KILN_TEST_MODELS to kiln")
     def test_external_buffers_integer_weights_and_halfway_uvs(self):
@@ -169,9 +210,12 @@ class Compiled(M.Base):
             self.assertGreater(recipe._mesh_bytes(jobs, files)[str(path)], 0)
             self.assertEqual(files, {str(path)} if expected else set())
 
-        check(True)
-        del prim["targets"]
         check(False)
+        doc["accessors"][prim["targets"][0]["POSITION"]]["sparse"] = {}  # as Blender writes shapes
+        check(False)
+        doc["accessors"][prim["attributes"]["POSITION"]]["sparse"] = {}
+        check(True)
+        del doc["accessors"][prim["attributes"]["POSITION"]]["sparse"]
         with mock.patch.object(native, "MAX_VERTICES", 3):
             check(True)
         prim["attributes"]["JOINTS_1"] = 0
@@ -273,7 +317,7 @@ class Compiled(M.Base):
     def test_malformed_and_unsupported(self):
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=EXE):
             path = self.root / "bad.gltf"
-            W.write_gltf(path, {"Hat": W.QUAD})
+            W.write_gltf(path, {"Hat": W.QUAD, "hat": W.QUAD})  # one shape twice: Python says which counts
             args = ([str(path)], None)
             opts = dict(guid=C.NEW, material=C.fakegame.MATERIAL, attach="j2", target=W.target_with())
             plan = [{"model": (args, opts, "one"), "blocks": None}]
@@ -297,7 +341,8 @@ class Compiled(M.Base):
         from cook import native
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
             reference = self.cook(jobs=1)
-        for i, body in enumerate(("exit 1", "ulimit -c 0\nkill -ILL $$", "printf 'KMR2\\377\\377\\377\\177'", "exec sleep 60", "exec cat /dev/zero")):
+        for i, body in enumerate(("exit 1", "ulimit -c 0\nkill -ILL $$", "printf 'KMR3\\377\\377\\377\\177'", "printf 'KMR2\\0\\0\\0\\0'",
+                                  "printf 'KMR3\\001'; exec sleep 60", "exec sleep 60", "exec cat /dev/zero")):
             exe = self.root / f"broken{i}"
             exe.write_text("#!/bin/sh\n" + body + "\n")
             exe.chmod(0o700)
@@ -320,6 +365,35 @@ class Compiled(M.Base):
                 mock.patch.object(native, "_exchange", side_effect=decline):
             self.assertEqual(self.cook(jobs=0), reference)
         self.assertEqual(sizes, [1] * M.MESHES)
+
+    def test_malformed_body_logs_once_and_stops_the_helper(self):
+        from cook import native
+        with python_only():
+            reference = self.cook(jobs=1)
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=sys.executable), \
+                mock.patch.object(native, "_exchange", return_value=[b"short"]) as exchange:
+            self.check_replay(reference)
+        self.assertEqual(exchange.call_count, 1)
+
+    def test_play_is_checked_each_batch_while_python_is_busy(self):
+        from cook import native
+        jobs = [(([str(W.write_gltf(self.root / f"m{i}.gltf", {}))], None), {}, i) for i in range(2)]
+        batches = native.Batches(sys.executable, self.k, self.t, jobs, 2, {})
+        batches.farm = mock.Mock(alive=1)
+        batches.farm.places.is_play.side_effect = lambda force=False: force
+        with mock.patch.object(native, "_exchange", return_value=[None]) as exchange:
+            batches.take(0)
+            batches.take(1)
+        self.assertEqual([call.args[2] for call in exchange.call_args_list], [True, True])
+
+    def test_failure_between_batches(self):
+        from cook import native
+        with python_only():
+            reference = self.cook(jobs=1)
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=sys.executable), \
+                mock.patch.object(native, "_exchange", side_effect=[[None], OSError("helper gone")]) as exchange:
+            self.check_replay(reference)
+        self.assertEqual(exchange.call_count, 2)
 
     def test_busy_meter_survives_batches_and_counts_the_waiting_cook(self):
         from cook import native, places
@@ -373,7 +447,7 @@ import hashlib, os, signal, struct, sys
 data = sys.stdin.buffer.read()
 count, = struct.unpack_from('<I', data, 4)
 out = sys.stdout.buffer
-out.write(b'KMR2' + struct.pack('<I', 1) + hashlib.sha256(b'x').digest() + b'x')
+out.write(b'KMR3' + struct.pack('<I', 1) + hashlib.sha256(b'x').digest() + b'x')
 out.flush()
 if count > 1:
     out.write(struct.pack('<I', 1024) + b'partial')

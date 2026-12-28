@@ -47,7 +47,7 @@ def f32(v):
 
 
 def write_gltf(path, meshes, nodes, skins=(), materials=("cloth",)):
-    """A glTF with its data in a data URI. meshes: [[primitive]], a primitive {"positions", "indices", "uvs"?, "joints"?, "weights"?, "morphs"?,
+    """A glTF with its data in a data URI. meshes: [[primitive]], a primitive {"positions", "indices", "normals"?, "tangents"?, "uvs"?, "joints"?, "weights"?, "morphs"?,
     "material"?}; nodes: glTF nodes as they are; skins: [{"joints": [node], "ibm": [4x4 rows]}]."""
     blob = bytearray()
     views, accessors = [], []
@@ -67,12 +67,16 @@ def write_gltf(path, meshes, nodes, skins=(), materials=("cloth",)):
             pos = pr["positions"]
             at = {"POSITION": add(b"".join(struct.pack("<3f", *v) for v in pos), 5126, "VEC3", len(pos),
                                   min=[min(v[k] for v in pos) for k in range(3)], max=[max(v[k] for v in pos) for k in range(3)])}
+            for key, name, n in (("normals", "NORMAL", 3), ("tangents", "TANGENT", 4)):
+                if pr.get(key):
+                    at[name] = add(b"".join(struct.pack(f"<{n}f", *v) for v in pr[key]), 5126, f"VEC{n}", len(pos))
             if pr.get("uvs"):
                 at["TEXCOORD_0"] = add(b"".join(struct.pack("<2f", *v) for v in pr["uvs"]), 5126, "VEC2", len(pos))
             for name, vals in (pr.get("attributes") or {}).items():  # a scalar float attribute per vertex (_KILN_PIN)
                 at[name] = add(struct.pack(f"<{len(vals)}f", *vals), 5126, "SCALAR", len(pos))
             if pr.get("joints"):
-                at["JOINTS_0"] = add(b"".join(struct.pack("<4B", *v) for v in pr["joints"]), 5121, "VEC4", len(pos))
+                wide = max(map(max, pr["joints"])) > 255
+                at["JOINTS_0"] = add(b"".join(struct.pack("<4H" if wide else "<4B", *v) for v in pr["joints"]), 5123 if wide else 5121, "VEC4", len(pos))
                 at["WEIGHTS_0"] = add(b"".join(struct.pack("<4f", *v) for v in pr["weights"]), 5126, "VEC4", len(pos))
             big = len(pos) > 65535
             idx = add(struct.pack(f"<{len(pr['indices'])}{'I' if big else 'H'}", *pr["indices"]), 5125 if big else 5123, "SCALAR", len(pr["indices"]))

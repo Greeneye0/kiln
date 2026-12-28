@@ -14,7 +14,7 @@ fn compiled_models_match_python() {
     };
     let result = Command::new(python)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["-I", "-X", "utf8", "-m", "unittest", "discover", "-s", "../../tools/modelcook/tests", "-p", "test_compiled_models.py"])
+        .args(["-I", "-X", "utf8", "-m", "unittest", "discover", "-s", "../../tools/modelcook/tests", "-p", "test_compiled_*.py"])
         .env("KILN_TEST_MODELS", env!("CARGO_BIN_EXE_kiln"))
         .env_remove("KILN_COOK_MODELS")
         .env("KILN_MODEL_CACHE", "0")

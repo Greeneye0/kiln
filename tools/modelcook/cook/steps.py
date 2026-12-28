@@ -316,8 +316,20 @@ def _cloth(t, doc, lod0, physics, target, features, global_scale, swinging=None,
     return RM.cloth_block(meshes, primitives, _colliders(physics, target, offset), target is not None), warns
 
 
-def _chains(t, physics, target, attach, lods, features, global_scale, mod, animated):
-    """The bone chains of a model step (cook/chains.py): its palette, ChainData and warnings, for rendermodel.build."""
+def taken_chains(plan, weighted):
+    """The chains of a plan that a model has whose vertices hang on the joints `weighted`, None for none: its own, and of a bone set's lines, which are every
+    model's of the set, the ones it has weight on."""
+    kept = [x for x in plan.chains if not x[0].from_set or not weighted.isdisjoint(x[1])]
+    return CH.Plan(kept) if kept else None
+
+
+def chain_palette(weighted, plan):
+    """chains.palette of a model whose vertices hang on the joints `weighted`."""
+    return CH.palette([[{"influences": [[(j, 1) for j in weighted]]}]], plan)
+
+
+def _chains(t, physics, target, attach, weighted, features, global_scale, mod, animated):
+    """The bone chains of a model step (cook/chains.py): its palette, ChainData and warnings, for rendermodel.build. weighted: the joints that carry weight."""
     where = physics.where
     try:
         FT.require(PH.CHAINS, features, f"{where}.chains")
@@ -336,20 +348,18 @@ def _chains(t, physics, target, attach, lods, features, global_scale, mod, anima
         warns.append(f"{where}.chains: the model's globalScale is {global_scale:g}: chains are known to work at scale 1; non-unit scale is untested with chains")
     try:
         plan = CH.plan(physics, target, where)
-        # A bone set's lines are every model's of the set: a model takes the ones it has weight on, and what is said of a line was said of the set
-        weighted = {j for lod in lods for p in lod for inf in p["influences"] for j, _ in inf}
-        kept = [x for x in plan.chains if not x[0].from_set or weighted.intersection(x[1])]
-        if not kept:
+        said, plan = plan.warnings, taken_chains(plan, weighted)
+        if plan is None:
             return None
-        warns.extend(w for w in plan.warnings if any(w.startswith(f"{c.where}:") for c, _, _ in kept if not c.from_set))
-        plan = CH.Plan(kept)
+        # What is said of a bone set's line was said of the set
+        warns.extend(w for w in said if any(w.startswith(f"{c.where}:") for c, _, _ in plan.chains if not c.from_set))
         for j in plan.simulated:
             name = target.names[j]
             if name in (animated or {}):
                 c = next(c for c, path, _ in plan.chains if j in path)
                 warns.append(f"{c.where}: joint {name!r} swings in this chain and {animated[name][0]} animates it: "
                              "cooked as asked, but the game simulates swinging joints instead of playing their clip channels")
-        smap, index = CH.palette(lods, plan)
+        smap, index = chain_palette(weighted, plan)
         data, report, data_warns = CH.chain_data(plan, target, index, mod, physics.model)
         warns.extend(data_warns)
         swinging = {j: c.where for c, path, _ in plan.chains for j in path}
@@ -367,7 +377,7 @@ def _chains(t, physics, target, attach, lods, features, global_scale, mod, anima
 
 def _bound(k, t, gltf_files, target, attach, shared, sources=None):
     """A model step's glTF files, bound to its skeleton. -> (docs, the joint "attach" names, warnings)"""
-    docs = [gltf.read(f, sources=sources) for f in gltf_files]
+    docs = [gltf.read(f, sources=sources, check_vertices=RM.check_vertices) for f in gltf_files]
     warnings = []
     if attach is not None and target is None:
         raise StepError(f"attach: {attach!r} is a joint of a skeleton: name it with \"skeleton\" in the step")
@@ -514,7 +524,10 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
                 global_scale = base_desc["globalScale"] if base_desc.get("hierarchy") == target.guid else \
                     shared.once(("scale", of), lambda: global_scale_of(k, t, of)) if k.by_guid(of) else 1.0
             skin = {"hierarchy": target.guid, "hierarchyJointCount": target.joint_count, "globalScale": global_scale}
-        chains = _chains(t, physics, target, attach, lods, features, global_scale, mod, animated) if physics is not None and physics.chains else None
+        chains = None
+        if physics is not None and physics.chains:
+            weighted = set(packed.weighted) if packed else {j for lod in lods for p in lod for inf in p.get("influences", ()) for j, _ in inf}
+            chains = _chains(t, physics, target, attach, weighted, features, global_scale, mod, animated)
         if chains:
             warnings += [w for w in chains["warnings"] if w not in warnings]
         attach_offset = (-target.bind[joint][0][3], target.bind[joint][1][3], target.bind[joint][2][3]) if joint is not None else (0.0, 0.0, 0.0)  # as skin.attach
