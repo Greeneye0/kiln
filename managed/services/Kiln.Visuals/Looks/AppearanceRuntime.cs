@@ -1717,9 +1717,9 @@ internal static class AppearanceRuntime
     }
 
     // A peer can keep its player number through a change of character. Bind the draft to the server's roster.
-    internal static (CharacterKey Key, ulong Visit)? BarberIdentity(EntityId player)
+    internal static (CharacterKey Key, ulong Visit)? BarberIdentity(EntityId player, IReadOnlyList<EntityId>? players = null)
     {
-        if (!_host.Players.Contains(player) || CharacterEditorRuntime.Host.IsDead(player)) return null;
+        if (!(players ?? _host.Players).Contains(player) || CharacterEditorRuntime.Host.IsDead(player)) return null;
         var id = _host.IdentityOf(player);
         return id == default ? null : id;
     }
@@ -1730,7 +1730,8 @@ internal static class AppearanceRuntime
         BeginSession(serverSession);
         if (serverSession == 0) return;
         CharacterEditorRuntime.BeforeAppearance();
-        CharacterEditorDraftNet.Pump(static p => GameOf(_host.ReadSetup(p)));
+        var players = _host.Players;
+        CharacterEditorDraftNet.Pump(players, static p => GameOf(_host.ReadSetup(p)));
 
         // mods' look content changed (a mod reloaded): what Kiln draws follows it
         var version = ModLooks.Version + BodyPlaceCatalog.Version;
@@ -1744,7 +1745,6 @@ internal static class AppearanceRuntime
             }
         }
 
-        var players = _host.Players;
         List<uint>? gone = null;
         uint[]? others = null;
         lock (Gate)

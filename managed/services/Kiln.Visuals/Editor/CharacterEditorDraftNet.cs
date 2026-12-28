@@ -167,17 +167,27 @@ internal static class CharacterEditorDraftNet
                 return;
             }
             var json = layer is { IsEmpty: false } ? Write(layer) : null;
-            var told = json is not null && Encoding.UTF8.GetByteCount(json) <= EditorBarberDraft.LayerBytes &&
-                SendDraft(new((ulong)opening, setup.ToArray(), json));
+            var told = false;
+            try
+            {
+                told = json is not null && Encoding.UTF8.GetByteCount(json) <= EditorBarberDraft.LayerBytes &&
+                    SendDraft(new((ulong)opening, setup.ToArray(), json));
+            }
+            catch (ArgumentException e) { Log(LogLevel.Warn, $"couldn't send the barber draft: {e.Message}"); }
             if (told) (_staged, _saidTo) = (false, server);
             else Staged(opening, false);
         }
     }
 
+    internal static void OnClientDisconnected()
+    {
+        lock (Sync) (_own, _ownFrom, _saidTo, _staged) = (null, null, null, false);
+    }
+
     /// <summary>The own character's shape with its proportions, as this server told it. Null: it told none.</summary>
     internal static BodyShape? OwnShape
     {
-        get { lock (Sync) return _own is not null && ReferenceEquals(_ownFrom, CharacterEditorOpenNet.Server()) ? _own : null; }
+        get { lock (Sync) return _own is not null && ReferenceEquals(_ownFrom, Server) ? _own : null; }
     }
 
     internal static void OnOwnSize(NetPeer from, EditorOwnSize m)
@@ -190,6 +200,7 @@ internal static class CharacterEditorDraftNet
     // ---- Server ----
 
     private static bool Serves(NetPeer from) => from is { IsServer: false, State: NetPeerState.Ready } && from.Player.IsPlayer &&
+        ReferenceEquals(CharacterEditorOpenNet.ReadyPeer(from.Player), from) &&
         !(CharacterEditorRuntime.Host is { IsHosting: true } host && host.LocalPlayer == from.Player);  // its own drafts go in process
 
     internal static void OnNews(NetPeer from, EditorBarberNews m)
@@ -274,7 +285,7 @@ internal static class CharacterEditorDraftNet
     }
 
     /// <summary>Each server tick, before the players' looks are read: drafts whose game half is there become one change.</summary>
-    internal static void Pump(Func<EntityId, CharacterLook?> gameOf)
+    internal static void Pump(IReadOnlyList<EntityId> players, Func<EntityId, CharacterLook?> gameOf)
     {
         List<(NetPeer Peer, Visit Visit, ulong Opening)> due = [];
         lock (Sync)
@@ -290,7 +301,7 @@ internal static class CharacterEditorDraftNet
             var now = CharacterEditorOpenNet.Now();
             try
             {
-                var valid = Serves(peer) && peer.Player == player && AppearanceRuntime.BarberIdentity(player) == visit.Identity;
+                var valid = Serves(peer) && peer.Player == player && AppearanceRuntime.BarberIdentity(player, players) == visit.Identity;
                 (LookOverlayValue Layer, CharacterLook Game, long At) draft;
                 lock (Sync)
                 {
@@ -339,9 +350,14 @@ internal static class CharacterEditorDraftNet
         {
             if (CharacterEditorOpenNet.ReadyPeer(player) is { } peer)
             {
-                SendOwn(peer, new(shape.IsNormal ? "" : JsonSerializer.Serialize(LookShapeValue.From(shape), CharacterEditorRuntime.OverlayJsonOptions)));
-                if (shape.IsNormal) Told.Remove(player);
-                else Told.Add(player);
+                try
+                {
+                    var sent = SendOwn(peer, new(shape.IsNormal ? "" : JsonSerializer.Serialize(LookShapeValue.From(shape), CharacterEditorRuntime.OverlayJsonOptions)));
+                    if (!sent && CharacterEditorOpenNet.Now() - since < OwedMs) continue;
+                    if (sent && shape.IsNormal) Told.Remove(player);
+                    else if (sent) Told.Add(player);
+                }
+                catch (ArgumentException e) { Log(LogLevel.Warn, $"player {player.Value}: couldn't send the body size: {e.Message}"); }
             }
             else if (CharacterEditorOpenNet.Now() - since < OwedMs) continue;  // still joining; or it has no Kiln 1.0
             Owed.Remove(player);
@@ -475,7 +491,7 @@ internal static class CharacterEditorDraftNet
     internal static void ResetForTests()
     {
         OnServerStopping();
-        lock (Sync) (_own, _ownFrom, _saidTo, _staged) = (null, null, null, false);
+        OnClientDisconnected();
         SendNews = LiveSend;
         SendDraft = LiveSend;
         SendOwn = static (peer, m) => CharacterEditorOpenNet.Channel?.SendTo(peer, m) == true;

@@ -233,7 +233,82 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Assert.Single(_changing);
     }
 
+    // ---- choosing a size before the next network update ----
+
+    [Fact]
+    public void A_reset_while_the_players_size_is_unknown_still_reaches_the_server()
+    {
+        Assert.True(CharacterBody.Set(P, Tall));
+        OpenBarber();
+        Assert.Equal(BodyShape.Normal, CharacterEditor.CurrentLook!.Shape); // no size message yet
+        CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Shape = BodyShape.Normal });
+        Close();
+        Submit(Assert.Single(_drafts));
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(BodyShape.Normal, Appearance.Of(P)!.Shape);
+    }
+
+    [Fact]
+    public void A_reset_on_disconnect_forgets_the_last_size_and_staged_draft()
+    {
+        CharacterEditorDraftNet.OnOwnSize(_server!, new("{\"Height\":1.5}"));
+        Assert.NotNull(CharacterEditorDraftNet.OwnShape);
+        OpenBarber();
+        CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Shape = Tall });
+        VisualsRuntime.OnClientDisconnected();
+        Assert.Null(CharacterEditorDraftNet.OwnShape);
+        Close();
+        Assert.Empty(_drafts);
+    }
+
+    [Fact]
+    public void The_first_size_is_retried_when_the_connection_was_busy()
+    {
+        var tries = 0;
+        CharacterEditorDraftNet.SendOwn = (_, _) => ++tries != 1;
+        CharacterEditorDraftNet.OwnShapeChanged(P, Tall);
+        AppearanceRuntime.Pump(1);
+        _now += 1000;
+        AppearanceRuntime.Pump(1);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(2, tries);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_smaller_channel_limit_cannot_interrupt_the_editor_or_the_server_tick(bool server)
+    {
+        if (server)
+        {
+            CharacterEditorDraftNet.SendOwn = (_, _) => throw new ArgumentException("channel limit");
+            CharacterEditorDraftNet.OwnShapeChanged(P, Tall);
+            AppearanceRuntime.Pump(1);
+        }
+        else
+        {
+            OpenBarber();
+            CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Shape = Tall });
+            CharacterEditorDraftNet.SendDraft = _ => throw new ArgumentException("channel limit");
+            Close();
+            Assert.Equal(EditorBarberNews.Nothing, _news.Last().What);
+        }
+        Assert.Single(_editor.Logs, line => line.Contains("channel limit", StringComparison.Ordinal));
+    }
+
     // ---- what a client can't do ----
+
+    [Fact]
+    public void A_reset_of_the_connection_cannot_transfer_a_draft_to_another_peer()
+    {
+        Submit(Draft(1, new() { Shape = LookShapeValue.From(Tall) }, _original));
+        var next = CharacterEditorOpenTests.Peer(6);
+        Give(next, P);
+        CharacterEditorOpenNet.PeerOf = _ => next;
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(_changing);
+        Assert.Empty(_looks.Store);
+    }
 
     [Fact]
     public void Unlock_rules_are_asked_here_and_the_rest_of_the_draft_stays()
@@ -654,6 +729,7 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Spawn(Other, new(9, Guid.NewGuid()));
         var second = CharacterEditorOpenTests.Peer(6);
         Give(second, Other);
+        CharacterEditorOpenNet.PeerOf = p => p == P ? _peer : p == Other ? second : null;
         AppearanceRuntime.Pump(1);
         Hear(new EditorBarberNews(2, EditorBarberNews.Staged));
         Hear(Draft(1, new() { Shape = LookShapeValue.From(Tall) }, _original));

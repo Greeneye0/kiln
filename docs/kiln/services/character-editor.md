@@ -252,15 +252,18 @@ void SetLegs(float length)
   character pages too, and stages nothing. `SetPreview(look)` shows a whole look with the shape that look was given.
 - **Who wins:** `SetPreviewShape`, then `SetPreview`, then the draft, then the character's own shape. Of two mods, the one that
   called last.
-- **Where a slider starts:** at the barber `CurrentLook.Shape` is the size the character has. A draft changes the size only when a
-  mod sets `Shape` on it. `BodyShape.Normal` gives the game's size back.
-- **When it goes:** with the draft, on finish and on cancel. A mod that unloads takes its `SetPreviewShape` along. What it
-  staged stays in the draft. Another body picked in the screen keeps the shape.
+- **Where a slider starts.** At the barber, `CurrentLook.Shape` shows the last known size or the game's size until it arrives.
+  Copying the look keeps the size. Setting `Shape = BodyShape.Normal` resets it, even while the client is still waiting.
+- **When it goes.** Finishing or cancelling clears the preview. Leaving the inventory pages or the world clears it too.
+  A call to `SetPreviewShape` after the screen closes does nothing. Pass null to remove your own preview.
+  Unloading a mod clears its preview and keeps the player's draft. Switching body type keeps the shape.
 - **The inventory, character and tinting pages** show the player's own shape, also when a server's mod set it. The journal
   doesn't: its figure can be somebody else.
 - **Not covered:** the character select screen in the main menu, and `Ui.CreateCharacterPreview`. The game's camera doesn't
   move back for a tall figure.
-- Any size is drawn. Outside 0.5 to 2 times the game's, Kiln writes one warning to the log.
+- Kiln accepts every positive finite factor. The preview tests cover ordinary sizes around 0.5 to 2 times the game's.
+  Beyond that, the figure can leave the picture or its joints can look wrong. Kiln logs a warning. The bone renderer
+  skips factors above 1,000 and the preview uses the game's height above 1,000. These drawing limits leave the saved size intact.
 
 ### A draft on a server the player joined
 
@@ -284,12 +287,27 @@ if (!CharacterEditor.KeepsWholeDraft)
   is no grant. A refused field stays as it was and the rest applies. To give a locked style, let the rule allow that player.
 - **What it leaves out:** contents of mods it doesn't have, the game's own contents named in Kiln's half (the game's barber sends
   those), and hidden body regions.
-- **Limits:** one draft per visit, one a second, only for the sender's own character.
-- **It can't see** whether that player really is at a barber, since the game keeps no such state on the server. A changed
-  client can ask for any size at any time. Set your limits in [`CharacterLookChangingEvent`](appearance.md#events) with
-  `Source` `Barber`.
+- The server accepts one draft of up to 32 KiB per announced visit, at most once a second, for the sender's own living character.
+  The game gives the server no way to confirm that the player is standing at a barber.
+- A zero, negative or non-finite size factor leaves the previous shape in place. The server logs it and keeps the other choices.
 - **Timing:** the game's half can come first. The server then waits up to three seconds for the rest, so there is one change.
   If the connection is lost before the draft arrives, the character keeps the look it had, or gets the game's half alone.
+
+### Choosing size limits in a server mod
+
+The [`CharacterLookChangingEvent`](appearance.md#events) handler sees the requested shape before Kiln saves or sends it.
+This example keeps the player's height between two values your mod picks. Other choices, including hair and colours, stay.
+Set `e.Canceled = true` instead to refuse the entire change.
+
+```csharp
+Events.On<CharacterLookChangingEvent>(e =>
+{
+    if (e.Source != LookChangeSource.Barber) return;
+    var shape = e.Look.Shape;
+    var height = Math.Clamp(shape.Height, 0.75f, 1.5f);
+    e.Look = e.Look with { Shape = shape with { Height = height } };
+});
+```
 
 ## Not proven yet
 

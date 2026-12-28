@@ -80,8 +80,8 @@ public static class CharacterEditor
     public static string CurrentName => CharacterEditorRuntime.CurrentName();
 
     /// <summary>The current draft <see cref="CharacterLook"/> (including any staged non-vanilla look overlay) while an
-    /// editor is open, or null when closed. At the barber its <see cref="CharacterLook.Shape"/> is the character's own until a
-    /// draft sets one (since 1.0).</summary>
+    /// editor is open, or null when closed. At the barber <see cref="CharacterLook.Shape"/> shows the draft's choice or
+    /// the character's last known size. Until that size arrives it shows <see cref="BodyShape.Normal"/>. Since 1.0.</summary>
     [AnyThread]
     public static CharacterLook? CurrentLook => CharacterEditorRuntime.CurrentLook();
 

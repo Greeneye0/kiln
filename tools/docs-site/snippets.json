@@ -613,7 +613,8 @@
       "4": { "wrap": "method" },
       "5": { "wrap": "method" },
       "6": { "wrap": "members" },
-      "7": { "wrap": "method" }
+      "7": { "wrap": "method" },
+      "8": { "wrap": "method" }
     } },
     "docs/kiln/modding/prop-geometry-and-attachments.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
