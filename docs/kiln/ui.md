@@ -1179,7 +1179,7 @@ w.Toggle();   // Show / Hide / Open = true; the X button closes it too
     for a hold behaviour of your own; false on a Kiln without kiln.ui.blocks;
   - free drawing: `DrawText`, `DrawRect`, `MeasureText`;
   - a colour picker (since 0.2.0-dev.32.35): `ColorPicker(id, ref color, swatches, size)`, a square and a hue bar to
-    point at, no text field (see [A colour picker](#a-colour-picker-since-020-dev3235) below);
+    point at, and since 1.0 a box for the colour's code (see [A colour picker](#a-colour-picker-since-020-dev3235) below);
   - the mouse (since 0.2.0-dev.30.3): `Pointer`, `ButtonHeld(UiMouseButton)`, `DragSource(kind, payload)` /
     `DropTarget(kind)` (see "The pointer, held buttons and drag and drop" below);
   - frame info: `Width`/`Height`/`Scale`/`DeltaSeconds`/`MenuOpen`/`Capturing`.
@@ -1307,7 +1307,7 @@ if (ui.DropTarget("stack") is { } slot) Client.Post(() => MoveToChest(int.Parse(
 
 ### A colour picker (since 0.2.0-dev.32.35)
 A picker the player points at: a square for saturation (left to right) and brightness (top to bottom), a bar beside it for
-the hue, and an optional row of swatches under them. There is no text or hex field.
+the hue, a box for the colour's code (since 1.0), and an optional row of swatches under them.
 ```csharp
 private Color _cloak = new(176, 32, 32);
 private static readonly Color[] Dyes = [new(176, 32, 32), new(32, 96, 176), new(212, 175, 55), new(40, 40, 40)];
@@ -1331,7 +1331,28 @@ public override void OnLoad() => Ui.Window("Cloak colour", ui =>
   on the square or the bar do not move the pick (only a mouse press picks under the pointer). A mouse drag in
   progress wins over the keys. The D-pad needs the next release's kiln-ui.dll (`UiKey.GamepadDpadUp`, `Down`, `Left`,
   `Right`, experimental `KILNX033`); on an older one only the keyboard moves the pick, and the swatches work as before.
-- The picker never changes the alpha (`Color.A`); a swatch gives its red, green and blue.
+- **The box for the colour's code (since 1.0).** Every picker has it, with nothing to change in your mod. It shows the
+  colour as `#1E90FF` and takes, typed or pasted, `#1E90FF`, `1E90FF`, `#19F` (short for `#1199FF`) and `30, 144, 255`,
+  in capitals or not. A click into it marks the whole text, so a pasted code takes its place.
+  - Six digits count at once. A short code or three numbers count when the player presses Enter or leaves the box.
+  - A text that is no colour changes nothing: `ColorPicker` returns false and `color` stays. The box gets a red frame and
+    a line under it that says how to write one, until the player corrects it or picks another colour. An emptied box goes
+    back to the colour.
+  - With a controller, A on the box opens the [letter board](modding/game-look-ui.md#the-letter-board) in the
+    picker's place. It has no `#`, which the box does not need. Done takes the code, B leaves it as it was.
+- `ColorPicker` never changes the alpha (`Color.A`); a swatch gives its red, green and blue, and so does the box.
+- **`ColorPickerWithAlpha(id, ref color, swatches = default, size = 0)` (since 1.0)** is the same picker for a colour that
+  may be see-through: its box also shows and takes the alpha, as two more digits (`#1E90FF80`), one more in the short form
+  (`#19F8`) or a fourth number (`30, 144, 255, 128`). A code without an alpha keeps the one the colour has, and so do the
+  square, the bar and the swatches.
+  ```csharp
+  private Color _glow = new(30, 144, 255, 128);
+
+  public override void OnLoad() => Ui.Window("Glow", ui =>
+  {
+      if (ui.ColorPickerWithAlpha("glow", ref _glow)) Log.Info($"The glow is {_glow} now");
+  });
+  ```
 - Drawn with the same `id` every frame, it keeps the hue of a pick that ends on grey or black, which the colour alone no
   longer holds.
 - On a kiln.ui without the layout calls (`HasLayout` false, an older Kiln) it draws a short greyed note and returns false.
@@ -4035,9 +4056,9 @@ their own in the page's list, **Player bars**, after the game's parts, and the s
 down, in UI units of the 1080 canvas the panels use; Shift steps ten, Ctrl a hundred), hide it, move it up or down in the order of the
 three (the others close up around it), and set five colours: the fill, the empty part, the bright end of the fill, the part just lost
 and the part just gained. A colour opens the same colour picker mods have (`UiDraw.ColorPicker`: preset swatches and a saturation and
-value square beside a hue bar, reached with the mouse, the arrow keys or the controller; no text field). **Game default** clears the
-colour (Kiln does not read the game's colours, so the row says "The game's own" instead of showing it). A picked colour never sets an
-alpha. **Panel and status list** sets the colour of the dark panel behind the bars and whether the status list grows upward from the
+value square beside a hue bar, reached with the mouse, the arrow keys or the controller, and a box for the colour's code). **Game default** clears the
+colour (Kiln does not read the game's colours, so the row says "The game's own" instead of showing it). A picked colour
+keeps the bar's alpha; only a code with one (`#1E90FF80`) sets it. **Panel and status list** sets the colour of the dark panel behind the bars and whether the status list grows upward from the
 bottom of the food icons. **Reset bar** and **Reset all bars** stage the game's own look.
 
 **Dragging the bars in the arrange mode.** The pause menu draws no HUD, so the steppers move a bar blind. In the arrange mode (the

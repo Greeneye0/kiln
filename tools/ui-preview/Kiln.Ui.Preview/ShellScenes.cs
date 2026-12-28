@@ -51,6 +51,10 @@ internal static unsafe class ShellScenes
         // changes not applied yet (and Esc asking), the bar edits not available on this build or only the panel's colour
         ["hud-bars"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana" })),
         ["hud-bars-colour"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana", Slot = 0 })),
+        ["hud-bars-code-wrong"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana", Slot = 0, Code = "#1E90GG" })),
+        ["hud-bars-code-long"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana", Slot = 0, Code = "hellblau", CodeGerman = true })) { TextScale = 1.4f },
+        ["hud-bars-code-board"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana", Slot = 0, CodeBoard = true })) { Input = "xbox" },
+        ["color-picker"] = new(1920, 1080, HudScenes.ModPicker),
         ["hud-bars-panel"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:all" })),
         ["hud-bars-unsaved"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana", Draft = true })),
         ["hud-bars-discard"] = new(1920, 1080, r => HudScenes.Page(r, new() { Row = "bar:mana", Draft = true, Esc = true })),

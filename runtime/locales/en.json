@@ -2390,6 +2390,12 @@
     },
     "saved": "Saved in kiln/kiln.json (the launcher's Settings page has them too)."
   },
+  "colorcode": {
+    "tip": "Type or paste a colour: #1E90FF, or 30, 144, 255",
+    "tip_alpha": "Type or paste a colour: #1E90FF, or 30, 144, 255. Two more digits or a fourth number set how solid it is: #1E90FF80",
+    "wrong": "Not a colour. Write it like #1E90FF, or 30, 144, 255.",
+    "wrong_alpha": "Not a colour. Write it like #1E90FF, #1E90FF80, or 30, 144, 255."
+  },
   "letterboard": {
     "capitals": "Shift",
     "space": "Space",

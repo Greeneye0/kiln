@@ -151,6 +151,7 @@ public sealed unsafe class UiColorPickerWidgetTests : IDisposable
         UiNative.ResetForTests();
         ref var t = ref FakeUi.FakeUiTable.Table->Base.Base.Base;
         t.SameLine = &SameLine;
+        t.InputText = &InputTextFn;
         ref var t3 = ref FakeUi.FakeUiTable.Table->Base;
         t3.SelectableEx = &SelectableEx;
         t3.GetItem = &GetItem;
@@ -178,6 +179,13 @@ public sealed unsafe class UiColorPickerWidgetTests : IDisposable
     }
 
     // the square is (100, 50) to (260, 210), the bar (270, 50) to (290, 210), a swatch 20 px
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte InputTextFn(NativeStr label, byte* buf, nuint cap, uint flags)
+    {
+        if (!_quiet) _label = label.ToString();
+        return 0;
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void SameLine(float offset, float spacing) { }
 
