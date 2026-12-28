@@ -1201,10 +1201,13 @@ void Host::tick_body(EmfWorld* world) {
     // The worlds tick on their own threads: only the one that moves the clock on checks. The check takes every
     // script's lock, so while this process hosts a server world only that world checks: a client step (the game's
     // frame waits for it) must not wait for a script busy in the server world's step.
-    if ((server || !hosting_now) && now > last && now - last >= 1000 &&
-        h.last_check.compare_exchange_strong(last, now)) {
+    const bool checks = server || !hosting_now;
+    const bool due = checks && now > last && now - last >= 1000 && h.last_check.compare_exchange_strong(last, now);
+    if (due || (checks && h.look_ready.load(std::memory_order_acquire))) {
         const double start = perf_now(h);
-        check_reload_now();
+        h.take_look();
+        if (due && h.saves.running()) h.ask_look();
+        else if (due) check_reload_now();
         static const std::string kReload = "reload check (once a second)";
         h.perf.add(kReload, perf_now(h) - start);
     }
@@ -1357,14 +1360,69 @@ void Host::check_reload_now() {
     h.recheck();
     for (auto& s : h.scripts) {
         std::map<std::wstring, uint64_t> now;
-        scan(s->folder, now);
+        h.look(s->folder, now);
         std::lock_guard<std::recursive_mutex> l(s->m);
-        if (now == s->mtimes || !s->not_run.empty()) continue;
-        h.unload(*s);
-        if (h.load(*s)) {
-            h.api->log(s->id.c_str(), "reloaded (its files changed)");
-            if (h.api->notify) h.api->notify("Lua mod %s reloaded", s->id.c_str());
+        h.reload_if_changed(*s, now);
+    }
+}
+
+void Host::Impl::look(const std::wstring& folder, std::map<std::wstring, uint64_t>& files) {
+    if (before_look) before_look();
+    scan(folder, files);
+}
+
+void Host::Impl::reload_if_changed(Script& s, const std::map<std::wstring, uint64_t>& files) {
+    if (files == s.mtimes || !s.not_run.empty()) return;
+    unload(s);
+    if (load(s)) {
+        api->log(s.id.c_str(), "reloaded (its files changed)");
+        if (api->notify) api->notify("Lua mod %s reloaded", s.id.c_str());
+    }
+}
+
+void Host::Impl::ask_look() {
+    recheck();
+    {
+        std::lock_guard<std::mutex> l(look_m);
+        if (looking || look_ready) return;  // the disk is slow: asked again a second later
+        looking = true;
+    }
+    const auto done = [this](std::vector<FileLook> seen) {
+        std::lock_guard<std::mutex> l(look_m);
+        looks = std::move(seen);
+        looking = false;
+        look_ready.store(!looks.empty(), std::memory_order_release);
+    };
+    bool asked = false;
+    try {
+        const auto next = std::make_shared<std::vector<FileLook>>();
+        for (auto& s : scripts) {
+            std::lock_guard<std::recursive_mutex> l(s->m);
+            next->push_back({s->folder, s->loads, {}});
         }
+        asked = saves.ask([this, next, done] {
+            try {
+                for (auto& l : *next) look(l.folder, l.files);
+            } catch (...) {  // out of memory: no look this time
+                next->clear();
+            }
+            done(std::move(*next));
+        });
+    } catch (...) {
+    }
+    if (!asked) done({});
+}
+
+void Host::Impl::take_look() {
+    if (!look_ready.exchange(false, std::memory_order_acq_rel)) return;
+    std::vector<FileLook> seen;
+    {
+        std::lock_guard<std::mutex> l(look_m);
+        seen.swap(looks);
+    }
+    for (size_t i = 0; i < seen.size() && i < scripts.size(); ++i) {
+        std::lock_guard<std::recursive_mutex> l(scripts[i]->m);
+        if (seen[i].load == scripts[i]->loads) reload_if_changed(*scripts[i], seen[i].files);
     }
 }
 
@@ -1379,6 +1437,8 @@ void Host::set_file_clock(uint64_t (*now_ms)()) {
     for (auto& s : impl_->scripts)
         if (s->file) s->file->set_clock(now_ms ? now_ms : &GetTickCount64);
 }
+
+void Host::set_before_look(void (*before)()) { impl_->before_look = before; }
 
 void Host::set_file_write(bool (*write)(const std::wstring&, const std::string&)) {
     impl_->file_write = write;

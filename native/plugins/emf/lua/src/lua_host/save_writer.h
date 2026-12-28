@@ -14,6 +14,9 @@
 //  - stop(ms) is the last flush. A thread still busy after it goes on until nothing waits or the process ends.
 // Without a running thread put answers false: the caller writes the file itself, at once.
 //
+// ask(job) is for the host's other look at the disk (whether a script's files changed): one job, done when no write is
+// due.
+//
 // Portable (std::thread): native/plugins/emf/tests/lua_save_writer_test.cpp runs it on Linux.
 #pragma once
 #include <algorithm>
@@ -102,6 +105,21 @@ public:
         return it != files_.end() && it->second.failures != 0;
     }
 
+    bool running() const {
+        std::lock_guard<std::mutex> l(m_);
+        return alive_ && !stopping_;
+    }
+    // Runs `job` once on the thread, after the writes that are due. False: the thread does not run or has one already.
+    bool ask(std::function<void()> job) {
+        {
+            std::lock_guard<std::mutex> l(m_);
+            if (!alive_ || stopping_ || job_) return false;
+            job_ = std::move(job);
+        }
+        work_.notify_all();
+        return true;
+    }
+
     // Both: at most `ms`; how many files are not on the disk after it.
     size_t flush(uint32_t ms) {
         std::unique_lock<std::mutex> l(m_);
@@ -156,6 +174,16 @@ private:
             for (auto it = files_.begin(); it != files_.end(); ++it) {
                 if (it->second.next > now) wake = (std::min)(wake, it->second.next);
                 else if (due == files_.end() || it->second.turn < due->second.turn) due = it;
+            }
+            if (due == files_.end() && job_) {
+                const auto job = std::exchange(job_, nullptr);
+                l.unlock();
+                try {
+                    job();
+                } catch (...) {
+                }
+                l.lock();
+                continue;
             }
             if (due == files_.end()) {
                 if (wake == Clock::time_point::max()) work_.wait(l);
@@ -219,6 +247,7 @@ private:
     mutable std::mutex m_;
     std::condition_variable work_, done_;
     std::map<std::wstring, File> files_;  // what is not on the disk
+    std::function<void()> job_;
     uint64_t turns_ = 0;
     uint32_t flushing_ = 0;
     bool alive_ = false, stopping_ = false, abandoned_ = false;

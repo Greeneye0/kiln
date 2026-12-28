@@ -4,6 +4,7 @@
 
 #include <doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdarg>
@@ -287,4 +288,65 @@ TEST_CASE("lua saves: a write over the slow limit is named in the log, at most o
     CHECK(r.host.flush_saves(5000) == 0u);
     CHECK(r.disk.said("[lua] disk: writing keeper's 0001.txt took") == 1);
     CHECK(r.disk.said("on the Lua host's own thread (the disk is slow; the game did not wait)") == 1);
+}
+
+namespace {
+std::atomic<int> g_looks{0}, g_look_ms{0}, g_look_stops_at{0};
+DWORD g_step_thread = 0;
+HANDLE g_look_gate = nullptr;
+void slow_look() {
+    if (GetCurrentThreadId() != g_step_thread && ++g_looks == g_look_stops_at) WaitForSingleObject(g_look_gate, 10000);
+    Sleep(static_cast<DWORD>(g_look_ms.load()));
+}
+}  // namespace
+
+TEST_CASE("lua saves: the look whether a script's files changed does not hold a step either, and the script reloads") {
+    SaveRig r(L"saves_look");
+    r.host.set_before_look(&slow_look);
+    g_step_thread = GetCurrentThreadId();
+    g_look_stops_at = 0;
+    g_look_ms = 500;
+    CHECK(ms_of([&] { r.host.tick(kServer); }) > 400.0);  // no thread: the step looks itself, once a second
+    REQUIRE(r.host.start_saves());
+    Sleep(20);
+    write(r.dir + L"\\keeper\\main.lua", std::string(SaveRig::kCode) + "-- changed\n");
+    double longest = 0;
+    for (int i = 0; i < 500 && !r.disk.said("reloaded (its files changed)"); ++i) {
+        longest = (std::max)(longest, ms_of([&] { r.host.tick(kServer); }));
+        Sleep(10);
+    }
+    CHECK(r.disk.said("reloaded (its files changed)") == 1);
+    CHECK(longest < 400.0);
+    g_look_ms = 0;
+}
+
+TEST_CASE("lua saves: a look from before a reload says nothing about the script after it") {
+    Rig r(L"saves_oldlook");
+    Disk disk;
+    g_disk = &disk;
+    r.api.log = &disk_log;
+    add_script(r.dir, "first", "emf.log('here')\n");
+    add_script(r.dir, "second", "emf.log('here')\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    host.set_before_look(&slow_look);
+    g_step_thread = GetCurrentThreadId();
+    g_look_ms = 0;
+    g_looks = 0;
+    g_look_stops_at = 2;
+    g_look_gate = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    REQUIRE(host.start_saves());
+    host.tick(kServer);  // asks for a look
+    for (int i = 0; i < 500 && g_looks < 2; ++i) Sleep(10);
+    REQUIRE(g_looks == 2);  // the first script's files were seen, then the disk stood still
+    write(r.dir + L"\\first\\main.lua", "emf.log('changed')\n");
+    host.check_reload_now();
+    CHECK(disk.said("[first] reloaded (its files changed)") == 1);
+    SetEvent(g_look_gate);
+    for (int i = 0; i < 300 && g_looks < 4; ++i, Sleep(10)) host.tick(kServer);
+    CHECK(g_looks >= 4);  // the old look was taken, a new one followed
+    host.stop_saves(5000);
+    CHECK(disk.said("[first] reloaded (its files changed)") == 1);
+    CloseHandle(g_look_gate);
+    g_look_gate = nullptr;
 }

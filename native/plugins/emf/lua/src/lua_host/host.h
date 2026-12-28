@@ -58,6 +58,8 @@ public:
     size_t stop_saves(uint32_t timeout_ms);
     // What writes one of those files, at once or on the thread (default emf::WorldFile::write_file; tests use their own).
     void set_file_write(bool (*write)(const std::wstring& file, const std::string& text));
+    // Tests: called before each look at a script's files (a slow disk).
+    void set_before_look(void (*before)());
     // Each script mod's time per world step (its world data, bus messages, keys and on_tick callbacks) and the
     // reload check's, since the last call (perf_lines: "<id> (server): 0.42 ms a step (600 steps), worst ..."),
     // largest first; then counted again. `seconds` gets the time they cover. A script step over 25 ms is logged

@@ -179,6 +179,13 @@ struct SaveLater final : emf::WorldFile::Later {
     bool failing(const std::wstring& file) override { return writer.failing(file); }
 };
 
+// One script's files as the save thread saw them (Host::Impl::ask_look).
+struct FileLook {
+    std::wstring folder;
+    uint64_t load = 0;  // the script's load (loads) when the look was asked for: it says nothing about a later one
+    std::map<std::wstring, uint64_t> files;
+};
+
 struct Host::Impl {
     LibraryExchange libraries;
     LibraryApi library_api = libraries.api();
@@ -232,6 +239,11 @@ struct Host::Impl {
     bool (*file_write)(const std::wstring&, const std::string&) = nullptr;  // what writes them (nullptr: WorldFile's)
     std::mutex disk_m;                                   // disk_said, disk_skipped
     uint64_t disk_said = 0, disk_skipped = 0;            // the last "disk:" line (GetTickCount64), those left out since
+    void (*before_look)() = nullptr;                     // tests: a slow disk for the look at a script's files
+    std::mutex look_m;                                   // looks, looking
+    std::vector<FileLook> looks;                         // the save thread's last look, in the order of scripts
+    bool looking = false;                                // it was asked for a look and has not finished it
+    std::atomic<bool> look_ready{false};                 // looks waits for take_look
     // lua 1.14 offers: to the core every script is one owner, so the host keeps which script offered which entity
     std::map<uint32_t, void*> offer_slots;               // entity -> its OfferSlot (bindings.cpp)
     std::map<std::string, void*> net_slots;              // "<script>/<name>" -> its NetSlot (bindings.cpp; kept)
@@ -245,6 +257,12 @@ struct Host::Impl {
     void drop_bus(const std::string& id);       // discard this mod's queued outgoing publications (unload, pause)
     // Stops scripts whose mod the core no longer lists as a script mod (a dependency failed after the host loaded).
     void recheck();
+    // The look whether a script's files changed: on the save thread, so that no world step waits for the disk. ask_look
+    // starts one, take_look (a later step) reloads what changed; without the thread the step looks (check_reload_now).
+    void ask_look();
+    void take_look();
+    void look(const std::wstring& folder, std::map<std::wstring, uint64_t>& files);
+    void reload_if_changed(Script& s, const std::map<std::wstring, uint64_t>& files);  // s.m held
 
     // Last: the thread ends before anything above goes (the game never destroys a host, the tests do).
     SaveWriter saves;

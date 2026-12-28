@@ -148,6 +148,26 @@ int main() {
         w.flush(10000);
         check(d.slow == 1 && d.slow_waited == 1, "a slow write is told, and whether a flush waited for it");
     }
+    {
+        FakeDisk d;
+        SaveWriter w;
+        std::atomic<int> done{0};
+        const auto count = [&] { ++done; };
+        check(!w.ask(count) && !w.running(), "no thread: no job is taken");
+        w.start(d.hooks());
+        d.delay_ms = 100;
+        w.put("m", L"a", "1");
+        std::string at_job;
+        check(w.running() && w.ask([&] { at_job = d.at(L"b"); ++done; throw std::runtime_error("a job that fails"); }), "a job is taken");
+        w.put("m", L"b", "2");
+        check(!w.ask(count), "one at a time");
+        for (int i = 0; i < 1000 && !done; ++i) nap(5);
+        check(done == 1 && at_job == "2", "it runs once, after the writes that are due");
+        w.put("m", L"a", "3");
+        check(w.flush(10000) == 0 && d.at(L"a") == "3", "and one that fails does not end the thread");
+        w.stop(10000);
+        check(!w.ask(count) && !w.running(), "after stop no job is taken");
+    }
     {   // four threads save and read their files while one flushes: the last texts arrive (the sanitizers look on)
         FakeDisk d;
         SaveWriter w;
