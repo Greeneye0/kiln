@@ -60,19 +60,6 @@
         }
       ]
     },
-    "preview/LocalPrefixReturn": {
-      "comment": "Return address of preview/LocalProducer's call to preview/AppearancePrefix: the figure is the player's own character.",
-      "find": [
-        {
-          "scope": {
-            "symbol": "preview/LocalProducer",
-            "size": 1500
-          },
-          "pattern": "48 89 44 24 28 48 8B 44 24 70 48 89 44 24 20 E8 {preview/AppearancePrefix:rel32}",
-          "offset": 20
-        }
-      ]
-    },
     "@preview/Update.options_local": {
       "comment": "Update works on a copy of the options on its stack: hide and blend masks, hair and beard colour and the figure's turn are read from there (27410447 0x24653d, 0x2470c0, 0x2472f3, 0x2472c3, 0x246ec9).",
       "find": [
@@ -156,9 +143,10 @@
         "@preview/AppearancePrefix.pin",
         "@preview/AppearancePrefix.preset",
         "@preview/AppearancePrefix.preset_items",
+        "@preview/Description.inputs",
         "@preview/PresetFind.records",
         "@body/ColorPresetLookup.map",
-        "preview/LocalPrefixReturn",
+        "preview/LocalAppearancePrefixRet",
         "ui/BarberAppearancePrefixRet",
         "ui/CharSelAppearancePrefixRet",
         "preview/Update",
@@ -196,6 +184,7 @@
         "preview/prefix.color0_disp",
         "preview/prefix.color1_disp",
         "preview/prefix.flag_disp",
+        "preview/play.prefix_bytes",
         "preview/selection.count",
         "preview/selection.stride",
         "ui/selection_preview.slot",

@@ -9,8 +9,8 @@
 //  - Parts in mods' places and hidden regions: after the preview's update, by the rules of the world, on the preview's own
 //    scene and pose (body_places.cpp, preview_step). A part bound to bones of a mod's own is not drawn: those bones have
 //    their pose in the world.
-// Only the figure whose records Kiln filled itself is touched: the update's options hold those records. The links are in
-// only while the figure wears something, and until what was on it is off again.
+// Only the figure that is meant is touched: its records carry the mark of preview_subject.cpp, and are the ones Kiln filled.
+// The links are in only while the figure wears something, and until what was on it is off again.
 #include "preview_parts.h"
 
 #include <algorithm>
@@ -27,6 +27,7 @@
 #include "body_places.h"
 #include "game_functions/preview.g.h"
 #include "kiln_game_enum.hpp"
+#include "preview_subject.h"
 #ifdef _WIN32
 #include "kiln_call_site.hpp"
 #endif
@@ -41,10 +42,10 @@ using Update = gf::preview::update::BeforeEvent;
 
 constexpr char kRow[] = "visuals.preview_parts";
 constexpr uint32_t kSlots = kpl::kSlots;
-// kiln-game-value: not a game value: room for a copy of the update's options; updates with other records before the figure
-// counts as gone (the records are filled a step before they are drawn)
+// kiln-game-value: not a game value: room for a copy of the update's options; updates with older records of the figure before
+// it counts as gone (they are filled a step before they are drawn)
 constexpr uint32_t kMaxOptions = 0x1000, kMaxMisses = 3;
-// kiln-game-value: not a game value: updates of any preview without one of the figure's before another takes its place
+// kiln-game-value: not a game value: updates of any preview without one of the figure's before another preview shows it
 constexpr uint64_t kQuiet = 8;
 constexpr uint32_t kMaxSetup = 64;
 
@@ -57,9 +58,7 @@ struct At {
     uint32_t selections = 0, selection_stride = 0;
     uint32_t valid = 0, hide = 0, blend = 0, hair_color = 0, beard_color = 0, turn = 0;  // in the options
     uint32_t handles = 0, models = 0, stride = 0, pose = 0, scene = 0, gradients = 0;     // in the preview
-    uint32_t entry_slot = 0, entry_records = 0;                                         // of the creator's list
 } g_at;
-uintptr_t g_barber = 0, g_creator = 0, g_own = 0;  // where the three calls return to
 uintptr_t g_game_from = 0, g_game_to = 0;
 std::atomic<bool> g_can{false};
 
@@ -130,7 +129,8 @@ void fail(const std::string& why) {
     say(KILN_LOG_WARN, std::string("visuals: ") + kRow + " is off here: " + why);
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
 }
-void link_disabled(KilnHandle) { fail("a link faulted; the character preview shows the game's body"); }
+void faulted() { fail("a link faulted; the character preview shows the game's body"); }
+void link_disabled(KilnHandle) { faulted(); }
 
 bool copy(uintptr_t at, void* out, size_t bytes) { return kvis::seh::copy_in(at, out, bytes); }
 template <class T>
@@ -138,14 +138,11 @@ bool read(uintptr_t at, T* out) {
     return copy(at, out, sizeof *out);
 }
 
-// Whether this is the call that fills the figure's records.
-bool for_figure(const Figure& f, uintptr_t caller, const void* out) {
-    if (f.kind == KILN_VISUALS_FIGURE_OWN) return caller == g_own;
+// Whether the figure managed code told of is the one the game has open now.
+bool of(const Figure& f, const KilnCharEditorState& now) {
+    if (now.mode == KILN_CHAR_EDITOR_MODE_NONE) return f.kind == KILN_VISUALS_FIGURE_OWN;
     if (f.kind != KILN_VISUALS_FIGURE_EDITOR) return false;
-    if (f.save_slot == KILN_VISUALS_FIGURE_BARBER) return caller == g_barber;
-    uint16_t slot = 0;
-    return caller == g_creator && read(reinterpret_cast<uintptr_t>(out) - g_at.entry_records + g_at.entry_slot, &slot) &&
-           slot == f.save_slot;
+    return now.mode == KILN_CHAR_EDITOR_MODE_BARBER ? f.save_slot == KILN_VISUALS_FIGURE_BARBER : f.save_slot == now.slot;
 }
 
 // ---- the figure's records ----
@@ -157,7 +154,8 @@ void on_prefix(Prefix& ev) {
         std::lock_guard lock(g_mu);
         f = g_figure;
     }
-    if (!for_figure(f, ev.caller(), ev.out)) return;
+    KilnCharEditorState state;
+    if (f.kind == KILN_VISUALS_FIGURE_NONE || !kpw::produced(ev.caller(), ev.out, &state) || !of(f, state)) return;
     Call& c = t_call;
     if (!copy(reinterpret_cast<uintptr_t>(ev.characterSetup), c.setup, g_l.setup_bytes)) return;
     const uint32_t hair = u32(c.setup + g_l.setup_hair), beard = u32(c.setup + g_l.setup_beard);
@@ -295,20 +293,28 @@ void on_update(Update& ev) {
     if (!copy(options, d.options, g_at.valid + 1)) return;
     d.hide = u32(d.options + g_at.hide);
     d.blend = u32(d.options + g_at.blend);
+    KilnCharEditorState state;
+    bool fault = false;
+    const bool subject = kpw::shows(d.options, &state, &fault);
     kpl::PreviewMasks masks;
-    bool same = false;
+    bool same = false, meant = false;
     {
         std::lock_guard lock(g_mu);
-        same = same_records(d.options, g_filled);
+        meant = subject && of(g_figure, state);
+        same = meant && same_records(d.options, g_filled);
         masks = g_masks;
     }
-    if (!same) {  // somebody else's figure, or its records are a step older
+    if (!meant) {  // somebody else's figure, also one that looks the same
+        if (mine) take_off(scene);
+        return;
+    }
+    if (!same) {  // the figure's records of a step before
         if (mine && ++g_shown.misses >= kMaxMisses) take_off(scene);
         if (g_shown.preview == preview) d.preview = preview;
         return;
     }
     if (!mine) {
-        // Two characters can look alike in the list of characters: the figure stays where it is while that one is updated.
+        // Two previews can show the same character: the figure stays in one while that one is updated.
         if (g_shown.preview && g_updates - g_shown.seen < kQuiet) return;
         if (g_shown.preview) take_off(g_shown.scene);
         g_shown = {preview, scene, 0, 0};
@@ -394,6 +400,7 @@ void out_locked() {
     g_on.store(false, std::memory_order_release);
     g_prefix_before.reset();
     g_prefix_after.reset();
+    (void)kpw::use(kpw::kParts, false, nullptr);
 }
 
 // g_arm_mu held. False: a link could not be made.
@@ -407,7 +414,7 @@ bool in_locked() {
         g_prefix_after = gf::preview::appearancePrefix::after<&on_prefix_done>(g_owner, -100, 0, "visuals/PartsFilled", &link_disabled);
         g_prefix_before = gf::preview::appearancePrefix::before<&on_prefix>(g_owner, -100, 0, "visuals/PartsFill", &link_disabled);
     }
-    if (g_update_after && g_update_before && g_prefix_after && g_prefix_before) {
+    if (kpw::use(kpw::kParts, true, &faulted) == KILN_OK && g_update_after && g_update_before && g_prefix_after && g_prefix_before) {
         g_on.store(true, std::memory_order_release);
         return true;
     }
@@ -520,15 +527,10 @@ const char* resolve() {
     a.pose = cst("preview/figure.pose");
     a.scene = cst("preview/figure.scene");
     a.gradients = cst("preview/update.gradients");
-    a.entry_slot = cst("ui/selection_preview.slot");
-    a.entry_records = cst("ui/selection_preview.records");
-    for (const auto& [name, to] : {std::pair{"ui/BarberAppearancePrefixRet", &g_barber},
-                                   std::pair{"ui/CharSelAppearancePrefixRet", &g_creator},
-                                   std::pair{"preview/LocalPrefixReturn", &g_own}})
-        if (g_api->symbol(ks(name), to) != KILN_OK || !*to) ok = false;
     if (!ok || !l.fits() || l.slots != kSlots || l.stride > 0x100 || a.valid + 1 > kMaxOptions || a.valid < l.slots * l.stride ||
         std::max({a.hide, a.blend, a.hair_color, a.beard_color, a.turn}) + 4 > a.valid)
         return "the preview's records and options do not fit together on this build";
+    if (!kpw::ready(g_api, g_owner)) return "whose figure the preview shows can't be told on this build";
     g_l = l;
     g_at = a;
     return nullptr;

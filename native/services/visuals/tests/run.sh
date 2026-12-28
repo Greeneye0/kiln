@@ -99,7 +99,7 @@ for name, value in sorted(constants.items()):
         print(f'{{"{name}", {int(str(value), 0)}}},')
 PY
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread -I"$here/stubs" -I"$out" \
-    -I"$abi" -I"$here/.." "$here/preview_parts_test.cpp" "$here/../preview_parts.cpp" -o "$out/preview-parts"
+    -I"$abi" -I"$here/.." "$here/preview_parts_test.cpp" "$here/../preview_parts.cpp" "$here/../preview_subject.cpp" -o "$out/preview-parts"
 "$out/preview-parts"
 
 # Body shapes (char-1b-body, body_scale_core.h): table, owner rows, drawn scale, label copies; lock-free reads under TSan

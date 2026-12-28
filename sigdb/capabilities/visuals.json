@@ -1925,6 +1925,19 @@
       ],
       "writes": [
         {
+          "what": "a transient subject marker in the padding of six appearance records to distinguish the same outfit on another figure",
+          "via": [
+            "preview/AppearancePrefix"
+          ],
+          "constants": [
+            "preview/prefix.stride",
+            "preview/prefix.base",
+            "preview/prefix.flag_disp",
+            "preview/play.prefix_bytes"
+          ],
+          "at": "native/services/visuals/preview_subject.cpp#on_prefix"
+        },
+        {
           "what": "a copy of the character's preset record and setup with the mod's items, given to the one call that fills the figure's records, and the eyebrows' record, which the game leaves empty",
           "via": [
             "preview/AppearancePrefix"
@@ -1965,7 +1978,7 @@
         "native/services/visuals/body_places.cpp#preview_step"
       ],
       "confidence": "checked",
-      "note": "Since 1.0: the figure in the barber, the character creator and the inventory wears mods' body parts. The hooks are in only while it wears one, and until the last is off. Only the figure whose records Kiln filled is touched. Off on client 26430625, whose creator is another. Host tests; not seen in a real client."
+      "note": "Since 1.0: the figure in the barber, the character creator and the inventory wears mods' body parts. The hooks are in only while it wears one, and until the last is off. Only the figure that is meant is touched: its records carry the same mark as for visuals.body_preview. Off on client 26430625, whose creator is another. Host tests; not seen in a real client."
     },
     "visuals.body_preview": {
       "kind": "sigdb-feature",
@@ -1986,7 +1999,7 @@
         {
           "symbol": "preview/AppearancePrefix",
           "mode": "steer",
-          "at": "native/services/visuals/preview_shape.cpp#arm"
+          "at": "native/services/visuals/preview_subject.cpp#use"
         },
         {
           "symbol": "preview/Update",
@@ -2016,7 +2029,7 @@
             "preview/prefix.flag_disp",
             "preview/play.prefix_bytes"
           ],
-          "at": "native/services/visuals/preview_shape.cpp#on_prefix"
+          "at": "native/services/visuals/preview_subject.cpp#on_prefix"
         },
         {
           "what": "the local joints on the top frame of the graph evaluator's pose stack while the game updates its own character preview: lengths, and the root joint's size for the height",

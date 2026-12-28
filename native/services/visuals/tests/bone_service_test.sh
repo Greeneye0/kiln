@@ -33,7 +33,7 @@ PY
 # GetTickCount64 stands two hours from the steady clock here: whoever mixes the two up is seen
 base=(-std=c++20 -g -Wall -Wextra -Werror -pthread '-D__try=try' '-D__except(...)=catch (...)' -D__fastcall= -DKILN_TEST_TICK_OFFSET=7200000
       -I"$out" -I"$here/stubs" -I"$abi" -I"$here/..")
-sources=("$here/bone_service_test.cpp" "$here/../own_pose.cpp" "$here/../bone_layer.cpp" "$here/../preview_shape.cpp" "$here/../seh.cpp")
+sources=("$here/bone_service_test.cpp" "$here/../own_pose.cpp" "$here/../bone_layer.cpp" "$here/../preview_shape.cpp" "$here/../preview_subject.cpp" "$here/../seh.cpp")
 build() {  # name, flags...
     local name=$1; shift
     "$cxx" "${base[@]}" "$@" "${sources[@]}" -o "$out/$name"

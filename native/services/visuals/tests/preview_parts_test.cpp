@@ -16,6 +16,7 @@
 #include "game_functions/preview.g.h"
 #include "preview_parts.h"
 #include "seh.h"
+#include "services/kiln_character_editor.h"
 #include "services/kiln_types.h"
 
 namespace gf = kiln::gate::functions;
@@ -34,6 +35,7 @@ static const char* g_name = "";
 namespace kvis::seh {
 bool copy_in(uintptr_t at, void* to, size_t n) { return at >= 0x10000 && std::memcpy(to, reinterpret_cast<const void*>(at), n); }
 bool copy_out(uintptr_t at, const void* from, size_t n) { return at >= 0x10000 && std::memcpy(reinterpret_cast<void*>(at), from, n); }
+bool run_guarded(void (*fn)(void*), void* context, Fault*) { return fn(context), true; }
 }  // namespace kvis::seh
 
 namespace {
@@ -170,6 +172,8 @@ KilnApi g_api{};
 KilnGateFunctionsApi g_gate{};
 KilnTypesApi g_types{};
 KilnCapsApi g_caps{};
+KilnCharacterEditorApi g_editor{};
+KilnCharEditorState g_open{};  // what the game has open
 std::map<std::string, int64_t> g_constants;
 
 std::string text(KilnStr s) { return {s.ptr, s.len}; }
@@ -250,8 +254,11 @@ void core() {
         *out = n == "ui/BarberAppearancePrefixRet" ? kBarber : n == "ui/CharSelAppearancePrefixRet" ? kCreator : kOwn;
         return KILN_OK;
     };
+    g_editor.header = {sizeof g_editor, KILN_CHARACTER_EDITOR_VERSION};
+    g_editor.state = [](KilnCharEditorState* s) -> KilnResult { return *s = g_open, KILN_OK; };
     g_api.service = [](KilnStr name, uint32_t) -> const void* {
         const std::string n = text(name);
+        if (n == KILN_CHARACTER_EDITOR_SERVICE) return &g_editor;
         return n == KILN_TYPES_SERVICE ? static_cast<const void*>(&g_types) : n == KILN_GATE_FUNCTIONS_SERVICE ? &g_gate : nullptr;
     };
     (void)gf::bind_from(&g_api);
@@ -346,6 +353,9 @@ int g_asked = 0;
 constexpr KilnOwner kOwner = 7;
 KilnResult put_on(uint32_t kind, uint32_t entity, std::vector<KilnVisualsFigurePart> rows, bool replace, uint32_t save_slot = KILN_VISUALS_FIGURE_BARBER,
                   uint32_t list = 0, uint32_t* left = nullptr) {
+    const bool barber = save_slot == KILN_VISUALS_FIGURE_BARBER;
+    g_open.mode = kind != KILN_VISUALS_FIGURE_EDITOR ? KILN_CHAR_EDITOR_MODE_NONE : barber ? KILN_CHAR_EDITOR_MODE_BARBER : KILN_CHAR_EDITOR_MODE_CREATOR;
+    g_open.slot = static_cast<uint16_t>(barber ? 0 : save_slot);
     KilnVisualsFigure f{sizeof f, kind, replace ? uint32_t{KILN_VISUALS_FIGURE_ROWS} : 0u, entity, list, save_slot,
                         static_cast<uint32_t>(rows.size()), 0, rows.data()};
     return kpp::figure(kOwner, &f, left);
@@ -376,7 +386,7 @@ void nobody_uses_it() {
     g_asked = 0;
     CHECK(put_on(KILN_VISUALS_FIGURE_NONE, 0, {}, false) == KILN_OK && g_subs.empty() && !g_asked);
     g_worn[12][kChest] = {true, kModChest, false};
-    CHECK(put_on(KILN_VISUALS_FIGURE_OWN, 12, {}, false) == KILN_OK && g_subs.size() == 4);
+    CHECK(put_on(KILN_VISUALS_FIGURE_OWN, 12, {}, false) == KILN_OK && g_subs.size() == 5);
     g_worn.clear();
     kpp::parts_sync();
     CHECK(g_subs.empty());
@@ -459,7 +469,7 @@ void parts_in_mods_places() {
     Preview p, other;
     g_lists = {12};
     g_stage.masks = {1u << kChest, 4};
-    CHECK(put_on(KILN_VISUALS_FIGURE_OWN, 12, {}, false, 0, 12) == KILN_OK && g_subs.size() == 4);
+    CHECK(put_on(KILN_VISUALS_FIGURE_OWN, 12, {}, false, 0, 12) == KILN_OK && g_subs.size() == 5);
     const Setup setup(50, 0, 0);
     p.fill(kOwn, setup);
     p.update(kGame, true, 1.0f);
@@ -477,18 +487,18 @@ void parts_in_mods_places() {
     g_items[kGameItem + 5].model = 505;
     other.update();
     CHECK(g_stage.steps == steps && other.drawn_hide == 0 && g_stage.scene == &p.scene);
-    // the same preview now shows somebody else: hidden at once, off soon
+    // the same preview now shows somebody who looks the same: off at once
+    other.fill(kJournal, setup);
+    CHECK(other.model(0) == p.model(0) && other.model(5) == p.model(5));
     std::memcpy(p.entry.data(), other.entry.data(), p.entry.size());
     p.update();
-    CHECK(g_stage.last.hide == ~0u || g_stage.steps == steps);
-    for (int i = 0; i < 3; ++i) p.update();
-    CHECK(g_stage.drops == 1 && !g_stage.scene);
+    CHECK(g_stage.drops == 1 && !g_stage.scene && g_stage.steps == steps && p.drawn_hide == 0);
     p.fill(kOwn, setup), p.update();
     CHECK(g_stage.scene == &p.scene);
     p.update(kGame, false);  // the game empties the preview
     CHECK(!g_stage.scene && g_stage.drops == 2);
     p.update();
-    for (int i = 0; i < 20; ++i) {  // two that look alike: the figure doesn't jump between them
+    for (int i = 0; i < 20; ++i) {  // two pages with the same character: the figure doesn't jump between them
         p.fill(kOwn, setup), other.fill(kOwn, setup);
         p.update(), other.update();
         CHECK(g_stage.scene == &p.scene && other.drawn_hide == 0);
@@ -496,13 +506,42 @@ void parts_in_mods_places() {
     CHECK(g_stage.drops == 2);
     for (int i = 0; i < 9; ++i) other.update();  // the page is built anew, without a word about the old one
     CHECK(g_stage.scene == &other.scene && g_stage.drops == 3);
+    g_open.mode = KILN_CHAR_EDITOR_MODE_BARBER;  // open already, and managed code hasn't said yet what is worn there
+    other.update();
+    CHECK(!g_stage.scene && g_stage.drops == 4);
+    g_open.mode = KILN_CHAR_EDITOR_MODE_NONE;
+    other.update();
+    CHECK(g_stage.scene == &other.scene);
     g_lists.clear();
     kpp::parts_sync();
     CHECK(g_subs.size() == 2);  // only what takes it off again
     other.update();
-    CHECK(!g_stage.scene && g_stage.drops == 4);
+    CHECK(!g_stage.scene && g_stage.drops == 5);
     kpp::parts_sync();
     CHECK(g_subs.empty());
+}
+
+// The list of characters: each is filled by the same call, and two of them look the same.
+void twins_in_the_creator() {
+    Preview shared;
+    g_lists = {12};
+    CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 0, {}, true, 2, 12) == KILN_OK);
+    const Setup setup(50, 0, 0);
+    shared.frame(kCreator, setup, 2);
+    CHECK(g_stage.scene == &shared.scene && g_stage.steps == 1);
+    shared.frame(kCreator, setup, 1);  // the same preview, the twin
+    CHECK(!g_stage.scene && g_stage.steps == 1);
+    shared.fill(kCreator, setup, 2);
+    g_open.slot = 1;  // another slot is open since
+    shared.update();
+    CHECK(!g_stage.scene && g_stage.steps == 1);
+    CHECK(kpp::figure(kOwner, nullptr, nullptr) == KILN_OK && g_subs.empty());
+    CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 0, {}, true, 2, 12) == KILN_OK);
+    shared.update();  // marked before the links went out: anybody's by now
+    CHECK(!g_stage.scene && g_stage.steps == 1);
+    shared.frame(kCreator, setup, 2);
+    CHECK(g_stage.scene == &shared.scene);
+    all_off(shared);
 }
 
 void owners() {
@@ -513,7 +552,7 @@ void owners() {
     for (int i = 0; i < 3; ++i) p.frame(kBarber, Setup(50, 0, 0));
     CHECK(p.model(0) == 900 && g_models.held == 1);
     kpp::parts_retire(kOwner + 1);
-    CHECK(g_subs.size() == 4);
+    CHECK(g_subs.size() == 5);
     kiln::retire::mark(kOwner);
     kpp::parts_retire(kOwner);
     CHECK(g_subs.size() == 2);
@@ -579,6 +618,7 @@ int main() {
     scenario("the character's own look", the_characters_own_look);
     scenario("the creator's slot", the_creators_slot);
     scenario("parts in mods' places", parts_in_mods_places);
+    scenario("twins in the creator", twins_in_the_creator);
     scenario("owners", owners);
     scenario("a link refused", a_link_refused);
     scenario("models not asked for go", models_not_asked_for_go);

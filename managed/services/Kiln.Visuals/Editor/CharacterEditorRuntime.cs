@@ -470,6 +470,7 @@ internal static unsafe class CharacterEditorRuntime
     private static CharacterKey _cachedCharacter;
     private static string _cachedName = "";
     private static CharacterLook? _cachedLook;
+    private static long _screen;  // editors closed so far: a preview meant for one of them is none for the next
     private static CharacterLook? _openedLook;  // the game's fields when the editor that is open was opened
     // FINISHED for one creator can still be queued when the next character reads or edits its draft.
     private sealed record Draft(LookOverlayValue Overlay, CharacterLook Game);
@@ -998,12 +999,26 @@ internal static unsafe class CharacterEditorRuntime
 
     // ---- 3D Draft Preview ----
 
+    private static long Screen()
+    {
+        lock (Gate) return _screen;
+    }
+
+    // The screen closed between a preview's entry here and the call into native: that one came after the clearing.
+    private static void DropLatePreview(ulong owner)
+    {
+        lock (Gate)
+            if (EditorPreviews.ContainsKey(owner)) return;  // set anew for the next screen
+        _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerEditor);
+    }
+
     internal static void SetPreview(CharacterLook? look, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.SetPreview";
         if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
+        var screen = Screen();
         var owner = RequireOwner(api, callerAssembly, out var mod);
         if (look is null)
         {
@@ -1017,7 +1032,7 @@ internal static unsafe class CharacterEditorRuntime
         CharacterEditorNative.PreviewStruct native;
         lock (Gate)
         {
-            if (mod is { Gone: true }) return;
+            if (mod is { Gone: true } || screen != _screen) return;
             if (!EditorPreviews.TryGetValue(owner, out var state))
                 EditorPreviews[owner] = state = new OwnerPreviewState();
             state.Look = look;
@@ -1027,6 +1042,7 @@ internal static unsafe class CharacterEditorRuntime
 
         var rc = _host.SetPreview(owner, CharacterEditorNative.PreviewLayerEditor, in native);
         CheckNativeResult(rc, CharacterEditor.PreviewCapability, api);
+        if (screen != Screen()) DropLatePreview(owner);
         CharacterEditorShape.Refresh();
         CharacterEditorParts.Refresh();
     }
@@ -1037,6 +1053,7 @@ internal static unsafe class CharacterEditorRuntime
         if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
+        var screen = Screen();
         var owner = RequireOwner(api, callerAssembly, out var mod);
         if (!IsBodySlot(entry.Slot))
             throw new ArgumentException($"{api}: slot {entry.Slot} is not a character body slot (use Skin, EyeBrows, Eyes, Hair, or Beard)", nameof(entry));
@@ -1053,7 +1070,7 @@ internal static unsafe class CharacterEditorRuntime
         bool hasAny;
         lock (Gate)
         {
-            if (mod is { Gone: true }) return;
+            if (mod is { Gone: true } || screen != _screen) return;
             if (!EditorPreviews.TryGetValue(owner, out var state))
             {
                 if (isClear) return;
@@ -1075,6 +1092,7 @@ internal static unsafe class CharacterEditorRuntime
             ? _host.SetPreview(owner, CharacterEditorNative.PreviewLayerEditor, in native)
             : _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerEditor);
         CheckNativeResult(rc, CharacterEditor.PreviewCapability, api);
+        if (screen != Screen()) DropLatePreview(owner);
         CharacterEditorParts.Refresh();
     }
 
@@ -1405,6 +1423,7 @@ internal static unsafe class CharacterEditorRuntime
                     if (mode == CharacterEditorMode.Creation)
                         ForgetVisualsLocalPreviewsLocked();
                     EditorPreviews.Clear();
+                    _screen++;
                     _cachedMode = CharacterEditorMode.None;
                     _cachedCharacter = CharacterKey.None;
                     _cachedName = "";

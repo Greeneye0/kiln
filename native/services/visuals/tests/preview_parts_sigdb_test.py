@@ -6,8 +6,7 @@ python3 -I native/services/visuals/tests/preview_parts_sigdb_test.py [--bin-dir 
 
 Verifies sigdb/symbols/client.d/preview-parts.json:
   - the feature is on, with the offsets the reverse engineering read (docs/re/building.md 3.2.5)
-  - PresetFind, which the call for the figure's records looks the preset up with, is the one captured there, and the return
-    address of the player's own page follows a call to that function
+  - PresetFind, which the call for the figure's records looks the preset up with, is the one captured there
   - a flipped byte at any of the places turns the feature off
 Static in-memory PE inspection only (nothing launched or written).
 """
@@ -27,7 +26,7 @@ from sigdb_check import Resolver, parse  # noqa: E402
 
 FEATURE = "visuals.preview_parts"
 OWN = ("@preview/AppearancePrefix.preset", "@preview/AppearancePrefix.preset_items", "@preview/PresetFind.records",
-       "preview/LocalPrefixReturn", "@preview/Update.options_local", "@preview/Update.slots")
+       "preview/LocalAppearancePrefixRet", "@preview/Update.options_local", "@preview/Update.slots")
 CLIENTS = {
     "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77": 26430625,
     "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c": 27054636,
@@ -123,13 +122,6 @@ def client_case(steam, path):
             self.assertTrue(self.features.get(FEATURE), f"client-{steam}: {FEATURE} off: {self.missing()}")
             got = {name: self.constants[name].get("value") for name in WANT}
             self.assertEqual(got, WANT, f"client-{steam}")
-
-        def test_the_own_pages_call(self):
-            at = self.site("preview/LocalPrefixReturn")
-            call = at + 15
-            self.assertEqual(self.image.img[call], 0xE8)
-            back = self.symbols["preview/LocalPrefixReturn"]
-            self.assertEqual(back if isinstance(back, int) else back["rva"], call + 5)
 
         def test_a_changed_byte_turns_it_off(self):
             if steam == NO_CREATOR:
