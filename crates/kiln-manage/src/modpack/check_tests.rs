@@ -1530,3 +1530,48 @@ fn unrelated_settings_do_not_change_the_server_dependency_candidate() {
     assert_eq!(c.not_needed, ["kiln-admin"]);
     assert!(c.report.ok && c.report.findings.is_empty(), "{:#?}", c.report.findings);
 }
+
+#[test]
+fn raw_copy_relocates_zip64_member() {
+    use std::io::{self, Cursor, Read, Seek, SeekFrom};
+
+    // Store just the tail of each archive. Both members need ZIP64 offsets,
+    // and adding a pack prefix moves the header away from its source offset.
+    const BASE: u64 = 1 << 32;
+    struct Tail(Cursor<Vec<u8>>);
+    impl Write for Tail {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> { self.0.write(data) }
+        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    }
+    impl Read for Tail {
+        fn read(&mut self, data: &mut [u8]) -> io::Result<usize> { self.0.read(data) }
+    }
+    impl Seek for Tail {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            let pos = match pos {
+                SeekFrom::Start(n) => SeekFrom::Start(n.checked_sub(BASE).expect("seek before ZIP tail")),
+                other => other,
+            };
+            Ok(BASE + self.0.seek(pos)?)
+        }
+    }
+
+    let writer = |start| {
+        let mut data = Cursor::new(Vec::new());
+        data.set_position(start);
+        zip::ZipWriter::new(Tail(data))
+    };
+    let mut source = writer(65536);
+    source.start_file("file", zip::write::SimpleFileOptions::default()).unwrap();
+    source.write_all(b"hello").unwrap();
+    let mut source = zip::ZipArchive::new(source.finish().unwrap()).unwrap();
+
+    let mut dest = writer(65536 + 700);
+    dest.raw_copy_file_rename(source.by_index_raw(0).unwrap(), "mod/file").unwrap();
+    let mut copy = zip::ZipArchive::new(dest.finish().unwrap()).unwrap();
+    let mut file = copy.by_name("mod/file").unwrap();
+    assert_eq!(file.header_start(), BASE + 65536 + 700);
+    let mut contents = Vec::new();
+    file.read_to_end(&mut contents).unwrap();
+    assert_eq!(contents, b"hello");
+}
