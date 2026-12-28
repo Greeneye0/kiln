@@ -667,6 +667,9 @@ var now = Ui.Crafting.Current;   // CraftingScreen?: AtStation, Workshop (keen::
   reads as the station's; not yet seen in a game for a factory: **it may be 0 or another station's**, so do not key a factory
   panel on it alone), and `Station` the station's entity (the entity the game's screen is about, read every frame; the game's
   replicated ids are the server's, so a mod sends it to its server half, which checks the player is near it before acting).
+  At a **Gem Forge's own screen** (since 1.0) a panel shows with `AtGemForge = true`: its `CraftingScreen` has `IsGemForge`
+  true and `Station` the forge, `Recipe` 0. `Ui.Crafting.Current` and `GameScreen.Crafting` stay as they were there (no
+  crafting menu is open). [An action of your own at the forge](services/stations.md#an-action-of-your-own-at-the-forge).
   `When = c => c.IsFactory` picks those screens among the ones a panel shows on. `Station` is `EntityId.None` on a bench's
   menu, and on a build where the constant `ui/play.target` does not resolve (kiln.log says so once; the panel still shows).
 

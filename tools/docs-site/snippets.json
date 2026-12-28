@@ -146,6 +146,7 @@
       "3": { "wrap": "method" },
       "4": { "wrap": "method", "stubs": ["bool InTheAir() => false"] }
     } },
+    "docs/kiln/services/stations.md": { "cover": "listed", "fences": { "17": { "wrap": "method" }, "18": { "wrap": "method" } } },
     "docs/kiln/modding/item-blocks.md": { "cover": "listed", "fences": { "3": { "wrap": "method" }, "4": { "wrap": "method" }, "16": { "wrap": "method" } } },
     "docs/kiln/modding/lifecycle.md": { "cover": "listed", "fences": { "3": { "wrap": "method" } } },
     "docs/kiln/modding/community-libraries.md": { "cover": "listed", "fences": {

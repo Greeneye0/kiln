@@ -425,7 +425,7 @@ Blocks.Define("ember-charcoal", new RecipeBlock
   "recipes": { "ember-charcoal": { "output": "Material_T1_Charcoal", "makes": 2, "station": "0x4da88f73",
       "needs": { "ember-shard": 2, "Material_T1_Wood_Logs": 1 } } } }
 ```
-The fields are the recipe's as everywhere: `Station`, `Makes`, `Needs`, `Burns`, `Seconds`, `Sheltered`, `Comfort`. `Station` is `"hand"`, a game workshop's id (the workbench is `0x4da88f73`, `StationKind.Workbench.Workshop`), a station block, or (since 1.0) a villager block ([npc-blocks.md](npc-blocks.md#a-workshop-profession-label-and-preview-model-of-its-own-since-10)) by name or handle. A timed station with a workshop of its own needs `Seconds`; crafting at a manual bench or villager is instant. The recipe is `<mod id>.<name>` in the game, and its id comes from the mod id and the name, so it stays.
+The fields are the recipe's as everywhere: `Station`, `Makes`, `Needs`, `Burns`, `Seconds`, `Sheltered`, `Comfort`. `Station` is `"hand"`, a game workshop's id (the workbench is `0x4da88f73`, `StationKind.Workbench.Workshop`), `"gem-forge"` (`Stations.GemForge`, since 1.0: [the game's Gem Forges](../services/stations.md#recipes-at-the-gem-forge-since-10)), a station block, or (since 1.0) a villager block ([npc-blocks.md](npc-blocks.md#a-workshop-profession-label-and-preview-model-of-its-own-since-10)) by name or handle. A timed station with a workshop of its own needs `Seconds`; crafting at a manual bench or villager is instant. The recipe is `<mod id>.<name>` in the game, and its id comes from the mod id and the name, so it stays.
 
 - A game recipe for the same item stays. This is another one, registered beside it (read back from the game's recipe registry; the workbench screen in a player's game is not checked yet).
 - `clients` is `kiln`: Kiln clients get the recipe from the server.
@@ -449,7 +449,7 @@ Blocks.Define("make-staff", new RecipeBlock
     "menuGroup": "0xbddd74e6/8c91ca52-be38-468c-ae74-bc6a5ffab28e" } }
 ```
 - The tab's workshop is the recipe's station: a tab of another menu is refused by field (`"hand"` is workshop `0x00000000`, `CraftingGroups.Hand`). A
-  station of your own has a menu of its own, without the game's tabs, so its recipes refuse `MenuGroup`.
+  station of your own has a menu of its own, without the game's tabs, so its recipes refuse `MenuGroup`. The Gem Forge's menu has the Workbench's tabs (`CraftingGroups.Workbench`).
 - When a player's game has no such tab (a game update moved it), the recipe is listed where Kiln would put it, and its definition says why in its
   warnings (`NewContent.Definitions`) and in kiln.log.
 

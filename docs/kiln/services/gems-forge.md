@@ -3,6 +3,9 @@
 Part of the Gems guide ([gems.md](gems.md), section "Forge actions"): socket, unsocket, upgrade and recycle a gem from
 code, and the events of the players' own forge actions (`Kiln.Abilities`, `namespace Kiln`).
 
+Mods can also offer [recipes of their own at the game's Gem Forges](stations.md#recipes-at-the-gem-forge-since-10) and put
+[an action of their own on the forge's screen](stations.md#an-action-of-your-own-at-the-forge) (since 1.0).
+
 Capability: **`gems.craft`** (dedicated server, and a game client while it hosts). Since 0.2.0-dev.29.11.
 
 ## What it does

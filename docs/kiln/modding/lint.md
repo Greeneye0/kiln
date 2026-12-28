@@ -1007,7 +1007,7 @@ Warning. A recipe's water that does not do what it looks like:
 - **More water a craft than the station's tank holds**: it never fills enough to start.
 
 The station is the definition's `"0x<workshop id>"`, or the workshop of the game recipe it names as its `station` or
-`base` (with the catalog), or the game recipe a change names. Crafting menus (`"hand"`, the Workbench, the Kitchen, the
+`base` (with the catalog), or the game recipe a change names. Crafting menus (`"hand"`, `"gem-forge"`, the Workbench, the Kitchen, the
 NPCs) take a recipe's water from the crafter and the base's wells and barrels, as the game's own Kitchen recipes do: no
 warning there. How the game pays it: [docs/re/stations.md](../../re/stations.md) section 3.6.
 ```text

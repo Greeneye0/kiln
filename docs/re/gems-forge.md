@@ -250,6 +250,27 @@ Static analysis on server 27094742 (`3eda8e4e…`, identical RVAs to 27054986 `d
   `native/services/items/tests/gem_sources_sigdb_test.py` (36 passed on 27094742, 27054986, 26430253, and 27093864;
   correctly off on 26430253).
 
+## The forge as a crafting station
+Server 27410843, client 27410447 **[dis] [refl]**, for recipes at the station `"gem-forge"` (Kiln 1.0).
+
+- **The templates.** 15 have `keen::ecs::ShroudForge`: `Base_Shroud_Gem_Forge`, `Shroud_Gem_Forge_01_Grassland` to
+  `_07_AncientLands`, their `_Premium` twins, and `Shroud_Gem_Forge_07_AncientLands_Premium_PLAYER_CRAFTED`. The component is
+  template-only, so a search of the world for it finds nothing: Kiln finds `CraftingInteraction` and asks the template.
+  All 15 carry `Crafting` and `CraftingInteraction`, both naming the Workbench's workshop `0x4da88f73`.
+- **The craft check** (server `handle_crafting_events` `0x8bcd0`, CraftRecipe `0x214ab0`, the test `0x92f770`): first the
+  recipe's workshop (`+0x24`) against `Crafting.workshopId` (`+0x10`). A miss returns 4 and nothing is paid. Then comfort,
+  shelter, level and props. It pays from the player's bags and, inside a base, the base's stock.
+- **What the player's game gets.** The server program `crafting_data` (interval 1, update `0xa5d80`) compares every step and
+  writes `ClientCraftingInteraction.workshopId` (`+0xc`) from `CraftingInteraction.workshopId` (`+0x1c`) with the engine's own
+  change note (`0x672d10`). `crafting_props_in_range` writes `CraftingInteraction` each step. So a plain store into the two
+  server components is enough, and Kiln needs no message of its own.
+- **The client.** The update of the player's UI copies the target's `ClientCraftingInteraction` `+0xc` to play data `+0x2e48`
+  (`0x2bc945`) for whatever entity the open screen is about. GemForgeMenu (`0xcc5520`) never reads `+0x2e48`: the forge's
+  four actions don't depend on the workshop. A server without such recipes leaves `0x4da88f73` there.
+- **Kiln's workshop** is `workshop:b4846321-52b5-5aa7-b92c-f8874d9f0f55`, id `0x4e3f0ba3`, the same for every mod.
+- **Not known:** whether the game saves `Crafting` and `CraftingInteraction` of a forge. Either way nothing breaks: without a
+  recipe Kiln draws nothing, and the forge's screen doesn't read the workshop.
+
 ## Lab
 `mods/tests/gems-forge-test` (lab `gems-g3`, a copy of the gems-g1 world, server 26430253, no client): a spawned
 `1_Player` and a spawned `Shroud_Gem_Forge_01_Grassland`. Results: see the G3 report

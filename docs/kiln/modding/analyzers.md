@@ -1179,7 +1179,7 @@ button or key of a [UI block](ui-blocks.md) opens or closes, and spawned templat
   **info**, not a warning: your catalog may be of another game build, or the item may be another mod's. Other unknown names stay warnings.
   An item that code adds at run time some other way, or another mod's by its game name, can be suppressed there.
 - A sound may be a `SoundBlock`, a cue in `assets/cook.json`, or a game cue's GUID (`GameSounds.Guids`). A game cue has no name a block can use.
-- A perk may also be `"none"` or `"item:<name>"`. A station may be `"hand"` or a workshop's `0x` id.
+- A perk may also be `"none"` or `"item:<name>"`. A station may be `"hand"`, `"gem-forge"` (since 1.0) or a workshop's `0x` id.
 
 ```csharp
 Blocks.Define("hit", new EffectBlock { Sound = "dnig" });   // KILN111: no sound "dnig"
