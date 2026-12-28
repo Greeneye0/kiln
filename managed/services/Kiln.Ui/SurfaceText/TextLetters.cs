@@ -5,8 +5,9 @@ namespace Kiln;
 
 internal sealed class TextLetters
 {
-    /// <summary>Letters kept, all fonts together. Above it a font starts again with what is asked next.</summary>
+    /// <summary>Normal cache size across fonts. Keep room for at least one whole notice.</summary>
     internal const int Kept = 2048;
+    private int _limit = Kept;
     // The game's fonts come from its data and may load after the first text: a letter another font lent is asked again.
     private const long AgainEvery = 3000;
     private const int AgainAtMost = 40;
@@ -37,6 +38,7 @@ internal sealed class TextLetters
             if (_generation == generation) return;
             _generation = generation;
             _faces.Clear();
+            _limit = Kept;
             _version++;
         }
     }
@@ -53,11 +55,16 @@ internal sealed class TextLetters
             if (!_faces.TryGetValue(font, out var face)) _faces[font] = face = new() { Version = _version };
             var ink = new Dictionary<int, GlyphInk>();
             var whole = true;
+            var count = 0;
             foreach (var letter in TextLayout.Needs(text))
             {
+                count++;
                 if (face.Ink.TryGetValue(letter, out var g)) ink[letter] = g;
                 else (whole, _) = (false, face.Wanted.Add(letter));
             }
+            // Needs is distinct. A notice longer than the cache would otherwise lose its
+            // first letters before its last batch arrived. Never sum the sizes of signs.
+            _limit = Math.Max(_limit, count);
             return whole && face.Line > 0 ? (ink, face.Line, face.Version) : null;
         }
     }
@@ -83,7 +90,7 @@ internal sealed class TextLetters
         lock (_lock)
         {
             if (!_faces.TryGetValue(font, out var face)) return;
-            if (_faces.Values.Sum(f => f.Ink.Count) > Kept)
+            if (_faces.Values.Sum(f => f.Ink.Count) > _limit)
             {
                 var full = _faces.Values.MaxBy(f => f.Ink.Count)!;
                 full.Ink.Clear();
@@ -119,6 +126,10 @@ internal sealed class TextLetters
 
     internal void Clear()
     {
-        lock (_lock) _faces.Clear();
+        lock (_lock)
+        {
+            _faces.Clear();
+            _limit = Kept;
+        }
     }
 }

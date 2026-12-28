@@ -211,6 +211,26 @@ public sealed class SurfaceTextTests(ITestOutputHelper output)
         Assert.True(Assert.Single(_stage.Images).Bytes <= new Image(TextSheet.Largest, 512).Bytes);
     }
 
+    [Fact]
+    public void A_single_notice_can_finish_even_if_it_needs_more_than_the_normal_glyph_cache()
+    {
+        var letters = new TextLetters();
+        var text = string.Concat(Enumerable.Range(0x4e00, TextLetters.Kept + 256).Select(c => (char)c));
+        Assert.Null(letters.For(UiFont.Game, text));
+        while (letters.Next(64) is { } n)
+            letters.Take(n.Font, Line, n.Letters.Select(l => new TextLetters.Read(l, Ink(l), false)), 0);
+        Assert.NotNull(letters.For(UiFont.Game, text));
+    }
+
+    [Fact]
+    public void A_scaled_up_rectangle_outside_scene_limits_does_not_block_other_signs()
+    {
+        var board = Board();
+        board.Set(Text(1, "A", style: Style(width: 60000, height: 60000, lines: 1)) with { ScaleX = 20, ScaleY = 20 });
+        board.Set(Text(2, "B"));
+        Look(board, 8);
+        Assert.True(Assert.Single(_stage.Surfaces).Quad.Width < 65536);
+    }
 
     // ---- sheets ----
 

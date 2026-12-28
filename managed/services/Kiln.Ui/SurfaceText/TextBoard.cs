@@ -286,12 +286,7 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
         if (shown.Key.Item1 != look) return;
         var opacity = MathF.Min(1, (1 - e.Distance / style.SeenFrom) / Fade);
         opacity = MathF.Ceiling(MathF.Max(0, opacity) * Shades) / Shades;
-        if (e.Surface is null)
-        {
-            (e.Since, e.Lit) = (now, false);
-            // Bind the light to the first draw too. An unknown meter must not leave a sign unlit.
-            if (!style.Glows && !_light) Wants(true, _frames);
-        }
+        if (e.Surface is null) (e.Since, e.Lit) = (now, false);
         if (!e.Lit && !style.Glows)
         {
             // first a reading of the light, then the text: else it flashes in the dark
@@ -300,13 +295,20 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
             if (e.Surface is { InView: false }) e.Since = now;
         }
         var quad = QuadOf(t, fit, shown, sheet, opacity);
-        if (e.Surface is { Live: false })
+        // A valid rectangle can exceed the scene's limits after the prop's transform.
+        // Reject just that picture before SceneSurface.Validate can abort the whole pass.
+        if (e.Surface is { Live: false } ||
+            !(quad.Width is > 0 and <= 65536 && quad.Height is > 0 and <= 65536) ||
+            !(Math.Abs(quad.Center.X) <= 1e9 && Math.Abs(quad.Center.Y) <= 1e9 && Math.Abs(quad.Center.Z) <= 1e9) ||
+            !(Vector3.Cross(quad.Right, quad.Up).Length() >= 1e-3f))
         {
             Hide(e);
             return;
         }
         if (e.Surface is null)
         {
+            // Bind the light to the first draw too. An unknown meter must not leave a sign unlit.
+            if (!style.Glows && !_light) Wants(true, _frames);
             e.Surface = stage.Surface(quad);
             _drawn.Add(e);
         }
