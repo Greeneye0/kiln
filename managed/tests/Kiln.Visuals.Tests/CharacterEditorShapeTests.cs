@@ -218,4 +218,16 @@ public sealed class CharacterEditorShapeTests : IDisposable
         Assert.Throws<KilnUnavailableException>(() => CharacterEditor.SetPreviewShape(Tall));
         CharacterEditor.SetPreviewShape(null);
     }
+
+    [Fact]
+    public void A_size_far_from_the_games_is_shown_and_warned_about_once()
+    {
+        Open();
+        CharacterEditor.SetDraft(Now with { Shape = BodyShape.Uniform(2f) });
+        Assert.Empty(_host.Logs);
+        CharacterEditor.SetDraft(Now with { Shape = BodyShape.Uniform(5f) });
+        CharacterEditor.SetDraft(Now with { Shape = BodyShape.Uniform(0.1f) });
+        Assert.Equal(0.1f, Shown!.Height);
+        Assert.StartsWith("Warn: the character preview shows a size outside", Assert.Single(_host.Logs));
+    }
 }

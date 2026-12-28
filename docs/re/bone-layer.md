@@ -86,5 +86,25 @@ under it, 39 and 69 the shoulders, 100 and 101 helpers. Sets of a mod's own bone
 
 ## Not done
 
-The character screen's and the barber's previews are a second instance of the graph without an entity of the client's
-world; `kiln.visuals` does not reach it, so they show the game's body.
+Clips, turned bones and a mod's own bones on the game's character previews: those are other instances of the graph, without an
+entity of the client's world. Only the body shape reaches them (below).
+
+## The character preview
+
+`native/services/visuals/preview_shape.cpp`, `sigdb/symbols/client.d/body-preview.json` (feature `visuals.body_preview`, since
+1.0). Offsets are captured from the instructions that use them; `tests/preview_shape_sigdb_test.py` checks them on every
+measured client.
+
+- `preview/Update` (gate function `preview.update`) runs the figure on one thread: it evaluates the graph of the preview's own
+  instance, hands the finished joints to the preview's pose in the preview's own scene (`0x246eaa`), and has the models drawn
+  from that pose once both are there (`0x246fb2`).
+- While such a call runs, the tap above lays the shape over the pose when the evaluated instance is the preview's. The
+  instances use the same skeleton and the same retarget tables as in the world and the shape goes on after them, in the last
+  pass, so a size lands on the same bone in both. The barber's figure uses the world's two-pass graph, the inventory's a
+  one-pass one.
+- Thickness goes on the matrices `anim/PoseMatrices` makes, for the one pose of that figure.
+- One preview serves the barber, the inventory and item tinting in the world; the creator has its own. The journal can show
+  somebody else in it, so Kiln gives that page no shape. `Ui.CreateCharacterPreview` goes through the same function with
+  Kiln as the caller and is left out by the return address.
+- The links are in only while there is a shape.
+- Not done: the previews of the main menu's character list, and the camera, which keeps its distance.

@@ -112,7 +112,7 @@ void OnLook(CharacterLookChangingEvent e)
 | `Source` | When | Cancel |
 |---|---|---|
 | `Join` | Kiln first reads a player's look in the world (`Old` is null); again when the player's carried layer arrives after the look (`Old` is the look before it) | first read: the character keeps the look it came with (an edit is dropped; `CharacterLookChangedEvent` is still raised, with that look). Late layer: the character keeps the layer it had, for this visit. The one that arrived stays saved, and at the next join it is part of the look the character comes with |
-| `Barber` | the game's bytes changed and Kiln didn't change them: the barber, or anything outside Kiln. A hosted barber draft staged with `CharacterEditor.SetDraft` is one change, raised when the editor finishes ([character-editor.md](character-editor.md)) | the old bytes go back; the player's game may show the barber's pick for a moment |
+| `Barber` | the game's bytes changed and Kiln didn't change them: the barber, or anything outside Kiln. A barber draft staged with `CharacterEditor.SetDraft` is one change (on a joined server since 1.0), raised when the editor finishes ([character-editor.md](character-editor.md)) | the old bytes go back; the player's game may show the barber's pick for a moment |
 | `Mod` | `Appearance.Set`, `Barber.Wear` | `Set` returns false |
 | `Creator` | reserved: not raised yet (the creator runs on a client with no world) | |
 
@@ -175,7 +175,8 @@ What stays vanilla, by design:
   `client_entity_attachment` takes the parent's `RenderTransform` directly and is not multiplied in-place (when the parent
   is missing the game leaves `RenderTransform` untouched, and when present a scaled mount's transform already carries its
   scale).
-- In-game previews draw at the game's size. The equipment screen's paper doll and `Ui.CreateCharacterPreview` do show body tints
+- The figure at the barber, in the character creator and on the inventory, character and tinting pages has the shape since 1.0
+  ([the preview](character-editor.md#body-shape-in-the-preview-since-10)); other previews draw at the game's size. The equipment screen's paper doll and `Ui.CreateCharacterPreview` do show body tints
   and mod styles ([Not yet](#not-yet)); the creator's and the character select screen's previews show the saved look.
 - Animation: the same clips play on the scaled body; feet may slide a little at large factors.
 
@@ -307,8 +308,8 @@ Hidden slots and available items still apply. Loading a saved layer preserves th
 list of overrides. A preset leaves the character's size unchanged.
 
 [CharacterEditor](character-editor.md) stages these parts with the draft. The creator saves them in the new
-character's sidecar. A hosted barber applies them on the host. On a joined server, only the vanilla draft fields
-apply. If a character instead arrives with a known mod preset id in the game bytes, Kiln supplies its parts
+character's sidecar. A hosted barber applies them on the host, and since 1.0 a joined server with Kiln 1.0 does too
+([how](character-editor.md#a-draft-on-a-server-the-player-joined)). Any other joined server applies only the vanilla draft fields. If a character instead arrives with a known mod preset id in the game bytes, Kiln supplies its parts
 on join unless the layer already has a preset or parts, or its unlock rule refuses the pick.
 
 If the game refuses a write, `Appearance.GameLook` shows the bytes that remain. Kiln keeps the accepted

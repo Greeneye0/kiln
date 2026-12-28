@@ -15,6 +15,8 @@ namespace Kiln;
 internal readonly record struct DrawnShape(float Height, BoneSizeRow[] Bones)
 {
     internal static readonly DrawnShape Game = new(1f, []);
+    internal bool Unusual => Out(Height) || Bones.Any(static b => Out(b.Length) || Out(b.Thickness));
+    private static bool Out(float factor) => factor is < 0.5f or > 2f;
     internal bool IsGame => Height == 1f && Bones.Length == 0;
     internal static DrawnShape Of(BodyShape? shape) => shape is null || shape.IsNormal ? Game : new(shape.Height, BodyProportions.Rows(shape));
     public bool Equals(DrawnShape o) => Height == o.Height && Bones.AsSpan().SequenceEqual(o.Bones);
@@ -32,6 +34,7 @@ internal static class CharacterEditorShape
     private static HudScreen _hud;
     private static (CharacterEditorMode Mode, HudScreen Hud, uint Session, EntityId Player) _seen;
     private static int _changed, _wanted;
+    private static bool _warned;
 
     /// <summary>The HUD pages whose figure is the player's own character. Others can show somebody else.</summary>
     private static bool ShowsOwnFigure(HudScreen hud) => hud is HudScreen.InGameMenu or HudScreen.Character or HudScreen.Backpack or
@@ -108,6 +111,12 @@ internal static class CharacterEditorShape
             var host = CharacterEditorRuntime.Host;
             var now = Decide(host);
             if (now.Equals(_sent)) return;
+            if (!_warned && now.Unusual)
+            {
+                _warned = true;
+                host.Log(LogLevel.Warn, "the character preview shows a size outside 0.5 to 2 times the game's, the sizes Kiln is tested " +
+                    "with: it is drawn as asked, but the figure may leave the picture and joints may look wrong");
+            }
             if (host.ShowPreviewShape(now)) _sent = now;
             else if (!_sent.IsGame && host.ShowPreviewShape(DrawnShape.Game)) _sent = DrawnShape.Game;
         }
@@ -131,5 +140,6 @@ internal static class CharacterEditorShape
         _seen = default;
         _changed = 0;
         _wanted = 0;
+        _warned = false;
     }
 }

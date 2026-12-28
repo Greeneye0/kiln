@@ -193,5 +193,6 @@ var clips = CharacterBones.Playing(player.Entity);
 ## Not there yet
 
 A whole skeleton of your own with the game's animations on it; bones, parts in places and hidden regions in the game's own
-previews (inventory, character creator, barber); hits that follow what is drawn. More in [limits.md](limits.md) and at the end of
+previews (inventory, character creator, barber; a [body shape](../services/character-editor.md#body-shape-in-the-preview-since-10)
+shows there since 1.0); hits that follow what is drawn. More in [limits.md](limits.md) and at the end of
 each page above.
