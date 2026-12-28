@@ -36787,7 +36787,10 @@
           "modes": [
             "override"
           ],
-          "taps": [],
+          "taps": [
+            "tilePicture",
+            "tileEnd"
+          ],
           "thread": "clientMain",
           "params": [
             "state:opaquePtr@rcx",
@@ -36796,11 +36799,49 @@
           "returns": "bool",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": [],
+          "tapMasks": [
+            {
+              "name": "tilePicture",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "imageIdPtr:opaquePtr@rax",
+                "option:u64@rdi",
+                "tabType:u8@r13b",
+                "stack:opaquePtr@rsp"
+              ],
+              "writes": []
+            },
+            {
+              "name": "tileEnd",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "option:u64@rdi",
+                "tabType:u8@r13b"
+              ],
+              "writes": []
+            }
+          ],
           "capability": "ui.character_editor.native",
-          "tapCapabilities": [],
+          "tapCapabilities": [
+            "ui.character_editor.presets",
+            "ui.character_editor.presets"
+          ],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "ui/CustomizationTilePictureTap",
+              "mutatesMemory": true,
+              "order": null
+            },
+            {
+              "symbol": "ui/CustomizationTileEndTap",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ]
         },
         "ui.barberPage": {
           "id": 635,
@@ -36813,7 +36854,9 @@
             "before",
             "after"
           ],
-          "taps": [],
+          "taps": [
+            "changed"
+          ],
           "thread": "clientMain",
           "params": [
             "arg1:opaquePtr@rcx",
@@ -36822,11 +36865,32 @@
           "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": [],
+          "tapMasks": [
+            {
+              "name": "changed",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "changed:u8@r15b"
+              ],
+              "writes": [
+                "changed:u8@r15b"
+              ]
+            }
+          ],
           "capability": "ui.character_editor.native",
-          "tapCapabilities": [],
+          "tapCapabilities": [
+            "ui.character_editor.presets"
+          ],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "ui/BarberChangedTap",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ]
         },
         "ui.pushCustomizationUpdate": {
           "id": 636,
