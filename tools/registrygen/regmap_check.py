@@ -244,7 +244,7 @@ class TypeDb:
     programs = None
 
     def hook_names(self, root):
-        """The sigdb names of the hooks registries this exe resolves (its side's limits fragment), or None without an exe."""
+        """Names this exe resolves for hooks, with the same overlays and measured constants as the runtime."""
         if not self.exe_path:
             return None
         if getattr(self, "_hooks", None) is not None:
@@ -255,24 +255,35 @@ class TypeDb:
         sys.path.insert(0, str(HERE.parent / "sigport"))
         from peimg import Image  # noqa: E402
         from sigdb_check import Resolver  # noqa: E402
+        from sides import compose  # noqa: E402
+        directory = Path(root) / "sigdb/symbols"
+        if not directory.is_dir():
+            directory = HERE.parents[1] / "sigdb/symbols"
+        fragments = {n: d for n, d, _ in compose(side, directory) if n in (*HOOK_FRAGMENTS, "build.json")}
+        image = Image(self.exe_path)
         ok = set()
         for part in HOOK_FRAGMENTS:
-            rel = Path("sigdb") / "symbols" / f"{side}.d" / part
-            frag = Path(root) / rel if (Path(root) / rel).is_file() else HERE.parents[1] / rel
-            if not frag.is_file():
+            if part not in fragments:
                 continue
-            doc = json.loads(frag.read_text(encoding="utf-8"))
-            base = frag.parents[1] / doc["extends"] if doc.get("extends") else None
-            if base and base.is_file():  # a client fragment over the server's
-                under = json.loads(base.read_text(encoding="utf-8"))
-                for section in ("symbols", "constants", "features"):
-                    doc[section] = {**under.get(section, {}), **doc.get(section, {})}
-            syms, consts, _ = Resolver(Image(self.exe_path), doc).run()
+            doc = fragments[part]
+            if part == "body-store.json":  # the shared heap symbols live in build.json
+                common = fragments.get("build.json", {})
+                doc = {s: {**common.get(s, {}), **doc.get(s, {})} for s in ("symbols", "constants", "features")}
+            syms, consts, features = Resolver(image, doc).run()
             found = {n for n, r in list(syms.items()) + list(consts.items()) if r.get("ok")}
-            for feature in doc.get("features", {}).values():  # a feature measured build by build: nothing of it on another exe
-                measured = feature.get("qualification", {}).get("builds")
-                if measured is not None and self.exe_sha256 not in {b.get("exe_sha256") for b in measured}:
+            qualified = set()
+            for name, feature in doc.get("features", {}).items():
+                if "qualification" not in feature:
+                    continue
+                measured = [b for b in feature["qualification"].get("builds", []) if b.get("exe_sha256") == self.exe_sha256]
+                if features.get(name) and len(measured) == 1 and all(
+                        k in found and consts.get(k, {}).get("value") == v for k, v in measured[0].get("constants", {}).items()):
+                    qualified.add(name)
+                else:
                     found -= set(feature.get("symbols", [])) | set(feature.get("constants", []))
+            if part == "body-store.json" and ("build.body_store_dynamic" not in qualified or
+                                             (side == "client" and "build.body_store_display" not in qualified)):
+                continue
             ok |= found
         self._hooks = ok
         return ok

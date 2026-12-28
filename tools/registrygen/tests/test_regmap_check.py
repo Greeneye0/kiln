@@ -772,6 +772,40 @@ class Checks(unittest.TestCase):
             errs = self.run_check(bad).errors
             self.assertTrue(any(f"things.{field}" in e and "resize" in e for e in errs), (field, value, errs))
 
+    def test_hooks_honor_overlay_removals_and_qualification_values(self):
+        with tempfile.TemporaryDirectory() as root:
+            symbols = Path(root) / "sigdb/symbols"
+            for side in ("server", "client"):
+                (symbols / (side + ".d")).mkdir(parents=True)
+            (symbols / "client.d/limits.json").write_text(json.dumps({"symbols": {"limits/GiftRange": {}}}))
+            base = {"symbols": {"removed": {}, "create": {}}, "constants": {"count": {}},
+                    "features": {"build.body_store_dynamic": {"symbols": ["create"], "constants": ["count"],
+                                 "qualification": {"builds": [{"exe_sha256": "known", "constants": {"count": 2048}}]}}}}
+            (symbols / "server.d/body-store.json").write_text(json.dumps(base))
+            overlay = {"extends": "server.d/body-store.json", "remove": {"symbols": ["removed"]},
+                       "features": {"build.body_store_display": {"qualification": {"builds": [{"exe_sha256": "known"}]}}}}
+            (symbols / "client.d/body-store.json").write_text(json.dumps(overlay))
+            count = 4096
+
+            def resolve(_, doc):
+                return ({s: {"ok": True} for s in doc.get("symbols", {})},
+                        {c: {"ok": True, "value": count} for c in doc.get("constants", {})},
+                        {f: True for f in doc.get("features", {})})
+
+            def names(sha="known"):
+                db = rc.TypeDb([], sha, "client")
+                db.exe_path = "fixture.exe"
+                return db.hook_names(root)
+
+            with mock.patch.dict(sys.modules, peimg=mock.Mock(), sigdb_check=mock.Mock(Resolver=lambda i, d: mock.Mock(run=lambda: resolve(i, d)))):
+                self.assertEqual(names(), {"limits/GiftRange"})
+                count = 2048
+                self.assertEqual(names(), {"limits/GiftRange", "create", "count"})
+                self.assertEqual(names("older"), {"limits/GiftRange"})
+                overlay["features"].clear()
+                (symbols / "client.d/body-store.json").write_text(json.dumps(overlay))
+                self.assertEqual(names(), {"limits/GiftRange"})
+
     def test_a_hooks_registry_names_kilns_hook_values(self):
         # dev.32 (limits): no resource; each row names one of Kiln's hook values; restart fields through the hook back-end
         s = copy.deepcopy(SCHEMA)
