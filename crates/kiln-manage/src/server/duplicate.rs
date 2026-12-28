@@ -424,8 +424,10 @@ fn stamp(m: &std::fs::Metadata) -> (u64, Option<SystemTime>) {
 /// Copies the found files into `to`, each as one whole version (a file written meanwhile is copied again).
 struct Copier<'a> {
     to: &'a Path,
-    /// Files share blocks until one can't.
+    /// Files share blocks: until the first one can't. Once one did, a file that can't (a link to another disk) is copied
+    /// whole and the next ones share again: the room was checked for that.
     shares: bool,
+    shared: bool,
     done: u64,
     total: u64,
     what: &'a str,
@@ -454,10 +456,10 @@ impl Copier<'_> {
             let mut from = std::fs::File::open(&i.from).map_err(io_at(&i.from, "reading"))?;
             let before = from.metadata().map_err(io_at(&i.from, "reading"))?;
             let mut out = std::fs::File::create(&to).map_err(io_at(&to, "writing"))?;
-            if self.shares && before.len() > 0 {
-                self.shares = share(&from, &out);
-            }
-            if !(self.shares && before.len() > 0) {
+            let same = self.shares && before.len() > 0 && share(&from, &out);
+            self.shared |= same;
+            if before.len() > 0 && !same {
+                self.shares = self.shared;
                 self.bytes(&mut from, &mut out, (&i.from, &to), progress)?;
             }
             drop(out);
@@ -712,13 +714,13 @@ fn build(src: &ServerInstance, servers: &[ServerInstance], spec: &DuplicateSpec,
     let mut made = Unfinished { trees: vec![staging.clone()], way };
 
     let total = files.bytes() + world.bytes();
-    let mut copier = Copier { to: &staging, shares: cfg!(target_os = "linux"), done: 0, total, what: "Copying the game files, Kiln and the mods" };
+    let mut copier = Copier { to: &staging, shares: cfg!(target_os = "linux"), shared: false, done: 0, total, what: "Copying the game files, Kiln and the mods" };
     // the exe first: whether the disk shares blocks decides how much room the rest takes
     if let Some(exe) = files.items.iter().find(|i| i.rel == Path::new(super::game::EXE)) {
         copier.one(exe, progress)?;
         copier.done = 0;
     }
-    let shared = copier.shares;
+    let shared = copier.shared;
     if let Some(space) = crate::data_folder::space_at(&staging) {
         let count = (files.items.len() + world.items.len()) as u64;
         let need = crate::data_folder::needed_bytes(if shared { 0 } else { total }, count, space.unit);
@@ -752,7 +754,7 @@ fn build(src: &ServerInstance, servers: &[ServerInstance], spec: &DuplicateSpec,
     let server = list()?;
     made.keep();
     Ok(Duplicated {
-        server, bytes: total, files: (files.items.len() + world.items.len()) as u64, shared: shared && copier.shares, world: spec.with_world,
+        server, bytes: total, files: (files.items.len() + world.items.len()) as u64, shared, world: spec.with_world,
         left_out, new_passwords, warnings: Vec::new(),
     })
 }
