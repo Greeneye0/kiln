@@ -1270,14 +1270,13 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     }
 
     [Fact]
-    public void A_perk_the_game_made_and_has_no_room_for_is_not_said_to_have_a_placeholder()
+    public void A_hosted_world_does_not_report_a_placeholder_for_a_made_perk_when_the_registry_is_full()
     {
         ModsBackend.Current = new LoadedMods("perkmod", "gemmod");
-        Clones.Add((Guid.Parse("88888888-1111-4111-8111-111111111111"), "perks", "sharp", false));
+        Clones.Add(Sharp);
         HostedWorldWithTheItem();
         Applied.Clear();
-        _refusedClones = "the perk registry is full";
-        _ownIsMade = true;
+        Clones[0] = Sharp with { Refused = "the perk registry is full", Made = true };
         StartClient();
         Host(WorldA, 5, loads: false);
         Ready();
