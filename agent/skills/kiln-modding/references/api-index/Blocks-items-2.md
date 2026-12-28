@@ -346,6 +346,7 @@ enum: Primary, Heavy, HeavyAir, DodgeAttack, JumpAttack, PlungeAttack, Block, Pa
 - `const Pelvis = "Pelvis" -> string` — The pelvis.
 
 ## WornLook — What something looks like on the body: a model of your own or a game item's, what it hides and how the rest of the character fits around it.
+- `Animated { get; init; } -> AnimatedModel?` `1.0.0` — Only for `CosmeticSlot.Glider`: the wing, a skinned model of the mod's own and the graph that moves it, as...
 - `Attach { get; init; } -> string?` — A rigid model: a mesh with no skin, on this slot (`WornAttach`) or `j<index>`.
 - `Female { get; init; } -> string?` — A second file for a female body, instead of a morph target.
 - `Fits { get; init; } -> Fit?` — What it makes the rest of the character do: `Fit.Hood` gives hair its hood cut.
