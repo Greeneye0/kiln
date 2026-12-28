@@ -503,6 +503,9 @@ blocks/house.json: block container cache, defaultLoot.entries: a loot table with
 The save-boundary test stages the real WorldData bundle from the first of two item callbacks, while both container tasks are still pending, and checks the blob before requesting a game save and restarting. It calls the existing staging method through test-only reflection because `Saves.Request` queues its work for a later step; that call alone would not exercise this interval.
 Another fixture queues a grant from the request-time save event: the initial stage sees an empty inventory, and the final Post stage must journal the subsequent simulation's commit before its callback. The committed manifest and a restart must preserve exactly one grant.
 
+### Text players write on it
+Since 1.0. `Texts` gives a placed thing places where text stands, and `Write` in its interaction lets players type it: signs, graves, labels. A page of its own: [signs players can write on](placed-texts.md).
+
 ## Upgrade stations
 Since 0.2.0-dev.30 (the equipment wave). A placed thing whose use raises an item's rarity: `Upgrade` on its interaction runs one
 step of a rarity upgrade rule (`RarityUpgradeBlock`, [item-blocks.md](item-blocks.md#rarity-upgrades-rarityupgradeblock)) on the

@@ -1,0 +1,189 @@
+# Signs players can write on (since 1.0)
+
+A placed thing of your mod can have **text places**: rectangles on its surface where text stands. Players type it in the game,
+or your mod sets it. It lies flat on the wood, a wall in front hides it, it gets dark at night, every player with Kiln 1.0 sees
+it, and it is saved with the world. A shop sign, a grave, a label on a chest, a notice board, a signpost with two sides.
+
+## A whole mod
+
+A hanging sign. Press E, type, done:
+
+```csharp
+using System.Numerics;
+using Kiln;
+
+public sealed class SignMod : Mod
+{
+    public override void OnLoad() => Blocks.Define("hanging-sign", new PropBlock
+    {
+        Name = "Hanging Sign",
+        Visual = new VisualBlock { Model = "hanging-sign" },     // a cooked model of yours, or Like = a game item
+        Placement = new PlacementBlock { On = Surface.Wall },
+        Recipe = new RecipeBlock { Needs = { ["Material_T1_Twigs"] = 4 } },
+        Texts = [new TextPlace { At = new Vector3(0, 0.3f, 0.04f), Width = 0.8f, Height = 0.35f }],
+        OnInteract = new InteractBlock { Prompt = "Write", Write = "text" },
+    });
+}
+```
+
+The same without code, `blocks/sign.json`:
+
+```json
+{ "format": 1,
+  "props": {
+    "hanging-sign": {
+      "name": "Hanging Sign",
+      "visual": { "model": "hanging-sign" },
+      "placement": { "on": "wall" },
+      "recipe": { "needs": { "Material_T1_Twigs": 4 } },
+      "texts": [ { "at": [0, 0.3, 0.04], "width": 0.8, "height": 0.35 } ],
+      "onInteract": { "prompt": "Write", "write": "text" }
+    } } }
+```
+
+That is all of it. Kiln opens the window in the player's own look and language, checks who may write, keeps the text and shows
+it. JSON can do everything on this page except the parts under [From code](#from-code).
+
+**Every placed block can have texts:** a `PropBlock`, a station, a container, a door, a bed, a seat. On a chest that opens with E
+there is no E left for writing; open the window from a command, a key or a tool of yours (`PlacedTexts.Ask`).
+
+## The text place
+
+| Field | Default | Meaning |
+|---|---|---|
+| `At` | required | The rectangle's centre, metres from the model's origin: x right, y up, z to the model's front. On the surface or a few millimetres before it |
+| `Width`, `Height` | required | Its size in metres |
+| `Name` | `"text"` | For more than one on a thing. The save keeps the text under this name: a new name is a new, empty place |
+| `Facing`, `Up` | (0, 0, 1), (0, 1, 0) | Where the text looks, and where the top of a letter points. For the back of a sign `Facing = (0, 0, -1)`; flat on a table `Facing = (0, 1, 0)`, `Up = (0, 0, -1)` |
+| `Font` | `Game` | The game's font, regular, bold, italic or both; `Default` is the font of the player's Kiln windows |
+| `Color` | `#2a1a10` | The paint. `#rrggbbaa` for thin paint |
+| `Lines` | 3 | How many lines there can be, wrapped ones too |
+| `MaxLetters` | 80 | How many letters a player can type. The server cuts what is longer |
+| `LetterSize` | as `Lines` fit the height | The largest letters, in metres |
+| `SmallestLetters` | 0.02 | A long text shrinks to this, then ends in "…" |
+| `Wrap` | true | Too long a line goes on in the next. False: it shrinks |
+| `Align` | `Center` | `Left`, `Center`, `Right` |
+| `Glows` | false | It shines by itself, also at night: neon, magic runes |
+| `SurfaceBrightness` | 0.45 | How bright the board is in daylight (brown wood). 0.8 for white plaster, 0.2 for black iron. Text too bright at noon and pale at dusk: raise it |
+| `SeenFrom` | 24 | Metres. It fades over the last fifth |
+| `DepthBias` | 0.05 | Metres that rough wood may stick out and still not hide the text |
+| `Writers` | `Builders` | Who may type: whoever may build there, or `Everyone` |
+
+Two sides are two places, each with its own name and its own text:
+
+```csharp
+using System.Numerics;
+
+TextPlace[] sides =
+[
+    new TextPlace { Name = "front", At = new Vector3(0, 0.3f, 0.04f), Width = 0.8f, Height = 0.35f, Lines = 2 },
+    new TextPlace { Name = "back", At = new Vector3(0, 0.3f, -0.04f), Width = 0.8f, Height = 0.35f, Lines = 2, Facing = new Vector3(0, 0, -1) },
+];
+// Texts = sides, in the PropBlock
+```
+
+**To find the numbers,** put the rectangle on the board in Blender and read its centre and size. The prop's axes are the game's:
+y up, z to the front (glTF's as they are; in Blender the front is -Y).
+
+## From code
+
+`PlacedTexts` works on the server, on the tick thread.
+
+```csharp
+public void Examples(Player player, EntityId sign)
+{
+    PlacedTextChange set = PlacedTexts.Set(sign, "Smithy\nopen until dusk");
+    if (!set.Ok) Log.Info($"not written: {set.Outcome.DisplayName()} ({set.Message})");
+
+    string? text = PlacedTexts.Get(sign);                  // null: nothing stands there
+    PlacedTexts.Clear(sign);
+    foreach (PlacedText t in PlacedTexts.All()) Log.Info($"{t.Entity} {t.Place}: {t.Text}");
+
+    // the window, with a rule of your own in place of the block's Writers: only its owner writes on it
+    PlacedTexts.Ask(player.Entity, sign, "text", new TextWriteOptions { Title = "Your shop", MayWrite = p => IsOwner(p, sign) });
+}
+
+private bool IsOwner(Player player, EntityId sign) => player.IsAdmin;
+```
+
+**Refuse or change a text** before it is there, and hear of it after:
+
+```csharp
+[Subscribe]
+public void OnWriting(PlacedTextChangingEvent e)
+{
+    if (e.Text.Contains("http", StringComparison.OrdinalIgnoreCase))
+    {
+        e.Reason = "No links on signs.";
+        e.Cancel();
+    }
+}
+
+[Subscribe]
+public void OnWritten(PlacedTextChangedEvent e) => Log.Info($"{e.Player} wrote \"{e.Text}\" on {e.Entity} (it said \"{e.Old}\")");
+```
+
+`Set` asks the same event with no player. Undo and redo ask nobody: they put back what was allowed before.
+
+## What players type
+
+- **Plain letters of every language.** Control and format characters go (also those that turn a neighbour's text around), a tab
+  becomes a space, spaces at the ends of lines go. Nothing in a text is a command or a colour code: `<b>` stands there as `<b>`.
+- **A letter the font lacks** comes from another font Kiln has. If none has it, an open box stands there and the rest of the text
+  is as it should be.
+- **The server decides.** Letters and lines are counted there. Whether the player may write, is near enough (`Range`, 10 m) and
+  the sign is still the same one is asked when the window opens and again when they confirm. A refusal shows in the window, so
+  nothing typed is lost.
+- Arabic, Hebrew, Hindi and other scripts that join or run from right to left show letter by letter from left to right, as in
+  Kiln's windows. Kiln has no shaping for them yet.
+
+## The world and the save
+
+| What happens | The text |
+|---|---|
+| The server restarts | is there |
+| The sign is taken down | goes with it. An undo brings back both |
+| Another mod or Kiln moves the sign | stays on it |
+| A blueprint of Kiln (`Schematic`) copies the sign | is on the copy, if `PlacedTextChangingEvent` allows it. `.kschem` files hold it as `values`; an older Kiln reads past it |
+| `PlacedTexts.CopyTo(from, to)` | is on both |
+| A container with texts is upgraded into another | goes along, for places with the same name |
+| Your mod is unloaded, reloaded or away for a while | is off the screens and stays in the save. With the mod back it is there again |
+| An update renames or removes a place | is not shown and stays in the save |
+| An update makes `MaxLetters` smaller | shows its beginning; all of it stays in the save |
+
+## What players see
+
+| Player | Sees | Types |
+|---|---|---|
+| Kiln 1.0, with or without your mod | the text (your model needs your mod, as always) | yes |
+| Kiln before 1.0 | the bare wood | no; a line in the chat says that it takes Kiln 1.0 |
+| without Kiln | the bare wood | no; the same line |
+| Kiln 1.0 on a server with an older Kiln | the bare wood; the block needs Kiln 1.0 on the server | no |
+
+`PlacedTexts.Available`, or the capability `blocks.placed_texts`, says whether it works here and why not.
+
+## What it costs
+
+- **Without a block with texts nothing runs:** no hook, no tick, no message.
+- **On the server** Kiln looks at up to 64 signs a step to see whether they still stand there. A text goes out once when it changes,
+  and once to each player who joins, in parts of 16 KB.
+- **On a player's PC** only texts that are near, face the player and are in view are drawn, at most 512, the nearest first. Kiln
+  looks about eight times a second, not each frame. Pictures of texts share sheets of 1024 x 512, equal texts share a picture,
+  and what nobody has looked at for ten seconds is given back.
+
+COSTTABLE
+`PlacedTexts.Drawn` gives the numbers for the player's PC now.
+
+## Testing without the game
+
+The [test kit](unit-tests.md#placed-texts) has signs: `kiln.PlacedTexts.Place(mod, position, places)` puts one into the test's
+world and `kiln.PlacedTexts.Type(player, "Smithy")` types on it. Rights, limits and events are Kiln's own code.
+
+## Good to know
+
+- The text is paint on a flat rectangle, drawn after the game's picture. It takes its brightness from the board around it: one
+  value for the whole text, about four times a second. It has no shadow lines and no gloss of its own, and the game's fog and
+  water between the player and the sign lie on the board but not on the letters. Choose `SeenFrom` so that this does not show.
+- A lid or a door leaf that moves does not take the text along: the rectangle stays with the thing's origin.
+- A place much wider than its letters (more than about 300 letters in one line) is less sharp close up.
+- Above 500 letters on one thing, or `SeenFrom` above 64 m, nothing was tried: Kiln says so in the log and does it.
