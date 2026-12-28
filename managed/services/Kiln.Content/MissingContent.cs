@@ -57,6 +57,7 @@ internal static unsafe class MissingContent
     private static readonly List<RefusedItem> _refused = new();  // of this world, not said yet
     private static Queue<EntityId>? _toCount;  // the inventories still to look into for their stacks
     private static int _stacks;
+    private static int _countTries;  // how often the count could not be made yet
     private static bool _runs;  // the game has loaded the world
     private static string _refusedSaid = "";
     private static EventSubscription? _saving, _loaded;
@@ -334,33 +335,44 @@ internal static unsafe class MissingContent
     private static void ForgetRefused()
     {
         _refused.Clear();
-        (_toCount, _stacks) = (null, 0);
+        (_toCount, _stacks, _countTries) = (null, 0, 0);
     }
 
+    /// <summary>Tests: the world's inventories and the items in one's slots, instead of kiln.items'.</summary>
+    internal static (Func<IReadOnlyList<EntityId>> Find, Func<EntityId, IEnumerable<uint>> Read)? InventoriesOverride;
+
     /// <summary>One line for all items this world refused, once it runs: how many stacks of them it has is counted first, a few
-    /// milliseconds of it per step.</summary>
-    private static void SayRefused()
+    /// milliseconds of it per step. kiln.items reads no inventory before its own first step in the world, which comes after the game
+    /// read the save: until then this asks again every ~4 s, for about half a minute.</summary>
+    private static void SayRefused(bool due)
     {
         if (_refused.Count == 0 || !_runs || Saves.WorldId != _world) return;
+        if (_countTries > 0 && _toCount is null && !due) return;
         var all = string.Join(", ", _refused.Select(r => r.Label));
         if (all != _refusedSaid)
         {
             string? stacks = null;
             try
             {
-                if (Items.Available)
+                if (InventoriesOverride is not null || Items.Available)
                 {
-                    _toCount ??= new(Items.FindInventories(InventoryKinds.Containers | InventoryKinds.Npcs | InventoryKinds.NonEmpty));
+                    _toCount ??= new(InventoriesOverride?.Find() ??
+                                     Items.FindInventories(InventoryKinds.Containers | InventoryKinds.Npcs | InventoryKinds.NonEmpty));
                     var start = Stopwatch.GetTimestamp();
                     while (_toCount.TryDequeue(out var entity))
                     {
-                        _stacks += Items.Read(entity)?.Slots.Count(s => _refused.Any(r => r.Id == s.Item.Value)) ?? 0;
+                        var items = InventoriesOverride?.Read(entity) ?? Items.Read(entity)?.Slots.Select(s => s.Item.Value) ?? [];
+                        _stacks += items.Count(i => _refused.Any(r => r.Id == i));
                         if (_toCount.Count > 0 && Stopwatch.GetElapsedTime(start) >= MenuSlice) return;
                     }
                     stacks = $"{_stacks}";
                 }
             }
-            catch (Exception e) when (e is not OutOfMemoryException) { stacks = null; }  // said without the number
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                (_toCount, _stacks) = (null, 0);
+                if (++_countTries < 8) return;  // else said without the number
+            }
             Log(LogLevel.Warn, RefusedText(_refused, stacks));
             _refusedSaid = all;
         }
@@ -486,7 +498,7 @@ internal static unsafe class MissingContent
         var due = step % 100 == 17;
         try
         {
-            SayRefused();
+            SayRefused(due);
             if (!due && (_world != null || _stalled || !Saves.WorldDataReady)) return;
             if (!Content.Ready) return;
             if (Saves.WorldId != _world)

@@ -506,6 +506,31 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         NoCopy();
     }
 
+    [Theory]
+    [InlineData(3, ". In this world's chests, stations and other things there are 3 stack(s) of them")]
+    [InlineData(100, " at the first start that takes them")]  // never readable: said all the same, without the number
+    public void Refused_items_stacks_are_counted_once_inventories_can_be_read(int notYet, string end)
+    {
+        var star = NewContent.IdOf(Gem);
+        var asked = 0;
+        MissingContent.InventoriesOverride = (
+            () => asked++ < notYet ? throw new InvalidOperationException("no step of the world yet") : [new EntityId(1), new EntityId(2)],
+            e => e.Value == 1 ? [star, 7, star] : [0, star]);
+        try
+        {
+            WorldWithItems(WorldA, 4, StarGem);
+            Items.Add(Refused(StarGem));
+            StartServer(WorldA, 5);
+            Run(5);
+            Assert.Empty(RefusedLines());
+            Assert.Equal(1, asked);  // not asked at every step
+            Run(1000);
+            Assert.EndsWith(end, Assert.Single(RefusedLines()), StringComparison.Ordinal);
+            Assert.Equal(Math.Min(notYet + 1, 8), asked);
+        }
+        finally { MissingContent.InventoriesOverride = null; }
+    }
+
     [Fact]
     public void Refused_items_are_said_once_with_their_reason()
     {
