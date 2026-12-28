@@ -371,7 +371,7 @@ fn over_limit(why: &str, bytes: u64, limit: u64) -> Error {
 
 /// Whether an error is [`over_limit`]'s.
 pub(crate) fn is_over_limit(e: &Error) -> bool {
-    e.detail.as_ref().is_some_and(|d| d.get("shareLimit").is_some())
+    e.detail.as_ref().is_some_and(|d| d.get("shareLimit").is_some() || d["status"] == 413)
 }
 
 /// Crucible's own size refusal: "the pack is N bytes, over the M-byte limit", "N bytes is over the M-byte limit per file".
@@ -386,7 +386,7 @@ fn size_refusal(message: &str) -> Option<Error> {
 fn refusal(status: u16, body: &[u8]) -> Error {
     let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let kind = v.get("error").and_then(Value::as_str).unwrap_or("").to_string();
-    if kind == "bad-index" && let Some(e) = v.get("message").and_then(Value::as_str).and_then(size_refusal) {
+    if (kind == "bad-index" || status == 413) && let Some(e) = v.get("message").and_then(Value::as_str).and_then(size_refusal) {
         return e;
     }
     let msg = v.get("message").and_then(Value::as_str).map(|s| s.chars().take(300).collect::<String>());
@@ -407,10 +407,11 @@ fn refusal(status: u16, body: &[u8]) -> Error {
         (_, Some(m)) => m,
         (ErrorCode::AuthFailed, None) => "Sign in with Discord to share. Your friends don't need to.".into(),
         (ErrorCode::NotFound, None) => "This pack is no longer on Crucible.".into(),
+        (_, None) if status == 413 => "Crucible refused this upload because it is too large. Save the pack as a file or share a smaller one.".into(),
         (_, None) => format!("Crucible refused that ({status})."),
     };
     let mut e = Error::new(code, message);
-    if !v.is_null() {
+    if status == 413 || !v.is_null() {
         e = e.with_detail(serde_json::json!({ "status": status, "service": v }));
     }
     e
@@ -622,7 +623,7 @@ impl<'a> Crucible<'a> {
     /// Puts one file where Crucible's upload URL says, then tells Crucible it is done.
     pub fn upload(&self, u: &Upload, path: &Path, sending: &mut Sending) -> Result<()> {
         use std::io::{Seek, SeekFrom};
-        let (have, size) = crate::hash::sha256_file(path)?;
+        let (have, size) = crate::hash::sha256_file_with(path, sending.progress)?;
         if have != u.sha256 || size != u.size {
             return Err(err(ErrorCode::HashMismatch, format!("{} changed since the share started; share again", path.display())));
         }
@@ -685,11 +686,18 @@ impl<'a> Crucible<'a> {
     fn complete(&self, path: &str, body: &Value, in_parts: bool, sending: &mut Sending) -> Result<()> {
         let (pause, limit) = self.finish;
         let started = Instant::now();
+        let unconfirmed = || err(ErrorCode::Busy, "Crucible has not confirmed a large file yet. Try again in a few minutes: only the files it still lacks are sent.")
+            .with_detail(serde_json::json!({ "uploadUnconfirmed": true }));
         loop {
+            if sending.progress.canceled() { return Err(err(ErrorCode::Canceled, sending.canceled)); }
             if in_parts {
+                if started.elapsed() >= limit { return Err(unconfirmed()); }
                 sending.say(CHECKING)?;
             }
-            let error = match self.ask(Method::Post, path, Some(body), true) {
+            let answer = self.ask(Method::Post, path, Some(body), true);
+            // Cancel may have arrived while the call was in flight. Leave the pending version resumable.
+            if sending.progress.canceled() { return Err(err(ErrorCode::Canceled, sending.canceled)); }
+            let error = match answer {
                 Ok(r) if (200..300).contains(&r.status) => return Ok(()),
                 Ok(r) => {
                     let incomplete = r.status == 409 && serde_json::from_slice::<Value>(&r.body).is_ok_and(|v| v["error"] == "incomplete");
@@ -704,10 +712,7 @@ impl<'a> Crucible<'a> {
             if !in_parts {
                 return Err(error);
             }
-            if started.elapsed() + pause > limit {
-                return Err(err(ErrorCode::Busy, "Crucible has not confirmed a large file yet. Try again in a few minutes: only the files it still lacks are sent.")
-                    .with_detail(serde_json::json!({ "uploadUnconfirmed": true })));
-            }
+            if started.elapsed().saturating_add(pause) >= limit { return Err(unconfirmed()); }
             sending.wait(pause)?;
         }
     }
@@ -1246,7 +1251,7 @@ fn download_parts(dirs: &DataDirs, c: &Crucible, ix: &PackIndex, raw: &Value, pa
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
     });
-    let fetched: u64 = jobs.iter().map(|j| j.file.size).sum();
+    let fetched = needed;
     *got = bytes.load(Ordering::Relaxed);
     if let Some(e) = failed.into_inner().unwrap() {
         return Err(e);
@@ -1815,7 +1820,10 @@ pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut 
 
 /// Sends what Crucible asked for (progress 0.35..0.95); the bytes it asked for.
 pub(crate) fn send(c: &Crucible, uploads: &[Upload], files: &ShareFiles, canceled: &str, progress: &mut dyn Progress) -> Result<u64> {
-    let to_send: u64 = uploads.iter().map(|u| u.size).sum();
+    let to_send = uploads.iter().try_fold(0u64, |n, u| n.checked_add(u.size))
+        .filter(|n| *n <= files.total)
+        .ok_or_else(|| err(ErrorCode::Network, "Crucible asked for more bytes than this pack contains. Nothing was sent."))?;
+    if progress.canceled() { return Err(err(ErrorCode::Canceled, canceled)); }
     let mut sending = Sending::new(progress, to_send, canceled);
     for u in uploads {
         let path = files.paths.get(&format!("{}:{}", u.role, u.sha256)).ok_or_else(|| err(ErrorCode::Internal, format!("Crucible asked for a file this pack does not have ({})", u.sha256)))?;

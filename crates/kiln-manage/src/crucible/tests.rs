@@ -551,6 +551,12 @@ fn a_pack_over_the_services_size_is_said_before_anything_is_sent() {
     assert_eq!(limit(e), (ErrorCode::Refused, "file".into(), 768 << 20, 512 << 20));
     assert_eq!((fake.sent().len() - before, fake.s.lock().unwrap().puts.len()), (1, puts));
 
+    let request = format!("/packs/{}/versions", shared(&a, &pid).unwrap().unwrap().pack.id);
+    fake.s.lock().unwrap().fail.insert(request, 413);
+    let before = fake.sent().len();
+    assert!(is_over_limit(&share(&a, &c, &req, None, &mut NoProgress).unwrap_err()));
+    assert_eq!(fake.sent().len() - before, 1, "no new pack on a proxy size refusal");
+
     // without an account
     let index = |sizes: &[u64]| {
         let ix = &shared(&a, &pid).unwrap().unwrap();
@@ -2160,4 +2166,48 @@ fn an_update_of_another_profile_to_the_same_version_leaves_a_waiting_update_alon
     let applied = pack::apply_queued(&b, &pid, &mut |_| Ok(false), &mut NoProgress).unwrap();
     assert_eq!(applied.updated.as_ref().unwrap().instance.version, "1.0.1");
     assert!(pack::queued(&b).unwrap().is_empty());
+}
+
+#[test]
+fn pack_review_stop_during_confirmation_and_expired_sign_in() {
+    let (expired, asked, _) = finish_after("expired-signin", &[(504, ""), (401, "expired")], true, SOON, None);
+    assert_eq!((expired.unwrap_err().code, asked), (ErrorCode::AuthFailed, 2));
+    let (stopped, asked, _) = finish_after("cancel-confirm", &[(204, "")], true, SOON, Some(CHECKING));
+    assert_eq!((stopped.unwrap_err().code, asked), (ErrorCode::Canceled, 1));
+}
+
+#[test]
+fn pack_review_an_oversized_http_request_is_not_a_deleted_pack() {
+    let e = refusal(413, b"");
+    assert!(is_over_limit(&e), "{e}");
+}
+
+#[test]
+fn pack_review_a_bad_upload_total_is_refused() {
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let c = Crucible::new(&ep, &fake, "0");
+    let index = serde_json::from_value(serde_json::json!({"format":2, "kind":"pack", "id":"test", "name":"Test", "version":"1.0.0", "mods":[]})).unwrap();
+    let files = ShareFiles { index, paths: BTreeMap::new(), total: 1 };
+    let plan = [Upload { size: u64::MAX, ..Default::default() }, Upload { size: 1, ..Default::default() }];
+    assert_eq!(send(&c, &plan, &files, "stop", &mut NoProgress).unwrap_err().code, ErrorCode::Network);
+    assert!(fake.sent().is_empty());
+}
+
+#[test]
+fn pack_review_expiry_after_upload_resumes_the_same_version() {
+    let t = tmp("expired-confirmation");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (dirs, profile) = creator(&t);
+    let c = Crucible::new(&ep, &fake, "0").with_session(Some(KEY.into()));
+    let req = ShareRequest { profile, ..Default::default() };
+    fake.s.lock().unwrap().completes.push_back((401, "expired"));
+    assert_eq!(share(&dirs, &c, &req, None, &mut NoProgress).unwrap_err().code, ErrorCode::AuthFailed);
+    let pending = shared(&dirs, &req.profile).unwrap().unwrap();
+    assert!(pending.pending);
+    let resumed = share(&dirs, &c, &req, None, &mut NoProgress).unwrap();
+    assert_eq!((pending.pack.id, pending.version.id), (resumed.pack.id, resumed.version.id));
+    let state = fake.s.lock().unwrap();
+    assert_eq!((state.packs.len(), state.versions.len()), (1, 1));
 }
