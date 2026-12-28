@@ -3,7 +3,7 @@
 //   gcl caps                  what this server can do
 //   gcl blow <amount> <dx> <dz>   one melee blow at the caller from that side; the caller's guard may take it
 //   gcl parry <drain>         puts the game's own ParryEvent into the server's step, as a player's parry does. A bot has no game that parries.
-//   gcl enemy                 a wolf 2.5 m from the caller; an EMF mod's order sends it at them. gcl away takes it away
+//   gcl enemy                 a wolf 2.5 m from the caller: the blows are its own from now on. It never strikes itself, the game takes no bot for a target; gcl away takes it away
 //   gcl combo <name> <blows>  taps the attack button until that many blows began, and tells how far each had played when the next one came
 //   gcl rule <factor|clear>   ComboHandover's default
 // Every HitBlockedEvent and AttackParriedEvent is one line BLOCK or PARRY, whoever's it is: a listener that a reload left behind would write its own.
@@ -21,8 +21,6 @@ public sealed class GuardComboLabMod : Mod
     private IDisposable? _program;
     private EntityId _enemy;
     private Tapper? _tapper;
-    private readonly JsonArray _did = [];
-    private string _doing = "";
 
     public override void OnLoad()
     {
@@ -53,17 +51,7 @@ public sealed class GuardComboLabMod : Mod
 
     private void Before(in TickInfo tick) => _tapper?.Press();
 
-    private void After(in TickInfo tick)
-    {
-        _tapper?.Look();
-        if (_enemy.IsNone || _did.Count >= 60 || !Creatures.Of(_enemy).Exists) return;
-        // what the creature does: whom it is after, and its action. Two creatures that never struck told nothing of why
-        var (c, a) = (Creatures.Of(_enemy), Abilities.SequenceOf(_enemy));
-        var now = $"{c.State}, after {c.Target.Value}, {(a is { Sequence: not 0 } s ? Content.Sequences.Get($"0x{s.Sequence:x8}")?.Name ?? $"0x{s.Sequence:x8}" : "nothing")}";
-        if (now == _doing) return;
-        _doing = now;
-        _did.Add(new JsonArray(tick.Step, now));
-    }
+    private void After(in TickInfo tick) => _tapper?.Look();
 
     private void OnCommand(CommandContext ctx) => _ = Run([.. ctx.Args], ctx.Source.Player);
 
@@ -92,17 +80,10 @@ public sealed class GuardComboLabMod : Mod
                     var at = World.Position(player) ?? throw new InvalidOperationException("no position");
                     _enemy = await Spawn.Entity("Enemy_Wildbeast_Wolf_earlygame", at with { X = at.X + 2.5f, Y = at.Y + 0.3 }, 0f,
                         new SpawnOptions { Tag = Me, Flags = SpawnFlags.Transient | SpawnFlags.NoTrack });
-                    await Steps(120);  // it takes no order while it appears
-                    Tell("ENEMY", new()
-                    {
-                        ["entity"] = _enemy.Value, ["faction"] = World.ReadBytes(_enemy, "Faction") is { } f ? Convert.ToHexString(f) : null,
-                        ["players_faction"] = World.ReadBytes(player, "Faction") is { } g ? Convert.ToHexString(g) : null,
-                    });
+                    await Steps(120);  // it appears first
+                    Tell("ENEMY", new() { ["entity"] = _enemy.Value });
                     break;
                 case "away":
-                    Tell("BEAST", new() { ["entity"] = _enemy.Value, ["did"] = _did.DeepClone(), ["health"] = Combat.TryGetHealth(player, out var h) ? h.Current : null });
-                    _did.Clear();
-                    _doing = "";
                     if (!_enemy.IsNone) Spawn.Destroy(_enemy);
                     _enemy = default;
                     Combat.Heal(player, 100000);
@@ -136,7 +117,7 @@ public sealed class GuardComboLabMod : Mod
     private async Task Blow(EntityId player, int amount, double dx, double dz)
     {
         var at = World.Position(player) ?? throw new InvalidOperationException("no position");
-        var hit = await Combat.DamageOfKind(player, amount, DamageType.Blunt, default,
+        var hit = await Combat.DamageOfKind(player, amount, DamageType.Blunt, _enemy,
             new DamageOptions { Blockable = true, BlockFrom = new WorldPosition(at.X + dx, at.Y + 1, at.Z + dz) });
         await Steps(6);  // the event comes a step after the hit
         Tell("BLOW", new()

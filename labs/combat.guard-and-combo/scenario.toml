@@ -13,7 +13,7 @@ limit_s = 420
 [server]
 new  = true
 mods = ["lab-agent", "guard-combo-lab"]
-rows = ["kiln.labbot", "labbot.join", "combat.hits", "combat.blocks", "combat.parries", "combat.combo_handover", "creatures.commands"]
+rows = ["kiln.labbot", "labbot.join", "combat.hits", "combat.blocks", "combat.parries", "combat.combo_handover"]
 
 [[player]]
 name  = "Ada"
@@ -94,7 +94,7 @@ id     = "a parry comes once, without a block"
 expect = "parry_once(first)"
 
 [[fact]]
-id     = "a creature's blocked blows come once each"
+id     = "blocked blows of a creature come once each, with its name"
 expect = "creature_once(beast)"
 
 [[fact]]

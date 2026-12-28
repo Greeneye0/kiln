@@ -12,8 +12,7 @@ from lab import seen
 
 MOD = "guard-combo-lab"
 SIDE = [4, 0]                     # where the blows come from, and where the guard is held
-BLOWS, CREATURE = 3, 3            # Kiln's blows at the guard, and a creature's
-CREATURES = 4                     # so many creatures get their chance
+BLOWS = 3                          # Kiln's blows at the guard
 
 
 # ---- steps ----
@@ -61,22 +60,16 @@ def guard(lab, who):
 
 
 def creature(lab, who):
-    """A creature strikes at the guard until three of its blows were blocked. An EMF mod's order sends it at the bot: left to itself, or
-    sent by PreferTarget, it drops a bot as its target in the next step. One that does nothing makes room for another."""
-    since, enemies = lab.mark_here(), []
-    for _ in range(CREATURES):
-        enemies.append(_told(lab, who, "gcl enemy")["ENEMY"]["entity"])
-        lab.ask("block", seconds=45, id=who.bot.id, on=True, target=enemies[-1])
-        lab.do("command", who.name, line=f"lab-orders.go {enemies[-1]} {who.bot.entity} 40")
-        came = lab.came("block.done", where=f"bot == {who.bot.id}", within_s=12, since=since)
-        if came:
-            lab.came("block.done", where=f"bot == {who.bot.id}", count=CREATURE, within_s=20, since=since)
-        lab.ask("block", id=who.bot.id, on=False)
-        lab.do("command", who.name, line="lab-orders.cancel")
-        _told(lab, who, "gcl away")
-        if came:
-            break
-    return dict(enemies=enemies, bot=who.bot.entity, heard=_heard(lab, since))
+    """Three blows in the name of a wolf that stands there. It doesn't strike itself: the game takes no bot for a target, not on Kiln's
+    or an EMF mod's order either (out/labs-3342/FAULTS.md, open question)."""
+    enemy = _told(lab, who, "gcl enemy")["ENEMY"]["entity"]
+    x, y, z = who.bot.position()
+    lab.ask("block", id=who.bot.id, on=True, at=[x + SIDE[0], y + 1, z + SIDE[1]])
+    since = lab.mark_here()
+    blows = [_told(lab, who, f"gcl blow 5 {SIDE[0]} {SIDE[1]}").get("BLOW") for _ in range(BLOWS)]
+    heard = _heard(lab, since)
+    _told(lab, who, "gcl away")
+    return dict(enemy=enemy, blows=blows, heard=heard)
 
 
 def reload_mod(lab):
@@ -155,15 +148,16 @@ def parry_once(record, got):
 
 
 def creature_once(record, got):
-    """Whether a creature's blocked blows came as often as the game counted them, each with the creature's name."""
+    """Whether each blow in a creature's name came once, with that creature as the attacker."""
     j = seen.Facts()
     heard = _part(got, "heard")
-    if not heard or not heard["game"]:
+    if not heard or not all(b and b["blocked"] for b in got["blows"]):
         j.fact(f"the creature's blows were not blocked: {got}", None)
         return j
-    j.same("heard", len(heard["blocks"]), len(heard["game"]))
-    j.fact(f"by whom: {[b['attacker'] for b in heard['blocks']]} of {got['enemies']}", {b["attacker"] for b in heard["blocks"]} <= set(got["enemies"]))
-    j.same("stamina", [b["stamina"] for b in heard["blocks"]], [abs(g["stamina"]) for g in heard["game"]])
+    j.same("heard", len(heard["blocks"]), len(got["blows"]))
+    j.same("in the game's record", len(heard["game"]), len(got["blows"]))
+    j.same("by whom", {b["attacker"] for b in heard["blocks"]}, {got["enemy"]})
+    j.same("steps of their own", len({b["step"] for b in heard["blocks"]}), len(got["blows"]))
     return j
 
 
