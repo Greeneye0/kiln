@@ -745,7 +745,22 @@ public sealed class ServerCookTests : IDisposable
     {
         if (!OperatingSystem.IsLinux()) return;
         var write = TestContext.Current.TestOutputHelper!;
-        // This is an installed mod, not an author's source project.
+        // Ship the author's client manifest, just as kiln pack does. An unpacked source tree
+        // lacks assets.json, so cooking it as a package would rightly reject a changed input.
+        var repo = RepoRoot();
+        var client = Path.Combine(_root, "client");
+        void Author(params string[] args)
+        {
+            var result = ServerCookJobRunner.RunProcess(python, ["-B", .. args], repo,
+                new Dictionary<string, string?> { ["KILN_OUT"] = output, ["PYTHONDONTWRITEBYTECODE"] = "1" },
+                TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60), 0, null, ct);
+            Assert.True(result.Succeeded, result.Tail);
+        }
+        Author("tools/modelcook/tests/fakegame.py", client, "--side", "client", "--kiln-out", output);
+        Directory.Delete(Path.Combine(folder, "assets", "cooked"), recursive: true);
+        Author("tools/modelcook/modelcook.py", "--game", client, "recipe", Path.Combine(folder, "assets", "cook.json"), "--update-manifest");
+        Assert.True(File.Exists(Path.Combine(folder, "assets", "assets.json")));
+        Directory.Delete(Path.Combine(folder, "assets", "cooked"), recursive: true);
         File.Delete(Path.Combine(folder, "CMakeLists.txt"));
         var kiln = Path.Combine(game, "kiln");
         var data = Path.Combine(kiln, "data");
@@ -811,7 +826,6 @@ public sealed class ServerCookTests : IDisposable
                 write.WriteLine($"{Path.GetFileName(mod)}: {listed} receipt entries intact");
             }
         }
-        File.Delete(Path.Combine(folder, "assets", "cooked", "clip_idle.bin"));
         Prepare(2);
         CheckFiles();
         Host(0);
