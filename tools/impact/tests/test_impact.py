@@ -773,6 +773,38 @@ class PrivacyTests(unittest.TestCase):
 
 @unittest.skipIf(sys.version_info < (3, 14), "the synthetic KFC needs Python 3.14 compression.zstd")
 class CookTests(unittest.TestCase):
+    def test_override_checks_every_reachable_depth(self):
+        from contextlib import ExitStack
+        from test_kfc import build_kfc
+        from kfc.archive import Kfc
+        base = asm.assemble(SRC, CAT)
+        with tempfile.TemporaryDirectory() as d, ExitStack() as cleanup:
+            d = Path(d)
+            (d / "game").mkdir()
+            build_kfc(d / "game", [(base.guid, P.TYPE_HASH, 0, P.encode(base))], [b"x"])
+            k = Kfc(d / "game")
+            cleanup.callback(k.close)
+            k.bundles[P.TYPE_HASH]["layout"] = P.LAYOUT_HASH
+            g = FakeGame(k, mini_types())
+            g.types.dump["exe_sha256"] = "synthetic"
+            rp = d / "Mod" / "impact" / "cook.json"
+            rp.parent.mkdir(parents=True)
+            def cook_step(code, guid=base.guid):
+                step = {"op": "clone", "base": "b", "guid": guid, "stem": "c",
+                        "edits": [{"insert": code, "before": {"section": "shutdown", "pc": 0}}]}
+                rp.write_text(json.dumps({"format": 1, "tool": "impact", "inputs": {"b": {"guid": base.guid}},
+                                          "steps": [step]}))
+                return cook.run(rp, g, update_manifest=True)["steps"][0]
+
+            # HALT ignores the stack. A vanilla override can reach it at either depth.
+            safe = "gload $flag\nbrt done\niconst1\ndone:"
+            step = cook_step(safe)
+            self.assertTrue(step["ok"], step)
+            self.assertIn("W_DEPTH", [f["code"] for f in step["lint"]["findings"]])
+            self.assertIn("E_DEPTH", cook_step(safe, "0d1c2b3a-4f5e-4a6b-8c7d-000000000002")["error"])
+            for code, error in ((safe + "\npop", "E_UNDERFLOW"), ("again: iconst1\nbr again", "E_OVERFLOW")):
+                self.assertIn(error, cook_step(code)["error"])
+
     def test_cook(self):
         from test_kfc import build_kfc
         from kfc.archive import Kfc

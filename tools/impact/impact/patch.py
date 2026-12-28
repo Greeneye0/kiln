@@ -564,15 +564,18 @@ class Editor:
             else:
                 q.append((nxt, nd, edges))
 
-    def result(self):
+    def result(self, override=False):
         for sec, nodes in self.sec.items():
             for n in nodes:
                 if isinstance(n.target, _PendingLabel):
                     raise PatchError(f"no label {n.target.name!r} in {sec} (referenced from {n.origin})")
         self.p.code = _words(self.sec["code"])
         self.p.shutdown = _words(self.sec["shutdown"])
-        self._verify_stack("code", self.sec["code"], self.p.code)
-        self._verify_stack("shutdown", self.sec["shutdown"], self.p.shutdown)
+        # Only new registrations pass through kiln.abilities' equal-depth verifier.
+        # For a vanilla override the caller's lint pass checks all reachable depths.
+        if not override:
+            self._verify_stack("code", self.sec["code"], self.p.code)
+            self._verify_stack("shutdown", self.sec["shutdown"], self.p.shutdown)
         self.p.data = bytes(self.vs.data)
         # queryCallIds: keep the base's (remapped) entries and add sites of new query calls
         qn = {n.hash for n in self.cat.natives.values() if n.extra.get("query")}
@@ -583,7 +586,7 @@ class Editor:
         return self.p
 
 
-def clone(prog, cat, new_guid, edits=(), keep_sites=False, base_dir=None, *, findings=None):
+def clone(prog, cat, new_guid, edits=(), keep_sites=False, base_dir=None, *, findings=None, override=False):
     ed = Editor(prog, cat, new_guid, keep_sites, base_dir)
     for k, e in enumerate(edits):
         try:
@@ -592,4 +595,4 @@ def clone(prog, cat, new_guid, edits=(), keep_sites=False, base_dir=None, *, fin
             raise PatchError(f"edit #{k} {json.dumps(e)[:80]}: {ex}")
     if findings is not None:
         findings.extend(ed.findings)
-    return ed.result()
+    return ed.result(override=override)

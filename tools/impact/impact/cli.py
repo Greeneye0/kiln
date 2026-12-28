@@ -114,9 +114,10 @@ def cmd_clone(c):
     if isinstance(edits, dict):
         edits = edits.get("edits", [])
     findings = []
+    override = bool(GUID_RX.match(c.a.ref)) and c.game.has_program(c.a.guid)
     q = patch.clone(base, c.cat, c.a.guid, edits, keep_sites=c.a.keep_sites,
-                    base_dir=Path(c.a.edits).parent if c.a.edits else None, findings=findings)
-    rep = L.lint(q, c.cat)
+                    base_dir=Path(c.a.edits).parent if c.a.edits else None, findings=findings, override=override)
+    rep = L.lint(q, c.cat, override=override)
     rep.findings.extend(findings)
     out = Path(c.a.o) if c.a.o else G.out_dir("bin") / f"{q.guid}.bin"
     out.parent.mkdir(parents=True, exist_ok=True)

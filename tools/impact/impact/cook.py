@@ -151,14 +151,16 @@ def run(path, g, update_manifest=False):
                     raise RecipeError(f"base {st.get('base')!r} is not an input")
                 if not st.get("guid"):
                     raise RecipeError("clone needs a new fixed guid")
-                prog = patch.clone(inputs[st["base"]], cat, st["guid"], st.get("edits", []),
-                                   keep_sites=bool(st.get("keepSites")), base_dir=base, findings=findings)
+                target = P.guid_text(P.guid_bytes(st["guid"]))
+                prog = patch.clone(inputs[st["base"]], cat, target, st.get("edits", []),
+                                   keep_sites=bool(st.get("keepSites")), base_dir=base, findings=findings,
+                                   override=g.has_program(target))
             mode = st.get("mode") or ("override" if g.has_program(prog.guid) else "new")
             if mode == "new" and g.has_program(prog.guid):
                 raise RecipeError(f"mode new: {prog.guid} is a vanilla program")
             if mode == "override" and not g.has_program(prog.guid):
                 raise RecipeError(f"mode override: {prog.guid} is not a vanilla program")
-            rep = L.lint(prog, cat)
+            rep = L.lint(prog, cat, override=mode == "override")
             rep.findings.extend(findings)
             s.update({"guid": prog.guid, "id": f"0x{prog.id:08x}", "mode": mode, "lint": rep.to_json()})
             if not rep.ok:

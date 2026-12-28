@@ -174,7 +174,9 @@ done:
 kiln.abilities refuses a program that breaks a rule marked [rt]. `impact.py lint` shows all of them. Details:
 docs/re/impact.md §6.
 - **Stack depth ≤ 31** at every instruction, and the same depth on every path [rt]. The instance stack has 32 slots;
-  the last holds a canary, and overwriting it is fatal for the server.
+  the last holds a canary, and overwriting it is fatal for the server. For a boot override of a vanilla program, the
+  cook warns about unequal depths (`W_DEPTH`) and checks every reachable depth. New registrations still require
+  equal depths at each join.
 - No path may run past the end, and `code` and `shutdown` each end in `halt` (add one after a final `br`) [rt].
 - Branch targets must be instruction starts [rt].
 - **Natives:** every called native must be known (vanilla, Kiln built-in, or declared by your mod), with its argc [rt].
@@ -219,8 +221,8 @@ player's own copy. Edits (in `cook.json` `clone` steps, or `impact.py clone --gu
   the base wins. If only the snippet has that target, the cook keeps the 33.41 jump and warns (`W_LOCAL_PC`).
   Give snippet targets local labels to keep them stable across game updates.
 - **Checks (since 0.2.0-dev.33.42):** `clone` refuses a jump into the middle of an instruction, a jump into a removed or replaced
-  range, or an edit whose control flow leaves the stack unbalanced, underflowing or overflowing on some path (naming
-  the pc and path). Existing jumps into a call edited with a `native` anchor still enter the replacement or the
+  range, or a path that underflows or overflows the stack. For new programs, unequal depths at a join also fail
+  with the pc and paths. Existing jumps into a call edited with a `native` anchor still enter the replacement or the
   instruction after the removed call. Explicit ranges require a single entry.
 
 ## Kiln natives (the contract with kiln.abilities)
