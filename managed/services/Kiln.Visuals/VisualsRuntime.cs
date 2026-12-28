@@ -431,6 +431,8 @@ internal static unsafe partial class VisualsRuntime
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"held-glow sync unavailable ({ex.Message})"); }
                 try { OpenModelColorsChannel(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"model colour sync unavailable ({ex.Message})"); }
+                try { CharacterEditorOpenNet.OpenChannel(); }
+                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"barber drafts on a joined server unavailable ({ex.Message})"); }
                 BodyShapeSync.EnsureStarted();   // kiln:bodies (char-1b-body): opened before anyone joins, as kiln:visuals
                 BodyPartSync.EnsureStarted();    // kiln:body-parts (33.34), the same
                 CreatureModelSync.EnsureStarted();  // kiln:models (33.28), the same
@@ -511,6 +513,7 @@ internal static unsafe partial class VisualsRuntime
         BoneRuntime.Reset();
         ResetGlows();
         ResetModelColors();
+        CharacterEditorOpenNet.Reset();
     }
 
     // ---- EffectiveChanged subscription ----
@@ -1526,12 +1529,14 @@ internal static unsafe partial class VisualsRuntime
             PurgeEntities(all, broadcast: false);
         OnGlowServerStopping();
         OnModelColorsServerStopping();
+        CharacterEditorOpenNet.OnServerStopping();
         // A host can join a remote world next, with no more server ticks to retire its physics rows.
         AppearanceRuntime.Pump(0);
     }
 
     private static void OnNetPeerLeft(NetPeerLeftEvent e)
     {
+        CharacterEditorOpenNet.OnPeerLeft(e.Peer);
         if (!e.Peer.IsServer && !e.Peer.Player.IsNone)
         {
             PurgeEntity(e.Peer.Player);
@@ -1543,6 +1548,7 @@ internal static unsafe partial class VisualsRuntime
 
     internal static void OnClientDisconnected()
     {
+        CharacterEditorDraftNet.OnClientDisconnected();
         lock (StateLock) ResetAttachmentClientLocked();
         ClearClientSyncedOverrides();
         ClearAllClientLocalPreviews();

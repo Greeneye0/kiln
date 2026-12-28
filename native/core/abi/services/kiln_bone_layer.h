@@ -16,7 +16,7 @@
  * pose's matrices).
  *
  * Capabilities reported by kiln.visuals: visuals.bone_layer (clips, playing, turns, drawn) and visuals.body_proportions
- * (proportions). Until one is available its calls return KILN_ERR_UNAVAILABLE.
+ * (proportions), and since 0.2.0-dev.33.42 visuals.body_preview (preview). Until one is available its calls return KILN_ERR_UNAVAILABLE.
  *
  * Append-only table: check header.size before calling members added after v1.
  */
@@ -45,6 +45,7 @@ enum {
     KILN_BONE_STATUS_TAPPED = 1u << 2,      /* the pose tap is in */
     KILN_BONE_STATUS_HOOKED = 1u << 3,      /* the matrices hook is in */
     KILN_BONE_STATUS_FAULTED = 1u << 4,     /* a read or write in the game faulted: nothing is drawn any more */
+    KILN_BONE_STATUS_PREVIEW = 1u << 5,     /* visuals.body_preview is available (since 0.2.0-dev.33.42) */
 };
 
 /* One .kbclip file's bytes (tools/modelcook/cook/clips.py; read by native/services/visuals/bone_clip_core.h). */
@@ -127,6 +128,17 @@ typedef struct KilnBoneLayerApi {
     KilnResult (KILN_CALL* proportions)(KilnOwner owner, uint32_t entity, const KilnBoneSizeRow* rows, uint32_t count,
                                         uint32_t row_size);
     KilnResult (KILN_CALL* status)(KilnBoneStatus* out);
+    /* 1.0's row; no managed mirror in this release: copies nothing and always returns 0. There it copies a watched player's
+     * complete render pose: room for capacity 4x4 matrices, the number copied, zero while waiting. */
+    uint32_t (KILN_CALL* silhouette)(uint32_t entity, double* position, float* rotation, float* scale,
+                                     float* matrices, uint32_t capacity);
+    /* Since 0.2.0-dev.33.42 (mod API 0.2.82). The shape of the figure in the game's own character preview: the barber's, the
+     * character creator's and the inventory's, which are one preview at a time. height: the whole figure's size about its
+     * feet, over 0, up to 1000. rows: as for proportions. The last call wins and leaves with its owner; height 1 and count 0
+     * take the shape away, and with it everything Kiln has in that preview. Kiln's own previews are not touched. Needs no
+     * world: it works in the main menu. */
+    KilnResult (KILN_CALL* preview)(KilnOwner owner, float height, const KilnBoneSizeRow* rows, uint32_t count,
+                                    uint32_t row_size);
 } KilnBoneLayerApi;
 
 #ifdef __cplusplus
@@ -141,11 +153,13 @@ static_assert(sizeof(KilnBoneSizeRow) == 12 && offsetof(KilnBoneSizeRow, length)
 static_assert(sizeof(KilnBoneDrawn) == 80 && offsetof(KilnBoneDrawn, rotation) == 24 && offsetof(KilnBoneDrawn, local_scale) == 68,
               "KilnBoneDrawn layout (x64)");
 static_assert(sizeof(KilnBoneStatus) == 32 && offsetof(KilnBoneStatus, poses) == 16, "KilnBoneStatus layout (x64)");
-static_assert(offsetof(KilnBoneLayerApi, clips) == 8 && offsetof(KilnBoneLayerApi, status) == 48 && sizeof(KilnBoneLayerApi) == 56,
+static_assert(offsetof(KilnBoneLayerApi, clips) == 8 && offsetof(KilnBoneLayerApi, status) == 48 && offsetof(KilnBoneLayerApi, silhouette) == 56 &&
+                  offsetof(KilnBoneLayerApi, preview) == 64 && sizeof(KilnBoneLayerApi) == 72,
               "KilnBoneLayerApi v1 layout (x64)");
 #else
 _Static_assert(sizeof(KilnBoneClipRow) == 48 && sizeof(KilnBoneTurnRow) == 56 && sizeof(KilnBoneDrawn) == 80,
                "kiln bone layer row layout (x64)");
-_Static_assert(offsetof(KilnBoneLayerApi, clips) == 8 && sizeof(KilnBoneLayerApi) == 56, "KilnBoneLayerApi v1 layout (x64)");
+_Static_assert(offsetof(KilnBoneLayerApi, clips) == 8 && offsetof(KilnBoneLayerApi, silhouette) == 56 &&
+                   offsetof(KilnBoneLayerApi, preview) == 64 && sizeof(KilnBoneLayerApi) == 72, "KilnBoneLayerApi v1 layout (x64)");
 #endif
 #endif /* KILN_BONE_LAYER_H */

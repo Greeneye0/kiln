@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The shape of the character in the game's own character preview (kiln.visuals preview_shape.cpp, since 0.2.0-dev.33.42): where a preview keeps its graph instance, its render pose and its scene. Offsets are captured from the instructions of preview/Update that use them (docs/re/bone-layer.md).",
+  "symbols": {
+    "preview/LocalAppearancePrefixRet": {
+      "comment": "The local player's equipment producer returns here after filling the preview records (27410447 0x38dbd3). A different producer, including the journal's, can feed the same preview.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/LocalProducer",
+            "size": 911
+          },
+          "pattern": "48 81 C1 {preview/play.prefix:d32} 48 89 44 24 28 48 8B 44 24 70 48 89 44 24 20 E8 {preview/AppearancePrefix:rel32}",
+          "offset": 27
+        }
+      ]
+    },
+    "@preview/Update.figure_submit": {
+      "comment": "After the graph's evaluation the finished joints go to the preview's pose: the pose handle and the scene's submit (27410447 0x246eaa).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "41 8B 96 {preview/figure.pose:d32} 4C 8D 44 24 ?? 49 8B 4E {preview/figure.scene:d8} E8 ?? ?? ?? ?? C6 44 24 ?? 01"
+        }
+      ]
+    },
+    "@preview/Update.figure_graph": {
+      "comment": "The models' part needs both the pose and the graph instance (27410447 0x246fb2).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "45 39 AE {preview/figure.pose:d32} 0F 84 ?? ?? ?? ?? 4D 39 AE {preview/figure.graph:d32} 0F 84"
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {
+    "visuals.body_preview": {
+      "comment": "Height, lengths and thickness of the character in the game's own character preview.",
+      "symbols": [
+        "preview/LocalAppearancePrefixRet",
+        "preview/AppearancePrefix",
+        "@preview/AppearancePrefix.pin",
+        "@preview/AppearancePrefix.contract",
+        "@preview/AppearancePrefix.colors",
+        "@preview/Description.inputs",
+        "preview/Update",
+        "@preview/Update.pin",
+        "@preview/Update.layout",
+        "@preview/Update.colors",
+        "@preview/Update.figure_submit",
+        "@preview/Update.figure_graph"
+      ],
+      "constants": [
+        "preview/prefix.stride",
+        "preview/prefix.base",
+        "preview/prefix.flag_disp",
+        "preview/play.prefix_bytes",
+        "preview/figure.pose",
+        "preview/figure.scene",
+        "preview/figure.graph",
+        "preview/options.valid"
+      ]
+    }
+  }
+}

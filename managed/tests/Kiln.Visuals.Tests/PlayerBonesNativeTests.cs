@@ -17,6 +17,7 @@ public sealed unsafe class PlayerBonesNativeTests : IDisposable
     private static readonly List<PlayerBonesNative.ClipRow> Playing = [];
     private static readonly List<PlayerBonesNative.TurnRow> Turns = [];
     private static readonly List<PlayerBonesNative.SizeRow> Sizes = [];
+    private static readonly List<(float Height, int Bones)> Shown = [];
     private static uint _entity;
 
     private readonly PlayerBonesNative.Table* _table;
@@ -30,6 +31,7 @@ public sealed unsafe class PlayerBonesNativeTests : IDisposable
         Playing.Clear();
         Turns.Clear();
         Sizes.Clear();
+        Shown.Clear();
         _entity = 0;
         _table = (PlayerBonesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(PlayerBonesNative.Table));
         _table->Header = new ServiceHeader { Size = (uint)sizeof(PlayerBonesNative.Table), Version = PlayerBonesNative.Version };
@@ -38,6 +40,7 @@ public sealed unsafe class PlayerBonesNativeTests : IDisposable
         _table->Turns = &SetTurns;
         _table->Drawn = &DrawnOf;
         _table->Proportions = &SetSizes;
+        _table->Preview = &ShowPreview;
     }
 
     public void Dispose()
@@ -89,6 +92,15 @@ public sealed unsafe class PlayerBonesNativeTests : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShowPreview(ulong owner, float height, PlayerBonesNative.SizeRow* rows, uint count, uint rowSize)
+    {
+        Sizes.Clear();
+        for (var i = 0; i < count; i++) Sizes.Add(*(PlayerBonesNative.SizeRow*)((byte*)rows + i * rowSize));
+        Shown.Add((height, (int)count));
+        return PlayerBonesNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int DrawnOf(uint entity, uint joint, PlayerBonesNative.DrawnRow* row)
     {
         if (joint != 20) return -1;
@@ -118,7 +130,8 @@ public sealed unsafe class PlayerBonesNativeTests : IDisposable
         Assert.Equal(56, sizeof(PlayerBonesNative.TurnRow));
         Assert.Equal(12, sizeof(PlayerBonesNative.SizeRow));
         Assert.Equal(80, sizeof(PlayerBonesNative.DrawnRow));
-        Assert.Equal(56, sizeof(PlayerBonesNative.Table));
+        Assert.Equal(72, sizeof(PlayerBonesNative.Table));
+        Assert.Equal(64, (int)Marshal.OffsetOf<PlayerBonesNative.Table>(nameof(PlayerBonesNative.Table.Preview)));
         Assert.Equal(8, (int)Marshal.OffsetOf<PlayerBonesNative.FileRow>(nameof(PlayerBonesNative.FileRow.Bytes)));
         Assert.Equal(32, (int)Marshal.OffsetOf<PlayerBonesNative.ClipRow>(nameof(PlayerBonesNative.ClipRow.StartMs)));
         Assert.Equal(16, (int)Marshal.OffsetOf<PlayerBonesNative.TurnRow>(nameof(PlayerBonesNative.TurnRow.Turn)));
@@ -181,6 +194,22 @@ public sealed unsafe class PlayerBonesNativeTests : IDisposable
             Assert.Single(_host.Logs));
         sink.Proportions(5, []);
         Assert.Empty(Sizes);
+    }
+
+    [Fact]
+    public void ThePreviewsShapeReachesNativeWithoutTheRowsItWouldRefuse()
+    {
+        var sink = new PlayerBonesNative(_table);
+        Assert.True(sink.Preview(1.2f, [new(17, 1.2f, 1.1f), new(4, 2000, 1)]));
+        Assert.True(sink.Preview(1f, []));
+        Assert.Equal([(1.2f, 1), (1f, 0)], Shown);
+        Assert.Contains("bone 4", Assert.Single(_host.Logs));
+
+        // a native half from before it: the rest of the table goes on
+        _table->Header.Size = PlayerBonesNative.OldBytes;
+        Assert.False(sink.Preview(1.2f, []));
+        sink.Proportions(5, [new(17, 1.2f, 1.1f)]);
+        Assert.Single(Sizes);
     }
 
     [Fact]

@@ -35,6 +35,7 @@
 #include "kiln_hook.hpp"
 #include "../owner_retire.h"
 #include "own_pose.h"
+#include "preview_shape.h"
 #include "seh.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_types.h"
@@ -1020,6 +1021,7 @@ KilnResult KILN_CALL api_status(KilnBoneStatus* out) {
     if (g_tap_on.load()) s.flags |= KILN_BONE_STATUS_TAPPED;
     if (g_link_on.load()) s.flags |= KILN_BONE_STATUS_HOOKED;
     if (g_fault.load()) s.flags |= KILN_BONE_STATUS_FAULTED;
+    if (kps::preview_draws()) s.flags |= KILN_BONE_STATUS_PREVIEW;
     s.poses = g_poses.load();
     s.matrices = g_matrices.load();
     {
@@ -1031,8 +1033,13 @@ KilnResult KILN_CALL api_status(KilnBoneStatus* out) {
     return KILN_OK;
 }
 
+// 1.0's row at offset 56 (a watched player's whole render pose, for the local outline). This release holds its place, so that
+// `preview` sits at 1.0's offset: nothing is watched and nothing is copied.
+uint32_t KILN_CALL silhouette_later(uint32_t, double*, float*, float*, float*, uint32_t) { return 0; }
+
 const KilnBoneLayerApi kTable{{sizeof(KilnBoneLayerApi), KILN_BONE_LAYER_VERSION},
-                              &api_clips, &api_playing, &api_turns, &api_drawn, &api_proportions, &api_status};
+                              &api_clips, &api_playing, &api_turns, &api_drawn, &api_proportions, &api_status, &silhouette_later,
+                              &kps::preview_set};
 
 bool cst(const char* name, uint32_t* out) {
     int64_t v = -1;
@@ -1130,10 +1137,12 @@ void layer_ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
     }
     g_size_phase.store(kOn);
     report(kSizeRow, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+    kps::preview_ready(caps, {g_api, g_owner, g_hooks, &g_layout, &g_store_layout, g_render_scene_poses, g_matrices_fn});
 }
 
 void layer_retire(KilnOwner owner) {
     if (!owner) return;
+    kps::preview_retire(owner);
     std::lock_guard lock(g_mu);
     if (g_clips_owner == owner) g_clips = std::make_shared<const Clips>(), g_clips_owner = 0;
     std::vector<uint32_t> changed;
@@ -1148,6 +1157,7 @@ void layer_retire(KilnOwner owner) {
 }
 
 void layer_unload() {
+    kps::preview_unload();
     g_tap_on.store(false, std::memory_order_release);
     g_link_on.store(false, std::memory_order_release);
     g_types_ok.store(false, std::memory_order_release);

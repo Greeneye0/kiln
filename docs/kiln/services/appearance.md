@@ -106,7 +106,7 @@ void OnLook(CharacterLookChangingEvent e)
 | `Source` | When | Cancel |
 |---|---|---|
 | `Join` | Kiln first reads a player's look in the world (`Old` is null); again when the player's carried layer arrives after the look (`Old` is the look before it) | first read: the character keeps the look it came with (an edit is dropped; `CharacterLookChangedEvent` is still raised, with that look). Late layer: the character keeps the layer it had, for this visit. The one that arrived stays saved, and the next join offers it again |
-| `Barber` | the game's bytes changed and Kiln didn't change them: the barber, or anything outside Kiln | the old bytes go back; the player's game may show the barber's pick for a moment |
+| `Barber` | the game's bytes changed and Kiln didn't change them: the barber, or anything outside Kiln. On a joined server a barber draft staged with `CharacterEditor.SetDraft` is one such change together with the game's own half (since 0.2.0-dev.33.42, [character-editor.md](character-editor.md#a-draft-on-a-server-the-player-joined)) | the old bytes go back; the player's game may show the barber's pick for a moment |
 | `Mod` | `Appearance.Set`, `Barber.Wear` | `Set` returns false |
 | `Creator` | reserved: not raised yet (the creator runs on a client with no world) | |
 
@@ -169,7 +169,8 @@ What stays vanilla, by design:
   `client_entity_attachment` takes the parent's `RenderTransform` directly and is not multiplied in-place (when the parent
   is missing the game leaves `RenderTransform` untouched, and when present a scaled mount's transform already carries its
   scale).
-- In-game previews draw at the game's size. The equipment screen's paper doll and `Ui.CreateCharacterPreview` do show body tints
+- The figure at the barber, in the character creator and on the inventory, character and tinting pages has the shape since 0.2.0-dev.33.42
+  ([the preview](character-editor.md#body-shape-in-the-preview-since-020-dev3342)); other previews draw at the game's size. The equipment screen's paper doll and `Ui.CreateCharacterPreview` do show body tints
   and mod styles ([Not yet](#not-yet)); the creator's and the character select screen's previews show the saved look.
 - Animation: the same clips play on the scaled body; feet may slide a little at large factors.
 

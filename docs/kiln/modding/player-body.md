@@ -113,5 +113,6 @@ name when only one loaded mod uses it. Renaming a block? Keep its old name in `w
 ## Not there yet
 
 A whole skeleton of your own with the game's animations on it; bones, parts in places and hidden regions in the game's own
-previews (inventory, character creator, barber); hits that follow what is drawn. More in [limits.md](limits.md) and at the end of
+previews (inventory, character creator, barber; a [body shape](../services/character-editor.md#body-shape-in-the-preview-since-020-dev3342)
+shows there since 0.2.0-dev.33.42); hits that follow what is drawn. More in [limits.md](limits.md) and at the end of
 each page above.
