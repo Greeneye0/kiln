@@ -19,7 +19,8 @@ import sys
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / 'tools/sigport'))
+sys.path[:0] = [str(ROOT / 'tools/sigport'), str(Path(__file__).resolve().parent)]
+from body_physics_sigdb_test import BIN  # noqa: E402  # the archived programs
 from capstone import CS_ARCH_X86, CS_MODE_64, Cs  # noqa: E402
 from peimg import Image  # noqa: E402
 from sides import merged  # noqa: E402
@@ -108,7 +109,7 @@ def main():
     for build, (sha, _) in CLIENTS.items():
         path = cache / (sha + '.exe')
         if not path.is_file():
-            path = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries') / f'client-{build}' / 'enshrouded.exe'
+            path = BIN / f'client-{build}' / 'enshrouded.exe'
         if not path.is_file():
             if '--require-all' in sys.argv:
                 raise SystemExit(f'FAIL client {build}: executable absent')
