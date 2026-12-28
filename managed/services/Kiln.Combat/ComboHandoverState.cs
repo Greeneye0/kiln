@@ -417,6 +417,7 @@ internal static unsafe class ComboHandoverState
 
     private static View ComputeLocked()
     {
+        if (ByMod.Count == 0) return View.Empty;
         var defaults = new double[Triggers];
         for (var k = 0; k < Triggers; k++)
         {
@@ -509,12 +510,17 @@ internal static unsafe class ComboHandoverState
         lock (Gate)
         {
             _computed = ComputeLocked();
-            _joined = IsJoinedClient();
+            var joined = IsJoinedClient();
+            if (_joined && !joined) _remote = View.Empty;
+            _joined = joined;
             next = _joined ? _remote : _computed;
         }
         Publish(next);
-        if (!_joined) ActionSpeedRelay.BroadcastCombo(next);
         EnsureWatchers();
+        // A Changed callback can already have pushed and sent a newer table.
+        lock (Gate)
+            if (_joined || !ReferenceEquals(_computed, next)) return;
+        ActionSpeedRelay.BroadcastCombo(next);
     }
 
     internal static void SetRemote(View view)
@@ -539,13 +545,11 @@ internal static unsafe class ComboHandoverState
 
     internal static void RepushClasses()
     {
-        View? next = null;
         lock (Gate)
         {
             var cur = _joined ? _remote : _computed;
-            if (cur.ClassDefaults.Count > 0 || cur.ClassPlayers.Count > 0) next = cur;
+            if (cur.ClassDefaults.Count > 0 || cur.ClassPlayers.Count > 0) PushNative(cur);
         }
-        if (next is not null) PushNative(next);
     }
 
     private static void Publish(View next)
@@ -553,10 +557,12 @@ internal static unsafe class ComboHandoverState
         View before;
         lock (Gate)
         {
+            // The network and service tick can both publish. Keep the native table in the same order.
+            if (!ReferenceEquals(next, _joined ? _remote : _computed)) return;
             before = _applied;
             _applied = next;
+            PushNative(next);
         }
-        PushNative(next);
         RaiseChanged(before, next);
     }
 
@@ -764,6 +770,13 @@ internal static unsafe class ComboHandoverState
     {
         lock (Gate)
         {
+            if (ByMod.Count == 0 && _remote.IsIdentity)
+            {
+                _leftSub?.Dispose();
+                _tick?.Dispose();
+                _leftSub = _tick = null;
+                return;
+            }
             if (_leftSub is null)
             {
                 var outer = ModContext.CurrentMod;
@@ -801,24 +814,27 @@ internal static unsafe class ComboHandoverState
 
     internal static void CheckSide(ulong step)
     {
-        if (step % 25 != 13) return;
         View? repush = null;
         lock (Gate)
         {
             var joined = IsJoinedClient();
-            var classCount = ActionSpeedClasses.All.Count;
             if (joined != _joined)
             {
                 _joined = joined;
+                if (!joined) _remote = View.Empty;
                 repush = joined ? _remote : _computed;
             }
-            else if (classCount != _pushedClasses &&
-                     ((_joined ? _remote : _computed).ClassDefaults.Count > 0 || (_joined ? _remote : _computed).ClassPlayers.Count > 0))
+            else if (step % 25 == 13 && (_applied.ClassDefaults.Count > 0 || _applied.ClassPlayers.Count > 0)
+                     && _pushedClasses != ActionSpeedClasses.All.Count)
             {
-                repush = _joined ? _remote : _computed;
+                repush = _applied;
             }
         }
-        if (repush is not null) Publish(repush);
+        if (repush is not null)
+        {
+            Publish(repush);
+            EnsureWatchers();
+        }
     }
 
     internal static void Reset()

@@ -431,6 +431,63 @@ public sealed unsafe class ComboHandoverStateTests : FakeTableTest
     }
 
     [Fact]
+    public void A_changed_handler_replacing_a_rule_leaves_the_latest_factor_on_the_wire()
+    {
+        var sent = new List<float>();
+        var ch = new NetChannel(ActionSpeedRelay.ChannelName, "1", false, null, 256 * 1024);
+        ch.Register<ActionSpeedRelay.ComboHandoverMsg>(7, (m, w) =>
+        {
+            sent.Add(m.Defaults[0]);
+            ActionSpeedRelay.EncodeComboHandover(w, m);
+        }, static (ref NetReader r) => ActionSpeedRelay.DecodeComboHandover(ref r));
+        Swap(typeof(ActionSpeedRelay), "_channel", ch);
+        ComboHandover.Changed += e =>
+        {
+            if (e.Player == P1 && e.Factor == 0.5) ComboHandover.SetDefault(0.75, ComboHandoverTrigger.Primary);
+        };
+        ComboHandover.SetDefault(0.5, ComboHandoverTrigger.Primary);
+        Assert.Equal(0.75, ComboHandover.GetDefault());
+        Assert.Equal(0.75f, Assert.Single(Pushed[^1]).Factor);
+        Assert.Equal(0.75f, sent[^1]);
+    }
+
+    [Fact]
+    public void A_loading_client_switches_on_join_and_forgets_the_old_server_on_leave()
+    {
+        ComboHandover.SetDefault(0.75);
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.ComboHandoverMsg(1, [0.5f, 1, 1, 1], [], [], [], []));
+        Assert.Equal(0.75, ComboHandover.GetDefault());
+        _joined = true;
+        Step();
+        Assert.Equal(0.5, ComboHandover.GetDefault());
+        _joined = false;
+        Step();
+        Assert.Equal(0.75, ComboHandover.GetDefault());
+        _joined = true;  // a server with no message 7
+        Step();
+        Assert.Equal(1.0, ComboHandover.GetDefault());
+        Assert.Empty(Pushed[^1]);
+    }
+
+    [Fact]
+    public void The_last_unload_stops_side_checks_and_a_new_rule_starts_them_again()
+    {
+        As(_other);
+        ComboHandover.Set(P1, 0.5);
+        As(Mod);
+        _other.Retire();
+        var calls = 0;
+        Swap(typeof(ComboHandoverState), nameof(ComboHandoverState.IsJoinedClient), (Func<bool>)(() => { calls++; return _joined; }));
+        Step(25);
+        Assert.Equal(0, calls);
+        ComboHandover.Set(P1, 0.25);
+        _joined = true;
+        Step();
+        Assert.Equal(1.0, ComboHandover.Get(P1));
+        Assert.Empty(Pushed[^1]);
+    }
+
+    [Fact]
     public void Older_native_table_without_combo_members_reports_unavailable_cleanly()
     {
         var oldTable = Alloc<SpeedNative.Table>();
