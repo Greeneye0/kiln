@@ -29,7 +29,7 @@ from formats import POST_SCHEMA, write_atomic
 SILENT_S = float(os.environ.get("PIPE_DOOR_SILENT_S", 20))   # so long without a word, and the door counts as away
 FIRST_S = float(os.environ.get("PIPE_DOOR_FIRST_S", 30))     # so long an engine waits for its first word
 BEAT_S = 4.0
-LOG_TAIL = 200_000       # bytes of a red step's log that go to the door
+LOG_TAIL = 200_000       # bytes of a red step's log that go to the door, all its tries together
 
 
 class Away(Exception):
@@ -220,7 +220,7 @@ def talk(folder, place, begin=0, stdin=None, stdout=None):
     """Between the post box and this program's own stdin and stdout, one JSON object a line, until stdin ends.
 
     To the door:   {"mail": n, "message": {…}}   {"plan": {…}}   {"journal": <bytes of it so far>, "text": "…"}
-                   {"result": {…}, "log": "the end of a red step's log" or null}   {"engine": "works" | "none", "end": {…} or null}
+                   {"result": {…}, "log": "the end of a red step's log, of each try" or null}   {"engine": "works" | "none", "end": {…} or null}
                    {"beat": 1} every few seconds
     From the door: {"ack": n}   {"beat": 1}   {"message": {…}}
     begin: how many bytes of the journal the door has already. place: the store with the logs."""
@@ -287,6 +287,7 @@ codecs.register_error("same-length", _same_length)
 
 def _journal(run, store, at, say):
     """Whole lines that are new, and the results they speak of."""
+    import report
     try:
         with open(run.journal_path, "rb") as f:
             f.seek(at)
@@ -306,7 +307,6 @@ def _journal(run, store, at, say):
             continue
         r = run.result(e["step"])
         if r:
-            text = store.read(r["log"].removeprefix("sha256:")) if r["log"] and r["verdict"] != "PASS" else None
-            say(result=r, log=text[-LOG_TAIL:].decode(errors="replace") if text is not None else None)
+            say(result=r, log=report.tries(r, store, room=LOG_TAIL) if r["verdict"] != "PASS" and any(t["log"] for t in (r, *r["tries"])) else None)
     say(journal=at + len(data), text=data.decode(errors="same-length"))
     return at + len(data)
