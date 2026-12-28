@@ -1875,6 +1875,11 @@
             "models/render.time",
             "models/render.line_queue",
             "models/render.line_pool",
+            "models/line_queue.pool",
+            "models/line_queue.room",
+            "models/line_queue.slots",
+            "models/pool.room",
+            "models/pool.blocks",
             "visuals/inst.transform"
           ],
           "at": "native/services/visuals/line_wind_core.h#blow"

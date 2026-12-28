@@ -32,6 +32,11 @@ struct Layout {
     uint32_t ctx_time = 0;       // the render system: the simulation's clock, s64 ns
     uint32_t ctx_queue = 0;      // the queue in front of the lines' pool, or null
     uint32_t ctx_pool = 0;       // the pool
+    uint32_t queue_pool = 0;     // the pool the queued setter actually uses
+    uint32_t queue_room = 0;     // number of entries in the queue's id-to-slot table
+    uint32_t queue_slots = 0;    // the table, u16 slots inline
+    uint32_t pool_room = 0;      // number of slots in this scene's pool
+    uint32_t pool_blocks = 0;    // where the setter writes
 };
 
 // kiln-game-value: not a game value: Kiln's own gusts, in ns and m/s, made after the ones the game gives its cloth on client 27410447
@@ -103,7 +108,7 @@ private:
 };
 
 template <class T>
-inline T read(const void* at, uint32_t offset = 0) {
+inline T read(const void* at, size_t offset = 0) {
     T v;
     std::memcpy(&v, static_cast<const uint8_t*>(at) + offset, sizeof v);
     return v;
@@ -114,27 +119,42 @@ inline T read(const void* at, uint32_t offset = 0) {
 template <class Queued, class Direct>
 inline uint32_t blow(const Layout& l, const Breeze& breeze, const void* ctx, const void* inst, const void* model, Queued&& queued, Direct&& direct) {
     if (!ctx || !inst || !model) return 0;
+    // The game can return before touching the list. A line's place fits in a word on both paths.
+    uint64_t n = read<uint64_t>(inst, l.inst_count);
+    if (!n || n > UINT16_MAX) return 0;
+    const auto* records = read<const uint8_t*>(inst, l.inst_lines);
+    if (!records) return 0;
     const auto* chain = static_cast<const uint8_t*>(model) + l.model_chain;
     const auto to_chain = read<int32_t>(chain);
-    if (!to_chain) return 0;
+    if (!to_chain || int64_t{l.model_chain} + to_chain < 0) return 0;
     const uint8_t* list = chain + to_chain + l.chain_lines;
     const auto to_lines = read<int32_t>(list);
-    const auto* records = read<const uint8_t*>(inst, l.inst_lines);
-    if (!to_lines || !records) return 0;
-    uint64_t n = read<uint64_t>(inst, l.inst_count);
+    if (!to_lines || int64_t{l.model_chain} + to_chain + l.chain_lines + to_lines < 0) return 0;
     // kiln-game-value: kiln.types keen::BlobArray (self-relative i32 at +0, u32 count at +4)
-    if (const uint64_t have = read<uint32_t>(list, 4); have < n) n = have;
+    const auto have = read<uint32_t>(list, 4);
+    if (!have || have > UINT16_MAX) return 0;
+    if (have < n) n = have;
     const uint8_t* line = list + to_lines;
     void* const queue = read<void*>(ctx, l.ctx_queue);
-    void* const pool = read<void*>(ctx, l.ctx_pool);
-    if (!queue && !pool) return 0;
+    void* pool = nullptr;
+    uint64_t room = 0;
     Waves waves;
     uint32_t set = 0;
     for (uint64_t i = 0; i < n; ++i, line += l.line_bytes) {
         if (!kiln::line_wind::marked(line)) continue;
-        // 0: the queue had no room for it. In the pool the id is its index and one, in the low half: none there is a line without a place too
-        const auto id = read<uint32_t>(records, static_cast<uint32_t>(i) * l.record_bytes);
-        if (!(queue ? id : id & 0xffffu)) continue;
+        // The direct setter trusts its index. The queued one trusts both the id's low half and the slot there.
+        const auto id = read<uint32_t>(records, i * l.record_bytes);
+        const uint32_t low = id & 0xffffu;
+        if (queue ? (!id || low >= l.queue_room) : !low) continue;
+        const uint32_t slot = queue ? read<uint16_t>(queue, l.queue_slots + low * sizeof(uint16_t)) : low - 1;
+        if (slot == UINT16_MAX) continue;
+        if (!pool) {
+            pool = queue ? read<void*>(queue, l.queue_pool) : read<void*>(ctx, l.ctx_pool);
+            if (!pool || !read<void*>(pool, l.pool_blocks)) return 0;
+            room = read<uint64_t>(pool, l.pool_room);
+            if (!room || room > UINT16_MAX) return 0;
+        }
+        if (slot >= room) continue;
         if (!set) {
             const std::array<int64_t, 3> place = read<std::array<int64_t, 3>>(inst, l.inst_place);
             waves = breeze.here(read<int64_t>(ctx, l.ctx_time), place.data());
@@ -142,7 +162,7 @@ inline uint32_t blow(const Layout& l, const Breeze& breeze, const void* ctx, con
         const Air air = breeze.at(waves, i);
         const float v[3] = {air.x, air.y, air.z};
         if (queue) queued(queue, id, v);
-        else direct(pool, (id & 0xffffu) - 1u, v);
+        else direct(pool, slot, v);
         ++set;
     }
     return set;

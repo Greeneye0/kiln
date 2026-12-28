@@ -75,18 +75,18 @@
       "comment": "void (line pool*, line index, const float air[3]) (27410447 0x1215ef0): a line's air speed in metres a second, in the world's axes. Nothing in the game calls it. The setter of the gravity next to it differs in the three places it writes only, so these are part of the pattern. Accept only the original je or the jae installed by visuals.figure_lines.",
       "find": [
         {
-          "pattern": "81 FA FF FF 00 00 74 3E 48 8B 49 48 44 8B CA 41 83 E1 1F 8B C2 48 C1 E8 05 48 69 D0 00 51 00 00 41 8B 00 48 03 CA 42 89 84 89 00 42 00 00 41 8B 40 04 42 89 84 89 00 47 00 00 41 8B 40 08 42 89 84 89 80 47 00 00 C3"
+          "pattern": "81 FA FF FF 00 00 74 3E 48 8B 49 {models/pool.blocks:d8} 44 8B CA 41 83 E1 1F 8B C2 48 C1 E8 05 48 69 D0 00 51 00 00 41 8B 00 48 03 CA 42 89 84 89 00 42 00 00 41 8B 40 04 42 89 84 89 00 47 00 00 41 8B 40 08 42 89 84 89 80 47 00 00 C3"
         },
         {
-          "pattern": "81 FA FF FF 00 00 73 3E 48 8B 49 48 44 8B CA 41 83 E1 1F 8B C2 48 C1 E8 05 48 69 D0 00 51 00 00 41 8B 00 48 03 CA 42 89 84 89 00 42 00 00 41 8B 40 04 42 89 84 89 00 47 00 00 41 8B 40 08 42 89 84 89 80 47 00 00 C3"
+          "pattern": "81 FA FF FF 00 00 73 3E 48 8B 49 {models/pool.blocks:d8} 44 8B CA 41 83 E1 1F 8B C2 48 C1 E8 05 48 69 D0 00 51 00 00 41 8B 00 48 03 CA 42 89 84 89 00 42 00 00 41 8B 40 04 42 89 84 89 00 47 00 00 41 8B 40 08 42 89 84 89 80 47 00 00 C3"
         }
       ]
     },
     "models/ChainWindQueued": {
-      "comment": "void (line queue*, line id, const float air[3]) (27410447 0x1215f40): the same for a scene with a queue; an id the queue does not know, or whose line is not in the pool now, does nothing. Nothing in the game calls it.",
+      "comment": "void (line queue*, line id, const float air[3]) (27410447 0x1215f40): the same for a scene with a queue. The setter skips zero and an unmapped slot, but trusts the low half of the id to index its table and the mapped slot to index its pool.",
       "find": [
         {
-          "pattern": "48 83 EC 18 4D 8B C8 85 D2 74 64 0F B7 C2 0F B7 94 41 D8 7A 05 00 B8 FF FF 00 00 66 3B D0 74 4F F2 41 0F 10 08 8B C2 44 8B C2 48 C1 E8 05 41 83 E0 1F 0F 28 C1 48 69 D0 00 51 00 00 0F C6 C0 55 48 8B 41 08 48 8B 40 48 48 03 C2 F3 42 0F 11 84 80 00 47 00 00 F3 41 0F 10 41 08 F3 42 0F 11 84 80 80 47 00 00 F3 42 0F 11 8C 80 00 42 00 00 48 83 C4 18 C3"
+          "pattern": "48 83 EC 18 4D 8B C8 85 D2 74 64 0F B7 C2 0F B7 94 41 {models/line_queue.slots:d32} B8 FF FF 00 00 66 3B D0 74 4F F2 41 0F 10 08 8B C2 44 8B C2 48 C1 E8 05 41 83 E0 1F 0F 28 C1 48 69 D0 00 51 00 00 0F C6 C0 55 48 8B 41 {models/line_queue.pool:d8} 48 8B 40 {models/pool.blocks:d8} 48 03 C2 F3 42 0F 11 84 80 00 47 00 00 F3 41 0F 10 41 08 F3 42 0F 11 84 80 80 47 00 00 F3 42 0F 11 8C 80 00 42 00 00 48 83 C4 18 C3"
         }
       ]
     },
@@ -99,6 +99,18 @@
             "size": 67
           },
           "pattern": "40 53 48 83 EC 20 F3 0F 10 05 ?? ?? ?? ?? 48 8B D9 E8 ?? ?? ?? ?? 0F 57 05 ?? ?? ?? ?? F3 0F 11 03 F3 0F 10 05 ?? ?? ?? ?? C7 43 04 00 00 00 00 E8 ?? ?? ?? ?? F3 0F 11 43 08 48 8B C3 48 83 C4 20 5B C3"
+        }
+      ]
+    },
+    "@models/Chain2Step.windSlots": {
+      "comment": "The number of line ids in the queue. Its step fills one word for every id with 0xffff before mapping lines to the simulation.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "models/Chain2Step",
+            "size": 128
+          },
+          "pattern": "B8 FF FF 00 00 0F B7 C0 B9 {models/line_queue.room:d32} ?? ?? AB 41 8B F3"
         }
       ]
     }
@@ -117,7 +129,8 @@
         "models/ChainWindDirect",
         "models/ChainWindQueued",
         "models/BreezeDirection",
-        "@models/BreezeDirection.body"
+        "@models/BreezeDirection.body",
+        "@models/Chain2Step.windSlots"
       ],
       "constants": [
         "models/data.chain",
@@ -129,6 +142,11 @@
         "models/render.time",
         "models/render.line_queue",
         "models/render.line_pool",
+        "models/line_queue.pool",
+        "models/line_queue.room",
+        "models/line_queue.slots",
+        "models/pool.room",
+        "models/pool.blocks",
         "visuals/inst.transform"
       ]
     }

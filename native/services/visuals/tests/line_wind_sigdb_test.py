@@ -43,6 +43,8 @@ SOLVER = {27410447: (0x197E0, 0x1B6A8)}
 CONSTANTS = {
     "models/data.chain": 0xE0, "models/chain.lines": 8, "models/chain.line_bytes": 0x8C, "models/inst.lines": 0xD0, "models/inst.line_count": 0xD8,
     "models/inst.line_record_bytes": 0x90, "models/render.time": 0x30, "models/render.line_queue": 0x9E8, "models/render.line_pool": 0x9E0,
+    "models/line_queue.pool": 8, "models/line_queue.room": 0x840, "models/line_queue.slots": 0x57AD8,
+    "models/pool.room": 0x30, "models/pool.blocks": 0x48,
     "visuals/inst.transform": 0x38,
 }
 FEATURE = "visuals.line_wind"
@@ -57,7 +59,8 @@ def subdoc(doc, features):
         pending += doc["features"][f]["symbols"]
         constants.update({n: doc["constants"].get(n, {}) for n in doc["features"][f]["constants"]})
     # a constant another file captures needs the symbol that captures it
-    pending += [n for n, s in doc["symbols"].items() if any("{visuals/inst.transform:" in f.get("pattern", "") for f in s["find"])]
+    pending += [n for n, s in doc["symbols"].items()
+                if any(key in f.get("pattern", "") for key in ("{visuals/inst.transform:", "{models/pool.room:") for f in s["find"])]
     while pending:
         name = pending.pop()
         if name in symbols or name not in doc["symbols"]:
@@ -65,6 +68,10 @@ def subdoc(doc, features):
         symbols[name] = doc["symbols"][name]
         pending += [f["scope"]["symbol"] for f in doc["symbols"][name]["find"] if "scope" in f]
     return {"symbols": symbols, "constants": constants, "features": {f: doc["features"][f] for f in features}}
+
+
+def pattern_bytes(find):
+    return HOLE.sub(lambda m: "??" if m[1] == "d8" else "?? ?? ?? ??", find["pattern"])
 
 
 def flip_byte(image, rva, mask=0xFF):
@@ -115,7 +122,7 @@ def make_case(steam, path):
         def test_the_setters_write_the_three_fields_the_solver_reads(self):
             cs = Cs(CS_ARCH_X86, CS_MODE_64)
             for name in ("models/ChainWindDirect", "models/ChainWindQueued"):
-                at, size = WANT[steam][name], len(self.doc["symbols"][name]["find"][0]["pattern"].split())  # the whole function
+                at, size = WANT[steam][name], len(pattern_bytes(self.doc["symbols"][name]["find"][0]).split())  # the whole function
                 code = list(cs.disasm(self.image.img[at:at + size], at))
                 self.assertEqual(code[-1].mnemonic, "ret", name)
                 writes = [i.op_str for i in code if i.mnemonic in ("mov", "movss") and i.op_str.startswith("dword ptr [")]
@@ -139,7 +146,7 @@ def make_case(steam, path):
                 if name not in self.doc["symbols"]:  # a call target, checked by a probe in its own body
                     continue
                 find = self.doc["symbols"][name]["find"][0]
-                pattern = HOLE.sub(lambda m: "??" if m[1] == "d8" else "?? ?? ?? ??", find["pattern"])
+                pattern = pattern_bytes(find)
                 begin = self.symbols[find.get("scope", {}).get("symbol", name)]["rva"]
                 hits = [h for h in self.image.find(pattern, limit=256) if begin <= h < begin + UPDATE_BYTES]
                 self.assertEqual(len(hits), 1, f"client-{steam}: {name}")

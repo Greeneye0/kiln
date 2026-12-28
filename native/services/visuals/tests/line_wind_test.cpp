@@ -166,12 +166,24 @@ void test_neighbours_are_not_in_step() {
 
 // ---- which lines get it ----
 
+struct Pool {
+    uint64_t room = 512;
+    uint8_t* blocks = reinterpret_cast<uint8_t*>(this);  // only bench dereferences the blocks
+};
+struct Queue {
+    Pool* pool;
+    uint16_t slot[0x840] = {};
+};
+
 // A render instance, its model's data and the render system, with the offsets put where no game has them.
 struct Scene {
     Layout at{.model_chain = 0x20, .chain_lines = 8, .line_bytes = 140, .inst_lines = 0x10, .inst_count = 0x18, .record_bytes = 0x90, .inst_place = 0x20,
-              .ctx_time = 0x8, .ctx_queue = 0x10, .ctx_pool = 0x18};
+              .ctx_time = 0x8, .ctx_queue = 0x10, .ctx_pool = 0x18,
+              .queue_pool = offsetof(Queue, pool), .queue_room = 0x840, .queue_slots = offsetof(Queue, slot),
+              .pool_room = offsetof(Pool, room), .pool_blocks = offsetof(Pool, blocks)};
     std::vector<uint8_t> model, inst, ctx, records;
-    int queue = 0, pool = 0;
+    Pool pool;
+    Queue queue{&pool};
     struct Call {
         bool queued;
         uint32_t id;
@@ -207,6 +219,8 @@ struct Scene {
 void test_only_marked_lines_get_the_wind() {
     const Breeze b = breeze();
     Scene none({false, false, false}, {1, 2, 3}, true);
+    std::memcpy(none.model.data() + 0x61, "KW2", 3);
+    put<void*>(none.ctx, none.at.ctx_queue, none.model.data() + none.model.size());  // must not follow it without KW1
     CHECK(none.run(b) == 0 && none.calls.empty());
 
     Scene world({true, false, true, true}, {0x30001, 0x30002, 0, 0x30004}, true);  // the queue had no room for the third
@@ -236,6 +250,9 @@ void test_what_is_not_there_is_left_alone() {
     CHECK(s.run(b) == 1);
     put<uint64_t>(s.inst, s.at.inst_count, 0);
     CHECK(s.run(b) == 0);
+    put<int32_t>(s.model, s.at.model_chain, INT32_MAX);  // no records, so the game's update didn't follow this either
+    CHECK(s.run(b) == 0);
+    put<int32_t>(s.model, s.at.model_chain, 0x20);
     put<uint64_t>(s.inst, s.at.inst_count, 2);
     put<const uint8_t*>(s.inst, s.at.inst_lines, nullptr);
     CHECK(s.run(b) == 0);
@@ -248,6 +265,41 @@ void test_what_is_not_there_is_left_alone() {
     CHECK(s.run(b) == 0);
     put<int32_t>(s.model, s.at.model_chain, 0);
     CHECK(s.run(b) == 0);
+}
+
+void test_only_slots_in_the_current_scene_are_written() {
+    const Breeze b = breeze();
+    Scene figure({true, true, true, true}, {32, 33, 0xffff, 0x10000}, false);
+    figure.pool.room = 32;
+    CHECK(figure.run(b) == 1 && figure.calls[0].id == 31);
+    figure.pool.blocks = nullptr;
+    CHECK(figure.run(b) == 0);
+
+    Scene world(std::vector<bool>(7, true), {0x10000, 0x1083f, 0x10840, 0x1ffff, 1, 2, 0}, true);
+    world.queue.slot[0x83f] = 511;
+    world.queue.slot[1] = 512;
+    world.queue.slot[2] = 0xffff;
+    CHECK(world.run(b) == 2 && world.calls[0].id == 0x10000 && world.calls[1].id == 0x1083f);
+    world.queue.pool = nullptr;
+    CHECK(world.run(b) == 0);
+
+    Scene bad({true}, {1}, false);
+    put<uint64_t>(bad.inst, bad.at.inst_count, UINT64_MAX);
+    CHECK(bad.run(b) == 0);
+    put<uint64_t>(bad.inst, bad.at.inst_count, 1);
+    put<uint32_t>(bad.model, 0x40 + 12, UINT32_MAX);
+    CHECK(bad.run(b) == 0);
+    put<uint32_t>(bad.model, 0x40 + 12, 1);
+    put<int32_t>(bad.model, 0x40 + 8, -0x49);
+    CHECK(bad.run(b) == 0);
+    put<int32_t>(bad.model, bad.at.model_chain, -0x21);
+    CHECK(bad.run(b) == 0);
+
+    std::vector<uint32_t> ids(256);
+    for (size_t i = 0; i < ids.size(); ++i) ids[i] = i + 1;
+    Scene full(std::vector<bool>(256, true), ids, false);
+    full.pool.room = 256;
+    CHECK(full.run(b) == 256 && full.calls.back().id == 255);
 }
 
 // ---- what it does to a line ----
@@ -476,28 +528,28 @@ void test_the_limits_hold_in_any_wind() {
 // ---- what it costs ----
 
 // The setters' work: the same writes the game's do.
-struct Pool {
-    std::vector<uint8_t> blocks = std::vector<uint8_t>(16 * 0x5100);
-    uint16_t slot[0x840] = {};
-};
 [[gnu::noinline]] void set_direct(void* pool, uint32_t index, const float* v) {
-    uint8_t* b = static_cast<Pool*>(pool)->blocks.data() + (index >> 5) * 0x5100 + (index & 31) * 4;
+    uint8_t* b = static_cast<Pool*>(pool)->blocks + (index >> 5) * 0x5100 + (index & 31) * 4;
     std::memcpy(b + 0x4200, v, 4), std::memcpy(b + 0x4700, v + 1, 4), std::memcpy(b + 0x4780, v + 2, 4);
 }
-[[gnu::noinline]] void set_queued(void* pool, uint32_t id, const float* v) {
-    if (id && static_cast<Pool*>(pool)->slot[id & 0xffff] != 0xffff) set_direct(pool, static_cast<Pool*>(pool)->slot[id & 0xffff], v);
+[[gnu::noinline]] void set_queued(void* queue, uint32_t id, const float* v) {
+    const Queue& q = *static_cast<Queue*>(queue);
+    if (id && q.slot[id & 0xffff] != 0xffff) set_direct(q.pool, q.slot[id & 0xffff], v);
 }
 
 void bench() {
     const Breeze b = breeze();
-    for (const size_t players : {size_t{1}, size_t{16}}) {
-        const auto pool = std::make_unique<Pool>();
+    struct Case { size_t players, lines, marked; };
+    for (const auto [players, lines, marked] : {Case{1, 256, 0}, Case{1, 1, 1}, Case{1, 256, 256}, Case{1, 30, 30}, Case{16, 30, 30}}) {
+        std::vector<uint8_t> blocks(16 * 0x5100);
+        Pool pool{512, blocks.data()};
+        Queue queue{&pool};
         std::vector<std::unique_ptr<Scene>> scenes;
         for (size_t p = 0; p < players; ++p) {
-            std::vector<uint32_t> ids(30);
-            for (size_t i = 0; i < ids.size(); ++i) ids[i] = static_cast<uint32_t>(p * 30 + i + 1), pool->slot[ids[i]] = static_cast<uint16_t>(ids[i] - 1);
-            scenes.push_back(std::make_unique<Scene>(std::vector<bool>(30, true), ids, true));
-            put<void*>(scenes.back()->ctx, scenes.back()->at.ctx_queue, pool.get());
+            std::vector<uint32_t> ids(lines);
+            for (size_t i = 0; i < ids.size(); ++i) ids[i] = static_cast<uint32_t>(p * lines + i + 1), queue.slot[ids[i]] = static_cast<uint16_t>(ids[i] - 1);
+            scenes.push_back(std::make_unique<Scene>(std::vector<bool>(lines, marked != 0), ids, true));
+            put<void*>(scenes.back()->ctx, scenes.back()->at.ctx_queue, &queue);
         }
         std::vector<double> us;
         uint32_t set = 0;
@@ -510,7 +562,8 @@ void bench() {
             us.push_back(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - from).count());
         }
         std::sort(us.begin(), us.end());
-        std::printf("%zu player(s) with 30 lines: %.2f us a frame in the middle, %.2f us at the 99th of 100 (%u lines set)\n", players, us[us.size() / 2],
+        CHECK(set == 20000 * players * marked);
+        std::printf("%zu player(s), %zu of %zu marked: %.2f us a frame in the middle, %.2f us at the 99th of 100 (%u lines set)\n", players, marked, lines, us[us.size() / 2],
                     us[us.size() * 99 / 100], set);
     }
 }
@@ -526,11 +579,12 @@ int main(int argc, char** argv) {
     test_neighbours_are_not_in_step();
     test_only_marked_lines_get_the_wind();
     test_what_is_not_there_is_left_alone();
+    test_only_slots_in_the_current_scene_are_written();
     test_a_line_without_wind_moves_as_before();
     test_wind_1_moves_a_standing_line_a_little();
     test_the_frame_rate_does_not_matter();
     test_no_factor_throws_a_line();
     test_the_limits_hold_in_any_wind();
     if (failures) return std::printf("%d failures\n", failures), 1;
-    std::puts("line-wind-tests: PASS (12 tests: mark, breeze, setters, a line in the game's step)");
+    std::puts("line-wind-tests: PASS (13 tests: mark, breeze, setters, a line in the game's step)");
 }

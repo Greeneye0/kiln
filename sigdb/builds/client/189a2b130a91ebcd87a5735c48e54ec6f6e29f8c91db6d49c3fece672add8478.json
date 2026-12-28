@@ -94,8 +94,8 @@
     }
   },
   "declared": {
-    "symbols": 2822,
-    "constants": 3042,
+    "symbols": 2823,
+    "constants": 3046,
     "features": 586
   },
   "features": {
@@ -3634,6 +3634,10 @@
     "models/inst.line_count": "0xd8",
     "models/inst.line_record_bytes": "0x90",
     "models/inst.lines": "0xd0",
+    "models/line_queue.pool": "0x8",
+    "models/line_queue.room": "0x840",
+    "models/line_queue.slots": "0x57ad8",
+    "models/pool.blocks": "0x48",
     "models/pool.free": "0x28",
     "models/pool.room": "0x30",
     "models/render.line_pool": "0x9e0",
@@ -9286,6 +9290,7 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@models/BreezeDirection.body": "static",
+        "@models/Chain2Step.windSlots": "static",
         "@models/ChainUpdate.breeze": "static",
         "@models/ChainUpdate.gravity": "static",
         "@models/ChainUpdate.lines": "static",
@@ -9300,6 +9305,10 @@
         "models/chain.line_bytes": "static",
         "models/chain.lines": "static",
         "models/data.chain": "static",
+        "models/line_queue.pool": "static",
+        "models/line_queue.room": "static",
+        "models/line_queue.slots": "static",
+        "models/pool.blocks": "static",
         "models/render.time": "static"
       },
       "features": {

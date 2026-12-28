@@ -163,7 +163,7 @@ void windy_model() {
 
 struct Model {
     std::vector<uint8_t> data = std::vector<uint8_t>(0x400), inst = std::vector<uint8_t>(0x200), ctx = std::vector<uint8_t>(0xa00), records = std::vector<uint8_t>(3 * 0x90);
-    int queue = 0, pool = 0;
+    std::vector<uint8_t> queue, pool;
     template <class T>
     static void put(std::vector<uint8_t>& b, int64_t at, T v) {
         assert(at >= 0 && static_cast<size_t>(at) + sizeof v <= b.size());
@@ -171,6 +171,11 @@ struct Model {
     }
     explicit Model(bool with_queue) {
         const auto at = [](const char* name) { return kOffsets.at(name); };
+        pool.resize(at("models/pool.blocks") + sizeof(void*));
+        put<uint64_t>(pool, at("models/pool.room"), with_queue ? 512 : 256);
+        put<void*>(pool, at("models/pool.blocks"), pool.data());
+        queue.resize(at("models/line_queue.slots") + at("models/line_queue.room") * sizeof(uint16_t));
+        put<void*>(queue, at("models/line_queue.pool"), pool.data());
         put<int32_t>(data, at("models/data.chain"), 0x20);
         const int64_t list = at("models/data.chain") + 0x20 + at("models/chain.lines");
         put<int32_t>(data, list, 0x40), put<uint32_t>(data, list + 4, 3);
@@ -179,8 +184,8 @@ struct Model {
         put<const uint8_t*>(inst, at("models/inst.lines"), records.data());
         put<uint64_t>(inst, at("models/inst.line_count"), 3);
         put<int64_t>(ctx, at("models/render.time"), 1'000'000'000);
-        put<void*>(ctx, at("models/render.line_queue"), with_queue ? &queue : nullptr);
-        put<void*>(ctx, at("models/render.line_pool"), &pool);
+        put<void*>(ctx, at("models/render.line_queue"), with_queue ? queue.data() : nullptr);
+        put<void*>(ctx, at("models/render.line_pool"), pool.data());
     }
     void drawn(uint32_t flags = 0) {
         KilnCallFrame frame{};
@@ -211,7 +216,7 @@ void late() {  // the model comes after the service is ready
 
     Model world(true);
     world.drawn();
-    assert(g_direct.empty() && g_queued.size() == 2 && g_queued[0].where == &world.queue && g_queued[0].line == 1 && g_queued[1].line == 3);
+    assert(g_direct.empty() && g_queued.size() == 2 && g_queued[0].where == world.queue.data() && g_queued[0].line == 1 && g_queued[1].line == 3);
     klw::Breeze b;
     assert(b.set(g_direction[0], g_direction[1], g_direction[2]));
     const int64_t origin[3] = {};
@@ -220,7 +225,7 @@ void late() {  // the model comes after the service is ready
 
     Model figure(false);
     figure.drawn();
-    assert(g_queued.size() == 2 && g_direct.size() == 2 && g_direct[0].where == &figure.pool && g_direct[0].line == 0 && g_direct[1].line == 2);
+    assert(g_queued.size() == 2 && g_direct.size() == 2 && g_direct[0].where == figure.pool.data() && g_direct[0].line == 0 && g_direct[1].line == 2);
     figure.drawn(KILN_GF_CALL_CANCELLED);
     figure.drawn(KILN_GF_CALL_UNWINDING);
     assert(g_direct.size() == 2);

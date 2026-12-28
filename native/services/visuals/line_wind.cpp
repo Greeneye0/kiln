@@ -80,7 +80,11 @@ bool find_layout(Layout* l) {
     return cst("models/data.chain", &l->model_chain) && cst("models/chain.lines", &l->chain_lines) && cst("models/chain.line_bytes", &l->line_bytes) &&
            cst("models/inst.lines", &l->inst_lines) && cst("models/inst.line_count", &l->inst_count) &&
            cst("models/inst.line_record_bytes", &l->record_bytes) && cst("visuals/inst.transform", &l->inst_place) &&
-           cst("models/render.time", &l->ctx_time) && cst("models/render.line_queue", &l->ctx_queue) && cst("models/render.line_pool", &l->ctx_pool);
+           cst("models/render.time", &l->ctx_time) && cst("models/render.line_queue", &l->ctx_queue) && cst("models/render.line_pool", &l->ctx_pool) &&
+           cst("models/line_queue.pool", &l->queue_pool) && cst("models/line_queue.room", &l->queue_room) &&
+           cst("models/line_queue.slots", &l->queue_slots) && cst("models/pool.room", &l->pool_room) && cst("models/pool.blocks", &l->pool_blocks) &&
+           l->queue_room && l->queue_room <= UINT16_MAX && l->record_bytes >= sizeof(uint32_t) &&
+           l->line_bytes >= kiln::line_wind::kMarkAt + sizeof kiln::line_wind::kMark;
 }
 
 // The Gate catches a fault in here, switches the hook off and says so through on_fault().
