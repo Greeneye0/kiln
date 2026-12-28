@@ -298,6 +298,8 @@ KilnResult KILN_CALL texture(KilnOwner owner, KilnHandle id, KilnHandle source, 
             // Shared by every mesh that shows it: one image, however many leases.
             scene=scene_pictures::keep(owner,source,w,h,false,&why);
             if (!scene) return refuse(KILN_ERR_UNAVAILABLE,why);
+            // The texture may have ended before its lease was registered. From here on drop() sees the lease.
+            if (!rtex::texture_size(owner,source,&w,&h)) return refuse(KILN_ERR_NOT_FOUND,"The texture has ended.");
         }
         for (;;) {
             auto old=queue.find(owner,id);
@@ -400,7 +402,7 @@ Reason emit(Graphics& g,const Draw& d,const Program::Scene* scene) {
     auto chosen=slot ? (slot->rejected ? slot->good.load() : slot->requested) : nullptr;
     // The size used travels beside a material's numbers, so a picture of the world always has a program that reads it.
     const bool colours=g.target.pass==Pass::colour || g.target.pass==Pass::test;
-    const auto& plain=picture_material(g.target.pass==Pass::test);
+    const auto plain=scene && colours ? picture_material(g.target.pass==Pass::test) : nullptr;
     if (scene && colours && !chosen) chosen=plain;
     if (scene && colours && !chosen) return Reason::pipeline;
     auto rc=record(chosen.get());

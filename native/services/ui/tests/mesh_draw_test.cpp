@@ -38,7 +38,7 @@ struct GameImages final : kpicture::Engine {
 } game_images;
 kpicture::Core scenes(game_images);
 uint64_t described{};   // the picture the last descriptor names
-bool refuse_scene{};
+bool refuse_scene{}, end_during_bind{}, texture_ended{};
 KilnGameFuncFn closing{};
 void* cookie{};
 bool loaded{}, deny{}, feedback{}, no_memory{};
@@ -165,6 +165,9 @@ void scene_texture(kui::stages::Frame& f,kui::stages::Stage& s,KilnRenderMesh d,
     assert(kui::mesh::texture(11,mesh,texture_id,&t)==KILN_ERR_UNAVAILABLE && *t.detail);
     refuse_scene=false;
     assert(!scenes.leased());
+    end_during_bind=true;
+    assert(kui::mesh::texture(11,mesh,texture_id,&t)==KILN_ERR_NOT_FOUND && !scenes.leased());
+    end_during_bind=texture_ended=false;
     t.size=sizeof t;
     assert(kui::mesh::texture(11,mesh,texture_id,&t)==KILN_OK && t.state==KILN_MESH_TEXTURE_WAITING && *t.detail && t.texture==texture_id);
     auto aa=[&] {
@@ -535,12 +538,13 @@ KilnResult KILN_CALL read(KilnOwner,KilnHandle,KilnRenderStages* s) {
 namespace rtex {
 bool texture_size(KilnOwner owner,KilnHandle t,uint32_t* w,uint32_t* h) {
     *w=1280; *h=720;
-    return owner==11 && t==900;
+    return owner==11 && t==900 && !texture_ended;
 }
 }
 namespace scene_pictures {
 Lease keep(KilnOwner owner,KilnHandle t,uint32_t w,uint32_t h,bool depth,const char** why) {
     if (refuse_scene) return *why="refused", Lease{};
+    if (end_during_bind) { texture_ended=true; scenes.drop(t); }
     return Lease(new uint64_t(scenes.bind(owner,t,w,h,depth)),[](const uint64_t* p){ scenes.unbind(*p); delete p; });
 }
 bool sample(uint64_t lease,uintptr_t g,uint64_t frame,kpicture::Shown* out,const char** why) { return scenes.sample(lease,g,frame,out,why); }
