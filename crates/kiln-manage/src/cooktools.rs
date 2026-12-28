@@ -293,15 +293,24 @@ fn unusable(program: &Path, version: (u32, u32), zstd: &Option<String>) -> Optio
     None
 }
 
+/// Whether `program` lies in a folder `WindowsApps`, where Windows keeps the Microsoft Store's app aliases
+/// (`%LOCALAPPDATA%\Microsoft\WindowsApps`). On a PC without Python, its `python.exe` and `python3.exe` are App
+/// Installer's placeholders: they answer any arguments with a pointer to the Store and exit 9009. A Python really
+/// installed from the Store has its aliases there too, and answers as a Python does.
+fn in_store_aliases(program: &Path) -> bool {
+    program.parent().and_then(Path::file_name).is_some_and(|d| d.eq_ignore_ascii_case("WindowsApps"))
+}
+
 /// The Python the tools run with: the caller's, `$KILN_PYTHON`, a `python` folder beside this program (Windows), then
 /// `python3` and `python` on `$PATH`. Prefer a decoder even for offline steps, but remember the
 /// first usable Python without one. Never run a second, less complete probe after a failure.
 fn find_python(l: &Locate, root: &Path, require_zstd: bool) -> Result<Python> {
+    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let mut given: Vec<PathBuf> = Vec::new();
     given.extend(l.python.clone());
     given.extend(l.env_python.as_ref().map(PathBuf::from));
     if cfg!(windows) {
-        if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+        if let Some(dir) = &beside {
             given.push(dir.join("python").join("python.exe"));
         }
     }
@@ -323,6 +332,11 @@ fn find_python(l: &Locate, root: &Path, require_zstd: bool) -> Result<Python> {
             continue;
         }
         let Some((version, zstd)) = probe(program, root) else {
+            // the Store's placeholder on a PC without Python: passed over without a word, so that the message read
+            // is the one that says what to do (one the caller named on purpose is still said)
+            if !is_given && in_store_aliases(program) {
+                continue;
+            }
             why.get_or_insert(format!("{} did not answer as a Python does", program.display()));
             continue;
         };
@@ -340,18 +354,30 @@ fn find_python(l: &Locate, root: &Path, require_zstd: bool) -> Result<Python> {
     if let Some(python) = fallback {
         return Ok(python);
     }
-    let none = if cfg!(windows) {
-        format!(
-            "the cook tools need Python {}.{} or newer and none was found: Kiln's launcher brings its own, or set KILN_PYTHON to a python.exe",
-            MIN_PYTHON.0, MIN_PYTHON.1
-        )
-    } else {
-        format!(
-            "the cook tools need Python {}.{} or newer and no python3 was found: install it with your system's package manager",
-            MIN_PYTHON.0, MIN_PYTHON.1
-        )
+    Err(Error::new(ErrorCode::NotFound, none_usable(why, cfg!(windows), beside.as_deref())))
+}
+
+/// The error when no Python can run the tools: why the first candidate that failed could not (or that there was none).
+/// On Windows it ends with the easiest way out for somebody without Python, where libzstd is rarely there either:
+/// python.org's embeddable 3.14 or newer (zstd in its standard library) unpacked where [`find_python`] looks beside
+/// this program (`beside`), or `KILN_PYTHON`.
+fn none_usable(why: Option<String>, windows: bool, beside: Option<&Path>) -> String {
+    if !windows {
+        return why.unwrap_or_else(|| {
+            format!(
+                "the cook tools need Python {}.{} or newer and no python3 was found: install it with your system's package manager",
+                MIN_PYTHON.0, MIN_PYTHON.1
+            )
+        });
+    }
+    let why = why.unwrap_or_else(|| format!("the cook tools need Python {}.{} or newer and none was found", MIN_PYTHON.0, MIN_PYTHON.1));
+    let place = match beside {
+        Some(dir) => format!("its python.exe is {}", dir.join("python").join("python.exe").display()),
+        None => "its python.exe is in a folder python beside kiln.exe".into(),
     };
-    Err(Error::new(ErrorCode::NotFound, why.unwrap_or(none)))
+    format!(
+        "{why}. The easiest way: unpack python.org's embeddable Python 3.14 or newer (\"Windows embeddable package (64-bit)\") so that {place}, or set KILN_PYTHON to a python.exe (Kiln's launcher brings its own)"
+    )
 }
 
 /// The cook tools and a Python that can run them. A checkout in [`Locate::repo`] wins when it has the tools; else
@@ -709,6 +735,82 @@ mod tests {
         assert!(find_python(&l, &root, true).unwrap_err().message.contains("no python3 was found"));
         let _ = std::fs::remove_dir_all(&cache);
         let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    /// On a PC without Python, Windows puts placeholders for `python.exe` and `python3.exe` in
+    /// `%LOCALAPPDATA%\Microsoft\WindowsApps`. They answer any arguments with a pointer to the Store and exit 9009, so
+    /// they are passed over without a word and the reader gets the message that says what to do. A Python really
+    /// installed from the Store has its aliases in the same folder, answers, and is used and judged as before.
+    #[cfg(unix)]
+    #[test]
+    fn the_stores_placeholders_are_passed_over_without_a_word() {
+        use std::os::unix::fs::PermissionsExt;
+        let cache = tmp("python-store");
+        let root = unpack(&cache).unwrap();
+        let base = tmp("python-store-bin");
+        let store = base.join("Microsoft").join("WindowsApps");
+        let real = base.join("Python314");
+        let script = |dir: &Path, name: &str, body: &str| {
+            std::fs::create_dir_all(dir).unwrap();
+            let p = dir.join(name);
+            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            p
+        };
+        const PLACEHOLDER: &str = "echo 'Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.'\nexit 9009";
+        script(&store, "python3", PLACEHOLDER);
+        script(&store, "python", PLACEHOLDER);
+        let path = |dirs: &[&Path]| Some(std::env::join_paths(dirs).unwrap());
+        // only the placeholders: the message that says what to do, nothing about them
+        let l = Locate { path: path(&[&store]), ..Locate::default() };
+        let e = find_python(&l, &root, true).unwrap_err();
+        assert!(e.message.contains("no python3 was found") && !e.message.contains("WindowsApps"), "{}", e.message);
+        // a placeholder first and a real Python behind it: the real one, without a word about the placeholder
+        let good = script(&real, "python3", "echo 'kiln-python 3 14 stdlib'");
+        let l = Locate { path: path(&[&store, &real]), ..Locate::default() };
+        assert_eq!(find_python(&l, &root, true).unwrap().program, good);
+        // ... and when that one is too old, its reason is the message
+        script(&real, "python3", "echo 'kiln-python 3 8 stdlib'");
+        let e = find_python(&l, &root, true).unwrap_err();
+        assert!(e.message.contains("Python 3.8") && !e.message.contains("WindowsApps"), "{}", e.message);
+        // a Python really installed from the Store answers from the same folder: used as before
+        let store_python = script(&store, "python3", "echo 'kiln-python 3 14 stdlib'");
+        let l = Locate { path: path(&[&store]), ..Locate::default() };
+        assert_eq!(find_python(&l, &root, true).unwrap().program, store_python);
+        // ... and judged as before
+        script(&store, "python3", "echo 'kiln-python 3 13 -'");
+        let e = find_python(&l, &root, true).unwrap_err();
+        assert!(e.message.contains("zstd") && e.message.contains("WindowsApps"), "{}", e.message);
+        // a placeholder that KILN_PYTHON names on purpose is still said
+        script(&store, "python3", PLACEHOLDER);
+        let l = Locate { env_python: Some(store_python.clone().into_os_string()), path: path(&[&store]), ..Locate::default() };
+        assert!(find_python(&l, &root, true).unwrap_err().message.contains("did not answer as a Python does"));
+        // KILN_PYTHON naming a file that is not there: still said, as today
+        let missing = base.join("nowhere").join("python3");
+        let l = Locate { env_python: Some(missing.clone().into_os_string()), path: path(&[&store]), ..Locate::default() };
+        let e = find_python(&l, &root, true).unwrap_err();
+        assert!(e.message.contains(&format!("the Python at {} is not there", missing.display())), "{}", e.message);
+        let _ = std::fs::remove_dir_all(&cache);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// On Windows a player rarely has a Python, and libzstd is not there: whatever the reason, the message ends with
+    /// the easiest way out, python.org's embeddable 3.14 (zstd in its standard library) where `find_python` looks
+    /// for it, or `KILN_PYTHON`. Elsewhere the messages are as they were.
+    #[test]
+    fn on_windows_the_message_names_the_embeddable_python_beside_kiln() {
+        let beside = Path::new("C:\\Kiln");
+        let place = beside.join("python").join("python.exe").display().to_string();
+        let none = none_usable(None, true, Some(beside));
+        assert!(none.starts_with("the cook tools need Python 3.10 or newer and none was found. "), "{none}");
+        for t in [&none, &none_usable(Some("Python 3.13 at C:\\x\\python.exe has no zstd decoder".into()), true, Some(beside))] {
+            assert!(t.contains("embeddable Python 3.14") && t.contains(&place) && t.contains("KILN_PYTHON"), "{t}");
+        }
+        assert!(none_usable(None, true, None).contains("a folder python beside kiln.exe"));
+        let missing = none_usable(Some("the Python at C:\\nowhere\\python.exe is not there".into()), true, Some(beside));
+        assert!(missing.starts_with("the Python at C:\\nowhere\\python.exe is not there. "), "{missing}");
+        assert_eq!(none_usable(Some("Python 3.8 is too old".into()), false, Some(beside)), "Python 3.8 is too old");
+        assert!(none_usable(None, false, None).contains("no python3 was found: install it with your system's package manager"));
     }
 
     /// A candidate that hangs (and what it started) is stopped at the probe's limit, and is no Python: it never holds

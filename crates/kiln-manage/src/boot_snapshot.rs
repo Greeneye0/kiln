@@ -104,6 +104,15 @@ impl BootSnapshot {
         None
     }
 
+    /// [`Self::warning`] for somebody who runs `kiln boot-snapshot` by hand: no game is being started, so a snapshot that
+    /// was not made is said with what failed (its reason says what to do), without the sentence about the start.
+    pub fn warning_by_hand(&self) -> Option<String> {
+        if self.status != "skipped" && !self.ready() {
+            return Some(format!("The game data for OnBoot mods was not made: {}", self.reason.as_deref().unwrap_or("no reason given")));
+        }
+        self.warning()
+    }
+
     /// What a finished run says on its last line.
     pub fn summary(&self) -> String {
         match self.status.as_str() {
@@ -405,6 +414,23 @@ mod tests {
         assert_eq!((r.status.as_str(), r.reason.as_deref()), ("refused", Some("no enshrouded.kfc beside enshrouded.exe")));
         assert!(!r.ready());
         assert!(r.warning().unwrap().starts_with("The game data for OnBoot mods was not made (no enshrouded.kfc"), "{:?}", r.warning());
+    }
+
+    /// The launcher prepares a start, so its line says that the game starts without the snapshot. Somebody who runs
+    /// `kiln boot-snapshot` by hand starts nothing: their line says what failed, and the reason says what to do.
+    #[test]
+    fn by_hand_the_warning_says_only_what_failed() {
+        let r = make_with(Err("the cook tools need Python 3.10 or newer and none was found. The easiest way: set KILN_PYTHON".into()), &game(), false, None, &mut |_| {}, &|| false);
+        assert!(r.warning().unwrap().contains("The game starts without it"), "{:?}", r.warning());
+        assert_eq!(r.warning_by_hand().as_deref(),
+                   Some("The game data for OnBoot mods was not made: the cook tools need Python 3.10 or newer and none was found. The easiest way: set KILN_PYTHON"));
+        // the other warnings are the same both ways, and a skip or a snapshot in place says nothing
+        let f = Fake::new(Some(0), "{\"status\": \"reused\", \"key\": \"k\", \"path\": \"/x\", \"emptyKinds\": [\"skills\"]}", vec![]);
+        let r = make(&f, &game(), false, None, &mut |_| {}, &|| false);
+        assert!(r.ready() && r.warning_by_hand().unwrap().contains("has no skills"), "{:?}", r.warning_by_hand());
+        assert_eq!(r.warning_by_hand(), r.warning());
+        let f = Fake::new(Some(0), "{\"status\": \"made\", \"key\": \"k\", \"path\": \"/x\"}", vec![]);
+        assert_eq!(make(&f, &game(), false, None, &mut |_| {}, &|| false).warning_by_hand(), None);
     }
 
     #[test]

@@ -384,9 +384,10 @@ package holds it, under the server that reads it).
 cook tools itself and unpacks them on first use into Kiln's data folder (`cooktools/`): no Kiln source is needed. What it
 needs from the machine is Python 3.10 or newer (`python3`). Python 3.14 reads the game's archives by itself; an older
 one uses the system's zstd library (libzstd, which nearly every Linux has) or the `zstandard` package, and `kiln cook`
-says in one sentence what is missing. On Windows, set `KILN_PYTHON` to a `python.exe`, or cook with the launcher, which
-brings its own Python. So this works on your own server, not on a rented one with only FTP. A developer's checkout
-still wins when `KILN_REPO` names one. The cook makes what the server uses
+says in one sentence what is missing. On Windows, unpack python.org's embeddable Python 3.14 ("Windows embeddable
+package (64-bit)") into a folder `python` beside `kiln.exe`, set `KILN_PYTHON` to a `python.exe`, or cook with the
+launcher, which brings its own Python. So this works on your own server, not on a rented one with only FTP. A
+developer's checkout still wins when `KILN_REPO` names one. The cook makes what the server uses
 (animations, skeletons, graphs, templates) and skips what only a player's game draws (models), one line each:
 `step 5 model moves_blade_anim: skipped on a dedicated server: only a game client draws it`. Cook again after every game
 update.
