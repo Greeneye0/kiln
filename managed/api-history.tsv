@@ -56683,6 +56683,8 @@ native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:npc_
 native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:npc_motion	0.2.0-dev.32.23	0.2.47
 native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:release_owner	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:reset	<=0.2.0-dev.10	<=0.2.0
+native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:rouse	0.2.0-dev.33.41	0.2.81
+native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:rouse_ready	0.2.0-dev.33.41	0.2.81
 native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:rules_condition_clear	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:rules_condition_set	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_creatures.h	services/kiln_creatures.h:KilnCreaturesApi:rules_condition_stats	<=0.2.0-dev.10	<=0.2.0

@@ -151,7 +151,7 @@ class OwnContainers(unittest.TestCase):
             self.assertEqual((127, "docker: not found on PATH\n"), (r.returncode, r.stderr))
 
     def test_which_steps_get_it(self):
-        engine = types.SimpleNamespace(all_cores=8, sealing=threading.Lock(), _slice=None, run=types.SimpleNamespace(mark="m"), tree=types.SimpleNamespace(submodules=lambda _: {}))
+        engine = types.SimpleNamespace(all_cores=8, sealing=threading.Lock(), _slice=None, lists={}, run=types.SimpleNamespace(mark="m"), tree=types.SimpleNamespace(submodules=lambda _: {}))
         engine._docker_slice = lambda: execute.Engine._docker_slice(engine)
         for there, needs, want in ((["--cgroup-parent", self.SLICE], ("docker",), self.SLICE), ([], ("docker",), None), (["--cgroup-parent", self.SLICE], ("g++",), None)):
             engine._slice = None
