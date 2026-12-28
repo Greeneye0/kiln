@@ -216,7 +216,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_8
 {
     public sealed partial class Snippet : Mod
     {
-#line 293 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 295 "docs/kiln/modding/scene-textures-and-surfaces.md"
 private RenderTexture? _photo;
 
 public PhotoState TakePhoto()
@@ -236,7 +236,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_9
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 331 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 333 "docs/kiln/modding/scene-textures-and-surfaces.md"
 
 public TerrainRegion Watch(Vector3 at) => Render.WatchTerrain(at - new Vector3(12), at + new Vector3(12));
 public SceneMesh? DrawCorner(TerrainRegion watch)
@@ -261,7 +261,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_10
 {
     public sealed partial class Snippet : Mod
     {
-#line 387 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 389 "docs/kiln/modding/scene-textures-and-surfaces.md"
 private RenderTexture? _portrait;
 private ulong _taking;
 

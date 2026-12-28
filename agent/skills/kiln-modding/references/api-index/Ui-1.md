@@ -305,7 +305,7 @@ enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorksho
 - `Copies { get; init; } -> TimeSpan` — Processor time in Kiln, recording the copies of those pictures.
 - `Detail { get; init; } -> string` — Why a number is missing, in words; empty when none is.
 - `Frame { get; init; } -> long` — The game's number of that frame, the count of `Render.GpuFrames`.
-- `Graphics { get; init; } -> TimeSpan?` — The whole frame's work on the graphics card, by the game's own time stamps.
+- `Graphics { get; init; } -> TimeSpan?` — The sum of the frame's timed graphics queue lists.
 - `KilnTotal { get; } -> TimeSpan` — Kiln's processor time, all four parts together.
 - `Meshes { get; init; } -> TimeSpan` — Processor time in Kiln, drawing mods' meshes (`Render.DrawMesh`).
 - `Pictures { get; init; } -> TimeSpan` — Processor time in Kiln, handing over pictures of the world (`RenderTexture.CaptureWorld`).

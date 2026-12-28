@@ -127,7 +127,7 @@ namespace DocSnippets.docs_render_10
     {
         public async Task Run()
         {
-#line 655 "docs/kiln/render.md"
+#line 657 "docs/kiln/render.md"
 // once a second or in every frame, while you look at the numbers
 var cost = Render.ReadFrameCost();
 if (cost.Ready)
