@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2783,
-    "constants": 3020,
-    "features": 583
+    "symbols": 2800,
+    "constants": 3031,
+    "features": 584
   },
   "features": {
     "abilities.attributes": true,
@@ -639,6 +639,7 @@
     "visuals.body_camera": true,
     "visuals.body_colliders": true,
     "visuals.body_colors": true,
+    "visuals.body_feet": true,
     "visuals.body_masks": true,
     "visuals.body_places": true,
     "visuals.body_places_blend": true,
@@ -710,10 +711,14 @@
     "abilities/TriggerSequence": "0x21c020",
     "altar/WorkshopCheck": "0x27b77b",
     "anim/ExportJoints": "0x92b3f0",
+    "anim/FeetPlanes": "0x91bff0",
+    "anim/FeetSides": "0x91c470",
     "anim/GraphInstance": "0x941920",
     "anim/GraphPoseReady": "0x935c61",
     "anim/NodeFind": "0x936c40",
     "anim/NodeLookup": "0x939920",
+    "anim/PawFeet": "0x91c940",
+    "anim/PawPlanes": "0x91c230",
     "anim/PoseMatrices": "0x173dd0",
     "anim/PoseStackTop": "0x93e370",
     "anim/PoseSubmit": "0x114920",
@@ -2417,13 +2422,19 @@
     "anim/clipdef.duration": "0xc",
     "anim/clipdef.loop": "0x8",
     "anim/clipdef.loop_mode": "0x8e",
+    "anim/feet.ground": "0x68",
+    "anim/feet.left": "0x90",
+    "anim/feet.right": "0xb8",
     "anim/graph.node_count": "0xa0",
     "anim/graph.nodes": "0x9c",
     "anim/graph.root": "0x88",
     "anim/hierarchy.count": "0x30",
     "anim/hierarchy.parents": "0x18",
+    "anim/instance.client_kind": "0x1",
+    "anim/instance.entity": "0xfb0",
     "anim/instance.force": "0xf52",
     "anim/instance.force_loop": "0xfc6",
+    "anim/instance.kind": "0xfc4",
     "anim/instance.nodes": "0x4b0",
     "anim/instance.pose": "0x5e0",
     "anim/instance.slots": "0x640",
@@ -2442,6 +2453,11 @@
     "anim/node.type": "0x4",
     "anim/nodeval.def": "0x8",
     "anim/nodeval.state": "0xc",
+    "anim/paws.count": "0xc",
+    "anim/paws.ground": "0x68",
+    "anim/paws.list": "0x98",
+    "anim/paws.normal": "0xc",
+    "anim/paws.stride": "0x1c",
     "anim/pose.count": "0xc",
     "anim/pose.joint_count": "0x38",
     "anim/pose.start": "0x8",
@@ -5927,6 +5943,46 @@
       },
       "features": {
         "visuals.body_camera": "static"
+      }
+    },
+    "body-feet": {
+      "level": "static",
+      "date": "2026-12-28",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@anim/ClientGraphUpdate.kind": "static",
+        "@anim/FeetPlanes.ground": "static",
+        "@anim/FeetPlanes.sides": "static",
+        "@anim/FeetSides.left": "static",
+        "@anim/FeetSides.right": "static",
+        "@anim/FeetSolver.planes": "static",
+        "@anim/InstanceBind.who": "static",
+        "@anim/PawFeet.count": "static",
+        "@anim/PawFeet.normal": "static",
+        "@anim/PawFeet.stride": "static",
+        "@anim/PawPlanes.feet": "static",
+        "@anim/PawPlanes.ground": "static",
+        "@anim/PawSolver.planes": "static",
+        "anim/FeetPlanes": "static",
+        "anim/FeetSides": "static",
+        "anim/PawFeet": "static",
+        "anim/PawPlanes": "static"
+      },
+      "constants": {
+        "anim/feet.ground": "static",
+        "anim/feet.left": "static",
+        "anim/feet.right": "static",
+        "anim/instance.client_kind": "static",
+        "anim/instance.entity": "static",
+        "anim/instance.kind": "static",
+        "anim/paws.count": "static",
+        "anim/paws.ground": "static",
+        "anim/paws.list": "static",
+        "anim/paws.normal": "static",
+        "anim/paws.stride": "static"
+      },
+      "features": {
+        "visuals.body_feet": "static"
       }
     },
     "body-physics": {

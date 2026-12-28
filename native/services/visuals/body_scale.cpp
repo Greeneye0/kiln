@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// gate: binder visuals (body shapes: client-world RenderTransform scale and UiOffsets copies only)
+// gate: binder visuals (body shapes: client-world RenderTransform scale and UiOffsets copies, the ground under their feet)
+// gate: raw-function hooks anim/FeetPlanes and anim/PawPlanes via kiln.hooks raw_detour (no gameFunctions id)
 // kiln.visuals body shapes (char-1b-body; native/core/abi/services/kiln_visuals.h body_shapes):
 //  - Drawn size: an After stage on the client world's render_transform_with_teleport (players), render_transform
 //    (everything else) and render_transform_init (spawn frame, char-1b2-body) sets the entity's RenderTransform scale to
@@ -12,6 +13,9 @@
 //  - Labels: the client program kiln_visuals_body_labels writes each scaled entity's own UiOffsets copy (no game
 //    program writes it, docs/re 3.5): the nameplate, health bar and prompt offsets times the labels factor, and the
 //    game's values again when the factor returns to 1.
+//  - Feet: two links around the functions that bring the ground into the character's space for the foot solvers, so a
+//    body at another height stands on it as it does at the game's own size (body_feet_core.h). In only while there are
+//    rows and the size is drawn.
 // Client presentation only: the game's CurrentTransform, colliders, step height, camera, saves and network stay as
 // they are. A vanilla client, a dedicated server and the server world never see any of it.
 #include <atomic>
@@ -22,12 +26,15 @@
 #include <mutex>
 #include <string>
 
+#include "body_feet_core.h"
 #include "body_scale.h"
 #include "body_scale_core.h"
 #include "bone_layer.h"
 #include "kiln_api.h"
 #include "kiln_game_enum.hpp"
+#include "kiln_hook.hpp"
 #include "services/kiln_caps.h"
+#include "services/kiln_hooks.h"
 #include "services/kiln_types.h"
 #include "services/kiln_visuals.h"
 #include "services/kiln_world.h"
@@ -37,6 +44,7 @@ namespace {
 
 constexpr char kScaleRow[] = "visuals.body_scale";
 constexpr char kLabelRow[] = "visuals.body_labels";
+constexpr char kFeetRow[] = "visuals.body_feet";
 constexpr char kLabelProgram[] = "kiln_visuals_body_labels";
 // kiln-game-value: not a game value: client steps between label passes while anything is scaled (entities that come
 // into view get their labels then), and between wrap checks
@@ -154,6 +162,92 @@ void KILN_CALL stage_scale(KilnGameSlice* slice, void* user) {
     ScaleRun run{slice, static_cast<const Stage*>(user)};
     if (run.stage->cur_slot.load() < 0 || run.stage->rt_slot.load() < 0) return;
     g_world->game_slice_iterate(slice, &scale_one, &run);
+}
+
+// ---- the feet: links around the game's "ground into the character's space" (the pose workers, every solver at work) ----
+using PlanesFn = void(KILN_CALL*)(void* const* eval, void* node, const void* settings, uint8_t* ground, const void* run);
+struct FeetLink {
+    const char *symbol, *label;
+    PlanesFn hook;
+    uintptr_t target = 0;
+    void* orig = nullptr;  // written by the first link before it is in; a later one keeps it
+    KilnHandle handle = 0;
+};
+void KILN_CALL hk_feet_planes(void* const* eval, void* node, const void* settings, uint8_t* ground, const void* run);
+void KILN_CALL hk_paw_planes(void* const* eval, void* node, const void* settings, uint8_t* ground, const void* run);
+FeetLink g_feet{"anim/FeetPlanes", "visuals/FeetPlanes", &hk_feet_planes};
+FeetLink g_paws{"anim/PawPlanes", "visuals/PawPlanes", &hk_paw_planes};
+kbody::FeetLayout g_feet_layout;  // written once before a link can be in
+const KilnHooksApi* g_hooks = nullptr;
+bool g_feet_ok = false, g_feet_said = false;  // main thread
+std::string g_feet_why;                       // why not, said when a shape is first drawn
+
+void KILN_CALL hk_feet_planes(void* const* eval, void* node, const void* settings, uint8_t* ground, const void* run) {
+    const auto orig = reinterpret_cast<PlanesFn>(g_feet.orig);
+    const float factor = kbody::feet_factor(g_table, g_feet_layout, eval[0]);
+    if (factor == 1.f) return orig(eval, node, settings, ground, run);
+    kbody::with_level_feet(factor, g_feet_layout, ground, [&] { orig(eval, node, settings, ground, run); });
+}
+
+void KILN_CALL hk_paw_planes(void* const* eval, void* node, const void* settings, uint8_t* ground, const void* run) {
+    const auto orig = reinterpret_cast<PlanesFn>(g_paws.orig);
+    const float factor = kbody::feet_factor(g_table, g_feet_layout, eval[0]);
+    if (factor == 1.f) return orig(eval, node, settings, ground, run);
+    kbody::with_level_paws(factor, g_feet_layout, settings, ground, [&] { orig(eval, node, settings, ground, run); });
+}
+
+// What is missing for the links, or nothing.
+std::string resolve_feet() {
+    const auto cst = [](const char* name, uint32_t* out) {
+        int64_t v = -1;
+        if (!g_api->constant || g_api->constant(ks(name), &v) != KILN_OK || v < 0 || v > UINT32_MAX) return false;
+        *out = static_cast<uint32_t>(v);
+        return true;
+    };
+    kbody::FeetLayout& l = g_feet_layout;
+    if (!g_api->feature || !g_api->feature(ks(kFeetRow)) || !g_api->symbol ||
+        g_api->symbol(ks(g_feet.symbol), &g_feet.target) != KILN_OK || !g_feet.target ||
+        g_api->symbol(ks(g_paws.symbol), &g_paws.target) != KILN_OK || !g_paws.target ||
+        !cst("anim/instance.kind", &l.kind) || !cst("anim/instance.entity", &l.entity) ||
+        !cst("anim/instance.client_kind", &l.client_kind) || !cst("anim/feet.ground", &l.ground) ||
+        !cst("anim/feet.left", &l.left) || !cst("anim/feet.right", &l.right) || !cst("anim/paws.ground", &l.paw_ground) ||
+        !cst("anim/paws.list", &l.paws) || !cst("anim/paws.stride", &l.paw_stride) ||
+        !cst("anim/paws.normal", &l.paw_normal) || !cst("anim/paws.count", &l.paw_count))
+        return "sigdb feature visuals.body_feet is off on this build";
+    g_hooks = kiln::hooks_v2(g_api);
+    if (!g_hooks || !g_hooks->raw_detour || !g_hooks->revoke) return "kiln.hooks v2 is unavailable";
+    return {};
+}
+
+void unlink_feet() {
+    for (FeetLink* f : {&g_feet, &g_paws}) {
+        if (f->handle) (void)g_hooks->revoke(f->handle);
+        f->handle = 0;
+    }
+}
+
+// Main thread. The links are in while a shape is drawn; without them the size is drawn all the same.
+void arm_feet(bool want) {
+    if (!want) return unlink_feet();
+    for (FeetLink* f : {&g_feet, &g_paws}) {
+        if (!g_feet_ok) break;
+        if (f->handle) continue;
+        KilnHookOrder order{};
+        order.size = sizeof order;
+        order.label = ks(f->label);
+        void* again = nullptr;
+        const KilnResult rc = g_hooks->raw_detour(g_owner, f->target, &order, reinterpret_cast<void*>(f->hook),
+                                                  f->orig ? &again : &f->orig, &f->handle);
+        if (rc == KILN_OK) continue;
+        f->handle = 0;
+        g_feet_ok = false;
+        g_feet_why = std::string(f->symbol) + " could not be linked (rc=" + std::to_string(static_cast<int>(rc)) + ")";
+        unlink_feet();
+        report(kFeetRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_feet_why);
+    }
+    if (g_feet_ok || g_feet_said || g_feet_why.empty()) return;
+    g_feet_said = true;
+    logf(KILN_LOG_WARN, "visuals: the feet of a body with a shape may stand a little off the ground here: %s", g_feet_why.c_str());
 }
 
 // ---- labels: the client program (client world workers) ----
@@ -315,6 +409,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
         (void)wrap(g_others);
         (void)wrap(g_init);
     }
+    arm_feet(g_scale_phase.load() == kOn && g_table.live());
     // Labels: a pass when the table changed, and now and then while anything is scaled.
     if (g_label_phase.load() == kWaiting || g_label_phase.load() == kOn) {
         const uint64_t done = g_plan.pending();
@@ -357,6 +452,7 @@ void body_ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
         report(kScaleRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
         report(kLabelRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
+        report(kFeetRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
         return;
     }
     const bool scale_held = held(kScaleRow), labels_held = held(kLabelRow);
@@ -383,6 +479,11 @@ void body_ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
     if (!scale_held) {
         g_scale_phase.store(kWaiting);
         report(kScaleRow, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+        const bool feet_held = held(kFeetRow);
+        g_feet_why = feet_held ? "visuals.body_feet is held by the client gate" : resolve_feet();
+        g_feet_ok = g_feet_why.empty();
+        report(kFeetRow, g_feet_ok ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+               g_feet_ok ? KILN_CAP_REASON_NONE : feet_held ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_SYMBOL_MISSING, g_feet_why);
     }
     if (!labels_held) {
         // Registered now: a client program joins the next client world (one that runs already does not get it).
@@ -411,6 +512,7 @@ void body_ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
 }
 
 void body_unload() {
+    unlink_feet();
     g_scale_ok.store(false);
     g_labels_ok.store(false);
     g_pass.store(0);
