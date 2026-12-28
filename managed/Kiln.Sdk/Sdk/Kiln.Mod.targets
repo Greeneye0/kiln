@@ -274,7 +274,8 @@
   <UsingTask TaskName="Kiln.Sdk.KilnNamedFiles" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
   <UsingTask TaskName="Kiln.Sdk.KilnNamedFiles" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
   <Target Name="KilnNamedFiles" AfterTargets="CopyFilesToOutputDirectory" DependsOnTargets="KilnManifest" Condition="'$(KilnManifest)' != 'false' and '$(OutDir)' != ''">
-    <KilnNamedFiles ModFolder="$(OutDir)" ProjectDirectory="$(MSBuildProjectDirectory)" PackedFolders="$(_KilnLeftOutFolders)" Written="@(FileWrites)">
+    <KilnNamedFiles ModFolder="$(OutDir)" ProjectDirectory="$(MSBuildProjectDirectory)" PackedFolders="$(_KilnLeftOutFolders)" Written="@(FileWrites)"
+                    AsErrors="$(MSBuildWarningsAsErrors);$(WarningsAsErrors)">
       <Output TaskParameter="Files" ItemName="FileWrites" />
     </KilnNamedFiles>
   </Target>
