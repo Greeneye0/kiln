@@ -157,8 +157,8 @@ does not stop a lock.
 - **The parts of a sequence.** The state names the first part of a sequence by the sequence's plain GUID and every later one
   `<guid>#k`. In the state a key names that one part; in a data pack the plain GUID stays every part of the sequence
   ([gamedata.md](services/gamedata.md)). A client before 0.2.0-dev.33.42 reads the state like a pack: a later part gets the first
-  one's values too where it has the field, unless the server changed that field on the later part as well, and an error is
-  reported where it has not. Such a move can run differently in that game until its Kiln is updated.
+  one's values too where it has the field, and an error is reported where it has not. Such a move can run differently in that
+  game until its Kiln is updated.
 - **Leave**: on `Network.Disconnected`, or a new server's handshake, the layer comes off on the client's main
   thread. If the client world stops first, kiln.content itself puts every change back while the world is still
   intact (`world_reset`, see below). Either order is safe.
