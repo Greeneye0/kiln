@@ -287,7 +287,7 @@ enum Launch<'a> {
 /// for Wine to create the server process, when a prefix lookup would find nothing.
 #[cfg(unix)]
 fn stop_booting_copy(inst: &Instance, child: &mut Child) -> Result<()> {
-    procs::signal(child.id(), libc::SIGTERM).context("signalling the gate runner")?;
+    procs::signal(child.id(), libc::SIGTERM).context("signalling the server runner")?;
     let since = Instant::now();
     while child.try_wait()?.is_none() {
         if since.elapsed() >= inst.stop_timeout {
@@ -302,9 +302,21 @@ fn stop_booting_copy(inst: &Instance, child: &mut Child) -> Result<()> {
 }
 
 #[cfg(unix)]
-fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launch: Launch) -> Result<()> {
+fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launch: Launch, mut messages: Option<std::fs::File>) -> Result<()> {
     let t0 = Instant::now();
+    let mut ready_since = t0;
+    let mut was_cooking = false;
     loop {
+        // The foreground runner writes to its run log even after we leave. Forward only its cook lines, including
+        // those from fast jobs which started and finished between polls. systemd already has them in the journal.
+        if let Some(file) = messages.as_mut() {
+            for line in BufReader::new(file).lines().map_while(Result::ok) {
+                if line.starts_with("kilnctl: cooking mod ") || line.starts_with("kilnctl: preparing to cook ")
+                    || line.starts_with("kilnctl: warning: could not cook ") {
+                    eprintln!("{line}");
+                }
+            }
+        }
         if watch.poll().is_some_and(|t| t.contains(server::READY)) {
             let pid = procs::find_server(&inst.prefix).map(|p| p.to_string()).unwrap_or_else(|| "?".into());
             println!("{} up after {:.0} s (pid {pid}, UDP {}): \"{}\" in {}", inst.name, t0.elapsed().as_secs_f64(),
@@ -324,7 +336,26 @@ fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launc
                 }
             }
         }
-        if t0.elapsed() >= timeout {
+        let cooking = kiln_manage::server::autocook::status(&inst.dir).is_some_and(|s| {
+            s.cooking() && match &launch {
+                Launch::Detached(child) | Launch::Gate(child) => child.id() == s.pid,
+                Launch::Systemd(_) => true,
+            }
+        });
+        if kiln_manage::server::supervise::console_stop::asked() {
+            // Never signal a pid read from a progress file. Only our unreaped child or the named unit can be stopped.
+            if cooking {
+                match launch {
+                    Launch::Detached(child) | Launch::Gate(child) => stop_booting_copy(inst, child)?,
+                    Launch::Systemd(unit) => util::run_status(Command::new("systemctl").args(["--user", "stop", unit]), "systemctl --user stop")?,
+                }
+                bail!("{} start canceled while preparing mods", inst.name);
+            }
+            bail!("stopped waiting for {}", inst.name);
+        }
+        if cooking || was_cooking { ready_since = Instant::now(); }
+        was_cooking = cooking;
+        if !cooking && ready_since.elapsed() >= timeout {
             if let Launch::Gate(child) = launch {
                 let stop = match stop_booting_copy(inst, child) {
                     Ok(()) => "the gate copy was stopped".to_string(),
@@ -373,7 +404,8 @@ fn start_with(inst: &Instance, systemd: bool, timeout: Duration, gate: bool) -> 
         let watch = LogWatch::new(log_path(inst));
         println!("systemctl --user start {unit}");
         util::run_status(Command::new("systemctl").args(["--user", "start", &unit]), "systemctl --user start")?;
-        return wait_ready(inst, watch, timeout, Launch::Systemd(&unit));
+        let _signals = kiln_manage::server::supervise::console_stop::while_waiting();
+        return wait_ready(inst, watch, timeout, Launch::Systemd(&unit), None);
     }
     let checks = preflight::run(inst);
     if preflight::failed(&checks) {
@@ -399,9 +431,15 @@ fn start_with(inst: &Instance, systemd: bool, timeout: Duration, gate: bool) -> 
             Ok(())
         });
     }
+    let messages = std::fs::File::open(&run_log).and_then(|mut f| {
+        use std::io::{Seek, SeekFrom};
+        f.seek(SeekFrom::End(0))?;
+        Ok(f)
+    }).ok();
+    let _signals = kiln_manage::server::supervise::console_stop::while_waiting();
     let mut child = cmd.spawn().context("starting kilnctl run")?;
     println!("started kilnctl run {} (pid {}, output {}); waiting for the world", inst.name, child.id(), run_log.display());
-    wait_ready(inst, watch, timeout, if gate { Launch::Gate(&mut child) } else { Launch::Detached(&mut child) })
+    wait_ready(inst, watch, timeout, if gate { Launch::Gate(&mut child) } else { Launch::Detached(&mut child) }, messages)
 }
 
 #[cfg(unix)]
@@ -1331,11 +1369,37 @@ mod update_failure_tests {
 
 #[cfg(all(test, unix))]
 #[test]
+fn gate_timeout_excludes_a_long_cook_before_the_world() {
+    let root = std::env::temp_dir().join(format!("kilnctl-cooking-gate-{}", std::process::id()));
+    let inst = config::parse("test-gate", &root.join("copy.toml"), "dir = \"~/copy\"\n", &root).unwrap();
+    let path = inst.dir.join("kiln/state/server-cook.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+    let snapshot = serde_json::json!({"pid":child.id(),"total":1,"warnings":[],"active":[{"number":1,"name":"Mod","sinceMs":0}]});
+    std::fs::write(&path, snapshot.to_string()).unwrap();
+    let log = log_path(&inst);
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    let watch = LogWatch::new(log.clone());
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1200));
+        std::fs::remove_file(path).unwrap();
+        std::fs::write(log, server::READY).unwrap();
+    });
+    let result = wait_ready(&inst, watch, Duration::from_millis(600), Launch::Gate(&mut child), None);
+    let _ = child.kill();
+    child.wait().unwrap();
+    writer.join().unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    result.unwrap();
+}
+
+#[cfg(all(test, unix))]
+#[test]
 fn gate_timeout_stops_its_runner_even_before_wine_starts() {
     let root = std::env::temp_dir().join(format!("kilnctl-late-gate-{}", std::process::id()));
     let inst = config::parse("test-gate", &root.join("copy.toml"), "dir = \"~/copy\"\n", &root).unwrap();
     let mut child = Command::new("sleep").arg("30").spawn().unwrap();
-    let err = wait_ready(&inst, LogWatch::new(log_path(&inst)), Duration::ZERO, Launch::Gate(&mut child)).unwrap_err();
+    let err = wait_ready(&inst, LogWatch::new(log_path(&inst)), Duration::ZERO, Launch::Gate(&mut child), None).unwrap_err();
     let stopped = child.try_wait().unwrap().is_some();
     if !stopped { child.kill().unwrap(); child.wait().unwrap(); }
     assert!(stopped && err.to_string().contains("copy was stopped"), "{err:#}");
@@ -1351,7 +1415,7 @@ fn gate_timeout_reports_a_runner_that_did_not_stop() {
     // SAFETY: signal is async-signal-safe. Only this test child ignores SIGTERM.
     unsafe { cmd.pre_exec(|| { libc::signal(libc::SIGTERM, libc::SIG_IGN); Ok(()) }); }
     let mut child = cmd.arg("30").spawn().unwrap();
-    let err = wait_ready(&inst, LogWatch::new(log_path(&inst)), Duration::ZERO, Launch::Gate(&mut child)).unwrap_err();
+    let err = wait_ready(&inst, LogWatch::new(log_path(&inst)), Duration::ZERO, Launch::Gate(&mut child), None).unwrap_err();
     child.kill().unwrap();
     child.wait().unwrap();
     let said = err.to_string();

@@ -450,6 +450,7 @@ public sealed class SettingsWordsTests : IDisposable
                 "enabled": { "name": "Aktiv" },
                 "enabld": { "name": "Tippfehler" },
                 "mode": { "options": { "TakeAl": "Tippfehler Option" } },
+                "limits": { "description": "Was du behältst" },
                 "radius": "Name vergessen"
             } }
             """);
@@ -466,6 +467,7 @@ public sealed class SettingsWordsTests : IDisposable
         Assert.Contains("config.radius", hints[0], StringComparison.Ordinal);
         Assert.DoesNotContain("config.saved", hints[0], StringComparison.Ordinal);
         Assert.DoesNotContain("config.enabled.name", hints[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("config.limits", hints[0], StringComparison.Ordinal);  // the launcher shows a section's description
 
         // Reloading with valid keys logs no new hint
         Locale("de.json", German);

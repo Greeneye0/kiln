@@ -216,6 +216,9 @@ impl GameLevels {
 
     /// The level of a captured (stdout/stderr) line.
     pub fn classify(&self, line: &str) -> ConsoleLevel {
+        if line.starts_with("kiln-launcher: warning: could not cook ") || line.starts_with("kilnctl: warning: could not cook ") {
+            return ConsoleLevel::Warn;
+        }
         if is_meta(line) {
             return ConsoleLevel::Meta;
         }

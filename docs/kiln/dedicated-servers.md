@@ -377,6 +377,12 @@ Kiln runs the EML mods in `mods/` and `kiln/eml/mods` itself; the file does no h
 the server. Kiln includes Python and prepares the files the server needs before it opens the world. This
 works offline, including under Wine. You can follow the first cook in `kiln/logs/kiln.log`.
 
+On a local start, the launcher or `kilnctl` prepares enabled mods first. It uses the server's profile
+and allowed drop-ins. It skips client-only mods. The server checks the results and reuses current files.
+**Preparing mods** on Overview shows the mod, its number and elapsed time. A long cook pauses the wait
+for the world. On a 33.x server, use the updated launcher or `kilnctl` with Python 3.10 or later and
+zstd support, or cook by hand before starting the executable directly.
+
 Leave space for a working copy of each mod being cooked and its new files. Kiln checks the results before
 replacing the old files. After an interrupted start, Kiln keeps finished mods and retries unfinished work.
 Up-to-date mods need no cook process.
@@ -387,7 +393,7 @@ player's computer. `kiln/logs/kiln.log` names it and says why.
 **If a cook fails, the server starts with the files it has.** The mod and its dependents stay enabled.
 Missing animations can prevent joins. A missing block can affect
 [placed things and their contents](#a-world-that-misses-a-mod-is-copied-first-020-dev3323).
-Check `kiln/logs/kiln.log` or the mod's `reason` in `kiln/state/mods.json` for the problem and what to do.
+Check Overview, the console, `kiln/logs/kiln.log` or the mod's `reason` in `kiln/state/mods.json` for the problem and what to do.
 After fixing it, save the mod or `kiln/config/cook.json` again and restart.
 See [cook settings and manual cooking](modding/cooking.md#who-cooks-and-when) for details.
 

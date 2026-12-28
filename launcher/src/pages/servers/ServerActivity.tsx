@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button, IconButton, Spinner, StepTrack, toast } from "../../ui";
 import { useT } from "../../i18n";
-import { cancelStep, elapsed, flowStepAt, markShown, retryFlow, useServerFlow, useServerFlows, wantsRuntime, type Flow, type FlowKind, type FlowStep } from "./serverActions";
+import { cancelStep, cooking, elapsed, flowStepAt, markShown, retryFlow, useServerFlow, useServerFlows, wantsRuntime, type Flow, type FlowKind, type FlowStep } from "./serverActions";
 
 const CLOSE_AFTER_MS = 15_000;
 
@@ -85,7 +85,7 @@ export function ServerActivity({ id, hideKinds }: { id: string; /** running flow
     : flow.state === "done" ? t("servers.activity.srDone", { title: flow.title, result: flow.doneText ?? "" })
     : flow.state === "failed" ? t("servers.activity.srFailed", { title: flow.title, reason: flow.error?.message ?? "" })
     : t("servers.activity.srCanceled", { title: flow.title });
-  const stopEarly = running && step?.taskId && step.cancel;
+  const stopEarly = running && step?.taskId && (step.cancel || cooking(step));
   return (
     <section className={`k-sact ${tone}`} aria-label={flow.title} data-flow={flow.kind} data-state={flow.state}>
       <span className="k-sr-only" role="status" aria-live="polite">{summary}</span>
@@ -96,7 +96,7 @@ export function ServerActivity({ id, hideKinds }: { id: string; /** running flow
         <span className="k-sact-time" aria-hidden title={t("servers.activity.timeTitle")}>{elapsed(took)}</span>
         {stopEarly && (
           <Button size="s" variant="ghost" onClick={() => cancelStep(id).catch((e) => toast.error(e))}>
-            {step.cancel === "stopWaiting" ? t("servers.activity.stopWaiting") : t("servers.activity.cancel")}
+            {step.cancel === "stopWaiting" && !cooking(step) ? t("servers.activity.stopWaiting") : t("servers.activity.cancel")}
           </Button>
         )}
         {!running && <IconButton size="s" label={t("servers.activity.dismiss")} icon={<X />} onClick={() => dismiss(id)} />}

@@ -3397,6 +3397,15 @@
       "control": "Porta de controle"
     },
     "overview": {
+      "cookingMod": "Preparando o mod {number} de {total} · Tempo decorrido {time} · {name}",
+      "cookWarning": "Não foi possível preparar alguns mods",
+      "cookAdvice": "O servidor usa os arquivos disponíveis. Corrija o problema e atualize o mod ou execute kiln cook <mod> --game <server> --force com o servidor parado.",
+      "stageHint": {
+        "cooking": "Mods grandes podem levar alguns minutos"
+      },
+      "stage": {
+        "cooking": "Preparando mods"
+      },
       "fileBridge": "Ponte de arquivos",
       "sshTunnel": "Túnel SSH",
       "openWebPanel": "Abrir painel web",

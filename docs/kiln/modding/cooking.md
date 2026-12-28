@@ -128,10 +128,13 @@ what it says.
   cook slots with the launcher. `maxJobs` limits concurrent mods. Large animation recipes can use spare
   slots for additional Python processes within the same memory budget. A Windows job limits each mod's
   cook to 2 GiB by default where supported. Use `memoryLimitMb` to change this. Kiln also checks free memory.
+  For local starts, the launcher or `kilnctl` checks the server's mods before starting the game.
+  It can use compiled tools. The server skips work that is already current.
 - **Manual cooking** is optional on 1.0. With the server stopped, run
   `kiln cook <server>/kiln/mods/<mod> --game <server>` with the SDK command above. For a package, use
   `<id>.kiln` in place of `<mod>`. Kiln puts the results in the server's unpacked copy and leaves the
-  package unchanged. Earlier servers need this step after mod or game updates.
+  package unchanged. Add `--force` to retry after a fix. On 33.x, use the updated launcher or `kilnctl`
+  or cook by hand after mod or game updates.
 
 The cook tools run by hand (`python3 tools/modelcook/modelcook.py ...`) write no receipt: what they make is for a
 development server with `"cooked": "any"`, or is cooked again through Kiln.

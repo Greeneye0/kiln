@@ -3339,6 +3339,15 @@
       "control": "제어 포트"
     },
     "overview": {
+      "cookingMod": "모드 준비 중 ({number}/{total}) · 경과 시간 {time} · {name}",
+      "cookWarning": "일부 모드를 준비하지 못했습니다",
+      "cookAdvice": "서버는 기존 파일을 사용합니다. 문제를 해결한 후 모드를 업데이트하거나 서버를 중지하고 kiln cook <mod> --game <server> --force 명령을 실행하세요.",
+      "stageHint": {
+        "cooking": "큰 모드는 몇 분 정도 걸릴 수 있습니다"
+      },
+      "stage": {
+        "cooking": "모드 준비 중"
+      },
       "fileBridge": "파일 브리지",
       "sshTunnel": "SSH 터널",
       "openWebPanel": "웹 패널 열기",

@@ -3299,6 +3299,9 @@
       "control": "控制端口"
     },
     "overview": {
+      "cookingMod": "正在准备模组（{number}/{total}）· 已用时 {time} · {name}",
+      "cookWarning": "部分模组未能准备就绪",
+      "cookAdvice": "服务器将使用现有文件。请修复问题，然后更新模组，或在服务器停止时运行 kiln cook <mod> --game <server> --force。",
       "fileBridge": "文件桥接",
       "sshTunnel": "SSH 隧道",
       "openWebPanel": "打开网页面板",
@@ -3335,6 +3338,7 @@
       "process": "进程",
       "stages": "启动阶段",
       "stage": {
+        "cooking": "正在准备模组",
         "stopping": "正在停止",
         "preparing": "正在准备",
         "wine": "Wine",
@@ -3343,6 +3347,7 @@
         "running": "运行中"
       },
       "stageHint": {
+        "cooking": "大型模组可能需要几分钟",
         "stopping": "先保存世界",
         "remote": "kilnctl 通过 SSH 启动服务器",
         "preparing": "检查目录和 Kiln 配置",

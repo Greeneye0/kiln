@@ -148,11 +148,14 @@ export function flowStepAt(f: Pick<Flow, "steps">): number {
   return next >= 0 ? next : f.steps.length;
 }
 
+/** During preparation even a restart can be canceled before it spawns the server. */
+export const cooking = (step: FlowStep) => step.stages?.at(-1)?.id === "cooking";
+
 /** Ends the running step early (its `cancel`); false when it cannot be. */
 export async function cancelStep(id: ServerId): Promise<boolean> {
   const f = useServerFlows.getState().flows[id];
   const st = f?.state === "running" ? f.steps.find((s) => s.state === "running") : undefined;
-  if (!st?.taskId || !st.cancel) return false;
+  if (!st?.taskId || (!st.cancel && !cooking(st))) return false;
   await taskCancel(st.taskId);
   return true;
 }

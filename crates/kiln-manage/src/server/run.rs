@@ -104,7 +104,7 @@ pub fn status(instance: &ServerInstance) -> Result<ServerStatus> {
     if matches!(instance.runner, ServerRunner::Rented | ServerRunner::Control) {
         // a rented host's process is not visible through its file access: the launcher can't tell. A control-port
         // server's state comes from its port (the launcher asks `host.status`; kiln-manage alone does not sign in)
-        return Ok(ServerStatus { id: instance.id.clone(), state: ServerState::Unknown, pid: None, uptime_s: None, last_start_s: None,
+        return Ok(ServerStatus { id: instance.id.clone(), state: ServerState::Unknown, pid: None, uptime_s: None, last_start_s: None, cook: None,
             players: None, kiln: None, installed: None, boot: None, capabilities: None, build: None, endpoint: None, still_running: None, pack: None,
             kiln_silent: None, pending_materials: None });
     }
@@ -130,8 +130,10 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         .filter(|b| current(b.pid) && crate::launch::written_after_start(boot_written, started));
     let endpoint = crate::admin::discover::endpoint(dir).ok().flatten().filter(|e| current(e.pid));
     let up = pid.and_then(uptime);
+    let cook = super::autocook::status(dir);
     let state = match pid {
         None if crate::proc::local_programs().is_err() => ServerState::Unknown,
+        None if cook.as_ref().is_some_and(super::autocook::Status::cooking) => ServerState::Starting,
         None => ServerState::Stopped,
         Some(_) if world_runs(instance, dir, started) => ServerState::Running,
         Some(_) => ServerState::Starting,
@@ -162,6 +164,7 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         pid,
         uptime_s: up.map(|d| d.as_secs()),
         last_start_s: capture.and_then(|p| read_last_start(p, dir)),
+        cook,
         players,
         kiln: boot.as_ref().map(|b| b.kiln.clone()),
         installed,
@@ -335,7 +338,7 @@ fn remote_status(instance: &ServerInstance) -> Result<ServerStatus> {
         state: if ep.is_some() { ServerState::Running } else { ServerState::Unknown },
         pid: None,
         uptime_s: None,
-        last_start_s: None,
+        last_start_s: None, cook: None,
         players: None,
         kiln: ep.as_ref().and_then(|e| e.kiln.clone()),
         installed: None,
@@ -354,6 +357,16 @@ fn remote_status(instance: &ServerInstance) -> Result<ServerStatus> {
 pub struct StartLogs {
     game: LogWatch,
     kiln: LogWatch,
+    capture: Option<super::autocook::Capture>,
+}
+
+impl StartLogs {
+    fn capture(&mut self, instance: &ServerInstance, notes: &[String]) -> Result<super::autocook::Capture> {
+        use std::io::Write;
+        let Some((path, mut file)) = self.capture.take() else { return super::console::open_capture(instance, notes) };
+        for note in notes { writeln!(file, "kiln-launcher: {note}")?; }
+        Ok((path, file))
+    }
 }
 
 /// Waits for a new readiness line, reporting progress from the game log. Stage "world" once the process writes a log
@@ -524,12 +537,17 @@ pub fn start_via(dirs: Option<&crate::paths::DataDirs>, instance: &ServerInstanc
     for n in &notes {
         progress.report(None, n);
     }
+    let disabled = dir.join(crate::install::PROXY).is_file() && super::adopt::expected_at_start(instance) == Some(false);
+    let capture = super::autocook::prepare(dirs, instance, disabled, prepared.is_some(), progress, true)?;
+    // A server started outside Kiln while we waited must not get a second process.
+    if let Some(e) = super::adopt::refusal(instance, &super::adopt::identify(instance)) { return Err(e); }
     // the game's cook lock goes before the runner: a runner makes the Wine prefix and waits for the world (minutes),
     // which must not keep every cook of this folder refused (`kilnctl run`, which only spawns, keeps it until then)
     if let Some(h) = prepared.as_mut() {
         h.release();
     }
     let logs = StartLogs {
+        capture,
         game: LogWatch::new(log_path(instance)?),
         kiln: LogWatch::new(dir.join(KILN_LOG)),
     };
@@ -567,7 +585,7 @@ pub fn prepare_local(dirs: Option<&crate::paths::DataDirs>, dir: &Path) -> Resul
 
 #[cfg(all(unix, feature = "server"))]
 // the notes of the start's preparation
-fn start_kilnctl(instance: &ServerInstance, logs: StartLogs, pre: &[String], progress: &mut dyn Progress) -> Result<ServerStatus> {
+fn start_kilnctl(instance: &ServerInstance, mut logs: StartLogs, pre: &[String], progress: &mut dyn Progress) -> Result<ServerStatus> {
     let inst = instance.kilnctl_instance()?;
     let runner = crate::wine::resolve(&inst.wine, &crate::util::home())?;
     if !inst.prefix.join("system.reg").exists() {
@@ -578,7 +596,7 @@ fn start_kilnctl(instance: &ServerInstance, logs: StartLogs, pre: &[String], pro
     let note = format!("{} ./{} in {} (prefix {}, wine {})", runner.wine.display(), super::game::EXE, inst.dir.display(), inst.prefix.display(), runner.label);
     let sync = crate::wine_sync::expected(&runner, &inst).text();
     let notes: Vec<String> = [note, sync].into_iter().chain(pre.iter().cloned()).collect();
-    let (run_log, log) = super::console::open_capture(instance, &notes)?;
+    let (run_log, log) = logs.capture(instance, &notes)?;
     std::fs::create_dir_all(inst.dir.join("logs")).ok();
     let mut cmd = runner.command(&inst);
     headless(&mut cmd);
@@ -647,7 +665,7 @@ const STEAM_SCRUB: &[&str] = &[
 
 /// A Steam install started without Steam (proton.rs): the build's wine, Steam's prefix, the launch options.
 #[cfg(unix)]
-fn start_steam(instance: &ServerInstance, logs: StartLogs, pre: &[String], progress: &mut dyn Progress) -> Result<ServerStatus> {
+fn start_steam(instance: &ServerInstance, mut logs: StartLogs, pre: &[String], progress: &mut dyn Progress) -> Result<ServerStatus> {
     let dir = instance.local_dir()?.to_path_buf();
     let mut plan = super::proton::plan(instance)?;
     // as for kilnctl: Steam's own start of this server has fsync on, a Kiln before 0.2.0-dev.33.34 had it off
@@ -669,7 +687,7 @@ fn start_steam(instance: &ServerInstance, logs: StartLogs, pre: &[String], progr
     notes.push(sync);
     notes.extend(plan.notes.iter().cloned());
     notes.extend(pre.iter().cloned());
-    let (cap, out) = super::console::open_capture(instance, &notes)?;
+    let (cap, out) = logs.capture(instance, &notes)?;
     std::fs::create_dir_all(dir.join("logs")).ok();
     let mut cmd = crate::hostenv::command(&plan.wine);
     for k in STEAM_SCRUB {
@@ -807,11 +825,11 @@ pub const PREFERS_SYSTEM32_SILENT: &str = "this launcher has Windows' \"prefer s
     launcher and start it again from the Start menu";
 
 #[cfg(windows)]
-fn start_windows(instance: &ServerInstance, logs: StartLogs, pre: &[String], progress: &mut dyn Progress) -> Result<ServerStatus> {
+fn start_windows(instance: &ServerInstance, mut logs: StartLogs, pre: &[String], progress: &mut dyn Progress) -> Result<ServerStatus> {
     let dir = instance.local_dir()?;
     let exe = dir.join(super::game::EXE);
     let notes: Vec<String> = std::iter::once(format!("{} in {} (no window)", exe.display(), dir.display())).chain(pre.iter().cloned()).collect();
-    let (cap, out) = super::console::open_capture(instance, &notes)?;
+    let (cap, out) = logs.capture(instance, &notes)?;
     let mut said = Vec::new();
     let mut child = spawn_windowless_noted(&exe, dir, &[], out, &mut said).map_err(|e| Error::new(ErrorCode::Io, format!("starting {}: {e}", super::game::EXE)))?;
     for n in &said {
@@ -1517,6 +1535,7 @@ mod unix_runner {
                                spawn: &mut dyn FnMut(&Runner, &Instance) -> Result<Child>, unit: bool) -> Result<i32> {
         crate::proc::check_local_programs()?;
         let runner = wine::resolve(&inst.wine, &util::home())?;
+        let operation = super::lock_operation(&inst.dir)?;
         if let Some(p) = procs::find_server(&inst.prefix) {
             return Err(Error::new(ErrorCode::Conflict, format!("{} is already running (pid {p})", inst.name)));
         }
@@ -1551,10 +1570,22 @@ mod unix_runner {
         if let Some(line) = super::super::backup::before_start(&inst.dir, &save, &inst.backup_dir, &inst.name)? {
             log(line);
         }
-        // the cook lock is held until Wine was started
+        install_handlers();
+        let instance = super::super::instance::from_kilnctl(inst);
+        // the interpreter's lock is held until Wine was started
         let prepared = super::prepare_local(dirs, &inst.dir)?;
         for n in prepared.as_ref().map(|h| h.lines()).unwrap_or_default() {
             log(n);
+        }
+        struct Journal;
+        impl crate::task::Progress for Journal {
+            fn report(&mut self, _: Option<f32>, message: &str) { log(message); }
+            fn canceled(&self) -> bool { PENDING.load(Ordering::SeqCst) != 0 }
+        }
+        let disabled = inst.env.get("KILN_DISABLE").is_some_and(|s| s == "1");
+        super::super::autocook::prepare(dirs, &instance, disabled, prepared.is_some(), &mut Journal, false)?;
+        if super::scan(&instance).is_some() {
+            return Err(Error::new(ErrorCode::Conflict, "the server started while its mods were being prepared"));
         }
         std::fs::create_dir_all(inst.dir.join("logs")).ok();
         // this run's id, and whether a stop for a restart comes back (Kiln.Admin's server_restart; restart.json)
@@ -1578,7 +1609,9 @@ mod unix_runner {
             super::super::supervise::write_kilnctl_started(&inst.dir, &run_id, &cfg, cfg_err.as_deref());
         }
         wait_for_old_wineserver(&inst.prefix, wine::effective(inst, crate::wine_sync::FSYNC_ENV).as_deref(), &inst.name, super::OLD_WINESERVER_WAIT)?;
-        install_handlers();
+        if PENDING.load(Ordering::SeqCst) != 0 {
+            return Err(Error::new(ErrorCode::Canceled, "server start canceled before Wine"));
+        }
         log(format!(
             "starting {}: {} ./{} in {} (prefix {}, UDP {}, wine {})",
             inst.name,
@@ -1592,6 +1625,7 @@ mod unix_runner {
         log(crate::wine_sync::expected(&runner, inst).text());
         let spawned = spawn(&runner, &launched);
         drop(prepared);
+        drop(operation);
         let mut child = spawned?;
         let t_start = Instant::now();
         let mut server: Option<u32> = None;

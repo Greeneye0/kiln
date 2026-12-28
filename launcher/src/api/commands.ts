@@ -1886,6 +1886,14 @@ export interface ConsoleOpen {
   truncated: boolean;
 }
 export interface ServerStatus {
+  /** Local preparation before the game process starts. Warnings remain visible for this run. */
+  cook?: {
+    pid: number;
+    total: number;
+    sinceMs?: number;
+    active: { name: string; number: number; sinceMs: number }[];
+    warnings: { name: string; reason: string }[];
+  } | null;
   id: ServerId;
   state: "stopped" | "starting" | "running" | "stopping" | "unknown";
   pid: number | null;

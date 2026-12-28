@@ -18,9 +18,10 @@ const EVERY: Duration = Duration::from_secs(2);
 struct Print;
 
 impl kiln_manage::task::Progress for Print {
+    fn canceled(&self) -> bool { console_stop::asked() }
     fn report(&mut self, _fraction: Option<f32>, message: &str) {
         if !message.trim().is_empty() {
-            println!("  {}", message.trim());
+            eprintln!("  {}", message.trim());
         }
     }
 }

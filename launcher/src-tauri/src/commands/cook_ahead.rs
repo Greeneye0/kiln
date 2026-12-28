@@ -63,6 +63,7 @@ static FOCUSED: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// The Python the launcher carries, told once at its start (commands::cook::bundled_python).
 pub fn set_python(python: Option<PathBuf>) {
+    if let Some(path) = python.clone() { kiln_manage::server::autocook::set_bundled_python(path); }
     let _ = PYTHON.set(python);
 }
 
@@ -146,6 +147,7 @@ pub fn ahead_of(game_id: &str) -> Arc<Ahead> {
 /// The launcher ends: the running tools are stopped, their mods put back; nothing half done counts.
 pub fn shutdown() {
     CLOSING.store(true, Ordering::SeqCst);
+    kiln_manage::server::autocook::closing(true);
     let all: Vec<Arc<Ahead>> = WORKERS.lock().unwrap_or_else(|e| e.into_inner()).values().map(|w| w.ahead.clone()).collect();
     for ahead in &all {
         ahead.cancel();
@@ -170,6 +172,7 @@ pub struct Leaving(#[allow(dead_code)] ());
 
 impl Drop for Leaving {
     fn drop(&mut self) {
+        kiln_manage::server::autocook::closing(false);
         CLOSING.store(false, Ordering::SeqCst);
         forget_all(); // what was stopped is due again
     }
@@ -656,6 +659,7 @@ print('ok: 1 file(s)')
     impl Drop for World {
         fn drop(&mut self) {
             *TOOLS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            kiln_manage::server::autocook::closing(false);
             CLOSING.store(false, Ordering::SeqCst);
         }
     }

@@ -3397,6 +3397,15 @@
       "control": "Steuerport"
     },
     "overview": {
+      "cookingMod": "Mod {number} von {total} wird vorbereitet · {time} vergangen · {name}",
+      "cookWarning": "Einige Mods konnten nicht vorbereitet werden",
+      "cookAdvice": "Der Server verwendet die vorhandenen Dateien. Behebe das Problem und aktualisiere die Mod oder führe bei gestopptem Server kiln cook <mod> --game <server> --force aus.",
+      "stageHint": {
+        "cooking": "Große Mods können einige Minuten dauern"
+      },
+      "stage": {
+        "cooking": "Mods vorbereiten"
+      },
       "fileBridge": "Dateibrücke",
       "sshTunnel": "SSH-Tunnel",
       "openWebPanel": "Webpanel öffnen",
