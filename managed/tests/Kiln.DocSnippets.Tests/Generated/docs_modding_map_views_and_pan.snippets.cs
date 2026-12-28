@@ -7,7 +7,7 @@ namespace DocSnippets.docs_modding_map_views_and_pan_2
     using System;
     using System.Numerics;
     using Kiln;
-#line 70 "docs/kiln/modding/map-views-and-pan.md"
+#line 71 "docs/kiln/modding/map-views-and-pan.md"
 
 
 
@@ -30,7 +30,7 @@ public static class MinimapHeading
 namespace DocSnippets.docs_modding_map_views_and_pan_3
 {
     using Kiln;
-#line 91 "docs/kiln/modding/map-views-and-pan.md"
+#line 92 "docs/kiln/modding/map-views-and-pan.md"
 
 
 public static class MinimapLimit
@@ -40,6 +40,40 @@ public static class MinimapLimit
     {
         if (minimap.Status == MapCanvasStatus.DrawLimit && minimap.View.Shape == MapCanvasShape.Round)
             minimap.Update(minimap.View with { Shape = MapCanvasShape.Rectangle });
+    }
+}
+#line default
+}
+
+namespace DocSnippets.docs_modding_map_views_and_pan_5
+{
+    using Kiln;
+#line 140 "docs/kiln/modding/map-views-and-pan.md"
+
+
+/// <summary>Moves one point of a route with the mouse.</summary>
+public sealed class RoutePointDrag
+{
+    private MapHold? _hold;
+
+    /// <summary>Where the point is now.</summary>
+    public WorldPosition Point { get; private set; }
+
+    // the player pressed on the point
+    public void Begin(WorldPosition point)
+    {
+        Point = point;
+        _hold = Map.Hold();
+    }
+
+    // once a frame while your mod draws its route; false when the drag is over
+    public bool Update(bool buttonDown)
+    {
+        if (_hold is not { IsAlive: true }) return false;  // the map closed, or holding does not work here
+        if (Map.CursorPosition is { } cursor) Point = cursor;
+        if (buttonDown) return true;
+        _hold.Dispose();
+        return false;
     }
 }
 #line default

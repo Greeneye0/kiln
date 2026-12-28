@@ -1,18 +1,5 @@
 # Ui (Kiln.Ui): part 2 of 6
 
-## HudPanelLayout `0.2.57` — A player's layout for one panel in the active profile, before fitting to the current display.
-- `HudPanelLayout()`
-- `HudPanelLayout(HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false)`
-- `Anchor { get; init; } -> HudAnchor` — Viewport anchor for this panel.
-- `Deconstruct(out HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void`
-- `Equals(HudPanelLayout other) -> bool`
-- `Hidden { get; init; } -> bool` — Hide this panel during ordinary play.
-- `OffsetX { get; init; } -> float` — Signed horizontal offset from the anchor, in the panel's units.
-- `OffsetY { get; init; } -> float` — Signed vertical offset from the anchor, in the panel's units.
-- `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
-- `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
-- `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.
-
 ## HudPanelOptions `0.2.57` — The default placement and drawing options of a mod's own HUD panel.
 - `Anchor { get; init; } -> HudAnchor` — Where the panel's pivot sits on the viewport before adding the offsets.
 - `Height { get; init; } -> float` — Height at scale 1, in `HudPanelOptions.Units`.
@@ -441,6 +428,15 @@ enum: None, Password, Inline, ReleaseFocus
 ## NativeUiWidgetFlags `1.0.0` — State flags for native buttons, sliders and toggles.
 enum: None, Highlighted, Disabled
 
+## OutlineColors `1.0.0` — How many outline colours can show at once now (`World.OutlineColors`).
+- `OutlineColors()`
+- `OutlineColors(int Room, int Used, int Wanted, int TakenByOthers, string Why)`
+- `Room { get; init; } -> int` — Different colours that can show at once now: up to 4, fewer while other tools use the game's highlight groups, 0...
+- `TakenByOthers { get; init; } -> int` — Highlight groups another tool uses now.
+- `Used { get; init; } -> int` — Colours that show now, of every mod.
+- `Wanted { get; init; } -> int` — Different colours every mod's outlines ask for now.
+- `Why { get; init; } -> string` — Why there are never more than two on this version of the game, or why there are none; empty otherwise.
+
 ## OutlineOptions `0.2.13` — How `World.Outline` outlines an entity.
 - `Color { get; init; } -> Color` — The outline's colour.
 - `Duration { get; init; } -> TimeSpan?` — How long the outline lasts; null (the default) = until you dispose it, your mod unloads, the entity despawns or the...
@@ -595,3 +591,11 @@ enum: Idle, Settling, Recorded, Ready, Busy, Unavailable, TimedOut, Cancelled, N
 - `HideKilnOverlay { get; init; } -> bool` — Also hide Kiln's own play-time overlays (mod HUD lines, `RenderFrameEvent` overlays, `Ui.Frame` callbacks...
 - `Reason { get; init; } -> string?` — Optional short diagnostic label shown in `GameHud.PlayDisplay` readback (for example, `"intro-cutscene"`).
 - `Timeout { get; init; } -> TimeSpan?` — Maximum time this hold stays active before releasing automatically.
+
+## PlayDisplayState `0.2.80` — Current state of the whole play-display hold (`GameHud.PlayDisplay`).
+- `PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, DateTimeOffset? HiddenUntil, IReadOnlyList<PlayDisplayHolder> Holders)`
+- `HiddenUntil { get; init; } -> DateTimeOffset?` — UTC wall time when the last hold expires if every active hold has a timeout; null when visible or when any active...
+- `Holders { get; init; } -> IReadOnlyList<PlayDisplayHolder>` — The active holds in acquisition order.
+- `IsHidden { get; init; } -> bool` — True while at least one live hold is hiding the game's play display.
+- `KilnOverlayHidden { get; init; } -> bool` — True while at least one live hold also asked for `PlayDisplayHoldOptions.HideKilnOverlay`.
+- `static readonly Visible -> PlayDisplayState` — Empty state: nothing is hiding the play display.

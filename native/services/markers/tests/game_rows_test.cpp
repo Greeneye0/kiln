@@ -364,10 +364,99 @@ static void test_loca_cache_and_snapshot_republish() {
     g_fake_content = nullptr;
 }
 
+// v5: the rules for single markers on the rows the type rules keep (marker_rules_test.cpp has the matching itself).
+static void test_marker_rules() {
+    MapLayout l = layout();
+    l.label = 0x50;
+    l.label_hash = 0x60;
+    l.color = 0x80;
+    MarkerRules rules;
+    MarkerTitles titles;
+    MarkerRulePass marks;
+    const auto on = [](uint32_t entity, uint32_t look) {
+        KilnMarkerRule r{};
+        r.size = sizeof r;
+        r.match = KILN_MARKER_MATCH_ENTITY;
+        r.look = look;
+        r.entity = entity;
+        r.opacity = r.scale = 1;
+        return r;
+    };
+    const auto set = [&](std::vector<KilnMarkerRule> list) {
+        uint32_t untitled = 0;
+        rules.set(1, 0, list.data(), static_cast<uint32_t>(list.size()), &titles, &untitled);
+        marks.use(rules.get());
+    };
+    std::vector<uint8_t> d(16 * 0xa0), fresh(16 * 0xa0);
+    for (uint32_t i = 0; i < 4; ++i) put(fresh, i, 10 + i, KILN_MARKER_GAME_VISIBLE, 0, i);  // entities 110 to 113
+    put(fresh, 4, 500, 2, 0, 9);                                                            // one of kiln.markers' own
+    d = fresh;
+    RuleSet types;
+    GameRowPass pass;
+    uint64_t kept = 0;
+    bool changed = false;
+    const auto step = [&] { return pass.apply(d.data(), 4, 5, l, kTag, types, kVisibility, &kept, &changed, &marks); };
+    CHECK(step() == 5 && kept == 4 && std::memcmp(d.data(), fresh.data(), d.size()) == 0, "marker rules: none, nothing changes");
+
+    KilnMarkerRule named = on(112, KILN_MARKER_LOOK_TITLE | KILN_MARKER_LOOK_COLOR);
+    std::snprintf(named.title, sizeof named.title, "Cleared");
+    named.rgba = 0xff0000ffu;
+    set({on(110, KILN_MARKER_LOOK_HIDE), named});
+    CHECK(step() == 4 && kept == 3 && changed, "marker rules: one marker is hidden, the others stay");
+    CHECK(type_at(d, 0) == 11 && type_at(d, 1) == 12 && type_at(d, 2) == 13 && type_at(d, 3) == 500, "marker rules: the rows move up");
+    const uint8_t* e = d.data() + 0xa0;
+    const char* text = nullptr;
+    uint64_t len = 0, hash = 0;
+    std::memcpy(&text, e + 0x50, 8);
+    std::memcpy(&len, e + 0x58, 8);
+    std::memcpy(&hash, e + 0x60, 8);
+    CHECK(len == 7 && text && std::string(text, len) == "Cleared" && hash == label_hash("Cleared", 7), "marker rules: the title is in the entry");
+    CHECK(e[0x80] == nearest_pin_color(0xff0000ffu) && e[0x80] != 0 && d[0x80] == 0, "marker rules: the pin's colour is, too");
+    CHECK(marks.slots().size() >= 3 && !marks.slots()[0] && marks.slots()[1] && !marks.slots()[2], "marker rules: the draw finds the look by the slot");
+    CHECK(pass.info().size() == 4 && pass.info()[0].flags == KILN_MARKER_GAME_ROW_REMOVED && pass.info()[2].type == 12, "marker rules: the read has every row");
+    std::vector<KilnMarkerRuleHit> hits;
+    marks.collect(&hits);
+    CHECK(hits.size() == 2 && hits[0].entity == 110 && hits[1].entity == 112 && hits[1].row == 2, "marker rules: whose rule shows");
+
+    // the game refilled its list: the same result, and the map need not look again
+    d = fresh;
+    CHECK(step() == 4 && !changed, "marker rules: the same rows and rules change nothing new");
+    std::snprintf(named.title, sizeof named.title, "Open");
+    set({named});
+    d = fresh;
+    CHECK(step() == 5 && changed, "marker rules: another title makes the map look again");
+    set({});
+    d = fresh;
+    CHECK(step() == 5 && changed && std::memcmp(d.data(), fresh.data(), 5 * 0xa0) == 0, "marker rules: gone, the game's own rows are back");
+
+    // a type rule first: what it hides has no look, what it draws as another type keeps the game's type for the match
+    KilnMarkerRule by_type = on(0, KILN_MARKER_LOOK_FADE);
+    by_type.match = KILN_MARKER_MATCH_TYPE;
+    by_type.type = 11;
+    set({by_type, on(110, KILN_MARKER_LOOK_FADE)});
+    types.rules = {GameRule{10, KILN_MARKER_GAME_HIDE, 0}, GameRule{11, KILN_MARKER_GAME_RETYPE, 100}};
+    d = fresh;
+    CHECK(step() == 4 && type_at(d, 0) == 100 && marks.slots()[0] && !marks.slots()[1], "marker rules: after the type rules, by the game's type");
+    marks.collect(&hits);
+    CHECK(hits.size() == 1 && hits[0].type == 11, "marker rules: a hidden row has no hit");
+
+    // Keep the very same rule set. The entry's slot can be reused by a row a type rule hides.
+    d = fresh;
+    put(d, 1, 10, KILN_MARKER_GAME_VISIBLE, 0, 1);
+    CHECK(step() == 3, "marker rules: both hidden by type");
+    marks.collect(&hits);
+    CHECK(hits.empty(), "marker rules: no hits left over from a skipped slot");
+    d = fresh;
+    CHECK(step() == 4, "marker rules: the original row returns");
+    marks.collect(&hits);
+    CHECK(hits.size() == 1 && hits[0].type == 11, "marker rules: its hit returns");
+}
+
 int main() {
     test_checks();
     test_owners();
     test_apply();
+    test_marker_rules();
     test_translation_and_refresh();
     test_loca_cache_and_snapshot_republish();
     std::printf("game_rows_test: %d passed, %d failed\n", g_pass, g_fail);

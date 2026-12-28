@@ -377,6 +377,437 @@
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.33.3: temporary pan bounds for the world map menu: a mid link where MapViewUpdate's paths merge, taken only when the call returns into the map menu (other map views, such as the skill tree's, are left alone). A limit lasts for the client world it was set in and ends with its owner. Qualified static for client 27234833 only; not yet seen on a real client."
+    },
+    "map.hold": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "map.view",
+          "map.hover"
+        ],
+        "symbols": [
+          "ui/MapInput",
+          "ui/MapViewportUpdate",
+          "ui/MapHoverRead"
+        ],
+        "constants": [
+          "map/screen.view",
+          "map/screen.menu",
+          "map/screen.selected",
+          "map/screen.tooltip",
+          "map/view.press",
+          "map/view.press_last",
+          "map/view.glide"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/MapViewportUpdate",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_map_hold.cpp#map_hold_tick"
+        },
+        {
+          "symbol": "ui/MapHoverRead",
+          "mode": "observe",
+          "at": "native/core/src/services/ui_map.cpp#install_map"
+        }
+      ],
+      "writes": [
+        {
+          "what": "while a mod holds the open world map: the view block's press marks and glide, cleared before and after the game's own update of that view, which then runs without zoom and pad and answers no action",
+          "constants": [
+            "map/view.press",
+            "map/view.press_last",
+            "map/view.glide"
+          ],
+          "at": "native/core/src/services/ui_map_hold.cpp#hk_viewport"
+        },
+        {
+          "what": "while a mod holds the open world map and no menu of it is open: the map screen's selected and hovered marker, cleared after each UI frame so that a click opens no menu",
+          "constants": [
+            "map/screen.selected",
+            "map/screen.tooltip"
+          ],
+          "at": "native/core/src/services/ui_map_hold.cpp#map_hold_frame"
+        }
+      ],
+      "api": [
+        "Map.Hold",
+        "Map.IsHeld",
+        "MapHold.State",
+        "kiln.map hold",
+        "kiln.map hold_remove",
+        "kiln.map hold_info"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-hold.json#map.hold",
+        "native/core/src/services/ui_map_hold.cpp#hk_viewport",
+        "native/core/src/services/ui_map_hold.cpp#map_hold_frame",
+        "native/core/tests/map_hold_look_sigdb_test.py#run",
+        "native/core/tests/ui_map_hold_test.inc#hold_the_map"
+      ],
+      "confidence": "checked",
+      "note": "Since 1.0 (kiln#453): the open world map held still while a mod drags something over it: no pan, no zoom, no pin, no marker menu from the mouse or the pad. The link goes in with the first hold. A hold ends with its owner, when the map closes and with the client world. Qualified static for clients 27234833 and 27410447; not yet seen on a real client."
+    },
+    "map.select": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "map.view",
+          "map.hover"
+        ],
+        "symbols": [
+          "ui/MapInput",
+          "ui/MapHoverRead"
+        ],
+        "constants": [
+          "map/screen.view",
+          "map/screen.menu",
+          "map/screen.selected",
+          "map/screen.place",
+          "map/screen.anchor",
+          "map/screen.tooltip",
+          "map/view.zoom",
+          "map/view.size",
+          "map/view.frame",
+          "map/view.cursor",
+          "map/view.pivot",
+          "map/view.pan",
+          "markers/main.capacity_offset",
+          "markers/custom.capacity_offset",
+          "markers/special.capacity_offset",
+          "markers/labels.capacity_offset",
+          "markers/list.capacity",
+          "markers/entry.size",
+          "markers/entry.position",
+          "markers/entry.z",
+          "markers/entry.type",
+          "markers/entry.tag",
+          "map/entry.loca"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/MapHoverRead",
+          "mode": "observe",
+          "at": "native/core/src/services/ui_map.cpp#install_map"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the map screen's hover card entry and its place, for a marker a mod points at while the cursor is on none; put back to none after the frame",
+          "constants": [
+            "map/screen.tooltip",
+            "map/screen.anchor"
+          ],
+          "at": "native/core/src/services/ui_map_hold.cpp#point_now"
+        },
+        {
+          "what": "on a mod's select: the map screen's selected marker, its place and the last click's place, as the game's own click on a marker writes them; on clear: no marker and its menu closed",
+          "constants": [
+            "map/screen.selected",
+            "map/screen.anchor",
+            "map/screen.menu",
+            "map/view.cursor"
+          ],
+          "at": "native/core/src/services/ui_map_hold.cpp#map_select"
+        }
+      ],
+      "api": [
+        "Map.PointAt",
+        "Map.Select",
+        "Map.ClearSelection",
+        "Map.Selection",
+        "kiln.map hold",
+        "kiln.map select",
+        "kiln.map selected"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-hold.json#map.select",
+        "native/core/src/services/ui_map_hold.cpp#point_now",
+        "native/core/src/services/ui_map_hold.cpp#map_select",
+        "native/core/tests/map_hold_look_sigdb_test.py#run",
+        "native/core/tests/ui_map_hold_test.inc#point_at_a_marker",
+        "native/core/tests/ui_map_hold_test.inc#select_a_marker"
+      ],
+      "confidence": "checked",
+      "note": "Since 1.0 (kiln#453): the world map's selected marker read and set, and its hover card shown for a marker a mod points at. The marker is looked up in the game's own four marker lists, only when a mod asks or its place in them changed. Qualified static for clients 27234833 and 27410447; not yet seen on a real client."
+    },
+    "map.card": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 2,
+      "inputs": {
+        "capabilities": [
+          "map.view",
+          "map.hover"
+        ],
+        "symbols": [
+          "markers/TooltipTexts",
+          "ui/MapHoverRead"
+        ],
+        "constants": [
+          "map/screen.tooltip",
+          "markers/entry.position",
+          "markers/entry.z",
+          "markers/entry.type",
+          "markers/entry.tag",
+          "map/entry.loca"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "markers/TooltipTexts",
+          "mode": "observe",
+          "at": "native/core/src/services/ui_map_hold.cpp#map_hold_tick"
+        },
+        {
+          "symbol": "ui/MapHoverRead",
+          "mode": "observe",
+          "at": "native/core/src/services/ui_map.cpp#install_map"
+        }
+      ],
+      "api": [
+        "Map.Card",
+        "kiln.map card"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-hold.json#map.card",
+        "native/core/src/services/ui_map_hold.cpp#hk_texts",
+        "native/core/tests/map_hold_look_sigdb_test.py#run",
+        "native/core/tests/ui_map_hold_test.inc#read_the_card"
+      ],
+      "confidence": "checked",
+      "note": "Since 1.0 (kiln#453): the marker, title and text of the world map's hover card, copied where the game makes them (also the name a mod gave the marker). The link goes in with the first read. Qualified static for clients 27234833 and 27410447; not yet seen on a real client."
+    },
+    "map.fog_look": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "map.view"
+        ],
+        "symbols": [
+          "ui/MapCanvasDraw",
+          "ui/MapFogColour",
+          "ui/MapFogQuad"
+        ],
+        "constants": [
+          "map/fog.grey",
+          "map/fog.quad"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/MapFogColour",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_map_look.cpp#map_look_tick"
+        },
+        {
+          "symbol": "ui/MapFogQuad",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_map_look.cpp#map_look_tick"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the colour of the world map's unexplored area, in the draw's own command",
+          "constants": [
+            "map/fog.grey"
+          ],
+          "at": "native/core/src/services/ui_map_look.cpp#on_fog_colour"
+        },
+        {
+          "what": "that quad's vertex colour, where its opacity is, in the draw's stack frame",
+          "constants": [
+            "map/fog.quad"
+          ],
+          "at": "native/core/src/services/ui_map_look.cpp#on_fog_quad"
+        }
+      ],
+      "api": [
+        "MapFog.SetLook",
+        "MapFog.Look",
+        "MapFog.GameLook",
+        "kiln.map look_set",
+        "kiln.map look_remove",
+        "kiln.map look_info"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-look.json#map.fog_look",
+        "native/core/src/services/ui_map_look.cpp#on_fog_colour",
+        "native/core/src/services/ui_map_look.cpp#on_fog_quad",
+        "native/core/tests/map_hold_look_sigdb_test.py#run",
+        "native/core/tests/ui_map_hold_test.inc#looks_of_the_map"
+      ],
+      "confidence": "checked",
+      "note": "Since 1.0 (kiln#453): the colour and opacity of the layer the world map draws over the unexplored area. What is explored stays as it is; map canvases keep the game's look. The hooks go in with the first look. Qualified static for clients 27234833 and 27410447; not yet seen on a real client."
+    },
+    "map.hide_terrain": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "map.view",
+          "map.layers"
+        ],
+        "symbols": [
+          "ui/MapCanvasDraw",
+          "ui/MapTerrainLayer",
+          "ui/MapTerrainSkip"
+        ],
+        "constants": []
+      },
+      "hooks": [
+        {
+          "symbol": "ui/MapTerrainLayer",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_map_look.cpp#map_look_tick"
+        }
+      ],
+      "api": [
+        "MapLayerOptions.HidesTerrain",
+        "MapLayer.HidesTerrain",
+        "kiln.map layer_create"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-look.json#map.hide_terrain",
+        "native/core/src/services/ui_map_look.cpp#on_terrain",
+        "native/core/tests/map_hold_look_sigdb_test.py#run",
+        "native/core/tests/ui_map_hold_test.inc#no_terrain_under_a_layer"
+      ],
+      "confidence": "checked",
+      "note": "Since 1.0 (kiln#453): a visible map layer can leave the world map's terrain picture out, for a mod's own dungeon map. Kiln takes the branch the game's own two tests take when there is no terrain. The hook goes in with the first such layer. Qualified static for clients 27234833 and 27410447; not yet seen on a real client."
+    },
+    "map.arrow_tint": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "map.view"
+        ],
+        "symbols": [
+          "ui/MapArrowDraw",
+          "markers/MapPlayers"
+        ],
+        "constants": [
+          "map/arrow.colour"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/MapArrowDraw",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_map_look.cpp#map_look_tick"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the colour of one player arrow, in the draw's stack frame, before the game submits it",
+          "constants": [
+            "map/arrow.colour"
+          ],
+          "at": "native/core/src/services/ui_map_look.cpp#on_arrow"
+        }
+      ],
+      "api": [
+        "Map.TintPlayerArrows",
+        "Map.PlayerArrowTint",
+        "kiln.map look_set"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-look.json#map.arrow_tint",
+        "native/core/src/services/ui_map_look.cpp#on_arrow",
+        "native/core/tests/map_hold_look_sigdb_test.py#run",
+        "native/core/tests/ui_map_hold_test.inc#looks_of_the_map"
+      ],
+      "confidence": "checked",
+      "note": "Since 1.0 (kiln#453): a tint for the player's own arrow and one for the other players' arrows on the world map. The hook goes in with the first tint. Qualified static for clients 27234833 and 27410447; not yet seen on a real client."
+    },
+    "map.filters": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "map.view"
+        ],
+        "symbols": [],
+        "constants": [
+          "map/filters.count",
+          "map/filters.list",
+          "map/filter.on"
+        ]
+      },
+      "api": [
+        "Map.Filters",
+        "kiln.map filters"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-reads.json#map.filters",
+        "native/core/src/services/ui_map_reads.cpp#map_filters",
+        "native/core/tests/map_hold_look_sigdb_test.py#run",
+        "native/core/tests/ui_map_hold_test.inc#filters_and_players"
+      ],
+      "confidence": "checked",
+      "note": "Since 1.0 (kiln#453): the world map's marker filters as they stand, a guarded copy of the game's table when a mod asks. Qualified static for clients 27234833 and 27410447; not yet seen on a real client."
+    },
+    "map.players": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "map.view"
+        ],
+        "symbols": [
+          "markers/MapPlayers"
+        ],
+        "constants": []
+      },
+      "api": [
+        "Map.PlayerArrows",
+        "kiln.map players"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-reads.json#map.players",
+        "native/core/src/services/ui_map_reads.cpp#map_players",
+        "native/core/tests/map_hold_look_sigdb_test.py#run",
+        "native/core/tests/ui_map_hold_test.inc#filters_and_players"
+      ],
+      "confidence": "checked",
+      "note": "Since 1.0 (kiln#453): the player arrows the world map draws, built by the game's own function into a list of Kiln's when a mod asks. Qualified static for clients 27234833 and 27410447; not yet seen on a real client."
     }
   }
 }

@@ -292,7 +292,7 @@ public sealed unsafe class MapLateCallTests : MapTestBase, IDisposable
         Assert.NotEqual(before, State());  // the native side's records stay in the fakes; kiln.map drops them with the owner
     }
 
-    private sealed class OneTickThread(int tick) : IKilnBackend
+    internal sealed class OneTickThread(int tick) : IKilnBackend
     {
         public string Version => "test";
         public bool IsTickThread => Environment.CurrentManagedThreadId == tick;

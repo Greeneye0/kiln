@@ -54,6 +54,9 @@
 #include "../../../core/src/services/ui_map_layers.cpp"
 #include "../../../core/src/services/ui_map_canvas.cpp"  // v5 (0.2.0-dev.33.3): ui_map.cpp calls its frame end and plan
 #include "../../../core/src/services/ui_map_pan.cpp"
+#include "../../../core/src/services/ui_map_hold.cpp"
+#include "../../../core/src/services/ui_map_look.cpp"
+#include "../../../core/src/services/ui_map_reads.cpp"
 #include "../../../core/src/services/ui_native_damagenumbers.cpp"
 #include "../../../core/src/services/ui_native_enemybars.cpp"
 #include "../../../core/src/services/ui_native_playerbars.cpp"

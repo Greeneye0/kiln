@@ -7,7 +7,8 @@
 # game's marker under the cursor (map_hover_sigdb_test.py; both skipped without them); kiln.map v4's layers: the pure
 # parts (map_layers_test.cpp, also under TSan) and the static proofs of their sites (map_layers_sigdb_test.py).
 # kiln.map v5's canvases and pan limits: the host tests in ui_map_test.cpp (with kiln-emf's canvas adapter as their user) and
-# the static proofs of their sites (map_canvas_pan_sigdb_test.py).
+# the static proofs of their sites (map_canvas_pan_sigdb_test.py). Kiln 1.0's held map, selected marker, look, filters and
+# player arrows (kiln#453): ui_map_hold_test.inc in ui_map_test.cpp and map_hold_look_sigdb_test.py.
 # Build output: $KILN_OUT/core-tests (KILN_OUT default native/build).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -52,7 +53,7 @@ t_map_layers_tsan() {
   timeout 300 "$out/map_layers_test-tsan"
 }
 par ui_map_test t_ui_map
-for s in map_view map_control map_hover map_native map_layers map_canvas_pan; do
+for s in map_view map_control map_hover map_native map_layers map_canvas_pan map_hold_look; do
   par "${s}_sigdb" python3 -I "$here/${s}_sigdb_test.py"
 done
 par map_native_test t_map_native

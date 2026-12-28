@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -35,6 +36,9 @@
 #include "../src/services/ui_map_layers.cpp"
 #include "../src/services/ui_map_canvas.cpp"
 #include "../src/services/ui_map_pan.cpp"
+#include "../src/services/ui_map_hold.cpp"
+#include "../src/services/ui_map_look.cpp"
+#include "../src/services/ui_map_reads.cpp"
 
 using namespace kiln::uivalues;
 
@@ -811,6 +815,8 @@ void run() {
 }
 }  // namespace hov
 
+#include "ui_map_hold_test.inc"
+
 int main() {
     fake::install();
     table_and_gate();
@@ -824,6 +830,7 @@ int main() {
     hov::run();
     nat::run();
     lay::run();
+    hld::run();
     cnv::run();
     emfc::run();
     std::printf("ui map: %d passed, %d failed\n", g_pass, g_fail);

@@ -435,6 +435,103 @@
       "confidence": "checked",
       "note": "GitHub issue 330. A before and an after on the game's map pin draw (markers.mapIconDraw), installed at the first client step with a mod's size set: for an entry with the own-pin byte the draw item's size is multiplied and put back after the call, also on unwind or reentrant draws; a gate fault drops the capability to FAULTED. Nothing of the game's data is written; the game's markers, pings and Kiln's rows carry no own-pin byte. Qualified per client SHA with both offsets. Not yet seen in a running game."
     },
+    "markers.marker_looks": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.markers",
+      "class": 4,
+      "hooks": [
+        {
+          "symbol": "markers/MapIconDraw",
+          "mode": "steer",
+          "at": "native/services/markers/marker_looks.cpp#marker_looks_step"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the picture's reference, the size and the type's record pointer in the draw item of one marker a rule changes, for the length of the game's call",
+          "constants": [
+            "markers/item.icon",
+            "markers/item.size",
+            "markers/item.record",
+            "markers/type.custom",
+            "markers/type.dot"
+          ],
+          "at": "native/services/markers/marker_looks.cpp#draw_look_begin"
+        }
+      ],
+      "api": [
+        "MapGameMarkers.MarkerLooksAvailable",
+        "MapGameMarkers.MarkerLooksUnavailableReason",
+        "MapGameMarkers.SetMarkerRules"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/marker-looks.json",
+        "native/services/markers/marker_looks.cpp#marker_looks_setup",
+        "native/services/markers/tests/marker_looks_test.cpp",
+        "tools/sigport/tests/test_markers_map_rules.py"
+      ],
+      "confidence": "checked",
+      "note": "GitHub issue 453. A before and an after on the game's map icon draw (markers.mapIconDraw), installed at the first client step with a marker rule that changes a look: the entry's slot in the list finds the look in a table the last client step filled. An opacity is pushed with the game's own ui/OpacityPush and popped after the call. Everything is put back after the call, also on unwind or reentrant draws; a gate fault drops the capability to FAULTED. Nothing of the game's data is written. Not yet seen in a running game."
+    },
+    "markers.kinds": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.markers",
+      "class": 4,
+      "hooks": [
+        {
+          "symbol": "markers/TypeRecord",
+          "mode": "steer",
+          "at": "native/services/markers/marker_kinds.cpp#hook_in"
+        },
+        {
+          "symbol": "markers/TypeFilterSet",
+          "mode": "steer",
+          "at": "native/services/markers/marker_kinds.cpp#hook_in"
+        },
+        {
+          "symbol": "markers/TypeFilterSolo",
+          "mode": "steer",
+          "at": "native/services/markers/marker_kinds.cpp#hook_in"
+        },
+        {
+          "symbol": "markers/TypeFilterReset",
+          "mode": "steer",
+          "at": "native/services/markers/marker_kinds.cpp#hook_in"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the mods' own marker types in the map filter's list of the client's UI play data, after each client step (the game rebuilds that list from its registry; it is not saved)",
+          "constants": [
+            "markers/filter.list",
+            "markers/filter.count",
+            "markers/filter.capacity",
+            "markers/filter.category",
+            "markers/filter.on"
+          ],
+          "at": "native/services/markers/marker_kinds.cpp#sync_filter"
+        }
+      ],
+      "api": [
+        "MapMarkerKinds.Available",
+        "MapMarkerKinds.UnavailableReason",
+        "MapMarkerKinds.Register"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/marker-looks.json",
+        "native/services/markers/marker_kinds.cpp#marker_kinds_setup",
+        "native/services/markers/tests/marker_kinds_test.cpp",
+        "tools/sigport/tests/test_markers_map_rules.py"
+      ],
+      "confidence": "checked",
+      "note": "GitHub issue 453. Hooks go in at the first client step with a kind registered. The player's choice for a kind never reaches the game's list of hidden types, which is saved with the character. Without it a kind's markers draw as its base type. Not yet seen in a running game."
+    },
     "markers.map_text": {
       "kind": "service-row",
       "sides": [
@@ -777,25 +874,32 @@
       },
       "writes": [
         {
-          "what": "the mods' rules applied to the game's own rows of the native map list after each client step: HIDE and unkept hidden rows taken out (the kept rows compacted, Kiln's rows moved down behind them, the count lowered), RETYPE's type id written, SHOW's visibility byte written through the per-build translation; a changed rule then asks kiln.map for the map's icon-layer rebuild (map.markers.refresh)",
+          "what": "the mods' rules applied to the game's own rows of the native map list after each client step: HIDE and unkept hidden rows taken out (the kept rows compacted, Kiln's rows moved down behind them, the count lowered), RETYPE's type id written, SHOW's visibility byte written through the per-build translation; since 1.0 the rules for single markers on the rows those keep: HIDE takes the row out, a title goes into its text view, a colour's nearest scheme into its colour byte; a changed rule then asks kiln.map for the map's icon-layer rebuild (map.markers.refresh)",
           "constants": [
             "markers/entry.type",
             "markers/entry.visibility",
             "markers/entry.size",
-            "markers/main.count"
+            "markers/main.count",
+            "markers/entry.label",
+            "markers/entry.label_hash",
+            "markers/entry.color"
           ],
           "at": "native/services/markers/game_rows.cpp#apply_game_rules"
         }
       ],
       "api": [
         "MapGameMarkers.SetRules",
-        "MapGameMarkers.RulesAvailable"
+        "MapGameMarkers.RulesAvailable",
+        "MapGameMarkers.SetMarkerRules",
+        "MapGameMarkers.MarkerRulesShowing"
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp"
+        "native/services/markers/surfaces.cpp",
+        "native/services/markers/marker_rules.cpp",
+        "native/services/markers/tests/marker_rules_test.cpp"
       ],
       "confidence": "checked",
-      "note": "Since 0.2.0-dev.32.13. All rule changes need the shared map-layer invalidation and owner-retirement subscription. Without them SetRules refuses nonempty rules with a reason, including Retype; the read-only rows remain usable where their own translation is available."
+      "note": "Since 0.2.0-dev.32.13. All rule changes need the shared map-layer invalidation and owner-retirement subscription. Without them SetRules refuses nonempty rules with a reason, including Retype; the read-only rows remain usable where their own translation is available. Since 1.0 (GitHub issue 453) the same row carries SetMarkerRules' Hide and Title."
     }
   }
 }
