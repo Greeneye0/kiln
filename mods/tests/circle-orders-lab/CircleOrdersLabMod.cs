@@ -8,7 +8,7 @@
 //   col stop <s>                 the order ends, and the dragon is watched for that long
 //   col away                     takes everything away
 //   col door                     a wolf and a door 6 m apart, 40 m from the caller
-//   col watch <s>                what the wolf does, step by step, while another loader's order holds and after it
+//   col watch <s> [me]           what the wolf does to the door, or to the caller, step by step, while another loader's order holds and after it
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Kiln;
@@ -42,6 +42,7 @@ public sealed class CircleOrdersLabMod : Mod
             BitConverter.TryWriteBytes(data.AsSpan(at, 4), _land.Value);
             if (ctx.EmitEvent("StopFlyingEvent", data)) _land = default;
         });
+        Context.Tick.Post += Heal;
         Commands.Register("col", OnCommand, usage: "<place|dragon|circle|around|follow|perch|stop|away|door|watch>", description: "Circle and orders lab");
     }
 
@@ -70,7 +71,7 @@ public sealed class CircleOrdersLabMod : Mod
                 case "stop": await Stop(Num(args[1])); break;
                 case "away": Away(); break;
                 case "door": await MakeDoor(player); break;
-                case "watch": await Watch(Num(args[1])); break;
+                case "watch": await Watch(Num(args[1]), args.Length > 2 ? player : _door); break;
                 default: throw new ArgumentException($"unknown: {string.Join(' ', args)}");
             }
             Log.Info($"{Me}: DONE");
@@ -92,6 +93,14 @@ public sealed class CircleOrdersLabMod : Mod
     private async Task Steps(int n)
     {
         for (var i = 0; i < n; i++) await Context.Scheduler.NextTick();
+    }
+
+    /// <summary>A dragon's fire and a wolf's teeth hurt a bot: it has to last to the end.</summary>
+    private void Heal(in TickInfo tick)
+    {
+        if (tick.Step % 300 != 0) return;
+        foreach (var p in Players.All)
+            if (p.InGame) Combat.Heal(p.Entity, 100000);
     }
 
     private void Away()
@@ -291,13 +300,13 @@ public sealed class CircleOrdersLabMod : Mod
         });
     }
 
-    private async Task Watch(double seconds)
+    private async Task Watch(double seconds, EntityId aim)
     {
         var began = DateTime.UtcNow;
         var wolf = Creatures.Of(_wolf);
         var changes = new JsonArray();
         var swings = new JsonArray();
-        var atDoor = new JsonArray();
+        var metres = new JsonArray();
         string last = "";
         var actions = new JsonArray();
         (uint, long, int)? action = Abilities.SequenceOf(_wolf);
@@ -311,11 +320,11 @@ public sealed class CircleOrdersLabMod : Mod
             if (!wolf.Exists) { last = "gone"; break; }
             var state = wolf.State;
             var target = wolf.Target;
-            var now = $"{state} {(target == _door ? "door" : target.IsNone ? "nobody" : "other")}";
+            var now = $"{state} {(target == aim ? "aim" : target.IsNone ? "nobody" : "other")}";
             if (now != last && changes.Count < 200) changes.Add(new JsonArray(Round(t), now));
             last = now;
             while (_attacks.TryDequeue(out var a))
-                if (a.Attacker == _wolf.Value && swings.Count < 200) swings.Add(new JsonArray(Round(t), a.Target == _door.Value, a.Time));
+                if (a.Attacker == _wolf.Value && swings.Count < 200) swings.Add(new JsonArray(Round(t), a.Target == aim.Value, a.Time));
             if (Abilities.SequenceOf(_wolf) is { } doing && doing != action)
             {
                 if (doing.Sequence != 0 && actions.Count < 200) actions.Add(new JsonArray(Round(t), Content.Sequences.Get($"0x{doing.Sequence:x8}")?.Name ?? $"0x{doing.Sequence:x8}"));
@@ -323,8 +332,8 @@ public sealed class CircleOrdersLabMod : Mod
             }
             if ((int)t == second) continue;
             second = (int)t;
-            atDoor.Add(Round(Flat(Here(_wolf), Here(_door))));
+            metres.Add(Round(Flat(Here(_wolf), Here(aim))));
         }
-        Tell("WATCH", new() { ["swings"] = swings, ["actions"] = actions, ["changes"] = changes, ["metres_each_second"] = atDoor, ["last"] = last });
+        Tell("WATCH", new() { ["swings"] = swings, ["actions"] = actions, ["changes"] = changes, ["metres_each_second"] = metres, ["last"] = last });
     }
 }

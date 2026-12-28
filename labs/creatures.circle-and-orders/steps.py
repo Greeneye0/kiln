@@ -40,12 +40,12 @@ def _order(lab, who, line):
     return lab.do("command", who.name, line=f"lab-orders.{line}")
 
 
-def door(lab, who, cancel):
-    """The wolf is sent at the door for 12 s. `cancel`: the order is taken back after 5 s."""
+def door(lab, who, cancel=False, player=False):
+    """The wolf is sent at the door for 12 s. `cancel`: the order is taken back after 5 s. `player`: it is sent at the player, who stands farther off."""
     made = _col(lab, who, "door").get("DOOR")
     since = lab.mark_here()
-    lab.do("command", who.name, line=f"col watch {ORDER_S + 13}")
-    _order(lab, who, f"go {made['wolf']} {made['door']} {ORDER_S}")
+    lab.do("command", who.name, line=f"col watch {ORDER_S + 13}{' me' if player else ''}")
+    _order(lab, who, f"go {made['wolf']} {who.bot.entity if player else made['door']} {ORDER_S}")
     if cancel:
         lab.pause(5, "the order is to be taken back in its middle")
         _order(lab, who, "cancel")
@@ -167,7 +167,7 @@ def leaves_off(record, got):
         j.fact(f"not seen: {got}", None)
         return j
     late = [t for t in swings if t > got["ends"] + 4]
-    j.fact(f"attacks on the door more than 4 s after the end: {late}; at last {got['watch']['last']!r}", not late and not got["watch"]["last"].endswith("door"))
+    j.fact(f"attacks on the door more than 4 s after the end: {late}; at last {got['watch']['last']!r}", not late and not got["watch"]["last"].endswith("aim"))
     return j
 
 

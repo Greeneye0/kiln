@@ -53,6 +53,12 @@ do     = "door"
 cancel = true
 as     = "cancelled"
 
+[[step]]
+who    = "Ada"
+do     = "door"
+player = true
+as     = "at_player"
+
 # ---- the dragon ----
 
 [[step]]
