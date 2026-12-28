@@ -8952,7 +8952,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.57",
+      "version": "0.1.58",
       "since": "0.1.0",
       "history": [
         {
@@ -9128,6 +9128,9 @@
         },
         {
           "version": "0.1.57"
+        },
+        {
+          "version": "0.1.58"
         }
       ],
       "fields": {
@@ -10296,7 +10299,9 @@
           "stability": "internal",
           "symbol": "preview/Update",
           "modes": [
-            "call"
+            "call",
+            "before",
+            "after"
           ],
           "taps": [
             "hairGradient"
