@@ -1052,20 +1052,15 @@ void prepare_mods() {
     record_lua_host_decision(sep_meta, bun_version, sep_dll, bun_dll, in.reflection, policy, dec);
 }
 
-// Starts the save thread of a loaded Lua host (saves_api.h); nothing for a DLL without the export.
-static void start_lua_saves(HMODULE dll) {
+// Remember the Lua host's save table. Only install_ticks knows whether world stops will reach it.
+static void bind_lua_saves(HMODULE dll) {
     using Get = const emf::lua::SavesApi* (*)();
     const auto get = reinterpret_cast<Get>(GetProcAddress(dll, "kiln_emf_saves_v1"));
     const auto* saves = get ? get() : nullptr;
     if (!saves || saves->size < sizeof(*saves) || saves->version != 1 || !saves->self ||
         !saves->start || !saves->flush || !saves->stop)
         return;
-    if (!saves->start(saves->self)) {
-        logf(KILN_LOG_WARN, "disk: the thread for the Lua mods' saved data did not start; it is written on the world's step");
-        return;
-    }
     lua_saves.store(saves, std::memory_order_release);
-    logf(KILN_LOG_DEBUG, "disk: the Lua mods' saved data is written on the Lua host's own thread");
 }
 
 void load_mods(const EmfApi* table) {
@@ -1136,7 +1131,7 @@ void load_mods(const EmfApi* table) {
             m->reason = "emf_mod_load returned false";
         } else {
             m->status = EMF_MOD_LOADED;
-            start_lua_saves(h);  // the bundled Lua host, or a separate copy of it
+            if (m->id == bundled_lua::id) bind_lua_saves(h);  // the bundled Lua host, or a separate copy of it
             if (m == bundled) {
                 using Get = const emf::lua::LibraryApi* (*)();
                 if (auto get = reinterpret_cast<Get>(GetProcAddress(h, "kiln_emf_libraries_v1"))) {

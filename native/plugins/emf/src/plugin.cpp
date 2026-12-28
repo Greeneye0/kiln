@@ -314,6 +314,20 @@ void install_ticks() {
     KilnHandle h = 0;
     const bool world_ok = g_api->subscribe_world(g_owner, &on_world_event, nullptr, &h) == KILN_OK;
     if (!world_ok) logf(KILN_LOG_WARN, "EMF world cleanup subscription failed");
+    if (const auto* saves = lua_saves.load(std::memory_order_acquire)) {
+        // subscribe_world can succeed with STARTED alone. Without STOPPING there may be no flush at all.
+        KilnSessionInfo session{};
+        session.size = sizeof session;
+        if (!world_ok || !g_api->session || g_api->session(&session) != KILN_OK || !session.lifecycle) {
+            lua_saves.store(nullptr, std::memory_order_release);
+            logf(KILN_LOG_WARN, "disk: world stops are unavailable, so Lua mods' saved data is written on the world's step");
+        } else if (!saves->start(saves->self)) {
+            lua_saves.store(nullptr, std::memory_order_release);
+            logf(KILN_LOG_WARN, "disk: the thread for the Lua mods' saved data did not start; it is written on the world's step");
+        } else {
+            logf(KILN_LOG_DEBUG, "disk: the Lua mods' saved data is written on the Lua host's own thread");
+        }
+    }
     const KilnResult a = g_api->subscribe_tick(g_owner, KILN_TICK_POST, &on_post, nullptr, &h);
     const KilnResult b = g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     if (a != KILN_OK || b != KILN_OK) logf(KILN_LOG_WARN, "server-world ticks unavailable (%d/%d): mods get no on_tick there", a, b);
