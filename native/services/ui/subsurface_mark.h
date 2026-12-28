@@ -19,7 +19,7 @@ namespace kui::subsurface {
 
 constexpr uint32_t kMarkVersion = 1;
 
-// Fast filter, as lighting_candidate: a fragment shader fs_main with a material array of stride 244.
+// Fast filter, as lighting_candidate: fs_main with six outputs and material and instance arrays of stride 244 and 128.
 bool mark_candidate(const uint32_t* words, size_t count);
 
 // Writes `out` only for Verdict::patched. `info` may be null.

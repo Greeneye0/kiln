@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Add the mark immediately before the six model output stores. See vfx/cook/subsurface.h for the reference.
 #include "subsurface_mark.h"
+#include "mesh_glow_patch.h"
 #include "../vfx/cook/subsurface.h"
 
 #include <algorithm>
@@ -58,7 +59,7 @@ struct Match {
     std::vector<Inst> defs;
     Site s;
     Inst first_block_end = nullptr;
-    Id array = 0;
+    Id array = 0, instances = 0;
 
     Match(Inst w, size_t n) : begin(w + 5), end(w + n), defs(w[3]) {}
 
@@ -118,12 +119,14 @@ struct Match {
             if (is(x, OpTypeInt, 4) && x[2] == 32 && !x[3]) dst = &s.u;
             if (is(x, OpExtInstImport, 6) && !std::memcmp(x + 2, "GLSL.std.450", 13)) dst = &s.glsl;
             if (is(x, OpDecorate, 4) && x[2] == kArrayStride && x[3] == kStride) dst = &array;
+            if (is(x, OpDecorate, 4) && x[2] == kArrayStride && x[3] == mesh_glow::kInstanceStride) dst = &instances;
             if (dst) {
                 if (*dst || !x[1]) return false;
                 *dst = x[1];
             }
         }
-        return s.boolean && s.u && s.f && s.glsl && is(def(array), OpTypeRuntimeArray, 3);
+        return s.boolean && s.u && s.f && s.glsl && is(def(array), OpTypeRuntimeArray, 3) &&
+               is(def(instances), OpTypeRuntimeArray, 3);
     }
 
     bool pointer(Id ptr, uint32_t storage, Id pointee) const {
@@ -136,6 +139,35 @@ struct Match {
         if (!is(a, OpTypeArray, 4) || a[2] != s.f) return false;
         Inst len = def(a[3]);
         return is(len, OpConstant, 4) && len[1] == s.u && len[3] == 2;
+    }
+
+    // Return the index of a whole element loaded from a StorageBuffer's runtime array.
+    Id index_of(Inst load, Id runtime) const {
+        const Id element = def(runtime)[2];
+        if (!is(load, OpLoad, 4) || load[1] != element || load >= first_block_end) return 0;
+        Inst chain = def(load[3]);
+        if (!is(chain, OpAccessChain, 6) || !pointer(chain[1], kStorageBuffer, element)) return 0;
+        Inst var = def(chain[3]), zero = def(chain[4]);
+        if (!is(var, OpVariable, 4) || var[3] != kStorageBuffer || !is(zero, OpConstant, 4) || zero[3]) return 0;
+        Inst ptr = def(var[1]);
+        if (!is(ptr, OpTypePointer, 4) || ptr[2] != kStorageBuffer) return 0;
+        Inst root = def(ptr[3]);
+        return is(root, OpTypeStruct, 3) && root[2] == runtime ? chain[5] : 0;
+    }
+
+    // Both detail scattering shaders pack the same outputs. Neither loads a RenderInstanceData.
+    bool instance() const {
+        const Id element = def(instances)[2];
+        Inst st = def(element);
+        if (!st || op(st) != OpTypeStruct) return false;
+        unsigned loads = 0;
+        for (Inst x = s.function; x < s.stores; x += count(x)) {
+            if (op(x) == OpLoad && x[1] == element) {
+                if (!index_of(x, instances)) return false;
+                ++loads;
+            }
+        }
+        return loads == 1;
     }
 
     bool material() {
@@ -166,15 +198,7 @@ struct Match {
         Id loaded = 0;
         for (Inst x = s.function; x < s.stores; x += count(x)) {
             if (op(x) == OpLoad && x[1] == block) {
-                if (loaded || count(x) != 4 || x >= first_block_end) return false;
-                Inst chain = def(x[3]);
-                if (!is(chain, OpAccessChain, 6) || !pointer(chain[1], kStorageBuffer, block)) return false;
-                Inst var = def(chain[3]), zero = def(chain[4]);
-                if (!is(var, OpVariable, 4) || var[3] != kStorageBuffer || !is(zero, OpConstant, 4) || zero[3]) return false;
-                Inst ptr = def(var[1]);
-                if (!is(ptr, OpTypePointer, 4) || ptr[2] != kStorageBuffer) return false;
-                Inst root = def(ptr[3]);
-                if (!is(root, OpTypeStruct, 3) || root[2] != array) return false;
+                if (loaded || !index_of(x, array)) return false;
                 loaded = x[2];
             }
             if (loaded && op(x) == OpCopyLogical && x[3] == loaded) {
@@ -327,13 +351,18 @@ struct Mark {
 
 bool mark_candidate(const uint32_t* w, size_t n) {
     if (!header(w, n)) return false;
-    bool fragment = false, array = false;
+    bool fragment = false, array = false, instances = false;
+    unsigned outputs = 0;
     for (Inst x = w + 5; x < w + n; x += count(x)) {
         if (!count(x) || count(x) > size_t(w + n - x)) return false;
-        if (op(x) == OpFunction) return fragment && array;
+        if (op(x) == OpFunction) return fragment && array && instances && outputs == 6;
+        if (is(x, OpVariable, 4) && x[3] == kOutput) ++outputs;
         if (op(x) == OpEntryPoint && count(x) >= 5 && x[1] == kFragment && !std::memcmp(x + 3, "fs_main", 8))
             fragment = true;
-        if (is(x, OpDecorate, 4) && x[2] == kArrayStride && x[3] == kStride) array = true;
+        if (is(x, OpDecorate, 4) && x[2] == kArrayStride) {
+            if (x[3] == kStride) array = true;
+            if (x[3] == mesh_glow::kInstanceStride) instances = true;
+        }
     }
     return false;
 }
@@ -347,12 +376,13 @@ Verdict patch_mark(const uint32_t* w, size_t n, Words* out, Info* info) {
         return verdict;
     };
     if (!out || !header(w, n)) return done(Verdict::malformed, "invalid module header or no destination");
-    if (!mark_candidate(w, n)) return done(Verdict::not_candidate, "no model fragment entry or material stride");
+    if (!mark_candidate(w, n)) return done(Verdict::not_candidate, "no six-output model fragment entry or material and instance strides");
     Match m(w, n);
     if (!m.index()) return done(Verdict::malformed, "expected one complete fragment function and one final return");
     if (!m.types()) return done(Verdict::refused, "missing or duplicate scalar type, GLSL import or material array");
-    if (!m.outputs()) return done(Verdict::refused, "expected six unique output stores ending in uint4 and uint at 2 and 3");
+    if (!m.outputs()) return done(Verdict::refused, "expected six unique output stores with uint4 and uint at 2 and 3");
     if (!m.translucency()) return done(Verdict::refused, "target 2 does not pack translucency into z as a rounded byte");
+    if (!m.instance()) return done(Verdict::refused, "expected one instance load");
     if (!m.material()) return done(Verdict::refused, "expected one material load and copy, flag, float pair and matching translucency");
     *out = Mark{m.s, w[3], {}, {}}.rewrite(w, n);
     return done(Verdict::patched, "");

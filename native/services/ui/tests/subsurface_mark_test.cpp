@@ -16,8 +16,8 @@ namespace {
 // A small fragment shader with a single material load, a choice of two translucencies and six outputs.
 // Numeric ids here belong only to the fixture. The member numbers differ from the game's.
 struct Fixture {
-    Words w = {0x07230203, 0x00010500, 0, 64, 0};
-    size_t stride, pair, offset, flags, array, load, copy, extract, phi, scale, pack, stores;
+    Words w = {0x07230203, 0x00010500, 0, 80, 0};
+    size_t instance, stride, pair, offset, flags, array, load, copy, extract, phi, scale, pack, stores;
 
     size_t emit(uint32_t op, std::initializer_list<uint32_t> args) {
         const size_t at = w.size();
@@ -30,11 +30,17 @@ struct Fixture {
         emit(17, {1});  // Shader
         emit(11, {1, 0x4c534c47, 0x6474732e, 0x3035342e, 0});  // GLSL.std.450
         emit(14, {0, 1});
-        emit(15, {4, 40, 0x6d5f7366, 0x006e6961, 30, 31, 32, 33, 34, 35, 36});
+        emit(15, {4, 40, 0x6d5f7366, 0x006e6961, 69, 30, 31, 32, 33, 34, 35, 36});
         emit(16, {40, 7});
         for (unsigned i = 0; i < 6; ++i) emit(71, {31 + i, 30, i});
         emit(71, {30, 34, 0});
         emit(71, {30, 33, 0});
+        emit(71, {69, 34, 0});
+        emit(71, {69, 33, 1});
+        emit(72, {61, 0, 35, 12});
+        instance = emit(71, {63, 6, 128});
+        emit(72, {64, 0, 35, 0});
+        emit(71, {64, 2});
         emit(71, {12, 6, 4});
         offset = emit(72, {14, 0, 35, 140});
         emit(72, {14, 1, 35, 160});
@@ -69,12 +75,23 @@ struct Fixture {
         emit(43, {6, 26, std::bit_cast<uint32_t>(0.5f)});
         emit(46, {7, 27});
         emit(46, {9, 28});
+        emit(30, {61, 5});
+        emit(30, {62, 5});
+        emit(29, {63, 61});
+        emit(30, {64, 63});
+        emit(32, {65, 12, 64});
+        emit(32, {66, 12, 61});
+        emit(59, {65, 69, 12});
         emit(59, {18, 30, 12});
         unsigned id = 31;
         for (unsigned t : {20, 20, 21, 22, 23, 24}) emit(59, {t, id++, 3});
         emit(54, {2, 40, 0, 3});
         emit(248, {41});
-        emit(65, {19, 42, 30, 10, 10});
+        emit(65, {66, 70, 69, 10, 10});
+        emit(61, {61, 71, 70});
+        emit(400, {62, 72, 71});
+        emit(81, {5, 73, 72, 0});
+        emit(65, {19, 42, 30, 10, 73});
         load = emit(61, {14, 43, 42});
         copy = emit(400, {15, 44, 43});
         extract = emit(81, {5, 45, 44, 2});
@@ -130,7 +147,7 @@ void check_patch(const Fixture& f, const Words& out) {
             }
         }
     }
-    assert(loads == 1 && selects == 2);
+    assert(loads == 2 && selects == 2);
 }
 
 }  // namespace
@@ -162,6 +179,8 @@ int main(int argc, char** argv) {
         refuse(w);
     };
     change(3, UINT32_MAX);
+    change(f.instance + 3, 64);  // detail scattering has no instance array
+    change(f.load - 1, 0);
     change(f.stride + 3, 240);
     change(f.offset + 4, 136);
     change(f.flags + 4, 236);

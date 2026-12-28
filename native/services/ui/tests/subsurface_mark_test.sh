@@ -13,3 +13,8 @@ if command -v spirv-val >/dev/null; then
 else
     echo "SKIP subsurface_mark validator (no spirv-val)"
 fi
+if [[ -n ${KILN_GAME:-} ]]; then
+    python3 -I "$here/subsurface_mark_game_test.py"
+else
+    echo "SKIP subsurface mark on the game's shaders (set KILN_GAME)"
+fi
