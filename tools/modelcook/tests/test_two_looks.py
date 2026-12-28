@@ -296,6 +296,22 @@ class TwoLooks(Base):
         self.assertEqual(len(report["steps"]), 1)
         self.assertNotIn("../models/hat1.gltf", report["sources"])
 
+    @mock.patch.dict(os.environ, {"KILN_COOK_RECEIPT": "1"})
+    def test_the_client_receipt_follows_the_list_and_its_models(self):
+        game = Path(self.kfc.path).parent
+        (game / "kiln").mkdir(exist_ok=True)
+        root = self.mod("receipt", cosmetics(a=look("red"), b=look("blue")))
+        for extra in (True, False):
+            if not extra:
+                self.blocks(root, cosmetics(a=look("red")))
+            self.cook(root)
+            (stamp,) = game.joinpath(*recipe.CP.RECEIPTS).glob("*.json")
+            made = json.loads(stamp.read_text())["files"]
+            self.assertEqual(f"cooked/{W.LOOKS_FILE}" in made, extra)
+            self.assertEqual(sum("-look-" in f for f in made), 2 if extra else 0)
+            self.assertEqual(made, {f.relative_to(root / "assets").as_posix(): recipe.CP.file_sha256(f)
+                                    for f in (root / "assets/cooked").rglob("*") if f.is_file()})
+
     def test_private_server_cook_skips_the_looks_and_stamps_only_its_report(self):
         import fakegame
         room = Path(self.tmp.name) / "closed"
