@@ -988,9 +988,9 @@ per build). `tools/sigport/sigdb_check.py --fptool` checks the contracts on an e
   is not specific to Wine.
 - What this does not cover: a thread that is created during those few milliseconds; a call made from inside the replaced
   bytes that has not returned yet; a branch from elsewhere into the middle of them (the 5 to 14 bytes at the target: choose
-  a hook address that nothing jumps or returns into, see [Limits and failures](#limits-and-failures)). If Kiln cannot list the threads, or the
-  trampoline has a shape it does not know, it logs a warning and falls back to safetyhook's own enable, with the old
-  race; a thread it cannot open or stop keeps running and is counted in a warning. The checked members
+  a hook address that nothing jumps or returns into, see [Limits and failures](#limits-and-failures)). If Kiln cannot
+  list the threads, or the trampoline has a shape it does not know, it logs a warning and falls back to safetyhook's own
+  enable, with the old race; a thread it cannot open or stop keeps running and is counted in a warning. The checked members
   (`mid2_checked`, `detour_typed_checked`, every managed typed hook) never fall back: they write nothing and refuse
   instead. A mod that places its own safetyhook
   hook on game code has the old race too. Two hook libraries that stop threads (Kiln and a MinHook-based DLL mod, say)

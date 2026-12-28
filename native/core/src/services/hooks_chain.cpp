@@ -1382,11 +1382,11 @@ std::string jump_into(uintptr_t addr, size_t size, const Place& where) {
     MEMORY_BASIC_INFORMATION m{};
     if (!VirtualQuery(reinterpret_cast<void*>(addr), &m, sizeof m) || m.Type != MEM_IMAGE) return {};
     auto base = reinterpret_cast<uintptr_t>(m.AllocationBase);
-    uint8_t head[0x400];
+    uint8_t head[0x400];  // kiln-game-value: not a game value: room for the PE headers
     if (!read_guarded(base, head, sizeof head)) return {};
     uint32_t nt = 0, image_size = 0;
-    std::memcpy(&nt, head + 0x3C, 4);
-    if (nt > sizeof head - 0x60) return {};
+    std::memcpy(&nt, head + 0x3C, 4);  // kiln-game-value: not a game value: the PE format's e_lfanew
+    if (nt > sizeof head - 0x60) return {};  // kiln-game-value: not a game value: SizeOfImage below stays inside head
     std::memcpy(&image_size, head + nt + 24 + 56, 4);  // SizeOfImage
     fp::Pdata table;
     if (!fp::pdata_init(&table, reinterpret_cast<const uint8_t*>(base), image_size)) return {};

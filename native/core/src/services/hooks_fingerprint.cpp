@@ -1016,8 +1016,10 @@ Inward jumps_into(const Pdata& p, uint64_t rva, size_t size, CodeReader read, vo
     Inward all = Inward::None;
     for (size_t i = 0; i < p.count; ++i) {
         const uint8_t* e = p.table + i * 12;
+        // kiln-game-value: not a game value: the PE format's RUNTIME_FUNCTION (BeginAddress, EndAddress)
         begin = rd32(e), end = rd32(e + 4);
         if (begin != primary) {
+            // kiln-game-value: not a game value: the PE format's RUNTIME_FUNCTION.UnwindData
             const uint32_t unwind = rd32(e + 8);
             // the first part of another function: neither indirect nor chained (pdata_lookup)
             if (!(unwind & 1) && (static_cast<uint64_t>(unwind) + 4 > p.image_size || !((p.image[unwind] >> 3) & 4))) continue;
