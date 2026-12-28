@@ -41,7 +41,7 @@
       "max": 2147483647,
       "applies": "restart",
       "ops": "number",
-      "doc": "How many second views of the world the game makes room for while it starts. 0, the game's own: none, and the game starts as it always does. Ask with { \"min\": 1 } in a content file. Kiln has to know it before the game's own code runs, so an edit in code comes too late and is refused with why. One at a time is what this was tried with. A larger number logs a warning; 8 is the most that ever fit, and Render.ViewRoom says how many do in this world. The room costs a few MB even while no view is open. Local to this client. Since 1.0."
+      "doc": "How many extra views of the world to make room for at startup on this client. The default is zero. Ask for one with { \"min\": 1 } in a content file. An edit in OnRegistry arrives too late for this launch. Render.ViewRoom shows how many fit now and NextStart shows the later request. Asking for more than one logs a warning because multiple extra views still need testing in the game. Reserved space costs memory even while no view is open. Since 1.0."
     },
     "giftingRange": {
       "type": "float",
