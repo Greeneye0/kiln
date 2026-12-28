@@ -1919,10 +1919,13 @@ fn mods_in_the_game_folder_the_profile_skips() {
     f.w("kiln/mods/chat-plus/kiln.mod.json", br#"{"id":"chat-plus","version":"1.0.0","apiVersion":"0.2"}"#);
     f.w("kiln/mods/old-mod/.disabled", b"");
     f.w("mods/BiggerTorch/flame.json", br#"{}"#);
+    // a second copy of the profile's mod, in a folder Kiln's mods aren't read from: the profile loads its own all the same
+    f.w("mods/chat-plus/kiln.mod.json", br#"{"id":"chat-plus","version":"1.0.0","apiVersion":"0.2"}"#);
     let r = build(&f.input());
     let u = finding(&r, "unlisted-mods");
     assert!(u.text.contains("kiln/mods/extra-mod"), "{}", u.text);
     assert!(!u.text.contains("chat-plus"), "the profile lists it: {}", u.text);
+    std::fs::remove_dir_all(f.game.join("mods/chat-plus")).unwrap();
     assert!(!u.text.contains("old-mod"), "switched off: {}", u.text);
     // every plugin follows `dropins` (dev.22): `false` reads no folder, Flame's included
     assert!(u.text.contains("mods/BiggerTorch"), "{}", u.text);
