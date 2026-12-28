@@ -85,7 +85,7 @@ def content_test(path, image, doc):
         if len(need) == before:
             break
     small = dict(symbols={k: v for k, v in symbols.items() if k in need},
-                 constants={k: doc['constants'][k] for k in fields}, features=families)
+                 constants={k: doc['constants'].get(k, {}) for k in fields}, features=families)
     found, values, on = Resolver(image, small).run()
     on[actors] &= on[objects]
     print(path.parent.name, 'content:', on)
