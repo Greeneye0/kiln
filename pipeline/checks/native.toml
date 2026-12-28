@@ -270,7 +270,8 @@ why      = "native test in Python {name}"
 # Tests of the signature data that hold the code and the data against each other. Most of their kind only resolve signatures in copies of the
 # game's executables (not-a-check.toml); these check something without one too, and that part runs here.
 [check.native-sigdb]
-discover = ["native/services/assets/tests/svc_reader_sigdb_test.py", "native/services/items/tests/storage_sigdb_test.py",
+discover = ["native/core/tests/hook_places_sigdb_test.py",
+            "native/services/assets/tests/svc_reader_sigdb_test.py", "native/services/items/tests/storage_sigdb_test.py",
             "native/services/markers/tests/map_identity_sigdb_test.py", "native/services/players/tests/gear_visibility_sigdb_test.py",
             "native/services/players/tests/respawn_choice_sigdb_test.py", "native/services/players/tests/special_full_sigdb_test.py",
             "native/services/repl/tests/players_sigdb_test.py", "native/services/ui/tests/chat_click_sigdb_test.py",

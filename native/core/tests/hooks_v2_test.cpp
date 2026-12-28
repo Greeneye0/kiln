@@ -38,6 +38,7 @@
 #include "image.h"
 #include "log.h"
 #include "nlohmann/json.hpp"
+#include "safetyhook.hpp"
 #include "registry.h"
 #include "services/hooks_chain.h"
 #include "services/hooks_code.h"
@@ -557,6 +558,42 @@ __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n.balign 32, 0xCC\n"
         ".globl game_many\n.def game_many; .scl 2; .type 32; .endef\ngame_many:\n"
         ".rept 600\n  push rbx\n  sub rsp, 0x20\n  mov eax, ecx\n  add eax, 1\n  add rsp, 0x20\n  pop rbx\n  ret\n  .balign 32, 0xCC\n.endr\n"
         ".text\n");
+
+// Functions that jump into their own hook place (test_no_memory_near). Each place is `lea eax, [rcx + 1]` (3 bytes),
+// `add eax, 2` (3), `mov edx, 5` (5), `add eax, 16` (3): the short detour replaces 6 bytes, the long one 14.
+//   game_far_hit:   x == 0 goes to the last of them (+11) from the function's chained part: f(0) = 116, f(x) = x + 19
+//                   (its unwind data by hand: not every clang has .seh_startchained)
+//   game_far_clean: nothing jumps there: f(x) = x + 19
+//   game_near_hit:  x == 0 goes to the second one (+3): f(0) = 118, f(x) = x + 19
+#define GAME_PLACE(name, at_3, at_11, first, part)                                                                     \
+    ".balign 32, 0xCC\n.globl " #name "\n.def " #name "; .scl 2; .type 32; .endef\n.seh_proc " #name "\n" #name ":\n"  \
+    "  sub rsp, 0x28\n  .seh_stackalloc 0x28\n  .seh_endprologue\n  mov eax, 100\n  test ecx, ecx\n" first             \
+    ".globl " #name "_at\n" #name "_at:\n"                                                                             \
+    "  lea eax, [rcx + 1]\n" at_3 "  add eax, 2\n  mov edx, 5\n" at_11 "  add eax, 16\n"                               \
+    "  add rsp, 0x28\n  ret\n.seh_endproc\n" part
+extern "C" {
+int game_far_hit(int);
+extern char game_far_hit_at[];
+int game_far_clean(int);
+extern char game_far_clean_at[];
+int game_near_hit(int);
+extern char game_near_hit_at[];
+int game_near_hit2(int);
+extern char game_near_hit2_at[];
+}
+__asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n"
+        GAME_PLACE(game_far_hit, "", "71:\n", "  je 72f\n",
+                   "game_far_hit_part:\n72:\n  nop\n  jmp 71b\ngame_far_hit_part_end:\n"
+                   ".section .xdata,\"dr\"\n.balign 4\n"
+                   "game_far_hit_unwind:\n.byte 1, 4, 1, 0, 4, 0x42, 0, 0\n"  // sub rsp, 0x28, as .seh_stackalloc writes it
+                   "game_far_hit_chain:\n.byte 0x21, 0, 0, 0\n"               // UNW_FLAG_CHAININFO: the function follows
+                   ".long game_far_hit@IMGREL, game_far_hit_part@IMGREL, game_far_hit_unwind@IMGREL\n"
+                   ".section .pdata,\"dr\"\n.balign 4\n"
+                   ".long game_far_hit_part@IMGREL, game_far_hit_part_end@IMGREL, game_far_hit_chain@IMGREL\n"
+                   ".section .game,\"xr\"\n")
+        GAME_PLACE(game_far_clean, "", "", "", "")
+        GAME_PLACE(game_near_hit, "73:\n", "", "  je 73f\n", "")
+        GAME_PLACE(game_near_hit2, "74:\n", "", "  je 74f\n", "") ".text\n");
 
 // Functions for threads that are paused inside the bytes a first detour replaces (test_parked_threads).
 //   game_asm_park:     push rbx (1 byte) | sub rsp,20h (4 bytes) ...      int f(int x) = x + 1
@@ -3536,6 +3573,79 @@ void test_site_check() {
     take_order();
 }
 
+// ---- no memory within 2 GB of the game's code: the detour is a 14-byte jump, and the game may jump into its bytes
+void take_memory_near(uintptr_t at, std::vector<void*>& reserved, std::vector<safetyhook::Allocation>& used) {
+    constexpr uintptr_t kReach = uintptr_t{0x80000000} + 0x200000;
+    const uintptr_t hi = at + kReach;
+    for (uintptr_t p = at > kReach ? at - kReach : 0x10000; p < hi;) {
+        MEMORY_BASIC_INFORMATION m{};
+        if (!VirtualQuery(reinterpret_cast<void*>(p), &m, sizeof m)) break;
+        const uintptr_t base = reinterpret_cast<uintptr_t>(m.BaseAddress), end = base + m.RegionSize;
+        if (m.State == MEM_FREE) {
+            const uintptr_t from = (std::max(p, base) + 0xFFFF) & ~uintptr_t{0xFFFF}, to = std::min(end, hi);
+            if (from < to)  // reserved only: no memory is used
+                if (void* r = VirtualAlloc(reinterpret_cast<void*>(from), to - from, MEM_RESERVE, PAGE_NOACCESS))
+                    reserved.push_back(r);
+        }
+        p = std::max(end, p + 1);
+    }
+    // what the hook library had left in its own blocks there
+    for (size_t size = 4096; size >= 16; size /= 2)
+        while (auto a = safetyhook::Allocator::global()->allocate_near({reinterpret_cast<uint8_t*>(at)}, size))
+            used.push_back(std::move(*a));
+}
+
+void test_no_memory_near() {
+    std::puts("-- a mod's mid link where the function jumps into the bytes it replaces: written, one warning");
+    static auto mid = +[](KilnRegisters*, void*) { ran('M'); };
+    chain::set_own_owner(+[](KilnOwner o) { return o == 1; });  // 1: a service of Kiln's; 6: a mod
+    const auto at = [](char* p) { return reinterpret_cast<uintptr_t>(p); };
+    const auto on = [&](KilnOwner owner, char* p, const char* label) {
+        const auto o = ord(0, label);
+        return A->mid2(owner, at(p), &o, mid, nullptr, nullptr);
+    };
+    check(game_far_hit(0) == 116 && game_far_hit(1) == 20 && game_far_clean(1) == 20 && game_near_hit(0) == 118 &&
+              game_near_hit(1) == 20, "the test's functions compute what they should");
+    check(on(1, game_near_hit2_at, "t/near-own") == KILN_OK && !log_has("replaces (rva"), "Kiln's own link: no look, no line");
+    check(on(6, game_near_hit_at, "t/near-hit") == KILN_OK && static_cast<uint8_t>(game_near_hit_at[0]) == 0xE9,
+          "a mod's link is written all the same");
+    check(log_count("the function around it jumps into the 6 bytes it replaces (rva 0x") == 1 && log_has("jumps to +3)"),
+          "one warning names the place and the jump", log_line("the function around it"));
+    check(on(6, game_near_hit_at, "t/near-hit-2") == KILN_OK && log_count("the function around it") == 1,
+          "a second link on it writes nothing and says nothing");
+
+    std::puts("-- no memory within 2 GB: the 14-byte jump is refused where the function jumps into its bytes");
+    uint8_t before[32], now[32];
+    std::memcpy(before, game_far_hit_at, sizeof before);
+    std::vector<void*> reserved;
+    std::vector<safetyhook::Allocation> used;
+    take_memory_near(at(game_far_hit_at), reserved, used);
+    const auto cell = chain::code_bytes_used();
+    const KilnResult hit = on(1, game_far_hit_at, "t/far-hit");
+    std::memcpy(now, game_far_hit_at, sizeof now);
+    const std::string why = chain::entry_refusal();
+    check(hit == KILN_ERR_UNAVAILABLE && std::memcmp(before, now, sizeof now) == 0 && chain::chain_of(at(game_far_hit_at)).empty(),
+          "refused, and not one byte was written", std::to_string(hit));
+    check(why.find("no memory is free within 2 GB") == 0 && why.find("would replace 14 bytes") != std::string::npos &&
+              why.find("jumps to +11") != std::string::npos, "the reason names the jump", why);
+    if (hit != KILN_OK) check(game_far_hit(0) == 116 && game_far_hit(1) == 20 && take_order().empty(), "the function runs as it is");
+    const auto after = chain::code_bytes_used();
+    check(on(1, game_far_hit_at, "t/far-hit") == KILN_ERR_UNAVAILABLE && chain::code_bytes_used() == after,
+          "asked again: refused again, no stub memory lost", std::to_string(after - cell));
+    check(log_count("refused, nothing written: no memory is free") == 1, "kiln.log says it once",
+          log_line("refused, nothing written: no memory is free"));
+    check(on(1, game_far_clean_at, "t/far-clean") == KILN_OK && static_cast<uint8_t>(game_far_clean_at[0]) == 0xFF &&
+              game_far_clean(1) == 20 && take_order() == "M", "a place nothing jumps into gets the 14-byte jump and works");
+    used.clear();
+    for (void* r : reserved) VirtualFree(r, 0, MEM_RELEASE);
+    check(on(1, game_far_hit_at, "t/far-hit") == KILN_OK && static_cast<uint8_t>(game_far_hit_at[0]) == 0xE9 &&
+              game_far_hit(0) == 116 && take_order().empty() && game_far_hit(1) == 20 && take_order() == "M",
+          "with memory near again the same request gets the 5-byte jump, and the jump into the function works");
+    chain::set_own_owner(nullptr);
+    A->revoke_owner(1);
+    A->revoke_owner(6);
+}
+
 void test_protected_ranges() {
     std::puts("-- kiln.internal.hooks: code protected for engine calls refuses installs, patches and writes over it");
     namespace code = kiln::hooks::code;
@@ -4945,6 +5055,14 @@ int main(int argc, char** argv) {
         g_service->init();
         A = static_cast<const KilnHooksApi*>(g_service->table);
         test_target_cap();
+        std::printf("%d passed, %d failed\n", g_pass, g_fail);
+        std::puts(g_fail ? "FAILED" : "all passed");
+        return g_fail ? 1 : 0;
+    }
+    if (argc > 1 && !std::strcmp(argv[1], "far")) {  // a process of its own: it takes all memory near the exe
+        g_service->init();
+        A = static_cast<const KilnHooksApi*>(g_service->table);
+        test_no_memory_near();
         std::printf("%d passed, %d failed\n", g_pass, g_fail);
         std::puts(g_fail ? "FAILED" : "all passed");
         return g_fail ? 1 : 0;

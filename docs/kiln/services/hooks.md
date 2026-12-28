@@ -986,11 +986,11 @@ per build). `tools/sigport/sigdb_check.py --fptool` checks the contracts on an e
   that runs into the bytes but not one the scheduler has paused there. That thread resumes in the middle of the new jump.
   On a loaded test machine under Wine this crashed 5 of 72 test runs. Windows can pause a thread the same way, so the race
   is not specific to Wine.
-- What this does not cover: a thread that is created during those few milliseconds; a branch from elsewhere into the
-  middle of the replaced bytes, or a call made from inside them that has not returned yet (the 5 to 14 bytes at the
-  target: choose a hook address that nothing jumps or returns into). If Kiln cannot list the threads, or the
-  trampoline has a shape it does not know, it logs a warning and falls back to safetyhook's own enable, with the old
-  race; a thread it cannot open or stop keeps running and is counted in a warning. The checked members
+- What this does not cover: a thread that is created during those few milliseconds; a call made from inside the replaced
+  bytes that has not returned yet; a branch from elsewhere into the middle of them (the 5 to 14 bytes at the target: choose
+  a hook address that nothing jumps or returns into, see [Limits and failures](#limits-and-failures)). If Kiln cannot
+  list the threads, or the trampoline has a shape it does not know, it logs a warning and falls back to safetyhook's own
+  enable, with the old race; a thread it cannot open or stop keeps running and is counted in a warning. The checked members
   (`mid2_checked`, `detour_typed_checked`, every managed typed hook) never fall back: they write nothing and refuse
   instead. A mod that places its own safetyhook
   hook on game code has the old race too. Two hook libraries that stop threads (Kiln and a MinHook-based DLL mod, say)
@@ -1036,6 +1036,11 @@ links sit under one hooks owner per mod id, named `mod:<id>`, and keep one user 
 for the life of the process (`managed/services/Kiln.Hooks/Cookies.cs`). kiln.log warns once when 75% of the slots are used and once when all are; after
 that only revived links can be installed. `stats()` (`links_used`, `links_cap`) and hooks.json (`linkSlots`) show the
 use.
+
+A hook normally replaces 5 bytes (whole instructions, so up to 19). When no memory is free within 2 GB of the target it needs
+14, and Kiln then refuses it with `KILN_ERR_UNAVAILABLE` if the function around the target jumps into those bytes; kiln.log
+names the target and the jump, and a later try can succeed. When the game jumps into the bytes of a mod's `mid2` hook, Kiln
+logs one warning and places the hook.
 
 A target whose first detour safetyhook refuses is remembered with its bytes: the same request is refused at once, with no
 new log line and no memory, until the bytes there change.
