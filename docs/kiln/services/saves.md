@@ -980,9 +980,9 @@ folder within 10 s says so (`the writer still has N write(s) to do`); a deferred
 **A world that is getting too big.** The game has 64 MiB for one world save. Since 0.2.0-dev.33.35 `kiln.saves` says how
 full it is from 70% (`saves: this world save takes N of the 64 MiB the game has for a save`), once for each further ten
 percent, and from 90% the line is a warning. A save that does not fit fails, the world file keeps the save before it, and
-the warning says so (`saves: this world does not fit the 64 MiB the game has for a save`). Both lines name what helps:
-fewer enlarged Flame Altars or smaller altar areas. Back up the world first. The game stops saving blocks outside
-the remaining areas.
+the warning says so (`saves: this world does not fit the 64 MiB the game has for a save`). Both lines say what to do: back
+the world up, and add or enlarge no more Flame Altars. Removing altars or making their areas smaller does make the save
+smaller, but blocks outside the areas that are left are lost, because the game no longer saves them.
 
 ### A slow writer (0.2.0-dev.31.5)
 

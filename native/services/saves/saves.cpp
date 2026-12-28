@@ -606,8 +606,8 @@ void on_request_after(gf::saves::requestServerSave::AfterEvent& ev) {
 double mib(uint64_t bytes) { return static_cast<double>(bytes) / (1024.0 * 1024.0); }
 
 // What a player can do about a world that is too full, in both lines below.
-constexpr char kWhatHelps[] = "Fewer enlarged Flame Altars or smaller altar areas make it smaller (back the world up "
-                              "first: blocks outside the areas that are left are not saved any more)";
+constexpr char kWhatHelps[] = "Back the world up, and add or enlarge no more Flame Altars in it. Don't take altars away or make "
+                              "their areas smaller to save room: the game no longer saves blocks outside the areas that are left, so they are lost";
 
 // A world save above 70 % of the buffer, once per step of ten percent.
 void say_world_size(const ksaves::WorldSize& w, uint64_t buffer, uint32_t enlarged, uint32_t left) {

@@ -64,9 +64,9 @@ const LINES: &[Line] = &[
         "the game carries at most 16 of them over; the others end when the player leaves. Nothing is broken"),
     // the world save's 64 MiB (0.2.0-dev.33.35)
     line(&["saves: this world does not fit the "], "save-too-big", "problem", "the world is not being saved",
-        "back the world up now, then use fewer enlarged Flame Altars or smaller altar areas (blocks outside the areas that are left are not saved any more)"),
+        "back the world up now, and add or enlarge no more Flame Altars in it. Removing altars or making their areas smaller frees room, but the game no longer saves blocks outside the areas that are left: they are lost. Do it only for buildings nobody needs"),
     line(&["saves: this world save takes "], "save-size", "info", "how full the world save is",
-        "a world that no longer fits can't be saved: fewer enlarged Flame Altars or smaller altar areas make it smaller (back the world up first)"),
+        "a world that no longer fits can't be saved: back it up, and from about 80 % on add or enlarge no more Flame Altars. Don't remove altars or make their areas smaller to save room: blocks outside the areas that are left are lost"),
     // things of mods a start does not have (0.2.0-dev.33.23)
     line(&["was saved with things from mods that this start does not have"], "mods-missing-world", "problem", "the world holds things of mods that did not load",
         "stop before anyone plays on: install those mods again or repair the block the log refuses. The next lines say where Kiln copied the world"),
