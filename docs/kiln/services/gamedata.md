@@ -551,8 +551,8 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
 
 Since 0.2.0-dev.33.42. `fields` changes the events a clone has; `addEvents` gives it more. Each added event is a **whole copy of an
 event of this or another sequence**, with every list, string and reference in it, put into the clone's list by its time.
-Say the sword's heavy attack scales how far its animation carries the body (a `RootMotionScaleModifierEvent`) and the
-daggers' does not: this is the daggers' attack with the sword's event.
+Say the greatsword's uppercut scales how far its animation carries the body (a `RootMotionScaleModifierEvent`) and the
+daggers' heavy attack does not: this is the daggers' attack with the greatsword's event.
 
 ```json
 "sequences": {
@@ -561,7 +561,7 @@ daggers' does not: this is the daggers' attack with the sword's event.
     "name": "MyMod_Daggers_Heavy",
     "base": "Attack_Player_Melee_Heavy_Daggers_1_HitFlee",
     "addEvents": [
-      { "from": "Attack_Player_Melee_Heavy_Sword_Diagonal", "event": "RootMotionScaleModifierEvent",
+      { "from": "Attack_Player_Melee_Heavy_2H_GreatSword_Uppercut", "event": "RootMotionScaleModifierEvent",
         "time": 0.2, "fields": { "scaleMod.z": 1.5, "duration": 0.4 } }
     ]
   }]
@@ -586,7 +586,7 @@ if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
             new GameDataEventCopy
             {
                 Event = "RootMotionScaleModifierEvent",
-                From = "Attack_Player_Melee_Heavy_Sword_Diagonal",
+                From = "Attack_Player_Melee_Heavy_2H_GreatSword_Uppercut",
                 Time = TimeSpan.FromSeconds(0.2),
                 Fields = { ["scaleMod.z"] = 1.5, ["duration"] = 0.4 },
             },
@@ -640,6 +640,8 @@ if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
   game again in between: their `kiln.log` says so.
 - **When it does not work**, the definition's state and error say why, in words: "the base … has no SpawnImpact#3 (it
   has 1 of that kind, counted from 0)", "its time 2 s is past the end of sub-sequence 0 (1 s)", "there is no sequence …".
+  `kiln.log` has the same reason, once: "gamedata: clone MyMod_Daggers_Heavy is not made: …". Look there first when you
+  define in `OnLoad`: no world is there yet, so `Define` can't tell you.
 - **Multiplayer.** The server sends the definition to joining players, who build the same clone. A joined player needs
   Kiln 0.2.0-dev.33.42 or newer: an older Kiln builds the clone without the added events, so their game does not match the
   server's. Set your mod's minimum Kiln version to 0.2.0-dev.33.42. Without Kiln there are no clones at all (see **Clients**

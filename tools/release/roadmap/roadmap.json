@@ -10260,6 +10260,20 @@
           "gamePending": true
         },
         {
+          "title": "New faces next to the game's",
+          "text": "Mods should be able to put their own faces into the game's list in character creation and at the barber.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Hair in the wind",
+          "text": "Long hair, tails and ribbons from mods should be able to sway in the game's breeze.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
           "title": "Light under the skin",
           "text": "Softer edges between light and shadow, and light that shines through thin parts such as ears, for mods that use it.",
           "area": "content",

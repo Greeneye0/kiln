@@ -579,9 +579,17 @@ uint32_t fnv1a(const void* data, size_t n) {
     for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t*>(data)[i]) * 16777619u;
     return h;
 }
-void logf(int, const char* fmt, ...) {
-    if (!std::getenv("CLONE_TEST_LOG")) return;
+std::vector<std::string> g_warned;  // the log's warnings and errors
+void logf(int level, const char* fmt, ...) {
     va_list ap;
+    if (level >= KILN_LOG_WARN) {
+        char line[1024];
+        va_start(ap, fmt);
+        std::vsnprintf(line, sizeof line, fmt, ap);
+        va_end(ap);
+        g_warned.emplace_back(line);
+    }
+    if (!std::getenv("CLONE_TEST_LOG")) return;
     va_start(ap, fmt);
     std::vfprintf(stderr, fmt, ap);
     std::fputc('\n', stderr);
@@ -1334,6 +1342,9 @@ void test_copy_components() {
     }, &rc);
     check(rc != KILN_OK && bad_donor.value("error", "").find("No_Such_Template") != std::string::npos,
           "copyComponents refuses unknown donor template");
+    check(std::count_if(kc::g_warned.begin(), kc::g_warned.end(), [](const std::string& line) {
+              return line.find("clone Bad_Donor is not made:") != std::string::npos && line.find("No_Such_Template") != std::string::npos;
+          }) == 1, "a refused template copy logs its name and reason once");
 
     const auto bad_missing = define_tmpl({
         {"guid", "20000000-0000-4000-8000-000000000011"}, {"name", "Bad_MissingComp"}, {"base", "Base_Bare"},
@@ -2726,12 +2737,30 @@ void test_added_events() {
         const KilnResult rc = one(add, &err);
         check(rc != KILN_OK && err.find(says) != std::string::npos, std::string(add) + " says \"" + says + "\": " + err);
     };
+    // the log names a refused clone and its reason once: a mod that defines in OnLoad hears nothing back, and the same refusal in the next
+    // world says nothing new
+    const auto told = [](const std::string& name) {
+        return std::count_if(kc::g_warned.begin(), kc::g_warned.end(), [&](const std::string& l) { return l.find("clone " + name + " is not made") != std::string::npos; });
+    };
     refused(R"([{"event": "SpawnImpact#3"}])", "has no SpawnImpact#3 (it has 1 of that kind, counted from 0)");
     refused(R"([{"event": "Nothing"}])", "has no Nothing#0 (it has: SfxNotifierEvent, SpawnImpact)");
     refused(R"([{"event": "SpawnImpact", "time": 2}])", "its time 2 s is past the end of sub-sequence 0 (1 s)");
     refused(R"([{"event": "SpawnImpact", "from": "No_Such_Sequence"}])", "there is no sequence No_Such_Sequence");
     refused(R"([{"event": "SpawnImpact", "subSequence": 2}])", "it has 1 sub-sequence(s), counted from 0: there is no 2");
     refused(R"([{"event": "SpawnImpact", "later": true}])", "unknown key \"later\"");
+    {
+        const uintptr_t none = std::exchange(fake::world_ptr, uintptr_t{0});
+        check(one(R"([{"event": "Nothing"}])", &error) == KILN_OK, "defined before a world is there: " + error);
+        const std::string wrong = "Hits_" + std::to_string(next - 1);
+        check(define_any(KILN_GD_SEQUENCES, kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000038", "name": "Baseless",
+            "base": "No_Such_Sequence"})"), &error) == KILN_OK, "a wrong base, defined before a world is there: " + error);
+        fake::world_ptr = none;
+        check(told(wrong) == 0 && told("Baseless") == 0, "nothing to say yet");
+        register_all();
+        check(told(wrong) == 1 && told("Baseless") == 1, "each refusal is in the log");
+        next_world_listed(), register_all();
+        check(told(wrong) == 1 && told("Baseless") == 1, "and only once for one reason");
+    }
 
     check(one(R"([{"event": "SpawnImpact", "time": 2, "extend": true}])", &error) == KILN_OK, "extend: " + error);
     const GEntry* longer = greg(KILN_GD_SEQUENCES).lookup("Hits_" + std::to_string(next - 1));
