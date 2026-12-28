@@ -361,7 +361,7 @@ public sealed class VfxAbi2Tests
         static string Lowered(MaterialBlock m) => Compiler.Lower(new ModBlocks("vfx-tint", 1), "skin", m).Item2.Json.ToJsonString();
         Assert.Contains("\"tintMask\":\"textures/skin_mask.png\"", Lowered(new MaterialBlock { Albedo = "textures/skin.png", TintMask = "textures/skin_mask.png" }));
         Assert.DoesNotContain("tintMask", Lowered(new MaterialBlock { Albedo = "textures/skin.png" }));
-        foreach (var kind in Enum.GetValues<MaterialKind>())
+        foreach (var kind in Enum.GetValues<MaterialKind>().Where(k => k != MaterialKind.Transparent))
             Assert.Contains("tintMask", Lowered(new MaterialBlock { Kind = kind, TintMask = "m.png" }));
     }
 

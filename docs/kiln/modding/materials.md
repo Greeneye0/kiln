@@ -130,7 +130,7 @@ The PNG has the same UVs as the albedo. White takes the colour fully, black not 
 - **What is see-through counts as black.** A PNG with nothing painted warns, and the material takes no colour.
 - **Each painted channel is one streamed texture** ([limits](#limits)), an empty one costs nothing. The mask can be smaller than the albedo, as some of the game's own are. Keep it large where an edge has to be sharp, around brows and eyes.
 - `tint` is something else: one fixed colour, built into the albedo.
-- **What else sets the colours works too:** `PartColors` on a part and a mod's [colour blocks](../services/appearance.md#mod-looks). A vanity piece needs `"dyes": true`.
+- **What else sets the colours works too:** `PartColors` on a part, a mod's [colour blocks](../services/appearance.md#mod-looks), and on armour `Visuals.SetItemDye`, whose `ItemDyeChannels` counts the painted channels. A vanity piece needs `"dyes": true`.
 - **The mod needs Kiln 0.2.0-dev.33.42**: put `"kiln": ">=0.2.0-dev.33.42"` in the manifest's `dependencies`. An older Kiln doesn't know the field and refuses the material.
 
 ## Hair

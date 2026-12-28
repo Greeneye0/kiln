@@ -1137,13 +1137,15 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     if ((it = value.find("height")) != value.end()) material_png(p, *it, "height", def.height);
     if ((it = value.find("anisotropy")) != value.end()) parse_anisotropy(p, *it, &def);
     // What the game's shaders do with two fields together, and nobody could see from the block.
-    if (def.anisotropy > 0 && def.has_emissive)
-        p.warn("anisotropy", "the game keeps the shine's direction where a glow would stand: this material will not glow. Take \"anisotropy\" or the glow out");
-    if (def.gradient && !def.tint_mask.empty())
-        p.warn("gradient", "with a tintMask the wearer's colours multiply the albedo first, and only the red of the outcome picks the colour from the gradient. "
-                           "Take \"tintMask\" out, unless that is meant");
-    if (def.vertex_alpha && !def.alpha_test && !def.hashed)
-        p.warn("vertexAlpha", "alpha cuts nothing on this material: it needs \"alphaTest\", or the kind cutout, foliage or dithered");
+    if (!is_surface(def)) {
+        if (def.anisotropy > 0 && def.has_emissive)
+            p.warn("anisotropy", "the game keeps the shine's direction where a glow would stand: this material will not glow. Take \"anisotropy\" or the glow out");
+        if (def.gradient && !def.tint_mask.empty())
+            p.warn("gradient", "with a tintMask the wearer's colours multiply the albedo first, and only the red of the outcome picks the colour from the gradient. "
+                               "Take \"tintMask\" out, unless that is meant");
+        if (def.vertex_alpha && !def.alpha_test && !def.hashed)
+            p.warn("vertexAlpha", "alpha cuts nothing on this material: it needs \"alphaTest\", or the kind cutout, foliage or dithered");
+    }
     if ((it = value.find("translucent")) != value.end()) p.warn_number(*it, "translucent", 0.f, 0.f, 1.f, &def.translucent);
     if ((it = value.find("dissolve")) != value.end()) {
         if (it->is_boolean()) {

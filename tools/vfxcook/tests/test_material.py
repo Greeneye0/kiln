@@ -702,6 +702,7 @@ class TintMask(Base):
         self.assertEqual(block_fields(c.decoded(guid, MATERIAL))[2](0x6c), 1)
 
     def test_mistakes(self):
+        spv = {"g.spv": SPV, "m.png": png(8, 8)}
         for i, (block, want, files) in enumerate((
             ({"tintMask": 3}, "materials.x.tintMask: expected a path", None),
             ({"tintMask": {"map": "m.png"}}, "materials.x.tintMask: expected a path", None),
@@ -709,6 +710,7 @@ class TintMask(Base):
             ({"tintMask": "no.png"}, "materials.x.tintMask: no.png: can't read it", None),
             ({"tintMask": "../up.png"}, "materials.x.tintMask: ../up.png: must be relative", None),
             ({"tintMask": "m.png"}, "materials.x.tintMask: m.png: 12x16 is not a power of two", {"m.png": png(12, 16)}),
+            ({"kind": "transparent", "shader": "g.spv", "tintMask": "m.png"}, "materials.x.tintMask: a transparent material draws with its own shader", spv),
         )):
             with self.subTest(want):
                 c = self.one(block, files, f"bad{i}", ok=(1,))
@@ -952,6 +954,7 @@ class Hair(Base):
             ({"anisotropy": "no.png"}, "materials.x.anisotropy: no.png: can't read it", None),
             ({"anisotropy": {"map": "no.png"}}, "materials.x.anisotropy: no.png: can't read it", None),
             ({"anisotropy": "../up.png"}, "materials.x.anisotropy: ../up.png: must be relative", None),
+            ({"kind": "transparent", "shader": "g.spv", "gradient": True}, "materials.x.gradient: a transparent material draws with its own shader", {"g.spv": SPV}),
         )):
             with self.subTest(want):
                 c = self.one(block, files, f"bad{i}", ok=(1,))

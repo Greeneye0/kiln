@@ -157,15 +157,18 @@ def _material_candidate(b):
             return not x.startswith("#") or color(x)
         return fields(x, {"map": path, "color": color, "strength": nonneg, "exposure": constant})
 
+    def anisotropy(x):
+        return number(x) or path(x) or fields(x, {"map": path, "strength": number, "rotation": lambda r: number(r, -1e6, 1e6)})
+
     def dissolve(x):
         return flag(x) or fields(x, {"color": color, "width": positive_inv, "noiseTiling": nonneg, "noiseBlend": nonneg})
 
     return fields({k: v for k, v in b.items() if k not in common}, {
-        "albedo": path, "normal": normal, "params": path, "metallicRoughness": path, "occlusion": path,
+        "albedo": path, "tintMask": path, "normal": normal, "params": path, "metallicRoughness": path, "occlusion": path,
         "roughness": number, "metallic": number, "reflectance": lambda x: nonneg(x) or x == "params" and "params" in b,
         "emissive": emissive, "alphaTest": lambda x: flag(x) or number(x, positive=True),
         "doubleSided": flag, "shadows": flag, "contactShadows": flag, "frost": flag, "snow": flag, "wetness": flag,
-        "vertexColor": flag, "translucent": nonneg, "dissolve": dissolve,
+        "vertexColor": flag, "vertexAlpha": flag, "flipBackNormals": flag, "gradient": flag, "anisotropy": anisotropy, "height": path, "translucent": nonneg, "dissolve": dissolve,
         "uvScale": lambda x: nonneg(x) or isinstance(x, list) and len(x) == 2 and all(map(nonneg, x)),
         "replaces": lambda x: "was" not in b and isinstance(x, str) and GUID.fullmatch(x),
     })
