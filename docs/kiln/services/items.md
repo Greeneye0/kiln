@@ -688,7 +688,7 @@ for in [496](https://github.com/Kiln-Team/kiln/issues/496).
 | A tree, trunk, rock or ore vein (`Node`) | one blow or blast per node. `Last` marks the felling blow. A fallen trunk pays separately | who struck or threw the bomb | the skill bonus for the blow | the ground or, for some nodes, the bag (`ToBag`) | a failed pickup leaves the drop. A direct grant can fail per piece | `Fresh`, plus `RewardFromGround` for whoever picks up a loose piece |
 | The ground, dug or blasted (`Terrain`) | one dig or blast | who dug | tool, skills, `terrainMaterials.blocksPerLoot` | the bag | the ground is dug and nothing is given | `Created`, `Fresh` |
 | A barrel, a crate, a pot and other things that break (`Breakable`) | one thing; a big one may pay piece by piece | who broke it, when a blow did | the thing's own roll | the ground | - | as for a tree |
-| Fruit that grew back on a plant (`Regrowth`) | one kind of fruit on one plant | nobody | nothing | the plant's own inventory | the plant keeps what fits | picking it is a take out of the plant (`Inventory`), not `Fresh` |
+| Fruit that grew back on a plant (`Regrowth`) | one kind of fruit on one plant | nobody | nothing | the plant's own inventory | the plant keeps what fits, its own fruit first | picking it is a take out of the plant (`Inventory`), not `Fresh` |
 
 Use the event for the stage you need. `LootEvent` can stop a loot action. `Harvesting.Hit` can cause a normal node reward.
 
@@ -762,7 +762,9 @@ Events.On<ItemsReceivedEvent>(e =>
   spending the materials blocks undo. A zero payout costs nothing to undo. A heap list can only hold as many different
   lines as the game allocated. Kiln logs a warning if it has to omit extra lines.
 - **Unknown items** fall back to the original line or disappear if added. New gear uses game defaults. Changing only a
-  pickup template's amount keeps its level and rarity. Leave non-item lines such as flame alone or use `Remove`.
+  pickup template's amount keeps its level and rarity. A line that is no item, such as the flame a node gives back, ignores
+  `Amount`, so "one more of everything" is safe. `Remove` takes it out. An edited drop of a broken object lies there as an
+  ordinary loose item, also where the game has a special look for it.
 - **`Planted`** is null if unknown. For a hit, `Abilities.CauseOf(reward.Player, reward.Causer, 0).Item` may identify the source item. It can be ammo, a perk or unknown. There is no reliable tool for every source.
 - **Handlers run on [game job threads](../events.md#which-thread-runs-a-handler)** and can overlap. Never wait or call
   tick-only methods there. Queue other work with `Context.Scheduler.Post`.
@@ -775,7 +777,9 @@ Events.On<ItemsReceivedEvent>(e =>
 - **Capability** `items.gathering`, on server 27410843 and client 27410447. C: `kiln.gather` v1 (`kiln_gather.h`), and
   `listen_v5` of `kiln.items.received`. Evidence: `docs/re/gathering.md`.
 - **Tests:** `native/services/items/tests/gather_core_test.cpp`, `gather_runtime_test.cpp` (the real hook code over a made-up
-  game), `gather_sigdb_test.py`, `managed/tests/Kiln.Items.Tests/GatheringTests.cs`. Not yet seen in a lab or a game.
+  game), `gather_hook_test.cpp` (the hook library with and without memory near the code), `gather_sigdb_test.py`,
+  `managed/tests/Kiln.Items.Tests/GatheringTests.cs`, `managed/tests/Kiln.Contract.Tests/GatheringTemplateTests.cs`. Not yet
+  seen in a lab or a game.
 
 ## A container's contents changed (since 1.0)
 `ContainerContentsEvent` says that what is in a container changed, whatever changed it: a player's drag, quick stack, move

@@ -66,3 +66,20 @@ Each material count is a u32. Inline storage can be redirected for those reads. 
 the pointer at 0x18df43, so Kiln keeps it and writes within its capacity. The history owns a copy. Undo at 0xc8dee
 uses that copy in take mode before replay. If payment fails, replay stops. Game payment exemptions and other hooks
 can change that result. An empty payout adds no materials to history.
+
+A plant's fruit grows back in one transaction for all its kinds. After each AddItem the game looks at the error byte only
+(0xa8852). An error rolls the whole transaction back (0xa88de), a remainder does not. So Kiln gives the pieces in their order
+and leaves the last one to the game's own call.
+
+## 5. The bytes under the hooks **[dis]**
+
+kiln.hooks writes a jump of 5 bytes when memory is free within 2 GB of the code and one of 14 bytes otherwise, both over whole
+instructions. On both executables nothing jumps or returns to a byte inside the short one at any of the thirteen places. The
+long one would cover such a byte at three of them: the return address and seven jump targets behind the call at 0xf5c14, two
+jumps to 0xee102 and the loop head's own `jne` at 0x1acdf0. The hook library refuses the long one wherever its first 14 bytes
+hold a call or a jump, which these do, and writes nothing. `gather/PlantGive`, hooked first, is refused the same way, so
+without near memory `items.gathering` is off with that name in its reason. `gather_sigdb_test.py` and `gather_hook_test.cpp`
+check both halves.
+
+Of the 516 kinds of node that drop loose items, 476 name a drop by its pickup template and all have a default template for
+drops that name an item (server data of build 27410843).
