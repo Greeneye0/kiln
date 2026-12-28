@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The box for a colour's code under UiDraw.ColorPicker (since 1.0): the player types or pastes #RRGGBB, RRGGBB, #RGB or
+// The box for a colour's code under UiDraw.ColorPicker (since 0.2.0-dev.33.42): the player types or pastes #RRGGBB, RRGGBB, #RGB or
 // "r, g, b". What is typed counts at once when it is a whole #RRGGBB, else when the player leaves the box or presses Enter; a
 // text that is no colour changes nothing and says so. A controller types on the letter board (UiLetterBoard), which needs
 // no "#". Docs: docs/kiln/ui.md "A colour picker". Tests: Kiln.Ui.Tests UiColorCodeTests.
@@ -176,7 +176,7 @@ public sealed partial class UiDraw
     /// <summary>
     /// As <see cref="ColorPicker"/>, for a colour that may be see-through: the box under the picker also shows and takes the
     /// alpha (<c>#1E90FF80</c>, or a fourth number: <c>30, 144, 255, 128</c>). The square, the bar, the swatches and a code
-    /// without an alpha keep the one the colour has. Since mod API 1.0.0.
+    /// without an alpha keep the one the colour has. Since mod API 0.2.82.
     /// </summary>
     /// <param name="id">The picker's id, unique in its window. Nothing of it is shown.</param>
     /// <param name="color">The colour, changed by the player's pick.</param>

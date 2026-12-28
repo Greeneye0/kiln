@@ -35,18 +35,18 @@ A part is a block of its own. Write it inline, define it once and share the hand
 | `WeaponClass` | `Visual`, `Stats`, `Perks`; in JSON `like` | `Sword`, `Axe`, `Mace`, `Greatsword`, `Greataxe`, `Hammer`, `Daggers`, `Bow`, `Staff`, `Shield`, `Wand` |
 | `ArmorSlot` | `Visual`, `Stats`; in JSON `like` | `Head`, `Chest`, `Arms`, `Legs`, `Feet`, `Ring` |
 | `ArmorSet` | a look per slot: a `VisualBlock` or a `WornLook` | `Warrior`, `Mage`, `Ranger` |
-| `WornLook` | a model on the body and an optional [effect on the wearer](cosmetics.md#an-effect-on-the-wearer) with `Vfx` since 1.0 | |
+| `WornLook` | a model on the body and an optional [effect on the wearer](cosmetics.md#an-effect-on-the-wearer) with `Vfx` since 0.2.0-dev.33.42 | |
 | `OnHitBlock` | `Effects`, `Vfx` | |
 
 ```csharp
 var blade = Blocks.Define("ember-blade", WeaponClass.Sword with { Visual = emberLook, Stats = veteran });
 Blocks.Define("ember-edge", new WeaponBlock { Name = "Ember Edge", Class = blade, OnHit = searing });
 ```
-**An effect on a held item.** `VisualBlock.Vfx` (`visual.vfx` in JSON) belongs to the model while it is held. Since 1.0, Kiln reads the starter's attachment when content is ready. Swords, one-handed axes, wands and staffs stay in the right hand. Bows, great axes and hammers go in the left hand, and shields on the left arm. Changing the effect's `Slot` does not move the item.
+**An effect on a held item.** `VisualBlock.Vfx` (`visual.vfx` in JSON) belongs to the model while it is held. Since 0.2.0-dev.33.42, Kiln reads the starter's attachment when content is ready. Swords, one-handed axes, wands and staffs stay in the right hand. Bows, great axes and hammers go in the left hand, and shields on the left arm. Changing the effect's `Slot` does not move the item.
 
-- `Offset` is in metres along the local axes. Give all three coordinates. Since 1.0, `"offset": [0, 0, 0]` (`Offset = Vector3.Zero`) puts the effect at the origin, usually the grip. `[0.2, 0, -0.1]` leaves it level with the grip. Omit `offset` to keep the template's position. On a rigid item that is 0.8 m along local Y, inherited from the game's lit axe.
+- `Offset` is in metres along the local axes. Give all three coordinates. Since 0.2.0-dev.33.42, `"offset": [0, 0, 0]` (`Offset = Vector3.Zero`) puts the effect at the origin, usually the grip. `[0.2, 0, -0.1]` leaves it level with the grip. Omit `offset` to keep the template's position. On a rigid item that is 0.8 m along local Y, inherited from the game's lit axe.
 - Daggers keep one model in each hand. Both carry the effect by default, including with `"slot": "weapon"`. To light just one, use `"slot": "leftHand"` or `"slot": "rightHand"` (`VfxSlot.LeftHand` or `VfxSlot.RightHand`). Kiln measures the offset from each lit blade's own origin. This also works with moving models.
-- Since 1.0, set `Tint`, `Size` and `Parameters` on the effect itself. Both lit blades get the same values. Two items can use the same effect with different values. Pick names the effect takes, as listed by `Vfx.Layout`. A game effect named by template starts with that template's values.
+- Since 0.2.0-dev.33.42, set `Tint`, `Size` and `Parameters` on the effect itself. Both lit blades get the same values. Two items can use the same effect with different values. Pick names the effect takes, as listed by `Vfx.Layout`. A game effect named by template starts with that template's values.
 - The model carries the effect while held. `Seconds` can set a game effect's `duration` parameter when its parameter block is written. With a template name, set a tint, size or named value too. A one-shot can finish while the item is still held. `Loop` is only for zones.
 - For worn armor use `look.vfx`. With `visual.vfx` the armor loads without that effect and Kiln warns once for the block.
 
@@ -67,7 +67,7 @@ Blocks.Define("glow-daggers", new WeaponBlock
 });
 ```
 
-A 1.0 server sends the corrected templates and attachment rules through [content sync](../services/gamedata.md). The rigid pair uses `<mod>.<item>.held.pair` with `.l` and `.r` children so it can coexist with a 33.x client's single `.held` template. A 33.x server still builds one right-hand template for a rigid look and skips zero coordinates, even for 1.0 clients. Each client needs the mod for custom models or effects. Use 1.0 on both sides for mods that set held effect values. Older versions can refuse those blocks. Mixed versions and the final positions on screen still need an in-game check.
+A server on 0.2.0-dev.33.42 or later sends the corrected templates and attachment rules through [content sync](../services/gamedata.md). The rigid pair uses `<mod>.<item>.held.pair` with `.l` and `.r` children so it can coexist with an older client's single `.held` template. An older server still builds one right-hand template for a rigid look and skips zero coordinates, even for newer clients. Each client needs the mod for custom models or effects. Use 0.2.0-dev.33.42 on both sides for mods that set held effect values. Older versions can refuse those blocks. Mixed versions and the final positions on screen still need an in-game check.
 
 On a placed prop, `VisualBlock.Vfx` belongs to the prop. Use `OnHitBlock.Vfx` for an effect where a hit lands or `CastBlock.Vfx` for a wand's cast.
 
@@ -546,7 +546,7 @@ Blocks.Define("big-can", new ItemBlock
 - Lab test: `mods/tests/blocks-water-test` (and `Observer/`). Measurements and the game's code: [docs/re/items.md](../../re/items.md), "Water containers".
 
 ## Effects on items
-Since 1.0, `"look": { "like": "Vanity_TX_noble_Gloves", "vfx": "glow" }` puts an effect on both hands while the gloves show. Use `look.vfx` on armor or vanity, or give an armor set an `"arms": { "like": "Vanity_TX_noble_Gloves", "vfx": "glow" }` entry. A piece with its own look takes that look instead. See [worn effects](cosmetics.md#an-effect-on-the-wearer) for the other slots and the C# example.
+Since 0.2.0-dev.33.42, `"look": { "like": "Vanity_TX_noble_Gloves", "vfx": "glow" }` puts an effect on both hands while the gloves show. Use `look.vfx` on armor or vanity, or give an armor set an `"arms": { "like": "Vanity_TX_noble_Gloves", "vfx": "glow" }` entry. A piece with its own look takes that look instead. See [worn effects](cosmetics.md#an-effect-on-the-wearer) for the other slots and the C# example.
 
 `OnHit`, `OnKill` and `OnHitTaken` take the same `EffectBlock` a spell or status does. They run while the item is in an equipment slot, with no unlock:
 - `OnHit`: on what the wielder hit. A hit dealt by an effect doesn't count, so an effect can't trigger itself.

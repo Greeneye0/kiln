@@ -48,7 +48,7 @@ A piece has no armour, no stats and no tooltip rows. It is made at one level and
 |---|---|
 | `Model` | A `.glb` or `.gltf` in the mod's folder. Also `item:<name>`, or the GUID of a model your `assets/assets.json` serves |
 | `Like` | A game item, or one of this mod, whose whole look this takes: models, what it hides, its fits. What else the look says wins |
-| `Vfx` | An [effect on the wearer](#an-effect-on-the-wearer) while this armor or vanity look is visible. Since 1.0 |
+| `Vfx` | An [effect on the wearer](#an-effect-on-the-wearer) while this armor or vanity look is visible. Since 0.2.0-dev.33.42 |
 | `Attach` | For a mesh with no skin: the slot it sits on (`WornAttach.Head`, `Chest`, `Pelvis`, `FootLeft`, `HandRight`, ...) or `j<index>` |
 | `Female` | A second file for a female body, instead of a morph target |
 | `Bones` | The [bone set](character-bones.md) the model is weighted to, by block name: bones of your own on the player. Since 0.2.0-dev.33.34, not yet seen in a real game |
@@ -63,7 +63,7 @@ A piece has no armour, no stats and no tooltip rows. It is made at one level and
 
 ### An effect on the wearer
 
-Since 1.0, give an armor piece, a set's slot or a vanity piece a `WornLook.Vfx`. These gloves put a glow on both hands, even when the player holds nothing.
+Since 0.2.0-dev.33.42, give an armor piece, a set's slot or a vanity piece a `WornLook.Vfx`. These gloves put a glow on both hands, even when the player holds nothing.
 
 ```csharp
 Blocks.Define("glow", new VfxBlock
@@ -86,7 +86,7 @@ In a block file, write `"look": { "like": "Vanity_TX_noble_Gloves", "vfx": "glow
 
 Only the visible piece glows. Vanity covers armor even if the vanity piece has no effect. Hiding the slot hides its effect too. Each player's game starts the effect when the wearer comes into view, including after joining a world. It stops when the look disappears or the wearer dies. For a steady glow choose an effect that lasts until stopped. A burst plays once.
 
-The effect needs Kiln 1.0 and the mod on the **viewer's** game. A viewer with an older Kiln or without the mod sees the usual look wherever the item itself works. The server sends no extra play messages, so a 1.0 viewer can also show a matching look on an older server. Keep the old block file for installations on 33.x, whose own JSON reader doesn't know this field. The usual [asset requirements](#what-players-games-need) still apply to a model or VFX of your own.
+The effect needs Kiln 0.2.0-dev.33.42 and the mod on the **viewer's** game. A viewer with an older Kiln or without the mod sees the usual look wherever the item itself works. The server sends no extra play messages, so a 0.2.0-dev.33.42 viewer can also show a matching look on an older server. Older versions of Kiln refuse a block with this field: put `"kiln": ">=0.2.0-dev.33.42"` in the manifest's `dependencies`, or keep the old block file for them. The usual [asset requirements](#what-players-games-need) still apply to a model or VFX of your own.
 
 An unknown effect is a block error. If the body lacks a slot, Kiln warns once and the piece still works. The attachments on both body types and the view from a second game still need an in-game check.
 

@@ -170,7 +170,7 @@ public sealed record WornLook : IBlock
     public ItemRef? Like { get; init; }
 
     /// <summary>An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest,
-    /// both hands, both knees or both feet. Set <see cref="VfxRef.Slot"/> to choose a single attachment. Since 1.0.</summary>
+    /// both hands, both knees or both feet. Set <see cref="VfxRef.Slot"/> to choose a single attachment. Since 0.2.0-dev.33.42.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
 

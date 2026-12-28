@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // UiDraw.ColorPicker (since 0.2.0-dev.32.35): a visual colour picker, a saturation/value square beside a hue bar with an
 // optional row of swatches, drawn from the kiln.ui v3 layout calls (SelectableEx, GetItem, DrawRectIn) and the pointer. The
-// player picks by pointing, with the arrow keys and the D-pad on the focused square or bar, or since 1.0 by typing or
+// player picks by pointing, with the arrow keys and the D-pad on the focused square or bar, or since 0.2.0-dev.33.42 by typing or
 // pasting the colour's code into the box under them (UiColorCode.cs; docs/kiln/ui.md "A colour picker"). UiColorMath holds
 // the colour maths (Kiln.Ui.Tests UiColorPickerTests).
 namespace Kiln;
@@ -167,7 +167,7 @@ public sealed partial class UiDraw
 
     /// <summary>
     /// A colour picker: a square to pick saturation (left to right) and brightness (top to bottom), a bar beside it to pick
-    /// the hue, a box for the colour's code (since 1.0), and under them a row of <paramref name="swatches"/> to pick with one
+    /// the hue, a box for the colour's code (since 0.2.0-dev.33.42), and under them a row of <paramref name="swatches"/> to pick with one
     /// click (also with a gamepad or the keyboard: they are ordinary selectable widgets). Press and drag in the square or the bar; a drag past their edges
     /// holds the edge. With the keyboard or gamepad focus on the square the arrow keys or the D-pad move the pick one step
     /// (a 32nd of the way) per press, repeating while held; on the bar up and down move the hue. A press that could not
