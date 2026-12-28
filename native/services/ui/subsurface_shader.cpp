@@ -233,8 +233,10 @@ bool wanted() {
 }
 
 void present() {
-    if (presents.fetch_add(1) + 1 == 600 && wanted())
-        off("No matching lighting pipeline was found. The game keeps its own light.");
+    // The menu may stay up while the game is still compiling. Leave the row
+    // waiting so a later pipeline can report its actual result.
+    if (presents.fetch_add(1) + 1 == 600 && wanted() && watch.exchange(false))
+        logf(KILN_LOG_INFO, "ui: light under the skin: No matching lighting pipeline has been made yet.");
 }
 
 void incomplete_hooks() { incomplete.store(true); }

@@ -270,7 +270,14 @@ const Case cases[]{
         start();
         make(other);
         for (int i = 0; i < 900; ++i) skin::after_present();
-        assert(last == KILN_VFX_SUBSURFACE_OFF && lines == 1 && reason.find("No matching") != std::string::npos);
+        assert(!skin::watch.load() && last == 0 && lines == 1);
+    }},
+    {"late-pipeline", [] {
+        start();
+        const auto l = make(light);
+        for (int i = 0; i < 601; ++i) skin::after_present();
+        build(l, false);
+        assert(last == KILN_VFX_SUBSURFACE_RUNS);
     }},
     {"unreadable-record", [] {
         fs::create_directory(root / disabled);
