@@ -44,7 +44,7 @@ WANT = {
     "preview/update.hair_color": 0xA10, "preview/update.beard_color": 0xA14, "preview/update.turn": 0xA1C,
     "preview/figure.slots": 0x102, "preview/figure.slot_guid": 0xFA, "preview/figure.slot_handle": 0xA, "preview/figure.slot_stride": 0x28,
 }
-NO_CREATOR = 26430625  # its list of characters is another: the feature is off there, as character_editor.ui's is
+NO_CREATOR = 26430625  # its creator and barber are others: the feature is off there, as character_editor.ui's is
 
 
 def bin_dir():
@@ -117,7 +117,8 @@ def client_case(steam, path):
         def test_the_feature_and_its_offsets(self):
             if steam == NO_CREATOR:
                 self.assertFalse(self.features.get(FEATURE))
-                self.assertEqual([n for n, _ in self.missing() if n in self.doc["features"][FEATURE]["symbols"]], ["ui/CharSelAppearancePrefixRet"])
+                self.assertEqual({n for n, _ in self.missing() if n in self.doc["features"][FEATURE]["symbols"]},
+                                 {"ui/CharSelAppearancePrefixRet", "ui/BarberAppearancePrefixRet"})
                 return
             self.assertTrue(self.features.get(FEATURE), f"client-{steam}: {FEATURE} off: {self.missing()}")
             got = {name: self.constants[name].get("value") for name in WANT}
@@ -135,10 +136,9 @@ def client_case(steam, path):
                 self.skipTest("off there anyway")
             self.assertTrue(self.features.get(FEATURE), f"client-{steam}: {FEATURE} off: {self.missing()}")
             for name in OWN:
-                for which in range(1, len(self.doc["symbols"][name]["find"])):
-                    self.site(name, which)  # each place is there once
-                _, _, features = Resolver(flip_byte(self.image, self.site(name)), self.doc).run()
-                self.assertFalse(features.get(FEATURE), f"client-{steam}: flipping {name} left {FEATURE} on")
+                for which in range(len(self.doc["symbols"][name]["find"])):
+                    _, _, features = Resolver(flip_byte(self.image, self.site(name, which)), self.doc).run()
+                    self.assertFalse(features.get(FEATURE), f"client-{steam}: flipping {name} {which} left {FEATURE} on")
 
     PreviewParts.__name__ = PreviewParts.__qualname__ = f"PreviewPartsSigdb_client_{steam}"
     return PreviewParts
