@@ -87,6 +87,7 @@ std::set<std::wstring> g_seen;           // DLL paths handled for this start (lo
 std::map<std::wstring, std::string> g_refused;  // path -> reason, for the status file
 std::string g_stepped_aside;
 std::string g_idle;  // why this start has nothing to load (under g_mu: on_ready writes it, write_status reads it)
+std::string g_stopped;  // why the worker gave up for this start (under g_mu: worker_stopped writes it, write_status reads it)
 kcompat::EnginePlan g_plan;
 // The profile's EML entries: an EML mod may ship a Shroudtopia module beside its Lua (Skill Search draws its search
 // box with one, the In Game Ping System its markers). The EML part is EML's (or ShroudForge's); the module is ours.
@@ -116,11 +117,11 @@ bool observe_own_loader() {
     if (!g_loader_watch.due()) return false;
     const auto reason = own_loader_in_process();
     if (reason.empty()) return false;
+    g_handoff = true;  // first: whatever fails below, no mod starts beside that loader
     {
         std::lock_guard lock(g_mu);
         g_stepped_aside = reason;
     }
-    g_handoff = true;
     g_first_pass.bypass();
     loader_log(KILN_LOG_WARN, "kiln-shroudtopia steps aside: " + reason +
         (g_foreign_started ? "; stopping scheduling; already-installed mod hooks remain mapped" : "; no mod was started"));
@@ -131,11 +132,12 @@ bool observe_own_loader() {
 void write_status() {
     json mods = json::array();
     json refused = json::array();
-    std::string stepped_aside, idle;
+    std::string stepped_aside, idle, stopped;
     {
         std::lock_guard lock(g_mu);
         stepped_aside = g_stepped_aside;
         idle = g_idle;
+        stopped = g_stopped;
         for (const auto& m : g_mods)
             mods.push_back({{"name", m->name},     {"id", m->id},         {"version", m->version}, {"author", m->author},
                             {"target", m->target}, {"client", m->client}, {"server", m->server},   {"origin", m->origin},
@@ -159,8 +161,9 @@ void write_status() {
                 {"refused", refused}};
     // an idle start writes the file too: without it the report reads the step-aside of an earlier start as the last one's
     if (!idle.empty()) doc["status"] = "idle", doc["reason"] = idle;
+    if (!stopped.empty()) doc["status"] = "stopped", doc["reason"] = stopped;
     const auto file = g_state / L"shroudtopia.json";
-    if (!kcompat::write_status_file(file, doc.dump(2) + "\n")) H.logf(KILN_LOG_WARN, "cannot write %s", path_utf8(file).c_str());
+    if (!kcompat::write_status_file(file, doc.dump(2, ' ', false, json::error_handler_t::replace) + "\n")) H.logf(KILN_LOG_WARN, "cannot write %s", path_utf8(file).c_str());
 }
 
 // ---- fault guards around every call into a mod ----
@@ -642,12 +645,25 @@ bool json_bool(const char* key, bool fallback) {
     return v.is_boolean() ? v.get<bool>() : fallback;
 }
 
+// The worker ends for the rest of this start: in kiln.log and in shroudtopia.json, in words a player can use.
+void worker_stopped(const std::string& why) {
+    std::string text = "Loader worker stopped: " + why + ". Until the game starts again, no more Shroudtopia mods load and the "
+                       "loaded ones get no more updates; to try once more, start the game again";
+    loader_log(KILN_LOG_ERROR, text);
+    std::lock_guard lock(g_mu);
+    g_stopped = std::move(text);
+}
+
+// A round of the worker that throws (Kiln's own part: a mod's code has its own guard) is said once and tried again; so many
+// in a row, with this pause after each, end the worker.
+constexpr unsigned kFailedRounds = 20;
+constexpr DWORD kFailedRoundPause = 500;
+
 void loop() {
     loader_log(KILN_LOG_INFO, "Thread started.");
     const int boot = json_int("bootDelay", 1000);
     loader_log(KILN_LOG_INFO, "Boot delay set to: " + std::to_string(boot) + " ms");
-    auto wait = [](uint64_t delay) {
-        const auto start = GetTickCount64();
+    auto wait = [](uint64_t start, uint64_t delay) {
         for (;;) {
             if (observe_own_loader() || WaitForSingleObject(g_stop, 0) == WAIT_OBJECT_0) return false;
             const auto elapsed = GetTickCount64() - start;
@@ -656,9 +672,14 @@ void loop() {
                 return false;
         }
     };
-    if (!wait(static_cast<uint64_t>(std::max(0, boot)))) return;
-    uint64_t last_status = 0;
+    uint64_t from = GetTickCount64(), delay = static_cast<uint64_t>(std::max(0, boot)), last_status = 0;
+    unsigned failed = 0;
+    bool said = false;
+    DWORD ignored = 0;
     for (;;) {
+        char why[256] = "an exception without a text";
+        try {
+        if (!wait(from, delay)) return;
         if (config::reload_if_changed()) g_failed.clear();  // explicit retry, including a repair outside the mod folder
         if (WaitForSingleObject(g_stop, 0) == WAIT_OBJECT_0 || observe_own_loader()) break;
         if (json_bool("active", false)) {
@@ -673,17 +694,37 @@ void loop() {
             last_status = now;
             write_status();
         }
-        if (!wait(static_cast<uint64_t>(std::max(10, json_int("updateDelay", 500))))) break;
+        delay = static_cast<uint64_t>(std::max(10, json_int("updateDelay", 500)));
+        from = GetTickCount64();
+        failed = 0;
+        continue;
+        } catch (const std::exception& e) {
+            std::snprintf(why, sizeof why, "%s", e.what());
+        } catch (...) {
+        }
+        if (g_handoff) return;  // another loader runs the mods: only the report about it failed
+        if (++failed == kFailedRounds) {
+            worker_stopped(std::to_string(failed) + " rounds in a row failed (the last one: " + why + ")");
+            return;
+        }
+        if (!said) {
+            said = true;
+            guarded([&] {
+                loader_log(KILN_LOG_WARN, std::string("a round of the loader worker failed (") + why +
+                                              "); it goes on with the next one (said once per start)");
+            }, &ignored);
+        }
+        if (WaitForSingleObject(g_stop, kFailedRoundPause) == WAIT_OBJECT_0) return;
     }
 }
 
 DWORD WINAPI thread_main(void*) {
-    DWORD code = 0;
+    DWORD code = 0, ignored = 0;
     if (!guarded([] { loop(); }, &code))
-        loader_log(KILN_LOG_ERROR, "Loader worker stopped after a fault (" + fault_text(code) + ")");
+        guarded([&] { worker_stopped("a fault (" + fault_text(code) + ")"); }, &ignored);
     g_first_pass.bypass();  // stopped or faulted: no more startup work can complete
     if (g_unloading) stop_memory();
-    write_status();
+    guarded([] { write_status(); }, &ignored);  // an exception that leaves this thread ends the game
     return 0;
 }
 

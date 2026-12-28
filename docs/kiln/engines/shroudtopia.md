@@ -34,6 +34,11 @@ own lines as `[shroudtopia:<mod name>] ...` (also in `kiln/logs/shroudtopia.log`
 lists the mods, their status, update counts, and the DLLs it refused. A start with no Shroudtopia mod writes it too, with
 `"status": "idle"` and the reason, so the support report never reads the file of an earlier start as the last one's.
 
+If something in Kiln's own part of the loader fails (reading a file, for example), the log says so once and the next round
+goes on. After 20 failed rounds in a row Kiln stops loading and updating Shroudtopia mods until the game starts again; the
+log says why, and `shroudtopia.json` has `"status": "stopped"` with the reason. A loaded DLL that Kiln can't look at while
+it searches for Shroudtopia's own loader counts as not that loader; the log names the first one of a start.
+
 ## How mods run
 
 As under Shroudtopia's loader: one loader thread waits `bootDelay` ms, then every `updateDelay` ms reloads the

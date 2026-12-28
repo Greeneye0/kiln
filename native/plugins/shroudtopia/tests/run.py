@@ -105,6 +105,7 @@ bool external=false;
 void* g_stop=nullptr;
 std::atomic<uint64_t> g_cycles{0};
 bool g_handoff=false;
+std::string g_stopped;
 constexpr unsigned WAIT_OBJECT_0=0;
 uint64_t GetTickCount64(){return clock_ms;}
 unsigned WaitForSingleObject(void*,unsigned ms){clock_ms+=ms;return ++waits>20?WAIT_OBJECT_0:258;}
@@ -177,6 +178,8 @@ int main(int argc, char** argv) {
  kcompat::write_file_atomic(file,fresh.dump()); kcompat::fail_write=true; ensure(); kcompat::fail_write=false;
  kcompat::read_file(file,&text);
  check(json::parse(text)==fresh && config::mod_get("Another Name","active").is_null(),"failed save does not activate in memory");
+ m->name="caf\xe9";bool threw=false;try{ensure();}catch(...){threw=true;}
+ check(!threw && config::mod_get("caf\xe9","active")==true,"a mod name that is not UTF-8 is switched on without an exception");
  // A mod that never writes its own `active` field (x-01 task 9b: "Activating:" every half second, "inactive" for good).
  // Shroudtopia's loader calls Activate on every update for such a mod; so does Kiln, but it says so once and does not
  // call the mod switched off.
@@ -377,3 +380,167 @@ pe_source.write_text(pe_test)
 subprocess.run(['c++', '-std=c++20', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                 str(pe_source), '-o', str(out / 'own_loader_test')], check=True)
 subprocess.run([str(out / 'own_loader_test')], check=True)
+
+# The worker and its look for Shroudtopia's own loader when something in them throws: the plugin's own observe_own_loader,
+# write_status, loop and thread_main and own_loader.h's own_loader_in_process, with a virtual clock and stand-in modules.
+# An exception from one module ended the worker for the whole start, and no Shroudtopia mod loaded.
+own = (root / 'native/plugins/shroudtopia/src/own_loader.h').read_text()
+own = own[own.index('inline void blank_build_path('):own.rindex('}  // namespace kshroud')]
+observe = plugin[plugin.index('std::string own_loader_in_process();'):plugin.index('// ---- fault guards around every call')]
+worker = plugin[plugin.index('int json_int('):plugin.index('void report_aside() {')]
+stopped = plugin[plugin.index('std::string g_stopped;'):].split('\n', 1)[0] if 'std::string g_stopped;' in plugin else ''
+worker_test = r'''
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+#include <nlohmann/json.hpp>
+#define WINAPI
+using DWORD = unsigned; using HANDLE = void*; using HMODULE = void*;
+constexpr int KILN_LOG_ERROR = 0, KILN_LOG_WARN = 1, KILN_LOG_INFO = 2;
+constexpr const char* KILN_PLUGIN_MAIN = "kiln_plugin_main";
+constexpr DWORD WAIT_OBJECT_0 = 0;
+// ---- the process: module n (1-based) has the path modules[n - 1]
+std::vector<std::wstring> modules;
+std::map<std::wstring, std::string> texts;  // file text by path
+std::set<std::wstring> throws;              // modules whose look throws
+bool K32EnumProcessModules(HANDLE, HMODULE* out, size_t, DWORD* needed) {
+    for (size_t i = 0; i < modules.size(); ++i) out[i] = reinterpret_cast<HMODULE>(i + 1);
+    *needed = static_cast<DWORD>(modules.size() * sizeof(HMODULE));
+    return true;
+}
+HANDLE GetCurrentProcess() { return nullptr; }
+HMODULE GetModuleHandleW(const wchar_t*) { return nullptr; }
+DWORD GetModuleFileNameW(HMODULE h, wchar_t* p, DWORD) {
+    const auto& s = modules[reinterpret_cast<size_t>(h) - 1];
+    std::copy(s.begin(), s.end(), p);
+    return static_cast<DWORD>(s.size());
+}
+uint64_t clock_ms = 0, end_ms = 0;
+uint64_t GetTickCount64() { return clock_ms; }
+DWORD WaitForSingleObject(HANDLE, DWORD ms) { clock_ms += ms; return clock_ms >= end_ms ? WAIT_OBJECT_0 : 258; }
+namespace kcompat {
+namespace fs = std::filesystem;
+std::string lower(std::string_view s) { std::string r(s); for (auto& c : r) c = (char)std::tolower((unsigned char)c); return r; }
+std::string path_utf8(const fs::path& p) { return p.string(); }
+std::string to_utf8(const std::wstring& w) { return fs::path(w).string(); }
+bool module_is_file(HMODULE, const fs::path& f) { if (throws.count(f.wstring())) throw std::runtime_error("no such look"); return true; }
+bool kiln_own_module(HMODULE, const fs::path&) { return false; }
+bool pe_exports_name(const fs::path&, std::string_view) { return false; }
+bool read_file(const fs::path& f, std::string* s) { const auto it = texts.find(f.wstring()); if (it == texts.end()) return false; *s = it->second; return true; }
+bool look_due = true;
+struct ModuleWatch { bool due() { return std::exchange(look_due, false); } };
+int64_t unix_ms() { return 1; }
+std::string status_text;
+bool status_throws = false;
+bool write_status_file(const fs::path&, const std::string& s) { if (status_throws) throw std::runtime_error("disk"); status_text = s; return true; }
+}
+struct Host { template <class... T> void logf(int, const char*, T...) {} } H;
+namespace kshroud {
+constexpr const char* kPluginId = "kiln-shroudtopia"; constexpr const char* kPluginVersion = "1"; constexpr const char* kShroudtopiaVersion = "0.1.1";
+''' + own + r'''
+namespace {
+namespace fs = std::filesystem;
+using json = nlohmann::json;
+using kcompat::path_utf8; using kcompat::to_utf8;
+struct Mod;
+std::vector<std::string> lines;
+void loader_log(int level, const std::string& s) { lines.push_back((level == KILN_LOG_ERROR ? "E " : level == KILN_LOG_WARN ? "W " : "I ") + s); }
+json settings;
+std::function<void()> on_reload;
+namespace config {
+bool reload_if_changed() { if (on_reload) on_reload(); return false; }
+json get(const char* k) { return settings.contains(k) ? settings[k] : json(); }
+fs::path file() { return "shroudtopia.json"; }
+}
+''' + loaded + r'''
+std::mutex g_mu;
+std::vector<std::unique_ptr<Loaded>> g_mods;
+std::map<std::wstring, std::string> g_refused;
+std::string g_stepped_aside, g_idle;
+''' + stopped + r'''
+fs::path g_game = "/usr" /* a folder that is there */, g_state = "/state";
+bool g_server = false, g_foreign_started = false, g_handoff = false;
+std::atomic<bool> g_unloading{false};
+std::atomic<uint64_t> g_cycles{0};
+HANDLE g_stop = nullptr;
+std::set<std::wstring> g_failed;
+struct { bool completed = false; void done() { completed = true; } void bypass() {} } g_first_pass;
+void stop_memory() {}
+template <class F> bool guarded(F&& f, DWORD* code) { try { f(); return true; } catch (...) { *code = 0xE06D7363; return false; } }
+std::string fault_text(DWORD) { return "0xE06D7363"; }
+unsigned loads = 0, updates = 0;
+void check_and_load() { ++loads; }
+void update_mods() { ++updates; }
+''' + observe + worker + r'''
+bool aside_throws = false;
+void report_aside() { if (aside_throws) throw std::runtime_error("folder"); }
+int checks = 0, failures = 0;
+void check(bool ok, const char* what) { ++checks; if (!ok) { ++failures; std::cout << "FAIL " << what << "\n"; } }
+int said(const char* part) { int n = 0; for (const auto& l : lines) n += l.find(part) != std::string::npos; return n; }
+json run(uint64_t ms = 60000) {
+    lines.clear(); clock_ms = 0; end_ms = ms; loads = updates = 0; g_cycles = 0; g_handoff = false; g_first_pass.completed = false;
+    g_stepped_aside.clear(); kcompat::look_due = true; kcompat::status_text = "{}";
+    ''' + ('g_stopped.clear();' if stopped else '') + r'''
+    try { thread_main(nullptr); } catch (...) { check(false, "nothing may leave the worker thread: that ends the game"); }
+    return json::parse(kcompat::status_text);
+}
+int test() {
+    settings = {{"active", true}, {"bootDelay", 3000}, {"updateDelay", 500}};
+    modules = {L"/sys/first.dll", L"/sys/odd.dll", L"/sys/last.dll"};
+    throws = {L"/sys/odd.dll"};
+    json s = run();
+    check(loads > 50 && g_first_pass.completed, "one module that cannot be looked at: the mods still load");
+    check(said("odd.dll") == 1 && said("no such look") == 1 && said("sys") == 0, "one line names the module's file name and the exception's text");
+    check(!s.contains("status"), "and the worker does not read as stopped");
+    modules.push_back(L"/usr/winmm.dll"); texts[L"/usr/winmm.dll"] = "shroudtopia.dll";
+    s = run();
+    check(loads == 0 && s["steppedAside"] == true && said("steps aside") == 1, "a real loader after that module is still found");
+    aside_throws = true; s = run(); aside_throws = false;
+    check(loads == 0 && s["steppedAside"] == true && !s.contains("status"), "a failing report about standing aside does not start the mods");
+    modules.clear(); throws.clear();
+
+    int n = 0;
+    on_reload = [&] { if (++n == 3) throw std::runtime_error("one bad round"); };
+    s = run();
+    check(loads > 50 && said("one bad round") == 1 && !s.contains("status"), "one failed round: said once, the next rounds run");
+    n = 0; on_reload = [&] { if (++n % 20) throw std::runtime_error("often"); };
+    s = run();
+    check(loads >= 2 && said("often") == 1 && !s.contains("status"), "19 failed rounds and a good one, again and again: the worker stays, one line");
+    n = 0; on_reload = [&] { ++n; throw 7; };
+    s = run();
+    check(n == 20 && loads == 0, "20 failed rounds in a row: the worker stops");
+    check(s["status"] == "stopped" && s["reason"].get<std::string>().find("start the game again") != std::string::npos && said("E ") == 1,
+          "shroudtopia.json and the log say so in plain words");
+    on_reload = nullptr;
+
+    auto m = std::make_unique<Loaded>(); m->name = "caf\xe9"; g_mods.push_back(std::move(m));
+    s = run();
+    check(updates > 50 && s["mods"].size() == 1, "a mod name that is not UTF-8 does not end the worker, and the state file is written");
+    kcompat::status_throws = true; run(); kcompat::status_throws = false;
+    check(updates > 50, "a state file that cannot be written does not end the worker");
+    std::cout << checks - failures << "/" << checks << " worker checks passed\n";
+    return failures ? 1 : 0;
+}
+}
+}
+int main() { return kshroud::test(); }
+'''
+worker_source = out / 'worker_test.cpp'
+worker_source.write_text(worker_test)
+subprocess.run(['c++', '-std=c++20', '-O1', '-g', '-pthread', '-fsanitize=address,undefined', '-I' + str(root / 'native/third_party'),
+                str(worker_source), '-o', str(out / 'worker_test')], check=True)
+subprocess.run([str(out / 'worker_test')], check=True)
