@@ -1,0 +1,285 @@
+# SPDX-License-Identifier: MIT
+"""Looks that wear one model file in different ways (other materials, levels or slot): each has its own cooked model, and nothing a mod ships changes.
+
+    python3 -m unittest discover -s tools/modelcook/tests -p test_two_looks.py
+"""
+import json
+import shutil
+import sys
+import unittest
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import test_material_cook as MC  # noqa: E402
+import test_worn as TW  # noqa: E402
+from cook import material as MB, recipe, steps, worn as W  # noqa: E402
+
+HAT, NAMESPACE = "models/hat.gltf", uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77")
+MATERIALS = {"red": {"kind": "metal"}, "blue": {"kind": "metal"}}
+
+
+def look(material=None, **more):
+    return dict({"model": HAT, "attach": "Head"}, **({"materials": {"*": material}} if material else {}), **more)
+
+
+def cosmetics(**looks):
+    return {"cosmetics": {n: {"name": n, "slot": "head", "look": v} for n, v in looks.items()}}
+
+
+@contextmanager
+def player():
+    with mock.patch.object(steps, "game_target", lambda k, t, g: TW.target_with()), mock.patch.object(steps, "slot_joints", lambda k, t, g: {"Head": 2}), \
+            mock.patch.object(steps, "global_scale_of", lambda k, t, g: 1.0):
+        yield
+
+
+class Base(MC.Base):
+    def mod(self, name, looks, steps_=None, material="cloth"):
+        """A mod's folder; with no steps_ it has no recipe."""
+        root = Path(self.tmp.name) / name
+        (root / "assets").mkdir(parents=True)
+        (root / "models").mkdir()
+        (root / "blocks").mkdir()
+        (root / "kiln.mod.json").write_text('{ "id": "two-looks", "name": "x", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "x.dll" }')
+        TW.write_gltf(root / HAT, {}, material=material)
+        TW.write_gltf(root / "models/hat1.gltf", {}, positions=[(x * .5, y, z) for x, y, z in TW.QUAD], material=material)
+        TW.write_gltf(root / "models/cap.gltf", {}, positions=[(x, y * .5, z) for x, y, z in TW.QUAD], material=material)
+        self.blocks(root, looks)
+        if steps_ is not None:
+            (root / "assets/cook.json").write_text(json.dumps({"format": 1, "steps": steps_}))
+        return root
+
+    def blocks(self, root, looks):
+        (root / "blocks/m.json").write_text(json.dumps({"format": 1, "materials": MATERIALS, **looks}))
+
+    def recipe_of(self, root):
+        own = root / "assets/cook.json"
+        return (own, None) if own.is_file() else recipe.looks_recipe(root)
+
+    def cook(self, root, **kw):
+        path, given = self.recipe_of(root)
+        with player():
+            r = recipe.run(path, self.kfc, TW.TYPES, update_manifest=True, given=given, **kw)
+        self.assertTrue(r["ok"], json.dumps(r, indent=1)[:3000])
+        self.assertFalse(recipe.needs_cook(path, given), "it would be cooked at every start")
+        return r
+
+    def server_cook(self, root):
+        with mock.patch.object(recipe, "side_of", lambda k: "server"):
+            return self.cook(root)
+
+    def cooked(self, root, look_, name=HAT):
+        """The side file of the model a look wears, found as Kiln.Blocks finds it: its own, else the file's."""
+        at = root / "assets/cooked"
+        for stem in (f"{W.stem_of(name)}-look-{W.look_key(look_)}", W.stem_of(name)):
+            if (at / f"{stem}.model.json").is_file():
+                return json.loads((at / f"{stem}.model.json").read_text())
+        return None
+
+    def own_list(self, root):
+        f = root / "assets/cooked" / W.LOOKS_FILE
+        return json.loads(f.read_text())["entries"] if f.is_file() else []
+
+    def drawn_with(self, root, look_):
+        return self.cooked(root, look_)["materials"]
+
+    def block(self, name):
+        return MB.block_guid("two-looks", name)
+
+
+def shipped(root):
+    """What a mod is: every file but its cooked ones."""
+    return {f.relative_to(root).as_posix(): f.read_bytes() for f in root.rglob("*") if f.is_file() and "cooked" not in f.relative_to(root).parts}
+
+
+def files(root):
+    return {f.relative_to(root).as_posix(): f.read_bytes() for f in root.rglob("*") if f.is_file()}
+
+
+class TwoLooks(Base):
+    def test_each_look_has_its_own_materials(self):
+        for name, steps_ in (("looks", None), ("recipe", [])):
+            with self.subTest(name):
+                root = self.mod(name, cosmetics(a=look("red"), b=look("blue"), c=look("red"), d=look("blue")), steps_)
+                self.cook(root)
+                made = [m for f in sorted((root / "assets/cooked").glob("*.model.json")) for m in json.loads(f.read_text())["materials"]]
+                self.assertEqual(sorted(made), sorted([self.block("red"), self.block("blue")]), "one model for each of the two materials")
+                self.assertEqual(self.drawn_with(root, look("red")), [self.block("red")])
+                self.assertEqual(self.drawn_with(root, look("blue")), [self.block("blue")])
+
+    def test_the_mesh_is_stored_once(self):
+        root = self.mod("mesh", cosmetics(a=look("red"), b=look("blue")))
+        self.cook(root)
+        self.assertEqual([f.name for f in (root / "assets/cooked").glob("*.blob")], ["models_hat.blob"])
+        (blue,) = self.own_list(root)
+        self.assertEqual(blue["patch"][0]["blob"], "cooked/models_hat.blob")
+        self.assertEqual(blue["guid"], self.cooked(root, look("blue"))["guid"])
+        key = W.look_key(look("blue"))
+        self.assertEqual(blue["guid"], str(uuid.uuid5(NAMESPACE, f"two-looks:model:models/hat-look-{key}")))
+        self.assertEqual(self.cooked(root, look("blue"))["name"], "models/hat", "an older launcher finds the glTF by it")
+
+    def test_what_counts_as_another_look(self):
+        lods = {"lods": ["models/hat1.gltf"], "pixelSizes": [0, 0.01]}
+        for name, other, own in (
+                ("same", look("red"), 0), ("attach", look("red", attach="Hips"), 1), ("lods", look("red", **lods), 1),
+                ("sizes", look("red", pixelSizes=[0]), 1), ("materials left out", look(), 1), ("a name for its own", look(materials={"cloth": "red"}), 1)):
+            with self.subTest(name), mock.patch.object(steps, "slot_joints", lambda k, t, g: {"Head": 2, "Hips": 1}):
+                path = self.mod(f"counts-{name}".replace(" ", "-"), cosmetics(a=look("red"), b=other), material="cloth")
+                others = []
+                W.steps_from_blocks(path, others=others)
+                self.assertEqual(len(others), own)
+
+    def test_levels_of_their_own_make_a_mesh_of_their_own(self):
+        far = look("red", lods=["models/hat1.gltf"], pixelSizes=[0, 0.01])
+        root = self.mod("levels", cosmetics(a=look("red"), b=far, c=dict(far, materials={"*": "blue"})))
+        self.cook(root)
+        self.assertEqual(len(list((root / "assets/cooked").glob("*.blob"))), 2, "one mesh with the level, one without")
+        named = {e["patch"][0]["blob"] for e in self.own_list(root)}
+        self.assertEqual(len(self.own_list(root)), 2)
+        self.assertEqual(len(named), 1)
+        self.assertTrue((root / "assets" / named.pop()).is_file())
+
+    def test_a_second_body_that_is_the_looks_own_file_is_no_other_look(self):
+        root = self.mod("female", cosmetics(a=look("red", female=HAT, pixelSizes=[0]), b=look("red", female="models/cap.gltf")))
+        self.cook(root)
+        self.assertEqual(self.own_list(root), [])
+
+    def test_a_shared_second_body(self):
+        root = self.mod("second", cosmetics(a=look("red", female="models/cap.gltf"), b=dict(look("blue", female="models/cap.gltf"), model="models/hat1.gltf")))
+        self.cook(root)
+        self.assertEqual(self.cooked(root, look("red"), "models/cap.gltf")["materials"], [self.block("red")])
+        self.assertEqual(self.cooked(root, look("blue"), "models/cap.gltf")["materials"], [self.block("blue")])
+        self.assertEqual(len(self.own_list(root)), 1)
+
+    def test_nothing_the_mod_ships_changes(self):
+        """The mod's files are what the join check compares, and an older Kiln writes assets.json without a word of the second look."""
+        for name, steps_ in (("looks", None), ("recipe", [])):
+            with self.subTest(name):
+                one, two = self.mod(f"one-{name}", cosmetics(a=look("red")), steps_), self.mod(f"two-{name}", cosmetics(a=look("red"), b=look("blue")), steps_)
+                at_server = self.mod(f"server-{name}", cosmetics(a=look("red"), b=look("blue")), steps_)
+                for root in (one, two):
+                    self.cook(root)
+                self.server_cook(at_server)
+                self.assertEqual((one / "assets/assets.json").read_bytes(), (two / "assets/assets.json").read_bytes())
+                self.assertEqual(shipped(two), shipped(at_server))
+                self.assertFalse((at_server / "assets/cooked" / W.LOOKS_FILE).exists(), "a server draws nothing")
+                a, b = files(one), files(two)
+                own = {f for f in b if f not in a}
+                self.assertEqual(len(own), 3, own)  # its .bin, its side file and the list
+                same = [f for f in a if not f.startswith(("blocks/", "assets/cooked/modelcook", "assets/cooked/cook-report"))]
+                self.assertTrue(any(f.endswith("models_hat.bin") for f in same))
+                for f in same:
+                    self.assertEqual(a[f], b[f], f)
+
+    def test_a_mod_without_the_case_has_no_list(self):
+        root = self.mod("without", cosmetics(a=look("red"), b=look("red"), c=dict(look("blue"), model="models/cap.gltf")))
+        r = self.cook(root)
+        self.assertFalse((root / "assets/cooked" / W.LOOKS_FILE).exists())
+        self.assertFalse(any("look-" in f for f in files(root)))
+        self.assertFalse(any("look" in s for s in r["steps"]))
+
+    def test_the_recipes_own_step_wins(self):
+        root = self.mod("wins", cosmetics(a=look("blue"), b=look("red")), [{"op": "worn", "model": HAT, "attach": "Head", "materials": {"*": "red"}}])
+        self.cook(root)
+        self.assertEqual(self.own_list(root), [])
+        self.assertEqual(self.drawn_with(root, look("blue")), [self.block("red")])
+
+    def test_two_steps_of_a_recipe(self):
+        """Looks in code: the last step's model has the file's name, as it always had."""
+        def step(material):
+            return {"op": "worn", "model": HAT, "attach": "Head", "materials": {"*": material}}
+        root, last = self.mod("steps", {}, [step("red"), step("blue")]), self.mod("last", {}, [step("blue")])
+        for r in (root, last):
+            self.cook(r)
+        plain = json.loads((root / "assets/cooked/models_hat.model.json").read_text())
+        self.assertEqual(plain["materials"], [self.block("blue")])
+        self.assertEqual(self.drawn_with(root, look("red")), [self.block("red")])
+        for f in ("assets/assets.json", "assets/cooked/models_hat.bin", "assets/cooked/models_hat.blob", "assets/cooked/models_hat.model.json"):
+            self.assertEqual((root / f).read_bytes(), (last / f).read_bytes(), f)
+
+    def test_a_players_copy_of_a_recipe_with_two_steps_is_written_as_ever(self):
+        """An older cook lists the model once per step; a player's copy that ships without entries gets the same file from this one."""
+        def step(material):
+            return {"op": "worn", "model": HAT, "attach": "Head", "materials": {"*": material}}
+        texts = []
+        for name, cook in (("player", self.cook), ("host", self.server_cook)):
+            root = self.mod(name, {}, [step("red"), step("blue")])
+            with mock.patch.object(recipe.CP, "installed", lambda p: True):
+                cook(root)
+            texts.append((root / "assets/assets.json").read_text())
+        self.assertEqual(texts[0], texts[1])
+        names = [(e["kind"], e["file"]) for e in json.loads(texts[0])["entries"]]
+        self.assertEqual(names, [("blob", "cooked/models_hat.blob"), ("resource", "cooked/models_hat.bin"), ("resource", "cooked/models_hat.bin")])
+
+    def test_a_look_that_cannot_be_cooked_stops_nothing(self):
+        for name, bad in (("material", look("nowhere")), ("slot", look("red", attach="Tail"))):
+            with self.subTest(name):
+                root = self.mod(f"bad-{name}", cosmetics(a=look("red"), b=bad, c=look("blue")))
+                r = self.cook(root)
+                (said,) = [w for w in r["warnings"] if "cosmetics.b" in w]
+                self.assertIn("cosmetics.a", said)
+                self.assertIn(HAT, said)
+                self.assertEqual(self.drawn_with(root, bad), [self.block("red")])
+                self.assertEqual(self.drawn_with(root, look("blue")), [self.block("blue")])
+
+    def test_the_gltfs_own_materials(self):
+        """A look that says no materials draws with the glTF's, whose blocks the mod ships."""
+        root = self.mod("own", cosmetics(a=look("red"), b=look()))
+        self.cook(root)
+        made = "blocks/models_hat.materials.json"
+        self.assertIn(made, shipped(root))
+        self.assertNotEqual(self.drawn_with(root, look()), [self.block("red")])
+        for with_it in (True, False):
+            with self.subTest("a player's copy", with_it=with_it):
+                copy = Path(self.tmp.name) / f"copy-{with_it}"
+                shutil.copytree(root, copy, ignore=shutil.ignore_patterns("cooked"))
+                if not with_it:
+                    (copy / made).unlink()
+                before = shipped(copy)
+                with mock.patch.object(recipe.CP, "installed", lambda p: True):
+                    r = self.cook(copy)
+                self.assertEqual(shipped(copy), before, "a player's copy would differ from the server's")
+                self.assertEqual(self.own_list(copy) != [], with_it)
+                self.assertEqual(any("cosmetics.b" in w for w in r.get("warnings", [])), not with_it)
+
+    def test_what_an_earlier_cook_made_goes(self):
+        for name, steps_ in (("looks", None), ("recipe", [])):
+            with self.subTest(name):
+                root = self.mod(f"gone-{name}", cosmetics(a=look("red"), b=look("blue")), steps_)
+                self.cook(root)
+                self.assertTrue(self.own_list(root))
+                if steps_ is None:
+                    (root / "assets/cook.json").write_text('{"format": 1, "steps": []}')  # the other report's name
+                self.blocks(root, cosmetics(a=look("red")))
+                self.cook(root)
+                self.assertFalse([f for f in files(root) if "look-" in f or f.endswith(W.LOOKS_FILE)])
+
+    def test_a_cook_from_before_is_still_good(self):
+        """A server needs nothing of these looks, so what an older Kiln cooked there is not cooked again; a player's file list is judged by the launcher."""
+        root = self.mod("before", cosmetics(a=look("red"), b=look("blue")))
+        real = W.steps_from_blocks
+        with mock.patch.object(W, "steps_from_blocks", lambda *a, others=None, **kw: real(*a, **kw)):
+            self.server_cook(root)
+        path, given = self.recipe_of(root)
+        self.assertFalse(recipe.needs_cook(path, given))
+
+    def test_the_key(self):
+        """Kiln.Blocks (OwnLooksTests.cs) and the launcher (modded_looks.rs) work out the same."""
+        for said, key in KEYS:
+            with self.subTest(key):
+                self.assertEqual(W.look_key(said), key)
+
+
+KEYS = [
+    (look("red"), "6ed0ede2"), (look("blue"), "90f17e2b"), ({"model": HAT}, "92d3006d"),
+    ({"model": HAT, "attach": "Hips", "lods": ["models\\hat1.gltf", "models/hat2.gltf"], "pixelSizes": [0.01, 0.0000025, 3], "materials": {"b": "x", "a": "y", "*": "z", "\u00e9": "w", "\U0001f600": "v", "\uffee": "u"}}, "295bea43"),
+]
+
+
+if __name__ == "__main__":
+    unittest.main()
