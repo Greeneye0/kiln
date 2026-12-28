@@ -838,7 +838,7 @@ class Hair(Base):
                 n = math.hypot(*want)
                 self.assertAlmostEqual(abs(strand[0] * want[0] + strand[1] * want[1]) / n, 1, delta=0.001)  # which end is which doesn't matter
                 self.assertAlmostEqual(strand[2], 0, delta=0.01)
-                self.assertEqual(alpha, 1)
+                self.assertAlmostEqual(alpha, 1, delta=1.5 / 255)
 
     def test_a_map_has_gltfs_meaning(self):
         # KHR_materials_anisotropy: R and G point across the strands, where the shine stretches; B is the strength

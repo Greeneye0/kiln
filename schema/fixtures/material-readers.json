@@ -334,6 +334,45 @@
       ]
     },
     {
+      "say": "a material for hair",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"dithered\",\"gradient\":true,\"anisotropy\":{\"strength\":0.3,\"rotation\":-90,\"comment\":1},\"vertexAlpha\":true,\"flipBackNormals\":false},\"iron\":{\"anisotropy\":0.5}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"pane\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Pbr"
+        },
+        "iron": {
+          "id": "iron",
+          "effect": "Pbr"
+        },
+        "pane": {
+          "id": "pane",
+          "effect": "Grid"
+        }
+      },
+      "lint": []
+    },
+    {
+      "say": "a material takes the hair colour or not: whose is said by the part",
+      "files": {
+        "a.json": "{\"format\":1,\"materials\":{\"steel\":{\"gradient\":\"hair\"}}}",
+        "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"transparent\",\"shader\":\"shaders/pane.spv\"}}}"
+      },
+      "serves": {
+        "steel": {
+          "id": "steel",
+          "effect": "Grid"
+        }
+      },
+      "lint": [
+        "KL101",
+        "KL305"
+      ]
+    },
+    {
       "say": "an author's files come before the ones made by the build",
       "files": {
         "z.json": "{\"format\":1,\"materials\":{\"steel\":{\"kind\":\"metal\"}}}",
