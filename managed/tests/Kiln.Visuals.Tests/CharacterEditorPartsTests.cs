@@ -351,17 +351,17 @@ public sealed class CharacterEditorPartsTests : IDisposable
     }
 
     [Fact]
-    public void The_staging_mod_retires_while_the_creator_is_open()
+    public void Reload_removes_the_mods_preview_and_keeps_the_players_draft()
     {
         Open(CharacterEditorNative.ModeCreator);
         CharacterEditor.SetDraft(Game.WithPart(BodyPartSlot.Head, new(Head)));
         CharacterEditorRuntime.OnOwnerUnloaded(102);
         Assert.Equal(Rows((HeadSlot, Head)), Shown.Items);
+        CharacterEditor.SetPreview(Game.WithPart(BodyPartSlot.Chest, new(Chest)));
+        Assert.Equal(Rows((ChestSlot, Chest)), Shown.Items);
         CharacterEditorRuntime.OnOwnerUnloaded(_owner);
-        Assert.True(Shown.IsGame);
-        Assert.Empty(Now.Parts);
-        Close(true, CharacterEditorNative.ModeCreator);
-        Assert.Empty(_host.SavedOverlays);
+        Assert.Equal(Rows((HeadSlot, Head)), Shown.Items);
+        Assert.Equal(new LookItemRef(Head), Assert.Single(Now.Parts).Value);
     }
 
     [Fact]

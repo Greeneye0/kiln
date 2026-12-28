@@ -3,8 +3,8 @@
 // creator, the barber, the inventory and character pages. Native puts them on while the game fills and updates that preview
 // (preview_parts.cpp); what it wears right now is decided here, and native hears of it only when it changes:
 //   1. in an editor: the look a mod shows with SetPreview(CharacterLook) (the one set last), else the staged draft, each
-//      over what the character has: the rules of Apply (AppearanceRuntime.BarberDraftLook), so the figure shows what the
-//      player will get
+//      over what the character has. Use the same merge as Apply (AppearanceRuntime.BarberDraftLook).
+//      A server may still refuse a change when the player applies it.
 //   2. at the barber without either: what the character wears in the world, until the player picks another body
 //   3. on the pages with the player's own figure: native reads what the character wears itself
 // As long as nobody ever wore a mod's part and no look names one, native is not asked for anything.

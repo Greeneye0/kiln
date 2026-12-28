@@ -283,13 +283,13 @@ void Hover(LookItemRef? chest)
 }
 ```
 
-- **What shows:** `SetPreview(look)`, else the draft, each over what the character wears now. So the figure shows what the
-  player gets on Apply. A staged preset replaces the character's own parts. So does another body picked in the game's list.
+- The figure shows `SetPreview(look)` or the draft over what the character wears now. A staged preset or another body
+  picked in the game's list replaces the character's own parts. After Apply, the inventory shows the accepted look.
 - **With nothing staged** the barber shows the parts the character has. The inventory, character and tinting pages always do.
 - **Same rules as in the world:** a worn helmet or chestpiece hides what it hides there, and sizes, fits, materials and skin
   colours apply. Until a model is loaded, the game's own part shows. A model made for
   another skeleton is turned away as in the world.
-- **When it goes:** with the draft or the preview, when the screen closes, and when the mod unloads.
+- Reloading a mod clears its temporary preview and keeps the player's draft. Closing the screen ends the preview.
 - **It is a picture on this player's screen.** Nothing is sent, and Kiln has no rule about what may be shown. The server
   decides on Apply, as before.
 - **Not covered:** parts bound to bones of a mod's own, the journal's figure and the character list of the main menu. A free
