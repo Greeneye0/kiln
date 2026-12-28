@@ -99,7 +99,8 @@ internal static unsafe class SavesNative
     public const string GateNet = "kiln.internal.gate.net";
 
     /// <summary>One of the core's two Kiln-internal Gate tables that kiln.saves hands Kiln's managed services, its own
-    /// kiln.internal.saves.io (<see cref="SavesIoNative"/>) or kiln.internal.saves.loading (<see cref="SavesLoadingNative"/>),
+    /// kiln.internal.saves.io (<see cref="SavesIoNative"/>), kiln.internal.saves.loading (<see cref="SavesLoadingNative"/>)
+    /// or kiln.internal.saves.furniture (<see cref="SavesFurnitureNative"/>),
     /// or kiln.world's kiln.internal.world.lifetime (<see cref="WorldRetirementsNative"/>; kiln_saves.h gate_table), or null:
     /// an older kiln.saves, or a core without it.</summary>
     public static void* GateTable(string name, uint minVersion) => GateTable(System.Text.Encoding.UTF8.GetBytes(name), minVersion);

@@ -166,6 +166,32 @@ and `character<N>.ksd` and moves the old files into a folder `migrated` beside t
 - Not looked at: three more callers of the file helper `0xf75b20` (`0xacb660`, `0xef6160`, `0xf66f90`), and a restore of these files
   with Steam running (they should raise no cloud conflict, as Steam doesn't sync them).
 
+## Placed things and chests (server 27410843 / client 27410447, static; the box's round trip in a lab)
+Read for furniture that holds items (`saves.furniture`, `native/services/saves/furniture*.{h,cpp}`). Names are sigdb's (`sigdb/symbols/server.d/furniture-save.json`);
+the client has the same code, a hosted world runs it.
+
+- **Who writes a placed thing.** Each template has a family (`TemplateFamily`: Animal, Altar, Container, Factory, ... Prop, Sign, ... Tombstone, Water; None is never saved).
+  `saves/WritePiece` (server `0x730a40`, client `0xe36fc0`) gets the thing, its row and the family as a plain number and calls that family's writer. Two callers: a walk over
+  a base's box, and jobs over chunks for the things marked as changed. The mark is set for a list of component types that is one for the whole world, on the thing or, through
+  an inventory's pages, on its owner: a cabinet whose items change is marked like a chest. Writers run one after another under a spin lock, on worker threads too.
+- **One record each.** The save being built keeps one handle for a thing (family u8, slot u16, turn u32, block) in one map. A writer that finds a handle **doesn't compare its
+  family**: the chests' writer (0x88 bytes a record) on a prop's handle (0x78) would write past the record. `saves/TakeOutRecord` (server `0x72e870`) takes a record out by its
+  own family and forgets the handle. So: the old record out, then the other writer.
+- **What a prop's record has:** transform, template, `UsedItem`, `KnowledgeTrigger`, the interaction lock, a bed's villager. No inventory and no name.
+- **A chest's record** (`saves/chest.*`): the transform, the name's id at +0x38 and whether there is one at +0x40, `UsedItem` at +0x48 (+0x4c), the lock, the area deposit's
+  switch, the loot lock, the template's place + 1 at +0x56 (0: none), the inventory at +0x58. While it is built the inventory is a chain of pages (8 slots each, 0x38 bytes a
+  stack); in the file it is a number of pages and a range of the file's list of stacks. The file's GUID comes from the place, so another place is another template.
+- **A name** is the FNV-1a 64 of its UTF-8 text. The text is in a table of the world's strings, with a count of the things that use it.
+- **The way back.** `saves/ChestReader` (server `0x7bb470`) copies the template's GUID, makes a list of parts, and calls the function that makes a placed thing at
+  `saves/ChestReaderCreate`. A thing's components are its template's plus that list. A template the world hasn't got makes nothing, and what it held is gone.
+- **Slots.** The loader makes as many pages as were saved and puts every stack in its slot. The inventory's setup then adds what is missing up to the slot number of
+  `InventorySetup`. With **more** pages than that number it adds until there are 16. In a lab 8 stacks in the 16 slot box, 48 in the 56 and 120 in the 72 went through two saves of
+  the game alone, each in its slot, each box once, with the cabinet's item still its `UsedItem`; a world read twice had 128 slots where 8, 48 and 120 were meant.
+- **`ItemState` isn't saved.** The mark "new" (`ItemStateFlag.IsNew`, bit 6) is gone after any load, in the game's own chests too; level, rarity and the rest are.
+- **Taking down and breaking.** The server's dismantle tool refuses a thing with something in its inventory. A hit is refused with `InventoryFlags.IndestructibleWhileNotEmpty`. The
+  game's undo picks a thing up without looking (`gameplay/PickUpProp`).
+- Not looked at: what the game does with a world file that was cut off while it was written (the `backup/` copy).
+
 ## Safety notes
 - Never write into the save folder's root: the game's migration scan moves unknown short file names there
   (EMF `re_saves.md` §4). Kiln's sidecars live in `kiln/data/worlds/<id>/`, backups in `kiln/backups/`.

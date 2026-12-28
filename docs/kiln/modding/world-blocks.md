@@ -471,7 +471,7 @@ Good to know:
 **Not seen in a game yet.** The cook and everything Kiln checks are tested; nobody has watched such a chest open or walked through such a door. Try these first and tell us: whether the solid leaf is where the door is drawn, closed, half way and open; a door used twice quickly; a second player who joins while it is open; and villagers and water at your door.
 
 ### Furniture the game already has
-Since 1.0, **experimental (`KILNX002`: not yet seen in a game)**. A `GameFurnitureBlock` (`gameFurniture` in `blocks/*.json`) names pieces the game already has and gives them a prompt or a place to sit. It counts for every such piece a player placed, the ones that stood in the world before your mod came too. No piece is replaced, moved or placed anew, and players need nothing new in their build menu.
+Since 1.0, **experimental (`KILNX002`: not yet seen in a game)**. A `GameFurnitureBlock` (`gameFurniture` in `blocks/*.json`) names pieces the game already has and gives them storage, a prompt or a place to sit. It counts for every such piece a player placed, the ones that stood in the world before your mod came too. No piece is replaced, moved or placed anew, and players need nothing new in their build menu.
 
 ```csharp
 #pragma warning disable KILNX002
@@ -490,6 +490,13 @@ Blocks.Define("baths", new GameFurnitureBlock
     Sits = new SpotBlock { At = new(0, 0.35f, 0), Facing = 0 },
     OnInteract = new InteractBlock { Effects = [new EffectBlock { Heal = 50 }] },
 });
+
+// carved cabinets hold food, and the area deposit fills them
+Blocks.Define("pantries", new GameFurnitureBlock
+{
+    Pieces = ["Prop_Decoration_T1_Cabinet_Carved_*"],
+    Holds = new FurnitureStorage { Slots = 48, WindowTitle = "Pantry", Accepts = ItemSelector.Where("category", "food"), AreaDeposit = true },
+});
 #pragma warning restore KILNX002
 ```
 
@@ -501,6 +508,10 @@ Blocks.Define("baths", new GameFurnitureBlock
       "pieces": ["Prop_Decoration_*_BathroomTub"],
       "sits": { "at": [0, 0.35, 0], "facing": 0 },
       "onInteract": { "effects": [{ "heal": 50 }] }
+    },
+    "pantries": {
+      "pieces": ["Prop_Decoration_T1_Cabinet_Carved_*"],
+      "holds": { "slots": 48, "windowTitle": "Pantry", "accepts": { "where": { "category": "food" } }, "areaDeposit": true }
     }
   }
 }
@@ -509,11 +520,11 @@ Blocks.Define("baths", new GameFurnitureBlock
 - **`Pieces`** are named by the item that places them: a `GameItems` constant, `"other-mod:name"`, or a pattern with `*` over the game's item names. Only pieces a player placed count, not the ones that belong to the world.
 - **`Sits`** is a place in the piece's own axes, as a seat block's. One player at a time.
 - **`OnInteract`** is [an interaction](#furniture-and-interactions) with two things missing, because the game reads them from a piece's template and that stays the game's: `Toggle`, and `Requires.Uses`. Everything in `Requires` is checked by Kiln on the server here, `Item` and `Time` too. So the prompt always shows, and `OnRefused` can answer any refusal.
-- **`Holds`** (slots, a window title, crafting stock) is checked and read back, but a piece doesn't hold anything yet: it is `Refused`, and `Why` says so.
+- **`Holds`** makes each piece a chest: `Slots` (whole rows of 8, up to 128), `WindowTitle`, and `Accepts`, `CraftingStock`, `AreaDeposit` and `Looks` as [a container block](#furniture-and-interactions) has them. `Containers`, `Items` and the container events work with a piece as with every chest. It has no storage upgrade of the game's. A piece that has an inventory or a prompt of its own stays the game's.
 
 **Chairs, stools and benches need no mod.** The game's own chairs, stools, benches, toilets and beds already have a prompt, and players can sit or lie on them without any mod. A piece with a prompt of the game's own keeps it: a workbench or a chest can't become something else this way.
 
-One piece has one prompt. When two blocks name the same piece, the one defined later counts, and the log says so when they are of two mods. A prompt that another mod put on a piece with `Offers` stays there.
+One piece has one prompt: it is a chest, a seat or something to press. When two blocks name the same piece, the one defined later counts, and the log says so when they are of two mods. A prompt that another mod put on a piece with `Offers` stays there.
 
 What there is can be asked on the tick thread:
 
@@ -528,13 +539,32 @@ if (Blocks.Find("mirrors") is BlockHandle<GameFurnitureBlock> known)
 
 `Settings` and `Interaction` of the answer are what the block says. `Status` is `Waiting` for a step or two (longer while a large world loads), then `Ready` or `Refused`.
 
-**What players see.** The server gives each piece its prompt and its place, the way it does for the game's own. So `clients` can be `none`, and a player without Kiln can use the pieces too. Only a `Prompt` of your own needs Kiln on the player's side, because their game doesn't know the words: use a `Verb` for everybody.
+**What players see.** The server gives each piece its prompt, its place and its storage, the way it does for the game's own. So `clients` can be `none`, and a player without Kiln can use the pieces too. Only a `Prompt` of your own needs Kiln on the player's side, because their game doesn't know the words: use a `Verb` for everybody.
 
 **Without the mod** the pieces are what they were. Nothing about a prompt or a seat is saved, so there is nothing to clean up. A mod that unloads takes both off again; a place somebody is sitting on goes when they get up.
 
+#### What becomes of the items
+The game has no place in a save for what a cabinet holds. So Kiln saves a piece that holds something as one of the game's own storage boxes, and it is itself again when the world loads with your mod. An empty piece is saved as the game always saved it.
+
+| What happens | The items |
+|---|---|
+| Your mod is taken out, or Kiln, or the world is opened with Kiln 0.2 | each filled piece is a storage box in the same place, with everything in it. A wall shelf's box hangs in the air. With your mod back it is the piece again, with what is in the box then |
+| Your mod goes while the world runs | an empty piece loses its prompt. A filled one stays a chest until the world loads the next time, and is a box then |
+| You change `Slots` | a piece that has storage gets the new number when the world loads the next time, and never fewer rows than it has items in |
+| A player takes the piece down | the game refuses while something is in it, as with a chest; so does its undo |
+| Something hits it | a filled piece can't be destroyed, as the game's chests can't |
+| A mod or an admin removes it (`Build.RemoveProp`) | they go with it unless `KeepFilledContainers` is set, and `Build.Undo` brings both back |
+| It is copied (a schematic) | the copy is empty |
+| Its base is given up | the game keeps nothing outside a base, its own chests included: empty them first |
+| The server stops or crashes while it saves | the world is as it was before that save or after it, the pieces and what they hold together |
+
+A piece a player gave a name is saved as a box too, so the name stays. More than 72 slots are more than the game's largest box has: everything in them is kept, but without your mod a player may not see every slot.
+
 Kiln finds the pieces that are there with one look over the world and a second one ten seconds later, and is told of every piece that comes or goes after that. With no such block nothing runs.
 
-**Not run in a game yet:** a player sitting down on such a piece, how the pose fits a tub, and a mod that unloads while somebody sits.
+`mods/tests/furniture-holds-test` counts every stack on a dedicated server: with the mod, without it, without Kiln, on Kiln 0.2, and after a stop in the middle of a save.
+
+**Not run in a game yet:** what a player sees when they open such a piece (its window with more than 72 slots too) or sit down on it, how the pose fits a tub, a mod that unloads while somebody sits, a player who tries to take a filled one down, and a world a player hosts.
 
 ### From code
 ```csharp

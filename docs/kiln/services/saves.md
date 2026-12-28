@@ -1405,6 +1405,23 @@ Kiln.Saves follows [the API contract](../modding/contract.md); InstanceData took
   `WorldSavingEvent` and `WorldSavedEvent`; InstanceData its own.
 - Tested offline: `managed/tests/Kiln.Contract.Tests/SavesContractTests.cs` and the conformance rules.
 
+## Furniture that holds items
+Since 1.0. A mod can give storage to furniture the game already has ([modding/world-blocks.md](../modding/world-blocks.md#furniture-the-game-already-has)). The game
+has no place in a save for what a cabinet holds, so kiln.saves writes such a piece as something the game does know:
+
+- A placed piece that holds something, or that a player gave a name, is saved as one of the game's own storage boxes (16, 24, 32, 40, 56 or 72 slots, the smallest
+  with room), with the item that placed the piece as its own. An empty piece is saved as the game always saved it.
+- When a world is read and a mod gives the piece storage, such a box is the piece again, with everything in it. Without that mod, on an older Kiln and without
+  Kiln it is the box, for the game too: every stack keeps its slot.
+- A piece has one record. The one it had is taken out by the game's own function before the other kind is written, so nothing is there twice.
+
+Which pieces is known before a world is read, by the item and its template alone. The hooks (`saves/WritePiece`, `saves/ChestReaderCreate`, and
+`gameplay/PickUpProp` for the game's undo) go in with the first piece that gets storage: all three, or no piece gets any. A mod that defines none costs nothing.
+
+kiln.log says once a run that a piece was saved as a box, and that a box came back as a piece. `saves.furniture` ([caps.md](caps.md)) says whether it works on this
+build. After a fault of Kiln's own code in a save every piece stays in the save as it was before, and no further piece gets storage: start the server again then.
+The bytes are in `docs/re/saves.md`.
+
 ## C (native plugins)
 
 ```c
