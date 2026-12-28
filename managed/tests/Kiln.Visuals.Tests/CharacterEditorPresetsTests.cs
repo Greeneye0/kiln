@@ -31,6 +31,7 @@ public sealed class CharacterEditorPresetsTests : IDisposable
     {
         CharacterCatalog.ResetForTests();
         ModLooks.ResetForTests();
+        CharacterCatalog.RegisterPart(new(Head), BodyPartSlot.Head, "faces:head", "Head", "faces");
         CharacterEditorRuntime.ResetForTests(_host);
         CharacterEditorRuntime.CallerOwnerOverride = static () => 101;
         CharacterEditorPresets.Background = static work => work();
@@ -315,7 +316,7 @@ public sealed class CharacterEditorPresetsTests : IDisposable
         var bytes = CharacterLook.DecodeComponent(_host.DraftSetup);
         Assert.Equal((Game(1).Id, Game(2).Skin, Game(3).Hair), (bytes.Preset, bytes.Skin, bytes.Hair));
         Assert.Contains(_host.PreviewParts[^1].Items, i => i == ((uint)VisualSlot.BodyHead, Head));   // the figure at once
-        Assert.Empty(_host.Marks);   // native has the picked tile marked already
+        Assert.Equal((ulong)Fox, Marked.Key);
 
         // a colour after it leaves the face
         (bytes with { Eyes = Game(4).Eyes }).EncodeComponent(_host.DraftSetup);

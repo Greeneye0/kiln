@@ -223,6 +223,22 @@ public sealed class CharacterLookBlockTests : IDisposable
         Assert.Equal("colors[0]", e.Field);
     }
 
+    // ---- a tile in the game's own creator ----
+
+    [Theory]
+    [InlineData("{\"name\":\"X\",\"base\":\"Preset 08\"}", false)]
+    [InlineData("{\"name\":\"X\",\"base\":\"Preset 08\",\"inCreator\":false}", false)]
+    [InlineData("{\"name\":\"X\",\"base\":\"Preset 08\",\"inCreator\":true}", true)]
+    public void A_preset_asks_for_a_tile_only_when_it_says_so(string json, bool asks)
+    {
+        var mod = Mod();
+        var preset = Compiler.Define(mod, "x", BlockJson.Parse<CharacterPresetBlock>(json));
+        Assert.Equal(asks, ModLooks.Preset(preset.Id)!.InCreator);
+        Assert.Equal(asks, ModLooks.AnyInCreator);
+        Assert.Equal(asks, CharacterCatalog.Presets[^1].InCreator);
+        Assert.Equal(asks ? "true" : null, mod.Lowered["x"]["characterPreset"]!["inCreator"]?.ToJsonString());
+    }
+
     // ---- the sample ----
 
     [Fact]
