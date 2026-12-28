@@ -364,6 +364,56 @@ class TwoLooks(Base):
         self.assertEqual(self.cooked(root, look("red"), other)["materials"], [self.block("red")])
         self.assertTrue((root / "assets/cooked/models_hat-look-90f17e2b.blob").is_file())
 
+    def test_locked_list_is_retired_before_its_files(self):
+        root = self.mod("locked", cosmetics(a=look("red"), b=look("blue", lods=["models/hat1.gltf"], pixelSizes=[0, 0.01])))
+        self.cook(root)
+        (entry,) = self.own_list(root)
+        self.blocks(root, cosmetics(a=look("red")))
+        unlink = Path.unlink
+
+        def locked(path, *args, **kw):
+            if path.name == W.LOOKS_FILE:
+                raise PermissionError("list is open")
+            return unlink(path, *args, **kw)
+
+        with mock.patch.object(Path, "unlink", locked):
+            self.cook(root)
+        for e in self.own_list(root):
+            self.assertTrue((root / "assets" / e["file"]).is_file())
+            self.assertTrue((root / "assets" / e["patch"][0]["blob"]).is_file())
+        self.assertFalse(self.own_list(root))  # may replace a locked list with an empty one
+        self.assertFalse((root / "assets" / entry["file"]).exists())
+
+    def test_a_list_that_cannot_be_replaced_keeps_its_files(self):
+        root = self.mod("read-only-list", cosmetics(a=look("red"), b=look("blue", lods=["models/hat1.gltf"], pixelSizes=[0, 0.01])))
+        self.cook(root)
+        (entry,) = self.own_list(root)
+        self.blocks(root, cosmetics(a=look("red")))
+        unlink, write = Path.unlink, recipe.CP.write
+
+        def refuse(fn):
+            def locked(path, *args, **kw):
+                if path.name == W.LOOKS_FILE:
+                    raise PermissionError("list is open")
+                return fn(path, *args, **kw)
+            return locked
+
+        with mock.patch.object(Path, "unlink", refuse(unlink)), mock.patch.object(recipe.CP, "write", refuse(write)):
+            report = self.cook(root)
+        self.assertIn(W.LOOKS_FILE, str(report.get("warnings")))
+        self.assertEqual(self.own_list(root), [entry])
+        self.assertFalse((root / "assets" / entry["file"]).with_suffix(".model.json").exists())
+        self.assertTrue((root / "assets" / entry["file"]).is_file())
+        self.assertTrue((root / "assets" / entry["patch"][0]["blob"]).is_file())
+
+    def test_an_extra_respects_windows_file_names(self):
+        other = "models/Hat-look-90f17e2b.gltf"
+        root = self.mod("case", cosmetics(a=look("red"), b=look("blue"), c=dict(look("red"), model=other)))
+        TW.write_gltf(root / other, {}, material="cloth")
+        report = self.cook(root)
+        self.assertFalse(self.own_list(root))
+        self.assertIn("cosmetics.b", str(report.get("warnings")))
+
     def test_the_key(self):
         """Kiln.Blocks (OwnLooksTests.cs) and the launcher (modded_looks.rs) work out the same."""
         for said, key in KEYS:

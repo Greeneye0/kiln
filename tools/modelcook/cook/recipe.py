@@ -1073,6 +1073,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         unreadable = e
 
     boxes = RU.Shared()  # a server's: one mesh's box for all its looks
+    reserved = None
     own_looks, left_out = {}, []  # models beside the ones assets.json names (cook/worn.py): (entries, report); and what is said of those not made
 
     for step, made in _make_models(k, t, plan, jobs, say, cache=model_cache, exe_sha256=exe_sha256):
@@ -1103,13 +1104,16 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         if op == "model":
             r["warnings"] = r.get("warnings", []) + step["warnings"]
         r["step"] = i
-        if "own" in step and e[1]["file"] not in own_looks and any(rel in files for rel in f):
+        if "own" in step and reserved is None:  # every ordinary output precedes the extras, including on a Linux authoring machine
+            reserved = {rel.casefold() for rel in files}
+        if "own" in step and e[1]["file"] not in own_looks and any(rel.casefold() in reserved for rel in f):
             said = _left_out_look(step, "another model already has that cooked name")
             reports.append(said)
             left_out += said["warnings"]
             continue
         files.update(f)
         if "own" in step:
+            reserved.update(rel.casefold() for rel in f)
             own_looks[e[1]["file"]] = (e, r)  # repeated recipe steps, last one wins
             reports.append(r)
             continue
@@ -1200,7 +1204,31 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     if not server:
         named = man.get("entries", []) + entries + _json_list(mod_dir / "assets/cooked/npc-bodies.v1.json", "entries")
         last = {o.get("file"): o.get("sha256") for o in _json_list(report_file, "outputs") if isinstance(o.get("file"), str)}
+        theirs = {o["file"]: o.get("sha256") for n in (LOOKS_REPORT, "cook-report.json", f"cook-report.{TOOL}.json") if n != report_name(doc)
+                  for o in _json_list(base_dir / out / n, "outputs") if isinstance(o.get("file"), str)}
+        previous = {**{f: h for f, h in theirs.items() if _own_look_file(f)}, **last}
+        # Stop advertising the old models before deleting any of their files. If the list itself is
+        # locked, leave its resources intact. Never delete a list someone else has since changed.
+        index = f"{out}/{W.LOOKS_FILE}"
+        keep_meshes = False
+        if index in previous and index not in files:
+            digest = previous.pop(index)
+            try:
+                old = CP.cooked(p, base_dir / index, index)
+                if CP.matches(old, digest):
+                    try:
+                        CP.fs_path(old).unlink()
+                    except OSError:
+                        CP.write(old, b'{"format":1,"entries":[]}\n')
+                elif CP.fs_path(old).exists():
+                    keep_meshes = True
+            except (CP.Refused, OSError):
+                keep_meshes = True
+            if keep_meshes:
+                left_over.append(f"{index}: the previous list changed or could not be removed, so its models and meshes were kept")
         for rel in sorted(SH.unnamed(looks, files, last, named)):
+            if keep_meshes:
+                continue
             try:
                 gone = CP.cooked(p, base_dir / rel, rel)
             except CP.Refused:
@@ -1215,11 +1243,12 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
 
     if not server:  # a region's files are named by its content: what an earlier cook made of a region that changed or is gone goes too
         # and a look's own model by what the look says, also one a run under the other report's name made (the mod got or lost its recipe since)
-        theirs = {o["file"]: o.get("sha256") for n in (LOOKS_REPORT, "cook-report.json", f"cook-report.{TOOL}.json") if n != report_name(doc)
-                  for o in _json_list(base_dir / out / n, "outputs") if isinstance(o.get("file"), str)}
-        for rel, digest in {**{f: h for f, h in theirs.items() if _own_look_file(f)}, **last}.items():
-            if not (str(rel).endswith(".region") or _own_look_file(rel)) or rel in files:
+        current = {f.casefold() for f in files}
+        for rel, digest in previous.items():
+            if not (str(rel).endswith(".region") or _own_look_file(rel)) or rel.casefold() in current:
                 continue
+            if keep_meshes and rel.endswith((".bin", ".blob")):
+                continue  # retire the old side file so the client no longer chooses this model
             try:
                 gone = CP.cooked(p, base_dir / rel, rel)
                 if CP.fs_path(gone).is_file() and S.sha256(CP.fs_path(gone).read_bytes()) == digest:
