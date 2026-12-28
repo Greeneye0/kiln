@@ -159,6 +159,21 @@ def attacks(record, got):
     return j
 
 
+def stays_at(record, got):
+    """Whether the wolf went to the player, struck, and never let them go while the order held."""
+    j = seen.Facts()
+    swings = _at_door(got)
+    if swings is None:
+        j.fact(f"not seen: {got}", None)
+        return j
+    w, end = got["watch"], got["ends"]
+    j.fact(f"attacks on the player: {swings}", len(swings) >= 1)
+    j.fact(f"metres from the player each second: {w['metres_each_second']}", min(w["metres_each_second"]) <= 4)
+    lost = [(t, s) for t, s in w["changes"] if 1 < t < end and not s.endswith("aim")]
+    j.fact(f"steps without them as its target while the order held: {lost[:6]}", not lost)
+    return j
+
+
 def leaves_off(record, got):
     """Whether the wolf let the door be soon after the order ended."""
     j = seen.Facts()

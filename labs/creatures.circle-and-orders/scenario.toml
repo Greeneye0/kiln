@@ -107,6 +107,10 @@ id     = "it lets the door be when the order is taken back"
 expect = "attacks(cancelled) and leaves_off(cancelled)"
 
 [[fact]]
+id     = "a wolf sent at a player goes for them and doesn't let go"
+expect = "stays_at(at_player)"
+
+[[fact]]
 id     = "Kiln took every command of the EMF mod"
 expect = 'said("kiln.creatures did not take a command") == 0'
 
@@ -120,4 +124,4 @@ expect = "seen(place.PLACE.ground)"
 
 [[control]]
 id     = "wolf, door and order were there"
-expect = "set_up(held, cancelled)"
+expect = "set_up(held, cancelled, at_player)"
