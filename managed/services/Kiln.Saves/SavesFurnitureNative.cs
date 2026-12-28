@@ -116,10 +116,10 @@ internal static unsafe class SavesFurnitureNative
     }
 
     /// <summary>A placed piece that has storage now: the game's undo leaves it while it holds something. False ends that (it left the world).</summary>
-    public static void Track(uint entity, bool on)
+    public static bool Track(uint entity, bool on)
     {
         var api = Table();
-        if (api != null) _ = api->Track(entity, on ? 1u : 0u);
+        return api != null && api->Track(entity, on ? 1u : 0u) == 0;
     }
 
     public static SavedFurnitureStatus? Read()

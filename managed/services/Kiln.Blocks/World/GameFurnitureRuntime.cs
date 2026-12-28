@@ -54,6 +54,7 @@ internal interface IFurnitureWorld
     IReadOnlyList<EntityId> Placed();
     /// <summary>The item that placed it, or null.</summary>
     uint? ItemOn(EntityId piece);
+    Guid? Template(EntityId piece);
     byte[]? Seat(SpotBlock spot, out string why);
     /// <summary>A player other than <paramref name="except"/> sits there or uses it now.</summary>
     bool Taken(EntityId piece, EntityId except);
@@ -84,7 +85,7 @@ internal interface IFurnitureWorld
     /// <summary>It holds nothing; null: not known.</summary>
     bool? Empty(EntityId piece);
     /// <summary>The game's undo leaves the piece while it holds something.</summary>
-    void Watch(EntityId piece, bool on);
+    bool Watch(EntityId piece, bool on);
     /// <summary>What the block says about its storage: the filter, the crafting stock, the title. <paramref name="before"/>: the block it had its storage
     /// from until now.</summary>
     void Set(EntityId piece, GameFurniturePlan plan, GameFurniturePlan? before);
@@ -174,7 +175,7 @@ internal static partial class GameFurnitureRuntime
             Plans[plan.Id] = plan;
             _dirty = true;
         }
-        if (plan.Slots != null) StorageAsked();
+        if (plan.Slots != null || _listening) StorageAsked();  // a later seat or prompt can displace storage
         EnsureStarted();
     }
 
@@ -372,8 +373,10 @@ internal static partial class GameFurnitureRuntime
     {
         var entity = new EntityId(p.Entity);
         if (!Offers.World.Exists(p.Entity)) return Drop(p);
-        // it came out of the save with items: nobody undoes it away, whatever becomes of its prompt
-        if (!p.Watched && _stored.Contains(p.Item) && Offers.World.Has(p.Entity, GameFurnitureParts.Inventory)) Watch(w, p);
+        // A box that stayed a box has the cabinet's UsedItem too. Only its actual template
+        // decides which writer runs. Verify that pair even for pieces found by the world scan.
+        if (!p.Watched && _stored.TryGetValue(p.Item, out var saved) && Offers.World.Has(p.Entity, GameFurnitureParts.Inventory) &&
+            w.Template(entity) == saved) Watch(w, p);
         if (p.On is { } on && !ReferenceEquals(on, p.Want)) return TakeOff(w, p, on, entity);
         if (p.Want is not { } want) return Drop(p);
         if (p.Settled) return true;
@@ -615,6 +618,7 @@ internal sealed class GameFurnitureWorld : IFurnitureWorld
     public bool? Hears(EntityCategories categories) => EntitySeen.Hears(categories);
     public IReadOnlyList<EntityId> Placed() => Kiln.World.Find("UsedItem");
     public uint? ItemOn(EntityId piece) => Kiln.World.TryRead<uint>(piece, "UsedItem", out var item) && item is not 0 and not uint.MaxValue ? item : null;
+    public Guid? Template(EntityId piece) => ContainerRules.World.Template(piece);
     public byte[]? Seat(SpotBlock spot, out string why) => GameFurnitureParts.Seat(spot, out why);
 
     public bool Taken(EntityId piece, EntityId except) => Players.Available && Players.All.Any(p => p.InGame && !p.Entity.IsNone && p.Entity != except &&
@@ -651,7 +655,7 @@ internal sealed class GameFurnitureWorld : IFurnitureWorld
     public bool StorageReady(EntityId piece) => Flag(piece, "InventorySetup", static p => p.ReadyAt) == true && Items.Read(piece) is { AvailableSlots: > 0 };
     public bool? Empty(EntityId piece) => Flag(piece, "InventoryEmptyState", static p => p.EmptyAt);
     public string? Stopped => SavesFurnitureNative.Off();
-    public void Watch(EntityId piece, bool on) => SavesFurnitureNative.Track(piece.Value, on);
+    public bool Watch(EntityId piece, bool on) => SavesFurnitureNative.Track(piece.Value, on);
 
     private GameFurnitureParts.Storage? _layout;
 

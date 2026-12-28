@@ -202,6 +202,7 @@ internal sealed unsafe class FakeSavesTable : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FurnitureTrack(uint entity, uint on)
     {
+        if (on != 0 && FurnitureWhy.Length != 0) return SavesNative.Unavailable;
         _ = on != 0 ? FurnitureTracked.Add(entity) : FurnitureTracked.Remove(entity);
         return SavesNative.Ok;
     }

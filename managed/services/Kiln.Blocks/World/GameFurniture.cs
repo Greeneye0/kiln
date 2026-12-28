@@ -3,7 +3,6 @@
 // prompt. It counts for every such piece a player placed, the ones standing in old worlds too. Nothing is converted, moved or placed anew, and the piece's
 // template stays the game's: the parts go on each placed piece while a server world runs (GameFurnitureRuntime). docs/kiln/modding/world-blocks.md,
 // "Furniture the game already has".
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 
 namespace Kiln;
@@ -23,7 +22,6 @@ namespace Kiln;
 /// Server; asks nothing of players' games. A piece that has a prompt of the game's own (a chair, a bed, a workbench, a chest) keeps it and is left as it is;
 /// <see cref="GameFurniture.Of"/> says so. One piece has one prompt: of two blocks that name the same piece, the later one counts.
 /// </summary>
-[Experimental("KILNX002")]
 [BlockClients(ClientsLevel.None)]
 public sealed record GameFurnitureBlock : IBlock
 {
@@ -47,7 +45,6 @@ public sealed record GameFurnitureBlock : IBlock
 
 /// <summary>What a piece of furniture holds, for <see cref="GameFurnitureBlock.Holds"/>. <see cref="Containers"/> reads and changes a single piece, as with every
 /// container.</summary>
-[Experimental("KILNX002")]
 public sealed record FurnitureStorage
 {
     /// <summary>Inventory slots: whole rows of 8, up to 128. Another number is rounded up to the next row, with a warning. The game's largest box has 72: with more,
@@ -75,7 +72,6 @@ public sealed record FurnitureStorage
 }
 
 /// <summary>Where a placed piece stands with its <see cref="GameFurnitureBlock"/>.</summary>
-[Experimental("KILNX002")]
 public enum GameFurnitureStatus
 {
     /// <summary>What the block gives it is on its way: a step or two, longer while a large world loads.</summary>
@@ -94,7 +90,6 @@ public enum GameFurnitureStatus
 /// <param name="Interaction">Its interaction, also when the block names one of another block. Null: it has none of its own.</param>
 /// <param name="Status">Where the piece stands.</param>
 /// <param name="Why">Why it is refused, in words; null otherwise.</param>
-[Experimental("KILNX002")]
 public sealed record GameFurnitureInfo(EntityId Entity, string Block, ItemId Item, GameFurnitureBlock Settings, InteractBlock? Interaction,
     GameFurnitureStatus Status, string? Why)
 {
@@ -107,12 +102,10 @@ public sealed record GameFurnitureInfo(EntityId Entity, string Block, ItemId Ite
 /// <param name="Entity">The piece.</param>
 /// <param name="Block">The block that gave it the prompt: <c>"mod:name"</c>.</param>
 /// <param name="Item">The item that placed the piece.</param>
-[Experimental("KILNX002")]
 public readonly record struct GameFurnitureUse(EntityId Player, EntityId Entity, string Block, ItemId Item);
 
 /// <summary>The placed pieces of <see cref="GameFurnitureBlock"/>s: who uses them, which there are, and how each one stands. On the server world (a dedicated
 /// server, or the game of a player who hosts).</summary>
-[Experimental("KILNX002")]
 [ServerOnly]
 public static class GameFurniture
 {
@@ -121,7 +114,7 @@ public static class GameFurniture
 
     /// <summary>True while a server world runs whose placed pieces can get a prompt.</summary>
     [TickThreadOnly]
-    public static bool Available => Offers.Available;
+    public static bool Available => ModContext.TryCaller("GameFurniture.Available", out _) && Offers.Available;
 
     /// <summary>Calls <paramref name="handler"/> (tick thread, as your mod) each time a player uses a piece of <paramref name="block"/>, or sits down on it, once
     /// the game has accepted that. Dispose it to end it; it ends with your mod. A block of a data file: <c>Blocks.Find("mirrors")</c>, cast to
@@ -130,10 +123,9 @@ public static class GameFurniture
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OnUse(BlockHandle<GameFurnitureBlock> block, Action<GameFurnitureUse> handler)
     {
+        if (!ModContext.TryCaller("GameFurniture.OnUse", System.Reflection.Assembly.GetCallingAssembly(), out var mod, handler)) return GameFurnitureRuntime.NoUse;
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(handler);
-        // late: nothing is added and nothing thrown
-        if (!ModContext.TryCallerOrRetired("GameFurniture.OnUse", System.Reflection.Assembly.GetCallingAssembly(), out var mod, handler)) return GameFurnitureRuntime.NoUse;
         return GameFurnitureRuntime.AddUse(mod, $"{block.Mod}:{block.Name}", handler);
     }
 
@@ -142,6 +134,7 @@ public static class GameFurniture
     [TickThreadOnly]
     public static GameFurnitureInfo? Of(EntityId entity)
     {
+        if (!ModContext.TryCaller("GameFurniture.Of", out _)) return null;
         Services.RequireTickThread("GameFurniture.Of");
         return GameFurnitureRuntime.Of(entity);
     }
@@ -151,6 +144,7 @@ public static class GameFurniture
     [TickThreadOnly]
     public static IReadOnlyList<GameFurnitureInfo> Placed(BlockHandle<GameFurnitureBlock> block)
     {
+        if (!ModContext.TryCaller("GameFurniture.Placed", out _)) return [];
         ArgumentNullException.ThrowIfNull(block);
         Services.RequireTickThread("GameFurniture.Placed");
         return GameFurnitureRuntime.Placed($"{block.Mod}:{block.Name}");

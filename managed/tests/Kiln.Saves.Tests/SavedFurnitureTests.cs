@@ -38,6 +38,14 @@ public sealed unsafe class SavedFurnitureTests
     }
 
     [Fact]
+    public void A_refused_watch_is_reported_to_the_caller()
+    {
+        using var table = new FakeSavesTable(furniture: true);
+        FakeSavesTable.FurnitureWhy = "stopped";
+        Assert.False(SavesFurnitureNative.Track(2000, true));
+    }
+
+    [Fact]
     public void A_refusal_is_said_in_words()
     {
         using var table = new FakeSavesTable(furniture: true);

@@ -42,6 +42,8 @@ public sealed class GameFurnitureTests : IDisposable
     {
         public readonly Dictionary<uint, Dictionary<uint, byte[]>> Entities = [];
         public readonly Dictionary<uint, uint> PlacedBy = [];           // UsedItem
+        public readonly Dictionary<uint, Guid> Templates = [];
+        public Guid? Template(EntityId piece) => Templates.TryGetValue(piece.Value, out var t) ? t : TemplateOf(PlacedBy[piece.Value]);
         public readonly Dictionary<uint, (uint Item, int Count)> Bags = [];
         public readonly Dictionary<uint, uint> Sitting = [];            // player -> piece
         private readonly List<(uint Entity, uint Hash, byte[]? Data)> _changes = [];
@@ -88,6 +90,7 @@ public sealed class GameFurnitureTests : IDisposable
         public readonly Dictionary<Guid, string> Shown = [];
         public string? KeepsNothing;
         public string? Stopped { get; set; }
+        public bool RefuseWatch { get; set; }
         public bool SetsUp = true;
         public bool Hosts { get; set; } = true;
         public bool Dedicated { get; set; } = true;
@@ -108,7 +111,12 @@ public sealed class GameFurnitureTests : IDisposable
         }
         public bool StorageReady(EntityId piece) => Entities[piece.Value][GameFurnitureParts.Inventory][1] == 1;
         public bool? Empty(EntityId piece) => !Full.Contains(piece.Value);
-        public void Watch(EntityId piece, bool on) => Assert.True(on ? Watched.Add(piece.Value) : Watched.Remove(piece.Value));
+        public bool Watch(EntityId piece, bool on)
+        {
+            if (on && RefuseWatch) return false;
+            Assert.True(on ? Watched.Add(piece.Value) : Watched.Remove(piece.Value));
+            return true;
+        }
         public void Set(EntityId piece, GameFurniturePlan plan, GameFurniturePlan? before) => Settings.Add((piece.Value, plan.Id, before?.Id));
         public void Look(string mod, Guid template, string block, IReadOnlyList<LookRule>? looks)
         {
@@ -520,6 +528,91 @@ public sealed class GameFurnitureTests : IDisposable
     // ---- storage ---------------------------------------------------------------------------------------------------------
 
     private static readonly GameFurnitureBlock Pantry = new() { Pieces = ["Prop_Decoration_T1_Cabinet_*"], Holds = new() { Slots = 48 } };
+
+    [Fact]
+    public void Late_game_furniture_calls_do_nothing_even_before_argument_checks()
+    {
+        _room.Put(2000, Mirror);
+        var mirrors = Define("mirrors", Look);
+        Run(15);
+        var boot = HostAccess.CreateContext(new ModInfo("late-furniture", "late-furniture", "1", ""), 0x9b02, "");
+        boot.EndBoot();
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = boot;
+        try
+        {
+            Assert.Null(GameFurniture.Of(new EntityId(2000)));
+            Assert.Empty(GameFurniture.Placed(mirrors));
+            Assert.Same(GameFurnitureRuntime.NoUse, GameFurniture.OnUse(null!, null!));
+            Assert.False(GameFurniture.Available);
+        }
+        finally { ModContext.CurrentMod = outer; }
+    }
+
+    [Fact]
+    public void An_unprotected_piece_cannot_take_an_item()
+    {
+        _room.RefuseWatch = true;
+        _room.Put(2000, Cabinet);
+        Define("cabinets", Pantry);
+        Run(30);
+        Assert.Empty(_room.Entities[2000]);
+        Assert.Equal(GameFurnitureStatus.Refused, Info(2000).Status);
+    }
+
+    [Fact]
+    public void Game_furniture_is_regular_api()
+    {
+        foreach (var type in new[] { typeof(GameFurnitureBlock), typeof(FurnitureStorage), typeof(GameFurniture), typeof(GameFurnitureUse), typeof(GameFurnitureStatus), typeof(GameFurnitureInfo) })
+            Assert.DoesNotContain(type.CustomAttributes, a => a.AttributeType.Name == "ExperimentalAttribute");
+    }
+
+    [Fact]
+    public void A_placing_item_alone_does_not_make_a_different_template_safe_to_fill()
+    {
+        _room.Put(2000, Cabinet);
+        _room.Templates[2000] = Room.TemplateGuid(Mirror);
+        Define("cabinets", Pantry);
+        Run(30);
+        Assert.Empty(_room.Entities[2000]);
+        Assert.Empty(_room.Watched);
+    }
+
+    [Fact]
+    public void An_unfit_piece_with_an_existing_inventory_never_gets_a_window()
+    {
+        _room.No[Room.TemplateGuid(Cabinet)] = "own inventory";
+        _room.PutFilled(2000, Cabinet, 24);
+        Define("cabinets", Pantry);
+        Run(30);
+        Assert.Equal(GameFurnitureStatus.Refused, Info(2000).Status);
+        Assert.False(_room.Has(2000, Offers.InteractionOfferRuntime));
+        Assert.Empty(_room.Watched);
+    }
+
+    [Fact]
+    public void A_failed_save_hook_during_a_partial_install_stops_the_setup()
+    {
+        _room.Put(2000, Cabinet);
+        _room.Capacity = 1;
+        Define("cabinets", Pantry);
+        Run(1);
+        Assert.Single(_room.Entities[2000]);
+        _room.Stopped = "it failed";
+        Run(200);
+        Assert.False(_room.Has(2000, GameFurnitureParts.Inventory));
+        Assert.Equal(GameFurnitureStatus.Refused, Info(2000).Status);
+    }
+
+    [Fact]
+    public void Replacing_storage_with_a_seat_updates_the_reader_as_well()
+    {
+        Define("cabinets", Pantry);
+        Run(10);
+        Define("seats", Bath with { Pieces = Pantry.Pieces });
+        Run(10);
+        Assert.Empty(_room.Told[^1]);
+    }
     private static readonly uint[] StorageParts = [GameFurnitureParts.Inventory, GameFurnitureParts.InventoryState,
         Offers.InteractionOfferRuntime, Offers.CheckPlayerInRange, Offers.ClientInteractionOffer];
 

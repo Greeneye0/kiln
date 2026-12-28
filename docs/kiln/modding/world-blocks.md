@@ -471,10 +471,9 @@ Good to know:
 **Not seen in a game yet.** The cook and everything Kiln checks are tested; nobody has watched such a chest open or walked through such a door. Try these first and tell us: whether the solid leaf is where the door is drawn, closed, half way and open; a door used twice quickly; a second player who joins while it is open; and villagers and water at your door.
 
 ### Furniture the game already has
-Since 1.0, **experimental (`KILNX002`: not yet seen in a game)**. A `GameFurnitureBlock` (`gameFurniture` in `blocks/*.json`) names pieces the game already has and gives them storage, a prompt or a place to sit. It counts for every such piece a player placed, the ones that stood in the world before your mod came too. No piece is replaced, moved or placed anew, and players need nothing new in their build menu.
+Since 1.0. A `GameFurnitureBlock` (`gameFurniture` in `blocks/*.json`) names pieces the game already has and gives them storage, a prompt or a place to sit. It counts for every such piece a player placed, the ones that stood in the world before your mod came too. No piece is replaced, moved or placed anew, and players need nothing new in their build menu.
 
 ```csharp
-#pragma warning disable KILNX002
 var mirrors = Blocks.Define("mirrors", new GameFurnitureBlock
 {
     Pieces = ["Prop_Decoration_T5_Mirror_*"],
@@ -497,7 +496,6 @@ Blocks.Define("pantries", new GameFurnitureBlock
     Pieces = ["Prop_Decoration_T1_Cabinet_Carved_*"],
     Holds = new FurnitureStorage { Slots = 48, WindowTitle = "Pantry", Accepts = ItemSelector.Where("category", "food"), AreaDeposit = true },
 });
-#pragma warning restore KILNX002
 ```
 
 ```json
@@ -529,12 +527,10 @@ One piece has one prompt: it is a chest, a seat or something to press. When two 
 What there is can be asked on the tick thread:
 
 ```csharp
-#pragma warning disable KILNX002
 if (GameFurniture.Of(entity) is { } piece)
     Log.Info($"{piece.DisplayName}: {piece.Block}, {piece.Status} {piece.Why}");
 if (Blocks.Find("mirrors") is BlockHandle<GameFurnitureBlock> known)
     Log.Info($"{GameFurniture.Placed(known).Count} mirrors stand in this world");
-#pragma warning restore KILNX002
 ```
 
 `Settings` and `Interaction` of the answer are what the block says. `Status` is `Waiting` for a step or two (longer while a large world loads), then `Ready` or `Refused`.

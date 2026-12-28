@@ -25,7 +25,7 @@ internal static partial class GameFurnitureRuntime
     private static int _storeNames = -1;
     private static string? _storeOff;
     private static LoadingSave? _unready;  // the save a dedicated server will read, chosen before the registries were there
-    private static HashSet<uint> _stored = new();                         // items whose pieces kiln.saves keeps with what they hold
+    private static Dictionary<uint, Guid> _stored = new();  // exact item/template pairs accepted by the save
     private static readonly Dictionary<uint, string> _notStored = new();  // and the ones it can't, with the reason
     private static readonly Dictionary<(string Mod, string Block), HashSet<Guid>> _looks = new();
 
@@ -75,6 +75,7 @@ internal static partial class GameFurnitureRuntime
         _unready = null;
         _storeNames = w.NameCount;
         _notStored.Clear();
+        _stored.Clear();  // a refused update must never authorize storage from the preceding rules
         var pieces = new List<SavedFurniture>();
         string? off = null;
         if (plans.Any(p => p.Block.Holds != null))
@@ -110,7 +111,7 @@ internal static partial class GameFurnitureRuntime
             return;
         }
         _storeUsed = true;
-        _stored = [.. pieces.Select(p => p.Item)];
+        _stored = pieces.ToDictionary(p => p.Item, p => p.Template);
     }
 
     private static Dictionary<uint, (GameFurniturePlan Plan, Guid Template)> Named(GameFurniturePlan[] plans, IReadOnlyList<(uint Id, string Name)> names, IFurnitureWorld w, bool tell)
@@ -138,10 +139,12 @@ internal static partial class GameFurnitureRuntime
     // The inventory on a piece that has none, then what it is set to. Null: it is there, on to the prompt; else what Advance answers.
     private static bool? Store(IFurnitureWorld w, Piece p, GameFurniturePlan want, EntityId entity)
     {
+        if (!_stored.TryGetValue(p.Item, out var saved)) return Refuse(p, _storeOff ?? _notStored.GetValueOrDefault(p.Item) ?? NotKept);
+        if (w.Template(entity) != saved) return Refuse(p, "the piece has a different template from the one its item places");
+        if (w.Stopped is { } stopped) return Refuse(p, stopped);
+        if (!Watch(w, p)) return Refuse(p, "the game could not protect this piece from undo");
         if (!Offers.World.Has(p.Entity, GameFurnitureParts.Inventory))
         {
-            if (!_stored.Contains(p.Item)) return Refuse(p, _storeOff ?? _notStored.GetValueOrDefault(p.Item) ?? NotKept);
-            if (p.Asked == 0 && w.Stopped is { } stopped) return Refuse(p, stopped);
             if (p.Asked == AllParts) return ++p.Waited > LandSteps ? Refuse(p, "its storage did not land: the game did not take it") : Later(p, 1);
             if (w.Chest(want.Slots!.Value, out var why) is not { } parts) return Refuse(p, why);
             for (var i = 0; i < parts.Parts.Count; i++)
@@ -160,7 +163,6 @@ internal static partial class GameFurnitureRuntime
             return Later(p, 1);
         }
         if (!w.StorageReady(entity)) return ++p.Waited > ReadySteps ? Refuse(p, "the game did not set its storage up") : Later(p, 1);
-        Watch(w, p);  // before anybody can open it
         w.Set(entity, want, null);
         return null;
     }
@@ -186,11 +188,9 @@ internal static partial class GameFurnitureRuntime
         return null;
     }
 
-    private static void Watch(IFurnitureWorld w, Piece p)
+    private static bool Watch(IFurnitureWorld w, Piece p)
     {
-        if (p.Watched) return;
-        p.Watched = true;
-        w.Watch(new EntityId(p.Entity), true);
+        return p.Watched || (p.Watched = w.Watch(new EntityId(p.Entity), true));
     }
 
     private static void Unwatch(Piece p)
