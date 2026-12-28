@@ -116,7 +116,7 @@ native/services/ui/ngx_param.h	fn_cast 6
 native/services/ui/native_pass.cpp	fn_cast 3, symbol_lookup 5
 native/services/ui/outline.cpp	fn_cast 1, symbol_lookup 2
 native/services/ui/photo.cpp	fn_cast 1
-native/services/ui/scene_memory.cpp	fn_cast 1
+native/services/ui/scene_memory.cpp	fn_cast 1, symbol_lookup 2
 native/services/ui/terrain_region.cpp	fn_cast 3, symbol_lookup 1
 native/services/ui/view_room.cpp	fn_cast 1
 native/services/ui/vk.cpp	raw_hook 6
