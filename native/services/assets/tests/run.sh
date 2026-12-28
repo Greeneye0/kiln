@@ -311,7 +311,10 @@ par disk_map t_disk_map
 
 # Room for the game's resource data: the sums over a .kfc (healthy, at the limit, over it, damaged) and the change of the game's area.
 t_resource_room() {
-g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/.." \
+# Run the actual file open and settings change over the host's file and memory calls.
+sed -n -e '/^int64_t g_init_area/,/^struct ProcessMemory final/{ /^struct ProcessMemory final/!p; }' \
+  -e '/^struct InitArea {/,/^\/\/ ---- resources ---/p' "$here/../hooks.cpp" > "$out/resource_init.inc"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/.." -I"$out" \
   "$here/test_resource_room.cpp" -o "$out/test_resource_room"
 "$out/test_resource_room"
 }

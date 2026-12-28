@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Room for the game's resource data (../resource_room.h): the sums over a .kfc as the game makes them, and the change of the area
 // over a made-up address space.
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -123,7 +124,7 @@ static void damaged() {
 }
 
 // Allocations by address; `limit`: bytes the system still gives.
-struct Fake final : Memory {
+struct Fake : Memory {
     struct A {
         uint64_t size;
         bool plain = true, committed = true;
@@ -215,8 +216,81 @@ static void area() {
     }
 }
 
+namespace ka {
+using DWORD = uint32_t;
+using HANDLE = Bytes*;
+constexpr HANDLE INVALID_HANDLE_VALUE = nullptr;
+constexpr DWORD GENERIC_READ = 1, FILE_SHARE_READ = 1, FILE_SHARE_WRITE = 2, FILE_SHARE_DELETE = 4, OPEN_EXISTING = 3, MAXDWORD = UINT32_MAX;
+struct LARGE_INTEGER { int64_t QuadPart; };
+struct OVERLAPPED { DWORD Offset, OffsetHigh; };
+Bytes disk;
+bool open = false, g_client = true;
+std::wstring widen(const std::string& s) { return {s.begin(), s.end()}; }
+HANDLE CreateFileW(const wchar_t*, DWORD, DWORD, void*, DWORD, DWORD, void*) {
+    open = true;
+    return &disk;
+}
+void CloseHandle(HANDLE) { open = false; }
+bool GetFileSizeEx(HANDLE h, LARGE_INTEGER* n) { return n->QuadPart = h->size(), true; }
+bool ReadFile(HANDLE h, void* p, DWORD n, DWORD* got, OVERLAPPED* o) {
+    *got = n;
+    return h->read(o->Offset, p, n);
+}
+constexpr int KILN_PATH_GAME = 0;
+std::string api_path(int) { return "default"; }
+bool rd(uintptr_t at, void* p, size_t n) {
+    if (at == 1) return false;
+    std::memcpy(p, reinterpret_cast<void*>(at), n);
+    return true;
+}
+char line[1024];
+int warnings = 0, queries = 0;
+#define LOGW(...) (++warnings, std::snprintf(line, sizeof line, __VA_ARGS__))
+#define LOGI(...) std::snprintf(line, sizeof line, __VA_ARGS__)
+constexpr uintptr_t original = 0x20000000000;
+struct ProcessMemory final : Fake {
+    ProcessMemory() { a[original] = {kRoom}; }
+    bool query(uintptr_t at, Region* out) override {
+        ++queries;
+        if (at == original || at == original + kRoom) return Fake::query(at, out);
+        *out = {at, 16, at, false, true};  // the settings on the stack
+        return true;
+    }
+};
+namespace gf::assets::resourceInit {
+struct BeforeEvent {
+    void* cfg;
+    bool cancelled() const { return false; }
+};
+}
+#include "resource_init.inc"
+
+void init() {
+    const char name[] = "other.kfc";
+    struct Settings { uint64_t pad; InitArea area; uint64_t pad2; InitArea text; };
+    Settings cfg{0, {original, kRoom}, 0, {reinterpret_cast<uintptr_t>(name), sizeof name - 1}};
+    gf::assets::resourceInit::BeforeEvent ev{&cfg};
+    g_init_area = offsetof(Settings, area), g_init_kfc = offsetof(Settings, text);
+    disk = kfc({{kRoom, {kRoom}}});
+    on_init_before(ev);
+    CHECK(!open && !queries && !warnings && std::strstr(line, "fits") && cfg.area.at == original && cfg.area.size == kRoom);
+    disk = kfc({{kRoom + 1, {kRoom, 1}}});
+    cfg.text.at = 1;  // unreadable path, the default file would trigger growth
+    on_init_before(ev);
+    CHECK(!queries && warnings == 1 && cfg.area.at == original && cfg.area.size == kRoom);
+    cfg.text.at = reinterpret_cast<uintptr_t>(name);
+    g_init_area = 0;  // missing probe: numbers only
+    on_init_before(ev);
+    CHECK(!queries && warnings == 2 && std::strstr(line, "513,802,241") && std::strstr(line, "513,802,240"));
+    g_init_area = offsetof(Settings, area);
+    on_init_before(ev);
+    CHECK(!open && queries && warnings == 2 && std::strstr(line, "Kiln made room") && cfg.area.at != original &&
+          cfg.area.size == new_size(kRoom + 1));
+}
+}  // namespace ka
+
 int main() {
-    reader(), damaged(), area();
+    reader(), damaged(), area(), ka::init();
     CHECK(digits(0) == "0" && digits(999) == "999" && digits(1000) == "1,000" && digits(513802240) == "513,802,240");
     std::printf("PASS assets.resource-room: %d checks\n", g_checks);
 }

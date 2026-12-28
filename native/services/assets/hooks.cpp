@@ -176,13 +176,22 @@ struct InitArea {
 // Right before the game opens its .kfc and unpacks into the area: whoever rewrites the files at the start is done by now.
 void make_resource_room(uintptr_t cfg) {
     InitArea area{}, text{};
-    const bool known = g_init_area > 0 && rd(cfg + static_cast<uintptr_t>(g_init_area), &area, sizeof area) &&
-                       rd(cfg + static_cast<uintptr_t>(g_init_kfc), &text, sizeof text) && area.at && area.size && text.at &&
-                       text.size && text.size < 32768;
-    std::string path = api_path(KILN_PATH_GAME) + (g_client ? "\\enshrouded.kfc" : "\\enshrouded_server.kfc");
+    const bool known = cfg && g_init_area > 0 && g_init_kfc > 0;
+    std::string path;
     if (known) {
-        std::string named(static_cast<size_t>(text.size), '\0');
-        if (rd(text.at, named.data(), named.size())) path = std::move(named);
+        if (!rd(cfg + static_cast<uintptr_t>(g_init_area), &area, sizeof area) || !area.at || !area.size ||
+            !rd(cfg + static_cast<uintptr_t>(g_init_kfc), &text, sizeof text) || !text.at || !text.size || text.size >= 32768) {
+            LOGW("assets: Kiln can't read the game's resource settings. The game keeps its own room");
+            return;
+        }
+        path.resize(static_cast<size_t>(text.size));
+        if (!rd(text.at, path.data(), path.size()) || path.find('\0') != std::string::npos) {
+            LOGW("assets: Kiln can't read the game's .kfc path. The game keeps its own room");
+            return;
+        }
+    } else {
+        // The default file can only supply a diagnostic. Never resize for a guessed path.
+        path = api_path(KILN_PATH_GAME) + (g_client ? "\\enshrouded.kfc" : "\\enshrouded_server.kfc");
     }
     KfcFile file(path);
     const room::Need need = room::needed(file);
