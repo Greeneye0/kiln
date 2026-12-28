@@ -156,14 +156,45 @@ def types_fingerprint(t, memo=None):
     return memo.once(("cache:types", id(t)), compute) if memo is not None else compute()
 
 
+def _stamp(st):
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def sources_unchanged(files, memo):
+    """Skip publishing under an earlier key if a source was edited between fingerprinting and cooking."""
+    try:
+        for path in files:
+            norm = os.path.normcase(os.path.abspath(path))
+            for p, stamp in memo.asked[("cache:stamps", norm)]:
+                if os.name == "nt":
+                    # On Windows path stat and fstat can disagree about ctime on the same file.
+                    # Compare with the same handle-based query we used while hashing the source.
+                    with p.open("rb") as f:
+                        current = os.fstat(f.fileno())
+                else:
+                    current = p.stat()
+                if _stamp(current) != stamp:
+                    return False
+    except (KeyError, OSError):
+        return False
+    return True
+
+
 def _gltf_fingerprint(path, memo):
     """(basename, sha256_of_gltf_bytes, [(uri, sha256_of_external_buffer), ...]), or None if unreadable."""
     norm = os.path.normcase(os.path.abspath(path))
 
     def compute():
+        stamps = []
+
+        def read(source):
+            with source.open("rb") as f:
+                stamps.append((source, _stamp(os.fstat(f.fileno()))))
+                return f.read()
+
         p = Path(path)
         try:
-            raw = p.read_bytes()
+            raw = read(p)
         except OSError:
             return None
         sha = hashlib.sha256(raw).hexdigest()
@@ -207,10 +238,11 @@ def _gltf_fingerprint(path, memo):
                 continue
             ext = p.parent / uri
             try:
-                ext_bytes = ext.read_bytes()
+                ext_bytes = read(ext)
             except OSError:
                 return None
             externals.append((uri, hashlib.sha256(ext_bytes).hexdigest()))
+        memo.asked[("cache:stamps", norm)] = stamps
         return p.name, sha, externals
 
     return memo.once(("cache:gltf", norm), compute)
