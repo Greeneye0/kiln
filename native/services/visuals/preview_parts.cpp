@@ -64,6 +64,7 @@ std::atomic<bool> g_can{false};
 
 struct Figure {
     uint32_t kind = KILN_VISUALS_FIGURE_NONE, entity = 0, list = 0, save_slot = 0;
+    uint64_t sequence = 0;
     bool rows = false;
     Outfit outfit{};
     bool operator==(const Figure&) const = default;
@@ -374,6 +375,7 @@ void on_updated(gf::preview::update::AfterEvent& ev) {
         std::lock_guard lock(g_mu);
         if (!g_on.load() || d.revision != g_revision.load()) return;
         f.list = g_figure.list;
+        f.sequence = g_figure.sequence;
         f.worn_hide = g_filled.worn_hide;
         f.items = g_filled.items;
     }
@@ -605,6 +607,7 @@ KilnResult KILN_CALL figure(KilnOwner owner, const KilnVisualsFigure* in, uint32
     if (any && !g_can.load()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard arming(g_arm_mu);
     if (any && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+    if (f.kind == KILN_VISUALS_FIGURE_EDITOR && f.rows && f.list) f.sequence = kpl::preview_sequence(f.list);
     {
         std::lock_guard lock(g_mu);
         if (!any && g_figure_owner && g_figure_owner != owner) return KILN_OK;

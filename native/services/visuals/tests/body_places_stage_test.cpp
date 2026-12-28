@@ -1215,7 +1215,7 @@ static void owner_gone() {
 }
 
 static void preview_cleanup() {
-    set_defs({{100, kPlaceA, kPartA}});
+    set_defs({{100, kPlaceA, kPartA}, {101, kPlaceB, kPartB}});
     set_list(12, {{kPlaceA, 100}});
     g_scene.renderer = g_renderer.get();
     g_in_program = true;
@@ -1225,6 +1225,7 @@ static void preview_cleanup() {
     f.pose = g_renderer->make_pose();
     f.transform = &transform;
     f.list = 12;
+    f.sequence = kpl::preview_sequence(f.list);
     kpl::PreviewMasks masks;
     kpp::Loads loads;
     CHECK(!loads.want(kPartB));
@@ -1241,7 +1242,16 @@ static void preview_cleanup() {
     CHECK(kpl::preview_step(f, loads, &masks));
     CHECK(kpl::preview_step(f, loads, &masks));
     CHECK(part_of(kPartA) && part_of(kPartA)->pose == f.pose);
+    // Managed fills the same list for another creator slot, then names the new
+    // figure. An Update already in flight still belongs to the old slot.
+    set_list(12, {{kPlaceB, 101}});
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(!part_of(kPartB) && !model_of(kPartB).refs);
+    f.sequence = kpl::preview_sequence(f.list);
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(part_of(kPartB) && model_of(kPartB).refs == 1);
     kpl::preview_drop(&g_scene, loads);
+    CHECK(!part_of(kPartB) && !model_of(kPartB).refs);
     CHECK(!part_of(kPartA) && !model_of(kPartA).refs);
     g_in_program = false;
     set_list(12, {});

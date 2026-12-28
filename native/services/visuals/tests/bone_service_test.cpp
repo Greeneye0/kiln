@@ -51,6 +51,7 @@ std::shared_ptr<const PreviewItems> preview_items(const void* registry, uint32_t
     return {};
 }
 bool preview_worn(uint32_t list) { return list == 12; }
+uint64_t preview_sequence(uint32_t list) { return list; }
 bool preview_model(const void*, uint32_t, uint32_t, uint8_t[16]) { return false; }
 bool preview_step(const PreviewFigure& f, kpp::Loads&, PreviewMasks* out) {
     assert(f.list == 12 && f.pose && f.scene);

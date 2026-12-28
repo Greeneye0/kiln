@@ -86,6 +86,7 @@ namespace kpl {
 bool places_drawn() { return true; }
 std::shared_ptr<const PreviewItems> preview_items(const void*, uint32_t, uint32_t) { return {}; }
 bool preview_worn(uint32_t list) { return g_lists.count(list) != 0; }
+uint64_t preview_sequence(uint32_t list) { return list; }
 bool preview_model(const void*, uint32_t item, uint32_t, uint8_t model[16]) {
     if (!g_items.count(item)) return false;
     guid(g_items[item].model).put(model);
@@ -599,7 +600,7 @@ void change_under_update() {
     CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 0, {}, true, 1, 13) == KILN_OK);
     p.frame(kCreator, setup, 1);
     CHECK(!p.drawn_hide && !p.drawn_blend && g_stage.drops == 1);
-    CHECK(g_stage.last.list == 13);
+    CHECK(g_stage.last.list == 13 && g_stage.last.sequence == 13);
     KilnCallFrame frame{};
     frame.gpr[0] = reinterpret_cast<uintptr_t>(p.object.data());
     frame.gpr[1] = reinterpret_cast<uintptr_t>(p.options.data());

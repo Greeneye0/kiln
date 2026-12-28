@@ -48,6 +48,7 @@ struct PreviewFigure {
     const void* scene = nullptr;      // the preview's own RenderScene
     std::shared_ptr<const PreviewItems> items;
     uint32_t list = 0;                // whose parts it wears (placed_parts' entity); 0: none
+    uint64_t sequence = 0;            // an editor list at the time the figure was named; 0 follows the world
     const void* transform = nullptr;  // WorldTransform, 16-byte aligned
     uint32_t pose = 0, hide = 0, worn_hide = 0, blend = 0;
     uint32_t handles[24]{};
@@ -58,6 +59,7 @@ struct PreviewMasks {
     uint32_t hides = 0, fits = 0;  // of the parts that are drawn now, for the next update
 };
 bool preview_worn(uint32_t list);
+uint64_t preview_sequence(uint32_t list);
 // The model an item has for these fits.
 bool preview_model(const void* items, uint32_t item, uint32_t blend, uint8_t model[16]);
 bool preview_step(const PreviewFigure& figure, kpp::Loads& loads, PreviewMasks* out);

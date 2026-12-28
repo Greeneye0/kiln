@@ -914,6 +914,7 @@ struct Preview {
     Runner runner;
     Plan plan;               // one character, always under the same number
     uint64_t version = 0;    // of the table it was taken from
+    uint64_t sequence = 0;
     uint32_t list = 0;
     uint64_t steps = 0;
     void* renderer = nullptr;
@@ -1140,6 +1141,12 @@ bool preview_worn(uint32_t list) {
     return plan && plan->find(list);
 }
 
+uint64_t preview_sequence(uint32_t list) {
+    const auto plan = g_table.plan();
+    const auto* row = plan ? plan->find(list) : nullptr;
+    return row ? row->sequence : UINT64_MAX;
+}
+
 bool preview_model(const void* items, uint32_t item, uint32_t blend, uint8_t model[16]) {
     if (!g_ready.load(std::memory_order_acquire) || !items) return false;
     char faulted[160] = "";
@@ -1217,16 +1224,19 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
             p.runner.try_again();
             p.version = 0;
         }
-        if (const uint64_t version = g_table.version(); p.version != version || p.list != f.list) {
+        if (const uint64_t version = g_table.version(); p.version != version || p.list != f.list || p.sequence != f.sequence) {
             const std::shared_ptr<const Plan> all = f.list ? g_table.plan() : nullptr;
             const PlanEntity* mine = all ? all->find(f.list) : nullptr;
             p.plan.list.clear();
-            if (mine) {
+            // The editor publishes the next slot's list before naming its figure. A pending
+            // Update of the old slot must never borrow the replacement, even for one frame.
+            if (mine && (!f.sequence || mine->sequence == f.sequence)) {
                 p.plan.list.push_back(*mine);
                 p.plan.list.back().entity = kPreviewCharacter;
             }
             p.version = version;
             p.list = f.list;
+            p.sequence = f.sequence;
         }
         const PlanEntity* planned = p.plan.find(kPreviewCharacter);
         if (!game.faulted) p.runner.begin(++p.steps, planned ? &p.plan : nullptr, game);
