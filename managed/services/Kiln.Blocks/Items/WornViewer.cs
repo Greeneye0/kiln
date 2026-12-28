@@ -160,9 +160,8 @@ internal sealed class WornViewer : IWornViewer, IDisposable
         else
         {
             Visit(local);
-            if (Client.TryGetOtherPlayers(out var others))
-                foreach (var other in others)
-                    if (other.IsLoaded) Visit(other.Entity);
+            // The engine keeps ids 1 to 16 for players (docs/kiln/services/players.md). One not in this client's world doesn't open.
+            for (var id = 1u; id <= 16; id++) Visit(new EntityId(id));
         }
         if (_equipment.Count > _seen.Count || _equipment.Keys.Any(id => !_seen.Contains(id)))
             foreach (var id in _equipment.Keys.ToArray())
