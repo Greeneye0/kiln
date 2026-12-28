@@ -20,7 +20,7 @@ use crate::{
     Progress, RunArgs, Stage,
     cache::Fingerprints,
     ownership::{Digest, Publication, RecordedOrigin},
-    transaction::{self, FileIdentity, TargetSnapshot},
+    transaction::{self, LockIdentity, TargetSnapshot},
 };
 pub use crate::ownership::SfHandoff;
 pub use crate::ownership::{HostedShroudForge, hosted_shroudforge_output};
@@ -124,14 +124,14 @@ pub struct StartupHost<'guard> {
 struct Guard<'guard> {
     file: &'guard File,
     path: PathBuf,
-    identity: FileIdentity,
+    identity: LockIdentity,
 }
 impl<'guard> Guard<'guard> {
     fn bind(game: &Path, file: &'guard File) -> io::Result<Self> {
         let guard = Guard {
             file,
             path: game.join(".kiln-eml.lock"),
-            identity: FileIdentity::of(file)?,
+            identity: LockIdentity::of(file)?,
         };
         guard.check()?;
         Ok(guard)
@@ -141,7 +141,7 @@ impl<'guard> Guard<'guard> {
         Ok(Guard {
             file: self.file,
             path: self.path.clone(),
-            identity: FileIdentity::of(self.file)?,
+            identity: LockIdentity::of(self.file)?,
         })
     }
     fn check(&self) -> io::Result<()> {
@@ -149,9 +149,15 @@ impl<'guard> Guard<'guard> {
         // kiln-eml: in this crate's and kiln-eml's unit tests, a probe that gets the lock holds it under the test gate.
         #[cfg(any(test, feature = "test-gate"))]
         let _hold = crate::test_gate::lock_hold();
-        let probe = OpenOptions::new().read(true).write(true).open(&self.path)?;
-        if FileIdentity::of(self.file)? != self.identity
-            || FileIdentity::of(&probe)? != self.identity
+        let mut options = OpenOptions::new();
+        #[cfg(windows)]
+        if matches!(self.identity, LockIdentity::DevicePath(_)) {
+            use std::os::windows::fs::OpenOptionsExt;
+            options.share_mode(0x1 | 0x2); // keep the path in place until the lock test finishes
+        }
+        let probe = options.read(true).write(true).open(&self.path)?;
+        if LockIdentity::of(self.file)? != self.identity
+            || LockIdentity::of(&probe)? != self.identity
         {
             return Err(io::Error::other("install guard identity changed"));
         }
@@ -161,6 +167,28 @@ impl<'guard> Guard<'guard> {
             Ok(()) => Err(io::Error::other("install guard is not held")),
         }
     }
+}
+#[cfg(all(test, windows))]
+#[test]
+fn fallback_index_is_not_needed_for_an_empty_install_lock() {
+    let game = std::env::temp_dir().join(format!("kiln-empty-lock-{}", uuid::Uuid::new_v4()));
+    fs::create_dir(&game).unwrap();
+    {
+        let _drive = transaction::tests::NoFileId::new(87);
+        let _hold = crate::test_gate::lock_hold();
+        let lock = File::create(game.join(".kiln-eml.lock")).unwrap();
+        let other = File::create(game.join("other")).unwrap();
+        assert!(transaction::FileIdentity::of(&lock).is_err(), "stand-in gave the empty file an index");
+        assert!(Guard::bind(&game, &lock).is_err(), "unlocked");
+        lock.try_lock().unwrap();
+        other.try_lock().unwrap();
+        assert!(Guard::bind(&game, &other).is_err(), "wrong held file");
+        let guard = Guard::bind(&game, &lock).unwrap();
+        guard.again().unwrap().check().unwrap();
+        lock.unlock().unwrap();
+        assert!(guard.check().is_err(), "released");
+    }
+    fs::remove_dir_all(game).unwrap();
 }
 impl<'guard> StartupHost<'guard> {
     /// Read-only binding to the canonical target, prevalidated reference and existing held install guard.

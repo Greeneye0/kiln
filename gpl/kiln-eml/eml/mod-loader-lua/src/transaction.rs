@@ -11,6 +11,8 @@ pub(crate) const VANILLA_HEADER: &str = ".vanilla-header";
 thread_local! { pub(crate) static BEFORE_PUBLISH: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) }; }
 #[cfg(test)]
 thread_local! { static TEMP_OPEN: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) }; }
+#[cfg(test)]
+thread_local! { static TEMP_RECORDED: crate::cleanup::TestPoint = const { std::cell::Cell::new(None) }; }
 // kiln-eml: deterministic validation/seal race seam; production has no callback here.
 #[cfg(test)]
 thread_local! { static AFTER_STAGE_VALIDATED: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) }; }
@@ -371,8 +373,13 @@ fn copy_via_temp(src: &Path, dst: &Path, own_record: bool) -> io::Result<()> {
     let tmp = dst.with_extension(format!("kiln-{}", uuid::Uuid::new_v4()));
     let record = if own_record { crate::cleanup::record_temp(dst, &tmp)? } else { None };
     failpoint!(if record.is_some(), "temp.recorded", dst);
+    #[cfg(test)]
+    if record.is_some() { crate::cleanup::test_point(&TEMP_RECORDED, &tmp); }
+    // A recorded name alone is not ours to delete before create_new succeeds or after the move.
+    let mut owns_temp = false;
     let result = (|| {
         let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        owns_temp = true;
         #[cfg(test)]
         TEMP_OPEN.with(|check| { if let Some(check) = check.take() { check(&tmp); } });
         copy_counted(&mut File::open(src)?, &mut f)?;
@@ -386,11 +393,12 @@ fn copy_via_temp(src: &Path, dst: &Path, own_record: bool) -> io::Result<()> {
             Some(_) => io::Error::new(io::ErrorKind::ResourceBusy, MoveRefused(e)),
             None => e,
         })?;
+        owns_temp = false;
         failpoint!("temp.replaced", dst);
         Ok(())
     })();
-    let _ = fs::remove_file(&tmp);
-    if !tmp.try_exists().unwrap_or(true) {
+    if owns_temp { let _ = fs::remove_file(&tmp); }
+    if !owns_temp || !tmp.try_exists().unwrap_or(true) {
         if let Some(record) = record {
             // The rename/removal must persist before its write-ahead cleanup proof can disappear.
             sync_dir(dst.parent().unwrap())?;
@@ -426,18 +434,24 @@ pub fn atomic_write(dst: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = dst.with_extension(format!("kiln-{}", uuid::Uuid::new_v4()));
     let record = crate::cleanup::record_temp(dst, &tmp)?;
     failpoint!(if record.is_some(), "temp.recorded", dst);
+    #[cfg(test)]
+    if record.is_some() { crate::cleanup::test_point(&TEMP_RECORDED, &tmp); }
+    // A recorded name alone is not ours to delete before create_new succeeds or after the move.
+    let mut owns_temp = false;
     let result = (|| {
         let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        owns_temp = true;
         f.write_all(bytes)?;
         sync_file(&f, dst)?;
         drop(f);
         failpoint!("temp.written", dst);
         replace(&tmp, dst)?;
+        owns_temp = false;
         failpoint!("temp.replaced", dst);
         Ok(())
     })();
-    let _ = fs::remove_file(&tmp);
-    if !tmp.try_exists().unwrap_or(true) {
+    if owns_temp { let _ = fs::remove_file(&tmp); }
+    if !owns_temp || !tmp.try_exists().unwrap_or(true) {
         if let Some(record) = record {
             // The rename/removal must persist before its write-ahead cleanup proof can disappear.
             sync_dir(dst.parent().unwrap())?;
@@ -451,44 +465,77 @@ pub fn atomic_write(dst: &Path, bytes: &[u8]) -> io::Result<()> {
 // kiln-eml: identity comes from an open handle, not an interchangeable caller path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FileIdentity {
+    // A FAT directory slot can be reused. Never use this identity alone once the hold has ended.
+    pub(crate) index_only: bool,
     #[cfg(unix)]
     id: (u64, u64),
     #[cfg(windows)]
     id: (u64, [u8; 16]),
 }
+/// kiln-eml: FAT and exFAT (and other drivers without the newer questions, such as some network and Linux folders) answer
+/// a question they do not know with one of these: ERROR_INVALID_PARAMETER (87), ERROR_INVALID_FUNCTION (1),
+/// ERROR_NOT_SUPPORTED (50). The managed side takes the same three (ModFileDirectory.FileIdUnsupported).
+#[cfg(any(windows, test))]
+fn question_unknown(error: &io::Error) -> bool { matches!(error.raw_os_error(), Some(87 | 1 | 50)) }
+
+/// kiln-eml: a file's volume and id: what `FileIdInfo` answered (`full`), as it is; where the file system does not know that
+/// question, the volume serial number and 64-bit file index every Windows file system is asked for (`by_handle`). Any
+/// other error stays one. An index of 0 is what a file system without file ids reports, and all ones is "no id fits
+/// here": neither is an identity, as every file would have the same one.
+#[cfg(any(windows, test))]
+fn choose_identity(full: io::Result<(u64, [u8; 16])>, by_handle: impl FnOnce() -> io::Result<(u32, u64)>) -> io::Result<(u64, [u8; 16])> {
+    match full {
+        Err(error) if question_unknown(&error) => {}
+        known => return known,
+    }
+    let (volume, index) = by_handle()?;
+    if index == 0 || index == u64::MAX {
+        return Err(io::Error::other("This drive gives the file or folder no identity of its own. Kiln cannot safely tell it \
+                                     apart from another one. Move the game to an NTFS drive and try again."));
+    }
+    let mut id = [0; 16];
+    id[..8].copy_from_slice(&index.to_le_bytes());
+    Ok((u64::from(volume), id))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The stand-in for a file system without `FileIdInfo`: the OS error code that question fails with.
+    pub(crate) static FILE_ID_ERROR: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+}
+
+/// kiln-eml: on FAT the identity comes from the place of the file's entry in its folder (Microsoft's
+/// documentation of `nFileIndexLow`), so a rename can give the file another one, and a deleted file's place can be taken
+/// by a new file. An identity is therefore only ever compared with one of the same path from before any rename of it:
+/// the game folder and stage are not renamed while Kiln works, and files that are moved are compared by
+/// their bytes. Treat every fallback index, including exFAT's, as reusable.
 impl FileIdentity {
     pub(crate) fn of(file: &File) -> io::Result<Self> {
         #[cfg(unix)] {
             use std::os::unix::fs::MetadataExt;
             let m = file.metadata()?;
-            Ok(Self { id: (m.dev(), m.ino()) })
+            #[cfg(test)]
+            if let Some(code) = FILE_ID_ERROR.with(|e| e.get()) {
+                let (volume, id) = choose_identity(Err(io::Error::from_raw_os_error(code)), || Ok((m.dev() as u32, m.ino())))?;
+                return Ok(Self { index_only: true, id: (volume, u64::from_le_bytes(id[..8].try_into().unwrap())) });
+            }
+            Ok(Self { index_only: false, id: (m.dev(), m.ino()) })
         }
         #[cfg(windows)] {
-            use std::os::windows::io::AsRawHandle;
-            #[repr(C)]
-            struct IdInfo { volume: u64, id: [u8; 16] }
-            #[link(name = "kernel32")]
-            unsafe extern "system" {
-                fn GetFileInformationByHandleEx(handle: *mut std::ffi::c_void, class: i32,
-                    info: *mut std::ffi::c_void, size: u32) -> i32;
-            }
-            let mut info = IdInfo { volume: 0, id: [0; 16] };
-            // FileIdInfo (18): volume + 128-bit file id. No pointer or Rust object escapes this call.
-            if unsafe { GetFileInformationByHandleEx(file.as_raw_handle(), 18,
-                (&mut info as *mut IdInfo).cast(), std::mem::size_of::<IdInfo>() as u32) } == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(Self { id: (info.volume, info.id) })
+            let full = file_id_info(file);
+            Ok(Self { index_only: full.is_err(), id: choose_identity(full, || volume_and_index(file))? })
         }
         #[cfg(not(any(unix, windows)))]
         { let _ = file; Err(io::Error::other("archive identity unsupported on this platform")) }
     }
     /// A stable text form for durable records (cleanup proof): equal tokens <=> equal identities on this platform.
     pub(crate) fn token(&self) -> String {
+        // Keep 33.41's spelling for full ids. A copied cleanup record must never confuse the two kinds.
+        let prefix = if self.index_only { "index:" } else { "" };
         #[cfg(unix)]
-        { format!("unix:{:x}:{:x}", self.id.0, self.id.1) }
+        { format!("{prefix}unix:{:x}:{:x}", self.id.0, self.id.1) }
         #[cfg(windows)]
-        { format!("win:{:x}:{}", self.id.0, self.id.1.iter().map(|b| format!("{b:02x}")).collect::<String>()) }
+        { format!("{prefix}win:{:x}:{}", self.id.0, self.id.1.iter().map(|b| format!("{b:02x}")).collect::<String>()) }
         #[cfg(not(any(unix, windows)))]
         { String::new() }
     }
@@ -501,6 +548,88 @@ impl FileIdentity {
         }
         Self::of(&options.open(path)?)
     }
+}
+
+/// The borrowed install lock can be empty. On drives without FileIdInfo, compare the two open
+/// handles' resolved device paths (even when no index is available), then test the lock itself.
+#[derive(PartialEq, Eq)]
+pub(crate) enum LockIdentity {
+    File(FileIdentity),
+    #[cfg(windows)]
+    DevicePath(Vec<u16>),
+}
+impl LockIdentity {
+    pub(crate) fn of(file: &File) -> io::Result<Self> {
+        #[cfg(not(windows))]
+        { FileIdentity::of(file).map(Self::File) }
+        #[cfg(windows)] {
+            use std::os::windows::io::AsRawHandle;
+            match file_id_info(file) {
+                Ok(id) => return Ok(Self::File(FileIdentity { index_only: false, id })),
+                Err(error) if question_unknown(&error) => {}
+                Err(error) => return Err(error),
+            }
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn GetFinalPathNameByHandleW(handle: *mut std::ffi::c_void, path: *mut u16, size: u32, flags: u32) -> u32;
+            }
+            // VOLUME_NAME_NT | FILE_NAME_NORMALIZED. A device name distinguishes drives with the same serial.
+            let mut path = vec![0u16; 32768];
+            // SAFETY: the borrowed handle is open and the size is the buffer's length in wide characters.
+            let len = unsafe { GetFinalPathNameByHandleW(file.as_raw_handle(), path.as_mut_ptr(), path.len() as u32, 2) } as usize;
+            if len == 0 { return Err(io::Error::last_os_error()); }
+            if len >= path.len() { return Err(io::Error::other("the install lock's path is too long to check")); }
+            path.truncate(len);
+            Ok(Self::DevicePath(path))
+        }
+    }
+}
+
+/// `FileIdInfo` (18) of an open file: 64-bit volume serial number and 128-bit file id (NTFS, ReFS).
+#[cfg(windows)]
+fn file_id_info(file: &File) -> io::Result<(u64, [u8; 16])> {
+    use std::os::windows::io::AsRawHandle;
+    #[repr(C)]
+    struct IdInfo { volume: u64, id: [u8; 16] }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetFileInformationByHandleEx(handle: *mut std::ffi::c_void, class: i32,
+            info: *mut std::ffi::c_void, size: u32) -> i32;
+    }
+    #[cfg(test)]
+    if let Some(code) = FILE_ID_ERROR.with(|e| e.get()) { return Err(io::Error::from_raw_os_error(code)); }
+    let mut info = IdInfo { volume: 0, id: [0; 16] };
+    // FileIdInfo (18): volume + 128-bit file id. No pointer or Rust object escapes this call.
+    if unsafe { GetFileInformationByHandleEx(file.as_raw_handle(), 18,
+        (&mut info as *mut IdInfo).cast(), std::mem::size_of::<IdInfo>() as u32) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok((info.volume, info.id))
+}
+
+/// `GetFileInformationByHandle` of an open file: 32-bit volume serial number and 64-bit file index (FAT and exFAT too).
+#[cfg(windows)]
+fn volume_and_index(file: &File) -> io::Result<(u32, u64)> {
+    use std::os::windows::io::AsRawHandle;
+    #[cfg(test)]
+    if FILE_ID_ERROR.with(|e| e.get().is_some()) {
+        let meta = file.metadata()?;
+        if meta.is_file() && meta.len() == 0 { return Ok((1, 0)); }
+    }
+    /// BY_HANDLE_FILE_INFORMATION
+    #[repr(C)]
+    #[derive(Default)]
+    struct Information {
+        attributes: u32, times: [u32; 6], volume: u32, size_high: u32, size_low: u32, links: u32, index_high: u32, index_low: u32,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetFileInformationByHandle(handle: *mut std::ffi::c_void, info: *mut Information) -> i32;
+    }
+    let mut info = Information::default();
+    // SAFETY: the struct has the call's layout (13 32-bit fields); the handle is open for the call.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 { return Err(io::Error::last_os_error()); }
+    Ok((info.volume, u64::from(info.index_high) << 32 | u64::from(info.index_low)))
 }
 
 /// kiln-eml: a directory held open while Kiln works inside it, so its path keeps naming exactly this directory.
@@ -550,7 +679,12 @@ impl HeldDir {
     /// what was there at its first listing. Linux: `path()` is the held directory's /proc/self/fd link already.
     pub(crate) fn children(&self) -> io::Result<Vec<PathBuf>> {
         #[cfg(windows)]
-        { Ok(list_through(&self.file)?.into_iter().map(|name| self.path.join(name)).collect()) }
+        match list_through(&self.file) {
+            // (a file system that knows no opening relative to a handle: by the path, which the hold keeps in place, as
+            // it does not share deletion)
+            Err(error) if question_unknown(&error) => fs::read_dir(&self.path)?.map(|e| e.map(|e| e.path())).collect(),
+            listed => Ok(listed?.into_iter().map(|name| self.path.join(name)).collect()),
+        }
         #[cfg(not(windows))]
         { fs::read_dir(&self.path)?.map(|e| e.map(|e| e.path())).collect() }
     }
@@ -570,6 +704,8 @@ impl HeldDir {
                 fn SetFileInformationByHandle(handle: *mut std::ffi::c_void, class: i32, info: *const std::ffi::c_void, size: u32) -> i32;
             }
             let held = self.identity()?;
+            // Once the hold is released, even a different file can occupy this directory slot.
+            if held.index_only { return Ok(false); }
             drop(self.file);
             #[cfg(test)]
             HOLD_RELEASED.with(|hook| { if let Some(hook) = hook.take() { hook(&self.path); } });
@@ -713,7 +849,7 @@ fn optional_digest(root: &Path, path: &Path) -> io::Result<Option<crate::ownersh
 }
 
 /// kiln-eml: what the game's archive inputs were when a start looked at them, checked again before every step
-/// that relies on them (`StartupHost` opening, staging, preparing and publishing) without reading the large files.
+/// that relies on them (`StartupHost` opening, staging, preparing and publishing).
 ///
 /// - The files whose bytes are parsed (`<stem>.kfc`, `.kfc.bak`, `.kfc.bak.integrity`: small) keep their SHA-256
 ///   and are hashed again at every check.
@@ -728,6 +864,10 @@ fn optional_digest(root: &Path, path: &Path) -> io::Result<Option<crate::ownersh
 ///   identity or change time, or keeps no reliable one (FAT, exFAT, CDFS, UDF on Windows), or the file changed less
 ///   than the change cache's racy window before the capture (the file system's clock may not have moved on since, so a
 ///   change right after the capture could keep the same change time).
+/// - On FAT and exFAT, older baseline containers keep a checksum of selected blocks and metadata instead
+///   (`cache::blocks`). Windows holds them open for reading only until the last witness drops. Every check
+///   rereads the blocks. Resources, backups and containers added beyond the baseline stay hashed in full,
+///   as does everything on a file system that cannot be identified.
 /// - An input absent at the capture is witnessed as absent: its presence alone is a change, so a large one that
 ///   appears is not read to say so.
 /// - The working baseline's backups (`BaselineIdentity`) are hashed once, at the capture: the resource backup's SHA-256
@@ -760,7 +900,22 @@ enum Proof {
     Sha256(crate::ownership::Digest),
     /// A large file: its identity and change time, length and last-write time; never read by a check.
     Stamp { stamp: crate::cache::stamp::Stamp, len: u64, modified: std::time::SystemTime },
+    /// A baseline container on a file system without change stamps.
+    Blocks { len: u64, modified: u128, sample: BlockSample },
 }
+
+/// Keep writers out of the unsampled parts for the lifetime of the witness. Two captures
+/// compare the evidence from their handles, never the handle numbers.
+#[derive(Debug, Clone)]
+struct BlockSample {
+    sum: u64,
+    #[cfg(windows)]
+    _hold: std::sync::Arc<File>,
+}
+impl PartialEq for BlockSample {
+    fn eq(&self, other: &Self) -> bool { self.sum == other.sum }
+}
+impl Eq for BlockSample {}
 
 /// The inputs whose bytes Kiln parses (always hashed) and the large ones (stamped where a stamp can vouch for them).
 const PARSED: [&str; 3] = ["kfc", "kfc.bak", "kfc.bak.integrity"];
@@ -780,7 +935,7 @@ impl InputWitness {
         let mut settles: Option<i128> = None;
         for (path, large) in Self::paths(&game, stem, containers) {
             let proof = if large {
-                let (proof, racy) = capture_large(&game, &path, stamps)?;
+                let (proof, racy) = capture_large(&game, &path, stamps, containers)?;
                 if let Some(until) = racy { settles = Some(settles.map_or(until, |s| s.max(until))); }
                 proof
             } else { optional_digest(&game, &path)?.map(Proof::Sha256) };
@@ -792,6 +947,8 @@ impl InputWitness {
             let digest = match inputs.get(&path).and_then(Option::as_ref) {
                 None => None,
                 Some(Proof::Sha256(digest)) => Some(digest.clone()),
+                // (containers only)
+                Some(Proof::Blocks { .. }) => return Err(io::Error::other("a backup is witnessed by its content")),
                 Some(Proof::Stamp { stamp, len, modified }) => {
                     let digest = crate::ownership::digest(&game, &path)?;
                     if stamped(&path)? != Some((*stamp, *len, *modified)) || digest.size != *len {
@@ -817,7 +974,7 @@ impl InputWitness {
     }
 
     /// Refuses unless `game` still resolves to the folder captured and every input is as witnessed (present or absent,
-    /// same proof). Reads the small files only (and a large one hashed at the capture, see above).
+    /// same proof). Reads the small files only (and a large one hashed at the capture, or the blocks of one, see above).
     pub fn check(&self, game: &Path) -> io::Result<()> {
         if fs::canonicalize(game)? != self.game || FileIdentity::directory(&self.game)? != self.root {
             return Err(io::Error::other("archive root identity changed"));
@@ -825,6 +982,14 @@ impl InputWitness {
         for (path, expected) in &self.inputs {
             let now = match expected {
                 Some(Proof::Sha256(_)) => optional_digest(&self.game, path)?.map(Proof::Sha256),
+                Some(Proof::Blocks { len, modified, .. }) => {
+                    crate::ownership::checked_path(&self.game, path)?;
+                    match regular(path) {
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                        Err(error) => return Err(error),
+                        Ok(()) => blocks_of(path, (*len, *modified))?,
+                    }
+                }
                 // a stamped input by its metadata; one absent at the capture by its presence alone
                 _ => {
                     crate::ownership::checked_path(&self.game, path)?;
@@ -889,8 +1054,8 @@ impl InputWitness {
         for ext in LARGE { paths.push((game.join(format!("{stem}.{ext}")), true)); }
         for i in 0..containers { paths.push((game.join(format!("{stem}_{i:03}.dat")), true)); }
         // (a published or cached generation's own containers)
-        // The live header's containers past the baseline's (the ones the generation Kiln published added) are stamped
-        // as the baseline's are, so a package DLL that rewrites one in place during a kiln start is seen. The live
+        // Containers past the baseline's count are stamped or hashed in full, so a package DLL
+        // that rewrites one in place during a kiln start is seen. The live
         // header is a parsed input (hashed at every check), so this list cannot change unseen; a header that cannot be
         // read adds none (its digest still refuses any change).
         let live = read_index(&game.join(format!("{stem}.kfc"))).map_or(0, |index| index.containers().len());
@@ -902,7 +1067,7 @@ impl InputWitness {
 /// A large input as captured: its stamp when one can vouch for it (see `InputWitness`; never when `stamps` is false,
 /// `KILN_EML_FULL_HASH`), else its SHA-256.
 /// kiln-eml: with the time (ns) the input leaves the racy window, when that window alone made it hashed.
-fn capture_large(root: &Path, path: &Path, stamps: bool) -> io::Result<(Option<Proof>, Option<i128>)> {
+fn capture_large(root: &Path, path: &Path, stamps: bool, containers: usize) -> io::Result<(Option<Proof>, Option<i128>)> {
     crate::ownership::checked_path(root, path)?;
     match fs::symlink_metadata(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((None, None)),
@@ -912,17 +1077,60 @@ fn capture_large(root: &Path, path: &Path, stamps: bool) -> io::Result<(Option<P
     let seen = crate::cache::now_ns();
     let file = open_metadata(path)?;
     let mut racy = None;
-    if stamps
-        && crate::cache::stamp::file_system_is_trustworthy(&file).is_ok()
-        && let Some((stamp, len, modified)) = stamp_of(&file)?
-    {
-        let settles = stamp.changed.saturating_add(crate::cache::racy_window().as_nanos() as i128);
-        if settles <= seen {
-            return Ok((Some(Proof::Stamp { stamp, len, modified }), None));
+    // is this file system known to keep no usable change time?
+    let mut coarse = None;
+    if stamps {
+        match crate::cache::stamp::file_system_is_trustworthy(&file) {
+            Ok(()) => match stamp_of(&file)? {
+                Some((stamp, len, modified)) => {
+                    let settles = stamp.changed.saturating_add(crate::cache::racy_window().as_nanos() as i128);
+                    if settles <= seen {
+                        return Ok((Some(Proof::Stamp { stamp, len, modified }), None));
+                    }
+                    racy = Some(settles);
+                }
+                None => {} // a failed stamp read on a normally reliable volume still requires a full hash
+            },
+            Err(distrust) if distrust.coarse => coarse = Some(file.metadata()?),
+            Err(_) => {}
         }
-        racy = Some(settles);
+    }
+    if let Some(meta) = coarse
+        && crate::cache::blocks::candidate(path, meta.len()).is_some_and(|(_, i)| i < containers)
+    {
+        let (window, modified) = (crate::cache::racy_window(), crate::cache::mtime_ns(&meta)?);
+        if !crate::cache::blocks::settled(modified, seen, window) {
+            racy = Some((modified as i128).saturating_add((window + crate::cache::blocks::COARSE).as_nanos() as i128));
+        } else if let Some(proof) = blocks_of(path, (meta.len(), modified))? {
+            return Ok((Some(proof), None));
+        }
     }
     crate::ownership::digest(root, path).map(|digest| (Some(Proof::Sha256(digest)), racy))
+}
+
+/// The container at `path` by its length, last-write time and blocks; None when it changed while it was looked at, or is not
+/// of the length and time `expected` (then none of it is read).
+fn blocks_of(path: &Path, expected: (u64, u128)) -> io::Result<Option<Proof>> {
+    let mut options = OpenOptions::new();
+    #[cfg(windows)] {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(0x1); // FILE_SHARE_READ only. Kiln never replaces a baseline container.
+    }
+    let mut file = options.read(true).open(path)?;
+    let of = |file: &File| -> io::Result<(u64, u128)> { let m = file.metadata()?; Ok((m.len(), crate::cache::mtime_ns(&m)?)) };
+    let (len, modified) = of(&file)?;
+    if expected != (len, modified) { return Ok(None); }
+    let sum = match crate::cache::blocks::sample(&mut file, len, |_| {}) {
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        sum => sum?,
+    };
+    if of(&file)? != expected { return Ok(None); }
+    let sample = BlockSample {
+        sum,
+        #[cfg(windows)]
+        _hold: std::sync::Arc::new(file),
+    };
+    Ok(Some(Proof::Blocks { len, modified, sample }))
 }
 
 /// The stamp of the regular file at `path`, from a handle that cannot read its bytes; None when the file system reports
@@ -1361,6 +1569,197 @@ pub(crate) mod tests {
     const PLAIN: &str = "another program has enshrouded.kfc.bak open (the game still closing, an antivirus or a backup); try again in a moment";
     fn held(code: i32) -> io::Error { io::Error::from_raw_os_error(code) }
 
+    /// The stand-in for a drive without `FileIdInfo` (FAT, exFAT) on this thread, until it is dropped.
+    pub(crate) struct NoFileId;
+    impl NoFileId {
+        pub(crate) fn new(code: i32) -> Self { FILE_ID_ERROR.with(|e| e.set(Some(code))); Self }
+    }
+    impl Drop for NoFileId {
+        fn drop(&mut self) { FILE_ID_ERROR.with(|e| e.set(None)); }
+    }
+
+    #[test]
+    fn a_file_system_without_file_ids_is_asked_for_the_file_index_and_only_then() {
+        let index = 0x0001_0000_0000_2a40u64;
+        for code in [87, 1, 50] {
+            let (volume, id) = choose_identity(Err(held(code)), || Ok((0xfeed_beef, index))).unwrap();
+            assert_eq!(volume, 0xfeed_beef, "os error {code}");
+            assert_eq!((&id[..8], &id[8..]), (index.to_le_bytes().as_slice(), [0u8; 8].as_slice()), "os error {code}");
+            // no index: no identity, in words, never one that every file has
+            for none in [0, u64::MAX] {
+                let error = choose_identity(Err(held(code)), || Ok((0xfeed_beef, none))).unwrap_err().to_string();
+                assert!(error.contains("no identity of its own") && error.contains("NTFS"), "{error}");
+            }
+            assert_eq!(choose_identity(Err(held(code)), || Err(held(5))).unwrap_err().raw_os_error(), Some(5), "the second question's own error");
+        }
+        // any other error stays one, and what the file system answers itself (NTFS, ReFS) is taken as it is
+        for code in [2, 5, 6, 32, 1117] {
+            let error = choose_identity(Err(held(code)), || panic!("asked after os error {code}")).unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(code));
+        }
+        assert_eq!(choose_identity(Ok((7, [9; 16])), || panic!("asked for an NTFS file")).unwrap(), (7, [9; 16]));
+    }
+
+    #[test]
+    fn a_file_keeps_one_identity_on_a_drive_without_file_ids() {
+        let dir = std::env::temp_dir().join(format!("kiln-no-file-id-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        fs::write(&a, "a").unwrap();
+        fs::write(&b, "b").unwrap();
+        let of = |p: &Path| FileIdentity::of(&File::open(p).unwrap()).unwrap();
+        let full = of(&a);
+        for code in [87, 1, 50] {
+            let _drive = NoFileId::new(code);
+            assert!(of(&a) == of(&a) && of(&a) != of(&b), "os error {code}");
+            assert_eq!(of(&a).token(), of(&a).token());
+            let held = HeldDir::open(&dir).unwrap();
+            assert_eq!(held.identity().unwrap(), FileIdentity::directory(&dir).unwrap(), "a folder, held and by its path");
+        }
+        {
+            let _drive = NoFileId::new(5);
+            assert_eq!(FileIdentity::of(&File::open(&a).unwrap()).unwrap_err().raw_os_error(), Some(5), "any other error stays one");
+        }
+        assert_eq!(of(&a), full, "a drive with file ids answers as before");
+        #[cfg(windows)] {
+            // NTFS: the record's text is volume serial and 128-bit id as FileIdInfo gives them, and the 64-bit index is
+            // that id's lower half
+            let (volume, id) = file_id_info(&File::open(&a).unwrap()).unwrap();
+            assert_eq!(full.token(), format!("win:{volume:x}:{}", id.iter().map(|b| format!("{b:02x}")).collect::<String>()));
+            let (serial, index) = volume_and_index(&File::open(&a).unwrap()).unwrap();
+            assert_eq!((serial, index.to_le_bytes().as_slice()), (volume as u32, &id[..8]));
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn coarse_witness_hashes_published_containers_beyond_the_baseline() {
+        let _drive = crate::cache::stamp::OnFileSystem::named("exFAT");
+        let game = twenty_contents("coarse-output", 0);
+        let path = game.join("g_000.dat");
+        let time = std::time::SystemTime::now() - Duration::from_secs(3600);
+        let put = |byte| {
+            let mut bytes = vec![0; 4 << 20];
+            bytes[300 << 10] = byte;
+            fs::write(&path, bytes).unwrap();
+            File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
+        };
+        put(1);
+        // The live header lists one more container than this baseline.
+        let witness = InputWitness::capture(&game, "g", 0).unwrap();
+        put(2);
+        assert!(witness.check(&game).is_err(), "an edit between blocks of published output went unseen");
+        fs::remove_dir_all(game).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn coarse_witness_protects_the_gaps_while_starting() {
+        let _drive = crate::cache::stamp::OnFileSystem::named("FAT32");
+        let game = twenty_contents("coarse-writer", 0);
+        let path = game.join("g_000.dat");
+        let write = || File::options().write(true).open(&path);
+        write().unwrap().set_len(4 << 20).unwrap();
+        write().unwrap().set_modified(std::time::SystemTime::now() - Duration::from_secs(3600)).unwrap();
+        let witness = InputWitness::capture(&game, "g", 1).unwrap();
+        let copy = witness.clone();
+        drop(witness);
+        assert!(File::open(&path).is_ok());
+        assert!(write().is_err(), "a writer can still change an unsampled byte");
+        assert!(fs::rename(&path, path.with_extension("other")).is_err());
+        copy.check(&game).unwrap();
+        drop(copy);
+        assert!(write().is_ok(), "the witness kept holding a game file after startup");
+        fs::remove_dir_all(game).unwrap();
+    }
+
+    /// The startup witness on a drive without change stamps: a check reads a few blocks of each container, and still finds
+    /// a changed one; the resources stay hashed.
+    #[test]
+    fn a_witness_on_a_drive_without_change_stamps_reads_blocks_of_the_containers() {
+        use crate::cache::{blocks::SAMPLED, stamp::OnFileSystem};
+        const MIB: usize = 1 << 20;
+        let dir = std::env::temp_dir().join(format!("kiln-coarse-witness-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let hour = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        let put = |name: &str, bytes: &[u8]| {
+            let path = dir.join(name);
+            fs::write(&path, bytes).unwrap();
+            File::options().write(true).open(&path).unwrap().set_modified(hour).unwrap();
+            path
+        };
+        let small = [("g.kfc", 100), ("g.kfc.bak", 100), ("g.kfc.bak.integrity", 64), ("g.kfc_resources", 3 * MIB), ("g.kfc_resources.bak", 3 * MIB)];
+        for (name, len) in small { put(name, &vec![5u8; len]); }
+        let containers: Vec<_> = (0..2).map(|i| put(&format!("g_{i:03}.dat"), &vec![i; 8 * MIB])).collect();
+        let in_full: u64 = small.iter().map(|(_, len)| *len as u64).sum();
+        // (bytes hashed, bytes of blocks) of one piece of work
+        let cost = |work: &dyn Fn()| {
+            let before = (crate::ownership::read(), SAMPLED.with(|s| s.get()).1);
+            work();
+            (crate::ownership::read() - before.0, SAMPLED.with(|s| s.get()).1 - before.1)
+        };
+        for name in ["exFAT", "FAT32"] {
+            let _drive = OnFileSystem::named(name);
+            let _no_ids = NoFileId::new(87);
+            let w = InputWitness::capture(&dir, "g", 2).unwrap();
+            assert_eq!(cost(&|| w.check(&dir).unwrap()), (in_full, 2 * 2 * MIB as u64), "{name}");
+            assert_eq!(w.settles_in(), None);
+            assert_eq!(InputWitness::capture(&dir, "g", 2).unwrap(), w);
+            // On Windows the live holds prevent the following edits (tested separately).
+            // Release those handles to exercise detection too, keeping the exact captured evidence.
+            #[cfg(windows)]
+            let w = {
+                let mut w = w;
+                for (path, proof) in &mut w.inputs {
+                    if let Some(Proof::Blocks { sample, .. }) = proof {
+                        sample._hold = std::sync::Arc::new(File::open(path).unwrap());
+                    }
+                }
+                w
+            };
+            let refused = |path: &Path| {
+                let error = w.check(&dir).unwrap_err().to_string();
+                assert!(error.contains("archive input changed") && error.contains(&*path.file_name().unwrap().to_string_lossy()), "{error}");
+            };
+            for path in &containers {
+                let bytes = fs::read(path).unwrap();
+                let name = path.file_name().unwrap().to_str().unwrap();
+                // the last byte with the time put back; the time alone; the length; gone
+                let mut edited = bytes.clone();
+                *edited.last_mut().unwrap() ^= 0x55;
+                put(name, &edited);
+                refused(path);
+                fs::write(path, &bytes).unwrap();
+                refused(path);
+                put(name, &bytes[..7 * MIB]);
+                refused(path);
+                put(name, &bytes);
+                w.check(&dir).unwrap();
+                // Keep the same file for the next check. Recreating it can change its index and creation time.
+                let away = path.with_extension("tmp");
+                fs::rename(path, &away).unwrap();
+                refused(path);
+                fs::rename(away, path).unwrap();
+                w.check(&dir).unwrap();
+            }
+            let resources = put("g.kfc_resources", &[vec![5u8; 2 * MIB], vec![6u8; MIB]].concat());
+            refused(&resources);
+            put("g.kfc_resources", &vec![5u8; 3 * MIB]);
+            // one written a moment ago is hashed, until it settled
+            File::options().write(true).open(&containers[1]).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
+            let young = InputWitness::capture(&dir, "g", 2).unwrap();
+            assert_eq!(cost(&|| young.check(&dir).unwrap()), (in_full + 8 * MIB as u64, 2 * MIB as u64));
+            assert!(young.settles_in().is_some());
+            drop(young);
+            put("g_001.dat", &vec![1; 8 * MIB]);
+        }
+        // a file system that cannot be identified: every byte
+        let _drive = OnFileSystem::named("");
+        let w = InputWitness::capture(&dir, "g", 2).unwrap();
+        assert_eq!(cost(&|| w.check(&dir).unwrap()), (in_full + 16 * MIB as u64, 0));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn a_copy_in_use_is_tried_again_and_goes_through() {
         for code in [32, 33] {
@@ -1647,6 +2046,25 @@ pub(crate) mod tests {
         assert_eq!(stage_copy(&game.join("enshrouded.kfc.bak"), &stage.join("g.kfc")).unwrap_err().to_string(), PLAIN);
         IN_USE_COPY.with(|c| c.set(None));
         fs::remove_dir_all(game).unwrap();
+    }
+    #[test]
+    fn a_temp_name_taken_before_creation_is_never_ours_to_remove() {
+        let root = std::env::temp_dir().join(format!("kiln-temp-taken-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let src = root.join("g.kfc");
+        fs::write(&src, "live").unwrap();
+        for copy in [true, false] {
+            TEMP_RECORDED.with(|h| h.set(Some(|tmp| fs::write(tmp, "another file").unwrap())));
+            let dst = root.join("g.kfc.bak");
+            let result = if copy { atomic_copy(&src, &dst) } else { atomic_write(&dst, b"backup") };
+            assert!(result.is_err() && !dst.exists());
+            crate::prune(&root, "g");
+            let files: Vec<_> = fs::read_dir(&root).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("g.kfc.kiln-")).collect();
+            assert_eq!(files.len(), 1, "the other file was deleted (copy={copy})");
+            assert_eq!(fs::read(files[0].path()).unwrap(), b"another file");
+            fs::remove_file(files[0].path()).unwrap();
+        }
+        fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn killed_resource_temp_has_durable_cleanup_proof_before_any_copy() {

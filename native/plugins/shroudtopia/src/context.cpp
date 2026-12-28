@@ -102,7 +102,8 @@ bool read_locked() {
 }
 
 bool write_locked() {
-    const auto text = g_doc.dump(4);
+    // a mod's name is its own text: bytes that are not UTF-8 are replaced, where dump() alone throws
+    const auto text = g_doc.dump(4, ' ', false, json::error_handler_t::replace);
     if (!kcompat::write_file_atomic(g_file, text)) return false;
     g_text = text;
     return true;

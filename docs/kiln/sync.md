@@ -152,6 +152,16 @@ does not stop a lock.
   programs on the server world's thread only, and a joined client runs none): 0.2.0-dev.29 to .22 refused such a
   player with "kiln.abilities did not register the programs (4)". A 0.2.0-dev.30 server takes an older client's ack
   whose only error is that one as applied (its apply was otherwise whole), so older clients can play there.
+- **The parts of a sequence.** Before 0.2.0-dev.33.42, a change to the first part of a move could also change
+  later parts or stop a player joining when those parts lacked an event. Updating either end should keep the
+  server's changes on the intended parts. Update both ends if the player's own mods change other events that
+  Kiln puts back when joining. This has been checked in host tests and still needs a real multiplayer join.
+  The export names the first part by the plain GUID and each later part by `<guid>#k`. A new game reads those
+  keys one part at a time, including when it puts local changes back. To support older games, the server keeps
+  the plain key and its fields for comparison, with an empty list of allowed lengths (`"@where": {"length": []}`)
+  so it writes nothing. A second key, `<guid>#0`, writes the first part once. These extra fields count towards
+  `maxContentKiB`. The server treats a failed sequence change like any other failed change. A short error report
+  could hide a failed item or buff change. [Data pack selectors](services/gamedata.md) keep their usual meaning.
 - **Leave**: on `Network.Disconnected`, or a new server's handshake, the layer comes off on the client's main
   thread. If the client world stops first, kiln.content itself puts every change back while the world is still
   intact (`world_reset`, see below). Either order is safe.

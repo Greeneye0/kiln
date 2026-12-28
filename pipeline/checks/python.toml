@@ -486,7 +486,7 @@ why      = "the type generator: {name}"
 discover = ["tools/vfxcook/tests/test_*.py"]
 run      = "pipeline/run/with-compilers.sh pipeline/run/python-test.py --python python3.14 {path}"
 src      = ["tools/vfxcook/**", "tools/kfc/**", "native/services/vfx/**", "native/third_party/**", "native/core/abi/**", "managed/services/Kiln.Vfx/**",
-            "mods/samples/**", "schema/**", "tools/pipe/cc.py", "pipeline/run/host-compilers.sh", "pipeline/run/python-test.py"]
+            "mods/samples/**", "schema/**", "docs/kiln/modding/materials.md", "tools/pipe/cc.py", "pipeline/run/host-compilers.sh", "pipeline/run/python-test.py"]
 needs    = ["python3.14", "g++-16", "cmake", "ninja"]
 env      = ["KILN_PLAIN_COMPILERS"]
 cache    = ["cc-tests"]

@@ -5,6 +5,10 @@ use walkdir::WalkDir;
 
 use crate::{cache::{FileStateCache, Fingerprints, Need}, log::warn};
 
+/// kiln-eml: the game's own programs. No other program a player keeps in the game folder (a downloaded setup, a tool) has
+/// a part in a run, so none is fingerprinted: it would be read for nothing, and a new one would run the patch again.
+const GAME_PROGRAMS: [&str; 2] = ["enshrouded.exe", "enshrouded_server.exe"];
+
 impl FileStateCache {
 
     /// Inputs which publication must never change. Compare these around Lua execution and publication as well
@@ -16,6 +20,7 @@ impl FileStateCache {
 
     /// `track_game_inputs` with the kind of fingerprint named (the benchmark runs dev.21's, by content, for comparison).
     pub fn track_game_inputs_as(&mut self, game_dir: &Path, file_name: &str, vanilla_containers: usize, prints: &mut Fingerprints, need: Need) {
+        prints.baseline(file_name, vanilla_containers);
         let mut paths = vec![game_dir.join(format!("{file_name}.kfc.bak"))];
         for suffix in ["exe", "kfc_resources.bak", "kfc.bak.integrity"] {
             let path = game_dir.join(format!("{file_name}.{suffix}"));
@@ -36,6 +41,7 @@ impl FileStateCache {
         self.files.retain(|p, _| paths.contains(p));
         self.stamps.retain(|p, _| paths.contains(p));
         self.unread.retain(|p| paths.contains(p));
+        self.blocks.retain(|p, _| paths.contains(p));
         if !self.build_id.is_empty() { self.build_id = super::BUILD_ID.into(); }
         self
     }
@@ -91,7 +97,12 @@ impl FileStateCache {
             let extension = path.extension().and_then(|ext| ext.to_str());
 
             if let Some(ext) = extension {
-                if matches!(ext, "dat" | "kfc" | "kfc_resources" | "exe" | "bak" | "integrity") || path.file_name().is_some_and(|n| n == "eml.json") {
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+                if let Some(own) = GAME_PROGRAMS.iter().find(|own| name.eq_ignore_ascii_case(own)) {
+                    // The input barriers use the lower-case executable stem. Windows listings
+                    // preserve case, but the same program needs the same cache key at every step.
+                    paths.push(if cfg!(windows) { game_dir.join(own) } else { path });
+                } else if matches!(ext, "dat" | "kfc" | "kfc_resources" | "bak" | "integrity") || name == "eml.json" {
                     paths.push(path);
                 }
             }

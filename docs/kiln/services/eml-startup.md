@@ -122,7 +122,9 @@ same value as the JSON's `archiveSha256`; `registry_id` / `registry_sha256` from
 - **Witness answers**: decided before kiln-sfi attaches (READY or REFUSED; PENDING only if a caller asks before the early
   phase decided). A busy install lock refuses the witness (`lock-busy`) and, at on_ready, stops the start before the
   game's entry point (the existing stop).
-- **Recheck**: the stamped witness checked again (metadata and the small parsed files only).
+- **Recheck** checks metadata for stamped inputs and hashes the small parsed files and other unstamped inputs again.
+  On FAT and exFAT, Windows should hold older original containers open for reading only during startup and recheck
+  eight blocks per container. Added containers still get full checks. This has only been tested with stand-ins.
 - **Coherence**: a terminal's `coherent` false counts for a run that loaded a DLL (no publication, no grant,
   `startup-input-changed`); a run that loaded none changed nothing, so a coherence it could not confirm (kiln-sfi's
   recheck unanswered within 5 s, or answered UNAVAILABLE) is not a change, as kiln-sfi reads it. kiln-eml's own check

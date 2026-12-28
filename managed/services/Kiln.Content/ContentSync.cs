@@ -1029,6 +1029,7 @@ public static unsafe class ContentSync
         }
         json = WithoutMachineLocal(json, MachineLocal(), out _);
         json = UncheckedReferences.Apart(json);
+        json = SequenceParts.ForOlderGames(json);
         var eligible = EligibleMods();
         json = WithDefinitions(json, eligible, out var defCount);
         json = OfferTextSync.WithDefinitions(json);
@@ -2057,9 +2058,9 @@ public static unsafe class ContentSync
         t->RevertOwner(_owner);
         var e1 = ExportJson(Kinds, out _) ?? "";
         var fields = JsonNode.Parse(e1)?["@fields"]?.GetValue<int>() ?? 0;
-        var (a1, err1, rc1) = ApplyJson(e1, "sync round-trip: same state");
+        var (a1, err1, rc1) = ApplyJson(SequenceParts.ForOlderGames(e1), "sync round-trip: same state");
         var e2 = ExportJson(Kinds, out _) ?? "";
-        if (rc1 != ContentNative.Ok || err1.Count > 0) problems.Add($"applying the exported state: {string.Join("; ", err1.Take(4))}");
+        if (rc1 != ContentNative.Ok || err1.Count > 0) problems.Add($"applying the exported state: {Counted(err1)}");
         if (e2 != e1) problems.Add($"the state changed when applied on top: {Difference(e1, e2)}");
         t->RevertOwner(_owner);
         var empty = new JsonObject { ["format"] = 1 };
@@ -2067,7 +2068,7 @@ public static unsafe class ContentSync
         var (a2, err2, _) = ApplyJson(empty.ToJsonString(), PutBackSource);
         var e3 = ExportJson(Kinds, out _) ?? "";
         var left = JsonNode.Parse(e3)?["@fields"]?.GetValue<int>() ?? -1;
-        if (err2.Count > 0) problems.Add($"matching a vanilla server: {string.Join("; ", err2.Take(4))}");
+        if (err2.Count > 0) problems.Add($"matching a vanilla server: {Counted(err2)}");
         if (left != 0) problems.Add($"matching a vanilla server left {left} change(s): {Difference("{\"format\":1}", Unadded(e3))}");
         t->RevertOwner(_owner);
         var e4 = ExportJson(Kinds, out _) ?? "";
@@ -2076,6 +2077,10 @@ public static unsafe class ContentSync
         Log(r.Ok ? LogLevel.Info : LogLevel.Warn, $"round trip: {r}");
         return r;
     }
+
+    // How many errors, and the first few. packs.cpp apply_result_json returns up to eight per document.
+    private static string Counted(List<string> errors) =>
+        $"{(errors.Count >= 8 ? "at least " : "")}{errors.Count} error(s): {string.Join("; ", errors.Take(4))}";
 
     // What differs between two exported documents, by path ("templates.<name>.<field>: a -> b"), the first few; the text's first difference when
     // they do not parse. The "add" lists of definitions come first in a document and hide the field that changed.

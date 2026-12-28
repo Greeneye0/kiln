@@ -13,7 +13,7 @@ const FORMAT: u32 = 2;
 /// Reason codes in the startup report and the log (stable; the launcher may offer manual cleanup on them).
 pub(crate) const CLEANUP_UNBOUND: &str = "eml-cleanup-unbound";
 pub(crate) const CLEANUP_IDENTITY_CHANGED: &str = "eml-cleanup-identity-changed";
-/// Log only: a stage emptied where no handle-based removal exists (non-Windows builds); never removed by path.
+/// Log only: no safe removal after the hold ends (fallback index or non-Windows build).
 pub(crate) const CLEANUP_KEPT_EMPTY: &str = "eml-cleanup-kept-empty";
 
 #[derive(Serialize, Deserialize)]
@@ -56,9 +56,12 @@ fn identity(path: &Path) -> io::Result<String> { Ok(FileIdentity::directory(path
 
 /// Whether a stage record may delete inside the directory with identity `current`: only a record bound to this root
 /// and exactly this directory (the writer's own held stage is bound before any byte is staged in it).
-fn stage_authority(root: &Path, r: &Record, current: &FileIdentity) -> io::Result<Result<(), &'static str>> {
+fn stage_authority(root: &Path, r: &Record, current: &FileIdentity, own_hold: bool) -> io::Result<Result<(), &'static str>> {
     let (Some(root_id), Some(stage_id)) = (&r.root, &r.stage) else { return Ok(Err(CLEANUP_UNBOUND)) };
-    if *root_id != identity(root)? || *stage_id != current.token() { return Ok(Err(CLEANUP_IDENTITY_CHANGED)); }
+    let game = FileIdentity::directory(root)?;
+    if *root_id != game.token() || *stage_id != current.token() { return Ok(Err(CLEANUP_IDENTITY_CHANGED)); }
+    // A fresh open on restart cannot prove these are the original directories by their slots.
+    if !own_hold && (game.index_only || current.index_only) { return Ok(Err(CLEANUP_UNBOUND)); }
     Ok(Ok(()))
 }
 
@@ -133,7 +136,7 @@ fn consume(root: &Path, path: &Path, own: Option<transaction::HeldDir>) -> Resul
     if let Some(held) = own {
         // Cleaned through the writer's own hold, wherever the stage's path points now: what is at the path is not looked at.
         if stage(&r.name).is_none() { return Err(io::Error::other("a held stage with a temp record; retained").into()); }
-        if let Err(code) = stage_authority(root, &r, &held.identity()?)? { return Err(Kept::Authority(code, target)); }
+        if let Err(code) = stage_authority(root, &r, &held.identity()?, true)? { return Err(Kept::Authority(code, target)); }
         #[cfg(test)]
         test_point(&AFTER_STAGE_AUTHORITY, &target);
         clean_held(&r.stem, held, &target)?;
@@ -145,14 +148,16 @@ fn consume(root: &Path, path: &Path, own: Option<transaction::HeldDir>) -> Resul
                 // Held from the identity check through the last deletion (transaction::HeldDir): the directory checked is
                 // the one enumerated and cleaned, even if something else appears at its path meanwhile.
                 let held = transaction::HeldDir::open(&target)?;
-                if let Err(code) = stage_authority(root, &r, &held.identity()?)? { return Err(Kept::Authority(code, target)); }
+                if let Err(code) = stage_authority(root, &r, &held.identity()?, false)? { return Err(Kept::Authority(code, target)); }
                 #[cfg(test)]
                 test_point(&AFTER_STAGE_AUTHORITY, &target);
                 clean_held(&r.stem, held, &target)?;
             },
             Ok(_) if stage(&r.name).is_none() => {
-                // a temp record keeps its file-level behaviour; a bound one must still be for this game folder
-                if r.root.as_ref().is_some_and(|id| identity(root).ok().as_ref() != Some(id)) {
+                // Even a matching root slot and a recorded temp name cannot prove a file survived a restart.
+                let game = FileIdentity::directory(root)?;
+                if game.index_only { return Err(Kept::Authority(CLEANUP_UNBOUND, target)); }
+                if r.root.as_ref().is_some_and(|id| *id != game.token()) {
                     return Err(Kept::Authority(CLEANUP_IDENTITY_CHANGED, target));
                 }
                 transaction::regular(&target)?;
@@ -196,10 +201,9 @@ fn clean_held(stem: &str, held: transaction::HeldDir, target: &Path) -> io::Resu
     let removed = held.remove()?;
     failpoint!("cleanup.stage-removed", target);
     if !removed {
-        // Non-Windows builds (host tests, kiln-eml-run): no directory can be removed through its handle, and one is never
-        // removed by path. The empty stage stays; recovery guidance does not list empty folders (nothing to inspect).
+        // No safe removal. Recovery guidance does not list empty folders (nothing to inspect).
         tracing::info!(code = CLEANUP_KEPT_EMPTY, path = %target.display(),
-            "EML stage emptied and kept [{CLEANUP_KEPT_EMPTY}]: this platform cannot remove it through its handle");
+            "EML stage emptied and kept [{CLEANUP_KEPT_EMPTY}]: Kiln cannot safely remove the empty folder here");
     }
     Ok(())
 }
@@ -467,6 +471,45 @@ pub(crate) mod tests {
         fs::remove_dir_all(root).unwrap();
     }
     #[test]
+    fn fallback_index_is_not_cleanup_proof_after_the_hold_ends() {
+        let _drive = transaction::tests::NoFileId::new(87);
+        let root = std::env::temp_dir().join(format!("kiln-index-reuse-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let name = format!(".kiln-eml-stage-{}", uuid::Uuid::new_v4());
+        let stage = root.join(&name);
+        let proof = record(&root, "g", &name).unwrap();
+        fs::create_dir(&stage).unwrap();
+        bind_stage(&root, &name, &FileIdentity::directory(&stage).unwrap()).unwrap();
+        // A replacement with the very same index would give exactly these answers.
+        fs::write(stage.join("g.kfc"), "another header").unwrap();
+        let temp = format!("g.kfc_resources.kiln-{}", uuid::Uuid::new_v4());
+        let record = record(&root, "g", &temp).unwrap();
+        fs::write(root.join(&temp), "another file").unwrap();
+        prune(&root, "g");
+        assert!(proof.exists() && stage.join("g.kfc").exists(), "a matching index let a restart delete staged data");
+        assert!(record.exists() && root.join(&temp).exists(), "a matching root index let a restart delete a file");
+        let report = recovery_guidance(&root, "g").unwrap().join(" ");
+        assert!(report.contains(&name) && report.contains(&temp) && report.contains("[eml-cleanup-"), "{report}");
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn fallback_index_allows_emptying_our_held_stage_but_never_removing_a_reopened_one() {
+        let _drive = transaction::tests::NoFileId::new(50);
+        let root = std::env::temp_dir().join(format!("kiln-index-hold-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let name = format!(".kiln-eml-stage-{}", uuid::Uuid::new_v4());
+        let stage = root.join(&name);
+        let proof = record(&root, "g", &name).unwrap();
+        fs::create_dir(&stage).unwrap();
+        let held = transaction::HeldDir::open(&stage).unwrap();
+        bind_stage(&root, &name, &held.identity().unwrap()).unwrap();
+        fs::write(stage.join("g.kfc"), "staged").unwrap();
+        finish_stage(&root, &name, Some(held));
+        assert!(!proof.exists() && !stage.join("g.kfc").exists(), "held scratch was not cleaned");
+        assert!(stage.is_dir(), "the index alone let a reopened folder be removed");
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
     fn a_bound_temp_record_requires_its_game_folder() {
         let root = std::env::temp_dir().join(format!("kiln-temp-root-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&root).unwrap();
@@ -516,7 +559,7 @@ fn kept_code(root: &Path, name: &str) -> Option<&'static str> {
     if !fs::symlink_metadata(&target).is_ok_and(|m| m.is_dir()) { return None; }
     // A report only: no hold, and nothing is deleted.
     let current = FileIdentity::directory(&target).ok()?;
-    stage_authority(root, &r, &current).ok()?.err()
+    stage_authority(root, &r, &current, false).ok()?.err()
 }
 
 /// Player-facing state/log guidance. A recorded stage with foreign children becomes an unrecorded retained folder.

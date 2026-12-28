@@ -288,7 +288,9 @@ It fails soft:
 - **A run killed half way:** before creating a stage (`.kiln-eml-stage-<uuid>`) or a game-folder temp copy, kiln-eml
   flushes its exact name to `kiln/eml/ownership/cleanup-<uuid>.json`. The next start, under the installation lock,
   removes the recorded temp, or the recorded stage's regular archive files, vanilla-header snapshot and archive temps;
-  it removes the stage only if empty, then drops the record. Foreign children stay, with their folder. Unrecorded
+  it removes the stage only if empty, then drops the record. Foreign children stay, with their folder.
+  On drives that supply only reusable file indexes, Kiln keeps interrupted stages and temporary files for manual
+  inspection. Even a successful patch can leave an empty stage folder there. Unrecorded
   stages and game-folder temps (including copies from older releases) are never removed: `reason` in `eml.json` and
   the warning log name each retained path and its byte size, so the player can inspect and reclaim the space manually.
   Handoff journals and state temps in Kiln's own ownership folder are bounded separately: the newest 16 SF handoff
@@ -358,8 +360,8 @@ It fails soft:
   original reinstall reporter's exact installation was tested; the dedicated-server SF/EML/uninstall/SF round trip passed.
 
 #### Reading the game data
-EML decides whether to patch by fingerprinting the game's files: length, last-write time and a CRC-64 of every byte of
-each `.dat`, `.kfc`, `.kfc_resources`, `.exe` and backup file, plus the mod files. EML 0.2.0 does that four times per
+EML 0.2.0 decides whether to patch by checking length, last-write time and a CRC-64 of each
+`.dat`, `.kfc`, `.kfc_resources`, `.exe` and backup file, plus the mod files. It does that four times per
 start (the change cache, the check before Lua, the check before publication, the snapshot it saves). A real client has
 55 containers, about 48 GiB, so a patch run read about 190 GiB and even a start that changed nothing read 48 GiB
 (GitHub issue [bisdat/kiln-mods#17](https://github.com/bisdat/kiln-mods/issues/17), whose analysis this follows).
@@ -389,7 +391,8 @@ usable cache, or the first start after a Kiln update, reads about a gigabyte of 
   | `<exe>.kfc` (9 MiB), `<exe>.kfc_resources` (215 MiB), `<exe>.exe` (35 MiB), the backups and their seal, `eml.json` | **not read for the cache**; the run itself reads what it needs: the exe once for the type registry when `<exe>-types.json` is missing, the resource file once to copy it into the backup, the backups for the seal check (`.kfc.bak.integrity`, which stays a content check) and into the private stage | those reads are the patch's own and are not new |
   | what the patch has just written (`.kfc`, `.kfc_resources`, new containers), and files changed in the last three seconds (a backup made a moment ago) | read, each once more per step while it is that new | no stamp can vouch for a change that recent |
   | the mods' files (small, on another volume more often than not) | read | Lua reads them anyway |
-  | every file, when the volume fails the test, the OS gives no stamp, or `KILN_EML_FULL_HASH=1` is set | read in full at every step | nothing can be assumed |
+  | the game's original containers on FAT or exFAT, once older than five seconds | file metadata and 8 blocks of 256 KiB each, evenly spaced from first to last | 440 block reads and 110 MiB per check for 55 large containers |
+  | every other file, when the volume fails the test or the OS gives no stamp; every file, when the volume cannot be tested or named, or `KILN_EML_FULL_HASH=1` is set | read in full at every step | nothing can be assumed |
 
   On a real client that is (counted from the code path and the file sizes of a real install, not measured on one), at the
   first start, about 0.3 GiB from the drive (the exe, the live resource file) and about 1.6 GiB through the checksum and
@@ -415,10 +418,22 @@ usable cache, or the first start after a Kiln update, reads about a gigabyte of 
   recorded by its stamp, and counts as changed. An unread record has no CRC to compare, so a changed stamp is a changed
   file, and the patch runs again, even where the bytes turn out to be the same (a game folder copied to another drive,
   a program that touches every file).
+- **A FAT or exFAT drive.** From 0.2.0-dev.33.42, EML mods should start without error 87 when Windows cannot provide
+  a full file ID. Kiln should also avoid reading the whole game on every start. Tests used stand-ins for these drives.
+  Nobody has confirmed this on a real FAT or exFAT drive yet.
+
+  Each check samples the game's original numbered containers. The `blocks` entries in `files.json` account for size,
+  last-write time, file identity, creation time where available and the sampled bytes. A change to Steam's recorded
+  build or update time also invalidates them. Kiln reads recent files, containers added by mods and other inputs in full.
+  The five-second margin includes two seconds for FAT's clock. On Windows the startup check holds sampled files open
+  for reading only until it finishes.
+
+  A tool that writes in place between the sampled blocks and preserves the size and timestamps can still escape
+  detection between starts. After such a restore, start once with `KILN_EML_FULL_HASH=1` to check every byte.
 - **Before publication** each input's stamp is read again. An input that changed since it was recorded stops the run,
   as before; a file that was read in this run is read again at every later step, so that its fingerprints stay
   comparable with each other.
-- **After a patch** the files the patch wrote are too new to stamp. The next start reads them once, writes their
+- **After a patch on a drive with reliable stamps** the files the patch wrote are too new to stamp. The next start reads them once, writes their
   stamps into `files.json` and reads nothing from then on.
 - **Escape hatch.** `KILN_EML_FULL_HASH=1` in the game's environment turns every use of the stamp off: every file is
   read in full at every step, as in EML 0.2.0. `kiln-eml-run --skip-cache` ignores the saved cache but still uses stamps
@@ -914,7 +929,8 @@ Cache: a start after one that changed nothing reads nothing. Files that a runnin
 inputs (`enshrouded.log`, `kiln/state`, `kiln/logs`, `shroudforge/exports`, `emf/`, `BuildingTools.ini`,
 `<exe>.kfc.prepared.json`, `crash_dumps/`, `mods/<other>/`) left the next start a hit. The inputs are the mods' folders
 (every file and folder, by size, last-write time and CRC-64) and, in the game folder itself, every `.dat`, `.kfc`,
-`.kfc_resources`, `.exe`, `.bak` and `.integrity` file and `eml.json`. A pack file whose last-write time changes
+`.kfc_resources`, `.bak` and `.integrity` file, the game's own `enshrouded.exe` and `enshrouded_server.exe` (no other
+program a player keeps there) and `eml.json`. A pack file whose last-write time changes
 re-runs the pass even with the same bytes (EML's fingerprint includes the time); the launcher's Library keeps a
 version's files as installed. Packs on another volume than the game are read at every start (0.5 s for these three).
 

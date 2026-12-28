@@ -1260,10 +1260,11 @@ five times before it ends the session without saving. `kiln.log` says:
 - `saves: this world does not fit the 64 MiB ...` when a save fails for this reason, with the last size
   that fit.
 
-What a player can do then: have **fewer enlarged Flame Altars, or smaller altar areas** (a base rule, or the
-setting of the mod that enlarges them). Each enlarged area is a record of its own in the save, and its size
-decides how much terrain and water that record holds. Make a backup first: the game saves blocks only inside
-altar areas, so what stands outside the areas that are left is not saved any more.
+What a player can do then: back the world up, and **add or enlarge no more Flame Altars** in it. Each enlarged area is
+a record of its own in the save, and its size decides how much terrain and water that record holds. Fewer enlarged
+altars or smaller areas (a base rule, or the setting of the mod that enlarges them) do make the save smaller, but
+**blocks outside the areas that are left are lost**: the game saves blocks only inside altar areas. So do that only for
+buildings nobody needs, never as a quick way to save room.
 
 The game never resets its count of failed saves, so its five retries had to last a whole hosting session.
 Kiln now resets the count once a world save has worked again: at the next save request, when the world file

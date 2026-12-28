@@ -30,7 +30,7 @@ namespace DocSnippets.docs_services_gamedata_2
     {
         public async Task Run()
         {
-#line 574 "docs/kiln/services/gamedata.md"
+#line 577 "docs/kiln/services/gamedata.md"
 
 
 if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>

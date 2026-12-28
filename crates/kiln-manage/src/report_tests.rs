@@ -4005,6 +4005,7 @@ fn the_log_of_the_session_before_changes_no_finding() {
     let f = Fx::healthy("prev-log-findings");
     f.w("kiln/state/mods.json", br#"{"format":1,"pid":412,"written":"2026-11-10T11:00:01Z","generation":3,"mods":[{"id":"chat-plus","version":"1.0.0","state":"failed","reason":"broke"}]}"#);
     let without = build(&f.input());
+    let after_the_time = |r: &Report| r.short.split_once('\n').unwrap().1.to_string(); // the first line has the time
     assert!(!without.findings.is_empty());
     let mut bad = String::from("[I 09:00:00.000] [kiln] Kiln 0.2.0-dev.21 starting (pid 300)\n\
         [W 09:00:00.100] [kiln] safe idle: build ab is not verified (x) and policy is verified-only; the game runs vanilla\n\
@@ -4022,7 +4023,7 @@ fn the_log_of_the_session_before_changes_no_finding() {
         let with = build(&f.input());
         assert!(file(&with, PREV).is_some());
         assert_eq!(with.findings, without.findings);
-        assert_eq!(with.short, without.short);
+        assert_eq!(after_the_time(&with), after_the_time(&without));
         assert_eq!(file(&with, "game/kiln/logs/kiln.log"), file(&without, "game/kiln/logs/kiln.log"));
     }
     assert!(!file(&build(&f.input()), PREV).unwrap().contains("Guest"), "more names than the redactor takes: withheld");

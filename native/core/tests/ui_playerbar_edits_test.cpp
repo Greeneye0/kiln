@@ -1382,7 +1382,7 @@ static void thread_tests() {
     Node vitals;
     layer.attach(vitals);
     engine_start(&layer);
-    std::atomic<bool> stop{false};
+    std::atomic<bool> stop{false}, wrote{false};
     std::thread writer([&] {
         float v = 0;
         while (!stop.load()) {
@@ -1391,9 +1391,11 @@ static void thread_tests() {
             e.fill = 0x11223344u;
             KilnUiPlayerBarsLayout l{{2, 1, 0}, KILN_UI_PLAYERBARS_LAYOUT_ORDER_SET | KILN_UI_PLAYERBARS_LAYOUT_PANEL_COLOR_SET, 0x01020304u};
             if (eng.set_edits(7, &e, 1, &l, nullptr, 1000) != KILN_OK) std::abort();
+            wrote = true;
             v = v >= 100 ? 0 : v + 1;
         }
     });
+    while (!wrote.load()) std::this_thread::yield();  // a busy machine may start the writer only after 2000 frames
     Style st;
     for (int frame = 0; frame < 2000; ++frame) {
         const pe::Snapshot* snap = eng.snapshot();

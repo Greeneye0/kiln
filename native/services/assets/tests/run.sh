@@ -294,6 +294,11 @@ t_svc_reader() {
 python3 -I "$here/svc_reader_sigdb_test.py" ${KILN_SERVER_EXE:+--exe "$KILN_SERVER_EXE"} ${KILN_CLIENT_EXE:+--exe "$KILN_CLIENT_EXE"}
 }
 par svc_reader t_svc_reader
+t_resource_room_sigdb() {
+# The same for the area and the path in ResourceInit's settings (assets/init.area, assets/init.kfc).
+python3 -I "$here/resource_room_sigdb_test.py" ${KILN_SERVER_EXE:+--exe "$KILN_SERVER_EXE"} ${KILN_CLIENT_EXE:+--exe "$KILN_CLIENT_EXE"}
+}
+par resource_room_sigdb t_resource_room_sigdb
 
 # Production map publication, with a reader closed during the last external call.
 sed -n '/^struct MapView {/,/^\/\/ ---- content: the async IO queue/p' "$here/../hooks.cpp" > "$out/disk_map.inc"
@@ -303,4 +308,15 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 "$out/test_disk_map"
 }
 par disk_map t_disk_map
+
+# Room for the game's resource data: the sums over a .kfc (healthy, at the limit, over it, damaged) and the change of the game's area.
+t_resource_room() {
+# Run the actual file open and settings change over the host's file and memory calls.
+sed -n -e '/^int64_t g_init_area/,/^struct ProcessMemory final/{ /^struct ProcessMemory final/!p; }' \
+  -e '/^struct InitArea {/,/^\/\/ ---- resources ---/p' "$here/../hooks.cpp" > "$out/resource_init.inc"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/.." -I"$out" \
+  "$here/test_resource_room.cpp" -o "$out/test_resource_room"
+"$out/test_resource_room"
+}
+par resource_room t_resource_room
 par_wait

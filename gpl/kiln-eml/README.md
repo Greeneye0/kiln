@@ -649,6 +649,17 @@ Each is marked `kiln-eml:` in the source.
     `zip_safety` (traversal, symlink, forged oversize, every method above from 7-Zip/Python-made zips, PPMd and password
     refusals, an Explorer-shaped zip, reserved names) and discover's
     `zip_classification_takes_every_method_eml_read_and_names_the_rest`. No change to Kiln's mod API.
+47. In `mod-loader-lua`, `transaction.rs`, `cleanup.rs` and `startup_host.rs` should support FAT and exFAT.
+    Only errors 87, 1 and 50 from `FileIdInfo` select the volume serial and 64-bit file index for directories.
+    Zero and all-ones indexes are refused. A reusable index cannot authorize cleanup after the original hold ends.
+    For the install lock, Kiln compares resolved device paths and checks lock contention even for an empty file.
+    NTFS and ReFS keep their record format. Testing used stand-ins, with no real FAT or exFAT run yet.
+48. In `mod-loader-lua`, `cache/blocks.rs`, `cache/{prints,stamp,mod,track}.rs`, `steam_files.rs` and
+    `transaction.rs` should cut reads on drives with coarse clocks. Kiln checks the original game containers by
+    metadata and eight blocks of 256 KiB each. Older caches load without the optional `blocks` map. Windows holds
+    those inputs open for reading only during startup (`kiln-eml/src/startup_seam.rs`). Containers added by the
+    patch, recent files and inputs on unidentified volumes still get full reads. See `prints.rs` for the limits.
+    The only programs tracked in the game folder are `enshrouded.exe` and `enshrouded_server.exe`.
 
 The plugin validates paths from each authorized root down (root included), leaving linked Steam/Wine layout
 ancestors alone; it also checks final resolved containment. Profile paths resolve against `<game>/kiln`.

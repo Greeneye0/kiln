@@ -56,7 +56,7 @@ struct Entry {bool enabled=true;std::string path;};
 struct State {std::vector<Entry> mods[4];} test_state;
 const State& state(){return test_state;}
 }
-namespace kshroud {std::string own_loader_in_process(const fs::path&){return external?"external loader":"";}}
+namespace kshroud {std::string own_loader_in_process(const fs::path&,void(*)(const std::string&)){return external?"external loader":"";}}
 namespace compat=kiln::compat;
 namespace kiln::compat {
 Facts test_facts;std::vector<Rule> test_rules;

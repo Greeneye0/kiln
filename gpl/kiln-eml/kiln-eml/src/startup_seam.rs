@@ -10,7 +10,7 @@
 //!   no grant), and the launch installed, so that kiln-sfi's early phase, which runs next, can attach.
 //! - The table ([`kiln_eml_startup_service`], an early export only, never `register_service`): `attach` once with
 //!   kiln.launch's key; `witness_wait` answers READY, REFUSED or PENDING; `witness_recheck` checks the stamped witness
-//!   again (file metadata only); `native_terminal` takes the first terminal, checked against native-terminal.schema.json
+//!   again (including the content checks for unstamped files). `native_terminal` takes the first terminal, checked against native-terminal.schema.json
 //!   v1 and the plan; `outcome` serves the record and the identity once the barrier finished; `published_identity`
 //!   (the boot identity, session-free) serves that identity alone, to kiln.boot, once the barrier finished with a grant.
 //! - [`barrier`] (kiln-eml's early on_ready, the boot main thread): attach closes; after an attach it waits at most
@@ -23,7 +23,7 @@
 //! `witness_recheck` and `native_terminal` from its deadline thread while a package's DllMain holds the loader lock
 //! (the loader). No member loads a library, resolves a symbol, starts or joins a thread, logs, or initializes a lazy static
 //! that could: they take one `Mutex` (never held across a wait: `witness_wait` and the barrier wait on a `Condvar`),
-//! copy bytes, parse the terminal and, for the recheck, read file metadata (the stamped witness `InputWitness::check`). A terminal
+//! copy bytes, parse the terminal and, for the recheck, read archive inputs (`InputWitness::check`). A terminal
 //! refused after the wait, or a second one, is noted for kiln.log and logged at Kiln's plugin step ([`late_notes`]).
 //! Every member is panic-contained (INTERNAL) and never enters Lua. In-process code is trusted: the session prevents
 //! accidental misuse. The barrier's pass may run while that DllMain still holds the loader lock too: what it would ask
@@ -131,7 +131,9 @@ pub fn earlier_publication(game: &Utf8Path) -> bool {
 /// The early witness, as `witness_wait` answers it.
 enum Witness {
     Pending,
-    Ready(Arc<Witnessed>),
+    // Start owns the witness until the pass finishes. Keep the answer for later waiters
+    // without keeping the FAT container handles open for the rest of the game.
+    Ready([u8; 16], u64, std::sync::Weak<Witnessed>),
     Refused(String),
 }
 
@@ -379,7 +381,7 @@ fn early_inner(inputs: &EarlyInputs<'_>) -> Result<Plan, String> {
     {
         let mut st = state();
         st.witness = match &witness {
-            Ok(w) => Witness::Ready(w.clone()),
+            Ok(w) => Witness::Ready(w.key.plan_id, w.revision, Arc::downgrade(w)),
             Err(refused) => Witness::Refused(refused.text.clone()),
         };
         st.start = Some(Start {
@@ -1066,8 +1068,8 @@ unsafe extern "C" fn witness_wait(
                 .0;
         }
         match &st.witness {
-            Witness::Ready(w) => {
-                let (plan_id, revision) = (w.key.plan_id, w.revision);
+            Witness::Ready(plan_id, revision, _) => {
+                let (plan_id, revision) = (*plan_id, *revision);
                 st.issued = Some((plan_id, revision));
                 // SAFETY: checked above.
                 unsafe {
@@ -1137,11 +1139,14 @@ unsafe extern "C" fn witness_recheck(
                 return KILN_ERR_UNAVAILABLE;
             }
             match &st.witness {
-                Witness::Ready(witnessed) => witnessed.clone(),
+                Witness::Ready(_, _, witnessed) => match witnessed.upgrade() {
+                    Some(w) => w,
+                    None => return KILN_ERR_UNAVAILABLE,
+                },
                 _ => return KILN_ERR_INVALID_ARGUMENT,
             }
         };
-        // metadata and the small parsed files only: no lock held, nothing loaded
+        // Recheck outside the state lock. A drive without trusted stamps also needs content reads.
         match witnessed.input.check(witnessed.game()) {
             Ok(()) => {
                 // SAFETY: checked above.

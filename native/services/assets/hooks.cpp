@@ -21,7 +21,9 @@
 // UI icons (assets.ui_icons, client): UiTexturePopulate(cache) runs every UI frame and returns while the byte
 // cache+uitex.populated is 1; else it lists every UiTextureResource (ResourcesByType) and inserts unknown keys.
 // Kiln clears the byte when new icon keys wait, so the game inserts them itself on its own thread.
+#include <windows.h>
 #include <winternl.h>
+#include <psapi.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -31,6 +33,7 @@
 #include "game_functions/assets.g.h"
 #include "iat_reassert.h"
 #include "ioring_gate.h"
+#include "resource_room.h"
 #include "services/kiln_hooks.h"
 #include "vfx_preflight.h"
 
@@ -55,6 +58,7 @@ int64_t g_kfc_header = 0x60, g_kfc_cmap = 0x30;
 int64_t g_kfc_reader = 0;  // sigdb assets/svc.reader: where S keeps the content reader (since 0.2.0-dev.32.16; 0: unknown)
 
 struct AssetsSubs {
+    gf::Subscription init_before;
     gf::Subscription init_after;
     gf::Subscription by_key_before;
     gf::Subscription data_before;
@@ -114,6 +118,137 @@ void note_S(uintptr_t S) {
         LOGI("assets: resource service at %p (first seen in a lookup)", reinterpret_cast<void*>(S));
         on_resource_system_ready(S);
     }
+}
+
+// ---- room for the game's resource data (resource_room.h) ------------------------------------------------------------
+// The settings the game hands ResourceInit: {address, size} of the area for the unpacked data, and {text, length} of the .kfc's
+// path (sigdb assets/init.area and assets/init.kfc, feature assets.resource_room). 0: unknown on this build.
+int64_t g_init_area = 0, g_init_kfc = 0;
+
+struct KfcFile final : room::Source {
+    HANDLE h = INVALID_HANDLE_VALUE;
+    // A writer already at work makes this open fail. Keep the header and both lists on the same, unchanged file.
+    explicit KfcFile(const std::string& path)
+        : h(CreateFileW(widen(path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr)) {}
+    ~KfcFile() override {
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    }
+    uint64_t size() override {
+        LARGE_INTEGER n{};
+        return h != INVALID_HANDLE_VALUE && GetFileSizeEx(h, &n) ? static_cast<uint64_t>(n.QuadPart) : 0;
+    }
+    bool read(uint64_t at, void* out, size_t n) override {
+        OVERLAPPED o{};
+        o.Offset = static_cast<DWORD>(at), o.OffsetHigh = static_cast<DWORD>(at >> 32);
+        DWORD got = 0;
+        return n <= MAXDWORD && ReadFile(h, out, static_cast<DWORD>(n), &got, &o) && got == n;
+    }
+};
+
+struct ProcessMemory final : room::Memory {
+    bool query(uintptr_t at, room::Region* out) override {
+        MEMORY_BASIC_INFORMATION m{};
+        if (!VirtualQuery(reinterpret_cast<void*>(at), &m, sizeof m)) return false;
+        out->base = reinterpret_cast<uintptr_t>(m.BaseAddress), out->size = m.RegionSize;
+        out->free = m.State == MEM_FREE;
+        out->alloc = out->free ? 0 : reinterpret_cast<uintptr_t>(m.AllocationBase);
+        out->plain = m.State == MEM_COMMIT && m.Type == MEM_PRIVATE && m.Protect == PAGE_READWRITE &&
+                     m.AllocationProtect == PAGE_READWRITE;
+        // The game's optional large pages are resident and cannot be decommitted like ordinary private pages.
+        if (out->plain) {
+            PSAPI_WORKING_SET_EX_INFORMATION page{reinterpret_cast<void*>(at), {}};
+            if (QueryWorkingSetEx(GetCurrentProcess(), &page, sizeof page) && page.VirtualAttributes.Valid &&
+                page.VirtualAttributes.LargePage) out->plain = false;
+        }
+        return true;
+    }
+    uintptr_t alloc(uintptr_t at, uint64_t size) override {
+        return reinterpret_cast<uintptr_t>(VirtualAlloc(reinterpret_cast<void*>(at), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    }
+    bool release(uintptr_t at) override { return VirtualFree(reinterpret_cast<void*>(at), 0, MEM_RELEASE) != 0; }
+    bool decommit(uintptr_t at, uint64_t size) override { return VirtualFree(reinterpret_cast<void*>(at), size, MEM_DECOMMIT) != 0; }
+};
+
+struct InitArea {
+    uintptr_t at;
+    uint64_t size;
+};
+
+// Right before the game opens its .kfc and unpacks into the area: whoever rewrites the files at the start is done by now.
+void make_resource_room(uintptr_t cfg) {
+    InitArea area{}, text{};
+    const bool known = cfg && g_init_area > 0 && g_init_kfc > 0;
+    std::string path;
+    if (known) {
+        if (!rd(cfg + static_cast<uintptr_t>(g_init_area), &area, sizeof area) || !area.at || !area.size ||
+            !rd(cfg + static_cast<uintptr_t>(g_init_kfc), &text, sizeof text) || !text.at || !text.size || text.size >= 32768) {
+            LOGW("assets: Kiln can't read the game's resource settings. The game keeps its own room");
+            return;
+        }
+        path.resize(static_cast<size_t>(text.size));
+        if (!rd(text.at, path.data(), path.size()) || path.find('\0') != std::string::npos) {
+            LOGW("assets: Kiln can't read the game's .kfc path. The game keeps its own room");
+            return;
+        }
+    } else {
+        // The default file can only supply a diagnostic. Never resize for a guessed path.
+        path = api_path(KILN_PATH_GAME);
+        if (path.empty()) {
+            LOGW("assets: Kiln can't find the game's .kfc. The game keeps its own room");
+            return;
+        }
+        path += g_client ? "\\enshrouded.kfc" : "\\enshrouded_server.kfc";
+    }
+    room::Need need;
+    {
+        KfcFile file(path);
+        need = room::needed(file);
+    }  // close before any logging or allocation
+    if (!need.why.empty()) {
+        LOGW("assets: Kiln can't measure the game's resource data from the .kfc (%s). The game keeps its own room", need.why.c_str());
+        return;
+    }
+    const std::string needs = room::digits(need.bytes);
+    if (!known) {
+        if (need.bytes > room::kUsualRoom)
+            LOGW("assets: the default .kfc unpacks to %s bytes. The game usually has room for %s. Kiln can't make more room this time. "
+                 "The game may stop at its start. Fewer data mods need less", needs.c_str(), room::digits(room::kUsualRoom).c_str());
+        else
+            LOGI("assets: the default .kfc unpacks to %s bytes. Kiln can't check the game's room for it this time", needs.c_str());
+        return;
+    }
+    const std::string had = room::digits(area.size);
+    if (need.bytes <= area.size) {
+        LOGI("assets: the game's resource data unpacks to %s bytes and fits the game's room of %s", needs.c_str(), had.c_str());
+        return;
+    }
+    ProcessMemory memory;
+    const uintptr_t slot = cfg + static_cast<uintptr_t>(g_init_area);
+    room::Region settings;
+    const bool writable = memory.query(slot, &settings) && settings.plain && settings.alloc != area.at &&
+                          slot >= settings.base && settings.size >= sizeof area && slot - settings.base <= settings.size - sizeof area;
+    const room::Made made = writable ? room::make(memory, area.at, area.size, need.bytes)
+                                     : room::Made{area.at, area.size, "the game's settings are not writable"};
+    const InitArea now{made.at, made.size};
+    if (made.why.empty()) std::memcpy(reinterpret_cast<void*>(slot), &now, sizeof now);
+    if (!made.why.empty())
+        LOGW("assets: the game's resource data unpacks to %s bytes, more than the game's room of %s, and Kiln could not make more (%s): the game "
+             "may stop at its start. Fewer data mods need less", needs.c_str(), had.c_str(), made.why.c_str());
+    else
+        LOGI("assets: the game's resource data unpacks to %s bytes, more than the game's room of %s: Kiln made room for %s%s", needs.c_str(),
+             had.c_str(), room::digits(made.size).c_str(), made.at == area.at ? "" : " at another address");
+}
+
+void check_resource_room(uintptr_t cfg) {
+    try {
+        make_resource_room(cfg);
+    } catch (...) {  // no memory for a text: the game goes on with what its settings say
+        LOGW("assets: Kiln couldn't finish checking the room for the game's resource data");
+    }
+}
+
+void on_init_before(gf::assets::resourceInit::BeforeEvent& ev) {
+    if (!ev.cancelled() && ev.cfg) check_resource_room(reinterpret_cast<uintptr_t>(ev.cfg));
 }
 
 // ---- resources --------------------------------------------------------------------------------------------------
@@ -1260,6 +1395,7 @@ bool install_resource_hooks(std::string* why) {
     if (!feat("assets.resources")) {
         w = "feature assets.resources is off on this build";
         *why = w;
+        check_resource_room(0);
         return false;
     }
     bool ok = resolved_fn(gf::assets::resourceInit::is_resolved(), "assets/ResourceInit", &w) &
@@ -1283,6 +1419,13 @@ bool install_resource_hooks(std::string* why) {
             s.init_after.reset();
         }
     }
+    if (ok) {
+        std::string no;
+        if (!feat("assets.resource_room") || !cst("assets/init.area", &g_init_area, &no) || !cst("assets/init.kfc", &g_init_kfc, &no)) g_init_area = 0;
+        auto& before = subs().init_before;
+        before = gf::assets::resourceInit::before<&on_init_before>(g_self, 0, KILN_GF_SUB_NO_CALLER, "assets/ResourceInit.before");
+    }
+    if (!ok || !subs().init_before) check_resource_room(0);
     g_res_on = ok;
     if (ok) {
         set_res_hooks_sync(&sync_resource_hooks);

@@ -118,6 +118,7 @@ bash "$here/packundo_test.sh"
 bash "$here/drop_appends_test.sh"  # G6b: the drops registry's appended stacks (newcontent.cpp, drop_walk.h)
 bash "$here/gdundo_test.sh"
 bash "$here/gd_rule_refs_test.sh"  # a data rule's reference takes its id; two mods, resets, the content sync
+bash "$here/gd_sequence_parts_test.sh"  # 33.42: a change to a sequence's first part stays there on a joined game; what an older one reports
 bash "$here/store_layout_test.sh"  # EMBER #3: leaf puts and the layout flag; a flush per value against one flush, measured
 # the stamina impact templates' LifeTime (impactlife.h, kiln#116)
 bash "$here/impactlife_test.sh"

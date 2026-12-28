@@ -1869,7 +1869,8 @@ void run_early() {
         for (const auto& e : profile::state().mods[KILN_PROFILE_KIND_PLUGIN])
             if (e.enabled && lower(to_wide(e.path)).ends_with(L"\\kiln-shroudtopia.dll")) host = true;
     }
-    if (host && !kshroud::own_loader_in_process(paths().game).empty()) host = false;
+    if (host && !kshroud::own_loader_in_process(paths().game, [](const std::string& s) { KLOG_W("native: %s", s.c_str()); }).empty())
+        host = false;
     {
         std::lock_guard lock(g_mutex);
         bool channel = false;
