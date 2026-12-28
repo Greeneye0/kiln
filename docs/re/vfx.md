@@ -852,7 +852,8 @@ and log radius there, with fixed bits for a finite normal float and the sign bit
 
 For `edits`, the boot scan only has the keys. At `when_resources_ready`, before the game lists textures,
 kiln.vfx reads the bytes through `resource_read` once per key, before serving any of its own replacements of
-that key (including standbys). Without a map it changes only the two words in a copy. Adding or replacing an
+that key (including standbys). As with resource copies, an existing override outside kiln.vfx can be the
+source. Without a map it changes only the two words in a copy. Adding or replacing an
 image also changes the two translucency fields and can move arrays. Kiln requires a byte-exact round trip of
 the input before doing that. A missing or incompatible original leaves the edit out.
 

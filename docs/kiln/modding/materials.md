@@ -177,8 +177,9 @@ use [`replaces`](#in-place-of-one-of-the-games-materials). Both use the game's G
 The [same ownership rules](#it-belongs-to-your-mod) apply to either kind of change. The first mod in load order
 wins and the next stands by. Restart to see the change on a model the game already loaded.
 
-`kiln-vfxcook check` checks the fields and PNGs. Kiln reads the game material at startup. If it can't read the
-material, the shader isn't PBR or the layout can't carry the edit safely, Kiln leaves the edit out and says why
+`kiln-vfxcook check` checks the fields and PNGs. At startup Kiln reads the material the asset service has for that
+GUID, before applying any material blocks for it. This can include a whole replacement already supplied through
+`assets.json`. If Kiln can't read it, the shader isn't PBR or the layout can't carry the edit safely, Kiln leaves the edit out and says why
 in `kiln.log`. When a material has parts that keep the game's light, Kiln warns and the other parts can still use it.
 
 ## On a model
