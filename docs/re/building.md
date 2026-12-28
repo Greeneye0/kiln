@@ -868,6 +868,29 @@ Both world rendering (`body/EquipmentWorker`) and the in-game character preview 
 
 `kiln.visuals` (`native/services/visuals/body_masks.cpp`, `sigdb/symbols/client.d/visuals-body-masks.json`) arms two client hooks (`visuals.body_masks`) lazily only while at least one entity has an active custom hair or body-part item override in `kiln.visuals` (no hook is installed without a user, and both hooks revoke when none remain): `GetSlotBlendShapeMask` ORs `Jaw01..Jaw16` into every body slot `0..body_last` (leaving armour slots untouched so active morphs stay within the engine's four-weight cap), and `SelectEquipmentModel` re-runs variant selection with `Jaw01..Jaw16` included only when the worn item's own `visualModels[]` array actually contains a Jaw bit (leaving all vanilla items and non-Jaw mod items untouched). Every offset, enum value, and bitmask is cross-checked against `kiln.types` and sigdb captures; `native/services/visuals/tests/body_masks_sigdb_test.py` checks all six builds statically and `body_masks_test.cpp` / `ready_test.cpp` cover the logic and lifecycle on the host. Not yet run in a live client (live morph application, preview updates, and vanilla barber hover-preview before confirming still need a client check).
 
+### 3.2.5 The body of the game's own character preview (since 0.2.0-dev.33.42, `visuals.preview_parts`) **[dis]**
+
+Client 27410447; offsets are captured in `sigdb/symbols/client.d/preview-parts.json` and checked on every measured client by
+`preview_parts_sigdb_test.py` (off on 26430625, whose creator and barber are others).
+
+- `preview/AppearancePrefix` (`0x1250770`) takes the 15 body slots from the character's preset record, not from what the
+  world resolved: `PresetFind` (`0xeaf3c0`) looks the setup's preset id (setup + 8) up in the registry's list (+ 0x20; records
+  of 0x214 bytes, id at + 0x1a8). Items stand at + 0x1c8 (head), + 0x1cc (hair), + 0x1d0 (beard) and from there one slot
+  each. Hair and beard of the setup (+ 0xc, + 0x10) come first. The eyebrow slot (2) is never filled.
+- `preview/Update` (`0x2464a0`) copies the options to `rbp+0x160`. From the copy it reads the hide mask (+ 0x8cc) and the blend
+  mask (+ 0x8c8), hair and beard colour (+ 0x8b0, + 0x8b4) and the figure's turn (+ 0x8bc); + 0x8d0 is the valid byte. The preview keeps
+  a model handle and a model GUID per slot, 0x28 bytes apart, its pose at + 0xf8 and its scene at + 0x20.
+- The figure stands in the middle of its scene and is turned about its own axis by minus that angle.
+
+**What kiln.visuals does** (`native/services/visuals/preview_parts.cpp`): the call that fills the figure's records gets a
+registry with a copy of the preset record in it, the mod's items in place of the game's, and a copy of the setup. The game's
+own objects are never written. The game picks models, fits and hidden slots as it always does. Where a model isn't loaded
+the call is made again without that item, and the model is asked for in the preview's update. The eyebrows' record, which
+the game leaves empty, is written after the call. Parts in mods' places and hidden regions are drawn after the update by the
+code of the world (`body_places.cpp`, `preview_step`) on the preview's scene and pose. Whose figure it is, is told by the mark in
+the records ([bone-layer.md](bone-layer.md#the-character-preview); `preview_subject.cpp`, shared with the body shape). The
+links are in only while the figure wears something of a mod's, and until it is off again.
+
 ### 3.3 Bodies **[data]**
 - One skeleton, `87b29df6…`, 102 joints, for both genders.
 - Body parts are items with `BodyPart_*` slots, category `Customization`, `VC_*`, 133. Male and female are separate models: `VC_Body_Chest_01`: `visualModel` male, `visualModels[{Female}]` female. Heads per gender.

@@ -10,6 +10,7 @@ pub const KILN_BONE_SIZE: i32 = 4;
 pub const KILN_BONE_STATUS_FAULTED: i32 = 16;
 pub const KILN_BONE_STATUS_HOOKED: i32 = 8;
 pub const KILN_BONE_STATUS_LAYER: i32 = 1;
+pub const KILN_BONE_STATUS_PREVIEW: i32 = 32;
 pub const KILN_BONE_STATUS_PROPORTIONS: i32 = 2;
 pub const KILN_BONE_STATUS_TAPPED: i32 = 4;
 pub const KILN_BONE_TURN: i32 = 1;
@@ -92,4 +93,6 @@ pub struct KilnBoneLayerApi {
     pub drawn: Option<unsafe extern "C" fn(u32, u32, *mut KilnBoneDrawn) -> KilnResult>,
     pub proportions: Option<unsafe extern "C" fn(KilnOwner, u32, *const KilnBoneSizeRow, u32, u32) -> KilnResult>,
     pub status: Option<unsafe extern "C" fn(*mut KilnBoneStatus) -> KilnResult>,
+    pub silhouette: Option<unsafe extern "C" fn(u32, *mut f64, *mut f32, *mut f32, *mut f32, u32) -> u32>,
+    pub preview: Option<unsafe extern "C" fn(KilnOwner, f32, *const KilnBoneSizeRow, u32, u32) -> KilnResult>,
 }

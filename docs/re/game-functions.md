@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.57, stable
+- Version: 0.1.58, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -63,7 +63,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `chat.textInputFocus` | Chat Text Input Focus | client | clientMain | internal | call | `chat.ui.padkeyboard` | `chatui/TextInputFocus` | - |
 | `preview.factory` | Character Preview Factory | client | render | internal | call | `ui.character_preview_backend` | `preview/Factory` | - |
 | `preview.destroy` | Character Preview Destroy | client | render | internal | call | `ui.character_preview_backend` | `preview/Destroy` | - |
-| `preview.update` | Character Preview Update | client | render | internal | call | `ui.character_preview_backend` | `preview/Update` | hairGradient |
+| `preview.update` | Character Preview Update | client | render | internal | call, before, after | `ui.character_preview_backend` | `preview/Update` | hairGradient |
 | `preview.render` | Character Preview Render | client | render | internal | call | `ui.character_preview_backend` | `preview/Render` | - |
 | `preview.imageAllocate` | Render Image Allocate | client | render | internal | call | `-` | `preview/ImageAllocate` | - |
 | `preview.imageRelease` | Render Image Release | client | render | internal | call | `-` | `preview/ImageRelease` | - |

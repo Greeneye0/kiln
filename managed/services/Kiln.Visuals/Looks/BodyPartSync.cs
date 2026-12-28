@@ -412,6 +412,7 @@ internal static class BodyPartSync
             if (draw is null) Written.Remove(entity);
             else if (ok) Written.Add(entity);
         }
+        CharacterEditorParts.WornMayHaveChanged(any: draw is not null);
         if (ok || draw is null || Interlocked.Increment(ref _nativeFaults) > 3) return;
         _host.Log(LogLevel.Info, failure ?? "some parts in mods' places are not drawn here: native kiln.visuals could not take the character's list");
     }
@@ -448,7 +449,11 @@ internal static class BodyPartSync
         foreach (var (entity, list) in pending) Apply(entity, list);
     }
 
-    private static void OnClientTick(in TickInfo _) => ClientTick();
+    private static void OnClientTick(in TickInfo _)
+    {
+        ClientTick();
+        CharacterEditorParts.StartIfWanted();
+    }
 
     /// <summary>A joined client left its server: what it sent goes.</summary>
     internal static void Disconnected()
@@ -469,6 +474,7 @@ internal static class BodyPartSync
         }
         BodyPlacesClient.Reset();
         foreach (var e in written) _host.Native(e, null);
+        CharacterEditorParts.WornMayHaveChanged(any: false);
     }
 
     private static void AdoptSessionLocked()

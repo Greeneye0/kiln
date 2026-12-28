@@ -9,7 +9,7 @@
 // (owner pick D1, D2 of 2026-12-18). A barber pick of a mod's hairstyle (Kiln clients list them) is split the same way, and
 // put back when the style's LookUnlock refuses the player.
 // The body shape (CharacterLook.Shape, char-1b-body) is overlay only: the game's bytes have no place for it. Kiln clients
-// draw it through kiln:bodies (BodyShapeSync.cs); the barber never changes it.
+// draw it through kiln:bodies (BodyShapeSync.cs). Only an explicit choice in a barber draft changes it.
 //
 // Events: on the server tick Kiln reads each player's CharacterSetup. The first readable look of a player in game is its
 // join (CharacterLookChanging, Source Join); a later change Kiln didn't make is the barber's (Source Barber: the barber
@@ -48,6 +48,10 @@ internal sealed class LookOverlayValue
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LookShapeValue? Shape { get; set; }
 
+    // Barber drafts only, never in the carried JSON: the draft gives the character back the game's size. Without it an
+    // overlay with a shape of the game's size says nothing.
+    internal bool NormalShape { get; set; }
+
     /// <summary>Custom body-part overrides for the 13 non-Hair/non-Beard slots keyed by <see cref="BodyPartSlot"/> name
     /// (value 0 hides the slot; non-zero draws that item on Kiln clients). Null when empty, and then not written, so an
     /// overlay without parts saves exactly as before.</summary>
@@ -66,7 +70,7 @@ internal sealed class LookOverlayValue
 
     internal bool IsEmpty => (Places is null || Places.Count == 0) && (Regions is null || Regions.Count == 0) && Body is null && Preset == 0 && Voice == 0 && Hair == 0 && Beard == 0 && HairColor == 0 && BeardColor == 0 &&
                              Skin == 0 && EyeBrows == 0 && Eyes == 0 && (Parts is null || Parts.Count == 0) &&
-                             (Shape is null || Shape.ToShape().IsNormal);
+                             (Shape is null || (Shape.ToShape().IsNormal && !NormalShape));
 
     internal LookOverlayValue Copy()
     {
@@ -145,6 +149,7 @@ internal sealed class LookOverlayValue
             Eyes = Eyes != 0 ? new(Eyes) : game.Eyes,
             Parts = parts is { Count: > 0 } ? parts : game.Parts,
             Shape = Shape is not null ? ShapeOf() : game.Shape,
+            ShapeNamed = Shape is not null || game.ShapeNamed,
         };
     }
 
@@ -462,6 +467,7 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
         {
             BodyShapeSync.Set(entity, shape);
             ProportionSync.Set(entity, shape);   // its proportions and width (kiln:body-proportions)
+            CharacterEditorDraftNet.OwnShapeChanged(entity, shape);   // whole, to its own player (the barber's sliders)
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
@@ -561,7 +567,7 @@ internal static class AppearanceRuntime
     /// read as usual).</summary>
     private sealed class Decision
     {
-        public required CharacterLookChangingEvent Event;
+        public CharacterLookChangingEvent? Event;  // null: only what Of and GameLook read (AsBefore)
         public byte[]? Before;
     }
 
@@ -758,6 +764,12 @@ internal static class AppearanceRuntime
         return OverlayOf(entity, key) is { } o ? o.Over(game) : game;
     }
 
+    /// <summary>Any thread: the shape Kiln holds for a player it saw (the game's size without one).</summary>
+    internal static BodyShape HeldShape(EntityId player)
+    {
+        lock (Gate) return SeenPlayers.TryGetValue(player.Value, out var s) && s.Overlay is { } o ? o.ShapeOf() : BodyShape.Normal;
+    }
+
     // ---- the split ----
 
     /// <summary>Splits <paramref name="look"/> into what the game's bytes hold and the overlay: every field whose id a game
@@ -769,7 +781,7 @@ internal static class AppearanceRuntime
     internal static (CharacterLook Game, LookOverlayValue Overlay) Split(CharacterLook look, CharacterLook current)
     {
         var o = new LookOverlayValue { Shape = LookShapeValue.From(look.Shape) };
-        var g = look with { Shape = BodyShape.Normal };
+        var g = look with { Shape = BodyShape.Normal, ShapeNamed = false };
         if (look.Body is not (BodyType.Female or BodyType.Male))
         {
             o.Body = (byte)look.Body;
@@ -1127,6 +1139,100 @@ internal static class AppearanceRuntime
         lock (Gate) return SeenPlayers.TryGetValue(entity.Value, out var s) ? s.Overlay?.Over(s.Game) ?? s.Game : null;
     }
 
+    /// <summary>The same for a player that joined this server (CharacterEditorDraftNet). <paramref name="finalGame"/> is what the
+    /// game put in the character, <paramref name="draft"/> a client's word: each mod content newly in it has its unlock rule
+    /// asked, as a pick at the barber. The game's half waited for it (<see cref="PumpPlayer"/>), so both are one change over the
+    /// look from before the visit. Null: not now (the character isn't seen yet, or a write is on its way), ask again.</summary>
+    internal static bool? ApplyJoinedBarberDraft(EntityId entity, LookOverlayValue draft, CharacterLook finalGame, long opening)
+    {
+        if (entity.IsNone) return false;
+        var key = CurrentKey(entity);
+        byte[] beforeBytes;
+        CharacterLook before;
+        LookOverlayValue? held;
+        lock (Gate)
+        {
+            if (Writing.TryGetValue(entity.Value, out var w) && !w.Done.IsCompleted) return null;
+            if (!SeenPlayers.TryGetValue(entity.Value, out var s)) return null;
+            (beforeBytes, before, held) = (s.Bytes, s.Game, s.Overlay?.Copy());
+        }
+        var bytes = _host.ReadSetup(entity);
+        if (GameOf(bytes) is not { } game || game != finalGame) return null;
+        // Content can leave after receipt while this draft waits for the component or an earlier write.
+        // In particular, merging a vanished preset would first clear every worn style and part.
+        draft = CharacterEditorDraftNet.Known(draft, out _);
+        if (draft.IsEmpty) return false;
+        var old = held?.Over(before) ?? before;
+        // The unlock rules read the character as it was before the visit.
+        var (look, splitOver) = AsBefore(entity, beforeBytes, () =>
+        {
+            var (picked, over) = HoldsModContent(game) ? Unlocked(entity, old, before, game, game) : (game, game);
+            // An explicit preset clears every held style and part. Decide it before that destructive merge,
+            // so refusing it still leaves the player's other choices and the draft's independent fields.
+            if (draft.Preset != 0 && draft.Preset != old.Preset.Value && Refuses(entity, ModLooks.Preset(draft.Preset)?.Unlock, "a barber draft"))
+            {
+                draft = draft.Copy();
+                draft.Preset = 0;
+                (picked, over) = (picked with { Preset = before.Preset }, over with { Preset = before.Preset });
+            }
+            return (UnlockedLayer(entity, old, BarberDraftLook(held, before, draft, picked)), over);
+        });
+        if (RaiseChanging(entity, LookChangeSource.Barber, old, look, beforeBytes) is { } ev)
+        {
+            if (ev.Canceled)
+            {
+                // The game's half goes too. Where it can't, it stays the player's own pick (the next look at the player).
+                if (!bytes.AsSpan().SequenceEqual(beforeBytes) && !WriteSetup(entity, beforeBytes))
+                    _host.Log(LogLevel.Warn, $"player {entity.Value}: a canceled barber draft couldn't be undone");
+                return false;
+            }
+            look = ev.Look;
+        }
+        if (!Write(entity, key, bytes!, splitOver, look, old, out var effective)) return false;
+        Changed(entity, LookChangeSource.Barber, old, effective);
+        return true;
+    }
+
+    // Meanwhile Of and GameLook read the component as it was.
+    private static T AsBefore<T>(EntityId entity, byte[] before, Func<T> ask)
+    {
+        lock (Gate) Deciding[entity.Value] = new Decision { Before = before };
+        try { return ask(); }
+        finally { lock (Gate) Deciding.Remove(entity.Value); }
+    }
+
+    /// <summary><paramref name="look"/> with each mod content that isn't in <paramref name="old"/> and that its rule refuses the
+    /// player as it was in <paramref name="old"/>.</summary>
+    private static CharacterLook UnlockedLayer(EntityId p, CharacterLook old, CharacterLook look)
+    {
+        const string what = "a barber draft";
+        if (look.Hair != old.Hair && Refuses(p, ModLooks.Style(look.Hair.Value)?.Unlock, what)) look = look with { Hair = old.Hair };
+        if (look.Beard != old.Beard && Refuses(p, ModLooks.Style(look.Beard.Value)?.Unlock, what)) look = look with { Beard = old.Beard };
+        if (look.HairColor != old.HairColor && Refuses(p, ModLooks.Color(look.HairColor.Value)?.Unlock, what)) look = look with { HairColor = old.HairColor };
+        if (look.BeardColor != old.BeardColor && Refuses(p, ModLooks.Color(look.BeardColor.Value)?.Unlock, what)) look = look with { BeardColor = old.BeardColor };
+        if (look.Skin != old.Skin && Refuses(p, ModLooks.Color(look.Skin.Value)?.Unlock, what)) look = look with { Skin = old.Skin };
+        if (look.EyeBrows != old.EyeBrows && Refuses(p, ModLooks.Color(look.EyeBrows.Value)?.Unlock, what)) look = look with { EyeBrows = old.EyeBrows };
+        if (look.Eyes != old.Eyes && Refuses(p, ModLooks.Color(look.Eyes.Value)?.Unlock, what)) look = look with { Eyes = old.Eyes };
+        // A hairstyle can be named as another part of the body, and a place has a rule of its own.
+        foreach (var (slot, item) in look.Parts.ToArray())
+        {
+            LookItemRef? was = old.Parts.TryGetValue(slot, out var had) ? had : null;
+            if (was != item && Refuses(p, ModLooks.Style(item.Value)?.Unlock, what))
+                look = was is { } back ? look.WithPart(slot, back) : look.WithoutPart(slot);
+        }
+        foreach (var (place, part) in look.Places.ToArray())
+        {
+            var was = old.Places.GetValueOrDefault(place);
+            if (part.Equals(was)) continue;
+            // As with BodyPlaces.Set, a part may be worn in a different place. Its own place still has a say.
+            var home = BodyPlaceCatalog.PartByItem(part.Part.Value) is { } def ? BodyPlaceCatalog.ResolvePlace(def.Place) : null;
+            if (Refuses(p, BodyPlaceCatalog.Place(place.Key)?.Unlock, what) ||
+                home is not null && home != place.Key && Refuses(p, BodyPlaceCatalog.Place(home)?.Unlock, what))
+                look = was is not null ? look.WithPlace(place, was) : look.WithoutPlace(place);
+        }
+        return look;
+    }
+
     /// <summary>A barber draft's look: <paramref name="held"/> (the overlay Kiln holds, over <paramref name="heldGame"/>)
     /// without each field the barber picked anew in the game's bytes (as <see cref="Barber"/>: a new preset also drops the
     /// custom parts), then each field <paramref name="draft"/> sets: a preset other than the held one replaces the held
@@ -1322,6 +1428,23 @@ internal static class AppearanceRuntime
 
     // ---- the server tick ----
 
+    internal static CharacterKey BarberKey(EntityId player) => _host.KeyOf(player);
+
+    // The shape being drawn belongs to the look we hold, even while the live key is temporarily unreadable.
+    internal static CharacterKey HeldBarberKey(EntityId player)
+    {
+        lock (Gate) if (SeenPlayers.TryGetValue(player.Value, out var seen) && !seen.Key.IsNone) return seen.Key;
+        return BarberKey(player);
+    }
+
+    // A peer can keep its player number through a change of character. Bind the draft to the server's roster.
+    internal static CharacterKey? BarberIdentity(EntityId player, IReadOnlyList<EntityId>? players = null)
+    {
+        if (!(players ?? _host.Players).Contains(player) || CharacterEditorRuntime.Host.IsDead(player)) return null;
+        var key = BarberKey(player);
+        return key.IsNone ? null : key;
+    }
+
     /// <summary>Joins, barber changes and late carried overlays of the players in game (server tick).</summary>
     internal static void Pump(uint serverSession)
     {
@@ -1330,6 +1453,7 @@ internal static class AppearanceRuntime
         {
             if (serverSession != _session)
             {
+                if (_session != 0) CharacterEditorDraftNet.OnServerStopping();
                 SeenPlayers.Clear();
                 Others.Clear();
                 Reload.Clear();
@@ -1342,6 +1466,8 @@ internal static class AppearanceRuntime
             }
         }
         if (serverSession == 0) return;
+        var players = _host.Players;
+        CharacterEditorDraftNet.Pump(players, static p => GameOf(_host.ReadSetup(p)));
 
         // mods' look content changed (a mod reloaded): what Kiln draws follows it
         var version = ModLooks.Version + BodyPlaceCatalog.Version;
@@ -1355,7 +1481,6 @@ internal static class AppearanceRuntime
             }
         }
 
-        var players = _host.Players;
         List<uint>? gone = null;
         uint[]? others = null;
         lock (Gate)
@@ -1445,7 +1570,9 @@ internal static class AppearanceRuntime
         // The key can be gone for a moment. Whose change it is shows when it is back: another player may have the entity now.
         if (key.IsNone && !s.Key.IsNone) return;
         // An arrival a handler edited wrote the component: `bytes` are from before that, and are no barber's change.
-        if (s.Bytes.AsSpan().SequenceEqual(before) && !bytes.AsSpan().SequenceEqual(s.Bytes)) Barber(p, s, bytes!, game);
+        if (!s.Bytes.AsSpan().SequenceEqual(before) || bytes.AsSpan().SequenceEqual(s.Bytes)) return;
+        // A joined player's draft with the rest of the choice is on its way: both become one change (ApplyJoinedBarberDraft).
+        if (!CharacterEditorDraftNet.Holds(p)) Barber(p, s, bytes!, game);
     }
 
     private static void Join(EntityId p, CharacterKey key, byte[] bytes, CharacterLook game)

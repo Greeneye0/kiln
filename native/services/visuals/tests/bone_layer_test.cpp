@@ -34,7 +34,7 @@ bool same_turn(const kbc::Quat& a, const kbc::Quat& b, float eps = 1e-4f) {
 }
 
 // ---- made-up game memory: offsets of the test's own, not the game's ----
-const kbl::Layout kAt{24, 32, 16, 8, 8, 16, 100, 101};
+const kbl::Layout kAt{32, 40, 24, 8, 8, 16, 100, 101};
 
 template <class T>
 void write(uint8_t* at, T v) {
@@ -56,6 +56,7 @@ struct Game {
     Game() {
         write<const uint8_t*>(stack, hierarchy.data());
         write<uint8_t*>(stack + kAt.stack_buffer, reinterpret_cast<uint8_t*>(buffer.data()));
+        write<uint64_t>(stack + kAt.stack_buffer + sizeof(void*), buffer.size() * sizeof(float));
         write<uint64_t>(stack + kAt.stack_frame, kFrame);
         write<uint64_t>(stack + kAt.stack_depth, 2);
         write<uint64_t>(stack + kAt.stack_joints, kStride);
@@ -219,6 +220,11 @@ void what_it_never_touches() {
     write<uint64_t>(g.stack + kAt.stack_frame, Game::kBytes - 16);
     check(g.pose(table, 0) == kbl::Posed::NotThisPose && g.untouched(), "a frame too small for the aligned stride");
     write<uint64_t>(g.stack + kAt.stack_frame, Game::kFrame);
+    // The allocation has room for a guard frame, but the stack owns only the first one.
+    write<uint64_t>(g.stack + kAt.stack_buffer + sizeof(void*), Game::kFrame);
+    check(g.pose(table, 0) == kbl::Posed::NotThisPose && g.untouched(), "top frame outside the pose stack");
+    g.fill();
+    write<uint64_t>(g.stack + kAt.stack_buffer + sizeof(void*), 2 * Game::kFrame);
     write<uint32_t>(g.hierarchy.data() + kAt.hierarchy_count, Game::kStride);
     check(g.pose(table, 0) == kbl::Posed::NotThisPose && g.untouched(), "a 104-joint skeleton is not the player's");
     write<uint32_t>(g.hierarchy.data() + kAt.hierarchy_count, kbl::kJoints);
@@ -239,6 +245,7 @@ void aligned_pose_stack_and_lengths() {
         const size_t frame = size_t{stride} * 3 * 16 + 16;
         g.buffer.assign(2 * frame / sizeof(float), Game::kPad);
         write<uint8_t*>(g.stack + kAt.stack_buffer, reinterpret_cast<uint8_t*>(g.buffer.data()));
+        write<uint64_t>(g.stack + kAt.stack_buffer + sizeof(void*), g.buffer.size() * sizeof(float));
         write<uint64_t>(g.stack + kAt.stack_frame, frame);
         write<uint64_t>(g.stack + kAt.stack_depth, 1);
         write<uint64_t>(g.stack + kAt.stack_joints, stride);
@@ -375,9 +382,11 @@ void matrices_by_their_locals() {
     skel::Body b;
     auto m = skel::matrices(b);
     const auto was = m;
-    float locals[12] = {};
+    float locals[12 * kbl::kJoints] = {};
     void* out_span[2] = {m.data(), nullptr};
     void* in_span[2] = {locals, nullptr};
+    write<uint64_t>(reinterpret_cast<uint8_t*>(in_span + 1), kbl::kJoints);
+    write<uint64_t>(reinterpret_cast<uint8_t*>(out_span + 1), kbl::kJoints);
     std::vector<uint8_t> hierarchy(64);
     write<uint32_t>(hierarchy.data() + kAt.hierarchy_count, kbl::kJoints);
     auto thick = std::make_shared<kbl::Thickness>();
@@ -392,6 +401,14 @@ void matrices_by_their_locals() {
               !std::memcmp(m[0].m, was[0].m, sizeof m[0].m * m.size()),
           "a pose of another joint count is left alone");
     write<uint32_t>(hierarchy.data() + kAt.hierarchy_count, kbl::kJoints);
+    for (auto* span : {out_span, in_span}) {
+        write<uint64_t>(reinterpret_cast<uint8_t*>(span + 1), 40);
+        check(kbl::on_matrices(out_span, in_span, hierarchy.data(), table, kAt) == kbl::Posed::NotThisPose &&
+                  !std::memcmp(m[0].m, was[0].m, sizeof m[0].m * m.size()),
+              span == out_span ? "short matrix output" : "short joint input");
+        m = was;
+        write<uint64_t>(reinterpret_cast<uint8_t*>(span + 1), kbl::kJoints);
+    }
     check(kbl::on_matrices(out_span, in_span, hierarchy.data(), table, kAt) == kbl::Posed::Applied, "its pose");
     check(near(skel::len(m[40].row(1)), 2) && near(skel::len(m[40].row(0)), 1) && near(skel::len(m[41].row(1)), 1),
           "the thick bone's matrix and no other");

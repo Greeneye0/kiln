@@ -175,6 +175,7 @@ struct Layer {
     bool sized = false;
     float hips_follow = 1;
     Sizes sizes;
+    float height = 1;  // of the figure in a character preview; in the world the entity's transform has it
     bool empty() const { return ops.empty() && !sized; }
 };
 
@@ -267,6 +268,7 @@ inline void apply(const Pose& pose, const Layer& layer) {
         }
     }
     if (layer.sized) apply_lengths(pose, layer.sizes, layer.hips_follow);
+    apply_height(pose, layer.height);
 }
 
 // ---- the game's memory, by offsets from the signatures ----
@@ -320,7 +322,9 @@ inline bool top_frame(const uint8_t* stack, const Layout& at, Pose* out, uint16_
     if (!depth || stride < kJoints || stride > kMaxJoints) return fail();
     if (!hierarchy || !buffer || h_joints != kJoints) return fail();
     if (frame < stride * 3 * kFloats * sizeof(float)) return fail();
-    if (!rel) return fail();
+    // initPoseStack gives the buffer as a byte span. Check the whole frame before forming its address.
+    const uint64_t room = read<uint64_t>(stack + at.stack_buffer + sizeof buffer);
+    if (depth > room / frame || !rel) return fail();
     std::memcpy(parents, hierarchy + at.hierarchy_parents + rel, sizeof(uint16_t) * kJoints);
     uint8_t* top = buffer + (depth - 1) * frame;
     out->turns = reinterpret_cast<float*>(top);
@@ -340,12 +344,10 @@ inline bool run_plain(void (*fn)(void*), void* context) {
 
 enum class Posed { NotOurs, NotThisPass, NotThisPose, Applied, Faulted };
 
-// One finished pose of the graph evaluator: acts once a frame, in the last evaluation of the instance.
-inline Posed on_pose(uint8_t* instance, const uint8_t* stack, uint8_t pass, const Published<Layer>& table, const Layout& at,
-                     Run run = run_plain, PoseNote* note = nullptr) {
-    const auto layer = table.find(reinterpret_cast<uintptr_t>(instance));
-    if (!layer) return Posed::NotOurs;
-    const bool has_lengths = layer->sized && layer->sizes.any_length();
+// One finished pose of the graph evaluator under a layer: acts once a frame, in the last evaluation of the instance.
+inline Posed lay_over(uint8_t* instance, const uint8_t* stack, uint8_t pass, const Layer& layer, const Layout& at,
+                      Run run = run_plain, PoseNote* note = nullptr) {
+    const bool has_lengths = layer.sized && layer.sizes.any_length();
     if (note) *note = PoseNote{has_lengths, false, false, {}};
     struct Call {
         uint8_t* instance;
@@ -356,7 +358,7 @@ inline Posed on_pose(uint8_t* instance, const uint8_t* stack, uint8_t pass, cons
         bool has_lengths;
         PoseNote* note;
         Posed result;
-    } call{instance, stack, pass, *layer, at, has_lengths, note, Posed::Faulted};
+    } call{instance, stack, pass, layer, at, has_lengths, note, Posed::Faulted};
     const bool ran = run(
         [](void* context) {
             Call& c = *static_cast<Call*>(context);
@@ -382,6 +384,13 @@ inline Posed on_pose(uint8_t* instance, const uint8_t* stack, uint8_t pass, cons
     return ran ? call.result : Posed::Faulted;
 }
 
+// The same for the instances in the published table.
+inline Posed on_pose(uint8_t* instance, const uint8_t* stack, uint8_t pass, const Published<Layer>& table, const Layout& at,
+                     Run run = run_plain, PoseNote* note = nullptr) {
+    const auto layer = table.find(reinterpret_cast<uintptr_t>(instance));
+    return layer ? lay_over(instance, stack, pass, *layer, at, run, note) : Posed::NotOurs;
+}
+
 // The matrix builder's arguments: the spans start with their data pointer. Keyed by where the local joints are.
 inline Posed on_matrices(void* const* out_span, void* const* in_span, const uint8_t* hierarchy,
                          const Published<Thickness>& table, const Layout& at, Run run = run_plain) {
@@ -396,19 +405,24 @@ inline Posed on_matrices(void* const* out_span, void* const* in_span, const uint
         },
              &read_key))
         return Posed::Faulted;
+    if (!read_key.locals) return Posed::NotThisPose;
     const auto thickness = table.find(read_key.locals);
     if (!thickness) return Posed::NotOurs;
     struct Call {
         void* const* out_span;
+        void* const* in_span;
         const uint8_t* hierarchy;
         const Thickness& thickness;
         const Layout& at;
         Posed result;
-    } call{out_span, hierarchy, *thickness, at, Posed::Faulted};
+    } call{out_span, in_span, hierarchy, *thickness, at, Posed::Faulted};
     const bool ran = run(
         [](void* context) {
             Call& c = *static_cast<Call*>(context);
-            if (!*c.out_span || read<uint32_t>(c.hierarchy + c.at.hierarchy_count) != c.thickness.joints) {
+            // Both spans count joints. A matching hierarchy alone says nothing about the space in this call.
+            const auto count = [](void* const* span) { return read<uint64_t>(reinterpret_cast<const uint8_t*>(span + 1)); };
+            if (!*c.out_span || count(c.out_span) < c.thickness.joints || count(c.in_span) < c.thickness.joints ||
+                read<uint32_t>(c.hierarchy + c.at.hierarchy_count) != c.thickness.joints) {
                 c.result = Posed::NotThisPose;
                 return;
             }

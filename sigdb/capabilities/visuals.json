@@ -23,7 +23,7 @@
             "visuals/ResolveEquipmentVisuals",
             "visuals/ResolveSpawnEntityMid"
           ],
-          "at": "native/services/visuals/visuals.cpp#sync_visual_hooks"
+          "at": "native/services/visuals/visuals.cpp#sync_equipment_hooks"
         }
       ],
       "evidence": [
@@ -51,7 +51,7 @@
         {
           "symbol": "visuals/ResolveEquipmentVisuals",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp#sync_visual_hooks"
+          "at": "native/services/visuals/visuals.cpp#sync_equipment_hooks"
         }
       ],
       "writes": [
@@ -115,7 +115,7 @@
         {
           "symbol": "visuals/ResolveSpawnEntityMid",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp#sync_visual_hooks"
+          "at": "native/services/visuals/visuals.cpp#sync_equipment_hooks"
         }
       ],
       "writes": [
@@ -190,7 +190,7 @@
         {
           "symbol": "preview/AppearancePrefix",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp#sync_visual_hooks"
+          "at": "native/services/visuals/visuals.cpp#sync_equipment_hooks"
         }
       ],
       "writes": [
@@ -1913,6 +1913,179 @@
       ],
       "confidence": "checked",
       "note": "0.2.0-dev.33.34: lengths in the bone layer's tap; thickness in a direct kiln.hooks link after anim/PoseMatrices, in only while somebody has a thickness. Thickness is not handed down to child bones' own size; their places scale across a bone with it. Hips follow the leg length unless the character sits or climbs. Host tests; not seen in a real client."
+    },
+    "visuals.preview_parts": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals",
+          "visuals.body_places"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "preview/AppearancePrefix",
+          "mode": "steer",
+          "at": "native/services/visuals/preview_parts.cpp#in_locked"
+        },
+        {
+          "symbol": "preview/Update",
+          "mode": "steer",
+          "at": "native/services/visuals/preview_parts.cpp#in_locked"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a transient subject marker in the padding of six appearance records to distinguish the same outfit on another figure",
+          "via": [
+            "preview/AppearancePrefix"
+          ],
+          "constants": [
+            "preview/prefix.stride",
+            "preview/prefix.base",
+            "preview/prefix.flag_disp",
+            "preview/play.prefix_bytes"
+          ],
+          "at": "native/services/visuals/preview_subject.cpp#on_prefix"
+        },
+        {
+          "what": "a copy of the character's preset record and setup with the mod's items, given to the one call that fills the figure's records, and the eyebrows' record, which the game leaves empty",
+          "via": [
+            "preview/AppearancePrefix"
+          ],
+          "constants": [
+            "preview/preset.head",
+            "preview/preset.hair",
+            "preview/preset.beard",
+            "preview/setup.hair",
+            "preview/setup.beard",
+            "preview/presets.list"
+          ],
+          "at": "native/services/visuals/preview_parts.cpp#on_prefix"
+        },
+        {
+          "what": "the hide and fit masks in a copy of the preview's options, for the parts in mods' places; their instances in the preview's own scene",
+          "via": [
+            "preview/Update"
+          ],
+          "constants": [
+            "preview/update.hide",
+            "preview/update.blend",
+            "preview/figure.scene",
+            "preview/figure.pose"
+          ],
+          "at": "native/services/visuals/preview_parts.cpp#on_update"
+        }
+      ],
+      "api": [
+        "CharacterEditor.SetPreview",
+        "CharacterEditor.SetDraft",
+        "CharacterEditor.PreviewPartsAvailable",
+        "KilnVisualsFigureApi.figure"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/preview-parts.json",
+        "native/services/visuals/preview_parts.cpp#on_prefix",
+        "native/services/visuals/body_places.cpp#preview_step"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.33.42: the figure in the barber, the character creator and the inventory wears mods' body parts. The hooks are in only while it wears one, and until the last is off. Only the figure that is meant is touched: its records carry the same mark as for visuals.body_preview. Off on client 26430625, whose creator is another. Host tests; not seen in a real client."
+    },
+    "visuals.body_preview": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals",
+          "kiln.hooks",
+          "visuals.body_proportions",
+          "kiln.internal.bone_layer"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "preview/AppearancePrefix",
+          "mode": "steer",
+          "at": "native/services/visuals/preview_subject.cpp#use"
+        },
+        {
+          "symbol": "preview/Update",
+          "mode": "steer",
+          "at": "native/services/visuals/preview_shape.cpp#arm"
+        },
+        {
+          "symbol": "anim/GraphPoseReady",
+          "mode": "steer",
+          "at": "native/services/visuals/preview_shape.cpp#arm"
+        },
+        {
+          "symbol": "anim/PoseMatrices",
+          "mode": "steer",
+          "at": "native/services/visuals/preview_shape.cpp#arm"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a transient subject marker in the padding of six appearance records to distinguish the same outfit on another figure",
+          "via": [
+            "preview/AppearancePrefix"
+          ],
+          "constants": [
+            "preview/prefix.stride",
+            "preview/prefix.base",
+            "preview/prefix.flag_disp",
+            "preview/play.prefix_bytes"
+          ],
+          "at": "native/services/visuals/preview_subject.cpp#on_prefix"
+        },
+        {
+          "what": "the local joints on the top frame of the graph evaluator's pose stack while the game updates its own character preview: lengths, and the root joint's size for the height",
+          "via": [
+            "anim/GraphPoseReady",
+            "anim/PoseStackTop",
+            "preview/Update"
+          ],
+          "constants": [
+            "preview/figure.graph",
+            "preview/options.valid"
+          ],
+          "at": "native/services/visuals/bone_layer_core.h#apply"
+        },
+        {
+          "what": "the axis rows of the model matrices of the preview's own pose (thickness)",
+          "via": [
+            "anim/PoseMatrices",
+            "preview/Update"
+          ],
+          "constants": [
+            "preview/figure.pose",
+            "preview/figure.scene"
+          ],
+          "at": "native/services/visuals/body_proportions_core.h#thicken"
+        }
+      ],
+      "api": [
+        "CharacterEditor.SetPreviewShape",
+        "CharacterEditor.PreviewShape",
+        "CharacterEditor.PreviewShapeAvailable",
+        "KilnBoneLayerApi.preview"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/body-preview.json",
+        "native/services/visuals/preview_shape.cpp#on_update",
+        "native/services/visuals/preview_shape.cpp#on_pose_ready"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.33.42: the figure in the barber, the character creator and the inventory has the height, width and proportions Kiln.Visuals gives it. The hooks are in only while there is a shape. Kiln's own previews (UiCharacterPreview) are left alone: only calls out of the game's own code count. Host tests; not seen in a real client."
     },
     "kiln.internal.bone_layer": {
       "kind": "service",

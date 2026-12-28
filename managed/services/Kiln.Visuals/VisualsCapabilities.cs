@@ -56,7 +56,8 @@ internal static unsafe class VisualsCaps
             ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, Body, BodyParts, BodyColors, HairColors,
                 CreatureAttachments.ListCapability,
                 CreatureAttachments.VisibilityCapability, "visuals.attachment_draw", "visuals.model_ref",
-                CreatureModels.Capability, BodyPlaces, BodyRegions);
+                CreatureModels.Capability, BodyPlaces, BodyRegions,
+                CharacterEditor.PreviewPartsCapability);
         }
         else if (VisualsNative.T2 == null)
         {
@@ -75,6 +76,23 @@ internal static unsafe class VisualsCaps
             ServiceCaps.TakeBackOff(CharacterEditor.NativeTabsCapability);
             ServiceCaps.TakeBackOff(CharacterEditor.PreviewCapability);
         }
+        switch (PlayerBonesNative.Served)
+        {
+            case (_, true):
+                ServiceCaps.TakeBackOff(CharacterEditor.PreviewShapeCapability);
+                break;
+            case (true, _):
+                ServiceCaps.LowerOff(CharacterEditor.PreviewShapeCapability, CapabilityReason.ServiceOlder,
+                    "kiln.visuals is older than a body shape in the character preview (0.2.0-dev.33.42)");
+                break;
+            default:
+                ServiceCaps.LowerFeatures(PlayerBonesNative.Service, CharacterEditor.PreviewShapeCapability);
+                break;
+        }
+        if (here && CharacterEditorPartsNative.T == null)
+            ServiceCaps.LowerOff(CharacterEditor.PreviewPartsCapability, CapabilityReason.ServiceOlder,
+                "kiln.visuals is older than body parts in the character preview (0.2.0-dev.33.42)");
+        else if (here) ServiceCaps.TakeBackOff(CharacterEditor.PreviewPartsCapability);
         if (here && VisualsNative.TAttach == null && CreatureAttachments.OfflineList == null)
         {
             const string older = "kiln.visuals is older than creature attachments (0.2.0-dev.33.3)";

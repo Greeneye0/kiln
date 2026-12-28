@@ -8,7 +8,8 @@ customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn
 
 | Part | Where | What |
 |---|---|---|
-| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft` |
+| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 0.2.0-dev.33.42 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft` |
+| Whole drafts on a joined server | `Editor/CharacterEditorDraftNet.cs`, `CharacterEditorOpenNet.cs` | `KeepsWholeDraft`; the optional channel `kiln:character_editor` v1 ([below](#a-draft-on-a-server-the-player-joined)) |
 | Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
 | Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
 | Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v1 (hosted in `kiln-characters.dll`, client only) |
@@ -25,6 +26,8 @@ customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn
 | `ui.character_editor` | `CharacterEditor.Available` | Creator/barber open, finish and cancel lifecycle events and `SetDraft` |
 | `ui.character_editor.native` | `CharacterEditor.NativeTabsAvailable` | Native custom tabs and control rows inside the creator and barber |
 | `ui.character_editor.preview` | `CharacterEditor.PreviewAvailable` | 3D draft preview overrides on the creator and barber model |
+| `visuals.body_preview` (since 0.2.0-dev.33.42) | `CharacterEditor.PreviewShapeAvailable` | A body shape on the figure in the game's previews |
+| `visuals.preview_parts` (since 0.2.0-dev.33.42) | `CharacterEditor.PreviewPartsAvailable` | Mods' body parts and hidden regions on that figure |
 
 ## Lifecycle events
 
@@ -121,7 +124,7 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
 - **Creator layer 0 starts empty**: the creator's model never shows previews set before it opened, and layer-0
   previews set while it is open end when it closes, so a new character never picks up an in-world preview. The barber's
   model shows the in-world `Visuals.SetLocalPreview` entries of the current world (not ones from an earlier world).
-- **Automatic cleanup**: every `CharacterEditor.SetPreview` entry clears automatically as soon as the creator or barber
+- **Automatic cleanup**: every `CharacterEditor.SetPreview` and `SetPreviewShape` entry clears automatically as soon as the creator or barber
   closes (applied or cancelled), while in-world `Visuals.SetLocalPreview` entries remain untouched.
 - **Vanilla compatibility on `SetDraft`**: `SetDraft` runs the same split as `Appearance.Set` ([appearance.md](appearance.md#changing-a-look)).
   Vanilla fields write directly into the game's live customization draft (the 44-byte `CharacterSetup`) so saves and
@@ -141,8 +144,117 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
     the unlock refuses it, the character keeps the style it had when the barber opened and the rest of the draft still
     applies. A copied pick can instead end on the game style it is based on, when the game's own update for it arrives
     after Kiln applied the draft; the refused style is never given. A mod gives a style by setting it in its draft
-    (`look with { Hair = style }`). On a server this client only joined, the barber applies the vanilla fields alone:
-    the non-vanilla ones are dropped.
+    (`look with { Hair = style }`). A server the player only joined takes the
+    whole draft too, since 0.2.0-dev.33.42 ([below](#a-draft-on-a-server-the-player-joined)). The figure wears the draft's
+    parts ([since 0.2.0-dev.33.42](#body-parts-in-the-preview-since-020-dev3342)).
+
+### Body shape in the preview (since 0.2.0-dev.33.42)
+
+[Tests only; not yet seen in the game]
+
+The figure takes the staged draft's [`CharacterLook.Shape`](appearance.md#body-shape) at once: height, width and proportions.
+So a slider needs no more than `SetDraft`:
+
+```csharp
+void SetLegs(float length)
+{
+    if (!CharacterEditor.Available || CharacterEditor.CurrentLook is not { } look) return;
+    var parts = look.Shape.Proportions ?? new BodyProportions();
+    CharacterEditor.SetDraft(look with { Shape = look.Shape with { Proportions = parts with { Legs = new(length, 1f) } } });
+}
+```
+
+- **Which call does what:** `SetDraft` stages a shape and shows it. `SetPreviewShape(shape)` only shows one, on the inventory and
+  character pages too, and stages nothing. `SetPreview(look)` shows a whole look with the shape that look was given.
+- **Who wins:** `SetPreviewShape`, then `SetPreview`, then the draft, then the character's own shape. Of two mods, the one that
+  called last.
+- **Where a slider starts.** At the barber, `CurrentLook.Shape` shows the last known size or the game's size until it arrives.
+  Copying the look keeps the size. Setting `Shape = BodyShape.Normal` resets it, even while the client is still waiting.
+- **When it goes.** Finishing or cancelling clears the preview. Leaving the inventory pages or the world clears it too.
+  A call to `SetPreviewShape` after the screen closes does nothing. Pass null to remove your own preview.
+  Unloading a mod clears its preview and keeps the player's draft. Switching body type keeps the shape.
+- **The inventory, character and tinting pages** show the player's own shape, also when a server's mod set it. The journal
+  doesn't: its figure can be somebody else.
+- **Not covered:** the character select screen in the main menu, and `Ui.CreateCharacterPreview`. The game's camera doesn't
+  move back for a tall figure.
+- Kiln accepts every positive finite factor. The preview tests cover ordinary sizes around 0.5 to 2 times the game's.
+  Beyond that, the figure can leave the picture or its joints can look wrong. Kiln logs a warning. The bone renderer
+  skips factors above 1,000 and the preview uses the game's height above 1,000. These drawing limits leave the saved size intact.
+
+### Body parts in the preview (since 0.2.0-dev.33.42)
+
+[Tests only; not yet seen in the game]
+
+The figure wears the parts of the staged draft: the body's slots, [parts in places](../modding/cosmetics.md) and hidden
+regions. A slider that swaps a part needs only `SetDraft`. To show one without staging it, preview a look:
+
+```csharp
+void Hover(LookItemRef? chest)
+{
+    if (!CharacterEditor.PreviewAvailable || CharacterEditor.CurrentLook is not { } look) return;
+    if (!CharacterEditor.PreviewPartsAvailable) return;  // the figure keeps the game's body here
+    if (chest is { } part) CharacterEditor.SetPreview(look.WithPart(BodyPartSlot.Chest, part));
+    else CharacterEditor.ClearPreview();
+}
+```
+
+- The figure shows `SetPreview(look)` or the draft over what the character wears now. A staged preset or another body
+  picked in the game's list replaces the character's own parts. After Apply, the inventory shows the accepted look.
+- **With nothing staged** the barber shows the parts the character has. The inventory, character and tinting pages always do.
+- **Same rules as in the world:** a worn helmet or chestpiece hides what it hides there, and sizes, fits, materials and skin
+  colours apply. Until a model is loaded, the game's own part shows. A model made for
+  another skeleton is turned away as in the world.
+- Reloading a mod clears its temporary preview and keeps the player's draft. Closing the screen ends the preview.
+- **It is a picture on this player's screen.** Nothing is sent, and Kiln has no rule about what may be shown. The server
+  decides on Apply, as before.
+- **Not covered:** parts bound to bones of a mod's own, the journal's figure and the character list of the main menu. A free
+  hair colour shows the game's nearest one. On client 26430625 `PreviewPartsAvailable` is `false`.
+- On an older Kiln the figure keeps the game's body; the parts show in the world once applied.
+
+### A draft on a server the player joined
+
+[Tests only; not yet seen in the game]
+
+With Kiln 0.2.0-dev.33.42 or newer on both sides, the server gets the whole draft when the barber is applied: the shape,
+custom parts, and a mod's preset, styles and colours. It is one `Barber` change with the game's own half in it, asked of the
+same handlers as on a hosted world (there the game's half can come first, as a change of its own).
+
+```csharp
+if (!CharacterEditor.KeepsWholeDraft)
+    Log.Info("This server keeps only what the game itself has at the barber.");
+```
+
+| Server | What it keeps | `KeepsWholeDraft` |
+|---|---|---|
+| hosted world, or the creator | everything | true |
+| joined, Kiln 0.2.0-dev.33.42 or newer | everything it knows and its mods allow | true |
+| joined, an older Kiln or no Kiln | the game's own fields | false |
+
+- **The server decides.** It asks each mod content's unlock rule, also for one the drafting mod set itself: a client's word
+  is no grant. A refused field stays as it was and the rest applies. To give a locked style, let the rule allow that player.
+- **What it leaves out:** contents of mods it doesn't have, the game's own contents named in Kiln's half (the game's barber sends
+  those), and hidden body regions.
+- The server accepts one draft of up to 32 KiB per announced visit, at most once a second, for the sender's own living character.
+  The game gives the server no way to confirm that the player is standing at a barber.
+- A zero, negative or non-finite size factor leaves the previous shape in place. The server logs it and keeps the other choices.
+- **Timing:** the game's half can come first. The server then waits up to three seconds for the rest, so there is one change.
+  If the connection is lost before the draft arrives, the character keeps the look it had, or gets the game's half alone.
+
+### Choosing size limits in a server mod
+
+The [`CharacterLookChangingEvent`](appearance.md#events) handler sees the requested shape before Kiln saves or sends it.
+This example keeps the player's height between two values your mod picks. Other choices, including hair and colours, stay.
+Set `e.Canceled = true` instead to refuse the entire change.
+
+```csharp
+Events.On<CharacterLookChangingEvent>(e =>
+{
+    if (e.Source != LookChangeSource.Barber) return;
+    var shape = e.Look.Shape;
+    var height = Math.Clamp(shape.Height, 0.75f, 1.5f);
+    e.Look = e.Look with { Shape = shape with { Height = height } };
+});
+```
 
 ## Not proven yet
 
@@ -153,5 +265,10 @@ tests; it has not yet run in a live client. Until it has:
   3D preview overrides are unverified on screen.
 - The close detection is a heuristic: the barber counts as closed after 3 UI frames without its page and the creator
   after 60 frames without its page (when the game's finish or cancel was not seen).
+- The body shape on the preview: its look on the figure, the hands and feet at the edge of the picture, and how fast it
+  follows a slider.
+- Body parts on the preview: how soon a part's model is there, the seams beside the game's own parts, and the change
+  between the creator's characters.
+- A whole draft on a joined server, with a real connection between the two.
 - It is qualified on client builds 27054636 to 27410447; on 26430625 and any unmeasured build the service is off
   (`Available`, `NativeTabsAvailable` and `PreviewAvailable` stay `false`).

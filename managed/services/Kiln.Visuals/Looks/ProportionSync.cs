@@ -210,6 +210,12 @@ internal static class ProportionSync
         get { lock (Gate) return new Dictionary<uint, BoneSizeRow[]>(Received); }
     }
 
+    /// <summary>Joined client, any thread: the rows the server sent of one character (empty: none).</summary>
+    internal static BoneSizeRow[] ClientRowsOf(EntityId entity)
+    {
+        lock (Gate) return Received.GetValueOrDefault(entity.Value) ?? [];
+    }
+
     /// <summary>Server (tick thread): the entity's shape (null or without any bone sized: the game's). Sent to Kiln clients
     /// when a bone's size changed; a host's own client world draws it at once.</summary>
     internal static void Set(EntityId entity, BodyShape? shape)
@@ -234,6 +240,7 @@ internal static class ProportionSync
             else Shapes[entity.Value] = rows;
             if (_host.IsClient) GiveLocked(entity.Value, rows);
         }
+        CharacterEditorShape.OwnMayHaveChanged(any: true);
         var limit = _host.MaxMessageBytes;
         var clear = rows.Length == 0;
         var frames = clear ? BodyShapeWire.EncodeClear([entity.Value], limit)
@@ -275,6 +282,15 @@ internal static class ProportionSync
 
     /// <summary>A joined client: a frame from the server. False when it was dropped (malformed, or sent to the server).</summary>
     internal static bool OnFrame(bool fromServer, ushort message, ReadOnlySpan<byte> body)
+    {
+        if (!Take(fromServer, message, body)) return false;
+        bool any;
+        lock (Gate) any = Received.Count != 0;
+        CharacterEditorShape.OwnMayHaveChanged(any);
+        return true;
+    }
+
+    private static bool Take(bool fromServer, ushort message, ReadOnlySpan<byte> body)
     {
         if (!fromServer || _host.IsServer) return false;   // strictly server -> client; a host has its own table
         switch (message)
@@ -352,6 +368,7 @@ internal static class ProportionSync
     {
         Received.Clear();
         _clientSession = 0;
+        CharacterEditorShape.OwnMayHaveChanged(any: false);
         FollowSinkLocked();
         foreach (var e in Given.Where(e => !Shapes.ContainsKey(e)).ToArray()) GiveLocked(e, []);   // a host's own stay
     }

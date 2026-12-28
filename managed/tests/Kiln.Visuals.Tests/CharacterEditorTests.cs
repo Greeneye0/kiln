@@ -18,12 +18,41 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public bool HooksAvailable { get; set; } = true;
         public bool NativeTabsAvailable { get; set; } = true;
         public bool PreviewAvailable { get; set; } = true;
-        public uint ClientWorldSession { get; set; }
+        public bool PreviewShapeAvailable { get; set; } = true;
+        public readonly List<DrawnShape> PreviewShapes = [];  // what native was told, in order
+        public bool ShowPreviewShape(DrawnShape shape)
+        {
+            PreviewShapes.Add(shape);
+            return true;
+        }
+        public bool PreviewPartsAvailable { get; set; } = true;
+        public bool PartsLeft;  // native still has the last ones on a figure
+        public readonly List<FigureParts> PreviewParts = [];  // what native was told, in order
+        public bool ShowPreviewParts(FigureParts parts, out bool left)
+        {
+            PreviewParts.Add(parts);
+            left = parts.IsGame && PartsLeft;
+            return true;
+        }
+        public WornParts Worn = WornParts.None;
+        public int WornReads;
+        public WornParts PartsOf(EntityId character)
+        {
+            WornReads++;
+            return character == LocalPlayer ? Worn : WornParts.None;
+        }
+        public BodyShape OwnShape { get; set; } = BodyShape.Normal;
+        public DrawnShape OwnDrawnShape => DrawnShape.Of(OwnShape);
+        public int SessionReads;
+        public uint ClientWorldSession { get { SessionReads++; return field; } set; }
         public bool IsDedicatedServer { get; set; }
         public bool IsHosting { get; set; }
         public EntityId LocalPlayer { get; set; } = EntityId.None;
+        public bool Dead;
+        public bool IsDead(EntityId player) => Dead;
 
         public uint Mode;
+        public ushort Slot;
         public Guid CharacterGuid;
         public string Name = "";
         public byte[] DraftSetup = new byte[CharacterEditorNative.SetupBytes];
@@ -45,6 +74,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             state = default;
             state.Size = (uint)sizeof(CharacterEditorNative.StateStruct);
             state.Mode = Mode;
+            state.Slot = Slot;
             state.Available = (HooksAvailable ? CharacterEditorNative.AvailHooks : 0u) |
                               (NativeTabsAvailable ? CharacterEditorNative.AvailNativeTabs : 0u) |
                               (PreviewAvailable ? CharacterEditorNative.AvailPreview : 0u);
@@ -144,6 +174,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             ClearNativePreviewsOnOpenOrClose(mode);
 
             var ev = MakeEvent(CharacterEditorNative.EvOpened, mode, false, guid, name, DraftSetup);
+            ev.Slot = Slot;
             PendingEvents.Enqueue(ev);
         }
 
@@ -157,6 +188,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             }
             var ev = MakeEvent(applied ? CharacterEditorNative.EvFinished : CharacterEditorNative.EvCancelled,
                 mode, applied, guid, name, setup);
+            ev.Slot = Slot;
             Mode = CharacterEditorNative.ModeNone;
             CharacterGuid = Guid.Empty;
             Name = "";

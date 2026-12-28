@@ -418,6 +418,9 @@ public:
     uint32_t hair_color_entities() const { return hair_color_entities_.load(std::memory_order_acquire); }
     uint32_t body_mask_entities() const { return body_mask_entities_.load(std::memory_order_acquire); }
 
+    // Current colours and other effective entries for one entity, from one snapshot.
+    bool copy_entity_effective(uint32_t entity_id, EntityEffective* out) const;
+
     // Copies all entities with at least one equipment-slot override from the current RCU snapshot.
     void copy_equipment_entities(std::vector<EntityEffective>* out) const;
 
@@ -446,7 +449,6 @@ private:
     void store_entry_locked(KilnOwner owner, const KilnVisualOverride& e, const KilnVisualColors* colors, bool* changed);
     void rebuild_and_publish_locked();
     void reclaim_retired_locked();
-    bool copy_entity_effective(uint32_t entity_id, EntityEffective* out) const;
     bool copy_effective_slot(uint32_t entity_id, uint32_t slot, KilnVisualOverride* out, KilnVisualColors* out_colors) const;
 
     mutable std::mutex                                              mu_;

@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2814,
-    "constants": 3041,
-    "features": 586
+    "symbols": 2823,
+    "constants": 3063,
+    "features": 588
   },
   "features": {
     "abilities.attributes": true,
@@ -644,6 +644,7 @@
     "visuals.body_masks": true,
     "visuals.body_places": true,
     "visuals.body_places_blend": true,
+    "visuals.body_preview": true,
     "visuals.body_proportions": true,
     "visuals.bone_layer": true,
     "visuals.colors_preview": true,
@@ -655,6 +656,7 @@
     "visuals.glider": true,
     "visuals.hair_colors": true,
     "visuals.own_bones": true,
+    "visuals.preview_parts": true,
     "weather.sample": true,
     "world.component_bits": true,
     "world.dead_check": true,
@@ -1507,9 +1509,11 @@
     "preview/ImageSize": "0x1058a20",
     "preview/InnerRender": "0xf7df0",
     "preview/ItemTime": "0x47bb4b",
+    "preview/LocalAppearancePrefixRet": "0x38dbd3",
     "preview/LocalProducer": "0x38d8d0",
     "preview/MagicHelper": "0x3e3b00",
     "preview/PredicateResult": "0x38d967",
+    "preview/PresetFind": "0xeaf3c0",
     "preview/RecordFrame": "0x868410",
     "preview/RecordHook": "0x8689ff",
     "preview/Render": "0x2456d0",
@@ -3866,6 +3870,13 @@
     "preview/factory.shared": "0x50",
     "preview/factory.size": "0x60",
     "preview/factory.status": "0x20",
+    "preview/figure.graph": "0xd8",
+    "preview/figure.pose": "0xf8",
+    "preview/figure.scene": "0x20",
+    "preview/figure.slot_guid": "0xfa",
+    "preview/figure.slot_handle": "0xa",
+    "preview/figure.slot_stride": "0x28",
+    "preview/figure.slots": "0x102",
     "preview/frame.context.disp8": "0xc8",
     "preview/image.desc_format": "0x15",
     "preview/image.descs": "0x190",
@@ -3897,6 +3908,12 @@
     "preview/prefix.flag_disp": "0x4",
     "preview/prefix.guid_disp": "0xb0",
     "preview/prefix.stride": "0x58",
+    "preview/preset.beard": "0x1d0",
+    "preview/preset.hair": "0x1cc",
+    "preview/preset.head": "0x1c8",
+    "preview/preset.id": "0x1a8",
+    "preview/preset.stride": "0x214",
+    "preview/presets.list": "0x20",
     "preview/producer.hud_screen": "0x1cd8",
     "preview/render.final_use": "0x400",
     "preview/render.layout": "0x7",
@@ -3911,6 +3928,9 @@
     "preview/scene.view": "0xa8",
     "preview/selection.count": "0x18",
     "preview/selection.stride": "0x30",
+    "preview/setup.beard": "0x10",
+    "preview/setup.hair": "0xc",
+    "preview/setup.preset": "0x8",
     "preview/slot.bundle": "0x8",
     "preview/subject.items": "0xc0",
     "preview/subject.params": "0x80",
@@ -3942,7 +3962,13 @@
     "preview/texture.width": "0x10",
     "preview/ui.bundle": "0xc8",
     "preview/ui.resource_slot": "0xd0",
+    "preview/update.beard_color": "0xa14",
+    "preview/update.blend": "0xa28",
     "preview/update.gradients": "0x18",
+    "preview/update.hair_color": "0xa10",
+    "preview/update.hide": "0xa2c",
+    "preview/update.options": "0x160",
+    "preview/update.turn": "0xa1c",
     "preview/view.picture": "0x850",
     "preview/vk_format.max": "0x92",
     "preview/vulkan.device": "0x800",
@@ -6061,6 +6087,24 @@
       "features": {
         "visuals.body_places": "static",
         "visuals.body_places_blend": "static"
+      }
+    },
+    "body-preview": {
+      "level": "static",
+      "date": "2026-12-28",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@preview/Update.figure_graph": "static",
+        "@preview/Update.figure_submit": "static",
+        "preview/LocalAppearancePrefixRet": "static"
+      },
+      "constants": {
+        "preview/figure.graph": "static",
+        "preview/figure.pose": "static",
+        "preview/figure.scene": "static"
+      },
+      "features": {
+        "visuals.body_preview": "static"
       }
     },
     "bone-layer": {
@@ -10439,6 +10483,43 @@
         "players.reflection": "static",
         "players.sequence_names": "static",
         "players.singleton_map": "static"
+      }
+    },
+    "preview-parts": {
+      "level": "static",
+      "date": "2026-12-28",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@preview/AppearancePrefix.preset": "static",
+        "@preview/AppearancePrefix.preset_items": "static",
+        "@preview/PresetFind.records": "static",
+        "@preview/Update.options_local": "static",
+        "@preview/Update.slots": "static",
+        "preview/PresetFind": "static"
+      },
+      "constants": {
+        "preview/figure.slot_guid": "static",
+        "preview/figure.slot_handle": "static",
+        "preview/figure.slot_stride": "static",
+        "preview/figure.slots": "static",
+        "preview/preset.beard": "static",
+        "preview/preset.hair": "static",
+        "preview/preset.head": "static",
+        "preview/preset.id": "static",
+        "preview/preset.stride": "static",
+        "preview/presets.list": "static",
+        "preview/setup.beard": "static",
+        "preview/setup.hair": "static",
+        "preview/setup.preset": "static",
+        "preview/update.beard_color": "static",
+        "preview/update.blend": "static",
+        "preview/update.hair_color": "static",
+        "preview/update.hide": "static",
+        "preview/update.options": "static",
+        "preview/update.turn": "static"
+      },
+      "features": {
+        "visuals.preview_parts": "static"
       }
     },
     "progression": {
