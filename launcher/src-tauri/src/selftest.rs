@@ -345,8 +345,10 @@ fn windows_paths(t: &Path) -> R {
 fn processes(_t: &Path) -> R {
     let me = std::env::current_exe().map_err(e)?;
     let (dir, name) = (me.parent().ok_or("no exe folder")?, me.file_name().and_then(|n| n.to_str()).ok_or("exe name")?);
-    let p = kiln_manage::proc::find_exe(dir, &name.to_ascii_uppercase()).map_err(e)?.ok_or("own process not found by image path")?;
-    ensure(p.pid == std::process::id(), format!("found pid {}, own {}", p.pid, std::process::id()))?;
+    // all of them, not the lowest pid: copies of this program may run beside it (instance::tests start some)
+    let (found, own) = (kiln_manage::proc::find_exe_all(dir, &name.to_ascii_uppercase()).map_err(e)?, std::process::id());
+    let pids = found.iter().map(|x| x.pid).collect::<Vec<_>>();
+    let p = found.into_iter().find(|x| x.pid == own).ok_or_else(|| format!("own pid {own} not found by image path, only {pids:?}"))?;
     ensure(kiln_manage::proc::alive(p.pid), "own pid not alive")?;
     let all = kiln_manage::proc::list().map_err(e)?.len();
     let roots = steam::roots().map(|r| r.iter().map(|x| x.path.display().to_string()).collect::<Vec<_>>().join(", ")).unwrap_or_else(|x| x.to_string());
