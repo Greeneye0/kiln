@@ -165,7 +165,7 @@ uint32_t section_of(const std::string& n) {
 
 void GRegistry::clear() {
     entries.clear(), by_id.clear(), by_name.clear(), by_lower.clear();
-    available = false;
+    available = read = false;
 }
 
 void GRegistry::add(GEntry e) {
@@ -305,7 +305,7 @@ void refresh_items() {
         std::memcpy(g.guid, e.guid, 16);
         I.add(std::move(g));
     }
-    I.available = I.type && C.available;
+    I.available = I.type && C.available, I.read = true;
 }
 
 namespace {
@@ -379,6 +379,7 @@ bool build_sections(uintptr_t world, std::string* why) {
     if (!g_ready) {
         const KilnAssetsApi* a = assets_api();
         if (!assets_has_data(a)) {
+            for (GRegistry& r : g_regs) r.read = true;  // nothing will come: the build's words, not "not yet"
             *why = "kiln.assets does not serve the game's resources on this build (the asset registry is kiln.content's one way to them)";
             return false;
         }
@@ -405,7 +406,7 @@ bool build_sections(uintptr_t world, std::string* why) {
         GRegistry& r = g_regs[d.s];
         r.clear();
         r.section = d.s, r.label = d.label, r.qtype = d.qtype, r.root = d.root;
-        r.type = type_named(d.qtype);
+        r.type = type_named(d.qtype), r.read = true;
         if (!r.type) LOGW("gamedata: %s off: %s is not in the game's reflection", d.label, d.qtype);
     }
     build_resources(g_regs[KILN_GD_TEMPLATES], "name");

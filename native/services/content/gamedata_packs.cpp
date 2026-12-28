@@ -1730,11 +1730,18 @@ const char* entry_noun(uint32_t section) {
 }
 }  // namespace
 
+namespace {
+// An item's layout from the game's reflection, which is there from the process's start. Not greg(KILN_GD_ITEMS).type: a mod's new item
+// gets its first values when it is put into a world, before kiln.gamedata reads that world's lists (33.41: in a process's first world,
+// a dedicated server's only one, every new item like one with configs was refused).
+const TType* item_type() { return type_named("keen::ItemInfo"); }
+}  // namespace
+
 bool gd_item_config_slot(const Entry& e, const std::string& path, GdValueSlot* out, std::string* why) {
     std::lock_guard lock(store_mutex());
-    const GRegistry& I = greg(KILN_GD_ITEMS);
-    if (!I.type) return *why = "item configurations are not available on this build", false;
-    return value_slot(KILN_GD_ITEMS, e.id, e.name, Root::Plain, Node{I.type, e.addr}, path, "the item", out, why, true);
+    const TType* t = item_type();
+    if (!t) return *why = "item configurations are not available on this build", false;
+    return value_slot(KILN_GD_ITEMS, e.id, e.name, Root::Plain, Node{t, e.addr}, path, "the item", out, why, true);
 }
 
 namespace {
@@ -1745,8 +1752,8 @@ std::map<std::pair<uintptr_t, uint32_t>, uintptr_t> g_registry_added;
 
 bool gd_item_rows(const Entry& e, GdItemRows* out, std::string* why) {
     std::lock_guard lock(store_mutex());
-    const GRegistry& I = greg(KILN_GD_ITEMS);
-    const TField* uiv = I.type ? I.type->field("uiValues") : nullptr;
+    const TType* t = item_type();
+    const TField* uiv = t ? t->field("uiValues") : nullptr;
     const TType* ui_t = type_named("keen::ImpactUiValue");
     ui_t = ui_t ? ui_t->resolved() : nullptr;
     const TType* list_t = uiv && uiv->type() ? uiv->type()->resolved() : nullptr;
@@ -1801,7 +1808,9 @@ bool gd_item_row_slot(const Entry& e, uint32_t loca, GdValueSlot* out, std::stri
 bool gd_item_config_add(const Entry& e, const std::string& path, uint32_t row, GdConfigAdd* out, std::string* why) {
     std::lock_guard lock(store_mutex());
     const GRegistry& I = greg(KILN_GD_ITEMS);
-    if (!I.type) return *why = "item configurations are not available on this build", false;
+    if (!I.type && I.read) return *why = "item configurations are not available on this build", false;
+    // built from a config the game's own entries have: a look before they are read would find none, and is not repeated
+    if (!I.read) return *why = "the game's items are not read yet in this world", false;
     const size_t dot = path.rfind('.');
     if (dot == std::string::npos) return *why = path + " names no config", false;
     const std::string prefix = path.substr(0, dot), token = path.substr(dot + 1);
@@ -1871,7 +1880,8 @@ namespace {
 // resource's address), so its paths start "subSequences[0].".
 bool registry_root(uint32_t section, const Entry& e, Root* root, Node* at, std::string* why) {
     const GRegistry& R = greg(section);
-    if (!R.type || !R.available) return *why = std::string(section_name(section)) + " are not available on this build", false;
+    if (!R.type || !R.available)
+        return *why = std::string(section_name(section)) + (R.read ? " are not available on this build" : " are not read yet in this world"), false;
     if (section == KILN_GD_SEQUENCES) {
         const TType* st = type_named("keen::actor::ActorSequenceResource");
         if (!st || !st->resolved()) return *why = "the sequence resource type is not on this build", false;
