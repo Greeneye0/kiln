@@ -912,6 +912,33 @@ int main(int argc, char** argv) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         on_unload(nullptr);
         check(queued == queued_before + 2, "console: a new thread starts after an unload");
+        looking = release = false;
+        rt::on_queue = [&] {
+            std::unique_lock lock(mu);
+            looking = true;
+            cv.notify_all();
+            cv.wait(lock, [&] { return release; });
+        };
+        g_running = true;
+        std::ofstream(root / "control/set/stuck.lua") << "print(8)\n";
+        loader_test::now_ms += console_ms;
+        on_pre(nullptr, nullptr);
+        {
+            std::unique_lock lock(mu);
+            check(cv.wait_for(lock, std::chrono::seconds(5), [&] { return looking; }), "console: started the blocked look");
+        }
+        unloaded = false;
+        std::thread stopping([&] { on_unload(nullptr); unloaded = true; cv.notify_all(); });
+        {
+            std::unique_lock lock(mu);
+            check(cv.wait_for(lock, std::chrono::seconds(2), [&] { return unloaded.load(); }),
+                  "console: a stuck worker cannot keep the plugin in on_unload");
+            release = true;
+        }
+        cv.notify_all();
+        stopping.join();
+        g_console.stop();
+        rt::on_queue = {};
         g_console.run_inline = true;
     }
     check(failures == 0, "all edge cases");

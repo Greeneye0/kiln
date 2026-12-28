@@ -262,10 +262,10 @@ void poll_console() {
     std::sort(files.begin(), files.end());
     for (const auto& cmd : files) {
         std::string text;
-        if (!g_running || !kset::take_command(cmd, text)) break;  // do not overtake a file still being written
+        if (!g_running || !kset::take_command(cmd, text, g_running)) break;  // do not overtake a file still being written
         std::istringstream ss(std::move(text));
         std::string line;
-        while (std::getline(ss, line)) {
+        while (g_running && std::getline(ss, line)) {
             while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
             if (line.empty() || line.rfind("--", 0) == 0) continue;
             log(KILN_LOG_INFO, "[set] > " + line);
@@ -287,6 +287,7 @@ public:
     void ask() {
         if (!run_inline) {
             std::lock_guard lock(mu_);
+            if (stop_ || !g_running) return;
             asked_ = true;
             cv_.notify_all();
             if (thread_.joinable()) return;
@@ -299,15 +300,16 @@ public:
         }
         poll_console();
     }
-    // Waits for a running look and ends the thread.
+    // Leave a stalled worker stopped as soon as it comes back. Kiln keeps the DLL mapped for the life of
+    // the process. Its exit handler has three seconds for all work, including Lua shutdown.
     void stop() {
-        {
-            std::lock_guard lock(mu_);
-            stop_ = true;
-        }
+        std::unique_lock lock(mu_);
+        if (!thread_.joinable()) return;
+        stop_ = true;
         cv_.notify_all();
-        if (thread_.joinable()) thread_.join();
-        asked_ = stop_ = false;
+        if (!cv_.wait_for(lock, std::chrono::milliseconds(500), [this] { return done_; })) return;
+        thread_.detach();  // run has released mu_ for the last time
+        asked_ = stop_ = done_ = false;
     }
 
 private:
@@ -315,7 +317,11 @@ private:
         std::unique_lock lock(mu_);
         for (;;) {
             cv_.wait(lock, [this] { return asked_ || stop_; });
-            if (stop_) return;
+            if (stop_) {
+                done_ = true;
+                cv_.notify_all();
+                return;
+            }
             asked_ = false;
             lock.unlock();
             try {
@@ -327,7 +333,7 @@ private:
     }
     std::mutex mu_;
     std::condition_variable cv_;
-    bool asked_ = false, stop_ = false;
+    bool asked_ = false, stop_ = false, done_ = false;
     std::thread thread_;
 };
 ConsoleThread g_console;

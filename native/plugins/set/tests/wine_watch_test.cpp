@@ -117,16 +117,20 @@ int main() {
         GetTempPathW(MAX_PATH, dir);
         const auto path = std::filesystem::path(dir) / L"set-command.lua";
         std::string text;
+        std::atomic<bool> running{true};
         HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS, 0, nullptr);
         check(f != INVALID_HANDLE_VALUE, "console: created a command");
         DWORD n = 0;
         WriteFile(f, "print(", 6, &n, nullptr);
-        check(!kset::take_command(path, text) && text.empty(), "console: a writer still holds the file");
+        check(!kset::take_command(path, text, running) && text.empty(), "console: a writer still holds the file");
         WriteFile(f, "1)\n", 3, &n, nullptr);
         CloseHandle(f);
-        check(kset::take_command(path, text) && text == "print(1)\n" && !std::filesystem::exists(path),
+        running = false;
+        check(!kset::take_command(path, text, running) && std::filesystem::exists(path), "console: a late read leaves the command");
+        running = true;
+        check(kset::take_command(path, text, running) && text == "print(1)\n" && !std::filesystem::exists(path),
               "console: the whole command was taken and removed");
-        check(!kset::take_command(path, text), "console: taken only once");
+        check(!kset::take_command(path, text, running), "console: taken only once");
     }
     kset::ModuleWatch watch;
     check(watch.arm() && watch.notifying(), "LdrRegisterDllNotification is available and registered");
