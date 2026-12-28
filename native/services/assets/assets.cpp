@@ -645,7 +645,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
                 if (!read(fp, &bytes, &why)) { fail("resource " + file + ": " + why); continue; }
                 if (!made_here(fp, bytes)) continue;
             }
-            if (own_look && (bytes.empty() || sha256_hex(bytes.data(), bytes.size()) != e["sha256"])) {
+            if (own_look && (bytes.empty() || sha256_hex(bytes.data(), bytes.size()) != e["sha256"].get_ref<const std::string&>())) {
                 fail("skipped resource " + file + ": cooked model does not match looks.v1.json");
                 continue;
             }
