@@ -4580,7 +4580,7 @@ void Toggle()
 {
     if (Ui.Layouts.LastUsed?.DisplayName == "Building" && Ui.Layouts.CanUndo) Ui.Layouts.Undo();
     else if (Ui.Layouts.Use("Building") == UiLayoutResult.NotFound)
-        Ui.Toast("Save a layout called Building first: Kiln's menu > HUD > Layouts.");
+        Hud.Toast("Save a layout called Building first: Kiln's menu > HUD > Layouts.");
 }
 ```
 
@@ -4590,11 +4590,11 @@ void Offer(string code)
 {
     if (!Ui.Layouts.TryReadCode(code, out var layout, out var reason))
     {
-        Ui.Toast(reason);
+        Hud.Toast(reason);
         return;
     }
     if (Ui.Layouts.Find(layout.DisplayName) is null) Ui.Layouts.SaveCode(code);
-    Ui.Toast($"{layout.DisplayName} is under Kiln's menu > HUD > Layouts. It places {layout.Windows} windows and hides {layout.Hidden.Count} HUD pieces.");
+    Hud.Toast($"{layout.DisplayName} is under Kiln's menu > HUD > Layouts. It places {layout.Windows} windows and hides {layout.Hidden.Count} HUD pieces.");
 }
 ```
 

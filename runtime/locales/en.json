@@ -1535,7 +1535,6 @@
     },
     "from_code": "Pasted layout",
     "preview": "This is what the code holds. Save it, then click Use when you want it.",
-    "undo_text": "Undo puts back what you had before you used {name}.",
     "said": {
       "saved": "Saved as {name}.",
       "used": "{name} is in place. Undo brings back what you had.",
