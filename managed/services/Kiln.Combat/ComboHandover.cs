@@ -223,6 +223,7 @@ public static class ComboHandover
     {
         [MethodImpl(MethodImplOptions.NoInlining)]
         add => ComboHandoverState.AddHandler(value, Assembly.GetCallingAssembly());
-        remove => ComboHandoverState.RemoveHandler(value);
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        remove => ComboHandoverState.RemoveHandler(value, Assembly.GetCallingAssembly());
     }
 }

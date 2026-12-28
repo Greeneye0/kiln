@@ -363,6 +363,74 @@ public sealed unsafe class ComboHandoverStateTests : FakeTableTest
     }
 
     [Fact]
+    public void A_retired_listener_already_in_the_dispatch_snapshot_is_skipped()
+    {
+        var calls = 0;
+        ComboHandover.Changed += _ => _other.Retire();
+        As(_other);
+        ComboHandover.Changed += _ => calls++;
+        As(Mod);
+        ComboHandover.Set(P1, 0.5, ComboHandoverTrigger.Primary);
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public void A_finished_boot_author_cannot_leave_rules_or_listeners_behind()
+    {
+        var calls = 0;
+        _other.EndBoot();
+        As(_other);
+        ComboHandover.Changed += _ => calls++;
+        ComboHandover.SetDefault(0.5);
+        ComboHandover.SetCategory(P1, Sword, 0.5);
+        ComboHandover.SetItem(SwordItem, 0.5);
+        As(Mod);
+        ComboHandover.Set(P1, 0.75);
+        Assert.Equal(0, calls);
+        Assert.Equal(0.75, ComboHandover.GetEffectiveForItem(P1, SwordItem));
+    }
+
+    [Fact]
+    public void Work_from_a_retired_mod_is_inert_even_off_tick_or_after_a_join()
+    {
+        _other.Retire();
+        HostAccess.Current = null;
+        var previous = ModAttribution.Enter(_other);
+        try
+        {
+            Backend.TickThread = false;
+            ComboHandover.Set(P1, 0.5);
+            _joined = true;
+            ComboHandover.SetCategoryDefault(Sword, 0.5);
+            ComboHandover.SetItem(SwordItem, 0.5);
+            ComboHandover.Clear(P1);
+            Assert.Empty(Pushed);
+        }
+        finally
+        {
+            Backend.TickThread = true;
+            ModAttribution.Restore(previous);
+        }
+    }
+
+    [Fact]
+    public void A_late_unsubscribe_cannot_remove_the_reloaded_instance_s_handler()
+    {
+        var seen = new List<ComboHandoverChanged>();
+        As(_other);
+        ComboHandover.Changed += seen.Add;
+        _other.Retire();
+        var reload = HostAccess.CreateContext(_other.Info, 80, ".");
+        As(reload);
+        ComboHandover.Changed += seen.Add;
+        As(_other);
+        ComboHandover.Changed -= seen.Add;
+        As(reload);
+        ComboHandover.Set(P1, 0.75, ComboHandoverTrigger.Primary);
+        Assert.Equal(0.75, Assert.Single(seen).Factor);
+    }
+
+    [Fact]
     public void Older_native_table_without_combo_members_reports_unavailable_cleanly()
     {
         var oldTable = Alloc<SpeedNative.Table>();
