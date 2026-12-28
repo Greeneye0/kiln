@@ -110,26 +110,28 @@ what it says.
   that can run when no game is found. Cooking against an installed game requires a decoder. Use Python 3.14
   or newer, the `zstandard` package or the system's libzstd. Set `KILN_PYTHON` to the interpreter's path to
   have Kiln check it first.
-- **A dedicated server (since 1.0)** checks recipes before plugins load. It uses the shipped
-  `kiln/cooktools/` and Python 3.10 or newer with zstd. For FTP hosts, see the
-  [Python zip and server settings](../dedicated-servers.md#mods-on-the-server).
-  Downloading Python needs the owner's permission. The server cooks a private copy, checks receipts, then
-  replaces the previous outputs. Allow space for both copies. After an interruption the server restores the
-  previous files on the next start. If cooking fails or is disabled, the mod and its dependents stay enabled.
-  The server uses existing files, including copies from a PC, with the same receipt rules as in 33.x.
-  With `"cooked": "local"` it still requires local receipts. Only things that need missing or refused files may
-  be unavailable. Check `kiln/logs/kiln.log` or the loaded mod's `reason` in `kiln/state/mods.json` for the
-  cause and next step. After fixing it, save the mod or `kiln/config/cook.json` again and restart to retry.
-  The server shares cook slots with the launcher.
-  `timeoutSeconds` limits the pool's run and `quietTimeoutSeconds` limits a silent tool.
-  A Windows job limits each cook to 2 GiB by default when the host supports it. Use `memoryLimitMb` to change this.
-  On hosts that refuse job limits, Kiln still checks available memory and limits concurrent cooks.
-- **A dedicated server's operator** can also run `kiln cook <server>/kiln/mods/<mod> --game <server>` (`<mod>.kiln` for a
-  package) by hand for each mod with a recipe,
-  after installing or updating the mod and after a game update, and **once after updating Kiln to 0.2.0-dev.27 or
-  newer**: with the default `"warn"` the server keeps loading files cooked by an older Kiln (they have no receipt) and
-  warns about each; the default may change to `local` in a later release. The plain command writes their receipts.
-  [../dedicated-servers.md](../dedicated-servers.md#mods-on-the-server).
+- **A dedicated server (since 1.0)** checks recipes before plugins load. The server pack includes Python
+  in `kiln/cooktools/python.zip`. Only a due cook needs Python. Kiln checks the archive's SHA-256 before
+  unpacking a private copy for that start. The server cooks a working copy of each mod, checks receipts
+  and publishes one mod at a time. If interrupted during replacement, Kiln restores that mod's old files
+  on the next start. A finished mod stays current. For failures and hosts that block starting programs,
+  see [dedicated servers](../dedicated-servers.md#mods-on-the-server).
+
+  All settings in `kiln/config/cook.json` are optional. Set `"enabled": false` to disable automatic cooking.
+  To use your own Python 3.10 or newer with zstd, set an absolute path in `KILN_PYTHON` or `"python"`.
+  Kiln checks those first, then `kiln/python/`, an existing `kiln/cook/python.zip`, the shipped archive,
+  a previously downloaded copy and system `PATH` outside the game and mod folders. Only `"download": true`
+  allows a last attempt to fetch the pinned zip from python.org.
+
+  By default the whole cook has no time limit. A tool silent for `quietTimeoutSeconds` (default 300) stops.
+  A positive `timeoutSeconds` limits the whole run. Interrupted cooks retry on restart. The server shares
+  cook slots with the launcher. `maxJobs` limits concurrent mods. Large animation recipes can use spare
+  slots for additional Python processes within the same memory budget. A Windows job limits each mod's
+  cook to 2 GiB by default where supported. Use `memoryLimitMb` to change this. Kiln also checks free memory.
+- **Manual cooking** is optional on 1.0. With the server stopped, run
+  `kiln cook <server>/kiln/mods/<mod> --game <server>` with the SDK command above. For a package, use
+  `<id>.kiln` in place of `<mod>`. Kiln puts the results in the server's unpacked copy and leaves the
+  package unchanged. Earlier servers need this step after mod or game updates.
 
 The cook tools run by hand (`python3 tools/modelcook/modelcook.py ...`) write no receipt: what they make is for a
 development server with `"cooked": "any"`, or is cooked again through Kiln.
@@ -207,7 +209,7 @@ While it works, a cook with several models or clips prints a line before each: `
 - Test with your client: `kiln build` cooks against your installed game and records the cook there; `kiln deploy` to
   your game's `kiln/mods` copies files your cook made, which are this machine's. Deploying to a server copies files
   cooked from your client: the server warns about them (`"warn"`) or does not load them (`"local"`), and `kiln deploy`
-  says so, until you run `kiln cook <deployed folder> --game <server>`.
+  says so, until the server cooks the mod or you run `kiln cook <deployed folder> --game <server>`.
 - **A common mistake: a recipe that only cooks on your PC.** A step names a source file (`"gltf": "local/heavy.gltf"`,
   a texture, a sound) that is on your machine but not in what you ship: it lies outside the mod folder, in a folder your
   pack leaves out, or it was never built from your art files. Your own cook finds it, so the mod looks finished. On

@@ -373,62 +373,24 @@ Restart the server. Since 0.2.0-dev.30.3, `kiln/logs/kiln.log` warns at the star
 `kiln/eml/mods` do not run either (ShroudForge reads only its own folder): move them to `mods/`. Without ShroudForge,
 Kiln runs the EML mods in `mods/` and `kiln/eml/mods` itself; the file does no harm there.
 
-**Mods with a cook recipe (since 1.0).** Copy the mod into `kiln/mods/` and restart the server. Kiln
-uses the tools in `kiln/cooktools/` to make the files the server needs before it opens the world. These include
-player animation clips, creature bodies, Impact programs and voice-overs. The server skips client meshes and textures.
-A missing player animation clip can keep players with that animation from joining.
+**Mods with a cook recipe (since 1.0).** Copy the mod folder or `.kiln` file into `kiln/mods/` and start
+the server. Kiln includes Python and prepares the files the server needs before it opens the world. This
+works offline, including under Wine. You can follow the first cook in `kiln/logs/kiln.log`.
 
-**FTP only, no Python installed?** Download
-[python-3.14.10-embed-amd64.zip](https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip)
-(12,619,664 bytes) to your PC. Upload that zip in binary mode as `kiln/cook/python.zip` and restart. Create the
-`cook` folder if needed. Leave the zip intact. Kiln checks its SHA-256 before unpacking a private copy for that start.
-Use the same Windows package under Wine. Your host must allow the server to start Python.
-The automatic workflow has been tested with synthetic server files. A live game under Wine and a rented FTP host
-still need testing.
+Leave space for a working copy of each mod being cooked and its new files. Kiln checks the results before
+replacing the old files. After an interrupted start, Kiln keeps finished mods and retries unfinished work.
+Up-to-date mods need no cook process.
 
-The server makes no download by default. To have it fetch the same zip from python.org and keep it for future cooks,
-put `{"download": true}` in `kiln/config/cook.json`. You can also give an absolute path to an installed Python
-3.10 or newer with zstd in `KILN_PYTHON` or the `"python"` setting. Kiln checks those paths first, then
-`kiln/python/python.exe`, the uploaded or saved zip, and system `PATH` outside game and mod folders.
-Set `{"enabled": false}` to turn off automatic cooking.
+**If a cook fails, the server starts with the files it has.** The mod and its dependents stay enabled.
+Missing animations can prevent joins. A missing block can affect
+[placed things and their contents](#a-world-that-misses-a-mod-is-copied-first-020-dev3323).
+Check `kiln/logs/kiln.log` or the mod's `reason` in `kiln/state/mods.json` for the problem and what to do.
+After fixing it, save the mod or `kiln/config/cook.json` again and restart.
+See [cook settings and manual cooking](modding/cooking.md#who-cooks-and-when) for details.
 
-Kiln starts no cook process for an up-to-date mod. For a due cook, leave free space for a working copy of the mod
-and its new outputs. Kiln checks the results before replacing the old files. If it stops during replacement, the next
-start restores the previous files first. If recovery is blocked, Kiln keeps its recovery record and tries again
-on the next start.
-
-**If the server cannot cook a mod, the mod and its dependents stay enabled.** Kiln uses the files already there,
-including files you copied from a PC, under the same rules as in 33.x. Only things that need a missing or refused
-file may be unavailable. A missing block can affect [placed things and their contents](#a-world-that-misses-a-mod-is-copied-first-020-dev3323).
-Check `kiln/logs/kiln.log` for the mod name, the problem and what to do. The same message appears in the loaded
-mod's `reason` in `kiln/state/mods.json`. After fixing the problem, change the mod or save `kiln/config/cook.json`
-again and restart to retry. The usual mod version and dependency checks still apply.
-
-Earlier servers still need the manual step. Players keep using their own version's normal launcher cook.
-
-You can still cook a mod by hand with the `kiln` CLI whenever you have shell access:
-
-```
-kiln cook <server folder>/kiln/mods/<mod> --game <server folder>
-```
-
-A packaged mod is cooked the same way, `kiln cook <server folder>/kiln/mods/<id>.kiln --game <server folder>`: the
-package is only read, and its cooked files go where the server's Kiln reads the package's files from
-(`kiln/data/<id>/.kiln-content/<sha256>/assets/cooked`). Cook it again after replacing the `.kiln` with an update. Stop the
-server first: a cook of a package is refused while that server runs (its folder is unpacked again when it is not there as the
-package holds it, under the server that reads it).
-
-`kiln` is the command line tool in a release's `sdk/` folder (`kiln` for Linux, `kiln.exe` for Windows). It carries the
-cook tools itself and unpacks them on first use into Kiln's data folder (`cooktools/`): no Kiln source is needed. What it
-needs from the machine is Python 3.10 or newer (`python3`). Python 3.14 reads the game's archives by itself; an older
-one uses the system's zstd library (libzstd, which nearly every Linux has) or the `zstandard` package, and `kiln cook`
-says in one sentence what is missing. On Windows, unpack python.org's embeddable Python 3.14 ("Windows embeddable
-package (64-bit)") into a folder `python` beside `kiln.exe`, set `KILN_PYTHON` to a `python.exe`, or cook with the
-launcher, which brings its own Python. This manual command requires shell access. A
-developer's checkout still wins when `KILN_REPO` names one. The cook makes what the server uses
-(animations, skeletons, graphs, templates) and skips what only a player's game draws (models), one line each:
-`step 5 model moves_blade_anim: skipped on a dedicated server: only a game client draws it`. Cook again after every game
-update.
+**If your host blocks other programs**, ask them to allow Kiln to start Python. With the default receipt
+settings you can also cook a folder mod on a PC running the same game update and copy the whole mod,
+including `assets/cooked`, to the stopped server. Repeat after a game or mod update.
 
 **What the server's own cook made, and what it did not.** The cook records what it wrote in the server's
 `kiln/state/cook-receipts`, and Kiln compares every cooked file it loads with those receipts
@@ -450,7 +412,7 @@ lists a cooked mod as missing or changed after a join, and a modpack built from 
 
 Cooked with 0.2.0-dev.26? That version's cook wrote `"side": "client"` on the models' entries of the server's
 `assets/assets.json`, which made the server's copy another file than the players'. The server notes it at its start
-(`… model entries in assets/assets.json carry a "side": "client" mark …`). Run the same `kiln cook` command again: it sees
+(`… model entries in assets/assets.json carry a "side": "client" mark …`). Run [a manual cook](modding/cooking.md#who-cooks-and-when) again. It sees
 the old cook's report in `assets/cooked`, cooks again and takes the marks out, and nothing else of the file changes.
 When the mod's manifest was written by the cook itself (as `kiln build` does), the file is then the shipped one again,
 byte for byte. If its author formatted it by hand, the old cook already rewrote the whole file: copy the mod's own
@@ -458,12 +420,6 @@ byte for byte. If its author formatted it by hand, the old cook already rewrote 
 old report as its evidence: without it (the `assets/cooked` folder was deleted, or the mod itself ships the mark) the
 mark stays, the cook says so, and putting the mod's own `assets/assets.json` back is the way. Build the server's modpack again afterwards: a pack built by dev.26
 from a cooked folder carries the cooked files and the old hash, and the launcher refuses it.
-
-No Python on the server? Cook the mod on a PC with the game, then copy the mod folder with its `assets/cooked` folder to
-the server. That works when the PC's game and the server run the same Enshrouded update (after a game update, update
-both, then cook again; `game.version` in `assets/cooked/cook-report.json` names the build a cook read). The cooked
-animations are byte for byte the same from either side's files. The copied folder also holds the models; the server skips
-them like the ones it did not cook.
 
 What players need depends on the mod. Its `kiln.mod.json` says it in `clients`:
 
@@ -502,7 +458,7 @@ the default applies. (On a player's own game the folder is often another one: [f
 | `characters.json` | `importProgress`, `storage`: whether the server takes the progress and storage a character brings | [services/character-data.md](services/character-data.md) |
 | `combat.json` | `meleeSampling: false` turns melee hit sampling off (read at start) | [services/combat.md](services/combat.md) |
 | `build.json` | `fixBaseWaterSave` (default `true`): with Kiln's save regions on (`build.persist`), base water saved from then on comes back where it was after a restart (water a base edge cuts in half may still be lost); `false` leaves the game's own save, which moves it half a metre at each restart (read at start, since 0.2.0-dev.32.17) | [services/build.md](services/build.md#water-since-020-dev3217) |
-| `cook.json` | `enabled` (default `true`), `download` (default `false`: opt in to fetch pinned Python 3.14.10 from `python.org` by SHA-256), `python`, `timeoutSeconds` (default `600`), `quietTimeoutSeconds` (default `300`), `memoryLimitMb` (default `0` auto), `maxJobs` (default `0` auto) (read at start, since 1.0) | [modding/cooking.md](modding/cooking.md#who-cooks-and-when) |
+| `cook.json` | `enabled` (default `true`), `download` (default `false`: opt in to fetch pinned Python 3.14.10 from `python.org` by SHA-256), `python`, `timeoutSeconds` (default `0`, no overall limit), `quietTimeoutSeconds` (default `300`), `memoryLimitMb` (default `0` auto), `maxJobs` (default `0` auto) (read at start, since 1.0) | [modding/cooking.md](modding/cooking.md#who-cooks-and-when) |
 | `build.json` (also) | room for large worlds: `voxelStoreDynamic`, `fogStoreDynamic`, `waterStoreDynamic`, `fogJobOverflow` (all default `true`), `waterStoreMaxMiB` (default `0`, no cap), `waterStoreCapForVanilla` (default `false`) | [services/build.md](services/build.md) |
 | `rules.json` | the server's rules, such as `allowCharacterFlight` (default `true` since 0.2.0-dev.33.27) and `allowNoClip` (default `false`) | [services/rules.md](services/rules.md) |
 | `content.json` | `expandedRoom` (default `true`): Kiln's longer lists for effects and creature templates | [services/gamedata.md](services/gamedata.md) |
