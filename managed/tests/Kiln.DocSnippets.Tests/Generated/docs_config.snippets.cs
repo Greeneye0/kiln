@@ -84,7 +84,7 @@ public sealed class LookSettings
 
 namespace DocSnippets.docs_config_6
 {
-#line 300 "docs/kiln/config.md"
+#line 301 "docs/kiln/config.md"
 public enum CameraMotion { Full, Calm, Off }
 
 public sealed class RidingSettings
