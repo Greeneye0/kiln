@@ -186,10 +186,9 @@ internal sealed class SharedSlot(string what, string ownerName, string id, strin
         lock (_gate)
         {
             if (_changing) return;
-            if (_askers.Count == 0)
+            if (_askers.Count == 0 && (!_open || ++_alone >= GraceSteps))
             {
                 if (_context == null && _refused == 0) return;
-                if (_open && ++_alone < GraceSteps) return;
                 retire = _context;
                 _context = null;
                 _open = false;
@@ -198,6 +197,8 @@ internal sealed class SharedSlot(string what, string ownerName, string id, strin
             }
             else
             {
+                // During the grace period keep the contents, but close admission when the last cloak goes.
+                if (_askers.Count == 0 && (!needsItem || ReferenceEquals(_looks, _catalogLooks))) return;
                 _steps++;
                 if (_open)
                 {
@@ -236,7 +237,6 @@ internal sealed class SharedSlot(string what, string ownerName, string id, strin
             var items = Items.All;
             var looks = _looks;
             if (items.Count == 0 || (ReferenceEquals(items, _catalog) && ReferenceEquals(looks, _catalogLooks))) return;
-            if (needsItem && looks.IsEmpty) return;   // the mod with the items is gone, another still asks: what is worn stays
             PlayerStorageRuntime.RefreshShared(storage);
             (_catalog, _catalogLooks) = (items, looks);
             _refused = 0;

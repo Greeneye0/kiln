@@ -135,6 +135,53 @@ public sealed class CloakSlotTests : IDisposable
     }
 
     [Fact]
+    public async Task The_last_definition_closes_admission_even_while_the_slot_stays_open()
+    {
+        var slot = Ready();
+        As(_a, Visuals.AddCloakSlot);
+        _player.Inventory.Put(_wool);
+        Assert.Single(_kit.Run(() => EquipmentSnapshot.Read(_player.Entity, [slot])).Choices);
+        _kit.Run(() => CloakSlots.Forget(_blocks));
+        _kit.Step();
+        Assert.False(_kit.Run(() => slot.Accepts(_wool)));
+        Assert.Empty(_kit.Run(() => EquipmentSnapshot.Read(_player.Entity, [slot])).Choices);
+        _kit.Run(() => Capabilities.Report("saves.player_storage", CapabilityState.Available));
+        var result = await _kit.Run(() => slot.Equip(_player.Entity, Items.Read(_player.Entity)!.Slots.Single(s => !s.IsEmpty)));
+        Assert.Equal(ItemsStatus.Filtered, result.Status);
+        _kit.Run(() => CloakSlots.AskFor(_blocks, _silk));
+        _kit.Step();
+        Assert.True(_kit.Run(() => slot.Accepts(_silk)));
+        Assert.False(_kit.Run(() => slot.Accepts(_wool)));
+    }
+
+    [Fact]
+    public void Five_mods_reloading_in_reverse_keep_the_same_holder_and_replace_the_choices()
+    {
+        _kit.Run(VisualsRuntime.EnsureStarted);
+        var mods = Enumerable.Range(0, 5).Select(_ => new object()).ToArray();
+        var cloaks = Enumerable.Range(0, 20).Select(i => _kit.Items.AddItem($"Cloak_{i}", 1, ItemCategory.Equipment)).ToArray();
+        void Register(int i) => CloakSlots.AskFor(mods[i / 4], cloaks[i]);
+        _kit.Run(() => { for (int i = 0; i < cloaks.Length; i++) Register(i); });
+        _kit.Step(2);
+        _kit.PlayerStorage.JoinAndRestore(_player);
+        _kit.Step();
+        var slot = Visuals.CloakSlot!;
+        Put(slot, cloaks[7]);
+        var holder = _kit.Run(() => slot.Storage.EntityOf(_player.Entity));
+        _kit.Run(() => Array.ForEach(mods, CloakSlots.Forget));
+        _kit.Step();
+        Assert.Equal(cloaks[7], In(slot));
+        Assert.All(cloaks, id => Assert.False(_kit.Run(() => slot.Accepts(id))));
+        _kit.Run(() => { for (int i = cloaks.Length - 1; i >= 0; i--) Register(i); });
+        _kit.Step();
+        Assert.Same(slot, Visuals.CloakSlot);
+        Assert.Equal(holder, _kit.Run(() => slot.Storage.EntityOf(_player.Entity)));
+        Assert.Equal(cloaks[7], In(slot));
+        Assert.All(cloaks, id => Assert.True(_kit.Run(() => slot.Accepts(id))));
+        _kit.Run(() => Array.ForEach(mods, CloakSlots.Forget));
+    }
+
+    [Fact]
     public void One_slot_for_all_mods_that_goes_with_the_last()
     {
         _kit.Run(() => CloakSlots.AskFor(_blocks, _wool));

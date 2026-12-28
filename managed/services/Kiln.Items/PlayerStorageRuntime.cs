@@ -81,7 +81,8 @@ internal static unsafe class PlayerStorageRuntime
         uint[] ids;
         try
         {
-            (categories, flags, ids) = storage.Filter.Compile(storage.Filter.NeedsCatalog ? Items.All : []);
+            (categories, flags, ids) = storage.Filter.Compile(storage.Filter.NeedsCatalog ? Items.All : [],
+                allowNoMatches: storage.FullKey == CloakSlot.StorageKey);
         }
         catch (Exception e) when (!throwing)
         {
