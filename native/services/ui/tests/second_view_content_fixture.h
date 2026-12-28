@@ -7,6 +7,8 @@ struct Models {
     Instance row[64]{};
     uint8_t generation[64]{};
     uint64_t live = 0;
+    Address host = 0;
+    Address address() { return host ? host : scene.at(); }
     Models() {
         scene.set(0x1b0, uintptr_t(row));
         scene.set(0x1b8, uint64_t(sizeof row));
@@ -26,7 +28,7 @@ struct Models {
         return uint32_t(++generation[i]) << 24 | i;
     }
     Instance& check_id(void* scene_, Id id) {
-        CHECK(uintptr_t(scene_) == scene.at());
+        CHECK(uintptr_t(scene_) == address());
         const auto i = Table::index(id);
         CHECK(i < 64 && (live >> i & 1) && id >> 24 == generation[i]);
         return row[i];
@@ -38,7 +40,7 @@ unsigned created, removed, dirty, moves, flags, zones, plants, refuse;
 int64_t us, advance;
 Clock clock_us{[] { return us; }, [](int64_t t) { return t / 1000.; }};
 Id create(void* scene, const Guid* guid, const Transform* a) {
-    CHECK(uintptr_t(scene) == own->scene.at() && guid->low && guid->high);
+    CHECK(uintptr_t(scene) == own->address() && guid->low && guid->high);
     if (refuse && --refuse == 0) return 0;
     const auto i = std::countr_one(own->live);
     ++created;
@@ -63,7 +65,7 @@ void move(void* scene, const Span* ids, const Span* data, uint8_t cut) {
 }
 void flag(void* scene, Id id, uint8_t value) { own->check_id(scene, id).flag = value; ++flags; }
 void mark(void* scene, void* row, uint8_t mask) {
-    CHECK(uintptr_t(scene) == own->scene.at() && mask == 2 && row >= own->row && row < own->row + 64);
+    CHECK(uintptr_t(scene) == own->address() && mask == 2 && row >= own->row && row < own->row + 64);
     ++dirty;
 }
 void model(Block& b, unsigned i) { b.set(0x18, Guid{i, b.at()}); }
@@ -97,11 +99,11 @@ struct Garden {
 Garden* garden;
 bool shorten_bits;
 void boxes(void* scene, const Span* a, const Span* b) {
-    CHECK(uintptr_t(scene) == own->scene.at() && a->size <= 1 && !b->size);
+    CHECK(uintptr_t(scene) == own->address() && a->size <= 1 && !b->size);
     ++zones;
 }
 void set_plant(void* scene, Id id, uint32_t at, uint8_t on) {
-    CHECK(uintptr_t(scene) == own->scene.at() && id == 1 << 16 && at < 6);
+    CHECK(uintptr_t(scene) == own->address() && id == 1 << 16 && at < 6);
     auto i = at + garden->entry.get<uint32_t>(0xe4);
     const auto mask = uint64_t(1) << (i % 64);
     CHECK(bool(garden->bits[i / 64] & mask) != bool(on));

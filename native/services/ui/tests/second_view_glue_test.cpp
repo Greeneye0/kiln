@@ -482,6 +482,60 @@ void nothing_left() {
 #include "second_view_content_fixture.h"
 #include "second_view_actor_fixture.h"
 
+// Real view lifetime, with the checked stores and typed renderer calls from the content fixtures.
+enum class Exit { close, retire, world, lost_and_quit };
+void populated(Exit how) {
+    using namespace furniture;
+    auto v = asked(1);
+    v.position[1] = v.position[2] = 0;
+    auto h = set(v);
+    live(h);
+    Models a, b;
+    own = &b;
+    Rig src(a), dst(b);
+    target = &dst;
+    Block body(128), skeleton(64);
+    model(body, 77);
+    skeleton.set(0, Guid{8, skeleton.at()});
+    expected_x = 1;
+    src.add(0, skeleton.at(), 0, 2, body.at(), 1);
+    a.add(5, body.at(), 2);
+    for (auto& slot : g_game.slots) if (slot.view) {
+        slot.content.calls = {furniture::create, furniture::remove, furniture::move, flag, mark, nullptr, nullptr,
+                              new_group, furniture::bind, submit, furniture::destroy};
+        b.host = g->views.at(slot.view)->scene.at();
+        a.host = g->player->scene.at();
+        for (auto* table : {&a, &b}) {
+            for (unsigned at : {0x1b0, 0x1b8, 0x1c8, 0x1d0, 0x208, 0x210, 0x3c0, 0x3c8, 0x3e8, 0x3f8, 0x8c0, 0x8c8})
+                CHECK(g_mem.put(table->host + at, table->scene.get<uint64_t>(at)));
+        }
+    }
+    frame(6);
+    CHECK(std::popcount(b.live) == 3 && state(h).content.actors.shown == 1 && state(h).content.objects.shown == 1);
+    const auto count = removed, groups = destroyed;
+    if (how == Exit::close || how == Exit::retire) {
+        if (how == Exit::close) CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
+        else views_retire(g_mod++);
+        frame(6);
+        // The player's table outlives these stack fixtures.
+        g->player->scene.set(0x1b0, uintptr_t{});
+    } else {
+        if (how == Exit::lost_and_quit) {
+            vkwork::gate.stop();
+            frame(4);
+            CHECK(state(h).reason == KILN_RENDER_VIEWS_LOST && removed == count);
+            views_shutdown();
+        }
+        close_world();
+        if (how == Exit::world) {
+            CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
+            open_world();
+        }
+    }
+    CHECK(!b.live && removed == count + 3 && destroyed == groups + 1 && std::popcount(a.live) == 3);
+    nothing_left();
+}
+
 void nobody_asks() {
     CHECK(frame(10) == "TDTDTDTDTDTDTDTDTDTD" && g_links.empty() && !g_scopes && !g->requests);
     CHECK(!content_queries && !table_reads);
@@ -755,6 +809,7 @@ void fault_once(std::string_view name) {
     g->fault = ids.at(name);
     for (int j = 0; !g->faults && j != 40; ++j) frame();
     CHECK(g->faults == 1 && g_logged == logs + 1 && g_last_line.find(name) != std::string::npos);
+    for (const auto& s : g_game.slots) CHECK(!s.content.objects && !s.content.plants && !s.content.actors);
     CHECK(g_links.empty() && g_fed.empty() && memory().held() == 1 && scenes().counts().views() == 1);
     const auto calls = g->calls;
     g->fault = 0;
@@ -837,7 +892,7 @@ int main(int argc, char** argv) {
     before_drawing();
     worker_and_memory();
     texture_gone_while_hidden();
-    views_shutdown();
+    for (auto how : {Exit::close, Exit::retire, Exit::world, Exit::lost_and_quit}) populated(how);
     std::printf("second view over the game's side: %u checks, %u failed\n", checks, failed);
     return failed ? 1 : 0;
 }

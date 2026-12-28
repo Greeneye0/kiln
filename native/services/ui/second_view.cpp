@@ -456,9 +456,15 @@ struct Game final : Machine {
     bool destroy(uint32_t slot) override {
         Slot& s = slots[slot];
         if (s.committed) scenes().retire(s.ticket);
-        return let_go(s);
+        if (let_go(s)) return true;
+        s.content = {};
+        return false;
     }
-    void no_pictures(uint32_t slot) override { slots[slot].target.reset(); }
+    void no_pictures(uint32_t slot) override {
+        // Even after an opaque fault the game never owns our synchronous copy buffers.
+        slots[slot].content = {};
+        slots[slot].target.reset();
+    }
     void unreserve(uint32_t slot) override {
         Slot& s = slots[slot];
         s.memory.end();

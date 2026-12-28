@@ -42,7 +42,7 @@ int64_t pose_cost;
 bool break_cloth;
 Address move_locals;
 Id new_group(void* scene, const Guid* guid) {
-    CHECK(uintptr_t(scene) == own->scene.at());
+    CHECK(uintptr_t(scene) == own->address());
     own->scene.set(0x3c0, target->page.at());
     own->scene.set(0x3c8, uint64_t(1));
     own->scene.set(0x8c0, target->joints.at());
@@ -65,13 +65,13 @@ void bind(void* scene, const Span* batch, Id id) {
     if (move_locals) own->scene.set(0x8c0, std::exchange(move_locals, Address{}));
 }
 void destroy(void* scene, Id id) {
-    CHECK(uintptr_t(scene) == own->scene.at() && target->entries.get<Id>((id & 65535) * 0x98) == id >> 16);
+    CHECK(uintptr_t(scene) == own->address() && target->entries.get<Id>((id & 65535) * 0x98) == id >> 16);
     for (auto bits = own->live; bits; bits &= bits - 1) CHECK(own->row[std::countr_zero(bits)].group != id);
     target->entries.set((id & 65535) * 0x98, uint32_t(0x80000000));
     ++destroyed;
 }
 void submit(void* scene, Id id, const Span* joints) {
-    CHECK(uintptr_t(scene) == own->scene.at() && joints->size == 4);
+    CHECK(uintptr_t(scene) == own->address() && joints->size == 4);
     auto p = target->pose(id & 65535);
     CHECK(p.first && reinterpret_cast<Instance*>(p.first)->transform.point[0] == fixed(expected_x));
     std::memcpy(reinterpret_cast<void*>(target->joints.at(p.start * 48)), joints->data, joints->size * 48);
