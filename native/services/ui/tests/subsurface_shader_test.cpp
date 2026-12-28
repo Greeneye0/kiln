@@ -257,13 +257,17 @@ const Case cases[]{
         std::thread worker([l] { build(l, false); });
         worker.join();
         assert(last == KILN_VFX_SUBSURFACE_RUNS && lines == 1);
-        build(make(light), false);
+        auto second = make(light);
+        build(second, false);
         assert(lines == 1 && light_writes == 1 && asks == 1);
         skin::forget(device, l);
         VkComputePipelineCreateInfo c{};
         c.stage.module = l;
         VkResult r{};
         VkPipeline out{};
+        assert(!skin::create_compute(lighting, device, {}, 1, &c, nullptr, &out, &r));
+        skin::forget_device(device);
+        c.stage.module = second;
         assert(!skin::create_compute(lighting, device, {}, 1, &c, nullptr, &out, &r));
     }},
     {"miss", [] {
@@ -333,6 +337,7 @@ const Case cases[]{
         deny_pipes = {lit};
         start();
         auto l = make(light);
+        skin::forget(device, VK_NULL_HANDLE);  // a null vkDestroyShaderModule must leave l live
         build(l, false);
         build(l, false);
         assert((pipes == std::vector<uint32_t>{lit, light, light}));

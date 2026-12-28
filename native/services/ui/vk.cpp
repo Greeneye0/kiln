@@ -1395,7 +1395,7 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
     }
     tell_overlay();
     mesh_glow_device_gone(dev);
-    subsurface::forget(dev, VK_NULL_HANDLE);
+    subsurface::forget_device(dev);
     R.destroy_device.load()(dev, a);
 }
 

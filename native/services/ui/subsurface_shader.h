@@ -37,7 +37,8 @@ bool create_module(const FogReal& real, VkDevice device, const VkShaderModuleCre
 bool create_compute(const FogReal& real, VkDevice device, VkPipelineCache cache, uint32_t count,
                     const VkComputePipelineCreateInfo* infos, const VkAllocationCallbacks* allocator,
                     VkPipeline* pipelines, VkResult* result);
-void forget(VkDevice device, VkShaderModule module);  // null module: forget the device
+void forget(VkDevice device, VkShaderModule module);
+void forget_device(VkDevice device);
 extern std::atomic<bool> watch;
 void present();
 inline void after_present() {

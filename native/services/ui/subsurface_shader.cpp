@@ -282,12 +282,17 @@ Attempt::~Attempt() {
     if (--users == 0) remove_marker();
 }
 
-void forget(VkDevice device, VkShaderModule module) {
+static void discard(VkDevice device, VkShaderModule module) {
     if (!live_count.load()) return;
     std::lock_guard lock(modules);
     std::erase_if(live, [&](const Live& item) { return item.device == device && (!module || item.module == module); });
     live_count.store(static_cast<unsigned>(live.size()));
 }
+
+void forget(VkDevice device, VkShaderModule module) {
+    if (module) discard(device, module);
+}
+void forget_device(VkDevice device) { discard(device, VK_NULL_HANDLE); }
 
 bool create_module(const FogReal& real, VkDevice device, const VkShaderModuleCreateInfo* info,
                    const VkAllocationCallbacks* allocator, VkShaderModule* module, VkResult* result) {
