@@ -866,7 +866,7 @@ seed() { # name, destination, candidates...
   if [[ -f $cache/$name ]]; then mkdir -p "$(dirname "$dest")" && cp "$cache/$name" "$dest"; fi
 }
 seed dotnet-runtime-win-x64.zip "$src/.cache/dotnet-win-x64/runtime.zip" "$repo/.cache/dotnet-win-x64/runtime.zip"
-# the Python the Windows launcher ships for the cook tools (tools/package/fetch-python.sh checks its sha256)
+# the Python shipped with dedicated servers and the Windows launcher (tools/package/fetch-python.sh checks its sha256)
 pyv=$(sed -n 's/^VERSION=\(.*\)$/\1/p' "$src/tools/package/fetch-python.sh")
 seed "python-$pyv-embed-amd64.zip" "$src/.cache/python-win-x64/python.zip" "$repo/.cache/python-win-x64/python.zip"
 nc=$(sed -n 's/^const VERSION = "\(.*\)";/\1/p' "$src/tools/vscode/scripts/fetch-netcoredbg.mjs")
@@ -1267,7 +1267,7 @@ ew_status=$(git -C "$ew_src" -c core.fsmonitor=false status --porcelain --untrac
   || die "cannot verify Enshwick's source for notices: $ew_src"
 [[ -z $ew_status ]] || die "Enshwick's source changed since the loader build: $ew_src"
 nuget_args+=(--enshwick-src "$ew_src")
-# the Windows launcher's Python, when this release builds the Windows files
+# The same Python is in every server pack and the Windows launcher.
 nuget_args+=(--python-root "$src/.cache/python-win-x64/root")
 python3 "$lib/notices.py" --src "$src" --out "$notices" --version "$version" --dotnet-root "$src/.cache/dotnet-win-x64/root" \
   "${nuget_args[@]}" | tee -a "$log"

@@ -496,7 +496,7 @@ if [[ -f $hello/Hello.dll ]]; then
   install -m 644 "$hello/Hello.dll" "$hello/Hello.pdb" "$hello/kiln.mod.json" "$stage/samples/kiln/mods/hello/"
   [[ -f $bin/kiln-native-hello.dll ]] && install -m 644 "$bin/kiln-native-hello.dll" "$stage/samples/kiln/plugins/"
 fi
-# cooktools (server-only default component, zero .exe files): Python cook tools for cooking mod recipes on a dedicated server
+# cooktools (server-only default component, zero loose .exe files): cook tools and the intact Python zip.
 python3 -I "$repo/tools/package/stage-cooktools.py" "$repo" "$stage/cooktools/kiln/cooktools" >/dev/null \
   || die "cooktools: failed to stage Python cook tools"
 # kiln-runtime.json without files[]

@@ -4,6 +4,7 @@
 #   <server>/kiln/kiln-core.dll     native core
 #   <server>/kiln/sigdb/            symbol definitions + verified build records + engine/server profiles
 #   <server>/kiln/regmap/           Kiln's registries mapped onto the game (common rows + the server build records)
+#   <server>/kiln/cooktools/       server cook tools and the pinned Python archive
 #   <server>/kiln/dotnet/           private .NET runtime (win-x64)
 #   <server>/kiln/host/             Kiln.Host + Kiln.Api (+ the services, Kiln.Game, and game/<side>-<sha12>/Kiln.Game.dll
 #                                   per verified game build: tools/typegen/build-game.sh)
