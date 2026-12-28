@@ -4,6 +4,8 @@
 // player picks by pointing, with the arrow keys and the D-pad on the focused square or bar, or since 0.2.0-dev.33.42 by typing or
 // pasting the colour's code into the box under them (UiColorCode.cs; docs/kiln/ui.md "A colour picker"). UiColorMath holds
 // the colour maths (Kiln.Ui.Tests UiColorPickerTests).
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>HSV and RGB for <see cref="UiDraw.ColorPicker"/>: hue, saturation and value each 0 to 1 (hue wraps: 1 is 0).</summary>
@@ -129,18 +131,17 @@ internal static class UiColorMath
         }
     }
 
-    // keyed by (mod id, picker id) without building a string: the picker is drawn every frame and allocates nothing
-    private static readonly Dictionary<(string Mod, string Id), PickerState> States = new();
+    // A picker id is local to its window. Forget unfinished input and the board when that window goes away.
+    private static readonly ConditionalWeakTable<object, Dictionary<string, PickerState>> States = new();
     private const int MaxStates = 512;
 
-    /// <summary>The state of the picker <paramref name="id"/> of <paramref name="mod"/> (UI thread). Past
-    /// <see cref="MaxStates"/> pickers it starts over: a forgotten state only loses the hue of a grey pick.</summary>
-    internal static PickerState StateOf(string mod, string id)
+    internal static PickerState StateOf(object scope, string id)
     {
-        if (States.TryGetValue((mod, id), out var s)) return s;
-        if (States.Count >= MaxStates) States.Clear();
+        var states = States.GetOrCreateValue(scope);
+        if (states.TryGetValue(id, out var s)) return s;
+        if (states.Count >= MaxStates) states.Clear();
         s = new PickerState();
-        States[(mod, id)] = s;
+        states[id] = s;
         return s;
     }
 
@@ -198,6 +199,8 @@ public sealed partial class UiDraw
     public bool ColorPicker(string id, ref Color color, ReadOnlySpan<Color> swatches = default, float size = 0) =>
         PickColor("UiDraw.ColorPicker", id, ref color, swatches, size, alpha: false);
 
+    internal UiWindow? CurrentWindow;
+
     private bool PickColor(string api, string id, ref Color color, ReadOnlySpan<Color> swatches, float size, bool alpha)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
@@ -215,7 +218,7 @@ public sealed partial class UiDraw
             ? size
             : MathF.Round(MathF.Max(font * 4, MathF.Min(font * 10, cur.AvailWidth - barWidth - gap)));
 
-        var state = UiColorMath.StateOf(ModContext.CurrentMod?.Info.Id ?? "", id);
+        var state = UiColorMath.StateOf(CurrentWindow ?? (object?)CurrentScreen ?? (object?)ModContext.CurrentMod ?? "", id);
         state.Sync(color);
         var picked = false;
         var before = color;
