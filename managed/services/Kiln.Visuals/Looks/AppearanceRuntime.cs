@@ -1448,6 +1448,18 @@ internal static class AppearanceRuntime
     {
         var bytes = ReadCurrent(entity, out var key, drafting: draft is not null, retry: retry);
         if (GameOf(bytes) is not { } game) return null;
+        var presetLeft = false;
+        if (joined && draft is not null)
+        {
+            // Content can leave after receipt while this draft waits for the component or an earlier write. A preset
+            // that left must not clear every worn style and part first, nor leave what it hid behind.
+            var known = CharacterEditorDraftNet.Known(draft, out _);
+            presetLeft = draft.Preset != 0 && known.Preset == 0;
+            if (presetLeft && known.Parts is { } parts)
+                foreach (var hidden in parts.Where(static p => p.Value == 0).Select(static p => p.Key).ToArray()) parts.Remove(hidden);
+            draft = known;
+            if (draft.IsEmpty && !presetLeft) return false;
+        }
         var component = game;
         var overlay = OverlayOf(entity, key, ref game);
         Seen? held = null;
@@ -1498,6 +1510,7 @@ internal static class AppearanceRuntime
                 }
                 finally { lock (Gate) Observing.Remove(entity.Value); }
             }
+            if (presetLeft) draftGame = draftGame with { Preset = before.Preset };  // as a refused one
             // An explicit preset clears every held style and part. Decide it before that destructive merge,
             // so refusing it still leaves the player's other choices and the draft's independent fields.
             if (joined && draft.Preset != 0 && draft.Preset != old.Preset.Value)
@@ -1733,10 +1746,12 @@ internal static class AppearanceRuntime
     private static void BeginSession(uint serverSession)
     {
         if (serverSession != 0) EnsureImportWatch();
+        var ended = false;
         lock (Gate)
         {
             if (serverSession != _session)
             {
+                ended = _session != 0;
                 SeenPlayers.Clear();
                 Others.Clear();
                 Reload.Clear();
@@ -1748,6 +1763,17 @@ internal static class AppearanceRuntime
                 _host.ClearPhysics();  // and the server-world collider/step rows for the last world
             }
         }
+        // Drafts, sizes and tiles of the last world, also when its stop was missed. After the lock: the tiles' own comes first.
+        if (ended) CharacterEditorDraftNet.OnServerStopping();
+    }
+
+    internal static CharacterKey BarberKey(EntityId player) => _host.IdentityOf(player).Key;
+
+    // The shape being drawn belongs to the look we hold, even while the live key is temporarily unreadable.
+    internal static CharacterKey HeldBarberKey(EntityId player)
+    {
+        lock (Gate) if (SeenPlayers.TryGetValue(player.Value, out var seen) && !seen.Key.IsNone) return seen.Key;
+        return BarberKey(player);
     }
 
     // A peer can keep its player number through a change of character. Bind the draft to the server's roster.

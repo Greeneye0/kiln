@@ -35,7 +35,7 @@ internal static class CharacterEditorOpenNet
 
     private static NetPeer? LivePeerOf(EntityId player) => Network.Available ? Network.PeerOf(player) : null;
     internal static NetPeer? ReadyPeer(EntityId player) =>
-        PeerOf(player) is { State: NetPeerState.Ready, IsServer: false } peer && peer.HasChannel(ChannelName) ? peer : null;
+        PeerOf(player) is { State: NetPeerState.Ready, IsServer: false } peer && peer.Player == player && peer.HasChannel(ChannelName) ? peer : null;
     private static bool CurrentServer(NetPeer peer) => peer.IsServer && ReferenceEquals(peer, Server()) &&
         peer.State == NetPeerState.Ready && peer.HasChannel(ChannelName);
     private static bool LiveSendAnswer(CharacterEditorOpenAnswer m) => _channel?.SendToServer(m) == true;

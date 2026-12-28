@@ -152,11 +152,12 @@ public:
             uint8_t kind[2]{};
             if (!mem_.read(kind, tab, 2) || kind[0] != 0 || kind[1] != 0) continue;
             struct { uintptr_t data; uint64_t count, cap; } options{};
-            if (!mem_.get(tab + l_.tab_options, options) || !options.data || !options.count || options.count > kMaxOptions) return 0;
+            if (!mem_.get(tab + l_.tab_options, options) || !options.data || !options.count) return 0;
+            const uint64_t room = std::min<uint64_t>(options.cap, kMaxOptions);
+            if (options.count > room) return 0;
             tab_ = i;
             options_ = options.data;
             own_ = count_ = options.count;
-            const uint64_t room = std::min<uint64_t>(options.cap, kMaxOptions);
             for (const PresetTile& t : tiles) {
                 if (count_ >= room) break;
                 uint8_t record[kOptionBytes]{};

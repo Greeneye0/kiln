@@ -89,7 +89,8 @@ public sealed unsafe class CharacterEditorTests : IDisposable
 
         public BodyShape OwnShape { get; set; } = BodyShape.Normal;
         public DrawnShape OwnDrawnShape => DrawnShape.Of(OwnShape);
-        public uint ClientWorldSession { get; set; }
+        public int SessionReads;
+        public uint ClientWorldSession { get { SessionReads++; return field; } set; }
         public bool IsDedicatedServer { get; set; }
         public bool IsHosting { get; set; }
         public EntityId LocalPlayer { get; set; } = EntityId.None;

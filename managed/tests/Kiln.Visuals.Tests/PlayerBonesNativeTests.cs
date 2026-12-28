@@ -131,6 +131,7 @@ public sealed unsafe class PlayerBonesNativeTests : IDisposable
         Assert.Equal(12, sizeof(PlayerBonesNative.SizeRow));
         Assert.Equal(80, sizeof(PlayerBonesNative.DrawnRow));
         Assert.Equal(72, sizeof(PlayerBonesNative.Table));
+        Assert.Equal(56, (int)Marshal.OffsetOf<PlayerBonesNative.Table>(nameof(PlayerBonesNative.Table.Silhouette)));
         Assert.Equal(64, (int)Marshal.OffsetOf<PlayerBonesNative.Table>(nameof(PlayerBonesNative.Table.Preview)));
         Assert.Equal(8, (int)Marshal.OffsetOf<PlayerBonesNative.FileRow>(nameof(PlayerBonesNative.FileRow.Bytes)));
         Assert.Equal(32, (int)Marshal.OffsetOf<PlayerBonesNative.ClipRow>(nameof(PlayerBonesNative.ClipRow.StartMs)));

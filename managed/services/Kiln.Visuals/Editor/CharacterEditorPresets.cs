@@ -85,9 +85,11 @@ internal static class CharacterEditorPresets
     {
         public int Version;
         public long At;
+        public CharacterKey For;
         public EditorPresetTiles? Last;
     }
     private static readonly Dictionary<NetPeer, Told> Clients = [];
+    private static volatile bool _told;    // somebody was told of tiles
     private static long _lookedAt = long.MinValue;
 
     // Test seams.
@@ -328,8 +330,7 @@ internal static class CharacterEditorPresets
     /// <summary>Each server tick. Nothing is sent as long as no preset asks for a tile.</summary>
     internal static void ServerPump(IReadOnlyList<EntityId> players)
     {
-        lock (Sync)
-            if (!ModLooks.AnyInCreator && Clients.Count == 0) return;
+        if (!ModLooks.AnyInCreator && !_told) return;
         var now = CharacterEditorOpenNet.Now();
         if (_lookedAt != long.MinValue && now - _lookedAt < LookMs) return;
         _lookedAt = now;
@@ -342,6 +343,7 @@ internal static class CharacterEditorPresets
             if (host.IsHosting && host.LocalPlayer == player) continue;  // asked in process
             if (CharacterEditorOpenNet.ReadyPeer(player) is not { } peer) continue;
             var own = AppearanceRuntime.HeldPreset(player);
+            var key = AppearanceRuntime.BarberKey(player);  // a player number is used again
             Told told;
             lock (Sync)
             {
@@ -349,15 +351,20 @@ internal static class CharacterEditorPresets
                 {
                     if (asking.Length == 0) continue;
                     Clients[peer] = told = new();
+                    _told = true;
                 }
-                if (told.Last is { } last && told.Version == presets.Version && last.Own == own && !(again && now - told.At >= AskAgainMs)) continue;
+                if (told.Last is { } last && told.Version == presets.Version && last.Own == own && told.For == key && !(again && now - told.At >= AskAgainMs)) continue;
             }
             var m = new EditorPresetTiles(own, [.. asking.Select(p => (p.Id, p.Unlock.Allows(player)))]);
             if (!m.Equals(told.Last) && !Send(peer, m)) continue;
-            (told.Version, told.At, told.Last) = (presets.Version, now, m);
+            (told.Version, told.At, told.For, told.Last) = (presets.Version, now, key, m);
         }
         if (asking.Length != 0) return;
-        lock (Sync) Clients.Clear();  // everybody was told that there is none any more
+        lock (Sync)  // everybody was told that there is none any more
+        {
+            Clients.Clear();
+            _told = false;
+        }
     }
 
     internal static void OnPeerLeft(NetPeer peer)
@@ -365,9 +372,18 @@ internal static class CharacterEditorPresets
         lock (Sync) Clients.Remove(peer);
     }
 
+    /// <summary>The world this game serves ended: neither what clients were told nor a rule's answer holds in the next.</summary>
     internal static void OnServerStopping()
     {
-        lock (Sync) Clients.Clear();
+        lock (Sync)
+        {
+            Clients.Clear();
+            _told = false;
+            _askedFor = EntityId.None;
+            if (_allowedFor.IsNone) return;
+            (_allowed, _allowedFor) = ([], EntityId.None);
+            _revision++;
+        }
     }
 
     internal static void ResetForTests()
@@ -389,6 +405,7 @@ internal static class CharacterEditorPresets
             Pictures.Clear();
             _readFor = -1;
             Clients.Clear();
+            _told = false;
             _lookedAt = long.MinValue;
             Send = LiveSend;
             Background = static work => _ = Task.Run(work);

@@ -886,4 +886,107 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Assert.Equal(ModLooksTests.Braid, Appearance.Of(P)!.Hair.Value);
         Assert.Single(_editor.Logs, line => line.Contains("size", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void A_game_body_part_cannot_replace_a_style_or_a_part_in_the_mod_layer()
+    {
+        var item = CharacterCatalog.Parts(BodyPartSlot.Head).First(p => !p.IsMod).Id.Value;
+        CharacterCatalog.RegisterPart(new(ModFeet), BodyPartSlot.Feet, "m:boots", "Boots", "m");
+        Submit(Draft(1, new() { Hair = item, Parts = new() { ["Head"] = item, ["Feet"] = ModFeet } }, _original));
+        AppearanceRuntime.Pump(1);
+        var look = Appearance.Of(P)!;
+        Assert.Equal(_original.Hair, look.Hair);
+        Assert.Equal(new LookItemRef(ModFeet), Assert.Single(look.Parts).Value);
+    }
+
+    [Fact]
+    public void Each_new_finish_cannot_start_the_same_game_updates_wait_again()
+    {
+        var game = _original with { NewProportions = !_original.NewProportions };
+        _looks.Setups[P.Value] = Component(game);
+        for (ulong opening = 1; opening <= 5; ++opening)
+        {
+            Submit(Draft(opening, new() { Shape = LookShapeValue.From(Tall) }, _original));
+            AppearanceRuntime.Pump(1);
+            _now += CharacterEditorDraftNet.BetweenDraftsMs;
+        }
+        Assert.Equal(game, Assert.Single(_changing).Look);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_size_waiting_to_be_sent_is_not_the_replacement_characters_size(bool keyUnavailable)
+    {
+        Assert.True(CharacterBody.Set(P, Tall));
+        if (keyUnavailable) _looks.Keys[P.Value] = CharacterKey.None;
+        CharacterEditorDraftNet.OwnShapeChanged(P, Tall);
+        _looks.Keys[P.Value] = OtherKey;
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(_sizes);
+    }
+
+    [Fact]
+    public void A_peer_mapping_thats_out_of_date_does_not_get_the_size()
+    {
+        CharacterEditorDraftNet.OwnShapeChanged(P, Tall);
+        CharacterEditorOpenNet.PeerOf = _ => _peer;
+        Give(_peer, Other);
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(_sizes);
+    }
+
+    [Fact]
+    public void A_world_change_drops_both_pending_halves_even_if_the_roster_is_the_same()
+    {
+        Submit(Draft(1, new() { Shape = LookShapeValue.From(Tall) }, _original));
+        CharacterEditorDraftNet.OwnShapeChanged(P, Tall);
+        AppearanceRuntime.Pump(2);
+        Assert.Empty(_sizes);
+        Assert.Empty(_changing);
+        Assert.Equal(BodyShape.Normal, Appearance.Of(P)!.Shape);
+    }
+
+    [Fact]
+    public void Withdrawing_between_ticks_cannot_start_another_wait_for_the_same_change()
+    {
+        var game = _original with { NewProportions = !_original.NewProportions };
+        _looks.Setups[P.Value] = Component(game);
+        Hear(new EditorBarberNews(1, EditorBarberNews.Staged));
+        AppearanceRuntime.Pump(1);
+        Hear(new EditorBarberNews(1, EditorBarberNews.Nothing));
+        Hear(new EditorBarberNews(2, EditorBarberNews.Staged));
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(game, Assert.Single(_changing).Look);
+    }
+
+    [Fact]
+    public void A_preset_that_left_while_the_draft_waited_cannot_clear_worn_parts()
+    {
+        var worn = _original.WithPart(BodyPartSlot.Head, LookItemRef.None);
+        Assert.True(Appearance.Set(P, worn));
+        var game = _original with { NewProportions = !_original.NewProportions };
+        var preset = ModLooks.Preset(ModLooksTests.Tiefling)!;
+        Submit(Draft(1, new() { Preset = preset.Id, Shape = LookShapeValue.From(Tall) }, game));
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(_changing);
+        ModLooks.Forget(preset.Mod);
+        _looks.Setups[P.Value] = Component(game);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(worn with { NewProportions = game.NewProportions, Shape = Tall }, Appearance.Of(P));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_finish_cannot_carry_a_draft_into_another_world(bool hosting)
+    {
+        _editor.IsHosting = hosting;
+        OpenBarber();
+        CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Shape = Tall });
+        _editor.ClientWorldSession++;
+        Close();
+        Assert.Empty(_drafts);
+        Assert.Empty(_editor.AppliedBarberOverlays);
+    }
 }

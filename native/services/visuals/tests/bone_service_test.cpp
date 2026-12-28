@@ -635,6 +635,7 @@ void evaluate_pass(Actor& a, uint8_t pass, bool changed, bool from_finished) {
     alignas(8) uint8_t stack[128] = {};
     put<const uint8_t*>(stack, g_game->player_hierarchy.data());
     put(stack + at_of("anim/stack.buffer"), bytes);
+    put<uint64_t>(stack + at_of("anim/stack.buffer") + sizeof(void*), frame);
     put<uint64_t>(stack + at_of("anim/stack.frame"), frame);
     put<uint64_t>(stack + at_of("anim/stack.depth"), g_eval_depth);
     put<uint64_t>(stack + at_of("anim/stack.joints"), stride);
@@ -685,9 +686,8 @@ void step() {
     for (auto& a : g_game->actors) std::memcpy(g_game->locals_of(a->pose), a->finished.data(), kJ * 48);
     run_program(kPose, 1);
     for (auto& [handle, p] : g_game->poses) {
-        void* out[2] = {g_game->matrices_of(handle), nullptr};
-        void* in[2] = {g_game->locals_of(handle), nullptr};
-        run_links<2>(out, in, p.hierarchy.data());
+        Span out{g_game->matrices_of(handle), p.joints}, in{g_game->locals_of(handle), p.joints};
+        run_links<2>(&out, &in, p.hierarchy.data());
     }
 }
 // The game's own character preview and one update of it (client 0x2464a0): the figure's graph, its joints into its pose, the
@@ -747,8 +747,8 @@ void update(Preview& p, uintptr_t caller = kFromTheGame, Actor* meanwhile = null
     if (meanwhile) evaluate(*meanwhile, true);
     evaluate(p.figure, true);
     std::memcpy(g_game->locals_of(p.figure.pose), p.figure.finished.data(), kJ * 48);
-    void *out[2] = {g_game->matrices_of(p.figure.pose), nullptr}, *in[2] = {g_game->locals_of(p.figure.pose), nullptr};
-    run_links<2>(out, in, g_game->player_hierarchy.data());
+    Span out{g_game->matrices_of(p.figure.pose), kJ}, in{g_game->locals_of(p.figure.pose), kJ};
+    run_links<2>(&out, &in, g_game->player_hierarchy.data());
     around(p, KILN_GF_PHASE_AFTER, caller);
 }
 void steps(int n) {
