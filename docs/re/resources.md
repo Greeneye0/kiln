@@ -262,6 +262,11 @@ Client Steam 27410447 and dedicated server 27410843; RVAs are the client's [serv
 bytes each `{raw size, packed size, resource count, first chunk, chunk count}` (one stream in every file seen). 0x88: the
 chunks, 20 bytes each `{file offset, stored size, packed size, offset in the stream, unpacked size}`, zstd, stored in 4 KiB
 steps. The need is the largest `streams before + offset + unpacked size`.
+Only bytes before the u32 end at +4 are loaded (0x128ec0e, 0x128ecb3). Kiln reads the 144-byte header and the two
+lists within that limit. It declines overlapping lists or shared chunk ranges. The stream bases accumulate in 64 bits,
+without alignment between streams. Chunk ends must fit their own u32 raw size (the game adds in 32 bits at 0x128f193).
+ResourceData (0x10a8c60) adds a zero-extended u32 offset to the selected stream's base. Only the statistics at 0x1283325
+wrap across streams above 4 GiB. Kiln checks ends in 64 bits and skips growth above 64 GiB of output.
 
 | .kfc | unpacks to | free in 513,802,240 |
 |---|---|---|

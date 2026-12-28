@@ -37,29 +37,35 @@ struct Need {
 /// place inside it.
 inline Need needed(Source& f) {
     const uint64_t size = f.size();
+    uint32_t header[0x90 / 4];
+    if (size < sizeof header || !f.read(0, header, sizeof header)) return {0, "it is cut off or can't be read"};
+    if (std::memcmp(header, "KFC4", 4) != 0) return {0, "it is not a KFC4 file"};
+    const uint64_t tables = header[1];  // the game reads only this much, even when there is padding on disk
+    if (tables < sizeof header || tables > size) return {0, "its table size is invalid"};
     // A table {i32 offset from here, u32 count} of n-byte entries at `at`; false when it does not lie in the file.
     const auto table = [&](uint64_t at, uint32_t n, uint32_t most, uint64_t* first, uint32_t* count) {
-        int32_t rel = 0;
-        uint8_t b[8];
-        if (!f.read(at, b, sizeof b)) return false;
-        std::memcpy(&rel, b, 4), std::memcpy(count, b + 4, 4);
-        *first = at + static_cast<uint64_t>(static_cast<int64_t>(rel));
-        return rel > 0 && *count && *count <= most && *first <= size && uint64_t(*count) * n <= size - *first;
+        const uint32_t rel = header[at / 4];
+        *count = header[at / 4 + 1];
+        *first = at + rel;
+        return rel <= INT32_MAX && *count && *count <= most && *first >= sizeof header && *first <= tables &&
+               uint64_t(*count) * n <= tables - *first;
     };
-    char magic[4] = {};
-    if (size < 0x90 || !f.read(0, magic, 4)) return {0, "it is cut off or can't be read"};
-    if (std::memcmp(magic, "KFC4", 4) != 0) return {0, "it is not a KFC4 file"};
     uint64_t streams_at = 0, chunks_at = 0;
     uint32_t streams = 0, chunks = 0;
     if (!table(0x30, 20, kMaxStreams, &streams_at, &streams)) return {0, "its list of resource streams is damaged"};
     if (!table(0x88, 20, kMaxChunks, &chunks_at, &chunks)) return {0, "its list of resource chunks is damaged"};
+    if (streams_at < chunks_at + chunks * 20ull && chunks_at < streams_at + streams * 20ull)
+        return {0, "its resource lists overlap"};
     std::vector<uint32_t> s(size_t(streams) * 5), c(size_t(chunks) * 5);
     if (!f.read(streams_at, s.data(), s.size() * 4) || !f.read(chunks_at, c.data(), c.size() * 4)) return {0, "it can't be read"};
     uint64_t start = 0, need = 0;
+    std::vector<bool> used(chunks);  // a damaged index must not send us through the same million chunks 256 times
     for (uint32_t i = 0; i < streams; ++i) {
         const uint64_t raw = s[i * 5], first = s[i * 5 + 3], count = s[i * 5 + 4];
-        if (first + count > chunks) return {0, "a resource stream names chunks that are not there"};
+        if ((raw && !count) || first + count > chunks) return {0, "a resource stream names chunks that are not there"};
         for (uint64_t k = first; k < first + count; ++k) {
+            if (used[k]) return {0, "its resource streams share chunks"};
+            used[k] = true;
             const uint64_t end = uint64_t(c[k * 5 + 3]) + c[k * 5 + 4];
             if (end > raw) return {0, "a resource chunk ends behind its stream"};
             need = std::max(need, start + end);

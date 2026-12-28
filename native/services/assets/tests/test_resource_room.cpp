@@ -19,8 +19,12 @@ static int g_checks = 0;
 struct Bytes final : Source {
     std::vector<uint8_t> b;
     bool broken = false;  // reads fail although the size is known
-    uint64_t size() override { return b.size(); }
+    uint64_t extra = 0;
+    size_t calls = 0, bytes = 0;
+    uint64_t size() override { return b.size() + extra; }
     bool read(uint64_t at, void* out, size_t n) override {
+        ++calls;
+        bytes += n;
         if (broken || at > b.size() || n > b.size() - at) return false;
         std::memcpy(out, b.data() + at, n);
         return true;
@@ -44,6 +48,7 @@ static Bytes kfc(const std::vector<Stream>& streams) {
     }
     f.b.resize(0x90 + (s.size() + c.size()) * 4);
     std::memcpy(f.b.data(), "KFC4", 4);
+    f.put(4, uint32_t(f.b.size()));
     f.put(0x30, 0x60), f.put(0x34, uint32_t(streams.size()));
     f.put(0x88, uint32_t(8 + s.size() * 4)), f.put(0x8c, uint32_t(c.size() / 5));
     std::memcpy(f.b.data() + 0x90, s.data(), s.size() * 4);
@@ -89,6 +94,16 @@ static void damaged() {
         return !needed(f).why.empty();
     };
     CHECK(bad(0, 0x3143464B));  // KFC1
+    CHECK(bad(4, uint32_t(good.b.size() - 1)));  // last byte in file padding, outside the data the game reads
+    CHECK(bad(4, 0) && bad(4, uint32_t(good.b.size() + 1)));
+    CHECK(bad(0x30, 8) && bad(0x88, 8));  // a table in the header or shared with the other table
+    CHECK(bad(0x90 + 16, 0));
+    Bytes repeated = kfc({{kRoom, {kRoom}}, {kRoom, {kRoom}}});
+    repeated.put(0x90 + 20 + 12, 0);  // both streams name the same chunk and would trigger growth
+    CHECK(!needed(repeated).why.empty());
+    Bytes huge = good;
+    huge.extra = 1ull << 40;  // the real files have padding too
+    CHECK(needed(huge).bytes == 3000 && huge.calls == 3 && huge.bytes == 0x90 + 4 * 20);
     for (const size_t at : {size_t(0x30), size_t(0x88)}) {
         for (const uint32_t rel : {0u, 0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFFu}) CHECK(bad(at, rel));
         for (const uint32_t count : {0u, 5u, 257u, 0x0FFFFFFFu, 0xFFFFFFFFu}) CHECK(bad(at + 4, count));
