@@ -25,6 +25,7 @@ using motion_fixture::Fixture;
 KilnWorldEventFn stopped=nullptr;
 KilnOwnerRetiringFn retired=nullptr;
 KilnHooksApi hooks{};
+KilnWorldLifetimeInternalApi life{};
 KilnCapsApi caps{};
 int notifications=0;
 struct Vec3{float x,y,z;};
@@ -46,7 +47,14 @@ void boot(Fixture& f,KilnApi& core) {
     caps.report=[](KilnOwner,KilnStr,uint32_t,uint32_t,KilnStr)->KilnResult{++notifications;return KILN_OK;};
     hooks.header={sizeof hooks,1};
     hooks.subscribe_owner_retiring=[](KilnOwner,KilnOwnerRetiringFn fn,void*,KilnHandle* h)->KilnResult{retired=fn;*h=2;return KILN_OK;};
-    core.service=[](KilnStr name,uint32_t)->const void*{if(sv(name)==KILN_CAPS_SERVICE)return &caps; if(sv(name)==KILN_HOOKS_SERVICE)return &hooks; return Fixture::current->service(name);};
+    life.header={sizeof life,KILN_WORLD_LIFETIME_INTERNAL_VERSION};
+    life.ready=[](char*,size_t)->KilnResult{return KILN_OK;};
+    life.current=[](KilnEntity e,uint32_t* birth)->KilnResult{
+        const auto& ids=Fixture::current->generations;
+        if (!ids.count(e)) return KILN_ERR_NOT_FOUND;
+        *birth=ids.at(e);return KILN_OK;
+    };
+    core.service=[](KilnStr name,uint32_t)->const void*{if(sv(name)==KILN_CAPS_SERVICE)return &caps; if(sv(name)==KILN_HOOKS_SERVICE)return &hooks; if(sv(name)==KILN_WORLD_LIFETIME_INTERNAL_SERVICE)return &life; return Fixture::current->service(name);};
     core.post=[](KilnOwner o,KilnTaskFn,void*)->KilnResult{return o==Fixture::current->revoked?KILN_ERR_REVOKED:KILN_OK;};
     core.subscribe_world=[](KilnOwner,KilnWorldEventFn fn,void*,KilnHandle* h)->KilnResult{stopped=fn;*h=1;return KILN_OK;};
     g_api=&core;motion_ready();npc(f,10);
@@ -219,7 +227,7 @@ void rouse(Fixture& f) {
     CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_OK && r.changed==1 && state()==45);
 }
 // aggro_hold (#501): a target without a faction (a door) gets an entry in the threat memory while it is held, written into
-// a free slot or the lowest that names no player; RELEASE clears only the caller's own entry, and only while it is still
+// an empty slot; RELEASE clears only the caller's own entry, and only while it is still
 // as written. Renumbered states, by name; slots by the type's size.
 void aggro(Fixture& f) {
     enemy(f);  // entity 20: slot 0 names 100 (a player), slot 1 names 101 (gone), both state 9, aggro 10
@@ -345,6 +353,63 @@ void aggro(Fixture& f) {
     CHECK(call(8,20,300,HOLD,r)==KILN_OK && r.held);
     CHECK(call(7,20,300,RELEASE,r)==KILN_OK && !r.changed && id(1)==300);
     CHECK(call(8,20,300,RELEASE,r)==KILN_OK && r.changed);
+    // A single RELEASE, even if Gate refused part of it. Pre retries with the same owner.
+    for(int n=0;n<3;++n) {
+        slot(1,0,17,0.f);CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.held);
+        f.fail_write=static_cast<int>(f.writes.size())+n;
+        CHECK(call(7,20,300,RELEASE,r)==KILN_ERR_UNAVAILABLE && r.held);
+        f.fail_write=-1;motion_pre();
+        CHECK(!id(1) && state(1)==17 && aggro(1)==0.f && std::get<0>(f.writes.back())==7);
+    }
+    slot(1,0,17,0.f);CHECK(call(9,20,300,HOLD,r)==KILN_OK && r.held);
+    retired(9,nullptr);f.fail_write=static_cast<int>(f.writes.size());motion_pre();
+    f.fail_write=-1;motion_pre();CHECK(!id(1) && std::get<0>(f.writes.back())==g_owner);
+    // Gone target on refresh and numeric id reuse between calls.
+    slot(1,0,17,0.f);CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.held);
+    f.generations.erase(300);
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && !r.held && !id(1));f.generations[300]=2;
+    for(auto reused : {20u,300u}) {
+        slot(1,0,17,0.f);CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.held);
+        ++f.generations[reused];
+        CHECK(call(7,20,300,RELEASE,r)==KILN_OK && !r.changed && id(1)==300);
+    }
+    slot(1,0,17,0.f);CHECK(call(11,20,300,HOLD,r)==KILN_OK && r.held);
+    ++f.generations[20];retired(11,nullptr);motion_pre();CHECK(id(1)==300);
+    stop.event=KILN_WORLD_STOPPING;stopped(&stop,nullptr);slot(1,0,17,0.f);
+    CHECK(call(7,20,300,HOLD,r)==KILN_ERR_UNAVAILABLE && !id(1));
+    stop.event=KILN_WORLD_STARTED;stopped(&stop,nullptr);
+    f.revoked=12;
+    CHECK(call(12,20,300,HOLD,r)==KILN_ERR_REVOKED && !id(1));f.revoked=0;
+    // Retirement and world stop may run during Gate. The in-flight claim must already be visible.
+    static auto receipt=result;
+    f.gate.result=[](uint64_t ticket,KilnGateResult* out)->KilnResult{
+        retired(13,nullptr);return receipt(ticket,out);
+    };
+    slot(1,0,17,0.f);call(13,20,300,HOLD,r);f.gate.result=result;
+    motion_pre();CHECK(!id(1));
+    f.gate.result=[](uint64_t ticket,KilnGateResult* out)->KilnResult{
+        KilnWorldEvent ev{sizeof ev,KILN_WORLD_STOPPING,KILN_WORLD_SERVER,1,1};
+        stopped(&ev,nullptr);return receipt(ticket,out);
+    };
+    slot(1,0,17,0.f);call(14,20,300,HOLD,r);f.gate.result=result;
+    stopped(&stop,nullptr);slot(1,300,19,50.f);
+    CHECK(call(14,20,300,RELEASE,r)==KILN_OK && !r.changed && id(1)==300);
+    // A vanished creature must not cost a permanent record if a caller disappears without RELEASE.
+    slot(1,0,17,0.f);CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.held);
+    f.generations.erase(20);motion_pre();CHECK(held.empty());f.generations[20]=10;
+    // A failed read during a refresh does not lose responsibility for the one final RELEASE.
+    slot(1,0,17,0.f);CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.held);
+    auto& memory=f.records.at({20,"DynamicAggro",false});auto old=memory;memory.resize(20);
+    CHECK(call(7,20,300,HOLD,r)==KILN_ERR_UNAVAILABLE && r.held);
+    memory=old;CHECK(call(7,20,300,RELEASE,r)==KILN_OK && !id(1));
+    // A lost receipt can mean that Gate applied the write. The next Pre must not clear a replacement.
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.held);
+    static uint64_t lost;lost=f.writes.size()+3;
+    f.gate.result=[](uint64_t ticket,KilnGateResult* out)->KilnResult{
+        return ticket==lost ? KILN_ERR_NOT_FOUND : receipt(ticket,out);
+    };
+    CHECK(call(7,20,300,RELEASE,r)==KILN_ERR_UNAVAILABLE && !id(1));
+    f.gate.result=result;slot(1,300,19,25.f);motion_pre();CHECK(id(1)==300 && held.empty());
     // without Alarmed, or with a field of another width, nothing can be written
     auto& values=f.types.at("keen::ecs::AggroTargetState")->values;auto saved=values;
     std::erase_if(values,[](const auto& v){return v.first=="Alarmed";});const auto kept=f.writes.size();
