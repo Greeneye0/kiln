@@ -1777,6 +1777,30 @@ mod reader_tests {
 
     #[cfg(feature = "cooktools")]
     #[test]
+    fn a_shipped_look_list_is_kept_but_does_not_change_mod_identity() {
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "km-looks").unwrap();
+        let at = d.path().join("looks.kiln");
+        let manifest = ("kiln.mod.json", br#"{"id":"demo","name":"Demo","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Mod.dll"}"#.as_slice());
+        let code = ("Mod.dll", b"code".as_slice());
+        pack(&at, &[manifest, code]);
+        let plain = content(&at).unwrap();
+        assert!(!plain.ships_cooked());
+        let list = ("assets/cooked/looks.v1.json", br#"{"format":1,"entries":[]}"#.as_slice());
+        pack(&at, &[manifest, code, list]);
+        let shipped = content(&at).unwrap();
+        assert!(shipped.ships_cooked());
+        assert_eq!(shipped.identity, plain.identity);
+        let data = d.path().join("data");
+        assert!(first_cook(&at, &data, &|| Ok(())).unwrap().is_none());
+        let at_rest = d.path().join("unpacked");
+        shipped.unpack(&at, &at_rest).unwrap();
+        assert_eq!(std::fs::read(at_rest.join(list.0)).unwrap(), list.1);
+        assert_eq!(crate::hash::mod_identity(&at_rest).unwrap(), plain.identity);
+        crate::util::make_tree_writable(&at_rest).unwrap();
+    }
+
+    #[cfg(feature = "cooktools")]
+    #[test]
     fn first_cook_never_publishes_a_changed_or_precooked_package() {
         let d = crate::library::TempDir::new(&std::env::temp_dir(), "km-first").unwrap();
         let at = d.path().join("mod.kiln");

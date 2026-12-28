@@ -3283,7 +3283,7 @@ mod tests {
         (game, folder)
     }
 
-    /// The local NPC manifest is part of the cooked tree: a later tool failure restores it and its receipt, without
+    /// The local NPC and look manifests are part of the cooked tree: a later tool failure restores it and its receipt, without
     /// changing any identity-counted bytes. No special own_files entry or production rollback change is needed.
     #[cfg(unix)]
     #[test]
@@ -3300,18 +3300,28 @@ mod tests {
             "files": { "cooked/npc-bodies.v1.json": digest }
         })).unwrap();
         let identity = crate::hash::mod_identity(&folder).unwrap();
+        let looks = folder.join("assets/cooked/looks.v1.json");
+        let list = br#"{"format":1,"entries":[]}"#;
+        std::fs::write(&looks, list).unwrap();
+        crate::util::write_json_atomic(&receipts_dir(&game).join("looks.json"), &serde_json::json!({
+            "format": 1, "tool": "modelcook.looks", "mod": folder, "recipe": "assets/cook.json",
+            "files": { "cooked/looks.v1.json": crate::hash::sha256_hex(list) }
+        })).unwrap();
+        assert_eq!(check_receipts(&game, &folder), (3, true));
+        assert_eq!(crate::hash::mod_identity(&folder).unwrap(), identity);
         let interpreter = d.path().join("renderer-then-fail");
         let marker = d.path().join("renderer-ran");
         let root = folder.to_string_lossy().replace('\'', "'\\''");
         let mark = marker.to_string_lossy().replace('\'', "'\\''");
-        std::fs::write(&interpreter, format!("#!/bin/sh\nmkdir -p '{root}/assets/cooked'\nprintf '%s' 'partial manifest' > '{root}/assets/cooked/npc-bodies.v1.json'\nprintf ran > '{mark}'\nexit 1\n")).unwrap();
+        std::fs::write(&interpreter, format!("#!/bin/sh\nmkdir -p '{root}/assets/cooked'\nprintf '%s' 'partial manifest' > '{root}/assets/cooked/npc-bodies.v1.json'\nprintf partial > '{root}/assets/cooked/looks.v1.json'\nprintf ran > '{mark}'\nexit 1\n")).unwrap();
         std::fs::set_permissions(&interpreter, std::fs::Permissions::from_mode(0o700)).unwrap();
         let opts = CookOptions { game: Some(game.clone()), force: true, clean: true, ..CookOptions::default() };
         let report = cook_folder_watched(&fake_tools(&d.path().join("t"), interpreter.to_str().unwrap()), &folder, &opts,
             &mut |_, _| {}, &|| false).unwrap();
         assert!(!report.ok && marker.is_file(), "the failing tool actually wrote its partial manifest");
         assert_eq!(std::fs::read(&manifest).unwrap(), original, "the exact last-good manifest is restored");
-        assert_eq!(check_receipts(&game, &folder), (2, true), "both last-good receipts still prove their bytes");
+        assert_eq!(std::fs::read(&looks).unwrap(), list);
+        assert_eq!(check_receipts(&game, &folder), (3, true), "all last-good receipts still prove their bytes");
         assert_eq!(crate::hash::mod_identity(&folder).unwrap(), identity);
         assert!(left_over(&folder).is_empty());
     }
