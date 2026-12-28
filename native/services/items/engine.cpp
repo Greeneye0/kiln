@@ -2319,6 +2319,20 @@ bool access_from_tx_reads(void* tx, Access* a) {
     return access_from_tx_reads(tx, a, &why);
 }
 
+// kiln.gather (gather.cpp): the few words of a transaction and of a world it needs.
+bool items_tx_in_server_world(void* tx) {
+    Access a;
+    return access_from_tx_reads(tx, &a);
+}
+uint32_t items_tx_operator(const void* tx) {  // under the caller's guard
+    uint32_t e = 0;
+    std::memcpy(&e, static_cast<const uint8_t*>(tx) + E.tx_operator, 4);
+    return e;
+}
+uintptr_t items_world_of(const void* storage) {
+    return storage && E.world_storage > 0 ? reinterpret_cast<uintptr_t>(storage) - static_cast<uintptr_t>(E.world_storage) : 0;
+}
+
 bool access_from_tx(void* tx, Access* a, TxWhy* why) {
     __try {
         return access_from_tx_impl(tx, a, why);

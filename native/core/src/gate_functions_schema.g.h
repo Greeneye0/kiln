@@ -5738,6 +5738,16 @@ inline constexpr TapDesc kTaps_Gameplay_InventoryActions[] = {
     {"upgradePaid", "items/UpgradePaid", "items.container_upgrade", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RBP | KILN_GF_REG_RDI, KILN_GF_REG_RDI},
 };
 
+inline constexpr KilnSigArg kParams_Items_SpawnRandomLoot[] = {
+    {{"args", 4}, KILN_SIG_PTR, 8u},
+    {{"item", 4}, KILN_SIG_PTR, 8u},
+    {{"level", 5}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_World_JobCommandBuffer[] = {
+    {{"ctx", 3}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 3u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -6698,6 +6708,8 @@ inline constexpr FuncDesc kFunctions[] = {
     {"world.recordTemplatePart", "Read a Record's Template Part", "world/RecordTemplatePart", "", 0x0036050du, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"world.recordPart", "Read a Record's Part", "world/RecordPart", "", 0x0036050eu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"gameplay.inventoryActions", "Gameplay: Inventory Actions", "gameplay/InventoryActions", "", 0x0036050fu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Gameplay_InventoryActions, 2u},
+    {"items.spawnRandomLoot", "Put a Loose Item on the Ground", "gather/SpawnLoot", "items.gathering", 0x00360521u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"world.jobCommandBuffer", "Read a Program's Command Buffer", "world/JobCmdBuf", "", 0x00360522u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -7662,6 +7674,8 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_World_RecordTemplatePart, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_World_RecordPart, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Items_SpawnRandomLoot, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_World_JobCommandBuffer, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 
 static_assert(sizeof(kSigs) / sizeof(kSigs[0]) == kFunctionCount, "kSigs matches kFunctions");

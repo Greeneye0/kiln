@@ -5281,6 +5281,56 @@ void received_test() {
         received_world();
     }
 
+    // v5 (1.0.0): the fresh reward, from the notes of kiln.gather's places (gather_mark.h)
+    {
+        static std::vector<KilnItemsReceivedV5> v5rows;
+        static int wanted = 0;
+        v5rows.clear();
+        gather::g_want.store(+[] { ++wanted; });
+        uint64_t v5 = 0, beside = 0;
+        const KilnItemsReceivedV5Fn fn = [](const KilnItemsReceivedV5* rows, uint32_t n, void*) { v5rows.insert(v5rows.end(), rows, rows + n); };
+        check(kReceivedTable.listen_v5(49, sizeof(KilnItemsReceivedV3), fn, nullptr, &v5) == KILN_ERR_INVALID_ARGUMENT && wanted == 0 && !gather::g_marking,
+              "received v5: another record size is refused; nobody reads marks yet");
+        check(kReceivedTable.listen_v5(49, sizeof(KilnItemsReceivedV5), fn, nullptr, &v5) == KILN_OK && wanted == 1 && gather::g_marking,
+              "received v5: the first listener asks for the marks");
+        check(kReceivedTable.listen_v3(48, sizeof(KilnItemsReceivedV3), &rx_listener_v3, nullptr, &beside) == KILN_OK, "received v5: beside a v3 listener");
+        const uint32_t plant = 700;
+        const auto arrive = [&](uint32_t source, bool noted) {
+            received_world();
+            rx_tx_ctor(big);
+            put_inventory_empty_state(*big);
+            op_add(0, KILN_SLOT_ID(P, 1), WOOD, 2, 0);
+            std::memcpy(big->b + 0xE0, &P, 4);
+            std::memcpy(big->b + 0xE4, &source, 4);
+            if (noted) gather::note_tx(big->b, source, 501, 31, KILN_GATHER_PLANT);
+            v5rows.clear();
+            g_rx_v3.clear();
+            call_commit(big->b);
+            received_deliver();
+        };
+        received_set_step(501);
+        arrive(plant, true);
+        check(v5rows.size() == 1 && v5rows[0].reward == 31 && v5rows[0].reward_source == KILN_GATHER_PLANT && v5rows[0].reward_flags == 0 &&
+                  v5rows[0].v3.v2.row.count == 2 && v5rows[0].v3.v2.row.source == plant,
+              "received v5: a plant's items: the reward's number and what made it");
+        check(g_rx_v3.size() == 1 && std::memcmp(&rx3_at(0), &v5rows[0].v3, sizeof(KilnItemsReceivedV3)) == 0, "received v5: the v3 listener gets the same row as ever");
+        arrive(plant, false);
+        check(v5rows.size() == 1 && v5rows[0].reward == 0, "received v5: the next transaction at the same address has no reward");
+        gather::ground().add(800, 32, KILN_GATHER_NODE);
+        arrive(800, false);
+        check(v5rows.size() == 1 && v5rows[0].reward == 32 && v5rows[0].reward_flags == KILN_RECEIVED_REWARD_GROUND, "received v5: a loose item a blow left: picked up from the ground");
+        arrive(801, false);
+        check(v5rows.size() == 1 && v5rows[0].reward == 0, "received v5: a loose item somebody dropped: no reward");
+        gather::ground().clear();
+        check(kReceivedTable.end(v5) == KILN_OK && !gather::g_marking, "received v5: with the last listener the marks end");
+        arrive(plant, true);
+        check(v5rows.empty() && g_rx_v3.size() == 1, "received v5: the v3 listener goes on");
+        kReceivedTable.end(beside);
+        gather::g_want.store(nullptr);
+        g_rx_got.clear();
+        received_world();
+    }
+
     // 8. a commit inside a commit (not seen in the game): the inner one passes through unread, the outer one is read
     g_rx_got.clear();
     rx_tx_ctor(big);

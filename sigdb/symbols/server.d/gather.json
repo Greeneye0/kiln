@@ -1,0 +1,355 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Fresh rewards from gathering (kiln.gather, Gathering.OnReward, since 1.0): the places where the game hands out what a plant, a tree, a rock, the ground or a broken object gives, after its own bonuses and before the bag or the ground. Server world only (a dedicated server, or a hosting player's server world: client inherits this file). All are places inside functions but gather/SpawnLoot; kiln-items.dll hooks them on first use. Every pattern matches once on server 27410843 and client 27410447. docs/re/gathering.md.",
+  "symbols": {
+    "gather/PlantGive": {
+      "comment": "Inside items/LootAction, the branch that gives a plant picked by hand (server 0x1a8908, client 0x4097c8): rdi = the first stack of the loot table's result, r14 = one past the last, stride 0x28, item u32 at +0x10 and count u32 at +0x18; each goes through InventoryTransaction::AddItem on the transaction at rbp + plant.tx for the player at [r15]. No stacks: the plant is taken all the same and the transaction commits empty.",
+      "find": [
+        {
+          "offset": 21,
+          "pattern": "49 03 C5 85 C9 48 0F 45 D0 41 8B 45 08 48 8D 0C 80 4C 8D 34 CA 49 3B FE 0F 84 ?? ?? ?? ?? 48 8B 5C 24 ?? 48 83 C7 18 66 0F 1F 44 00 00 8B 47 F8 48 8D 4C 24 ?? 4C 8B 0D ?? ?? ?? ?? 48 8D 95 {gather/plant.tx:d32} 45 8B 07"
+        }
+      ]
+    },
+    "@gather/PlantHost": {
+      "comment": "The stack slot that holds the pointer to the plant's entity id (the despawn request after the stacks).",
+      "find": [
+        {
+          "pattern": "48 8B 4C 24 {gather/plant.host_sp:d8} 41 B9 6D 00 00 00 41 B0 03 48 8D 50 10 8B 09"
+        }
+      ]
+    },
+    "@gather/HitEventRow": {
+      "comment": "mining_node_events' event row: the source, the root source and the target inside a HitEvent chunk, and where the program keeps the source's address.",
+      "find": [
+        {
+          "pattern": "48 8D 8A {gather/hit.source:d32} 48 03 C8 44 89 AD ?? ?? ?? ?? 48 89 4D {gather/node.source_bp:d8} 4C 8D AA {gather/hit.root:d32} 4C 03 E8 48 8D 8A {gather/hit.target:d32} 48 03 C8"
+        }
+      ]
+    },
+    "@gather/NodeState": {
+      "comment": "Where mining_node_events keeps the pointer to the node's runtime state (its byte +2: the drops left; 0 after the last blow).",
+      "find": [
+        {
+          "pattern": "48 8D 8D {gather/node.state_bp:d32} E8 ?? ?? ?? ?? 4C 8B 38 4D 85 FF 0F 84 ?? ?? ?? ?? 41 80 7F 01 00"
+        }
+      ]
+    },
+    "@gather/NodePick": {
+      "comment": "The weighted pick of one drop: the program's random state and the pointer to the node's transform.",
+      "find": [
+        {
+          "pattern": "41 0F 28 CD 48 8D 4C 24 {gather/node.rng_sp:d8} E8 ?? ?? ?? ?? 48 8B 75 {gather/node.transform_bp:d8} 33 C0"
+        }
+      ]
+    },
+    "gather/NodeDrops": {
+      "comment": "mining_node_events, head of the loop over one blow's drops (server 0x1acdf0, client 0x40dcb0; 5 bytes, also the target of the loop's jump back): r13 = the drop's index, [rbp + node.count] = how many the blow gives (after the player's skill bonus), r14 = ResourceNodePickupDrops, r15 = its drops { i32 relative offset, u32 count } of 0x28-byte entries { template GUID +0, item GUID +0x10, amount u8 +0x20, weight f32 +0x24 }, r12 = the ProgramContext.",
+      "find": [
+        {
+          "offset": 23,
+          "pattern": "48 89 85 {gather/node.count:d32} 85 F6 0F 84 ?? ?? ?? ?? 4D 8D 7E 10 0F 1F 40 00 49 63 07 85 C0 75 04 33 FF EB 04 49 8D 3C 07 41 8B 5F 04 48 85 DB"
+        }
+      ]
+    },
+    "gather/NodePut": {
+      "comment": "mining_node_events, where a picked drop is delivered (server 0x1ace6e, client 0x40dd2e): rdi = the entry, rsi = the node's transform, r14 +0x20 = dropInWorld (0: into the bag).",
+      "find": [
+        {
+          "pattern": "41 80 7E 20 00 0F 84 ?? ?? ?? ?? 0F 10 06 48 8D 54 24 68"
+        }
+      ]
+    },
+    "gather/NodeNext": {
+      "comment": "mining_node_events, where a blow's loop over the drops ends (server 0x1ad35a, client 0x40e21a).",
+      "find": [
+        {
+          "pattern": "48 8B 54 24 50 48 8B 45 98 44 8B AD ?? ?? 00 00 8B 40 18 44 3B E8"
+        }
+      ]
+    },
+    "gather/NodeItemAmount": {
+      "comment": "mining_node_events, an item entry about to be put on the ground (server 0x1ad2aa, client 0x40e16a): eax = the item id, cx = the amount the loose item gets.",
+      "find": [
+        {
+          "offset": 9,
+          "pattern": "48 C7 44 24 60 00 00 00 00 66 89 4C 24 66 48 8D 4C 24 60"
+        }
+      ]
+    },
+    "gather/NodeTemplateParts": {
+      "comment": "mining_node_events, an entry with a pickup template of its own about to be spawned (server 0x1ad217, client 0x40e0d7): [rbp + node.parts] = { component overrides { u32 hash, void* data, u64 size }, u64 count = 3 }.",
+      "find": [
+        {
+          "offset": 4,
+          "pattern": "88 4C 24 38 48 8D 8D {gather/node.parts:d32} C6 44 24 30 00 48 89 4C 24 28 48 8B 4C 24 {gather/node.target_sp:d8} 48 89 7C 24 20 44 8B 01"
+        }
+      ]
+    },
+    "gather/NodeSpawned": {
+      "comment": "mining_node_events, a drop is on the ground (server 0x1ad48a, client 0x40e34a): ebx = its entity, 0 when none was made.",
+      "find": [
+        {
+          "pattern": "85 DB 0F 84 ?? ?? ?? ?? 48 8B 95 ?? ?? ?? ?? 48 8B 4D ?? E8 ?? ?? ?? ?? 48 8B D8"
+        }
+      ]
+    },
+    "gather/NodeBagGive": {
+      "comment": "mining_node_events, a drop of a node that gives into the bag (server 0x1ad6d5, client 0x40e595): ebx = the item id, edi = the count, the transaction at rbp + node.bag_tx.",
+      "find": [
+        {
+          "offset": 43,
+          "pattern": "48 8D 95 {gather/node.bag_tx:d32} 48 89 4C 24 40 48 8D 8D ?? ?? ?? ?? 48 89 4C 24 38 48 8D 8D ?? ?? ?? ?? 48 89 4C 24 30 48 8D 8D ?? ?? ?? ?? 89 7C 24 28 89 5C 24 20 C6 85"
+        }
+      ]
+    },
+    "gather/DigGive": {
+      "comment": "The terrain dig, before it pays out what the ground gave (server 0x18ddcb, client 0x3eecdb): { [rsp + dig.list_sp] = data, [rsp + dig.count_sp] = count } of 0x18-byte entries { GUID +0, item u32 +0x10, count u32 +0x14 }, r12 = the inventory transaction, r13 = the place (f32 x, y, z in metres). It pays the list out (rules/ApplyMaterials) and copies it into the undo record.",
+      "find": [
+        {
+          "pattern": "48 83 7C 24 {gather/dig.count_sp:d8} 00 0F 84 ?? ?? ?? ?? 0F 57 C0 C6 45 ?? 00 0F 57 C9 66 0F 7F 45 ?? 45 33 C0 66 0F 7F 8D ?? ?? ?? ?? 48 8D 54 24 {gather/dig.list_sp:d8} 4C 89 65 ??"
+        }
+      ]
+    },
+    "@gather/DigCapacity": {
+      "comment": "The dig list's capacity: 8 entries lie in the frame, 9 or more on the heap (the function frees them).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gather/DigGive",
+            "size": 300
+          },
+          "pattern": "48 8B 45 {gather/dig.cap_bp:d8} 48 83 F8 09 72 1D 48 8B 54 24 {gather/dig.list_sp:d8} 48 85 D2 74 13 48 83 F8 08 76 0D"
+        }
+      ]
+    },
+    "gather/BreakableCall": {
+      "comment": "spawn_random_loot_on_destroy, its call of the roll (server 0x10d2ad, client 0x34fcbd): rdi = the target of the HitEvent that destroyed the entity, when a blow did.",
+      "find": [
+        {
+          "offset": 4,
+          "pattern": "48 8D 4D 87 E8 ?? ?? ?? ?? 48 8B 4D 0F 0F B6 D8"
+        }
+      ]
+    },
+    "gather/BreakableLoot": {
+      "comment": "The roll of a destroyed entity's random loot, done (server 0xee078, client 0x330288): [rsp + breakable.item_sp] = item u32, amount u16, level u16; r15 = the ProgramContext, rdi = the item registry, r12 = the entity's transform.",
+      "find": [
+        {
+          "offset": 11,
+          "pattern": "80 7C 24 ?? 00 0F 85 ?? ?? ?? ?? 8B 4C 24 {gather/breakable.item_sp:d8} 85 C9 0F 84 ?? ?? ?? ?? 66 83 7C 24 {gather/breakable.amount_sp:d8} 00 0F 84"
+        }
+      ]
+    },
+    "@gather/BreakableLevel": {
+      "comment": "The rolled level, on its way to the loose item.",
+      "find": [
+        {
+          "pattern": "44 0F B7 44 24 {gather/breakable.level_sp:d8} 48 8D 54 24 40 C7 44 24 48 00 00 00 00"
+        }
+      ]
+    },
+    "@gather/BreakableRandom": {
+      "comment": "The roll's random state.",
+      "find": [
+        {
+          "pattern": "48 8D 45 {gather/breakable.rng_bp:d8} 48 89 45 88 48 8B 43 58 48 85 C0 75 08"
+        }
+      ]
+    },
+    "gather/BreakableSpawned": {
+      "comment": "An item with a pickup template of its own (ItemInfo.overridePickupEntity) is on the ground (server 0xee0f7, client 0x330307): rax -> its entity.",
+      "find": [
+        {
+          "pattern": "83 38 00 0F 95 C0 E9 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "gather/BreakableDone": {
+      "comment": "The roll's way out with 1, the loot is on the ground (server 0xee1b3, client 0x3303c3).",
+      "find": [
+        {
+          "offset": 11,
+          "pattern": "F2 0F 11 44 24 40 E8 ?? ?? ?? ?? B0 01 EB 02 32 C0"
+        }
+      ]
+    },
+    "gather/PieceLoot": {
+      "comment": "destructible, its call that puts a broken piece's material on the ground (server 0xf5c14, client 0x338184): rcx = SpawnRandomLoot's arguments, rdx -> { item u32, amount u16 }.",
+      "find": [
+        {
+          "offset": 5,
+          "pattern": "F2 0F 11 4D C8 E8 ?? ?? ?? ?? 33 D2 4C 8B 74 24 60"
+        }
+      ]
+    },
+    "gather/PieceNext": {
+      "comment": "destructible, after that call (server 0xf5c19, client 0x338189).",
+      "find": [
+        {
+          "offset": 10,
+          "pattern": "F2 0F 11 4D C8 E8 ?? ?? ?? ?? 33 D2 4C 8B 74 24 60"
+        }
+      ]
+    },
+    "@gather/PieceEvent": {
+      "comment": "Where destructible keeps the address of the event row it handles, and where that lies in the chunk.",
+      "find": [
+        {
+          "pattern": "48 8D 4E {gather/piece.event_at:d8} 41 FF C4 48 03 C8 48 05 A0 00 00 00 48 03 C6 48 89 8D {gather/piece.event_bp:d32}"
+        }
+      ]
+    },
+    "gather/SpawnLoot": {
+      "comment": "keen SpawnRandomLoot (server 0x1699e0, client 0x3c0e90): void ({ command buffer, random state*, item registry, WorldTransform (0x38), source entity u32 +0x50 }*, { item u32, amount u8 read at +4 }*, u32 level). Puts one loose item on the ground.",
+      "find": [
+        {
+          "pattern": "40 55 56 41 54 41 56 41 57 48 8D 6C 24 80 48 81 EC 80 01 00 00 4C 8B F2"
+        }
+      ]
+    },
+    "gather/LootSpawned": {
+      "comment": "SpawnRandomLoot, right after its spawn (server 0x169cd3, client 0x3c1183): rax -> the loose item's entity, rsi = its arguments.",
+      "find": [
+        {
+          "pattern": "48 8B 44 24 70 44 0F 28 94 24 40 01 00 00"
+        }
+      ]
+    },
+    "gather/RegrowGive": {
+      "comment": "interaction_loot_refill, the AddItem call that puts grown fruit into a plant's own inventory (server 0xa884d, client 0x2ac91d): r8d = the plant, r9 = the slot, rdx = the transaction, [rsp+0x20] = item, [rsp+0x28] = count, r13 = the ProgramContext.",
+      "find": [
+        {
+          "offset": 9,
+          "pattern": "44 89 74 24 28 89 7C 24 20 E8 ?? ?? ?? ?? 80 BD ?? ?? ?? ?? 00 BF 00 00 00 00 45 0F B6 E4 44 0F 45 E7 EB 02"
+        }
+      ]
+    },
+    "gather/RegrowNext": {
+      "comment": "interaction_loot_refill, the next line without a give (server 0xa8868, client 0x2ac938).",
+      "find": [
+        {
+          "pattern": "33 FF 48 8B 55 C0 48 83 C6 18 48 8B 4D F8 48 FF C2"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "gather/plant.tx": {
+      "min_votes": 1
+    },
+    "gather/plant.host_sp": {
+      "min_votes": 1
+    },
+    "gather/hit.source": {
+      "min_votes": 1
+    },
+    "gather/node.source_bp": {
+      "min_votes": 1
+    },
+    "gather/hit.root": {
+      "min_votes": 1
+    },
+    "gather/hit.target": {
+      "min_votes": 1
+    },
+    "gather/node.state_bp": {
+      "min_votes": 1
+    },
+    "gather/node.rng_sp": {
+      "min_votes": 1
+    },
+    "gather/node.transform_bp": {
+      "min_votes": 1
+    },
+    "gather/node.count": {
+      "min_votes": 1
+    },
+    "gather/node.parts": {
+      "min_votes": 1
+    },
+    "gather/node.target_sp": {
+      "min_votes": 1
+    },
+    "gather/node.bag_tx": {
+      "min_votes": 1
+    },
+    "gather/dig.count_sp": {
+      "min_votes": 1
+    },
+    "gather/dig.list_sp": {
+      "min_votes": 1
+    },
+    "gather/dig.cap_bp": {
+      "min_votes": 1
+    },
+    "gather/breakable.item_sp": {
+      "min_votes": 1
+    },
+    "gather/breakable.amount_sp": {
+      "min_votes": 1
+    },
+    "gather/breakable.level_sp": {
+      "min_votes": 1
+    },
+    "gather/breakable.rng_bp": {
+      "min_votes": 1
+    },
+    "gather/piece.event_at": {
+      "min_votes": 1
+    },
+    "gather/piece.event_bp": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "items.gathering": {
+      "symbols": [
+        "gather/PlantGive",
+        "gather/NodeDrops",
+        "gather/NodePut",
+        "gather/NodeNext",
+        "gather/NodeItemAmount",
+        "gather/NodeTemplateParts",
+        "gather/NodeSpawned",
+        "gather/NodeBagGive",
+        "gather/DigGive",
+        "gather/BreakableCall",
+        "gather/BreakableLoot",
+        "gather/BreakableSpawned",
+        "gather/BreakableDone",
+        "gather/PieceLoot",
+        "gather/PieceNext",
+        "gather/SpawnLoot",
+        "gather/LootSpawned",
+        "gather/RegrowGive",
+        "gather/RegrowNext"
+      ],
+      "constants": [
+        "gather/plant.tx",
+        "gather/plant.host_sp",
+        "gather/hit.source",
+        "gather/node.source_bp",
+        "gather/hit.root",
+        "gather/hit.target",
+        "gather/node.state_bp",
+        "gather/node.rng_sp",
+        "gather/node.transform_bp",
+        "gather/node.count",
+        "gather/node.parts",
+        "gather/node.target_sp",
+        "gather/node.bag_tx",
+        "gather/dig.count_sp",
+        "gather/dig.list_sp",
+        "gather/dig.cap_bp",
+        "gather/breakable.item_sp",
+        "gather/breakable.amount_sp",
+        "gather/breakable.level_sp",
+        "gather/breakable.rng_bp",
+        "gather/piece.event_at",
+        "gather/piece.event_bp"
+      ]
+    }
+  }
+}

@@ -130,6 +130,7 @@ struct QueueIdleFlags {
 #include "xfer.h"
 #include "received.h"
 #include "fishing.h"
+#include "gather.h"
 #include "../play_clock.h"
 
 using namespace kitems;
@@ -1345,12 +1346,14 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event == KILN_WORLD_STOPPING) {
         storage_reset();
         fishing_world_stop();
+        gather_world_stop();
         drop_world("the game is closing it");
         g_closed = true;
     } else if (ev->event == KILN_WORLD_STARTED) {
         if (ev->session > 1 && !g_closed) {
             storage_reset();
             fishing_world_stop();
+            gather_world_stop();
             drop_world("a new server world started");
         }
         g_closed = false;
@@ -1378,6 +1381,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         instances_pre(server_world, tick->step);  // v4: the id counter check, prune
         // take-unchanged: the id counter went down (the stamps were forgotten): ids name other items now
         if (instances_epoch() != epoch) history_forget("the entity id counter went down");
+        if (instances_epoch() != epoch) gather_world_stop();  // the marks name loose items by id
     }
     poll_world_program();
     if (E.wear_ok) {
@@ -1395,6 +1399,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     gems_pre(tick->step);  // gem wave G3: forge actions' layout check, results, held players' actions
     basestock_server_pre();    // 0.2.0-dev.32.3: the crafting-stock overlay's entries, its hooks on demand, its cache
     fishing_pre();             // 1.0 (kiln#331): dispatch held FishCaughtEvent catches and cap row updates
+    gather_pre();              // 1.0 (kiln#496): kiln.gather's cap row
     stations_pre(tick->step);  // kiln.stations: unlock checks, results, the watch
     gear_pre(tick->step);      // v8: the gear program's state, timeouts, results
     costs::pre(tick->step);    // kiln.item_costs (0.2.0-dev.32): what did not run, expiry, the receipts' log lines
@@ -1840,6 +1845,7 @@ void cancel_owner(KilnOwner owner, bool drain) {
     craft_sources_cancel_owner(owner);
     if (drain) storage_cancel_owner(owner);  // storage has its own observer
     fishing_cancel_owner(owner);
+    gather_cancel_owner(owner);
     gems_cancel_owner(owner);
 }
 
@@ -2799,6 +2805,7 @@ void KILN_CALL on_ready(void*) {
     }
     storage_ready();
     fishing_ready();  // 1.0 (kiln#331): the item fields fishing.catch_count needs, from kiln.types (it starts after kiln.items)
+    gather_ready();   // 1.0 (kiln#496): kiln.gather (hooks only at the first listener)
     note_setup(kiln_component_changes_find(g_api), g_owner);  // 07 S7: this service's writes are named in component watches
     const auto* w = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
     g_world_service.store(w, std::memory_order_release);
@@ -2857,6 +2864,17 @@ KilnResult items_item_info(uint32_t id, KilnItemInfo* out) { return t_item_info(
 const KilnApi* items_api() { return g_api; }
 KilnOwner items_owner() { return g_owner; }
 uint64_t current_step() { return g_step.load(std::memory_order_relaxed); }
+// gather.cpp, on a game thread and under its guard: where an entity stands (CurrentTransform by its field names).
+bool items_entity_position(uintptr_t world, uint32_t entity, double out[3]) {
+    PtrSize ps{};
+    KilnVec3 v{};
+    if (!world || !entity ||
+        !kiln::gate::functions::world::getComponent::call(g_owner, &ps, reinterpret_cast<void*>(world), kw::kCurrentTransformHash, entity).ok() ||
+        !ps.ptr || !kw::transform_position(static_cast<const uint8_t*>(ps.ptr), static_cast<uint32_t>(ps.size), &v))
+        return false;
+    out[0] = v.x, out[1] = v.y, out[2] = v.z;
+    return true;
+}
 uintptr_t items_server_world() { return g_world.load() ? g_world.load() : g_api->server_world(); }
 uint64_t items_next_ticket() { return g_next_ticket.fetch_add(1); }
 void items_count_move(bool moved) {
@@ -2892,6 +2910,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // status() says why.
     toolwear::publish(api, owner);  // kiln.toolwear: published also where its hooks are off (status says why)
     fishing_publish();              // kiln.fishing (1.0, kiln#331): published also where fishing.catch_count is off
+    gather_publish();               // kiln.gather (1.0, kiln#496): published also where items.gathering is off
     costs::publish(api, owner);     // kiln.item_costs (0.2.0-dev.32): also where costs are off (status says why)
     gems_publish(api, owner);       // kiln.gemcraft: published also where gems.craft is off (status says why)
     stations_publish(api, owner);   // kiln.stations: published also where its features are off (status says why)

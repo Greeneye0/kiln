@@ -34960,6 +34960,60 @@
           "notes": "The recipe's items are in the transaction (paid 1) and nothing is committed yet. Setting paid to 0 leaves the container in place and calls InventoryRollback. Never commit here. Even an empty rollback needs the program context that commit clears."
         }
       ]
+    },
+    {
+      "id": "items.spawnRandomLoot",
+      "displayName": "Put a Loose Item on the Ground",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "gather/SpawnLoot",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "items.gathering",
+      "doc": "Puts one loose item on the ground beside a destroyed entity, thrown up a little, as the game does for a barrel's loot. The amount is one byte.",
+      "params": [
+        {
+          "name": "args",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "item",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "level",
+          "type": "u32",
+          "reg": "r8d"
+        }
+      ],
+      "returns": "void",
+      "notes": "args: { command buffer, random state pointer, item registry, WorldTransform (0x38), source entity }. item: { u32 item, u8 amount at +4 }. Kiln's own way for a mod: Gathering.OnReward and Spawn.Item."
+    },
+    {
+      "id": "world.jobCommandBuffer",
+      "displayName": "Read a Program's Command Buffer",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/JobCmdBuf",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Returns the command buffer the running program puts its spawns and events into.",
+      "params": [
+        {
+          "name": "ctx",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr"
     }
   ]
 }

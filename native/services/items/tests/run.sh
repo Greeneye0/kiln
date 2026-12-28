@@ -285,4 +285,16 @@ if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_SERVER_NEW_EXE:-} || -n ${KILN_CLIENT
 else
   echo "SKIP fishing.catch_count signatures: supply KILN_SERVER_EXE / KILN_CLIENT_EXE static copies"
 fi
+echo "== gather_core_test (host ASan/UBSan + TSan)"
+bash "$here/gather_core_test.sh" || fail=1
+echo "== gather_runtime_test (host ASan/UBSan: the real gather.cpp over a fake game)"
+bash "$here/gather_runtime_test.sh" || fail=1
+echo "== gather_sigdb_test.py"
+if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_SERVER_NEW_EXE:-} || -n ${KILN_CLIENT_EXE:-} || -n ${KILN_CLIENT_NEW_EXE:-} ]]; then
+  python3 -I "$here/gather_sigdb_test.py" ${KILN_SERVER_EXE:+--server "$KILN_SERVER_EXE"} \
+    ${KILN_SERVER_NEW_EXE:+--server "$KILN_SERVER_NEW_EXE"} ${KILN_CLIENT_EXE:+--client "$KILN_CLIENT_EXE"} \
+    ${KILN_CLIENT_NEW_EXE:+--client "$KILN_CLIENT_NEW_EXE"} || fail=1
+else
+  echo "SKIP items.gathering signatures: supply KILN_SERVER_EXE / KILN_CLIENT_EXE static copies"
+fi
 exit $fail

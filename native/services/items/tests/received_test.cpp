@@ -485,9 +485,27 @@ int main() {
         check(to_v3(forged).source_origin == KILN_RECEIVED_ORIGIN_UNKNOWN && to_v3(forged).source_mod[0] == 0,
               "v3: a row that is not World never carries an origin");
         check(sizeof(KilnItemsReceivedV3) == 184 && offsetof(KilnItemsReceivedV3, source_origin) == 96 &&
-                  offsetof(KilnItemsReceivedV3, source_mod) == 120 && sizeof(KilnItemsReceivedApi) == 56 &&
+                  offsetof(KilnItemsReceivedV3, source_mod) == 120 && sizeof(KilnItemsReceivedApi) == 64 &&
                   offsetof(KilnItemsReceivedApi, listen_v3) == 40 && offsetof(KilnItemsReceivedApi, listen_contents) == 48,
-              "v3: the row is 184 bytes (origin at 96, mod at 120); listen_v3 at 40, v4's listen_contents at 48, the table 56");
+              "v3: the row is 184 bytes (origin at 96, mod at 120); listen_v3 at 40, v4's listen_contents at 48, v5's listen_v5 last, the table 64");
+
+        // v5 (1.0.0): the fresh reward a commit delivers
+        auto mixed = r.rows;  // [0] World out of 900, [1] out of another inventory
+        apply_reward(mixed.data(), static_cast<uint32_t>(mixed.size()), 41, 2, false);
+        check(mixed[0].reward == 41 && mixed[0].reward_source == 2 && mixed[0].reward_flags == 0 && mixed[1].reward == 0,
+              "v5: a reward straight from its source marks what was made new, never what another inventory held");
+        const KilnItemsReceivedV5 w = to_v5(mixed[0]);
+        check(w.reward == 41 && w.reward_source == 2 && std::memcmp(&w.v3, &v, sizeof v) == 0, "v5: the record is the v3 record and the reward");
+        auto made_new = crafted.rows;
+        apply_reward(made_new.data(), 1, 0, 2, false);
+        check(made_new[0].reward == 0, "v5: no note, no reward");
+        apply_reward(made_new.data(), 1, 42, 1, true);
+        check(made_new[0].reward == 0, "v5: the mark of a loose item is only for a World row");
+        apply_reward(made_new.data(), 1, 42, 3, false);
+        check(made_new[0].reward == 42 && made_new[0].reward_source == 3, "v5: dug ground is Created and marked");
+        auto lay = r.rows;
+        apply_reward(lay.data(), static_cast<uint32_t>(lay.size()), 43, 4, true);
+        check(lay[0].reward == 43 && lay[0].reward_flags == KILN_RECEIVED_REWARD_GROUND && lay[1].reward == 0, "v5: picked up from the ground says so");
 
         // finish() keeps rows of different origins apart
         Row a{}, b{};
