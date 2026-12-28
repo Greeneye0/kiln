@@ -33,6 +33,7 @@ internal static class BlocksRows
         UiBlocksCaps.Report();
         KindCapabilities.Ensure();
         AffixRuntime.RefreshCapabilities();
+        PlacedTextCalls.ReportRow();  // blocks.placed_texts: a client follows the scene surfaces
         UpgradeStations.ReportRow();  // blocks.upgrade_station follows items.gear.upgrade
         // blocks.vfx_registration is kiln.vfx's row (Blocks.Define(name, VfxBlock, options)); without its table nobody reports it
         VfxCaps.ReportBudgetRows();

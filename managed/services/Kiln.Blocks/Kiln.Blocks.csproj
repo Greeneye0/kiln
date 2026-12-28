@@ -24,6 +24,8 @@
     <!-- creature brains on the kit's kiln.creature_control (CivilianBrainRuntimeTests) -->
     <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
     <InternalsVisibleTo Include="FurnitureTest" />
+    <!-- the text window as a picture without the game (tools/ui-preview, SignScenes) -->
+    <InternalsVisibleTo Include="Kiln.Ui.Preview" />
     <!-- the upgrade station's lab test stands a chest in for the player (UpgradeStations' seams) -->
     <InternalsVisibleTo Include="UpgradeStationTest" />
     <InternalsVisibleTo Include="KindsFaultTest" />

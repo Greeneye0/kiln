@@ -308,6 +308,35 @@
       ],
       "confidence": "checked"
     },
+    "blocks.placed_texts": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Blocks",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "render.surface_pass"
+        ]
+      },
+      "writes": [],
+      "api": [
+        "PropBlock.Texts",
+        "InteractBlock.Write",
+        "PlacedTexts.Available",
+        "PlacedTexts.Get",
+        "PlacedTexts.Set",
+        "PlacedTexts.Ask"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Blocks/World/Texts/TextGame.cs#PlacedTextCalls.ReportRow",
+        "managed/services/Kiln.Blocks/World/Texts/PlacedTextRules.cs#PlacedTextRules.Set"
+      ],
+      "confidence": "checked",
+      "note": "no game write: the texts are Kiln's own, kept through kiln.saves, and drawn on a client's scene surfaces."
+    },
     "blocks.upgrade_station": {
       "kind": "managed-row",
       "sides": [

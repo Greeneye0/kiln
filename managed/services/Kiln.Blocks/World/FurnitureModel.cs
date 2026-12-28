@@ -38,6 +38,12 @@ public sealed record InteractBlock : IBlock
     /// hand on it (<see cref="InteractPlay.Toggle"/>), which replaces what the starter's own use did (a station's menu).
     /// Capability <c>blocks.upgrade_station</c>.</summary>
     public UpgradeAction? Upgrade { get; init; }
+
+    /// <summary>The use opens the text window for the player, with the text of this place (a name in the block's
+    /// <see cref="PropBlock.Texts"/>; a place without a name is <c>"text"</c>), and what they confirm stands on the thing.
+    /// The place says who may (<see cref="TextPlace.Writers"/>). Without <see cref="Plays"/> the player plays the hand on it.
+    /// From code: <see cref="PlacedTexts.Ask"/>. Since 1.0.</summary>
+    public string? Write { get; init; }
 }
 
 /// <summary>A toggle's prompts, and how it starts. A prompt left out is its starter's: a door's open and close.</summary>

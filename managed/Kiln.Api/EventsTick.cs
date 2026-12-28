@@ -94,6 +94,7 @@ internal static class ServiceTick
          ("Kiln.Blocks", "Kiln.LootChestsStartup"),
          // 1.0: what a world's placed containers were set to is taken up when it loads (a registration, no tick)
          ("Kiln.Blocks", "Kiln.ContainerRulesStartup"),
+         ("Kiln.Blocks", "Kiln.PlacedTextStartup"),
          // 0.2.0-dev.32.17 (stations, Jace #14d): station buttons refused by zones / objects denying Station, with no station mod
          ("Kiln.Blocks", "Kiln.StationGuardStartup"),
          // dev.32 (MAP, GitHub issue 154): the channel kiln:map (map actions) before anyone joins, and Kiln.Map's rows
