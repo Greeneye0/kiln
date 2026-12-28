@@ -221,7 +221,7 @@ public sealed partial class UiDraw
             ? size
             : MathF.Round(MathF.Max(font * 4, MathF.Min(font * 10, cur.AvailWidth - barWidth - gap)));
 
-        var state = UiColorMath.StateOf(CurrentWindow ?? (object?)CurrentScreen ?? (object?)ModContext.CurrentMod ?? "", id);
+        var state = UiColorMath.StateOf(CurrentWindow ?? (object?)CurrentScreen ?? (object?)owner ?? "", id);
         state.Sync(color);
         var picked = false;
         var before = color;
