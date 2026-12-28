@@ -336,6 +336,9 @@ public static unsafe partial class Creatures
         return t;
     }
 
+    // Tick's checks alone (kiln.creatures loaded, the tick thread), for code outside an unsafe context.
+    internal static void RequireTick(string api) => Tick(api);
+
     // One key per value of one creature changed by one mod: a handler that writes again waits for the next step.
     internal static readonly ChangeNotices<CreatureChangedEvent, (EntityId, string, string)> Notices = new("kiln.creatures");
 

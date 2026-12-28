@@ -56,7 +56,21 @@ public sealed record CircleOrder
     /// <summary>What the order does, in plain English (never null or empty).</summary>
     public string DisplayName => Around.IsNone
         ? string.Create(CultureInfo.InvariantCulture, $"Circle round ({Center.X:0.#}, {Center.Y:0.#}, {Center.Z:0.#})")
-        : $"Circle round {ControlledTargetInfo.NameOf(Around).Item1}";
+        : $"Circle round {NameOf(Around)}";
+
+    // The entity's name: kiln.spawn's name of it (its template's), else one made from its id. Never throws.
+    private static string NameOf(EntityId target)
+    {
+        try
+        {
+            if (Spawn.Inspect(target) is { } info) return info.DisplayName;
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException or SpawnException)
+        {
+            // kiln.spawn is off or refused: named from the id below
+        }
+        return DisplayNames.Derived(null, $"entity_{target.Value:x8}");
+    }
 
     /// <summary>A circle round a place.</summary>
     /// <param name="center">The place.</param>
@@ -189,8 +203,6 @@ public readonly unsafe partial struct CreatureRef
     public CircleResult Circle(CircleOrder order)
     {
         ArgumentNullException.ThrowIfNull(order);
-        if (Creatures.IsLate(_owner, "CreatureRef.Circle", () => Creatures.RequireTick("CreatureRef.Circle")))
-            return new CircleResult(false, "the mod has unloaded");  // a late call: nothing
         var t = CircleNative.Require("CreatureRef.Circle");
         var o = Creatures.RequireOwner(_owner, "CreatureRef.Circle");
         var n = new CircleNative.Order
@@ -240,7 +252,6 @@ public readonly unsafe partial struct CreatureRef
     [RequiresCapability("kiln.creatures")]
     public bool StopCircling()
     {
-        if (Creatures.IsLate(_owner, "CreatureRef.StopCircling", () => Creatures.RequireTick("CreatureRef.StopCircling"))) return false;
         var t = CircleNative.Require("CreatureRef.StopCircling");
         var o = Creatures.RequireOwner(_owner, "CreatureRef.StopCircling");
         var rc = t->Stop(o.Native, Entity.Value);
