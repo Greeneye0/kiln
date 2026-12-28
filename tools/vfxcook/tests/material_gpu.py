@@ -82,7 +82,7 @@ void main() {
     vec2 uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
     gl_Position = vec4(uv * 2.0 - 1.0, 0.5, 1.0);
     o0 = 0u;
-    o1 = vec4(1.0);
+    o1 = vec4(1.0, 1.0, 1.0, uv.x);    // vertex colour: its alpha runs out to the left
     o2 = uv;
     o3 = vec3(0.0);
 }
@@ -120,15 +120,27 @@ FILES = {
     "mask.png": png(SIZE, SIZE, lambda x, y: ((255, 0, 0, 255), (0, 128, 0, 255), (0, 0, 255, 255), (0, 0, 0, 255))[x * 4 // SIZE]),
     "emissive.png": png(SIZE, SIZE, lambda x, y: (0, 0, 0, 255) if x < SIZE // 2 else (255, 255, 255, 255)),
 }
+GREYS = (64, 128, 188, 240)  # of a sheet of strands, a quarter of the picture each; the red alone counts
+FILES |= {
+    "strands.png": png(SIZE, SIZE, lambda x, y: (GREYS[x * 4 // SIZE], 200 if y < SIZE // 2 else 20, 90, 255)),
+    "ramp.png": png(SIZE, SIZE, lambda x, y: (x, 255 - x, 60, 255)),  # stands for the gradient texture of a hair colour
+    "strands_d.png": png(SIZE, SIZE, lambda x, y: (255, 128, 255, 255) if x < SIZE // 2 else (218, 218, 128, 255)),  # glTF: along V, and at 45 degrees
+}
 MATERIALS = {
     "solid": {"tint": "#336699", "roughness": 0.25, "metallic": 0.75, "reflectance": 0.4},
     "metal": {"kind": "metal", "tint": "#c0c0c0"},
     "maps": {"albedo": "albedo.png", "metallicRoughness": "mr.png", "occlusion": "ao.png", "normal": "normal.png",
              "emissive": {"map": "emissive.png", "color": "#7fd4ff", "strength": 8, "exposure": 0.5}},
     "flip": {"tint": "#ffffff", "doubleSided": True},
+    "strip": {"tint": "#ffffff", "doubleSided": True, "flipBackNormals": False},
     "keep": {"kind": "cutout", "albedo": "albedo.png", "alphaTest": 0.2},
     "cut": {"kind": "cutout", "albedo": "albedo.png"},
+    "thin": {"kind": "cutout", "vertexAlpha": True},
     "skin": {"tint": "#e6dcd8", "tintMask": "mask.png"},
+    "ramp": {"albedo": "ramp.png"},
+    "strands": {"albedo": "strands.png", "gradient": True, "anisotropy": {"map": "strands_d.png", "strength": 0.6}},
+    "dyed": {"tint": "#f0f0f0", "tintMask": "mask.png", "gradient": True},
+    "brushed": {"anisotropy": {"strength": 0.5, "rotation": 90}, "emissive": "#ffffff"},
 }
 
 failures = 0
@@ -196,6 +208,8 @@ class Bound:
                 tex = dev.ok(lib.vg_image_bc(t["width"], t["height"], fmt, t["levelCount"], block_bytes, data, len(data)), "texture")
                 dev.ok(lib.vg_bind_image(layout, bindless_set, 0, self.next, tex), "bindless")
                 struct.pack_into("<I", block, image["dataOffset"], self.next)
+                if name == "ramp" and image["dataOffset"] == checks.ALBEDO:
+                    self.gradient = self.next
                 self.next += 1
             buffers["g_rfxMaterials"][244 * i:244 * (i + 1)] = bytes(block)
             struct.pack_into("<I", buffers["g_meshDrawData"], 80 * i + 0xc, i)         # materialDataIndex
@@ -326,11 +340,49 @@ def run_gbuffer():
     check("no tintMask: the instance's colours change nothing", values(gbuffer("solid"), 40, 40)["albedo"], (0x33, 0x66, 0x99), 2)
     struct.pack_into("<3I", buffers["g_instanceData"], 0x60, 0, 0, 0)
 
+    # gradient: with a hair colour's gradient on the instance the whole colour comes from it, at the albedo's red in linear light
+    ramp = lambda place: (place * 256, 255 - place * 256, 60)
+    middles = [SIZE * (2 * i + 1) // 8 for i in range(4)]
+    g = gbuffer("strands")
+    for x, grey in zip(middles, GREYS):
+        check(f"gradient: none on the instance, grey {grey} stays as painted", values(g, x, 64)["albedo"], (grey, 200, 90), 3)
+    struct.pack_into("<I", buffers["g_instanceData"], 0x24, bound.gradient)
+    g = gbuffer("strands")
+    for x, grey in zip(middles, GREYS):
+        for y in (64, 192):
+            check(f"gradient: grey {grey}, green {200 if y < 128 else 20}", values(g, x, y)["albedo"], ramp(to_linear(grey / 255)), 4)
+    check("gradient: a material without it doesn't take one", values(gbuffer("solid"), 40, 40)["albedo"], (0x33, 0x66, 0x99), 2)
+    # and a tint mask beside it: the colour multiplies first, and moves the place
+    struct.pack_into("<4B", buffers["g_instanceData"], 0x60, 128, 255, 255, 255)
+    g = gbuffer("dyed")
+    red = to_linear(0xf0 / 255)
+    check("gradient and tintMask: the masked red picks the place", values(g, middles[0], 128)["albedo"], ramp(red * 128 / 255), 4)
+    check("gradient and tintMask: unmasked", values(g, middles[3], 128)["albedo"], ramp(red), 4)
+    struct.pack_into("<I", buffers["g_instanceData"], 0x60, 0)
+    struct.pack_into("<I", buffers["g_instanceData"], 0x24, 0)
+
+    # anisotropy: the direction (octahedral, 8 bits) and the strength stand in the target of the glow
+    def shine(v):
+        e, f = (v["emissive"] >> 24) / 255, (v["emissive"] >> 16 & 255) / 255
+        x, y = e - f, e + f - 1
+        return [k / math.hypot(x, y) for k in (x, y)], (v["emissive"] & 255) / 255
+    g = gbuffer("strands")
+    for x, want, strength in ((64, (0, 1), 0.6), (192, (-math.sqrt(0.5), math.sqrt(0.5)), 0.6 * 128 / 255)):
+        v = values(g, x, 128)
+        check("anisotropy: the G-buffer says so", v["flags"] & 2, 2)
+        check("anisotropy: along the strand, in tangent and bitangent", shine(v)[0], want, 0.02)
+        check("anisotropy: strength x the map's B", shine(v)[1], strength, 0.01)
+    v = values(gbuffer("brushed"), 40, 40)
+    check("anisotropy without a map, turned by 90 degrees: along U", abs(shine(v)[0][0]), 1, 0.02)
+    check("anisotropy without a map: its strength, and no glow", (v["flags"] & 2, shine(v)[1]), (2, 0.5), 0.01)
+    check("no anisotropy: not in the G-buffer", values(gbuffer("solid"), 40, 40)["flags"] & 2, 0)
+
     # The triangle's area is negative in framebuffer coordinates: with front face counter-clockwise, this pipeline's, it shows its back.
     def z_bit(name, pipeline_id=pipe):
         return struct.unpack("<I", pixel(gbuffer(name, pipeline_id)[1], 40, 40))[0] >> 30
     front = pipeline(layout, vs, fs, GBUFFER, front=1)
     check("doubleSided, the back face: the normal turns away, its z bit goes", z_bit("flip"), 0, 0)
+    check("doubleSided without flipBackNormals, the back face: the normal stays", z_bit("strip"), 2, 0)
     check("doubleSided, the front face: its z bit stays", z_bit("flip", front), 2, 0)
     check("one sided, the back face: the shader leaves the normal", z_bit("solid"), 2, 0)
 
@@ -367,6 +419,9 @@ def run_visibility():
     check("cutout at 0.5: alpha 0.25 is cut", survives("cut", 192), 0, 0)
     check("cutout at 0.2: alpha 1 stays", survives("keep", 64), 1, 0)
     check("cutout at 0.2: alpha 0.25 stays: the block's cutoff, in the game's fixed 0.5", survives("keep", 192), 1, 0)
+    check("vertexAlpha: vertex alpha 0.75 stays", survives("thin", 192), 1, 0)
+    check("vertexAlpha: vertex alpha 0.25 is cut", survives("thin", 64), 0, 0)
+    check("no vertexAlpha: vertex alpha 0.25 changes nothing", survives("cut", 64), 1, 0)
 
 
 run_gbuffer()
