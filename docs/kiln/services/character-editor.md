@@ -276,7 +276,8 @@ regions. A slider that swaps a part needs only `SetDraft`. To show one without s
 ```csharp
 void Hover(LookItemRef? chest)
 {
-    if (!CharacterEditor.PreviewPartsAvailable || CharacterEditor.CurrentLook is not { } look) return;
+    if (!CharacterEditor.PreviewAvailable || CharacterEditor.CurrentLook is not { } look) return;
+    if (!CharacterEditor.PreviewPartsAvailable) return;  // the figure keeps the game's body here
     if (chest is { } part) CharacterEditor.SetPreview(look.WithPart(BodyPartSlot.Chest, part));
     else CharacterEditor.ClearPreview();
 }
