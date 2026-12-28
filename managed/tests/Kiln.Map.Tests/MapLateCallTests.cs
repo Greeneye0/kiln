@@ -79,8 +79,6 @@ public sealed unsafe class MapLateCallTests : MapTestBase, IDisposable
 
     private static void OnClick(MapClick _) { }
 
-    private static void OnRelease(MapRelease release) => _clicks++;
-
     private static void OnOpening(MapGameMenuOpening _) { }
 
     // everything a call of these members could leave behind, as one comparable line
@@ -326,6 +324,8 @@ internal static class LateMapCode
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void OnClick(MapClick click) => _clicks++;
+
+    private static void OnRelease(MapRelease release) => _clicks++;
 
     private static void OnOpening(MapGameMenuOpening opening) => _clicks++;
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Read-only exact-build checks for single markers' looks and a mod's own marker kinds (GitHub issue 453; sigdb features
+"""Read-only exact-build checks for single markers' looks and a mod's own marker types (GitHub issue 453; sigdb features
 markers.marker_looks and markers.types in sigdb/symbols/client.d/marker-looks.json; docs/re/map.md "One marker's look" and
 "The map filter's list"). These tests never execute a game binary.
 
