@@ -603,7 +603,8 @@ impl Transport for UreqTransport {
             if total > max {
                 return Err(too_large(&url));
             }
-            sink.write_all(&buf[..n]).map_err(|_| Error::new(ErrorCode::Io, format!("The download from {} could not be kept.", url.redacted())))?;
+            sink.write_all(&buf[..n]).map_err(|e| crate::error::drive_error(&e).unwrap_or_else(||
+                Error::new(ErrorCode::Io, format!("The download from {} could not be kept.", url.redacted()))))?;
         }
         Ok(Response { status, headers, body: Vec::new() })
     }

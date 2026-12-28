@@ -1413,7 +1413,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     let written = (|| -> Result<()> {
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
-        let zerr = |e: zip::result::ZipError| err(ErrorCode::Io, format!("writing {}: {e}", tmp.display()));
+        let zerr = |e| super::zip_write_error(&tmp, e);
         w.start_file(super::MANIFEST, opts).map_err(zerr)?;
         w.write_all(&index_bytes)?;
         let n = entries.len().max(1);
@@ -1546,7 +1546,7 @@ fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path, progress: 
     let written = (|| -> Result<()> {
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
-        let zerr = |e: zip::result::ZipError| err(ErrorCode::Io, format!("writing {}: {e}", tmp.display()));
+        let zerr = |e| super::zip_write_error(&tmp, e);
         for (rel, p) in files {
             super::write_entry(&mut w, opts, rel, p, progress)?;
         }
@@ -1707,7 +1707,7 @@ pub(crate) fn assemble_with(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&Pack
         let _asked = crate::give_way::ask(&dirs.root);
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
-        let zerr = |e: zip::result::ZipError| err(ErrorCode::Io, format!("writing {}: {e}", tmp.display()));
+        let zerr = |e| super::zip_write_error(&tmp, e);
         let mut index_bytes = serde_json::to_vec_pretty(ix)?;
         index_bytes.push(b'\n');
         w.start_file(super::MANIFEST, opts).map_err(zerr)?;

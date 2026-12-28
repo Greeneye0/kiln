@@ -134,8 +134,22 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// Keep the drive's limit understandable through streamed downloads and ZIP writers.
+pub(crate) fn drive_error(e: &std::io::Error) -> Option<Error> {
+    use std::io::ErrorKind;
+    let message = if e.kind() == ErrorKind::FileTooLarge || cfg!(windows) && e.raw_os_error() == Some(223) {
+        "This drive cannot hold a file this large. FAT32 files must be smaller than 4 GiB. Choose another drive."
+    } else if e.kind() == ErrorKind::StorageFull || cfg!(windows) && matches!(e.raw_os_error(), Some(39 | 112)) {
+        "The drive is full or cannot hold this file. Free some space or choose another drive. FAT32 files must be smaller than 4 GiB."
+    } else {
+        return None;
+    };
+    Some(Error::new(ErrorCode::Io, message))
+}
+
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
+        if let Some(error) = drive_error(&e) { return error; }
         let code = match e.kind() {
             std::io::ErrorKind::NotFound => ErrorCode::NotFound,
             std::io::ErrorKind::PermissionDenied => ErrorCode::Permission,
@@ -151,4 +165,10 @@ impl From<serde_json::Error> for Error {
     fn from(e: serde_json::Error) -> Self {
         Error::new(ErrorCode::Parse, e.to_string())
     }
+}
+
+#[test]
+fn pack_review_file_size_error_explains_the_drive_limit() {
+    let e = Error::from(std::io::Error::from(std::io::ErrorKind::FileTooLarge));
+    assert!(e.message.contains("FAT32") && e.message.contains("4 GiB"), "{e}");
 }

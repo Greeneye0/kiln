@@ -501,6 +501,13 @@ fn writer_room(out: &Path, mut sizes: impl Iterator<Item = std::io::Result<u64>>
 }
 
 #[cfg(feature = "zip")]
+fn zip_write_error(path: &Path, e: zip::result::ZipError) -> Error {
+    std::error::Error::source(&e).and_then(|io| io.downcast_ref::<std::io::Error>())
+        .and_then(crate::error::drive_error)
+        .unwrap_or_else(|| err(ErrorCode::Io, format!("writing {}: {e}", path.display())))
+}
+
+#[cfg(feature = "zip")]
 fn write_entry(w: &mut zip::ZipWriter<std::io::BufWriter<std::fs::File>>, opts: zip::write::SimpleFileOptions,
     name: &str, path: &Path, progress: &mut dyn Progress) -> Result<()> {
     let input = std::fs::File::open(path).map_err(crate::util::io_at(path, "reading"))?;
@@ -511,7 +518,7 @@ fn write_entry(w: &mut zip::ZipWriter<std::io::BufWriter<std::fs::File>>, opts: 
         opts.compression_method(zip::CompressionMethod::Stored).compression_level(None)
     } else { opts };
     // Deflate may grow incompressible data slightly before it reaches the 32-bit boundary.
-    w.start_file(name, opts.large_file(size >= 0xff00_0000)).map_err(|e| err(ErrorCode::Io, e.to_string()))?;
+    w.start_file(name, opts.large_file(size >= 0xff00_0000)).map_err(|e| zip_write_error(path, e))?;
     crate::task::stream(input, w, size, progress, "Packing")
 }
 
@@ -738,7 +745,7 @@ pub(crate) fn build_archive(server_dir: &Path, out_dir: &Path, name: &str, versi
     let written = (|| -> Result<()> {
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
-        let zerr = |e: zip::result::ZipError| err(ErrorCode::Io, format!("writing {}: {e}", tmp.display()));
+        let zerr = |e| zip_write_error(&tmp, e);
         // the manifest first (readers find it at once), then the mods' files sorted bytewise
         w.start_file(MANIFEST, opts).map_err(zerr)?;
         w.write_all(&manifest_bytes)?;
