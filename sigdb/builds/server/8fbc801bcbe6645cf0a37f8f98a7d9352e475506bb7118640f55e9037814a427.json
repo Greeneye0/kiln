@@ -49,9 +49,9 @@
     }
   },
   "declared": {
-    "symbols": 1663,
-    "constants": 1658,
-    "features": 379
+    "symbols": 1669,
+    "constants": 1668,
+    "features": 380
   },
   "features": {
     "abilities.attributes": true,
@@ -69,6 +69,7 @@
     "build.block_damage": true,
     "build.block_metadata": true,
     "build.block_provenance": true,
+    "build.body_store_dynamic": true,
     "build.box_fill_air": true,
     "build.fog_job_overflow": true,
     "build.items": true,
@@ -480,6 +481,8 @@
     "body/GraphSetBool": "0x778470",
     "body/ShapeBuilder": "0x6c0ed0",
     "build/AllocatorGetStats": "0x59d7b0",
+    "build/AnimatedBodiesCreate": "0x75f120",
+    "build/AnimatedBodyRecordsInit": "0x783e80",
     "build/ApplyMaterialsPaid": "0x230fc2",
     "build/BaseBrickDecode": "0x85bf90",
     "build/BaseColumnAcquire": "0x83a210",
@@ -1596,6 +1599,16 @@
     "build/block_config.health": "0x1c",
     "build/block_config.item": "0x4",
     "build/block_config.loot_rate": "0x18",
+    "build/bodies.count": "0x800",
+    "build/bodies.params_count": "0x28",
+    "build/bodies.params_type": "0x31",
+    "build/bodies.record_graph": "0x550",
+    "build/bodies.record_size": "0xfd0",
+    "build/bodies.records": "0x30",
+    "build/bodies.records_count": "0x48",
+    "build/bodies.records_data": "0x8",
+    "build/bodies.records_slots": "0x38",
+    "build/bodies.server_heap": "0x2c00000",
     "build/bzs.bases": "0x10",
     "build/bzs.bases_data": "0x10",
     "build/bzs.dynamic": "0x60",
@@ -3396,6 +3409,34 @@
       },
       "features": {
         "visuals.body_colliders": "static"
+      }
+    },
+    "body-store": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@build/AnimatedBodiesCreate.fields": "static",
+        "@build/AnimatedBodiesServerHeap": "static",
+        "@build/AnimatedBodyInit.graph": "static",
+        "@build/AnimatedBodyRecordsInit.fields": "static",
+        "build/AnimatedBodiesCreate": "static",
+        "build/AnimatedBodyRecordsInit": "static"
+      },
+      "constants": {
+        "build/bodies.count": "static",
+        "build/bodies.params_count": "static",
+        "build/bodies.params_type": "static",
+        "build/bodies.record_graph": "static",
+        "build/bodies.record_size": "static",
+        "build/bodies.records": "static",
+        "build/bodies.records_count": "static",
+        "build/bodies.records_data": "static",
+        "build/bodies.records_slots": "static",
+        "build/bodies.server_heap": "static"
+      },
+      "features": {
+        "build.body_store_dynamic": "static"
       }
     },
     "bone-layer": {

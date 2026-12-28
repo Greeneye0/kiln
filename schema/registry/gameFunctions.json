@@ -25628,6 +25628,30 @@
       "notes": "After-hook checks the display heap's stock size and name and installs the per-instance growing TLSF vtable."
     },
     {
+      "id": "build.animatedBodiesCreate",
+      "displayName": "Create Animated Bodies Store",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/AnimatedBodiesCreate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "build.body_store_dynamic",
+      "doc": "Makes the store of the bodies a world animates (players, creatures, villagers) in that world's own TLSF heap: once for the server's world, once each for a player's display and prediction (native/services/build/body_store.cpp).",
+      "params": [
+        {
+          "name": "params",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Hooked only when a mod's states or graph or a limits value ask for more room. Before-hook checks the heap's name and stock size, gives it the per-instance growing TLSF vtable and may raise the number of places in the parameters; After-hook puts that number back."
+    },
+    {
       "id": "visuals.bodyEquipmentWorker",
       "displayName": "Draw Character Body",
       "side": "client",

@@ -45,6 +45,14 @@
     {
       "name": "build.water_display_dynamic", "section": "features", "sides": ["client"], "level": "warn",
       "why": "kiln.build: without the growth of a player's 40 MiB water display heap \"WaterData_Client\", a player on a server whose water grew past it gets the game's own answer: water that does not show, the small pieces in its Fallback heap, then its fatal out-of-memory error; kiln.log says so once (docs/re/world.md \"A player's water display memory\")"
+    },
+    {
+      "name": "build.body_store_dynamic", "section": "features", "sides": ["server", "client"], "level": "warn",
+      "why": "kiln.build: without room for more animated bodies, a world with many bodies on a mod's player states or animation graph fills the game's own 44 MiB (25 MiB in what a player sees) and the game stops animating the body that asked, or ends; kiln.log says so when a mod asks for the room. Read what a body's record holds before porting (docs/re/build.md section 20) and add the build to the feature's qualification"
+    },
+    {
+      "name": "build.body_store_display", "section": "features", "sides": ["client"], "level": "warn",
+      "why": "kiln.build: the sizes of a player's own two stores of animated bodies; without them build.body_store_dynamic is off on the game client"
     }
   ]
 }

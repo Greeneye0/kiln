@@ -4046,6 +4046,10 @@ inline constexpr KilnSigArg kParams_Build_WaterDisplayCreate[] = {
     {{"parent", 6}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Build_AnimatedBodiesCreate[] = {
+    {{"params", 6}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr TapDesc kTaps_Visuals_BodyEquipmentWorker[] = {
     {"bodyColors", "looks/BodyColorsTap", "visuals.body_colors", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_R15 | KILN_GF_REG_RBP | KILN_GF_REG_RSP, 0ull},
     {"hairGradient", "looks/HairGradientTap", "visuals.hair_colors", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_R15 | KILN_GF_REG_RSP | KILN_GF_REG_RAX, KILN_GF_REG_RAX},
@@ -6399,6 +6403,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"build.waterHeapCreate", "Create Water Simulation", "build/WaterHeapCreate", "build.water_store_dynamic", 0x00360270u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"build.waterUsedBudget", "Get Used Water Budget", "build/WaterUsedBudget", "build.water_store_dynamic", 0x00360271u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_F32, 4u, false, nullptr, 0u},
     {"build.waterDisplayCreate", "Create Water Display", "build/WaterDisplayCreate", "build.water_display_dynamic", 0x00360272u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"build.animatedBodiesCreate", "Create Animated Bodies Store", "build/AnimatedBodiesCreate", "build.body_store_dynamic", 0x0036052bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"visuals.bodyEquipmentWorker", "Draw Character Body", "body/EquipmentWorker", "visuals.body_colors", 0x00360275u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Visuals_BodyEquipmentWorker, 2u},
     {"visuals.gradientLookup", "Colour Gradient Lookup", "body/GradientLookup", "visuals.hair_colors", 0x00360276u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u},
     {"ui.customizationPage", "Character Customization Page", "ui/CustomizationPage", "ui.character_editor.native", 0x00360277u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 7u, 3u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
@@ -7363,6 +7368,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_Build_WaterHeapCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Build_WaterUsedBudget, KILN_SIG_F32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Build_WaterDisplayCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Build_AnimatedBodiesCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Visuals_GradientLookup, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 7u, kParams_Ui_CustomizationPage, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},

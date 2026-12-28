@@ -176,6 +176,18 @@
     "native/services/build/block_runtime.cpp#provenance": [
       "int32_t provenance(void"
     ],
+    "native/services/build/body_store.cpp#before_create": [
+      "void before_create(void"
+    ],
+    "native/services/build/body_store.cpp#install": [
+      "std::string install()"
+    ],
+    "native/services/build/body_store.h#heap_name": [
+      "inline std::string_view"
+    ],
+    "native/services/build/body_store.h#kMaxPlaces": [
+      "inline constexpr uint32_t kMaxPlaces"
+    ],
     "native/services/build/build.cpp#kTable": [
       "const KilnBuildApi kTable"
     ],
