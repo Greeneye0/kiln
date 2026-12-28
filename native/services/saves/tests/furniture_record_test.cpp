@@ -191,6 +191,10 @@ void reading() {
     }
     // what can't be read stays the game's
     check(!pages(17, 48, {}), "17 pages");
+    check(!pages(16, 48, {{7, 5, 1}, {7, 6, 2}}), "two stacks cannot occupy one slot");
+    check(!pages(16, 48, std::vector<Stack>(129)), "more entries than any piece can hold");
+    b = pages(16, 8, {{127, 5, 1}});
+    check(b && b->slots == 128 && b->pages == 16, "the last occupied slot survives a shrink to eight");
     check(!pages(7, 48, {{128, 5, 1}}), "a slot no inventory has");
     {
         Read r(7, every_slot(48), kCabinetItem);
@@ -266,8 +270,8 @@ void saving() {
         g.save(own);
         check(g.record && g.record->family == kAt.chest_family && g.record->stacks.size() == 8, n + "filled again");
         g.chest_refuses = true;
-        g.save(own);
-        check(g.record && g.record->family == own, n + "the chest's writer refuses: the piece itself is still saved");
+        g.changed = true;
+        check(write_piece(g, own, kAt.chest_family) == 0x15 && !g.record, n + "a failed chest write is never turned into a successful empty prop");
         g.chest_refuses = false;
         g.save(own);
         check(g.record && g.record->family == kAt.chest_family, n + "and as a box when it takes it again");

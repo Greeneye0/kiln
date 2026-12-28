@@ -84,6 +84,7 @@ struct Save {
     bool in_base = true;
     int taken = 0, chest_writes = 0, own_writes = 0;
     bool broken = false;
+    bool fail_lookup = false, fault_after_write = false, malformed = false;
     Save() {
         store<uint64_t>(self.data(), 0x178 + 0x10, 64);
         store<uint8_t*>(self.data(), 0x178 + 0x40, handles.data());
@@ -96,6 +97,7 @@ struct Save {
 } *g_save = nullptr;
 
 uint64_t find_record(const void* map, const uint32_t* id) {
+    if (g_save->fail_lookup) throw 42;  // first read back after the game has changed the record
     check(map == g_save->self.data() + 0x178, "the map of the save");
     const auto it = g_save->where.find(*id);
     return it == g_save->where.end() ? UINT64_MAX : it->second;
@@ -123,6 +125,7 @@ void set_up(Furniture& f) {
     f.find_record = &find_record;
     f.take_out = &take_out;
     f.part_of = &part_of;
+    f.available_at = kSlotsAt + 1;
 }
 
 // one piece's turn in one save
@@ -131,6 +134,8 @@ struct Turn {
     Save& save;
     const World& world;
     uint32_t turn = 0;
+    uint8_t result = 0;
+    uint32_t published = 0;
     void run(Entity& e, uint8_t own, bool changed = true) {
         g_save = &save;
         g_entities[e.head.data()] = &e;
@@ -144,8 +149,11 @@ struct Turn {
         store<uint32_t>(piece.data(), 0x34, turn);
         store<uint32_t>(piece.data(), 0x38, changed);
         const auto writer = [&](uint8_t family) { return game_writes(e, family, changed); };
-        if (f.ours(e.head.data())) f.write(piece.data(), e.head.data(), own, writer);
-        else writer(own);
+        result = 0;
+        // As in the game, the batch ignores individual errors. Only the serializer result gates publication.
+        f.guard.attempt([&] { return (f.ours(e.head.data()) ? f.write(piece.data(), e.head.data(), own, writer) : writer(own)) == 0; });
+        f.guard.finish(&result, 0x27);
+        if (!result) published = turn;
     }
     int game_writes(Entity& e, uint8_t family, bool changed) {
         auto* h = save.handle(e.id);
@@ -183,7 +191,8 @@ struct Turn {
         for (uint32_t p = 0; p + 1 < e.pages; ++p) store<const uint8_t*>(pages[p].data(), 8, pages[p + 1].data());
         store<const uint8_t*>(r, 0x58, e.pages ? pages.front().data() : nullptr);
         store<const uint8_t*>(r, 0x60, e.pages ? pages.back().data() : nullptr);
-        store<uint64_t>(r, 0x68, e.pages);
+        store<uint64_t>(r, 0x68, save.malformed ? 17 : e.pages);
+        save.fail_lookup = save.fault_after_write;
         return 0;
     }
 };
@@ -272,16 +281,56 @@ void saving() {
     t.run(cabinet, kProp);
     check(load<uint16_t>(save.record(11), 0x56) == g_world.place(guid(56)), "and in the first one again");
 
-    // no box in the world: a chest record that names the piece's own template would be lost to the game without the mod; it is counted and said
+    // A failed conversion must reach the file writer even when the caller ignores the individual result.
+    {
+        Save fault;
+        Turn edge{f, fault, g_world};
+        cabinet.stacks.clear();
+        edge.run(cabinet, kProp);
+        cabinet.stacks = {3};
+        fault.fault_after_write = true;
+        edge.run(cabinet, kProp);
+        check(fault.handle(11) && load<uint16_t>(fault.record(11), 0x56) == g_world.place(kCabinet),
+              "the failure really did leave the cabinet template in the chest list");
+        check(f.guard.blocked() && edge.result == 0x27 && edge.published == 1, "the earlier snapshot stays on disk");
+        fault.fail_lookup = fault.fault_after_write = false;
+        const auto writes = fault.chest_writes;
+        cabinet.stacks.push_back(4);
+        edge.run(cabinet, kProp);
+        check(edge.published == 1 && fault.chest_writes == writes, "later deposits and retries cannot publish a damaged map");
+        uint8_t own_error = 7;
+        f.guard.finish(&own_error, 0x27);
+        check(own_error == 7, "the game's own error is preserved");
+        f.guard.new_world();
+    }
+    {
+        Save reused;
+        Turn edge{f, reused, g_world};
+        edge.run(cabinet, kProp);
+        store<uint8_t>(reused.handle(11), 0, 7);
+        edge.run(cabinet, kProp, false);
+        check(edge.result && edge.published == 1, "a reused id never dispatches a foreign writer for the new entity");
+        f.guard.new_world();
+    }
+    {
+        Save bad;
+        Turn edge{f, bad, g_world};
+        bad.malformed = true;
+        edge.run(cabinet, kProp);
+        check(bad.own_writes == 0 && edge.result && !edge.published, "failure to read a page chain is not proof that it was empty");
+        f.guard.new_world();
+    }
+    // no box in the world: never publish an empty piece instead
     World bare({kCabinet});
     Save third;
     Turn v{f, third, bare};
     Entity lone(bare, kCabinet, 31, kCabinetItem);
     lone.pages = 1;
     lone.stacks = {0};
+    const auto refused = f.counts.refused.load();
     v.run(lone, kProp);
-    check(f.counts.refused == 1, "none of the boxes is in the world: counted");
-    check(third.handle(31), "and the piece is saved all the same");
+    check(f.counts.refused == refused + 1, "none of the boxes is in the world: counted");
+    check(v.result && !v.published, "no guessed substitute for a failed save");
     check(!save.broken && !second.broken && !third.broken, "no writer ever met a record of another part");
 }
 
@@ -349,7 +398,12 @@ void loading() {
     {
         Reading r(g_world, guid(56), kCabinetItem, 7, {0});
         r.parts[4].kind = kSetup;  // a later game that hands it over itself
-        check(r.back(f, room) && r.count == Reading::kGameParts + 2, "a part the game already gives is not given twice");
+        check(!r.back(f, room) && r.count == Reading::kGameParts && r.stored == guid(56), "a conflicting setup leaves the game box untouched");
+    }
+    {
+        Reading r(g_world, guid(72), kCabinetItem, 16, {127});
+        check(r.back(f, room) && room.setup[kSlotsAt] == 128 && room.setup[f.available_at] == 128,
+              "after shrinking a rule the last occupied slot is still available");
     }
     {
         Reading a(g_world, guid(56), kChestItem, 7, {0}), b(g_world, kGameChest, kCabinetItem, 7, {0}), c(g_world, guid(56), 0, 7, {0});
@@ -370,6 +424,8 @@ void loading() {
         Reading r(g_world, guid(56), kCabinetItem, 7, {0});
         r.count = 0;
         check(!r.back(f, room), "no list of parts");
+        r.count = UINT64_MAX;
+        check(!r.back(f, room), "the list size cannot wrap");
         std::vector<Part> many(NewParts::kRoom - 2, Part{1, 0, r.bytes, 4});
         r.list = many.data();
         r.count = many.size();

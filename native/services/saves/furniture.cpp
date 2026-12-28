@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 // gate: binder saves (furniture the game has that holds items: which writer a placed piece goes to, and what a box of the file becomes)
-// gate: raw-function mid-hook at saves/ChestReaderCreate changes the new entity's template and its list of parts before the game's own call that makes it
+// gate: raw-function mid-hooks at saves/ChestReaderCreate (template and parts) and saves/FurnitureWriteResult (refuse an incomplete snapshot)
 //
-// Three hooks, put in with the first piece that gets storage and never before (docs/kiln/services/saves.md, docs/re/saves.md):
+// Four hooks, put in with the first piece that gets storage and never before (docs/kiln/services/saves.md, docs/re/saves.md):
+//  - saves/FurnitureWriteResult (mid): stop an incomplete snapshot before the game opens a file
 //  - saves.writePiece (override): a piece that holds something goes to the chests' writer, and its record names one of the game's boxes
 //  - saves/ChestReaderCreate (mid): such a box is made as the piece it was, with the parts a chest has beyond it
 //  - gameplay.pickUpProp (before): the game's undo, which picks a piece up without looking, is refused while it holds something
 // All or none: with one of them missing no piece gets storage (Kiln.Blocks' GameFurnitureRuntime), so none can hold an item the save would drop.
-// A fault in the first one's own code is caught for that piece, and nothing here reads the save after it. The pieces that have storage keep the record they had
-// then: their own writer would find a chest's record, not notice, and damage it.
+// After a fault the map may hold an incomplete record. No retry may publish it or run another writer over it.
 #include <windows.h>
 
 #include "furniture.h"
@@ -48,7 +48,8 @@ KilnOwner g_owner = 0;
 Furniture g_f;
 uint32_t g_guid_at = 0;            // where the reader keeps the template's GUID on its stack
 uint32_t g_empty = 0, g_empty_at = 0;  // InventoryEmptyState and its flag
-uintptr_t g_site = 0, g_create = 0;
+uintptr_t g_site = 0, g_create = 0, g_result = 0;
+uint32_t g_full = 0;
 
 std::mutex g_mu;                   // arming and the reason
 enum class State : uint32_t { Asleep, On, Off };
@@ -57,7 +58,7 @@ std::string g_why;
 std::atomic<uint64_t> g_kept{0};
 
 struct Hooks {
-    KilnHandle create = 0;
+    KilnHandle create = 0, result = 0;
     gf::Subscription write, pick_up;
 };
 Hooks& hooks() {
@@ -65,8 +66,7 @@ Hooks& hooks() {
     return *h;
 }
 
-std::atomic<bool> g_broken{false};
-thread_local bool t_in_game = false;  // in one of the game's own writers: a fault there isn't this code's
+thread_local volatile bool t_in_game = false;  // the SEH filter reads it
 
 std::shared_mutex g_tracked_mu;
 std::unordered_set<KilnEntity> g_tracked;
@@ -113,6 +113,7 @@ std::string layout() {
          number("saves/chest_read.template", &g_guid_at) && number("gamedata/tinfo.world_data", &p.world_templates) &&
          number("gamedata/tarr.count", &p.templates_count) && number("gamedata/tinfo.size", &p.template_size);
     ok = ok && function("saves/FindPieceRecord", &g_f.find_record) && function("saves/TakeOutRecord", &g_f.take_out) && function("saves/PartOf", &g_f.part_of) &&
+         function("saves/FurnitureWriteResult", &g_result) && number("saves/chest.full", &g_full) && g_full && g_full <= UINT8_MAX &&
          function("saves/ChestReaderCreate", &g_site) && function("saves/CreatePlaced", &g_create) && gf::saves::writePiece::is_resolved() &&
          gf::gameplay::pickUpProp::is_resolved() && gf::world::getComponent::is_resolved();
     return ok ? std::string() : "a place in this game build's save code is not known";
@@ -135,6 +136,19 @@ std::string types() {
             found = true;
         }
     if (!found) return "the game's kinds of saved things can't be read";
+    const KilnType* setup = t->type_by_name(ks("keen::ecs::InventorySetup"));
+    info = {};
+    info.size = sizeof info;
+    found = false;
+    if (setup && t->type_info(setup, &info) == KILN_OK)
+        for (uint32_t i = 0; i < info.field_count; ++i) {
+            KilnTypeField f{};
+            if (t->type_field(setup, i, &f) != KILN_OK || std::string_view(f.name.ptr, f.name.len) != "availableSlotCount") continue;
+            g_f.available_at = static_cast<uint32_t>(f.offset);
+            found = g_f.available_at < info.type_size;
+            break;
+        }
+    if (!found) return "the game's available slot count can't be read";
     const KilnType* empty = t->type_by_name(ks("keen::ecs::InventoryEmptyState"));
     info = {};
     info.size = sizeof info;
@@ -150,10 +164,13 @@ std::string types() {
 }
 
 std::string window(const KilnHooksApi* h) {
-    if (!h || h->header.size < offsetof(KilnHooksApi, mid2_checked) + sizeof h->mid2_checked) return "kiln.hooks is older than this needs";
+    if (!h || h->header.size < offsetof(KilnHooksApi, code_state) + sizeof h->code_state || !h->code_state || !h->read_original ||
+        !h->mid2_checked || !h->revoke) return "kiln.hooks is older than this needs";
     uint32_t code = KILN_CODE_UNKNOWN;
     uint64_t generation = 0;
     uint8_t bytes[sizeof kWindow + kCall]{};
+    if (h->code_state(g_result, 19, &code, &generation) != KILN_OK || code != KILN_CODE_ORIGINAL)
+        return "another program changed the game's world save result check";
     if (h->code_state(g_site, sizeof bytes, &code, &generation) != KILN_OK || code != KILN_CODE_ORIGINAL)
         return "another program changed the game's code that reads chests out of a save";
     if (h->read_original(g_site, bytes, sizeof bytes) != KILN_OK || std::memcmp(bytes, kWindow, sizeof kWindow) != 0 || bytes[sizeof kWindow] != 0xE8)
@@ -167,73 +184,70 @@ std::string window(const KilnHooksApi* h) {
 
 using Write = gf::saves::writePiece::OverrideEvent;
 
-void write(Write& ev) {
+bool write(Write& ev) {
     if (!g_f.ours(ev.record)) {
         t_in_game = true;
         (void)ev.call_original();
         t_in_game = false;
-        return;
+        return true;
     }
     const uint8_t own = ev.family;
-    const auto boxed = g_f.counts.boxed.load(std::memory_order_relaxed), refused = g_f.counts.refused.load(std::memory_order_relaxed);
-    g_f.write(ev.piece, ev.record, own, [&](uint8_t family) {
+    const auto boxed = g_f.counts.boxed.load(std::memory_order_relaxed);
+    const int status = g_f.write(ev.piece, ev.record, own, [&](uint8_t family) {
         // The piece's own writer is the rest of the chain, once at most (write_piece runs it last). The chests' goes straight to the game.
         t_in_game = true;
-        if (family == own) (void)ev.call_original();
-        else (void)gf::saves::writePiece::call_unhooked(g_owner, ev.out, ev.piece, ev.record, family);
+        const bool called = family == own ? ev.call_original() == KILN_OK :
+            gf::saves::writePiece::call_unhooked(g_owner, ev.out, ev.piece, ev.record, family).ok();
         t_in_game = false;
-        return 0;
+        return called ? static_cast<int>(*static_cast<const uint8_t*>(ev.out)) : -1;
     });
     ev.set_result(ev.out);
     if (!boxed && g_f.counts.boxed.load(std::memory_order_relaxed))
         say(KILN_LOG_INFO, "saves: furniture with items in it is saved as the game's own storage boxes (the first one of this run)");
-    if (!refused && g_f.counts.refused.load(std::memory_order_relaxed))
-        say(KILN_LOG_ERROR, "saves: a piece of furniture holds items, and none of the game's storage boxes is in this world: it is saved as a chest without a kind. "
-                            "Take the items out before the server stops");
+    return status == 0;
 }
 
 // False: a fault of this file's own. One in the game's writers goes on to whoever takes the game's.
 bool guarded(Write& ev) {
     __try {
-        write(ev);
-        return true;
+        return write(ev);
     } __except (t_in_game ? EXCEPTION_CONTINUE_SEARCH : EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
 }
 
 void broke() {
-    if (g_broken.exchange(true, std::memory_order_acq_rel)) return;
-    constexpr const char* why = "Kiln's own code failed in a save, so furniture is saved as it was before that";
+    g_f.guard.fail();
+    if (g_state.exchange(State::Off, std::memory_order_acq_rel) == State::Off) return;
+    constexpr const char* why = "a furniture save failed. World writes are stopped until restart";
     {
         std::lock_guard lk(g_mu);
         g_why = why;
     }
-    g_state.store(State::Off, std::memory_order_release);
     row(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
-    say(KILN_LOG_ERROR, "saves: Kiln's own code failed while a piece of furniture that holds items was saved. Every piece that has storage stays in the save as it was "
-                        "before that, and what changes in it from now on isn't kept. Start the server again now, and please report this with the log");
+    say(KILN_LOG_ERROR, "saves: furniture could not be saved safely. This world cannot save again in this session. Stop playing and restart now. "
+                        "The last successful world file stays on disk. Please report this with the log");
 }
 
 void on_write(Write& ev) {
-    // a template of the chests' own family is a chest already: the game keeps what it holds
-    if (ev.piece && ev.family != g_f.record.chest_family) {
-        if (!g_broken.load(std::memory_order_acquire)) {
-            if (guarded(ev)) return;
-            broke();
-        }
-        std::shared_lock lk(g_tracked_mu);
-        if (g_tracked.count(load<uint32_t>(static_cast<const uint8_t*>(ev.piece), g_f.at.piece_id))) {
-            store<uint64_t>(static_cast<uint8_t*>(ev.out), 0, 0);  // the game's "written"
-            ev.set_result(ev.out);
-            return;
-        }
+    if (!g_f.guard.blocked() && (!ev.piece || ev.family == g_f.record.chest_family || g_state.load(std::memory_order_acquire) != State::On)) {
+        (void)ev.call_original();
+        return;
     }
-    if (!ev.original_called()) (void)ev.call_original();
+    if (g_f.guard.attempt([&] { return guarded(ev); })) return;
+    store<uint64_t>(static_cast<uint8_t*>(ev.out), 0, g_full);
+    ev.set_result(ev.out);
+    broke();
+}
+
+// RAX is the serializer's result buffer. The next instructions release the snapshot before
+// testing its status. Leave cleanup, retry handling and reporting to the game on both paths.
+void KILN_CALL on_result(KilnRegisters* r, void*) {
+    if (r) g_f.guard.finish(reinterpret_cast<uint8_t*>(r->rax), static_cast<uint8_t>(g_full));
 }
 
 void KILN_CALL on_create(KilnRegisters* r, void*) {
-    if (!r) return;
+    if (!r || g_state.load(std::memory_order_acquire) != State::On) return;
     thread_local NewParts parts;
     const auto* list = reinterpret_cast<const Part*>(r->rax);
     uint64_t count = r->rdx;
@@ -265,9 +279,7 @@ void on_pick_up(gf::gameplay::pickUpProp::BeforeEvent& ev) {
 }
 
 void faulted(KilnHandle) {
-    say(KILN_LOG_ERROR, "saves: the hook that saves furniture with its items stopped after a fault. Take the items out of furniture a mod gave storage before the server stops");
-    g_state.store(State::Off, std::memory_order_release);
-    row(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "the save hook stopped after a fault");
+    broke();
 }
 
 std::string arm() {
@@ -276,7 +288,27 @@ std::string arm() {
     const KilnHooksApi* h = kiln::hooks_v2(g_api);
     if (auto why = window(h); !why.empty()) return why;
     auto& hk = hooks();
-    // The reader first: a piece that is saved as a box and can't come back would lose its look.
+    // Rules are published only after all four installations succeed. Roll back partial installs
+    // even if a subscription throws, before any piece can be changed.
+    struct Rollback {
+        const KilnHooksApi* api;
+        Hooks& installed;
+        bool done = false;
+        ~Rollback() {
+            if (done) return;
+            installed.write.reset();
+            installed.pick_up.reset();
+            if (installed.create) api->revoke(installed.create);
+            if (installed.result) api->revoke(installed.result);
+            installed.create = installed.result = 0;
+        }
+    } rollback{h, hk};
+    KilnHookOrder result_order{};
+    result_order.size = sizeof result_order;
+    result_order.label = ks("saves/FurnitureWriteResult");
+    uint32_t missed = 0;
+    if (h->mid2_checked(g_owner, g_result, &result_order, &on_result, nullptr, &hk.result, &missed) != KILN_OK || !hk.result)
+        return "the game's world save result cannot be checked";
     if (!hk.create) {
         KilnHookOrder order{};
         order.size = sizeof order;
@@ -287,10 +319,11 @@ std::string arm() {
             return "the hook in the game's chest reader can't be put in (kiln error " + std::to_string(rc) + ")";
         }
     }
-    if (!hk.pick_up.ok()) hk.pick_up = gf::gameplay::pickUpProp::before(g_owner, &on_pick_up, 0, 0, "saves/FurniturePickUp");
+    if (!hk.pick_up.ok()) hk.pick_up = gf::gameplay::pickUpProp::before(g_owner, &on_pick_up, 0, 0, "saves/FurniturePickUp", &faulted);
     if (!hk.pick_up.ok()) return "the hook on the game's undo can't be put in";
     if (!hk.write.ok()) hk.write = gf::saves::writePiece::override_fn(g_owner, &on_write, 0, 0, "saves/FurnitureWrite", &faulted);
     if (!hk.write.ok()) return "the hook on the game's save can't be put in";
+    rollback.done = true;
     return {};
 }
 
@@ -356,8 +389,7 @@ KilnResult KILN_CALL t_track(KilnEntity entity, uint32_t on) {
     if (!entity) return KILN_ERR_INVALID_ARGUMENT;
     try {
         std::unique_lock lk(g_tracked_mu);
-        // after a fault a piece that comes new has no record to keep: the game saves it as it always did, and it gets no storage
-        if (on && g_broken.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
+        if (on && (g_state.load(std::memory_order_acquire) != State::On || g_f.guard.blocked())) return KILN_ERR_UNAVAILABLE;
         if (on) g_tracked.insert(entity);
         else g_tracked.erase(entity);
         return KILN_OK;
@@ -383,6 +415,13 @@ const KilnSavesFurnitureInternalApi kTable = {{sizeof(KilnSavesFurnitureInternal
                                               &t_set, &t_track, &t_status, &t_why};
 
 }  // namespace
+
+void new_world() {
+    // Only a new world has a fresh record map. Never clear the guard on a stop or a mod reload.
+    std::unique_lock lk(g_tracked_mu);
+    g_tracked.clear();
+    g_f.guard.new_world();
+}
 
 const KilnSavesFurnitureInternalApi* start(const KilnApi* api, KilnOwner owner) {
     g_api = api;

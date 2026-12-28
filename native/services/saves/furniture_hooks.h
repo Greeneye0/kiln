@@ -68,6 +68,35 @@ struct Counts {
     std::atomic<uint64_t> boxed{0}, returned{0}, stayed{0}, refused{0};
 };
 
+// The batch writer ignores a piece's return value. A failed conversion can already have removed
+// the old record or filled a chest with the wrong template. Keep that entire snapshot off disk,
+// including later retries built from the same map. Save2Thread consumes this after serialization.
+class SaveGuard {
+public:
+    bool blocked() const { return failed_.load(std::memory_order_acquire); }
+    bool fail() { return !failed_.exchange(true, std::memory_order_acq_rel); }
+    void new_world() { failed_.store(false, std::memory_order_release); }
+
+    template <class Work>
+    bool attempt(Work&& work) {
+        if (blocked()) return false;
+        try {
+            if (work()) return true;
+        } catch (...) {
+            // Allocation failures and test fault injection. The Windows hook also guards access faults.
+        }
+        fail();
+        return false;
+    }
+
+    void finish(uint8_t* result, uint8_t failure) const {
+        if (blocked() && result && !*result) *result = failure;  // never mask the game's own error
+    }
+
+private:
+    std::atomic<bool> failed_{false};
+};
+
 // The parts of the entity the reader is about to make. One a thread; the game copies them inside its call.
 struct NewParts {
     static constexpr uint32_t kRoom = 32;
@@ -87,6 +116,8 @@ public:
     TakeOut take_out = nullptr;
     PartOf part_of = nullptr;
     Counts counts;
+    SaveGuard guard;
+    uint32_t available_at = 0;  // InventorySetup.availableSlotCount, reflected alongside genericSlotCount
 
     // The rules from now on. Called rarely (a mod's blocks were read or went); the older ones stay in memory, since a save or a load on another
     // thread may be reading them. False: nothing changed.
@@ -144,7 +175,8 @@ public:
         if (!back) return false;
         const Rule& rule = r->rules[static_cast<size_t>(back->piece - r->pieces.data())];
         // The template has to be in this world, or the game would make nothing at all; and all its parts have to fit.
-        if (!place_of(load<const uint8_t*>(load_state, 0), back->piece->guid) || count + rule.parts.size() > NewParts::kRoom || !rule.sound()) {
+        if (count > NewParts::kRoom || rule.parts.size() > NewParts::kRoom - count || !rule.sound() ||
+            available_at >= rule.parts[rule.setup].bytes.size() || !place_of(load<const uint8_t*>(load_state, 0), back->piece->guid)) {
             counts.stayed.fetch_add(1, std::memory_order_relaxed);
             return false;
         }
@@ -152,11 +184,14 @@ public:
         uint64_t n = count;
         for (size_t i = 0; i < rule.parts.size(); ++i) {
             const auto& p = rule.parts[i];
-            if (std::any_of(list, list + count, [&](const Part& has) { return has.kind == p.kind; })) continue;
+            if (std::any_of(list, list + count, [&](const Part& has) { return has.kind == p.kind; })) {
+                if (i == rule.setup || i == rule.state) return false;  // cannot guarantee capacity or pickup protection
+                continue;
+            }
             const void* bytes = p.bytes.data();
             if (i == rule.setup) {
                 room.setup = p.bytes;
-                room.setup[rule.slots_at] = back->slots;
+                room.setup[rule.slots_at] = room.setup[available_at] = back->slots;
                 bytes = room.setup.data();
             } else if (i == rule.state) {
                 room.state = p.bytes;
@@ -235,28 +270,36 @@ private:
         void drop() {
             if (auto* h = handle()) f.take_out(save(), h, id());
         }
-        auto write(uint8_t family) {
+        int write(uint8_t family) {
             const bool written = due();
             boxed_now = false;
-            auto r = write_family(family);
-            if (written && family == f.record.chest_family) name_box();
+            const int r = write_family(family);
+            if (!r && written && family == f.record.chest_family && !name_box()) {
+                f.counts.refused.fetch_add(1, std::memory_order_relaxed);
+                return -1;
+            }
             return r;
         }
         template <class R>
         bool boxed(const R&) const { return boxed_now; }
 
-        void name_box() {
+        bool name_box() {
             const auto* h = handle();
-            if (!h || load<uint8_t>(h, 0) != f.record.chest_family) return;  // it is outside a base, or was refused
+            if (!h) return true;  // outside a base: the game omits it
+            if (load<uint8_t>(h, 0) != f.record.chest_family) return false;
             auto* rec = load<uint8_t*>(h, f.at.record_block) + f.at.block_first + load<uint16_t>(h, f.at.record_place) * f.record.size;
             const auto c = contents(rec, f.record);
             const Rules* r = f.rules();
-            if (!c || !c->needs_box(r->titles)) return;
-            std::vector<Box> boxes = r->boxes;
+            if (!c || !r || r->boxes.size() > 64) return false;
+            if (!c->needs_box(r->titles)) return true;
+            std::array<Box, 64> room;
+            auto boxes = std::span(room).first(r->boxes.size());
+            std::copy(r->boxes.begin(), r->boxes.end(), boxes.begin());
             const auto* world = load<const uint8_t*>(piece, f.at.piece_world);
             for (auto& b : boxes) b.place = f.place_of(world, b.guid);
             boxed_now = write_as_box(rec, f.record, boxes, c->pages);
-            (boxed_now ? f.counts.boxed : f.counts.refused).fetch_add(1, std::memory_order_relaxed);
+            if (boxed_now) f.counts.boxed.fetch_add(1, std::memory_order_relaxed);
+            return boxed_now;
         }
     };
 

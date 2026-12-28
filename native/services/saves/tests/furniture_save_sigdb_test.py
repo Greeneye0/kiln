@@ -20,6 +20,7 @@ import sides  # noqa: E402
 FEATURE = "saves.furniture_layout"
 WINDOW = bytes.fromhex("49 8B 0E 48 89 54 24 48 48 8D 54 24 60 48 89 44 24 40")  # what the mid-hook replaces, before the call
 EXPECTED = {
+    "chest.full": 0x27,
     "piece.world": 0x8, "piece.parts": 0x28, "piece.id": 0x30, "piece.turn": 0x34, "piece.changed": 0x38,
     "build.pieces": 0x178, "pieces.room": 0x10, "pieces.records": 0x40,
     "record.place": 0x2, "record.turn": 0x4, "record.block": 0x8, "block.first": 0x30,
@@ -61,6 +62,7 @@ def check(path, side, doc):
     image = Image(path)
     symbols, constants, missing = resolve(image, doc)
     assert not missing, (path.name, missing)
+    assert "saves/FurnitureWriteResult" in symbols, "a failed piece must stop the world file write"
     c = {n.removeprefix("saves/"): row["value"] for n, row in constants.items()}
     assert c == EXPECTED, (path.name, {n: (c.get(n), EXPECTED.get(n)) for n in c.keys() | EXPECTED.keys() if c.get(n) != EXPECTED.get(n)})
     rva = {n: row["rva"] for n, row in symbols.items() if row.get("ok") and "rva" in row}
@@ -105,10 +107,17 @@ def check(path, side, doc):
         assert users == {FEATURE}, (side, name, users)
     # The places the code takes from the template table's own anchors.
     whole, table, _ = Resolver(image, merged).run()
+    result = rva["saves/FurnitureWriteResult"]
+    write = whole["saves/Save2WriteWorld"]["rva"]
+    assert write < result < write + 256 and image.img[result + 2] == (0x47 if side == "server" else 0x46)
+    serializer = call_target(image, result - 5)
+    # The serializer hands the result pointer back in rax on both return paths.
+    assert bytes.fromhex("41 C6 06 00 49 8B C6 48 83 C4 70") in image.img[serializer:serializer + 0x540]
+    broken(result + 12, 0x98, "saves/FurnitureWriteResult")
     for name in ("gamedata/tinfo.world_data", "gamedata/tinfo.size", "gamedata/tarr.count"):
         assert table[name]["ok"], (side, name)
     print(f"{path.parent.name}: side={side} WritePiece={rva['saves/WritePiece']:#x} ChestWriter={writer:#x} ChestReaderCreate={site:#x} "
-          f"{len(c)} offsets, 5 changes refused")
+          f"WriteResult={result:#x} {len(c)} constants, 6 changes refused")
 
 
 def main():

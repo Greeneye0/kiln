@@ -1158,6 +1158,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
         drop_world("the game is closing it");
         g_closed = true;
     } else if (ev->event == KILN_WORLD_STARTED) {
+        if (ev->session > 1) ksaves::furniture::new_world();
         if (ev->session > 1 && !g_closed) drop_world("a new server world started");
         g_closed = false;
         g_shutdown.world_started(SteadyClock::now());  // a game client hosts the next world: its saves wait with their own limit again

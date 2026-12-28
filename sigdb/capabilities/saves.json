@@ -138,12 +138,18 @@
           "keen::ecs::TemplateFamily.Container"
         ],
         "layouts": [
-          "keen::ecs::InventoryEmptyState.isEmpty"
+          "keen::ecs::InventoryEmptyState.isEmpty",
+          "keen::ecs::InventorySetup.availableSlotCount"
         ]
       },
       "hooks": [
         {
           "symbol": "saves/WritePiece",
+          "mode": "steer",
+          "at": "native/services/saves/furniture.cpp#arm"
+        },
+        {
+          "symbol": "saves/FurnitureWriteResult",
           "mode": "steer",
           "at": "native/services/saves/furniture.cpp#arm"
         },
@@ -173,6 +179,16 @@
             "saves/pieces.records"
           ],
           "at": "native/services/saves/furniture.cpp#write"
+        },
+        {
+          "what": "a failed piece conversion fails the snapshot before the game opens a world file",
+          "via": [
+            "saves/FurnitureWriteResult"
+          ],
+          "constants": [
+            "saves/chest.full"
+          ],
+          "at": "native/services/saves/furniture.cpp#on_result"
         },
         {
           "what": "the chest's record names one of the game's storage boxes",
@@ -213,7 +229,7 @@
         "native/services/saves/furniture_record.h#comes_back"
       ],
       "confidence": "checked",
-      "note": "Off on a build where one of its places is unknown, and after a fault of its own code; no piece gets storage then. The hooks go in with the first piece a mod gives storage."
+      "note": "The four hooks go in with the first storage rule. If one is unavailable no piece gets storage. A failed conversion blocks world writes for that session."
     },
     "saves.furniture_layout": {
       "kind": "sigdb-feature",

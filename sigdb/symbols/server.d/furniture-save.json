@@ -3,6 +3,24 @@
   "side": "server",
   "comment": "Furniture the game already has that holds items, in the world save (saves.furniture; docs/re/saves.md). Shared by the server and the client: a hosted world runs the same code, byte for byte but for the addresses. A filled cabinet is sent to the chests' writer and named as one of the game's own storage boxes; the chests' reader makes the cabinet again.",
   "symbols": {
+    "saves/FurnitureWriteResult": {
+      "comment": "In Save2WriteWorld, after the entity serializer returns its result pointer in rax. The game releases the snapshot and tests this byte before writing any file. rdi (server) or rsi (client) is Save2System.",
+      "find": [
+        {
+          "pattern": "48 89 44 24 20 E8 ?? ?? ?? ?? 48 8B ?? 40 41 8B CF 87 08 44 38 7D 90 0F 84 80 00 00 00 8B 44 24 44 4C 8D 44 24 40",
+          "offset": 10
+        }
+      ]
+    },
+    "@saves/ChestWriter.full": {
+      "comment": "The game's error when the snapshot has no room for a chest record.",
+      "find": [
+        {
+          "scope": {"symbol": "saves/ChestWriter", "size": 768},
+          "pattern": "C7 47 04 00 00 00 00 C6 07 {saves/chest.full:d8} E9 ?? ?? ?? ?? C6 40 10 03"
+        }
+      ]
+    },
     "saves/WritePiece": {
       "comment": "Writes one placed thing into the save being built: rcx result {status u8, u32 +4}, rdx the piece's arguments, r8 its entity record, r9b its template's family, which picks one of the 14 writers. The third is the chests' (keen::ecs::TemplateFamily Container).",
       "find": [
@@ -226,6 +244,9 @@
     }
   },
   "constants": {
+    "saves/chest.full": {
+      "min_votes": 1
+    },
     "saves/piece.id": {
       "min_votes": 1
     },
@@ -317,6 +338,8 @@
   "features": {
     "saves.furniture_layout": {
       "symbols": [
+        "saves/FurnitureWriteResult",
+        "@saves/ChestWriter.full",
         "saves/WritePiece",
         "@saves/ChestWriter.args",
         "@saves/ChestWriter.record",
@@ -348,6 +371,7 @@
         "saves/LoadStacks"
       ],
       "constants": [
+        "saves/chest.full",
         "saves/piece.id",
         "saves/build.pieces",
         "saves/pieces.room",

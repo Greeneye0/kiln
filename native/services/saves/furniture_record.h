@@ -115,7 +115,7 @@ inline bool write_as_box(uint8_t* record, const Layout& at, std::span<const Box>
 //   std::optional<uint8_t> saved()   the family of the record it has now
 //   bool due()                       the game would write it (it has none, or it changed)
 //   void drop()                      takes that record out, whatever part it is in
-//   R write(uint8_t family)          that family's writer
+//   int write(uint8_t family)        that family's status (0 for success)
 //   bool boxed(const R&)             the chest's writer made a record that needs_box() and write_as_box() was done on it
 //
 // The game never changes a piece's family, so none of its writers looks at what kind of record it finds: the chest's
@@ -124,6 +124,7 @@ inline bool write_as_box(uint8_t* record, const Layout& at, std::span<const Box>
 template <class Game>
 auto write_piece(Game& game, uint8_t own, uint8_t chest) {
     const auto had = game.saved();
+    if (had && *had != own && *had != chest) return -1;  // stale id or damaged map, never dispatch a foreign writer
     if (had && !game.due()) return game.write(*had);  // the game sees itself that there is nothing to do
     if (!game.has_room()) {  // no inventory: an empty piece that never got one, and the chest's writer would log an error for it
         if (had && *had != own) game.drop();
@@ -131,8 +132,8 @@ auto write_piece(Game& game, uint8_t own, uint8_t chest) {
     }
     if (had && *had != chest) game.drop();
     auto r = game.write(chest);
-    if (game.boxed(r)) return r;
-    // It holds nothing, or the chest's writer refused it: as what it is, so that the piece itself is never missing.
+    if (r || game.boxed(r)) return r;
+    // Only a confirmed empty record can go through the piece's own writer. Never hide a writer error.
     if (game.saved()) game.drop();
     return game.write(own);
 }
@@ -166,11 +167,16 @@ inline std::optional<Back> comes_back(const uint8_t* record, const Layout& at, c
 
     const uint32_t pages = load<uint8_t>(record, at.r_pages);
     const uint64_t first = load<uint32_t>(record, at.r_pages + 4), count = load<uint32_t>(record, at.r_pages + 8);
-    if (pages > kMaxPages || !at.stack_size || (first + count) * at.stack_size > stacks.size()) return std::nullopt;
+    if (pages > kMaxPages || count > kPageSlots * kMaxPages || at.stack_slot >= at.stack_size ||
+        first + count > stacks.size() / at.stack_size) return std::nullopt;
+    std::array<bool, kMaxPages * kPageSlots> occupied{};
     uint32_t used = 0;
-    for (uint64_t i = first; i < first + count; ++i)
-        used = std::max<uint32_t>(used, load<uint8_t>(stacks.data(), static_cast<uint32_t>(i * at.stack_size + at.stack_slot)) / kPageSlots + 1);
-    if (used > kMaxPages) return std::nullopt;
+    for (uint64_t i = first; i < first + count; ++i) {
+        const auto slot = stacks[i * at.stack_size + at.stack_slot];
+        if (slot >= occupied.size() || occupied[slot]) return std::nullopt;
+        occupied[slot] = true;
+        used = std::max<uint32_t>(used, slot / kPageSlots + 1);
+    }
 
     Back b;
     b.piece = &*it;

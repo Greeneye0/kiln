@@ -49,8 +49,8 @@
     }
   },
   "declared": {
-    "symbols": 1692,
-    "constants": 1687,
+    "symbols": 1694,
+    "constants": 1688,
     "features": 380
   },
   "features": {
@@ -1243,6 +1243,7 @@
     "saves/CreatePlaced": "0x624940",
     "saves/EcsSnapshot": "0x631c40",
     "saves/FindPieceRecord": "0x7046e0",
+    "saves/FurnitureWriteResult": "0x733487",
     "saves/LoadSavegameStep": "0x7bbd50",
     "saves/LoadStacks": "0x7bc2a0",
     "saves/PartOf": "0x6526d0",
@@ -2779,6 +2780,7 @@
     "saves/autosave.lo": "0xfc23ac00",
     "saves/block.first": "0x30",
     "saves/build.pieces": "0x178",
+    "saves/chest.full": "0x27",
     "saves/chest.item": "0x48",
     "saves/chest.item_set": "0x4c",
     "saves/chest.name": "0x38",
@@ -4783,6 +4785,7 @@
         "@saves/ChestReader.stacks": "static",
         "@saves/ChestWriter.args": "static",
         "@saves/ChestWriter.fill": "static",
+        "@saves/ChestWriter.full": "static",
         "@saves/ChestWriter.parts": "static",
         "@saves/ChestWriter.record": "static",
         "@saves/LoadStacks.stack": "static",
@@ -4796,6 +4799,7 @@
         "saves/ChestWriter": "static",
         "saves/CreatePlaced": "static",
         "saves/FindPieceRecord": "static",
+        "saves/FurnitureWriteResult": "static",
         "saves/LoadStacks": "static",
         "saves/PartOf": "static",
         "saves/TakeOutRecord": "static",
@@ -4807,6 +4811,7 @@
       "constants": {
         "saves/block.first": "static",
         "saves/build.pieces": "static",
+        "saves/chest.full": "static",
         "saves/chest.item": "static",
         "saves/chest.item_set": "static",
         "saves/chest.name": "static",

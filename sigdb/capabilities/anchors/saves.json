@@ -39,11 +39,14 @@
     "native/services/saves/furniture.cpp#on_create": [
       "void KILN_CALL on_create"
     ],
+    "native/services/saves/furniture.cpp#on_result": [
+      "void KILN_CALL on_result"
+    ],
     "native/services/saves/furniture.cpp#window": [
       "std::string window(const"
     ],
     "native/services/saves/furniture.cpp#write": [
-      "void write(Write& ev"
+      "bool write(Write& ev"
     ],
     "native/services/saves/furniture_record.h#comes_back": [
       "inline std::optional<Back"

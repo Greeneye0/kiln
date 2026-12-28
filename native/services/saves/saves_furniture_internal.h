@@ -6,7 +6,7 @@
  * that placed it; at a load with the rule in force it is that piece again. kiln.saves hands the table over through its
  * gate_table member (kiln_saves.h) by this name; nobody publishes it.
  *  - set(...): every piece that has storage from now on, and the game's storage boxes (none: the ones given before stay).
- *    The first call with a piece puts Kiln's two hooks in; nothing is hooked before. KILN_OK: it counts. Anything else:
+ *    The first call with a piece puts Kiln's four hooks in. KILN_OK means the rule counts. Anything else:
  *    nothing does, why() says it, and no piece may be given storage. Before the world loads, or the boxes in it stay boxes.
  *    What had storage once is saved with its items until the game ends, also when a later call leaves it out.
  *  - track(entity, on): a placed piece that has storage now: the game's undo can't pick it up while it holds something.
@@ -56,7 +56,7 @@ typedef struct KilnSavesFurnitureStatus {
     uint64_t boxed;    /* times a piece was written as a box */
     uint64_t returned; /* boxes that came back as their piece */
     uint64_t stayed;   /* boxes that stayed boxes although a rule names their item */
-    uint64_t refused;  /* times a filled piece found no box to be written as */
+    uint64_t refused;  /* chest records that could not be checked or written as boxes */
     uint64_t kept;     /* pick-ups of a filled piece refused */
 } KilnSavesFurnitureStatus;
 

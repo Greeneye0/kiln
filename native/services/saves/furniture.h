@@ -7,5 +7,6 @@ namespace ksaves::furniture {
 
 // kiln.saves' start: what the running build has for it (the row saves.furniture). Hooks nothing.
 const KilnSavesFurnitureInternalApi* start(const KilnApi* api, KilnOwner owner);
+void new_world();
 
 }  // namespace ksaves::furniture
