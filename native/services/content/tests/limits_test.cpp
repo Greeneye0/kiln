@@ -231,9 +231,9 @@ int main() {
         };
         CHECK(apply({{"animatedBodyMemory", stock}, {"animatedBodies", 2048}}) == 2 && asked.empty(), "bodies: the game's own values ask for nothing");
         CHECK(apply({{"animatedBodyMemory", 26214400}}) == 1 && asked.empty(), "bodies: nor does one that is not more than this store has");
-        CHECK(apply({{"animatedBodyMemory", 134217728}}) == 1 && asked.size() == 1 && asked.back() == std::pair<uint64_t, uint32_t>{134217728, 0},
+        CHECK(apply({{"animatedBodyMemory", 134217728}}) == 1 && asked.size() == 1 && asked.back() == (std::pair<uint64_t, uint32_t>{134217728, 0}),
               "bodies: more memory is asked for");
-        CHECK(apply({{"animatedBodies", 4096}}) == 1 && asked.size() == 2 && asked.back() == std::pair<uint64_t, uint32_t>{134217728, 4096},
+        CHECK(apply({{"animatedBodies", 4096}}) == 1 && asked.size() == 2 && asked.back() == (std::pair<uint64_t, uint32_t>{134217728, 4096}),
               "bodies: more places too, with the memory asked for before");
         CHECK(lm::answering().empty() && !lm::probe_set("animatedBodies", 4096, &why), "bodies: no hook of kiln.content's own, no probe");
         off = "it is off in kiln/config/build.json (bodyStoreDynamic)";
