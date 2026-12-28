@@ -47,6 +47,7 @@
 #include "gate_spec.h"
 #include "glue.h"
 #include "map_hits.h"
+#include "marker_rules.h"
 #include "pins_gate.h"
 #include "pins_watch.h"
 #include "store.h"
@@ -116,6 +117,9 @@ uint32_t g_catalog_off_reason = KILN_CAP_REASON_POLICY;
 
 // The rows of the glue; each part reports its own (anchors_ready, surfaces_ready, link_ready).
 void report_rows() {
+    if (g.side != KILN_SIDE_CLIENT)
+        for (const char* name : {"markers.kinds", "markers.marker_looks", "markers.game_hidden"})
+            report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "only a game client draws the map");
     if (g_catalog_reader)
         report(kCatalog, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
     else
@@ -179,6 +183,7 @@ void end_marker_world(const KilnWorldEvent& stop) {
     kmk::link_world(stop);
     std::vector<kmk::Note> notes;
     kmk::surfaces_world(stop, &notes);
+    if (stop.kind == KILN_WORLD_CLIENT) kmk::marker_rules().clear_world();
     g_store.world_stopping(stop.kind);
     dispatch(stop.kind == KILN_WORLD_CLIENT ? kmk::kRoleClient : kmk::kRoleServer, &notes, /*wait=*/true);
 }

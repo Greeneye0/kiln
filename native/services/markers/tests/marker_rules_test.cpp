@@ -298,6 +298,9 @@ static void test_pass() {
     out[0].size = sizeof out[0];
     CHECK_EQ(s.copy(out, 2, &n, &step), KILN_OK);
     CHECK(n == 2 && step == 4 && out[1].entity == 9 && out[1].size == sizeof out[0]);
+    p.begin(3);
+    p.collect(&hits);
+    CHECK(hits.empty());  // no row from the preceding frame
     w.set(5, {}, 3);
     p.use(w.rules.get());
     CHECK(!p.active());
@@ -333,8 +336,30 @@ static void measure() {
     const auto b = clock::now();
     for (int i = 0; i < 100; ++i) pass();
     const auto c = clock::now();
+    for (int i = 0; i < 10; ++i) {
+        w.set(1, rules);
+        p.use(w.rules.get());
+        pass();
+    }
+    const auto d = clock::now();
+    std::printf("markers-test: MEASURE setting 4096 rules and matching 1024 rows each frame: %.1f us/frame\n", us(d - c) / 10);
     std::printf("markers-test: MEASURE 4096 rules, 1024 rows: %.0f us for the first pass, %.1f us for one without a change\n", us(b - a),
                 us(c - b) / 100);
+
+    kmk_test::begin();
+    for (auto& r : rules) {
+        r.match = KILN_MARKER_MATCH_TYPE;
+        r.type = 9;
+    }
+    const auto start = clock::now();
+    w.set(1, rules);
+    p.use(w.rules.get());
+    pass();
+    std::printf("markers-test: MEASURE 4096 overlapping rules over 1024 rows: %.1f us/frame\n", us(clock::now() - start));
+    const MarkerLook look = w.look(facts(1, 9));
+    CHECK(look.hit_count == 2 && look.opacity == 0.5f && look.scale == 2);
+    CHECK(w.scratch.size() <= kMarkerHitsMax);  // no per-marker sort over thousands of superseded matches
+    kmk_test::end("one type with a full set of overlapping rules");
 }
 
 int main() {

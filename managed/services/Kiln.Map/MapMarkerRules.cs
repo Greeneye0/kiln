@@ -161,7 +161,7 @@ public static partial class MapGameMarkers
         MapMarkerRuleCalls.WhyNot(MapGameMarkerCalls.RowsCap, MapGameMarkerCalls.RulesCap, MapMarkerRuleCalls.LooksCap);
 
     /// <summary>Sets this mod's rules for single markers of the game, in place of the set of the same name it had, from the
-    /// next client step until the handle is disposed or the mod unloads. They change what this player's map draws and nothing
+    /// next client step until the world ends, the handle is disposed or the mod unloads. They change what this player's map draws and nothing
     /// else: no other player's map, nothing in the save. A player's own pins and Kiln's markers are never changed by them.
     /// They come on top of the rules for whole types (<see cref="SetRules(MapGameMarkerRule[])"/>). Several rules can give one
     /// marker different parts of its look; for one part the first rule counts: the higher <see cref="MapMarkerRule.Priority"/>,

@@ -630,7 +630,8 @@ hold.Dispose();              // the button came up
 A whole class that does it is in the guide: [hold the map while the player drags](../modding/map-views-and-pan.md#hold-the-map-while-the-player-drags).
 
 - **It never locks the player in.** A hold ends with `Dispose`, when the map closes, when the player changes world and when
-  the mod unloads. After that `State` is `Ended`; it never comes back by itself.
+  the mod unloads. An active hold also ends after 30 seconds without a mouse button down, including on a controller.
+  This releases the map if the mod stops responding. After that `State` stays `Ended`.
 - **Several holds add up**, of one mod or of many: the map is free after the last one. `Map.IsHeld` says whether anyone
   holds it.
 - **`State`** is read from kiln.map at the call: `Active`, `Waiting` (before the next map frame, or while a menu of the map
@@ -741,7 +742,8 @@ foreach (var hit in MapGameMarkers.MarkerRulesShowing)
 - **Several rules for one marker.** Higher `Priority` first, then the newest set, then the later rule of a set. Each part
   of the look comes from the first rule that has it, so one mod can give the title and another the size. `Hide` counts only
   from the very first rule. `MarkerRulesShowing` says whose rule gives what.
-- **Sets.** Setting a `group` again replaces the mod's set of that name; its other sets stay. At most 4096 rules in a set.
+- **Sets.** Setting a `group` again replaces the mod's set of that name. Its other sets stay. Each set holds up to 4096 rules.
+  Set the rules again in each new world because the game can reuse entity numbers.
 - **Who sees it.** Only this player's map changes: nothing is saved, no other player sees it, and it works on every server,
   also one without Kiln. A player's own pins and Kiln's markers (`Markers.Set`) are never touched by these rules.
 - **Cost.** Kiln checks the rules when a marker or the rules change, not while the map draws. The draw itself looks up a

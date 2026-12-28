@@ -944,15 +944,6 @@ bool game_wanted(std::shared_ptr<const RuleSet>* rules, bool* snapshot) {
     } else {
         *rules = none;
     }
-    if (g_game_rules_on.load(std::memory_order_relaxed)) {
-        if (const uint64_t gen = marker_rules().generation(); gen != g_marks_seen) {
-            g_marks.use(marker_rules().get());
-            g_marks_seen = gen;
-        }
-    } else if (g_marks.set()) {
-        g_marks.use(nullptr);
-        g_marks_seen = ~0ull;
-    }
     *snapshot = !(*rules)->rules.empty() || asked_lately(&g_game_asked_ms);
     const bool show = (*rules)->show || hidden_watch().any();
     if (show && g_hidden_ok && g_hidden_state == 0) {
@@ -971,7 +962,8 @@ bool game_wanted(std::shared_ptr<const RuleSet>* rules, bool* snapshot) {
         }
     }
     g_show_on = show && g_hidden_state == 1;
-    return !(*rules)->rules.empty() || g_marks.active() || g_show_on || *snapshot || g_had_game_rules;
+    const bool single = g_game_rules_on.load(std::memory_order_relaxed) && marker_rules().any();
+    return !(*rules)->rules.empty() || single || g_show_on || *snapshot || g_had_game_rules;
 }
 
 struct GameCall {
@@ -1075,6 +1067,18 @@ void kinds_step(uint8_t* ui) {
 }
 
 void game_step(uint8_t* ui, const RuleSet& rules, bool snapshot) {
+    // ui_data may have reset the pass for a replacement UI since game_wanted ran.
+    const bool had_marks = g_marks.active();
+    if (g_game_rules_on.load(std::memory_order_relaxed)) {
+        if (const uint64_t gen = marker_rules().generation(); gen != g_marks_seen) {
+            g_marks.use(marker_rules().get());
+            g_marks_seen = gen;
+        }
+    } else if (g_marks.set()) {
+        g_marks.use(nullptr);
+        g_marks_seen = ~0ull;
+    }
+    if (had_marks && !g_marks.active()) marker_hits().clear();
     GameCall c{ui, &rules, snapshot, false, ListState::Ok};
     if (!guarded_game(&c)) return latch_map("changing the game's rows of the native map list faulted");
     if (c.state != ListState::Ok) return latch_map("the native map list's header failed its guards (data pointer, capacity or count)");
@@ -1466,7 +1470,7 @@ KilnEntity local_player() {
 void surfaces_ready() {
     if (g.side != KILN_SIDE_CLIENT) {
         static const char kSide[] = "drawn and native map surfaces are a game client's; a server sends markers (markers.send)";
-        for (const char* name : {kMap, kCompass, kWorld, kNameplates, kTextStyles, kGameRows, kGameRules, kGameHidden, "markers.game_identity", "markers.map_pin_size", "markers.marker_looks", "markers.kinds"}) report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, kSide);
+        for (const char* name : {kMap, kCompass, kWorld, kNameplates, kTextStyles, kGameRows, kGameRules, "markers.game_identity", "markers.map_pin_size"}) report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, kSide);
         return;
     }
     g_render = static_cast<const KilnRenderApi*>(g.api->service(str(KILN_RENDER_SERVICE), 1));
@@ -1515,6 +1519,7 @@ void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes) {
         g_ui = 0;
         g_ui_epoch = 0;
         map_hits().clear();
+        g_show_on = false;
         reset_game_rows();
         // the frame callback draws nothing from here; the lease goes
         compass_control().set_hidden(0);
@@ -1589,9 +1594,10 @@ void surfaces_client_post(std::vector<Note>* notes) {
     const uint32_t next_hidden = limit_active ? hidden : 0;
     if (compass_control().hidden() != next_hidden) compass_control().set_hidden(next_hidden);
     g_vis.step(epoch, g_rows, g_adm, notes);
-    const auto kinds = marker_kinds().get();
-    drop_kinds_off(*kinds, &order[kSurfMap]);
-    post_map(epoch, order[kSurfMap], *kinds);
+    const auto changed = marker_kinds().generation() ? marker_kinds().get() : nullptr;
+    const auto& kinds = changed ? *changed : marker_kinds_now();
+    drop_kinds_off(kinds, &order[kSurfMap]);
+    post_map(epoch, order[kSurfMap], kinds);
     post_hits(order[kSurfMap]);
     post_frame(order[kSurfWorld], order[kSurfCompass]);
 }

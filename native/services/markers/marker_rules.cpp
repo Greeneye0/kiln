@@ -91,6 +91,7 @@ bool MarkerTitles::intern(std::string_view text, const char** p, uint64_t* hash)
 KilnResult MarkerRules::set(KilnOwner owner, uint32_t group, const KilnMarkerRule* rules, uint32_t n, MarkerTitles* titles,
                             uint32_t* untitled) {
     *untitled = 0;
+    const uint64_t world = world_.load();
     std::vector<MarkerRule> list;
     list.reserve(n);
     for (uint32_t i = 0; i < n; ++i) {
@@ -128,6 +129,7 @@ KilnResult MarkerRules::set(KilnOwner owner, uint32_t group, const KilnMarkerRul
     }
     std::lock_guard lk(mu_);
     if (retired_.count(owner)) return KILN_ERR_REVOKED;
+    if (world != world_.load()) return KILN_ERR_UNAVAILABLE;
     const size_t before = owned_.size();
     std::erase_if(owned_, [&](const Owned& o) { return o.owner == owner && o.group == group; });
     if (!n && owned_.size() == before) return KILN_OK;  // nothing there, nothing changes
@@ -138,6 +140,14 @@ KilnResult MarkerRules::set(KilnOwner owner, uint32_t group, const KilnMarkerRul
     }
     publish_locked();
     return KILN_OK;
+}
+
+void MarkerRules::clear_world() {
+    std::lock_guard lk(mu_);
+    ++world_;
+    if (owned_.empty()) return;
+    owned_.clear();
+    publish_locked();
 }
 
 void MarkerRules::drop(KilnOwner owner) {
@@ -204,18 +214,29 @@ bool MarkerRuleSet::matches(const MarkerRule& r, const MarkerFacts& f) {
 void MarkerRuleSet::decide(const MarkerFacts& f, std::vector<uint32_t>* scratch, MarkerLook* out) const {
     *out = MarkerLook{};
     scratch->clear();
+    // Each index is already in priority order. In one bucket, a lower rule cannot beat an earlier
+    // match for the same property, even if another bucket wins it. Sort at most five per bucket.
+    const auto gather = [&](const std::vector<uint32_t>& bucket) {
+        uint32_t need = looks;
+        for (const uint32_t i : bucket) {
+            const auto& r = rules[i];
+            if (!(r.look & need) || !matches(r, f)) continue;
+            scratch->push_back(i);
+            if (r.look & KILN_MARKER_LOOK_HIDE) break;
+            need &= ~(r.look | KILN_MARKER_LOOK_HIDE);
+            if (r.look & kPicture) need &= ~kPicture;
+            if (!need) break;
+        }
+    };
     const auto take = [&](const auto& map, auto key) {
         if (map.empty()) return;
-        if (const auto it = map.find(key); it != map.end())
-            for (const uint32_t i : it->second)
-                if (matches(rules[i], f)) scratch->push_back(i);
+        if (const auto it = map.find(key); it != map.end()) gather(it->second);
     };
     if (f.entity) take(by_entity_, f.entity);
     if (f.loca) take(by_loca_, f.loca);
     take(by_type_, f.type);
     if (coordinate(f.x) && coordinate(f.z)) take(by_cell_, cell_key(cell(f.x), cell(f.z)));
-    for (const uint32_t i : others_)
-        if (matches(rules[i], f)) scratch->push_back(i);
+    gather(others_);
     std::sort(scratch->begin(), scratch->end());  // rules is in the order they count
     for (const uint32_t i : *scratch) {
         const MarkerRule& r = rules[i];
@@ -247,17 +268,20 @@ void MarkerRulePass::use(std::shared_ptr<const MarkerRuleSet> set) {
     if (set == set_) return;
     clear();
     set_ = std::move(set);
+    if (active()) scratch_.reserve(5 * kMarkerHitsMax);
 }
 
 void MarkerRulePass::begin(size_t rows) {
     if (rows_.size() < rows) rows_.resize(rows);
     count_ = rows;
+    for (size_t i = 0; i < rows; ++i) rows_[i].visited = false;
     slots_.assign(rows, nullptr);
 }
 
 const MarkerLook* MarkerRulePass::decide(size_t row, const MarkerFacts& facts) {
-    if (!active() || row >= rows_.size()) return nullptr;
+    if (!active() || row >= count_) return nullptr;
     Row& r = rows_[row];
+    r.visited = true;
     if (!r.known || !(r.facts == facts)) {
         r.facts = facts;
         set_->decide(facts, &scratch_, &r.look);
@@ -268,7 +292,7 @@ const MarkerLook* MarkerRulePass::decide(size_t row, const MarkerFacts& facts) {
 }
 
 void MarkerRulePass::place(size_t slot, size_t row) {
-    if (slot < slots_.size() && row < rows_.size() && rows_[row].known && rows_[row].look.look) slots_[slot] = &rows_[row].look;
+    if (slot < slots_.size() && row < count_ && rows_[row].visited && rows_[row].look.look) slots_[slot] = &rows_[row].look;
 }
 
 void MarkerRulePass::collect(std::vector<KilnMarkerRuleHit>* out) const {
@@ -276,7 +300,7 @@ void MarkerRulePass::collect(std::vector<KilnMarkerRuleHit>* out) const {
     if (!active()) return;
     for (size_t i = 0; i < count_ && i < rows_.size(); ++i) {
         const Row& row = rows_[i];
-        if (!row.known) continue;
+        if (!row.visited) continue;
         for (uint32_t h = 0; h < row.look.hit_count; ++h) {
             const MarkerRule& r = set_->rules[row.look.hits[h].rule];
             KilnMarkerRuleHit v{};

@@ -91,7 +91,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/stubs" -I"$src" \
   -I"$abi" -I"$src/../../third_party" "$here/ready_test.cpp" "$src/markers.cpp" "$src/pins_gate.cpp" "$src/map_hits.cpp" "$src/link.cpp" "$src/server.cpp" "$src/receiver.cpp" "$src/bridge.cpp" \
   "$src/wire.cpp" "$src/catalog.cpp" "$src/store.cpp" "$src/events.cpp" "$src/arena.cpp" "$src/text.cpp" "$src/guard.cpp" \
-  -o "$out/ready_test"
+  "$src/marker_rules.cpp" "$src/map_list.cpp" -o "$out/ready_test"
 "$out/ready_test"
 
 # v1-gate-media: localMarkers.set and playerMarkers.send as Gate actions (the handlers attach_gate registers, through the kind's
@@ -100,7 +100,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/stubs" -I"$src" \
   -I"$abi" -I"$src/../../third_party" "$here/gate_test.cpp" "$src/pins_gate.cpp" "$src/map_hits.cpp" "$src/link.cpp" "$src/server.cpp" "$src/receiver.cpp" "$src/bridge.cpp" \
   "$src/wire.cpp" "$src/catalog.cpp" "$src/store.cpp" "$src/events.cpp" "$src/arena.cpp" "$src/text.cpp" "$src/guard.cpp" \
-  -o "$out/gate_test"
+  "$src/marker_rules.cpp" "$src/map_list.cpp" -o "$out/gate_test"
 "$out/gate_test"
 
 # bugs-1206 (owner-retire-p1): the owner-retiring observer and release_owner (markers.cpp, cut out here) over the real

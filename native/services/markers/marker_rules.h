@@ -107,6 +107,7 @@ public:
     KilnResult set(KilnOwner owner, uint32_t group, const KilnMarkerRule* rules, uint32_t n, MarkerTitles* titles,
                    uint32_t* untitled);
     void drop(KilnOwner owner);  // retires the owner under set's lock: no later set of its stays
+    void clear_world();  // entity ids can be used again even if the mod stays loaded
     std::shared_ptr<const MarkerRuleSet> get() const;
     // One load, for the step: moves with every published set.
     uint64_t generation() const { return generation_.load(std::memory_order_acquire); }
@@ -125,6 +126,7 @@ private:
     uint64_t next_ = 1;
     std::shared_ptr<const MarkerRuleSet> set_ = std::make_shared<MarkerRuleSet>();
     std::atomic<uint64_t> generation_{0};
+    std::atomic<uint64_t> world_{0};
     std::atomic<bool> any_{false};
 };
 
@@ -150,6 +152,7 @@ private:
         MarkerFacts facts;
         MarkerLook look;
         bool known = false;
+        bool visited = false;
     };
     std::shared_ptr<const MarkerRuleSet> set_;
     std::vector<Row> rows_;

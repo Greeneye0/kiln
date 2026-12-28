@@ -439,6 +439,17 @@ static void test_marker_rules() {
     CHECK(step() == 4 && type_at(d, 0) == 100 && marks.slots()[0] && !marks.slots()[1], "marker rules: after the type rules, by the game's type");
     marks.collect(&hits);
     CHECK(hits.size() == 1 && hits[0].type == 11, "marker rules: a hidden row has no hit");
+
+    // Keep the very same rule set. The entry's slot can be reused by a row a type rule hides.
+    d = fresh;
+    put(d, 1, 10, KILN_MARKER_GAME_VISIBLE, 0, 1);
+    CHECK(step() == 3, "marker rules: both hidden by type");
+    marks.collect(&hits);
+    CHECK(hits.empty(), "marker rules: no hits left over from a skipped slot");
+    d = fresh;
+    CHECK(step() == 4, "marker rules: the original row returns");
+    marks.collect(&hits);
+    CHECK(hits.size() == 1 && hits[0].type == 11, "marker rules: its hit returns");
 }
 
 int main() {
