@@ -196,6 +196,8 @@ internal sealed class FakeInstanceWorld : IInstanceWorld
         }
     }
 
+    public int HighestLevel { get; set; } = int.MaxValue;
+
     /// <summary>How the adapter to the game turns an item's save record into fields (InstanceGame.FieldsOf). The items' own
     /// fields are then the raw record, which a save writes and a load brings back. Null: the fields as they are.</summary>
     public Func<ItemInstanceRef, InstanceFields, InstanceFields>? Adapter { get; set; }

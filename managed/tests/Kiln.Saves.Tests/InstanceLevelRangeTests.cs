@@ -27,8 +27,9 @@ public sealed class InstanceLevelRangeTests : IDisposable
         NoListOld,   // the first seconds of a world up to 0.2.0-dev.33.40: the range counted as none
     }
 
-    private static FakeInstanceWorld As(FakeInstanceWorld w, How how)
+    private static FakeInstanceWorld As(FakeInstanceWorld w, How how, int highest = InstanceGameTests.Highest)
     {
+        w.HighestLevel = how == How.NoListOld ? int.MaxValue : highest;  // which an older version did not know
         w.Adapter = (item, f) => InstanceGame.FieldsOf(
             new ItemInstanceInfo(item, default, new ItemRecord(f.Item, f.Count, f.Level, f.Durability, f.DurabilityMax, f.Fuel, f.FuelMax, f.Dye,
                 f.PerksAvailable, f.PerksUnlocked, f.Gem, f.GemLevel)),
@@ -44,14 +45,14 @@ public sealed class InstanceLevelRangeTests : IDisposable
     private int?[] Counts(params int[] slots) => [.. slots.Select(s => _h.Count(_h.World.At(Chest(), s)))];
 
     // a new process loads the save: the chests are matched without the list, then the list is there and the world is saved again
-    private void Start(uint loads, How how, uint? saves = null)
+    private void Start(uint loads, How how, uint? saves = null, int highest = InstanceGameTests.Highest)
     {
         _h.Events.Clear();
         var world = FakeInstanceWorld.Load(_h.World.SaveGame());
         foreach (var i in world.Items.Values)
-            i.Fields = i.Fields with { Level = InstanceGameTests.Load(i.Fields.Level, i.Fields.PerksUnlocked, i.Fields.PerksAvailable, Ranges[i.Fields.Item]) };
-        _h.Restart(loads, As(world, how));
-        As(_h.World, How.ListThere);
+            i.Fields = i.Fields with { Level = InstanceGameTests.Load(i.Fields.Level, i.Fields.PerksUnlocked, i.Fields.PerksAvailable, Ranges[i.Fields.Item], highest) };
+        _h.Restart(loads, As(world, how, highest));
+        As(_h.World, How.ListThere, highest);
         _h.Tick();
         if (saves is { } to) _h.Save(to);
     }
@@ -160,6 +161,73 @@ public sealed class InstanceLevelRangeTests : IDisposable
         _h.Save(3);
         Start(3, How.NoListYet);
         Assert.Equal([1, 2, null, 3], Counts(0, 1, 2, 3));
+    }
+
+    // A weapon found at level 55 and upgraded twice at the workbench is level 57; the game's load sets every item above 55 down to 55
+    // (item_level_check), also inside the type's range, which counts without the upgrades.
+    [Theory]
+    [InlineData(57, 2)]   // the ordinary weapon
+    [InlineData(60, 2)]   // a level above the range (AnyLevel)
+    [InlineData(60, 0)]
+    public void GearAboveTheGamesHighestLevelKeepsItsDataInAChest(int level, int unlocked)
+    {
+        Filled((0, Gear(Axe, level, unlocked, perks: 4), 1), (1, Gear(Axe, 20, 2, perks: 4), 2), (2, Gear(Relic, level, unlocked), 3));
+        for (uint r = 1; r <= 3; r++)
+        {
+            Start(r, How.NoListYet, saves: r + 1);
+            Assert.Equal(55, _h.World.Of(_h.World.At(Chest(), 0)).Fields.Level);
+            Assert.Equal([1, 2, 3], Counts(0, 1, 2));
+            Assert.Equal(3, _h.Of<InstanceDataRestoredEvent>().Count);
+            Assert.Empty(_h.Of<InstanceDataParkedEvent>());
+            Assert.Empty(_h.Of<InstanceDataLostEvent>());
+        }
+    }
+
+    [Fact]
+    public void LookAlikesAfterTheLoadAreKeptApartByTheirSlots()
+    {
+        // different levels at the save, the same after the load; one more perk is no look-alike
+        Filled((0, Gear(Axe, 57, 2, perks: 4), 1), (1, Gear(Axe, 60, 2, perks: 4), 2), (2, Gear(Axe, 55, 2, perks: 4), 3), (3, Gear(Axe, 58, 3, perks: 4), 4));
+        for (uint r = 1; r <= 2; r++)
+        {
+            Start(r, How.NoListYet, saves: r + 1);
+            Assert.Equal([1, 2, 3, 4], Counts(0, 1, 2, 3));
+            Assert.Equal(4, _h.Of<InstanceDataRestoredEvent>().Count);
+            Assert.Empty(_h.Of<InstanceDataParkedEvent>());
+        }
+    }
+
+    [Fact]
+    public void ARecordAboveTheHighestLevelThatWaitedComesBackWhereOnlyOneItemFits()
+    {
+        Filled((0, Gear(Axe, 57, 2, perks: 4), 1), (1, Gear(Axe, 58, 3, perks: 4), 2), (2, Gear(Axe, 59, 3, perks: 4), 3));
+        // on disk the level is the one older versions write; they do not find the item with it, and keep the record
+        Assert.Contains($"{Axe.Value},1,57,", string.Join('\n', _h.Scopes(1).Select(x => _h.Bundle(1, x)?.ToJsonString())).Replace(" ", ""));
+        for (uint r = 1; r <= 2; r++)
+        {
+            Start(r, How.NoListOld, saves: r + 1);
+            Assert.Equal([null, null, null], Counts(0, 1, 2));
+            Assert.Equal(3, _h.Parked().Count);
+        }
+        _h.World.Swap(_h.World.At(Chest(), 1), _h.World.At(Chest(), 2), seen: false);  // nobody followed these two
+        _h.Save(4);
+        Start(4, How.NoListYet, saves: 5);
+        Assert.Equal([1, null, null], Counts(0, 1, 2));
+        Assert.Equal(2, _h.Parked().Count);  // both can still be claimed
+        Start(5, How.NoListYet);
+        Assert.Equal([1, null, null], Counts(0, 1, 2));
+        Assert.Equal(2, _h.Parked().Count);
+    }
+
+    [Fact]
+    public void AGameUpdateThatRaisesTheHighestLevelKeepsTheData()
+    {
+        Filled((0, Gear(Axe, 57, 2, perks: 4), 1), (1, Gear(Axe, 55, 2, perks: 4), 2));
+        Start(1, How.NoListYet, saves: 2, highest: 60);
+        Assert.Equal(57, _h.World.Of(_h.World.At(Chest(), 0)).Fields.Level);
+        Assert.Equal([1, 2], Counts(0, 1));
+        Start(2, How.NoListYet, highest: 60);
+        Assert.Equal([1, 2], Counts(0, 1));
     }
 
     [Fact]

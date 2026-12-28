@@ -420,6 +420,12 @@ wait since then take part in the next start's matching like any other: the only 
 back by rule 2; for several alike nobody followed which is which, so rule 3 sets them aside for `Claim`. The records on disk
 kept their form. Seen on a real server without a player (2026-12-27); not yet seen in a real game with players.
 
+A load also sets every item above the game's highest item level (55, `itemLevelCap` of its balancing table) down to it, inside
+its type's range too, which counts without the perks: a weapon found at level 55 and upgraded twice is 57 in play and 55 after a
+restart. Since 0.2.0-dev.33.41 a level above it, saved or read, is compared as that level; on disk it stays what it was, since
+a game update can raise the highest level. Before, the data of such gear waited (`NoCandidate`) from every start on (chests,
+seen on a server 2026-12-27; by the game's code a character's own gear is set down the same way at a join, not seen).
+
 Every record needs its **witness**, the holder's list at the save that placed it. A record without one (saved before
 any save could read its holder, for example an item a player got and left with before the next autosave) is set aside:
 without it nobody knows whether a look-alike stood beside it. A player's other states may lack a list (see "Players"

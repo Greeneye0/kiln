@@ -63,9 +63,9 @@ public sealed class InstanceGameTests : IDisposable
             for (var available = 0; available <= 5; available++)
                 for (var unlocked = 0; unlocked <= available; unlocked++)
                     // the lowest base Kiln and the game write is 1; perks given without their levels reach below that on a one-level type
-                    for (var level = range.Min == range.Max ? 1 : unlocked + 1; level <= Highest; level++)
+                    for (var level = range.Min == range.Max ? 1 : unlocked + 1; level <= 90; level++)
                     {
-                        int Compared(int l) => InstanceGame.LevelAsLoaded(l, unlocked, range);
+                        int Compared(int l) => Math.Min(InstanceGame.LevelAsLoaded(l, unlocked, range), Highest);  // as the store compares it
                         var form = Compared(level);
                         var once = Load(level, unlocked, available, range);
                         var twice = Load(once, unlocked, available, range);

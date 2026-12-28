@@ -1782,19 +1782,29 @@ internal sealed partial class InstanceStore
         }
     }
 
+    // A load sets every item to at most the game's highest item level, so a saved level above it is compared as that level (the
+    // same for an item that has not been through a load yet). On disk it stays as it was: a game update can raise the highest one.
+    private static InstanceFields AtMost(in InstanceFields f, int highest) => f.Level > highest ? f with { Level = highest } : f;
+
+    private static Dictionary<uint, Witness> AtMost(Dictionary<uint, Witness> seen, int highest) =>
+        !seen.Values.Any(x => x.Entries.Any(e => e.Fields.Level > highest)) ? seen
+            : seen.ToDictionary(x => x.Key, x => x.Value with { Entries = x.Value.Entries.Select(e => e with { Fields = AtMost(e.Fields, highest) }).ToList() });
+
     private bool RunMatchPass(IInstanceWorld w, HolderEntry h, IReadOnlyList<InstanceItem> items, Dictionary<int, EntityId>? storageHolders,
         bool reEvaluated)
     {
         h.Matched = true;
         var recs = h.Records.ToArray();
+        var highest = w.HighestLevel;
+        var saved = AtMost(h.Witness, highest);
         foreach (var r in recs) r.SatOut |= r.WaitedVisit != 0 && r.WaitedVisit != h.BoundVisit;
         // A player's record set aside before 0.2.0-dev.32.18 only for a state that was not read, or a static world
         // holder's record set aside before 0.2.0-dev.33.11 only for the 0.5 m radius, is checked once more by rule 2.
-        var input = recs.Select(r => new MatchRecord(r.Slot, r.Fields.Stable, r.Seen, r.Aside, r.OnlyTrusted, r.Alt.Count > 0 ? r.Alt : null,
+        var input = recs.Select(r => new MatchRecord(r.Slot, AtMost(r.Fields, highest).Stable, r.Seen, r.Aside, r.OnlyTrusted, r.Alt.Count > 0 ? r.Alt : null,
             Retry: r.Aside && ((h.Key.Kind == HolderKind.Player && r.Reason == InstanceMatcher.LegacyUnreadReason) ||
                                (h.Key.Kind == HolderKind.World && !h.Key.Mobile && InstanceMatcher.IsLegacyStaticRecordReason(r.Reason))),
             SatOut: r.SatOut)).ToArray();
-        var now = items.Select(i => new MatchItem(i.Place.FlatSlot, i.Fields, LiveOf(i.Ref) is not null)).ToArray();
+        var now = items.Select(i => new MatchItem(i.Place.FlatSlot, AtMost(i.Fields, highest), LiveOf(i.Ref) is not null)).ToArray();
         uint? trusted = h.Key.Kind == HolderKind.World && _loadedMatch is DataMatch.Exact or DataMatch.Staged ? _loadedGeneration : null;
         // Rule 1 also needs the holder's items as the loader made them in this session (nothing swapped or brought in
         // between their load and now): the entity ids tell.
@@ -1813,17 +1823,17 @@ internal sealed partial class InstanceStore
         string order;
         IReadOnlySet<StableFingerprint>? crossGroupLookAlikes = null;
         var asMade = h.Key.Kind == HolderKind.Player
-            ? LoadOrder.AsMadeByLinks(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value, i.Fields)).ToList(), out order, out crossGroupLookAlikes, storageHolders,
-                h.Witness.Values.Select(x => x.Entries), byPart: recs.Any(r => r.PartOnly))
+            ? LoadOrder.AsMadeByLinks(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value, AtMost(i.Fields, highest))).ToList(), out order, out crossGroupLookAlikes, storageHolders,
+                saved.Values.Select(x => x.Entries), byPart: recs.Any(r => r.PartOnly))
             : LoadOrder.AsMade(h.Bound, h.Key.Kind == HolderKind.World, items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value)).ToList(),
                 made, loadSlots, out order);
         // A client's character file can be newer than a restored world, including an invisible swap of twins.
         // Only the newest loaded data can vouch for all the states the client may bring.
         var slotMatch = asMade && (h.Key.Kind == HolderKind.World || _playerGenerationTrusted);
-        var outcomes = InstanceMatcher.Match(input, h.Witness, now, trusted, slotMatch, world: h.Key.Kind == HolderKind.World,
+        var outcomes = InstanceMatcher.Match(input, saved, now, trusted, slotMatch, world: h.Key.Kind == HolderKind.World,
             activeStorageGroups: activeStorageGroups, crossGroupLookAlikes: crossGroupLookAlikes);
         if (h.Key.Kind == HolderKind.Player && recs.Any(r => r.PartOnly))
-            MatchRetainedPart(recs, input, h.Witness, now, slotMatch, outcomes, activeStorageGroups, crossGroupLookAlikes);
+            MatchRetainedPart(recs, input, saved, now, slotMatch, outcomes, activeStorageGroups, crossGroupLookAlikes);
         int attached = 0, aside = 0, parked = 0, retried = 0;
         foreach (var o in outcomes)
         {

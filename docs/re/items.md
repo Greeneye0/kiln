@@ -271,8 +271,8 @@ of the exes only; listings in `dev32/out/fix-save-levels/re/` (`srv_rebalance.as
   - unlocked)**: a level above the range comes all the way down, one below it can stay short. Read on a server after a load:
   40 on a 10..10 piece 10 (of at most 43); 5 on a 10..10 piece with three perks locked 8, saved so and loaded again 10; 11
   with three of three unlocked on an 11..11 type 11 every time, where the rule alone says 14; 28 with two unlocked on 26..26
-  28; 57 and 60 with two unlocked on 1..55 55. Up to 55 the saved level and whatever loads make of it have the same
-  `unlocked + clamp(base)`, which is why Kiln.Saves compares that (`InstanceGame.LevelAsLoaded`).
+  28; 57 and 60 with two unlocked on 1..55 55. The saved level and whatever loads make of it have the same
+  `min(unlocked + clamp(base), 55)`, which is why Kiln.Saves compares that (`InstanceGame.LevelAsLoaded`, `HighestLevel`).
 - **The upgrades count only for a type with perks** (review of this section, 2026-11-30): `unlocked` (`sil`) is zeroed at
   `0x1accbf` [`0x40b9bf`] and only set from the perk containers after `cmp dword [ItemInfo+0x658], 0; je 0x1acdfc`
   (`perkIds[0]`, `0x1acccb`..`0x1accdb` [`0x40b9cb`..`0x40b9db`]); with `perkIds[0]` empty it stays 0, so **level =
@@ -851,8 +851,8 @@ function's twin in the other exe and checks a pattern's uniqueness).
   until the next load (or a refresh). Durability current and max are saved (the item's save record keeps them as values).
 - **Levels outside the type's range.** A load re-clamps `Level - unlocked` into `itemLevelRange` (section 10 **[rt]**); within a
   session nothing sets it back (`rebalance_perks_and_level` runs once per item entity). So such a level must be written again
-  after every load; item data's fingerprint uses `unlocked + clamp(base)` (Kiln.Saves, `StableFingerprint`), which the saved
-  level and the loaded one share, so the record still finds its item.
+  after every load; item data's fingerprint uses `min(unlocked + clamp(base), 55)` (Kiln.Saves, `StableFingerprint`), which the
+  saved level and the loaded one share, so the record still finds its item.
 - **Lab** (2026-11-19, server 26430253, lab `dev29-eq-p7` on a read-only copy of a real world, no player;
   `mods/tests/gear-values-test`, logs `dev29/out/eq-p7/lab-boot*-kiln.log`): boot 1, 11 PASS 0 FAIL: an armour piece
   (`Armor_T2_Warrior_Tank_Chest`, levels 10..10) to level 40 with `ANY_LEVEL` (`itemLevelUi` 40 a step later; refused

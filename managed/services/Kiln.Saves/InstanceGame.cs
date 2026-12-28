@@ -19,6 +19,8 @@ internal sealed class InstanceGame : IInstanceWorld
 
     public ulong Step => ServiceTick.Step;
 
+    public int HighestLevel => ReadHighestLevel();
+
     public InstanceItem? Read(ItemInstanceRef item) => ItemInstances.Read(item) is { } info ? Map(info) : null;
 
     public IReadOnlyList<InstanceItem?> Read(IReadOnlyList<ItemInstanceRef> items) =>
@@ -115,13 +117,42 @@ internal sealed class InstanceGame : IInstanceWorld
     /// <summary>One number for a saved <paramref name="level"/> and everything a load makes of it (pure): its base (the level
     /// without the unlocked enhancements) clamped into <paramref name="range"/>, the unlocked enhancements added again. The load
     /// does not always get that far: a level below the range goes up by at most the enhancements still locked, so 11 with three
-    /// of three unlocked of a type with level 11 stays 11 and is 14 here (docs/re/items.md section 10). Unchanged without a
-    /// level, without a range, or for a range the game does not use (min 0, max below min).</summary>
+    /// of three unlocked of a type with level 11 stays 11 and is 14 here (docs/re/items.md section 10). A load also sets every
+    /// item to at most <see cref="HighestLevel"/>; that is for the comparison, not in here, because a game update can raise it
+    /// between the save and the load. Unchanged without a level, without a range, or for a range the game does not use (min 0,
+    /// max below min).</summary>
     internal static int LevelAsLoaded(int level, int unlocked, (int Min, int Max)? range)
     {
         if (level <= 0 || range is not { } rg || rg.Min <= 0 || rg.Max < rg.Min) return level;
         var u = Math.Max(unlocked, 0);
         return Math.Clamp(level - u, rg.Min, rg.Max) + u;
+    }
+
+    /// <summary>The highest item level in the game's table (server 27410843), for as long as the table cannot be read.</summary>
+    private const int KnownHighestLevel = 55;
+
+    private static int _highestLevel;
+    private static long _highestLevelNext;
+
+    /// <summary>The balancing table's itemLevelCap: the game's item_level_check sets every new item entity's level down to it. Read
+    /// once, the game has it from its start on; asked at most once a second until then, and not again after an error.</summary>
+    private static int ReadHighestLevel()
+    {
+        if (_highestLevel > 0) return _highestLevel;
+        var now = Environment.TickCount64;
+        if (now < _highestLevelNext) return KnownHighestLevel;
+        _highestLevelNext = now + 1000;
+        try
+        {
+            if (ReflectedResources.All("keen::BalancingTable").FirstOrDefault()?.Get<int>("itemLevelCap") is { } cap and > 0) return _highestLevel = cap;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or KeyNotFoundException or InvalidDataException
+            or FormatException or InvalidCastException or OverflowException or NotSupportedException)
+        {
+            _highestLevelNext = long.MaxValue;
+            SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: the game's highest item level cannot be read ({e.Message}); item data takes it as {KnownHighestLevel}");
+        }
+        return KnownHighestLevel;
     }
 
     /// <summary>The item type's level range from the server world's item list, and whether that list is there: it is empty for
