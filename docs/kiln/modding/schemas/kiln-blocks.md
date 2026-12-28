@@ -860,7 +860,7 @@ A piece for a vanity slot: it shows over what is worn there, with no stats of it
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `description` | string |  |  |
-| `dyes` | boolean |  | Takes the game's dyes, where its material has a tint mask. Default false. |
+| `dyes` | boolean |  | Takes the game's dyes, where its material has a tint mask: most of the game's do, and a material block with tintMask. Default false. |
 | `look` | [wornLookRef](#wornlookref) | yes |  |
 | `loot` | [loot](#loot) |  |  |
 | `name` | string | yes | min length 1 |
