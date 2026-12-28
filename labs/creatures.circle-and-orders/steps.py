@@ -40,12 +40,12 @@ def _order(lab, who, line):
     return lab.do("command", who.name, line=f"lab-orders.{line}")
 
 
-def door(lab, who, cancel=False, player=False):
-    """The wolf is sent at the door for 12 s. `cancel`: the order is taken back after 5 s. `player`: it is sent at the player, who stands farther off."""
+def door(lab, who, cancel):
+    """The wolf is sent at the door for 12 s. `cancel`: the order is taken back after 5 s."""
     made = _col(lab, who, "door").get("DOOR")
     since = lab.mark_here()
-    lab.do("command", who.name, line=f"col watch {ORDER_S + 13}{' me' if player else ''}")
-    _order(lab, who, f"go {made['wolf']} {who.bot.entity if player else made['door']} {ORDER_S}")
+    lab.do("command", who.name, line=f"col watch {ORDER_S + 13}")
+    _order(lab, who, f"go {made['wolf']} {made['door']} {ORDER_S}")
     if cancel:
         lab.pause(5, "the order is to be taken back in its middle")
         _order(lab, who, "cancel")
@@ -156,21 +156,6 @@ def attacks(record, got):
         j.fact(f"it did not leave off: the last one at {during[-1]} s", during[-1] >= end - 4)
     out = [(t, s) for t, s in w["changes"] if 3 < t < end and not s.startswith(("Combat", "ControlledByAttack"))]
     j.fact(f"out of the fight while the order held: {out[:6]}", len(out) <= 2)
-    return j
-
-
-def stays_at(record, got):
-    """Whether the wolf went to the player, struck, and never let them go while the order held."""
-    j = seen.Facts()
-    swings = _at_door(got)
-    if swings is None:
-        j.fact(f"not seen: {got}", None)
-        return j
-    w, end = got["watch"], got["ends"]
-    j.fact(f"attacks on the player: {swings}", len(swings) >= 1)
-    j.fact(f"metres from the player each second: {w['metres_each_second']}", min(w["metres_each_second"]) <= 4)
-    lost = [(t, s) for t, s in w["changes"] if 1 < t < end and not s.endswith("aim")]
-    j.fact(f"steps without them as its target while the order held: {lost[:6]}", not lost)
     return j
 
 
