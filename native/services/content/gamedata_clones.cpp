@@ -3183,6 +3183,10 @@ void register_buff(Def& d, uintptr_t world) {
             return;
         }
         std::memcpy(rec.data() + fid->offset, &id, 4);
+        // Rollback from a live repair: dropping its field layers restores the base bytes. Do that
+        // before writing the inert record or the flush can undo its save, death and visibility flags.
+        if (d.placeholder && d.data)
+            if (const GEntry* previous = B.get(id)) apply_fields(d, *previous);
         dress(d, B.type, rec.data(), rec.size());
         put_words(dst, rec.data(), rec.size());
         // its lists become its own: the copy points at its base's, and a value set on the clone would change the base and every
