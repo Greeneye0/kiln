@@ -1060,6 +1060,9 @@ enum {
     KILN_RENDER_VIEWS_DEVICE = 8,        /* this graphics card and upscaler hung with a second view (kiln.json overrides) */
     KILN_RENDER_VIEWS_SWITCHED_OFF = 9,  /* the player's setting (kiln.json graphics.secondView) */
     KILN_RENDER_VIEWS_MEMORY = 10,       /* this PC has too little free memory for one now */
+    KILN_RENDER_VIEWS_TEXTURE = 11,      /* view_set: the render texture cannot take its pictures; detail says why */
+    KILN_RENDER_VIEWS_LOST = 12,         /* view_set: the graphics card stopped answering; nothing more is drawn in this start */
+    KILN_RENDER_VIEWS_FAILED = 13,       /* view_set: the game could not make it; Kiln tries again */
 };
 typedef struct KilnRenderViews {
     uint32_t size;        /* set to sizeof(KilnRenderViews) before calling */
@@ -1085,6 +1088,95 @@ typedef struct KilnRenderViews {
     uint32_t empty;          /* requests that stayed empty all the same: something of the game's is not drawn */
     uint32_t holds;          /* second views that hold memory now; 0: nothing of Kiln's is in the game's allocator */
 } KilnRenderViews;           /* 288 bytes */
+
+/* ---- a second view of the world (1.0) ----
+ * The world from another place: its terrain, sky and light, drawn by the game itself into the mod's render texture, which
+ * shows on meshes and on the screen like any other. limits.sceneViews makes the room for it at the game's start.
+ * The view has settings of its own, never the player's, and is drawn in one game frame out of `every`. In a frame without a
+ * drawing it costs nothing. Its size, then its rate follow budget_ms, unless KILN_RENDER_VIEW_FIXED is set. */
+/* KilnRenderView.flags */
+enum {
+    KILN_RENDER_VIEW_HIDDEN = 1,  /* keep it, and do nothing for it until this is off again */
+    KILN_RENDER_VIEW_CUT = 2,     /* this pose is another place, not a movement (found by itself past 8 m) */
+    KILN_RENDER_VIEW_CORNERS = 4, /* the lens is the opening between `corners`; rotation and fov are not used */
+    KILN_RENDER_VIEW_FIXED = 8,   /* scale and every stay as they are asked for */
+};
+/* KilnRenderView.features: what the game's renderer does for this view. */
+enum {
+    KILN_RENDER_VIEW_SHADOWS = 1,
+    KILN_RENDER_VIEW_FOG = 2,                 /* with the sky's haze; needs SHADOWS */
+    KILN_RENDER_VIEW_OCCLUSION = 4,           /* ambient occlusion: the dark in corners */
+    KILN_RENDER_VIEW_GRASS = 8,               /* grass and small plants on the ground */
+    KILN_RENDER_VIEW_GRASS_MOVEMENT = 16,
+    KILN_RENDER_VIEW_CONTACT_SHADOWS = 32,
+    KILN_RENDER_VIEW_BLOOM = 64,
+    KILN_RENDER_VIEW_WATER = 128,             /* two more of the game's task queues; needs SHADOWS */
+    KILN_RENDER_VIEW_REFLECTIONS = 256,       /* reflections in the picture's own space */
+    KILN_RENDER_VIEW_SNOW = 512,
+    KILN_RENDER_VIEW_BOUNCED_LIGHT = 1024,    /* hung graphics cards in a second view: the log warns */
+    KILN_RENDER_VIEW_WORLD_DISTANCE = 2048,   /* the world's distance field: the same */
+    KILN_RENDER_VIEW_ALL = 4095,
+};
+typedef struct KilnRenderView {
+    uint32_t size;            /* sizeof(KilnRenderView) */
+    uint32_t flags;           /* KILN_RENDER_VIEW_HIDDEN .. _FIXED */
+    KilnHandle texture;       /* where its pictures go: the same mod's; its size is the picture's, 256 x 256 at least */
+    double position[3];       /* of the eye, metres in the world */
+    double corners[4][3];     /* with CORNERS: lower left, lower right, upper right, upper left, as the eye sees them */
+    float rotation[4];        /* x, y, z, w, as KilnRenderCamera's */
+    float fov;                /* up and down, radians */
+    float near_plane;         /* metres; 0: the game's own */
+    float far_plane;          /* metres; 0: the game's own */
+    uint32_t every;           /* drawn in one game frame out of this many, 1 .. 600; 0: 3 */
+    float budget_ms;          /* graphics time it may take on average for each game frame; 0: 1.5 */
+    float scale;              /* the largest part of the picture's width and height that is drawn; 0: 1 */
+    uint32_t features;        /* KILN_RENDER_VIEW_SHADOWS .. */
+    uint32_t shadow_maps;     /* 1 .. 6 */
+    uint32_t shadow_size;     /* pixels, 256 .. 4096 */
+    uint32_t shadow_quality;  /* 0 .. 3 */
+    uint32_t light_shadows;   /* shadows of lamps and fires, 0 .. 4 */
+    uint32_t fog;             /* 0 Low .. 3 Ultra */
+    uint32_t occlusion;       /* 0 .. 2 */
+    float occlusion_scale;    /* of the picture's size, 0.25 .. 1 */
+    uint32_t reflections;     /* 0 Low .. 3 Ultra */
+    uint32_t water;           /* 0 Low .. 3 Ultra */
+    float detail[3];          /* metres up to which the terrain is finest, fine and coarse, growing */
+    uint32_t reserved;        /* 0 */
+} KilnRenderView;             /* 232 bytes */
+
+/* KilnRenderViewState.state */
+enum {
+    KILN_RENDER_VIEW_WAITING = 0,  /* not there yet: reason says for what it waits */
+    KILN_RENDER_VIEW_MAKING = 1,
+    KILN_RENDER_VIEW_LOADING = 2,  /* its place's terrain is loading: no picture yet, or a coarse one after 20 seconds */
+    KILN_RENDER_VIEW_LIVE = 3,
+    KILN_RENDER_VIEW_ENDED = 4,
+};
+typedef struct KilnRenderViewState {
+    uint32_t size;            /* sizeof(KilnRenderViewState) */
+    uint32_t state;           /* KILN_RENDER_VIEW_WAITING .. _ENDED */
+    uint32_t reason;          /* KILN_RENDER_VIEWS_OK .. _FAILED */
+    uint32_t flags;           /* KILN_RENDER_VIEW_* as set */
+    KilnHandle texture;
+    uint64_t drawn;           /* drawings so far */
+    uint64_t skipped;         /* times it was its turn and it could not be drawn */
+    uint64_t age;             /* game frames since the last drawing; UINT64_MAX: none yet */
+    uint32_t width, height;   /* the picture's */
+    uint32_t used_width, used_height; /* what the last drawing filled of it, from the upper left */
+    uint32_t every;           /* the step in use now */
+    float scale;              /* in use now */
+    double position[3];       /* the last drawing's, with everything below */
+    float rotation[4];
+    float fov;                /* the straight lens the game got: with corners it covers the opening */
+    float aspect;
+    float near_plane, far_plane;
+    float shift[2];           /* where the lens' middle lies in the picture: 0, 0 in its middle, 1 at its right and upper edge */
+    float drawing_ms;         /* graphics time of one drawing, average of the last ones; negative: unknown */
+    float average_ms;         /* the same for each game frame; negative: unknown */
+    uint32_t features;        /* in use now */
+    uint32_t made;            /* how often the game made it (again after each change of world) */
+    char detail[200];         /* why, in words; "" when nothing is wrong */
+} KilnRenderViewState;        /* 352 bytes */
 
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
@@ -1393,6 +1485,10 @@ static_assert(sizeof(KilnRenderViews) == 288 && offsetof(KilnRenderViews, terrai
 static_assert(sizeof(KilnRenderWork) == 200 && offsetof(KilnRenderWork, detail) == 72 && offsetof(KilnRenderApi, mesh_texture) == 608 &&
               offsetof(KilnRenderApi, work_read) == 624 && sizeof(KilnRenderApi) == 632,
               "pictures on meshes and the cost of a frame (1.0) are appended at 608");
+static_assert(sizeof(KilnRenderView) == 232 && offsetof(KilnRenderView, corners) == 40 && offsetof(KilnRenderView, features) == 176 &&
+              offsetof(KilnRenderView, detail) == 216, "KilnRenderView is 232 bytes");
+static_assert(sizeof(KilnRenderViewState) == 352 && offsetof(KilnRenderViewState, position) == 72 && offsetof(KilnRenderViewState, shift) == 128 &&
+              offsetof(KilnRenderViewState, detail) == 152, "KilnRenderViewState is 352 bytes");
 static_assert(sizeof(KilnRenderMeshTexture) == 304 && offsetof(KilnRenderMeshTexture, view) == 48 &&
               offsetof(KilnRenderMeshTexture, detail) == 176, "KilnRenderMeshTexture is 304 bytes");
 static_assert(sizeof(KilnCameraPhotoRequest) == 72 && sizeof(KilnCameraPhotoStamp) == 112 && sizeof(KilnCameraPhoto) == 352);

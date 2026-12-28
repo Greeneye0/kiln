@@ -138,6 +138,8 @@ bash "$here/view_reserve_test.sh"
 PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/view_reserve_sigdb_test.py" ${KILN_CLIENT_EXE:+"$KILN_CLIENT_EXE"} ${KILN_SERVER_EXE:+"$KILN_SERVER_EXE"}
 # ... and its memory: the terrain tree's own allocator, the second try for a full pool, both counted (ASan/UBSan, TSan).
 bash "$here/scene_memory_test.sh"
+# ... and the life of the view itself over a fake game: every step, every failure in between, its lens, size and rate.
+bash "$here/second_view_test.sh"
 # Demand-driven view wrappers and the complete draw packet over fake game graphics.
 bash "$here/frame_stages_test.sh"
 bash "$here/terrain_region_test.sh"
