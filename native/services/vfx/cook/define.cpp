@@ -982,7 +982,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         d->errors.push_back(where + ": expected an object, got " + value.dump());
         return false;
     }
-    p.unknown(value, "", {"kind", "albedo", "tint", "normal", "params", "metallicRoughness", "occlusion", "roughness", "metallic", "reflectance", "emissive", "alphaTest", "doubleSided",
+    p.unknown(value, "", {"kind", "albedo", "tint", "tintMask", "normal", "params", "metallicRoughness", "occlusion", "roughness", "metallic", "reflectance", "emissive", "alphaTest", "doubleSided",
                           "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "translucent", "dissolve", "uvScale", "shader", "shaderConstants", "was",
                           "replaces", "comment"});
     MaterialDef def;
@@ -1010,6 +1010,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     };
     png("albedo", &def.albedo);
     if ((it = value.find("tint")) != value.end()) p.colour(*it, "tint", def.tint);
+    png("tintMask", &def.tint_mask);
     if ((it = value.find("normal")) != value.end()) {
         if (it->is_string() && !it->get<std::string>().empty()) {
             def.normal = it->get<std::string>();

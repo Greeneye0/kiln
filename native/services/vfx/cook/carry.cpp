@@ -26,6 +26,7 @@ constexpr size_t kMaxDepth = 5;            // index > materials > record > files
 constexpr size_t kMaxMembers = 16;         // members of any object
 constexpr size_t kMaxDefinition = 1u << 16, kMaxName = 256, kMaxPath = 1024, kMaxKey = 128;
 constexpr size_t kMaxFiles = 16, kMaxMaps = 8;
+constexpr uint32_t kMaxSlot = kPbrBlockSize - 4;  // where in the material's block a map's handle can stand
 constexpr size_t kWriteMargin = 64u << 10;  // the writer stops this far below kCarryIndexMaxBytes
 
 // Refuses, before a value is built, what no index of this format has: deeper nesting, objects with more members, longer arrays.
@@ -83,7 +84,7 @@ bool key_ok(const std::string& key, uint32_t w, uint32_t h, uint8_t format) {
     return parse_hash(key.substr(0, at - 1), &pixels) && chain_cache_key(pixels, w, h, format) == key;
 }
 
-bool what_ok(const std::string& w) { return w == "emissive" || w == "albedo" || w == "normal" || w == "material"; }
+bool what_ok(const std::string& w) { return w == "emissive" || w == "albedo" || w == "normal" || w == "material" || w == "tint0" || w == "tint1" || w == "tint2"; }
 
 bool format_ok(uint8_t f) {
     return f == kFormatBc1Unorm || f == kFormatBc1Srgb || f == kFormatBc4Unorm || f == kFormatBc5Unorm || f == kFormatBc7Unorm || f == kFormatBc7Srgb;
@@ -99,7 +100,7 @@ bool record_ok(const MaterialRecord& r) {
     for (const auto& [rel, hash] : r.files)
         if (rel.empty() || rel.size() > kMaxPath || !safe_relative_path(rel)) return false;
     for (const MaterialRecord::Map& m : r.maps)
-        if (m.slot > 64 || !what_ok(m.what) || !side_ok(m.width) || !side_ok(m.height) || !format_ok(m.format) || !key_ok(m.key, m.width, m.height, m.format))
+        if (m.slot > kMaxSlot || !what_ok(m.what) || !side_ok(m.width) || !side_ok(m.height) || !format_ok(m.format) || !key_ok(m.key, m.width, m.height, m.format))
             return false;
     return true;
 }
@@ -172,7 +173,7 @@ const char* read_record(const json& o, MaterialRecord* r) {
     for (const json& m : maps) {
         MaterialRecord::Map map;
         uint64_t slot = 0, w = 0, h = 0, fmt = 0;
-        if (!m.is_object() || !only(m, {"slot", "what", "width", "height", "format", "key"}) || !num(m, "slot", 64, &slot) || !str(m, "what", 16, &map.what) ||
+        if (!m.is_object() || !only(m, {"slot", "what", "width", "height", "format", "key"}) || !num(m, "slot", kMaxSlot, &slot) || !str(m, "what", 16, &map.what) ||
             !num(m, "width", 1u << 15, &w) || !num(m, "height", 1u << 15, &h) || !num(m, "format", 255, &fmt) || !str(m, "key", kMaxKey, &map.key))
             return shape;
         map.slot = static_cast<uint32_t>(slot);

@@ -53,12 +53,13 @@ static void chunk(std::vector<uint8_t>& out, const char* type, const std::vector
     out.insert(out.end(), td.begin(), td.end());
     be32(out, crc32(td.data(), td.size()) ^ 0xffffffffu);
 }
-static void write_png(const fs::path& file, uint32_t w, uint32_t h, uint8_t seed) {
+// `keep`: the channels that hold something (bit 0 is R), the others are 0.
+static void write_png(const fs::path& file, uint32_t w, uint32_t h, uint8_t seed, uint32_t keep = 7) {
     std::vector<uint8_t> raw;
     for (uint32_t y = 0; y < h; ++y) {
         raw.push_back(0);
         for (uint32_t x = 0; x < w; ++x)
-            for (int c = 0; c < 4; ++c) raw.push_back(c == 3 ? 255 : static_cast<uint8_t>(x * 7 + y * 3 + c * 50 + seed));
+            for (int c = 0; c < 4; ++c) raw.push_back(c == 3 ? 255 : keep >> c & 1 ? static_cast<uint8_t>(x * 7 + y * 3 + c * 50 + seed) : 0);
     }
     std::vector<uint8_t> z = {0x78, 0x01};
     uint32_t a = 1, b = 0;
@@ -285,6 +286,39 @@ static void vfx_files(const fs::path& dir) {
     same_vfx("after the next boot build", "test-mod", dir.string(), "v1", v1, records, &cache, 0, 0);
 }
 
+// tintMask in a pack that is loaded again: the same mask is taken from the record with its bits (the report lists them), and the field
+// added, its PNG painted differently or the field taken away is a full build.
+static void tint_masks(const fs::path& dir) {
+    fs::create_directories(dir / "tint");
+    write_png(dir / "tint/a.png", 32, 32, 1);
+    write_png(dir / "tint/rb.png", 32, 32, 2, 5);
+    write_png(dir / "tint/none.png", 16, 16, 2, 0);
+    const ojson plain = kvb::parse_relaxed(R"({"albedo": "tint/a.png"})");
+    const ojson body = kvb::parse_relaxed(R"({"albedo": "tint/a.png", "tintMask": "tint/rb.png"})");
+    const ojson bare = kvb::parse_relaxed(R"({"albedo": "tint/a.png", "tintMask": "tint/none.png"})");
+    ojson doc = ojson::object();
+    doc["format"] = 1;
+    doc["materials"] = {{"plain", plain}, {"body", body}, {"bare", bare}};
+    kvb::ModInput mod;
+    mod.id = "test-mod";
+    mod.dir = dir.string();
+    mod.side = "client";
+    mod.documents.emplace_back("blocks/t.materials.json", doc.dump(2));
+    Records recs;
+    std::map<std::string, kvb::Bytes> cache;
+    const kvb::CookResult b = boot(mod, &recs, &cache);
+    CHECK(b.errors.empty() && b.materials_built == 3 && b.warnings.size() == 1);
+    same_as_today("a tint mask, unchanged", dir.string(), "body", body, recs, &cache, 0, 1);
+    same_as_today("a tint mask with nothing in it, unchanged", dir.string(), "bare", bare, recs, &cache, 0, 1);
+    const kvb::CookResult taken = define("test-mod", dir.string(), "body", body, &recs, &cache);
+    CHECK(taken.materials.size() == 1 && taken.materials[0].tint_bits == 5 && taken.materials[0].textures == 5);
+    same_as_today("a tint mask added", dir.string(), "plain", body, recs, &cache, 1, 0);
+    same_as_today("a tint mask taken away", dir.string(), "body", plain, recs, &cache, 1, 0);
+    write_png(dir / "tint/rb.png", 32, 32, 2, 2);
+    same_as_today("a tint mask painted differently", dir.string(), "body", body, recs, &cache, 1, 0);
+    CHECK(define("test-mod", dir.string(), "body", body, &recs, &cache).materials[0].tint_bits == 2);
+}
+
 static int timed(const fs::path& modDir) {
     // every blocks/*.materials.json of the mod: the boot build of them all, then define_json's cook of each block on its own
     kvb::ModInput mod;
@@ -417,6 +451,7 @@ int main(int argc, char** argv) {
     same_as_today("a PNG that no longer decodes", dir.string(), "m4", kvb::parse_relaxed(R"({"albedo": "tex/b.png"})"), recs, &cache, 0, 0);
 
     vfx_files(dir);
+    tint_masks(dir);
 
     fs::remove_all(dir);
     if (failures) {

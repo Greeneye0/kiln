@@ -412,6 +412,9 @@ constexpr uint32_t kPbrAlbedoMap = 0x14, kPbrNormalMap = 0x1c, kPbrEmissiveMap =
                    kPbrLayerFeedback = 0x64, kPbrHeightBlendingRange = 0x8c, kPbrEmissiveSwizzle = 0x94, kPbrAlbedoSwizzle = 0x98, kPbrAoSwizzle = 0x9c,
                    kPbrTranslucencyStrength = 0xa0, kPbrEmissiveShaderData = 0xa8, kPbrDissolveColor = 0xd0, kPbrDissolveWidthInv = 0xdc, kPbrDissolveParam = 0xe0,
                    kPbrDissolveNoiseMap = 0xe4, kPbrDissolveNoiseTiling = 0xe8, kPbrDissolveFadeRange = 0xec, kPbrFlags = 0xf0;
+// albedoTintShaderData[0]: enableLayerBitMask, then maskMaps[3]. Bit i is set exactly where mask i has an image, on all 579 of the game's
+// materials that have masks (docs/re/vfx.md 5.2, 5.4).
+constexpr uint32_t kPbrTintBits = 0x6c, kPbrTintMasks[3] = {0x70, 0x74, 0x78};
 constexpr uint32_t kSwizzleNone = 255;        // a vertex colour channel: none
 constexpr uint32_t kDissolveNoiseMap = 2;     // the entry of g_renderNoiseMaps nearly all of the game's dissolving materials use
 constexpr uint32_t kCategoryMaterialChain = 1840640251u, kCategoryMipTail = 1185060183u;  // content.category and mipTailContent.category on all 13,207 images
@@ -525,6 +528,7 @@ struct MaterialDef {
     std::string name, id_name, where, kind = "opaque";
     std::string albedo;                     // PNG, sRGB; alpha is what alphaTest cuts by
     float tint[3] = {1, 1, 1};              // linear; multiplies albedo, or is the albedo without a map
+    std::string tint_mask;                  // PNG; R, G, B: where the instance's colours 0, 1 and 2 multiply the albedo (body colours, dyes)
     std::string normal;                     // PNG; R, G
     bool normal_y_down = false;
     float normal_strength = 1;
@@ -606,7 +610,7 @@ using ImageLoader = std::function<bool(const std::string& rel, RawImage* out, st
 // One map of a material, with everything that goes into its pixels and nothing else: two materials of one mod with equal keys have the
 // same map (kiln-vfx's build makes it once).
 struct MapRecipe {
-    enum class Kind { emissive, albedo, normal, params, packed };
+    enum class Kind { emissive, albedo, normal, params, packed, tint_mask };  // a new one goes last: key() writes the number
     Kind kind = Kind::albedo;
     uint32_t slot = 0;  // kPbr*Map
     const char* what = "";
@@ -621,6 +625,7 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d);
 // The pixels of a map. false: *field is the field at fault and *why what is wrong with it.
 bool map_pixels(const MapRecipe& r, const ImageLoader& load, RawImage* out, std::string* field, std::string* why);
 // The maps of a material, built from what it names and from constants for what it doesn't: the game's shader reads albedo, normal and params unconditionally.
+// Every map of material_recipes, a tint mask with nothing in it too (empty_tint_mask).
 // false: *field is the field at fault and *why what is wrong with it.
 bool material_maps(const MaterialDef& d, const ImageLoader& load, const TextureCache& cache, std::vector<MaterialMap>* out, std::string* field, std::string* why);
 // What material_maps reads and makes for a definition, without reading a pixel (from material_recipes): the files it opens in the order it
@@ -642,7 +647,10 @@ struct BuiltMaterial {
     Bytes resource;
     uint8_t render_flags = 0;
     uint32_t block_flags = 0;
+    uint32_t tint_bits = 0;  // bit i: colour i of the instance has a mask
 };
+// A tint mask no pixel of which takes the colour. build_material leaves it out, with its bit: it takes no texture of the game's.
+bool empty_tint_mask(const MaterialMap& map);
 bool build_material(const MaterialDef& d, const std::string& mod, const std::vector<MaterialMap>& maps, BuiltMaterial* out, std::string* why);
 // A decal's maps (slot = kDecal*Map): the image premultiplied by its alpha in linear light, the normal map (a flat one without), and
 // constant roughness and metallic maps only where they differ from what the game takes without. false: as material_maps.
@@ -812,6 +820,7 @@ struct BuiltMaterialBlock {
     Guid guid;
     uint8_t render_flags = 0;
     uint32_t block_flags = 0;
+    uint32_t tint_bits = 0;  // BuiltMaterial's
     uint32_t textures = 0;
     uint64_t definition = 0;  // hash of the parsed surface fields for Grid, the block JSON for Pbr
     bool replaces = false;  // built under a game material's GUID, served as an override
@@ -834,10 +843,11 @@ struct MaterialRecord {
     Guid guid;
     uint8_t render_flags = 0;
     uint32_t block_flags = 0;
+    uint32_t tint_bits = 0;
     uint32_t textures = 0;
-    std::vector<ContentHash> chains;  // each map's encoded chain: the budget counts streamed textures by it
-    // For a later start (kiln-vfx's carry-over index, carry.cpp): the definition itself, and each map as material_maps made it, by the
-    // key its chain has in the texture cache.
+    std::vector<ContentHash> chains;  // the encoded chain of each map the material has: the budget counts streamed textures by it
+    // For a later start (kiln-vfx's carry-over index, carry.cpp): the definition itself, and each map as material_maps made it (a
+    // tint mask with nothing in it too, which the material then leaves out), by the key its chain has in the texture cache.
     std::string definition_text;
     struct Map {
         uint32_t slot = 0;
