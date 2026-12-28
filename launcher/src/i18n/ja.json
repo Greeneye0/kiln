@@ -4892,6 +4892,7 @@
       "summary": "概要: Kiln が見つけたこと、システム、ゲーム、プロファイル",
       "findings": "Kiln が見つけたこと（サポートのツール向け）",
       "kiln-log": "前回のゲーム起動時の Kiln のメインログ",
+      "kiln-prev-log": "その前のセッションの Kiln のログ",
       "proxy-log": "Kiln がゲームに読み込まれた方法",
       "eml-log": "EML モッド用の Kiln のログ",
       "tick-stats": "ワールドの各ステップにかかった時間（1 分ごと）",
