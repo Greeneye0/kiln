@@ -181,6 +181,23 @@ public sealed class CharacterEditorPartsTests : IDisposable
     }
 
     [Fact]
+    public void A_staged_missing_part_replaces_the_old_part_in_the_same_place()
+    {
+        const uint other = 0x71000007;
+        PlacedPart("other", other, "tail");
+        Wear(new PlacedDraw([new(Number("tail"), Tail, 0, 0, 0, 0)], []));
+        Open();
+        Assert.Equal(Tail, Assert.Single(Shown.Draw!.Parts).Item);
+        StandInItems.Add(other);
+        CharacterEditor.SetDraft(Now.WithPlace("m:tail", new PlacedPart(new(other))));
+        Assert.True(Shown.IsGame);
+        StandInItems.Set([]);
+        Frame();
+        Assert.Equal(other, Assert.Single(Shown.Draw!.Parts).Item);
+        Assert.Single(_host.DraftWrites);
+    }
+
+    [Fact]
     public void A_staged_hairstyle_waits_for_its_item_without_changing_the_draft()
     {
         Open();

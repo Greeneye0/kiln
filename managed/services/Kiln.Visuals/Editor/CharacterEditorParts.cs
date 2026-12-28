@@ -153,6 +153,10 @@ internal static class CharacterEditorParts
             }
 
         var rows = (own.Draw?.Parts ?? []).Where(_ => kept).ToDictionary(r => r.Place);
+        // A staged part takes the place even if it cannot supply a row yet, just as on Apply.
+        if (rows.Count != 0 && layer?.Places is { } places)
+            foreach (var (place, part) in places)
+                if (StandInItems.Has(part.Part)) rows.Remove(BodyPlaceCatalog.NumberOf(place));
         var drawn = AppearanceRuntime.PlacedDrawOf(layer);   // a mod's hairstyle or beard in the layer hides its regions too
         foreach (var row in drawn?.Parts ?? []) rows[row.Place] = row;
         // Regions code hides stay; those of a part go with it.
