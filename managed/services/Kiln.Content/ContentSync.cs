@@ -106,7 +106,7 @@ public static unsafe class ContentSync
     public const string ChannelVersion = "1";
     internal const ushort Format = 1;
     internal const byte CodecDeflate = 1;
-    private const ushort MsgPart = 0, MsgAck = 1, MsgResend = 2, MsgMissing = 3, MsgOfferTexts = 4, MsgOfferAck = 5;
+    private const ushort MsgPart = 0, MsgAck = 1, MsgResend = 2, MsgMissing = 3, MsgOfferTexts = 4, MsgOfferAck = 5, MsgOwnBuffs = 6;
     // Compressed bytes per message at most. The server cuts parts to fit one kiln.net frame (its max frame minus the
     // headers), so the state never depends on Kiln.Network's fragmentation; up to PartBytes a client accepts any size.
     internal const int PartBytes = 96 * 1024;
@@ -199,6 +199,38 @@ public static unsafe class ContentSync
         }
     }
 
+    /// <summary>Client to server (since 0.2.0-dev.33.43): the added buffs this game has from its own mods, right before it answers a
+    /// state it did not take (<c>sendContent</c> or <c>acceptContent</c> off, or a document over a size limit). The server lets it in
+    /// when they are the server's own (<see cref="NotTakenRefusal"/>). Only to a server whose WELCOME has <see cref="OwnBuffsProperty"/>;
+    /// an older server has no handler for message 6 and ignores it. <c>Why</c>: 1 = acceptContent is off in this game, 2 = the document
+    /// is over this game's maxContentKiB.</summary>
+    internal sealed record OwnBuffsMsg(uint StateId, byte Why, IReadOnlyList<Guid> Buffs)
+    {
+        internal const int MaxBuffs = 4096;  // the buff room (kiln.gamedata)
+        internal const byte AcceptOff = 1, TooBig = 2;
+
+        public void Encode(NetWriter w)
+        {
+            w.UInt32(StateId).Byte(Why).VarUInt((ulong)Buffs.Count);
+            foreach (var g in Buffs) w.Guid(g);
+        }
+
+        public static OwnBuffsMsg Decode(ref NetReader r)
+        {
+            var state = r.UInt32();
+            var why = r.Byte();
+            var n = r.VarUInt();
+            if (n > MaxBuffs) throw new NetFormatException($"{n} added buffs");
+            var buffs = new List<Guid>((int)n);
+            for (var i = 0UL; i < n; i++) buffs.Add(r.Guid());
+            return new OwnBuffsMsg(state, why, buffs);
+        }
+    }
+
+    /// <summary>Handshake property, value "1" (since 0.2.0-dev.33.43), on both sides: a server's WELCOME says it takes
+    /// <see cref="OwnBuffsMsg"/>, so a game that does not take its content tells it which added buffs its own mods have.</summary>
+    internal const string OwnBuffsProperty = "kiln.content.own-buffs";
+
     /// <summary>Handshake property, value "1" (null-item), on both sides. A server's WELCOME: it takes <see cref="MissingItemsMsg"/>,
     /// so a client that shows the items it lacks tells it which, and the server stops hiding them from it. A client's HELLO carries it
     /// too (Kiln's properties go both ways); the server does not read it.</summary>
@@ -258,7 +290,10 @@ public static unsafe class ContentSync
         public int MaxKiB;
         public bool SendContent;
         public uint KilnTemplates;      // Kiln-only templates when it was built: what a client that acks it can have
+        public IReadOnlyList<AddedBuff> Buffs = [];  // the document's added buffs: what a game that does not take it has to have itself
     }
+
+    internal readonly record struct AddedBuff(Guid Guid, string Name, bool Placeholder);
 
     private static Export? _export, _withoutBalance;
     private static bool _hasBalanceChanges;
@@ -326,6 +361,8 @@ public static unsafe class ContentSync
         public int Sends;
         public int Requests;
         public bool GaveUp, Answered, Applied;
+        /// <summary>What a game that does not take this state said it has itself (null: it said nothing).</summary>
+        public OwnBuffsMsg? Own;
         public readonly SortedSet<ushort> Asked = new();
     }
 
@@ -418,6 +455,7 @@ public static unsafe class ContentSync
                     .Register<AckMsg>(MsgAck, static (m, w) => m.Encode(w), static (ref NetReader r) => AckMsg.Decode(ref r), OnAck, NetDirection.ToServer)
                     .Register<ResendMsg>(MsgResend, static (m, w) => m.Encode(w), static (ref NetReader r) => ResendMsg.Decode(ref r), OnResend, NetDirection.ToServer)
                     .Register<MissingItemsMsg>(MsgMissing, static (m, w) => m.Encode(w), static (ref NetReader r) => MissingItemsMsg.Decode(ref r), MissingItems.OnMissing, NetDirection.ToServer)
+                    .Register<OwnBuffsMsg>(MsgOwnBuffs, static (m, w) => m.Encode(w), static (ref NetReader r) => OwnBuffsMsg.Decode(ref r), OnOwnBuffs, NetDirection.ToServer)
                     .Register<OfferTextSync.Snapshot>(MsgOfferTexts, static (m, w) => m.Encode(w), OfferTextSync.Snapshot.Decode,
                         OfferTextSync.ReceiveLive, NetDirection.ToClient)
                     .Register<OfferTextSync.Ack>(MsgOfferAck, static (m, w) => w.UInt64(m.Epoch).UInt64(m.Revision),
@@ -432,6 +470,7 @@ public static unsafe class ContentSync
                 Network.SetHandshakeProperty(HeldAnswerProperty, static () => "1");
                 Network.SetHandshakeProperty(ResendProperty, static () => "1");
                 Network.SetHandshakeProperty(MissingItemsProperty, static () => "1");
+                Network.SetHandshakeProperty(OwnBuffsProperty, static () => "1");
                 Network.SetHandshakeProperty(BalanceProperty, BalanceCapability);
                 Network.SetHandshakeProperty(OfferTextSync.Property, static () => ServerRole || OfferTextSync.NativeAvailable ? "1" : "");
                 Network.SetHandshakeProperty(OfferTextSync.AckProperty, static () => "1");
@@ -1061,7 +1100,7 @@ public static unsafe class ContentSync
             {
                 StateId = old.StateId, RawId = id, Generation = st.Generation, Changed = st.Changed, Fields = old.Fields,
                 RawLength = old.RawLength, Parts = old.Parts, NotSynced = old.NotSynced, MaxKiB = old.MaxKiB, SendContent = old.SendContent,
-                KilnTemplates = templates,
+                KilnTemplates = templates, Buffs = old.Buffs,
             };
             // The same document with more Kiln-only templates: they came from a mod the server sends nothing of (a client has
             // it or not). A client that acked this document has all it can get.
@@ -1069,10 +1108,12 @@ public static unsafe class ContentSync
             return unchanged;
         }
         uint fields = 0;
+        IReadOnlyList<AddedBuff> buffs = [];
         try
         {
             using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.TryGetProperty("@fields", out var f)) fields = f.GetUInt32();
+            buffs = AddedBuffs(doc.RootElement);
         }
         catch (JsonException)
         {
@@ -1103,7 +1144,7 @@ public static unsafe class ContentSync
         {
             StateId = notSynced is null ? id : id ^ 0x5EED5EEDu, RawId = id, Generation = st.Generation, Changed = st.Changed,
             Fields = fields, RawLength = raw.Length, Parts = parts, NotSynced = notSynced, MaxKiB = settings.MaxContentKiB,
-            SendContent = settings.SendContent, KilnTemplates = templates,
+            SendContent = settings.SendContent, KilnTemplates = templates, Buffs = buffs,
         };
         var compressed = parts.Sum(p => p.Length);
         Log(notSynced is null ? LogLevel.Info : LogLevel.Warn,
@@ -1111,6 +1152,18 @@ public static unsafe class ContentSync
             $"{compressed / 1024.0:F1} KiB deflate in {parts.Length} part(s); export {exportMs:F1} ms, total {sw.Elapsed.TotalMilliseconds:F1} ms" +
             (notSynced is null ? "" : $"; NOT SENT: {notSynced}"));
         return built;
+    }
+
+    private static List<AddedBuff> AddedBuffs(JsonElement root)
+    {
+        var list = new List<AddedBuff>();
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("buffs", out var section) || section.ValueKind != JsonValueKind.Object ||
+            !section.TryGetProperty("add", out var adds) || adds.ValueKind != JsonValueKind.Array) return list;
+        foreach (var add in adds.EnumerateArray())
+            if (add.ValueKind == JsonValueKind.Object && add.TryGetProperty("guid", out var g) && g.ValueKind == JsonValueKind.String && Guid.TryParse(g.GetString(), out var guid))
+                list.Add(new AddedBuff(guid, add.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString()! : guid.ToString(),
+                    add.TryGetProperty("placeholder", out _)));
+        return list;
     }
 
     private static string WithoutBalance(string json, out int fields)
@@ -1386,9 +1439,44 @@ public static unsafe class ContentSync
     internal static bool OlderClientAppliedWhole(AckMsg a, NetPeer sender) =>
         a.Result == 1 && a.Errors == 1 && a.Detail == OlderClientProgramRefresh && !AnswersWhileHeld(sender);
 
+    /// <summary>What a game that does not take the served state has itself: kept for its answer, which follows.</summary>
+    private static void OnOwnBuffs(OwnBuffsMsg m, NetContext ctx)
+    {
+        lock (Sent)
+            if (Deliveries.TryGetValue(ctx.Sender.Id, out var d) && ReferenceEquals(d.Peer, ctx.Sender) && d.StateId == m.StateId) d.Own = m;
+    }
+
+    /// <summary>Whether answer <paramref name="a"/> says that the game never took the state (a switch or a size limit on either side),
+    /// not that its added-buff room or its apply failed.</summary>
+    internal static bool NotTaken(Export e, OwnBuffsMsg? own, AckMsg a) =>
+        a.Result == 3 && (e.NotSynced is not null || own is not null || a.Detail.StartsWith(AcceptContentOffStart, StringComparison.Ordinal));
+
+    /// <summary>The added-buff check of a game that did not take the server's content: null when it has every added buff of the
+    /// server's loaded mods from its own mods (more of its own do no harm), else one sentence for both sides with the switch, whose it is
+    /// and what to do. The placeholders of a removed mod's buffs do nothing and leave at the join, so lacking one refuses nobody
+    /// (<paramref name="note"/> says it for the log). Pure (tests).</summary>
+    internal static string? NotTakenRefusal(Export e, OwnBuffsMsg? own, out string note)
+    {
+        var has = own?.Buffs.ToHashSet() ?? [];
+        var lacks = e.Buffs.Where(b => !has.Contains(b.Guid)).ToList();
+        var needed = lacks.Where(b => !b.Placeholder).ToList();
+        note = needed.Count > 0 ? "" : lacks.Count == 0 ? "its own mods have the server's added buffs"
+            : $"it lacks {lacks.Count} placeholder(s) of a removed mod's buffs, which do nothing";
+        if (needed.Count == 0) return null;
+        const string File = "kiln/config/sync.json";
+        var (why, fix) = !e.SendContent ? ($"This server does not send its mods' content (sendContent is off in the server's {File})", "ask its owner to turn sendContent on")
+            : e.NotSynced is not null ? ($"This server's content is too big to send (maxContentKiB in the server's {File})", "ask its owner to raise maxContentKiB")
+            : own is { Why: OwnBuffsMsg.TooBig } ? ($"This server's content is over your game's limit (maxContentKiB in your {File})", "raise maxContentKiB")
+            : ($"Your game does not take a server's content (acceptContent is off in your {File})", "turn acceptContent on");
+        if (own is null) return $"{why}, and your game's Kiln did not say which added buffs your mods have: update Kiln on your game, or {fix}.";
+        var names = string.Join(", ", needed.Take(3).Select(b => b.Name)) + (needed.Count > 3 ? ", ..." : "");
+        return $"{why}, and your game lacks {needed.Count} of the server's added buffs ({names}): install the server's mods, or {fix}.";
+    }
+
     private static void OnAck(AckMsg a, NetContext ctx)
     {
         Export current;
+        OwnBuffsMsg? own;
         lock (Sent)
         {
             // An answer of this connection's delivery, checked against the export that delivery carries (the per-peer one: with
@@ -1396,6 +1484,8 @@ public static unsafe class ContentSync
             if (!Deliveries.TryGetValue(ctx.Sender.Id, out var d) || !ReferenceEquals(d.Peer, ctx.Sender) || d.StateId != a.StateId ||
                 !ServedNow(d.Served)) return;
             current = d.Served;
+            own = d.Own;
+            d.Own = null;  // it belongs to the answer that follows it
             d.Answered = true;
             if (a.Result != AckDeferred) d.Applied = a.Result is 0 or 2 || OlderClientAppliedWhole(a, ctx.Sender);
         }
@@ -1424,11 +1514,22 @@ public static unsafe class ContentSync
         if (a.Result is not (0 or 2))
         {
             var required = RequiresBuffAdmission();
+            var reason = a.Detail;
+            if (required && NotTaken(current, own, a))
+            {
+                // a switch stopped the sending: only added buffs its own mods lack are a reason to refuse it
+                if (NotTakenRefusal(current, own, out var note) is { } lacks) reason = lacks;
+                else
+                {
+                    required = false;
+                    Log(LogLevel.Info, $"{ctx.Sender.Name}: plays without the server's content: {note}");
+                }
+            }
             if (ContentHolds.Remove(ctx.Sender.Id, out var refused))
             {
-                if (required) refused.Refuse(a.Detail); else refused.End();
+                if (required) refused.Refuse(reason); else refused.End();
             }
-            else if (required) NetAdmission.RefusePeer(ctx.Sender, a.Detail, "kiln.content");
+            else if (required) NetAdmission.RefusePeer(ctx.Sender, reason, "kiln.content");
             // One that stays does so without this state: no reason left for the longer wait, but none to end the short one early
             // either (a game that takes no server content refuses it while it still loads, before its own mods' template values
             // are in).
@@ -1481,15 +1582,19 @@ public static unsafe class ContentSync
                 _pending = null;
                 _heldAnswered = 0;
                 _refusedSizeState = null;
+                _withheld = new Withheld(ctx.Sender, m.StateId, 0, "server: " + why +
+                    (why.Contains("sendContent is off", StringComparison.Ordinal) ? "; ask its owner to turn sendContent on in the server's kiln/config/sync.json" : ""));
             }
             _status = _status with { State = ContentSyncState.Failed, StateId = m.StateId, Detail = why };
-            Answer(new AckMsg(m.StateId, 3, 0, 0, 0, 0, "server: " + why));
+            AnswerWithheld();
             return;
         }
         if (m.Parts > MaxParts || m.Part >= m.Parts || m.Codec != CodecDeflate) return;
         ResendMsg? ask = null;
         AckMsg? again = null;
+        OwnBuffsMsg? againOwn = null;
         var completed = false;
+        var tooBig = false;
         lock (Lock)
         {
             if (!ReferenceEquals(ctx.Sender, Network.Server)) return;
@@ -1504,6 +1609,7 @@ public static unsafe class ContentSync
                 {
                     _answeredAgainAt = now;
                     again = last;
+                    againOwn = last.Result == 3 && _withheld?.StateId == m.StateId ? _withheld.Said : null;
                 }
             }
             else
@@ -1522,33 +1628,46 @@ public static unsafe class ContentSync
                     _refusedSizeState = m.StateId;
                     _answeredAgainAt = Clock();
                     var why = $"content exceeds this game's limit of {limit / 1024} KiB (maxContentKiB)";
-                    RefuseIncoming(m.StateId, why);
-                    return;
+                    _pending = null;
+                    _heldAnswered = 0;
+                    _withheld = new Withheld(ctx.Sender, m.StateId, OwnBuffsMsg.TooBig, why);
+                    _status = _status with { State = ContentSyncState.Failed, StateId = m.StateId, Detail = why };
+                    Log(LogLevel.Warn, $"content state {m.StateId:x8} from the server refused: {why}");
+                    tooBig = true;
                 }
-                if (inc.Parts[m.Part] is null)
+                else if (inc.Parts[m.Part] is null)
                 {
                     inc.Parts[m.Part] = m.Data;
                     inc.PackedBytes += newBytes;
                     inc.Have++;
                     inc.LastPartAt = Clock();
                 }
-                inc.High = Math.Max(inc.High, m.Part);
-                _status = _status with { State = ContentSyncState.Waiting, StateId = m.StateId, Detail = $"receiving {inc.Have}/{m.Parts}" };
-                if (inc.Have < inc.Parts.Length)
+                if (!tooBig)
                 {
-                    // a part missing below one that came was lost (kiln.net keeps a channel's order): asked for at once
-                    if (inc.Have < inc.High + 1) ask = AskLocked(inc, inc.High, inc.LastPartAt);
-                }
-                else
-                {
-                    _incoming = null;
-                    completed = Complete(inc, m);
+                    inc.High = Math.Max(inc.High, m.Part);
+                    _status = _status with { State = ContentSyncState.Waiting, StateId = m.StateId, Detail = $"receiving {inc.Have}/{m.Parts}" };
+                    if (inc.Have < inc.Parts.Length)
+                    {
+                        // a part missing below one that came was lost (kiln.net keeps a channel's order): asked for at once
+                        if (inc.Have < inc.High + 1) ask = AskLocked(inc, inc.High, inc.LastPartAt);
+                    }
+                    else
+                    {
+                        _incoming = null;
+                        completed = Complete(inc, m);
+                    }
                 }
             }
+        }
+        if (tooBig)
+        {
+            AnswerWithheld();
+            return;
         }
         if (again is { } a)
         {
             Log(LogLevel.Info, $"content state {m.StateId:x8}: the server retried; sending the previous answer ({AckWhat(a.Result)}) again");
+            if (againOwn is { } mine) _channel?.SendToServer(mine);
             _channel?.SendToServer(a);
             return;
         }
@@ -1657,6 +1776,7 @@ public static unsafe class ContentSync
             RefuseIncoming(m.StateId, error ?? "invalid document");
             return false;
         }
+        _withheld = null;
         _pending = new ReceivedContent(inc.Sender, inc.WorldSession, m.StateId, Encoding.UTF8.GetString(raw), m.Fields, packed.Length) { Parts = m.Parts };
         Log(LogLevel.Info, $"content state {m.StateId:x8} from the server: {m.Fields} change(s), {raw.Length / 1024.0:F1} KiB ({packed.Length / 1024.0:F1} KiB compressed, {m.Parts} part(s))" +
                            (inc.Asks > 0 ? $"; whole after {inc.Asks} request(s) for lost parts" : ""));
@@ -1708,8 +1828,12 @@ public static unsafe class ContentSync
         // No Kiln tick runs in a held game (its world does not step and kiln.ui.tick's menu tick waits while a world is
         // there), so ClientTick cannot answer what needs no registries either: answered here, as ClientTick would.
         AckMsg ack;
-        if (!SyncSettings.Current.AcceptContent) ack = new AckMsg(p.StateId, 3, 0, 0, 0, 0, AcceptContentOff);
-        else if (!Content.Available || !HasExport || _owner == 0) ack = new AckMsg(p.StateId, 1, 0, 0, 0, 0, ContentUnavailable);
+        if (!SyncSettings.Current.AcceptContent)
+        {
+            WithholdAccept(p);
+            return;
+        }
+        if (!Content.Available || !HasExport || _owner == 0) ack = new AckMsg(p.StateId, 1, 0, 0, 0, 0, ContentUnavailable);
         else if (Content.Status() is { Ready: true }) return;  // ClientTick applies it
         else ack = HeldAnswerNow(p.StateId, p.Json);
         // a deferral only to a server whose WELCOME takes it (an older one reads any result but 0 and 2 as a failure); a
@@ -1733,7 +1857,100 @@ public static unsafe class ContentSync
         Answer(ack);
     }
 
-    internal const string AcceptContentOff = "client: this game does not take a server's content (acceptContent is off in its kiln/config/sync.json)";
+    private const string AcceptContentOffStart = "client: this game does not take a server's content";  // older games' answers start so too
+    internal const string AcceptContentOff = AcceptContentOffStart + " (acceptContent is off in its kiln/config/sync.json; turn it on and join again)";
+    internal const string WithheldDeferredDetail = "client: this game says which added buffs its own mods have once its world runs";
+
+    /// <summary>A state this game does not take (the server does not send it, <c>acceptContent</c> is off, or it is over a size limit)
+    /// and what was answered for it. Fields under Lock.</summary>
+    private sealed class Withheld(NetPeer sender, uint stateId, byte why, string detail)
+    {
+        public readonly NetPeer Sender = sender;
+        public readonly uint StateId = stateId;
+        public readonly byte Why = why;
+        public readonly string Detail = detail;
+        public bool Deferred, Final;
+        public ulong Generation;     // of this game's registries when Final
+        public DateTime? ReadyAt;    // when the registries were first seen ready with an own buff still on its way in
+        public OwnBuffsMsg? Said;
+    }
+
+    private static Withheld? _withheld;
+    /// <summary>How long a ready game waits for its own mods' buffs that are not registered yet before it answers without them.</summary>
+    internal static readonly TimeSpan OwnBuffsWait = TimeSpan.FromSeconds(10);
+
+    private static bool ServerTakesOwnBuffs => Network.Server is { } server && server.Properties.TryGetValue(OwnBuffsProperty, out var v) && v == "1";
+
+    /// <summary>acceptContent is off: the whole state <paramref name="p"/> is not applied, and answered so.</summary>
+    private static void WithholdAccept(ReceivedContent p)
+    {
+        var first = false;
+        lock (Lock)
+        {
+            if (!ReferenceEquals(_pending, p)) return;
+            if (_withheld?.StateId != p.StateId || !ReferenceEquals(_withheld.Sender, p.Sender))
+            {
+                // switched off after this connection applied it: the answer stands until the next state
+                if (!_leavePending && _appliedState == p.StateId && _lastAnswer?.StateId == p.StateId) return;
+                _withheld = new Withheld(p.Sender, p.StateId, OwnBuffsMsg.AcceptOff, AcceptContentOff);
+                first = true;
+            }
+        }
+        if (first)
+        {
+            Log(LogLevel.Info, "the server's content changes are not used (acceptContent is off in kiln/config/sync.json)");
+            _status = _status with { State = ContentSyncState.Failed, StateId = p.StateId, Detail = "acceptContent is off" };
+        }
+        AnswerWithheld();
+    }
+
+    /// <summary>Client, any thread: answers a state this game does not take. The server only needs to know that this game's own mods have
+    /// its added buffs, and they are registered once this game's world runs: until then the answer is a deferral, which lets a held
+    /// game load; then the buffs go, and the refusal of the state with them. To an older server the refusal goes at once, as before.</summary>
+    private static void AnswerWithheld()
+    {
+        Withheld w;
+        lock (Lock)
+        {
+            if (_withheld is not { } x || !ReferenceEquals(x.Sender, Network.Server)) return;
+            w = x;
+        }
+        var takes = ServerTakesOwnBuffs && Content.Available && Content.GameDataAvailable;
+        var st = takes ? Content.Status() : null;
+        OwnBuffsMsg? own = null;
+        if (takes)
+        {
+            if (st is not { Ready: true })
+            {
+                lock (Lock)
+                {
+                    if (w.Deferred || w.Final) return;
+                    w.Deferred = true;
+                }
+                Answer(new AckMsg(w.StateId, AckDeferred, 0, 0, 0, 0, WithheldDeferredDetail));
+                return;
+            }
+            if (!Game.IsTickThread || (w.Final && w.Generation == st.Generation)) return;
+            // a state this connection applied before the switch went off left the server's buffs in this game: they count while they are there
+            var synced = !_leavePending && _appliedState != 0;
+            var mine = Content.Buffs.Definitions().Where(d => !d.IsPlaceholder &&
+                (d.Owner is not ("server sync" or "sync") || (synced && d.State == "registered"))).ToList();
+            if (mine.Any(d => d.State is "pending" or "waiting") && Clock() - (w.ReadyAt ??= Clock()) < OwnBuffsWait) return;
+            own = new OwnBuffsMsg(w.StateId, w.Why, mine.Where(d => d.State is "registered" or "orphaned").Select(d => d.Guid).Distinct().Order()
+                .Take(OwnBuffsMsg.MaxBuffs).ToList());
+        }
+        lock (Lock)
+        {
+            if (!ReferenceEquals(_withheld, w) || (w.Final && (own is null || w.Generation == st!.Generation))) return;
+            var same = w.Final && own is not null && w.Said is { } said && said.Buffs.SequenceEqual(own.Buffs);
+            w.Final = true;
+            w.Generation = st?.Generation ?? 0;
+            w.Said = own;
+            if (same) return;
+        }
+        if (own is not null) _channel?.SendToServer(own);
+        Answer(new AckMsg(w.StateId, 3, 0, 0, 0, 0, w.Detail));
+    }
     internal const string ContentUnavailable = "client: kiln.content is not available in this game (update or repair Kiln)";
 
     /// <summary>The answer to a state this game cannot apply yet (<see cref="HeldAnswer"/>), from this game's buff room now.</summary>
@@ -1810,6 +2027,7 @@ public static unsafe class ContentSync
             }
         }
         if (ask is { } r) _channel?.SendToServer(r);
+        if (_withheld is { } w && w.Why != OwnBuffsMsg.AcceptOff && !(Kiln.Client.IsClient && Kiln.Client.IsHosting)) AnswerWithheld();
         lock (Lock)
         {
             if (_pending is not { } pp || !ReferenceEquals(pp.Sender, Network.Server)) return;
@@ -1818,13 +2036,7 @@ public static unsafe class ContentSync
         if (Kiln.Client.IsClient && Kiln.Client.IsHosting) return;
         if (!SyncSettings.Current.AcceptContent)
         {
-            if (_appliedState != p.StateId || _lastAnswer?.StateId != p.StateId)
-            {
-                _appliedState = p.StateId;
-                Log(LogLevel.Info, "the server's content changes are not used (acceptContent is off in kiln/config/sync.json)");
-                Answer(new AckMsg(p.StateId, 3, 0, 0, 0, 0, AcceptContentOff));
-                _status = _status with { State = ContentSyncState.Failed, Detail = "acceptContent is off" };
-            }
+            WithholdAccept(p);
             return;
         }
         if (!Content.Available || !HasExport || _owner == 0)
@@ -2147,6 +2359,7 @@ public static unsafe class ContentSync
             if (LostLocked() is { } lost) _lostState = lost;  // kept past the next connection's own OnLeave (ServerReady)
             _incoming = null;
             _pending = null;
+            _withheld = null;
             // the next connection's state is answered again. Leave() runs at the next Kiln tick, which a game held at its
             // next join may not get first (no menu tick without kiln.ui.tick, nor while a world is there)
             _heldAnswered = 0;

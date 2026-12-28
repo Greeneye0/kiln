@@ -33,6 +33,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
     private static string? _registryExport;
     private static ulong _registryGeneration;
     private static JsonObject _clientRegistry = new();
+    private static string _definitions = "[]";  // the clones the client role's own mods defined (kiln.gamedata's listing)
     private static int _applies;       // the client role's applies of a server state (kiln.content's ApplyJson)
 
     private sealed class Gate : NetAdmission.IGate
@@ -168,10 +169,11 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeDefinitions(byte* buf, nuint cap, nuint* len)
     {
-        buf[0] = (byte)'[';
-        buf[1] = (byte)']';
-        buf[2] = 0;
-        *len = 2;
+        var bytes = Encoding.UTF8.GetBytes(_definitions);
+        *len = (nuint)bytes.Length;
+        if (cap <= *len) return ContentNative.BufferTooSmall;
+        bytes.CopyTo(new Span<byte>(buf, (int)cap));
+        buf[bytes.Length] = 0;
         return 0;
     }
 
@@ -181,6 +183,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         _registryExport = null; _registryGeneration = 1; _clientRegistry = new(); _applies = 0;
         _capacity = 4096;
         _reserved = 2;
+        _definitions = "[]";
         NetNative.TestTransport = _loop;
         NetEngine.TestServerRole = true;
         NetAdmission.TestGate = _gate;
@@ -236,6 +239,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         HostAccess.Current = null;  // Kiln's own property, as ContentSync.Start sets it
         Network.SetHandshakeProperty(HeldAnswer, static () => "1");
         Network.SetHandshakeProperty(Resend, static () => "1");
+        Network.SetHandshakeProperty(OwnBuffs, static () => "1");
         base.Dispose();
     }
 
@@ -331,7 +335,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         typeof(ContentSync).GetField(field, BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, value);
 
     /// <summary>The server's content state with the placeholders of the removed mod's two buffs, sent as ContentSync sends it.</summary>
-    private uint SendPlaceholderState(NetPeer p, Action<JsonObject>? more = null)
+    private uint SendPlaceholderState(NetPeer p, Action<JsonObject>? more = null, Action? beforeItArrives = null)
     {
         var doc = new JsonObject
         {
@@ -356,6 +360,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         }
         finally { _ready = clientReady; }
         var id = ContentSync.Serving!.Value.StateId;
+        beforeItArrives?.Invoke();
         _loop.Pump();
         return id;
     }
@@ -827,6 +832,278 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
 
         Assert.DoesNotContain(Peer, _gate.Released);
         Assert.Contains("kiln.content", RejectTo(Peer));
+    }
+
+    // ---- content sync switched off (sendContent, acceptContent) and added buffs ----
+
+    private const string OwnBuffs = "kiln.content.own-buffs";  // the handshake property: part of the wire contract
+
+    /// <summary>What this game's kiln.gamedata lists for its own mods' buffs.</summary>
+    private static string Own(string state = "registered", string owner = "essai", params Guid[] buffs) =>
+        new JsonArray(buffs.Select(g => (JsonNode)new JsonObject
+        {
+            ["section"] = "buffs", ["guid"] = g.ToString(), ["name"] = "essai." + g.ToString("N")[..4], ["base"] = "x",
+            ["owner"] = owner, ["mod"] = "essai", ["state"] = state,
+        }).ToArray()).ToJsonString();
+
+    /// <summary>The server's state with two buffs of a mod it has loaded (no placeholders).</summary>
+    private uint SendModState(NetPeer p, string filler = "", Action? beforeItArrives = null) => SendPlaceholderState(p, doc =>
+    {
+        foreach (var add in doc["buffs"]!["add"]!.AsArray()) add!.AsObject().Remove("placeholder");
+        if (filler.Length > 0) doc["@filler"] = filler;
+    }, beforeItArrives);
+
+    /// <summary>The held game was let in: its world runs, its registries load, Kiln's ticks run.</summary>
+    private void WorldRuns()
+    {
+        _loop.OffTickClient = null;
+        _ready = 1;
+        typeof(ContentSync).GetMethod("ClientTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+        _loop.Pump();
+    }
+
+    private static void WithSwitchOff(string which, Action a)
+    {
+        var s = SyncSettings.Current;
+        var (send, accept, max) = (s.SendContent, s.AcceptContent, s.MaxContentKiB);
+        try
+        {
+            if (which == "sendContent") s.SendContent = false;
+            if (which == "acceptContent") s.AcceptContent = false;
+            a();
+        }
+        finally { (s.SendContent, s.AcceptContent, s.MaxContentKiB) = (send, accept, max); }
+    }
+
+    [Theory]
+    [InlineData("sendContent")]
+    [InlineData("acceptContent")]
+    public void A_game_with_the_servers_added_buffs_from_its_own_mods_joins_with_the_content_sync_switched_off(string off) => WithSwitchOff(off, () =>
+    {
+        _definitions = Own(buffs: [Rage, Hunt]);
+        var p = JoinHeldGame();
+        SendModState(p);
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.Null(RejectTo(Peer));
+        Assert.Contains(Peer, _gate.Released);
+
+        WorldRuns();
+        Assert.Null(RejectTo(Peer));
+        Assert.Equal(NetPeerState.Ready, p.State);
+        Assert.Equal(0, _applies);  // the switch still holds: nothing of the server's was applied
+    });
+
+    /// <summary>What the client role told the server about its own mods' buffs (message 6), in order.</summary>
+    private List<ContentSync.OwnBuffsMsg> Told()
+    {
+        var list = new List<ContentSync.OwnBuffsMsg>();
+        foreach (var (to, frame) in _loop.Sent)
+        {
+            if (to != NetNative.PeerServer || !Wire.TryHeader(frame, out var t) || t != Wire.Type.Data) continue;
+            var r = new NetReader(frame.AsSpan(Wire.HeaderSize));
+            if (r.UInt16() != ContentChannel.ServerId || r.UInt16() != 6) continue;
+            list.Add(ContentSync.OwnBuffsMsg.Decode(ref r));
+        }
+        return list;
+    }
+
+    private const string ServerSwitch = "This server does not send its mods' content (sendContent is off in the server's kiln/config/sync.json)",
+        OwnSwitch = "Your game does not take a server's content (acceptContent is off in your kiln/config/sync.json)";
+
+    [Theory]
+    [InlineData("sendContent", ServerSwitch, "ask its owner to turn sendContent on.")]
+    [InlineData("acceptContent", OwnSwitch, "turn acceptContent on.")]
+    public void A_game_that_lacks_one_of_the_servers_added_buffs_is_refused_with_the_switch_and_what_to_do(string off, string says, string todo) => WithSwitchOff(off, () =>
+    {
+        _definitions = Own(buffs: [Rage]);
+        var p = JoinHeldGame();
+        SendModState(p);
+        WorldRuns();
+        var why = RejectTo(Peer);
+        Assert.StartsWith(says, why);
+        Assert.Contains("lacks 1 of the server's added buffs (essai.essai-traque)", why);
+        Assert.EndsWith(todo, why);
+    });
+
+    [Theory]
+    [InlineData("sendContent")]
+    [InlineData("acceptContent")]
+    public void Buffs_an_earlier_server_left_and_placeholders_are_not_this_games_own(string off) => WithSwitchOff(off, () =>
+    {
+        var left = JsonNode.Parse(Own(owner: "server sync", buffs: [Rage]))!.AsArray();
+        var stand = JsonNode.Parse(Own(buffs: [Hunt]))!.AsArray()[0]!.DeepClone();
+        stand["placeholder"] = true;
+        left.Add(stand);
+        _definitions = left.ToJsonString();
+        var p = JoinHeldGame();
+        SendModState(p);
+        WorldRuns();
+        Assert.Contains("lacks 2 of the server's added buffs", RejectTo(Peer));
+    });
+
+    [Theory]
+    [InlineData("sendContent")]
+    [InlineData("acceptContent")]
+    public void More_buffs_of_its_own_refuse_nobody(string off) => WithSwitchOff(off, () =>
+    {
+        _definitions = Own(buffs: [Guid.NewGuid(), Hunt, Rage, Guid.NewGuid()]);
+        var p = JoinHeldGame();
+        SendModState(p);
+        WorldRuns();
+        Assert.Null(RejectTo(Peer));
+        Assert.Equal(4, Assert.Single(Told()).Buffs.Count);
+    });
+
+    [Theory]
+    [InlineData("sendContent", "1")]
+    [InlineData("acceptContent", "1")]
+    [InlineData("sendContent", "0")]
+    [InlineData("acceptContent", "0")]
+    public void Placeholders_of_a_removed_mods_buffs_refuse_nobody_with_the_sync_switched_off(string off, string tells) => WithSwitchOff(off, () =>
+    {
+        HostAccess.Current = null;
+        Network.SetHandshakeProperty(OwnBuffs, () => tells);  // "0": a game (or a server) before the message
+        HostAccess.Current = Mod;
+        var p = JoinHeldGame();
+        SendPlaceholderState(p);
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.Contains(Peer, _gate.Released);
+        WorldRuns();
+        Assert.Null(RejectTo(Peer));
+    });
+
+    [Theory]
+    [InlineData("sendContent", ServerSwitch, "sendContent on")]
+    [InlineData("acceptContent", OwnSwitch, "acceptContent on")]
+    public void Without_the_property_the_answer_goes_at_once_as_before_and_the_refusal_names_the_switch(string off, string says, string todo) => WithSwitchOff(off, () =>
+    {
+        // Both roles share one process, so this is both mixed pairings: the client role answers as to an older server (at once, no
+        // message 6, a refusal every server reads), and the server role gets exactly what an older game sends.
+        HostAccess.Current = null;
+        Network.SetHandshakeProperty(OwnBuffs, static () => "0");
+        HostAccess.Current = Mod;
+        _definitions = Own(buffs: [Rage, Hunt]);
+        var p = JoinHeldGame();
+        var id = SendModState(p);
+        var ack = Assert.Single(Acks());
+        Assert.Equal((id, (byte)3), (ack.StateId, ack.Result));
+        Assert.Contains(off + " is off", ack.Detail);
+        Assert.Contains("turn " + (off == "sendContent" ? "sendContent on" : "it on"), ack.Detail);  // what an older server shows the player
+        Assert.Empty(Told());
+        Assert.StartsWith(says, RejectTo(Peer));
+        Assert.Contains("update Kiln on your game, or", RejectTo(Peer));
+        Assert.Contains(todo, RejectTo(Peer));
+    });
+
+    [Fact]
+    public void An_older_games_own_words_for_its_switch_are_understood()
+    {
+        const string old = "client: this game does not take a server's content (acceptContent is off in its kiln/config/sync.json)";  // 0.2.0-dev.33.42
+        var p = Join();
+        var id = SendModState(p);
+        ContentChannel.SendToServer(new ContentSync.AckMsg(id, 3, 0, 0, 0, 0, old));
+        _loop.Pump();
+        Assert.StartsWith(OwnSwitch, RejectTo(Peer));
+    }
+
+    [Fact]
+    public void A_buff_still_on_its_way_in_is_waited_for_a_bounded_time() => WithSwitchOff("sendContent", () =>
+    {
+        var now = DateTime.UtcNow;
+        Swap(typeof(ContentSync), "Clock", (Func<DateTime>)(() => now));
+        _definitions = Own("waiting", buffs: [Rage, Hunt]);
+        var p = JoinHeldGame();
+        SendModState(p);
+        WorldRuns();
+        Assert.Empty(Told());
+        Assert.Null(RejectTo(Peer));
+        _definitions = Own(buffs: [Rage, Hunt]);
+        now = now.AddSeconds(1);
+        WorldRuns();
+        Assert.Equal(2, Assert.Single(Told()).Buffs.Count);
+        Assert.Null(RejectTo(Peer));
+    });
+
+    [Fact]
+    public void A_buff_that_never_registers_does_not_hold_the_answer_back() => WithSwitchOff("sendContent", () =>
+    {
+        var now = DateTime.UtcNow;
+        Swap(typeof(ContentSync), "Clock", (Func<DateTime>)(() => now));
+        _definitions = Own("waiting", buffs: [Rage, Hunt]);
+        var p = JoinHeldGame();
+        SendModState(p);
+        WorldRuns();
+        now += ContentSync.OwnBuffsWait;
+        WorldRuns();
+        Assert.Empty(Assert.Single(Told()).Buffs);
+        Assert.StartsWith(ServerSwitch, RejectTo(Peer));
+    });
+
+    [Fact]
+    public void The_answer_goes_once_and_again_only_for_other_buffs() => WithSwitchOff("sendContent", () =>
+    {
+        _definitions = Own(buffs: [Rage, Hunt]);
+        var p = JoinHeldGame();
+        SendModState(p);
+        WorldRuns();
+        WorldRuns();
+        _registryGeneration++;  // this game's packs were applied again: the same buffs
+        WorldRuns();
+        Assert.Single(Told());
+        Assert.Equal([ContentSync.AckDeferred, (byte)3], Acks().Select(a => a.Result));
+        _registryGeneration++;
+        _definitions = Own(buffs: [Rage, Hunt, Guid.NewGuid()]);
+        WorldRuns();
+        Assert.Equal(3, Told()[^1].Buffs.Count);
+        Assert.Null(RejectTo(Peer));
+    });
+
+    [Theory]
+    [InlineData(true, true, null)]
+    [InlineData(true, false, "This server's content is too big to send (maxContentKiB in the server's kiln/config/sync.json)")]
+    [InlineData(false, true, null)]
+    [InlineData(false, false, "This server's content is over your game's limit (maxContentKiB in your kiln/config/sync.json)")]
+    public void A_size_limit_refuses_only_a_game_that_lacks_the_buffs_too(bool serversLimit, bool has, string? says) => WithSwitchOff("", () =>
+    {
+        _definitions = Own(buffs: has ? [Rage, Hunt] : []);
+        var p = JoinHeldGame();
+        if (serversLimit) SyncSettings.Current.MaxContentKiB = 16;
+        SendModState(p, new string('x', 20 * 1024), () => SyncSettings.Current.MaxContentKiB = 16);
+        WorldRuns();
+        Assert.Equal(0, _applies);
+        Assert.Single(Told());
+        if (says is null) Assert.Null(RejectTo(Peer));
+        else Assert.StartsWith(says, RejectTo(Peer));
+    });
+
+    [Fact]
+    public void A_failed_apply_is_still_refused_with_its_own_reason_after_the_buffs_were_told()
+    {
+        _definitions = Own(buffs: [Rage, Hunt]);
+        var p = Join();
+        var id = SendModState(p);
+        ContentChannel.SendToServer(new ContentSync.OwnBuffsMsg(id, 1, [Rage, Hunt]));
+        ContentChannel.SendToServer(new ContentSync.AckMsg(id, 1, 0, 0, 1, 0, "client: definition essai.essai-rage: refused"));
+        _loop.Pump();
+        Assert.Equal("client: definition essai.essai-rage: refused", RejectTo(Peer));
+    }
+
+    [Fact]
+    public void The_own_buffs_message_reads_back_and_a_count_over_the_room_is_refused()
+    {
+        var w = new NetWriter();
+        new ContentSync.OwnBuffsMsg(7, 1, [Rage, Hunt]).Encode(w);
+        var r = new NetReader(w.WrittenSpan);
+        var back = ContentSync.OwnBuffsMsg.Decode(ref r);
+        Assert.Equal((7u, (byte)1), (back.StateId, back.Why));
+        Assert.Equal([Rage, Hunt], back.Buffs);
+        var over = new NetWriter();
+        over.UInt32(7).Byte(1).VarUInt(ContentSync.OwnBuffsMsg.MaxBuffs + 1);
+        Assert.Throws<NetFormatException>(() =>
+        {
+            var o = new NetReader(over.WrittenSpan);
+            ContentSync.OwnBuffsMsg.Decode(ref o);
+        });
     }
 
     [Fact]
