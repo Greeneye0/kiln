@@ -131,6 +131,7 @@ struct Def {
     std::map<uintptr_t, Registration> sequence_failures;
     bool orphan = false;
     bool placeholder = false; // made inert (Kiln.Content's missing-content record)
+    bool keeps = false;       // a buff's placeholder whose mod is here ("placeholder": {"kept": {...}}): a character's save keeps it
     bool starts_on_ground = false;  // templates: "startsOnGround", a new body with Flying starts in NotFlying (ground_start.h)
     bool strip_combat_colliders = false;  // templates: "stripCombatColliders", clears Combat flag from root ColliderResourceComponent shapes
     bool rebuild = false;     // a placeholder taken over by its mod: build the record again from the base
@@ -356,17 +357,20 @@ void dress(const Def& d, const TType* t, uint8_t* rec, size_t n) {
         }
     };
     inert(t, 0, 0);
-    // A missing mod's buff placeholder must never re-save or appear as a visible / death-surviving junk effect.
+    // A missing mod's buff placeholder must never re-save or appear as a visible / death-surviving junk effect. One whose mod is
+    // here and was refused holds the saved effect's place until the mod is right again: it saves, and ends on death as that did.
     if (d.section == KILN_GD_BUFFS) {
         auto set_u8 = [&](const char* field_name, uint8_t val) {
             if (const TField* f = t->field(field_name); f && f->offset + 1 <= n) rec[f->offset] = val;
         };
-        set_u8("isSaved", 0);
+        set_u8("isSaved", d.keeps);
         set_u8("hideInUi", 1);
         set_u8("showAsTag", 0);
         set_u8("requiresSameGemForDisplay", 0);
         set_u8("hideDurationInUi", 1);
-        set_u8("despawnOnDeath", 1);
+        const gjson kept = d.keeps ? d.body["placeholder"]["kept"] : gjson::object();
+        if (!d.keeps) set_u8("despawnOnDeath", 1);
+        else if (kept.contains("despawnOnDeath")) set_u8("despawnOnDeath", buff_capture::json_sets_bool_true(kept["despawnOnDeath"]));
         if (const TField* f = t->field("color"); f && f->offset + 4 <= n) std::memset(rec + f->offset, 0, 4);
     }
 }
@@ -2895,11 +2899,11 @@ bool build_header(std::string* err) {
     return true;
 }
 
-bool active_record(const Def& d);
+bool live_record(const Def& d);
 
 // Effective saveability for one buff clone definition (store_mutex and g_mu held).
 bool buff_clone_will_save_locked(const Def& d) {
-    if (!active_record(d)) return false;
+    if (!live_record(d)) return false;
     const GRegistry& B = greg(KILN_GD_BUFFS);
     const TField* fs = B.type ? B.type->field("isSaved") : nullptr;
     if (!fs) return false;
@@ -2912,7 +2916,7 @@ bool buff_clone_will_save_locked(const Def& d) {
         Slot slot;
         if (copy_fn(saved_addr, &slot)) has_layer = buff_capture::slot_has_explicit_saved_layer(slot, g_defs_owner);
     }
-    return buff_capture::clone_will_save(d.placeholder, d.orphan, own_fields, has_layer, cur != 0);
+    return buff_capture::clone_will_save(d.placeholder && !d.keeps, d.orphan, own_fields || d.keeps, has_layer, cur != 0);
 }
 
 void clear_buff_capture() {
@@ -3349,10 +3353,10 @@ bool take_retired() {  // g_mu held
 // A clone record in active use: a loaded mod's (or Kiln's) definition with its record. Everything else that holds a
 // record (a placeholder, an orphan, a definition whose registration failed after it took one, a mod that is gone) is
 // reserved: records are never freed in a process.
-bool active_record(const Def& d) {
-    return d.section == KILN_GD_BUFFS && d.slot != UINT32_MAX && d.data && !d.orphan && !d.placeholder && d.state != "error" &&
-           !g_gone.count(d.owner);
+bool live_record(const Def& d) {  // in use, a placeholder's too
+    return d.section == KILN_GD_BUFFS && d.slot != UINT32_MAX && d.data && !d.orphan && d.state != "error" && !g_gone.count(d.owner);
 }
+bool active_record(const Def& d) { return live_record(d) && !d.placeholder; }
 
 // What a receipt says now, from the definition of its GUID (or none).
 void settle_receipt(const std::array<uint8_t, 16>& id, Receipt& r, const Def* d) {
@@ -4457,6 +4461,8 @@ bool parse_definition(KilnOwner owner, uint32_t section, const gjson& j, const s
         if (!j["placeholder"].is_object()) return fail("\"placeholder\" is Kiln's (missing content)");
         d.placeholder = true;
         d.mod = j["placeholder"].value("mod", "");
+        const auto kept = j["placeholder"].find("kept");
+        d.keeps = section == KILN_GD_BUFFS && kept != j["placeholder"].end() && buff_capture::def_fields_sets_is_saved_true(*kept);
     } else {
         d.mod = mod_of_label(owner_label(owner));
     }
@@ -4485,8 +4491,12 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         g_seen_pack.insert(gt);
     }
     std::string state = d.placeholder ? "placeholder" : "defined";
+    std::optional<Def> refused_def;  // the mod's own perk or buff that a placeholder takes the place of
     if (it != g_defs.end()) {
         if (it->section != section) return fail("the GUID is a " + std::string(section_name(it->section)) + " clone's");
+        if (it->placeholder && !d.placeholder && it->data && (it->base != d.base || it->name != d.name))
+            return fail("its placeholder is in the game, made with the base " + it->base + " and the name " + it->name +
+                        ": a definition with others takes its GUID back at the next start, if the game takes it");
         if (it->base != d.base && it->data) return fail("a registered clone cannot change its base (" + it->base + "); use a new GUID");
         if (it->name != d.name && it->data) return fail("a registered clone cannot change its name (" + it->name + "); use a new GUID");
         if (owner != it->owner && !it->orphan && owner_label(owner) == "server sync" && owner_label(it->owner) != "server sync") {
@@ -4498,7 +4508,10 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             *report = r.dump();
             return KILN_OK;
         }
-        if (d.placeholder && !it->placeholder && !it->orphan) {
+        // A perk or buff the world refused is not in the game: a placeholder takes its place, whether its mod is here or not.
+        if (d.placeholder && !it->placeholder && !it->orphan && it->state == "error" && !it->data &&
+            (section == KILN_GD_PERKS || section == KILN_GD_BUFFS)) refused_def = *it;
+        if (d.placeholder && !it->placeholder && !it->orphan && !refused_def) {
             // the clone is defined (its mod is here): no placeholder needed
             r["ok"] = true;
             r["state"] = "defined";
@@ -4541,8 +4554,14 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         }
         it->owner = owner, it->source = source, it->fields = d.fields, it->body = j, it->orphan = false;
         it->texts = d.texts, it->placeholder = d.placeholder, it->starts_on_ground = d.starts_on_ground,
-            it->strip_combat_colliders = d.strip_combat_colliders, it->mod = d.mod;
-        if (state == "redefined" || state == "restored") it->reg_id = {};  // a receipt for the old content no longer names it
+            it->strip_combat_colliders = d.strip_combat_colliders, it->mod = d.mod, it->keeps = d.keeps;
+        if (state == "redefined" || state == "restored" || refused_def) it->reg_id = {};  // a receipt for the old content no longer names it
+        if (refused_def) {
+            it->state = "pending", it->problem.clear(), it->refusal = 0;
+            // refused because another has its name: the saves know it by its id, so the placeholder goes under its GUID
+            if (const GEntry* other = greg(section).lookup(it->name); other && std::memcmp(other->guid, it->guid, 16) != 0)
+                it->name = guid_text(it->guid), it->body["name"] = it->name;
+        }
         ++it->version;
         // A mod may define the same clone every step. Keep a warm body hash warm, even though the listing version moved.
         if (same_body && it->export_version == it->version - 1) it->export_version = it->version;
@@ -4562,6 +4581,24 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         if (w && g_api->on_world_thread(active_kind()) && res_ready()) {
             register_def(*it, w);
             if (!g_batch && retry_fields(w)) after_changes();
+        }
+    }
+    if (refused_def && it->state == "error" && !it->data) {
+        // the placeholder was refused too: the mod's definition stays listed, with its own reason
+        const std::string why = it->problem;
+        refused_def->slot = it->slot;  // a record it took stays its own
+        refused_def->version = it->version + 1;
+        *it = std::move(*refused_def);
+        if (!g_batch && section == KILN_GD_BUFFS) publish_budget();
+        return fail(why);
+    }
+    if (refused_def && refused_def->reg_id != std::array<uint8_t, 16>{}) {
+        // whoever asked for the buff still reads that it was refused, and why: the placeholder is not its buff
+        std::lock_guard rl(g_rc_mu);
+        if (auto rc = g_receipts.find(refused_def->reg_id); rc != g_receipts.end()) {
+            rc->second.accepted = false;
+            rc->second.code = refused_def->refusal ? refused_def->refusal : KILN_DEFINE_GAME_REFUSED;
+            rc->second.reason = refused_def->problem;
         }
     }
     const bool err = it->state == "error";
@@ -5235,7 +5272,7 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
         }
         it->owner = was.owner, it->source = was.source, it->fields = was.fields, it->body = was.body, it->orphan = was.orphan;
         it->texts = was.texts, it->placeholder = was.placeholder, it->starts_on_ground = was.starts_on_ground,
-            it->strip_combat_colliders = was.strip_combat_colliders, it->mod = was.mod, it->reg_id = was.reg_id;
+            it->strip_combat_colliders = was.strip_combat_colliders, it->mod = was.mod, it->reg_id = was.reg_id, it->keeps = was.keeps;
         it->warnings = was.warnings, it->parse_notes = was.parse_notes;
         note_ground_start(*it);
         ++it->version;

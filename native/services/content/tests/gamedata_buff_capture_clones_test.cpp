@@ -641,6 +641,49 @@ void test_end_to_end_clones_and_store() {
     g_gone.clear();
 }
 
+// A buff its character's save keeps, whose mod is here and which the world refused: its stand-in does nothing and is not seen, but
+// goes on into the next save, or that save would be the one that loses it. The one of a mod that is gone does not (above).
+void test_refused_buff_stays_in_the_save() {
+    make_game();
+    const auto bs_lay = make_bs_layout();
+    const auto mem = bs::default_memory_ops();
+    std::string rep;
+    const char* g = "aaaa0001-0000-4000-8000-00000000000a";
+    const uint32_t id = id_of_guid(g);
+    const auto def = [&](const char* base, gjson more) {
+        gjson d = {{"guid", g}, {"name", "Refused"}, {"base", base}};
+        d.update(more);
+        return d.dump();
+    };
+    const auto byte = [&](uint32_t off) {
+        uint8_t v = 0xee;
+        if (const GEntry* e = greg(KILN_GD_BUFFS).get(id)) rdv(e->addr + off, v);
+        return v;
+    };
+    const auto saved = [&] { return bc::global_swap().header() && bs::capture_type_is_saved(bc::global_swap().header(), id, bs_lay, mem); };
+    const gjson own = {{"fields", {{"isSaved", true}}}};
+    const auto stand_in = [](gjson kept) { return gjson{{"placeholder", {{"mod", "mod_a"}, {"name", "Refused"}, {"kept", std::move(kept)}}}}; };
+
+    check(clones_define(10, KILN_GD_BUFFS, def("No_Such_Buff", own), false, "pack.json", &rep) != KILN_OK && !saved(), "setup: the world refuses the mod's buff");
+    check(clones_define(1, KILN_GD_BUFFS, def("0x11000001", stand_in({{"isSaved", true}})), false, "missing gamedata", &rep) == KILN_OK && saved() && policy_saves(id),
+          "the stand-in of a refused buff is in the next save: " + rep);
+    check(byte(fake::kSavedOff) == 1 && byte(fake::kHideUiOff) == 1 && byte(fake::kShowTagOff) == 0, "and is not seen");
+    check(byte(fake::kDespawnOff) == 0, "it ends on death only if the buff did: here as its base");
+    check(find_listing("Refused").value("willSave", false) && find_listing("Refused").value("placeholder", false), "the listing says both");
+    check(clones_define(10, KILN_GD_BUFFS, def("No_Such_Buff", own), false, "pack.json", &rep) != KILN_OK && saved(), "the same mistake again changes nothing");
+    check(clones_define(10, KILN_GD_BUFFS, def("0x11000001", own), false, "pack.json", &rep) == KILN_OK && saved() && byte(fake::kHideUiOff) == 0,
+          "the repaired buff takes its place back and saves as before: " + rep);
+    check(clones_define(10, KILN_GD_BUFFS, def("0x11000001", {{"fields", gjson::object()}}), false, "pack.json", &rep) == KILN_OK && !saved(),
+          "and then its own definition decides again: " + rep);
+
+    make_game();
+    check(clones_define(1, KILN_GD_BUFFS, def("0x11000002", stand_in({{"isSaved", true}, {"despawnOnDeath", true}})), false, "missing gamedata", &rep) == KILN_OK &&
+              saved() && byte(fake::kDespawnOff) == 1, "one that ended on death still does: " + rep);
+    make_game();
+    check(clones_define(1, KILN_GD_BUFFS, def("0x11000002", stand_in({{"isSaved", false}})), false, "missing gamedata", &rep) == KILN_OK && !saved() &&
+              byte(fake::kSavedOff) == 0, "one the mod did not save is not saved now either: " + rep);
+}
+
 void test_sync_work() {
     make_game();
     std::string rep;
@@ -718,6 +761,7 @@ void test_sync_work() {
 int main() {
     fake::init_types();
     test_end_to_end_clones_and_store();
+    test_refused_buff_stays_in_the_save();
     test_sync_work();
     std::printf("gamedata_buff_capture_clones_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
