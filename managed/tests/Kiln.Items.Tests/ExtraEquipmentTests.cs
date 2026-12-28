@@ -458,6 +458,25 @@ public sealed class ExtraEquipmentTests : IDisposable
     }
 
     [Fact]
+    public async Task EquipWornRefusesARetiredCallerBeforeReadingALiveSharedSlot()
+    {
+        var slot = Ready();
+        var retired = HostAccess.CreateContext(new ModInfo("retired", "Retired", "1.0", Path.GetTempPath()),
+            Backend.Current.OwnerCreate("mod:retired"), Path.GetTempPath());
+        EquipmentWatch.Worn = (_, _) => throw new Xunit.Sdk.XunitException("unexpected equipment read");
+        var move = await _kit.Run(() =>
+        {
+            retired.Retire();
+            Backend.Current.OwnerRevoke(retired.Owner);
+            var outer = HostAccess.Current;
+            HostAccess.Current = retired;
+            try { return slot.EquipWorn(_player.Entity, EquipmentSlot.Ring0); }
+            finally { HostAccess.Current = outer; }
+        });
+        Assert.Equal(ItemsStatus.Dropped, move.Status);
+    }
+
+    [Fact]
     public async Task EquipWornStopsWhenThePlayerLeavesBetweenTheTwoMoves()
     {
         var slot = Ready();

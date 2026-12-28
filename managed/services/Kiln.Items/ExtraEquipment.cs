@@ -172,6 +172,8 @@ public sealed class ExtraEquipmentSlot
     [ServerOnly, TickThreadOnly, RequiresCapability(Items.Caps.Equip), RequiresCapability(Items.Caps.Move)]
     public async Task<MoveResult> EquipWorn(EntityId player, EquipmentSlot worn)
     {
+        if (!ModContext.TryCaller("ExtraEquipmentSlot.EquipWorn", out var caller))
+            return MoveResult.Fail(ItemsStatus.Dropped, MoveKind.Stack, player, default, "The mod is unloading");
         Services.RequireTickThread("ExtraEquipmentSlot.EquipWorn");
         var storage = Storage;
         var holder = storage.EntityOf(player);
@@ -184,8 +186,6 @@ public sealed class ExtraEquipmentSlot
         if (!Accepts(piece.Item)) return Fail(ItemsStatus.Filtered, "This item does not fit");
         if (Players.Find(player) is not { InGame: true, IsDead: false } session)
             return Fail(ItemsStatus.NoInventory, "The player is gone or dead");
-        var caller = ModContext.CurrentMod;
-        if (caller is { Alive: false }) return Fail(ItemsStatus.Dropped, "The mod is unloading");
         var taking = new Pending(session.Handle, session.JoinedStep, caller == null ? null : new(caller));
         lock (_takingOff)
         {
