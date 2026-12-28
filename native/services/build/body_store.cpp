@@ -128,7 +128,7 @@ void report_pending() noexcept {
         try {
             const auto stats = snapshot_stats(a, off(), &store_growth_yield);
             const char* label = bd::world_label(world_of(st));
-            const bool near = bd::nearly_full(stats.peak_used_bytes, st.primary_size) && !n.near_full_said.exchange(true);
+            const bool near_full = bd::nearly_full(stats.peak_used_bytes, st.primary_size) && !n.near_full_said.exchange(true);
             bool full = false;
             if (events & kDenied) {
                 const uint64_t now = GetTickCount64();
@@ -143,7 +143,7 @@ void report_pending() noexcept {
                      "animated bodies (%s): %llu MiB added in %u piece(s) so far%s", label,
                      mib(st.extra_pool_bytes.load()), st.extra_pool_count.load(),
                      events & kReserve ? ", including an emergency piece from the machine's reserve" : "");
-            if (near || full)
+            if (near_full || full)
                 logf(full ? KILN_LOG_WARN : KILN_LOG_INFO,
                      "animated bodies (%s): peak %s MiB, game heap %llu MiB, %u requests refused%s. %s", label,
                      bd::tenths_of_mib(stats.peak_used_bytes).c_str(), mib(st.primary_size), n.refused.load(),

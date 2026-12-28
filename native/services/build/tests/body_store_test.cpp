@@ -283,7 +283,9 @@ struct StoreOps {
 bool qualified = true;
 bool qualified_build() { return qualified; }
 std::string install() { ++installs; return qualified ? "" : "unmeasured"; }
+#define near  // windows.h defines this even in lean builds
 #include "body_store_hooks.inc"
+#undef near
 #undef KB_I
 #undef KB_W
 
