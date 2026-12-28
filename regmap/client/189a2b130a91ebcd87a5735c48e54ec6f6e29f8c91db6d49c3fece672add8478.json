@@ -112,7 +112,7 @@
     "difficultyPresets.fishingDifficulty": "fishing difficulty is no world setting on this build: each player has their own, so a difficulty preset has no place for it"
   },
   "regmap": 1,
-  "regmapDigest": "ec2dc1aabe63689dbb4e1edb63a33d9bf386040c02f6669f9552d4ac5528718a",
+  "regmapDigest": "360c6958ad913cc2ca6be8e2555b709c1506d46a1524cafaa6e1d53e8757f673",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",

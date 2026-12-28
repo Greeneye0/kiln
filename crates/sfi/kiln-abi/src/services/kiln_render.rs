@@ -917,4 +917,5 @@ pub struct KilnRenderApi {
     pub outline_color: Option<unsafe extern "C" fn(KilnHandle, *mut KilnRenderOutlineColor) -> KilnResult>,
     pub outline_colors: Option<unsafe extern "C" fn(*mut KilnRenderOutlineColors) -> KilnResult>,
     pub outline_copy: Option<unsafe extern "C" fn(KilnHandle, *mut KilnRenderOutlineCopy) -> KilnResult>,
+    pub view_room: Option<unsafe extern "C" fn(*mut KilnRenderViews) -> KilnResult>,
 }
