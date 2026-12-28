@@ -9,7 +9,7 @@
 // (owner pick D1, D2 of 2026-12-18). A barber pick of a mod's hairstyle (Kiln clients list them) is split the same way, and
 // put back when the style's LookUnlock refuses the player.
 // The body shape (CharacterLook.Shape, char-1b-body) is overlay only: the game's bytes have no place for it. Kiln clients
-// draw it through kiln:bodies (BodyShapeSync.cs); the barber never changes it.
+// draw it through kiln:bodies (BodyShapeSync.cs). Only an explicit choice in a barber draft changes it.
 //
 // Events: on the server tick Kiln reads each player's CharacterSetup. The first readable look of a player in game is its
 // join (CharacterLookChanging, Source Join); a later change Kiln didn't make is the barber's (Source Barber: the barber
@@ -1288,8 +1288,6 @@ internal static class AppearanceRuntime
     private static CharacterLook UnlockedLayer(EntityId p, CharacterLook old, CharacterLook look)
     {
         const string what = "a barber draft";
-        if (look.Preset != old.Preset && Refuses(p, ModLooks.Preset(look.Preset.Value)?.Unlock, what))
-            look = look with { Preset = old.Preset, Parts = old.Parts, Places = old.Places };
         if (look.Hair != old.Hair && Refuses(p, ModLooks.Style(look.Hair.Value)?.Unlock, what)) look = look with { Hair = old.Hair };
         if (look.Beard != old.Beard && Refuses(p, ModLooks.Style(look.Beard.Value)?.Unlock, what)) look = look with { Beard = old.Beard };
         if (look.HairColor != old.HairColor && Refuses(p, ModLooks.Color(look.HairColor.Value)?.Unlock, what)) look = look with { HairColor = old.HairColor };
@@ -1307,7 +1305,11 @@ internal static class AppearanceRuntime
         foreach (var (place, part) in look.Places.ToArray())
         {
             var was = old.Places.GetValueOrDefault(place);
-            if (!part.Equals(was) && Refuses(p, BodyPlaceCatalog.Place(place.Key)?.Unlock, what))
+            if (part.Equals(was)) continue;
+            // As with BodyPlaces.Set, a part may be worn in a different place. Its own place still has a say.
+            var home = BodyPlaceCatalog.PartByItem(part.Part.Value) is { } def ? BodyPlaceCatalog.ResolvePlace(def.Place) : null;
+            if (Refuses(p, BodyPlaceCatalog.Place(place.Key)?.Unlock, what) ||
+                home is not null && home != place.Key && Refuses(p, BodyPlaceCatalog.Place(home)?.Unlock, what))
                 look = was is not null ? look.WithPlace(place, was) : look.WithoutPlace(place);
         }
         return look;
@@ -1458,6 +1460,22 @@ internal static class AppearanceRuntime
                     var (allowed, splitOver) = Unlocked(entity, old, before, draftGame, draftGame);
                     draftGame = allowed;
                     accepted = Split(allowed, splitOver).Game;
+                }
+                finally { lock (Gate) Observing.Remove(entity.Value); }
+            }
+            // An explicit preset clears every held style and part. Decide it before that destructive merge,
+            // so refusing it still leaves the player's other choices and the draft's independent fields.
+            if (joined && draft.Preset != 0 && draft.Preset != old.Preset.Value)
+            {
+                lock (Gate) if (!Observing.Add(entity.Value)) return null;
+                try
+                {
+                    if (Refuses(entity, ModLooks.Preset(draft.Preset)?.Unlock, "a barber draft"))
+                    {
+                        draft = draft.Copy();
+                        draft.Preset = 0;
+                        draftGame = draftGame with { Preset = before.Preset };
+                    }
                 }
                 finally { lock (Gate) Observing.Remove(entity.Value); }
             }
@@ -1696,6 +1714,14 @@ internal static class AppearanceRuntime
                 _host.ClearPhysics();  // and the server-world collider/step rows for the last world
             }
         }
+    }
+
+    // A peer can keep its player number through a change of character. Bind the draft to the server's roster.
+    internal static (CharacterKey Key, ulong Visit)? BarberIdentity(EntityId player)
+    {
+        if (!_host.Players.Contains(player) || CharacterEditorRuntime.Host.IsDead(player)) return null;
+        var id = _host.IdentityOf(player);
+        return id == default ? null : id;
     }
 
     /// <summary>Joins, barber changes and late carried overlays of the players in game (server tick).</summary>

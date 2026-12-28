@@ -26,25 +26,40 @@ internal sealed record EditorBarberNews(ulong Opening, byte What)
 {
     internal const byte Opened = 1, Staged = 2, Nothing = 3;
     internal static void Encode(EditorBarberNews m, NetWriter w) => w.UInt64(m.Opening).Byte(m.What);
-    internal static EditorBarberNews Decode(ref NetReader r) => new(r.UInt64(), r.Byte());
+    internal static EditorBarberNews Decode(ref NetReader r) =>
+        CharacterEditorDraftNet.Complete(new EditorBarberNews(r.UInt64(), r.Byte()), ref r);
 }
 
 internal sealed record EditorBarberDraft(ulong Opening, byte[] Setup, string Layer)
 {
-    internal const int LayerBytes = 32 * 1024;
+    internal const int MaxBytes = 32 * 1024;
+    // At the limit the UTF-8 length occupies three bytes in NetWriter.String.
+    internal const int LayerBytes = MaxBytes - sizeof(ulong) - CharacterEditorNative.SetupBytes - 3;
     internal static void Encode(EditorBarberDraft m, NetWriter w) => w.UInt64(m.Opening).Raw(m.Setup).String(m.Layer);
-    internal static EditorBarberDraft Decode(ref NetReader r) =>
-        new(r.UInt64(), r.Raw(CharacterEditorNative.SetupBytes).ToArray(), r.String(LayerBytes));
+    internal static EditorBarberDraft Decode(ref NetReader r)
+    {
+        var draft = new EditorBarberDraft(r.UInt64(), r.Raw(CharacterEditorNative.SetupBytes).ToArray(), r.String(LayerBytes));
+        if (r.Position > MaxBytes) throw new NetFormatException("barber draft over 32 KiB");
+        return CharacterEditorDraftNet.Complete(draft, ref r);
+    }
 }
 
 internal sealed record EditorOwnSize(string Shape)
 {
     internal static void Encode(EditorOwnSize m, NetWriter w) => w.String(m.Shape);
-    internal static EditorOwnSize Decode(ref NetReader r) => new(r.String(EditorBarberDraft.LayerBytes));
+    internal static EditorOwnSize Decode(ref NetReader r) =>
+        CharacterEditorDraftNet.Complete(new EditorOwnSize(r.String(EditorBarberDraft.LayerBytes)), ref r);
 }
 
 internal static class CharacterEditorDraftNet
 {
+    internal static T Complete<T>(T message, ref NetReader reader)
+    {
+        if (reader.Remaining > 3 || reader.Rest().IndexOfAnyExcept((byte)0) >= 0)
+            throw new NetFormatException("unexpected data after the character editor message");
+        return message;
+    }
+
     /// <summary>How long a player's update of the game waits for its draft.</summary>
     internal const long HoldMs = 3_000;
     /// <summary>After a wait for nothing: no other for that client meanwhile.</summary>
@@ -60,9 +75,27 @@ internal static class CharacterEditorDraftNet
     private sealed class Visit
     {
         public ulong Opening, Finished;
+        public EntityId Player;
+        public (CharacterKey Key, ulong Visit) Identity;
         public bool Staged;
         public long HeldSince = -1, NoHoldBefore = long.MinValue, NoDraftBefore = long.MinValue;
-        public (EntityId Player, LookOverlayValue Layer, CharacterLook Game, long At)? Draft;
+        public (LookOverlayValue Layer, CharacterLook Game, long At)? Draft;
+
+        public void End()
+        {
+            Finished = Opening;
+            Staged = false;
+            HeldSince = -1;
+            Draft = null;
+        }
+
+        public bool Expired(long now)
+        {
+            if (HeldSince < 0 || now - HeldSince < HoldMs) return false;
+            End();
+            NoHoldBefore = now + NoHoldMs;
+            return true;
+        }
     }
 
     private static readonly object Sync = new();
@@ -86,11 +119,11 @@ internal static class CharacterEditorDraftNet
 
     internal static NetChannel Register(NetChannel channel) => channel
         .Register<EditorBarberNews>(3, EditorBarberNews.Encode, static (ref NetReader r) => EditorBarberNews.Decode(ref r),
-            static (m, ctx) => OnNews(ctx.Sender, m), NetDirection.ToServer)
+            static (m, ctx) => { if (!ctx.OverHiddenLines) OnNews(ctx.Sender, m); }, NetDirection.ToServer)
         .Register<EditorBarberDraft>(4, EditorBarberDraft.Encode, static (ref NetReader r) => EditorBarberDraft.Decode(ref r),
-            static (m, ctx) => OnDraft(ctx.Sender, m), NetDirection.ToServer)
+            static (m, ctx) => { if (!ctx.OverHiddenLines) OnDraft(ctx.Sender, m); }, NetDirection.ToServer)
         .Register<EditorOwnSize>(5, EditorOwnSize.Encode, static (ref NetReader r) => EditorOwnSize.Decode(ref r),
-            static (m, ctx) => OnOwnSize(ctx.Sender, m), NetDirection.ToClient);
+            static (m, ctx) => { if (!ctx.OverHiddenLines) OnOwnSize(ctx.Sender, m); }, NetDirection.ToClient);
 
     // ---- Joined client ----
 
@@ -117,9 +150,9 @@ internal static class CharacterEditorDraftNet
         {
             if (Server is not { } server || (any == _staged && ReferenceEquals(server, _saidTo))) return;
             if (!any && !_staged) return;
-            _staged = any;
+            _staged = any && opening > 0;
             _saidTo = server;
-            SendNews(new((ulong)opening, any ? EditorBarberNews.Staged : EditorBarberNews.Nothing));
+            if (!SendNews(new((ulong)opening, any ? EditorBarberNews.Staged : EditorBarberNews.Nothing))) _staged = false;
         }
     }
 
@@ -128,12 +161,14 @@ internal static class CharacterEditorDraftNet
     {
         lock (Sync)
         {
-            if (Server is not { } server)
+            if (!_staged || Server is not { } server || !ReferenceEquals(server, _saidTo))
             {
                 _staged = false;
                 return;
             }
-            var told = layer is { IsEmpty: false } && SendDraft(new((ulong)opening, setup.ToArray(), Write(layer)));
+            var json = layer is { IsEmpty: false } ? Write(layer) : null;
+            var told = json is not null && Encoding.UTF8.GetByteCount(json) <= EditorBarberDraft.LayerBytes &&
+                SendDraft(new((ulong)opening, setup.ToArray(), json));
             if (told) (_staged, _saidTo) = (false, server);
             else Staged(opening, false);
         }
@@ -154,19 +189,37 @@ internal static class CharacterEditorDraftNet
 
     // ---- Server ----
 
-    private static bool Serves(NetPeer from) => from is { IsServer: false, State: NetPeerState.Ready } && !from.Player.IsNone &&
+    private static bool Serves(NetPeer from) => from is { IsServer: false, State: NetPeerState.Ready } && from.Player.IsPlayer &&
         !(CharacterEditorRuntime.Host is { IsHosting: true } host && host.LocalPlayer == from.Player);  // its own drafts go in process
 
     internal static void OnNews(NetPeer from, EditorBarberNews m)
     {
-        if (!Serves(from) || m.What is < EditorBarberNews.Opened or > EditorBarberNews.Nothing) return;
+        if (!Serves(from) || m.Opening is 0 or > long.MaxValue || m.What is < EditorBarberNews.Opened or > EditorBarberNews.Nothing) return;
+        var identity = AppearanceRuntime.BarberIdentity(from.Player);
         lock (Sync)
         {
             var v = VisitOf(from);
-            if (m.Opening < v.Opening) return;
-            v.Opening = m.Opening;
-            v.Staged = m.What == EditorBarberNews.Staged && CharacterEditorOpenNet.Now() >= v.NoHoldBefore;
-            v.HeldSince = -1;
+            if (m.Opening < v.Opening || m.Opening <= v.Finished) return;
+            if (m.Opening > v.Opening)
+            {
+                // A new visit can end a hold, but it cannot keep restarting the same game update's clock.
+                if (v.HeldSince >= 0) v.NoHoldBefore = CharacterEditorOpenNet.Now() + NoHoldMs;
+                v.End();
+                v.Opening = m.Opening;
+                v.Player = from.Player;
+                v.Identity = identity ?? default;
+            }
+            if (identity is null || v.Player != from.Player || v.Identity != identity || v.Expired(CharacterEditorOpenNet.Now()))
+            {
+                v.End();
+                return;
+            }
+            if (m.What == EditorBarberNews.Staged) v.Staged = true;
+            else if (m.What == EditorBarberNews.Nothing)
+            {
+                v.Staged = false;
+                if (v.HeldSince >= 0) v.End();
+            }
         }
     }
 
@@ -174,26 +227,29 @@ internal static class CharacterEditorDraftNet
     {
         if (!Serves(from)) return;
         var now = CharacterEditorOpenNet.Now();
+        var identity = AppearanceRuntime.BarberIdentity(from.Player);
         lock (Sync)
         {
-            var v = VisitOf(from);
-            v.Staged = false;
-            v.HeldSince = -1;
-            if (m.Opening <= v.Finished || m.Opening < v.Opening || now < v.NoDraftBefore)
+            if (!Visits.TryGetValue(from, out var v) || !v.Staged || m.Opening != v.Opening || m.Opening <= v.Finished ||
+                v.Expired(now)) return;
+            if (v.Player != from.Player || v.Identity != identity || now < v.NoDraftBefore)
             {
-                Drop(from, "it came twice, or too soon after another");
+                v.End();
                 return;
             }
-            (v.Opening, v.Finished, v.NoDraftBefore) = (m.Opening, m.Opening, now + BetweenDraftsMs);
-            if (Read<LookOverlayValue>(m.Layer) is not { } read)
+            v.Staged = false;
+            (v.Finished, v.NoDraftBefore) = (m.Opening, now + BetweenDraftsMs);
+            if (ReadLayer(m.Layer, out var invalidSize) is not { } read)
             {
                 Drop(from, "it can't be read");
                 return;
             }
             var layer = Known(read, out var unknown);
+            if (invalidSize || read.Shape is not null && layer.Shape is null)
+                Log(LogLevel.Warn, $"player {from.Player.Value}: kept the previous body size because a requested factor was not finite and positive");
             if (unknown.Count != 0) Log(LogLevel.Info, $"player {from.Player.Value}: the barber draft goes on without {string.Join(", ", unknown.Take(8))}: not this server's");
             if (layer.IsEmpty) return;
-            v.Draft = (from.Player, layer, CharacterLook.DecodeComponent(m.Setup), now);
+            v.Draft = (layer, CharacterLook.DecodeComponent(m.Setup), now);
         }
     }
 
@@ -203,14 +259,11 @@ internal static class CharacterEditorDraftNet
         lock (Sync)
         {
             if (Visits.Count == 0 || Of(player) is not { } v) return false;
-            if (v.Draft is not null) return true;
-            if (!v.Staged) return false;
+            if (!v.Staged && v.Draft is null) return false;
             var now = CharacterEditorOpenNet.Now();
+            if (v.Draft is null && now < v.NoHoldBefore) return false;
             if (v.HeldSince < 0) v.HeldSince = now;
-            if (now - v.HeldSince < HoldMs) return true;
-            v.Staged = false;
-            v.NoHoldBefore = now + NoHoldMs;
-            return false;
+            return !v.Expired(now);
         }
     }
 
@@ -223,31 +276,42 @@ internal static class CharacterEditorDraftNet
     /// <summary>Each server tick, before the players' looks are read: drafts whose game half is there become one change.</summary>
     internal static void Pump(Func<EntityId, CharacterLook?> gameOf)
     {
-        List<(NetPeer Peer, Visit Visit, EntityId Player, LookOverlayValue Layer, CharacterLook Game, long At)> due = [];
+        List<(NetPeer Peer, Visit Visit, ulong Opening)> due = [];
         lock (Sync)
         {
             if (Visits.Count == 0 && Owed.Count == 0) return;
             foreach (var (peer, v) in Visits)
-                if (v.Draft is { } d) due.Add((peer, v, d.Player, d.Layer, d.Game, d.At));
+                if (v.Staged || v.Draft is not null) due.Add((peer, v, v.Opening));
             TellOwedLocked();
         }
-        foreach (var d in due)
+        foreach (var (peer, visit, opening) in due)
         {
-            var waited = CharacterEditorOpenNet.Now() - d.At;
-            var game = d.Peer.Player == d.Player ? gameOf(d.Player) : null;
-            if (game is null ? waited < GiveUpMs && d.Peer.Player == d.Player : game != d.Game && waited < GameMs) continue;
-            bool? done = false;
+            var player = visit.Player;
+            var now = CharacterEditorOpenNet.Now();
             try
             {
-                if (game is not null) done = Apply(d.Player, d.Layer, game, (long)d.Visit.Opening);
+                var valid = Serves(peer) && peer.Player == player && AppearanceRuntime.BarberIdentity(player) == visit.Identity;
+                (LookOverlayValue Layer, CharacterLook Game, long At) draft;
+                lock (Sync)
+                {
+                    if (Visits.GetValueOrDefault(peer) != visit || visit.Opening != opening || visit.Expired(now)) continue;
+                    if (!valid) { visit.End(); continue; }
+                    if (visit.Draft is not { } waiting) continue;
+                    draft = waiting;
+                }
+                var waited = now - draft.At;
+                if (waited < GiveUpMs)
+                {
+                    var game = gameOf(player);
+                    if (game is null || game != draft.Game && waited < GameMs) continue;
+                    if (Apply(player, draft.Layer, game, (long)opening) is null) continue;
+                }
             }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException or InvalidDataException)
             {
-                Log(LogLevel.Warn, $"player {d.Player.Value}: the barber draft can't be applied: {e.Message}");
+                Log(LogLevel.Warn, $"player {player.Value}: the barber draft can't be applied: {e.Message}");
             }
-            if (done is null && waited < GiveUpMs) continue;
-            lock (Sync)
-                if (d.Visit.Draft is { } now && ReferenceEquals(now.Layer, d.Layer)) d.Visit.Draft = null;
+            lock (Sync) if (visit.Opening == opening) visit.End();
         }
     }
 
@@ -309,7 +373,7 @@ internal static class CharacterEditorDraftNet
     private static Visit? Of(EntityId player)
     {
         foreach (var (peer, v) in Visits)
-            if (peer.Player == player) return v;
+            if (v.Player == player && peer.Player == player && Serves(peer)) return v;
         return null;
     }
 
@@ -333,6 +397,21 @@ internal static class CharacterEditorDraftNet
         catch (Exception e) when (e is JsonException or NotSupportedException or ArgumentException) { return null; }
     }
 
+    private static LookOverlayValue? ReadLayer(string json, out bool invalidSize)
+    {
+        invalidSize = false;
+        if (Read<LookOverlayValue>(json) is { } layer) return layer;
+        // A size written as e.g. "NaN" fails typed JSON decoding. Keep well-formed independent fields.
+        try
+        {
+            if (System.Text.Json.Nodes.JsonNode.Parse(json) is not System.Text.Json.Nodes.JsonObject fields ||
+                !fields.Remove(nameof(LookOverlayValue.Shape))) return null;
+            invalidSize = true;
+            return fields.Deserialize<LookOverlayValue>(CharacterEditorRuntime.OverlayJsonOptions);
+        }
+        catch (Exception e) when (e is JsonException or NotSupportedException or ArgumentException) { return null; }
+    }
+
     /// <summary>A client's layer with only what this server knows and the game's own barber doesn't decide.</summary>
     internal static LookOverlayValue Known(LookOverlayValue said, out List<string> unknown)
     {
@@ -350,9 +429,9 @@ internal static class CharacterEditorDraftNet
             EyeBrows = Id(said.EyeBrows, "an eyebrow colour", Color),
             Eyes = Id(said.Eyes, "an eye colour", Color),
         };
-        if (said.Shape is { } shape)
+        if (said.Shape is { } shape && ValidSize(shape))
         {
-            var size = shape.ToShape();  // a factor that is none reads as the game's
+            var size = shape.ToShape();
             o.Shape = LookShapeValue.From(size) ?? new();
             o.NormalShape = size.IsNormal;
         }
@@ -365,7 +444,7 @@ internal static class CharacterEditorDraftNet
         foreach (var (place, part) in said.Places ?? [])
         {
             if (part is not null && (o.Places?.Count ?? 0) < MostPlaces && BodyPlaceCatalog.Place(place) is not null &&
-                BodyPlaceCatalog.PartByItem(part.Part) is not null)
+                BodyPlaceCatalog.PartByItem(part.Part) is { } def && BodyPlaceCatalog.Place(BodyPlaceCatalog.ResolvePlace(def.Place)) is not null)
                 (o.Places ??= new(StringComparer.Ordinal))[place] = new() { Part = part.Part, Colors = part.Colors is { Length: <= 16 } c ? [.. c] : null };
             else left.Add("a part in a mod's place");
         }
@@ -380,6 +459,17 @@ internal static class CharacterEditorDraftNet
         }
         static bool Style(uint id) => !CharacterCatalog.IsGameStyle(new(id)) && (CharacterCatalog.Style(new(id)) is not null || CharacterCatalog.Part(new(id)) is not null);
         static bool Color(uint id) => ModLooks.Color(id) is not null;
+    }
+
+    // A malformed number is not a request to replace a character's existing size with the game's.
+    private static bool ValidSize(LookShapeValue shape)
+    {
+        static bool Optional(float? f) => f is null || BodyShape.Valid(f.Value);
+        static bool Valid(LookProportionsValue.Size? s) => s is null || BodyShape.Valid(s.Length) && BodyShape.Valid(s.Thickness);
+        return BodyShape.Valid(shape.Height) && Optional(shape.Width) && Optional(shape.Labels) &&
+            Optional(shape.Colliders) && Optional(shape.Step) && Optional(shape.Camera) &&
+            (shape.Proportions is not { } p || Valid(p.Head) && Valid(p.Neck) && Valid(p.Torso) && Valid(p.Arms) &&
+                Valid(p.Hands) && Valid(p.Legs) && Valid(p.Feet) && (p.Bones is null || p.Bones.Values.All(Valid)));
     }
 
     internal static void ResetForTests()
