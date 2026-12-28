@@ -72,6 +72,7 @@ struct Plants {
             // kiln-game-value: sigdb @items/Cells and @items/Chunk, loaded data and its handle
             if (!m.get(p + 0x18, &data)) return false;
             if (!data) { chunk = {}; return true; }  // no loaded cell here
+            // kiln-game-value: sigdb @items/Cells, Town Portals PlantChunk handle in a loaded cell on client 27410447
             if (!m.get(p + 0x40, &chunk.id)) return false;
             const auto e = pages.entry(m, chunk.id, 0x110);
             // kiln-game-value: sigdb @items/Chunk and @items/Bits, fields relative to the entry
