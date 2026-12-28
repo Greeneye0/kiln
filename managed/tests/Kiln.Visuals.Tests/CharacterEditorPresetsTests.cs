@@ -815,4 +815,22 @@ public sealed class CharacterEditorPresetsTests : IDisposable
         Assert.Empty(_told[^1].Tiles);
         Assert.Equal(2, attempts);
     }
+
+    [Fact]
+    public void A_joined_page_reads_only_the_pictures_it_offers_and_follows_the_server_list()
+    {
+        Give(Fox, preview: Picture(0x89, 1));
+        Give(Cat, preview: Picture(0x89, 2));
+        Join();
+        CharacterEditorPresets.OnTiles(_server!, new(0, [(Cat, true)]));
+        Barber();
+        Frame();
+        Assert.Equal(new byte[] { 0x89, 2 }, Assert.Single(_host.Images).Value.Rgba);
+        Assert.NotEqual(0ul, Assert.Single(_host.Tiles).Image);
+        CharacterEditorPresets.OnTiles(_server!, new(0, [(Fox, true)]));
+        Frame();
+        Frame();
+        Assert.Equal(new byte[] { 0x89, 1 }, Assert.Single(_host.Images).Value.Rgba);
+        Assert.NotEqual(0ul, Assert.Single(_host.Tiles).Image);
+    }
 }

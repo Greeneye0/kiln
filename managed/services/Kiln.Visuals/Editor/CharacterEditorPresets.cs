@@ -49,6 +49,7 @@ internal static class CharacterEditorPresets
 {
     /// <summary>What the game's tab holds, its own tiles counted.</summary>
     internal const int TabHolds = 64; // kiln-game-value: sigdb ui/BuildCustomizationTabs (the tab's inline capacity)
+    private const int MostModTiles = 39; // kiln-game-value: sigdb ui/BuildCustomizationTabs (64 minus 25 game faces)
     internal const int PictureWidth = 256, PictureHeight = 384;
     private const int MostPictureEdge = 1024;
     private const long MostPictureBytes = 16 << 20;
@@ -79,6 +80,7 @@ internal static class CharacterEditorPresets
     private readonly record struct Picture(long Length, DateTime Written, ulong Key);
     private static readonly Dictionary<string, Picture> Pictures = new(StringComparer.Ordinal);
     private static int _readFor = -1;
+    private static string[] _files = [];
     private static bool _reading;
     // server: what each client was told
     private sealed class Told
@@ -145,7 +147,7 @@ internal static class CharacterEditorPresets
             if (!listed && !CharacterCatalog.FromGame) continue;  // nothing says that this game has the base
             tiles.Add(new(p.Id, p.Base.Value, locked, !listed, ImageOf(p), p.Name));
         }
-        var room = Math.Max(0, TabHolds - CharacterCatalog.Presets.Count(static p => p.Offered));
+        var room = Math.Clamp(TabHolds - CharacterCatalog.Presets.Count(static p => p.Offered), 0, MostModTiles);
         var left = string.Join(", ", tiles.Skip(room).Select(t => ModLooks.Preset(t.Id) is { } p ? $"{p.Mod}:{p.Block}" : t.Name));
         if (left != _leftOut && left.Length != 0)
             host.Log(LogLevel.Warn, $"the game's tab holds {TabHolds} tiles, {room} beside its own: no tile for {left} (mods' own pickers still have them)");
@@ -242,9 +244,20 @@ internal static class CharacterEditorPresets
     // Read off the UI thread, once a page is open: nothing at the game's start. The pixels are native's work. Until then, and for a file that can't be read, the base's picture shows.
     private static void ReadPictures(ICharacterEditorHost host, in Seen now, ModPreset[] asking)
     {
-        if (_any ? now.Mode == CharacterEditorMode.None || _readFor == now.Version : Pictures.Count == 0) return;
+        if (!_any)
+        {
+            _readFor = -1;
+            _files = [];
+            if (Pictures.Count == 0) return;
+        }
+        else if (now.Mode == CharacterEditorMode.None) return;
         if (_reading) return;  // looked at again when that is done
-        string[] files = _any ? [.. asking.Select(static p => p.Preview).OfType<string>().Distinct(StringComparer.Ordinal).Take(TabHolds)] : [];
+        // The server can change its offer without a local mod reload. Read
+        // just the displayed tiles, including ones late in the local catalog.
+        string[] files = _any ? [.. asking.Where(p => Array.Exists(_sent, t => t.Id == p.Id))
+            .Select(static p => p.Preview).OfType<string>().Distinct(StringComparer.Ordinal)] : [];
+        if (_any && _readFor == now.Version && _files.AsSpan().SequenceEqual(files)) return;
+        _files = files;
         _readFor = _any ? now.Version : -1;
         if (files.Length == 0 && Pictures.Count == 0) return;
         _reading = true;
@@ -254,8 +267,15 @@ internal static class CharacterEditorPresets
         {
             var read = new Dictionary<string, Picture>(StringComparer.Ordinal);
             foreach (var file in files)
-                if (before.TryGetValue(file, out var old) && new FileInfo(file) is { Exists: true } info && old.Length == info.Length &&
-                    old.Written == info.LastWriteTimeUtc) read[file] = old;
+            {
+                if (!before.TryGetValue(file, out var old)) continue;
+                try
+                {
+                    var info = new FileInfo(file);
+                    if (old.Length == info.Length && old.Written == info.LastWriteTimeUtc) read[file] = old;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // retry and report below
+            }
             var there = read.Values.Select(static p => p.Key).ToHashSet();
             // Room for the new ones first. A tile that still names an old one shows its base's picture meanwhile.
             foreach (var key in before.Values.Select(static p => p.Key).Distinct().Where(k => !there.Contains(k))) host.ReleaseImage(owner, key);
@@ -265,6 +285,7 @@ internal static class CharacterEditorPresets
                 try
                 {
                     var info = new FileInfo(file);
+                    var written = info.LastWriteTimeUtc;
                     var (png, key) = Load(info);
                     if (!there.Contains(key))
                     {
@@ -274,7 +295,7 @@ internal static class CharacterEditorPresets
                         if (rc != 0) continue;
                     }
                     there.Add(key);
-                    read[file] = new(info.Length, info.LastWriteTimeUtc, key);
+                    read[file] = new(png.Length, written, key);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException)
                 {
@@ -298,8 +319,11 @@ internal static class CharacterEditorPresets
     // The file's bytes and a key that says which they are.
     private static (byte[] Png, ulong Key) Load(FileInfo file)
     {
-        if (file.Length > MostPictureBytes) throw new InvalidDataException("the file is over 16 MB");
-        var png = File.ReadAllBytes(file.FullName);
+        using var stream = file.OpenRead();
+        var length = stream.Length;
+        if (length > MostPictureBytes) throw new InvalidDataException("the file is over 16 MB");
+        var png = new byte[(int)length];
+        stream.ReadExactly(png);
         return (png, Math.Max(1, BinaryPrimitives.ReadUInt64LittleEndian(SHA256.HashData(png))));
     }
 
@@ -412,6 +436,7 @@ internal static class CharacterEditorPresets
             (_from, _said) = (null, null);
             Pictures.Clear();
             _readFor = -1;
+            _files = [];
             Clients.Clear();
             _told = false;
             _lookedAt = long.MinValue;
