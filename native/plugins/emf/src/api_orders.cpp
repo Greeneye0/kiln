@@ -290,6 +290,15 @@ orders::Orders& model() {
             KilnCreatureCalmResult r{}; r.size=sizeof r;
             return svc().creatures->calm(owner,e,all ? KILN_CREATURE_CALM_ALL : KILN_CREATURE_CALM_PLAYERS,&r) == KILN_OK;
         };
+        d.rouse = [](uint32_t e, bool fight, const void* tag) {
+            const auto* c = svc().creatures;  // an older kiln.creatures has no rouse: the threat alone, as before
+            if (c->header.size < offsetof(KilnCreaturesApi, rouse_ready) + sizeof(void*) || !c->rouse || !c->rouse_ready) return false;
+            const auto* mod = static_cast<const Mod*>(tag);
+            KilnCreatureRouseResult r{};
+            r.size = sizeof r;
+            return c->rouse(mod && mod->owner ? mod->owner : g_owner, e, fight ? KILN_CREATURE_ROUSE_FIGHT : KILN_CREATURE_ROUSE_SETTLE,
+                            &r) == KILN_OK && r.changed;
+        };
         d.clear_line = [](const orders::Vec& from, const orders::Vec& to) {
             if (!S.build || S.build->header.size < offsetof(KilnBuildApi, find_wall) + sizeof(void*) || !S.build->find_wall)
                 return false;

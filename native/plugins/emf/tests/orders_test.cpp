@@ -62,7 +62,7 @@ bool seh_copy(void* dst, const void* src, size_t n) {
 using namespace kemf;
 
 // enemy01::State and FactionType of the fake kiln.types (the game's numbers, or renumbered: main)
-static uint8_t ST_IDLE, ST_COMBAT, ST_ROAMING, ST_GUARD, kPlayerAlly;
+static uint8_t ST_IDLE, ST_COMBAT, ST_ROAMING, ST_GUARD, ST_SLEEP, ST_HIT, ST_FALLING, ST_ATTACK, kPlayerAlly;
 static fake_game_types::Catalog game_types;
 static KilnTypesApi types_api;
 constexpr uint8_t kWaypoint[16] = {0x0d, 0xf7, 0x71, 0x6d, 0x2c, 0x60, 0x55, 0x4d,
@@ -328,6 +328,33 @@ static KilnResult KILN_CALL cr_calm(KilnOwner owner,KilnEntity e,uint32_t scope,
     if(calm_rc!=KILN_OK)return calm_rc;
     ents[e].target=0;ents[e].state=ST_IDLE;return KILN_OK;
 }
+// rouse (#500), as kiln.creatures answers it: FIGHT from a rest state to Combat while its pick exists, SETTLE from Combat
+// to Idle while it has no pick (or one that is gone). Installed only for test_order_rouse: before it, an older table.
+static std::vector<std::pair<KilnEntity, uint32_t>> rouses;  // (entity, mode) of every call
+static KilnOwner rouse_owner = 0;
+static KilnResult KILN_CALL cr_rouse(KilnOwner owner, KilnEntity e, uint32_t mode, KilnCreatureRouseResult* out) {
+    CHECK(out && out->size == sizeof *out && g_api->on_tick_thread());
+    rouses.push_back({e, mode});
+    rouse_owner = owner;
+    auto it = ents.find(e);
+    if (it == ents.end()) return KILN_ERR_NOT_FOUND;
+    Ent& x = it->second;
+    if (!x.ai) return KILN_ERR_UNAVAILABLE;
+    const bool target = x.target && ents.count(x.target);
+    const bool rest = x.state == ST_IDLE || x.state == ST_ROAMING || x.state == ST_GUARD || x.state == ST_SLEEP;
+    out->before = out->after = x.state;
+    out->changed = 0;
+    if (mode == KILN_CREATURE_ROUSE_FIGHT && rest && target) x.state = ST_COMBAT;
+    else if (mode == KILN_CREATURE_ROUSE_SETTLE && x.state == ST_COMBAT && !target) x.state = ST_IDLE;
+    else return KILN_OK;
+    out->changed = 1;
+    out->after = x.state;
+    return KILN_OK;
+}
+static KilnResult KILN_CALL cr_rouse_ready(KilnStr* why) {
+    *why = KilnStr{"", 0};
+    return KILN_OK;
+}
 static KilnCreatureControlApi control_api{};
 static bool control_published = true;
 static const void* KILN_CALL api_service(KilnStr name, uint32_t) {
@@ -438,6 +465,117 @@ static int32_t hit(uint32_t attacker, uint32_t target, int32_t amount = 10, int3
     inline_hit(&facts, &change, inline_user);
     CHECK(change.stamina == stamina_after && change.reaction == 2 && change.cancel == 0);
     return change.amount;
+}
+
+// #500: an enemy at rest does not start a fight from the threat alone (a target without a faction: a dummy, a door).
+// While an order holds and its pick is the order's target, kiln.creatures rouse puts it in Combat, at every step; when
+// the order ends, back to Idle only if this order put it in Combat and it has no target left.
+static void test_order_rouse(EmfApi& t) {
+    calling = &mod_a;
+    mod_a.status = EMF_MOD_LOADED;
+    creatures_api.rouse = &cr_rouse;
+    creatures_api.rouse_ready = &cr_rouse_ready;
+    rouses.clear();
+    auto start = [&](uint32_t e, uint32_t to) {
+        auto req = order_req(e, to);
+        const uint32_t id = t.enemy_order(W(), &req);
+        CHECK(id != 0 && req.why[0] == 0);
+        return id;
+    };
+    auto fights = [&] { size_t n = 0; for (const auto& r : rouses) n += r.second == KILN_CREATURE_ROUSE_FIGHT; return n; };
+    auto settles = [&] { size_t n = 0; for (const auto& r : rouses) n += r.second == KILN_CREATURE_ROUSE_SETTLE; return n; };
+    // asleep: the threat alone leaves it lying there; once its pick is the dummy it is put in Combat, under the mod
+    const uint32_t boar = creature(40, 40), dummy = thing(45, 40), rat = creature(42, 40);
+    ents[boar].state = ST_SLEEP;
+    const uint32_t o1 = start(boar, dummy);
+    step();
+    step();
+    CHECK(count_cmds(KILN_CREATURE_CMD_ATTACK, boar, dummy) == 1);
+    CHECK(fights() == 1 && rouses[0].first == boar && rouse_owner == (mod_a.owner ? mod_a.owner : g_owner));
+    CHECK(ents[boar].state == ST_COMBAT);
+    step();  // in its fight: nothing more
+    CHECK(fights() == 1);
+    ents[boar].state = ST_IDLE;  // the game drops it back: put in Combat again at the next step
+    step();
+    CHECK(fights() == 2 && ents[boar].state == ST_COMBAT);
+    // an attack, a hit or a fall is left as it is
+    for (const uint8_t s : {ST_ATTACK, ST_HIT, ST_FALLING}) {
+        ents[boar].state = s;
+        step();
+        CHECK(fights() == 2 && ents[boar].state == s);
+    }
+    // another mod's hold won (its pick is not the dummy): the creature is that mod's, nothing is written
+    ents[boar].state = ST_IDLE;
+    ents[boar].target = rat;
+    for (int i = 0; i < 5; ++i) step();
+    CHECK(fights() == 2 && ents[boar].state == ST_IDLE);
+    // the dummy goes: the order ends, and the boar this order put in Combat goes back to Idle (its pick is gone)
+    ents[boar].target = dummy;
+    step();
+    CHECK(fights() == 3 && ents[boar].state == ST_COMBAT);
+    ents.erase(dummy);
+    step();
+    CHECK(settles() == 1 && ents[boar].state == ST_IDLE && !t.enemy_order_cancel(o1));
+    step();  // the body is let go
+    // the end of an order whose creature found a new target meanwhile: it stays in Combat
+    const uint32_t door = thing(50, 40);
+    ents[boar].target = 0;
+    ents[boar].state = ST_ROAMING;
+    const uint32_t o2 = start(boar, door);
+    step();
+    step();
+    CHECK(ents[boar].state == ST_COMBAT && ents[boar].target == door);
+    ents[boar].target = rat;
+    CHECK(t.enemy_order_cancel(o2) && ents[boar].state == ST_COMBAT && ents[boar].target == rat);
+    step();
+    // the game started the fight itself (in Combat before the order): the end of the order leaves it to the game
+    ents[boar].target = door;
+    ents[boar].state = ST_COMBAT;
+    const size_t before = rouses.size();
+    const uint32_t o3 = start(boar, door);
+    step();
+    step();
+    ents[boar].target = 0;
+    CHECK(t.enemy_order_cancel(o3) && rouses.size() == before && ents[boar].state == ST_COMBAT);
+    step();
+    // preempted (a ride) after it was put in Combat: the rider's then; the order's end writes nothing
+    ents[boar].state = ST_SLEEP;
+    const uint32_t o4 = start(boar, door);
+    step();
+    step();
+    CHECK(ents[boar].state == ST_COMBAT && rouses.size() == before + 1);
+    lease_of(boar, KILN_CONTROL_ROLE_PET_COMBAT)->state = KILN_CONTROL_PREEMPTED;
+    ents[boar].state = ST_IDLE;
+    step();
+    ents[boar].target = 0;
+    ents[boar].state = ST_COMBAT;
+    CHECK(t.enemy_order_cancel(o4) && rouses.size() == before + 1 && ents[boar].state == ST_COMBAT);
+    step();
+    // an order renewed while it holds (a new order on the boar takes over the live lease, as a mod renewing it every few
+    // seconds does): it carries on what the old one did, so its end puts the boar back to Idle when no target is left
+    ents[boar].state = ST_SLEEP;
+    start(boar, door);
+    step();
+    step();
+    CHECK(ents[boar].state == ST_COMBAT);
+    const uint32_t renewed = start(boar, door);
+    step();  // in its fight: nothing to write
+    const size_t settled = settles();
+    ents[boar].target = 0;
+    CHECK(t.enemy_order_cancel(renewed) && settles() == settled + 1 && ents[boar].state == ST_IDLE);
+    step();
+    // an older kiln.creatures (its table ends before rouse): today's behaviour, the threat alone
+    creatures_api.header.size = offsetof(KilnCreaturesApi, rouse);
+    ents[boar].state = ST_SLEEP;
+    const size_t older = rouses.size();
+    const uint32_t o5 = start(boar, door);
+    for (int i = 0; i < 3; ++i) step();
+    CHECK(rouses.size() == older && ents[boar].state == ST_SLEEP && count_cmds(KILN_CREATURE_CMD_ATTACK, boar, door) > 0);
+    CHECK(t.enemy_order_cancel(o5));
+    step();
+    creatures_api.header.size = sizeof creatures_api;
+    creatures_api.rouse = nullptr;
+    creatures_api.rouse_ready = nullptr;
 }
 
 static void test_order_damage(EmfApi& t) {
@@ -636,6 +774,10 @@ int main(int argc, char** argv) {
     ST_COMBAT = num("keen::enemy01::State", "Combat");
     ST_ROAMING = num("keen::enemy01::State", "Roaming");
     ST_GUARD = num("keen::enemy01::State", "Guard");
+    ST_SLEEP = num("keen::enemy01::State", "Sleep");
+    ST_HIT = num("keen::enemy01::State", "Hit");
+    ST_FALLING = num("keen::enemy01::State", "Falling");
+    ST_ATTACK = num("keen::enemy01::State", "ControlledByAttack");
     kPlayerAlly = num("keen::FactionType", "PlayerAlly");
     types_api = fake_game_types::api(&game_types);
     KilnApi api{};
@@ -1284,6 +1426,7 @@ int main(int argc, char** argv) {
     CHECK(prefers.size() == prefers_before && cmds.size() == cmds_before2);
 
     CHECK(unsupported_calls.empty());
+    test_order_rouse(t);
     test_order_damage(t);
     std::printf("orders_test (EmfApi v39 enemy orders, v40 move orders on Kiln): %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

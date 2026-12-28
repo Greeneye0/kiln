@@ -778,7 +778,9 @@ the old server 1273043 and the client exe 26404966) and checked by `mods/tests/c
   Start/StopGuarding `{Time, guarding, guarded}` 16 B, RestoreEnemyHealth `{Time, enemy, Time duration}` 24 B.
   **[rt]** (readiness forced, no player) `StartGuardingEvent` → `guardEntityId` = the guarded entity within 2 s,
   `StopGuardingEvent` clears it; `AddThreatTargetEvent` → state Combat and `SelectedTargets[0]` = the target (a
-  PlayerAlly Vukah; it targeted back).
+  PlayerAlly Vukah; it targeted back). A target without a faction is another matter: a tamed wolf sent at an invisible
+  training dummy with the threat and the held pick ran about and never hit it (kiln#500); EMF had written Combat for a
+  creature at rest, which `kiln.creatures` `rouse` now does (services/creatures.md).
 - **Attributes [data] [rt].** DamageSusceptibility's Physical/Cut/Pierce/Blunt calcs are only clamps of their own value
   (0..100): direct slot writes stay. DamageMod = `Base · Multiplier + Adder`; enemy_scaling's update keeps a written
   Multiplier (`DamageFactor 1.5 holds after an enemy_scaling update`). Level's calc clamps to Level_Max. Health at
