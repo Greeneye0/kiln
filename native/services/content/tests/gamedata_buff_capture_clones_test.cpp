@@ -738,6 +738,7 @@ void test_refused_buff_stays_in_the_save() {
     make_game();
     check(clones_define(1, KILN_GD_BUFFS, kept, false, "missing gamedata", &rep) == KILN_OK && saved() &&
               byte(fake::kSlotOff) == 2, "cold placeholder uses the recorded group");
+    check(find_listing("Refused").value("savedSlot", 255) == 2, "the registered group is available for the world record");
     const auto before = clones_export_fingerprint();
     clones_pack_mark(10);
     const auto edit = def("0x11000002", {{"fields", {{"isSaved", false}, {"despawnOnDeath", true}}}});
@@ -748,6 +749,34 @@ void test_refused_buff_stays_in_the_save() {
     clones_world_reset();
     check(!g_defs.back().keeps && !g_defs.back().body["placeholder"].contains("kept"),
           "a different world does not inherit permission to save a hidden effect");
+    for (bool unload : {false, true}) {
+        make_game();
+        check(clones_define(10, KILN_GD_BUFFS, def("No_Such_Buff", own), true, "pack.json", &rep) != KILN_OK &&
+                  clones_define(1, KILN_GD_BUFFS, kept, true, "missing gamedata", &rep) == KILN_OK && saved(),
+              "a refused pack's stand-in saves before removal");
+        if (unload) {
+            on_owner_retiring(10, nullptr);
+            publish_budget();
+        } else {
+            clones_packs_begin();
+            clones_packs_end();
+        }
+        check(!saved() && !policy_saves(id) && !find_listing("Refused").value("willSave", true),
+              unload ? "retiring the refused owner ends capture" : "dropping the refused definition from a pack ends capture");
+        g_gone.clear();
+    }
+
+    make_game();
+    check(clones_define(10, KILN_GD_BUFFS, def("No_Such_Buff", own), true, "pack.json", &rep) != KILN_OK &&
+              clones_define(1, KILN_GD_BUFFS, kept, true, "missing gamedata", &rep) == KILN_OK && saved(), "setup for a second world");
+    const auto slot = g_defs.back().slot;
+    const auto version = g_defs.back().version;
+    clones_world_reset();
+    check(!g_defs.back().placeholder && g_defs.back().owner == 10 && g_defs.back().base == "No_Such_Buff" &&
+              g_defs.back().slot == slot && g_defs.back().version > version,
+          "a new world retries the mod's original definition with the same reservation");
+    check(clones_define(1, KILN_GD_BUFFS, kept, true, "missing gamedata", &rep) == KILN_OK && saved() && BM.used == 1,
+          "the same world can request its stand-in again without losing the effect or reserving a second record");
 
 }
 

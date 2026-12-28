@@ -52,8 +52,8 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
 
     /// <param name="Refused">Why the world does not take it: its mod is here all the same.</param>
     /// <param name="Made">The game has made it and only has no room for it: it answers a stand-in with "defined".</param>
-    private sealed record Clone(Guid Guid, string Section, string Name, string Definition = "{}", bool WillSave = false,
-        string? Refused = null, bool Made = false);
+    private sealed record Clone(Guid Guid, string Section, string Name, string Definition = "{}", bool? WillSave = false,
+        string? Refused = null, bool Made = false, byte? SavedSlot = null);
 
     private static readonly List<Clone> Clones = [];  // perks and buffs of the mod "perkmod"
     private static readonly List<(string Section, JsonObject Json)> CloneStandIns = [];  // in this process
@@ -796,6 +796,18 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         WorldWithClones([buff], [buff with { Refused = "unknown base buff" }]);
         Assert.Equal(kept, StandIn(buff)["placeholder"]!["kept"] is not null);
         Assert.Equal(kept, (bool?)StandIn(buff)["placeholder"]!["kept"]?["isSaved"] ?? false);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_saved_Debuff_on_a_Buff_base_keeps_its_group_including_older_records(bool legacy)
+    {
+        var buff = Warm with { Definition = """{"fields":{"isSaved":{"set":true},"slot":"Debuff"}}""",
+            WillSave = legacy ? null : true, SavedSlot = legacy ? null : (byte)2 };
+        WorldWithClones([buff], [buff with { Refused = "unknown base buff" }]);
+        var kept = StandIn(buff)["placeholder"]!["kept"]!;
+        Assert.Equal(legacy ? "Debuff" : "2", kept["slot"]?.ToString());
     }
 
     [Theory]
@@ -2105,7 +2117,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         {
             ["section"] = c.Section, ["guid"] = c.Guid.ToString("D"), ["id"] = $"0x{NewContent.IdOf(c.Guid):x8}", ["name"] = c.Name, ["base"] = "Base_Clone",
             ["state"] = c.Refused is null ? "registered" : "error", ["error"] = c.Refused ?? "", ["owner"] = "mod:perkmod", ["mod"] = "perkmod",
-            ["placeholder"] = false, ["willSave"] = c.WillSave, ["definition"] = JsonNode.Parse(c.Definition)!,
+            ["placeholder"] = false, ["willSave"] = c.WillSave!, ["savedSlot"] = c.SavedSlot!, ["definition"] = JsonNode.Parse(c.Definition)!,
         })).Concat(CloneStandIns.Select(p => new Dictionary<string, object>
         {
             ["section"] = p.Section, ["guid"] = (string)p.Json["guid"]!, ["id"] = "0x00000001", ["name"] = (string)p.Json["name"]!, ["base"] = "Base_Clone",
