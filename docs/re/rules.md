@@ -266,7 +266,26 @@ whose return address is the upgrade's (`rules/UpgradeStoragePaid`, feature `rule
 `BuildCost` 0: it returns 0 and nothing enters the transaction. The transaction operator must be nonzero and match
 the payment owner; `items/tx.operator` is an independent storage-feature dependency. Installation verifies that the
 resolved return address follows a direct call to the resolved payment. Missing or ambiguous signatures disable only
-`rules.storage`. Not run in a lab (an upgrade needs a player at a chest).
+`rules.storage`. In a lab (`labs/blocks.furniture-kinds`, server build 27410843) a bot without the ingredients upgraded three chests
+with `BuildCost` 0.
+
+**What it does to the chest** (server build 27410843, `inventory_actions` `0x1a8db0`, this part `0x1aa4da` to `0x1ab345`)
+**[dis]**. The action in `PlayerInput`: storage entity `+0x10c`, target template GUID `+0x110`, recipe id `+0x120`, ingredients
+`+0x124`, version `+0x144`. After the payment it copies the old chest's `InventorySetup` with `isInitialized` 0, spawns the
+template the action names (`0x1aad2d`; the server compares it with nothing), makes the new entity the owner of the pages and destroys
+the old one. `UsedItem` is what the recipe makes. `inventory_setup` (`0x1ab4b0`) then takes `genericSlotCount` from the new template's
+`InventorySetupOverwrite`; `availableSlotCount` stays the old chest's. Its page maker (`0x1a0e10`) counts down by 8 for each page
+of the chest without stopping at 0: with more pages than the new count it fills all 16 links. In the lab a chest of 48 slots, upgraded
+to the game's 32, had 128 slots with a generic count of 32, and its item in slot 47 was still there after a restart. A chest of exactly
+8 slots is its own page (`0x1a0e96`), and the new chest becomes the page in its place: in the lab its items stayed. Whether a player's
+screen shows slots above the generic count is unknown.
+
+An inherited `UpgradeStorage` is omitted from a mod's chest unless its author sets a field of it. This changes the template.
+The client button itself has not yet been seen in a real game. In particular client build 27410447 at `0x40b497` handles the
+action on a host. The popup is in a different function (`0xd05e40`). An older client can still supply a target. When
+`gameplay.container_ops` is available the server's `ContainerActionEvent` handler cancels upgrades of those stripped templates.
+In Pre, `protect_pre` → `ops_pre` → `scan_one` consumes a canceled version before the game's check at `0x1aa510` and payment
+at `0x1aa84d`. The same decision applies to held inputs through `t_held_decide`.
 
 ## 4. Mining damage **[dis] [dec]**
 `rules/TerrainDamage` (`0x22c970`, client `0x495410`) `{u8 error; u32; float damage}* (out, settings, setup, u8

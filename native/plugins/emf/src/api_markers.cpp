@@ -87,6 +87,7 @@ struct Retry {
 struct Local {
     Want w;
     Retry retry;
+    std::shared_ptr<MarkerLoan> loan;
 };
 struct Sent {
     bool suppress = false;  // marker_unsend of a broadcast marker for one player: suppress_sent
@@ -427,7 +428,13 @@ struct Put {
     uint32_t queued = 0, affected = 0;
     bool stored = false;  // a Kiln record holds it (false: no surface to draw it on)
     Retry retry;
+    std::shared_ptr<MarkerLoan> loan;
 };
+
+// A refusal may leave the old image in the store. Keep its loan until the record is really gone.
+bool removed(KilnResult rc, const KilnMarkerResult& r) {
+    return rc == KILN_OK && (r.committed || r.status == KILN_MARKER_NOT_FOUND || r.status == KILN_MARKER_NOT_READY);
+}
 
 // Sets the marker in the client world's store (server false) or sends it to `player` of the server world.
 Put put(const KilnMarkersApi* k, ModMarkers& st, const Want& w, bool server, uint32_t player, const char* fn) {
@@ -447,8 +454,13 @@ Put put(const KilnMarkersApi* k, ModMarkers& st, const Want& w, bool server, uin
     const uint32_t kind = server ? KILN_WORLD_SERVER : KILN_WORLD_CLIENT;
     auto remove_record = [&] {
         KilnMarkerResult r = result();
-        if (server) k->unsend(m->owner, player, kstr(w.key), &r);
-        else k->remove_local(m->owner, kstr(w.key), &r);
+        if (server) {
+            k->unsend(m->owner, player, kstr(w.key), &r);
+            return true;
+        }
+        const KilnResult rc = k->remove_local(m->owner, kstr(w.key), &r);
+        auto it = st.local.find(w.id);
+        return removed(rc, r) || it == st.local.end() || !it->second.loan;
     };
     for (int attempt = 0; attempt < 6; ++attempt) {
         const uint32_t surfaces = base & ~dropped;
@@ -457,7 +469,7 @@ Put put(const KilnMarkersApi* k, ModMarkers& st, const Want& w, bool server, uin
                 refuse(m, fn, "every surface it asks for is off on this game build", true);
                 return out;
             }
-            remove_record();  // nothing to draw it on (yet): kept as the mod's marker, Kiln's record goes
+            if (!remove_record()) return out;  // no surface: the old record must go before its loan does
             out.o = Outcome::Ok;
             return out;
         }
@@ -502,7 +514,7 @@ Put put(const KilnMarkersApi* k, ModMarkers& st, const Want& w, bool server, uin
             ex.shape = w.shape;
             ex.bar = w.bar;
             spec.show_icon = w.shape != EMF_MARKER_NONE;
-            if (!server && w.icon) out.retry.image = image_native(w.icon, &ex.image) && !ex.image;
+            if (!server && w.icon) out.retry.image = image_native(w.icon, &ex.image, out.loan) && !ex.image;
         } else if (w.flags & EMF_MARKER_BAR) {
             const int filled = static_cast<int>(std::lround(w.bar * kBarCells));
             if (!fallback.empty()) fallback += ' ';
@@ -696,6 +708,7 @@ bool api_marker_set(const EmfMarker* mk) {
     Local& l = st->local[w.id];
     l.w = std::move(w);
     l.retry = p.retry;
+    l.loan = p.loan;
     note_work();
     return true;
 }
@@ -715,7 +728,8 @@ bool api_marker_remove(const char* id) {
     auto it = st->local.find(id);
     if (it == st->local.end()) return false;  // the mod has no such marker
     KilnMarkerResult r = result();
-    k->remove_local(m->owner, kstr(it->second.w.key), &r);
+    const KilnResult rc = k->remove_local(m->owner, kstr(it->second.w.key), &r);
+    if (it->second.loan && !removed(rc, r)) return false;
     st->local.erase(it);
     mini_erase(m, id);
     return true;
@@ -735,7 +749,9 @@ uint32_t api_marker_clear() {
     if (!st || st->local.empty()) return 0;
     const auto n = static_cast<uint32_t>(st->local.size());
     KilnMarkerResult r = result();
-    k->clear_local(m->owner, &r);
+    const KilnResult rc = k->clear_local(m->owner, &r);
+    if (!removed(rc, r) && std::any_of(st->local.begin(), st->local.end(), [](const auto& e) { return !!e.second.loan; }))
+        return 0;
     st->local.clear();
     mini_clear(m);
     return n;
@@ -897,6 +913,7 @@ void markers_after_step(EmfWorld*, uint8_t kind) {
             for (auto& [id, l] : st.local) {
                 if (!due(l.retry)) continue;
                 const Put p = put(k, st, l.w, false, 0, "marker_set");
+                if (p.o == Outcome::Ok) l.loan = p.loan;
                 l.retry = p.o == Outcome::Ok ? p.retry : Retry{};
             }
     }

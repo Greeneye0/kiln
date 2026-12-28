@@ -321,7 +321,7 @@ public static unsafe partial class Settings
     /// Changes a setting now and sends the settings to every player (unless <paramref name="resend"/> is false).
     /// <paramref name="value"/>: bool, any number, a <see cref="TimeSpan"/> or a nanosecond count for durations, an
     /// option name or value for choices, or text ("1.5", "on", "Rare", "45m"); a <see cref="JsonElement"/> works too.
-    /// No range limits a mod's value (mod API 0.2.29, owner decision "no limits for mods, allow them to break things"): it is
+    /// No range limits a mod's value (mod API 0.2.29): it is
     /// refused only where its kind or its storage needs it (a finite number a float32 holds for a factor: the settings' JSON,
     /// enshrouded_server.json, and the registry's bounds have no NaN or infinity; a whole number for whole numbers and durations,
     /// one that fits the game's field; on or off; an option of the list). A value outside the game's own range

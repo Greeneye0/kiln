@@ -184,7 +184,7 @@ tools/client/client.sh logs [n] | report [n] | check | backup-saves
 - The default target is the Steam folder (`~/.local/share/Steam/steamapps/common/Enshrouded`). Writing there needs
   `--real`. `--dir <folder>` targets a copy instead; a copy only needs `enshrouded.exe`, not the 40 GB of data.
 - Status reads launch options only from an explicitly set `STEAM_ROOT` for the lab's own Steam client. Without it,
-  that section is skipped. The owner's `~/.local/share/Steam` config (including symlink aliases) is never read.
+  that section is skipped. The config of the main Steam install in `~/.local/share/Steam` (also through a symlink) is never read.
 - Deploy writes only `<client>/dinput8.dll` and `<client>/kiln/` (core, services, Kiln's own plugins such as
   kiln-emf, recorded in `kiln/.kiln-plugins`, sigdb, .NET, host). A `dinput8.dll` that is not Kiln's (another loader) is
   copied to `~/.local/share/kiln/client-backups/<time>/` first, along with the previous `kiln.json`.

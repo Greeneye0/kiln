@@ -44,7 +44,7 @@ void refuse(const Mod* m, const char* fn, const char* why, bool) {
 }
 void note_call(const char*) {}
 void mark_status_dirty() {}
-bool image_native(uint32_t icon, KilnHandle* out) { *out = icon == 7 ? 42 : 0; return icon == 7; }
+bool image_native(uint32_t icon, KilnHandle* out, std::shared_ptr<MarkerLoan>&) { *out = icon == 7 ? 42 : 0; return icon == 7; }
 static uint64_t clock_ms = 1000;
 uint64_t now_ms() { return clock_ms; }
 void logf(int, const char*, ...) {}

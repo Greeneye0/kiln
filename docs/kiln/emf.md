@@ -24,7 +24,7 @@ A selected button uses its normal width, so the next button on the same line sta
 Kiln automatically pauses EMF shortcuts that use a direct `GetAsyncKeyState` import while Kiln's menu has
 the keyboard. You can type in the search box or edit a text setting in either the in-game overlay or Kiln's
 page on the main menu. The whole menu is covered, even between fields. No setting or mod update is needed.
-Thanks to IVSKI, author of [Holster](https://www.nexusmods.com/enshrouded/mods/454), for reporting this.
+Thanks to the author of [Holster](https://www.nexusmods.com/enshrouded/mods/454), for reporting this.
 
 The same protection applies while a radial wheel is open or a HUD or Social chat field has focus, even
 when the field is empty. Chat requires a game build where Kiln can detect that focus. An ordinary mod window
@@ -40,6 +40,19 @@ other DLLs keep their own input. Calls from helper DLLs, delay-loaded or dynamic
 imports already redirected by another adapter and other input APIs fall outside this protection.
 
 ## Install a mod
+
+**On a server (since 0.2.0-dev.33.40)** the launcher, `kilnctl` and the Docker image put EMF mods into `emf/mods` for
+you, on your own server or a rented one: a single mod, mods inside a larger download, or a modpack. Before, they were
+left out without a word. Kiln switches on a mod whose `mod.json` says `"enabled": false` unless you set `enabled`
+in `kiln/config/emf/<id>.ini` or `emf/config/<id>.ini`. Mods you put there by hand stay as they are.
+
+`"side": "client"` keeps a mod off the server. `"side": "server"` keeps it off the list for players. For a mod that runs
+on both sides, use `"clients": "mod"` to require it on joining clients. The running server skips disabled, rejected
+and failed mods listed in this start's `kiln/state/emf.json`. For mods missing from that report, and when making
+a pack for players from disk, Kiln checks the settings instead. An enabled mod that failed to load can still go
+into the pack. This installation flow has not been checked with players joining a real server.
+
+The steps below are for putting a mod there yourself, and for a game on your own PC.
 
 1. Install Kiln as usual. `tools/deploy-server.sh` copies `kiln-emf.dll` to `kiln/plugins/`.
 2. Put the mod where EMF would put it: a folder `<game>/emf/mods/<id>/` with its `mod.json` and DLL, or a single
@@ -720,7 +733,7 @@ next world, even if you open the same slot again.
 
 ## Guided block-family check (since 0.2.0-dev.30.6)
 
-Use a disposable copied world and EMF Lua 1.40 or a small C API test mod; only the owner runs this check. Record
+Use a disposable copied world and EMF Lua 1.40 or a small C API test mod. Record
 `kiln.log`, `state/emf.json.blocks` and the `build.*` capability rows. Do not use a valued save for destructive checks.
 
 1. In a callback on the host/server world, query `block_at` on air, an unpainted player building block, a natural

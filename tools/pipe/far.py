@@ -33,6 +33,7 @@ class Helper:
         self.tasks = {}          # number -> (Task, cores and GB held back for it, since when)
         self.refused = 0
         self.pressure = bool(about.get("pressure"))
+        self.timing = about.get("timing", True)
 
     def free_cores(self, empty=False):
         return int(self.cores * OVERSELL) - (0 if empty else sum(x[1] for x in self.tasks.values()))
@@ -41,6 +42,8 @@ class Helper:
         """What the step would get there, as execute.share says it, or None. empty: if nothing else ran there."""
         s = t.step
         if (self.pressure and not empty) or s.kind not in self.kinds or not set(s.needs) <= self.offers:
+            return None
+        if s.cls == "timing" and not self.timing:
             return None
         used = [] if empty else list(self.tasks.values())
         if used and "timing" in (s.cls, *(x[0].step.cls for x in used)):

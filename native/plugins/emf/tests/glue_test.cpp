@@ -39,7 +39,10 @@ Mod *mod_of_address(const void *) { return active_mod; }
 void logf(int, const char *, ...) {}
 void note_call(const char*) {}
 void mark_status_dirty() {}
-uint64_t now_ms() { return 100; }
+static uint64_t glue_now = 100;
+uint64_t now_ms() { return glue_now; }
+bool io_threaded() { return true; }
+void io_post(const char *, std::function<void()> job) { job(); }  // kiln-emf's disk thread: at once here
 std::vector<std::string> mod_lines;  // every mod_logf line, for the window log checks
 void mod_logf(const Mod *, int, const char *fmt, ...) {
     char buf[4096];
@@ -455,7 +458,8 @@ static bool publishers_released = false;
 void kemf::markers_shutdown() { CHECK(live_images > 0); publishers_released = true; }
 static uint32_t resolving_portrait = 0;
 static void test_images(KilnUiApi &ui) {
-    ui.image_load = [](KilnOwner, const void *, size_t) -> KilnHandle {
+    // kiln-emf decodes the PNGs itself (#498) and hands kiln.ui their pixels; a 0 from kiln.ui means "no room"
+    ui.image_load_rgba = [](KilnOwner, const uint8_t *, uint32_t, uint32_t) -> KilnHandle {
         if (resolving_portrait) {
             KilnHandle image = 99;
             CHECK(image_native(resolving_portrait, &image) && !image);
@@ -472,19 +476,25 @@ static void test_images(KilnUiApi &ui) {
     };
     const auto dir = P.emf / "frames";
     std::filesystem::create_directories(dir);
-    const unsigned char png[24] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13,
-                                   'I',  'H', 'D', 'R', 0,  0,  0,  1,  0, 0, 0, 1};
+    const unsigned char png[70] = {0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+                                   0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+                                   0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78,
+                                   0x9c, 0x63, 0x68, 0x70, 0x50, 0xf8, 0x0f, 0x00, 0x04, 0x04, 0x01, 0xe0, 0xf2, 0xeb,
+                                   0x80, 0xf9, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};  // 1 x 1, RGBA
     for (auto name : {"a.png", "b.png"}) {
         std::ofstream f(dir / name, std::ios::binary);
         f.write(reinterpret_cast<const char *>(png), sizeof png);
     }
     const auto path = dir.string();
-    CHECK(table.image_load(path.c_str()) == 0);
-    CHECK(live_images == 0 && free_images == 1);
+    // kiln.ui has no room for the second frame (#498): the first is freed again and the handle loads a little later
     const uint32_t loaded = table.image_load(path.c_str());
     CHECK(loaded != 0);
+    CHECK(live_images == 0 && free_images == 1);
+    CHECK(table.image_load(path.c_str()) == loaded);
     KilnHandle native_image = 0;
-    CHECK(image_native(loaded, &native_image) && native_image == 13);
+    CHECK(image_native(loaded, &native_image) && native_image == 0);  // asked again too soon: later
+    glue_now += 1000;
+    CHECK(image_native(loaded, &native_image) && native_image == 13);  // loaded again (at once here: io_post runs it)
     CHECK(!image_native(0, &native_image) && native_image == 0);
     CHECK(live_images == 2);
     const auto big = P.emf / "large.png";
@@ -503,8 +513,11 @@ static void test_images(KilnUiApi &ui) {
 static void test_pending_portrait() {
     const auto dir = P.emf / "cache" / "portraits" / "wolf";
     std::filesystem::create_directories(dir);
-    const unsigned char png[24] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13,
-                                   'I',  'H', 'D', 'R', 0,  0,  0,  1,  0, 0, 0, 1};
+    const unsigned char png[70] = {0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+                                   0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+                                   0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78,
+                                   0x9c, 0x63, 0x68, 0x70, 0x50, 0xf8, 0x0f, 0x00, 0x04, 0x04, 0x01, 0xe0, 0xf2, 0xeb,
+                                   0x80, 0xf9, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};  // 1 x 1, RGBA
     for (auto name : {"00.png", "01.png"}) {
         std::ofstream f(dir / name, std::ios::binary);
         f.write(reinterpret_cast<const char *>(png), sizeof png);

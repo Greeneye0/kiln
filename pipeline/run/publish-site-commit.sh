@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The site's commits, private and public, made in the local clones: release data, roadmap, notes, the skill. Nothing is pushed. The
-# public one is made file by file from the list public.files, never from the private site's history.
+# public one is made file by file from the list public.files, never from the private site's history. With site.folder the site is that folder of
+# its repository: public.files count from there, site.files and the commands of site.update from the repository's root.
 . pipeline/run/publish-lib.sh
 need site.repo site.remote site.main site.update site.files public.repo public.remote public.main public.files author
 look() {
@@ -9,7 +10,7 @@ look() {
   git -C "$P_site_repo" cat-file -e "$(rel get "$PIPE_OUT/site.json" private)^{commit}" || not_yet "the commit is not in the clone"
 }
 act() {
-  local s=$TMPDIR/site command bad tree new patterns name mail own
+  local s=$TMPDIR/site command bad tree new patterns name mail own folder=${P_site_folder:-}
   if [[ -n $BETA ]]; then
     printf '{"private": "%s", "public": "%s"}' "$SITE0" "$PUB0" >"$PIPE_OUT/site.json"
     return
@@ -21,7 +22,7 @@ act() {
   # the Kiln the pages are made from is the closing commit: its roadmap says "released"
   mkdir "$TMPDIR/kiln"
   git -C "$P_kiln_repo" archive "$(closing commit)" tools agent docs | tar -x -C "$TMPDIR/kiln"
-  python3 -I "$TMPDIR/kiln/tools/release/roadmap.py" site "$s"
+  python3 -I "$TMPDIR/kiln/tools/release/roadmap.py" site "$s${folder:+/$folder}"
   export SITE=$s KILN=$TMPDIR/kiln NOTES=$PIPE_IN/receipt/notes.md RELEASE=$PIPE_IN/release VERSION=$V DAY
   for command in "${P_site_update[@]}"; do
     echo "-- $command"
@@ -38,7 +39,7 @@ act() {
       git -C "$s" commit-tree "$tree" -p "$SITE0" -m "Kiln $V: release data, roadmap, release notes, the agent skill")
     git -C "$P_site_repo" fetch -q "$s" "+$new:refs/pipe/release/$V"
   fi
-  python3 -I tools/release/lib/publish_git.py public "$P_site_repo" "$new" "$P_public_repo" "$PUB0" "$V" "$MADE" "$P_author" "$PIPE_OUT/site.json" "${P_public_files[@]}"
+  python3 -I tools/release/lib/publish_git.py public "$P_site_repo" "$new${folder:+:$folder}" "$P_public_repo" "$PUB0" "$V" "$MADE" "$P_author" "$PIPE_OUT/site.json" "${P_public_files[@]}"
   # the release goes on top of what the remote has; whoever has more in this clone should not learn from the live site that it is missing
   own=$(git -C "$P_site_repo" log --format=%s "$SITE0..refs/heads/$P_site_main" 2>/dev/null) || own=
   [[ -z $own ]] || rel report PASS "left out: what the site's clone has on $P_site_main and $P_site_remote does not: $(wc -l <<<"$own") commit(s), the newest \"$(head -1 <<<"$own")\""

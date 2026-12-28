@@ -650,8 +650,8 @@ contract-specific reasoning and labs. Neither a study percentage nor a hand appr
 A port can only start when the new exe is on disk. `tools/steam-watch/steam_watch.py` (Python 3, standard library only)
 asks Steam every 2.5 minutes, through a systemd `--user` timer, for the public branch build ids of the dedicated server
 (app 2278520) and the game client (app 1203620). It logs in anonymously (Kiln has no Steam account) with a private
-HOME, `sfi/out/steamhome`, and never reads or writes the owner's Steam folders. Paths here are relative to
-`/mnt/Dongus/kiln-wave` (`--root`).
+HOME, `sfi/out/steamhome`, and never reads or writes the user's own Steam folders. Paths here are relative to the
+folder given with `--root`.
 
 - **New build:** one tab-separated line goes to the append-only `inbox/game-builds.log`, and KilnBot posts in #claude
   with no pings. A line holds the time, the event, the side, the build and a text. Events: `new-build`, `fetched`,
@@ -894,7 +894,7 @@ None of this changes hook installation, original-byte qualification or mid-link 
 A port only carries what sigdb and kiln.types know. A number written into Kiln's code does not move with the game: after
 the 12-01 update, `kDynamicAggroSize = 0xb20` (the game's DynamicAggro became 0xaf0 bytes), the exact-SHA build lists of
 the entity check and the terrain hooks, SET's tested link stamps, ItemInfo offsets and PlayerInputType/CursorFlag
-numbers all broke, several of them silently. The rule since then (owner, 12-01): **every game value comes from the
+numbers all broke, several of them silently. The rule since then: **every game value comes from the
 running build**.
 
 | The value | Where it comes from |
@@ -1024,7 +1024,7 @@ creature_stats compiled in the game's 0.01 per level and 3 points per level in 0
 unless its name says it is a limit, version or magic number, or it has 8 or more digits (a hash): Kiln's own flags read
 better as `1u << n`, which counts only under a game enum's name. `python3 -I tools/gate/game_values.py --list` shows every hit and its standing; `--json <file>` writes them.
 
-A new value **fails the stage** (owner, 12-01). For an emergency hotfix, `KILN_GAME_VALUES_WARN=1 tools/check.sh` (or
+A new value **fails the stage**. For an emergency hotfix, `KILN_GAME_VALUES_WARN=1 tools/check.sh` (or
 `game_values.py --warn`) prints the findings and passes; the next patch sources or exempts them.
 
 ### Exempting a value
@@ -1060,7 +1060,7 @@ Only when it is not a game value, or a reviewed one that stays. Two ways, both r
 
 ## Porting mod signatures
 
-Authors can submit a fragment in a [Kiln issue](https://github.com/frostdev-ops/kiln/issues/new). Include the runtime mod ID, its shipped `sigdb/client.json` or `sigdb/server.json`, the Steam build
+Authors can submit a fragment in a [Kiln issue](https://github.com/Kiln-Team/kiln/issues/new). Include the runtime mod ID, its shipped `sigdb/client.json` or `sigdb/server.json`, the Steam build
 that resolved it, and what each entry or mid-hook site does. A mid-hook submission should identify the selected
 instruction, registers and typed operand holes that the callback needs. Use the exact shipped fragment and
 establish its behavior before approving a candidate.

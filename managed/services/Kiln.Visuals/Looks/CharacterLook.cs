@@ -17,7 +17,7 @@ namespace Kiln;
 internal static class LookApi
 {
     internal const string Id = "KILNX037";
-    internal const string Url = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx037";
+    internal const string Url = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx037";
 
     /// <summary>The game's id of a GUID reference: FNV-1a-32 of its 16 bytes as stored; 0 for <see cref="Guid.Empty"/>.</summary>
     internal static uint IdOf(Guid guid)
@@ -34,7 +34,7 @@ internal static class LookApi
 }
 
 /// <summary>The body a character is drawn with: the game's <c>keen::Gender</c>, picked in the creator's preset tab ("Body
-/// type"). Other byte values pass through unchanged. Since 0.2.0-dev.33.</summary>
+/// type"). Other byte values pass through unchanged. Since 0.2.0-dev.33.17.</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public enum BodyType : byte
 {
@@ -98,7 +98,7 @@ public enum BodyPartSlot : byte
 }
 
 /// <summary>A character preset: the game's <c>CharacterPresetId</c>, FNV-1a-32 of the preset's GUID. The creator's preset
-/// tab lists 25 of the game's 54; the rest are NPC presets. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.</summary>
+/// tab lists 25 of the game's 54; the rest are NPC presets. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.17.</summary>
 /// <param name="Value">The id; 0 is none.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public readonly record struct CharacterPresetRef(uint Value)
@@ -122,7 +122,7 @@ public readonly record struct CharacterPresetRef(uint Value)
 }
 
 /// <summary>A colour preset of a character (skin, hair, beard, eyes or eyebrows): the game's <c>ColorPresetId</c>,
-/// FNV-1a-32 of the colour's GUID. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.</summary>
+/// FNV-1a-32 of the colour's GUID. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.17.</summary>
 /// <param name="Value">The id; 0 is none.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public readonly record struct CharacterColorRef(uint Value)
@@ -146,7 +146,7 @@ public readonly record struct CharacterColorRef(uint Value)
 }
 
 /// <summary>A voice pack: the game's <c>VoicePackId</c>, FNV-1a-32 of the <c>keen::VoicePackResource</c> GUID.
-/// <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.</summary>
+/// <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.17.</summary>
 /// <param name="Value">The id; 0 is none.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public readonly record struct VoicePackRef(uint Value)
@@ -170,7 +170,7 @@ public readonly record struct VoicePackRef(uint Value)
 
 /// <summary>A hairstyle, beard or body part: the item the game draws in a humanoid body slot (an <see cref="ItemId"/>;
 /// the game's styles and parts are <c>VC_Hair...</c>, <c>VC_Beard...</c> and <c>VC_Body_...</c> items, a mod's are its
-/// own items). Converts from and to <see cref="ItemId"/>. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.</summary>
+/// own items). Converts from and to <see cref="ItemId"/>. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.17.</summary>
 /// <param name="Value">The item id; 0 is none (no hair, no beard, or hidden body part).</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public readonly record struct LookItemRef(uint Value)
@@ -202,7 +202,7 @@ public readonly record struct LookItemRef(uint Value)
 /// A character's look, typed: the game's <c>keen::CharacterSetup</c> (what the creator and the barber pick). Immutable; change
 /// it with <c>with</c> (<c>look with { Skin = CharacterCatalog.SkinColors[4].Id }</c>) and apply it with
 /// <see cref="Appearance.Set"/>. <see cref="Decode"/> reads and <see cref="Encode"/> writes the 38-byte form saves and the
-/// creator upload hold (37 bytes for characters from before revision 5). Since 0.2.0-dev.33.
+/// creator upload hold (37 bytes for characters from before revision 5). Since 0.2.0-dev.33.17.
 /// </summary>
 /// <remarks>Ids are kept as they are: a look may name a preset, colour or item the game doesn't have, and Kiln refuses none
 /// (mechanism, not policy). In the game's own bytes such an id draws nothing in those body slots

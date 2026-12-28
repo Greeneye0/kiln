@@ -8,7 +8,10 @@
       "guides": [
         "docs/kiln/modding/contract.md",
         "docs/kiln/modding/lifecycle.md",
-        "docs/kiln/modding/README.md"
+        "docs/kiln/modding/README.md",
+        "docs/kiln/modding/tasks.md",
+        "docs/kiln/services/caps.md",
+        "docs/kiln/modding/community-libraries.md"
       ],
       "capabilities": [
         {
@@ -84,9 +87,13 @@
     {
       "assembly": "Kiln.Abilities",
       "name": "Abilities",
-      "summary": "Scripted abilities, per-cast tweaks of the game's Impact programs, Kiln natives and runtime program registration",
+      "summary": "Scripted abilities, buffs, spell events, per-cast tweaks of the game's Impact programs, Kiln natives, gems and harvesting",
       "guides": [
-        "docs/kiln/services/abilities.md"
+        "docs/kiln/services/abilities.md",
+        "docs/kiln/services/special-ability.md",
+        "docs/kiln/services/gems.md",
+        "docs/kiln/modding/spell-events.md",
+        "docs/kiln/modding/impact.md"
       ],
       "capabilities": [
         {
@@ -214,7 +221,7 @@
     {
       "assembly": "Kiln.Audio",
       "name": "Audio",
-      "summary": "Sounds, music, voice-over and narration from mods, the server relay over the Kiln channel, cue overrides and the cooked audio index",
+      "summary": "Sounds, music, voice-over and narration from mods, relayed from a server to its players, holds on the game's music, cue overrides and the cooked audio index",
       "guides": [
         "docs/kiln/services/audio.md"
       ],
@@ -236,7 +243,19 @@
       "guides": [
         "docs/kiln/modding/blocks.md",
         "docs/kiln/modding/npc-dialogue.md",
-        "docs/kiln/services/npc-speech.md"
+        "docs/kiln/services/npc-speech.md",
+        "docs/kiln/modding/item-blocks.md",
+        "docs/kiln/modding/world-blocks.md",
+        "docs/kiln/modding/npc-blocks.md",
+        "docs/kiln/modding/spells.md",
+        "docs/kiln/modding/affixes.md",
+        "docs/kiln/modding/ui-blocks.md",
+        "docs/kiln/services/stations.md",
+        "docs/kiln/services/loot-chests.md",
+        "docs/kiln/services/places.md",
+        "docs/kiln/services/routines.md",
+        "docs/kiln/services/notices.md",
+        "docs/kiln/services/server-ui.md"
       ],
       "capabilities": [
         {
@@ -619,11 +638,13 @@
     {
       "assembly": "Kiln.Client",
       "name": "Client",
-      "summary": "Side, session state, local player and the client world's tick",
+      "summary": "The local player's side: session state, the client world's tick, building input, the crosshair and the player's own game inputs",
       "guides": [
         "docs/kiln/modding/client-hooks.md",
         "docs/kiln/services/client-building-input.md",
-        "docs/kiln/services/client-crosshair.md"
+        "docs/kiln/services/client-crosshair.md",
+        "docs/kiln/services/client-game-input.md",
+        "docs/kiln/modding/game-input.md"
       ],
       "capabilities": [
         {
@@ -653,9 +674,11 @@
     {
       "assembly": "Kiln.Combat",
       "name": "Combat",
-      "summary": "Health, damage, god mode and combat events for mods",
+      "summary": "Health, damage and healing, god mode, combat events, attack speed and attributes",
       "guides": [
-        "docs/kiln/services/combat.md"
+        "docs/kiln/services/combat.md",
+        "docs/kiln/services/attributes.md",
+        "docs/kiln/services/creature-attack-speed.md"
       ],
       "capabilities": [
         {
@@ -719,7 +742,8 @@
       "summary": "Registries and data packs: items, recipes, random loot, drop tables",
       "guides": [
         "docs/kiln/services/content.md",
-        "docs/kiln/modding/gear-rules.md"
+        "docs/kiln/modding/gear-rules.md",
+        "docs/kiln/modding/data-packs.md"
       ],
       "capabilities": [
         {
@@ -786,7 +810,7 @@
     {
       "assembly": "Kiln.CreatureControl",
       "name": "CreatureControl",
-      "summary": "Leases on a creature's body, for the code that drives it",
+      "summary": "Leases on a creature's body, for the code that drives it on the ground or in the air",
       "guides": [
         "docs/kiln/services/creature-control.md",
         "docs/kiln/modding/controlled-creatures.md"
@@ -827,7 +851,13 @@
       "name": "Creatures",
       "summary": "Catalog, per-creature values and private AI copies, variants, natural-spawn rules, AI events and commands, the /creature command tree",
       "guides": [
-        "docs/kiln/services/creatures.md"
+        "docs/kiln/services/creatures.md",
+        "docs/kiln/services/animals.md",
+        "docs/kiln/services/villager-combat.md",
+        "docs/kiln/services/villager-bodies.md",
+        "docs/kiln/modding/ranged-villagers.md",
+        "docs/kiln/modding/villager-walk-and-travel.md",
+        "docs/kiln/modding/creature-attachments.md"
       ],
       "capabilities": [
         {
@@ -926,11 +956,12 @@
     {
       "assembly": "Kiln.Gameplay",
       "name": "Gameplay",
-      "summary": "Player/world interaction events on Kiln's bus (crafting, interaction, loot, pickups, building, terraforming, teleports, natural spawns) and protection zones",
+      "summary": "Player and world interaction events (crafting, interaction, loot, pickups, building, terraforming, teleports, natural spawns), interaction prompts (Offers), ride seats, the grappling hook and protection zones",
       "guides": [
         "docs/kiln/services/gameplay.md",
         "docs/kiln/services/gameplay-hammer.md",
-        "docs/kiln/services/ride-seats.md"
+        "docs/kiln/services/ride-seats.md",
+        "docs/kiln/modding/offers.md"
       ],
       "capabilities": [
         {
@@ -984,7 +1015,7 @@
     {
       "assembly": "Kiln.Gate",
       "name": "Gate",
-      "summary": "Kiln.Gate (0.2.0-dev.32 round 3, the Gate): the managed face of kiln.gate (native/core/abi/services/kiln_gate.h), the one read and write path to game data",
+      "summary": "The Gate: game values read and written by registry field and key, with holds, actions and leases (the raw tier is experimental)",
       "guides": [
         "docs/kiln/services/gate.md"
       ],
@@ -1031,7 +1062,9 @@
       "guides": [
         "docs/kiln/services/items.md",
         "docs/kiln/modding/item-costs.md",
-        "docs/kiln/services/item-costs.md"
+        "docs/kiln/services/item-costs.md",
+        "docs/kiln/modding/inventory.md",
+        "docs/kiln/services/player-storage.md"
       ],
       "capabilities": [
         {
@@ -1168,9 +1201,10 @@
     {
       "assembly": "Kiln.Map",
       "name": "Map",
-      "summary": "The game's world map on a client (its view, clicks on it, Kiln's menu at the click) and map actions, the server half of a menu entry (GitHub issue 154)",
+      "summary": "The game's world map on a client (its view, clicks, Kiln's menu at the click, map canvases, terrain heights) and map actions, the server half of a menu entry",
       "guides": [
-        "docs/kiln/services/map.md"
+        "docs/kiln/services/map.md",
+        "docs/kiln/services/map-views-and-pan.md"
       ],
       "capabilities": [
         {
@@ -1203,7 +1237,8 @@
       "name": "Markers",
       "summary": "Session-only markers by key on the game's map, Kiln's drawn compass strip and world labels, set by a client mod or sent by a server mod to Kiln clients; the icon catalog; change events",
       "guides": [
-        "docs/kiln/services/markers.md"
+        "docs/kiln/services/markers.md",
+        "docs/kiln/services/pins.md"
       ],
       "capabilities": [
         {
@@ -1239,8 +1274,10 @@
     {
       "assembly": "Kiln.ModValues",
       "name": "ModValues",
-      "summary": "Mods' own per-character values (counters, currencies, experience with levels): a server-owned ledger saved with the character through Kiln.Saves' CharacterData, an owner-only copy for the player's Kiln client over channel kiln:mod-values, and the in-core native facade kiln.mod-values (native/core/abi/services/kiln_mod_values.h)",
-      "guides": [],
+      "summary": "Mods' own per-character values (counters, currencies, experience with levels): kept by the server, saved with the character and shown to its owner's client",
+      "guides": [
+        "docs/kiln/services/mod-values.md"
+      ],
       "capabilities": [
         {
           "name": "stats.definitions",
@@ -1357,10 +1394,11 @@
     {
       "assembly": "Kiln.PlayerAnim",
       "name": "PlayerAnim",
-      "summary": "Mods' states in the player's animation graph, merged at boot",
+      "summary": "Mods' states and poses in the player's animation graph, and animations and graph numbers for creatures and NPCs",
       "guides": [
         "docs/kiln/services/playeranim.md",
-        "docs/kiln/modding/player-states.md"
+        "docs/kiln/modding/player-states.md",
+        "docs/kiln/modding/animations.md"
       ],
       "capabilities": [
         {
@@ -1378,7 +1416,9 @@
       "name": "Players",
       "summary": "Who is on the server: players and their states, characters, bans and progression, and bot players for labs (experimental)",
       "guides": [
-        "docs/kiln/services/players.md"
+        "docs/kiln/services/players.md",
+        "docs/kiln/services/player-state.md",
+        "docs/kiln/services/progression.md"
       ],
       "capabilities": [
         {
@@ -1544,7 +1584,10 @@
       "summary": "Knowledge (the game's journal and dialogue events), the quest engine (objectives, actions, places) and what it drives in the game's own journal, dialogue menu and map",
       "guides": [
         "docs/kiln/services/quests.md",
-        "docs/kiln/modding/quests.md"
+        "docs/kiln/modding/quests.md",
+        "docs/kiln/services/knowledge.md",
+        "docs/kiln/services/world-progress.md",
+        "docs/kiln/services/survivors.md"
       ],
       "capabilities": [
         {
@@ -1610,7 +1653,7 @@
     {
       "assembly": "Kiln.Registry",
       "name": "Registry",
-      "summary": "Kiln's registries (items, recipes, loot, drops, balance, creatures, perks, skills and the rest of schema/registry/*.json) as typed C# entries over Kiln-owned field names, with the stage, live-change (Change, Reauthor, Read, Ready) and read-only view (RegistryViews) calls; the entry types are generated from schema/registry/*.json by tools/registrygen/registrygen.py (never edit them by hand)",
+      "summary": "Kiln's registries (items, recipes, loot, drops, balance, creatures, perks, skills and more) as typed C# entries over Kiln's own field names, with live changes and read-only views",
       "start": [
         "Registry",
         "RegistryStage",
@@ -1754,7 +1797,8 @@
       "summary": "Per-player rules from several mods, layered (scopes, owners, how values combine), applied by Kiln's hooks and services (flight, placement, costs, mining), and creative mode with its /creative command",
       "guides": [
         "docs/kiln/services/rules.md",
-        "docs/kiln/services/rule-zones.md"
+        "docs/kiln/services/rule-zones.md",
+        "docs/kiln/services/air-currents.md"
       ],
       "capabilities": [
         {
@@ -1782,9 +1826,11 @@
     {
       "assembly": "Kiln.Saves",
       "name": "Saves",
-      "summary": "Save events, \"save now\", backups, and persistent mod data (WorldData, PlayerData, CharacterData, EntityData)",
+      "summary": "Save events, \"save now\", backups, server characters and persistent mod data (WorldData, PlayerData, CharacterData, EntityData, records of owned entities)",
       "guides": [
-        "docs/kiln/services/saves.md"
+        "docs/kiln/services/saves.md",
+        "docs/kiln/services/character-data.md",
+        "docs/kiln/services/server-characters.md"
       ],
       "capabilities": [
         {
@@ -2060,7 +2106,7 @@
     {
       "assembly": "Kiln.Time",
       "name": "Time",
-      "summary": "Time of day and weather re-roll",
+      "summary": "Time of day, weather, wind and cloud drift",
       "guides": [
         "docs/kiln/services/time.md"
       ],
@@ -2108,7 +2154,16 @@
       "summary": "Kiln windows (immediate mode over Dear ImGui), HUD text, toasts, key bindings (kiln/config/keybinds.json) and the Kiln menu",
       "guides": [
         "docs/kiln/services/ui.md",
-        "docs/kiln/services/client-build-cursor.md"
+        "docs/kiln/services/client-build-cursor.md",
+        "docs/kiln/services/game-hud.md",
+        "docs/kiln/services/player-bars.md",
+        "docs/kiln/services/enemy-bars.md",
+        "docs/kiln/services/damage-numbers.md",
+        "docs/kiln/services/game-screen-rows.md",
+        "docs/kiln/services/render-textures.md",
+        "docs/kiln/services/world-faces.md",
+        "docs/kiln/modding/game-look-ui.md",
+        "docs/kiln/modding/ui-kit.md"
       ],
       "capabilities": [
         {
@@ -2243,11 +2298,12 @@
     {
       "assembly": "Kiln.Vfx",
       "name": "Vfx",
-      "summary": "Play the game's VFX from code, on a position or attached to an entity and slot, and the server relay over the Kiln channel kiln:vfx",
+      "summary": "Play the game's effects from code, at a position or on an entity, relayed from a server; screen effects and night light",
       "guides": [
         "docs/kiln/services/vfx.md",
         "docs/kiln/modding/vfx.md",
-        "docs/kiln/services/nightlight.md"
+        "docs/kiln/services/nightlight.md",
+        "docs/kiln/services/screen.md"
       ],
       "capabilities": [
         {
@@ -2273,11 +2329,14 @@
     {
       "assembly": "Kiln.Visuals",
       "name": "Visuals",
-      "summary": "Entity equipment and glider visual overrides with priority layering, tint colours (per slot and per item), client local preview, and internal kiln:visuals replication",
+      "summary": "Visual overrides of equipment and gliders, tint and held-weapon glow, character looks, body shapes and parts, bones and the character editor",
       "guides": [
         "docs/kiln/services/visuals.md",
         "docs/kiln/services/appearance.md",
-        "docs/kiln/services/character-editor.md"
+        "docs/kiln/services/character-editor.md",
+        "docs/kiln/modding/cosmetics.md",
+        "docs/kiln/modding/player-body.md",
+        "docs/kiln/modding/character-bones.md"
       ],
       "capabilities": [
         {
@@ -2336,7 +2395,7 @@
     {
       "assembly": "Kiln.World",
       "name": "World",
-      "summary": "Entity access and teleport for mods",
+      "summary": "Entity access, teleports, attachments, entity identity and transform scale, and world programs",
       "guides": [
         "docs/kiln/services/world.md",
         "docs/kiln/services/attachments.md"

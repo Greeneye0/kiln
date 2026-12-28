@@ -29,7 +29,7 @@ public enum SpellPreviewStatus
     /// <summary>The caster is not a player character Kiln can read.</summary>
     NotAPlayer = 6,
     /// <summary>The spell ref passed to <see cref="CombatPreview.PreviewSpellInstance"/> names no item now, or another item
-    /// (a stale stamp). Since 0.2.0-dev.32.26.</summary>
+    /// (a stale stamp). Since 0.2.0-dev.32.30.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = CombatPreview.Kilnx034Url)]
     StaleSpell = 7,
 }
@@ -59,17 +59,17 @@ public readonly record struct PreviewValue(double? Value, string Unit, PreviewGa
 
     /// <summary>Exact proven lower bound when <see cref="Value"/> is a gap (for example, at least 1 hit in a bounded zone or
     /// at least <c>ChargeTime + FireTime</c> for a non-channelled cast interval); null when no lower bound is proven.
-    /// Since 0.2.0-dev.32.26.</summary>
+    /// Since 0.2.0-dev.32.30.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = CombatPreview.Kilnx034Url)]
     public double? Min { get; init; }
 
     /// <summary>Exact proven upper bound when <see cref="Value"/> is a gap (for example, at most <c>floor(lifetime / timer) + 1</c>
     /// hits in a zone, at most <c>ExpectedMax / CastInterval.Min</c> damage per second); null when no upper bound is proven.
-    /// Since 0.2.0-dev.32.26.</summary>
+    /// Since 0.2.0-dev.32.30.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = CombatPreview.Kilnx034Url)]
     public double? Max { get; init; }
 
-    /// <summary>True when <see cref="Min"/> or <see cref="Max"/> carries a proven bound. Since 0.2.0-dev.32.26.</summary>
+    /// <summary>True when <see cref="Min"/> or <see cref="Max"/> carries a proven bound. Since 0.2.0-dev.32.30.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = CombatPreview.Kilnx034Url)]
     public bool HasBounds => Min.HasValue || Max.HasValue;
 
@@ -133,7 +133,7 @@ public enum PreviewEffectKind
 public sealed record PreviewEffect(string Id, string DisplayName, DisplayNameSource DisplayNameSource, PreviewEffectKind Kind, bool Included, string Detail);
 
 /// <summary>What kind of effect a spell's hit puts on (kiln#166). Since 0.2.0-dev.32.25.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx034")]
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx034")]
 public enum SpellAppliedEffectKind
 {
     /// <summary>Damage over time on the target: the effect's own program deals damage again and again (a burn, a poison).</summary>
@@ -153,7 +153,7 @@ public enum SpellAppliedEffectKind
 /// <param name="Duration">How long it lasts, in s (the hit's own duration, else the effect's default).</param>
 /// <param name="TickInterval">For periodic damage, the time between two ticks, in s.</param>
 /// <param name="DamagePerTick">For periodic damage, the damage of one tick.</param>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx034")]
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx034")]
 public sealed record SpellAppliedEffect(string Id, string DisplayName, DisplayNameSource DisplayNameSource, SpellAppliedEffectKind Kind,
     PreviewValue Duration, PreviewValue TickInterval, PreviewValue DamagePerTick);
 
@@ -219,7 +219,7 @@ public sealed record SpellCombatPreview(SpellPreviewStatus Status, string? Reaso
     /// <summary>True for <see cref="SpellPreviewStatus.Ok"/>.</summary>
     public bool Ok => Status == SpellPreviewStatus.Ok;
 
-    private const string Kilnx034Url = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx034";
+    private const string Kilnx034Url = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx034";
     private static readonly PreviewValue NoHit = PreviewValue.NotApplicable(CombatPreview.HitUnit, "not evaluated");
     private IReadOnlyList<SpellAppliedEffect> _applied = [];
 
@@ -342,7 +342,7 @@ internal sealed record CombatPreviewContextParts(EntityId Actor, IReadOnlyList<P
 /// </summary>
 public static class CombatPreview
 {
-    internal const string Kilnx034Url = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx034";
+    internal const string Kilnx034Url = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx034";
     internal const string HitUnit = "damage points per hit";
     // sigdb features (sigdb/symbols/server.d/combat-preview.json): the game code whose arithmetic the preview repeats
     internal const string HitCapability = "combat.preview_hit", CastCapability = "combat.preview_cast";
@@ -418,7 +418,7 @@ public static class CombatPreview
     /// <summary>
     /// What a cast of the owned <paramref name="spell"/> instance with the owned <paramref name="staff"/> would deal,
     /// using the spell instance's exact level and unlocked perks (whether equipped, in the caster's backpack, or in a mod
-    /// player storage registered with <see cref="Items.RegisterPlayerStorage"/>). Read-only. Since 0.2.0-dev.32.26.
+    /// player storage registered with <see cref="Items.RegisterPlayerStorage"/>). Read-only. Since 0.2.0-dev.32.30.
     /// </summary>
     /// <param name="actor">The caster (a player character).</param>
     /// <param name="staff">An owned staff (in the caster's backpack, worn or held, or in one of the caster's storages), with its kiln.items stamp.</param>

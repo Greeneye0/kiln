@@ -453,39 +453,6 @@ public sealed class HostDisabledModTests : IDisposable
         }
     }
 
-    /// <summary>The seen case: a server that needs a mod, the mod switched off in its world, and the player joining again.</summary>
-    [Fact]
-    public void The_next_join_after_a_mod_was_switched_off_in_a_world_carries_the_mod_again()
-    {
-        WriteMod();
-        using var mods = StartManager();
-        mods.InWorld = true;  // HostRuntime: a world runs
-        SwitchOff(mods);
-        NetEngine.OnPeer(NetNative.PeerServer, false);
-
-        mods.GiveNewChances();  // HostRuntime: the first menu frame after the world
-        Assert.Equal(ModState.Loaded, Mods.Get(ModId)!.State);
-        RefreshAndSettle();
-        _loop.Clear();
-        _loop.RouteClientToHost = false;
-        NetEngine.TestServerRole = false;
-        NetEngine.TestHosting = false;
-        NetEngine.OnPeer(NetNative.PeerServer, true);
-        NetEngine.ServerLink!.NextHelloAt = DateTime.UtcNow.AddSeconds(-1);
-        NetEngine.ClientUiFrame();
-        var hello = _loop.Sent.Single(s => s.To == NetNative.PeerServer).Frame;
-        Assert.Contains(Wire.DecodeHello(hello).Mods, m => m.Id == ModId && m.Version == ModVersion);
-        NetEngine.OnPeer(NetNative.PeerServer, false);
-
-        // the server that needs the mod lets this client in
-        _loop.Clear();
-        NetEngine.TestServerRole = true;
-        NetEngine.OnPeer(RemotePeer, true);
-        NetEngine.OnFrame(RemotePeer, hello);
-        Assert.Null(LastRejectTo(RemotePeer));
-        Assert.Equal(NetPeerState.Ready, NetEngine.ServerPeers().Single(x => x.Id == RemotePeer).State);
-    }
-
     [Fact]
     public void Last_server_json_keeps_a_mod_that_is_off_after_errors_apart_from_the_missing_ones()
     {

@@ -290,7 +290,8 @@ picture, the default emblems). `icon` names another PNG in the mod folder instea
 `/` between folders: `icons/mod.png`. Each name starts with a letter, digit, `_` or `-` and holds only those and `.`; at
 most 200 characters; it ends in `.png`. So no `..`, no hidden file, no drive or root: the icon is always inside the mod
 folder. When the file it names cannot be shown (missing, not a PNG, over 1024 px a side or 2 MiB), `mod-icon.png` is
-used, else the Kiln emblem.
+used, else the Kiln emblem. A `launcher-icon.png` beside the manifest (since 0.2.0-dev.33.14) gives the launcher its own
+picture ([mod-icons.md](mod-icons.md#optional-launcher-artwork)).
 
 Inside a `.kiln`, the icon has the same package-relative name. A mod reading the PNG itself uses
 `Context.Files.ReadAllBytes("icons/mod.png")`, not a filesystem path built from `Context.Info.Directory`.
@@ -493,11 +494,14 @@ requires the key to name the assembly it builds (KILN001).
 An exclusive upper bound `<X.Y.Z` also excludes the pre-releases of X.Y.Z (`<2` rejects `2.0.0-beta`); pre-releases
 inside a range match. **apiVersion** is special: a bare version means "this API or a later one with the same
 major" (the mod API stays additive within a major, 0.x included), so `"0.1"` mods load on API 0.2. The running
-Kiln's API: `Kiln.Mods.RuntimeApiVersion` (0.2.37 in 0.2.0-dev.32.9). The const `Kiln.Mods.ApiVersion` is obsolete: it is copied into a
+Kiln's API: `Kiln.Mods.RuntimeApiVersion` (0.2.81 in 0.2.0-dev.33.40). The const `Kiln.Mods.ApiVersion` is obsolete: it is copied into a
 mod when the mod is built, so it says the API the mod was built against. A release refuses to ship when a public
 member of the previous release was removed (`tools/release/api-gate.sh`, and `pack.sh` compares against
-`KILN_API_BASELINE`). A release also builds its SDK packages as a NuGet feed (`sdk/feed/`); its URL is given here once
-it is published.
+`KILN_API_BASELINE`). A release also builds its SDK packages as a NuGet feed (`sdk/feed/`).
+
+When it generates a manifest, the SDK (0.2.0-dev.33.40) writes `"apiVersion": "0.2.81"` by default. A Kiln with an older
+mod API refuses that mod and says why. If your mod uses nothing newer, set a lower version with `KilnApiVersion`.
+If you supply your own `kiln.mod.json`, set `apiVersion` in that file.
 
 **Mod API 0.2.37** (Kiln 0.2.0-dev.32.9). The 0.2.0-dev.32.9 SDK writes `"apiVersion": "0.2.37"` by default. A mod that
 uses `UiKit`, `UiDraw.MeasureHintBar`, `Combat.OnDamageCalculated`, `ActionSpeed.SetCategory` and the other category

@@ -1,8 +1,9 @@
 # The Kiln control port
 
-Status: **design** for 0.2.0-dev.33.2 (branch `dev33/control-port`). The lanes are in
-`/mnt/Dongus/kiln-wave/dev33/out/control-port/PLAN.md`. Built so far: lane A (`dev33/cp-core`): login, TLS, sessions,
-roles, limits, audit, file areas, the WebSocket's opening, in `crates/kiln-manage/src/control/` (section 15).
+Status: **released** in 0.2.0-dev.33.3. Switch it on with `KILN_CONTROL=on` in the Docker image's `.env`, or
+`kilnctl control enable <name>` for a kilnctl server. This page is the design it was built from, so parts of it speak of
+work that was still ahead then. The launcher's side is in
+[servers.md](servers.md#remote-kiln-servers-control-port), the code in `crates/kiln-manage/src/control/` (section 15).
 
 A server host asked for this (Nexus, Kiln 301). They run several Enshrouded servers for other people on Kiln's Docker
 image, and they would not give anyone SSH plus Docker access to manage them. That access is close to root on a shared
@@ -59,7 +60,7 @@ updates. Kiln inside the game never listens on the network itself.
   addresses at once can slow logins while they keep at it. Section 3, "What the port cannot do alone", says which
   firewall rule helps; the best is to open the port only to the addresses (or the VPN) that use it.
 - **Files only in named areas** (mods, configs, saves, backups, logs), never a path outside them. A write that would
-  fill the disk is refused. There are no other size limits.
+  leave too little disk space is refused. There is no fixed upload size limit.
 
 **What the host does (Docker)**
 1. In `.env`, set `KILN_CONTROL=on` and `KILN_CONTROL_PUBLISH=0.0.0.0`.
@@ -682,7 +683,7 @@ Clients name an **area** and a relative path, never a host path.
   target untouched. Files belong to the server's account, because the daemon runs as it.
 - **The disk guard.** A write that would leave less than 2 GiB plus the world's save folder free on that volume is
   refused (507 `disk_full`, with what is needed and what is free). This is the rule of `update_stage`.
-- There are no other size limits (owner: no Kiln-side limits).
+- There is no fixed upload size limit. One uploader can have up to 64 uploads waiting for use.
 
 ## 7. Port rules
 

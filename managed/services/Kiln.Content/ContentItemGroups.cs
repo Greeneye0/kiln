@@ -596,7 +596,7 @@ public static partial class Content
     /// <param name="item">The item (<c>Items.Get(id)</c>).</param>
     /// <param name="language">A language the game ships, or null for the player's game language.</param>
     /// <example><code>
-    /// foreach (var slot in chest) // sort a chest's stacks under the game's headings
+    /// foreach (var slot in chest.Slots) // chest: from Items.Read; its stacks under the game's headings
     ///     if (Items.Get(slot.Item) is { } info) Log.Info($"{info.DisplayName}: {info.Group}"); // "Small Chest: Essentials — Storage"
     /// </code></example>
     [AnyThread]

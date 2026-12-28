@@ -933,7 +933,7 @@ enum: Always, LikeBase
 
 ## Texts — The game's English texts by loca tag.
 - `static Available { get; } -> bool` — True when a table is loaded (this loads it on the first call).
-- `static Get(Guid tag) -> string?` — The text a LocaTag reference names (`ItemInfo.name` and the like are such GUIDs).
+- `static Get(Guid tag) -> string?` — The text a LocaTag reference names (`ItemInfo.name` and the like are such GUIDs); null as for `Texts.Get`.
 - `static Get(string tag) -> string?` — A tag as `0x12345678`, as a decimal id, or as a GUID.
 - `static Get(uint tag) -> string?` — The text of a loca tag id (the FNV-1a of the tag's GUID bytes), with the game's markup; null when unknown or when...
 - `static GetPlain(Guid tag) -> string?` — As `Texts.GetPlain`, for a LocaTag's GUID.

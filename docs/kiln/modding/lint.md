@@ -643,6 +643,15 @@ and gets no warning.
 blocks/looks.json:8:69: warning KL316: block "club": its model shows lying on the ground only, not in the hand: a weapon keeps the held model of the game item it starts from. ...
 ```
 
+### KL317 container-slots
+
+Kiln rounds a chest's `slots` up to the next row of 8, with at least 8 and at most 128 slots. Use the suggested number to clear the warning.
+A block defined in code gets a warning in `kiln.log`. In JSON, use a whole number that fits a signed 32-bit integer. For example, write `30` instead of `30.0`.
+
+```
+blocks/chests.json:4:43: warning KL317: block "crate" asks for 30 slots and gets 32 because the game uses rows of 8
+```
+
 ### KL320 vfx-budget
 Error: more than the game's VFX system can hold, for this mod and the mods checked with it (`--profile`). Past a limit the game aborts, so at boot Kiln refuses the mod that reaches it, and none of its VFX load.
 Info: more than 437 new VFX and no more than 2,485. They fit on Kiln 0.2.0-dev.33.29 or newer, which makes the game's VFX table larger ([vfx.md](vfx.md#limits) says when it can't).
@@ -677,7 +686,7 @@ in C#. Not every parameter has a known name, because the game stores only their 
 ```text
 blocks/fx.json:7:80: error KL321: Explosion_Fixture_Frost has no parameter "radus", and Kiln refuses the block when it loads; it has radius, color, count; did you mean "radius"?
 blocks/fx.json:9:92: error KL321: "count" of Explosion_Fixture_Frost is an int, and this is a float: Kiln refuses it when the block loads; write it as {"int": n}
-blocks/fx.json:22:95: error KL321: an item's look cannot set a VFX's parameters: its template takes no parameter component (Kiln.Blocks refuses it). Put the VFX on an effect, a cast, a status, a delivery, a projectile or a prop, or leave them out
+blocks/fx.json:22:95: error KL321: an item's look cannot set a VFX's parameters, tint or size: its template takes no parameter component (Kiln.Blocks refuses it). Put the VFX on an effect, a cast, a status, a delivery, a projectile or a prop, or leave them out
 ```
 
 ### KL322 vfx-texture

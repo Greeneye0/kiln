@@ -186,7 +186,7 @@ The optional client field `templateAdvisory` records a measured threshold for th
 `measuredExeSha256` must match this record's `exeSha256` and `warnAt` is the positive number of distinct new
 template roots that prompts a warning. Omit it on unmeasured builds. Matching layouts alone give no evidence
 of free space. This field never changes registry mapping or pack admission. `regmap_check.py` refuses another form,
-and a re-proof of the same exe (`--record`, `kilnctl regproof`) keeps it. See [issue #272](https://github.com/frostdev-ops/kiln/issues/272).
+and a re-proof of the same exe (`--record`, `kilnctl regproof`) keeps it. See [issue #272](https://github.com/Kiln-Team/kiln/issues/272).
 
 **Each side's record holds the rows that apply on it** (client-only step 3). A registry whose entry source says
 `"side": "client"` (or `"server"`; a kind arrays source its own), or a field whose schema side (inherited from the registry's

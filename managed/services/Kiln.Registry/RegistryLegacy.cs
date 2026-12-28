@@ -57,7 +57,7 @@ public sealed partial class ItemLootEntry
 
 /// <summary>A rarity every drop gets (none: rolled from rarities): the type of <see cref="ItemLootEntry.FixedRarity"/> as
 /// 0.2.0-dev.31 shipped it. Use <see cref="RegistryRarity"/> (<see cref="ItemLootEntry.Rarity"/>, null for none).</summary>
-[Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/loot.md")]
+[Experimental("KILNX031", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/loot.md")]
 [EditorBrowsable(EditorBrowsableState.Never), Obsolete(ItemLootEntry.FixedRarityMessage)]
 public enum ItemLootRarity
 {

@@ -226,6 +226,7 @@ public sealed class ItemCostSettledEvent : KilnEvent
 /// <see cref="CostReceipt.Committed"/>. A receipt that is <see cref="CostState.Uncertain"/> may have moved items: never pay again
 /// as if nothing happened, and never refund it automatically. Kiln.Pets' revives and Kiln.Taming's steps pay through it.</remarks>
 /// <example><code>
+/// // player: a PlayerRef (Choose takes its EntityRef).
 /// var slot = ItemCosts.Choose(player.Entity, baitId, 2);                   // the first slot with 2 or more
 /// if (slot is null) return;
 /// CostReceipt paid = await ItemCosts.Take(slot, 2, Guid.NewGuid());
@@ -236,8 +237,8 @@ public sealed class ItemCostSettledEvent : KilnEvent
 /// <seealso cref="CostReceipt"/>
 /// <seealso cref="ItemSelection"/>
 /// <seealso cref="ItemCostSettledEvent"/>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/item-costs.md">Item costs: the modder's guide</seealso>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/services/item-costs.md">Item costs service</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/item-costs.md">Item costs: the modder's guide</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/services/item-costs.md">Item costs service</seealso>
 [ServerOnly]
 public static unsafe partial class ItemCosts
 {
@@ -323,6 +324,7 @@ public static unsafe partial class ItemCosts
     /// <exception cref="InvalidOperationException">Not on the tick thread, or the calling mod is unloading.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>items.costs.exact</c> is off.</exception>
     /// <example><code>
+    /// // player: a PlayerRef (Choose takes its EntityRef).
     /// var bait = ItemCosts.Choose(player.Entity, baitId, 1) ?? throw new InvalidOperationException("no bait");
     /// CostReceipt r = await ItemCosts.Take(bait, 1, Guid.NewGuid());
     /// if (!r.Committed) Log.Info($"not paid: {r.Refusal} {r.Reason}");

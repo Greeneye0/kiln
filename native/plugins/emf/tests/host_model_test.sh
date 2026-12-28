@@ -60,7 +60,7 @@ par v26_model t_v26_model
 t_glue() {
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
-    "$here/glue_test.cpp" "$here/../src/api_windows.cpp" "$here/../src/api_wheel.cpp" "$here/../src/api_attributes.cpp" "$here/../src/api_level.cpp" "$here/../src/api_components.cpp" "$here/../src/api_events.cpp" "$here/../src/api_v40.cpp" "$here/../src/api_paths.cpp" "$here/../src/api_villagers.cpp" "$here/../src/villager_model.cpp" "$here/../src/api_terrain.cpp" "$here/../src/v26_model.cpp" \
+    -I"$here/../../../third_party" "$here/glue_test.cpp" "$here/../src/api_windows.cpp" "$here/../src/png_decode.cpp" "$here/../src/api_wheel.cpp" "$here/../src/api_attributes.cpp" "$here/../src/api_level.cpp" "$here/../src/api_components.cpp" "$here/../src/api_events.cpp" "$here/../src/api_v40.cpp" "$here/../src/api_paths.cpp" "$here/../src/api_villagers.cpp" "$here/../src/villager_model.cpp" "$here/../src/api_terrain.cpp" "$here/../src/v26_model.cpp" \
     -o "$out/glue_test"
 "$out/glue_test" "$out"
 "$out/glue_test" "$out" no-render

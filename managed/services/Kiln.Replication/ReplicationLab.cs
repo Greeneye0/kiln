@@ -18,7 +18,7 @@ namespace Kiln;
 /// port (<c>labPort</c> in <c>kiln/config/network.json</c>). Remove the fakes before your test ends; they also go when
 /// the mod that added them unloads, or the world stops.</para>
 /// </summary>
-[Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+[Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class ReplicationLab
 {
@@ -32,7 +32,7 @@ public static class ReplicationLab
     /// <exception cref="InvalidOperationException">Fakes are active already (remove them first), there are not that
     /// many free machines or slots, or there is no server world yet.</exception>
     /// <exception cref="KilnUnavailableException"><c>repl.loopback</c> is off (not a lab server).</exception>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     [ServerOnly]
     [TickThreadOnly]
@@ -74,7 +74,7 @@ public static class ReplicationLab
     /// <exception cref="ArgumentException"><paramref name="entity"/> is <see cref="EntityId.None"/>,
     /// <paramref name="machine"/> is not a fake, or it has 64 already.</exception>
     /// <exception cref="KilnUnavailableException"><c>repl.loopback</c> is off.</exception>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     [ServerOnly]
     [TickThreadOnly]
@@ -94,7 +94,7 @@ public static class ReplicationLab
     /// <summary>Lab only: stops the fakes; the game frees their replication objects and their player slots (through
     /// its own reset). <see cref="LoopbackStats"/> keeps their counters. Nothing happens when there are none.</summary>
     /// <exception cref="KilnUnavailableException"><c>repl.loopback</c> is off.</exception>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     [ServerOnly]
     [TickThreadOnly]
@@ -111,7 +111,7 @@ public static class ReplicationLab
     /// <summary>Lab only: what the harness decoded and compared since the fakes were added (counters start over when
     /// fakes are added again), and the replication objects and slot bits active now.</summary>
     /// <exception cref="KilnUnavailableException"><c>repl.loopback</c> is off.</exception>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     [ServerOnly]
     [TickThreadOnly]
@@ -144,7 +144,7 @@ public static class ReplicationLab
     /// <exception cref="ArgumentException"><paramref name="entity"/> is <see cref="EntityId.None"/>, the component name
     /// is empty, or <paramref name="machine"/> is out of range.</exception>
     /// <exception cref="KilnUnavailableException"><c>repl.loopback</c> is off.</exception>
-    [Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [EditorBrowsable(EditorBrowsableState.Never)]
     [ServerOnly]
     [TickThreadOnly]
@@ -201,7 +201,7 @@ public static class ReplicationLab
 /// <param name="CustomDiffer">Components with a codec of their own (CurrentTransform and four more) whose decoded bytes
 /// differ: these codecs are lossy, so a difference is expected and not a failure.</param>
 /// <param name="DecodeFaults">Decodes or template states that faulted or returned nothing.</param>
-[Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+[Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed record ReplLoopbackStats(long Decoded, long ComponentsEqual, long ComponentsDiffer, long CustomDiffer, long DecodeFaults)
 {
@@ -236,7 +236,7 @@ public sealed record ReplLoopbackStats(long Decoded, long ComponentsEqual, long 
 /// <summary>Lab only: one component of a state the loopback harness decoded (<see cref="ReplicationLab.Decoded"/>).</summary>
 /// <param name="Tick">The server tick of the message it came in.</param>
 /// <param name="Bytes">The component's bytes as the fake's client decoded them.</param>
-[Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+[Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed record ReplLabDecoded(uint Tick, ReadOnlyMemory<byte> Bytes);
 

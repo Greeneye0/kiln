@@ -83,6 +83,18 @@ class Share(unittest.TestCase):
         with mock.patch.object(runs, "_groups", return_value=[]), mock.patch.object(m, "_mem", side_effect={"MemTotal": 1000, "MemAvailable": 99}.get):
             self.assertTrue(m.memory()[1])
 
+    def test_a_helper_that_other_people_use_measures_no_time(self):
+        import far
+        import types
+        import work
+        steps = [STEP, dataclasses.replace(STEP, name="clock", cls="timing")]
+        e = types.SimpleNamespace(machine=types.SimpleNamespace(cls="c", offers=lambda _: True), cores=16, ram_gb=27)
+        abouts = [work.Worker(e, None, None, steps, {"check"}, timing=timing).about for timing in (True, False)]
+        self.assertNotIn("timing", abouts[0], "ordinary helpers say exactly what older ones did")
+        abouts.append({**abouts[0], "timing": True})
+        rooms = [[bool(far.Helper("other", a).room(types.SimpleNamespace(step=s, next=("declared", 1.0)), (1, 0.1), empty=empty)) for s in steps] for a in abouts for empty in (True, False)]
+        self.assertEqual([[True, True]] * 2 + [[True, False]] * 2 + [[True, True]] * 2, rooms)
+
     def test_time_is_measured_alone(self):
         timing = dataclasses.replace(STEP, cls="timing")
         self.assertEqual((10, 10, 6), execute.share(timing, 6, (20, 1), 10, 12))

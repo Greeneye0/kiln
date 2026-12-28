@@ -79,8 +79,7 @@ new RuleBlock
 
 In JSON, in `"behaviour": { "rules": [ ... ] }`:
 `{ "on": "onEnterState", "when": [ { "state": ["WaitAfterFlee"] } ], "do": [ { "type": "TriggerStateConditionAction", "condition": "IsFinished" } ] }`.
-It is one of the creature's 32 rules, the game's limit for an arsenal. From Kiln 1.0, a block of a mod built for mod API 1.0 gets this rule
-from Kiln, and a rule of the block's own on `WaitAfterFlee`, like this one, keeps the wait to the mod: Kiln then adds none.
+It is one of the creature's 32 rules, the game's limit for an arsenal.
 
 ### Who fights whom
 The game decides it in five small functions over the factions (`keen::FactionType`): "would a fight b" (enemy targeting's candidate check and the

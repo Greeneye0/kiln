@@ -265,7 +265,7 @@ def gpl_plugins(src):
         inspector = os.path.isfile(os.path.join(d, name, "src", "kiln_eml_inspect.rs"))
         what = f"{name}.dll" + (" and its archive inspector kiln-eml-inspect (kiln/tools/eml-inspect/)" if inspector else "")
         entries.append((f"{what} (gpl/{name}, built from its own source in that folder)", "", "GPL-3.0-or-later",
-                        "https://github.com/frostdev-ops/kiln/tree/main/gpl/" + name, texts))
+                        "https://github.com/Kiln-Team/kiln/tree/main/gpl/" + name, texts))
         found = {}
         for target in (TARGETS[1], TARGETS[0]) if inspector else (TARGETS[1],):
             try:
@@ -307,7 +307,7 @@ def sfi_crates(src):
     if os.path.isfile(sf):
         texts.append(("ShroudForge-LICENSE.txt", read(sf)))
     entries = [("kiln-sfi.dll (crates/sfi; Kiln's interpreter for ShroudForge mods. Adapted from ShroudForge by bonsaibauer, MIT)",
-                "", "MIT", "https://github.com/frostdev-ops/kiln/tree/main/crates/sfi", texts)]
+                "", "MIT", "https://github.com/Kiln-Team/kiln/tree/main/crates/sfi", texts)]
     try:
         meta = json.loads(subprocess.check_output(
             ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", TARGETS[1]],

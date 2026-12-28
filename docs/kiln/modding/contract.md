@@ -192,5 +192,4 @@ mod that comes late must still be able to ask. New API ships its read in the sam
 inside the game gets its read once Kiln can read the engine there; until then its docs say
 there is none. Since 0.2.0-dev.33.23 (the do/get audit: `Permissions.PlayerNode`,
 `Ui.GameHints.Get`, `Hud.Find`, `VfxParams.TryGet`, `GearState.BuffDuration`, `ActionSpeed.GetDefault` and more). The
-dos that shipped before the rule and still have no read are listed in the 0.2.0-dev.33.23 release notes; Kiln 1.0 adds
-their reads.
+dos that shipped before the rule and still have no read are listed in the 0.2.0-dev.33.23 release notes.

@@ -738,7 +738,7 @@ public sealed record UiWindowOptions
     /// and dimmed as the player's setting says (Kiln's backdrop, like behind the game's own menus). False keeps the world sharp
     /// for this window: a utility the player keeps open while playing, or a window that is part of your HUD. Default true.</summary>
     /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool Backdrop { get; init; } = true;
 
     /// <summary>Draws the window as Kiln drew windows before 0.2.0-dev.32.2, as it still draws those of mods made for an older mod
@@ -751,7 +751,7 @@ public sealed record UiWindowOptions
     /// frame, with the colours you changed; ClassicLook is that look without a theme, the player's translucent setting included.
     /// Ignored with <see cref="Theme"/> or <see cref="UiStyle.Kiln"/>, which are drawn as they always were.</summary>
     /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool ClassicLook { get; init; }
 
     /// <summary>The picture at the start of the title row when the window wears the game look's frame: <see cref="UiTitleMark.OwnerIcon"/>
@@ -764,7 +764,7 @@ public sealed record UiWindowOptions
     /// has no frame or no title row (<see cref="TitleBar"/> false, a theme of your own,
     /// <see cref="UiStyle.Kiln"/>, <see cref="ClassicLook"/>). A null value is Kiln's mark.</summary>
     /// <remarks>Since 0.2.0-dev.32.37 (GitHub issue 256). Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiTitleMark? TitleMark { get; init; } = UiTitleMark.OwnerIcon;
 
     private float _contentScale = 1;
@@ -1066,7 +1066,7 @@ public sealed class HudLine : IDisposable
     /// Null (the default): none. The line keeps the image only while you do: dispose it after the line. Any thread.</summary>
     /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
     [AnyThread]
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiImage? Icon { get; set; }
 
     /// <summary>A value drawn bold after the text and a dot ("Cinderwatch · 84 m": the text "Cinderwatch", the value "84 m"), in
@@ -1074,7 +1074,7 @@ public sealed class HudLine : IDisposable
     /// Any thread.</summary>
     /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
     [AnyThread]
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public string? Value { get; set; }
 
     /// <summary>Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world
@@ -1271,7 +1271,8 @@ public static unsafe partial class Ui
         return img;
     }
 
-    /// <summary>A PNG file (absolute, or relative to the calling mod's folder).</summary>
+    /// <summary>A PNG file (absolute, or relative to the calling mod's folder). Null when the file does not exist, and as for
+    /// <see cref="LoadImage(byte[])"/>.</summary>
     public static UiImage? LoadImage(string path)
     {
         var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(ModContext.CurrentMod?.Info.Directory ?? AppContext.BaseDirectory), path);
@@ -1289,15 +1290,17 @@ public static unsafe partial class Ui
     /// <returns>Null on a dedicated server and where the overlay cannot draw (an older kiln.ui, drawing off). An unknown id
     /// still gets an image: it draws the neutral placeholder.</returns>
     /// <remarks>Any thread. The icon is loaded off the render thread the first time it is drawn: the first frames show a
-    /// placeholder of the same size. Kiln keeps at most 512 icons (24 MiB); icons not drawn for a second are dropped first
-    /// past that, and loaded again when drawn. See also <see cref="UiDraw.ItemIconTrimmed"/> (only the art).</remarks>
+    /// placeholder of the same size. By default Kiln keeps at most 512 icons and 48 MiB of them (kiln.json
+    /// <c>"ui": {"item_icons": {"max_icons": n, "max_mib": m}}</c>); icons not drawn for a second are dropped first past
+    /// that, and loaded again when drawn. See also <see cref="UiDraw.ItemIconTrimmed"/> (only the art).</remarks>
     [AnyThread]
     public static UiImage? ItemImage(ItemId item) => ItemIcons.View(item);
 
     /// <summary>
     /// <see cref="ItemImage"/> of the item the game shows for <paramref name="item"/> (<see cref="Items.ShownAs"/>; since
     /// 0.2.0-dev.32.1): for an item as a slot holds it, whose icon the game draws as its building tool when it is a tool's
-    /// shape or brush. Works with every image draw (Image, ImageTrimmed, ImageButton, RenderDraw.Image).
+    /// shape or brush. Works with every image draw (Image, ImageTrimmed, ImageButton, RenderDraw.Image). Null where
+    /// <see cref="ItemImage"/> is.
     /// </summary>
     [AnyThread]
     public static UiImage? ItemImageAsShown(ItemId item) => ItemIcons.View(Items.ShownAs(item));

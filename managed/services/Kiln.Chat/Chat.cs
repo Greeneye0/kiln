@@ -285,6 +285,10 @@ public static unsafe partial class Chat
     }
 
     /// <summary>Sends a server line to every connected player. Returns how many were addressed. Tick thread only.</summary>
+    /// <example><code>
+    /// int told = Chat.Broadcast("The shrine is open.");
+    /// Log.Info($"told {told} players");
+    /// </code></example>
     [TickThreadOnly]
     [RequiresCapability(Caps.Service)]
     public static int Broadcast(string text)
@@ -423,7 +427,8 @@ public static unsafe partial class Chat
         return t->FindPlayer(entity.Value, &p) == Ok ? Convert(&p) : null;
     }
 
-    /// <summary>A connected player by name: exact match (ignoring case) first, else a unique prefix.</summary>
+    /// <summary>A connected player by name: exact match (ignoring case) first, else a unique prefix. Null when nobody
+    /// matches, or the prefix fits more than one.</summary>
     public static ChatPlayer? FindPlayer(string name)
     {
         var all = Players;

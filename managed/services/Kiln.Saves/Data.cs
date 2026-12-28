@@ -100,6 +100,13 @@ public static class WorldData
 /// </summary>
 /// <remarks>Tick thread, from mod code. The player does not need to be online. <see cref="EntityData"/> on a player
 /// entity uses this store (by the player's Steam id).</remarks>
+/// <example><code>
+/// public sealed class Stats { public int Visits { get; set; } }
+///
+/// // Tick thread. The object is saved with the world: change it, and the next save writes it.
+/// var stats = PlayerData.Get&lt;Stats&gt;(player.SteamId, "stats");
+/// stats.Visits++;
+/// </code></example>
 public static class PlayerData
 {
     /// <summary>The object stored under <paramref name="key"/> for the player, created with <c>new T()</c> if there is none.</summary>
@@ -197,6 +204,9 @@ public static class PlayerData
 /// no world position: their attachments are session-only and are never rebound to another item after a restart.
 /// Templates the game never saves (most enemies, the generic loot pickup) are session-only too
 /// (<see cref="IsPersistent"/>).</para>
+/// <para>A saved attachment has no time limit: it goes when its entity is destroyed, when something new is made on its
+/// exact place after three sessions without its entity, when an admin discards it, or, past 10,000 waiting attachments of
+/// one mod, the ones that waited longest.</para>
 /// <para>Player entities (ids 1..1023) map to <see cref="PlayerData"/> under the player's Steam id: the data follows the
 /// player, not the slot.</para>
 /// <para>Tick thread, from mod code. Needs kiln.spawn for entity lookups (<see cref="Available"/>), except for a player:
@@ -312,8 +322,9 @@ public static class EntityData
     }
 
     /// <summary>Loaded attachments of the calling mod still waiting for their entity: saved with the world, not matched to a
-    /// loaded entity yet, or on a world object whose area has unloaded. They are kept, and Kiln looks for their entities
-    /// all session; a world object loads only while a player is near. Before 0.2.0-dev.29.15 it counted every mod's.</summary>
+    /// loaded entity yet, or on a world object whose area has unloaded. This can stay above 0 for good, so don't wait for
+    /// it to reach 0. They are kept, and Kiln looks for their entities all session; a world object loads only while a player
+    /// is near. Before 0.2.0-dev.29.15 it counted every mod's.</summary>
     [TickThreadOnly]
     public static int Waiting
     {

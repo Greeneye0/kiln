@@ -11,7 +11,7 @@ namespace Kiln;
 
 /// <summary>A colour token of Kiln's game look (<see cref="UiTokens"/>). The design's values: opaque reading surfaces,
 /// ivory type, gold for focus and selection, ember for Kiln's own small marks.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiToken
 {
     /// <summary>Names, actions and body text.</summary>
@@ -110,7 +110,7 @@ public enum UiToken
 
 /// <summary>A size of Kiln's game look in UI units (pixels at 1920x1080 and scale 1; times <see cref="UiScaleInfo.Scale"/>
 /// on screen).</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiMetric
 {
     /// <summary>The spacing scale's first step: 4.</summary>
@@ -179,7 +179,7 @@ public enum UiMetric
 
 /// <summary>A motion token: durations in milliseconds, travel in UI units. With the player's reduced motion every
 /// duration and travel is 0 (cooldowns stay).</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiMotion
 {
     /// <summary>The shell opens: 220 ms.</summary>
@@ -211,7 +211,7 @@ public enum UiMotion
 }
 
 /// <summary>An easing curve of Kiln's game look (<see cref="UiTokens.Ease"/>).</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiEase
 {
     /// <summary>Entrances and section changes: cubic-bezier(.2, .75, .22, 1).</summary>
@@ -225,7 +225,7 @@ public enum UiEase
 }
 
 /// <summary>A face of the game's UI font (Harmonique Display).</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiFace
 {
     /// <summary>Regular.</summary>
@@ -245,12 +245,12 @@ public enum UiFace
 /// <param name="Face">The game font's face.</param>
 /// <param name="Uppercase">Drawn in capitals.</param>
 /// <param name="Color">The colour token of its text.</param>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public readonly record struct UiTypeToken(float Size, float Tracking, float LineHeight, UiFace Face, bool Uppercase, UiToken Color);
 
 /// <summary>The tokens in effect: Kiln's design with the player's text scale and motion setting, and inside a draw
 /// callback a <see cref="UiDraw.TokenOverride"/> in force. A snapshot; ask again for changes.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed unsafe class UiTokens
 {
     private readonly ThemeNative.Tokens _t;
@@ -329,7 +329,7 @@ public sealed unsafe class UiTokens
 }
 
 /// <summary>Token changes for <see cref="UiDraw.TokenOverride"/>: only what is set here changes; the rest stays.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed unsafe class UiTokenOverride
 {
     internal ThemeNative.Override Native;
@@ -396,13 +396,13 @@ public sealed unsafe class UiTokenOverride
 /// <param name="CanvasWidth">The game's canvas width in UI units.</param>
 /// <param name="CanvasHeight">The game's canvas height in UI units.</param>
 /// <param name="FromGame">True when read from the game's UI this second; false: min(width / 1920, height / 1080).</param>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public readonly record struct UiScaleInfo(float Scale, float PixelsPerUnit, float GameScale, float PlayerScale, float TextScale,
     float CanvasWidth, float CanvasHeight, bool FromGame);
 
 /// <summary>Kiln's names for the game's UI art (<see cref="UiGameLook.Art"/>); <see cref="UiGameLook.ArtAt"/> takes any other
 /// field of the game's UI configuration.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiArt
 {
     /// <summary>The ornamented gold frame with corner rings (a detail pane, a dialog).</summary>
@@ -508,7 +508,7 @@ public enum UiArt
 }
 
 /// <summary>Where a piece of the game's art is (<see cref="UiGameArt.State"/>).</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiArtState
 {
     /// <summary>Not in the game's data on this build (or no such field): draw the flat fallback.</summary>
@@ -524,7 +524,7 @@ public enum UiArtState
 
 /// <summary>One of the game's UI textures, read from the player's own game files at run time (<see cref="UiGameLook.Art"/>,
 /// <see cref="UiGameLook.ArtAt"/>). Kiln owns it for the session; draw it with <see cref="UiDraw.NineSlice"/>.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiGameArt
 {
     internal ulong Handle;
@@ -557,7 +557,7 @@ public sealed class UiGameArt
 }
 
 /// <summary>How <see cref="UiDraw.NineSlice"/> and <see cref="UiDraw.NineSliceImage"/> cut and draw an image.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiNineSliceOptions
 {
     /// <summary>Where the source is cut, as fractions of the source: left, top, right, bottom. All 0: the game art's own
@@ -588,7 +588,7 @@ public sealed class UiNineSliceOptions
 }
 
 /// <summary>One of the game's own UI sounds (<see cref="UiGameLook.PlaySound"/>).</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiSound
 {
     /// <summary>The pointer reaches a control (1 s cooldown, as the game).</summary>
@@ -630,7 +630,7 @@ public enum UiSound
 }
 
 /// <summary>A controller family whose button pictures <see cref="UiGameLook.PadGlyph"/> draws.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiPadFamily
 {
     /// <summary>The family Kiln's hints draw now: the player's controller glyph setting (Settings &gt; Kiln). Kiln does
@@ -645,7 +645,7 @@ public enum UiPadFamily
 }
 
 /// <summary>A controller button by its position, as the game names them (<see cref="UiGameLook.PadGlyph"/>).</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiPadButton
 {
     /// <summary>A / Cross: confirm.</summary>
@@ -703,7 +703,7 @@ public enum UiPadButton
 /// <summary>The foundation of Kiln's game-look UI: tokens, the one UI scale, the game's UI art and sounds. Everything
 /// of the game's is read from the player's own files at run time; where it cannot be read the UI stays usable (flat,
 /// the system font, silent).</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public static unsafe class UiGameLook
 {
     internal const int FirstTypeStyle = 32;
@@ -1091,7 +1091,7 @@ public sealed unsafe partial class UiDraw
     /// <summary>Until the scope ends, <paramref name="changes"/> replace the tokens in effect for what this callback draws
     /// (Kiln's widgets, <see cref="TokenLook"/>, <see cref="StyledText"/>): <c>using (ui.TokenOverride(o)) { ... }</c>.
     /// <see cref="UiTokenScope.Pushed"/> is false (nothing changes) without kiln.ui.theme. Experimental (KILNX033).</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiTokenScope TokenOverride(UiTokenOverride changes)
     {
         ArgumentNullException.ThrowIfNull(changes);
@@ -1104,7 +1104,7 @@ public sealed unsafe partial class UiDraw
     /// <summary>Until the scope ends, plain ImGui widgets drawn here take Kiln's game look from the tokens in effect:
     /// opaque surfaces, square corners, the design's paddings at the UI scale, the game's font at the body size.
     /// Experimental (KILNX033).</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiTokenScope TokenLook()
     {
         var t = ThemeNative.T;
@@ -1115,7 +1115,7 @@ public sealed unsafe partial class UiDraw
     /// pieces with its own border (the corners keep their shape), or as <paramref name="options"/> say; <paramref
     /// name="tint"/> multiplies it (a white mask takes the colour). False when it is not ready: draw a flat fallback.
     /// Experimental (KILNX033).</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool NineSlice(UiGameArt art, float x0, float y0, float x1, float y1, Color? tint = null, UiLayer layer = UiLayer.Window,
         UiNineSliceOptions? options = null)
     {
@@ -1125,7 +1125,7 @@ public sealed unsafe partial class UiDraw
 
     /// <summary><see cref="NineSlice"/> for a mod's own image (<see cref="Ui.LoadImage(byte[])"/>): give its border in
     /// <paramref name="options"/>. False when it is not drawn. Experimental (KILNX033).</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool NineSliceImage(UiImage image, float x0, float y0, float x1, float y1, UiNineSliceOptions options, Color? tint = null,
         UiLayer layer = UiLayer.Window)
     {
@@ -1137,7 +1137,7 @@ public sealed unsafe partial class UiDraw
     /// <summary>Text in one of the game's or Kiln's text styles (<c>GameTextStyle.Ui*</c>: the design's type scale at the
     /// UI scale and the player's text scale) at (x, y) screen pixels on <paramref name="layer"/>; size 0 = the style's.
     /// Experimental (KILNX033).</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public void StyledText(float x, float y, string text, GameTextStyle style, float size = 0, TextAlign align = TextAlign.Left,
         UiLayer layer = UiLayer.Window)
     {
@@ -1162,7 +1162,7 @@ public sealed unsafe partial class UiDraw
 
     /// <summary>The size in pixels <see cref="StyledText"/> draws <paramref name="text"/> at; (0, 0) outside a draw
     /// callback or without kiln.ui.theme. Experimental (KILNX033).</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public (float Width, float Height) MeasureStyledText(string text, GameTextStyle style, float size = 0)
     {
         var t = ThemeNative.T;
@@ -1193,7 +1193,7 @@ public sealed unsafe partial class UiDraw
 }
 
 /// <summary>A scope of <see cref="UiDraw.TokenOverride"/> or <see cref="UiDraw.TokenLook"/>; Dispose ends it.</summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+[Experimental("KILNX033", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public readonly unsafe struct UiTokenScope : IDisposable
 {
     private readonly bool _pushed;

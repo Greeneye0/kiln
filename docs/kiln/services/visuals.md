@@ -276,7 +276,7 @@ if (Visuals.Available && Visuals.BodyAvailable)
 - **Hair and beard colours**: the game draws hair through a colour gradient texture, one per hair colour preset. A free
   colour is drawn with the gradient of the game's hair colour nearest to it (`CharacterCatalog.Nearest`, swatch distance);
   `VisualOverride.GradientColor` names the preset outright. A colour no preset is close to comes out as the nearest one:
-  Kiln-made gradient textures for exact colours are planned.
+  Kiln makes no gradient textures of its own for exact colours.
 - **Hair and beard layer their style and their colour apart.** The style (a `Show` item or `Hide`) goes to the best entry
   that has one, the colour to the best entry with colours that doesn't hide, so one mod's recolour (or a try-on colour)
   colours another mod's hairstyle instead of putting the character's own back. A style entry with colours of its own

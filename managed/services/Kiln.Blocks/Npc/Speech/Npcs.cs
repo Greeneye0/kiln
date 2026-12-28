@@ -188,8 +188,8 @@ public sealed class NpcLines
 /// </code></example>
 /// <seealso cref="NpcSpeech"/>
 /// <seealso cref="NpcTopics"/>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/npc-dialogue.md">NPC dialogue: the modder's guide</seealso>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/services/npc-speech.md">NPC speech service</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/npc-dialogue.md">NPC dialogue: the modder's guide</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/services/npc-speech.md">NPC speech service</seealso>
 public static class Npcs
 {
     /// <summary>The shortest and longest <see cref="Say(EntityId, UiText, TimeSpan, SayOptions?)"/>.</summary>

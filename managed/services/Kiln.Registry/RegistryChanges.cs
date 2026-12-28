@@ -233,7 +233,7 @@ public static partial class Registries
     /// </code></example>
     /// <seealso cref="Change"/>
     /// <seealso cref="RegistryEntryPointsAttribute"/>
-    /// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md">Registries: the modder's guide</seealso>
+    /// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/README.md">Registries: the modder's guide</seealso>
     [TickThreadOnly, RequiresCapability("kiln.registry.live")]
     [Experimental("KILNX031")]
     public static RegistryReauthorResult Reauthor()

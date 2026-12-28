@@ -389,7 +389,7 @@ public static unsafe partial class Knowledge
     /// <summary>Diagnostics, tick thread, lab only: plays a joining client's record on a free player block (phase 0 the login's
     /// activation, 1 the record's load, 2 takes the block back), for tests of the change events' baseline. False when it
     /// did not work (the block has a player, an unknown build).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static bool LabRecord(EntityId block, int phase, params (uint Id, uint Value)[] record)
     {
@@ -428,7 +428,8 @@ public static unsafe partial class Knowledge
     [TickThreadOnly]
     [RequiresCapability("kiln.knowledge")]
     public static bool Has(Player player, string name) => Has(player.Entity, name);
-    /// <summary>The name's state in the player's map (tick thread), as <see cref="KnowledgeScope.Get(string)"/>.</summary>
+    /// <summary>The name's state in the player's map (tick thread), as <see cref="KnowledgeScope.Get(string)"/>. Null when
+    /// the id is not one a player's map holds.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.knowledge")]
     public static KnowledgeState? Get(Player player, string name) => For(player.Entity).Get(name);

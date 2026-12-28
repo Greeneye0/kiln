@@ -1,7 +1,7 @@
 # Polish (pl): notes for reviewers
 
 Kiln's Polish texts (Polski) came in 0.2.0-dev.29.19 as a **machine translation** (made with Claude, an AI model),
-waiting for native speakers to check and improve them: [the review issue](https://github.com/frostdev-ops/kiln/issues/96). The files are
+waiting for native speakers to check and improve them: [the review issue](https://github.com/Kiln-Team/kiln/issues/96). The files are
 [`launcher/src/i18n/pl.json`](../../../launcher/src/i18n/pl.json) (the Kiln Launcher) and
 [`runtime/locales/pl.json`](../../../runtime/locales/pl.json) (Kiln's texts in the game);
 [translating.md](../translating.md) has the format and how to test a change without building anything.

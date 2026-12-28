@@ -312,6 +312,7 @@ class PrivateFile(unittest.TestCase):
     def test_faults(self):
         for text, needle in (("schema = 2\n", "must begin with schema = 1"), ("schema = 1\nhoste = \"x\"\n", "hoste, which nothing reads"), ("schema = 1\n[host]\nname = 5\n", "host.name must be one line"),
                              ("schema = 1\n[words]\nbanned = \"x\"\n", "words.banned must be a list"), ("schema = 1\n[words]\nbanned = [\"(\"]\n", "entry 1 of words.banned is not a pattern"),
+                             *((f"schema = 1\n[site]\nfolder = \"{x}\"\n", "site.folder must be a folder inside") for x in ("/web", "../web", "web/", "a/../b", "")),
                              ("schema = 1\nstanding_go = \"always\"\n", "standing_go can only be"), ("schema = \n", "not valid TOML")):
             with self.subTest(needle):
                 with self.assertRaises(formats.PipeError) as e:

@@ -213,7 +213,7 @@ text is about Kiln's own kind it says "Kiln mods".
   the profile's config editor, opened on its file), Use <version> (the Library's other versions), Roll back to <version>
   (dev.29: an earlier version an update kept, with its settings; `library_rollback`, Undo in the toast is
   `profile_revert`; `shell/rollback.ts`), the mod's folders (below), Remove <version> (one of several versions), Remove.
-- **A mod's folders** (0.2.0-dev.32.37, HTR; `pages/mods/openFolder.ts`, `mod_folders`, `kiln_manage::mod_folder`): the same
+- **A mod's folders** (0.2.0-dev.32.37; `pages/mods/openFolder.ts`, `mod_folders`, `kiln_manage::mod_folder`): the same
   entries are in the row's menu and, as buttons, in the mod's details panel (`mod-details-folders`).
   - **Open folder** opens the mod's own folder in the active game, where its settings and ini files are: ShroudForge's and
     SET's mods folders, `greeneye/<id>`, Flame's, EMF Lua mods' and the EML mods a native DLL reads in `mods/`, and in Copy mode
@@ -221,7 +221,7 @@ text is about Kiln's own kind it says "Kiln mods".
     the game folder opens its folder there. It is there only when the mod has such a folder: not for a Kiln or native mod in
     Z or native mode (the game loads it from the Library), a mod that is switched off and was taken out of its folder (SET,
     Greeneye, Flame; ShroudForge keeps a switched-off mod in its folder), or one not activated yet.
-  - **Open library copy** (More menu and panel; HTR asked to keep it) opens the Library's copy, the files as imported. It is
+  - **Open library copy** (More menu and panel) opens the Library's copy, the files as imported. It is
     always there when the Library has the mod. When there is no Open folder it is the mod's one folder entry, and its tooltip
     says why ("Opens the Library's copy of this mod: it is not installed in a folder of its own in the game"). It is left out
     only when it is literally the folder Open folder opens.
@@ -266,7 +266,7 @@ text is about Kiln's own kind it says "Kiln mods".
   the Library already uses `library_remove_settings`. What could not go is a notice ("Some settings stayed", with why).
   Remove… of several selected mods has the same box ("Remove their settings too"), and the Deck's remove dialogs a row
   above the buttons that A switches (Off by default).
-- **Configs** (the window of a row's menu, `components/ConfigEditor.tsx`, and `/mods/configs`; HTR, #general, 31.29: the configs
+- **Configs** (the window of a row's menu, `components/ConfigEditor.tsx`, and `/mods/configs`; since 0.2.0-dev.31.30 configs
   of mods he had removed were listed with switches that looked live, and he asked whether Remove really removes): the
   loaded profile's config folder, a file list beside the form (SchemaForm) and the raw file. For a profile, `config_list`
   says per file whether its mod is installed (`ConfigFileInfo.orphaned`, `kiln_manage::config_orphans`, 0.2.0-dev.31.30):
@@ -690,8 +690,7 @@ Optional slots for server pages (picked up by `import.meta.glob`, no route edit 
 `ModpackOffer.tsx` (props `{gameId, lastServer, open, onClose}`; Play opens it from the refusal banner).
 
 ### Updating a pack without the game (0.2.0-dev.32.25)
-Owner 12-06: "crucible pack updates need to be quicker and allow the user to "update" the pack without launching the
-game". The update screen (`src/crucible/Update.tsx` `UpdateModal`, opened by See changes on Play's banner, in Settings >
+A pack can be updated without starting the game. The update screen (`src/crucible/Update.tsx` `UpdateModal`, opened by See changes on Play's banner, in Settings >
 Profiles and in the pack preview; with a `path` for a dropped .kilnpack of a newer version of an installed pack: the
 preview's `Update to <version>`, from `PackPreview.installed`; an older file loads or repairs as before) has one primary
 button, **Update**, never "Update and play". It opens on the plan without downloading a mod (`crucible_update_plan` /
@@ -871,9 +870,8 @@ Cloudflare) from your network address.
   `/kiln/updates/` and its agent is not the updater's, so the Nexus Mods build still holds nothing the release check
   `release.py updater --absent` looks for (a test in `game_start.rs` reads that check's list).
 
-frostdev.io answers both without an access log: nginx keeps none for `/kiln/updates/`, and none for
-`/kiln/game-start/` once that location (a 204, frostdev.io's `ops/public-site.nginx.conf`) is deployed, which has to
-happen before a launcher that sends the count ships (until then the path falls to `location ^~ /kiln/`, which logs).
+The server configuration calls for no access log on `/kiln/updates/` and a separate location for `/kiln/game-start/`
+that returns 204 without logging. The launcher cannot check which configuration is deployed.
 Cloudflare, which delivers frostdev.io, sees the requests like any other under its own privacy policy; frostdev.io
 reads Cloudflare's request statistics (31 days back on the zone's plan) and from them stores daily totals per channel,
 country, system and kind of program, numbers only, with no address, id or user-agent text, and keeps those totals.
@@ -1081,14 +1079,14 @@ is a webview that never painted the page (a player on NVIDIA / X11 with 0.2.0-de
   that draws with the GPU and no variable explains it (`WEBKIT_DISABLE_COMPOSITING_MODE` / `WEBKIT_DISABLE_DMABUF_RENDERER`),
   on a screen whose GDK scale factor is above 1, the launcher starts again once with `KILN_LAUNCHER_X11_RESTARTED=1`; that start sets `GDK_BACKEND=x11` itself (named in
   `KILN_LAUNCHER_RENDER_SET`: programs of the host, the game and the tools never get it).
-  - X11 does not bring the GPU back (Oryx593's `GDK_BACKEND=x11` starts read policy Never and "WebKit composites: no" too):
+  - X11 does not bring the GPU back (on the PC that showed it, `GDK_BACKEND=x11` starts read policy Never and "WebKit composites: no" too):
     it is faster because XWayland draws a HiDPI window at scale 1 (1024 x 640 at devicePixelRatio 1 against 1280 x 800 at
     2; p50 16 ms against 43-73 ms a frame on Play), less sharp. So at scale 1 the launcher does not switch (as many pixels
     on the CPU; a marker would stick for nothing). The launcher never sets the policy Never itself with the GPU (only
     software mode does); before 0.2.0-dev.29.22 the policy line was logged in software mode only. The PROBLEM line names
     the DRM render nodes and `nvidia_drm modeset` (WebKitGTK 2.50 needs a GBM device on a render node);
   - that X11 start writes `<data>/state/x11.json`, later starts go straight to X11; also when WebKit still composites
-    nothing through X11 (work-cm 2026-11-20: Oryx593's lag was gone under `GDK_BACKEND=x11` although the torch stood
+    nothing through X11 (on that PC the lag was gone under `GDK_BACKEND=x11` although the torch stood
     still, so X11's painting on the CPU was far better than Wayland's);
   - the page late through X11: `x11-no-help.json` and a restart on Wayland (`KILN_LAUNCHER_X11_RESTARTED=0`: X11 is not
     tried again in that chain), whose own late page then takes the steps above (DMA-BUF, then software);
@@ -1247,7 +1245,7 @@ only SIGTERM ended it).
 
 ### A window that can't draw: a broken font cache (Linux) (0.2.0-dev.31.14)
 `src-tauri/src/fonthang.rs`, `src-tauri/src/dialog.rs` (`hint`), the watchdog in `src-tauri/src/render.rs`. A player
-(ZorinOS 18.1, kernel 7.0) saw only a black window in the AppImage and the .deb: an eu-stack of the stuck
+(on ZorinOS 18.1, kernel 7.0) saw only a black window in the AppImage and the .deb: an eu-stack of the stuck
 `WebKitWebProcess` showed one thread in fontconfig's `FcPatternGetString` (called from libwebkit2gtk-4.1) and the rest
 in `pthread_cond_timedwait`. Clearing the fontconfig cache fixed it; GNOME Web hung the same way. No renderer change
 helps there, and up to 31.13 the watchdog's restarts (and their sticky markers) were all the launcher did.
@@ -1811,8 +1809,6 @@ FSR 3"). A client with Kiln in it only.
   `kiln/state/graphics.json`; "Now" while the mock game runs).
 
 ## Known limits
-- Profiles/library depend on kiln-manage M3; until then those screens show `not_implemented` (or mock data in dev
-  builds, flagged MOCK).
 - HTML5 drag-and-drop inside the webview is replaced by pointer events (SortableList): Tauri's file-drop handler
   disables it on Windows.
 - The editor's game assets are local only: the launcher extracts them from the installed client into

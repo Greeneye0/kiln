@@ -77,7 +77,7 @@ case ${1:-} in
     # final build), and a stable one of the dev channel
     case $channel in beta) channels=(beta) ;; stable) channels=(stable dev beta) ;; dev) channels=(dev beta) ;; esac
     for c in "${channels[@]}"; do manifest "$downloads" folders "$out/updates/frostdev.io/$c/latest.json" "$c"; done
-    manifest "https://github.com/frostdev-ops/kiln/releases/download/v$name" flat "$out/updates/github/latest.json" "$channel"
+    manifest "https://github.com/Kiln-Team/kiln/releases/download/v$name" flat "$out/updates/github/latest.json" "$channel"
 
     R_TESTBUILD="" R_RPM_LINE="" R_NEXUS_SUMS=""
     [[ $channel != beta ]] || R_TESTBUILD="

@@ -223,7 +223,7 @@ public sealed record NativeStepResult(bool Ok, string? Reason) : IKilnResult
 /// </code></example>
 /// <seealso cref="NativeStep"/>
 /// <seealso cref="Taming"/>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/taming.md">Taming: the modder's guide</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/taming.md">Taming: the modder's guide</seealso>
 [ServerOnly]
 public static class NativeTaming
 {
@@ -287,7 +287,7 @@ public static class NativeTaming
     /// a pickup, none left after a restart. Shown in a real game that hosts its world, with wild dogs: chosen, eaten, a petting
     /// step on it; one dog that had made a step then ignored five baits, cause unknown. Not tried live yet: other animals,
     /// several players, many baits.</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
     [TickThreadOnly]
     [RequiresCapability("taming.native")]
     [RequiresCapability("taming.native_bait")]
@@ -326,7 +326,7 @@ public static class NativeTaming
     /// <remarks>Lab-proven on the server (dev.32 round 2, docs/re/taming.md 9.4: with a bot player, a dog eating the bait
     /// the bot threw counted the step 3.75 s later, the bait went, and the last step made it a farm animal). Experimental
     /// (KILNX002) still: what a player's game shows of it (the dog's pet animation) is not seen in a real client.</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
     [TickThreadOnly]
     [RequiresCapability("taming.native")]
     public static NativeStepResult PetStep(EntityId creature)

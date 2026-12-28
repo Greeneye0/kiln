@@ -722,6 +722,15 @@ public static class Commands
     /// <param name="usage">Arguments for help, e.g. "&lt;hours&gt;".</param>
     /// <param name="description">One line for help.</param>
     /// <param name="aliases">Other names.</param>
+    /// <example><code>
+    /// // "/health &lt;player&gt;", for admins. Keep the registration only if you want to remove the command before unload.
+    /// Commands.Register("health", ctx =&gt;
+    /// {
+    ///     var target = ctx.Player(0);                    // a missing or unknown name answers with the usage
+    ///     if (Combat.GetHealth(target.Entity) is { } h) ctx.Reply($"{target.Name}: {h.Current}/{h.Max}");
+    ///     else ctx.Fail("That player has no body now.");
+    /// }, CommandPermission.Admin, usage: "&lt;player&gt;", description: "A player's health");
+    /// </code></example>
     public static CommandRegistration Register(string name, CommandHandler handler,
         CommandPermission permission = CommandPermission.Everyone, string? usage = null, string? description = null,
         params string[] aliases)

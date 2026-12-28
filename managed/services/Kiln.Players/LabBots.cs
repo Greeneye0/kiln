@@ -9,7 +9,7 @@ using System.Text;
 namespace Kiln;
 
 /// <summary>Lab only: where a bot player's join is (<see cref="LabBotInfo.Phase"/>).</summary>
-[Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+[Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public enum LabBotPhase
 {
@@ -34,7 +34,7 @@ public enum LabBotPhase
 }
 
 /// <summary>Lab only: which user group of enshrouded_server.json a bot joins in (its rights, as a password picks).</summary>
-[Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+[Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public enum LabBotGroup
 {
@@ -64,7 +64,7 @@ public enum LabBotGroup
 /// <param name="JoinedStep">Server step of the join.</param>
 /// <param name="InGameStep">Step its entity appeared (0: not yet).</param>
 /// <param name="Reason">The last event; for <see cref="LabBotPhase.Failed"/> and <see cref="LabBotPhase.Left"/>: why.</param>
-[Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+[Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed record LabBotInfo(int Id, LabBotPhase Phase, string Name, int Slot, uint Machine, uint Connection, EntityId Entity,
     int RecordState, uint Permissions, uint Group, int SavesAcked, ulong Account, Guid CharacterId, ulong JoinedStep,
@@ -83,7 +83,7 @@ public sealed record LabBotInfo(int Id, LabBotPhase Phase, string Name, int Slot
 /// <param name="Groups">User groups the server has.</param>
 /// <param name="Publishes">Published session states the bots were added to.</param>
 /// <param name="Why">When not available: why.</param>
-[Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+[Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed record LabBotStatus(bool Available, int Bots, int Groups, ulong Publishes, string Why);
 
@@ -112,7 +112,7 @@ public sealed record LabBotStatus(bool Available, int Bots, int Groups, ulong Pu
 /// }
 /// </code></example>
 /// <seealso cref="LabBotInfo"/>
-[Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+[Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static unsafe class LabBots
 {

@@ -15,7 +15,7 @@ namespace Kiln;
 /// through <see cref="Appearance.Set"/> or <c>Barber.Wear</c> is set. A barber pick the rule refuses is put back (the
 /// character keeps what it had), and a refused one a character joins with in the game's bytes (the creator's) gets its base.
 /// Kiln's look layer is not checked again: on a client-side character it is carried data, the player's like the character
-/// itself. Since 0.2.0-dev.33.</summary>
+/// itself. Since 0.2.0-dev.33.18.</summary>
 /// <example><code>
 /// Unlock = LookUnlock.ModOnly,                                        // a reward the mod hands out
 /// Unlock = LookUnlock.Knowledge("my-mod:horns"),                      // a knowledge name (Knowledge.Has)

@@ -1,7 +1,7 @@
 # French (fr): notes for reviewers
 
 Kiln's French texts (Français) came in 0.2.0-dev.29.19 as a **machine translation** (made with Claude, an AI model),
-waiting for native speakers to check and improve them: [the review issue](https://github.com/frostdev-ops/kiln/issues/92). The files are
+waiting for native speakers to check and improve them: [the review issue](https://github.com/Kiln-Team/kiln/issues/92). The files are
 [`launcher/src/i18n/fr.json`](../../../launcher/src/i18n/fr.json) (the Kiln Launcher) and
 [`runtime/locales/fr.json`](../../../runtime/locales/fr.json) (Kiln's texts in the game);
 [translating.md](../translating.md) has the format and how to test a change without building anything.

@@ -1,7 +1,7 @@
 {
   // A building material with a surface of the game's textures, and a terrain material. Cells reach players as ids,
   // so every player needs the mod ("clients": "mod", which the build works out from these sections).
-  "$schema": "https://raw.githubusercontent.com/frostdev-ops/kiln/main/schema/kiln-blocks.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Kiln-Team/kiln/main/schema/kiln-blocks.schema.json",
   "format": 1,
   "surfaces": {
     // a surface from the game's own textures; PNGs of your own go in "albedo", "normal", ... (docs: world-blocks.md, "Surfaces")

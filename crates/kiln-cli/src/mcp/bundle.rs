@@ -15,10 +15,12 @@ use std::path::{Path, PathBuf};
 pub const FORMAT: u64 = 1;
 /// A bundle file larger than this is refused (a release's is about 5 MB).
 pub const MAX_ZIP: u64 = 96 << 20;
-/// One file inside it.
-const MAX_FILE: u64 = 8 << 20;
+/// One file inside it: a reader leaves a larger one out, so [`collect`] refuses to put one in.
+const MAX_FILE: u64 = 32 << 20;
+/// [`Bundle::note_list`] holds the bullets of this many releases, the newest.
+const NOTE_RELEASES: usize = 40;
 
-pub const REPO: &str = "https://github.com/frostdev-ops/kiln";
+pub const REPO: &str = "https://github.com/Kiln-Team/kiln";
 pub const SITE: &str = "https://frostdev.io";
 
 /// The raw files: bundle path -> bytes.
@@ -163,6 +165,13 @@ pub struct Example {
     pub sample: bool,
 }
 
+/// One bullet of a release's notes: what that release changed.
+#[derive(Debug, Clone, Default)]
+pub struct Note {
+    pub version: String,
+    pub text: String,
+}
+
 /// A row of skill/references/versions.md's table.
 #[derive(Debug, Clone, Default)]
 pub struct VersionRow {
@@ -200,6 +209,9 @@ pub struct Bundle {
     pub search: text::Index,
     pub example_index: text::Index,
     pub notes: BTreeMap<String, String>,
+    /// The bullets of the newest releases' notes, newest release first, and their index.
+    pub note_list: Vec<Note>,
+    pub note_index: text::Index,
     /// schema file name -> parsed schema
     pub schemas: BTreeMap<String, Value>,
     /// schema/schemas.json's rows
@@ -256,6 +268,8 @@ impl Bundle {
             search: text::Index::default(),
             example_index: text::Index::default(),
             notes: BTreeMap::new(),
+            note_list: vec![],
+            note_index: text::Index::default(),
             schemas: BTreeMap::new(),
             schema_index: vec![],
             versions: vec![],
@@ -373,7 +387,26 @@ impl Bundle {
                 b.wiki_pages.insert(asm.clone(), list);
             }
         }
+        b.count_this_release();
+        b.note_list = note_bullets(&b.notes);
+        b.note_index = text::Index::build(b.note_list.iter().map(|n| ("", n.text.as_str(), 1.0)));
+        b.note_index.plural = true;
         Ok(b)
+    }
+
+    /// A release's bundle is built before the roadmap moves that release from "upcoming" to "released". The release
+    /// this data is of counts as released when it has notes and is newer than every released one.
+    fn count_this_release(&mut self) {
+        let Some(me) = SemVersion::try_parse(&self.meta.kiln) else { return };
+        let newest = self.released.first().and_then(|r| SemVersion::try_parse(&r.version));
+        if !self.notes.contains_key(&self.meta.kiln) || newest.is_none_or(|n| me.compare(&n) != std::cmp::Ordering::Greater) {
+            return;
+        }
+        let at = self.upcoming.iter().position(|r| r.version == self.meta.kiln);
+        let mut r = at.map(|i| self.upcoming.remove(i)).unwrap_or_default();
+        r.version = self.meta.kiln.clone();
+        r.date = String::new();
+        self.released.insert(0, r);
     }
 
     fn add_page(&mut self, path: &str, source: &'static str, text: &str) {
@@ -465,6 +498,33 @@ impl Bundle {
     pub fn link(&self, doc: usize, anchor: &str) -> String {
         page_url(&self.docs[doc].path, anchor)
     }
+}
+
+/// The top-level `- ` bullets (with their indented lines) of the newest [`NOTE_RELEASES`] releases' notes.
+fn note_bullets(notes: &BTreeMap<String, String>) -> Vec<Note> {
+    let mut releases: Vec<(&String, &String)> = notes.iter().collect();
+    releases.sort_by(|a, b| match (SemVersion::try_parse(a.0), SemVersion::try_parse(b.0)) {
+        (Some(x), Some(y)) => y.compare(&x),
+        _ => b.0.cmp(a.0),
+    });
+    let mut out: Vec<Note> = vec![];
+    for (version, body) in releases.into_iter().take(NOTE_RELEASES) {
+        let mut open = false;
+        for line in body.lines() {
+            if let Some(rest) = line.strip_prefix("- ") {
+                out.push(Note { version: version.clone(), text: rest.trim().to_string() });
+                open = true;
+            } else if open && line.starts_with("  ") && !line.trim().is_empty() {
+                if let Some(n) = out.last_mut() {
+                    n.text.push(' ');
+                    n.text.push_str(line.trim());
+                }
+            } else {
+                open = false;
+            }
+        }
+    }
+    out
 }
 
 fn boost(source: &str) -> f64 {
@@ -776,7 +836,14 @@ fn parse_caps(text: &str) -> (Vec<CapRow>, Vec<(String, String)>) {
         if !(header[0] == "Row" || header[0] == "Capability" || header[0] == "Name") {
             continue;
         }
-        let names = ticked(&c[0]);
+        let mut names = ticked(&c[0]);
+        if let Some(first) = names.first().cloned() {
+            for n in names.iter_mut().skip(1) {
+                if let Some(tail) = n.strip_prefix('.') {
+                    *n = short_name(&first, tail);
+                }
+            }
+        }
         let col = |want: &str| header.iter().position(|h| h.eq_ignore_ascii_case(want)).and_then(|i| c.get(i)).map(|s| unmd(s)).unwrap_or_default();
         let says = { let s = col("What it says"); if s.is_empty() { c.last().map(|s| unmd(s)).unwrap_or_default() } else { s } };
         for name in names {
@@ -799,6 +866,15 @@ fn parse_caps(text: &str) -> (Vec<CapRow>, Vec<(String, String)>) {
         }
     }
     (rows, reasons)
+}
+
+/// A row written short, after the first of its cell: `blocks.apply.item`, `.weapon` is `blocks.apply.weapon` and
+/// `players.action_hold_input`, `.action_hold_dodge` is `players.action_hold_dodge` (the last part changes), while
+/// `players.input`, `.jump` is `players.input.jump` (a part of the first).
+fn short_name(first: &str, tail: &str) -> String {
+    let Some((head, last)) = first.rsplit_once('.') else { return format!("{first}.{tail}") };
+    let sibling = head.contains('.') || (last.contains('_') && last.split('_').next() == tail.split('_').next());
+    if sibling { format!("{head}.{tail}") } else { format!("{first}.{tail}") }
 }
 
 fn merge_status(text: &str, rows: &mut Vec<CapRow>) {
@@ -898,6 +974,9 @@ pub fn collect(inp: &BuildInput) -> Result<Files> {
         .or_else(|| std::process::Command::new("git").arg("-C").arg(repo).args(["rev-parse", "HEAD"]).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()))
         .unwrap_or_default();
     let built = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|s| s.parse::<i64>().ok()).map(kiln_manage::util::rfc3339).unwrap_or_else(kiln_manage::util::now_rfc3339);
+    if let Some((name, bytes)) = files.iter().find(|(_, b)| b.len() as u64 > MAX_FILE) {
+        bail!("{name} is {} bytes: a file of the data bundle may be {MAX_FILE} at most, and a reader leaves a larger one out", bytes.len());
+    }
     let meta = json!({"format": FORMAT, "kiln": inp.version, "modApi": mod_api, "commit": commit, "built": built, "files": files.len() + 1,
         "site": inp.site.is_some() && files.keys().any(|k| k.starts_with("wiki/"))});
     files.insert("bundle.json".into(), serde_json::to_vec_pretty(&meta)?);
@@ -916,7 +995,7 @@ fn add_tree(files: &mut Files, dir: &Path, prefix: &str, keep: &dyn Fn(&str) -> 
             let rel = p.strip_prefix(dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
             if ft.is_dir() {
                 stack.push(p);
-            } else if ft.is_file() && keep(&rel) && e.metadata()?.len() <= MAX_FILE {
+            } else if ft.is_file() && keep(&rel) {
                 files.insert(format!("{prefix}/{rel}"), std::fs::read(&p)?);
             }
         }

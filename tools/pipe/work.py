@@ -17,8 +17,8 @@ BEAT_S = 2.0
 
 
 class Worker:
-    def __init__(self, engine, line, shared, steps, kinds, say=print):
-        """engine: an execute.Engine of its own folder that runs single tries and never its loop."""
+    def __init__(self, engine, line, shared, steps, kinds, say=print, timing=True):
+        """engine: an execute.Engine of its own folder that runs single tries and never its loop. timing: may this machine measure time?"""
         self.engine, self.line, self.shared, self.say = engine, line, shared, say
         self.steps, self.kinds = {s.name: s for s in steps}, kinds
         self.running = {}        # number -> step name
@@ -29,6 +29,8 @@ class Worker:
         m = engine.machine
         self.about = {"id": os.urandom(8).hex(), "class": m.cls, "cores": engine.cores, "ram_gb": engine.ram_gb, "kinds": sorted(kinds),
                       "offers": sorted(n for n in needs if m.offers(n))}
+        if not timing:
+            self.about["timing"] = False
 
     def go(self):
         """Until the run says stop, or nothing is heard of it any more. Returns why it ended."""

@@ -965,6 +965,25 @@ new: names and fields can still change. The registry stage reads and edits throu
 A registry leaves experimental when its schema is marked stable; until then field names and types can still change. The
 guide: [registries/README.md](registries/README.md).
 
+<a id="kilnx032"></a>
+## KILNX032: the Gate
+
+**What.** The code uses `Kiln.Gate` (`Gate`, `GateRaw`, `GateField<T>`, the registry classes with ready fields such as
+`CreatureState`, `GateActions`, `FrameState`) or the asset records of `Kiln.Assets` (`AssetLayer`, `AssetRegistryRow`,
+`Assets.Registry`). They are `[Experimental("KILNX032")]`. Without the opt-in the compiler reports the use as an error.
+
+**Since when.** 0.2.0-dev.32.
+
+**Fix.** Opt in once in the mod's project file (and its test project):
+
+```xml
+<PropertyGroup>
+  <NoWarn>$(NoWarn);KILNX032</NoWarn>
+</PropertyGroup>
+```
+
+The guide: [the Gate](../services/gate.md).
+
 <a id="kilnx033"></a>
 ## KILNX033: the in-game UI rebuild
 **What.** The code uses the API of Kiln's in-game UI rebuilt in the game's own look (the guide:

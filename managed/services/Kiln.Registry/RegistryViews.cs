@@ -197,7 +197,7 @@ public sealed record RegistryViewSnapshot(string View, RegistryId Id, IReadOnlyD
 /// </code></example>
 /// <seealso cref="RegistryView"/>
 /// <seealso cref="Registry"/>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/views.md">Registry views</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/views.md">Registry views</seealso>
 [Experimental("KILNX031")]
 public static class RegistryViews
 {

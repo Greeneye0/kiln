@@ -60,7 +60,8 @@ public static partial class OwnedEntityRecords
         return store.For(owner, mod);
     }
 
-    /// <summary>Finds one of this mod's active records for the character by its stable ID.</summary>
+    /// <summary>Finds one of this mod's active records for the character by its stable ID. Null when there is none: an
+    /// unknown or empty id, a deleted record, or a record of another mod.</summary>
     [RequiresCapability("kiln.saves")]
     [ServerOnly, TickThreadOnly]
     public static OwnedEntityRecord? Find(CharacterKey owner, Guid id)

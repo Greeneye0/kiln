@@ -3163,6 +3163,19 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                     "block \"{}\": its model shows lying on the ground only, not in the hand: {why}, or point \"tweak\": {{ \"equipment.visualEntity\": ... }} at a template of your own", b.key)));
             }
         }
+        // KL317. Round only counts ContainerBlock.Slots can read. The schema reports decimals and overflow.
+        for b in f.root.as_ref().and_then(|r| r.get("containers")).and_then(Node::as_object).into_iter().flatten() {
+            let Some(slots) = b.value.get("slots") else { continue };
+            let super::json::Value::Number(_, raw) = &slots.value else { continue };
+            let Ok(asked) = raw.parse::<i32>() else { continue };
+            let gets = (asked.clamp(1, 128) + 7) / 8 * 8;
+            if gets != asked {
+                let unit = if asked == 1 { "slot" } else { "slots" };
+                let why = if asked > 128 { "a chest has at most 128 slots" } else { "the game uses rows of 8" };
+                out.push(Diagnostic::new(&f.display, codes::CONTAINER_SLOTS, slots.span,
+                    &format!("block \"{}\" asks for {asked} {unit} and gets {gets} because {why}", b.key)));
+            }
+        }
         // KL406: a rolled item's recipe tooltip shows what a craft does not make (Kiln.Blocks refuses it at load)
         for section in ["weapons", "wands", "armor", "items", "stations"] {
             for b in f.root.as_ref().and_then(|r| r.get(section)).and_then(Node::as_object).into_iter().flatten() {
