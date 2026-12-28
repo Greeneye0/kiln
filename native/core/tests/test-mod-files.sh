@@ -30,5 +30,6 @@ assert 'public static int PrepareServerCook(void* pointer)' in entry and 'L"Prep
 # A failed cook preflight must never remove a mod from an existing world.
 fallback = boot[cook_pre:decide]
 assert 'KLOG_E(' in fallback and all(word not in fallback for word in ('allow_mods =', 'hooks =', 'set_runtime_state(', 'return;', 'safe_idle =')), 'cook failure must log and continue with the ordinary mod list'
-print('package and server cook startup ordering: 9 checks passed')
+assert 'step("services", {}, "Checking mod cooks")' in boot[preflight:cook_pre] and 'step("services")' in fallback, 'cook detail must use the running step and clear before plugins'
+print('package and server cook startup ordering: 10 checks passed')
 PY

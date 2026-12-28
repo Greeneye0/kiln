@@ -58,6 +58,17 @@ int main(int argc, char** argv) {
     std::filesystem::create_directory_symlink(state / "elsewhere", cache);
     assert(!kiln::mod_files::plain_package_path(hash, hash / "plain"));
     namespace fs = std::filesystem;
+    const auto cook = state / "cook";
+    assert(!kiln::clr::server_python_leftover(cook));
+    fs::create_directories(cook / ".python-mine");
+    std::ofstream(cook / "python.zip") << "zip";
+    assert(!kiln::clr::server_python_leftover(cook));
+    for (const auto* prefix : {".python-", ".unpack-"}) {
+        const auto leftover = cook / (prefix + std::string(32, 'a'));
+        fs::create_directory(leftover);
+        assert(kiln::clr::server_python_leftover(cook));
+        fs::remove(leftover);
+    }
     const auto mods = state / "mods";
     for (int i = 0; i < 50; ++i) {
         const auto p = mods / std::to_string(i);
@@ -76,5 +87,5 @@ int main(int argc, char** argv) {
     std::ofstream(mods / "1/assets/cook.json") << "{}";
     assert(kiln::clr::dir_may_need_server_cook(mods / "1"));
     std::filesystem::remove_all(state);
-    std::cout << "mod file index and preflight selection: 77 checks passed\n";
+    std::cout << "mod file index and preflight selection: 81 checks passed\n";
 }

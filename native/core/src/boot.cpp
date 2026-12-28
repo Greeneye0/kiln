@@ -1171,7 +1171,7 @@ void boot() {
     // PIDs can be reused. Never consume an index left by a previous process with our PID.
     { std::error_code ec; std::filesystem::remove(mod_files::index_path(paths().state), ec); }
     if (allow_mods && config().clr && clr::packages_present()) {
-        progress_state::step("services", {}, "Preparing mod package files");
+        progress_state::step("dotnet", {}, "Preparing mod package files");
         if (!clr::prepare_mod_files(api())) KLOG_E("packages: native file views could not be prepared before plugins");
     }
     if (side == KILN_SIDE_SERVER && allow_mods && config().clr && clr::server_cook_candidates_present()) {

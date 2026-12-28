@@ -227,6 +227,7 @@ bool server_cook_candidates_present() {
     namespace fs = std::filesystem;
     const auto& state = profile::state();
     if (state.mode == KILN_PROFILE_NO_MODS || state.mode == KILN_PROFILE_INVALID) return false;
+    if (server_python_leftover(paths().kiln / L"cook")) return true;
     std::vector<fs::path> dirs;
     if (mod_files::read(paths().state, dirs)) {
         for (const auto& dir : dirs)

@@ -5,6 +5,20 @@
 #include <string>
 
 namespace kiln::clr {
+// A host can remove the last recipe after killing a start. Let managed preflight reclaim
+// abandoned interpreters in that case too. It checks the GUID and exclusive lease before deletion.
+inline bool server_python_leftover(const std::filesystem::path& cook) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (fs::is_symlink(fs::symlink_status(cook, ec))) return false;
+    for (auto it = fs::directory_iterator(cook, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        const auto name = it->path().filename().wstring();
+        if (name.size() == 40 && (name.starts_with(L".python-") || name.starts_with(L".unpack-")) && it->is_directory(ec))
+            return true;
+    }
+    return false;
+}
+
 // Cheap conservative filter. Let the managed parser decide for escapes, oversized and unreadable files.
 inline bool dir_may_need_server_cook(const std::filesystem::path& mod_dir) {
     namespace fs = std::filesystem;
