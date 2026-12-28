@@ -25,6 +25,7 @@ S = server 27410843, C = client 27410447.
 | The force is a constant (`mov al, 4; ret`, `BeaufortWindForce::ModerateBreeze`); the Beaufort table's speed for it is 4.0 m/s | C `0x10cd40`, `0x10e7b0`, table `0x1405af0` | [dis][refl] |
 | Its six calls fill the effects buffer (`globalWindDirection`), G-buffer, transparent, depth and shadow passes | C `0x1351fd`, `0x13927f`, `0x142285`, `0x14405f`, `0x144a69`, `0x14513d` | [dis] |
 | Four more users take the same direction with the constant range 4 to 6.5 m/s (two CPU simulations, cloth [guess]; the fog's drifting noise [guess]; one unnamed) | C `0xee0b0`, `0xef800`, `0x1cc700`, `0x1f9520`; range `0x10d480` | [dis] |
+| `0xee0b0` is the per-model update of the swinging lines (`chains2`): it works the breeze out and drops it. `visuals.line_wind` gives it to the lines a mod marked ([models.md](models.md), section 9, "Wind") | C `0xee0b0` | [dis] |
 | The only thing that varies: `0xef800` swings the speed, 4 + 2.5 × the mean of three cosines (0.945 s, 2.327 s, 5.872 s) = 1.5 to 6.5 m/s: a ripple, the same everywhere, not weather | C `0xefb49`..`0xefbe0` | [dis] |
 | Shaders: small plants use the speed only; models use direction and speed; billboards, voxel terrain and buildings neither | `renderer/renderer.gpc` | [spv] |
 | Small plants: `sin(speed/35 · 2π · (position + time))`, so a change of speed shifts the phase by time × change and plants would jump | `Model_GBuffer_DetailScattering` | [spv] |

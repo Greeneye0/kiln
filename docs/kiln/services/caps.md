@@ -1148,6 +1148,7 @@ sides and its inputs.
 | `ui.game_hud_play_hide` | 33.37 | `Ui.GameHud.HidePlayDisplay` ([game-hud.md](game-hud.md)); not seen |
 | `gamedata.expanded_buff_slots` | 33.38 | room for 128 effects on a player ([gamedata.md](gamedata.md)); tried on a dedicated server |
 | `gamedata.buff_clone_save` | 33.39 | effects that a mod marks as saved stay with the character; tried on a dedicated server |
+| `visuals.line_wind` | 33.42 | `wind` on swinging lines ([models.md](../modding/models.md#wind-on-a-chain)); not seen |
 
 ## Rows added in 0.2.0-dev.33.21
 
