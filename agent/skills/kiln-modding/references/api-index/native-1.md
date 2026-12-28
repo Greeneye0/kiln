@@ -311,7 +311,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_caps.h `KilnCapsApi.generation` @56 `0.2.1` — Counts the changes a reader can see, from 1.
 
 ## services/kiln_character_editor.h — service `kiln.character_editor`
-### KilnCharacterEditorApi — 104 bytes
+### KilnCharacterEditorApi — 128 bytes
 - kiln_character_editor.h `KilnCharacterEditorApi.status` @8 `0.2.68`
 - kiln_character_editor.h `KilnCharacterEditorApi.state` @16 `0.2.68`
 - kiln_character_editor.h `KilnCharacterEditorApi.set_tab` @24 `0.2.68`
@@ -324,6 +324,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_character_editor.h `KilnCharacterEditorApi.poll_events` @80 `0.2.68`
 - kiln_character_editor.h `KilnCharacterEditorApi.open` @88 `1.0.0` — v2 (1.0). open: asks the game for its barber screen (HudScreenType CharacterCustomization) with the call...
 - kiln_character_editor.h `KilnCharacterEditorApi.cancel_open` @96 `1.0.0`
+- kiln_character_editor.h `KilnCharacterEditorApi.set_presets` @104 `1.0.0` — set_presets: the tiles after the game's own in its first tab, in this order; the list replaces the last...
+- kiln_character_editor.h `KilnCharacterEditorApi.mark_preset` @112 `1.0.0`
+- kiln_character_editor.h `KilnCharacterEditorApi.draft_preset` @120 `1.0.0`
 
 ## services/kiln_chat.h — service `kiln.chat`
 ### KilnChatApi — 160 bytes
