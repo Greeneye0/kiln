@@ -935,6 +935,9 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     files, entries, reports = {}, [], []
     looks = []  # the models' entries, for those that can share a mesh (cook/shared.py): an NPC body's deferred ones do not
     mod_dir = _mod_dir(p)
+    # The native list and the side files Kiln.Blocks looks up have fixed locations, even if the
+    # recipe writes ordinary models in a subfolder. Keep ordinary paths and assets.json as before.
+    look_out = _rel(mod_dir.joinpath(*COOKED), base_dir.resolve()) if not server and out != "cooked" else out
     turned_on = FT.experimental(doc, str(p))
     physics = physics_of(p, doc)
     for key, mp in sorted(physics.models.items()):  # refused here, before any step: a server's cook refuses what a client's would
@@ -1054,7 +1057,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                 else:
                     base_guid = inputs[base_id]["guid"] if base_id else None
                     kwargs = dict(guid=_model_guid(doc, st, inputs, p), mode=st.get("mode"), name=st.get("name"), material=material,
-                                  material_map=mm, pixel_sizes=st.get("pixelSizes"), stem=st.get("stem"), subdir=out,
+                                  material_map=mm, pixel_sizes=st.get("pixelSizes"), stem=st.get("stem"), subdir=look_out if own_look else out,
                                   target=targets[bone_set.full.partition(":")[2]] if bone_set is not None else _target(doc, st, inputs, k, t, base_dir, p),
                                   global_scale=st.get("globalScale"), own_materials=dict(own) if own else None,  # the blocks as of this step: a later one's are not its
                                   attach=st.get("attach"), bounds=st.get("bounds"), physics=mine, features=turned_on, mod=_chain_mod(doc, p, mine),
@@ -1105,15 +1108,15 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             r["warnings"] = r.get("warnings", []) + step["warnings"]
         r["step"] = i
         if "own" in step and reserved is None:  # every ordinary output precedes the extras, including on a Linux authoring machine
-            reserved = {rel.casefold() for rel in files}
-        if "own" in step and e[1]["file"] not in own_looks and any(rel.casefold() in reserved for rel in f):
+            reserved = {Path(rel).name.casefold() for rel in files}
+        if "own" in step and e[1]["file"] not in own_looks and any(Path(rel).name.casefold() in reserved for rel in f):
             said = _left_out_look(step, "another model already has that cooked name")
             reports.append(said)
             left_out += said["warnings"]
             continue
         files.update(f)
         if "own" in step:
-            reserved.update(rel.casefold() for rel in f)
+            reserved.update(Path(rel).name.casefold() for rel in f)
             own_looks[e[1]["file"]] = (e, r)  # repeated recipe steps, last one wins
             reports.append(r)
             continue
@@ -1151,7 +1154,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         own = _share_own_looks(own_looks.values(), looks, files)
         for rel in [e[0]["file"] for e, _ in own_looks.values() if e[0]["file"] not in files]:
             del outputs[_checked(p, CP.cooked, base_dir / rel, f"the output {rel}")]
-        rel = f"{out}/{W.LOOKS_FILE}"
+        rel = f"{look_out}/{W.LOOKS_FILE}"
         files[rel] = (json.dumps({"format": 1, "entries": own}, indent=2) + "\n").encode()
         outputs[_checked(p, CP.cooked, base_dir / rel, f"the output {rel}")] = files[rel]
     for f, data in outputs.items():
@@ -1209,7 +1212,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         previous = {**{f: h for f, h in theirs.items() if _own_look_file(f)}, **last}
         # Stop advertising the old models before deleting any of their files. If the list itself is
         # locked, leave its resources intact. Never delete a list someone else has since changed.
-        index = f"{out}/{W.LOOKS_FILE}"
+        index = f"{look_out}/{W.LOOKS_FILE}"
         keep_meshes = False
         if index in previous and index not in files:
             digest = previous.pop(index)

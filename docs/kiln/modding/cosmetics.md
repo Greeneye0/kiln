@@ -274,7 +274,7 @@ The cook doesn't read code. A look written only in code needs a step in `assets/
 - If the first look maps every material, map every material on later looks too. Use `"*"` for a default. A later look that would need a new material block in the mod falls back to the first model with a cook warning.
 - For explicit `worn` steps, the last step for that file provides the defaults.
 
-The model's GUID follows from `<mod>:model:<path without the extension>`, and the block works out the same, so there's nothing to copy between them. The cooked files are `assets/cooked/<path with _ for />.bin`, `.blob` and `.model.json`. The model of a second look of the file has `-look-` and eight letters or digits after that name, and `assets/cooked/looks.v1.json` lists it, not `assets/assets.json`.
+The model's GUID follows from `<mod>:model:<path without the extension>`, and the block works out the same, so there's nothing to copy between them. The cooked files are `assets/cooked/<path with _ for />.bin`, `.blob` and `.model.json`. The model of a second look of the file has `-look-` and eight letters or digits after that name, and `assets/cooked/looks.v1.json` lists it, not `assets/assets.json`. The list and the extra models stay directly under `assets/cooked/` even if the recipe writes the plain model to a subfolder.
 
 The build copies a mod's `models/` folder with it, as `blocks/` and `assets/` (`KilnModFolders`, [mdk.md](mdk.md)).
 

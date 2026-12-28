@@ -414,6 +414,20 @@ class TwoLooks(Base):
         self.assertFalse(self.own_list(root))
         self.assertIn("cosmetics.b", str(report.get("warnings")))
 
+    def test_readers_find_extra_models_when_recipe_writes_to_a_subfolder(self):
+        root = self.mod("subfolder", cosmetics(a=look("red"), b=look("blue")), [])
+        (root / "assets/cook.json").write_text(json.dumps({"format": 1, "out": "cooked/wear", "steps": []}))
+        report = self.cook(root)
+        (entry,) = self.own_list(root)
+        self.assertEqual(entry["patch"][0]["blob"], "cooked/wear/models_hat.blob")
+        self.assertEqual(self.cooked(root, look("blue"))["guid"], entry["guid"])
+        self.assertTrue((root / "assets" / entry["file"]).is_file())
+        self.assertIn("cooked/looks.v1.json", [e["file"] for e in report["outputs"]])
+        self.blocks(root, cosmetics(a=look("red")))
+        self.cook(root)
+        self.assertFalse([f for f in files(root) if "look-" in f or f.endswith(W.LOOKS_FILE)])
+        self.assertTrue((root / "assets/cooked/wear/models_hat.bin").is_file())
+
     def test_the_key(self):
         """Kiln.Blocks (OwnLooksTests.cs) and the launcher (modded_looks.rs) work out the same."""
         for said, key in KEYS:
