@@ -27,10 +27,15 @@ constinit TreeMemory g_tree(&pages, &give);
 
 struct Wrapped {
     KilnHandle handle = 0;
-    void* next = nullptr;  // written before the wrapper can be reached; good for the life of the process
+    void* first = nullptr; // written once before the wrapper can be reached
+    std::atomic<void*> renewed{nullptr};
 };
 Wrapped g_links[unsigned(MemoryLink::count)];
-template <class Fn> Fn next(MemoryLink l) { return reinterpret_cast<Fn>(g_links[unsigned(l)].next); }
+template <class Fn> Fn next(MemoryLink l) {
+    Wrapped& link = g_links[unsigned(l)];
+    void* current = link.renewed.load(std::memory_order_acquire);
+    return reinterpret_cast<Fn>(current ? current : link.first);
+}
 
 using Allocate = void* (*)(void*, void*, uint64_t, uint64_t, uint8_t, uint8_t);
 void* pool_allocate(void* self, void* answer, uint64_t bytes, uint64_t alignment, uint8_t flags, uint8_t extra) {
@@ -83,7 +88,13 @@ struct GameMemory final : MemoryHost {
         order.size = sizeof order;
         order.priority = INT32_MIN;  // innermost: what the game really answers
         auto wrap = [&](uint32_t id, auto fn) {
-            return api->wrap(g_owner, id, &order, reinterpret_cast<void*>(fn), &link.next, &link.handle) == KILN_OK;
+            // Unsubscribe does not wait. Never let a reinstall write a plain pointer while a worker reads it.
+            // Each earlier continuation remains callable for the process lifetime (kiln_gate_functions.h).
+            void* renewed = nullptr;
+            void** target = link.first ? &renewed : &link.first;
+            if (api->wrap(g_owner, id, &order, reinterpret_cast<void*>(fn), target, &link.handle) != KILN_OK) return false;
+            if (renewed) link.renewed.store(renewed, std::memory_order_release);
+            return true;
         };
         switch (l) {
         case MemoryLink::pool_allocate: return wrap(gf::build::tlsfAllocate::kStableId, &pool_allocate);

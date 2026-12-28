@@ -276,11 +276,13 @@ public:
     // made again once, whichever way it came. Never clear AllowNull. Even a fresh memory estimate can be out of date.
     template <class Next>
     void* pool_allocate(void* self, void* answer, uint64_t bytes, uint64_t alignment, uint8_t flags, uint8_t extra, Next next) {
-        void* out = next(self, answer, bytes, alignment, flags, extra);
         const uintptr_t pool = uintptr_t(self);
-        if (!pool || pool != pool_.load(std::memory_order_acquire) || (flags & (kMayFail | kNoGeneral)) != kMayFail ||
-            !bytes || !answer || out != answer || got(answer)) return out;
-        if (retry(pool, answer, bytes, alignment, flags, extra, next)) {
+        if ((flags & (kMayFail | kNoGeneral)) != kMayFail || !bytes || !answer || !pool || pool != pool_.load(std::memory_order_acquire))
+            return next(self, answer, bytes, alignment, flags, extra);
+        const auto period = period_.load(std::memory_order_acquire);
+        void* out = next(self, answer, bytes, alignment, flags, extra);
+        if (out != answer || got(answer) || !current(pool, period)) return out;
+        if (retry(pool, period, answer, bytes, alignment, flags, extra, next)) {
             helped_.fetch_add(1, std::memory_order_relaxed);
             helped_bytes_.fetch_add(bytes, std::memory_order_relaxed);
         } else {
@@ -321,6 +323,10 @@ private:
     uintptr_t root_ = 0;
     std::atomic<uint32_t> held_{0};
     std::atomic<uintptr_t> pool_{0};  // the renderer's pool while something is held
+    std::atomic<uint64_t> period_{0}; // a later view may have the same pool, even the same renderer
+    bool current(uintptr_t pool, uint64_t period) const {
+        return pool == pool_.load(std::memory_order_acquire) && period == period_.load(std::memory_order_acquire);
+    }
     std::atomic<std::thread::id> maker_{};
     bool called_ = false;  // these two belong to the thread in maker_
     uintptr_t made_ = 0;
@@ -363,6 +369,7 @@ private:
     void drop() {
         if (held_.fetch_sub(1) != 1) return;
         pool_.store(0, std::memory_order_release);
+        period_.fetch_add(1, std::memory_order_release);
         root_ = 0;
         for (unsigned i = unsigned(MemoryLink::count); i-- > 0;) host_.detach(MemoryLink(i));
         const uint32_t helped = helped_.load(), empty = empty_.load();
@@ -387,7 +394,8 @@ private:
     // Mirror only the four counters at 8c30c2. Free (8c63cf) subtracts the actual block size even after the last hold.
     // Try once, never wait. No call into the game or Kiln while holding its lock.
     struct Spill { uint64_t bytes, peak_bytes; uint32_t count, peak_count; };
-    bool charge(uintptr_t pool, uint64_t actual) {
+    bool charge(uintptr_t pool, uint64_t period, uint64_t actual) {
+        if (!current(pool, period)) return false;
         // kiln-game-value: kept: TLSF spinlock, client 27410447 8bf3c0, also used by voxel_store_dynamic.h
         constexpr uint32_t locked = 0x80000000u;
         std::atomic_ref<uint32_t> lock(*reinterpret_cast<uint32_t*>(pool + at_.spin));
@@ -397,7 +405,7 @@ private:
         Spill s;
         std::memcpy(&s, address, sizeof s);
         const bool fits = actual && actual <= kMostSpilled && s.bytes <= kMostSpilled - actual && s.count < UINT32_MAX &&
-                          pool == pool_.load(std::memory_order_acquire) && !*reinterpret_cast<uint8_t*>(pool + at_.frozen);
+                          current(pool, period) && !*reinterpret_cast<uint8_t*>(pool + at_.frozen);
         if (fits) {
             s.bytes += actual;
             ++s.count;
@@ -410,7 +418,7 @@ private:
     }
     template<class T> bool get(uintptr_t address, T& value) { return host_.read(&value, address, sizeof value); }
     template<class Next>
-    bool retry(uintptr_t pool, void* answer, uint64_t bytes, uint64_t alignment, uint8_t flags, uint8_t extra, Next& next) {
+    bool retry(uintptr_t pool, uint64_t period, void* answer, uint64_t bytes, uint64_t alignment, uint8_t flags, uint8_t extra, Next& next) {
         uintptr_t general = 0, table = 0;
         uint8_t always = 0, frozen = 0;
         // kiln-game-value: kept: allocator table slot 2, client 27410447 14013e8, as for TreeMemory.
@@ -418,14 +426,14 @@ private:
         if (bytes > kMostRequest || !get(pool + at_.pool_flags, always) || (always & (kMayFail | kNoGeneral)) ||
             !get(at_.general, general) || !general || general == pool || !get(general + at_.frozen, frozen) || frozen ||
             !get(general, table) || !table || !get(table + 2 * sizeof(void*), give) || !give ||
-            host_.left() < 2 * bytes + kKeepFree || pool != pool_.load(std::memory_order_acquire)) return false;
+            host_.left() < 2 * bytes + kKeepFree || !current(pool, period)) return false;
         // As at 8c308e the fallback only inherits zero-fill. Keep AllowNull too. The original three words stay
         // untouched until we can return the block through the render pool's normal free path.
         struct Answer { uintptr_t at, size, third; } block{};
         void* source = reinterpret_cast<void*>(general);
         auto* result = next(source, &block, bytes, alignment, uint8_t((flags & 8) | kMayFail), extra);
         if (!block.at) return false;
-        if (result != &block || block.size < bytes || !charge(pool, block.size)) {
+        if (result != &block || block.size < bytes || !charge(pool, period, block.size)) {
             give(source, reinterpret_cast<void*>(block.at), 0);
             return false;
         }

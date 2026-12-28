@@ -341,6 +341,20 @@ void second_try() {
     CHECK(!w.ask(&w.render, 1000, 12) && w.calls.size() == 1);  // the view is gone: the game as it always is
     h.end();  // twice is once
     CHECK(!w.host.links && w.host.lines == 1);
+    // A worker can be returning from the old link while a new view is already in the same renderer.
+    auto old = w.memory.hold(w.at(), 0);
+    SceneMemory::Hold fresh;
+    Answer a;
+    auto crossing = [&](void* s, void* out, uint64_t b, uint64_t al, uint8_t f, uint8_t e) {
+        if (s == &w.render) {
+            old.end();
+            fresh = w.memory.hold(w.at(), 0);
+        }
+        return w.original(s, out, b, al, f, e);
+    };
+    w.memory.pool_allocate(&w.render, &a, 100, 16, 12, 0, crossing);
+    CHECK(fresh && !a.at);
+    fresh.end();
 }
 
 // The game's own workers ask while a second view is there, from every thread at once.
