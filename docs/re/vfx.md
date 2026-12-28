@@ -838,6 +838,8 @@ The rules of a texture in a material, all holding for 13,207 of 13,207 images: a
 
 Image order in vanilla: emissive, albedo, normal, params, height, then the second layer, then anisotropy, tint masks, translucency. A feedback list names a layer's images, without anisotropy or translucency.
 
+Tint masks (`albedoTintShaderData[0].maskMaps`, 0x70, 0x74, 0x78) in the installed client **[data]**: 579 Pbr materials have some, 1,630 masks, all BC4 unorm. All 579 name every one of them in the first layer's feedback list, in image order, and `enableLayerBitMask` (0x6c) has bit *i* exactly where mask *i* has an image. The second layer's are never used. All three on 503 materials, two on 45, one on 31. 1,586 masks are as wide as the albedo, the others from 1/2 down to 1/128 of it. The longest feedback list has 8 images, the loader's limit (15 materials: emissive, four maps, three masks).
+
 **Light under the skin [data] [spv].** Of 3,526 materials in KFC version 1326332, 158 list a `translucencyMap`
 (image `dataOffset` +0xa4). All 158 list it last as BC4 UNORM (139), and none names it in `textureFeedbacks`.
 Kiln uses the same slot and order for a combined mask and thickness map, with `translucencyStrength` (+0xa0)
@@ -873,6 +875,8 @@ the input before doing that. A missing or incompatible original leaves the edit 
 | `emissiveMap` | Only if not 0. rgb × `intensity` × mix(1, scene exposure, `exposureCorrectionFactor`), × the instance's emissive factor |
 | `texCoordScaling` | Multiplies UV 0. The sampler is `g_rfxSamplers[0]`, always wrap |
 | Vertex colour | `multiplyAlbedoVertexColorChannelSwizzle` 0 multiplies albedo by linear vertex rgb; 255 is none |
+
+For each bit *i* of `enableLayerBitMask`, mask *i* (R) weighs the instance's colour *i*, its bytes over 255 with no conversion: `T = sum((colour, 1) * mask)`, and where `T.w > 0` the linear albedo becomes `albedo * (saturate(1 - T.w) + T.rgb)`. A body part's colours are the skin, eyebrow and eye colour, armour's the dye's or the item's. A `MaterialBlock` writes the masks from `tintMask`.
 
 There is **no tint in the block**: `albedoTintShaderData` masks tint with colours from the instance (player dyes), and a material has no constant colour, roughness or metallic. All of that comes from textures. So a block's plain values are built into constant 16 × 16 textures, as the game's own constant maps are.
 

@@ -107,7 +107,7 @@ def tinted(albedo, colours, masks):
     if t[3] <= 0:
         return list(albedo)
     keep = min(max(1 - t[3], 0), 1)
-    return [a * min(max(keep + t[k], 0), 1) for k, a in enumerate(albedo)]
+    return [a * (keep + t[k]) for k, a in enumerate(albedo)]
 
 
 def bc5_flat(block):
@@ -417,6 +417,25 @@ class TintMask(Base):
         for a, b in zip(tinted(albedo, ((92, 58, 44), (0, 0, 0), (0, 0, 0)), {k: m[16][4] for k, m in got.items()}), (0.85 * 92 / 255, 0.8 * 58 / 255, 0.78 * 44 / 255)):
             self.assertAlmostEqual(a, b, places=5)
 
+    def test_the_record_other_readers_are_held_to(self):
+        shared = json.loads((REPO / "schema/fixtures/material-tint-mask.json").read_text(encoding="utf-8"))
+        mask = painted(16, 16, lambda x, y: (255 if x < 8 else 0, 0, 255 if y >= 8 else 0, 255))
+        c = cook(MatMod(self.tmp, "m", {"skin": shared["block"]}, files={"mask.png": mask}), tmp=self.tmp)
+        self.assertEqual(blocks_in(c)["skin"]["tintChannels"], shared["channels"])
+        self.assertEqual(c.resource(guid_of("m", "skin"), MATERIAL).hex(), shared["record"])
+
+    def test_the_pages_example_cooks(self):
+        page = (REPO / "docs/kiln/modding/materials.md").read_text(encoding="utf-8").split("## Skin and dyes")[1].split("```jsonc\n")[1].split("```")[0]
+        blocks = json.loads(page)["materials"]
+        files = {f: png(16, 16) for b in blocks.values() for f in b.values() if str(f).endswith(".png")}
+        for f in files:
+            if "mask" in f:
+                files[f] = painted(16, 16, lambda x, y: (x * 16, 255 - x * 16, 0, 255))
+        c = cook(MatMod(self.tmp, "m", blocks, files=files), tmp=self.tmp)
+        self.assertEqual(c.report["warnings"], [])
+        for name in blocks:
+            self.assertEqual(self.masks(c, name)[0], 3, name)
+
     def test_every_kind_on_the_pbr_shaders_takes_one(self):
         mask = painted(16, 16, lambda x, y: (x * 16, 0, 0, 255))
         c = cook(MatMod(self.tmp, "m", {k: {"kind": k, "tintMask": "m.png"} for k in Kinds.PIPELINES}, files={"m.png": mask}), tmp=self.tmp)
@@ -476,7 +495,7 @@ class TintMask(Base):
             h.update(c.resource(guid_of("m", name), MATERIAL))
             for i in decoded(c, "m", name)["images"]:
                 h.update(c.blob(i["texture"]["content"]["hash"]) + c.blob(i["texture"]["mipTailContent"]["hash"]))
-        self.assertEqual(h.hexdigest(), "SHA_BEFORE")
+        self.assertEqual(h.hexdigest(), "4a82d367e876df98a2c9916aa7c4659b7998d31a82b6f10a814d4e6247c3b7a4")
 
 
 class Particles(Base):

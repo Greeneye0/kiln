@@ -3,6 +3,8 @@
   "materials": {
     "good": { "kind": "metal", "albedo": "tex/ok.png" },
     "odd": { "albedo": "tex/odd.png" },
-    "tiny": { "emissive": { "map": "tex/tiny.png", "strength": 2 } }
+    "tiny": { "emissive": { "map": "tex/tiny.png", "strength": 2 } },
+    "skin": { "albedo": "tex/ok.png", "tintMask": "tex/ok.png" },
+    "torn": { "tintMask": "tex/odd.png" }
   }
 }

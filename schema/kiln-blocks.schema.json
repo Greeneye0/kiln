@@ -2082,7 +2082,7 @@
         "description": { "type": "string" },
         "slot": { "enum": ["head", "upperBody", "arms", "lowerBody", "feet"], "description": "Which vanity slot it goes in." },
         "look": { "$ref": "#/$defs/wornLookRef" },
-        "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask. Default false." },
+        "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask: most of the game's do, and a material block with tintMask. Default false." },
         "recipe": { "$ref": "#/$defs/recipe" },
         "loot": { "$ref": "#/$defs/loot" },
         "was": { "$ref": "#/$defs/name" }

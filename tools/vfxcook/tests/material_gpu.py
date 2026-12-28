@@ -117,6 +117,7 @@ FILES = {
     "mr.png": png(SIZE, SIZE, lambda x, y: (0, 64, 255, 255) if x < SIZE // 2 else (0, 200, 0, 255)),
     "ao.png": png(SIZE, SIZE, lambda x, y: (128, 0, 0, 255)),
     "normal.png": png(SIZE, SIZE, lambda x, y: (128, 128, 0, 255) if x < SIZE // 2 else (200, 128, 0, 255)),
+    "mask.png": png(SIZE, SIZE, lambda x, y: ((255, 0, 0, 255), (0, 128, 0, 255), (0, 0, 255, 255), (0, 0, 0, 255))[x * 4 // SIZE]),
     "emissive.png": png(SIZE, SIZE, lambda x, y: (0, 0, 0, 255) if x < SIZE // 2 else (255, 255, 255, 255)),
 }
 MATERIALS = {
@@ -127,6 +128,7 @@ MATERIALS = {
     "flip": {"tint": "#ffffff", "doubleSided": True},
     "keep": {"kind": "cutout", "albedo": "albedo.png", "alphaTest": 0.2},
     "cut": {"kind": "cutout", "albedo": "albedo.png"},
+    "skin": {"tint": "#e6dcd8", "tintMask": "mask.png"},
 }
 
 failures = 0
@@ -240,6 +242,10 @@ def pixel(raw, x, y, stride=4):
     return raw[at:at + stride]
 
 
+def to_srgb(v):
+    return v * 12.92 if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
+
+
 def rgb9e5(v):
     e = (v >> 27) - 15 - 9
     return tuple((v >> s & 511) * 2.0 ** e for s in (0, 9, 18))
@@ -306,6 +312,19 @@ def run_gbuffer():
     check("maps: emissive off where the map is black", left["emissive"], 0, 0)
     want = tuple(ch * 8 * (0.5 * 1.0 + 0.5 * 1.0) for ch in linear_of("#7fd4ff"))
     check("maps: emissive = map x colour x strength", rgb9e5(right["emissive"]), want, 0.08)
+
+    # tintMask: a quarter of the picture for each colour of the instance (the second half painted), and one it leaves alone
+    colours = ((178, 140, 120), (60, 40, 30), (70, 130, 190))
+    for i, colour in enumerate(colours):
+        struct.pack_into("<4B", buffers["g_instanceData"], 0x60 + 4 * i, *colour, 255)
+    g = gbuffer("skin")
+    base = linear_of("#e6dcd8")
+    for i, (colour, mask) in enumerate(zip(colours, (1, 128 / 255, 1))):
+        want = [round(255 * to_srgb(a * (1 - mask + mask * k / 255))) for a, k in zip(base, colour)]
+        check(f"tintMask: colour {i} where its channel is painted", values(g, SIZE * (2 * i + 1) // 8, 128)["albedo"], want, 2)
+    check("tintMask: the albedo where nothing is painted", values(g, SIZE * 7 // 8, 128)["albedo"], (0xe6, 0xdc, 0xd8), 2)
+    check("no tintMask: the instance's colours change nothing", values(gbuffer("solid"), 40, 40)["albedo"], (0x33, 0x66, 0x99), 2)
+    struct.pack_into("<3I", buffers["g_instanceData"], 0x60, 0, 0, 0)
 
     # The triangle's area is negative in framebuffer coordinates: with front face counter-clockwise, this pipeline's, it shows its back.
     def z_bit(name, pipeline_id=pipe):

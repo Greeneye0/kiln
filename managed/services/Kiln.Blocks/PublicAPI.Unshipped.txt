@@ -3,6 +3,8 @@ Kiln.MaterialBlock.Edits.get -> string?
 Kiln.MaterialBlock.Edits.init -> void
 Kiln.MaterialBlock.Subsurface.get -> Kiln.SubsurfaceBlock?
 Kiln.MaterialBlock.Subsurface.init -> void
+Kiln.MaterialBlock.TintMask.get -> string?
+Kiln.MaterialBlock.TintMask.init -> void
 Kiln.SubsurfaceBlock
 Kiln.SubsurfaceBlock.<Clone>$() -> Kiln.SubsurfaceBlock!
 Kiln.SubsurfaceBlock.Color.get -> string?

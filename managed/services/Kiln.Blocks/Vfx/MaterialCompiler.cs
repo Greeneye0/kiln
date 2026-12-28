@@ -142,6 +142,7 @@ internal static partial class Compiler
         }
         Png("albedo", m.Albedo);
         Colour("tint", m.Tint);
+        Png("tintMask", m.TintMask);
         Png("normal", m.Normal?.Map);
         WarnRange("normal.strength", m.Normal?.Strength, 0, 0, 16);
         Png("params", m.Params);

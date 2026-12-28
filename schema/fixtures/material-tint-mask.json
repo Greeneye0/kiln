@@ -1,0 +1,12 @@
+{
+  "say": "The record Kiln's cook writes for `block` of the mod `m`, named `skin`, with mask.png 16x16: R 255 in the left half, B 255 in the lower half, G nowhere. Read by the cook's own tests and by Kiln.Visuals' (which dye channels a mod's material has).",
+  "block": {
+    "tint": "#e6dcd8",
+    "tintMask": "mask.png"
+  },
+  "channels": [
+    0,
+    2
+  ],
+  "record": "RECORD"
+}

@@ -33,6 +33,12 @@ public sealed record MaterialBlock : IBlock
     public string? Albedo { get; init; }
     /// <summary><c>#rrggbb</c>, sRGB: multiplies the albedo. Without one it is the colour.</summary>
     public string? Tint { get; init; }
+    /// <summary>Where the material takes the colours of who wears it: a PNG, linear, whose R, G and B are the masks of colours 0, 1 and 2.
+    /// On a body those are the skin, eyebrow and eye colour (or a part's own <c>PartColors</c>), on armour the dye's or the item's three colours.
+    /// A colour multiplies the albedo where its mask is white and leaves it where the mask is black. A PNG that is grey everywhere is one mask,
+    /// for colour 0. A channel with nothing in it costs no texture. Any size a map may have, also smaller than the albedo. Not the same as
+    /// <see cref="Tint"/>, one fixed colour built into the albedo. Since 0.2.0-dev.33.42.</summary>
+    public string? TintMask { get; init; }
     /// <summary>A tangent-space normal map, green up as in glTF and Blender.</summary>
     public NormalMap? Normal { get; init; }
     /// <summary>A PNG in the game's own layout, linear: R metallic, G roughness, B occlusion, and A reflectance if <see cref="Reflectance"/> says so.</summary>

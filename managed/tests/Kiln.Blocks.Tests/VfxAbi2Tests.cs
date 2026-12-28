@@ -290,6 +290,16 @@ public sealed class VfxAbi2Tests
             Assert.Contains(needle, warns);
     }
 
+    [Fact]
+    public void A_tint_mask_reaches_the_builder_as_written_and_only_when_written()
+    {
+        static string Lowered(MaterialBlock m) => Compiler.Lower(new ModBlocks("vfx-tint", 1), "skin", m).Item2.Json.ToJsonString();
+        Assert.Contains("\"tintMask\":\"textures/skin_mask.png\"", Lowered(new MaterialBlock { Albedo = "textures/skin.png", TintMask = "textures/skin_mask.png" }));
+        Assert.DoesNotContain("tintMask", Lowered(new MaterialBlock { Albedo = "textures/skin.png" }));
+        foreach (var kind in Enum.GetValues<MaterialKind>())
+            Assert.Contains("tintMask", Lowered(new MaterialBlock { Kind = kind, TintMask = "m.png" }));
+    }
+
     private static string? VfxError(VfxBlock block) =>
         Record.Exception(() => Compiler.Define(new ModBlocks("vfx-limit", 1) { ManifestClients = "mod" }, "big", block))?.Message;
 
