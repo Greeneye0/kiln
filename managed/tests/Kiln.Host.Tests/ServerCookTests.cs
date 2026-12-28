@@ -345,6 +345,64 @@ public sealed class ServerCookTests : IDisposable
     }
 
     [Fact]
+    public void Python_Uses_The_Shipped_Archive_Before_Path_And_Protects_Live_Extractions()
+    {
+        var (game, kiln, mods, data, config, _) = MakeServer("shipped");
+        var tools = MakeFakeTools(Path.Combine(kiln, "cooktools"));
+        var (archive, digest) = MakeZip(Path.Combine(tools, "python.zip"), ("python.exe", "verified"));
+        var exe = OperatingSystem.IsWindows() ? "python.exe" : "python3";
+        var installed = Path.Combine(_root, exe);
+        var local = Path.Combine(Directory.CreateDirectory(Path.Combine(kiln, "python")).FullName, exe);
+        File.WriteAllText(installed, "system");
+        File.WriteAllText(local, "local");
+        var probes = 0;
+        var env = new ServerCookPython.EnvironmentOverrides {
+            EnvRepo = "", PathEnv = _root, Pin = new("3.14", "https://example.invalid", digest, false),
+            Downloader = (_, _, _, _) => throw new InvalidOperationException("no download"),
+            Prober = (path, _, _) => {
+                probes++;
+                Assert.True(File.Exists(path));
+                return new(true, 3, 14, "stdlib", false, null);
+            }
+        };
+        ResolvedPython Choose(string source, string? named = null)
+        {
+            var r = ServerCookPython.Resolve(game, data, new(Python: named), (_, _) => { }, env);
+            Assert.Equal(PythonResolutionStatus.Ok, r.Status);
+            Assert.Equal(source, r.Python!.Source);
+            return r.Python;
+        }
+        Choose("cook.json python", installed).Dispose();
+        Choose("kiln/python").Dispose();
+        File.Delete(local);
+        var cook = Directory.CreateDirectory(Path.Combine(kiln, "cook")).FullName;
+        var upload = Path.Combine(cook, "python.zip");
+        File.Copy(archive, upload);
+        Choose("kiln/cook/python.zip").Dispose();
+        File.WriteAllText(upload, "incomplete upload");
+        using var first = Choose("kiln/cooktools/python.zip");
+        Assert.Equal("verified", File.ReadAllText(first.Program));
+        var abandoned = Directory.CreateDirectory(Path.Combine(cook, ".python-" + Guid.NewGuid().ToString("N")));
+        var partial = Directory.CreateDirectory(Path.Combine(cook, ".unpack-" + Guid.NewGuid().ToString("N")));
+        var unrelated = Directory.CreateDirectory(Path.Combine(cook, ".python-mine"));
+        var host = new TestHost();
+        using var mgr = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
+        var idle = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log, env);
+        Assert.False(idle.RanCook);
+        Assert.Equal(4, probes);
+        Assert.False(Directory.Exists(abandoned.FullName));
+        Assert.False(Directory.Exists(partial.FullName));
+        Assert.True(Directory.Exists(unrelated.FullName));
+        Assert.True(File.Exists(first.Program));
+        first.Dispose();
+        Assert.False(Directory.Exists(first.Unpacked));
+        File.WriteAllText(archive, "not pinned");
+        Choose("PATH").Dispose();
+        Assert.Equal(5, probes);
+        Assert.Equal("incomplete upload", File.ReadAllText(upload));
+    }
+
+    [Fact]
     public void SpawnForbidden_Host_Logs_One_Action_And_Reports_The_Due_Mod()
     {
         var (game, kiln, mods, data, config, state) = MakeServer("no-spawn");

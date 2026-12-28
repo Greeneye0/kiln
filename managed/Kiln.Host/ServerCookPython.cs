@@ -30,12 +30,14 @@ internal sealed record ResolvedPython(
     int Minor,
     string ZstdBackend,
     string Source,
-    string? Unpacked = null) : IDisposable
+    string? Unpacked = null,
+    FileStream? Lease = null) : IDisposable
 {
     public void Dispose()
     {
         if (Unpacked is not null)
             try { Directory.Delete(Unpacked, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        Lease?.Dispose();
     }
 }
 
@@ -53,7 +55,7 @@ internal sealed record PinnedPythonSpec(
 
 /// <summary>Locates Kiln's cook tools (<c>kiln/cooktools</c> or <c>KILN_REPO</c>) and a verified Python interpreter
 /// (&gt;= 3.10 with a zstd decoder): <c>KILN_PYTHON</c> → config <c>python</c> → <c>kiln/python/python.exe</c> →
-/// verified cached or pre-uploaded pinned <c>kiln/cook/python.zip</c> (no <c>.exe</c> upload over FTP) →
+/// uploaded <c>kiln/cook/python.zip</c> → shipped <c>kiln/cooktools/python.zip</c> → verified cache →
 /// <c>PATH</c> → opt-in verified HTTPS download (<c>"download": true</c> only).</summary>
 internal static class ServerCookPython
 {
@@ -188,6 +190,35 @@ internal static class ServerCookPython
         }
     }
 
+    // Hold the sibling file exclusively from before extraction until all tools exit. A simultaneous
+    // start may scavenge an interrupted extraction, but never another live server's interpreter.
+    private static FileStream Lease(string folder) => new(folder + ".lock", FileMode.OpenOrCreate,
+        FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+
+    internal static void CleanInterrupted(string gameDir)
+    {
+        var parent = Path.Combine(gameDir, "kiln", "cook");
+        if (!Directory.Exists(parent) || !ServerCookHash.PlainPathUnder(gameDir, parent)) return;
+        try
+        {
+            foreach (var path in Directory.EnumerateDirectories(parent, ".*"))
+            {
+                var name = Path.GetFileName(path);
+                if (!(name.StartsWith(".python-", StringComparison.Ordinal) || name.StartsWith(".unpack-", StringComparison.Ordinal))
+                    || !Guid.TryParseExact(name.AsSpan(8), "N", out _)) continue;
+                var folder = Path.Combine(parent, ".python-" + name[8..]);
+                if (ServerCookHash.IsLinkOrReparse(path) || ServerCookHash.IsLinkOrReparse(folder + ".lock")) continue;
+                try
+                {
+                    using var unused = Lease(folder);
+                    Directory.Delete(path, recursive: true);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     internal static PythonResolution Resolve(
         string gameDir,
         string dataDir,
@@ -220,18 +251,22 @@ internal static class ServerCookPython
         var parent = Path.Combine(gameDir, "kiln", "cook");
         var uploaded = Path.Combine(parent, "python.zip");
         var saved = Path.Combine(parent, pin.Sha256 + ".zip");
-        var unpacked = Path.Combine(parent, ".python-" + Guid.NewGuid().ToString("N"));
+        var shipped = Path.Combine(gameDir, "kiln", "cooktools", "python.zip");
         PythonResolution Pinned(string zip, string label, bool download)
         {
+            var unpacked = Path.Combine(parent, ".python-" + Guid.NewGuid().ToString("N"));
+            FileStream? lease = null;
             var keep = false;
             var safePath = false;
             try
             {
-                if (!ServerCookHash.PlainPathUnder(gameDir, zip)) throw new IOException("the Python archive path crosses a link");
+                if (!ServerCookHash.PlainPathUnder(gameDir, zip) || !ServerCookHash.PlainPathUnder(gameDir, parent))
+                    throw new IOException("the Python archive or work folder crosses a link");
+                Directory.CreateDirectory(parent);
+                lease = Lease(unpacked);
                 safePath = true;
                 if (download)
                 {
-                    Directory.CreateDirectory(parent);
                     using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                     downloader(pin.Url, zip, MaxDownloadBytes, limit.Token).GetAwaiter().GetResult();
                 }
@@ -247,7 +282,7 @@ internal static class ServerCookPython
                     return new(PythonResolutionStatus.DownloadFailed, tools, null, probe.Error ?? "pinned Python could not read game files");
                 keep = true;
                 return new(PythonResolutionStatus.Ok, tools,
-                    new(exe, probe.Major, probe.Minor, probe.Zstd, label, unpacked), $"using Python {pin.Version} from {label}");
+                    new(exe, probe.Major, probe.Minor, probe.Zstd, label, unpacked, lease), $"using Python {pin.Version} from {label}");
             }
             catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException or InvalidDataException)
             {
@@ -256,67 +291,80 @@ internal static class ServerCookPython
             finally
             {
                 if (safePath && download) try { File.Delete(zip); } catch { }
-                if (safePath && !keep) try { Directory.Delete(unpacked, recursive: true); } catch { }
+                if (!keep && lease is not null)
+                {
+                    try { Directory.Delete(unpacked, recursive: true); } catch { }
+                    lease.Dispose();
+                }
             }
         }
 
         string? firstProblem = null;
         var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         var pathEnv = overrides is not null ? overrides.PathEnv : Environment.GetEnvironmentVariable("PATH");
-        var probeClock = System.Diagnostics.Stopwatch.StartNew();
-        foreach (var (candidate, source, isExplicit) in candidates.Concat(FindOnPath(pathEnv).Select(p => (p, "PATH", false))))
+        PythonResolution? ProbePrograms(IEnumerable<(string Path, string Source, bool Explicit)> programs)
         {
-            if (source == "PATH" && (File.Exists(uploaded) || File.Exists(saved))) break;
-            if (probeClock.Elapsed >= probeTimeout) break;
-            if (!seen.Add(candidate)) continue;
-            if (source != "kiln/python" && !IsSystemInterpreter(candidate, gameDir, dataDir))
+            var probeClock = System.Diagnostics.Stopwatch.StartNew();
+            foreach (var (candidate, source, isExplicit) in programs)
             {
-                if (isExplicit) firstProblem ??= $"{source} must name an absolute interpreter outside the game and mod folders";
-                continue;
+                if (probeClock.Elapsed >= probeTimeout) break;
+                if (!seen.Add(candidate)) continue;
+                if (source != "kiln/python" && !IsSystemInterpreter(candidate, gameDir, dataDir))
+                {
+                    if (isExplicit) firstProblem ??= $"{source} must name an absolute interpreter outside the game and mod folders";
+                    continue;
+                }
+                if (!File.Exists(candidate))
+                {
+                    if (isExplicit) firstProblem ??= $"{source} ({candidate}) does not exist";
+                    continue;
+                }
+                var remaining = probeTimeout - probeClock.Elapsed;
+                if (remaining <= TimeSpan.Zero) break;
+                var probe = prober(candidate, tools.Root, remaining);
+                if (probe.SpawnForbidden)
+                    return new PythonResolution(PythonResolutionStatus.SpawnForbidden, tools, null,
+                        probe.Error ?? $"this host forbids starting another program ({candidate})");
+                if (!probe.Ok)
+                {
+                    firstProblem ??= $"{candidate} ({source}) did not answer as Python: {probe.Error ?? "probe failed"}";
+                    continue;
+                }
+                if (probe.Major < 3 || (probe.Major == 3 && probe.Minor < 10))
+                {
+                    firstProblem ??= $"{candidate} is Python {probe.Major}.{probe.Minor} (need 3.10 or newer)";
+                    continue;
+                }
+                if (string.IsNullOrEmpty(probe.Zstd))
+                {
+                    firstProblem ??= $"Python {probe.Major}.{probe.Minor} at {candidate} has no zstd decoder (install libzstd/zstandard or use Python 3.14+)";
+                    continue;
+                }
+                return new PythonResolution(PythonResolutionStatus.Ok, tools,
+                    new ResolvedPython(candidate, probe.Major, probe.Minor, probe.Zstd, source),
+                    $"using Python {probe.Major}.{probe.Minor} ({probe.Zstd}) from {source}");
             }
-            if (!File.Exists(candidate))
-            {
-                if (isExplicit) firstProblem ??= $"{source} ({candidate}) does not exist";
-                continue;
-            }
-            var remaining = probeTimeout - probeClock.Elapsed;
-            if (remaining <= TimeSpan.Zero) break;
-            var probe = prober(candidate, tools.Root, remaining);
-            if (probe.SpawnForbidden)
-                return new PythonResolution(PythonResolutionStatus.SpawnForbidden, tools, null,
-                    probe.Error ?? $"this host forbids starting another program ({candidate})");
-            if (!probe.Ok)
-            {
-                firstProblem ??= $"{candidate} ({source}) did not answer as Python: {probe.Error ?? "probe failed"}";
-                continue;
-            }
-            if (probe.Major < 3 || (probe.Major == 3 && probe.Minor < 10))
-            {
-                firstProblem ??= $"{candidate} is Python {probe.Major}.{probe.Minor} (need 3.10 or newer)";
-                continue;
-            }
-            if (string.IsNullOrEmpty(probe.Zstd))
-            {
-                firstProblem ??= $"Python {probe.Major}.{probe.Minor} at {candidate} has no zstd decoder (install libzstd/zstandard or use Python 3.14+)";
-                continue;
-            }
-            return new PythonResolution(PythonResolutionStatus.Ok, tools,
-                new ResolvedPython(candidate, probe.Major, probe.Minor, probe.Zstd, source),
-                $"using Python {probe.Major}.{probe.Minor} ({probe.Zstd}) from {source}");
+            return null;
         }
 
-        if (File.Exists(uploaded)) return Pinned(uploaded, "kiln/cook/python.zip", false);
-        if (File.Exists(saved))
+        if (ProbePrograms(candidates) is { } named) return named;
+        PythonResolution? failed = null;
+        foreach (var (zip, source) in new[] { (uploaded, "kiln/cook/python.zip"), (shipped, "kiln/cooktools/python.zip"), (saved, "cached Python") })
         {
-            var cached = Pinned(saved, "cached Python", false);
-            if (!config.Download || cached.Status != PythonResolutionStatus.HashMismatch) return cached;
+            if (!File.Exists(zip)) continue;
+            var result = Pinned(zip, source, false);
+            if (result.Status is PythonResolutionStatus.Ok or PythonResolutionStatus.SpawnForbidden) return result;
+            failed = result;
+            log(LogLevel.Warn, $"cook: {source} could not be used. {result.Message}");
         }
+        if (ProbePrograms(FindOnPath(pathEnv).Select(p => (p, "PATH", false))) is { } system) return system;
+        if (failed is not null && (!config.Download || failed.Status != PythonResolutionStatus.HashMismatch)) return failed;
         if (config.Download)
             return Pinned(Path.Combine(parent, ".download-" + Guid.NewGuid().ToString("N")), pin.Url, true);
 
         return new(PythonResolutionStatus.NotFound, tools, null,
             (firstProblem is null ? "" : firstProblem + ". ") +
-            $"No Python with zstd. Upload python-{pin.Version}-embed-amd64.zip as kiln/cook/python.zip.");
+            $"No Python with zstd. Install the complete server pack or upload python-{pin.Version}-embed-amd64.zip as kiln/cook/python.zip.");
     }
 
     private static bool IsSystemInterpreter(string path, string game, string data)
@@ -358,7 +406,7 @@ internal static class ServerCookPython
 
             var parent = Path.GetDirectoryName(cacheRoot)!;
             Directory.CreateDirectory(parent);
-            var tmpDir = Path.Combine(parent, ".unpack-" + RandomNumberGenerator.GetHexString(32, lowercase: true));
+            var tmpDir = Path.Combine(parent, ".unpack-" + Path.GetFileName(cacheRoot)[8..]);
             try
             {
                 Directory.CreateDirectory(tmpDir);

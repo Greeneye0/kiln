@@ -111,6 +111,7 @@ internal static unsafe class ServerCookPreflight
             Report(job.Id, $"Cannot cook {source} ({ServerCookAnalyzer.ReasonText(job.Reason)}). {reason}");
         }
 
+        ServerCookPython.CleanInterrupted(gameDir);
         var candidates = manager.ServerCookCandidates(Report);
         if (candidates.Count == 0) return Done();
 
@@ -188,9 +189,9 @@ internal static unsafe class ServerCookPreflight
                 PythonResolutionStatus.SpawnForbidden =>
                     "This host forbids starting another program. Ask the host to allow Kiln to start Python.",
                 PythonResolutionStatus.HashMismatch =>
-                    $"Python verification failed. Upload python-{ServerCookConfig.PinnedPythonVersion}-embed-amd64.zip as kiln/cook/python.zip.",
+                    $"Python verification failed. Reinstall the server pack or upload python-{ServerCookConfig.PinnedPythonVersion}-embed-amd64.zip as kiln/cook/python.zip.",
                 PythonResolutionStatus.CookToolsMissing => "Missing cook tools. Install the complete Kiln server pack.",
-                PythonResolutionStatus.DownloadFailed => $"{resolution.Message}. Upload python-{ServerCookConfig.PinnedPythonVersion}-embed-amd64.zip as kiln/cook/python.zip.",
+                PythonResolutionStatus.DownloadFailed => $"{resolution.Message}. Check write access to kiln/cook and reinstall the server pack or upload python-{ServerCookConfig.PinnedPythonVersion}-embed-amd64.zip as kiln/cook/python.zip.",
                 _ => resolution.Message,
             };
             foreach (var job in jobs.Where(j => !Optional(j)))
@@ -237,7 +238,7 @@ internal static unsafe class ServerCookPreflight
         var stamps = new List<string?> { version, config.ToString(), env?.PathEnv ?? Environment.GetEnvironmentVariable("PATH"),
             env?.EnvPython ?? Environment.GetEnvironmentVariable("KILN_PYTHON"), env?.EnvRepo ?? Environment.GetEnvironmentVariable("KILN_REPO") };
         foreach (var path in new[] { Path.Combine(configDir, ServerCookConfig.FileName),
-            Path.Combine(game, "kiln", "cooktools", "VERSION"), Path.Combine(game, "kiln", "cook", "python.zip"),
+            Path.Combine(game, "kiln", "cooktools", "VERSION"), Path.Combine(game, "kiln", "cooktools", "python.zip"), Path.Combine(game, "kiln", "cook", "python.zip"),
             Path.Combine(game, "kiln", "python", OperatingSystem.IsWindows() ? "python.exe" : "python3"),
             config.Python, env?.EnvPython ?? Environment.GetEnvironmentVariable("KILN_PYTHON") })
             if (path is not null && File.Exists(path)) stamps.Add(File.GetLastWriteTimeUtc(path).Ticks.ToString());
