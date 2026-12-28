@@ -2623,6 +2623,56 @@ Kiln.MeshRgbOp.CancelExposure = 23 -> Kiln.MeshRgbOp
 Kiln.SceneMesh.SetMaterial(System.ReadOnlySpan<Kiln.MeshUvOp> vertex, System.ReadOnlySpan<Kiln.MeshRgbOp> fragment, System.Numerics.Vector4 parameters) -> string?
 Kiln.SceneMesh.ProjectLight(System.Numerics.Vector3 gain, float reach) -> string?
 Kiln.SceneMesh.ClearMaterial() -> string?
+Kiln.SceneMesh.SetTexture(Kiln.RenderTexture! texture) -> string?
+Kiln.SceneMesh.ClearTexture() -> string?
+Kiln.SceneMesh.ReadTexture() -> Kiln.MeshTextureReading!
+Kiln.MeshTextureState
+Kiln.MeshTextureState.None = 0 -> Kiln.MeshTextureState
+Kiln.MeshTextureState.Waiting = 1 -> Kiln.MeshTextureState
+Kiln.MeshTextureState.Shown = 2 -> Kiln.MeshTextureState
+Kiln.MeshTextureReading
+Kiln.MeshTextureReading.State.get -> Kiln.MeshTextureState
+Kiln.MeshTextureReading.Texture.get -> Kiln.RenderTexture?
+Kiln.MeshTextureReading.Frame.get -> long
+Kiln.MeshTextureReading.Session.get -> uint
+Kiln.MeshTextureReading.Width.get -> int
+Kiln.MeshTextureReading.Height.get -> int
+Kiln.MeshTextureReading.Exposure.get -> float
+Kiln.MeshTextureReading.View.get -> System.Numerics.Matrix4x4?
+Kiln.MeshTextureReading.Projection.get -> System.Numerics.Matrix4x4?
+Kiln.MeshTextureReading.Detail.get -> string!
+Kiln.MeshTextureReading.DisplayName.get -> string!
+Kiln.FrameCost
+Kiln.FrameCost.Ready.get -> bool
+Kiln.FrameCost.Ready.init -> void
+Kiln.FrameCost.Frame.get -> long
+Kiln.FrameCost.Frame.init -> void
+Kiln.FrameCost.Graphics.get -> System.TimeSpan?
+Kiln.FrameCost.Graphics.init -> void
+Kiln.FrameCost.Pictures.get -> System.TimeSpan
+Kiln.FrameCost.Pictures.init -> void
+Kiln.FrameCost.Copies.get -> System.TimeSpan
+Kiln.FrameCost.Copies.init -> void
+Kiln.FrameCost.Meshes.get -> System.TimeSpan
+Kiln.FrameCost.Meshes.init -> void
+Kiln.FrameCost.Views.get -> System.TimeSpan
+Kiln.FrameCost.Views.init -> void
+Kiln.FrameCost.Detail.get -> string!
+Kiln.FrameCost.Detail.init -> void
+Kiln.FrameCost.Deconstruct(out bool Ready, out long Frame, out System.TimeSpan? Graphics, out System.TimeSpan Pictures, out System.TimeSpan Copies, out System.TimeSpan Meshes, out System.TimeSpan Views, out string! Detail) -> void
+Kiln.FrameCost.Equals(Kiln.FrameCost other) -> bool
+Kiln.FrameCost.FrameCost() -> void
+Kiln.FrameCost.FrameCost(bool Ready, long Frame, System.TimeSpan? Graphics, System.TimeSpan Pictures, System.TimeSpan Copies, System.TimeSpan Meshes, System.TimeSpan Views, string! Detail) -> void
+Kiln.FrameCost.KilnTotal.get -> System.TimeSpan
+override Kiln.FrameCost.GetHashCode() -> int
+static Kiln.FrameCost.operator !=(Kiln.FrameCost left, Kiln.FrameCost right) -> bool
+static Kiln.FrameCost.operator ==(Kiln.FrameCost left, Kiln.FrameCost right) -> bool
+~override Kiln.FrameCost.Equals(object obj) -> bool
+~override Kiln.FrameCost.ToString() -> string
+static Kiln.Render.ReadFrameCost() -> Kiln.FrameCost
+static Kiln.Render.MeshTexturesAvailable.get -> bool
+const Kiln.Render.MeshTextureCapability = "render.scene_picture" -> string!
+const Kiln.Render.FrameCostCapability = "render.work_time" -> string!
 Kiln.PhotoState
 Kiln.PhotoState.Idle = 0 -> Kiln.PhotoState
 Kiln.PhotoState.Settling = 1 -> Kiln.PhotoState

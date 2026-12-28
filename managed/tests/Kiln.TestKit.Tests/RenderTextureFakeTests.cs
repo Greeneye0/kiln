@@ -120,6 +120,61 @@ public sealed class RenderTextureFakeTests
         kiln.As(mod, two.Dispose);
     }
 
+    [Fact]
+    public void AMeshWaitsForThePictureOfTheWorldAndThenReadsItsCamera()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkFakesMod>();
+        kiln.Step();
+        MeshVertex[] vertices = [new(Vector3.Zero, Vector2.Zero, Vector4.One),
+            new(Vector3.UnitX, Vector2.UnitX, Vector4.One), new(Vector3.UnitY, Vector2.UnitY, Vector4.One)];
+        var pane = kiln.As(mod, () => Render.DrawMesh(vertices, [0, 1, 2], Matrix4x4.Identity));
+        using var view = kiln.As(mod, () => Render.CreateTexture(64, 32, "View"));
+        using var foreign = kiln.Run(() => Render.CreateTexture(64, 32, "Somebody else's"));
+        Assert.True(kiln.Run(() => Render.MeshTexturesAvailable));
+        Assert.Equal(MeshTextureState.None, kiln.As(mod, pane.ReadTexture).State);
+        Assert.NotNull(kiln.As(mod, () => pane.SetTexture(foreign)));
+        Assert.Equal(MeshTextureState.None, kiln.As(mod, pane.ReadTexture).State);
+        Assert.NotNull(kiln.Run(() => pane.SetTexture(view)));
+
+        Assert.Null(kiln.As(mod, () => pane.SetTexture(view)));
+        var waiting = kiln.As(mod, pane.ReadTexture);
+        Assert.Equal((MeshTextureState.Waiting, 0L), (waiting.State, waiting.Frame));
+        Assert.Same(view, waiting.Texture);
+        Assert.NotEqual("", waiting.Detail);
+
+        var camera = Matrix4x4.CreateTranslation(1, 2, 3);
+        var lens = Matrix4x4.CreatePerspectiveFieldOfView(1, 2, 0.1f, 100);
+        Assert.True(kiln.RenderTextures.FinishWorldPicture(view, 48, 24, camera, lens));
+        var shown = kiln.As(mod, pane.ReadTexture);
+        Assert.Equal((MeshTextureState.Shown, 48, 24, ""), (shown.State, shown.Width, shown.Height, shown.Detail));
+        Assert.Equal(((Matrix4x4?)camera, (Matrix4x4?)lens), (shown.View, shown.Projection));
+        Assert.True(kiln.RenderTextures.FinishWorldPicture(view));
+        var next = kiln.As(mod, pane.ReadTexture);
+        Assert.Equal((64, 32, (Matrix4x4?)null), (next.Width, next.Height, next.View));
+        Assert.True(next.Frame > shown.Frame);
+        Assert.Throws<ArgumentException>(() => kiln.RenderTextures.FinishWorldPicture(view, 65));
+        Assert.Throws<ArgumentException>(() => kiln.RenderTextures.FinishWorldPicture(view, view: camera));
+
+        // another pose and another model keep it
+        Assert.True(kiln.As(mod, () => pane.Move(Matrix4x4.CreateTranslation(4, 1, 0))));
+        Assert.True(kiln.As(mod, () => pane.Update(vertices, [0, 1, 2], Matrix4x4.Identity)));
+        Assert.Equal(MeshTextureState.Shown, kiln.As(mod, pane.ReadTexture).State);
+        kiln.RenderTextures.EndDevice();
+        Assert.Equal(MeshTextureState.Waiting, kiln.As(mod, pane.ReadTexture).State);
+        Assert.False(kiln.RenderTextures.FinishWorldPicture(view));
+        Assert.Null(kiln.As(mod, pane.ClearTexture));
+        Assert.Equal((MeshTextureState.None, (RenderTexture?)null),
+            (kiln.As(mod, pane.ReadTexture).State, kiln.As(mod, pane.ReadTexture).Texture));
+
+        var cost = kiln.Run(Render.ReadFrameCost);
+        Assert.Equal((false, (TimeSpan?)null, TimeSpan.Zero), (cost.Ready, cost.Graphics, cost.KilnTotal));
+        Assert.Contains("draws no frames", cost.Detail);
+        kiln.As(mod, pane.Dispose);
+        Assert.NotNull(kiln.As(mod, () => pane.SetTexture(view)));
+        Assert.Equal(MeshTextureState.None, kiln.As(mod, pane.ReadTexture).State);
+    }
+
     private static byte[] Rgba(int w, int h, byte value) =>
         [.. Enumerable.Range(0, w * h * 4).Select(i => (byte)(i % 4 == 3 ? 128 : value + i % 4))];
 

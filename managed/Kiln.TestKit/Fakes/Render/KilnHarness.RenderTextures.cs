@@ -31,7 +31,7 @@ public sealed record FakeRenderTexture(int Width, int Height, RenderTextureState
 /// <see cref="Render.CreateTextureFromPng"/>; the row <c>ui.render_texture_upload</c> a test can switch off). A picture waits
 /// until the next step, and the one before it stays until then. <see cref="Pixels"/> gives what a texture shows,
 /// <see cref="RefuseNext"/> refuses the next picture, <see cref="EndWorld"/> and <see cref="EndDevice"/> end every texture, and a
-/// mod's unload ends its own.</para>
+/// mod's unload ends its own. <see cref="FinishWorldPicture"/> stands in for a finished picture of the world on a mesh.</para>
 /// <para><b>Not modelled.</b> Captures: there is no picture of the game, so <see cref="RenderTexture.Capture"/> answers
 /// <see cref="RenderTextureReason.Unreadable"/>, <see cref="RenderTexture.CaptureWorld"/>
 /// <see cref="RenderTextureReason.NoWorldSource"/>, and <c>ui.render_texture</c> is off. Drawing and scene surfaces.</para>
@@ -83,6 +83,32 @@ public sealed class HarnessRenderTextures
             if (value is not (RenderTextureReason.None or RenderTextureReason.GpuMemory or RenderTextureReason.MemoryLimit))
                 throw new ArgumentOutOfRangeException(nameof(value), value, "None, GpuMemory or MemoryLimit");
             lock (State.Lock) State.RefuseNext = (uint)value;
+        }
+    }
+
+    /// <summary>The game finishes a picture of the world for the meshes that show <paramref name="texture"/>
+    /// (<see cref="SceneMesh.SetTexture"/>): <see cref="SceneMesh.ReadTexture"/> has it from now on. It has a size, a frame and
+    /// a camera, but no pixels, and the texture itself stays as it is. Since 1.0.</summary>
+    /// <param name="texture">The render texture.</param>
+    /// <param name="width">Pixels across that the picture used; 0: the texture's width.</param>
+    /// <param name="height">Pixels down that the picture used; 0: the texture's height.</param>
+    /// <param name="view">World to view matrix it was taken with, or null for an unknown camera.</param>
+    /// <param name="projection">View to clip matrix it was taken with. Give both or neither.</param>
+    /// <returns>False when the texture has ended.</returns>
+    /// <exception cref="ArgumentException">A size outside the texture, or one matrix without the other.</exception>
+    public bool FinishWorldPicture(RenderTexture texture, int width = 0, int height = 0,
+        System.Numerics.Matrix4x4? view = null, System.Numerics.Matrix4x4? projection = null)
+    {
+        ArgumentNullException.ThrowIfNull(texture);
+        if (width < 0 || width > texture.Width || height < 0 || height > texture.Height)
+            throw new ArgumentException("The picture has to fit the texture.", nameof(width));
+        if (view.HasValue != projection.HasValue)
+            throw new ArgumentException("Give both matrices or neither.", nameof(projection));
+        lock (State.Lock)
+        {
+            if (Find(texture) is not { Live: true } t) return false;
+            t.World = new(++State.Pictures, width == 0 ? t.Width : (uint)width, height == 0 ? t.Height : (uint)height, view, projection);
+            return true;
         }
     }
 

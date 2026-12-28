@@ -26,6 +26,7 @@ Kiln.TestKit.HarnessRenderTextures
 Kiln.TestKit.HarnessRenderTextures.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeRenderTexture!>!
 Kiln.TestKit.HarnessRenderTextures.EndDevice() -> void
 Kiln.TestKit.HarnessRenderTextures.EndWorld() -> void
+Kiln.TestKit.HarnessRenderTextures.FinishWorldPicture(Kiln.RenderTexture! texture, int width = 0, int height = 0, System.Numerics.Matrix4x4? view = null, System.Numerics.Matrix4x4? projection = null) -> bool
 Kiln.TestKit.HarnessRenderTextures.Live.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeRenderTexture!>!
 Kiln.TestKit.HarnessRenderTextures.Of(Kiln.RenderTexture! texture) -> Kiln.TestKit.FakeRenderTexture?
 Kiln.TestKit.HarnessRenderTextures.Pixels(Kiln.RenderTexture! texture) -> byte[]!
