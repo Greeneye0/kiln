@@ -1422,11 +1422,15 @@ has no place in a save for what a cabinet holds, so kiln.saves writes such a pie
   Kiln it is the box, for the game too: every stack keeps its slot.
 - A piece has one record. The one it had is taken out by the game's own function before the other kind is written, so nothing is there twice.
 
-Which pieces is known before a world is read, by the item and its template alone. The hooks (`saves/WritePiece`, `saves/ChestReaderCreate`, and
-`gameplay/PickUpProp` for the game's undo) go in with the first piece that gets storage: all three, or no piece gets any. A mod that defines none costs nothing.
+Kiln matches the item and template before the game reads a world. The first storage rule needs four hooks together.
+`saves/WritePiece` chooses the writer, `saves/ChestReaderCreate` restores the piece, `gameplay/PickUpProp` guards undo
+and `saves/FurnitureWriteResult` keeps an incomplete snapshot out of the world file. Without all four, existing boxes stay boxes and no piece gets new storage.
+The hooks stay in place for the final save even when the mod unloads.
 
 kiln.log says once a run that a piece was saved as a box, and that a box came back as a piece. `saves.furniture` ([caps.md](caps.md)) says whether it works on this
-build. After a fault of Kiln's own code in a save every piece stays in the save as it was before, and no further piece gets storage: start the server again then.
+build. A failed conversion can leave an incomplete record in memory. Kiln stops world writes for that session, including retries and the final save.
+**Stop playing and restart immediately.** The last successful world file remains on disk. Later changes anywhere in the world, including deposits,
+will be lost. Character saves can advance separately.
 The bytes are in `docs/re/saves.md`.
 
 ## C (native plugins)

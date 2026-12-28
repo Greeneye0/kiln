@@ -535,7 +535,7 @@ if (Blocks.Find("mirrors") is BlockHandle<GameFurnitureBlock> known)
 
 `Settings` and `Interaction` of the answer are what the block says. `Status` is `Waiting` for a step or two (longer while a large world loads), then `Ready` or `Refused`.
 
-**What players see.** The server gives each piece its prompt, its place and its storage, the way it does for the game's own. So `clients` can be `none`, and a player without Kiln can use the pieces too. Only a `Prompt` of your own needs Kiln on the player's side, because their game doesn't know the words: use a `Verb` for everybody.
+**What players see.** A 1.0 server supplies the seat, the game's interaction and the inventory. Use a game `Verb` and `clients: none` for players on 33.x or without Kiln. They should see the original model and the game's prompt and storage window. A custom `Prompt` needs [prompt sync](offers.md) on a compatible Kiln client. [Looks by contents](#looks-by-contents) needs Kiln 1.0 and the model on the player's side. A 1.0 client joining a 33.x server sees what that server loaded, including ordinary boxes from a 1.0 save. The client alone adds no seats or storage.
 
 **Without the mod** the pieces are what they were. Nothing about a prompt or a seat is saved, so there is nothing to clean up. A mod that unloads takes both off again; a place somebody is sitting on goes when they get up.
 
@@ -544,23 +544,25 @@ The game has no place in a save for what a cabinet holds. So Kiln saves a piece 
 
 | What happens | The items |
 |---|---|
-| Your mod is taken out, or Kiln, or the world is opened with Kiln 0.2 | each filled piece is a storage box in the same place, with everything in it. A wall shelf's box hangs in the air. With your mod back it is the piece again, with what is in the box then |
-| Your mod goes while the world runs | an empty piece loses its prompt. A filled one stays a chest until the world loads the next time, and is a box then |
-| You change `Slots` | a piece that has storage gets the new number when the world loads the next time, and never fewer rows than it has items in |
-| A player takes the piece down | the game refuses while something is in it, as with a chest; so does its undo |
-| Something hits it | a filled piece can't be destroyed, as the game's chests can't |
-| A mod or an admin removes it (`Build.RemoveProp`) | they go with it unless `KeepFilledContainers` is set, and `Build.Undo` brings both back |
-| It is copied (a schematic) | the copy is empty |
-| Its base is given up | the game keeps nothing outside a base, its own chests included: empty them first |
-| The server stops or crashes while it saves | the world is as it was before that save or after it, the pieces and what they hold together |
+| You fill, empty and refill a piece, then reload with the mod | A successful save keeps one record. Each saved stack returns to its slot in the piece. |
+| You remove the mod or Kiln, or open the world on 33.40 | Each filled piece is a storage box in the same place. A shelf's box may hang in the air. Players can take the items out. |
+| You save there and return to 1.0 with the rule | The piece comes back with the contents the box had at the last save. |
+| A mod unloads or stops naming the piece while the world runs | A filled piece keeps its storage prompt until emptied. Without a storage rule at the next load, a filled piece becomes a box. Empty pieces lose the prompt. |
+| A second mod names it | The later definition wins. A seat or another use waits until the piece is empty. |
+| You change `Slots` | The new size applies on the next load. Occupied rows stay through the highest used slot. The game uses rows of eight, so 0 gives 8 and anything above 128 gives 128. |
+| A player tries to dismantle a filled piece or undo its placement | The game checks the inventory for dismantling. Kiln also refuses pickup by undo while the piece holds items. Filled pieces get the game's protection from damage. |
+| A mod or admin calls `Build.RemoveProp` | Set `KeepFilledContainers` to protect filled pieces. Otherwise the items go with the piece. `Build.Undo` of that removal restores both. |
+| You copy and paste a schematic | The copy is empty. The original keeps its contents. |
+| You give up the base | Empty the pieces first. The world save drops pieces outside a base, including chests. |
+| The game build lacks a required hook | No piece gets new storage. Filled pieces already saved as boxes remain boxes. |
+| Kiln reports that a piece could not be saved safely | **Stop playing and restart immediately.** World saves stop for that session. Changes since the last successful world save, including later deposits, will be lost. |
+| The server stops during a save | Recovery depends on the last complete world file. Tests stopped the server before and after a write. They did not interrupt the file write itself. |
 
-A piece a player gave a name is saved as a box too, so the name stays. More than 72 slots are more than the game's largest box has: everything in them is kept, but without your mod a player may not see every slot.
+A player name also makes an empty piece save as a box. A mod's default title alone does not. The largest game box has 72 slots. Saved rows beyond that can survive a round trip, but the box window may hide them. Empty those rows before removing the mod. This covers items the game still knows. A mod's own `InstanceData` may stay behind when the holder changes between a box and a piece.
 
-Kiln finds the pieces that are there with one look over the world and a second one ten seconds later, and is told of every piece that comes or goes after that. With no such block nothing runs.
+Kiln scans when the blocks resolve and again about ten seconds later. It then follows pieces as they come and go. If the game cannot report those changes, Kiln repeats the scan about every ten seconds. With no such block it installs no furniture hooks or listeners.
 
-`mods/tests/furniture-holds-test` counts every stack on a dedicated server: with the mod, without it, without Kiln, on Kiln 0.2, and after a stop in the middle of a save.
-
-**Not run in a game yet:** what a player sees when they open such a piece (its window with more than 72 slots too) or sit down on it, how the pose fits a tub, a mod that unloads while somebody sits, a player who tries to take a filled one down, and a world a player hosts.
+**Still to check in game.** A bot exercised the dedicated server with an earlier build. Player screens, windows over 72 slots, sitting poses, removal and undo with a player, simultaneous users, unloading during use, mixed clients, hosted worlds and the revised save hooks still need a game run.
 
 ### From code
 ```csharp

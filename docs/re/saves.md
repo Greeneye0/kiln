@@ -174,6 +174,11 @@ the client has the same code, a hosted world runs it.
   `saves/WritePiece` (server `0x730a40`, client `0xe36fc0`) gets the thing, its row and the family as a plain number and calls that family's writer. Two callers: a walk over
   a base's box, and jobs over chunks for the things marked as changed. The mark is set for a list of component types that is one for the whole world, on the thing or, through
   an inventory's pages, on its owner: a cabinet whose items change is marked like a chest. Writers run one after another under a spin lock, on worker threads too.
+- **Failure of one piece.** The batch at server `0x7306f0` / client `0xe36c70` continues after a piece returns an error. The chest writer may have
+  already discarded the old pages. `saves/FurnitureWriteResult` at `0x733487` / `0xe39e37` sees the serializer's return buffer in RAX, the local
+  at `rbp-0x70`. On a failed conversion Kiln changes a successful status byte to the game's `saves/chest.full`. The next instructions release
+  the snapshot and test that byte. The failure path copies the result, reports failure and skips file creation. A retry can use the same damaged
+  record map, so the block lasts until a new world session. Never reset it on a mod reload or a stop request.
 - **One record each.** The save being built keeps one handle for a thing (family u8, slot u16, turn u32, block) in one map. A writer that finds a handle **doesn't compare its
   family**: the chests' writer (0x88 bytes a record) on a prop's handle (0x78) would write past the record. `saves/TakeOutRecord` (server `0x72e870`) takes a record out by its
   own family and forgets the handle. So: the old record out, then the other writer.
