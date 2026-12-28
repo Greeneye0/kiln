@@ -62,16 +62,13 @@ uintptr_t g_game_from = 0, g_game_to = 0;
 std::atomic<bool> g_can{false};
 
 struct Figure {
-    uint32_t kind = KILN_VISUALS_FIGURE_NONE, entity = 0, list = 0, save_slot = 0, opening = 0;
+    uint32_t kind = KILN_VISUALS_FIGURE_NONE, entity = 0, list = 0, save_slot = 0;
     bool rows = false;
     Outfit outfit{};
 };
 std::mutex g_mu;  // everything down to g_arm_mu; never held over the game
 KilnOwner g_figure_owner = 0;
 Figure g_figure;
-// The hair and beard the game had when the barber opened: a mod's own style shows until another is picked.
-uint32_t g_opening = 0, g_opened_hair = 0, g_opened_beard = 0;
-bool g_opened = false;
 struct Filled {  // by the last call for the figure
     bool there = false;
     uint8_t models[kSlots][16]{};
@@ -165,17 +162,6 @@ void on_prefix(Prefix& ev) {
         std::memcpy(c.outfit, f.outfit, sizeof c.outfit);
     } else if (f.entity) {
         (void)g_knows.worn(f.entity, c.outfit);
-        if (f.kind == KILN_VISUALS_FIGURE_EDITOR) {
-            std::lock_guard lock(g_mu);
-            if (!g_opened || g_opening != f.opening) {
-                g_opened = true;
-                g_opening = f.opening;
-                g_opened_hair = hair;
-                g_opened_beard = beard;
-            }
-            if (hair != g_opened_hair) c.outfit[g_l.hair] = {};
-            if (beard != g_opened_beard) c.outfit[g_l.beard] = {};
-        }
     }
     for (Worn& w : c.outfit)
         if (w.set && w.item && !g_knows.there(w.item, ev.itemRegistry)) w = {};  // the game's part, as in the world
@@ -554,7 +540,6 @@ KilnResult KILN_CALL figure(KilnOwner owner, const KilnVisualsFigure* in, uint32
         f.entity = in->entity;
         f.list = in->list;
         f.save_slot = in->save_slot;
-        f.opening = in->opening;
         f.rows = (in->flags & KILN_VISUALS_FIGURE_ROWS) != 0;
         for (uint32_t i = 0; f.rows && g_can.load() && i < in->count; ++i) {
             uint32_t slot = 0;
@@ -571,7 +556,6 @@ KilnResult KILN_CALL figure(KilnOwner owner, const KilnVisualsFigure* in, uint32
         if (g_figure.kind != f.kind || g_figure.save_slot != f.save_slot || g_figure.entity != f.entity) g_filled = {};
         g_figure = f;
         g_figure_owner = any ? owner : 0;
-        if (f.kind != KILN_VISUALS_FIGURE_EDITOR) g_opened = false;
     }
     sync_locked();
     if (left) *left = g_update_after && !g_on.load() ? 1u : 0u;

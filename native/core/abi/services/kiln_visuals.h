@@ -459,8 +459,8 @@ typedef struct KilnVisualsFigure {
     uint32_t entity;    /* the player's character in the client world; 0: none (the creator) */
     uint32_t list;      /* whose placed_parts it wears: a character's, or an id of the caller's own; 0: none */
     uint32_t save_slot; /* EDITOR: the save slot the creator fills, or KILN_VISUALS_FIGURE_BARBER */
-    uint32_t opening;   /* EDITOR: another number each time an editor opens */
     uint32_t count;     /* rows in parts */
+    uint32_t reserved;  /* 0 */
     const KilnVisualsFigurePart* parts;
 } KilnVisualsFigure;
 

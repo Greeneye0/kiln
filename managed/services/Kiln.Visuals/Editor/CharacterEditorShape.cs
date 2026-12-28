@@ -37,7 +37,7 @@ internal static class CharacterEditorShape
     private static bool _warned;
 
     /// <summary>The HUD pages whose figure is the player's own character. Others can show somebody else.</summary>
-    private static bool ShowsOwnFigure(HudScreen hud) => hud is HudScreen.InGameMenu or HudScreen.Character or HudScreen.Backpack or
+    internal static bool ShowsOwnFigure(HudScreen hud) => hud is HudScreen.InGameMenu or HudScreen.Character or HudScreen.Backpack or
         HudScreen.ItemTinting;
 
     internal static BodyShape? Current

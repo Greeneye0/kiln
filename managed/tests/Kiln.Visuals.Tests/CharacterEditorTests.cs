@@ -26,6 +26,22 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             PreviewShapes.Add(shape);
             return true;
         }
+        public bool PreviewPartsAvailable { get; set; } = true;
+        public bool PartsLeft;  // native still has the last ones on a figure
+        public readonly List<FigureParts> PreviewParts = [];  // what native was told, in order
+        public bool ShowPreviewParts(FigureParts parts, out bool left)
+        {
+            PreviewParts.Add(parts);
+            left = parts.IsGame && PartsLeft;
+            return true;
+        }
+        public WornParts Worn = WornParts.None;
+        public int WornReads;
+        public WornParts PartsOf(EntityId character)
+        {
+            WornReads++;
+            return character == LocalPlayer ? Worn : WornParts.None;
+        }
         public BodyShape OwnShape { get; set; } = BodyShape.Normal;
         public DrawnShape OwnDrawnShape => DrawnShape.Of(OwnShape);
         public uint ClientWorldSession { get; set; }

@@ -345,9 +345,9 @@ int g_asked = 0;
 
 constexpr KilnOwner kOwner = 7;
 KilnResult put_on(uint32_t kind, uint32_t entity, std::vector<KilnVisualsFigurePart> rows, bool replace, uint32_t save_slot = KILN_VISUALS_FIGURE_BARBER,
-                  uint32_t opening = 1, uint32_t list = 0, uint32_t* left = nullptr) {
-    KilnVisualsFigure f{sizeof f, kind, replace ? uint32_t{KILN_VISUALS_FIGURE_ROWS} : 0u, entity, list, save_slot, opening,
-                        static_cast<uint32_t>(rows.size()), rows.data()};
+                  uint32_t list = 0, uint32_t* left = nullptr) {
+    KilnVisualsFigure f{sizeof f, kind, replace ? uint32_t{KILN_VISUALS_FIGURE_ROWS} : 0u, entity, list, save_slot,
+                        static_cast<uint32_t>(rows.size()), 0, rows.data()};
     return kpp::figure(kOwner, &f, left);
 }
 // The figure goes back to the game's, and nothing of Kiln's stays.
@@ -428,14 +428,10 @@ void the_characters_own_look() {
     Preview p;
     g_worn[12][0] = {true, kModHead, false};
     g_worn[12][kHair] = {true, kModHair, false};
-    CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 12, {}, false, KILN_VISUALS_FIGURE_BARBER, 4) == KILN_OK);
-    const Setup setup(50, kGameItem + 1, 0), other(50, kGameItem + 4, 0);
+    CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 12, {}, false) == KILN_OK);
+    const Setup setup(50, kGameItem + 1, 0);
     p.frame(kBarber, setup), p.frame(kBarber, setup), p.frame(kBarber, setup);
     CHECK(p.model(0) == 900 && p.model(kHair) == 903);
-    p.frame(kBarber, other);
-    CHECK(p.model(kHair) == 504);  // another hairstyle picked: that one is shown
-    p.frame(kBarber, setup);
-    CHECK(p.model(kHair) == 903);
     CHECK(put_on(KILN_VISUALS_FIGURE_OWN, 12, {}, false) == KILN_OK);
     p.frame(kOwn, setup), p.frame(kOwn, setup);
     CHECK(p.model(0) == 900);
@@ -463,7 +459,7 @@ void parts_in_mods_places() {
     Preview p, other;
     g_lists = {12};
     g_stage.masks = {1u << kChest, 4};
-    CHECK(put_on(KILN_VISUALS_FIGURE_OWN, 12, {}, false, 0, 0, 12) == KILN_OK && g_subs.size() == 4);
+    CHECK(put_on(KILN_VISUALS_FIGURE_OWN, 12, {}, false, 0, 12) == KILN_OK && g_subs.size() == 4);
     const Setup setup(50, 0, 0);
     p.fill(kOwn, setup);
     p.update(kGame, true, 1.0f);
@@ -525,7 +521,7 @@ void owners() {
 void a_link_refused() {
     g_refused = 1;
     KilnVisualsFigurePart row{KILN_VISUAL_BODY_HEAD, kModHead};
-    KilnVisualsFigure f{sizeof f, KILN_VISUALS_FIGURE_EDITOR, KILN_VISUALS_FIGURE_ROWS, 12, 0, KILN_VISUALS_FIGURE_BARBER, 1, 1, &row};
+    KilnVisualsFigure f{sizeof f, KILN_VISUALS_FIGURE_EDITOR, KILN_VISUALS_FIGURE_ROWS, 12, 0, KILN_VISUALS_FIGURE_BARBER, 1, 0, &row};
     CHECK(kpp::figure(kOwner + 2, &f, nullptr) == KILN_OK);
     CHECK(g_subs.empty() && g_rows["visuals.preview_parts"] == KILN_CAP_UNAVAILABLE);
     CHECK(kpp::figure(kOwner + 2, &f, nullptr) == KILN_ERR_UNAVAILABLE);

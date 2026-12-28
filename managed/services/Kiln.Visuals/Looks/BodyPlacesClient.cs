@@ -145,9 +145,11 @@ internal static class BodyPlacesClient
         Redraw(entity);
     }
 
-    private static void Redraw(uint entity)
+    /// <summary>All that is drawn on an entity of this client: the server's list, the try-ons and what a mod's model holds.</summary>
+    internal static PlacedDraw? DrawnOn(uint entity) => Rendered(entity, Effective(entity));
+
+    private static PlacedDraw? Rendered(uint entity, PlacedDraw? now)
     {
-        var now = Effective(entity);
         var render = now;
         lock (Gate)
         {
@@ -161,8 +163,16 @@ internal static class BodyPlacesClient
                 render = new PlacedDraw([.. rows.Values.OrderBy(r => r.Place)], now?.Regions ?? []);
             }
         }
+        return render;
+    }
+
+    private static void Redraw(uint entity)
+    {
+        var now = Effective(entity);
+        var render = Rendered(entity, now);
         // A shown-event handler can undo a choice immediately. Its write must be the last one.
         Write?.Invoke(entity, render);
+        CharacterEditorParts.WornMayHaveChanged(any: render is not null);
         Announce(entity, now);
     }
 

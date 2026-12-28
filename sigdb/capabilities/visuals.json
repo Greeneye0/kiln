@@ -1898,6 +1898,75 @@
       "confidence": "checked",
       "note": "0.2.0-dev.33.34: lengths in the bone layer's tap; thickness in a direct kiln.hooks link after anim/PoseMatrices, in only while somebody has a thickness. Thickness is not handed down to child bones' own size; their places scale across a bone with it. Hips follow the leg length unless the character sits or climbs. Host tests; not seen in a real client."
     },
+    "visuals.preview_parts": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals",
+          "visuals.body_places"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "preview/AppearancePrefix",
+          "mode": "steer",
+          "at": "native/services/visuals/preview_parts.cpp#in_locked"
+        },
+        {
+          "symbol": "preview/Update",
+          "mode": "steer",
+          "at": "native/services/visuals/preview_parts.cpp#in_locked"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a copy of the character's preset record and setup with the mod's items, given to the one call that fills the figure's records, and the eyebrows' record, which the game leaves empty",
+          "via": [
+            "preview/AppearancePrefix"
+          ],
+          "constants": [
+            "preview/preset.head",
+            "preview/preset.hair",
+            "preview/preset.beard",
+            "preview/setup.hair",
+            "preview/setup.beard",
+            "preview/presets.list"
+          ],
+          "at": "native/services/visuals/preview_parts_core.h#wear"
+        },
+        {
+          "what": "the hide and fit masks in a copy of the preview's options, for the parts in mods' places; their instances in the preview's own scene",
+          "via": [
+            "preview/Update"
+          ],
+          "constants": [
+            "preview/update.hide",
+            "preview/update.blend",
+            "preview/figure.scene",
+            "preview/figure.pose"
+          ],
+          "at": "native/services/visuals/preview_parts.cpp#on_update"
+        }
+      ],
+      "api": [
+        "CharacterEditor.SetPreview",
+        "CharacterEditor.SetDraft",
+        "CharacterEditor.PreviewPartsAvailable",
+        "KilnVisualsFigureApi.figure"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/preview-parts.json",
+        "native/services/visuals/preview_parts.cpp#on_prefix",
+        "native/services/visuals/body_places.cpp#preview_step"
+      ],
+      "confidence": "checked",
+      "note": "Since 1.0: the figure in the barber, the character creator and the inventory wears mods' body parts. The hooks are in only while it wears one, and until the last is off. Only the figure whose records Kiln filled is touched. Off on client 26430625, whose creator is another. Host tests; not seen in a real client."
+    },
     "visuals.body_preview": {
       "kind": "sigdb-feature",
       "sides": [
