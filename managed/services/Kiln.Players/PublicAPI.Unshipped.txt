@@ -65,3 +65,27 @@ static Kiln.SendRange.operator !=(Kiln.SendRange left, Kiln.SendRange right) -> 
 static Kiln.SendRange.operator ==(Kiln.SendRange left, Kiln.SendRange right) -> bool
 static Kiln.Players.ResendWorld(Kiln.EntityId player) -> bool
 static Kiln.Players.SendRangeOf(Kiln.EntityId player) -> Kiln.SendRange?
+Kiln.NearbyEnemy
+Kiln.NearbyEnemy.NearbyEnemy() -> void
+Kiln.NearbyEnemy.NearbyEnemy(Kiln.EntityId Entity, Kiln.WorldPosition Position, double Distance) -> void
+Kiln.NearbyEnemy.Entity.get -> Kiln.EntityId
+Kiln.NearbyEnemy.Entity.init -> void
+Kiln.NearbyEnemy.Position.get -> Kiln.WorldPosition
+Kiln.NearbyEnemy.Position.init -> void
+Kiln.NearbyEnemy.Distance.get -> double
+Kiln.NearbyEnemy.Distance.init -> void
+Kiln.NearbyEnemy.Deconstruct(out Kiln.EntityId Entity, out Kiln.WorldPosition Position, out double Distance) -> void
+Kiln.NearbyEnemy.Equals(Kiln.NearbyEnemy other) -> bool
+~override Kiln.NearbyEnemy.Equals(object obj) -> bool
+override Kiln.NearbyEnemy.GetHashCode() -> int
+~override Kiln.NearbyEnemy.ToString() -> string
+static Kiln.NearbyEnemy.operator !=(Kiln.NearbyEnemy left, Kiln.NearbyEnemy right) -> bool
+static Kiln.NearbyEnemy.operator ==(Kiln.NearbyEnemy left, Kiln.NearbyEnemy right) -> bool
+Kiln.PlayerEnemiesNearbyEvent
+Kiln.PlayerEnemiesNearbyEvent.Player.get -> Kiln.Player!
+Kiln.PlayerEnemiesNearbyEvent.Nearby.get -> bool
+Kiln.PlayerEnemiesNearbyEvent.Enemies.get -> System.Collections.Generic.IReadOnlyList<Kiln.NearbyEnemy>!
+const Kiln.PlayerStates.EnemiesNearbyReach = 20 -> double
+static Kiln.PlayerStates.EnemiesNear(Kiln.EntityId player, double reach = 20) -> System.Collections.Generic.IReadOnlyList<Kiln.NearbyEnemy>?
+Kiln.Player.EnemiesNearby.get -> bool?
+Kiln.Player.EnemiesNear(double reach = 20) -> System.Collections.Generic.IReadOnlyList<Kiln.NearbyEnemy>?

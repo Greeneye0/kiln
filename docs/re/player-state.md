@@ -91,6 +91,23 @@ Survey of every program that writes `Actor` (decompiles), and of `SetStateEvent`
 
 The client's prediction runs 1 and 4 on its own player and has no enemies for 2, so both bits are off there whatever the server says. `NetworkActor.currentState` in the client world has them, also for the own player; `kiln.playerstate` takes the two from there. Not seen in a running game yet.
 
+## Enemies nearby
+What the game means with "not with enemies nearby" (server 27410843 / client 27410447) **[dis]**. Not seen in a running game.
+- It is bit 9 (`0x200`) of `keen::ecs::CursorFlag`, set by the building cursor's main checks (`AltarCursorMain`, server
+  `0x9fce0`, client `0x29d750`; the bit at server `0xa05e7`), and only when the held item asks for it: the byte
+  `ItemInfo+0x1b8`, by its place in the reflected `CursorConfig` the field `checkBuildZoneEnemies` (inferred). With any other
+  item in the hand, or none, the bit says nothing.
+- The box: `BalancingTable.buildzoneSizesPerAltarLevel` at index 1, 40 m, centred on the cursor, so 20 m to each side.
+- The test (server `0x231410`): of at most 64 creatures the query found, each with `CurrentTransform` and `Faction`: strictly
+  inside the box, and `FactionHostileValue(Player, faction)`. Awareness, aggro, health and line of sight are not read.
+- The query (server `0x233500`, client `0x49e4e0`, asked every step for the cursor, 64 m to each side) wants the component
+  `keen::ecs::Enemy01BehaviorState` (its hash `0x52487b01` in both programs). That is a template component: creatures with
+  the game's enemy brain, not wildlife and not villagers. A dead creature counts while its entity is there (from the code).
+- The client runs the same test on its own world, so a joined client can answer for the creatures it has loaded.
+
+`kiln.playerstate` `enemies_near` asks the same around a player: `Faction` entities (server: `kiln.world` `find`; client: its
+bounded `ecs_query`), the box, `FactionHostileValue`, then `GetTemplateComponent(Enemy01BehaviorState)`.
+
 ## How an action starts and ends **[dis]**
 Program order inside a step, from `RegisterAllPrograms` `0x245960`. Before any of them SimStep copies the clients' input into `PlayerInput` (`InputApply`, below) and delivers last step's events (`DeliverEvents`):
 ```

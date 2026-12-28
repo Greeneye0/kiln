@@ -25,6 +25,50 @@ A bit is on while the state lasts. A value source has one value at a time; enter
 | `InBase` | worked out: inside a flame altar's build zone | `IsInBase` |
 | `Rested`, `Fed`, `Hungry`, `HasDebuff` | worked out: the game's buff slots. `Hungry` is the game's own hunger marker in a food slot, which is why a food slot being used does not mean fed | |
 
+## In a fight, noticed, or only near
+Three questions that sound alike. All three are read, never guessed: an unknown answer is null (`Check`, `EnemiesNearby`).
+
+| Ask | On | Off | Reach | A joined client, for its own player |
+|---|---|---|---|---|
+| `player.EnemiesNearby` (since 1.0) | an enemy stands within 20 m to a side, up or down. **It may be asleep, behind a wall, and know nothing of the player** | the last one is out of that box, or dead and taken away by the game | 20 m, or your own: `player.EnemiesNear(35)` | yes, from the creatures its game has loaded |
+| `player.Is(PlayerStateId.HasAggro)` | an enemy has noticed the player and is after them, in view or not | no enemy is after them any more | whatever the enemy's senses reach | yes, from the server's copy |
+| `player.IsInCombat` | an enemy that is after them starts its first attack, or a player of their group is in combat | no enemy is after them any more, or they are dead | none | yes, from the server's copy |
+
+**"Don't open my window in a fight": take `IsInCombat`.** Take `HasAggro` when the window should stay shut from the moment
+something comes for the player. `EnemiesNearby` is the wrong one for this: a sleeping camp behind a hill would keep the
+window shut. It is right for "is it safe to rest, build or go away from the keyboard here".
+
+```csharp
+public sealed class CalmWindow : Mod
+{
+    public override void OnLoad() => Events.On<PlayerEnemiesNearbyEvent>(e =>
+        Log.Info(e.Nearby ? $"{e.Player.Name}: {e.Enemies.Count} near, the first at {e.Enemies[0].Distance:0} m" : $"{e.Player.Name}: clear"));
+
+    // A window that stays shut in a fight, and says so when enemies are only near.
+    private bool MayOpen(Player player)
+    {
+        if (player.IsInCombat) return false;
+        if (player.EnemiesNearby == true) Log.Info("Careful, something is close.");
+        return true;
+    }
+}
+```
+
+`EnemiesNearby` is the game's own test for tools that may not be used with enemies nearby, made around the player instead
+of the building cursor: creatures with the game's enemy brain whose faction is hostile to players, in a box of 20 m to each
+side. Game animals and villagers never count. The game has no such flag to read for a player, so Kiln looks when you ask:
+
+- A look walks the world's entities (about half a millisecond with 2,800 of them on a server). Ask when your window opens,
+  not every frame.
+- `PlayerEnemiesNearbyEvent` comes when the first enemy is near and when the last one is gone. Only while a mod listens does
+  Kiln look, about twice a second for each player and at one player a step. The first look raises no event: read
+  `EnemiesNearby` once for the start.
+- `PlayerStates.EnemiesNear(entity, reach)` gives the creatures themselves, nearest first, with place and distance. Any
+  reach works as far as the creatures are loaded; the game itself never looks further than 64 m.
+- A mod that changes the game's altar sizes (`balance.buildzoneSizesPerAltarLevel`) also changes the reach of the game's own
+  test. Kiln's 20 m stay.
+- [Tests only; not yet seen in the game.] How it was found: [docs/re/player-state.md](../../re/player-state.md#enemies-nearby).
+
 ## Every state
 Generated: `python3 tools/typegen/playerstates.py --exe <enshrouded.exe> --table`.
 
@@ -475,7 +519,7 @@ Commands a client sends with a version number, by the game's field names. All ra
 | Which entity an interaction is with | yes | `e.Action.Host` while an `ActionInteract` sequence runs; `InteractEvent` in Kiln.Gameplay |
 | `actor::ActionSequenceFlags` (`IsActive`, `IsInScope`, `IsInScopeLoop`, `RetriggerAnimation`, `AbortViaMovement`, `SelfDestruct`) | no | The sequence player's bookkeeping. `PlayerAction.Played` and `Length` say how far it is |
 | `actor::SequenceFlags`, `SequenceRequirements` | no | Data of a sequence or an item (`DoesRequireStandingUp`, `IsAirborne_Falling`), not of a player |
-| `ServerCursorFlag`, `CursorFlag` | no | The building cursor's answer for the block it points at. `IsNearBuildingZone` is the one that matters. One line in the source table if a mod needs it |
+| `ServerCursorFlag`, `CursorFlag` | no | The building cursor's answer for the block it points at. `IsNearBuildingZone` is the one that matters. Its "enemies nearby" bit is only set while a tool that asks for it is in the hand: `player.EnemiesNearby` asks the same for a player at any time |
 | `ClientPlayerSettings`, `ClientPlayerInputToggleConfig` | no | The player's options, not what they are doing |
 | `fishing::MinigameState`, `Transition`, `Direction` | no | Inside the fishing minigame. `Fishing*` states show where it is |
 | `ranged_weapon::Input`, `StateMachine` details | no | Inside the bow and staff code. `Ranged*` and `InRangeCombat*` show where it is |

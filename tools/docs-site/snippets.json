@@ -354,6 +354,9 @@
       "8": { "wrap": "members" },
       "9": { "wrap": "method" }
     } },
+    "docs/kiln/modding/player-states.md": { "cover": "all", "fences": {
+      "1": { "wrap": "file" }
+    } },
     "docs/kiln/services/player-state.md": { "cover": "listed", "fences": {
       "3": { "wrap": "method", "stubs": ["EntityId player"] },
       "4": { "wrap": "file" },

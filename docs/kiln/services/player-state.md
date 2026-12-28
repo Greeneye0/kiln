@@ -27,6 +27,7 @@ foreach (var p in Players.All)
 | `player.Is(state)` | true or false. False too when it cannot be read |
 | `player.Check(state)` | true, false, or null when it cannot be read here |
 | `player.IsGliding`, `IsAirborne`, `IsGrounded`, `IsJumping`, `IsFalling`, `IsSwimming`, `IsDiving`, `IsUnderwater`, `IsClimbing`, `IsSprinting`, `IsCrouching`, `IsGrappling`, `IsBlocking`, `IsDodging`, `IsAttacking`, `IsCasting`, `IsUsingItem`, `IsSitting`, `IsSleeping`, `IsDead`, `IsInBase`, `IsInShroud`, `IsInCombat` | shortcuts for `Is` |
+| `player.EnemiesNearby`, `player.EnemiesNear(reach)`, `PlayerStates.EnemiesNear(entity, reach)` (since 1.0) | whether an enemy is within 20 m, asleep or awake, and which ones (`NearbyEnemy`: `Entity`, `Position`, `Distance`); null when unknown. A look through the world: not every frame. Which of this, `HasAggro` and `InCombat` to take: [player-states.md](../modding/player-states.md#in-a-fight-noticed-or-only-near) |
 | `player.Snapshot()` | one read of everything: `Is`, `Check`, `Active`, `Action`, `RawValue(source)`, `Health`, `HealthMax`, `Stamina`, `Mana`, `BodyHeat`, `SpecialAbility`, `ShroudResistance` and `ShroudTimeLeft` (the timer the game shows), `Oxygen` and their maximums, `Level`, `Comfort`, `JumpCount`, `WaterDepth`, `CanSwim`, `CanDive` |
 | `player.Health`, `HealthMax`, `Mana`, `ManaMax`, `Stamina`, `StaminaMax`, `ShroudTimeLeft` | null when unknown. Each is a full read: take a `Snapshot()` for several |
 | `player.Equipment` | `[PlayerEquipSlot.Glider]`, `Held`, `HotbarIndex` |
@@ -373,6 +374,7 @@ public sealed class MyMod : Mod
 | `PlayerGlideEvent` | `Started`, `Ended`, `Glider`, `Duration` | no: cancel `ActionGlider` |
 | `PlayerEquipmentChangedEvent` | `Slot`, `Before`, `Now`, `Equipped`. Within 4 steps | no |
 | `PlayerHotbarChangedEvent` | `Before`, `Now`, `HeldBefore`, `Held`. Within 4 steps | no |
+| `PlayerEnemiesNearbyEvent` (since 1.0) | the first enemy came within 20 m, or the last one is gone: `Nearby`, `Enemies`. Seen within about half a second | no |
 | `PlayerSelectingAmmoEvent` (Kiln.Items, since 0.2.0-dev.33.23) | the player's game chose an arrow, a spell or bait: `Kind`, `Item` (the client's), `ItemName`, `Carried` (the server's count of it), `Previous`. Held one step, before the game equips it ([below](#choosing-ammunition-since-020-dev3323)) | **yes** where `CanCancel`: the slot keeps `Previous` |
 
 All are posted in Pre of the step after the change, on the tick thread. A `PlayerActionEvent` handler also receives `PlayerConsumeEvent`s.
@@ -420,6 +422,8 @@ One scan per tick while a handler subscribes to any of these events, and none ot
 | `PlayerActionEvent`, `PlayerConsumeEvent`, `PlayerGlideEvent` and the like | `Actor`, about 0.2 us | 13 to 15 us |
 | also `PlayerJumpEvent` | also `DynamicLocomotion`, `PlayerState`, about 0.3 us | 13 to 20 us |
 | also `PlayerStateChangedEvent` or `PlayerClientActionEvent` | also `PlayerInput`, `ActorInput`, about 0.5 us; every 6th tick everything else, about 1 us | 19 to 22 us (p99 about 50 us) |
+
+`PlayerEnemiesNearbyEvent` is not part of that scan: while a handler subscribes to it, one look through the world's entities for one player a step, each player about twice a second.
 
 So about 1.4 us per player per step at most (lab under Wine, 16 spawned characters, no state changing), of a step that takes 16 to 40 ms. Each change adds one event object and its handlers.
 
@@ -600,6 +604,8 @@ With no client, on spawned `1_Player` characters (`mods/tests/playerstate-test`)
 | Dedicated server | server world, authoritative | all, for every player | `Players.All` |
 | Host (single player, co-op host) | server world, authoritative | all, for every player | `Players.All` |
 | Joined client | the local player from the prediction world (`Origin == ClientPrediction`), with `HasAggro` and `InCombat` from the copy the server sent (the prediction has no enemies); other players from the replicated `NetworkActor` (`Replicated`): actor flags and the running action only | the local player's, on the main thread; `CanCancel` false | `PlayerStates.Read(Client.LocalPlayer)`. Handlers get a `Player` with only `Entity` set |
+
+`EnemiesNearby` and `EnemiesNear`: any player on a dedicated server and a host. On a joined client its own player and those it has loaded, from the creatures its game has loaded, so it needs no Kiln on the server; `PlayerEnemiesNearbyEvent` comes there for its own player.
 
 `PlayerStateSource.ClientUi` and `Input` come from the client's replicated input, on any side: a modified client can send anything there. Everything else on a server is the server's own simulation.
 
