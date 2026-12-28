@@ -153,4 +153,5 @@ pub struct KilnMarkersMapApi {
     pub kinds: Option<unsafe extern "C" fn(*mut KilnMarkerKind, u32, *mut u32) -> KilnResult>,
     pub set_kind_on: Option<unsafe extern "C" fn(u32, u32) -> KilnResult>,
     pub subscribe_kind_filter: Option<unsafe extern "C" fn(KilnOwner, KilnMarkerKindFilterFn, *mut core::ffi::c_void) -> KilnResult>,
+    pub marker_rules_order: Option<unsafe extern "C" fn(KilnOwner, u32, *mut u64) -> KilnResult>,
 }

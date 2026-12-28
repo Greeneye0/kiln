@@ -1602,11 +1602,13 @@ internal static partial class KilnApis
         "P:Kiln.LootChests.Available=world.loot_chests", // Is("world.loot_chests")
         "P:Kiln.LootChests.LocksAvailable=world.loot_chests.locks", // Is("world.loot_chests.locks")
         "P:Kiln.Map.Available=kiln.map,map.view", // via Kiln.MapCaps.ViewOn
-        "P:Kiln.Map.CanHideTerrain=map.hide_terrain", // [CapabilityGuard("map.hide_terrain")]
         "P:Kiln.Map.CanSetZoomSteps=map.zoom", // [CapabilityGuard("map.zoom")]
-        "P:Kiln.Map.CanTintPlayerArrows=map.arrow_tint", // [CapabilityGuard("map.arrow_tint")]
         "P:Kiln.Map.CardAvailable=map.card", // [CapabilityGuard("map.card")]
         "P:Kiln.Map.FiltersAvailable=map.filters", // [CapabilityGuard("map.filters")]
+        "P:Kiln.Map.HideTerrainAvailable=map.hide_terrain", // [CapabilityGuard("map.hide_terrain")]
+        "P:Kiln.Map.HoldAvailable=map.hold", // [CapabilityGuard("map.hold")]
+        "P:Kiln.Map.MarkerSelectionAvailable=map.select", // [CapabilityGuard("map.select")]
+        "P:Kiln.Map.PlayerArrowTintAvailable=map.arrow_tint", // [CapabilityGuard("map.arrow_tint")]
         "P:Kiln.Map.PlayerArrowsAvailable=map.players", // [CapabilityGuard("map.players")]
         "P:Kiln.MapFog.CanRead=map.fog", // [CapabilityGuard("map.fog")]
         "P:Kiln.MapFog.CanReveal=map.fog.reveal", // [CapabilityGuard("map.fog.reveal")]

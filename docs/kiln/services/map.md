@@ -677,7 +677,8 @@ Map.Released += release =>
   player lets go later.
 - **`Position`** is where the cursor was on the map, null outside it and for the other two causes. `Click` is the click it
   ends.
-- **`Map.IsButtonDown(button)`** reads it: true from the press on the map until its end. Any thread.
+- **`Map.IsButtonDown(button)`** reads it: true from the press on the map until its end. Any thread. Without a click or
+  release handler, Kiln listens from the first call on, so a button that was already down then reads false.
 - `Map.Clicked` tells of the mouse's five buttons and not of the controller, and so do these two.
 - Kiln looks at the buttons at each client step, and only while one that was pressed on the map is down.
 

@@ -1212,11 +1212,27 @@
       ],
       "capabilities": [
         {
+          "name": "map.arrow_tint",
+          "members": 1
+        },
+        {
           "name": "map.fog",
           "members": 3
         },
         {
           "name": "map.fog.reveal",
+          "members": 1
+        },
+        {
+          "name": "map.fog_look",
+          "members": 1
+        },
+        {
+          "name": "map.hold",
+          "members": 1
+        },
+        {
+          "name": "map.select",
           "members": 1
         },
         {
@@ -1236,11 +1252,11 @@
           "members": 3
         },
         {
-          "name": "markers.types",
+          "name": "markers.map_pin_size",
           "members": 1
         },
         {
-          "name": "markers.map_pin_size",
+          "name": "markers.types",
           "members": 1
         }
       ],

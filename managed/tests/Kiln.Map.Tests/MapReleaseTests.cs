@@ -205,3 +205,18 @@ public sealed class MapReleaseTests : MapTestBase, IDisposable
         Assert.Contains(Logs, l => l.Contains("a Map.Released handler threw", StringComparison.Ordinal));
     }
 }
+
+/// <summary>A mod that only asks whether the button is down, with no click or release handler: the first call has to start
+/// the press listener, or the answer would be false for ever.</summary>
+public sealed class MapButtonReadAloneTests : MapTestBase
+{
+    [Fact]
+    public void TheFirstReadStartsTheListenerAndAServerStartsNothing()
+    {
+        Assert.False(Map.IsButtonDown(MapButton.Left));
+        Assert.False(MapRuntime.ClientStarted);  // a dedicated server
+        MapRuntime.IsClientOverride = () => true;
+        Assert.False(Map.IsButtonDown(MapButton.Left));
+        Assert.True(MapRuntime.ClientStarted);
+    }
+}

@@ -48,10 +48,10 @@ namespace DocSnippets.docs_render_7
     {
         public async Task Run()
         {
-#line 396 "docs/kiln/render.md"
+#line 400 "docs/kiln/render.md"
 if (Ui.World.ShapeOutlinesAvailable)
 {
-    var ghost = Ui.World.OutlineShape(GameModelRef.Item(chest), place, new ShapeOutlineOptions
+    var ghost = Ui.World.ShapeOutline(GameModelRef.Item(chest), place, new ShapeOutlineOptions
     {
         Color = Color.Green, Pulse = true, Duration = TimeSpan.FromMinutes(1),
     });
@@ -65,7 +65,7 @@ if (Ui.World.ShapeOutlinesAvailable)
 
 namespace DocSnippets.docs_render_8
 {
-#line 426 "docs/kiln/render.md"
+#line 431 "docs/kiln/render.md"
 public sealed class SeekMod : Mod
 {
     private static readonly Color[] Colors = [new(255, 176, 32), new(70, 255, 110), new(60, 140, 255), new(220, 90, 255)];
@@ -76,6 +76,7 @@ public sealed class SeekMod : Mod
     [Command("seek", Description = "marks the creatures around you through walls (/seek ghost: a shape where you stand)")]
     private void Seek(CommandContext c)
     {
+        if (!Game.IsHostPlayer(c.Source.Player)) throw new CommandException("only the player who hosts this world can use /seek");
         if (!Ui.World.OutlinesAvailable) throw new CommandException(Capabilities.Why(Ui.World.OutlineCapability));
         if (!World.Available || World.Position(c.Source.Player) is not { } at) throw new CommandException("your position is unknown");
         var near = Creatures.Near(at, 60);
@@ -85,7 +86,7 @@ public sealed class SeekMod : Mod
         {
             if (!Ui.World.ShapeOutlinesAvailable) throw new CommandException(Capabilities.Why(Ui.World.ShapeOutlineCapability));
             if (Creatures.Of(near[0]).Template is not { } template) throw new CommandException("its template is unknown");
-            Ui.World.OutlineShape(GameModelRef.Prop(template.Name), at,
+            Ui.World.ShapeOutline(GameModelRef.Prop(template.Name), at,
                 new ShapeOutlineOptions { Color = Color.Cyan, Pulse = true, Duration = TimeSpan.FromSeconds(30) });
             return;
         }
@@ -102,7 +103,7 @@ public sealed class SeekMod : Mod
             })));
         }
         var colors = Ui.World.OutlineColors;
-        c.Reply($"{_marks.Count} marked; {colors.Room} colours can show at once {colors.Why}");
+        c.Reply($"{_marks.Count} marked; {colors.Room} colours can show at once {colors.Reason}");
     }
 
     private void OnTick(in TickInfo tick)

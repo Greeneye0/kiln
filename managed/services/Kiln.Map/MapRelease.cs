@@ -50,12 +50,17 @@ public static partial class Map
     }
 
     /// <summary>The player pressed <paramref name="button"/> on the open map and has not let it go: true from the press until
-    /// what <see cref="Released"/> tells of. False for a press that started elsewhere, and on a dedicated server. The mouse
-    /// only. Any thread. Since 1.0.</summary>
+    /// what <see cref="Released"/> tells of. False for a press that started elsewhere, and on a dedicated server. Kiln
+    /// listens for presses from a mod's first click or release handler, or from the first call of this: a button that was
+    /// down before reads false. The mouse only. Any thread. Since 1.0.</summary>
     /// <param name="button">The mouse button.</param>
     /// <seealso cref="Released"/>
     [AnyThread]
-    public static bool IsButtonDown(MapButton button) => MapReleases.IsDown(button);
+    public static bool IsButtonDown(MapButton button)
+    {
+        MapRuntime.EnsureClient();
+        return MapReleases.IsDown(button);
+    }
 }
 
 /// <summary>The presses on the map that are not over yet: at most one for each button.</summary>
