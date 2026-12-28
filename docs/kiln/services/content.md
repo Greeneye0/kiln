@@ -1797,6 +1797,16 @@ world file on disk (also after `kill -9`, Kiln.Saves' generations).
   does (kiln.log `gems: placeholders of a removed mod's gems name the trigger program on_kill (...): Kiln serves it, so
   they run it and do nothing`), and the reference retry (~2 s) points the placeholder at it ([gems-new.md](gems-new.md),
   "Unload").
+- **An item Kiln refuses** (since 0.2.0-dev.33.41). A mod that is loaded can still define an item this start does not
+  take, for example after an update with a value the item cannot have. Its stacks used to be left out of the world like
+  those of an unknown item. Now it gets the same placeholder, built from the last definition this world took, or from its
+  own if this world has none yet. The mod's definition stays registered beside it, and the first start that takes it
+  brings the real item back with the stacks and the data on them. kiln.log says it once per world load: `missing content:
+  1 item(s) of mods that are here were refused at this start: my-mod:lamp (0x...): <reason>. Their stacks stay, as
+  "[Missing: ...]", and are the items again at the first start that takes them. In this world's chests, stations and other
+  things there are 3 stack(s) of them`. In `definitions()` such an item has `"placeholder": true`, `"refused": true` and
+  the reason as `error`. If the item it is based on is gone from the game too, no placeholder can be made: Kiln copies the
+  world before its next save, as for placed things.
 - **The mod comes back**: at the next start its definition is there before the placeholders are made (none is
   made). Loaded while the world runs (`load <mod>`), its definition takes the GUID over: `state` `restored`, kiln.log
   `Kiln_PH_Sword ... is back (mod placeholder-items): it takes its id 0x3f56132f back from the placeholder`.
