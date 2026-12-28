@@ -1339,6 +1339,7 @@ fn engine_stood_aside_and_loader_in_folder() {
     i.install = Some(f.install(Platform::Proton));
     assert_eq!(finding(&build(&i), "loader-in-folder").level, Level::Info, "Proton needs an override for it");
     // the plugin saw it and stood aside: one finding, from what the plugin wrote
+    f.profile(serde_json::json!(false), serde_json::json!({"eml": [{"id": "e", "path": "x"}]}));
     f.w("kiln/state/eml.json", br#"{"pid":1,"phase":"aside","aside":"dbghelp.dll is loaded","reason":"dbghelp.dll is loaded: EML's own loader patched the game files this start","mods":[]}"#);
     let r = build(&f.input());
     let o = finding(&r, "own-loader");
@@ -1398,6 +1399,7 @@ fn emf_running_its_own_mods_through_its_chained_loader_is_info() {
 #[test]
 fn shroudlink_aside_for_a_core_its_addon_loaded_names_the_core() {
     let f = Fx::healthy("sl-core");
+    f.profile(serde_json::json!(false), serde_json::json!({"shroudlink": [{"id": "expeditions", "path": "x"}]}));
     f.w("kiln/state/shroudlink.json", br#"{"format":1,"plugin":"kiln-shroudlink","steppedAside":true,
         "corePath":"S:\\steamapps\\common\\Enshrouded\\shroudlink_core.dll",
         "steppedAsideReason":"shroudlink's own core runs in this process (S:\\steamapps\\common\\Enshrouded\\shroudlink_core.dll); its mods in shroudlink_mods/ load there",
@@ -1519,6 +1521,7 @@ fn eml_aside_for_hosted_shroudforge_is_no_own_loader() {
     let n = finding(&r, "eml-under-shroudforge");
     assert!(n.level == Level::Warning && n.text.starts_with("2 EML mods did not run") && n.text.contains(": e, f. "), "{}", n.text);
     // EML's own loader in a start where Kiln hosts ShroudForge too: still the own-loader problem
+    f.profile(serde_json::json!(false), serde_json::json!({"eml": [{"id": "a", "path": "x"}]}));
     f.w("kiln/state/eml.json", eml(BOOT, "dbghelp.dll is loaded", on).as_bytes());
     assert!(ids(&build(&f.input())).contains(&"own-loader"));
     // ShroudForge's file of that start says it ran by itself: kiln-eml handed the pack to ShroudForge, not Kiln's; the
@@ -1562,6 +1565,7 @@ fn eml_handed_to_hosted_shroudforge_before_its_state_file_is_said_so() {
     assert!(n.text.starts_with("kiln-eml's state file is of an earlier start (pid 9100) than the last one (pid 18264): in that start it \
         handed 8 EML packs to ShroudForge."), "{}", n.text);
     // EML's own loader (its reason names the DLL): still the own-loader problem
+    f.profile(serde_json::json!(false), serde_json::json!({"eml": [{"id": "a", "path": "x"}]}));
     f.w("kiln/state/eml.json", EML.replace("ShroudForge owns startup asset patching and runs EML packages in its mods folder", "dbghelp.dll is loaded").as_bytes());
     let r = build(&f.input());
     assert!(ids(&r).contains(&"own-loader") && !ids(&r).contains(&"eml-under-shroudforge"), "{:?}", ids(&r));
@@ -1882,6 +1886,30 @@ fn shroudtopia_aside_with_no_shroudtopia_mods_in_the_profile_is_a_note() {
     f.rm("kiln/profile.json");
     let r = build(&f.input());
     assert_eq!(finding(&r, "own-loader").level, Level::Problem);
+}
+
+/// The same for every engine: a player's Greeneye mods were in greeneye/ and Greeneye's own loader ran them, the profile had
+/// none, and the report called that a problem with "the mods in the profile did not load".
+#[test]
+fn any_plugin_aside_with_none_of_its_mods_in_the_profile_is_a_note() {
+    for key in ["greeneye", "flame", "set", "emf", "eml", "ember", "enshwick", "shroudlink", "dllmod", "shroudforge"] {
+        let plugin = format!("kiln-{key}");
+        let f = Fx::healthy(&format!("aside-none-{key}"));
+        f.w(&format!("kiln/state/{key}.json"), format!(r#"{{"format":1,"plugin":"{plugin}","steppedAside":true,"status":"stepped aside",
+            "corePath":"S:\\Enshrouded\\core.dll","steppedAsideReason":"its loader holds its claim","mods":[]}}"#).as_bytes());
+        for mods in [serde_json::json!({}), serde_json::json!({key: [{"id": "a", "path": "x", "enabled": false}]})] {
+            f.profile(serde_json::json!(false), mods);
+            let r = build(&f.input());
+            let n = finding(&r, "own-loader");
+            assert_eq!(n.level, Level::Info, "{}", n.text);
+            assert!(n.text.starts_with(&format!("{plugin} stood aside at the last start: its loader holds its claim. The profile has no ")), "{}", n.text);
+            assert!(!r.summary.contains("did not load through Kiln"), "{}", r.summary);
+        }
+        f.profile(serde_json::json!(false), serde_json::json!({key: [{"id": "a", "path": "x"}]}));
+        let r = build(&f.input());
+        let n = finding(&r, "own-loader");
+        assert!(n.level == Level::Problem && n.text.contains("did not load through Kiln"), "{}", n.text);
+    }
 }
 
 #[test]

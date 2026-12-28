@@ -4248,6 +4248,8 @@ pub fn build(input: &ReportInput) -> Report {
         .find_map(|st| Some((st.get("pid").and_then(|v| v.as_u64())?, jstr(st.get("mode")).unwrap_or_default())));
     let sf = sf_state.as_ref().map(|(p, m)| (*p, m.as_str()));
     let handoff = |kind: ModKind, st: &serde_json::Value| eml_handoff(kind, st, sf, sf_hosted_pid, last_pid);
+    // the profile has no mod of that engine switched on: a plugin that stood aside left nothing unloaded
+    let none_on = |kind: ModKind| profile.as_ref().is_some_and(|p| !p.mods.folders(kind).is_some_and(|l| l.iter().any(|m| m.enabled)));
     let _ = writeln!(ls, "Engines:");
     let mut any_engine = false;
     for e in &engines {
@@ -4345,7 +4347,7 @@ pub fn build(input: &ReportInput) -> Report {
                     plural(off.len(), one, many), if kiln_hosted { "Kiln hosted" } else { "kiln-eml handed them to" },
                     if off.len() == 1 { "this one is" } else { "these are" }, off.join(", "), e.plugin));
             }
-        } else if stood_aside(st) && e.kind == ModKind::Shroudlink
+        } else if stood_aside(st) && e.kind == ModKind::Shroudlink && !none_on(e.kind)
             && let Some(core) = jstr(st.get("corePath")).filter(|p| !p.is_empty())
         {
             // The plugin records the actual loaded core, which may also be under kiln/chain/.
@@ -4372,15 +4374,16 @@ pub fn build(input: &ReportInput) -> Report {
                     "EMF runs its own mods; that's how this setup works. {} stood aside at the last start for EMF's own loader ({why}), \
                      which runs the EMF mods in emf\\mods.", e.plugin));
             }
-        } else if stood_aside(st) && e.kind == ModKind::Shroudtopia
-            && profile.as_ref().is_some_and(|p| !p.mods.shroudtopia.iter().any(|m| m.enabled))
-        {
-            // kiln#201: a shroudtopia.dll of some other mod (the RU voice mod's) was taken for Shroudtopia's loader. With no
-            // Shroudtopia mod switched on in the profile, standing aside left nothing unloaded: a note, and no advice to
-            // switch a file off, which may be a mod's own.
-            let why = jstr(st.get("steppedAsideReason")).unwrap_or_else(|| "Shroudtopia's own loader runs in the game".into());
+        } else if stood_aside(st) && none_on(e.kind) {
+            // kiln#201: a shroudtopia.dll of some other mod (the RU voice mod's) was taken for Shroudtopia's loader. A player's
+            // Greeneye mods in greeneye/ ran under their own loader, as they should. With no mod of the engine switched on in
+            // the profile, standing aside left nothing unloaded: a note, and no advice to switch a file off, which may be a
+            // mod's own.
+            let n = kind_name(e.kind);
+            let why = jstr(st.get("steppedAsideReason")).or_else(|| jstr(st.get("aside"))).or(reason)
+                .unwrap_or_else(|| format!("{n}'s own loader runs in the game"));
             cx.find("own-loader", Level::Info, format!(
-                "{} stood aside at the last start: {why}. The profile has no Shroudtopia mods, so none was left unloaded.", e.plugin));
+                "{} stood aside at the last start: {why}. The profile has no {n} mods, so none was left unloaded.", e.plugin));
         } else if stood_aside(st) {
             let n = kind_name(e.kind);
             cx.find("own-loader", Level::Problem, format!(
