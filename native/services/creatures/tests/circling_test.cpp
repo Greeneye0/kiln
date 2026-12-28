@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Circle orders (circling.cpp, since 1.0): an order writes the game's own circling values and only what it gives, keeps
+// Circle orders (circling.cpp, since 0.2.0-dev.33.42): an order writes the game's own circling values and only what it gives, keeps
 // what the game writes meanwhile and puts it back, takes a creature out of its fight only with hold fire and not in the
 // middle of an attack, and says in words why a creature cannot take one. Over a fake world; no game.
 #include <cstdarg>
@@ -60,6 +60,7 @@ std::vector<KilnEntity> g_take_offs;
 int64_t g_now = 5'000'000'000;
 
 int failures = 0, checks = 0;
+uint64_t g_calls = 0;  // reads and writes of the game, any creature
 #define CHECK(c)                                                     \
     do {                                                             \
         ++checks;                                                    \
@@ -131,17 +132,20 @@ bool on_tick() { return g_tick; }
 uintptr_t world() { return g_fake_world; }
 int64_t m_to_fixed(double m) { return static_cast<int64_t>(std::llround(m * 4294967296.0)); }
 bool seh_read(const void* p, void* out, size_t n) {
+    ++g_calls;
     if (!p) return false;
     std::memcpy(out, p, n);
     return true;
 }
 bool seh_write(void* p, const void* in, size_t n) {
+    ++g_calls;
     if (!p) return false;
     std::memcpy(p, in, n);
     return true;
 }
 bool entity_exists(KilnEntity e) { return g_world_entities.count(e) != 0; }
 void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
+    ++g_calls;
     auto it = g_world_entities.find(e);
     if (it == g_world_entities.end()) return nullptr;
     Creature& c = it->second;
@@ -164,12 +168,14 @@ bool seh_template_component(uintptr_t, uint32_t hash, uint32_t e, void** out) {
     return true;
 }
 bool seh_transform(uintptr_t, uint32_t e, int64_t** out) {
+    ++g_calls;
     auto it = g_world_entities.find(e);
     if (it == g_world_entities.end()) return false;
     *out = it->second.pos;
     return true;
 }
 bool seh_record_template(uintptr_t, uint32_t e, uintptr_t* out) {
+    ++g_calls;
     auto it = g_world_entities.find(e);
     if (it == g_world_entities.end()) return false;
     *out = it->second.record;
@@ -609,6 +615,32 @@ int main() {
         Creature& fresh = make(5);
         circling_pre();
         CHECK(centre_x(fresh) == 1 && read(5).phase == KILN_CIRCLE_PHASE_NONE);
+        reset_world();
+    }
+    // creatures without an order: a step reads and writes nothing of theirs, with no order at all and beside one
+    {
+        for (uint32_t e = 10; e < 40; ++e) make(e);
+        const auto others = [] {
+            std::vector<std::vector<uint8_t>> all;
+            for (uint32_t e = 10; e < 40; ++e) all.push_back(g_world_entities[e].dyn);
+            return all;
+        };
+        const auto before = others();
+        circling_pre();
+        g_calls = 0;
+        for (int i = 0; i < 100; ++i) circling_pre();
+        CHECK(g_calls == 0 && others() == before);
+        CHECK(circling_mask_own(10, true, 0x5000) == 0x5000 && circling_mask_put(10, false, 0x5000) == 0x5000 && g_calls == 0);
+        make(5);
+        const auto o = order(100, 0, 0, KILN_CIRCLE_HOLD_FIRE);
+        CHECK(circle_set_api(7, 5, &o, &why) == KILN_OK);
+        g_calls = 0;
+        circling_pre();
+        const auto one = g_calls;
+        for (uint32_t e = 40; e < 400; ++e) make(e);
+        g_calls = 0;
+        circling_pre();
+        CHECK(one > 0 && g_calls == one && others() == before);  // the cost follows the orders, not the creatures
         reset_world();
     }
     // beyond the game's own circles: taken, with one warning

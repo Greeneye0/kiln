@@ -145,7 +145,7 @@ void rouse(Fixture& f) {
     const std::vector<std::pair<std::string,int64_t>> all={{"Invalid",40},{"Idle",41},{"Dead",42},{"Investigate",44},
         {"Combat",45},{"ReturnHome",46},{"FleeHome",47},{"WaitAtHome",48},{"ReactToNoise",49},{"Patrol",50},{"TurnAfterPatrol",51},
         {"WaitAfterPatrol",52},{"Roaming",53},{"Flee",54},{"WaitAfterFlee",55},{"Hit",56},{"Guard",57},{"MoveToMarker",58},
-        {"Sleep",59},{"Stunned",60},{"Falling",61}};
+        {"Sleep",59},{"Stunned",60},{"Falling",61},{"Circling",62}};  // Circling: a circle order's creature stays on its circle
     const std::set<std::string> rest={"Idle","Investigate","ReturnHome","FleeHome","WaitAtHome","ReactToNoise","Patrol",
         "TurnAfterPatrol","WaitAfterPatrol","Roaming","Flee","WaitAfterFlee","Guard","Sleep","MoveToMarker"};
     f.enumeration("keen::enemy01::State",all);
