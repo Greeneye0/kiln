@@ -13,6 +13,7 @@ void logf(int, const char*, ...) {}
 using namespace kg;
 namespace {
 bool present = false;
+uint32_t fail_part = 0, last_part = 0;
 KilnResult queue_result = KILN_OK;
 int failures = 0, checks = 0;
 void check(bool ok, const char* message) {
@@ -29,7 +30,9 @@ int main() {
     world.component = [](KilnEntity, uint32_t, uint32_t* size) -> const void* {
         *size = present ? 56 : 0; return present ? &present : nullptr;
     };
-    world.queue_add = [](KilnProgramCtx*, KilnEntity, uint32_t, const void*, uint32_t) -> KilnResult {
+    world.queue_add = [](KilnProgramCtx*, KilnEntity, uint32_t part, const void*, uint32_t) -> KilnResult {
+        last_part = part;
+        if (fail_part == part) return KILN_ERR_BUFFER_TOO_SMALL;
         if (queue_result == KILN_OK) present = true;
         return queue_result;
     };
@@ -126,6 +129,19 @@ int main() {
     }
     check(g_owned.size() == 5000, "every piece's component is on record");
     reset();
+    for (uint64_t e = 1; e <= 65536; ++e) g_owned[(e << 32) | hash] = {10, false};
+    world.component = [](KilnEntity e, uint32_t, uint32_t*) -> const void* { return e <= 65536 ? &present : nullptr; };
+    check(component_change(10, 65537, hash, data, sizeof data, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_OK,
+          "a full table of live offers leaves room for another piece");
+    reset();
+    for (const auto failed : {0x37C4CFE7u, 0xB4AD5EC0u}) {
+        fail_part = failed;
+        for (const auto& [part, size] : {std::pair{0x37C4CFE7u, 2u}, std::pair{0xB4AD5EC0u, 1u}, std::pair{0xC24DF82Au, 84u}})
+            check(component_change(0, 65537, part, big, size, KILN_GAMEPLAY_COMPONENT_ADD) == KILN_OK, "queued next part");
+        apply();
+        check(last_part == failed && g_owned.empty(), "a failed prerequisite prevents setup and releases the pending changes");
+        reset();
+    }
     std::printf("gameplay component ownership: %s %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
     return failures ? 1 : 0;
 }

@@ -43,7 +43,8 @@ struct Owned { KilnOwner owner; bool pending; };
 std::unordered_map<uint64_t, Owned> g_owned;
 // One record per component on an entity. A block over the game's own furniture (Kiln.Blocks' GameFurnitureBlock) puts a
 // prompt on every such piece of every base, three or four components each.
-constexpr size_t kMaxOwned = 65536;
+constexpr size_t kFirstPrune = 65536;
+size_t g_prune_at = kFirstPrune;
 // component_change is limited to the three run-time components of an interaction offer (Kiln.Gameplay Offers), and for
 // Kiln.Blocks' GameFurnitureBlock the place a guest sits and the three of an inventory.
 constexpr uint32_t kOfferComponents[] = {0x78EE0F23u /* InteractionOfferRuntime */, 0x8598AD86u /* ClientInteractionOffer */,
@@ -126,11 +127,16 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
         c.swap(g_changes);
     }
     for (auto& r : q) emit_one(ctx, iter, r);
+    // State and init must both land before setup. On a failed command suppress subsequent inventory
+    // commands for that entity, including interleaved ones. Leave successful permanent parts in place.
+    std::vector<KilnEntity> failed;
     for (auto& ch : c) {
-        const KilnResult rc = ch.op == KILN_GAMEPLAY_COMPONENT_ADD
+        const bool skip = permanent(ch.hash) && std::find(failed.begin(), failed.end(), ch.entity) != failed.end();
+        const KilnResult rc = skip ? KILN_ERR_UNAVAILABLE : ch.op == KILN_GAMEPLAY_COMPONENT_ADD
                                   ? g_world_api->queue_add(ctx, ch.entity, ch.hash, ch.data.data(),
                                                            static_cast<uint32_t>(ch.data.size()))
                                   : g_world_api->queue_remove(ctx, ch.entity, ch.hash);
+        if (!skip && rc != KILN_OK && permanent(ch.hash)) failed.push_back(ch.entity);
         {
             std::lock_guard lock(g_mu);
             const uint64_t key = (static_cast<uint64_t>(ch.entity) << 32) | ch.hash;
@@ -242,14 +248,15 @@ KilnResult component_change(KilnOwner owner, KilnEntity e, uint32_t hash, const 
         // Already there (the game's, or another owner's): the engine would keep the old data, and the caller must not
         // gain the right to remove it. Absent: any record left for it is stale (the entity id was reused).
         if (has) return KILN_ERR_INVALID_ARGUMENT;
-        if (g_owned.size() >= kMaxOwned && !g_owned.count(key)) {
+        if (g_owned.size() >= g_prune_at && !g_owned.count(key)) {
             for (auto it = g_owned.begin(); it != g_owned.end();) {  // prune records whose component is gone
                 uint32_t s2 = 0;
                 const auto ent = static_cast<KilnEntity>(it->first >> 32);
                 it = it->second.pending || g_world_api->component(ent, static_cast<uint32_t>(it->first), &s2)
                          ? std::next(it) : g_owned.erase(it);
             }
-            if (g_owned.size() >= kMaxOwned) return KILN_ERR_BUFFER_TOO_SMALL;
+            // A world full of live prompts must not scan every one again on every add and every retry.
+            g_prune_at = std::max(kFirstPrune, g_owned.size() + g_owned.size() / 2);
         }
         g_owned[key] = {owner, true};
     } else {
@@ -266,6 +273,7 @@ void program_world_reset() {
     g_queue.clear();
     g_changes.clear();
     g_owned.clear();
+    g_prune_at = kFirstPrune;
 }
 
 }  // namespace kg
