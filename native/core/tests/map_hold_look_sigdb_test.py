@@ -191,6 +191,24 @@ def run(exe, h):
     check(0 < grey < 0.5 and struct.pack('<I', val['map/fog.grey']) in bytes(img[colour - 64:colour]),
           f'{build}: its colour, the grey {grey:.4f}, is stored right before the colour mid')
 
+    stores = bytes(img[colour - 20:colour])
+    word = struct.pack('<I', val['map/fog.grey'])
+    check(stores == b'\xc7\x00' + word + b'\xc7\x40\x04' + word + b'\xc7\x40\x08' + word and
+          bytes(img[colour:colour + 5]) == bytes.fromhex('f3 0f 11 50 0c'),
+          f'{build}: three grey stores at rax through rax+8 followed by movss [rax+12], xmm2')
+    disp = struct.pack('<I', val['map/fog.quad'])
+    check(bytes(img[quad:quad + 7]) == b'\x4c\x8b\x8d' + disp and
+          b'\xc7\x85' + disp + b'\xff' * 4 in bytes(img[quad - 64:quad]),
+          f'{build}: the white quad colour at rbp+{val["map/fog.quad"]:#x} is read into r9')
+    arrow = rva['ui/MapArrowDraw']
+    canvas = h['root_of'](funcs, img, arrow)[0]
+    check(any(h['root_of'](funcs, img, c)[0] == canvas for c in h['calls_to'](image, rva['markers/MapPlayers'])) and
+          b'\xc7\x45' + bytes([val['map/arrow.colour']]) + b'\xff' * 4 in bytes(img[arrow - 1024:arrow]) and
+          bytes(img[arrow - 512:arrow]).count(b'\x48\x89\x4d' + bytes([val['map/arrow.colour']])) >= 2 and
+          bytes(img[arrow:arrow + 6]) == bytes.fromhex('45 33 c0 48 8d 55') and
+          bytes.fromhex('f3 41 0f 10 44 3e 28') in bytes(img[arrow:arrow + 32]),
+          f'{build}: arrow colour at rbp+{val["map/arrow.colour"]:#x} initialized and set by both branches, row at r14+rdi')
+
     # 5. the map screen
     head = bytes(img[inp:inp + 0x80])
     check(b'\x4c\x8b\x6a' + bytes([val['map/screen.view']]) in head and
