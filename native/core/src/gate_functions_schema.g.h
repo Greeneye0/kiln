@@ -4088,6 +4088,29 @@ inline constexpr KilnSigArg kParams_Gameplay_OfferDistance[] = {
     {{"feet", 4}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Visuals_ChainUpdate[] = {
+    {{"render", 6}, KILN_SIG_PTR, 8u},
+    {{"instance", 8}, KILN_SIG_PTR, 8u},
+    {{"model", 5}, KILN_SIG_PTR, 8u},
+    {{"pose", 4}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Visuals_ChainWindDirect[] = {
+    {{"pool", 4}, KILN_SIG_PTR, 8u},
+    {{"index", 5}, KILN_SIG_U32, 4u},
+    {{"air", 3}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Visuals_ChainWindQueued[] = {
+    {{"queue", 5}, KILN_SIG_PTR, 8u},
+    {{"line", 4}, KILN_SIG_U32, 4u},
+    {{"air", 3}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Visuals_BreezeDirection[] = {
+    {{"directionOut", 12}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 2u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -4771,6 +4794,10 @@ inline constexpr FuncDesc kFunctions[] = {
     {"npcai.sightRange", "Npcai: Sight Range", "npcai/SightRange", "npcai.sight", 0x003602a0u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Npcai_SightRange, 1u},
     {"ui.playStateUiOpacity", "Play State UI Opacity Scope", "ui/PlayStateUiOpacity", "ui.game_hud_play_hide", 0x00360492u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_PlayStateUiOpacity, 1u},
     {"gameplay.offerDistance", "Interaction Offer Distance", "gameplay/OfferDistance", "gameplay.offer_reach", 0x00360493u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_F32, 4u, false, nullptr, 0u},
+    {"visuals.chainUpdate", "Swinging Line Update", "models/ChainUpdate", "visuals.line_wind", 0x00360531u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"visuals.chainWindDirect", "Swinging Line Wind: Pool", "models/ChainWindDirect", "visuals.line_wind", 0x00360532u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"visuals.chainWindQueued", "Swinging Line Wind: Queue", "models/ChainWindQueued", "visuals.line_wind", 0x00360533u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"visuals.breezeDirection", "Breeze Direction", "models/BreezeDirection", "visuals.line_wind", 0x00360534u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -5458,6 +5485,10 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Gameplay_OfferDistance, KILN_SIG_F32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Visuals_ChainUpdate, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Visuals_ChainWindDirect, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Visuals_ChainWindQueued, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Visuals_BreezeDirection, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 
 static_assert(sizeof(kSigs) / sizeof(kSigs[0]) == kFunctionCount, "kSigs matches kFunctions");

@@ -27289,6 +27289,94 @@
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
+        },
+        "visuals.chainUpdate": {
+          "id": 1329,
+          "since": "0.1.58",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "models/ChainUpdate",
+          "modes": [
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "render:opaquePtr@rcx",
+            "instance:opaquePtr@rdx",
+            "model:constOpaquePtr@r8",
+            "pose:constOpaquePtr@r9"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "visuals.chainWindDirect": {
+          "id": 1330,
+          "since": "0.1.58",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "models/ChainWindDirect",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "pool:opaquePtr@rcx",
+            "index:u32@edx",
+            "air:constOpaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "visuals.chainWindQueued": {
+          "id": 1331,
+          "since": "0.1.58",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "models/ChainWindQueued",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "queue:opaquePtr@rcx",
+            "line:u32@edx",
+            "air:constOpaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "visuals.breezeDirection": {
+          "id": 1332,
+          "since": "0.1.58",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "models/BreezeDirection",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "directionOut:opaquePtr@rcx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         }
       },
       "retired": {},
