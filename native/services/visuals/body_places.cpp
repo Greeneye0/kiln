@@ -33,7 +33,7 @@
 #include "game_functions/visuals.g.h"
 #include "kiln_game_enum.hpp"
 #include "own_pose.h"
-#include "preview_parts_core.h"
+#include "preview_parts.h"
 #include "seh.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_world.h"
@@ -920,6 +920,7 @@ struct Preview {
     void* models = nullptr;
     uint32_t pose = 0;
     bool raised = false;     // a slot carries a region's shape
+    bool failed = false;     // only cleanup may call the renderer after a preview fault
 };
 Preview& g_preview = *new Preview();
 std::atomic<bool> g_preview_defs_changed{false};
@@ -1145,14 +1146,18 @@ bool preview_model(const void* items, uint32_t item, uint32_t blend, uint8_t mod
     bool there = false;
     {
         std::lock_guard lock(g_stage_mu);
+        if (g_preview.failed) return false;
         Live game;
         game.items = items;
         Guid g;
         there = game.select_model(item, blend, &g) && !g.zero();
         if (there) g.put(model);
-        if (game.faulted) say_fault(faulted, game);
+        if (game.faulted) {
+            g_preview.failed = true;
+            say_fault(faulted, game);
+        }
     }
-    if (*faulted) fail(faulted);
+    if (*faulted) kpp::parts_fault(faulted);
     return there;
 }
 
@@ -1181,6 +1186,7 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
     {
         std::lock_guard lock(g_stage_mu);
         Preview& p = g_preview;
+        if (p.failed) return false;
         Live game;
         game.in_world = false;
         game.scene = f.scene;
@@ -1252,9 +1258,12 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
                 if (f.handles[s])
                     p.raised |= kbr::regions_apply(game.renderer, f.handles[s], f.models[s], regions, &game.faulted, &game.fault);
         }
-        if (game.faulted) say_fault(faulted, game);
+        if (game.faulted) {
+            p.failed = true;
+            say_fault(faulted, game);
+        }
     }
-    if (*faulted) fail(faulted);
+    if (*faulted) kpp::parts_fault(faulted);
     return !*faulted;
 }
 
@@ -1283,9 +1292,12 @@ bool preview_drop(const void* scene, kpp::Loads& loads, bool replacing) {
         p.renderer = nullptr;
         p.models = loads.any() ? game.models : nullptr;
         p.raised = false;
-        if (game.faulted) say_fault(faulted, game);
+        if (game.faulted) {
+            p.failed = true;
+            say_fault(faulted, game);
+        }
     }
-    if (*faulted) fail(faulted);
+    if (*faulted) kpp::parts_fault(faulted);
     return true;
 }
 

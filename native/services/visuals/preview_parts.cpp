@@ -641,6 +641,8 @@ void parts_ready(const KilnApi* api, KilnOwner owner, const KilnCapsApi* caps, c
     report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
 }
 
+void parts_fault(const char* why) { fail(why); }
+
 void parts_sync() {
     if (!g_can.load(std::memory_order_acquire) && !g_fault_cleanup.load()) return;
     std::lock_guard arming(g_arm_mu);

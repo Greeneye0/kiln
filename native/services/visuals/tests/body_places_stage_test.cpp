@@ -26,7 +26,7 @@
 #include "body_regions.h"
 #include "body_regions_core.h"
 #include "own_pose.h"
-#include "preview_parts_core.h"
+#include "preview_parts.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_types.h"
@@ -43,6 +43,11 @@ static int failures = 0;
             ++failures;                                             \
         }                                                           \
     } while (0)
+
+namespace kpp {
+static bool preview_failed = false;
+void parts_fault(const char* why) { preview_failed = why && std::strstr(why, "AcquireModel"); }
+}  // namespace kpp
 
 namespace kvis::seh {
 bool copy_in(uintptr_t addr, void* dst, size_t n) {
@@ -1242,6 +1247,23 @@ static void preview_cleanup() {
     set_list(12, {});
 }
 
+static void preview_fault() {
+    g_scene.renderer = g_renderer.get();
+    g_in_program = true;
+    kpl::PreviewFigure f;
+    f.scene = &g_scene;
+    kpl::PreviewMasks masks;
+    kpp::Loads loads;
+    CHECK(!loads.want(kPartA));
+    g_fault_in = "AcquireModel";
+    CHECK(!kpl::preview_step(f, loads, &masks));
+    g_fault_in = {};
+    kpl::preview_drop(&g_scene, loads);
+    g_in_program = false;
+    CHECK(kpp::preview_failed);
+    CHECK(kpl::places_drawn() && kbr::regions_active());
+}
+
 static void ready() {
     kpl::places_ready(&g_caps, &g_world);
     kbr::regions_ready(&g_caps, kpl::places_drawn());
@@ -1331,6 +1353,7 @@ int main(int argc, char** argv) {
     off_thread_slice();
     owner_gone();
     preview_cleanup();
+    preview_fault();
 
     new_world();
     for (const char* call : {"AcquireModel", "ReleaseModel", "CreateInstance", "InstanceBindPose", "InstanceSetTransforms",

@@ -26,6 +26,8 @@ void parts_ready(const KilnApi* api, KilnOwner owner, const KilnCapsApi* caps, c
 KilnResult KILN_CALL figure(KilnOwner owner, const KilnVisualsFigure* figure, uint32_t* left);
 // The overrides or the placed parts changed: whether the figure's links are needed. No lock of the caller's held.
 void parts_sync();
+// A renderer call on the preview scene failed. Leave the world stage alone.
+void parts_fault(const char* why);
 // Whether a mod's items are among the rows it wears (nobody in the world need have them).
 bool parts_items();
 void parts_retire(KilnOwner owner);
