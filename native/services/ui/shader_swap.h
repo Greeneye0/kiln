@@ -437,13 +437,7 @@ public:
             // Positive compile-required results can include successful pipelines too.
             bool failed = false;
             if (r < VK_SUCCESS) {
-                uint32_t attempted = count;
-                for (uint32_t i = 0; i + 1 < count; ++i) {
-                    if (pipelines[i] == VK_NULL_HANDLE && early_return(infos[i])) {
-                        attempted = i + 1;
-                        break;
-                    }
-                }
+                const uint32_t attempted = attempted_count(count, infos, pipelines);
                 for (const auto& m : matched) {
                     if (m.pipeline >= attempted || pipelines[m.pipeline] != VK_NULL_HANDLE) continue;
                     failed = true;
@@ -488,6 +482,13 @@ private:
     }
 
 public:
+    // The driver also leaves nulls for the tail skipped after an early failure.
+    static uint32_t attempted_count(uint32_t count, const VkGraphicsPipelineCreateInfo* infos, const VkPipeline* pipelines) {
+        for (uint32_t i = 0; i + 1 < count; ++i)
+            if (!pipelines[i] && early_return(infos[i])) return i + 1;
+        return count;
+    }
+
     struct Match {
         VkShaderModule module;
         Entry* entry;

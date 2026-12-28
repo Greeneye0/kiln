@@ -291,7 +291,9 @@ struct MarkBatch {
             if (!guard) return {};
             r = real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
         }
+        const uint32_t attempted = r < VK_SUCCESS ? shader_swap::Swap::attempted_count(count, infos, pipelines) : count;
         for (const auto& m : matched) {
+            if (m.pipeline >= attempted) continue;
             Entry* base = m.entry->base;
             if (pipelines[m.pipeline] && r >= VK_SUCCESS) {
                 if (!base || base->usable.load()) told_patched(base ? *base : *m.entry);
