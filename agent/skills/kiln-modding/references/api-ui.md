@@ -83,7 +83,7 @@ images. Crafting panels show at production stations only with `CraftingPanelOpti
 
 **Values in the game's own UI (dev.28+, client; not confirmed in a real game).** `Ui.Values` replaces the numbers and bars
 the game draws for an item (`ItemBar`, `SlotBar`, `HeldBar`) and the local player's health, stamina and mana (`Hud`):
-the picture only, never the values. `InstanceItemBar` (next release) is `ItemBar` for a provider that reads the exact item
+the picture only, never the values. `InstanceItemBar` (dev.32.35+) is `ItemBar` for a provider that reads the exact item
 (`UiItemView.ServerEntity`, see the tooltip entry below). `Ui.Values.Slots()` / `SubscribeSlots` read the slots drawn each frame;
 dev.29.11+ `GemForgeCandidates()` the forge's GEMS list. Rows `ui.values.*`, `ui.slots.inspect`.
 
@@ -206,13 +206,32 @@ load it instead of failing at the first call. Pages: `docs/kiln/modding/game-loo
 - The signatures of `UiKit`, the widget set and the game look are in [api-index/](api-index/INDEX.md); how to use them is in the
   pages above. Sample (the repository's UI preview): `tools/ui-preview/Kiln.Ui.Preview/KitSample.cs`.
 
+A panel with a list (client; the screen made and the key registered in `OnLoad`):
+```csharp
+private readonly UiScrollList _list = new();          // one per list, kept across frames
+private readonly List<string> _homes = new() { "Harbour", "Ridge" };
+
+public override void OnLoad()
+{
+    var screen = Ui.Screen("Homes", ui =>
+    {
+        if (!_list.Begin(ui, "homes", _homes.Count, 60)) return;
+        foreach (var i in _list.Visible)                  // only the rows on screen
+            if (ui.ListRow("home" + i, new UiRowContent { Title = _homes[i] }, new() { Selected = i == _list.Selected }))
+                _list.Selected = i;
+        _list.End();
+    });
+    KeyBindings.Register("mymod.homes", "F8", () => screen.Toggle(), "My homes");
+}
+```
+
 ## The game's key-hint bar and compass (dev.32.13+)
 Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/game-hud.md`.
 - **Key hints.** Check `Ui.GameHints.Available` (capability `ui.game_hints`; off on client 26430625), then
   `Ui.GameHints.Set(id, new GameHint(label) { Key = ..., Pad = ..., Binding = ..., Screens = [HudScreen.StorageChest], When = s => ..., Order = 0 })`.
   The game draws the entry like its own (its key cap or controller glyph, your label) before its own entries, on the screen's main
-  bar; Kiln shows it only while the device in use has a glyph (`Key` or a keyboard `Binding` for the keyboard, `Pad` or a
-  "Pad:" binding for a controller). At most `Ui.GameHints.MaxShown` (8) from every mod. `When` runs as your mod on the UI thread
+  bar. Since 0.2.0-dev.33.40 the cap should match the key or button your `Binding` uses. An entry with no key for the device in
+  use shows its label without a cap. At most `Ui.GameHints.MaxShown` (8) from every mod. `When` runs as your mod on the UI thread
   each UI frame; one that throws takes its entry off. `Set` returns `GameHudResult` (`Ok`, `Reason`) and never throws for a refusal;
   `Remove(id)`, `Clear()`, unload removes all. The entry only shows a key: handle the key with a `KeyBinding`.
 - **Compass marks.** Check `Ui.GameCompass.Available` (`ui.game_compass`, also needs kiln.render and `render.camera`), then
@@ -265,6 +284,7 @@ Kiln.Ui (dev.32.34+), client only; not yet seen in a running game. Page: `docs/k
   `Alpha`, `Scale`, `Health`, `MaxHealth`, `Level`, `Kind`, `IsHiddenByMod`, `IsHiddenByGame`, `IsVisible`, `IsHostile`,
   `IsClamped`, `DisplayName`), recorded before suppression skips drawing. Native: `kiln.ui.enemybars` v1.
 
+Since 0.2.0-dev.33.25 `UiWindowOptions.Movable` and `Resizable` say whether the player may move or resize a window.
 ## The game's own HUD parts
 Kiln.Ui (dev.33.1+), client only; seen in a game on one build (read, hide, arrange), the saved layout as a difference from the game's place not yet. Page: `docs/kiln/ui.md`, "The game's own HUD parts".
 - **Read where a part is.** Check `Ui.GameHud.PartsAvailable` (capability `ui.game_hud_parts`), then `Ui.GameHud.Parts` or
@@ -276,6 +296,26 @@ Kiln.Ui (dev.33.1+), client only; seen in a game on one build (read, hide, arran
 - **Arrange the parts.** Each seen part is a `Hud.Panels` entry (`ModId` `@kiln`, id `game-<name>`, `GamePart` set) that
   `HudArrangement` moves, scales, hides and resets like a mod's panel. `Buffs` and `Shroud` follow `Vitals` and `Compass`, and
   `Oxygen` follows `Hotbar`.
+- **Hide the whole play display** (33.37+). Keep the hold until the cutscene ends (`scene` is its task):
+  ```csharp
+  if (!Ui.GameHud.PlayDisplayAvailable) return;
+  using var hold = Ui.GameHud.HidePlayDisplay();
+  await scene;
+  ```
+
+## Also new in dev.33
+Client only. Each has its own capability or refusal: read it in the XML docs before relying on it. Most were tried only in
+tests, not in a running game ([versions.md](versions.md)).
+- `Ui.OpenSettings()` (33.11+): opens Kiln's settings at your mod; false when it cannot.
+- Map: `Map.DrawCanvas`, `Map.LimitPan` (33.3+), `Map.OpenMenu(MapMenuTab.Inventory)` (33.7+, the game's menu at a tab).
+- World: `Render.DrawSurface(surface, pass)` (33.3+, a render texture on a rectangle in the world, hidden by walls).
+- `Ui.CreateEntityPreview(subject, width, height)` (33.7+, a creature or player drawn in your window).
+- Input: `GameInput.OnSampleWith` (33.18+, also while the game window is not in front), `PadInput.OnTouchpad` (33.3+),
+  `KeyBindings.RegisterSlots` (33.7+, extra slots named `keyboard.name` or `controller.name`), `Ui.Inventory.MarkOf` (33.23+),
+  `GameInputAmmo.AmmoOf(kind)` (33.23+, the arrows, spells or bait the player can pick for the item in hand).
+```csharp
+var keys = KeyBindings.RegisterSlots("cast", "F", new Dictionary<string, string> { ["keyboard.second"] = "G" }, () => Cast());
+```
 
 ## The player's own HUD bars
 Kiln.Ui (dev.32.37+), client only; not yet seen in a running game. Page: `docs/kiln/services/player-bars.md`.
@@ -343,7 +383,7 @@ Ui.Tooltip.AddValues(myItem, (in UiValueContext c, in UiItemView v) => UiTooltip
   the fallback where the game's view cannot take them. 16 lines per view for all providers. Rows `ui.values.tooltip_lines`,
   `ui.tooltip.lines`, `ui.tooltip.values`. Which item a provider is shown: `AddLines` / `AddValues` (and `Ui.Values.TooltipLines`, `ItemBar` and the other bars) know
   the item's type only. `AddInstanceLines` / `AddInstanceValues` and `Ui.Values.InstanceItemBar(item, provider)` (the
-  detail view's number and bar; same arguments as `ItemBar`) (new in the next release) also get
+  detail view's number and bar; same arguments as `ItemBar`) (dev.32.35+) also get
   `UiItemView.ServerEntity` (flag 2): the server's id of an item in the local player's or the open container's inventory
   that the last UI frame drew (read its synced values with `InstanceData.Synced(v.ServerEntity)`); it is `EntityId.None` for
   another holder's item, a plain stack and a synthetic detail (flag 16, a recipe): a provider needing the instance passes
@@ -407,6 +447,13 @@ glides with visually on players and NPCs without modifying inventory or stats.
   `VisualOverride.Clear(slot)`. Within each `(entity, slot)`, higher `Priority` wins across mods, and equal priorities break
   deterministically by native owner id. `VisualOverrideFlags` supports `ApplyWhenEmpty`, `ClearDye`, and `PreserveAnimationSets`
   (for instance, keeping fist/weapon animations when replacing or hiding held gear).
+- **What a player is seen in (1.0+).** `Visuals.Seen(player, slot)` returns `SeenGear`: `State` (`Unknown` = can't be read now,
+  `Empty` = nothing there, `OnBody`, `OwnEntity`), `Item`, `Entity`, and `AttachTo` + `AttachSlot`, the pair to give `Vfx.PlayOn` for
+  every slot. `SeenGearChangedEvent` (`Player`, `Slot`, `Before`, `Now`) is how to play a loop on an open glider wing: play when
+  `Now.IsShown`, stop when not. Server and client. One certain piece: `seen.Is("Armor_T0_Fur_Chest")` (internal name, id,
+  `"my-mod:item"` or the name players see), the same on a joined client, where `Items.Get` and `Items.Lookup` are null; for a worn
+  piece `player.Equipment?[slot].Is(...)`. Lasting loops belong in each player's game (`Client.Post`): a joiner doesn't see a loop the
+  server started. A full example: `modding/worn-effects.md`.
 - **World actors vs. client previews.** Server tick-thread code calls `Visuals.Set(entity, ...)` / `Visuals.Clear(entity, slot)` /
   `Visuals.ClearAll(entity)` (single entry or `ReadOnlySpan<VisualOverride>`), and any thread can read the winning entry via
   `Visuals.Effective(entity, slot)` (watch server-authoritative changes with `Visuals.EffectiveChanged`). Client UIs (such as

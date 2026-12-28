@@ -708,7 +708,7 @@ RUNTIME_MARKERS = {"direct": b"KILN-LAUNCHER-RUNTIME:fetch", "nexus": b"KILN-LAU
 RUNTIME_FETCH = [
     ("the runtime's download (its build marker)", re.compile(re.escape(RUNTIME_MARKERS["direct"]))),
     ("the runtime's download (its network rules)", re.compile(rb"Kiln's runtime downloads")),
-    ("the runtime's download address", re.compile(rb"github\.com/frostdev-ops/kiln/releases/download/v")),
+    ("the runtime's download address", re.compile(rb"github\.com/Kiln-Team/kiln/releases/download/v")),
     ("a runtime pin", re.compile(rb"kiln-runtime-[0-9][0-9A-Za-z.-]*\.tar\.zst")),
 ]
 RUNTIME_MANIFEST = "kiln-runtime.json"

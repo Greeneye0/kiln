@@ -120,13 +120,15 @@ These additions reuse existing services and need no new capability row.
 
 **Q3: a joined client's knowledge and journal.** The planned `LocalKnowledge` and `LocalQuests` members of `Client` are
 not built. The knowledge needs the local player's slice of the client's `G38Knowledge`; the journal is a view the game
-computes, not a registry. Neither is proven for the client profiles, so Kiln does not offer them. The players are there
+computes, not a registry. Neither is proven for the client profiles, so Kiln does not offer them. The journal has its own call:
+`LocalJournal.Watch` (Kiln.Quests) reads the journal the game keeps on the player's own PC, on a joined client too
+([knowledge.md](knowledge.md#the-journal-on-a-joined-client-since-020-dev3317)). The players are there
 since 1.0, by other names than planned: `Client.TryGetCharacter` for the character this player plays and
 `Client.TryGetOtherPlayers` for the others, with character names and ids
 ([players.md](players.md#on-a-joined-client-what-else-is-there-020-dev3212)). Platform identifiers are left out by owner
 decision.
 
-**Q5: marks on a crafting screen's recipe list.** The planned `MarkWhen` of `Ui.Crafting` is not built. The recipe list draws its entries
+**Q5: marks on a crafting screen's recipe list.** `Ui.Crafting` has no `MarkWhen`. The recipe list draws its entries
 as item icons, not item slots, so `Ui.Inventory.MarkWhen` does not reach them
 ([ui.md](../ui.md#not-on-the-recipe-list-checked-in-020-dev3212)); a mark on a row needs the row's recipe, output and
 clipped rectangle from the game's recipe list drawing, proven per client build. Today: `Ui.Crafting.Current.Recipe` (the

@@ -42,9 +42,10 @@ Dispose your windows when your mod unloads (`shelf.Dispose()`), as for any windo
 
 ## Not in this version: the joined client's views and recipe-list marks
 
-The local client's own players list, knowledge and journal (the planned `OtherPlayers`, `LocalKnowledge` and
-`LocalQuests` of `Client`) and marks on a crafting screen's recipe rows (the planned `MarkWhen` of `Ui.Crafting`) were
-planned with these blocks but are not in this version: Kiln has not proven where the game keeps that data on a joined client, or which row of
-the recipe list is which recipe. Use `ClientTime` and client-world queries on a joined client today, and
-`Ui.Crafting.Current.Recipe` with `Ui.Crafting.AddPanel` beside a crafting screen. Details:
+A list of the other players on the local client (the planned `OtherPlayers` of `Client`) and marks on a crafting
+screen's recipe rows (the planned `MarkWhen` of `Ui.Crafting`) are not in this version: Kiln has not proven where the
+game keeps that data on a joined client, or which row of the recipe list is which recipe. Use `ClientTime` and
+client-world queries on a joined client today, and `Ui.Crafting.Current.Recipe` with `Ui.Crafting.AddPanel` beside a
+crafting screen. The local player's own journal and knowledge can be read since 0.2.0-dev.33.17 with
+`LocalJournal.Watch` ([quests](../services/quests.md)). Details:
 [services/ui-layout-and-client-views.md](../services/ui-layout-and-client-views.md#not-in-this-version).

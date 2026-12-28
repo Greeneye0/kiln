@@ -1,7 +1,7 @@
 {
   // Quests as data: the same fields as in C#. A field that names an item, a status or an NPC takes a block of the mod by its name.
   // The game's start-up build reads this file, so the quest, the NPC and the conversation are built at the first start.
-  "$schema": "https://raw.githubusercontent.com/frostdev-ops/kiln/main/schema/kiln-blocks.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Kiln-Team/kiln/main/schema/kiln-blocks.schema.json",
   "format": 1,
   "npcs": {
     "ilse": { "name": "Ilse the Caravan Master", "body": "villager", "talk": "ilse-talk", "place": { "distance": [8, 14] } }

@@ -1,12 +1,5 @@
 # TestKit (Kiln.TestKit): part 2 of 3
 
-## TestKit.FakeVoxelRay `0.2.3` — A voxel ray a mod asked for (`Queries.RaycastVoxels`, `GroundBelow`, `VoxelLineOfSight`, a brain's sight).
-- `FakeVoxelRay()`
-- `FakeVoxelRay(WorldPosition From, WorldPosition To, byte Realm)`
-- `From { get; init; } -> WorldPosition` — Where the ray starts.
-- `Realm { get; init; } -> byte` — The realm the ray was cast in (0: the overworld).
-- `To { get; init; } -> WorldPosition` — Where the ray ends.
-
 ## TestKit.FakeWorld `0.2.2` — The fake world of a harness (`KilnHarness.Entities`): entities with components laid out by Kiln.Game's types, under the real Kiln.World.
 - `All { get; } -> IReadOnlyList<EntityId>` — Every entity made here (and every fake player's entity that was given a component), by id.
 - `BusyReads { get; set; } -> int` `0.2.16` — The next `value` frame-quiet reads from tasks (`ReadMode.FrameQuiet`) answer `ReadStatus.Busy`, as when a server...
@@ -148,13 +141,16 @@
 - `SpeedFactor { get; set; } -> float` — The client's production speed factor (the game's FactorySpeed: a craft's time is multiplied by it).
 
 ## TestKit.HarnessCombat `0.2.2` — The fake kiln.combat of a harness (`KilnHarness.Combat`): Kiln.Combat's own code (`Combat.GetHealth`, `SetHealth`, `Heal`, `Damage`, `Kill`, god mode...
+- `Block(EntityId blocker, EntityId attacker = default(EntityId), int staminaCost = 0, bool guardBroken = false, HitMaterial? guardMaterial = null, HitMaterial? sourceMaterial = null, AttackCategories attacks = AttackCategories.Melee, EntityId source = default(EntityId), WorldPosition? position = null) -> void` `1.0.0` — A guard takes a hit of the game's: `HitBlockedEvent` at the next step.
 - `GiveUp(EntityId player, int health, WorldPosition to = default(WorldPosition)) -> void` `0.2.71` — A downed player gives up and respawns (since 0.2.0-dev.33.23), as the game does: it teleports them to `to` (their...
 - `Health(EntityId entity) -> TestKit.FakeHealth?` — The entity's health; null when it has none.
 - `Hit(EntityId target, int amount, EntityId attacker = default(EntityId), EntityId source = default(EntityId)) -> ulong` — The game deals a hit: `amount` damage (negative: a healing hit) on `target`.
 - `Hits { get; } -> IReadOnlyList<TestKit.FakeHit>` — Every hit, mods' and the game's, in the order they were dealt.
 - `HitWithImpact(EntityId target, int amount, EntityId attacker, EntityId source, uint impactId) -> ulong` `0.2.51` — The game deals a hit with an explicit impact id (for matching gem and ability impacts in tests).
+- `Parry(EntityId parrier, EntityId attacker, int staminaDrain = 0) -> void` `1.0.0` — Somebody parries an attack: `AttackParriedEvent` at the next step, and no hit, as in the game.
 - `Respawn(EntityId entity, int health) -> void` — A dead player (or creature) is alive again with `health`: `PlayerRespawnEvent` at the next step.
 - `Revive(EntityId player, int health, EntityId reviver = default(EntityId)) -> void` `0.2.71` — The game's revive of a dead player, as when a friend has finished holding revive (since 0.2.0-dev.33.23): `health`...
+- `SetBodyMaterial(EntityId player, HitMaterial? material) -> void` `1.0.0` — Says what a player's body is made of (`Combat.BodyMaterial`).
 - `SetHealth(EntityId entity, int current, int max) -> void` — Gives an entity health, as the game's Health component holds it (no event).
 
 ## TestKit.HarnessComponentChanges `0.2.4` — The fake kiln.component_changes of a harness (`KilnHarness.ComponentChanges`): Kiln.World's own consumer of `ComponentChanges.Watch` runs on it.
@@ -303,6 +299,7 @@
 - `PlayerInventories { get; set; } -> int` — How many 8-slot inventories a fake player's inventory gets (default 5, 40 slots): the kit does not model the game's...
 - `SetEquipmentSlotType(ItemId item, EquipmentSlot slot) -> void` `0.2.15` — Sets the equipment type a fake item fits (both ring slots share one type).
 - `SetGear(ItemInstanceRef item, int? enhancements = null, int? unlocked = null, int? level = null, int? durability = null) -> void` `0.2.12` — Changes a piece of gear as if the game had: a player's unlock at the workbench (`unlocked`, with `level` one...
+- `SetItemClass(ItemId item, ItemClass itemClass) -> void` `1.0.0` — Sets the class of a fake item (`ItemInfo.Class`; None without it).
 - `SetPerkSlots(ItemId item, int slots) -> void` `0.2.12` — Says how many of a gear item's five perk slots its type fills (its last filled one + 1; default 5): gear made...
 - `SetUpgradeRolls(params double[] rolls) -> void` `0.2.12` — Names the rolls of the upgrades that follow (`Items.UpgradeRarity`), in order, each 0 (inclusive) to 1 (exclusive)...
 

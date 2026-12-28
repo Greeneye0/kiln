@@ -229,12 +229,18 @@ def _morphs(doc, buffers, mesh, prim):
     return out
 
 
-def world_matrices(nodes):
-    """Every node's rest transform from the scene root (rows)."""
+def node_parents(nodes):
+    """Every node's parent, None for one at the top."""
     parent = [None] * len(nodes)
     for i, n in enumerate(nodes):
         for c in n.get("children", []):
             parent[c] = i
+    return parent
+
+
+def world_matrices(nodes):
+    """Every node's rest transform from the scene root (rows)."""
+    parent = node_parents(nodes)
     out = [None] * len(nodes)
 
     def world(i):
@@ -267,7 +273,7 @@ def _skins(doc, buffers):
 
 def read(path, *, sources=None, layouts=None):
     """-> {"primitives": [{"material": index|None, "material_name", "positions", "normals"|None, "tangents"|None,
-    "uvs"|None, "colors"|None, "indices", "ancestors", "morphs", "mesh", "primitive", "node"}], "materials": [names], "skins", "node_names", "node_extras", "world"}
+    "uvs"|None, "colors"|None, "indices", "ancestors", "morphs", "mesh", "primitive", "node"}], "materials": [names], "skins", "node_names", "node_extras", "node_parents", "world"}
     in glTF space (right-handed, y up, metres). `ancestors` lists the nodes above the primitive's node, nearest first. "mesh" and "primitive" are the
     file's own indices (a mesh used by two nodes gives two primitives with the same pair, "node" tells them apart). The vertices stay as the file
     has them, one per POSITION element in its order, which is what physics.json's particleIds count.
@@ -339,4 +345,4 @@ def read(path, *, sources=None, layouts=None):
     nodes = doc.get("nodes", [])
     return {"primitives": prims, "materials": [m.get("name", "") for m in doc.get("materials", [])], "skins": _skins(doc, buffers),
             "node_names": [n.get("name") or f"node{i}" for i, n in enumerate(nodes)], "node_extras": [n.get("extras") or {} for n in nodes],
-            "world": world_matrices(nodes), "file": Path(path).name}
+            "node_parents": node_parents(nodes), "world": world_matrices(nodes), "file": Path(path).name}

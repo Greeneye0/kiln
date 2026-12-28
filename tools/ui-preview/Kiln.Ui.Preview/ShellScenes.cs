@@ -167,6 +167,13 @@ internal static unsafe class ShellScenes
         ["equipment-wide"] = new(3440, 1440, r => EquipmentScenes.Page(r, 12)),
         ["equipment-wide-max"] = new(3440, 1440, r => EquipmentScenes.Page(r, 32)) { UiScale = 1.5f, TextScale = 1.4f },
         ["equipment-4x3-max"] = new(1024, 768, r => EquipmentScenes.Page(r, 32)) { UiScale = 1.5f, TextScale = 1.4f },
+        // Kiln's slot for a glider that is only looked at (1.0), empty and with a glider: the page, and the box on the Character page
+        ["equipment-glider"] = new(1920, 1080, r => EquipmentScenes.Glider(r, filled: true)),
+        ["equipment-glider-empty"] = new(1920, 1080, r => EquipmentScenes.Glider(r, filled: false)),
+        ["equipment-boxes-glider"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.GliderAlone(true), hover: 0)),
+        ["equipment-boxes-glider-empty"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.GliderAlone(false), hover: 0)),
+        ["equipment-boxes-glider-german"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.GliderAlone(true), hover: 0, german: true)),
+        ["equipment-boxes-glider-and-slot"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, EquipmentScenes.GliderSheet(true))),
         ["equipment-button"] = new(1920, 1080, r => EquipmentScenes.Button(r)),
         ["equipment-button-controller"] = new(1920, 1080, r => EquipmentScenes.Button(r)) { Input = "xbox" },
         ["equipment-button-long"] = new(1920, 1080, r => EquipmentScenes.Button(r, "AUSRÜSTUNGSVERWALTUNG DER FLAMMENGEBORENEN")) { UiScale = 1.5f, TextScale = 1.4f },

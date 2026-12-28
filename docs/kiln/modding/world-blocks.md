@@ -507,7 +507,7 @@ Another fixture queues a grant from the request-time save event: the initial sta
 Since 1.0. `Texts` gives a placed thing places where text stands, and `Write` in its interaction lets players type it: signs, graves, labels. A page of its own: [signs players can write on](placed-texts.md).
 
 ## Upgrade stations
-Since 0.2.0-dev.30 (the equipment wave). A placed thing whose use raises an item's rarity: `Upgrade` on its interaction runs one
+Since 0.2.0-dev.30. A placed thing whose use raises an item's rarity: `Upgrade` on its interaction runs one
 step of a rarity upgrade rule (`RarityUpgradeBlock`, [item-blocks.md](item-blocks.md#rarity-upgrades-rarityupgradeblock)) on the
 server, paid by the player. Sample: `mods/samples/RarityAnvil` (C#, and `blocks/twins.json` as data).
 

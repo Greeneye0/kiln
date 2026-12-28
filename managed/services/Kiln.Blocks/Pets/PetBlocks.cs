@@ -72,7 +72,7 @@ public sealed record ReviveBlock
 /// <seealso cref="PetDefinition"/>
 /// <seealso cref="Pets.Define"/>
 /// <seealso cref="TamingBlock"/>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/pets.md">Pets: the modder's guide</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/pets.md">Pets: the modder's guide</seealso>
 [BlockClients(ClientsLevel.None)]
 public sealed record PetBlock : IBlock
 {

@@ -1,7 +1,7 @@
 {
   // Blocks as data: the same fields as in C#, in camelCase. A field that takes a block takes it inline, or by name
   // (a name of this file, of the C# blocks, or a game item's). `kiln lint` checks this file against the schema.
-  "$schema": "https://raw.githubusercontent.com/frostdev-ops/kiln/main/schema/kiln-blocks.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Kiln-Team/kiln/main/schema/kiln-blocks.schema.json",
   "format": 1,
   "statuses": {
     "well-fed": { "name": "Well Fed", "kind": "buff", "seconds": 600, "modifies": { "move-speed": 0.05 } }

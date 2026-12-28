@@ -81,6 +81,15 @@ dev.29+ **buff clones:** room for 4,096 for all mods together (1,024 before); `C
 left. `Content.Buffs.Define(clone, new DefinitionRegistrationOptions(...))` answers Registered, AcceptedNextStart or
 Refused with a reason instead of throwing; `GetRegistration(id)` reads it later. Define many buffs in a data pack or
 before the world loads.
+dev.33.38+: a player holds 128 effects instead of 16 (debuffs stay 16; a saved character still keeps at most 16 good,
+16 bad and 4 meals). `Content.Buffs.GetSlotBudget(player)` says what holds the room (capabilities
+`gamedata.buff_slot_budget`, `gamedata.expanded_buff_slots`); the admin's `"expandedRoom": false` in
+`kiln/config/content.json` keeps the game's 16. To change one piece of gear (33.7+, server tick,
+`copy` is an `ItemInstanceRef`), use `Items.SetItemConfig` or the helper for buff duration:
+```csharp
+var change = await Items.SetBuffDuration(copy, 120);
+if (!change.Ok) Log.Warn($"duration: {change.Reason}");
+```
 dev.21+: `Overrides.Claim`/`Release`/`RestoreAll` from a thread where no mod's code runs (`Task.Run`, a timer) throw
 `InvalidOperationException`; post to the tick thread with `Context.Scheduler.Post`. A `ReflectedResources` handle got in
 `OnLoad` stays your claim from any thread. `Assets.Reflect(key)` returns `null` on a build without kiln.types.
@@ -103,6 +112,11 @@ CastTime, Targeting, OnCast = async cast => { await cast.Impact(template, pos, c
 `Abilities.HoldPrograms(ids)`; 1.0: `Abilities.HeldPrograms` reads the union back, empty = no filter), `await Abilities.RunImpact(...)`, `Abilities.PlaySequence(actor, guid)`,
 `await Abilities.ApplyBuff(target, buffGuid, duration, caster)`, `Abilities.Attributes.Get/Add`,
 `Abilities.Natives.Register(name, argc, call => ...)` for Impact programs.
+dev.33.3+: `Abilities.TryPlaySequence(actor, guid, options)` answers why nothing started (`SequencePlayResult`);
+`Abilities.HarvestSequenceOf(item)` (33.2+) is a tool's harvest swing (only the animation). A grant ends when a
+player leaves, but the effect can return if its type is saved (`Abilities.IsBuffSaved(id)`). Check what is still active
+before granting it again. For a clone, set `isSaved: true` explicitly (33.39+, [example](data-packs.md#a-buff-of-your-own-that-is-saved-dev3339)).
+Saved clones still need a check with a real player's character.
 dev.27+: `await Abilities.RemoveBuff(target, buffGuid | GameBuffs.Ids.X)` → `BuffRemoveResult` (the game's own removeBuff;
 `Ok` false with a reason when the entity did not have it), then `BuffRemovedEvent`. `Abilities.BuffsOf(entity)` →
 `EntityBuff` (`Id`, `Slot`, `Remaining`, `Level`); the game keeps buffs on the server, so a joined client gets an empty
@@ -136,19 +150,39 @@ dev.32.17+: `Harvesting.Hit(entity, player)` → `HarvestResult` (`Status`: Ok, 
 Unavailable, NotAPlayer; `Target`, `Planted`, `Resource`): one harvesting hit on a plant, bush, tree, rock or ore vein (or a
 planted crop's current stage, found by Kiln) credited to a player, with the game's own drops; `Harvesting.TargetOf(entity)`
 says what a hit would land on without hitting. Server, tick thread; capability `abilities.harvest`. Hand-gathered crops (E)
-use `Gameplay.Inject.Loot`; `Combat.Damage` does not harvest (a node has no health before its first hit).
+use `Gameplay.Inject.Loot`; `Combat.Damage` does not harvest (a node has no health before its first hit). 33.31+:
+`Harvesting.HitWith` can credit a creature or nobody. On a server tick, hit a tree without giving drops
+(`tree` and `creature` are entity IDs). Success means the game got the hit. Check the tree again on a later tick.
+```csharp
+var hit = Harvesting.HitWith(tree, new HarvestHit { By = creature, Drops = HarvestDrops.None });
+if (!hit.Ok) Log.Warn($"harvest refused: {hit.Reason}");
+```
 dev.26+ (not seen by a player): a mod's own **player animation states** come from `assets/player-states.json`
 (`{"format": 1, "states": {"my-slash": {"clip": "my_slash", "like": "Attack_Sword_Shield_01"}}}`), merged into the
 player's graph at boot, never hot-reloaded; the mod needs `"side": "both"`, `"clients": "mod"` and its cook on the server.
-Sequences enter them: a weapon's `Moves` or a cast's `Animation` names them ([blocks.md](blocks.md)). `Kiln.PlayerAnim`'s
-`PlayerAnimStates` (any thread) only reads: `Available`, `Graph`, `GraphHash`, `Find(mod, name)`, `FindGameStates(name)`,
-`All`, `GuidOf(mod, name)`, `IdOf(guid)`; `Define(state)` is refused in this release. The player graph's key cannot be
-overridden (`Assets.Override`/`Register` throw). Page: `docs/kiln/modding/animations.md` "Player states".
+Sequences enter them: a weapon's `Moves` or a cast's `Animation` names them ([blocks.md](blocks.md)).
+Read player states on any thread with `Kiln.PlayerAnim`'s `PlayerAnimStates`: `Available`, `Graph`, `GraphHash`, `Find(mod, name)`, `FindGameStates(name)`,
+`All`, `GuidOf(mod, name)`, `IdOf(guid)`. dev.33.22+: `PlayerAnimStates.Define` adds a state from your mod's `OnBoot`
+(`Pending` until the graph is merged, `Refused` with a reason); `DefinePose` (33+) or `DefinePlayerPose` (33.28+) with
+`RequestPose` play a full-body pose; `ActorAnimations` holds a sequence, locomotion or graph number on a creature or
+villager. The player graph's key cannot be overridden (`Assets.Override`/`Register` throw). Page:
+`docs/kiln/modding/animations.md` "Player states".
+```csharp
+public override void OnBoot(BootContext boot)   // manifest: "boot": true, "side": "both", "clients": "mod"
+{
+    // The anim.player_states row is decided only after the merge.
+    try
+    {
+        var lunge = PlayerAnimStates.Define(new("lunge", "lunge", "SM_Main/Parry_FullBody") { BlendIn = 0.25f });
+        if (lunge.Status == PlayerAnimStateStatus.Refused) Log.Warn($"lunge: {lunge.Reason}");
+    }
+    catch (KilnUnavailableException e) { Log.Warn(e.Message); }
+}
+```
 Server actor sequences: `ActorAnimations.DefineSequence(boot, name, state, duration)` in OnBoot, `ActorAnimations.Play(actor, name)` on
 the server tick; since 1.0 `ActorAnimations.FindSequence(mod, name)` → `ActorSequenceInfo` (`State`, `Duration` as declared;
 `Served` true/false with `Reason` on the server tick, null elsewhere; null record: not declared). Page `docs/kiln/services/playeranim.md`.
-A Kiln impact has no used item: give it
-its own `Damage1` config or it hits for 0.
+A Kiln impact has no used item: give it its own `Damage1` config or it hits for 0.
 dev.32.37+: **explosions at a position.** `await Explosions.Explode(pos, new ExplosionSpec { Radius, Damage, Owner, Targets,
 HitsOwner, PushBack, Reaction, NoiseRange, Debuff, DebuffDuration, Look, ExactRadius, Terrain })` → `ExplosionResult`
 (`Exploded`, `Path`, `Entity`, `Carrier`, `HitRadius`, `DisplayName`, `Terrain`, `Refusal`, `Reason`). By default the

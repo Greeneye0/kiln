@@ -1743,7 +1743,7 @@ for f in "${updater_files[@]}"; do
 done
 step "update manifests"
 fd=https://frostdev.io/kiln/downloads/$name
-gh=https://github.com/frostdev-ops/kiln/releases/download/v$name
+gh=https://github.com/Kiln-Team/kiln/releases/download/v$name
 manifest() { # base-url layout(folders|flat) out channel
   local base=$1 flat=$2 dest=$3 ch=$4 e=() b=()
   [[ $channel == beta ]] && b=(--beta "$beta" --base-release "$KILN_LAUNCHER_BASE_RELEASE")

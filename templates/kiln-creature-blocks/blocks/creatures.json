@@ -1,7 +1,7 @@
 {
   // A creature from parts: the game's Vukah body, a tuned AI, a behaviour that keeps the Vukah's attacks and adds a rule,
   // a loot table it drops, and where it spawns. Each part is a block of its own, so other creatures can name it.
-  "$schema": "https://raw.githubusercontent.com/frostdev-ops/kiln/main/schema/kiln-blocks.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Kiln-Team/kiln/main/schema/kiln-blocks.schema.json",
   "format": 1,
   "ais": {
     // starts from the Vukah's tuning ("like"); only what is written changes

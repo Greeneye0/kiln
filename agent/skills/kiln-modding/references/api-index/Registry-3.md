@@ -216,6 +216,9 @@ enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 ## Registry.RegistryItemCategory `1.0.0` — The item's category: where the inventory sorts it and what kind of item the game treats it as.
 enum: Customization, Equipment, Weapons, Tools, Instrument, FishingRod, BuildTools, Consumables, Ammunition, Materials, Blueprints, Currency, Collectibles, AnimalFood, PetFood, WeaponGem, ColorPalette
 
+## Registry.RegistryItemClass `1.0.0` — The class the item is for.
+enum: None, Warrior, Mage, Ranger
+
 ## Registry.RegistryMaterialClass `1.0.0` — The values of materials.breaks and terrainMaterials.breaks.
 enum: None, Wood, Stone, Metal
 

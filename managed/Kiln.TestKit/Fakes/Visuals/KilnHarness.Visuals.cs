@@ -53,7 +53,7 @@ public readonly record struct FakeVisualsCall(
     bool LocalPreview);
 
 /// <summary>Offline inspection and scripting facade for <see cref="Kiln.Visuals"/> inside <see cref="KilnHarness"/>.</summary>
-public sealed class HarnessVisuals
+public sealed partial class HarnessVisuals
 {
     private readonly KilnHarness _harness;
 

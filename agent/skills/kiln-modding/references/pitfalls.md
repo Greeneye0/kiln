@@ -110,7 +110,7 @@
 | Taking `PlayerStateId.IsReadyForGameplay` for the client's "area loaded" byte | it is the server's verdict: client byte (as received) and server terrain and no pending `Teleport`; it drops before the client's and rises about one input round trip after it | on the server or host, its rise after `Teleport.To` is a safe "arrived"; tell your client part over your channel (`docs/kiln/services/player-state.md`) |
 | A mouse key name (`Mouse4`, `Ctrl+WheelUp`) as the only default for a mod that must load on an older Kiln | `KeyBindings.Register` throws there (`KeyChord.Parse` does not know the name before dev.27) | check `KeyChord.TryParse` first and fall back to a keyboard key |
 | Relying on a `Ui.Menus.Add` entry being drawn in the main menu | with more than 3 mods' entries a menu that cannot scroll leaves them to Kiln's Mods page | make the entry's action reachable another way too (a command, a key) |
-| Shipping `assets/cooked` in a mod | no receipt on the player's PC: a warning now, refused in a later release | ship the recipe and the sources; the launcher cooks on Play |
+| Shipping `assets/cooked` in a mod | without a local receipt the default `cooked` policy warns and `local` refuses the file | ship the recipe and the sources; the launcher cooks on Play |
 | A recipe step that names a source file the mod does not ship (a glTF kept outside the mod folder, in a folder the pack leaves out, or only on your PC) | your own cook works, so it looks done; on every other PC the launcher's cook fails at each Play, takes its time again at the next one, and the models or clips of that step are missing | keep every file a recipe names inside the mod (`assets/src/...`); before a release unpack the `kiln pack` zip into an empty folder and run `kiln cook <that folder> --game <game>`: a recipe is complete only when it cooks from the zip alone |
 | Changing a baked definition in code without rebuilding the mod | the baked file wins at every start; kiln.log warns | rebuild (or `KilnBake=false`) |
 | Expecting an affix on an item to act when the item lies in the backpack | affixes act while the item is in hand or worn | equip it; `AffixesAppliedEvent` says what a wearer holds |
@@ -141,7 +141,6 @@
 | Binding a client-world program off the game's main thread | `InvalidOperationException` (KILN109 warns) | `OnLoad` or `Client.Post` |
 | Expecting a client program's write to be saved or seen by others | client-world writes are marked for nothing | do it on the server, or accept it is local |
 | A `RegisterSync` native or attachment that blocks | holds the game's program and the mod's unload | return at once; post the rest |
-| More than 19 natives across all mods | refused with the reason | fewer natives, or one native with a mode argument |
 | Many buff clones defined from code while a world runs | each gets a table of its own | a data pack, or define them before the world loads |
 | Assuming a refused death keeps the entity at its old health | one or two steps at 0 health, then `SurvivalHealth` | set `SurvivalHealth`; the screen during those steps needs a client check |
 | An equipment set with several direct swaps | can be refused before anything changes (`UnsupportedSwaps`) | split it into two sets |
@@ -194,7 +193,7 @@ only a player can see as "needs a client check". Server and client, edit caps an
 | Calling `Advance` with an old token | `StaleStep`, nothing taken | keep the last `TamingResult.Progress` and make the next request on its token: `TamingRequest.New(progress.Token)` |
 | Matching a pet or taming refusal by its text (`Reason.StartsWith("Cap")`) | words change between releases; a new word reads as nothing you know | `r.Refusal == PetRefusal.Capacity` (`TamingRefusal` for taming): the same words in both services, `Other` for a word a later Kiln adds |
 | Resubmitting a cost whose receipt is `Uncertain`, or refunding it | it may be paid twice; `Refund` never refunds an uncertain receipt | read `CostReceipt.State`; treat uncertain as paid until you know |
-| Promising a player who left a refund | it is not settled for an owner who is gone, unless your definition holds it (`HoldRefunds`), and a hold does not survive a server restart yet | set `HoldRefunds` and say how long; tell players a restart forfeits it |
+| Promising a player who left a refund | it is not settled for an owner who is gone unless your definition holds it (`HoldRefunds`), and the hold ends after that time | set `HoldRefunds` and say how long |
 | Reading `NativeTamingState.TamedBy` (or `NativeTamedEvent.TamedBy`) as always set | null when Kiln did not watch the step (no listener, another session, `taming.native_observe` off and no `PetStep(creature, player)`) | decide credit in your mod when it is null |
 | `Npcs.*` guarded by `Npcs.Available` or `Capabilities.Is("npcspeech.bubble")` | false on a dedicated server, so a guarded mod shows nothing to anyone | call it; the server still sends to Kiln players |
 | A line over 200 characters, 2048 bytes for all languages of one line, 33 `Replace` lines | `ArgumentException` at the call | shorter lines; keep names and timers that change often out of texts (4,096 distinct texts per world) |
@@ -211,3 +210,25 @@ only a player can see as "needs a client check". Server and client, edit caps an
 | Editing the `gear` section through registry fields to "port" it | `levels`, a relative power with `levels`, save checks and pack order can change what the rule means | keep `gear` a data pack; `gearRules` keys are the `balance` fields and Kiln already writes them there |
 | Promising custom terrain tiles | no API: dev.32's tile work is tools only and `terrain.baked` stays off | `Terrain.Apply` overlays |
 | `LabBots` (Kiln.Players, experimental KILNX001) in a shipped mod | lab API: may change or go in any release | use it on your own test server only |
+
+## dev.33 additions
+
+| Mistake | Result | Use instead |
+|---|---|---|
+| Removing or switching off a mod with placeable things to test without it | before 1.0.0 the next save can lose those chests and their contents; since 1.0.0 they stay as plain ones until the mod is back | back the world up; test removal on a copy |
+| `Combat.SetInvulnerable(player)` with no end at `Players.Left` | before 1.0.0 it stays with the player number: the next player who gets it is invulnerable (since 1.0.0 it ends when the player leaves) | end it in `Players.Left` |
+| Expecting an effect your mod added to be there after a rejoin | grants end but a saved effect can return, including a clone explicitly marked `isSaved: true` since 33.39 | check active effects before granting again |
+| Waiting on `UnknownItem` from `Items.Give` by name | 33.35+ answers `Unavailable` while items load on the server and always on a joined client | give on the server and handle `Unavailable` too |
+| Counting hits in `EntityHurtEvent` while cancelling them | a cancelled blow can return each step it lasts | count only when `!e.IsRepeat` (33.31+). Keep cancelling the repeated hits too |
+| `Combat.DamageOfKind` meant to pass shields | a shield can block it | `new DamageOptions { Blockable = false }` |
+| A long loop in `Context.Tasks.Run` that never looks at `ctx.Cancellation` | `Cancel` and an unload do not stop it | check the token every few thousand rounds, and end by itself |
+| A raw network decoder that wants an exact length | single-part messages can end in up to 3 zero bytes | validate the payload and allow only this padding |
+| `GameInput.IsHeld` to see your own `Play` | it reads the player's input only | `play.IsHeld(action) \|\| GameInput.IsHeld(action)` |
+| `ReflectedResource.Set` on a creature template | it never reaches creatures on a dedicated server, and blocks other changes to that template | data pack, `Content.Templates` or an `OnBoot` patch |
+| `catch (BlockError)` around `Blocks.Define` to use something simpler | since 33.31 a missing block or cooked file returns a handle. An invalid definition can still throw | check `handle.LeftOut` |
+| Reading `After.Level` on a `ProgressionResult` after checking only `Ok` | `After` can be null when the player left or the world closed first | check `After` and read `Reason` |
+| Reading `BuffGainedEvent.Remaining` or `Level` at once | often null and 0 | `Abilities.BuffsOf` 1 to 3 steps later |
+| Waiting for `EntityData.Waiting` to reach 0 | it can stay above 0 for good | don't wait on it |
+| A `side: client` mod every player must have, with no `clients` | it is not listed as needed to join (33.17+) | `"clients": "mod"` |
+| A setting that decides about world edits, not `[Synced]` | on a joined client the server's edits win anyway | mark it `[Synced]` |
+| `kiln pack` stops: the game would leave blocks of the mod out | a missing clip, model or block | fix what `kiln lint` names (`--allow-left-out` packs it all the same) |

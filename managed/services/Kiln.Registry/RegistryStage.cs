@@ -47,7 +47,7 @@ namespace Kiln.Registry;
 /// </code></example>
 /// <seealso cref="RegistryStage"/>
 /// <seealso cref="RegistrySchema"/>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md">Registries: the modder's guide</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/registries/README.md">Registries: the modder's guide</seealso>
 public static partial class Registries
 {
     /// <summary>The typed adapter of this callback. Retaining it or its entries does not extend the context's lifetime.</summary>

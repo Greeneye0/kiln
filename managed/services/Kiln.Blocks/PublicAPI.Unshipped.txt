@@ -774,3 +774,14 @@ static Kiln.TextPlace.operator !=(Kiln.TextPlace? left, Kiln.TextPlace? right) -
 static Kiln.TextPlace.operator ==(Kiln.TextPlace? left, Kiln.TextPlace? right) -> bool
 static Kiln.TextWriteOptions.operator !=(Kiln.TextWriteOptions? left, Kiln.TextWriteOptions? right) -> bool
 static Kiln.TextWriteOptions.operator ==(Kiln.TextWriteOptions? left, Kiln.TextWriteOptions? right) -> bool
+Kiln.CosmeticSlot.Glider = 5 -> Kiln.CosmeticSlot
+Kiln.WornLook.Animated.get -> Kiln.AnimatedModel?
+Kiln.WornLook.Animated.init -> void
+Kiln.ArmorBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.ArmorBlock.ItemClass.init -> void
+Kiln.CosmeticBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.CosmeticBlock.ItemClass.init -> void
+Kiln.WandBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.WandBlock.ItemClass.init -> void
+Kiln.WeaponBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.WeaponBlock.ItemClass.init -> void

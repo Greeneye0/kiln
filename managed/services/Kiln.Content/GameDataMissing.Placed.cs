@@ -22,6 +22,16 @@ using System.Text.Json.Nodes;
 
 namespace Kiln;
 
+// Only these starters are known to place transient wings before the game's item registry is ready.
+// A shared prefix is insufficient evidence for skipping recovery of a missing world object.
+internal static class GameGliders
+{
+    private static readonly HashSet<string> Names = new(StringComparer.OrdinalIgnoreCase)
+        { "Tool_Glider_T1", "Tool_Glider_T2", "Tool_Glider_T3", "Tool_Glider_T4_REWARD" };
+
+    internal static bool Known(string item) => Names.Contains(item);
+}
+
 internal static unsafe partial class GameDataMissing
 {
     /// <summary>A template of a mod that was in the game when the world was saved.</summary>
@@ -770,7 +780,7 @@ internal static unsafe partial class GameDataMissing
                          Names([.. g.Select(t => t.Friendly).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)])));
 
     /// <summary>The template an item places (its equipment.placedEntity), from its recorded definition; null: none of its
-    /// own, or one it throws or shoots (those are gone before any save).</summary>
+    /// own, one it throws or shoots, or a glider's wing (those are gone before any save).</summary>
     internal static Guid? PlacedEntity(string definition)
     {
         if (!definition.Contains("placedEntity", StringComparison.Ordinal)) return null;
@@ -779,6 +789,7 @@ internal static unsafe partial class GameDataMissing
             if (JsonNode.Parse(definition) is not JsonObject o) return null;
             if (o["fields"] is JsonObject fields && fields.Any(f => f.Key.StartsWith("equipment.placedEntityLocalSpawnVelocity", StringComparison.Ordinal)))
                 return null;
+            if (o["base"] is JsonValue b && b.TryGetValue<string>(out var item) && GameGliders.Known(item)) return null;
             return (o["refs"] as JsonObject)?["equipment.placedEntity"] is JsonValue v && v.TryGetValue<string>(out var text) &&
                    Guid.TryParse(text, out var g) && g != Guid.Empty ? g : null;
         }

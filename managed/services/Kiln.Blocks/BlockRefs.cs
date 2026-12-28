@@ -39,6 +39,8 @@ public abstract class BlockHandle
     internal string? UpgradeSource { get; init; }
     /// <summary>The template of the thing <paramref name="p"/>, this handle's block, places.</summary>
     internal Guid PlacedBy(PropBlock p) => BlockIds.Derive(Mod, "template", $"{p.Was ?? Name}.{(p is StationBlock ? "station" : "prop")}");
+    /// <summary>A glider: the wing a block that looks like it shows. Null: no glider.</summary>
+    internal WingOf? Wing { get; init; }
     /// <summary>The block's type, for what names a block of the wrong kind.</summary>
     internal abstract Type BlockType { get; }
 

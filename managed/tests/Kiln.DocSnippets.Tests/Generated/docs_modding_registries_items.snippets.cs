@@ -13,7 +13,7 @@ namespace DocSnippets.docs_modding_registries_items_1
     {
         public async Task Run()
         {
-#line 230 "docs/kiln/modding/registries/items.md"
+#line 236 "docs/kiln/modding/registries/items.md"
 var echo = Attributes.Define("spell-echo", new() { DisplayName = "Spell Echo", Format = AttributeFormat.Percent });
 registry.Alter(stage =>
 {
@@ -27,7 +27,7 @@ registry.Alter(stage =>
 
 namespace DocSnippets.docs_modding_registries_items_2
 {
-#line 294 "docs/kiln/modding/registries/items.md"
+#line 300 "docs/kiln/modding/registries/items.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]
 public sealed class Stacks : Mod
 {
@@ -59,7 +59,7 @@ namespace DocSnippets.docs_modding_registries_items_3
     {
         public async Task Run()
         {
-#line 316 "docs/kiln/modding/registries/items.md"
+#line 322 "docs/kiln/modding/registries/items.md"
 stage.Items["game:weapon_t5_1h_wand_01_ice"].Overcharge = 0.4;
 stage.Items["game:weapon_t2_2h_bow_02"].DrawTime = 0.6;              // seconds; ChargeTime is the same value for staffs and spells
 stage.Items["game:weapon_t1_2h_greatsword_01"].AttackSpeed = 1.25;   // 25 % faster swings (kiln.combat's action speed)
@@ -80,7 +80,7 @@ namespace DocSnippets.docs_modding_registries_items_4
     {
         public async Task Run()
         {
-#line 326 "docs/kiln/modding/registries/items.md"
+#line 332 "docs/kiln/modding/registries/items.md"
 if (Capabilities.Is("registry.items.add"))                                   // in Add, at GameStart
     stage.Items.AddLike(new("my-mod:frost_lance"), new("game:ammo_t1_spell_ice_bolt_lvl5"),
         new RegistryTexts { Name = new("Frost Lance") { ["de"] = "Frostlanze" }, Description = "A lance of ice." }, item => item.ManaCost = 20);

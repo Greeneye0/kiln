@@ -327,7 +327,7 @@ repair) is the same as with a zip added by hand. `tools/release/lib/runtimepack.
 
 **Getting it** (`kiln_runtime_fetch::runtime_fetch`):
 1. Files come from `https://frostdev.io/kiln/downloads/<release>/runtime/<file>`, then from
-   `https://github.com/frostdev-ops/kiln/releases/download/v<release>/<file>`: the pack from both, then the zip from both.
+   `https://github.com/Kiln-Team/kiln/releases/download/v<release>/<file>`: the pack from both, then the zip from both.
    The launcher's network rules apply (`kiln_manage::net::Policy`): only these hosts and GitHub's file hosts, https, no
    credential.
 2. An interrupted download goes on where it stopped, also at the other address and after a restart of the launcher

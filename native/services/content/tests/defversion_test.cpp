@@ -432,9 +432,10 @@ void run() {
             for (const auto& r : rows)
                 if (r["id"] == e["id"] && !r.contains("gone"))
                     same += r["guid"] == e["guid"] && r["version"] == v && r["definition"].value("displayName", "") == e["definition"].value("displayName", "") &&
-                            r["definition"].value("registryId", "") == e["definition"].value("registryId", "");
+                            r["definition"].value("registryId", "") == e["definition"].value("registryId", "") &&
+                            r["name"] == e["name"] && r["mod"] == e["mod"];
         }
-        check(same == items, "item_definitions(0, 0) has each of them once, with the listing's GUID, name and registry id");
+        check(same == items, "item_definitions(0, 0) has each of them once, with the listing's GUID, names, mod and registry id");
         check(items >= 3 && items == answered, "every item the listing has is a definition to the slot (" + std::to_string(answered) + "/" + std::to_string(items) + ")");
     }
 

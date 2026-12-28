@@ -806,7 +806,8 @@ private void RegisterCharm(ItemId charm)
   off by default). It shows the same slots in the same order and asks the server for the same moves, so your mod does
   nothing extra for it.
 - With the Equipment Manager on, the Character page has a box for each slot, the size of the game's own, on the game's
-  slot grid left of its tool and ring slots. A box shows what is worn, or your empty slot's icon. A click, or A on a
+  slot grid left of its tool and ring slots. Only the [cosmetic glider's](cosmetics.md#a-cosmetic-glider) box is on the other
+  side, right beside the game's own glider slot. A box shows what is worn, or your empty slot's icon. A click, or A on a
   controller (press the right stick first), opens the full-screen page at that slot, and closing it comes back to the box.
   A right-click takes the item off. Where the window has room for fewer boxes than there are slots, the last one says how
   many more there are and opens the page. On a game UI drawn too large for any box, or whose size Kiln cannot read, there
@@ -822,8 +823,35 @@ private void RegisterCharm(ItemId charm)
   `Unequip` answer `ItemsStatus.Unavailable` (the kit has no checked moves or character saves); test the
   declaration, the filter with `Accepts` and your change handler there, and the moves on a real server.
 
+**A cosmetic slot** (since 1.0; tests only, not yet seen in the game). One call shows the slot's item on the player in place of
+what they wear, which keeps its stats:
+
+```csharp
+if (Capabilities.Is("items.storage"))
+{
+    var hat = Items.RegisterEquipmentSlot("hat", "Hat", hatItem, StorageFilter.Items(hatItem), group: "Appearance");
+    Visuals.SetSlotLook(hat, VisualSlot.Head);
+}
+```
+
+**A slot for a cosmetic glider** (since 1.0, in-game check pending). The cosmetic glider brings its own wing and streaks.
+Flight, stamina and stats stay with the glider the player wears. Add this line to `OnLoad` of a server mod.
+
+```csharp
+Visuals.AddGliderSlot();
+```
+
+All mods share the one slot, so there is never a second. A mod with a [cosmetic glider](cosmetics.md#a-cosmetic-glider) gets it without
+the call. When the last mod unloads, Kiln waits 1,800 server steps for a reload, then tries to return eligible items to
+the backpack under the storage rules below. On a joined client the call does nothing and returns null. Both visual calls need
+`<KilnServices>Visuals</KilnServices>` ([rules and what wins](../services/visuals.md#show-an-extra-slots-item-since-10)).
+
+`PlayerEquipmentChangedEvent` reports changes to the worn glider. `ExtraEquipmentChangedEvent` reports changes to the cosmetic
+slot, including a player joining with something in it. Adding another glider to the catalog leaves the current item in place
+and sends no extra change event.
+
 **Effects are up to your mod.** The game still has 20 built-in equipment slots. Extra slots grant no automatic
-stats, perks, appearance or set bonuses and are outside `Items.CaptureSet`. They stay equipped through death.
+stats, perks or set bonuses, show nothing without `Visuals.SetSlotLook`, and are outside `Items.CaptureSet`. They stay equipped through death.
 Each uses one player storage registration and one page. The character's paired save holds the actual item
 record. If the mod goes away or changes its filter, Kiln tries to return eligible items to the backpack,
 logs the return and keeps overflow parked until space is available.

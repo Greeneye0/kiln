@@ -564,12 +564,13 @@
     "items.fishingBait.boosts[].weightFactor": "no lab round trip of it on this build yet",
     "items.fishingRod.shoeWeightFactor": "no lab round trip of it on this build yet",
     "items.fishingRod.trashWeightFactor": "no lab round trip of it on this build yet",
+    "items.itemClass": "no lab round trip of it on this build yet",
     "items.overcharge": "no lab round trip of it on this build yet",
     "items.parryPower": "no lab round trip of it on this build yet",
     "items.placedTemplate": "no lab round trip of its write on this build yet"
   },
   "regmap": 1,
-  "regmapDigest": "4f7e17160dd9c9abaef162cf607309de57d357afc99719b39c16970201338263",
+  "regmapDigest": "ec2dc1aabe63689dbb4e1edb63a33d9bf386040c02f6669f9552d4ac5528718a",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",
@@ -1017,6 +1018,7 @@
     "items.glider.yawSpeed": "ok",
     "items.hasArmor": "ok",
     "items.hasDamage": "ok",
+    "items.itemClass": "unproven",
     "items.launch.lift": "ok",
     "items.launch.speed": "ok",
     "items.levels.max": "ok",

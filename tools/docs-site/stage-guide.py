@@ -20,7 +20,7 @@ spec = importlib.util.spec_from_file_location("check_links", Path(__file__).with
 links = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(links)
 
-REPOSITORY = "https://github.com/frostdev-ops/kiln"
+REPOSITORY = "https://github.com/Kiln-Team/kiln"
 INLINE = re.compile(r"(\]\(\s*)(<[^>]+>|[^\s)]+)")
 REFERENCE = re.compile(r"(^ {0,3}\[[^\]]+\]:\s*)(<[^>]+>|\S+)")
 

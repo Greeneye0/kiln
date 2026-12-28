@@ -124,7 +124,7 @@ public enum TamingRefundPolicy
 /// </example>
 /// <seealso cref="Taming.Define"/>
 /// <seealso cref="PetDefinition"/>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/taming.md">Taming: the modder's guide</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/taming.md">Taming: the modder's guide</seealso>
 public sealed record TamingDefinition
 {
     /// <summary>The definition's id: <c>&lt;mod id&gt;:&lt;name&gt;</c> (<c>my-mod:wolf</c>), lower case, at most 128 characters,

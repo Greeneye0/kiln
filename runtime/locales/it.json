@@ -3,6 +3,8 @@
     "steps": "Giocatore {0} · La corrente d’aria era diversa in {1} passaggi."
   },
   "equipment_manager": {
+    "cosmetic_glider": "Aliante estetico",
+    "appearance": "Aspetto",
     "right_click_to_unequip": "Clic destro per rimuovere.",
     "more_slots": "Altri slot: {0}",
     "reach_slots": "Premi la levetta destra per raggiungere questi slot."

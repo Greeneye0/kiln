@@ -16,7 +16,7 @@ internal sealed record EquipmentSheet(uint View, uint Seq, ExtraEquipmentSlotVie
     {
         w.UInt32(m.View).UInt32(m.Seq).Byte((byte)m.Result).Byte((byte)m.Slots.Length);
         foreach (var s in m.Slots)
-            w.String(s.FullId).String(s.DisplayName).String(s.Group).UInt32(s.Icon.Value).UInt32(s.Item.Value).Int32(s.Count).Int32(s.Level);
+            w.String(s.FullId).String(s.SentName).String(s.SentGroup).UInt32(s.Icon.Value).UInt32(s.Item.Value).Int32(s.Count).Int32(s.Level);
         w.UInt16((ushort)m.Pack.Length);
         foreach (var p in m.Pack) w.UInt32(p.Item.Value).Int32(p.Count).Int32(p.Level).UInt32(p.Fits);
     }
@@ -35,7 +35,7 @@ internal sealed record EquipmentSheet(uint View, uint Seq, ExtraEquipmentSlotVie
             var s = new ExtraEquipmentSlotView(r.String(StorageNative.KeyMax), r.String(EquipmentText.MaxBytes), r.String(EquipmentText.MaxBytes),
                 new(r.UInt32()), new(r.UInt32()), r.Int32(), r.Int32());
             if (!PlayerStorage.FullKeyRule.IsMatch(s.FullId) || s.FullId.Contains('\n') || !ids.Add(s.FullId) ||
-                !EquipmentText.Valid(s.DisplayName) || !EquipmentText.Valid(s.Group) || s.Icon.IsNone ||
+                !EquipmentText.Valid(s.SentName) || !EquipmentText.Valid(s.SentGroup) || s.Icon.IsNone ||
                 s.Count < 0 || s.Item.IsNone != (s.Count == 0) || s.Level < 0)
                 throw new NetFormatException("Invalid equipment slot");
             slots[i] = s;
@@ -51,7 +51,7 @@ internal sealed record EquipmentSheet(uint View, uint Seq, ExtraEquipmentSlotVie
             pack[i] = p;
         }
         StorageMirrorUpdate.Padding(ref r);
-        return new(view, seq, slots, pack, result);
+        return new(view, seq, CosmeticGliderSlot.GroupSlots(slots), pack, result);
     }
 
     internal bool Allows(int slot, int choice) =>
@@ -132,8 +132,8 @@ internal sealed record EquipmentSnapshot((ExtraEquipmentSlot Slot, InventorySlot
         Sources.AsSpan().SequenceEqual(other.Sources) && Choices.AsSpan().SequenceEqual(other.Choices);
 
     internal EquipmentSheet Sheet(uint view, uint seq, ItemsStatus result) => new(view, seq,
-        [.. Slots.Select(s => new ExtraEquipmentSlotView(s.Slot.FullId, s.Slot.DisplayName, s.Slot.Group, s.Slot.Icon,
-            s.Cell.Item, s.Cell.Count, s.Cell.Level))], Choices, result);
+        CosmeticGliderSlot.GroupSlots([.. Slots.Select(s => new ExtraEquipmentSlotView(s.Slot.FullId, s.Slot.DisplayName, s.Slot.Group, s.Slot.Icon,
+            s.Cell.Item, s.Cell.Count, s.Cell.Level))]), Choices, result);
 }
 
 internal static partial class PlayerStorageMirror

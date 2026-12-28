@@ -30,7 +30,7 @@ Results carry `Refusal` (`SteamMessagesRefusal`: `NotPermitted`, `Taken`, `Steam
 `ClosedForExit`, `SteamRefused`, `Dropped`, `NoMessage`, `Fault`). Capability `net.steam_messages` (`pending` until
 Steam is ready; `Open` works then). **A mod opts in with `"steamMessages": true` in its kiln.mod.json
 (`ModInfo.SteamMessages`); without it `Open` throws `InvalidOperationException`. A lease is the mod's own: kiln.net
-checks the mod's owner on every lease call and closes its leases when it unloads.** Prefer channels. Treat every message as untrusted. Page:
+checks the mod's owner on every lease call and closes its leases when it unloads.** Prefer Kiln channels. Check `SteamMessages.Available` before sending and treat every message as untrusted. Page:
 `docs/kiln/services/net-steam-messages.md`; wiki `steam-messages`.
 Since 1.0, `lease.AcceptMode` and `lease.AcceptedIds` read the policy back (the mode and `Listed` ids kiln.net kept;
 `None` and empty before any, without `answerSessions`, or once closed).
