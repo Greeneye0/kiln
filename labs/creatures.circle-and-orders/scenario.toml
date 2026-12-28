@@ -1,0 +1,117 @@
+schema  = 1
+id      = "creatures.circle-and-orders"
+about   = "A flying creature circles, keeps to a player, perches and is let go as a mod orders, also from the ground; a wolf that an EMF mod sends at a door strikes at it as long as the order holds"
+level   = "server"
+gate    = false
+touches = [
+  "native/services/creatures/**",
+  "native/plugins/emf/**",
+  "managed/services/Kiln.Creatures/**",
+  "mods/tests/circle-orders-lab/**",
+]
+limit_s = 600
+
+[server]
+new  = true
+mods = ["lab-agent", "circle-orders-lab"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "creatures.ready", "creatures.commands"]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[player]]
+name  = "Bo"
+kind  = "bot"
+ready = "intro_over"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "col place"
+mod      = "circle-orders-lab"
+within_s = 90
+as       = "place"
+
+[[step]]
+who = "Bo"
+do  = "move"
+to  = { near = "Ada", by = [2, 0, 0] }
+
+# ---- the wolf first: it is over before a dragon is there to look at it ----
+
+[[step]]
+who    = "Ada"
+do     = "door"
+cancel = false
+as     = "held"
+
+[[step]]
+who    = "Ada"
+do     = "door"
+cancel = true
+as     = "cancelled"
+
+# ---- the dragon ----
+
+[[step]]
+who = "Ada"
+do  = "circles"
+as  = "dragon"
+
+[[step]]
+who   = "Ada"
+do    = "keeps_to"
+other = "Bo"
+as    = "along"
+
+# ---- facts ----
+
+[[fact]]
+id     = "it circles at the width and height of the order, Left one way and Right the other"
+expect = "circled(dragon)"
+
+[[fact]]
+id     = "it flies to a place and stays there"
+expect = "perched(dragon)"
+
+[[fact]]
+id     = "when the order ends the circle is its own again"
+expect = "let_go(dragon)"
+
+[[fact]]
+id     = "one that stands on the ground takes off for the order"
+expect = "took_off(dragon)"
+
+[[fact]]
+id     = "the circle goes with a player, and stays when they leave"
+expect = "followed(along)"
+
+[[fact]]
+id     = "a wolf sent at a door strikes at it for as long as the order holds"
+expect = "attacks(held)"
+
+[[fact]]
+id     = "it lets the door be when the time is over"
+expect = "leaves_off(held)"
+
+[[fact]]
+id     = "it lets the door be when the order is taken back"
+expect = "attacks(cancelled) and leaves_off(cancelled)"
+
+[[fact]]
+id     = "Kiln took every command of the EMF mod"
+expect = 'said("kiln.creatures did not take a command") == 0'
+
+[[fact]]
+id     = "no error was logged"
+expect = "len(errors()) == 0"
+
+[[control]]
+id     = "they stood on open ground"
+expect = "seen(place.PLACE.ground)"
+
+[[control]]
+id     = "wolf, door and order were there"
+expect = "set_up(held, cancelled)"

@@ -1,0 +1,138 @@
+schema  = 1
+id      = "combat.guard-and-combo"
+about   = "A blocked hit, a broken guard and a parry come to a mod once each, also after the mod is loaded again and in another world; a combo follows on sooner only while a rule says so"
+level   = "server"
+gate    = false
+touches = [
+  "native/services/combat/**",
+  "managed/services/Kiln.Combat/**",
+  "mods/tests/guard-combo-lab/**",
+]
+limit_s = 420
+
+[server]
+new  = true
+mods = ["lab-agent", "guard-combo-lab"]
+rows = ["kiln.labbot", "labbot.join", "combat.hits", "combat.blocks", "combat.parries", "combat.combo_handover"]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[step]]
+who  = "Ada"
+do   = "arm"
+item = "Weapon_T1_1H_Sword_01"
+
+[[step]]
+who  = "Ada"
+do   = "arm"
+item = "Shield_T0_Wooden"
+
+# ---- without any rule first: the log must not call the hand-over active yet ----
+
+[[step]]
+who = "Ada"
+do  = "combos"
+as  = "combo"
+
+# ---- guard ----
+
+[[step]]
+who = "Ada"
+do  = "guard"
+as  = "first"
+
+[[step]]
+who = "Ada"
+do  = "creature"
+as  = "beast"
+
+[[step]]
+do = "reload_mod"
+as = "reloaded"
+
+[[step]]
+who = "Ada"
+do  = "guard"
+as  = "again"
+
+# ---- another world ----
+
+[[step]]
+do  = "restart"
+new = true
+
+[[step]]
+who  = "Ada"
+do   = "arm"
+item = "Weapon_T1_1H_Sword_01"
+
+[[step]]
+who  = "Ada"
+do   = "arm"
+item = "Shield_T0_Wooden"
+
+[[step]]
+who = "Ada"
+do  = "guard"
+as  = "elsewhere"
+
+# ---- facts ----
+
+[[fact]]
+id     = "a blocked blow comes once, a blow from behind does not"
+expect = "blocks_once(first)"
+
+[[fact]]
+id     = "a broken guard comes once and says so"
+expect = "broken_once(first)"
+
+[[fact]]
+id     = "a parry comes once, without a block"
+expect = "parry_once(first)"
+
+[[fact]]
+id     = "blocked blows of a creature come once each, with its name"
+expect = "creature_once(beast)"
+
+[[fact]]
+id     = "after the mod is loaded again all three still come once"
+expect = "blocks_once(again) and broken_once(again) and parry_once(again)"
+
+[[fact]]
+id     = "in another world all three come once"
+expect = "blocks_once(elsewhere) and broken_once(elsewhere) and parry_once(elsewhere)"
+
+[[fact]]
+id     = "no listener of an earlier load hears anything"
+expect = "one_listener(first, again, elsewhere)"
+
+[[fact]]
+id     = "blows follow on sooner with the rule"
+expect = "sooner(combo)"
+
+[[fact]]
+id     = "after the rule is cleared the pace is the old one"
+expect = "as_before(combo)"
+
+[[fact]]
+id     = "the rule reads back, and nothing is active before the first one"
+expect = "rule_told(combo)"
+
+[[fact]]
+id     = "no error was logged"
+expect = "len(errors()) == 0"
+
+[[control]]
+id     = "the mod was loaded again"
+expect = "reloaded.ok"
+
+[[control]]
+id     = "the guard took all blows from the front"
+expect = "first.blows[0].blocked and first.blows[1].blocked and first.blows[2].blocked and not first.back_blow.blocked"
+
+[[control]]
+id     = "the bot struck as often as asked"
+expect = "enough_blows(combo)"
