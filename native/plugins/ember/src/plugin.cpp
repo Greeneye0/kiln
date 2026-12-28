@@ -63,6 +63,7 @@ std::string ember_loader_in_process(const fs::path& game, const fs::path& kiln) 
     std::error_code ec;
     for (DWORD i = 0; i < n; ++i) {
         wchar_t p[MAX_PATH] = L"";
+        try {
         if (!GetModuleFileNameW(mods[i], p, MAX_PATH) || mods[i] == GetModuleHandleW(nullptr)) continue;
         const fs::path f(p);
         const fs::path dir = f.parent_path();
@@ -71,6 +72,9 @@ std::string ember_loader_in_process(const fs::path& game, const fs::path& kiln) 
         // Wine's builtin under the proxy's name (powrprof, iphlpapi, dbghelp) reports the file's path without running it.
         if (!kcompat::module_is_file(mods[i], f)) continue;
         if (kcompat::file_contains(f, "ember-loader") || kcompat::file_contains(f, "ember_loader")) return path_utf8(f);
+        } catch (...) {  // one module must not end the look, and with it this host's start
+            H.logf(KILN_LOG_WARN, "%s could not be looked at (%s): it counts as not Ember's loader", to_utf8(p).c_str(), kcompat::caught_text().c_str());
+        }
     }
     return {};
 }
