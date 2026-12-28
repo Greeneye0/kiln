@@ -377,7 +377,7 @@ Everything around the place gets these effects; who is in it is found when it ha
 
 ## armorLook
 
-A set's look for a slot: a look, a worn look, or either by name.
+A set's look for a slot, inline or by name. An inline look with vfx and no visual-only fields is a worn look.
 
 Type: [ref](#ref) or [visual](#visual) or [wornLook](#wornlook)
 
@@ -2846,7 +2846,7 @@ What an item looks like. Empty: its starter's look.
 | `like` | [itemRef](#itemref) |  | An item whose whole look this takes: held or worn model, dropped model, collection model and icon. |
 | `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). A potion or food with a GUID here and a "carry" shows it in the right hand too ("None": held plainly); without "carry" the hand stays as it was. Every other item keeps its starter's held model. |
 | `tint` | string |  | The colour of the parts the game lets you tint. Pattern `^#[0-9a-fA-F]{6}$`. |
-| `vfx` | [vfx](#vfx) |  | A VFX on the thing itself while it is there: in the hand while held (right hand, at the grip, by default), or on what stands there for a placed thing. |
+| `vfx` | [vfx](#vfx) |  | An effect on the held model or placed prop. Since 0.2.0-dev.33.42 held models follow the starter's hand or arm. Both daggers light up unless slot is leftHand or rightHand. Set offset to [0, 0, 0] for the origin. Each lit hand takes tint, size and parameters. For worn armor use look.vfx. Armor loads without this effect and warns once. |
 
 ## visualRef
 
@@ -3009,6 +3009,7 @@ What something looks like on the body: a model of your own or a game item's, wha
 | `model` | [wornModel](#wornmodel) |  | Skinned on the player's skeleton, or a plain mesh with attach. A morph target named Female is the shape on a female body. |
 | `pixelSizes` | array of number |  | When each level shows: one per level, 0 first, rising. |
 | `variants` | object |  | Whole models for what the character wears or is: "shield", "female+tight". The most specific that applies is drawn, and model otherwise. |
+| `vfx` | [vfx](#vfx) |  | An effect on the wearer while this armor or vanity piece is visible. By default it sits on the head, chest, both hands, both knees or both feet. Set slot for one attachment. Since 0.2.0-dev.33.42. |
 
 ## wornLookRef
 
