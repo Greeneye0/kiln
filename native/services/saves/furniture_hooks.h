@@ -37,7 +37,7 @@ struct Part {
     const void* bytes = nullptr;
     uint64_t size = 0;
 };
-static_assert(sizeof(Part) == 0x18);
+static_assert(sizeof(Part) == 0x18);  // kiln-game-value: kept: the list the chest reader builds; the code before saves/ChestReaderCreate is checked byte by byte
 
 struct StoredPart {
     uint32_t kind = 0;

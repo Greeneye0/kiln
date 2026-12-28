@@ -209,7 +209,6 @@
       "evidence": [
         "native/services/saves/furniture.cpp#arm",
         "native/services/saves/furniture.cpp#broke",
-        "native/services/saves/furniture_hooks.h#bring_back",
         "native/services/saves/furniture_record.h#write_piece",
         "native/services/saves/furniture_record.h#comes_back"
       ],
@@ -223,7 +222,7 @@
         "client"
       ],
       "producer": "kiln.saves",
-      "class": 4,
+      "class": 1,
       "api": [
         "GameFurnitureBlock.Holds"
       ],
@@ -232,7 +231,7 @@
         "native/services/saves/furniture.cpp#window"
       ],
       "confidence": "checked",
-      "note": "The places in the game's save code that furniture with items needs: the writer of one placed piece, a chest's record and the way back. Nothing is written or hooked for it: saves.furniture does that."
+      "note": "The places in the game's save code that furniture with items needs: the writer of one placed piece, a chest's record and the way back. By itself it writes and hooks nothing: saves.furniture does that, and carries the class."
     },
     "saves.instance_data.carried": {
       "kind": "managed-row",

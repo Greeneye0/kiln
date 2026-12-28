@@ -81,6 +81,7 @@ native/services/rules/rules.cpp	symbol_lookup 2
 native/services/rules/steer.cpp	symbol_lookup 2
 native/services/rules/updraft.cpp	raw_hook 1, symbol_lookup 1
 native/services/rules/view_ranges.cpp	symbol_lookup 1
+native/services/saves/furniture.cpp	raw_hook 1, symbol_lookup 1
 native/services/saves/saves.cpp	symbol_lookup 4
 native/services/skills/canvas.cpp	symbol_lookup 2
 native/services/skills/look.cpp	raw_hook 3, symbol_lookup 8

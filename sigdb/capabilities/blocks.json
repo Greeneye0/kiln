@@ -234,20 +234,20 @@
       "inputs": {
         "capabilities": [
           "kiln.gameplay"
-        ],
-        "layouts": [
-          "keen::ecs::InteractionAttachment.guestOffset",
-          "keen::ecs::InventorySetup.genericSlotCount",
-          "keen::ecs::InventorySetup.availableSlotCount",
-          "keen::ecs::InventorySetup.inventoryFlags",
-          "keen::ecs::InventorySetup.isInitialized",
-          "keen::ecs::InventoryEmptyState.isEmpty"
         ]
       },
       "writes": [
         {
           "what": "a placed piece of the game's furniture gets a place to sit, or an inventory's three parts, through kiln.gameplay's checked component changes",
-          "at": "managed/services/Kiln.Blocks/World/GameFurnitureRuntime.cs#GameFurnitureRuntime.Advance"
+          "at": "managed/services/Kiln.Blocks/World/GameFurnitureRuntime.cs#GameFurnitureRuntime.Advance",
+          "layouts": [
+            "keen::ecs::InteractionAttachment.guestOffset",
+            "keen::ecs::InventorySetup.genericSlotCount",
+            "keen::ecs::InventorySetup.availableSlotCount",
+            "keen::ecs::InventorySetup.inventoryFlags",
+            "keen::ecs::InventorySetup.isInitialized",
+            "keen::ecs::InventoryEmptyState.isEmpty"
+          ]
         },
         {
           "what": "storage only while saves.furniture says that the save keeps it",
