@@ -25,7 +25,7 @@ using json = nlohmann::json;  // std::map objects: insertion is logarithmic, nev
 constexpr size_t kMaxDepth = 5;            // index > materials > record > files > [path, hash]
 constexpr size_t kMaxMembers = 16;         // members of any object
 constexpr size_t kMaxDefinition = 1u << 16, kMaxName = 256, kMaxPath = 1024, kMaxKey = 128;
-constexpr size_t kMaxFiles = 16, kMaxMaps = 8;
+constexpr size_t kMaxFiles = 16, kMaxMaps = 9;
 constexpr uint32_t kMaxSlot = kPbrBlockSize - 4;  // where in the material's block a map's handle can stand
 constexpr size_t kWriteMargin = 64u << 10;  // the writer stops this far below kCarryIndexMaxBytes
 
@@ -84,7 +84,9 @@ bool key_ok(const std::string& key, uint32_t w, uint32_t h, uint8_t format) {
     return parse_hash(key.substr(0, at - 1), &pixels) && chain_cache_key(pixels, w, h, format) == key;
 }
 
-bool what_ok(const std::string& w) { return w == "emissive" || w == "albedo" || w == "normal" || w == "material" || w == "tint0" || w == "tint1" || w == "tint2"; }
+bool what_ok(const std::string& w) {
+    return w == "emissive" || w == "albedo" || w == "normal" || w == "material" || w == "height" || w == "tint0" || w == "tint1" || w == "tint2" || w == "anisotropy";
+}
 
 bool format_ok(uint8_t f) {
     return f == kFormatBc1Unorm || f == kFormatBc1Srgb || f == kFormatBc4Unorm || f == kFormatBc5Unorm || f == kFormatBc7Unorm || f == kFormatBc7Srgb;

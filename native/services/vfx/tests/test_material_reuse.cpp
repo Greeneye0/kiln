@@ -319,6 +319,37 @@ static void tint_masks(const fs::path& dir) {
     CHECK(define("test-mod", dir.string(), "body", body, &recs, &cache).materials[0].tint_bits == 2);
 }
 
+// The same for hair: the fields that are only flags, the direction of the shine and the height map.
+static void hair(const fs::path& dir) {
+    fs::create_directories(dir / "hair");
+    write_png(dir / "hair/a.png", 32, 32, 1);
+    write_png(dir / "hair/d.png", 32, 32, 2);
+    const ojson plain = kvb::parse_relaxed(R"({"kind": "dithered", "albedo": "hair/a.png"})");
+    const ojson strand = kvb::parse_relaxed(R"({"kind": "dithered", "albedo": "hair/a.png", "gradient": true, "height": "hair/d.png", "anisotropy": "hair/d.png"})");
+    ojson turned = strand;
+    turned["anisotropy"] = kvb::parse_relaxed(R"({"map": "hair/d.png", "rotation": 90})");
+    ojson flagged = plain;
+    flagged["gradient"] = true;
+    ojson doc = ojson::object();
+    doc["format"] = 1;
+    doc["materials"] = {{"plain", plain}, {"strand", strand}};
+    kvb::ModInput mod;
+    mod.id = "test-mod";
+    mod.dir = dir.string();
+    mod.side = "client";
+    mod.documents.emplace_back("blocks/t.materials.json", doc.dump(2));
+    Records recs;
+    std::map<std::string, kvb::Bytes> cache;
+    const kvb::CookResult b = boot(mod, &recs, &cache);
+    CHECK(b.errors.empty() && b.materials_built == 2 && b.warnings.empty());
+    same_as_today("hair, unchanged", dir.string(), "strand", strand, recs, &cache, 0, 1);
+    same_as_today("the gradient added", dir.string(), "plain", flagged, recs, &cache, 1, 0);
+    same_as_today("the direction turned", dir.string(), "strand", turned, recs, &cache, 1, 0);
+    same_as_today("hair taken away", dir.string(), "strand", plain, recs, &cache, 1, 0);
+    write_png(dir / "hair/d.png", 32, 32, 3);
+    same_as_today("the direction painted differently", dir.string(), "strand", strand, recs, &cache, 1, 0);
+}
+
 static int timed(const fs::path& modDir) {
     // every blocks/*.materials.json of the mod: the boot build of them all, then define_json's cook of each block on its own
     kvb::ModInput mod;
@@ -452,6 +483,7 @@ int main(int argc, char** argv) {
 
     vfx_files(dir);
     tint_masks(dir);
+    hair(dir);
 
     fs::remove_all(dir);
     if (failures) {
