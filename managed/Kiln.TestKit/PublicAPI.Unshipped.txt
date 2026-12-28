@@ -26,6 +26,7 @@ Kiln.TestKit.HarnessRenderTextures
 Kiln.TestKit.HarnessRenderTextures.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeRenderTexture!>!
 Kiln.TestKit.HarnessRenderTextures.EndDevice() -> void
 Kiln.TestKit.HarnessRenderTextures.EndWorld() -> void
+Kiln.TestKit.HarnessRenderTextures.FinishWorldPicture(Kiln.RenderTexture! texture, int width = 0, int height = 0, System.Numerics.Matrix4x4? view = null, System.Numerics.Matrix4x4? projection = null) -> bool
 Kiln.TestKit.HarnessRenderTextures.Live.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeRenderTexture!>!
 Kiln.TestKit.HarnessRenderTextures.Of(Kiln.RenderTexture! texture) -> Kiln.TestKit.FakeRenderTexture?
 Kiln.TestKit.HarnessRenderTextures.Pixels(Kiln.RenderTexture! texture) -> byte[]!
@@ -96,3 +97,36 @@ Kiln.TestKit.HarnessItems.SetItemClass(Kiln.ItemId item, Kiln.ItemClass itemClas
 Kiln.TestKit.FakeOutline.Live.get -> bool
 Kiln.TestKit.FakeOutline.Live.init -> void
 Kiln.TestKit.HarnessOutlines.OtherTool(int group, bool on = true) -> void
+Kiln.TestKit.HarnessRenderTextures.ViewRoom.get -> Kiln.ViewRoom!
+Kiln.TestKit.HarnessRenderTextures.ViewRoom.set -> void
+Kiln.TestKit.FakeRenderView
+Kiln.TestKit.FakeRenderView.<Clone>$() -> Kiln.TestKit.FakeRenderView!
+Kiln.TestKit.FakeRenderView.Deconstruct(out Kiln.WorldPosition Position, out System.Numerics.Quaternion Rotation, out float FieldOfViewDegrees, out bool ThroughOpening, out int Every, out bool Hidden, out Kiln.RenderViewFeatures Features, out Kiln.RenderViewState State, out long Drawings, out string! Owner) -> void
+Kiln.TestKit.FakeRenderView.Drawings.get -> long
+Kiln.TestKit.FakeRenderView.Drawings.init -> void
+Kiln.TestKit.FakeRenderView.Equals(Kiln.TestKit.FakeRenderView? other) -> bool
+Kiln.TestKit.FakeRenderView.Every.get -> int
+Kiln.TestKit.FakeRenderView.Every.init -> void
+Kiln.TestKit.FakeRenderView.FakeRenderView(Kiln.WorldPosition Position, System.Numerics.Quaternion Rotation, float FieldOfViewDegrees, bool ThroughOpening, int Every, bool Hidden, Kiln.RenderViewFeatures Features, Kiln.RenderViewState State, long Drawings, string! Owner) -> void
+Kiln.TestKit.FakeRenderView.Features.get -> Kiln.RenderViewFeatures
+Kiln.TestKit.FakeRenderView.Features.init -> void
+Kiln.TestKit.FakeRenderView.FieldOfViewDegrees.get -> float
+Kiln.TestKit.FakeRenderView.FieldOfViewDegrees.init -> void
+Kiln.TestKit.FakeRenderView.Hidden.get -> bool
+Kiln.TestKit.FakeRenderView.Hidden.init -> void
+Kiln.TestKit.FakeRenderView.Owner.get -> string!
+Kiln.TestKit.FakeRenderView.Owner.init -> void
+Kiln.TestKit.FakeRenderView.Position.get -> Kiln.WorldPosition
+Kiln.TestKit.FakeRenderView.Position.init -> void
+Kiln.TestKit.FakeRenderView.Rotation.get -> System.Numerics.Quaternion
+Kiln.TestKit.FakeRenderView.Rotation.init -> void
+Kiln.TestKit.FakeRenderView.State.get -> Kiln.RenderViewState
+Kiln.TestKit.FakeRenderView.State.init -> void
+Kiln.TestKit.FakeRenderView.ThroughOpening.get -> bool
+Kiln.TestKit.FakeRenderView.ThroughOpening.init -> void
+Kiln.TestKit.HarnessRenderTextures.Views.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeRenderView!>!
+override Kiln.TestKit.FakeRenderView.Equals(object? obj) -> bool
+override Kiln.TestKit.FakeRenderView.GetHashCode() -> int
+override Kiln.TestKit.FakeRenderView.ToString() -> string!
+static Kiln.TestKit.FakeRenderView.operator !=(Kiln.TestKit.FakeRenderView? left, Kiln.TestKit.FakeRenderView? right) -> bool
+static Kiln.TestKit.FakeRenderView.operator ==(Kiln.TestKit.FakeRenderView? left, Kiln.TestKit.FakeRenderView? right) -> bool

@@ -253,6 +253,40 @@ rejection. The previous working program stays available. `Move` keeps the
 material. `ClearMaterial` and full model replacement restore the stock program.
 See the [stage interface](../services/scene-textures-and-surfaces.md#mesh-materials-since-10).
 
+### Show the world on your model
+
+`SetTexture` puts a render texture's picture of the world on the model, in place of its own picture. The game draws the
+model with it, so walls, exposure and anti-aliasing work as for any other model. Capture as often as you need:
+
+```csharp
+private RenderTexture? _live;
+
+public string? ShowTheWorld(SceneMesh pane)
+{
+    _live ??= Render.CreateTexture(1024, 512, "Live picture");
+    var queued = _live.CaptureWorldEvery(System.TimeSpan.FromMilliseconds(50));
+    return queued == RenderTextureReason.None ? pane.SetTexture(_live) : queued.DisplayName();
+}
+
+public string WhatItShows(SceneMesh pane)
+{
+    var now = pane.ReadTexture();
+    return now.State == MeshTextureState.Shown ? $"frame {now.Frame}, {now.Width} x {now.Height}" : now.Detail;
+}
+```
+
+- The model shows its own picture until the first picture of the world is finished, and keeps the last one when the
+  captures stop. Give it a colour that looks fine meanwhile.
+- A picture is always a little old: it is the newest finished one, never the current frame's. `ReadTexture` says which
+  frame it is from, how much of the texture it used, and the camera's `View` and `Projection` at that moment.
+- The picture fills the UV range zero to one, also when the game draws at a lower size than your texture.
+- Several models may show one texture. It costs one copy, however many show it.
+- If the texture ends while the model is still alive, the model shows its own picture again. `ReadTexture` returns
+  `Waiting` and gives the reason in `Detail`. Bind a new texture or call `ClearTexture` to remove the binding.
+- `Update`, `Move` and a new material keep the texture. `ClearTexture` goes back to the model's own picture.
+- `Render.MeshTexturesAvailable` says whether this game build can do it. Otherwise `SetTexture` returns the reason.
+- To see what it costs, read [`Render.ReadFrameCost`](../render.md#what-a-frame-costs-since-10).
+
 ## Take a photo without your character (since 1.0)
 
 Ask once from a client mod. The player will see their body and carried equipment
@@ -422,6 +456,107 @@ bool hasGlow(const KilnRenderApi* api, KilnOwner owner, KilnHandle& handle, bool
 }
 ```
 
+## Ask for room for a second view (since 1.0)
+
+A portal you can look through or a screen that shows another place needs a second view of the world, and the game has room for its
+own only. Ask in a content file of your mod (`content/view.json`), so that Kiln knows it before the game starts:
+
+```json
+{
+  "registry": {
+    "alter": [
+      { "registry": "limits", "select": { "id": "game:limits" }, "field": "sceneViews", "op": { "min": 1 } }
+    ]
+  }
+}
+```
+
+Then look at `Render.ViewRoom` before you count on it, and have a still picture ready for players where it says no:
+
+```csharp
+using Kiln;
+
+private string _said = "";
+
+// once a second is plenty: room comes and goes with worlds and with other mods' previews
+public bool RoomForAView()
+{
+    var room = Render.ViewRoom;
+    if (room.DisplayName != _said)
+    {
+        _said = room.DisplayName;
+        Log.Info(room.State switch
+        {
+            ViewRoomState.Ready => $"room for {room.Room} second view(s), {room.Views} open",
+            ViewRoomState.Waiting => "a second view is possible once a world is loaded",
+            _ => $"no second view: {room.Detail}",
+        });
+    }
+    return room.State == ViewRoomState.Ready;
+}
+```
+
+Use a client or both-sides mod. With no request at startup, a later registry request can produce `NeedsRestart`. A request in
+`OnRegistry` will be late on every launch, so move it into the file before restarting. Check `room.Room > room.Views` before
+asking for another view. See [Room for a second view](../render.md#room-for-a-second-view-since-10) for the costs and reasons.
+
+## Look into another place (since 1.0)
+
+`Render.CreateView` draws a second view of the world into a texture of its own while the game goes on: a window into the
+cellar, a screen that shows the gate, a portal with the other side in it. First [ask for room](#ask-for-room-for-a-second-view-since-10).
+Then make the view and put its texture on a model whose picture coordinates go from zero to one:
+
+```csharp
+using System.Numerics;
+using Kiln;
+
+private RenderView? _view;
+
+// Shows on the pane what an eye at `eye` sees along `look`. Null: it is on its way; otherwise why it can't be done.
+public string? ShowPlace(SceneMesh pane, WorldPosition eye, Quaternion look)
+{
+    if (_view is { } old && old.Read().State != RenderViewState.Ended) return old.Move(eye, look);
+    _view?.Dispose();
+    _view = Render.CreateView(eye, look, new() { Width = 1024, Height = 768, DisplayName = "Cellar window" });
+    return pane.SetTexture(_view.Texture);
+}
+
+// Once a second: is the pane in sight, and how is the view?
+public void Look(bool inSight)
+{
+    if (_view is not { } view) return;
+    view.Hidden = !inSight;     // hidden costs no frame time
+    var now = view.Read();
+    if (now.State != RenderViewState.Live) Log.Info($"{view.DisplayName}: {now.DisplayName} {now.Detail}");
+}
+
+public void EndView() => _view?.Dispose();
+```
+
+A door or portal should look right from where the player stands. Give the view the opening's four corners on the other side, as
+the moved eye sees them, and call `LookThrough` in every frame. The picture then belongs exactly on those corners:
+
+```csharp
+private RenderView? _portal;
+
+// `eye`: the player's camera, moved to the other side the way the portal moves things. The corners lie on the other side too.
+public string? LookIntoPortal(WorldPosition eye, ViewOpening there)
+{
+    _portal ??= Render.CreateView(eye, there, new() { Width = 768, Height = 1024, DisplayName = "Portal" });
+    return _portal.LookThrough(eye, there);
+}
+```
+
+- **The place has to be loaded** in the player's own game: near them, or kept there by the server. The first picture needs some
+  seconds, because the terrain of the place loads first. Keep a still picture on the model until `Read().Drawings` is above zero.
+- **What you don't see in it:** creatures, players, effects and flames.
+- **Cheap first.** Kiln's own settings aim at 1.5 ms of graphics time a frame on average and make the picture smaller or rarer to
+  keep to it. `Every`, `Scale`, `BudgetMilliseconds` and everything in `Quality` are yours to change
+  ([the table](../render.md#a-second-view-of-the-world-since-10)). `ReadCost` says what a drawing took.
+- **Hide it** when nobody looks: too far away, behind the player, behind a wall. That is the biggest saving there is.
+- **After a change of world** the view has ended with its texture. Make a new one, as `ShowPlace` does.
+- Not yet seen in a real game.
+
 ## Good to know
 
 - **Never null.** `DrawSurface` always returns a `SurfaceDraw`. Where surfaces cannot work (a dedicated server, Kiln's
@@ -453,5 +588,6 @@ bool hasGlow(const KilnRenderApi* api, KilnOwner owner, KilnHandle& handle, bool
 - **Overrides.** An edit runs on the thread that draws or updates, never inside the game's frame. It must not draw,
   update or override surfaces itself. One that throws or returns a bad value is skipped for that surface and logged once.
 - **Scope.** Use `SceneMesh.SetMaterial` for your own triangles. Overlay surfaces still use Kiln's stock pass.
-  A second camera and a picture on a creature's or prop's shared game material remain in the service page's Held table.
-- **No overlay feedback.** A world capture precedes overlay surfaces. It may include models drawn in the game frame.
+  A picture on a creature's or prop's shared game material remains in the service page's Held table.
+- **No overlay feedback.** A world capture precedes overlay surfaces. It may include models drawn in the game frame: a
+  model that shows the world appears in the next picture with the one before it.

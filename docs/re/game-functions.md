@@ -818,6 +818,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.viewDestroy` | Render View Destroy | client | any | internal | call, observe, before | `-` | `render/ViewDestroy` | - |
 | `render.viewUpdate` | Render View Update | client | render | internal | call | `-` | `render/ViewUpdate` | - |
 | `render.sceneTick` | Render Scene Tick | client | render | internal | call, observe, before | `-` | `render/SceneTick` | - |
+| `render.viewQuiet` | Render View Workers Idle | client | render | internal | call | `-` | `render/ViewQuiet` | - |
 | `render.sceneReady` | Render Scene Ready | client | render | internal | call | `-` | `render/SceneReady` | - |
 | `render.sceneEnvironment` | Render Scene Environment | client | render | internal | call | `-` | `render/SceneEnvironment` | - |
 | `render.sceneBind` | Render Scene Bind | client | any | internal | call, observe, before, after | `-` | `render/SceneBind` | - |
@@ -856,6 +857,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.meshLayoutCreate` | Mesh Pipeline Layout Create | client | render | internal | call | `-` | `render/MeshLayoutCreate` | - |
 | `render.meshPipelineCreate` | Mesh Pipeline Create | client | render | internal | call | `-` | `render/MeshPipelineCreate` | - |
 | `render.meshObjectRelease` | Mesh Graphics Object Release | client | render | internal | call | `-` | `render/MeshObjectRelease` | - |
+| `render.frameStampsReset` | Frame Stamps Reset | client | render | internal | before | `-` | `render/FrameStampsReset` | - |
 | `render.graphClose` | Render Graph Owner Closing | client | any | internal | before | `-` | `render/GraphClose` | - |
 | `render.meshDepth` | Current Scene Depth | client | render | internal | call | `-` | `render/MeshDepth` | - |
 | `render.markerBegin` | Render Marker Begin | client | render | internal | call | `-` | `render/MarkerBegin` | - |
@@ -9845,6 +9847,16 @@ Steps a view's scene for the frame before it is drawn: streaming, terrain and ef
 - Parameters: view: opaquePtr (rcx), description: constOpaquePtr (rdx)
 - Returns: `void`
 
+### `render.viewQuiet`
+
+Checks whether all four workers of a view have finished. Pass zero for timeout and try again in a later frame if they are busy. Kiln's own way: dispose the RenderView and Kiln closes it when the workers finish.
+
+- Stable id: `0x00360402`
+- Symbol: `render/ViewQuiet` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: view: opaquePtr (rcx), timeout: u64 (rdx)
+- Returns: `bool`
+
 ### `render.sceneReady`
 
 Tells whether everything a scene needs for a complete picture is loaded. Watch out: it can stay false for seconds after the camera jumped, so ask again later and don't wait for it in a loop. Kiln's own way: RenderTexture.PixelsReady for a picture taken with Kiln.
@@ -9867,7 +9879,7 @@ Sets the environment light of a scene. environment points to the light's 16-byte
 
 ### `render.sceneBind`
 
-Connects a scene to the world's terrain, water and buildings. description is 0x50 bytes. Watch out: the scene keeps the pointers it is given, so they have to live as long as it does. Kiln's own way: none for a scene of your own; RenderTexture.CaptureWorld draws the bound world.
+Connects a scene to the world's terrain, water and buildings. description is 0x60 bytes; all zero lets go of the world. Watch out: the scene keeps the pointers it is given, so they have to live as long as it does. Kiln's own way: none for a scene of your own; RenderTexture.CaptureWorld draws the bound world.
 
 - Stable id: `0x0036031b`
 - Symbol: `render/SceneBind` (client, any, win64)
@@ -10225,6 +10237,16 @@ Drops a pipeline or pipeline layout reference under the graphics lock and clears
 - Parameters: graphics: opaquePtr (rcx), object: opaquePtr (rdx)
 - Returns: `void`
 
+### `render.frameStampsReset`
+
+Clears the time stamps of the graphics work of an earlier frame, just before its frame slot is used again. The game has read them by then and the graphics card is done with them, so this is the moment to read them too. Kiln's own way: Render.ReadFrameCost.
+
+- Stable id: `0x003603fe`
+- Symbol: `render/FrameStampsReset` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: device: opaquePtr (rcx), pool: opaquePtr (rdx), first: u32 (r8d), count: u32 (r9d)
+- Returns: `void`
+
 ### `render.graphClose`
 
 The renderer is about to release the graph owner's last stock images and destroy its tables. The argument points to the owning slot. Observe the beginning to release graph images before the slot goes away. Never submit work or wait for a later frame here.
@@ -10347,7 +10369,7 @@ Takes memory from the renderer's pool, and never from anywhere else, and returns
 
 ### `build.tlsfAllocate`
 
-Takes memory from a pool allocator, writes {pointer, two words} to resultOut and returns it. bytes is the size, alignment a power of two; flag 8 lets it take general memory when the pool is full. Watch out: it runs thousands of times a second on every thread, so a C# hook here slows the whole game down; it calls itself once when flag 8 takes the general memory. Kiln's own way: none; Kiln has no call for the game's memory pools.
+Takes memory from a pool allocator, writes {pointer, two words} to resultOut and returns it. bytes is the size, alignment a power of two; flag 8 asks for zeroed memory. A full pool takes general memory, unless flag 4 says the request may fail (the answer is then empty) or flag 2 keeps it to this pool. Watch out: it runs thousands of times a second on every thread, so a C# hook here slows the whole game down; it calls itself once when it takes general memory, and the game ends when a request that may not fail finds none. Kiln's own way: none; Kiln has no call for the game's memory pools.
 
 - Stable id: `0x00360345`
 - Symbol: `build/TlsfAllocatorAllocInternal` (both, any, win64)

@@ -48,11 +48,30 @@ static std::vector<uintptr_t> pumped;
 bool busy() { return false; }
 void frame(uintptr_t app) { pumped.push_back(app); }
 }
+// a second view's room (view_room.cpp; its own test is view_reserve_test.cpp): the one count of the renderer's scenes, and what
+// the renderer's start told it
+namespace kui::wview {
+static Ledger ledger;
+static uint32_t told_scenes, told_previews, starts;
+Ledger& scenes() { return ledger; }
+void renderer_starts(uintptr_t config, uint32_t scenes_at, uint32_t limit_at, uint32_t scenes, uint32_t previews) {
+    uint32_t now = 0;
+    std::memcpy(&now, reinterpret_cast<const void*>(config + scenes_at), sizeof now);
+    ++starts, told_scenes = now == scenes && scenes_at == 0x64 && limit_at == 0x68 ? scenes : 0, told_previews = previews;
+    ledger.opened(scenes, previews, 1);
+}
+}
 // the character overlay's pump (overlay_store.cpp; its own tests: overlay_store_test.cpp)
 namespace kui::overlay_store {
 bool busy() { return false; }
 void frame(uintptr_t) {}
 }
+// the kept pictures of the world (scene_picture.cpp; its own tests: scene_picture_test.cpp)
+namespace kui::scene_pictures {
+bool busy() { return false; }
+void frame(uintptr_t) {}
+}
+#include "work_time_stub.h"
 
 static int checks = 0, failures = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
@@ -231,7 +250,7 @@ static void pure_rules() {
 // ---------------- part 1: the backend over a fake engine ----------------
 struct FakeEngine final : Engine {
     unsigned creates = 0, destroys = 0, allocs = 0, releases = 0, updates = 0, renders = 0;
-    bool fail_create = false, fault_render = false, pending = false, fault_alloc = false, skip_render = false;
+    bool fail_create = false, fail_destroy = false, fault_render = false, pending = false, fault_alloc = false, skip_render = false;
     bool not_vulkan = false, cube = false, fault_texture = false;
     std::vector<uint64_t> attempted;  // every target a render was asked for, recorded or not
     uint64_t next_ref = 0x5000;
@@ -252,6 +271,7 @@ struct FakeEngine final : Engine {
     }
     Call destroy(uintptr_t client, uintptr_t preview) override {
         ++destroys;
+        if (fail_destroy) return Call::failed;
         destroyed_with = client;
         live_previews.erase(preview);
         return Call::ok;
@@ -840,6 +860,72 @@ static void backend_wait_all() {
 }
 
 // Renderer scene pool promotion (stock maxScenes=2 -> power-of-two <= maxViews) and live-instance headroom gating.
+// The renderer's scenes are one count with a second view of the world (scene_ledger.h): the last one goes to one of them, a
+// preview without one waits as it does for any other scene, and what is not there is never a fault of the backend.
+static void backend_shares_scenes() {
+    kui::wview::Ledger scenes;
+    FakeEngine e;
+    FakeBridge br;
+    Backend b(e, br, DescriptionConstants{});
+    b.share(scenes);
+    Core core(&b, true);
+    core.bind(3, 17, 1);
+    KilnHandle h1 = 0, h2 = 0;
+    CHECK(core.create(2, 64, 64, &h1, 911) == KILN_OK && core.create(2, 64, 64, &h2, 912) == KILN_OK);
+    uint32_t t = 1;
+    const auto step = [&] {
+        auto f = frame_at(t, t);
+        ++t;
+        f.max_engine_instances = 2;  // the previews' own rule allows both
+        run(core, b, f);
+    };
+    const auto ready = [&] { return int(info(core, h1).state == KILN_PREVIEW_READY) + int(info(core, h2).state == KILN_PREVIEW_READY); };
+    scenes.opened(4, 2, 1);  // the game's two and two more
+    const auto view = scenes.view();
+    CHECK(view && scenes.commit(view));
+    for (int i = 0; i != 3; ++i) step();
+    CHECK(e.creates == 1 && ready() == 1 && !b.disabled() && scenes.counts().previews == 1 && !scenes.counts().free());
+    CHECK(std::strstr(info(core, info(core, h1).state == KILN_PREVIEW_READY ? h2 : h1).detail, "scene slot"));
+    CHECK(scenes.retire(view));
+    step();
+    CHECK(e.creates == 1);  // retiring: the game may draw it still
+    CHECK(scenes.give(view));
+    for (int i = 0; i != 3; ++i) step();
+    CHECK(e.creates == 2 && ready() == 2 && !scenes.view());
+    core.release(h1);
+    for (int i = 0; i != 4; ++i) step();
+    CHECK(e.destroys == 1 && scenes.counts().previews == 1);
+    const auto again = scenes.view();
+    CHECK(again && scenes.give(again));
+    // a factory that refuses gives its scene back
+    e.fail_create = true;
+    KilnHandle h3 = 0;
+    CHECK(core.create(2, 64, 64, &h3, 913) == KILN_OK);
+    step();
+    CHECK(e.creates == 3 && scenes.counts().previews == 1 && !b.disabled());
+    core.release(h3);
+    // and so does the client's end
+    b.teardown(0xC1);
+    CHECK(scenes.counts().previews == 0 && b.live_engine_previews() == 0);
+
+    // The client allocator could not be read. A failed destroy never gave the engine scene back.
+    e.fail_create = false;
+    auto f = frame_at(t, t);
+    f.max_engine_instances = 2;
+    b.begin_frame(f);
+    uint64_t id = 0;
+    CHECK(b.create_instance(64, 64, 0, 0, id) == KILN_OK);
+    e.fail_destroy = true;
+    CHECK(!b.destroy_instance(id) && scenes.counts().previews == 1);
+    e.fail_destroy = false;
+    CHECK(b.destroy_instance(id) && !scenes.counts().previews);
+    CHECK(b.create_instance(64, 64, 0, 0, id) == KILN_OK);
+    e.fail_destroy = true;
+    b.teardown(f.client);
+    CHECK(scenes.counts().previews == 1 && !b.live_engine_previews());
+    b.end_frame();
+}
+
 static void backend_scene_pool_budget() {
     auto p = plan_scene_pool_promotion(2, 32);
     CHECK(p.changed && p.target == 32 && p.extra_slots == 30);
@@ -1688,6 +1774,7 @@ static void glue() {
         std::memcpy(&promoted, renderer_cfg.data() + 0x64, 4);
         std::memcpy(&views, renderer_cfg.data() + 0x68, 4);
         CHECK(promoted == 32 && views == 32 && g_scene_pool_slots.load() == 30);
+        CHECK(kui::wview::starts == 1 && kui::wview::told_scenes == 32 && kui::wview::told_previews == 30);
     }
     CHECK(api->create(1, 320, 240, &h) == KILN_OK);
     refresh();
@@ -2398,6 +2485,7 @@ int main() {
     backend_bridge();
     backend_wait_all();
     backend_scene_pool_budget();
+    backend_shares_scenes();
     capability_table();
     glue();
     std::printf("character_preview_backend_test: %d checks, %d failures\n", checks, failures);

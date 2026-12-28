@@ -68,11 +68,25 @@ void retire(KilnOwner) {}
 void invalidate(uint32_t) {}
 void shutdown() {}
 }
+// the kept pictures of the world (scene_picture.cpp): what the stages tell them
+namespace kui::scene_pictures {
+bool waits = false;
+int retired = 0, ended = 0;
+std::vector<std::pair<uint64_t, kpicture::Camera>> posed;  // (frame, camera)
+bool unposed() { return waits; }
+void pose(uint64_t view, uint64_t frame, const kpicture::Camera& camera) {
+    if (!view) posed.push_back({frame, camera});
+}
+void retire(KilnOwner) { ++retired; }
+void invalidate() { ++ended; }
+void shutdown() {}
+}  // namespace kui::scene_pictures
+#include "work_time_stub.h"
 namespace test {
 using namespace kui::stages;
 namespace r = kiln::gate::functions::render;
 struct Block {
-    alignas(16) unsigned char data[256]{};
+    alignas(16) unsigned char data[512]{};
     template<class T> void put(int offset, T value) { std::memcpy(data + offset, &value, sizeof value); }
 };
 Block app, host, client, primary, preview, secondary, state, inputs, stock;
@@ -192,6 +206,7 @@ void* scene(void* out, void* v, void* c, void* i, void* t) {
     if (aa) aa(&pass, state.data + 64, &inputs);
     if (level_cut) eye.put(56 + offsetof(kphoto::View, near_plane), 1.f);
     if (tamper) eye.data[56] ^= 1;
+    state.put(256, float(number)); state.put(320, float(number) + 0.5f);  // the scene draw's last act: this frame's matrices
     return out;
 }
 void frame() {
@@ -364,7 +379,8 @@ void run() {
         const std::string s(key.ptr, key.len);
         *out = s == "ui/client.area_ready" ? 40 : s == "preview/client.preview" ? 32 : s == "stages/view.post" ? 32 : s == "stages/view.colour" ? 16 :
                s == "stages/view.aa" ? 64 : s == "stages/view.output" ? 128 :
-               s == "upscale/client.in.color" ? 16 : s == "camera/render.client_world" ? 24 : 8;
+               s == "upscale/client.in.color" ? 16 : s == "camera/render.client_world" ? 24 :
+               s == "mesh/state.view" ? 256 : s == "mesh/state.projection" ? 320 : 8;
         return KILN_OK;
     };
     api.session = [](KilnSessionInfo* s) -> KilnResult {
@@ -533,11 +549,25 @@ void run() {
         state.put(128, output);
         frame();
         assert(status(22, b).reason == KILN_RENDER_STAGES_READY);
+        // A kept picture gets the camera of the frame that drew it, read after the scene draw wrote it, and only the
+        // player's own view gives one to the player's picture.
+        namespace pictures = kui::scene_pictures;
+        assert(pictures::posed.empty());
+        pictures::waits = true;
+        nested = true; frame(); nested = false;
+        pictures::waits = false;
+        assert(pictures::posed.size() == 1 && pictures::posed[0].first == number);
+        assert(pictures::posed[0].second.view[0] == float(number) && pictures::posed[0].second.projection[0] == float(number) + 0.5f);
+        frame();
+        assert(pictures::posed.size() == 1);
+        pictures::posed.clear();
         unwind = true;
         try { frame(); assert(false); } catch (int) {}
         assert(!current && !Recording::active);
         unwind = false;
+        const int ends = pictures::ended;
         stop = true; frame(); stop = false;
+        assert(pictures::ended == ends + 1);
         assert(!status(11, a).frame && !status(22, b).available);
         ++session;
         frame();
@@ -547,7 +577,9 @@ void run() {
         primary.put(8, uintptr_t{}); frame(); primary.put(8, &state);
         assert(status(11, a).reason == KILN_RENDER_STAGES_LAYOUT);
         auto late = invoke;
+        const int gone = pictures::retired;
         cancel = true; frame(); cancel = false;
+        assert(pictures::retired == gone + 2);
         int reads = sessions + samples;
         assert(!active && !aa && !invoke && !inner);
         assert(late(&result, &primary, &context, &eye, &target) == &result);

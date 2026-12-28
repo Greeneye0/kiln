@@ -30,6 +30,10 @@ public sealed partial class LimitsEntry : IRegistryEntry
     [RegistryField("limits.uiTextureBytes", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
     public int UiTextureBytes { get => RegistryCells.Int(_c, LimitsFields.UiTextureBytes, _i); set => RegistryCells.Set(_c, LimitsFields.UiTextureBytes, _i, value); }
 
+    /// <summary>How many extra views of the world to make room for at startup on this client. The default is zero. Ask for one with { "min": 1 } in a content file. An edit in OnRegistry arrives too late for this launch. Render.ViewRoom shows how many fit now and NextStart shows the later request. Asking for more than one logs a warning because multiple extra views still need testing in the game. Reserved space costs memory even while no view is open. Since 1.0.</summary>
+    [RegistryField("limits.sceneViews", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
+    public int SceneViews { get => RegistryCells.Int(_c, LimitsFields.SceneViews, _i); set => RegistryCells.Set(_c, LimitsFields.SceneViews, _i, value); }
+
     /// <summary>How far apart two players may be for one to give the other an item, in metres. The game's own is 50 m. The host checks the gift; a player's game uses it to offer the gift.</summary>
     [RegistryField("limits.giftingRange", RegistryApplies.Restart, JoinedClient = "restart")]
     public double GiftingRange { get => RegistryCells.Double(_c, LimitsFields.GiftingRange, _i); set => RegistryCells.Set(_c, LimitsFields.GiftingRange, _i, value); }
@@ -39,5 +43,6 @@ internal static class LimitsFields
 {
     internal const int MaxAltars = 0x000f0001;
     internal const int UiTextureBytes = 0x000f03b2;
+    internal const int SceneViews = 0x000f03f9;
     internal const int GiftingRange = 0x000f0002;
 }

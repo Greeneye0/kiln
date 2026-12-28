@@ -38,7 +38,10 @@
 #include "mesh_glow.h"
 #include "model_colors.h"
 #include "overlay.h"
+#include "second_view.h"
+#include "view_room.h"
 #include "ui.h"
+#include "work_time.h"
 
 namespace kui {
 std::atomic<uint32_t> g_render_demand{0};
@@ -582,13 +585,17 @@ const KilnRenderApi kTable = {
     &kui::region::request, &kui::region::read,
     &kui::rtex::camera_photo,
     &kui::outline_set_color, &kui::outline_color, &kui::outline_colors, &kui::outline_copy,  // 1.0: outline.cpp
+    &kui::wview::query,  // room for a second view of the world (view_room.cpp)
+    &kui::mesh::texture, &kui::mesh::texture_read, &kui::work_time::read,  // 1.0: mesh_draw.cpp, work_time.cpp
+    &kui::wview::view_set, &kui::wview::view_read,  // 1.0: a second view of the world (second_view.cpp)
 };
 // kiln-game-value: not a game value: the size of Kiln's own kiln.render C ABI table (kiln_render.h)
-static_assert(sizeof(kTable) == 600 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
+static_assert(sizeof(kTable) == 648 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
               offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, overlay_image_create) == 384 &&
               offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, texture_set_pixels) == 456,
               "kiln.render v9 with scene surfaces (33.3), mesh glow (33.10), overlays (1.0), model colours (33.28) and the "
-              "pixel upload, surface probes, frame watches, meshes, materials, photos, terrain, outline colours and copies (1.0): 600 bytes");
+              "pixel upload, surface probes, frame watches, meshes, materials, photos, terrain, outline colours and copies, the room for "
+              "a second view, pictures on meshes, the cost of a frame and second views (1.0): 648 bytes");
 
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
@@ -771,6 +778,7 @@ KilnResult styled_text(ImDrawList* d, uint32_t id, float x, float y, const char*
 const void* render_table() { return &kTable; }
 
 void render_owner_retired(KilnOwner owner) {
+    wview::views_retire(owner);
     region::retire(owner);
     stages::retire(owner);
     {

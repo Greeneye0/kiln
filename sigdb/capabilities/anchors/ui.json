@@ -638,6 +638,9 @@
     "native/services/ui/menu_scroll.cpp#report": [
       "static const char kRow"
     ],
+    "native/services/ui/mesh_draw.cpp#texture": [
+      "KilnResult KILN_CALL texture("
+    ],
     "native/services/ui/mesh_glow.cpp#ensure_upload_tap": [
       "auto sub = rgf::instanceUpload"
     ],
@@ -653,14 +656,14 @@
     "native/services/ui/model_colors.cpp#seh_colour": [
       "__declspec(noinline) bool seh_colour"
     ],
-    "native/services/ui/native_images.cpp#GameEngine": [
-      "alignas(16) uint8_t scratch"
-    ],
     "native/services/ui/native_images.cpp#GameEngine::bind": [
       "// as UiImageRegister"
     ],
     "native/services/ui/native_images.cpp#frame": [
       "void frame(uintptr_t"
+    ],
+    "native/services/ui/native_images.cpp#make_image": [
+      "alignas(16) uint8_t scratch"
     ],
     "native/services/ui/native_images.cpp#ready": [
       "destroy_sub = kiln::"
@@ -742,9 +745,42 @@
     "native/services/ui/rumble.cpp#trigger_state": [
       "KilnResult trigger_state"
     ],
+    "native/services/ui/scene_memory.cpp#GameMemory::attach": [
+      "bool attach(MemoryLink"
+    ],
+    "native/services/ui/scene_memory.cpp#GameMemory::layout": [
+      "bool layout(MemoryLayout"
+    ],
+    "native/services/ui/scene_memory.h#SceneMemory": [
+      "class SceneMemory {"
+    ],
+    "native/services/ui/scene_picture.cpp#keep": [
+      "Lease keep(KilnOwner"
+    ],
+    "native/services/ui/scene_picture.cpp#keep_target": [
+      "Lease keep_target(KilnOwner"
+    ],
     "native/services/ui/scene_surface.cpp#report_rows": [
       "report(kui::g_owner, KilnStr{kPassRow",
       "report(kui::g_owner, KilnStr{kDepthRow"
+    ],
+    "native/services/ui/second_view.cpp#Game": [
+      "struct Game final : Machine"
+    ],
+    "native/services/ui/second_view.cpp#Game::links": [
+      "uint32_t links(bool in"
+    ],
+    "native/services/ui/second_view_core.h#SecondViews": [
+      "class SecondViews {"
+    ],
+    "native/services/ui/second_view_scene.h#InputPatch": [
+      "class InputPatch {"
+    ],
+    "native/services/ui/second_view_scene.h#describe": [
+      "template <size_t N> bool"
+    ],
+    "native/services/ui/second_view_scene.h#game_quality": [
+      "inline ViewQuality game_quality"
     ],
     "native/services/ui/self_invisible.cpp#report": [
       "if (on) caps->report"
@@ -767,8 +803,14 @@
     "native/services/ui/tests/scene_capture_sigdb_test.py#run": [
       "def run(exe, client)"
     ],
+    "native/services/ui/tests/scene_picture_sigdb_test.py#run": [
+      "def run(exe, client):"
+    ],
     "native/services/ui/tests/scene_test.sh": [
       "check(vk.index('scene::plan(ff)')"
+    ],
+    "native/services/ui/tests/second_view_sigdb_test.py#needed": [
+      "def needed(symbols):"
     ],
     "native/services/ui/tests/ui_screen_rows_sigdb_test.py#client_case": [
       "def test_sites_are_safe_mid_hook_sites"
@@ -797,17 +839,47 @@
       "namespace gf = kiln::",
       "const bool ok = feat"
     ],
+    "native/services/ui/view_reserve.h#Reserve": [
+      "class Reserve {"
+    ],
+    "native/services/ui/view_room.cpp#Game::attach": [
+      "bool attach(Link l) override"
+    ],
+    "native/services/ui/view_room.cpp#Game::preflight": [
+      "bool preflight(Layout"
+    ],
+    "native/services/ui/view_room.cpp#entry": [
+      "void KILN_CALL entry"
+    ],
     "native/services/ui/vk.cpp#vk_video_memory": [
       "bool vk_video_memory"
     ],
+    "native/services/ui/work_time.cpp#on_reset": [
+      "void on_reset(gf::render"
+    ],
+    "native/services/ui/work_time.cpp#read": [
+      "KilnResult KILN_CALL"
+    ],
+    "native/services/ui/work_time_core.h#Core::finished": [
+      "void finished(uint64_t"
+    ],
     "sigdb/symbols/client.d/backpack-scroll.json": [
       "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/client.d/frame-stamps.json#render.work_time": [
+      "\"render.work_time\": {"
     ],
     "sigdb/symbols/client.d/outline.json#outline/InstanceUpload": [
       "\"outline/InstanceUpload\": {"
     ],
     "sigdb/symbols/client.d/scene-capture.json#render.capture_world": [
       "\"render.capture_world\": {"
+    ],
+    "sigdb/symbols/client.d/scene-picture.json#render.scene_picture": [
+      "\"render.scene_picture"
+    ],
+    "sigdb/symbols/client.d/second-view.json#render.second_view": [
+      "\"render.second_view\":"
     ],
     "sigdb/symbols/client.d/sites-ui-core-client.json": [
       "{\n\"format\": 1,"
@@ -841,6 +913,9 @@
     ],
     "sigdb/symbols/client.d/ui-shield-bars.json": [
       "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/client.d/view-target.json#render.view_target": [
+      "\"render.view_target\":"
     ],
     "sigdb/symbols/client.d/world-faces.json#ui.world_faces.depth": [
       "\"ui.world_faces.depth"

@@ -14,10 +14,13 @@ Client only. These features complement [render textures](render-textures.md).
   `SceneMesh.Update` leaves other instances and game materials alone. Choose an
   early stage for wall occlusion or opaque depth and motion. A separate
   [material](#mesh-materials-since-10) can animate UVs and colour or project light.
+- **Pictures of the world on a model (since 1.0).** `SceneMesh.SetTexture` shows a render texture's world capture on such a
+  model, drawn by the game's own passes. See [Kept pictures](#kept-pictures-since-10).
+- **Another viewpoint in a texture (since 1.0).** `Render.CreateView` has the game's own renderer draw a second place into a
+  render texture ([render.md](../render.md#a-second-view-of-the-world-since-10)).
 
-Two more asks of the same request (REQUESTS.md line 326) are **held** in this build: an independent second viewpoint
-rendered into a texture (`render.scene_view`) and a texture bound to one game model instance's material slot
-(`render.model_texture`). No public API, row or switch exists for them; see [Held](#held).
+One more ask of the same request (REQUESTS.md line 326) is **held** in this build: a texture bound to one game model
+instance's material slot (`render.model_texture`). No public API, row or switch exists for it; see [Held](#held).
 
 | Layer | Where |
 |---|---|
@@ -33,10 +36,14 @@ rendered into a texture (`render.scene_view`) and a texture bound to one game mo
 | Row | Side | Available when | Otherwise |
 |---|---|---|---|
 | `render.capture_world` | client | sigdb knows this game build's upscaler-pass colour input (the row `requires` `ui.render_texture` and `ui.world_faces.depth`; the tap's links go in at the first world capture) | unavailable with the reason; the service turns it off for the session when the colour's layout check, a link or the tap fails. A frame without the upscaler's pass (main menu, loading screens, an anti-aliasing path that does not upscale) refuses the capture with `NoWorldSource` |
+| `render.scene_picture` | client | `render.capture_world`, `ui.native_images` and the game's own declaration of a compute output are known on this build | a mesh cannot show a render texture (`mesh_texture` says why); every other use of a world capture stays |
+| `render.work_time` | client | the game's time stamps are known on this build (`requires` `render.gpu_frames`) | `Render.ReadFrameCost` has Kiln's processor time alone |
+| `render.second_view` | client | the game's code that makes, steps, draws and ends a view of the world is known on this build (`requires` `render.scene_views`, `render.frame_stages`, `render.terrain_region`) | `Render.CreateView` gives a view that has ended and says why |
+| `render.view_target` | client | `ui.native_images` and the description of the game's scene depth are known on this build | internal: Kiln has no colour and depth image to draw a second view into |
 | `render.surface_pass` | client | Kiln's overlay draws with Vulkan on the game's device | pending until then; unavailable (dedicated server, overlay off) with the reason |
 | `render.surface_depth` | client | `render.surface_pass` and the scene depth world faces read (`ui.world_faces.depth`) | Tested surfaces are not drawn (`NoDepth`); TestedOrPlain ones draw untested |
 
-The overlay shader slot, second camera and vanilla material override remain
+The overlay shader slot and the vanilla material override remain
 [held](#held). For user geometry, `SceneMesh.SetMaterial` supplies a pair of
 cooked stages through the render table. Its status is local to the model.
 
@@ -331,7 +338,6 @@ non-null pointers; the version stays 9.
 | Capability | Ask | Why held | What qualifying needs |
 |---|---|---|---|
 | `render.surface_shader` | replace the overlay SceneSurface program | the overlay has a different set layout and push block from the game-frame mesh pass | a validated overlay program and pipeline per output format |
-| `render.scene_view` | render another viewpoint into a texture without moving the player camera | independent secondary submission of the game's scene is not proved: the one known implementation (a native mod) hooks about 45 renderer functions (view create and destroy, world bind, projection, culling, allocators, water, glow, instance mirroring) and none of them is pinned in Kiln | pinned scene builder, recorder and release sites with client frame provenance; its own transient state, depth, history and target; a recursion guard; the player camera and all renderer state restored; proof by recording |
 | `render.model_texture` | bind a render texture to a material slot of one model instance | a render instance carries no material or texture of its own (group, transparency, dissolve, mask and view mask only); textures come from the model's material table, so an override would mutate shared material data | a per-instance material redirect with generation-pinned images, restoration on LOD, streaming and teardown, and no shared material mutation |
 
 ## Remaining real-client observations
@@ -384,6 +390,42 @@ consecutive pose or a gap of at least 200 ms leaves motion untouched.
 A Vulkan test exercised the stock shaders, wall test, motion, depth writes,
 ground light and cooked programs on a private image.
 The game, visible HUD ordering and upscaler combinations still need observation.
+
+## Kept pictures (since 1.0)
+
+`mesh_texture` (608), `mesh_texture_read` (616) and `work_read` (624) follow `view_room`; check
+`header.size` through `work_read`. A render texture that a mesh shows is a **kept picture**: beside Kiln's own copy for the
+overlay, each due world capture is copied into an image that belongs to the game's graph. No processor sees the pixels.
+
+- **One picture, one description.** Colour, depth where it is wanted, view and projection, exposure, the game's frame number
+  and the size used are published together, as the newest finished picture. A reader never gets this frame's number with
+  the last frame's camera. `KilnRenderMeshTexture` carries it.
+- **Size used.** The copy uses the image's top left part: texel for texel where the game's picture fits, else the whole side.
+  Dynamic resolution and an upscaler change may alter it from one picture to the next without a new image.
+- **Order.** In the upscaler's pass Kiln declares the image as a compute shader's output, as the game's FSR 3 branch does with
+  its own, flushes, resolves the views, makes sure its executor is linked, and only then adds the command. The game's own
+  tracker moves the image to a sampled layout before the mesh. At the start of a frame Kiln publishes the newest recorded
+  copy whose frame the game reports complete. A draw later in the copying frame still sees the previous finished picture.
+- **Storage.** Models sharing a texture share the finished image. Kiln keeps up to one further slot per frame in flight
+  for pending copies. Each slot uses four bytes per pixel for colour and another four if depth is requested, at the
+  texture's full size. With two frames in flight a 1024 by 512 picture uses up to 6 MiB for colour or 12 MiB with depth,
+  before alignment and the overlay's own images. A busy slot is never overwritten to force a capture.
+- **Given up.** A command that never reaches the game's list, a cancelled one, a view that does not resolve, a new device or
+  world: the picture is dropped and the one before it stays, or none after a new device or world.
+- **Exposure.** The copy clamps linear colour to zero through one and stores sRGB in RGBA8. The mesh can adjust for a change
+  in exposure when both values are known. Clipped highlights stay clipped. `AfterScene` keeps the captured exposure.
+- **Materials.** A cooked program samples the same binding 0 and gets the used size in the last frame value, so UV zero to one
+  is the picture. Depth and motion passes need no program of their own.
+- **Second views.** The upscaler pass of another view than the player's never feeds a face, a surface or a texture of the
+  player's view. Only a call its owner has checked has its picture taken, for the textures that view feeds, and it needs no
+  upscaler.
+- **Nothing for nobody.** Without a mesh that shows a texture: no link, no image, no copy and no read of the frame.
+- **Camera.** The game writes a frame's matrices when its scene draw ends. Until then a new picture has no camera
+  (`has_camera` 0).
+- **Files.** `scene_picture_core.h` (the rules, no game call), `scene_picture.cpp`, `faces_depth.cpp` (the pass),
+  `render_texture.cpp` (the copy); sigdb `client.d/scene-picture.json`; `managed/services/Kiln.Ui/MeshTexture.cs`. Tests:
+  `scene_picture_test.sh`, `faces_depth_gate_test.sh`, `render_texture_test.sh`, `mesh_draw_test.sh`,
+  `scene_picture_sigdb_test.py`, `MeshTextureTests.cs`. Not yet seen in a real game.
 
 ## Mesh materials (since 1.0)
 

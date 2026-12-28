@@ -53,7 +53,7 @@
       ]
     },
     "render/SceneBind": {
-      "comment": "Connects a scene to the world's terrain, water and buildings. Called on the render thread, and on the main thread when the renderer starts. The description is 0x50 bytes.",
+      "comment": "Connects a scene to the world's terrain, water and buildings. Called on the render thread, and on the main thread when the renderer starts. The description is 0x60 bytes (its last read is the 16 bytes at 0x50); all zero lets go of the world.",
       "find": [
         {
           "pattern": "48 89 5C 24 10 48 89 6C 24 18 56 57 41 56 48 83 EC 70 4C 8B 71 18"
@@ -139,8 +139,410 @@
           "pattern": "48 8B C4 48 89 58 10 48 89 68 18 56 48 81 EC 90 00 00 00"
         }
       ]
+    },
+    "@views/TaskQueues": {
+      "comment": "limits.sceneViews: how many task queues the game makes, asked at 0x20 of the description and made into the free list at 0xc8 of the task system.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "core/TaskSystemCreate",
+            "size": 1192
+          },
+          "pattern": "48 8D BE {views/tasks.queues:d32} 41 0F B6 47 08 89 86 ?? ?? ?? ?? 48 83 7F 38 00 41 8B 5F {views/tasks_asked.queues:d8} 74"
+        },
+        {
+          "scope": {
+            "symbol": "core/TaskSystemCreate",
+            "size": 1192
+          },
+          "pattern": "41 8B 47 {views/tasks_asked.queues:d8} 89 45 D0 49 8B 47 10 48 89 45 D8 49 8B 47 18 49 C1 E0 03 48 89 45 E0 C6 45 C0 00 C6 45 C3 00"
+        }
+      ]
+    },
+    "@views/TaskQueueCreate": {
+      "comment": "The free list a new task queue comes from (the function says \"Could not create another task queue! Limit reached\" and answers null when it is empty).",
+      "find": [
+        {
+          "pattern": "48 8D 8F {views/tasks.queues:d32} E8 {views/PoolTake:rel32} 4C 8B F8 48 85 C0 0F 84 ?? ?? ?? ?? 33 D2 41 B8 E8 01 00 00"
+        }
+      ]
+    },
+    "@views/PoolTake": {
+      "comment": "A free list hands out its next place: how many are in use, and how many there are.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "views/PoolTake",
+            "size": 91
+          },
+          "pattern": "48 8B 10 FF 41 {views/pool.used:d8} 48 89 51 10 8B 51 {views/pool.used:d8} 39 51 1C"
+        },
+        {
+          "scope": {
+            "symbol": "views/PoolTake",
+            "size": 91
+          },
+          "pattern": "8B 51 30 3B 51 {views/pool.made:d8} 73 28 FF 41 {views/pool.used:d8} 8D 42 01 89 41 30"
+        }
+      ]
+    },
+    "@views/PoolMake": {
+      "comment": "A free list is made: how many places it has, none in use.",
+      "find": [
+        {
+          "pattern": "89 6B {views/pool.made:d8} 48 8B AC 24 80 00 00 00 0F 11 03 89 7B 2C 44 89 73 {views/pool.used:d8} 44 89 73 30 4C 89 73 10"
+        }
+      ]
+    },
+    "@views/RendererTasks": {
+      "comment": "The renderer keeps the task system it was made with, and the most views it draws in a frame: the smaller of preview/renderer_config.max_scenes and max_views, used for nothing else.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/RendererInit",
+            "size": 9407
+          },
+          "pattern": "41 89 8E {views/root.drawn_most:d32} 49 8B 47 ?? 49 89 86 {views/root.tasks:d32} 49 8B 4F ?? E8"
+        },
+        {
+          "scope": {
+            "symbol": "preview/RendererInit",
+            "size": 9407
+          },
+          "pattern": "49 8B 86 {views/root.tasks:d32} 48 89 45 A0 49 8B 86 ?? ?? ?? ?? 48 89 45 A8 49 8B 86 ?? ?? ?? ?? 48 89 45 B0 49 8B 86 ?? ?? ?? ?? 48 89 45 B8 49 8D 87 ?? ?? ?? ?? 48 89 45 C0"
+        },
+        {
+          "scope": {
+            "symbol": "preview/RendererInit",
+            "size": 9407
+          },
+          "pattern": "41 8B 86 {views/root.drawn_most:d32} 49 8B 4F ?? 89 44 24 34"
+        }
+      ]
+    },
+    "@views/DrawnCheck": {
+      "comment": "A scene is about to be drawn: nothing more is drawn, without a word, once more views than the limit were.",
+      "find": [
+        {
+          "pattern": "8B 8E {views/root.drawn:d32} 48 89 85 ?? ?? ?? ?? 3B 8E {views/root.drawn_most:d32} 0F 87 ?? ?? ?? ?? FF C1"
+        }
+      ]
+    },
+    "@views/DrawnReset": {
+      "comment": "The count of drawn views starts again with each frame.",
+      "find": [
+        {
+          "pattern": "C7 86 {views/root.drawn:d32} 00 00 00 00 C7 86 ?? ?? ?? ?? 00 00 00 00 E8 ?? ?? ?? ?? 48 8B BC 24"
+        }
+      ]
+    },
+    "@views/RendererScenes": {
+      "comment": "The renderer makes its scenes as one set and keeps how many there are.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/RendererInit",
+            "size": 9407
+          },
+          "pattern": "41 8B 5F ?? 49 8D BE {views/root.scenes:d32} 48 8B CF E8 ?? ?? ?? ?? 48 85 DB 74 ?? 48 0F BD CB"
+        },
+        {
+          "scope": {
+            "symbol": "preview/RendererInit",
+            "size": 9407
+          },
+          "pattern": "48 8D 43 FF 48 89 47 48 4C 89 27 48 89 5F {views/scenes.made:d8} 48 89 77 {views/scenes.live:d8} 48 89 77 50"
+        }
+      ]
+    },
+    "@views/SceneLive": {
+      "comment": "The scene pool increments current usage when taking a slot and maintains the high water mark separately.",
+      "find": [{
+        "pattern": "48 B8 61 60 60 60 60 60 60 60 48 FF 43 {views/scenes.live:d8} 48 8B 4B {views/scenes.live:d8} 48 39 4B 60 48 0F 47 4B 60"
+      }]
+    },
+    "@views/SceneTake": {
+      "comment": "A new scene comes out of that set and points back at its renderer.",
+      "find": [
+        {
+          "pattern": "48 89 7D 7F 48 81 C1 {views/root.scenes:d32} 48 8D 55 ?? E8 ?? ?? ?? ?? 49 8B 45 08"
+        },
+        {
+          "pattern": "49 89 06 8B 45 D7 41 89 46 24 4D 89 66 {views/scene.root:d8} 41 8B 45 14 41 89 46 28"
+        }
+      ]
+    },
+    "@views/SceneBindRoot": {
+      "comment": "render/SceneBind reads the renderer from the scene.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/SceneBind",
+            "size": 432
+          },
+          "pattern": "48 83 EC 70 4C 8B 71 {views/scene.root:d8} 48 8B FA 48 8B D9 E8"
+        }
+      ]
+    },
+    "@views/ViewScene": {
+      "comment": "render/ViewCreate keeps the new scene in the view; render/ViewDestroy takes it from there.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/ViewDestroy",
+            "size": 300
+          },
+          "pattern": "48 8B 8B {views/view.scene:d32} 48 85 C9 74 0C E8 ?? ?? ?? ?? 48 89 B3 {views/view.scene:d32}"
+        },
+        {
+          "pattern": "48 89 86 {views/view.scene:d32} 48 8D 55 E0 8B 45 28 89 45 E8 8B 45 2C 89 45 EC"
+        }
+      ]
+    },
+    "@views/ViewParts": {
+      "comment": "render/ViewCreate reads which parts a view is made with from its description (0xff for the view of the world, 8 for the character in the inventory).",
+      "find": [
+        {
+          "pattern": "49 8D 40 {views/view_asked.parts:d8} 48 89 5D 90 48 89 45 A8 8B 44 24 34"
+        }
+      ]
+    },
+    "@views/FogTiles": {
+      "comment": "The three counts of the fog's tiles, asked in the description and kept in the pool.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/FogTilesCreate",
+            "size": 2048
+          },
+          "pattern": "F2 0F 10 42 {views/fog_asked.tiles:d8} F2 0F 11 41 {views/fog.tiles:d8} 8B 42 28 89 41 20"
+        },
+        {
+          "scope": {
+            "symbol": "render/FogTilesCreate",
+            "size": 2048
+          },
+          "pattern": "8B 7A 28 F2 0F 10 42 {views/fog_asked.tiles:d8} 0F AF 7A 24"
+        },
+        {
+          "scope": {
+            "symbol": "render/FogTilesCreate",
+            "size": 2048
+          },
+          "pattern": "41 8B 5F 20 41 0F AF 5F 1C 48 8D 55 B7 33 C0 66 C7 45 B7 04 01 88 45 03 41 0F AF 5F {views/fog.tiles:d8}"
+        }
+      ]
+    },
+    "@views/UpscalerKind": {
+      "comment": "The upscaler's own record in a view starts with its kind (a byte; 0: none). The first branch is FSR 3: it is the one that calls upscale/client.Fsr3Dispatch.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "upscale/client.PassRecord",
+            "size": 80
+          },
+          "pattern": "44 0F B6 0A 4D 8B F8 4C 8B EA 4C 8B E1 45 85 C9 0F 84 ?? ?? ?? ?? 41 83 E9 {views/upscaler.fsr3:d8} 0F 84"
+        }
+      ]
+    },
+    "@views/GeneralTake": {
+      "find": [{
+        "scope": { "symbol": "build/TlsfAllocatorAllocInternal", "size": 448 },
+        "pattern": "48 8B 0D {views/GeneralTake:rel32} 48 85 C9 75 11 48 89 74 24 40 48 89 74 24 48"
+      }]
+    },
+    "@views/GeneralGive": {
+      "find": [{
+        "scope": { "symbol": "build/TlsfAllocatorFreeInternal", "size": 448 },
+        "pattern": "48 8B 0D {views/GeneralGive:rel32} 33 DB 48 85 C9 75 1E 48 89 5C 24 20"
+      }]
+    },
+    "@views/PoolReturned": {
+      "find": [{
+        "scope": { "symbol": "build/TlsfAllocatorFreeInternal", "size": 448 },
+        "pattern": "48 8B 40 08 FF 8E {views/memory.count:d32} 48 29 86 {views/memory.spilled:d32}"
+      }]
+    },
+    "@views/PoolSpilled": {
+      "comment": "A pool of the game's took general memory for a request it had no room for: the bytes it has there now, and the most it ever had. Flag 4 of a request (it may fail) or 2 (from this pool only) keeps it from that, and the answer is empty.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/TlsfAllocatorAllocInternal",
+            "size": 448
+          },
+          "pattern": "8B 87 {views/memory.count:d32} FF C0 89 87 {views/memory.count:d32} 3B 87 {views/memory.peak_count:d32} 76 06 89 87 {views/memory.peak_count:d32} 49 8B 56 08 48 03 97 {views/memory.spilled:d32} 48 89 97 {views/memory.spilled:d32} 48 3B 97 {views/memory.peak_bytes:d32} 76 07 48 89 97 {views/memory.peak_bytes:d32}"
+        }
+      ]
+    },
+    "@views/SceneTree": {
+      "comment": "A scene keeps the tree of terrain bricks that was made for it, and ends it with itself.",
+      "find": [
+        {
+          "pattern": "48 8D 55 D7 88 45 07 48 8B CF E8 {render/BrickTreeCreate:rel32} 49 89 86 {views/scene.tree:d32}"
+        },
+        {
+          "pattern": "48 8B 8E {views/scene.tree:d32} 48 85 C9 74 05 E8 ?? ?? ?? ?? 48 8B 96 {views/scene.tree:d32} 48 BB"
+        }
+      ]
     }
   },
-  "constants": {},
-  "features": {}
+  "constants": {
+    "views/tasks_asked.queues": {
+      "min_votes": 2,
+      "comment": "u32 in the description of core/TaskSystemCreate: how many task queues."
+    },
+    "views/tasks.queues": {
+      "min_votes": 2,
+      "comment": "Offset of the free list of task queues in the task system."
+    },
+    "views/pool.used": {
+      "min_votes": 3,
+      "comment": "u32 in such a list: places in use."
+    },
+    "views/pool.made": {
+      "min_votes": 2,
+      "comment": "u32 in such a list: places there are."
+    },
+    "views/root.tasks": {
+      "min_votes": 2,
+      "comment": "Offset of the task system's pointer in the renderer."
+    },
+    "views/root.drawn_most": {
+      "min_votes": 3,
+      "comment": "u32 in the renderer: it draws this many views in a frame and one more."
+    },
+    "views/root.drawn": {
+      "min_votes": 2,
+      "comment": "u32 in the renderer: views drawn in this frame."
+    },
+    "views/root.scenes": {
+      "min_votes": 2,
+      "comment": "Offset of the set of scenes in the renderer."
+    },
+    "views/scenes.live": {
+      "min_votes": 3,
+      "comment": "Current u64 count of allocated scenes, including scenes outside Kiln."
+    },
+    "views/scenes.made": {
+      "min_votes": 1,
+      "comment": "u64 in that set: scenes there are."
+    },
+    "views/scene.root": {
+      "min_votes": 2,
+      "comment": "Offset of the renderer's pointer in a scene."
+    },
+    "views/view.scene": {
+      "min_votes": 2,
+      "comment": "Offset of the scene's pointer in a view."
+    },
+    "views/view_asked.parts": {
+      "min_votes": 1,
+      "comment": "u32 in the description of render/ViewCreate: the parts a view is made with."
+    },
+    "views/fog_asked.tiles": {
+      "min_votes": 2,
+      "comment": "Three u32 in the description of render/FogTilesCreate."
+    },
+    "views/fog.tiles": {
+      "min_votes": 2,
+      "comment": "The same three in the pool."
+    },
+    "views/upscaler.fsr3": {
+      "min_votes": 1,
+      "comment": "The kind of an upscaler's record while the game upscales with FSR 3."
+    },
+    "views/memory.count": { "min_votes": 3, "comment": "Outstanding blocks in general memory." },
+    "views/memory.peak_count": { "min_votes": 2, "comment": "Most outstanding blocks in general memory." },
+    "views/memory.peak_bytes": { "min_votes": 2, "comment": "Most outstanding bytes in general memory." },
+    "views/memory.spilled": {
+      "min_votes": 3,
+      "comment": "u64 in one of the game's pools: its bytes in general memory now."
+    },
+    "views/scene.tree": {
+      "min_votes": 3,
+      "comment": "Offset of the scene's own tree of terrain bricks."
+    }
+  },
+  "features": {
+    "render.scene_views": {
+      "comment": "Room for a second view of the world, made while the game starts (limits.sceneViews; Town Portals 2.0.14, MIT, Copyright (c) 2026 GreeneyeDS). All of it or nothing.",
+      "symbols": [
+        "core/TaskSystemCreate",
+        "render/FogTilesCreate",
+        "render/ViewCreate",
+        "render/ViewDestroy",
+        "render/SceneBind",
+        "preview/RendererInit",
+        "views/PoolTake",
+        "@preview/RendererInit.contract",
+        "@views/TaskQueues",
+        "@views/TaskQueueCreate",
+        "@views/PoolTake",
+        "@views/PoolMake",
+        "@views/RendererTasks",
+        "@views/DrawnCheck",
+        "@views/DrawnReset",
+        "@views/RendererScenes",
+        "@views/SceneLive",
+        "@views/SceneTake",
+        "@views/SceneBindRoot",
+        "@views/ViewScene",
+        "@views/ViewParts",
+        "@views/FogTiles",
+        "upscale/client.PassRecord",
+        "@views/UpscalerKind",
+        "@stages/ViewState",
+        "@stages/Inputs",
+        "@stages/Final",
+        "render/BrickTreeCreate",
+        "build/TlsfAllocatorAllocInternal",
+        "@build/TlsfAllocatorAllocInternal.fields",
+        "build/TlsfAllocatorDestroy",
+        "build/TlsfAllocatorFreeInternal",
+        "@build/TlsfAllocatorFreeInternal.fields",
+        "@build/TlsfHeapGetName.fields",
+        "@views/PoolSpilled",
+        "@views/PoolReturned",
+        "@views/GeneralTake",
+        "@views/GeneralGive",
+        "views/GeneralTake",
+        "views/GeneralGive",
+        "@views/SceneTree"
+      ],
+      "constants": [
+        "views/tasks_asked.queues",
+        "views/tasks.queues",
+        "views/pool.used",
+        "views/pool.made",
+        "views/root.tasks",
+        "views/root.drawn_most",
+        "views/root.drawn",
+        "views/root.scenes",
+        "views/scenes.made",
+        "views/scenes.live",
+        "views/scene.root",
+        "views/view.scene",
+        "views/view_asked.parts",
+        "views/fog_asked.tiles",
+        "views/fog.tiles",
+        "views/upscaler.fsr3",
+        "stages/scene.view",
+        "stages/view.aa",
+        "preview/renderer_config.max_scenes",
+        "preview/renderer_config.max_views",
+        "views/memory.spilled",
+        "views/memory.count",
+        "views/memory.peak_count",
+        "views/memory.peak_bytes",
+        "build/tlsf.spinlock",
+        "build/tlsf.is_frozen",
+        "views/scene.tree",
+        "build/tlsf.heap",
+        "build/tlsf.flags",
+        "build/heap.name_ptr",
+        "build/heap.name_len"
+      ]
+    }
+  }
 }

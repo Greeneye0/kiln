@@ -2623,6 +2623,56 @@ Kiln.MeshRgbOp.CancelExposure = 23 -> Kiln.MeshRgbOp
 Kiln.SceneMesh.SetMaterial(System.ReadOnlySpan<Kiln.MeshUvOp> vertex, System.ReadOnlySpan<Kiln.MeshRgbOp> fragment, System.Numerics.Vector4 parameters) -> string?
 Kiln.SceneMesh.ProjectLight(System.Numerics.Vector3 gain, float reach) -> string?
 Kiln.SceneMesh.ClearMaterial() -> string?
+Kiln.SceneMesh.SetTexture(Kiln.RenderTexture! texture) -> string?
+Kiln.SceneMesh.ClearTexture() -> string?
+Kiln.SceneMesh.ReadTexture() -> Kiln.MeshTextureReading!
+Kiln.MeshTextureState
+Kiln.MeshTextureState.None = 0 -> Kiln.MeshTextureState
+Kiln.MeshTextureState.Waiting = 1 -> Kiln.MeshTextureState
+Kiln.MeshTextureState.Shown = 2 -> Kiln.MeshTextureState
+Kiln.MeshTextureReading
+Kiln.MeshTextureReading.State.get -> Kiln.MeshTextureState
+Kiln.MeshTextureReading.Texture.get -> Kiln.RenderTexture?
+Kiln.MeshTextureReading.Frame.get -> long
+Kiln.MeshTextureReading.Session.get -> uint
+Kiln.MeshTextureReading.Width.get -> int
+Kiln.MeshTextureReading.Height.get -> int
+Kiln.MeshTextureReading.Exposure.get -> float
+Kiln.MeshTextureReading.View.get -> System.Numerics.Matrix4x4?
+Kiln.MeshTextureReading.Projection.get -> System.Numerics.Matrix4x4?
+Kiln.MeshTextureReading.Detail.get -> string!
+Kiln.MeshTextureReading.DisplayName.get -> string!
+Kiln.FrameCost
+Kiln.FrameCost.Ready.get -> bool
+Kiln.FrameCost.Ready.init -> void
+Kiln.FrameCost.Frame.get -> long
+Kiln.FrameCost.Frame.init -> void
+Kiln.FrameCost.Graphics.get -> System.TimeSpan?
+Kiln.FrameCost.Graphics.init -> void
+Kiln.FrameCost.Pictures.get -> System.TimeSpan
+Kiln.FrameCost.Pictures.init -> void
+Kiln.FrameCost.Copies.get -> System.TimeSpan
+Kiln.FrameCost.Copies.init -> void
+Kiln.FrameCost.Meshes.get -> System.TimeSpan
+Kiln.FrameCost.Meshes.init -> void
+Kiln.FrameCost.Views.get -> System.TimeSpan
+Kiln.FrameCost.Views.init -> void
+Kiln.FrameCost.Detail.get -> string!
+Kiln.FrameCost.Detail.init -> void
+Kiln.FrameCost.Deconstruct(out bool Ready, out long Frame, out System.TimeSpan? Graphics, out System.TimeSpan Pictures, out System.TimeSpan Copies, out System.TimeSpan Meshes, out System.TimeSpan Views, out string! Detail) -> void
+Kiln.FrameCost.Equals(Kiln.FrameCost other) -> bool
+Kiln.FrameCost.FrameCost() -> void
+Kiln.FrameCost.FrameCost(bool Ready, long Frame, System.TimeSpan? Graphics, System.TimeSpan Pictures, System.TimeSpan Copies, System.TimeSpan Meshes, System.TimeSpan Views, string! Detail) -> void
+Kiln.FrameCost.KilnTotal.get -> System.TimeSpan
+override Kiln.FrameCost.GetHashCode() -> int
+static Kiln.FrameCost.operator !=(Kiln.FrameCost left, Kiln.FrameCost right) -> bool
+static Kiln.FrameCost.operator ==(Kiln.FrameCost left, Kiln.FrameCost right) -> bool
+~override Kiln.FrameCost.Equals(object obj) -> bool
+~override Kiln.FrameCost.ToString() -> string
+static Kiln.Render.ReadFrameCost() -> Kiln.FrameCost
+static Kiln.Render.MeshTexturesAvailable.get -> bool
+const Kiln.Render.MeshTextureCapability = "render.scene_picture" -> string!
+const Kiln.Render.FrameCostCapability = "render.work_time" -> string!
 Kiln.PhotoState
 Kiln.PhotoState.Idle = 0 -> Kiln.PhotoState
 Kiln.PhotoState.Settling = 1 -> Kiln.PhotoState
@@ -2805,3 +2855,278 @@ static Kiln.Ui.Layouts.ToCode(string! name) -> string?
 static Kiln.Ui.Layouts.TryReadCode(string! text, out Kiln.UiLayoutInfo? layout, out string? reason) -> bool
 static Kiln.Ui.Layouts.Undo() -> Kiln.UiLayoutResult
 static Kiln.Ui.Layouts.Use(string! name) -> Kiln.UiLayoutResult
+Kiln.ViewRoomState
+Kiln.ViewRoomState.None = 0 -> Kiln.ViewRoomState
+Kiln.ViewRoomState.Waiting = 1 -> Kiln.ViewRoomState
+Kiln.ViewRoomState.Ready = 2 -> Kiln.ViewRoomState
+Kiln.ViewRoomState.Off = 3 -> Kiln.ViewRoomState
+Kiln.ViewRoomReason
+Kiln.ViewRoomReason.None = 0 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.NeedsRestart = 1 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.Unsupported = 2 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.Layout = 3 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.NoWorld = 4 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.Scenes = 5 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.TaskQueues = 6 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.DrawLimit = 7 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.GraphicsCard = 8 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.SwitchedOff = 9 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.Memory = 10 -> Kiln.ViewRoomReason
+Kiln.ViewRoom
+Kiln.ViewRoom.<Clone>$() -> Kiln.ViewRoom!
+Kiln.ViewRoom.Equals(Kiln.ViewRoom? other) -> bool
+Kiln.ViewRoom.ViewRoom() -> void
+Kiln.ViewRoom.State.get -> Kiln.ViewRoomState
+Kiln.ViewRoom.State.init -> void
+Kiln.ViewRoom.Reason.get -> Kiln.ViewRoomReason
+Kiln.ViewRoom.Reason.init -> void
+Kiln.ViewRoom.Detail.get -> string!
+Kiln.ViewRoom.Detail.init -> void
+Kiln.ViewRoom.DisplayName.get -> string!
+Kiln.ViewRoom.Requested.get -> int
+Kiln.ViewRoom.Requested.init -> void
+Kiln.ViewRoom.NextStart.get -> int
+Kiln.ViewRoom.NextStart.init -> void
+Kiln.ViewRoom.Room.get -> int
+Kiln.ViewRoom.Room.init -> void
+Kiln.ViewRoom.Views.get -> int
+Kiln.ViewRoom.Views.init -> void
+Kiln.ViewRoom.Previews.get -> int
+Kiln.ViewRoom.Previews.init -> void
+Kiln.ViewRoom.Scenes.get -> int
+Kiln.ViewRoom.Scenes.init -> void
+Kiln.ViewRoom.TaskQueues.get -> int
+Kiln.ViewRoom.TaskQueues.init -> void
+Kiln.ViewRoom.TaskQueuesInUse.get -> int
+Kiln.ViewRoom.TaskQueuesInUse.init -> void
+Kiln.ViewRoom.ViewsPerFrame.get -> int
+Kiln.ViewRoom.ViewsPerFrame.init -> void
+Kiln.ViewRoom.FogRoom.get -> bool
+Kiln.ViewRoom.FogRoom.init -> void
+Kiln.ViewRoom.TerrainBytes.get -> long
+Kiln.ViewRoom.TerrainBytes.init -> void
+Kiln.ViewRoom.MovedBytes.get -> long
+Kiln.ViewRoom.MovedBytes.init -> void
+Kiln.ViewRoom.MovedRequests.get -> int
+Kiln.ViewRoom.MovedRequests.init -> void
+Kiln.ViewRoom.FailedRequests.get -> int
+Kiln.ViewRoom.FailedRequests.init -> void
+const Kiln.Render.ViewRoomCapability = "render.scene_views" -> string!
+override Kiln.ViewRoom.Equals(object? obj) -> bool
+override Kiln.ViewRoom.GetHashCode() -> int
+override Kiln.ViewRoom.ToString() -> string!
+static Kiln.Render.ViewRoom.get -> Kiln.ViewRoom!
+static Kiln.ViewRoom.operator !=(Kiln.ViewRoom? left, Kiln.ViewRoom? right) -> bool
+static Kiln.ViewRoom.operator ==(Kiln.ViewRoom? left, Kiln.ViewRoom? right) -> bool
+Kiln.FrameCost.CommandLists.get -> int
+Kiln.FrameCost.CommandLists.init -> void
+Kiln.RenderView
+Kiln.RenderView.DisplayName.get -> string!
+Kiln.RenderView.Dispose() -> void
+Kiln.RenderView.Hidden.get -> bool
+Kiln.RenderView.Hidden.set -> void
+Kiln.RenderView.LookThrough(Kiln.WorldPosition eye, Kiln.ViewOpening opening, bool cut = false) -> string?
+Kiln.RenderView.Move(Kiln.WorldPosition position, System.Numerics.Quaternion rotation, bool cut = false) -> string?
+Kiln.RenderView.Opening.get -> Kiln.ViewOpening?
+Kiln.RenderView.Options.get -> Kiln.RenderViewOptions!
+Kiln.RenderView.Read() -> Kiln.RenderViewReading!
+Kiln.RenderView.ReadCost() -> Kiln.RenderViewCost
+Kiln.RenderView.Texture.get -> Kiln.RenderTexture!
+Kiln.RenderView.Update(Kiln.RenderViewOptions! options) -> string?
+Kiln.RenderViewCost
+Kiln.RenderViewCost.CommandLists.get -> int
+Kiln.RenderViewCost.CommandLists.init -> void
+Kiln.RenderViewCost.Deconstruct(out bool Ready, out long Frame, out System.TimeSpan? Graphics, out int CommandLists, out Kiln.FrameCost WholeFrame, out string! Detail) -> void
+Kiln.RenderViewCost.Detail.get -> string!
+Kiln.RenderViewCost.Detail.init -> void
+Kiln.RenderViewCost.Equals(Kiln.RenderViewCost other) -> bool
+Kiln.RenderViewCost.Frame.get -> long
+Kiln.RenderViewCost.Frame.init -> void
+Kiln.RenderViewCost.Graphics.get -> System.TimeSpan?
+Kiln.RenderViewCost.Graphics.init -> void
+Kiln.RenderViewCost.Ready.get -> bool
+Kiln.RenderViewCost.Ready.init -> void
+Kiln.RenderViewCost.RenderViewCost() -> void
+Kiln.RenderViewCost.RenderViewCost(bool Ready, long Frame, System.TimeSpan? Graphics, int CommandLists, Kiln.FrameCost WholeFrame, string! Detail) -> void
+Kiln.RenderViewCost.WholeFrame.get -> Kiln.FrameCost
+Kiln.RenderViewCost.WholeFrame.init -> void
+Kiln.RenderViewFeatures
+Kiln.RenderViewFeatures.Bloom = 64 -> Kiln.RenderViewFeatures
+Kiln.RenderViewFeatures.BouncedLight = 1024 -> Kiln.RenderViewFeatures
+Kiln.RenderViewFeatures.ContactShadows = 32 -> Kiln.RenderViewFeatures
+Kiln.RenderViewFeatures.Fog = 2 -> Kiln.RenderViewFeatures
+Kiln.RenderViewFeatures.Grass = 8 -> Kiln.RenderViewFeatures
+Kiln.RenderViewFeatures.GrassMovement = 16 -> Kiln.RenderViewFeatures
+Kiln.RenderViewFeatures.None = 0 -> Kiln.RenderViewFeatures
+Kiln.RenderViewFeatures.Occlusion = 4 -> Kiln.RenderViewFeatures
+Kiln.RenderViewFeatures.Reflections = 256 -> Kiln.RenderViewFeatures
+Kiln.RenderViewFeatures.Shadows = 1 -> Kiln.RenderViewFeatures
+Kiln.RenderViewFeatures.Snow = 512 -> Kiln.RenderViewFeatures
+Kiln.RenderViewFeatures.Standard = Kiln.RenderViewFeatures.Shadows | Kiln.RenderViewFeatures.Fog | Kiln.RenderViewFeatures.Occlusion | Kiln.RenderViewFeatures.Grass -> Kiln.RenderViewFeatures
+Kiln.RenderViewFeatures.Water = 128 -> Kiln.RenderViewFeatures
+Kiln.RenderViewFeatures.WorldDistance = 2048 -> Kiln.RenderViewFeatures
+Kiln.RenderViewLevel
+Kiln.RenderViewLevel.High = 2 -> Kiln.RenderViewLevel
+Kiln.RenderViewLevel.Low = 0 -> Kiln.RenderViewLevel
+Kiln.RenderViewLevel.Medium = 1 -> Kiln.RenderViewLevel
+Kiln.RenderViewLevel.Ultra = 3 -> Kiln.RenderViewLevel
+Kiln.RenderViewOptions
+Kiln.RenderViewOptions.<Clone>$() -> Kiln.RenderViewOptions!
+Kiln.RenderViewOptions.BudgetMilliseconds.get -> float
+Kiln.RenderViewOptions.BudgetMilliseconds.init -> void
+Kiln.RenderViewOptions.DisplayName.get -> string?
+Kiln.RenderViewOptions.DisplayName.init -> void
+Kiln.RenderViewOptions.Equals(Kiln.RenderViewOptions? other) -> bool
+Kiln.RenderViewOptions.Every.get -> int
+Kiln.RenderViewOptions.Every.init -> void
+Kiln.RenderViewOptions.FarPlane.get -> float
+Kiln.RenderViewOptions.FarPlane.init -> void
+Kiln.RenderViewOptions.FieldOfViewDegrees.get -> float
+Kiln.RenderViewOptions.FieldOfViewDegrees.init -> void
+Kiln.RenderViewOptions.Fixed.get -> bool
+Kiln.RenderViewOptions.Fixed.init -> void
+Kiln.RenderViewOptions.Height.get -> int
+Kiln.RenderViewOptions.Height.init -> void
+Kiln.RenderViewOptions.Hidden.get -> bool
+Kiln.RenderViewOptions.Hidden.init -> void
+Kiln.RenderViewOptions.NearPlane.get -> float
+Kiln.RenderViewOptions.NearPlane.init -> void
+Kiln.RenderViewOptions.Quality.get -> Kiln.RenderViewQuality!
+Kiln.RenderViewOptions.Quality.init -> void
+Kiln.RenderViewOptions.RenderViewOptions() -> void
+Kiln.RenderViewOptions.Scale.get -> float
+Kiln.RenderViewOptions.Scale.init -> void
+Kiln.RenderViewOptions.Width.get -> int
+Kiln.RenderViewOptions.Width.init -> void
+Kiln.RenderViewQuality
+Kiln.RenderViewQuality.<Clone>$() -> Kiln.RenderViewQuality!
+Kiln.RenderViewQuality.CoarseDetail.get -> float
+Kiln.RenderViewQuality.CoarseDetail.init -> void
+Kiln.RenderViewQuality.Equals(Kiln.RenderViewQuality? other) -> bool
+Kiln.RenderViewQuality.Features.get -> Kiln.RenderViewFeatures
+Kiln.RenderViewQuality.Features.init -> void
+Kiln.RenderViewQuality.FineDetail.get -> float
+Kiln.RenderViewQuality.FineDetail.init -> void
+Kiln.RenderViewQuality.FinestDetail.get -> float
+Kiln.RenderViewQuality.FinestDetail.init -> void
+Kiln.RenderViewQuality.Fog.get -> Kiln.RenderViewLevel
+Kiln.RenderViewQuality.Fog.init -> void
+Kiln.RenderViewQuality.LightShadows.get -> int
+Kiln.RenderViewQuality.LightShadows.init -> void
+Kiln.RenderViewQuality.Occlusion.get -> int
+Kiln.RenderViewQuality.Occlusion.init -> void
+Kiln.RenderViewQuality.OcclusionScale.get -> float
+Kiln.RenderViewQuality.OcclusionScale.init -> void
+Kiln.RenderViewQuality.Reflections.get -> Kiln.RenderViewLevel
+Kiln.RenderViewQuality.Reflections.init -> void
+Kiln.RenderViewQuality.RenderViewQuality() -> void
+Kiln.RenderViewQuality.ShadowMaps.get -> int
+Kiln.RenderViewQuality.ShadowMaps.init -> void
+Kiln.RenderViewQuality.ShadowQuality.get -> int
+Kiln.RenderViewQuality.ShadowQuality.init -> void
+Kiln.RenderViewQuality.ShadowSize.get -> int
+Kiln.RenderViewQuality.ShadowSize.init -> void
+Kiln.RenderViewQuality.Water.get -> Kiln.RenderViewLevel
+Kiln.RenderViewQuality.Water.init -> void
+Kiln.RenderViewReading
+Kiln.RenderViewReading.<Clone>$() -> Kiln.RenderViewReading!
+Kiln.RenderViewReading.Age.get -> long?
+Kiln.RenderViewReading.Age.init -> void
+Kiln.RenderViewReading.AspectRatio.get -> float
+Kiln.RenderViewReading.AspectRatio.init -> void
+Kiln.RenderViewReading.AverageTime.get -> System.TimeSpan?
+Kiln.RenderViewReading.AverageTime.init -> void
+Kiln.RenderViewReading.Detail.get -> string!
+Kiln.RenderViewReading.Detail.init -> void
+Kiln.RenderViewReading.DisplayName.get -> string!
+Kiln.RenderViewReading.DrawingTime.get -> System.TimeSpan?
+Kiln.RenderViewReading.DrawingTime.init -> void
+Kiln.RenderViewReading.Drawings.get -> long
+Kiln.RenderViewReading.Drawings.init -> void
+Kiln.RenderViewReading.Equals(Kiln.RenderViewReading? other) -> bool
+Kiln.RenderViewReading.Every.get -> int
+Kiln.RenderViewReading.Every.init -> void
+Kiln.RenderViewReading.FarPlane.get -> float
+Kiln.RenderViewReading.FarPlane.init -> void
+Kiln.RenderViewReading.Features.get -> Kiln.RenderViewFeatures
+Kiln.RenderViewReading.Features.init -> void
+Kiln.RenderViewReading.FieldOfViewDegrees.get -> float
+Kiln.RenderViewReading.FieldOfViewDegrees.init -> void
+Kiln.RenderViewReading.LensShift.get -> System.Numerics.Vector2
+Kiln.RenderViewReading.LensShift.init -> void
+Kiln.RenderViewReading.NearPlane.get -> float
+Kiln.RenderViewReading.NearPlane.init -> void
+Kiln.RenderViewReading.Position.get -> Kiln.WorldPosition
+Kiln.RenderViewReading.Position.init -> void
+Kiln.RenderViewReading.Reason.get -> Kiln.ViewRoomReason
+Kiln.RenderViewReading.Reason.init -> void
+Kiln.RenderViewReading.RecordTime.get -> System.TimeSpan
+Kiln.RenderViewReading.RecordTime.init -> void
+Kiln.RenderViewReading.RenderViewReading() -> void
+Kiln.RenderViewReading.Rotation.get -> System.Numerics.Quaternion
+Kiln.RenderViewReading.Rotation.init -> void
+Kiln.RenderViewReading.Scale.get -> float
+Kiln.RenderViewReading.Scale.init -> void
+Kiln.RenderViewReading.Skipped.get -> long
+Kiln.RenderViewReading.Skipped.init -> void
+Kiln.RenderViewReading.State.get -> Kiln.RenderViewState
+Kiln.RenderViewReading.State.init -> void
+Kiln.RenderViewReading.StepTime.get -> System.TimeSpan
+Kiln.RenderViewReading.StepTime.init -> void
+Kiln.RenderViewReading.TimesMade.get -> int
+Kiln.RenderViewReading.TimesMade.init -> void
+Kiln.RenderViewReading.UsedHeight.get -> int
+Kiln.RenderViewReading.UsedHeight.init -> void
+Kiln.RenderViewReading.UsedWidth.get -> int
+Kiln.RenderViewReading.UsedWidth.init -> void
+Kiln.RenderViewState
+Kiln.RenderViewState.Ended = 4 -> Kiln.RenderViewState
+Kiln.RenderViewState.Live = 3 -> Kiln.RenderViewState
+Kiln.RenderViewState.Loading = 2 -> Kiln.RenderViewState
+Kiln.RenderViewState.Making = 1 -> Kiln.RenderViewState
+Kiln.RenderViewState.Waiting = 0 -> Kiln.RenderViewState
+Kiln.ViewOpening
+Kiln.ViewOpening.Deconstruct(out Kiln.WorldPosition LowerLeft, out Kiln.WorldPosition LowerRight, out Kiln.WorldPosition UpperRight, out Kiln.WorldPosition UpperLeft) -> void
+Kiln.ViewOpening.Equals(Kiln.ViewOpening other) -> bool
+Kiln.ViewOpening.LowerLeft.get -> Kiln.WorldPosition
+Kiln.ViewOpening.LowerLeft.init -> void
+Kiln.ViewOpening.LowerRight.get -> Kiln.WorldPosition
+Kiln.ViewOpening.LowerRight.init -> void
+Kiln.ViewOpening.UpperLeft.get -> Kiln.WorldPosition
+Kiln.ViewOpening.UpperLeft.init -> void
+Kiln.ViewOpening.UpperRight.get -> Kiln.WorldPosition
+Kiln.ViewOpening.UpperRight.init -> void
+Kiln.ViewOpening.ViewOpening() -> void
+Kiln.ViewOpening.ViewOpening(Kiln.WorldPosition LowerLeft, Kiln.WorldPosition LowerRight, Kiln.WorldPosition UpperRight, Kiln.WorldPosition UpperLeft) -> void
+Kiln.ViewRoomReason.Failed = 13 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.GraphicsLost = 12 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.Texture = 11 -> Kiln.ViewRoomReason
+const Kiln.Render.SecondViewCapability = "render.second_view" -> string!
+override Kiln.RenderViewCost.GetHashCode() -> int
+override Kiln.RenderViewOptions.Equals(object? obj) -> bool
+override Kiln.RenderViewOptions.GetHashCode() -> int
+override Kiln.RenderViewOptions.ToString() -> string!
+override Kiln.RenderViewQuality.Equals(object? obj) -> bool
+override Kiln.RenderViewQuality.GetHashCode() -> int
+override Kiln.RenderViewQuality.ToString() -> string!
+override Kiln.RenderViewReading.Equals(object? obj) -> bool
+override Kiln.RenderViewReading.GetHashCode() -> int
+override Kiln.RenderViewReading.ToString() -> string!
+override Kiln.ViewOpening.GetHashCode() -> int
+static Kiln.Render.CreateView(Kiln.WorldPosition eye, Kiln.ViewOpening opening, Kiln.RenderViewOptions? options = null) -> Kiln.RenderView!
+static Kiln.Render.CreateView(Kiln.WorldPosition position, System.Numerics.Quaternion rotation, Kiln.RenderViewOptions? options = null) -> Kiln.RenderView!
+static Kiln.Render.SecondViewsAvailable.get -> bool
+static Kiln.RenderViewCost.operator !=(Kiln.RenderViewCost left, Kiln.RenderViewCost right) -> bool
+static Kiln.RenderViewCost.operator ==(Kiln.RenderViewCost left, Kiln.RenderViewCost right) -> bool
+static Kiln.RenderViewOptions.operator !=(Kiln.RenderViewOptions? left, Kiln.RenderViewOptions? right) -> bool
+static Kiln.RenderViewOptions.operator ==(Kiln.RenderViewOptions? left, Kiln.RenderViewOptions? right) -> bool
+static Kiln.RenderViewQuality.operator !=(Kiln.RenderViewQuality? left, Kiln.RenderViewQuality? right) -> bool
+static Kiln.RenderViewQuality.operator ==(Kiln.RenderViewQuality? left, Kiln.RenderViewQuality? right) -> bool
+static Kiln.RenderViewReading.operator !=(Kiln.RenderViewReading? left, Kiln.RenderViewReading? right) -> bool
+static Kiln.RenderViewReading.operator ==(Kiln.RenderViewReading? left, Kiln.RenderViewReading? right) -> bool
+static Kiln.ViewOpening.operator !=(Kiln.ViewOpening left, Kiln.ViewOpening right) -> bool
+static Kiln.ViewOpening.operator ==(Kiln.ViewOpening left, Kiln.ViewOpening right) -> bool
+~override Kiln.RenderViewCost.Equals(object obj) -> bool
+~override Kiln.RenderViewCost.ToString() -> string
+~override Kiln.ViewOpening.Equals(object obj) -> bool
+~override Kiln.ViewOpening.ToString() -> string

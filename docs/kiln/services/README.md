@@ -249,6 +249,12 @@ named `mod:<manifest id>` that id as its namespace only then. Two more are the c
 services' `KilnApi` only, and nobody may publish them either: `kiln.internal.launch` ([launch.md](launch.md)) and
 `kiln.internal.hooks`, the code ranges Kiln's services protect for their engine calls
 ([hooks.md](hooks.md#protected-code-ranges-kilninternalhooks-kiln-internal)).
+`kiln.internal.entry` is of the same kind (`native/core/src/entry_internal.h`, since 1.0): `before(owner, fn, user)` calls a
+service once, right before the game's own code runs. By then the mods and their content files are known, and the game has
+made nothing yet. kiln.ui asks it when it gets ready, for `limits.sceneViews`.
+`kiln.internal.scene_views` belongs to kiln.content (`native/services/content/include/kiln_scene_views.h`, since 1.0, game
+clients only): that field's number for this start, settled in that one call and read by kiln.ui, which makes the room
+([render.md](../render.md#room-for-a-second-view-since-10)).
 Two more belong to services and resolve for the managed host too: `kiln.internal.client_reads.characters` (kiln.characters)
 and `kiln.internal.client_reads.time` (kiln.time), both `native/services/client_reads_internal.h`, since 1.0 and on game
 clients only. Kiln.Host calls `demand(reads)` there before the main menu when an installed C# mod uses

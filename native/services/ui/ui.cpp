@@ -30,6 +30,7 @@
 #include "game_functions/ui.g.h"
 #include "image_budget.h"
 #include "ui.h"
+#include "work_time.h"
 #include "overlay_text.h"
 #include "hud_panels.h"
 #include "character_preview.h"
@@ -59,6 +60,8 @@
 #include "glyph_pictures.h"
 #include "glyphs_internal.h"
 #include "text_glyphs.h"
+#include "second_view.h"
+#include "view_room.h"
 #include "ui_memory_internal.h"
 #include "theme.h"
 #include "window_skin.h"
@@ -1126,6 +1129,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     gate_attach(api, owner);  // the Gate's client-owned kind localRender (gate_kind.cpp), before the game's UI goes in
     const bool owner_cleanup = owner_retire_attach(api, owner);
     stages::ready(owner_cleanup);
+    wview::views_ready(owner_cleanup);
     region::ready(owner_cleanup);
     kiln::gate::functions::bind_from(api);  // kiln.gate.functions v1 typed C++ bindings (game_functions/ui.g.h)
     // the game's own UI (screens, menu entries, crafting): independent of the overlay's Vulkan hooks
@@ -1142,11 +1146,13 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         surface_shader_ready();  // an overlay disabled at startup has no Vulkan present hook to report the switch
         preview_ready(g_api, g_owner);
         gpu_frames::ready(g_api, g_owner);  // after preview_ready: the frame clock reaches the device through its link
+        work_time::ready();                   // the same: what a frame costs; its link comes with the first question
         native_images::ready(g_api, g_owner);  // after gpu_frames::ready: its clock, and the preview's frame link
         overlay_store::ready(g_api, g_owner);  // the same two
         rtex::ready(g_api, g_owner);
         faces::ready(g_api, g_owner);
         scene::ready(g_api, g_owner);
+        wview::ready(g_api, g_owner);  // limits.sceneViews: called once more right before the game's own code
     };
     // the process exits with code 0 (kiln_api.h on_unload: under Wine, and on Windows where kiln.json turns it on): the
     // scrolling pause menu's crash guard knows the game did not end in its calls (menu_scroll.cpp), and the overlay's
@@ -1154,6 +1160,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // (chat_input_probe.cpp); the rich chat lines' crash guard knows the game did not end in their drawing (chat_rich.cpp)
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload))
         info->on_unload = [](void*) {
+            wview::views_shutdown();
             region::shutdown();
             stages::shutdown();
             art_exit();

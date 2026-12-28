@@ -39,6 +39,7 @@
 
 #include "cmd_window.h"
 #include "device_merge.h"
+#include "frame_stages.h"
 #include "game_functions/render.g.h"
 #include "graphics_aside.h"
 #include "graphics_settings.h"
@@ -797,6 +798,7 @@ bool check_output(uint64_t n) {
 // The hooks
 
 void on_record_before(const kiln::gate::functions::render::passRecord::BeforeEvent& ev) {
+    if (stages::view_kind() == stages::Kind::secondary) return;
     g_window.recorded();
     uint8_t mode = 0;
     copy_guarded(&mode, ev.state, 1);
@@ -807,6 +809,7 @@ void on_record_before(const kiln::gate::functions::render::passRecord::BeforeEve
 }
 
 void on_record_after(const kiln::gate::functions::render::passRecord::AfterEvent&) {
+    if (stages::view_kind() == stages::Kind::secondary) return;
     if (t_in_depth > 0) {
         --t_in_depth;
         t_in = t_in_depth < 8 ? t_in_saved[t_in_depth] : nullptr;
@@ -814,6 +817,7 @@ void on_record_after(const kiln::gate::functions::render::passRecord::AfterEvent
 }
 
 void on_create_after(const kiln::gate::functions::render::fsr3Create::AfterEvent& ev) {
+    if (stages::view_kind() == stages::Kind::secondary) return;
     // the choice applies at an FSR set-up, as the DLSS settings do
     const uint32_t ch = g_choice.load(), pin = g_pin.load();
     const bool changed = !g_latched_any.load() || g_latched.load() != ch || g_latched_pin.load() != pin;
@@ -850,6 +854,11 @@ void game_fsr(kiln::gate::functions::render::fsr3Dispatch::OverrideEvent& ev) {
 }
 
 void on_fsr_override(kiln::gate::functions::render::fsr3Dispatch::OverrideEvent& ev) {
+    // A second view's FSR 3 pass is the game's alone: the swap, its history and the sizes are the player's view's.
+    if (stages::view_kind() == stages::Kind::secondary) {
+        (void)ev.call_original();
+        return;
+    }
     void* const ctx = ev.ctx;
     auto* const desc = static_cast<uint8_t*>(ev.desc);
     const uint64_t t = now_ms();

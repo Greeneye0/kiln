@@ -28,6 +28,14 @@
 // declares it as it declares the depth (the FSR 3 branch declares both with the same kind and use: scripts of the dev.33
 // scene study) and the executor link has render_texture.cpp copy it into a Kiln image (record_world). The tap writes a
 // command only while a batch wants depth or a world capture is due.
+//
+// Second views (frame_stages.h Kind::secondary, 1.0): the pass of a second view never feeds a face, a surface or an
+// ordinary world capture. Only a call its owner checked (Frame::view) has its picture taken, for the textures that view
+// feeds, and that picture needs no upscaler: the colour its smoothing wrote, else the one it read.
+// Kept game pictures (scene_picture.h, sigdb feature render.scene_picture): the textures a mesh shows get the same copy
+// in an image of the game's graph as well. That image is declared here the way the FSR 3 branch declares the image its
+// compute pass writes, so the game's own tracker makes the barriers before Kiln's command and before the next pass that
+// samples it. The order is fixed: declare, flush, resolve the views, the executor's link, and only then the command.
 #include <windows.h>
 
 #include <atomic>
@@ -42,8 +50,10 @@
 #include "render_texture_vk.h"
 #include "frame_stages.h"
 #include "photo_draw.h"
+#include "scene_picture.h"
 #include "ui.h"
 #include "vk_work_gate.h"
+#include "work_time.h"
 
 namespace {
 
@@ -76,6 +86,7 @@ std::atomic<bool> g_wanted{false};     // a drawable batch wants depth now (face
 std::atomic<bool> g_surfaces{false};  // scene surfaces (scene_surface.cpp) test against the depth now
 std::atomic<bool> g_depth_ok{false};  // the depth part may run (ui.world_faces.depth, its layout)
 std::atomic<bool> g_world_ok{false};  // the colour part may run (render.capture_world, its layout)
+std::atomic<bool> g_pictures_ok{false};  // kept game pictures may be written (render.scene_picture, its layout)
 bool g_world_feature = false;         // render.capture_world resolved (g_mu)
 std::atomic<uint32_t> g_seq{0};
 // CmdExecute's gate (cmd_window.h): PassRecord moves its clock, tap() marks it before writing a command, and the
@@ -95,6 +106,7 @@ struct Recorded {
     VkImageView view = VK_NULL_HANDLE;  // the depth's (null: no depth this frame)
     kfaces::DepthFrame frame;
     kui::rtex::WorldSource color;       // the colour's (view null: no world capture this frame)
+    kui::rtex::PictureWrites pictures;  // the kept game pictures this pass writes
 };
 constexpr uint32_t kRecords = 8;
 Recorded g_rec[kRecords];
@@ -197,17 +209,23 @@ bool read_texture(const uint8_t (&handle)[16], uint64_t* view, uint32_t* w, uint
 }
 
 // The colour texture of this frame's inputs (world captures): its view, the render size and its size and format. False:
-// no world picture this frame, `why` says so.
-bool read_color(const uint8_t* inputs, uint8_t (&handle)[16], kui::rtex::WorldSource* src, const char** why) {
+// no world picture this frame, `why` says so. `finished`: a second view's finished colour in its place (then all of it is
+// the picture).
+bool read_color(const uint8_t* inputs, const kui::stages::Image* finished, uint8_t (&handle)[16],
+                kui::rtex::WorldSource* src, const char** why) {
+    static_assert(sizeof *finished == sizeof handle);
     std::memcpy(handle, inputs + L.in_color, sizeof handle);
     uint32_t render[2] = {};
     std::memcpy(render, inputs + L.in_render, sizeof render);
+    const bool other = finished && std::memcmp(finished, handle, sizeof handle) != 0;
+    if (other) std::memcpy(handle, finished, sizeof handle);
     uint64_t v = 0;
     uint32_t w = 0, h = 0;
     uint8_t format = 0;
     if (!read_texture(handle, &v, &w, &h, &format)) return *why = "the upscaler's colour input could not be read", false;
     if (!krtex::world_source_format(format))
         return *why = "the upscaler's colour input is in a format the copy does not read", false;
+    if (other) render[0] = w, render[1] = h;
     if (!render[0] || !render[1] || render[0] > w || render[1] > h)
         return *why = "the upscaler's render size does not fit its colour input", false;
     *src = kui::rtex::WorldSource{reinterpret_cast<VkImageView>(v), render[0], render[1], w, h, format};
@@ -243,8 +261,91 @@ bool read_frame(const uint8_t* inputs, uint8_t (&handle)[16], VkImageView* view,
 
 KilnResult ensure_exec();
 
-// `depth`: a batch or a scene surface wants the depth; `world`: a world capture is due.
-void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool world) {
+// The kept game pictures of the pass being recorded: begun, declared and resolved here, given up unless the command that
+// writes them is in the game's list.
+class Pictures {
+    kpicture::Write writes_[kpicture::kWritesAPass];
+    kui::rtex::DuePicture due_[kpicture::kWritesAPass];
+    uint32_t count_ = 0;
+    bool appended_ = false;
+
+public:
+    ~Pictures() {
+        if (!appended_)
+            for (uint32_t i = 0; i < count_; ++i) kui::scene_pictures::abandon(writes_[i].serial);
+    }
+    bool any() const { return count_ != 0; }
+    void appended() { appended_ = true; }
+    bool depth() const {
+        for (uint32_t i = 0; i < count_; ++i) if (writes_[i].depth) return true;
+        return false;
+    }
+    void begin(const kui::stages::Frame& f, const uint8_t* inputs, const kui::rtex::WorldSource& src, uint64_t graph,
+               bool depth) {
+        const uint32_t due = kui::rtex::due_pictures(src.second, due_);
+        for (uint32_t i = 0; i < due; ++i) {
+            kpicture::Description what;
+            what.view = src.second;
+            what.frame = f.number;
+            what.session = f.session;
+            what.depth = depth;
+            std::memcpy(what.window, due_[i].window, sizeof what.window);
+            std::memcpy(&what.exposure, inputs + L.in_exposure, sizeof what.exposure);
+            if (!(what.exposure > 0) || !std::isfinite(what.exposure)) what.exposure = 0;
+            what.width = src.render_w;
+            what.height = src.render_h;
+            if (kui::scene_pictures::begin(due_[i].texture, graph, what, &writes_[count_])) {
+                due_[count_] = due_[i];
+                ++count_;
+            }
+        }
+    }
+    // KILN_OK, REVOKED (kiln.ui is going) or a fault.
+    KilnResult declare(void* ctx) const {
+        const uint64_t use = static_cast<uint64_t>(L.output_use);
+        for (uint32_t i = 0; i < count_; ++i)
+            for (const kpicture::Ref* ref : {&writes_[i].color, &writes_[i].depth}) {
+                if (!*ref) continue;
+                const auto rc = kiln::gate::functions::render::passDeclareUse::call(
+                    kui::g_owner, ctx, ref, static_cast<uint8_t>(L.output_kind), &use);
+                if (!rc.ok()) return rc.status == KILN_ERR_REVOKED ? KILN_ERR_REVOKED : KILN_ERR_INTERNAL;
+            }
+        return KILN_OK;
+    }
+    // After the flush: the views the copy writes. One that does not resolve is given up alone.
+    void resolve(kui::rtex::PictureWrites* out) const {
+        for (uint32_t i = 0; i < count_; ++i) {
+            const auto& w = writes_[i];
+            kui::rtex::PictureWrites::Item item;
+            item.serial = w.serial;
+            item.texture = w.texture;
+            item.width = w.width;
+            item.height = w.height;
+            std::memcpy(item.window, due_[i].window, sizeof item.window);
+            const auto view = [&](const kpicture::Ref& ref, uint8_t format, VkImageView* to) {
+                uint8_t handle[16];
+                static_assert(sizeof ref == sizeof handle);
+                std::memcpy(handle, &ref, sizeof handle);
+                uint64_t v = 0;
+                uint32_t iw = 0, ih = 0;
+                uint8_t f = 0;
+                if (!read_texture(handle, &v, &iw, &ih, &f) || f != format || iw < w.width || ih < w.height) return false;
+                *to = reinterpret_cast<VkImageView>(v);
+                return true;
+            };
+            if (!view(w.color, VK_FORMAT_R8G8B8A8_UNORM, &item.color) ||
+                (w.depth && !view(w.depth, VK_FORMAT_R32_SFLOAT, &item.depth))) {
+                kui::scene_pictures::abandon(w.serial);
+                continue;
+            }
+            out->items[out->count++] = item;
+        }
+    }
+};
+
+// `depth`: a batch or a scene surface wants the depth; `world`: a world capture is due; `view`: the checked second view
+// this pass belongs to (then no depth for faces, and `world` means this view feeds a texture).
+void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool world, uint64_t view) {
     auto* f = kui::stages::current;
     const uint64_t id = f ? f->photo : 0;
     auto* visit = id ? kui::photo::visiting : nullptr;
@@ -257,7 +358,11 @@ void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool wo
     }
     uint8_t mode = 0;
     if (!copy_guarded(&mode, state, 1)) return stop("the upscaler state could not be read");
-    if (!kfaces::upscaler_on(mode)) {
+    kui::stages::Image finished{};
+    if (view) {
+        if (!kui::stages::secondary_colour(*f, state, in, finished))
+            return kui::rtex::view_no_source(view, "the pass did not belong to this view");
+    } else if (!kfaces::upscaler_on(mode)) {
         if (world) kui::rtex::world_no_source("the game's anti-aliasing does not upscale (no upscaler pass)", id);
         return skip("the game's anti-aliasing does not upscale (turn on DLSS, FSR or another upscaler): no scene depth");
     }
@@ -270,10 +375,12 @@ void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool wo
         skip(why);
         depth = false;
     }
-    if (world && !read_color(inputs, color_handle, &rec.color, &why)) {
-        kui::rtex::world_no_source(why, id);
+    if (world && !read_color(inputs, view ? &finished : nullptr, color_handle, &rec.color, &why)) {
+        if (view) kui::rtex::view_no_source(view, why);
+        else kui::rtex::world_no_source(why, id);
         world = false;
     }
+    rec.color.second = view;
     if (world && id) {
         rec.color.photo = id;
         rec.color.frame = f->number;
@@ -288,6 +395,24 @@ void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool wo
         }
     }
     if (!depth && !world) return;
+    // The textures a pass of the game shows: the same picture in an image of its own graph, with the depth it was made with.
+    Pictures pictures;
+    uint8_t scene_handle[16];
+    if (world && !id && f && f->number && kui::scene_pictures::leased() && g_pictures_ok.load(std::memory_order_relaxed)) {
+        uint64_t graph = 0;
+        std::memcpy(&graph, color_handle, sizeof graph);
+        VkImageView scene = VK_NULL_HANDLE;
+        kfaces::DepthFrame df;
+        const bool matched = graph == f->graph && read_frame(inputs, scene_handle, &scene, &df, &why) &&
+                             df.render_w == rec.color.render_w && df.render_h == rec.color.render_h;
+        if (graph == f->graph) pictures.begin(*f, inputs, rec.color, graph, matched);
+        rec.pictures.frame = f->number;
+        if (pictures.depth()) {
+            rec.pictures.depth = scene;
+            rec.pictures.depth_w = df.tex_w;
+            rec.pictures.depth_h = df.tex_h;
+        }
+    }
     // each with the kind and use the FSR 3 branch declares it with; KILN_ERR_REVOKED: kiln.ui is going (its owner
     // retired, its links not yet removed): no command, and no fault
     struct Declare {
@@ -295,7 +420,8 @@ void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool wo
         int64_t kind, use;
     };
     const Declare declares[] = {{depth ? depth_handle : nullptr, L.input_kind, L.input_use},
-                                {world ? color_handle : nullptr, L.color_kind, L.color_use}};
+                                {world ? color_handle : nullptr, L.color_kind, L.color_use},
+                                {!depth && rec.pictures.depth ? scene_handle : nullptr, L.input_kind, L.input_use}};
     for (const Declare& d : declares) {
         if (!d.handle) continue;
         const uint64_t use = static_cast<uint64_t>(d.use);
@@ -304,9 +430,15 @@ void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool wo
         if (declared.status == KILN_ERR_REVOKED) return;
         if (!declared.ok()) return stop("a fault in the game's DeclareUse");
     }
+    switch (pictures.declare(ctx)) {
+    case KILN_OK: break;
+    case KILN_ERR_REVOKED: return;
+    default: return stop("a fault in the game's DeclareUse of a kept picture");
+    }
     const auto flushed = kiln::gate::functions::render::passFlushBarriers::call(kui::g_owner, ctx, L.flush_mask);
     if (flushed.status == KILN_ERR_REVOKED) return;
     if (!flushed.ok()) return stop("a fault in the game's FlushBarriers");
+    if (pictures.any()) pictures.resolve(&rec.pictures);
     const uint32_t seq = g_seq.fetch_add(1) + 1;
     const uint32_t slot = seq % kRecords;
     rec.seq = seq;
@@ -329,6 +461,7 @@ void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool wo
         return stop("re-subscribing upscale/client.CmdExecute failed");
     }
     if (!write_guarded(ctx, cmd)) return stop("Kiln's command could not be written into the game's command chunk");
+    pictures.appended();
     if (depth) skip("");
 }
 
@@ -358,14 +491,22 @@ void drop_idle_exec() {
 
 void on_record_after(const kiln::gate::functions::render::passRecord::AfterEvent& ev) {
     if (!g_installed.load(std::memory_order_acquire)) return;
-    g_window.recorded();
     // only while a batch that draws wants depth: once the last one goes, the game's pass is left as it is (no declare,
     // flush, command or copy) and CmdExecute is unsubscribed once the last command's window has closed.
-    const bool depth = g_depth_ok.load(std::memory_order_relaxed) &&
+    // A second view's pass is not the player's: it feeds only the textures bound to that view, and nothing at all unless
+    // its owner checked this very call.
+    const auto* f = kui::stages::current;
+    const bool second = f && f->kind == kui::stages::Kind::secondary;
+    // Several views can belong to one frame. Only the player's passes age outstanding commands.
+    if (!second) g_window.recorded();
+    const uint64_t view = second ? f->view : 0;
+    const bool depth = !second && g_depth_ok.load(std::memory_order_relaxed) &&
                        (g_wanted.load(std::memory_order_acquire) || g_surfaces.load(std::memory_order_acquire));
-    const bool world = g_world_ok.load(std::memory_order_relaxed) && kui::rtex::world_wanted();
+    const bool world = g_world_ok.load(std::memory_order_relaxed) &&
+                       (second ? view && kui::rtex::view_wanted(view) : kui::rtex::world_wanted());
     if (g_on.load(std::memory_order_acquire) && (depth || world) && !kui::vkwork::gate.stopped()) {
-        tap(ev.ctx, static_cast<const uint8_t*>(ev.state), static_cast<const uint8_t*>(ev.input), depth, world);
+        const kui::work_time::Own time(kui::work_time::Part::pictures);
+        tap(ev.ctx, static_cast<const uint8_t*>(ev.state), static_cast<const uint8_t*>(ev.input), depth, world, view);
     } else if (g_exec_live.load(std::memory_order_acquire) && !g_window.open()) {
         drop_idle_exec();
     }
@@ -380,11 +521,11 @@ int record_copy_guarded(VkCommandBuffer cb, VkImageView view, const kfaces::Dept
         return -1;
     }
 }
-// The world captures due now, copied from the colour (render_texture.cpp record_world) the same way: -1 a fault, else
-// the number recorded.
-int record_world_guarded(VkCommandBuffer cb, const kui::rtex::WorldSource* src) {
+// The world captures due now, copied from the colour (render_texture.cpp record_world) the same way, and the kept game
+// pictures this command writes: -1 a fault, else the number recorded.
+int record_world_guarded(VkCommandBuffer cb, const kui::rtex::WorldSource* src, const kui::rtex::PictureWrites* pictures) {
     __try {
-        return static_cast<int>(kui::rtex::record_world(cb, *src));
+        return static_cast<int>(kui::rtex::record_world(cb, *src, *pictures));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
     }
@@ -403,13 +544,14 @@ void on_exec_before(kiln::gate::functions::render::cmdExecute::BeforeEvent& ev) 
             r = g_rec[t.slot % kRecords];
         }
         const bool run = g_on.load(std::memory_order_relaxed) && !kui::vkwork::gate.stopped() && r.seq == t.seq;
+        const kui::work_time::Own time(kui::work_time::Part::copies, r.pictures.frame);
         if (run && r.view) {
             const int rc = record_copy_guarded(static_cast<VkCommandBuffer>(ev.cmdBuf), r.view, &r.frame, t.seq);
             if (rc < 0) stop("a fault while recording Kiln's depth copy in the game's command buffer");
             else if (!rc) skip("the depth copy was not recorded (no overlay device yet, or an image)");
         }
         if (run && r.color.view && g_on.load(std::memory_order_relaxed) &&
-            record_world_guarded(static_cast<VkCommandBuffer>(ev.cmdBuf), &r.color) < 0)
+            record_world_guarded(static_cast<VkCommandBuffer>(ev.cmdBuf), &r.color, &r.pictures) < 0)
             stop("a fault while recording Kiln's world copy in the game's command buffer");
         ev.cancel();  // Kiln's: never the game's
     }
@@ -463,6 +605,11 @@ void start(const KilnApi* api, KilnOwner) {
         if (world_feature && layout && !world)
             logf(KILN_LOG_WARN, "render: world captures: the colour input's layout check failed (%s): world captures are off", world_why);
         g_world_ok.store(world);
+        // Without it a mesh cannot show a render texture (it says why); every other use of a world capture stays.
+        g_pictures_ok.store(world && feat("render.scene_picture") && cst("upscale/client.fsr.output_kind", &L.output_kind) &&
+                            cst("upscale/client.fsr.output_use", &L.output_use) && cst("mesh/input.exposure", &L.in_exposure) &&
+                            kfaces::picture_layout_ok(L));
+        if (!g_pictures_ok.load()) L.in_exposure = -1;
     }
     kui::rtex::world_source(world_feature, world, world_why);
 }
@@ -524,6 +671,7 @@ void want() {
     }
 }
 
+bool pictures_ok() { return g_pictures_ok.load(std::memory_order_acquire); }
 void wanted(bool on) { g_wanted.store(on, std::memory_order_release); }
 void surfaces_wanted(bool on) { g_surfaces.store(on, std::memory_order_release); }
 

@@ -43,6 +43,7 @@ extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t* lock) {
 #include "../src/tickstats_internal.h"  // kiln.internal.tickstats and kiln.internal.tickstats.host (Kiln-internal)
 #include "../src/tick_post_internal.h"  // kiln.internal.tick.post (Kiln-internal)
 #include "../src/client_aim_internal.h"  // kiln.internal.client.aim (Kiln-internal)
+#include "../src/entry_internal.h"  // kiln.internal.entry (Kiln-internal)
 #include "../src/ui_values_host.h"  // kiln.internal.ui.values.host (Kiln-internal, the managed host's view)
 
 namespace {
@@ -138,6 +139,10 @@ const KilnClientAimInternalApi aim_own{{sizeof(KilnClientAimInternalApi), KILN_C
                                        nullptr, nullptr, nullptr, nullptr};
 const KilnClientAimInternalApi* internal_table() { return &aim_own; }
 }  // namespace client_aim
+namespace entry {
+const KilnEntryInternalApi entry_own{{sizeof(KilnEntryInternalApi), KILN_ENTRY_INTERNAL_VERSION}, nullptr};
+const KilnEntryInternalApi* internal_table() { return &entry_own; }  // stands for entry.cpp's table
+}  // namespace entry
 namespace uivalues {
 // stands for services/ui_values.cpp's kiln.internal.ui.values.host table (NULL on a server)
 const KilnUiValuesHostApi ui_host{{sizeof(KilnUiValuesHostApi), KILN_UI_VALUES_HOST_VERSION}, nullptr};
@@ -850,6 +855,17 @@ void tickstats_views() {
               api_register_service(2, aim, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
               api_service_services(aim, 1) == &client_aim::aim_own,
           "nobody publishes or shadows kiln.internal.client.aim, not even a Kiln service owner");
+    // kiln.internal.entry (entry_internal.h): Kiln's own services right before the game's entry point, and nobody else
+    const KilnStr last{KILN_ENTRY_INTERNAL_SERVICE, std::strlen(KILN_ENTRY_INTERNAL_SERVICE)};
+    check(std::string_view(KILN_ENTRY_INTERNAL_SERVICE) == "kiln.internal.entry" && internal_name(sv(last)) &&
+              api_service_services(last, 1) == &entry::entry_own && api_service_services(last, 2) == nullptr,
+          "the services' view resolves kiln.internal.entry v1 (and rejects higher versions)");
+    check(api_service(last, 1) == nullptr && api_service_managed_host(last, 1) == nullptr,
+          "the plugins' and managed host's views never resolve kiln.internal.entry");
+    check(api_register_service_services(10, last, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service(2, last, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
+              api_service_services(last, 1) == &entry::entry_own,
+          "nobody publishes or shadows kiln.internal.entry, not even a Kiln service owner");
     alive.erase(10);
 }
 

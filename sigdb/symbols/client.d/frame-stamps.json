@@ -1,0 +1,93 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The game's own time stamps on its graphics work (1.0; native/services/ui/work_time.cpp, docs/kiln/render.md \"What a frame costs\"). Every command list of a frame gets a pair of stamps, a number counted in the frame object. When a frame slot is used again, BeginFrame reads the pairs of the frame that used it before, adds them up for dynamic resolution and clears them. render.work_time names the function that clears them: Kiln reads the pairs just before, without waiting, and only while a mod asks what a frame costs. Nothing here is written. Measured on client 27410447: the game's own sum takes at most 128 of the up to 256 pairs from the pool and reads past its buffer above that, so Kiln never uses that sum.",
+  "symbols": {
+    "render/FrameStampsReset": {
+      "comment": "rcx = the graphics device, rdx = the stamp pool, r8d = the first stamp, r9d = how many: takes the device's lock and calls the backend's vtable +0xb8. One caller: BeginFrame, right after its own read of the same stamps.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 20 48 8D 99 ?? ?? ?? ?? 48 8B F9 48 8B CB 41 8B F1 41 8B E8 4C 8B F2 E8 ?? ?? ?? ?? 48 8B 8F ?? ?? ?? ?? 44 8B CE 44 8B C5 49 8B D6 48 8B 01 FF 90 B8 00 00 00"
+        }
+      ]
+    },
+    "@render/FrameStampsReset.call": {
+      "comment": "BeginFrame's call: rdx = [device + stamp_pool], r9d = 2 * the frame's pairs (lea r9d, [r15+r15]), r8d = the slot's first stamp, rcx = the device",
+      "find": [
+        {
+          "pattern": "48 8B 96 {render/device.stamp_pool:d32} 47 8D 0C 3F 45 8B C5 48 8B CE E8 {render/FrameStampsReset:rel32}"
+        }
+      ]
+    },
+    "@render/FrameStamp": {
+      "comment": "A command list's first stamp (rcx = the list, rdx = the frame object): the pair's number is [frame + stamp_pairs]++, none from stamps.pairs on (the game logs it); the frame's slot is [frame + number] modulo the frames in flight; the pair's stamps are 2 * (slot * 256 + pair) and the one after it (shl edx, 8; lea r8d, [2 * number - 2])",
+      "find": [
+        {
+          "pattern": "48 83 EC 48 44 8B 92 {render/frame.stamp_pairs:d32} 4C 8B CA 41 81 FA {render/stamps.pairs:d32} 73 47 48 8B 02 33 D2 44 8B 80 ?? ?? ?? ?? 49 8B 41 {render/frame.number:d8} 49 F7 F0 41 8D 42 01 41 89 81 {render/frame.stamp_pairs:d32} 45 33 C9 C1 E2 08 44 8D 04 10 48 8B 11 44 89 41 58 46 8D 04 45 FE FF FF FF 48 8B 92 {render/device.stamp_pool:d32}"
+        }
+      ]
+    },
+    "@render/StampValues": {
+      "comment": "The Vulkan backend's read of stamps (rbx = the backend, r11 = the pool): vkGetQueryPoolResults([backend + device], [pool + handle], first, count, size, data, 8, flags)",
+      "find": [
+        {
+          "pattern": "3B E8 49 8B 53 {render/stamp_pool.handle:d8} 8B FD 0F 47 F8 44 89 6C 24 38 48 8B 83 ?? ?? ?? ?? 45 03 C6 48 C7 44 24 30 08 00 00 00 44 8B CF 8B CF 48 C1 E1 03 4C 8B 90 ?? ?? ?? ?? 48 8D 44 24 70 48 89 44 24 28 48 89 4C 24 20 48 8B 8B {render/backend.device:d32} 41 FF D2"
+        }
+      ]
+    },
+    "@render/StampTick": {
+      "comment": "The same read turns a stamp into nanoseconds: times the float at [backend + tick] (VkPhysicalDeviceLimits.timestampPeriod)",
+      "find": [
+        {
+          "pattern": "F3 0F 10 83 {render/backend.tick:d32} 0F 5A C0 F2 0F 59 C8 F2 48 0F 2C C9 0F 57 C9 4B 89 0C"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "render/device.stamp_pool": {
+      "min_votes": 2
+    },
+    "render/frame.stamp_pairs": {
+      "min_votes": 2
+    },
+    "render/frame.number": {
+      "min_votes": 1
+    },
+    "render/stamps.pairs": {
+      "min_votes": 1
+    },
+    "render/stamp_pool.handle": {
+      "min_votes": 1
+    },
+    "render/backend.device": {
+      "min_votes": 1
+    },
+    "render/backend.tick": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "render.work_time": {
+      "requires": [
+        "render.gpu_frames"
+      ],
+      "symbols": [
+        "render/FrameStampsReset",
+        "@render/FrameStampsReset.call",
+        "@render/FrameStamp",
+        "@render/StampValues",
+        "@render/StampTick"
+      ],
+      "constants": [
+        "render/device.stamp_pool",
+        "render/frame.stamp_pairs",
+        "render/frame.number",
+        "render/stamps.pairs",
+        "render/stamp_pool.handle",
+        "render/backend.device",
+        "render/backend.tick"
+      ]
+    }
+  }
+}

@@ -438,7 +438,10 @@ No table change. Player side: [ui.md](../ui.md#frame-generation-mods-and-drawing
 `header.size >= offsetof(KilnRenderApi, outline_status) + sizeof(void*)`. They outline an entity's model with the
 game's highlight groups Group1 and Group2, which Kiln colours itself. Managed: `Ui.World.Outline`, `WorldOutline`,
 `OutlineOptions` (Kiln.Ui). Since 1.0 the table goes on after `camera_photo` with `outline_set_color`, `outline_color`,
-`outline_colors` and `outline_copy` (600 bytes in all), and Group3 and Group4 are used too while no other tool has them.
+`outline_colors` and `outline_copy` (up to byte 600), and Group3 and Group4 are used too while no other tool has them.
+Then come `view_room` (600, [the room for a second view](../render.md#room-for-a-second-view-since-10)) and, from 608 on, `mesh_texture`,
+`mesh_texture_read`, `work_read` ([what a frame costs](../render.md#what-a-frame-costs-since-10)), `view_set` (632) and `view_read`
+(640, [a second view of the world](../render.md#a-second-view-of-the-world-since-10)): 648 bytes in all.
 Capability `ui.world_outline`. Usage and the C table: [../render.md](../render.md#outlines-since-020-dev303);
 RE: [../../re/client-render.md](../../re/client-render.md#highlight-groups-outlines).
 

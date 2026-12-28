@@ -13,6 +13,10 @@ What Kiln draws over or into this client's frames (kiln.ui: outlines of entities
 | `overlayOpen` | bool | - | - | session | read-only; Kiln's overlay has the input (its menu or a window takes the mouse). |
 | `lights.reach.min` | float m 0..3.4028234663852886e+38 | - | - | session | read-only; Distance where the far lights start fading on this client, in metres. |
 | `lights.reach.max` | float m 0..3.4028234663852886e+38 | - | - | session | read-only; Distance where the far lights disappear on this client, in metres. |
+| `views.requested` | int 0..2147483647 | - | - | session | read-only; Second views of the world this start of the game made room for: limits.sceneViews as it was before the game's own code ran. |
+| `views.room` | int 0..2147483647 | - | - | session | read-only; Second views of the world that can be there at the same time now: 0 without a request, without a world and wherever something is in the way. Render.ViewRoom says what. |
+| `views.open` | int 0..2147483647 | - | - | session | read-only; Second views of the world the mods on this client hold now, hidden and waiting ones too. |
+| `views.live` | int 0..2147483647 | - | - | session | read-only; Of these, the ones whose pictures arrive. |
 
 | Action | Arguments | What it does |
 |---|---|---|

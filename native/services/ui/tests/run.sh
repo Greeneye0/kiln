@@ -135,6 +135,16 @@ PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/private_names_test.py"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/../../../core/abi" -I"$here/stubs" \
     "$here/gpu_frames_test.cpp" -o "$out/gpu_frames_test"
 "$out/gpu_frames_test"
+# Room for a second view of the world, made while the game starts: the start nobody asked anything of first of all.
+bash "$here/view_reserve_test.sh"
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/view_reserve_sigdb_test.py" ${KILN_CLIENT_EXE:+"$KILN_CLIENT_EXE"} ${KILN_SERVER_EXE:+"$KILN_SERVER_EXE"}
+# ... and its memory: the terrain tree's own allocator, the second try for a full pool, both counted (ASan/UBSan, TSan).
+bash "$here/scene_memory_test.sh"
+# ... and the life of the view itself over a fake game: every step, every failure in between, its lens, size and rate.
+bash "$here/second_view_test.sh"
+# ... and what the game is asked for: its records, the bytes of a drawing's input, where they lie on the measured client copies.
+bash "$here/second_view_scene_test.sh"
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/second_view_sigdb_test.py" ${KILN_CLIENT_EXE:+"$KILN_CLIENT_EXE"} ${KILN_SERVER_EXE:+"$KILN_SERVER_EXE"}
 # Demand-driven view wrappers and the complete draw packet over fake game graphics.
 bash "$here/frame_stages_test.sh"
 bash "$here/terrain_region_test.sh"
@@ -142,6 +152,12 @@ python3 -I "$here/terrain_region_sigdb_test.py" ${KILN_CLIENT_EXE:+"$KILN_CLIENT
 bash "$here/mesh_recorder_test.sh"
 bash "$here/mesh_draw_test.sh"
 python3 -I "$here/mesh_recording_sigdb_test.py" ${KILN_CLIENT_EXE:+"$KILN_CLIENT_EXE"} ${KILN_SERVER_EXE:+"$KILN_SERVER_EXE"}
+# pictures of the world kept in the game's graph, a second view's target and the cost of a frame (1.0): the pure parts, then
+# their game sites on the measured client copies (read as files; the shape only without them)
+bash "$here/scene_picture_test.sh"
+bash "$here/view_target_test.sh"
+bash "$here/work_time_test.sh"
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/scene_picture_sigdb_test.py"
 # kiln.ui.native_image (native_images_core.h, kiln#184; Kiln-internal): the core under ASan/UBSan and TSan, then its game
 # sites on the measured client copies (read as files, never launched; the shape only without them)
 bash "$here/native_images_test.sh"

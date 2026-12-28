@@ -150,6 +150,13 @@ KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderStages*) { return KIL
 void retire(KilnOwner) {}
 void invalidate(uint32_t) {}
 }  // namespace stages
+namespace work_time { KilnResult KILN_CALL read(KilnHandle, KilnRenderWork*) { return KILN_ERR_UNAVAILABLE; } }  // work_time.cpp (1.0): the same
+namespace wview { KilnResult KILN_CALL query(KilnRenderViews*) { return KILN_ERR_UNAVAILABLE; } }  // view_room.cpp (1.0): the same
+namespace wview {  // second_view.cpp (1.0): the same
+KilnResult KILN_CALL view_set(KilnOwner, KilnHandle, const KilnRenderView*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL view_read(KilnOwner, KilnHandle, KilnRenderViewState*) { return KILN_ERR_UNAVAILABLE; }
+void views_retire(KilnOwner) {}
+}
 namespace region {
 KilnResult KILN_CALL request(KilnOwner, KilnHandle, const KilnTerrainRequest*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnTerrainSnapshot*, uint8_t*, size_t) { return KILN_ERR_NOT_FOUND; }
@@ -159,6 +166,8 @@ namespace mesh {
 KilnResult KILN_CALL submit(KilnOwner, KilnHandle, const KilnRenderMesh*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderMeshState*) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL material(KilnOwner, KilnHandle, KilnRenderMaterial*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL texture(KilnOwner, KilnHandle, KilnHandle, KilnRenderMeshTexture*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL texture_read(KilnOwner, KilnHandle, KilnRenderMeshTexture*) { return KILN_ERR_NOT_FOUND; }
 }  // namespace mesh
 namespace mglow {
 KilnResult KILN_CALL set(KilnOwner, const KilnRenderGlow*) { return KILN_ERR_UNAVAILABLE; }

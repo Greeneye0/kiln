@@ -18,6 +18,10 @@ internal sealed class RenderTextureFakeState
         public bool Mipmaps, ReadBack;
     }
 
+    /// <summary>A picture of the world a test finished for the meshes that show the texture.</summary>
+    public sealed record WorldPicture(ulong Frame, uint Width, uint Height, System.Numerics.Matrix4x4? View,
+        System.Numerics.Matrix4x4? Projection);
+
     public sealed class Tex
     {
         public ulong Handle, Owner, Frame;
@@ -25,14 +29,16 @@ internal sealed class RenderTextureFakeState
         public RenderNative.CameraPhoto? CameraPhoto;
         public string Detail = "";
         public Picture? Waiting, Shown;
+        public WorldPicture? World;
         public bool Replaced, Forgotten;
         public bool Live => State is RenderTextureFake.WaitingState or RenderTextureFake.Ready;
     }
 
     public readonly object Lock = new();
     public readonly List<Tex> All = [];
-    public ulong NextHandle = 1, Frames;
+    public ulong NextHandle = 1, Frames, Pictures;  // Pictures: the number of the last finished picture of the world
     public uint RefuseNext;
+    public ViewRoom Room = new();
 }
 
 internal static unsafe class RenderTextureFake
@@ -61,13 +67,15 @@ internal static unsafe class RenderTextureFake
         t->TextureReadsOf = &Reads;
         ((RenderNative.TablePhotos*)t)->TexturePhoto = &Photo;
         ((RenderNative.TableCameraPhoto*)t)->CameraPhoto = &CameraPhoto;
+        ((RenderNative.TableViewRoom*)t)->ViewRoom = &ViewRoom;
     }
 
     public static CoverageRow Coverage => new("Render textures", CoverageKind.RecordingFake, [RenderFake.Service, Row],
         "Kiln.Ui's own RenderTexture on the kit's kiln.render: a picture a mod sets (SetPixels, SetPng, CreateTextureFromPng) " +
         "waits until the next step and is then what the texture shows; ReadPixels gives it back when it was set with readBack, " +
         "KilnHarness.RenderTextures.Pixels always. RefuseNext refuses the next picture (GpuMemory, MemoryLimit), EndWorld and " +
-        "EndDevice end the textures. CaptureAtRevision records the lease and revision and answers NoWorldSource. " +
+        "EndDevice end the textures. CaptureAtRevision records the lease and revision and answers NoWorldSource. ViewRoom is what the test sets. " +
+        "FinishWorldPicture finishes a picture of the world without pixels for the meshes that show a texture. " +
         "Offline: captures (there is no picture of the game: Unreadable, NoWorldSource; " +
         "ui.render_texture is off), drawing, scene surfaces.");
 
@@ -105,6 +113,7 @@ internal static unsafe class RenderTextureFake
     {
         (t.State, t.Reason, t.Detail) = (Ended, reason, detail);
         t.Waiting = t.Shown = null;
+        t.World = null;
     }
 
     private static RenderTextureFakeState? State =>
@@ -372,6 +381,25 @@ internal static unsafe class RenderTextureFake
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ViewRoom(RenderNative.Views* o)
+    {
+        if (o == null || o->Size < (uint)sizeof(RenderNative.Views)) return FakeTables.InvalidArgument;
+        if (State is not { } st) return FakeTables.NotFound;
+        ViewRoom r;
+        lock (st.Lock) r = st.Room;
+        *o = new RenderNative.Views
+        {
+            Size = o->Size, State = (uint)r.State, Reason = (uint)r.Reason, Requested = (uint)r.Requested, NextStart = (uint)r.NextStart,
+            Room = (uint)r.Room, Held = (uint)r.Views, Previews = (uint)r.Previews, Scenes = (uint)r.Scenes, Queues = (uint)r.TaskQueues,
+            QueuesUsed = (uint)r.TaskQueuesInUse, DrawnLimit = r.ViewsPerFrame > 0 ? (uint)r.ViewsPerFrame - 1 : 0, Fog = r.FogRoom ? 1u : 0u,
+            TerrainBytes = (ulong)r.TerrainBytes, MovedBytes = (ulong)r.MovedBytes, Moved = (uint)r.MovedRequests, Empty = (uint)r.FailedRequests,
+        };
+        var text = System.Text.Encoding.UTF8.GetBytes(r.Detail);
+        for (var i = 0; i < Math.Min(text.Length, 199); ++i) o->Detail[i] = text[i];
+        return FakeTables.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Reads(ulong handle, RenderNative.TextureReads* o)
     {
         if (o == null || o->Size < (uint)sizeof(RenderNative.TextureReads)) return FakeTables.InvalidArgument;
@@ -389,7 +417,7 @@ internal static unsafe class RenderTextureFake
         return FakeTables.Ok;
     }
 
-    private static void Text(byte* to, int size, string text)
+    public static void Text(byte* to, int size, string text)
     {
         var bytes = Encoding.UTF8.GetBytes(text);
         for (var i = 0; i < bytes.Length && i < size - 1; i++) to[i] = bytes[i];

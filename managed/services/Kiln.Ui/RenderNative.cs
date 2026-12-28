@@ -696,6 +696,134 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<ulong, OutlineCopyState*, int> GetCopy;
     }
 
+    // ---- a picture of the world on a mesh, and what a frame costs (1.0) ----
+    /// <summary>KilnRenderMeshTexture (304 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MeshTexture
+    {
+        public uint Size, State;
+        public ulong Texture, Frame;
+        public uint Session, Width, Height;
+        public float Exposure;
+        public uint HasCamera, Reserved;
+        public System.Numerics.Matrix4x4 View, Projection;
+        public fixed byte Detail[128];
+    }
+
+    /// <summary>KilnRenderWork (208 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Work
+    {
+        public uint Size, State;
+        public ulong Frame;
+        public long GpuNs, PicturesNs, CopiesNs, MeshesNs, ViewsNs;
+        public ulong ViewFrame;
+        public long ViewGpuNs;
+        public fixed byte Detail[128];
+        public uint Pairs, ViewPairs;
+    }
+
+    /// <summary>1.0: the three functions after view_room.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TablePictures
+    {
+        public TableViewRoom Base;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, ulong, MeshTexture*, int> MeshTexture;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, MeshTexture*, int> MeshTextureRead;
+        public delegate* unmanaged[Cdecl]<ulong, Work*, int> WorkRead;
+    }
+
+    // ---- a second view of the world (1.0) ----
+    // kiln-game-value: not a game value: Kiln's own C ABI numbers (KILN_RENDER_VIEW_* flags)
+    public const uint ViewHidden = 1, ViewCut = 2, ViewCorners = 4, ViewFixed = 8;
+
+    /// <summary>KilnRenderView (232 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct View
+    {
+        public uint Size, Flags;
+        public ulong Texture;
+        public fixed double Position[3];
+        public fixed double Corners[12];
+        public fixed float Rotation[4];
+        public float Fov, NearPlane, FarPlane;
+        public uint Every;
+        public float BudgetMs, Scale;
+        public uint Features, ShadowMaps, ShadowSize, ShadowQuality, LightShadows, Fog, Occlusion;
+        public float OcclusionScale;
+        public uint Reflections, Water;
+        public fixed float Detail[3];
+        public uint Reserved;
+    }
+
+    /// <summary>KilnRenderViewState (360 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ViewState
+    {
+        public uint Size, State, Reason, Flags;
+        public ulong Texture, Drawn, Skipped, Age;
+        public uint Width, Height, UsedWidth, UsedHeight, Every;
+        public float Scale;
+        public fixed double Position[3];
+        public fixed float Rotation[4];
+        public float Fov, Aspect, NearPlane, FarPlane, ShiftX, ShiftY, DrawingMs, AverageMs, StepMs, RecordMs;
+        public uint Features, Made;
+        public fixed byte Detail[200];
+    }
+
+    /// <summary>1.0: the two functions after work_read.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableSecondViews
+    {
+        public TablePictures Base;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, View*, ulong*, int> ViewSet;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, ViewState*, int> ViewRead;
+    }
+
+    /// <summary>The 1.0 second view functions, or null without their complete tail (an older kiln-core).</summary>
+    public static TableSecondViews* SecondViews
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableSecondViews)) return null;
+            var v = (TableSecondViews*)t;
+            return v->ViewSet != null && v->ViewRead != null ? v : null;
+        }
+    }
+
+    /// <summary>The 1.0 second view functions are here (<see cref="SecondViews"/> is not null).</summary>
+    public static bool HasSecondViews => SecondViews != null;
+
+    /// <summary>The 1.0 picture and cost functions, or null without their complete tail (an older kiln-core).</summary>
+    public static TablePictures* Pictures
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TablePictures)) return null;
+            var p = (TablePictures*)t;
+            return p->MeshTexture != null && p->MeshTextureRead != null && p->WorkRead != null ? p : null;
+        }
+    }
+
+    /// <summary>The 1.0 picture and cost functions are here (<see cref="Pictures"/> is not null).</summary>
+    public static bool HasPictures => Pictures != null;
+
+    /// <summary>work_read: the newest finished frame, and one second view's share (<paramref name="view"/> 0: none). The
+    /// result is kiln.render's; <paramref name="detail"/> says what is missing, never null.</summary>
+    public static int ReadWork(ulong view, ref Work work, out string detail)
+    {
+        detail = "";
+        var t = Pictures;
+        if (t == null) return -1;
+        Work w = new() { Size = (uint)sizeof(Work) };
+        var rc = t->WorkRead(view, &w);
+        detail = Text(w.Detail, 128);
+        work = w;
+        return rc;
+    }
+
     /// <summary>The 1.0 outline functions, or null without their complete tail (an older kiln-core).</summary>
     public static TableOutlines* Outlines
     {
@@ -719,6 +847,34 @@ internal static unsafe class RenderNative
         OutlineCopyState c = default;
         c.Size = (uint)sizeof(OutlineCopyState);
         return t->GetCopy(outline, &c) == 0 ? c : null;
+    }
+
+    /// <summary>KilnRenderViews (1.0).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Views
+    {
+        public uint Size, State, Reason, Requested, NextStart, Room, Held, Previews, Scenes, Queues, QueuesUsed, DrawnLimit, Fog, Reserved;
+        public fixed byte Detail[200];
+        public ulong TerrainBytes, MovedBytes;
+        public uint TerrainBlocks, Moved, Empty, Holds;
+    }
+
+    /// <summary>The table with the room for a second view of the world (1.0).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableViewRoom
+    {
+        public TableOutlines Base;
+        public delegate* unmanaged[Cdecl]<Views*, int> ViewRoom;
+    }
+
+    /// <summary>view_room, or null without that tail or when it fails.</summary>
+    public static Views? ReadViews()
+    {
+        var t = T;
+        if (t == null || t->Header.Size < (uint)sizeof(TableViewRoom) || ((TableViewRoom*)t)->ViewRoom == null) return null;
+        Views v = default;
+        v.Size = (uint)sizeof(Views);
+        return ((TableViewRoom*)t)->ViewRoom(&v) == 0 ? v : null;
     }
 
     public static TableTerrain* Terrain

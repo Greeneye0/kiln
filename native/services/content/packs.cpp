@@ -36,6 +36,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <unordered_map>
 
 #include "content.h"
@@ -824,9 +825,36 @@ struct ModDir {
     fs::path dir;
     std::string folder;
 };
-std::vector<ModDir> mod_dirs(std::string* signature) {
+constexpr uint64_t kStartFile = 16ull << 20, kStartTotal = 64ull << 20;
+void complete(bool early, const std::error_code& ec, const fs::path& path) {
+    if (early && ec && ec != std::errc::no_such_file_or_directory)
+        throw fs::filesystem_error("cannot inspect mod folder", path, ec);
+}
+std::string start_text(const fs::path& path, uint64_t size, uint64_t stamp, uint64_t& left) {
+    const auto fail = [&](const char* why) { throw std::runtime_error(std::string(why) + " " + path.string()); };
+    if (size > kStartFile || size > left) fail("startup read budget exceeded for");
+    left -= size;
+    const auto unchanged = [&] {
+        return fs::file_size(path) == size && uint64_t(fs::last_write_time(path).time_since_epoch().count()) == stamp;
+    };
+    if (!unchanged()) fail("changed before reading");
+    std::ifstream in(path, std::ios::binary);
+    std::string text(size_t(size), '\0');
+    if (!in || !in.read(text.data(), std::streamsize(size)) || in.peek() != std::char_traits<char>::eof() || in.bad() || !unchanged())
+        fail("unreadable or changed while reading");
+    return text;
+}
+std::vector<ModDir> mod_dirs(std::string* signature, bool early) {
     std::vector<ModDir> out;
     std::vector<fs::path> content_dirs;
+    fs::path index;
+    if (early) {
+        const auto state = api_path(KILN_PATH_STATE);
+        if (!state.empty()) {
+            index = kiln::mod_files::index_path(upath(state));
+            if (fs::exists(index) && fs::file_size(index) > kStartFile) throw std::runtime_error("mod file index is too large");
+        }
+    }
     if (kiln::mod_files::read(g_api, content_dirs)) {
         for (const auto& dir : content_dirs) {
             const auto name = dir.filename().u8string();
@@ -835,6 +863,7 @@ std::vector<ModDir> mod_dirs(std::string* signature) {
         *signature += "P:host-files;";
         return out;
     }
+    if (!index.empty() && fs::exists(index)) throw std::runtime_error("cannot read the host's mod file index");
     std::error_code ec;
     bool legacy = true, dropins = true;
     if (const auto* pr = static_cast<const KilnProfileApi*>(
@@ -852,7 +881,10 @@ std::vector<ModDir> mod_dirs(std::string* signature) {
             for (uint32_t i = 0; i < n; ++i) {
                 KilnProfileMod m{};
                 m.size = sizeof m;
-                if (pr->get(KILN_PROFILE_KIND_KILN, i, &m) != KILN_OK || !m.path.ptr || !m.path.len) continue;
+                if (pr->get(KILN_PROFILE_KIND_KILN, i, &m) != KILN_OK || !m.path.ptr || !m.path.len) {
+                    if (early) throw std::runtime_error("cannot read a mod in the profile");
+                    continue;
+                }
                 const std::string path(m.path.ptr, m.path.len);
                 fs::path d = upath(path);
                 std::string folder = reinterpret_cast<const char*>(d.filename().u8string().c_str());
@@ -860,6 +892,8 @@ std::vector<ModDir> mod_dirs(std::string* signature) {
                     *signature += "D:" + folder + ";";
                     continue;
                 }
+                if (early && kiln::mod_files::package_path(d) && !fs::is_directory(d))
+                    throw std::runtime_error("a mod package has no prepared content folder yet");
                 out.push_back(ModDir{d, folder});
             }
             *signature += "P:" + std::to_string(n) + ";";
@@ -868,10 +902,17 @@ std::vector<ModDir> mod_dirs(std::string* signature) {
     (void)legacy;
     if (!dropins) return out;
     const fs::path root = upath(mods_dir());
-    if (root.empty() || !fs::is_directory(root, ec)) return out;
+    if (root.empty() || !fs::is_directory(root, ec)) {
+        complete(early, ec, root);
+        return out;
+    }
     std::vector<fs::path> dirs;
-    for (auto it = fs::directory_iterator(root, ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+    for (auto it = fs::directory_iterator(root, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
         if (it->is_directory(ec)) dirs.push_back(it->path());
+        else if (early && kiln::mod_files::package_path(it->path())) throw std::runtime_error("a mod package has no prepared content folder yet");
+        complete(early, ec, it->path());
+    }
+    if (early && ec) throw fs::filesystem_error("cannot list mods", root, ec);
     std::sort(dirs.begin(), dirs.end(), [](const fs::path& a, const fs::path& b) {
         return a.filename().u8string() < b.filename().u8string();  // Kiln.Host: StringComparer.Ordinal
     });
@@ -886,30 +927,43 @@ uint64_t pack_scans_here() { return t_pack_scans; }
 
 const std::string& current_pack_dir() { return t_pack_dir; }
 
-std::vector<PackFile> discover_packs(std::string* signature, bool record) {
+static std::vector<PackFile> discover(std::string* signature, bool record, bool early) {
     ++t_pack_scans;
     std::vector<PackFile> out;
     signature->clear();
     std::error_code ec;
-    for (const ModDir& md : mod_dirs(signature)) {
+    uint64_t left = kStartTotal;
+    for (const ModDir& md : mod_dirs(signature, early)) {
         const fs::path& d = md.dir;
         const std::string& folder = md.folder;
         if (fs::exists(d / ".disabled", ec)) {
             *signature += "D:" + folder + ";";
             continue;
         }
-        if (!fs::exists(d / "kiln.mod.json", ec)) continue;
+        complete(early, ec, d);
+        if (!fs::exists(d / "kiln.mod.json", ec)) {
+            complete(early, ec, d);
+            continue;
+        }
         const fs::path cdir = d / "content";
-        if (!fs::is_directory(cdir, ec)) continue;
+        if (!fs::is_directory(cdir, ec)) {
+            complete(early, ec, cdir);
+            continue;
+        }
         std::string id = folder;
-        bool ok = false;
-        const std::string mt = read_file(d / "kiln.mod.json", &ok);
+        bool ok = early;
+        const auto manifest = d / "kiln.mod.json";
+        const std::string mt = early ? start_text(manifest, fs::file_size(manifest), uint64_t(fs::last_write_time(manifest).time_since_epoch().count()), left)
+                                     : read_file(manifest, &ok);
         // as Kiln.Host reads it (comments, trailing commas; Codex R4-08): the id, version and side the Host loads the mod by
         json m = registry::gate::parse_manifest<json>(mt);
+        if (early && (!m.is_object() || !m.contains("id") || !m["id"].is_string() || m["id"].get_ref<const std::string&>().empty()))
+            throw std::runtime_error("cannot read manifest for " + folder);
         if (!m.is_discarded() && m.is_object() && m.contains("id") && m["id"].is_string()) id = m["id"].get<std::string>();
         std::string version, side = "server";
         if (!m.is_discarded() && m.is_object() && m.contains("version") && m["version"].is_string()) version = m["version"].get<std::string>();
         if (!m.is_discarded() && m.is_object() && m.contains("side") && m["side"].is_string()) side = m["side"].get<std::string>();
+        if (early && side != "client" && side != "both") continue;
         if (std::any_of(out.begin(), out.end(), [&](const PackFile& f) { return f.mod == id && f.dir != reinterpret_cast<const char*>(d.u8string().c_str()); }))
             continue;  // the same mod id twice (profile + drop-in): the first wins, as in Kiln.Host
         // the Gate: the mod's generation (its packs are its registry edits when it is built for the Gate)
@@ -918,9 +972,12 @@ std::vector<PackFile> discover_packs(std::string* signature, bool record) {
         // what the packs take from kiln.mod.json: an edit of it is a change of the mod's packs (seen by the ~2 s scan)
         *signature += "M:" + folder + "|" + id + "|" + version + "|" + side + (generation ? "|gate1" : "") + ";";
         std::vector<fs::path> files;
-        for (auto it = fs::directory_iterator(cdir, ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+        for (auto it = fs::directory_iterator(cdir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
             if (it->is_regular_file(ec) && lower(reinterpret_cast<const char*>(it->path().extension().u8string().c_str())) == ".json")
                 files.push_back(it->path());
+            if (early && ec) throw fs::filesystem_error("cannot inspect mod content", it->path(), ec);
+        }
+        if (early && ec) throw fs::filesystem_error("cannot list mod content", cdir, ec);
         std::sort(files.begin(), files.end(), [](const fs::path& a, const fs::path& b) {
             return a.filename().u8string() < b.filename().u8string();
         });
@@ -933,13 +990,22 @@ std::vector<PackFile> discover_packs(std::string* signature, bool record) {
             p.path = reinterpret_cast<const char*>(f.u8string().c_str());
             p.rel = folder + "/content/" + reinterpret_cast<const char*>(f.filename().u8string().c_str());
             p.size = fs::file_size(f, ec);
+            if (early && ec) throw fs::filesystem_error("cannot read mod file size", f, ec);
             const auto t = fs::last_write_time(f, ec);
+            if (early && ec) throw fs::filesystem_error("cannot read mod file time", f, ec);
+            p.generation = generation;
             p.mtime = static_cast<uint64_t>(t.time_since_epoch().count());
             *signature += p.rel + "|" + std::to_string(p.size) + "|" + std::to_string(p.mtime) + ";";
             out.push_back(std::move(p));
         }
     }
     return out;
+}
+
+std::vector<PackFile> discover_packs(std::string* signature, bool record) { return discover(signature, record, false); }
+std::vector<PackFile> discover_start_packs() {
+    std::string ignored;
+    return discover(&ignored, false, true);
 }
 
 std::vector<PackFile> order_packs(const std::vector<PackFile>& files, const std::vector<std::string>& order,
@@ -1356,6 +1422,26 @@ std::vector<RegistrySection> registry_sections(const std::vector<PackFile>& file
         }
         const registry::json doc = registry::json::parse(text, nullptr, false, true);
         if (doc.is_discarded() || !doc.is_object() || !doc.contains("registry")) continue;
+        out.push_back(lower_registry_section(f, doc["registry"], schema));
+    }
+    return out;
+}
+
+std::vector<RegistrySection> registry_sections_naming(const std::vector<PackFile>& files, const std::string& field, const registry::Schema& schema) {
+    std::vector<RegistrySection> out;
+    uint64_t left = kStartTotal;
+    for (const PackFile& f : files) {
+        const std::string text = start_text(upath(f.path), f.size, f.mtime, left);
+        // a name can be written with escapes ("\u0073ceneViews"): such a file is parsed too
+        if (text.find(field) == std::string::npos && text.find("\\u00") == std::string::npos) continue;
+        const registry::json doc = registry::json::parse(text, [](int depth, auto, auto&) {
+            if (depth > 128) throw std::runtime_error("content file is nested too deeply");
+            return true;
+        }, false, true);
+        if (doc.is_discarded()) throw std::runtime_error("broken JSON in " + f.rel);
+        if (!doc.is_object() || !doc.contains("registry")) continue;
+        // a mod built for the Gate: its registry section counts only in a file that is a pack (registry_sections)
+        if (f.generation == 1 && !parse_pack(f, text, true).valid) continue;
         out.push_back(lower_registry_section(f, doc["registry"], schema));
     }
     return out;

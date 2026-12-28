@@ -2259,6 +2259,27 @@
       ],
       "confidence": "checked"
     },
+    "kiln.internal.scene_views": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.registry"
+        ]
+      },
+      "evidence": [
+        "native/services/content/include/kiln_scene_views.h#KILN_SCENE_VIEWS_SERVICE",
+        "native/services/content/registry/stage_service.cpp#compose_scene_views",
+        "native/services/content/registry/scene_views.cpp#settle"
+      ],
+      "confidence": "checked",
+      "note": "limits.sceneViews as this start takes it, composed from the mods' content files right before the game's own code runs"
+    },
     "kiln.registry": {
       "kind": "service",
       "sides": [

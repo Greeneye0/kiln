@@ -193,7 +193,30 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_7
 {
     public sealed partial class Snippet : Mod
     {
-#line 265 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 262 "docs/kiln/modding/scene-textures-and-surfaces.md"
+private RenderTexture? _live;
+
+public string? ShowTheWorld(SceneMesh pane)
+{
+    _live ??= Render.CreateTexture(1024, 512, "Live picture");
+    var queued = _live.CaptureWorldEvery(System.TimeSpan.FromMilliseconds(50));
+    return queued == RenderTextureReason.None ? pane.SetTexture(_live) : queued.DisplayName();
+}
+
+public string WhatItShows(SceneMesh pane)
+{
+    var now = pane.ReadTexture();
+    return now.State == MeshTextureState.Shown ? $"frame {now.Frame}, {now.Width} x {now.Height}" : now.Detail;
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_8
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 299 "docs/kiln/modding/scene-textures-and-surfaces.md"
 private RenderTexture? _photo;
 
 public PhotoState TakePhoto()
@@ -208,12 +231,12 @@ public void CancelPhoto() => _photo?.CancelPhoto();
     }
 }
 
-namespace DocSnippets.docs_modding_scene_textures_and_surfaces_8
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_9
 {
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 303 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 337 "docs/kiln/modding/scene-textures-and-surfaces.md"
 
 public TerrainRegion Watch(Vector3 at) => Render.WatchTerrain(at - new Vector3(12), at + new Vector3(12));
 public SceneMesh? DrawCorner(TerrainRegion watch)
@@ -234,11 +257,11 @@ public SceneMesh? DrawCorner(TerrainRegion watch)
     }
 }
 
-namespace DocSnippets.docs_modding_scene_textures_and_surfaces_9
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_10
 {
     public sealed partial class Snippet : Mod
     {
-#line 359 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 393 "docs/kiln/modding/scene-textures-and-surfaces.md"
 private RenderTexture? _portrait;
 private ulong _taking;
 
@@ -263,6 +286,88 @@ public CameraPhotoStamp? CheckPortrait()
 }
 
 public void CancelPortrait() => _portrait?.CancelCameraPhoto(_taking);
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_11
+{
+    using Kiln;
+    public sealed partial class Snippet : Mod
+    {
+#line 477 "docs/kiln/modding/scene-textures-and-surfaces.md"
+
+
+private string _said = "";
+
+// once a second is plenty: room comes and goes with worlds and with other mods' previews
+public bool RoomForAView()
+{
+    var room = Render.ViewRoom;
+    if (room.DisplayName != _said)
+    {
+        _said = room.DisplayName;
+        Log.Info(room.State switch
+        {
+            ViewRoomState.Ready => $"room for {room.Room} second view(s), {room.Views} open",
+            ViewRoomState.Waiting => "a second view is possible once a world is loaded",
+            _ => $"no second view: {room.Detail}",
+        });
+    }
+    return room.State == ViewRoomState.Ready;
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_12
+{
+    using System.Numerics;
+    using Kiln;
+    public sealed partial class Snippet : Mod
+    {
+#line 510 "docs/kiln/modding/scene-textures-and-surfaces.md"
+
+
+
+private RenderView? _view;
+
+// Shows on the pane what an eye at `eye` sees along `look`. Null: it is on its way; otherwise why it can't be done.
+public string? ShowPlace(SceneMesh pane, WorldPosition eye, Quaternion look)
+{
+    if (_view is { } old && old.Read().State != RenderViewState.Ended) return old.Move(eye, look);
+    _view?.Dispose();
+    _view = Render.CreateView(eye, look, new() { Width = 1024, Height = 768, DisplayName = "Cellar window" });
+    return pane.SetTexture(_view.Texture);
+}
+
+// Once a second: is the pane in sight, and how is the view?
+public void Look(bool inSight)
+{
+    if (_view is not { } view) return;
+    view.Hidden = !inSight;     // hidden costs no frame time
+    var now = view.Read();
+    if (now.State != RenderViewState.Live) Log.Info($"{view.DisplayName}: {now.DisplayName} {now.Detail}");
+}
+
+public void EndView() => _view?.Dispose();
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_13
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 540 "docs/kiln/modding/scene-textures-and-surfaces.md"
+private RenderView? _portal;
+
+// `eye`: the player's camera, moved to the other side the way the portal moves things. The corners lie on the other side too.
+public string? LookIntoPortal(WorldPosition eye, ViewOpening there)
+{
+    _portal ??= Render.CreateView(eye, there, new() { Width = 768, Height = 1024, DisplayName = "Portal" });
+    return _portal.LookThrough(eye, there);
+}
 #line default
     }
 }

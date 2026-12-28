@@ -195,7 +195,18 @@ namespace kui::mesh {
 KilnResult KILN_CALL submit(KilnOwner, KilnHandle, const KilnRenderMesh*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderMeshState*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL material(KilnOwner, KilnHandle, KilnRenderMaterial*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL texture(KilnOwner, KilnHandle, KilnHandle, KilnRenderMeshTexture*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL texture_read(KilnOwner, KilnHandle, KilnRenderMeshTexture*) { return KILN_ERR_NOT_FOUND; }
 }  // namespace kui::mesh
+namespace kui::work_time {
+KilnResult KILN_CALL read(KilnHandle, KilnRenderWork*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace kui::work_time
+namespace kui::wview {
+KilnResult KILN_CALL query(KilnRenderViews*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL view_set(KilnOwner, KilnHandle, const KilnRenderView*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL view_read(KilnOwner, KilnHandle, KilnRenderViewState*) { return KILN_ERR_UNAVAILABLE; }
+void views_retire(KilnOwner) {}
+}  // namespace kui::wview
 namespace kui::rtex {
 KilnResult KILN_CALL texture_photo(KilnOwner, KilnHandle, const KilnRenderCapture*, KilnRenderPhoto*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL camera_photo(KilnOwner, KilnHandle, const KilnCameraPhotoRequest*, KilnCameraPhoto*) { return KILN_ERR_UNAVAILABLE; }

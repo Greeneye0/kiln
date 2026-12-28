@@ -13,6 +13,7 @@
 #include <set>
 
 #include "compose.h"
+#include "scene_views.h"
 
 namespace kc::registry::limits {
 
@@ -69,6 +70,10 @@ bool game_value(const std::string& name, double* out, std::string* why) {
     return true;
 }
 bool read_game_value(const std::string& name, double* out, std::string* why) {
+    if (name == "sceneViews") {
+        if (!g_env.draws || !g_env.draws()) return *why = "a server draws nothing: a second view is for the game client", false;
+        return *out = 0, true;
+    }
     if (name == "uiTextureBytes") {
         uintptr_t at = 0;
         if (!budget_site(&at, why)) return false;
@@ -231,6 +236,11 @@ size_t apply(const stage::BootResource& rb, std::vector<stage::BootOutcome>* out
                 outcomes->push_back(std::move(o));
                 continue;
             }
+        } else if (name == "sceneViews") {
+            if (!scene_views::taken(static_cast<int64_t>(v.as_double()), &o.why)) {
+                outcomes->push_back(std::move(o));
+                continue;
+            }
         } else if (differs && !ensure_hook(name, &why)) {
             o.why = "Kiln's hook of the game's code could not go in (" + why + ")";
             outcomes->push_back(std::move(o));
@@ -242,6 +252,7 @@ size_t apply(const stage::BootResource& rb, std::vector<stage::BootOutcome>* out
         ++taken;
         notes->push_back("registry: limits." + field_of(name) + " = " + v.text_of() +
                          (differs && name == "uiTextureBytes" ? " (client startup budget in bytes)" :
+                          differs && name == "sceneViews" ? " (requested at startup, see Render.ViewRoom for available space)" :
                           differs ? " (Kiln's hook answers the game's check with it; the game's own is " + base.text_of() + ")"
                                   : " (the game's own: no hook)"));
         outcomes->push_back(std::move(o));
@@ -292,6 +303,7 @@ std::vector<std::string> altar_notes(const std::vector<stage::BootOutcome>& outc
 
 bool probe_set(const std::string& name, double value, std::string* why) {
     if (name == "uiTextureBytes") return *why = "the game's UI heap is allocated only at startup", false;
+    if (name == "sceneViews") return *why = "room for a second view is made only at startup", false;
     std::lock_guard lk(g_mu);
     double game = 0;
     if (!known(name) || !game_value(name, &game, why)) return false;
@@ -392,7 +404,7 @@ std::map<std::string, std::pair<double, double>> answering() {
     std::lock_guard lk(g_mu);
     std::map<std::string, std::pair<double, double>> out;
     for (const auto& [name, t] : g_taken)
-        if (name != "uiTextureBytes" && t.have && t.value != t.game && g_hooked.count(name)) out[name] = {t.value, t.game};
+        if (name != "uiTextureBytes" && name != "sceneViews" && t.have && t.value != t.game && g_hooked.count(name)) out[name] = {t.value, t.game};
     return out;
 }
 

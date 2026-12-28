@@ -28,6 +28,15 @@ bool kui::native_images::busy() { return false; }
 void kui::native_images::frame(uintptr_t) {}
 bool kui::overlay_store::busy() { return false; }
 void kui::overlay_store::frame(uintptr_t) {}
+// a second view's room (view_room.cpp; view_reserve_test and character_preview_backend_test check it): one count of the scenes
+namespace kui::wview {
+static Ledger ledger;
+Ledger& scenes() { return ledger; }
+void renderer_starts(uintptr_t, uint32_t, uint32_t, uint32_t, uint32_t) {}
+}
+bool kui::scene_pictures::busy() { return false; }
+void kui::scene_pictures::frame(uintptr_t) {}
+#include "work_time_stub.h"
 
 static int checks = 0, failures = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)

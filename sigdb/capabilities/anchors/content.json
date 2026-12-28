@@ -247,6 +247,9 @@
     "native/services/content/include/kiln_registry_host.h": [
       "#define KILN_REGISTRY_HOST_SERVICE"
     ],
+    "native/services/content/include/kiln_scene_views.h#KILN_SCENE_VIEWS_SERVICE": [
+      "#define KILN_SCENE_VIEWS_SERVICE"
+    ],
     "native/services/content/loot_roll.cpp#body": [
       "void* job = *reinterpret_cast",
       "auto& levels = *reinterpret_cast",
@@ -406,6 +409,12 @@
     ],
     "native/services/content/registry/regmap.cpp#load_dir": [
       "if (load_common(json"
+    ],
+    "native/services/content/registry/scene_views.cpp#settle": [
+      "Numbers settle(const"
+    ],
+    "native/services/content/registry/stage_service.cpp#compose_scene_views": [
+      "bool compose_scene_views"
     ],
     "native/services/content/registry_live.cpp#fog_client_event": [
       "void fog_client_event"

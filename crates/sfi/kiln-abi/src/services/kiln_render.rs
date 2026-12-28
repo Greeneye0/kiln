@@ -16,6 +16,9 @@ pub const KILN_MATERIAL_STOCK: u32 = 0;
 pub const KILN_MESH_DEPTH_OFF: u32 = 0;
 pub const KILN_MESH_DEPTH_TEST: u32 = 1;
 pub const KILN_MESH_DEPTH_WRITE: u32 = 2;
+pub const KILN_MESH_TEXTURE_NONE: u32 = 0;
+pub const KILN_MESH_TEXTURE_SHOWN: u32 = 2;
+pub const KILN_MESH_TEXTURE_WAITING: u32 = 1;
 pub const KILN_PHOTO_BUSY: u32 = 4;
 pub const KILN_PHOTO_CANCELLED: u32 = 7;
 pub const KILN_PHOTO_IDLE: u32 = 0;
@@ -166,6 +169,46 @@ pub const KILN_RENDER_TEXT_OUTLINE: i32 = 2;
 pub const KILN_RENDER_TEXT_RIGHT: i32 = 16;
 pub const KILN_RENDER_TEXT_SHADOW: i32 = 1;
 pub const KILN_RENDER_VERSION: u32 = 9;
+pub const KILN_RENDER_VIEWS_DEVICE: i32 = 8;
+pub const KILN_RENDER_VIEWS_FAILED: i32 = 13;
+pub const KILN_RENDER_VIEWS_LAYOUT: i32 = 3;
+pub const KILN_RENDER_VIEWS_LIMIT: i32 = 7;
+pub const KILN_RENDER_VIEWS_LOST: i32 = 12;
+pub const KILN_RENDER_VIEWS_MEMORY: i32 = 10;
+pub const KILN_RENDER_VIEWS_NEEDS_RESTART: i32 = 1;
+pub const KILN_RENDER_VIEWS_NONE: i32 = 0;
+pub const KILN_RENDER_VIEWS_NO_WORLD: i32 = 4;
+pub const KILN_RENDER_VIEWS_OFF: i32 = 3;
+pub const KILN_RENDER_VIEWS_OK: i32 = 0;
+pub const KILN_RENDER_VIEWS_QUEUES: i32 = 6;
+pub const KILN_RENDER_VIEWS_READY: i32 = 2;
+pub const KILN_RENDER_VIEWS_SCENES: i32 = 5;
+pub const KILN_RENDER_VIEWS_SWITCHED_OFF: i32 = 9;
+pub const KILN_RENDER_VIEWS_TEXTURE: i32 = 11;
+pub const KILN_RENDER_VIEWS_UNSUPPORTED: i32 = 2;
+pub const KILN_RENDER_VIEWS_WAITING: i32 = 1;
+pub const KILN_RENDER_VIEW_ALL: i32 = 4095;
+pub const KILN_RENDER_VIEW_BLOOM: i32 = 64;
+pub const KILN_RENDER_VIEW_BOUNCED_LIGHT: i32 = 1024;
+pub const KILN_RENDER_VIEW_CONTACT_SHADOWS: i32 = 32;
+pub const KILN_RENDER_VIEW_CORNERS: i32 = 4;
+pub const KILN_RENDER_VIEW_CUT: i32 = 2;
+pub const KILN_RENDER_VIEW_ENDED: i32 = 4;
+pub const KILN_RENDER_VIEW_FIXED: i32 = 8;
+pub const KILN_RENDER_VIEW_FOG: i32 = 2;
+pub const KILN_RENDER_VIEW_GRASS: i32 = 8;
+pub const KILN_RENDER_VIEW_GRASS_MOVEMENT: i32 = 16;
+pub const KILN_RENDER_VIEW_HIDDEN: i32 = 1;
+pub const KILN_RENDER_VIEW_LIVE: i32 = 3;
+pub const KILN_RENDER_VIEW_LOADING: i32 = 2;
+pub const KILN_RENDER_VIEW_MAKING: i32 = 1;
+pub const KILN_RENDER_VIEW_OCCLUSION: i32 = 4;
+pub const KILN_RENDER_VIEW_REFLECTIONS: i32 = 256;
+pub const KILN_RENDER_VIEW_SHADOWS: i32 = 1;
+pub const KILN_RENDER_VIEW_SNOW: i32 = 512;
+pub const KILN_RENDER_VIEW_WAITING: i32 = 0;
+pub const KILN_RENDER_VIEW_WATER: i32 = 128;
+pub const KILN_RENDER_VIEW_WORLD_DISTANCE: i32 = 2048;
 pub const KILN_TEXT_STYLE_BOSS_NAME: i32 = 5;
 pub const KILN_TEXT_STYLE_HINT: i32 = 8;
 pub const KILN_TEXT_STYLE_MAP_LABEL: i32 = 3;
@@ -190,6 +233,8 @@ pub const KILN_TEXT_STYLE_UI_SECONDARY: i32 = 38;
 pub const KILN_TEXT_STYLE_UI_SUBSECTION: i32 = 34;
 pub const KILN_TEXT_STYLE_UI_TAB: i32 = 41;
 pub const KILN_TEXT_STYLE_UI_WINDOW_TITLE: i32 = 33;
+pub const KILN_WORK_READY: u32 = 1;
+pub const KILN_WORK_WAITING: u32 = 0;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -704,6 +749,42 @@ pub struct KilnRenderMaterial {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderMeshTexture {
+    pub size: u32,
+    pub state: u32,
+    pub texture: KilnHandle,
+    pub frame: u64,
+    pub session: u32,
+    pub width: u32,
+    pub height: u32,
+    pub exposure: f32,
+    pub has_camera: u32,
+    pub reserved: u32,
+    pub view: [f32; 16],
+    pub projection: [f32; 16],
+    pub detail: [core::ffi::c_char; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderWork {
+    pub size: u32,
+    pub state: u32,
+    pub frame: u64,
+    pub gpu_ns: i64,
+    pub pictures_ns: i64,
+    pub copies_ns: i64,
+    pub meshes_ns: i64,
+    pub views_ns: i64,
+    pub view_frame: u64,
+    pub view_gpu_ns: i64,
+    pub detail: [core::ffi::c_char; 128],
+    pub pairs: u32,
+    pub view_pairs: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderPhoto {
     pub size: u32,
     pub state: u32,
@@ -800,6 +881,94 @@ pub struct KilnTerrainSnapshot {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderViews {
+    pub size: u32,
+    pub state: u32,
+    pub reason: u32,
+    pub requested: u32,
+    pub next_start: u32,
+    pub room: u32,
+    pub views: u32,
+    pub previews: u32,
+    pub scenes: u32,
+    pub queues: u32,
+    pub queues_used: u32,
+    pub drawn_limit: u32,
+    pub fog: u32,
+    pub reserved: u32,
+    pub detail: [core::ffi::c_char; 200],
+    pub terrain_bytes: u64,
+    pub moved_bytes: u64,
+    pub terrain_blocks: u32,
+    pub moved: u32,
+    pub empty: u32,
+    pub holds: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderView {
+    pub size: u32,
+    pub flags: u32,
+    pub texture: KilnHandle,
+    pub position: [f64; 3],
+    pub corners: [[f64; 3]; 4],
+    pub rotation: [f32; 4],
+    pub fov: f32,
+    pub near_plane: f32,
+    pub far_plane: f32,
+    pub every: u32,
+    pub budget_ms: f32,
+    pub scale: f32,
+    pub features: u32,
+    pub shadow_maps: u32,
+    pub shadow_size: u32,
+    pub shadow_quality: u32,
+    pub light_shadows: u32,
+    pub fog: u32,
+    pub occlusion: u32,
+    pub occlusion_scale: f32,
+    pub reflections: u32,
+    pub water: u32,
+    pub detail: [f32; 3],
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderViewState {
+    pub size: u32,
+    pub state: u32,
+    pub reason: u32,
+    pub flags: u32,
+    pub texture: KilnHandle,
+    pub drawn: u64,
+    pub skipped: u64,
+    pub age: u64,
+    pub width: u32,
+    pub height: u32,
+    pub used_width: u32,
+    pub used_height: u32,
+    pub every: u32,
+    pub scale: f32,
+    pub position: [f64; 3],
+    pub rotation: [f32; 4],
+    pub fov: f32,
+    pub aspect: f32,
+    pub near_plane: f32,
+    pub far_plane: f32,
+    pub shift: [f32; 2],
+    pub drawing_ms: f32,
+    pub average_ms: f32,
+    pub step_ms: f32,
+    pub record_ms: f32,
+    pub features: u32,
+    pub made: u32,
+    pub detail: [core::ffi::c_char; 200],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnRenderStatus) -> KilnResult>,
@@ -876,4 +1045,10 @@ pub struct KilnRenderApi {
     pub outline_color: Option<unsafe extern "C" fn(KilnHandle, *mut KilnRenderOutlineColor) -> KilnResult>,
     pub outline_colors: Option<unsafe extern "C" fn(*mut KilnRenderOutlineColors) -> KilnResult>,
     pub outline_copy: Option<unsafe extern "C" fn(KilnHandle, *mut KilnRenderOutlineCopy) -> KilnResult>,
+    pub view_room: Option<unsafe extern "C" fn(*mut KilnRenderViews) -> KilnResult>,
+    pub mesh_texture: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, KilnHandle, *mut KilnRenderMeshTexture) -> KilnResult>,
+    pub mesh_texture_read: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnRenderMeshTexture) -> KilnResult>,
+    pub work_read: Option<unsafe extern "C" fn(KilnHandle, *mut KilnRenderWork) -> KilnResult>,
+    pub view_set: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *const KilnRenderView, *mut KilnHandle) -> KilnResult>,
+    pub view_read: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnRenderViewState) -> KilnResult>,
 }

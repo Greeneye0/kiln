@@ -351,6 +351,8 @@ struct Texture {
     float x0 = 0, y0 = 0, x1 = 1, y1 = 1;
     uint32_t interval_ms = 0;
     uint64_t due_ms = 0, queued_ms = 0;
+    uint64_t view = 0;                 // a second view draws its pictures (1.0; 0: none): no schedule and no budget, one
+                                       // a drawing of that view, until another request replaces it
     // what the last captures left
     uint32_t format = 0, colorspace = 0;
     bool covered = false;
@@ -444,6 +446,7 @@ inline bool world_source_format(uint32_t format) {
 struct Retired {
     void* gpu = nullptr;
     KilnHandle image = 0;
+    KilnHandle texture = 0;
 };
 
 // The source rectangle of a capture in pixels of a w x h picture (x0 < x1, y0 < y1, inside it); false: empty.
@@ -458,6 +461,9 @@ inline bool source_rect(float x0, float y0, float x1, float y1, uint32_t w, uint
 
 class Core {
     std::unordered_map<KilnHandle, Texture> t_;
+    // Scratch under the caller's lock. Reuse capacity across pass recording and execution.
+    std::vector<Texture*> due_;
+    std::vector<Job> world_jobs_;
     std::unordered_map<KilnHandle, KilnHandle> by_image_;
     std::deque<std::pair<uint64_t, uint64_t>> window_;  // (ms, destination pixels) of the captures of the last second
     uint64_t ended_seq_ = 0, set_seq_ = 0, captures_ = 0, deferred_ = 0;
@@ -494,11 +500,12 @@ class Core {
         say(t.detail, why);
         t.pending = t.repeat = t.want_pixels = false;
         t.world_pending = false;
+        t.view = 0;
         drop_taken(t);
         t.queued = t.shown = {};
         if (t.camera) t.camera->picture = {};
         t.ended = ++ended_seq_;
-        if (t.gpu || t.image) out.push_back({t.gpu, t.image});
+        if (t.gpu || t.image) out.push_back({t.gpu, t.image, t.handle});
         if (t.image) by_image_.erase(t.image);
         t.gpu = nullptr;
         t.image = 0;
@@ -583,6 +590,7 @@ public:
         }
         if (r->flags & KILN_RENDER_CAPTURE_STOP) {
             t.pending = t.repeat = false;
+            t.view = 0;
             t.refusal = KILN_RENDER_TEXTURE_OK;
             return KILN_OK;
         }
@@ -604,6 +612,7 @@ public:
             return KILN_ERR_UNAVAILABLE;
         }
         t.pending = true;
+        t.view = 0;
         t.queued = {};
         if (!t.set_recorded) drop_taken(t);  // one recorded in the frame under way shows until this capture is in
         t.repeat = repeat;
@@ -619,6 +628,41 @@ public:
         t.due_ms = t.queued_ms = now;
         if (t.reason == KILN_RENDER_TEXTURE_OK) t.detail[0] = 0;
         return KILN_OK;
+    }
+
+    // A second view feeds the texture from now on (its owner drives the drawing): the newest request, like a capture.
+    KilnResult feed(KilnHandle handle, uint64_t view, uint64_t now, const Backend& b) {
+        Texture* t = find(handle);
+        if (!t) return KILN_ERR_NOT_FOUND;
+        if (!view) return KILN_ERR_INVALID_ARGUMENT;
+        KilnRenderCapture r{};
+        r.size = sizeof r;
+        r.flags = KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_REPEAT;
+        r.interval_ms = kMinIntervalMs;
+        if (const KilnResult rc = capture(handle, &r, now, b); rc != KILN_OK) return rc;
+        t->view = view;
+        return KILN_OK;
+    }
+    void unfeed(uint64_t view) {
+        for (auto& [h, t] : t_)
+            if (view && t.view == view) t.pending = t.repeat = false, t.view = 0;
+    }
+    bool fed(uint64_t view) const {
+        for (const auto& [h, t] : t_)
+            if (view && t.live() && t.view == view) return true;
+        return false;
+    }
+    // A pass of `view` has a texture to fill now.
+    bool view_wanted(uint64_t view) const {
+        for (const auto& [h, t] : t_)
+            if (view && t.live() && t.view == view && t.pending) return true;
+        return false;
+    }
+    // This drawing of the view left nothing to copy. The view stays bound: its next drawing tries again.
+    void view_no_source(uint64_t view, const char* why) {
+        for (auto& [h, t] : t_)
+            if (view && t.live() && t.view == view)
+                std::snprintf(t.detail, sizeof t.detail, "no picture from the second view: %.90s", why ? why : "");
     }
 
     // texture_set_pixels and texture_set_png (1.0, #440) in two steps, so the big work between them (decoding, the copy,
@@ -660,6 +704,7 @@ public:
         std::swap(t.queued, set);  // the one it replaces is the caller's now: freeing a big one takes a while too
         t.queued.id = ++set_seq_;
         t.pending = t.repeat = t.want_pixels = false;  // one recorded already is an older picture: it may show until this does
+        t.view = 0;
         t.due_ms = now;
         if (!in_row) t.queued_ms = now;
         if (over) {
@@ -774,31 +819,50 @@ public:
     // turn in the same budget (1.0), once their bytes are in a staging buffer. The second's budget is first come, first
     // served: while the oldest waiting one does not fit it, no younger one goes (else a stream of small repeating
     // captures could keep a larger one waiting for ever); it fits within a second. `now` in ms.
-    std::vector<Job> plan(uint64_t now, KilnHandle photo = 0) { return plan_kind(now, false, photo); }
+    std::vector<Job> plan(uint64_t now, KilnHandle photo = 0) {
+        std::vector<Job> jobs;
+        plan_kind(now, false, photo, 0, false, jobs);
+        return jobs;
+    }
     // The world captures to record in the game's frame now (the scene tap's executor link): the same budget, shared
     // with the overlay's captures and uploads (the second's window), and the per-call limits. A texture whose last
     // world copy is not published yet waits (one copy per texture between two presents: a second upscaler pass in the
     // same game frame copies nothing). An upload is never a world job.
-    std::vector<Job> plan_world(uint64_t now, KilnHandle photo = 0) { return plan_kind(now, true, photo); }
+    // `view`: the second view whose pass this is (0: the player's own). Only the textures that view feeds, and those
+    // outside the budgets: the view's owner decides how often it is drawn.
+    // Both world calls return scratch valid until the next world call under the same lock.
+    const std::vector<Job>& plan_world(uint64_t now, KilnHandle photo = 0, uint64_t view = 0) {
+        plan_kind(now, true, photo, view, false, world_jobs_);
+        return world_jobs_;
+    }
+    // The textures such a plan would copy, without spending anything of the budgets (kept game pictures are picked
+    // while the pass is recorded, before the executor's plan).
+    const std::vector<Job>& peek_world(uint64_t now, uint64_t view) {
+        plan_kind(now, true, 0, view, true, world_jobs_);
+        return world_jobs_;
+    }
 
 private:
-    std::vector<Job> plan_kind(uint64_t now, bool world, KilnHandle photo) {
+    void plan_kind(uint64_t now, bool world, KilnHandle photo, uint64_t view, bool peek, std::vector<Job>& jobs) {
         // a world copy on its way shows first: its frame and this one would both change what the texture draws
         const auto upload = [&](const Texture& t) { return !world && t.staged && !t.set_recorded && !t.world_pending; };
-        std::vector<Texture*> due;
+        jobs.clear();
+        auto& due = due_;
+        due.clear();
+        // A second view sets its own cadence even if the overlay skipped a present.
+        const bool independent = peek && view;
         for (auto& [h, t] : t_) {
-            if (!t.live() || t.due_ms > now) continue;
-            const bool capture = t.pending && t.world == world && !t.recorded && !t.world_pending &&
+            if (!t.live() || (!independent && t.due_ms > now)) continue;
+            const bool capture = t.pending && t.world == world && t.view == view && !t.recorded && (independent || !t.world_pending) &&
                                  (!photo || (world && t.handle == photo));
             if (capture || upload(t)) due.push_back(&t);
         }
         std::sort(due.begin(), due.end(), [](const Texture* a, const Texture* b) {
             return a->queued_ms != b->queued_ms ? a->queued_ms < b->queued_ms : a->handle < b->handle;
         });
-        std::vector<Job> jobs;
         uint64_t frame = 0, second = window_pixels(now);
         for (Texture* t : due) {
-            const uint64_t px = uint64_t{t->width} * t->height;
+            const uint64_t px = view ? 0 : uint64_t{t->width} * t->height;
             if (jobs.size() >= kFrameCaptures || second + px > kSecondPixels) break;
             if (!jobs.empty() && frame + px > kFramePixels) continue;  // first in the next frame
             frame += px;
@@ -806,8 +870,7 @@ private:
             jobs.push_back({t->handle, t->width, t->height, t->x0, t->y0, t->x1, t->y1, t->want_pixels, world,
                             upload(*t)});
         }
-        if (jobs.size() < due.size()) ++deferred_;
-        return jobs;
+        if (!peek && jobs.size() < due.size()) ++deferred_;
     }
 
 public:
@@ -819,8 +882,12 @@ public:
         t.world_pending = true;
         t.world_presents = presents;
         t.world_pixels = pixels;
-        window_.push_back({now, uint64_t{t.width} * t.height});
         ++captures_;
+        if (t.view) {
+            t.due_ms = t.queued_ms = now;
+            return;
+        }
+        window_.push_back({now, uint64_t{t.width} * t.height});
         if (t.repeat) {
             t.due_ms = now + t.interval_ms;
             t.queued_ms = t.due_ms;
@@ -874,7 +941,7 @@ public:
     // Live textures waiting for a world capture (the scene tap runs only while one does).
     bool world_wanted() const {
         for (const auto& [h, t] : t_)
-            if (t.live() && t.pending && t.world) return true;
+            if (t.live() && t.pending && t.world && !t.view) return true;
         return false;
     }
     // When the next world capture is due (ms; UINT64_MAX: none waits): the scene tap writes its command only from then
@@ -882,7 +949,7 @@ public:
     uint64_t world_due() const {
         uint64_t due = UINT64_MAX;
         for (const auto& [h, t] : t_)
-            if (t.live() && t.pending && t.world && !t.world_pending) due = std::min(due, t.due_ms);
+            if (t.live() && t.pending && t.world && !t.view && !t.world_pending) due = std::min(due, t.due_ms);
         return due;
     }
     // World captures due for longer than `wait_ms` and never recorded (the game drew no upscaler pass meanwhile: the main
@@ -891,7 +958,7 @@ public:
     uint32_t world_stale(uint64_t now, uint64_t wait_ms, const char* why) {
         uint32_t n = 0;
         for (auto& [h, t] : t_) {
-            if (!t.live() || !t.pending || !t.world || t.world_pending || t.due_ms + wait_ms > now) continue;
+            if (!t.live() || !t.pending || !t.world || t.view || t.world_pending || t.due_ms + wait_ms > now) continue;
             t.pending = t.repeat = false;
             t.refusal = KILN_RENDER_TEXTURE_NO_WORLD_SOURCE;
             std::snprintf(t.detail, sizeof t.detail, "no picture of the world before the HUD: %.86s", why ? why : "");
@@ -904,7 +971,7 @@ public:
     // presented picture). The mod asks again once the setting changed.
     void world_no_source(const char* why) {
         for (auto& [h, t] : t_) {
-            if (!t.live() || !t.pending || !t.world) continue;
+            if (!t.live() || !t.pending || !t.world || t.view) continue;
             t.pending = t.repeat = false;
             t.refusal = KILN_RENDER_TEXTURE_NO_WORLD_SOURCE;
             std::snprintf(t.detail, sizeof t.detail, "no picture of the world before the HUD: %.86s", why ? why : "");
@@ -1112,6 +1179,7 @@ public:
         for (const auto& [h, t] : t_) {
             if (!t.live()) continue;
             if (t.world_pending) due = 0;
+            else if (t.view) continue;  // its owner draws it: nothing goes stale while the view rests
             else if (t.pending && t.world) due = std::min(due, t.due_ms + kWorldWaitMs);
             else if ((t.pending && !t.recorded) || (t.set_waits() && !t.set_recorded)) due = std::min(due, t.due_ms);
         }

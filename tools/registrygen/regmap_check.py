@@ -192,6 +192,10 @@ def split_path(dotted):
 # sigdb symbols and constants of Kiln's hook of it, which must resolve on the exe for the row to be ok there)
 HOOK_VALUES = {"altarCap": ("int", ("limits/AltarLimit",), ("limits/altars.cap", "limits/altars.table", "limits/altars.registry")),
                "uiTextureBytes": ("int", ("limits/UiTextureBudget",), ()),
+               "sceneViews": ("int", ("core/TaskSystemCreate", "render/FogTilesCreate", "render/ViewCreate", "render/ViewDestroy", "render/SceneBind",
+                                      "preview/RendererInit"),
+                              ("views/tasks_asked.queues", "views/fog_asked.tiles", "views/root.scenes", "views/root.drawn_most", "views/view.scene",
+                               "preview/renderer_config.max_scenes", "preview/renderer_config.max_views")),
                "giftRange": ("float", ("limits/GiftRange",), ())}
 
 

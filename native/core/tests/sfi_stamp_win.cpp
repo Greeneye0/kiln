@@ -41,8 +41,10 @@
 #include "../src/boot_internal.h"
 #include "../src/services/boot_author_internal.h"
 #include "../src/client_aim_internal.h"
+#include "../src/entry_internal.h"
 #include "../src/gate_internal.h"
 #include "../src/mod_values_host.h"
+#include "../src/native_reload.h"
 #include "../src/tick_post_internal.h"
 #include "../src/tickstats_internal.h"
 #include "../src/ui_values_host.h"
@@ -79,6 +81,7 @@ namespace tasks_svc { const void* host_table() { return nullptr; } }
 const KilnBootInternalApi* boot_internal_table() { return nullptr; }
 namespace boot_svc { const AuthorApi* author_table() { return nullptr; } }
 namespace client_aim { const KilnClientAimInternalApi* internal_table() { return nullptr; } }
+namespace entry { const KilnEntryInternalApi* internal_table() { return nullptr; } }
 namespace gate::game_functions {
 const void* observation_table() { return nullptr; }
 const void* dynamic_host_table() { return nullptr; }

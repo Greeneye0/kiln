@@ -786,10 +786,12 @@ struct PackFile {
     std::string version;               // kiln.mod.json's (the registry stage names it)
     std::string side;                  // kiln.mod.json's "side" (default "server"): the registry stage skips another side's mods
     uint64_t size = 0, mtime = 0;
+    int generation = -1;  // snapshot of this manifest for the early read, independent of the live pack cache
 };
 // kiln.profile's mods when there is one (A6), else kiln/mods. record: each mod's Gate generation goes to packs_generation
 // (an application's scan); the 2-s change scan's thread records nothing (content.cpp post_pack_scan).
 std::vector<PackFile> discover_packs(std::string* signature, bool record = true);
+std::vector<PackFile> discover_start_packs();  // client only, private snapshot, throws on incomplete discovery
 // The discover_packs scans made on the calling thread (each is file-system work: the host's mod-files index or kiln.profile,
 // every mod folder's stat, each kiln.mod.json read). Host tests: the world's tick makes none for the 2 s change scan.
 uint64_t pack_scans_here();

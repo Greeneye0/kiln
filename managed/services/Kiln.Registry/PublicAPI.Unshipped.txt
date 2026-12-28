@@ -4541,3 +4541,5 @@ Kiln.Registry.RegistryItemClass.Mage = 2 -> Kiln.Registry.RegistryItemClass
 Kiln.Registry.RegistryItemClass.None = 0 -> Kiln.Registry.RegistryItemClass
 Kiln.Registry.RegistryItemClass.Ranger = 3 -> Kiln.Registry.RegistryItemClass
 Kiln.Registry.RegistryItemClass.Warrior = 1 -> Kiln.Registry.RegistryItemClass
+Kiln.Registry.LimitsEntry.SceneViews.get -> int
+Kiln.Registry.LimitsEntry.SceneViews.set -> void

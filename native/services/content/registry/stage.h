@@ -286,6 +286,17 @@ class Runner {
     // stage): taken into its batch. report: {"accepted", "refused": [{"n", "reason"}]}.
     KilnResult submit(uint64_t owner, const std::string& owner_mod, const std::string& ir, uint32_t* accepted, uint32_t* refused, std::string* report);
     void owner_gone(uint64_t owner);
+    // One number the game needs before its own code runs (limits.sceneViews, scene_views.h): what `field` composes to over `game`
+    // from the mods' content files and what their early code submitted by now, with the stage's own rules (which mods run here,
+    // their order, their edits' order). Nothing is taken from the stage: it composes the same edits again. excluded: a mod this
+    // start leaves out. false: nobody asked for it. *mods: whose edits decided it, in order. Before the stage only.
+    struct EarlyFolders {
+        std::vector<std::pair<std::string, std::string>> order;
+        std::map<std::string, uint8_t> generations;
+    };
+    bool early_number(const FieldRef& field, int64_t game, std::vector<Env::DataFile> files,
+                      const std::function<bool(const std::string& mod)>& excluded, int64_t* out, std::vector<std::string>* mods,
+                      const EarlyFolders* folders = nullptr, std::string* blocked = nullptr);
 
     // ---- the stage ----
     using OldWritesFn = std::function<std::vector<OldWrite>(model::Model&)>;

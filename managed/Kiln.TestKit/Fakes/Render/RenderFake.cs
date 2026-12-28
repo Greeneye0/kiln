@@ -30,6 +30,7 @@ internal sealed class RenderFakeState
     public readonly List<Req> All = [];
     public readonly Dictionary<ulong, (ulong Owner, ulong Revision, ulong Submitted,
         uint Stage, uint Depth, uint Motion, int Priority)> Meshes = [];
+    public readonly Dictionary<ulong, ulong> MeshTextures = [];  // mesh -> render texture
     public readonly Dictionary<ulong, FakeTerrain> Regions = [];
     public readonly HashSet<uint> GameHighlights = [];
     public readonly HashSet<uint> NoModel = [];
@@ -50,6 +51,7 @@ internal sealed unsafe class RenderFake : IKitFake
         World = 18, Expired = 19;
     public const int MaxPerOwner = 1024;
 
+    private const string NoFrames = "the test kit draws no frames, so there is nothing to measure";
     private static RenderNative.TableV2* _table;
 
     string IKitFake.Service => Service;
@@ -59,9 +61,9 @@ internal sealed unsafe class RenderFake : IKitFake
         if (_table == null)
         {
             // the whole 1.0 table; what the kit does not answer stays null, and Kiln.Ui and Kiln.Visuals say so
-            var v2 = (RenderNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableOutlines));
+            var v2 = (RenderNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableSecondViews));
             var t = &v2->Base;
-            t->Header = new ServiceHeader { Size = (uint)sizeof(RenderNative.TableOutlines), Version = 6 };  // other v7-v9 features remain absent
+            t->Header = new ServiceHeader { Size = (uint)sizeof(RenderNative.TableSecondViews), Version = 6 };  // other v7-v9 features remain absent
             t->GetStatus = &Status;
             t->AcquireFrames = &AcquireFrames;
             t->Release = &Release;
@@ -91,12 +93,20 @@ internal sealed unsafe class RenderFake : IKitFake
             outlines->GetColor = &GetColor;
             outlines->GetColors = &GetColors;
             outlines->GetCopy = &GetCopy;
+            var pictures = (RenderNative.TablePictures*)v2;
+            pictures->MeshTexture = &SetMeshTexture;
+            pictures->MeshTextureRead = &ReadMeshTexture;
+            pictures->WorkRead = &ReadWork;
+            RenderViewFake.Fill((RenderNative.TableSecondViews*)v2);
             _table = v2;  // process lifetime
         }
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
-        FakeTables.Features([OutlineRow, Ui.World.OutlineColorsCapability, RenderTextureFake.Row, FakeTerrain.Observer, FakeTerrain.Refresh]);
+        FakeTables.Features([OutlineRow, Ui.World.OutlineColorsCapability, RenderTextureFake.Row, Render.MeshTextureCapability,
+            Render.SecondViewCapability,
+            FakeTerrain.Observer, FakeTerrain.Refresh]);
         FakeTables.Offline(CameraRow, "the game's camera is not modelled by the test kit's fake of kiln.render");
         FakeTables.Offline(Ui.World.LiveSilhouetteCapability, "the test kit draws no models");
+        FakeTables.Offline(Render.FrameCostCapability, NoFrames);
     }
 
     public void Start(KilnHarness harness) { }
@@ -110,7 +120,9 @@ internal sealed unsafe class RenderFake : IKitFake
             st.Steps++;
             Decide(st, harness.VirtualMs);
         }
-        RenderTextureFake.Frame(KitFakes.State<RenderTextureFakeState>(harness));
+        var textures = KitFakes.State<RenderTextureFakeState>(harness);
+        RenderTextureFake.Frame(textures);
+        RenderViewFake.Frame(KitFakes.State<RenderViewFakeState>(harness), textures);
     }
 
     public void End(KilnHarness harness)
@@ -119,6 +131,7 @@ internal sealed unsafe class RenderFake : IKitFake
         lock (st.Lock)
         {
             st.Meshes.Clear();
+            st.MeshTextures.Clear();
             st.Regions.Clear();
             foreach (var r in st.All)
                 if (r.State != Ended) EndReq(r, World);
@@ -139,10 +152,13 @@ internal sealed unsafe class RenderFake : IKitFake
             "Offline: the game's highlight itself, RenderFrameEvent's drawing (the draw functions do nothing; Render.Available " +
             "is false without kiln.ui) and the camera (render.camera)."));
         rows.Add(RenderTextureFake.Coverage);
+        rows.Add(RenderViewFake.Coverage);
         rows.Add(new CoverageRow("Terrain regions", CoverageKind.RecordingFake, [Service, FakeTerrain.Observer, FakeTerrain.Refresh],
             "Render.WatchTerrain records the box, capacity and refresh. KilnHarness.SupplyTerrainChunk copies a grid into matching watches. No game workers or actual remeshing."));
-        rows.Add(new CoverageRow("Scene meshes", CoverageKind.RecordingFake, [Service],
-            "Render.DrawMesh records the owner and revision. The next step marks that revision drawn. No camera, pixels or GPU."));
+        rows.Add(new CoverageRow("Scene meshes", CoverageKind.RecordingFake, [Service, Render.MeshTextureCapability],
+            "Render.DrawMesh records the owner and revision. The next step marks that revision drawn. SetTexture records the " +
+            "texture, and ReadTexture answers Waiting until the test calls KilnHarness.RenderTextures.FinishWorldPicture. " +
+            "Render.ReadFrameCost says that nothing is measured. No camera, pixels or GPU."));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -208,7 +224,7 @@ internal sealed unsafe class RenderFake : IKitFake
             lock (st.Lock)
             {
                 if (!st.Meshes.TryGetValue(id, out var model) || model.Owner != owner) return FakeTables.NotFound;
-                if (result == null) { st.Meshes.Remove(id); return FakeTables.Ok; }
+                if (result == null) { st.Meshes.Remove(id); st.MeshTextures.Remove(id); return FakeTables.Ok; }
                 if (result->Size < sizeof(RenderNative.MeshResult)) return FakeTables.InvalidArgument;
                 result->Requested = model.Stage;
                 result->Depth = model.Depth;
@@ -226,6 +242,93 @@ internal sealed unsafe class RenderFake : IKitFake
             }
         }
         catch { return FakeTables.NotFound; }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetMeshTexture(ulong owner, ulong id, ulong texture, RenderNative.MeshTexture* o)
+    {
+        try
+        {
+            if (State is not { } st || o == null || o->Size < sizeof(RenderNative.MeshTexture)) return FakeTables.InvalidArgument;
+            *o = new() { Size = (uint)sizeof(RenderNative.MeshTexture) };
+            if (texture != 0 && FakeTables.Off(Render.MeshTextureCapability))
+                return Refuse(o, FakeTables.Unavailable, $"{Render.MeshTextureCapability} is switched off by the test");
+            var textures = FakeTables.Active(Service) is { } h ? KitFakes.State<RenderTextureFakeState>(h) : null;
+            if (texture != 0)
+            {
+                if (textures == null) return FakeTables.NotFound;
+                lock (textures.Lock)
+                    if (RenderTextureFake.Find(textures, texture) is not { Live: true } t || t.Owner != owner)
+                        return Refuse(o, FakeTables.NotFound, "This owner has no such texture.");
+            }
+            lock (st.Lock)
+            {
+                if (!st.Meshes.TryGetValue(id, out var model) || model.Owner != owner)
+                    return Refuse(o, FakeTables.NotFound, "This owner has no such mesh.");
+                if (texture == 0) st.MeshTextures.Remove(id);
+                else st.MeshTextures[id] = texture;
+                model.Revision++;
+                model.Submitted = st.Steps;
+                st.Meshes[id] = model;
+            }
+            Describe(o, texture, textures);
+            return FakeTables.Ok;
+        }
+        catch { return FakeTables.InvalidArgument; }
+
+        static int Refuse(RenderNative.MeshTexture* o, int rc, string why)
+        {
+            RenderTextureFake.Text(o->Detail, 128, why);
+            return rc;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ReadMeshTexture(ulong owner, ulong id, RenderNative.MeshTexture* o)
+    {
+        try
+        {
+            if (o == null || o->Size < sizeof(RenderNative.MeshTexture)) return FakeTables.InvalidArgument;
+            if (State is not { } st) return FakeTables.NotFound;
+            ulong texture;
+            lock (st.Lock)
+            {
+                if (!st.Meshes.TryGetValue(id, out var model) || model.Owner != owner) return FakeTables.NotFound;
+                st.MeshTextures.TryGetValue(id, out texture);
+            }
+            *o = new() { Size = (uint)sizeof(RenderNative.MeshTexture) };
+            Describe(o, texture, FakeTables.Active(Service) is { } h ? KitFakes.State<RenderTextureFakeState>(h) : null);
+            return FakeTables.Ok;
+        }
+        catch { return FakeTables.NotFound; }
+    }
+
+    private static void Describe(RenderNative.MeshTexture* o, ulong texture, RenderTextureFakeState? textures)
+    {
+        o->Texture = texture;
+        if (texture == 0 || textures == null) return;
+        o->State = (uint)MeshTextureState.Waiting;
+        lock (textures.Lock)
+        {
+            if (RenderTextureFake.Find(textures, texture)?.World is not { } p)
+            {
+                RenderTextureFake.Text(o->Detail, 128, "no picture of the world is finished yet (KilnHarness.RenderTextures.FinishWorldPicture)");
+                return;
+            }
+            o->State = (uint)MeshTextureState.Shown;
+            (o->Frame, o->Width, o->Height) = (p.Frame, p.Width, p.Height);
+            if (p.View is { } view && p.Projection is { } projection)
+                (o->HasCamera, o->View, o->Projection) = (1, view, projection);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ReadWork(ulong view, RenderNative.Work* w)
+    {
+        if (w == null || w->Size < sizeof(RenderNative.Work)) return FakeTables.InvalidArgument;
+        *w = new() { Size = (uint)sizeof(RenderNative.Work), GpuNs = -1, ViewGpuNs = -1 };
+        RenderTextureFake.Text(w->Detail, 128, NoFrames);
+        return FakeTables.Unavailable;
     }
 
     internal static RenderFakeState? State =>

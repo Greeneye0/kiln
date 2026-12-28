@@ -1233,6 +1233,143 @@
       "confidence": "checked",
       "note": "The render thread can ask for another read once per revision. The three node strides and mark targets must agree."
     },
+    "render.second_view": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": ["kiln.render", "render.scene_views", "render.frame_stages", "render.terrain_region", "render.view_target", "render.scene_picture"]
+      },
+      "hooks": [
+        {"symbol": "render/ViewDestroy", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"},
+        {"symbol": "render/SceneBind", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"},
+        {"symbol": "render/SceneTick", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"},
+        {"symbol": "preview/InnerRender", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"},
+        {"symbol": "render/RenderScale", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"}
+      ],
+      "writes": [
+        {
+          "what": "a second view of the game's own, made, stepped, drawn and taken down with the game's own calls: the description and the quality block it is made from are Kiln's copies",
+          "via": ["render/ViewCreate", "render/ViewUpdate", "render/SceneBind", "render/SceneTick", "render/SceneEnvironment", "render/TerrainRequest", "render/ViewDestroy"],
+          "constants": ["second/asked.quality", "second/view.quality"],
+          "at": "native/services/ui/second_view_scene.h#describe"
+        },
+        {
+          "what": "camera, focus, weather and glass of the drawing's input, which the game keeps on its caller's stack, for the length of the second view's drawing and put back after it; the elapsed time in the step's description likewise",
+          "constants": ["second/input.camera", "second/input.focus", "second/focus.own", "second/input.weather", "second/input.glass"],
+          "at": "native/services/ui/second_view_scene.h#InputPatch"
+        },
+        {
+          "what": "in the second view's own objects: where its terrain tree starts, and that its mesher waits while the tree settles",
+          "constants": ["second/tree.factor", "second/mesher.ready"],
+          "at": "native/services/ui/second_view.cpp#Game"
+        }
+      ],
+      "api": ["Render.CreateView", "Render.SecondViewsAvailable", "RenderView", "localRender.views.open", "localRender.views.live", "kiln_render.h view_set", "kiln_render.h view_read"],
+      "evidence": [
+        "sigdb/symbols/client.d/second-view.json#render.second_view",
+        "native/services/ui/second_view.cpp#Game::links",
+        "native/services/ui/second_view_core.h#SecondViews",
+        "native/services/ui/second_view_scene.h#game_quality",
+        "native/services/ui/tests/second_view_sigdb_test.py#needed"
+      ],
+      "confidence": "checked",
+      "note": "A second view of the world (1.0), drawn by the game's own renderer into a mod's render texture. The links go in with the first view and out with the last. The player's view, its settings, history and clock are never written. Without the row Render.CreateView gives a view that says why it has no picture. Read on client 27410447; not yet seen in a running game"
+    },
+    "render.scene_views": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "render.scene_views"
+        ],
+        "capabilities": [
+          "kiln.render",
+          "kiln.internal.entry",
+          "kiln.internal.scene_views"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "core/TaskSystemCreate",
+          "mode": "steer",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "render/FogTilesCreate",
+          "mode": "steer",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "preview/RendererInit",
+          "mode": "steer",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "render/ViewCreate",
+          "mode": "observe",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "render/SceneBind",
+          "mode": "observe",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "render/ViewDestroy",
+          "mode": "observe",
+          "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "build/TlsfAllocatorAllocInternal",
+          "mode": "steer",
+          "at": "native/services/ui/scene_memory.cpp#GameMemory::attach"
+        },
+        {
+          "symbol": "render/BrickTreeCreate",
+          "mode": "steer",
+          "at": "native/services/ui/scene_memory.cpp#GameMemory::attach"
+        }
+      ],
+      "writes": [
+        {
+          "what": "only with limits.sceneViews above 0: the task queues, the fog tiles, the scenes and the most views of a frame raised in the description the game passes to its own constructor, for the length of that call",
+          "via": [
+            "core/TaskSystemCreate",
+            "render/FogTilesCreate",
+            "preview/RendererInit"
+          ],
+          "constants": [
+            "views/tasks_asked.queues",
+            "views/fog_asked.tiles",
+            "preview/renderer_config.max_scenes",
+            "preview/renderer_config.max_views"
+          ],
+          "at": "native/services/ui/view_reserve.h#Reserve"
+        }
+      ],
+      "api": [
+        "Render.ViewRoom",
+        "kiln_render.h view_room",
+        "limits.sceneViews",
+        "localRender.views.requested",
+        "localRender.views.room"
+      ],
+      "evidence": [
+        "native/services/ui/view_room.cpp#Game::preflight",
+        "native/services/ui/view_room.cpp#entry",
+        "native/services/ui/view_reserve.h#Reserve",
+        "native/services/ui/scene_memory.cpp#GameMemory::layout",
+        "native/services/ui/scene_memory.h#SceneMemory"
+      ],
+      "confidence": "checked",
+      "note": "Room for a second view of the world, made while the game starts. With no request there is no link, no read and no write. Everything else (queues, scenes, views of a frame) is read back from the game in each world before a second view may use it. The two memory links are in the game only from the first preparation of a second view until the last of it is gone."
+    },
     "render.gpu_frames": {
       "kind": "sigdb-feature",
       "sides": [
@@ -2467,7 +2604,7 @@
             "ui/ImageUpload",
             "preview/ImageRelease"
           ],
-          "at": "native/services/ui/native_images.cpp#GameEngine"
+          "at": "native/services/ui/native_images.cpp#make_image"
         },
         {
           "what": "entries of the game's UI image registry for those images: registered once, bound on every use, unregistered after the GPU is done (on the UI thread)",
@@ -3898,6 +4035,57 @@
       ],
       "confidence": "checked",
       "note": "world captures (0.2.0-dev.33.3): the picture of the world before the game draws its HUD, copied from the colour input of the game's upscaler pass (FSR 3, DLSS/DLAA or the game's third kind) by the world-faces depth tap; no pass (anti-aliasing that does not upscale), a colour format the copy does not read, or no pass for 2 seconds refuses the capture with NoWorldSource, never a fallback to the presented picture. The links go in only when a world capture or a depth batch asks; the service lowers the row when the colour's layout check, a link or the tap fails. Measured statically on 5 clients; not yet seen in a running game"
+    },
+    "render.scene_picture": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 4,
+      "inputs": {"capabilities": ["render.capture_world", "ui.native_images"]},
+      "writes": [
+        {
+          "what": "a Kiln-owned image of the game's graph for each render texture a mesh shows, declared in the upscaler pass as the FSR 3 branch declares its own output; Kiln's command of that pass (render.capture_world) also copies the colour and, where it is wanted, the depth into it",
+          "via": ["preview/ImageAllocate", "preview/ImageRelease", "upscale/client.DeclareUse", "upscale/client.FlushBarriers"],
+          "constants": ["upscale/client.fsr.output_kind", "upscale/client.fsr.output_use"],
+          "at": "native/services/ui/faces_depth.cpp#tap"
+        }
+      ],
+      "api": ["SceneMesh.SetTexture", "SceneMesh.ReadTexture", "Render.MeshTexturesAvailable", "kiln_render.h mesh_texture", "kiln_render.h mesh_texture_read"],
+      "evidence": ["sigdb/symbols/client.d/scene-picture.json#render.scene_picture", "native/services/ui/scene_picture.cpp#keep", "native/services/ui/mesh_draw.cpp#texture", "native/services/ui/tests/scene_picture_sigdb_test.py#run"],
+      "confidence": "checked",
+      "note": "A picture of the world on a mesh (1.0): colour, depth, camera, frame and used size of the newest finished picture. Nothing is linked, made or copied before a mesh shows a texture. Without the row only the meshes go without; every other world capture stays. Read on client 27410447; not yet seen in a running game"
+    },
+    "render.view_target": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 3,
+      "inputs": {"capabilities": ["ui.native_images"]},
+      "writes": [
+        {
+          "what": "a Kiln-owned colour and D32 image of the game's graph for a second view to be drawn into, given back after the last frame that used them",
+          "via": ["preview/ImageAllocate", "preview/ImageRelease"],
+          "constants": ["preview/target.usage", "render/view_target.depth_format", "render/view_target.depth_start"],
+          "at": "native/services/ui/native_images.cpp#make_image"
+        }
+      ],
+      "evidence": ["sigdb/symbols/client.d/view-target.json#render.view_target", "native/services/ui/scene_picture.cpp#keep_target"],
+      "confidence": "checked",
+      "note": "Kiln-internal (1.0). Colour and depth, or neither. Read on client 27410447; not yet used in a running game"
+    },
+    "render.work_time": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 2,
+      "inputs": {"capabilities": ["render.gpu_frames"]},
+      "hooks": [
+        {"symbol": "render/FrameStampsReset", "mode": "observe", "at": "native/services/ui/work_time.cpp#read"}
+      ],
+      "api": ["Render.ReadFrameCost", "kiln_render.h work_read"],
+      "evidence": ["sigdb/symbols/client.d/frame-stamps.json#render.work_time", "native/services/ui/work_time.cpp#on_reset", "native/services/ui/work_time_core.h#Core::finished"],
+      "confidence": "checked",
+      "note": "What a frame costs (1.0): the game's own time stamps of its command lists, read by Kiln before the game clears them, without waiting. The link goes in with the first question and out two seconds after the last. Without the row Kiln's processor time is still counted. Read on client 27410447; not yet run in a game"
     },
     "render.surface_pass": {
       "kind": "service-row",

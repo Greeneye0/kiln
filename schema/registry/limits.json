@@ -33,6 +33,16 @@
       "ops": "number",
       "doc": "Memory reserved for the game's UI pictures at startup, in bytes. The game reserves 128 MiB. A larger budget costs more graphics memory. Local to this client. Since 1.0."
     },
+    "sceneViews": {
+      "type": "int",
+      "side": "client",
+      "joinedClient": "localOnly",
+      "min": 0,
+      "max": 2147483647,
+      "applies": "restart",
+      "ops": "number",
+      "doc": "How many extra views of the world to make room for at startup on this client. The default is zero. Ask for one with { \"min\": 1 } in a content file. An edit in OnRegistry arrives too late for this launch. Render.ViewRoom shows how many fit now and NextStart shows the later request. Asking for more than one logs a warning because multiple extra views still need testing in the game. Reserved space costs memory even while no view is open. Since 1.0."
+    },
     "giftingRange": {
       "type": "float",
       "unit": "m",

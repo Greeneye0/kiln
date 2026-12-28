@@ -72,11 +72,23 @@ check('scene::probes_due()' in vk and 'probes && scene::record_probes(ff)' in vk
 check('sd.jitter_x, sd.jitter_y, &copy.patch' in glue, 'probe rays must follow the selected depth copy')
 check('!surfaces && !probes' in vk and '!surfaces_drawn && !probed' in vk and 'captured || probed' in vk,
       'read alone must submit and wait at TRANSFER')
-check('sizeof(kTable) == 600' in render and
+swap = pathlib.Path(sys.argv[1]).with_name('upscale.cpp').read_text()
+for hook in ('on_record_before', 'on_record_after', 'on_create_after'):
+    body = swap.split('void ' + hook + '(', 1)[1].split('{', 1)[1].lstrip()
+    check(body.startswith('if (stages::view_kind() == stages::Kind::secondary) return;'),
+          hook + " must leave the player's FSR clock, inputs and setup alone in secondary views")
+swap = swap[swap.index('void on_fsr_override('):]
+check('stages::view_kind() == stages::Kind::secondary' in swap and
+      swap.index('stages::view_kind() == stages::Kind::secondary') < swap.index('g_last_fsr_ms.store('),
+      "a second view's upscaler pass must not reach the swap behind the player's")
+check('sizeof(kTable) == 648' in render and
       render.index('&kui::scene::probe_read') < render.index('&kui::stages::watch') <
       render.index('&kui::mesh::submit') < render.index('&kui::mesh::read') < render.index('&kui::mesh::material') < render.index('&kui::rtex::texture_photo') <
-      render.index('&kui::region::request') < render.index('&kui::region::read') < render.index('&kui::rtex::camera_photo'),
-      'kiln.render probe, stage, mesh, region and photo tail')
+      render.index('&kui::region::request') < render.index('&kui::region::read') < render.index('&kui::rtex::camera_photo') <
+      render.index('&kui::outline_set_color') < render.index('&kui::outline_copy') < render.index('&kui::wview::query') <
+      render.index('&kui::mesh::texture,') < render.index('&kui::mesh::texture_read') < render.index('&kui::work_time::read') <
+      render.index('&kui::wview::view_set') < render.index('&kui::wview::view_read'),
+      'kiln.render probe, stage, mesh, region, photo, outline, view room, picture, cost and second view tail')
 check('VK_SAMPLER_MIPMAP_MODE_LINEAR' in glue and 'mip_sampler_set(' in glue,
       'the mip chain samplers are not linear with a real maxLod (1.0)')
 src = rtex[rtex.index('bool surface_source('):]

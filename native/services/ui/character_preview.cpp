@@ -41,12 +41,15 @@
 #include "gpu_frames.h"
 #include "native_images.h"
 #include "overlay_store.h"
+#include "scene_picture.h"
+#include "work_time.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_bone_layer.h"
 #include "self_invisible_logic.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
 #include "services/kiln_hooks.h"
+#include "view_room.h"
 #include "vk_external.h"
 
 namespace {
@@ -1390,9 +1393,10 @@ void on_record_entry(const kiln::gate::functions::ui::recordFrame::tap_entry::Ev
     kui::gpu_frames::note_application(app);  // kiln.render's GPU frame clock reaches the graphics device from it
     const bool live = g_preview_live.load(std::memory_order_relaxed) != 0;
     if (live) g_diag_entry_hits.fetch_add(1, std::memory_order_relaxed);
-    // the preview's work, Kiln's native images' pump (native_images.cpp) or the character overlay's (overlay_store.cpp)
+    // the preview's work, Kiln's native images' pump (native_images.cpp), the character overlay's (overlay_store.cpp),
+    // the kept world pictures' (scene_picture.cpp) or a frame somebody measures (work_time.cpp)
     const bool work = g_preview_work.load(std::memory_order_relaxed) || live || kui::native_images::busy() ||
-                      kui::overlay_store::busy();
+                      kui::overlay_store::busy() || kui::scene_pictures::busy() || kui::work_time::wanted();
     t_record_app = work ? app : 0;
 }
 void on_record_hook(const kiln::gate::functions::ui::recordFrame::tap_recordHook::Event& ev) {
@@ -1410,8 +1414,10 @@ void on_record_hook(const kiln::gate::functions::ui::recordFrame::tap_recordHook
         if (g_preview_live.load(std::memory_order_acquire)) diag_early_hook(false, false, "r14_mismatch");
         return;
     }
+    kui::work_time::frame();          // first: it opens the frame the others count into; nothing while nobody asks
     kui::native_images::frame(app);  // its own lock and guards; nothing when it has no pools or images
     kui::overlay_store::frame(app);  // the same: nothing without overlay images or marked characters
+    kui::scene_pictures::frame(app);  // the same: nothing without a mesh that shows a picture of the world
     if (!g_preview_work.load(std::memory_order_acquire)) return;
     uintptr_t context = 0;
     const uintptr_t frame_base = reinterpret_cast<uintptr_t>(ev.frameBase);
@@ -1446,6 +1452,7 @@ void on_renderer_init(const kiln::gate::functions::preview::rendererInit::tap_en
         return;
     }
     g_scene_pool_slots.store(budget.extra_slots, std::memory_order_release);
+    kui::wview::renderer_starts(config, g_sites.renderer_max_scenes, g_sites.renderer_max_views, budget.target, budget.extra_slots);
     if (g_preview_api && g_preview_api->log) {
         char msg[192];
         if (budget.changed) {
@@ -1655,6 +1662,7 @@ bool preview_backend_install(const KilnApi* api, const KilnGateFunctionsApi* gf_
         return false;
     }
     auto* backend = new kpreview::Backend(g_engine, g_bridge, constants);
+    backend->share(kui::wview::scenes());
     if (!g_previews.attach(backend, true)) {  // advertised (step 3): kiln.ui's image draws sample its targets
         delete backend;  // never reachable: the hooks act only through g_backend
         return false;
@@ -1966,4 +1974,10 @@ void preview_ready(const KilnApi* api, KilnOwner owner) {
     kui::vk::set_overlay_listener(&on_overlay_changed);
     report_capability_now();
 }
+}
+
+// The renderer's start is watched here already (on_renderer_init): a second view's reserve does not watch it a second time.
+bool kui::wview::previews_watch_renderer() {
+    std::lock_guard lock(g_preview_mu);
+    return g_cap_installed;
 }

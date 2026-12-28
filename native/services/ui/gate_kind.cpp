@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // kiln.ui's client-owned kind on the Gate (lane G15; DESIGN 2.6, owner decision 12): localRender
-// (schema/registry/localRender.json), what Kiln draws over or into this client's frames. Its views: the outlines drawn and
-// whether Kiln's overlay has the input. Its actions for Kiln.Gate, under the calling mod's owner at the client turn: outline
-// (kiln.render's outline of an entity in the game's own highlight) and clearOutlines. The old kiln.render outline members
-// keep their immediate behaviour and record each call with the Gate under its caller (a removal under the outline's owner);
+// (schema/registry/localRender.json), what Kiln draws over or into this client's frames. Its views: the outlines drawn,
+// whether Kiln's overlay has the input, and the second views of the world. Its actions for Kiln.Gate, under the calling mod's
+// owner at the client turn: outline (kiln.render's outline of an entity in the game's own highlight) and clearOutlines. The
+// old kiln.render outline members keep their immediate behaviour and record each call with the Gate under its caller (a
+// removal under the outline's owner);
 // Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, the popups, the scrolling pause menu)
 // are recorded once each, under kiln.ui, when they go in (gameUi; a request for them is refused in plain words,
 // gate_game_ui.h). No game memory here: outline.cpp and game.cpp touch it.
@@ -17,7 +18,9 @@
 #include "../../core/src/services/client_gate.h"
 #include "gate_game_ui.h"
 #include "gate_light_reach.h"
+#include "second_view.h"
 #include "ui.h"
+#include "view_room.h"
 
 namespace kui {
 namespace {
@@ -37,6 +40,17 @@ const KilnVfxApi* light_api() {
 KilnResult KILN_CALL gate_read(void*, uint32_t field, const KilnGateKey&, KilnContentValue* out) {
     if (field == 2 || field == 3) return gate_light_read(light_api(), field, out);
     if (field == 1) return *out = cg::vbool(capturing()), KILN_OK;  // overlayOpen
+    if (field == 4 || field == 5) {  // views.requested, views.room (view_room.h)
+        KilnRenderViews v{};
+        v.size = sizeof v;
+        if (wview::query(&v) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+        return *out = cg::vint(field == 4 ? v.requested : v.room), KILN_OK;
+    }
+    if (field == 6 || field == 7) {  // views.open, views.live (second_view.h)
+        uint32_t open = 0, live = 0;
+        wview::views_count(&open, &live);
+        return *out = cg::vint(field == 6 ? open : live), KILN_OK;
+    }
     if (field != 0) return KILN_ERR_INVALID_ARGUMENT;
     KilnRenderOutlineStatus st{};
     st.size = sizeof st;

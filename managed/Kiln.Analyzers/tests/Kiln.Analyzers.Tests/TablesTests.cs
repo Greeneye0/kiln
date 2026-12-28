@@ -162,6 +162,7 @@ public sealed class TablesTests
         ["P:Kiln.Audio.GameSoundsAvailable"] = "kiln.audio's game-sound report asked once (its own answer: the game's sound calls found), no row lookup",
         // 0.2.0-dev.32.38's HUD arrangement: Register hands back an inert handle when the overlay is off, nothing throws
         ["P:Kiln.Hud.Available"] = "a client check and the overlay's own state (UiNative.Available, UiEngine.HudReady, no drawing-off reason), no row lookup",
+        ["P:Kiln.Ui.Layouts.Available"] = "a client check and Hud.Available, no capability lookup",
         // impact-pool-116: the members carry impact.pool / impact.end; Available asks the pool itself (a server world running)
         ["P:Kiln.Abilities.Impacts.Available"] = "a native status read (kiln.abilities' impact_pool answers on the tick thread), no row lookup",
         // 0.2.0-dev.33.3's: each reads its native service's own status (the capability row is made from the same read), not the row

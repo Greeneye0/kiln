@@ -116,7 +116,8 @@ internal static unsafe class UiCaps
         ServiceCaps.LowerFeatures(Service, "ui.values.tooltip_lines");
         if (!RenderNative.Available)
             ServiceCaps.LowerFeatures(Render, "render.camera", Ui.World.OutlineCapability, Ui.World.OutlineColorsCapability,
-                Ui.World.LiveSilhouetteCapability, Kiln.Render.GpuFramesCapability);
+                Ui.World.LiveSilhouetteCapability, Kiln.Render.GpuFramesCapability, Kiln.Render.MeshTextureCapability,
+                Kiln.Render.FrameCostCapability, Kiln.Render.SecondViewCapability);
         else
         {
             // the GPU frame clock (0.2.0-dev.32.17) is kiln.render v8's; kiln-ui itself lowers the feature when its checks,
@@ -134,6 +135,11 @@ internal static unsafe class UiCaps
             if (!RenderNative.HasOutlineControls)
                 foreach (var row in (string[])[Ui.World.OutlineColorsCapability, Ui.World.LiveSilhouetteCapability])
                     ServiceCaps.LowerOff(row, CapabilityReason.ServiceOlder, "kiln.render is older than 1.0");
+            if (!RenderNative.HasPictures)
+                foreach (var row in (string[])[Kiln.Render.MeshTextureCapability, Kiln.Render.FrameCostCapability])
+                    ServiceCaps.LowerOff(row, CapabilityReason.ServiceOlder, "kiln.render is older than 1.0");
+            if (!RenderNative.HasSecondViews)
+                ServiceCaps.LowerOff(Kiln.Render.SecondViewCapability, CapabilityReason.ServiceOlder, "kiln.render is older than 1.0");
         }
         // the GPU frame clock in a dedicated server: sigdb has render.gpu_frames on no server build, so the core has no
         // row of it there (it would read as unknown); the row says wrong-side

@@ -34,6 +34,9 @@ struct Frame {
     uint64_t epoch{}, number{}, completed{}, through{}, photo{};
     uint32_t session{}, wanted{}, seen{}, failed{}, reason{}, photo_passes{};
     bool visiting{}, water_returned{}, area_ready{};
+    // A secondary call only: the second view whose owner checked this call and filled state, graph, device, session and
+    // number. Its pictures may then be taken. 0: nothing of this call reaches a texture, a face or a mod.
+    uint64_t view{};
 };
 struct Stage {
     uint32_t bit{};
@@ -56,6 +59,15 @@ struct Scope {
     ~Scope() { current = saved; }
     Scope(const Scope&) = delete;
 };
+// The picture a checked secondary call leaves: the colour its smoothing or upscaling wrote, else the one it read. False:
+// the pass is not that view's own.
+bool secondary_colour(const Frame&, const void* state, const void* input, Image& colour);
+// For the owner of a second view, inside the game's call for the player's own view, with that call's scene, context, input
+// and target in the frame: the checks a stage gets. True: it is the player's, and state, graph, device, client, session and
+// the numbers are this frame's.
+bool identify(Frame&);
+// After a checked secondary call returned: its pictures get the matrices it was drawn with.
+void pose(const Frame&);
 inline Kind view_kind() { return current ? current->kind : Kind::unknown; }
 
 // A service that borrows the primary for a clean photo, or calls the original for a

@@ -120,6 +120,61 @@ public sealed class RenderTextureFakeTests
         kiln.As(mod, two.Dispose);
     }
 
+    [Fact]
+    public void AMeshWaitsForThePictureOfTheWorldAndThenReadsItsCamera()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkFakesMod>();
+        kiln.Step();
+        MeshVertex[] vertices = [new(Vector3.Zero, Vector2.Zero, Vector4.One),
+            new(Vector3.UnitX, Vector2.UnitX, Vector4.One), new(Vector3.UnitY, Vector2.UnitY, Vector4.One)];
+        var pane = kiln.As(mod, () => Render.DrawMesh(vertices, [0, 1, 2], Matrix4x4.Identity));
+        using var view = kiln.As(mod, () => Render.CreateTexture(64, 32, "View"));
+        using var foreign = kiln.Run(() => Render.CreateTexture(64, 32, "Somebody else's"));
+        Assert.True(kiln.Run(() => Render.MeshTexturesAvailable));
+        Assert.Equal(MeshTextureState.None, kiln.As(mod, pane.ReadTexture).State);
+        Assert.NotNull(kiln.As(mod, () => pane.SetTexture(foreign)));
+        Assert.Equal(MeshTextureState.None, kiln.As(mod, pane.ReadTexture).State);
+        Assert.NotNull(kiln.Run(() => pane.SetTexture(view)));
+
+        Assert.Null(kiln.As(mod, () => pane.SetTexture(view)));
+        var waiting = kiln.As(mod, pane.ReadTexture);
+        Assert.Equal((MeshTextureState.Waiting, 0L), (waiting.State, waiting.Frame));
+        Assert.Same(view, waiting.Texture);
+        Assert.NotEqual("", waiting.Detail);
+
+        var camera = Matrix4x4.CreateTranslation(1, 2, 3);
+        var lens = Matrix4x4.CreatePerspectiveFieldOfView(1, 2, 0.1f, 100);
+        Assert.True(kiln.RenderTextures.FinishWorldPicture(view, 48, 24, camera, lens));
+        var shown = kiln.As(mod, pane.ReadTexture);
+        Assert.Equal((MeshTextureState.Shown, 48, 24, ""), (shown.State, shown.Width, shown.Height, shown.Detail));
+        Assert.Equal(((Matrix4x4?)camera, (Matrix4x4?)lens), (shown.View, shown.Projection));
+        Assert.True(kiln.RenderTextures.FinishWorldPicture(view));
+        var next = kiln.As(mod, pane.ReadTexture);
+        Assert.Equal((64, 32, (Matrix4x4?)null), (next.Width, next.Height, next.View));
+        Assert.True(next.Frame > shown.Frame);
+        Assert.Throws<ArgumentException>(() => kiln.RenderTextures.FinishWorldPicture(view, 65));
+        Assert.Throws<ArgumentException>(() => kiln.RenderTextures.FinishWorldPicture(view, view: camera));
+
+        // another pose and another model keep it
+        Assert.True(kiln.As(mod, () => pane.Move(Matrix4x4.CreateTranslation(4, 1, 0))));
+        Assert.True(kiln.As(mod, () => pane.Update(vertices, [0, 1, 2], Matrix4x4.Identity)));
+        Assert.Equal(MeshTextureState.Shown, kiln.As(mod, pane.ReadTexture).State);
+        kiln.RenderTextures.EndDevice();
+        Assert.Equal(MeshTextureState.Waiting, kiln.As(mod, pane.ReadTexture).State);
+        Assert.False(kiln.RenderTextures.FinishWorldPicture(view));
+        Assert.Null(kiln.As(mod, pane.ClearTexture));
+        Assert.Equal((MeshTextureState.None, (RenderTexture?)null),
+            (kiln.As(mod, pane.ReadTexture).State, kiln.As(mod, pane.ReadTexture).Texture));
+
+        var cost = kiln.Run(Render.ReadFrameCost);
+        Assert.Equal((false, (TimeSpan?)null, TimeSpan.Zero), (cost.Ready, cost.Graphics, cost.KilnTotal));
+        Assert.Contains("draws no frames", cost.Detail);
+        kiln.As(mod, pane.Dispose);
+        Assert.NotNull(kiln.As(mod, () => pane.SetTexture(view)));
+        Assert.Equal(MeshTextureState.None, kiln.As(mod, pane.ReadTexture).State);
+    }
+
     private static byte[] Rgba(int w, int h, byte value) =>
         [.. Enumerable.Range(0, w * h * 4).Select(i => (byte)(i % 4 == 3 ? 128 : value + i % 4))];
 
@@ -246,6 +301,59 @@ public sealed class RenderTextureFakeTests
         Assert.Equal(RenderTextureState.Ended, own.State);
         Assert.Equal(3, kiln.RenderTextures.All.Count);
         Assert.Null(kiln.RenderTextures.Of(own));
+    }
+
+    [Fact]
+    public void ASecondViewLivesOnceThereIsRoom()
+    {
+        using var kiln = new KilnHarness();
+        var nobodys = kiln.Run(() => Render.CreateView(default, Quaternion.Identity));  // no mod behind it
+        Assert.Contains("no mod", nobodys.Read().Detail);
+        var mod = kiln.Load<TkFakesMod>();
+        kiln.Step();
+        var eye = new WorldPosition(100, 50, 200);
+        var view = kiln.As(mod, () => Render.CreateView(eye, Quaternion.Identity, new() { Width = 512, Height = 256, Every = 2 }));
+        kiln.Step();
+        var r = kiln.As(mod, view.Read);
+        Assert.Equal((RenderViewState.Waiting, ViewRoomReason.NeedsRestart, (long?)null), (r.State, r.Reason, r.Age));
+        Assert.NotEmpty(r.Detail);
+        kiln.RenderTextures.ViewRoom = new() { State = ViewRoomState.Ready, Room = 1 };
+        kiln.Step(5);
+        r = kiln.As(mod, view.Read);
+        Assert.Equal((RenderViewState.Live, ViewRoomReason.None, 3L, 512, 256, eye, 1), (r.State, r.Reason, r.Drawings, r.UsedWidth, r.UsedHeight, r.Position, r.TimesMade));
+        var fake = Assert.Single(kiln.RenderTextures.Views);
+        Assert.Equal((eye, 2, false, false, RenderViewFeatures.Standard), (fake.Position, fake.Every, fake.Hidden, fake.ThroughOpening, fake.Features));
+        // hidden: kept, and nothing is drawn
+        kiln.As(mod, () => view.Hidden = true);
+        kiln.Step(5);
+        Assert.Equal(3, kiln.As(mod, view.Read).Drawings);
+        kiln.As(mod, () => view.Hidden = false);
+        Assert.Null(kiln.As(mod, () => view.Move(new(1, 2, 3), Quaternion.Identity)));
+        kiln.Step();
+        Assert.Equal((4L, new WorldPosition(1, 2, 3)), (kiln.As(mod, view.Read).Drawings, kiln.As(mod, view.Read).Position));
+        // the world ends its texture, and the view with it
+        kiln.RenderTextures.EndWorld();
+        Assert.Equal((RenderViewState.Ended, ViewRoomReason.Texture), (kiln.As(mod, view.Read).State, kiln.As(mod, view.Read).Reason));
+        kiln.Step();
+        Assert.Empty(kiln.RenderTextures.Views);
+    }
+
+    [Fact]
+    public void ATestSaysWhatRoomThereIsForASecondView()
+    {
+        var off = new ViewRoom
+        {
+            State = ViewRoomState.Off, Reason = ViewRoomReason.TaskQueues, Requested = 1, NextStart = 1, Scenes = 4, TaskQueues = 48,
+            TaskQueuesInUse = 46, ViewsPerFrame = 5, FogRoom = true, Detail = "too few task queues",
+        };
+        using (var kiln = new KilnHarness())
+        {
+            Assert.Equal(new ViewRoom(), kiln.Run(() => Render.ViewRoom));  // nobody asked
+            kiln.RenderTextures.ViewRoom = off;
+            Assert.Equal(off, kiln.Run(() => Render.ViewRoom));
+        }
+        using var next = new KilnHarness();  // one lives at a time; the next one starts without it
+        Assert.Equal(ViewRoomState.None, next.Run(() => Render.ViewRoom.State));
     }
 
     [Fact]

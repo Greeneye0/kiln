@@ -80,4 +80,6 @@ void surfaces_wanted(bool on);                    // whether a scene surface tes
 kfaces::DepthState state();
 // Why the latest frame had no depth tap ("" when it had one): the upscaler off, a frame skipped, the tap faulted.
 void last_skip(char (&out)[128]);
+// The game images a mesh can show can be written on this build (sigdb render.scene_picture and its layout).
+bool pictures_ok();
 }  // namespace kui::faces_depth

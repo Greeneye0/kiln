@@ -18,6 +18,13 @@ installed only for a value that is not the game's. These limits apply at the nex
 - `"field": "uiTextureBytes", "op": { "min": 268435456 }` requests at least 256 MiB for the client's UI picture heap at startup.
   The game reserves 128 MiB by default. With several minimum requests the largest wins. Only request more memory when
   your images need it. A large allocation can fail on computers with less video memory.
+- `"field": "sceneViews", "op": { "min": 1 }` asks for room for a second view of the world on the player's screen. The game sizes its
+  renderer once, before it reads any mod's code, so ask in a **content file**: an edit in `OnRegistry` comes too late, is refused and the log
+  says why. Without a request nothing changes: the game starts byte for byte as it always does.
+  With one, the start makes 16 more task queues, larger volumetric fog tiles and at least four scenes. That costs a few MB, also while no
+  view is open. Mods that ask for one share it: the largest request counts. One view at a time is what this was tried with. Ask for more and the
+  log warns: each one costs frames, and more than 8 never fit.
+  `Render.ViewRoom` says what came of it ([render](../../render.md#room-for-a-second-view-since-10)).
 
 ## Edit it from C#
 
@@ -39,7 +46,7 @@ public sealed class MoreAltars : Mod
 }
 ```
 
-`stage.Limits` is a `LimitsEntry` (`MaxAltars`, `GiftingRange`, `UiTextureBytes`).
+`stage.Limits` is a `LimitsEntry` (`MaxAltars`, `GiftingRange`, `UiTextureBytes`, `SceneViews`).
 
 ## Views
 
@@ -69,7 +76,7 @@ The first two are `mods/tests/registry-world-test`'s edits. A mod's own hook of 
 
 ## In multiplayer
 
-`uiTextureBytes` is local to each client. It has no server value and the join ignores it.
+`uiTextureBytes` and `sceneViews` are local to each client. They have no server value and the join ignores them.
 
 `maxAltars` and `giftingRange` are `restart`: **every player needs the mod** (`side: both`, `clients: mod`) and the join compares the resolved boot
 values. The host checks a gift; a player's game uses `giftingRange` to offer it. The hook answers on whatever thread the game

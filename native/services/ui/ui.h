@@ -701,11 +701,14 @@ std::string mesh_glow_shader_off_reason();
 bool vk_install();  // called once vulkan-1.dll is loaded (from the LoadLibraryExW hook)
 void vk_memory_check_start();  // plugin main, beside fog_shader_start: kiln.json ui.overlayMemoryCheck, KILN_UI_MEMORY_CHECK (the overlay's graphics-memory check)
 bool vk_video_memory(uint64_t* used, uint64_t* budget);  // the card's memory (ui_memory_internal.h). Any thread
+bool vk_device_name(char* out, size_t cap);  // the name of the card the game draws with; false until it is known. Any thread
 void vk_extent(uint32_t* width, uint32_t* height);  // the game window's swapchain (any thread; 0 before one exists)
 void vk_status(KilnUiStatus* out);
 // A window message the display's scale follows (display_scale.h: WM_DPICHANGED, WM_DISPLAYCHANGE, WM_WINDOWPOSCHANGED):
 // noted for the next overlay frame, which works the scale out again. The window procedure's thread (input.cpp).
 void vk_display_message(HWND hwnd, uint32_t msg, uint64_t wparam);
+// A Vulkan function of the game's device, from the driver and not through Kiln's own hooks. Any thread; null: none yet.
+void* vk_device_function(void* device, const char* name);
 uint64_t vk_presents();  // frames the game presented through Kiln's present hook (the overlay crash guard)
 bool vk_drawing();       // a present call is making the overlay's frame right now (vk.cpp draw(), past its checks)
 KilnResult vk_subscribe_pre_overlay(KilnOwner owner, KilnUiPreOverlayFn fn, KilnUiSwapchainGoneFn gone, void* user, KilnHandle* out);

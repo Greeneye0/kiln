@@ -1370,6 +1370,18 @@ inline constexpr KilnGateFieldDesc kLocalRenderFields[] = {
     {{"lights.reach.max", 16}, KILN_REGISTRY_TYPE_FLOAT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2359300u,
      0.0, 3.4028234663852886e+38, {"", 0}, {"", 0}},
+    {{"views.requested", 15}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2360314u,
+     0.0, 2147483647.0, {"", 0}, {"", 0}},
+    {{"views.room", 10}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2360315u,
+     0.0, 2147483647.0, {"", 0}, {"", 0}},
+    {{"views.open", 10}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2360320u,
+     0.0, 2147483647.0, {"", 0}, {"", 0}},
+    {{"views.live", 10}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2360321u,
+     0.0, 2147483647.0, {"", 0}, {"", 0}},
     {{"outline", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
@@ -1388,7 +1400,7 @@ inline constexpr KilnGateFieldDesc kLocalRenderFields[] = {
 };
 inline constexpr uint32_t kLocalRenderFieldCount = sizeof(kLocalRenderFields) / sizeof(kLocalRenderFields[0]);
 // localRender's actions (kiln::gate::actions::Table; field kLocalRenderField<Name>, table index kLocalRenderAct<Name>)
-inline constexpr uint32_t kLocalRenderFieldOutline = 4;
+inline constexpr uint32_t kLocalRenderFieldOutline = 8;
 inline constexpr uint32_t kLocalRenderActOutline = 0;
 inline constexpr KilnGateActionArg kLocalRenderOutlineArgs[] = {
     {{"entity", 6}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 4294967295.0, {nullptr, 0}, {"The client-world entity.", 24}},
@@ -1396,28 +1408,28 @@ inline constexpr KilnGateActionArg kLocalRenderOutlineArgs[] = {
     {{"priority", 8}, KILN_GATE_ARG_INT, 0u, -1000000.0, 1000000.0, {nullptr, 0}, {"Among mods' outlines of one entity the higher wins (ties: the newest).", 70}},
     {{"durationMs", 10}, KILN_GATE_ARG_INT, 0u, 1.0, 86400000.0, {nullptr, 0}, {"How long, milliseconds (absent: until removed).", 47}},
 };
-inline constexpr uint32_t kLocalRenderFieldClearOutlines = 5;
+inline constexpr uint32_t kLocalRenderFieldClearOutlines = 9;
 inline constexpr uint32_t kLocalRenderActClearOutlines = 1;
-inline constexpr uint32_t kLocalRenderFieldGameUi = 6;
+inline constexpr uint32_t kLocalRenderFieldGameUi = 10;
 inline constexpr uint32_t kLocalRenderActGameUi = 2;
-inline constexpr uint32_t kLocalRenderFieldSetLightReach = 7;
+inline constexpr uint32_t kLocalRenderFieldSetLightReach = 11;
 inline constexpr uint32_t kLocalRenderActSetLightReach = 3;
 inline constexpr KilnGateActionArg kLocalRenderSetLightReachArgs[] = {
     {{"min", 3}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Start fading here, in metres.", 29}},
     {{"max", 3}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Stop drawing here, in metres. At least min.", 43}},
 };
-inline constexpr uint32_t kLocalRenderFieldClearLightReach = 8;
+inline constexpr uint32_t kLocalRenderFieldClearLightReach = 12;
 inline constexpr uint32_t kLocalRenderActClearLightReach = 4;
 inline constexpr KilnGateActionDesc kLocalRenderActions[] = {
-    {sizeof(KilnGateActionDesc), 4, {"outline", 7}, {"Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline).", 91}, {"{\"outline\":\"int\"}", 17}, kLocalRenderOutlineArgs, 4u,
+    {sizeof(KilnGateActionDesc), 8, {"outline", 7}, {"Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline).", 91}, {"{\"outline\":\"int\"}", 17}, kLocalRenderOutlineArgs, 4u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 5, {"clearOutlines", 13}, {"Removes every outline of the calling mod.", 41}, {"{\"cleared\":\"bool\"}", 18}, nullptr, 0u,
+    {sizeof(KilnGateActionDesc), 9, {"clearOutlines", 13}, {"Removes every outline of the calling mod.", 41}, {"{\"cleared\":\"bool\"}", 18}, nullptr, 0u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 6, {"gameUi", 6}, {"Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under kiln.ui when they go in. A record of what Kiln shows: no mod's request runs them, so a request is refused.", 221}, {nullptr, 0}, nullptr, 0u,
+    {sizeof(KilnGateActionDesc), 10, {"gameUi", 6}, {"Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under kiln.ui when they go in. A record of what Kiln shows: no mod's request runs them, so a request is refused.", 221}, {nullptr, 0}, nullptr, 0u,
      KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 7, {"setLightReach", 13}, {"Holds the far lights' draw distances on this client. The latest request wins until cleared, the mod unloads or the world ends.", 126}, {"{\"queued\":\"bool\"}", 17}, kLocalRenderSetLightReachArgs, 2u,
+    {sizeof(KilnGateActionDesc), 11, {"setLightReach", 13}, {"Holds the far lights' draw distances on this client. The latest request wins until cleared, the mod unloads or the world ends.", 126}, {"{\"queued\":\"bool\"}", 17}, kLocalRenderSetLightReachArgs, 2u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 8, {"clearLightReach", 15}, {"Releases the calling mod's hold on far lights. The previous request or the game's pair returns at the next frame.", 113}, {"{\"cleared\":\"bool\"}", 18}, nullptr, 0u,
+    {sizeof(KilnGateActionDesc), 12, {"clearLightReach", 15}, {"Releases the calling mod's hold on far lights. The previous request or the game's pair returns at the next frame.", 113}, {"{\"cleared\":\"bool\"}", 18}, nullptr, 0u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
 };
 inline constexpr uint32_t kLocalRenderActionCount = sizeof(kLocalRenderActions) / sizeof(kLocalRenderActions[0]);

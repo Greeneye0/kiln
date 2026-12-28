@@ -921,6 +921,47 @@ typedef struct KilnRenderMaterial {
     char detail[128];      /* written on return, empty on acceptance */
 } KilnRenderMaterial;
 
+/* 1.0. A picture of the world on a retained mesh: the newest finished one of a render texture's world captures
+ * (KILN_RENDER_CAPTURE_WORLD), drawn by the game's own passes with their depth, exposure and anti-aliasing. All fields
+ * belong to that one picture. It is never this frame's own: a new one shows when it is finished, and a texture whose
+ * captures rest keeps its last. */
+#define KILN_MESH_TEXTURE_NONE    0u  /* no texture is set: the mesh shows its own picture */
+#define KILN_MESH_TEXTURE_WAITING 1u  /* set, no finished picture yet: still its own picture; detail says what is missing */
+#define KILN_MESH_TEXTURE_SHOWN   2u
+typedef struct KilnRenderMeshTexture {
+    uint32_t size, state;      /* sizeof(KilnRenderMeshTexture), KILN_MESH_TEXTURE_* */
+    KilnHandle texture;        /* the render texture set, 0: none */
+    uint64_t frame;            /* the game's frame number it was captured in (gpu_frames counts the same), 0: none yet */
+    uint32_t session;          /* client world number */
+    uint32_t width, height;    /* the size used, from the top left corner of the image; may change from one to the next */
+    float exposure;            /* the game's exposure of that frame, 0: not known */
+    uint32_t has_camera;       /* 1: view and projection are that picture's */
+    uint32_t reserved;
+    float view[16], projection[16]; /* row vectors, reverse Z, with the frame's sampling offset */
+    char detail[128];          /* empty when shown */
+} KilnRenderMeshTexture;
+
+/* What one finished frame cost (work_read). The graphics numbers are the game's own time stamps around the work it hands
+ * to the graphics card, so they come two or three frames later; every number here is of the same frame. */
+#define KILN_WORK_WAITING 0u  /* measuring has begun; the first finished frame is not in yet */
+#define KILN_WORK_READY   1u
+typedef struct KilnRenderWork {
+    uint32_t size;          /* in: sizeof(KilnRenderWork) */
+    uint32_t state;         /* KILN_WORK_* */
+    uint64_t frame;         /* the game's number of the frame measured; 0: none yet */
+    int64_t gpu_ns;         /* the whole frame's work on the graphics card; -1: not known, detail says why */
+    int64_t pictures_ns;    /* processor time in Kiln: handing over pictures of the world */
+    int64_t copies_ns;      /* ... recording their copies */
+    int64_t meshes_ns;      /* ... drawing mods' meshes */
+    int64_t views_ns;       /* ... running second views, without the game's own drawing of them */
+    uint64_t view_frame;    /* view: the frame of its last measured drawing; 0: none */
+    int64_t view_gpu_ns;    /* view: that drawing's work on the graphics card; -1: not known */
+    char detail[128];       /* why a number is missing; empty when none is */
+    uint32_t pairs;         /* command lists the game put time stamps around in that frame. It has room for 256 pairs and adds up
+                             * 128 of them itself: its dynamic resolution goes by a part of the time from there on */
+    uint32_t view_pairs;    /* of these, `view`'s, in its last measured drawing */
+} KilnRenderWork;           /* 208 bytes */
+
 /* One client-local photo, since 1.0. The hide is visible in the player's own view.
  * Only the game's local camera-distance and linked equipment decisions are borrowed. */
 #define KILN_PHOTO_IDLE        0u
@@ -999,6 +1040,150 @@ typedef struct KilnTerrainSnapshot {
     char detail[128];         /* source or refresh status, empty when ready */
     char omission[128];       /* last skipped read or chunk in this revision */
 } KilnTerrainSnapshot;
+
+/* ---- room for a second view of the world (1.0; limits.sceneViews) ----
+ * The game sizes its renderer once, while it starts, for the two scenes it has itself. A mod that wants a second view of the
+ * world says so in a content file (limits.sceneViews, {"min": 1}); Kiln then makes room for it in that start. This is what
+ * came of it. Reading never changes anything and costs nothing between two reads. */
+/* KilnRenderViews.state */
+enum {
+    KILN_RENDER_VIEWS_NONE = 0,    /* nothing was asked in this start: the game started as it always does */
+    KILN_RENDER_VIEWS_WAITING = 1, /* there is room; no world yet */
+    KILN_RENDER_VIEWS_READY = 2,   /* a second view can be made now, or there is one */
+    KILN_RENDER_VIEWS_OFF = 3,     /* asked, and not possible now: reason */
+};
+/* KilnRenderViews.reason */
+enum {
+    KILN_RENDER_VIEWS_OK = 0,
+    KILN_RENDER_VIEWS_NEEDS_RESTART = 1, /* a mod asked after the game had started: from the next start */
+    KILN_RENDER_VIEWS_UNSUPPORTED = 2,   /* a part of the game Kiln needs was not found on this build */
+    KILN_RENDER_VIEWS_LAYOUT = 3,        /* the game's world view is not laid out as Kiln knows it */
+    KILN_RENDER_VIEWS_NO_WORLD = 4,      /* no world yet */
+    KILN_RENDER_VIEWS_SCENES = 5,        /* every scene of the renderer is in use (previews and the view hold them) */
+    KILN_RENDER_VIEWS_QUEUES = 6,        /* too few task queues are free in this world */
+    KILN_RENDER_VIEWS_LIMIT = 7,         /* the game draws no more views in one frame: it would stay empty without a word */
+    KILN_RENDER_VIEWS_DEVICE = 8,        /* this graphics card and upscaler hung with a second view (kiln.json overrides) */
+    KILN_RENDER_VIEWS_SWITCHED_OFF = 9,  /* the player's setting (kiln.json graphics.secondView) */
+    KILN_RENDER_VIEWS_MEMORY = 10,       /* this PC has too little free memory for one now */
+    KILN_RENDER_VIEWS_TEXTURE = 11,      /* view_set: the render texture cannot take its pictures; detail says why */
+    KILN_RENDER_VIEWS_LOST = 12,         /* view_set: the graphics card stopped answering; nothing more is drawn in this start */
+    KILN_RENDER_VIEWS_FAILED = 13,       /* a refusal is retried. A caught fault ends second views until restart */
+};
+typedef struct KilnRenderViews {
+    uint32_t size;        /* set to sizeof(KilnRenderViews) before calling */
+    uint32_t state;       /* KILN_RENDER_VIEWS_NONE .. _OFF */
+    uint32_t reason;      /* KILN_RENDER_VIEWS_OK .. _SWITCHED_OFF */
+    uint32_t requested;   /* limits.sceneViews as this start took it, before the game's own code ran */
+    uint32_t next_start;  /* what the mods ask for by now; other than requested: it counts from the next start */
+    uint32_t room;        /* second views that can be there at the same time now, `views` of them included */
+    uint32_t views;       /* scenes a second view holds (being made, live, or not yet given back) */
+    uint32_t previews;    /* scenes Kiln's character previews hold */
+    uint32_t scenes;      /* scenes the renderer was made with, the game's own two included */
+    uint32_t queues;      /* the game's task queues (0: not read, no world) */
+    uint32_t queues_used; /* of these, in use now */
+    uint32_t drawn_limit; /* the game's own limit; it draws this many views in a frame and one more (0: not read) */
+    uint32_t fog;         /* 1: the fog tiles were made with room for a second view */
+    uint32_t reserved;    /* 0 */
+    char detail[200];     /* why, in words, NUL-terminated; "" when nothing is wrong */
+    uint64_t terrain_bytes;  /* memory the second views' own terrain holds now, beside the game's render memory */
+    uint64_t moved_bytes;    /* since the game's start: what the game's full render memory could not give while a second view
+                              * was there, and Kiln had the game take from its general memory instead */
+    uint32_t terrain_blocks; /* terrain_bytes, in blocks; 0 once the game has given back the last of a view */
+    uint32_t moved;          /* moved_bytes, in requests */
+    uint32_t empty;          /* requests that stayed empty all the same: something of the game's is not drawn */
+    uint32_t holds;          /* second views that hold memory now; 0: nothing of Kiln's is in the game's allocator */
+} KilnRenderViews;           /* 288 bytes */
+
+/* ---- a second view of the world (1.0) ----
+ * The world from another place: its terrain, sky and light, drawn by the game itself into the mod's render texture, which
+ * shows on meshes and on the screen like any other. limits.sceneViews makes the room for it at the game's start.
+ * The view has settings of its own, never the player's, and is drawn in one game frame out of `every`. In a frame without a
+ * drawing it costs nothing. Its size, then its rate follow budget_ms, unless KILN_RENDER_VIEW_FIXED is set. */
+/* KilnRenderView.flags */
+enum {
+    KILN_RENDER_VIEW_HIDDEN = 1,  /* keep it, and do nothing for it until this is off again */
+    KILN_RENDER_VIEW_CUT = 2,     /* this pose is another place, not a movement (found by itself past 8 m) */
+    KILN_RENDER_VIEW_CORNERS = 4, /* the lens is the opening between `corners`; rotation and fov are not used */
+    KILN_RENDER_VIEW_FIXED = 8,   /* scale and every stay as they are asked for */
+};
+/* KilnRenderView.features: what the game's renderer does for this view. */
+enum {
+    KILN_RENDER_VIEW_SHADOWS = 1,
+    KILN_RENDER_VIEW_FOG = 2,                 /* with the sky's haze; needs SHADOWS */
+    KILN_RENDER_VIEW_OCCLUSION = 4,           /* ambient occlusion: the dark in corners */
+    KILN_RENDER_VIEW_GRASS = 8,               /* grass and small plants on the ground */
+    KILN_RENDER_VIEW_GRASS_MOVEMENT = 16,
+    KILN_RENDER_VIEW_CONTACT_SHADOWS = 32,
+    KILN_RENDER_VIEW_BLOOM = 64,
+    KILN_RENDER_VIEW_WATER = 128,             /* two more of the game's task queues; needs SHADOWS */
+    KILN_RENDER_VIEW_REFLECTIONS = 256,       /* reflections in the picture's own space */
+    KILN_RENDER_VIEW_SNOW = 512,
+    KILN_RENDER_VIEW_BOUNCED_LIGHT = 1024,    /* hung graphics cards in a second view: the log warns */
+    KILN_RENDER_VIEW_WORLD_DISTANCE = 2048,   /* the world's distance field: the same */
+    KILN_RENDER_VIEW_ALL = 4095,
+};
+typedef struct KilnRenderView {
+    uint32_t size;            /* sizeof(KilnRenderView) */
+    uint32_t flags;           /* KILN_RENDER_VIEW_HIDDEN .. _FIXED */
+    KilnHandle texture;       /* where its pictures go: the same mod's; its size is the picture's, 256 x 256 at least */
+    double position[3];       /* of the eye, metres in the world */
+    double corners[4][3];     /* with CORNERS: lower left, lower right, upper right, upper left, as the eye sees them */
+    float rotation[4];        /* x, y, z, w, as KilnRenderCamera's */
+    float fov;                /* up and down, radians */
+    float near_plane;         /* metres; 0: the game's own */
+    float far_plane;          /* metres; 0: the game's own */
+    uint32_t every;           /* drawn in one game frame out of this many, 1 .. 600; 0: 3 */
+    float budget_ms;          /* graphics time it may take on average for each game frame; 0: 1.5 */
+    float scale;              /* the largest part of the picture's width and height that is drawn; 0: 1 */
+    uint32_t features;        /* KILN_RENDER_VIEW_SHADOWS .. */
+    uint32_t shadow_maps;     /* 1 .. 6 */
+    uint32_t shadow_size;     /* pixels, 256 .. 4096 */
+    uint32_t shadow_quality;  /* 0 .. 3 */
+    uint32_t light_shadows;   /* shadows of lamps and fires, 0 .. 4 */
+    uint32_t fog;             /* 0 Low .. 3 Ultra */
+    uint32_t occlusion;       /* 0 .. 2 */
+    float occlusion_scale;    /* of the picture's size, 0.25 .. 1 */
+    uint32_t reflections;     /* 0 Low .. 3 Ultra */
+    uint32_t water;           /* 0 Low .. 3 Ultra */
+    float detail[3];          /* metres up to which the terrain is finest, fine and coarse, growing */
+    uint32_t reserved;        /* 0 */
+} KilnRenderView;             /* 232 bytes */
+
+/* KilnRenderViewState.state */
+enum {
+    KILN_RENDER_VIEW_WAITING = 0,  /* not there yet: reason says for what it waits */
+    KILN_RENDER_VIEW_MAKING = 1,
+    KILN_RENDER_VIEW_LOADING = 2,  /* its place's terrain is loading: no picture yet, or a coarse one after 20 seconds */
+    KILN_RENDER_VIEW_LIVE = 3,
+    KILN_RENDER_VIEW_ENDED = 4,
+};
+typedef struct KilnRenderViewState {
+    uint32_t size;            /* sizeof(KilnRenderViewState) */
+    uint32_t state;           /* KILN_RENDER_VIEW_WAITING .. _ENDED */
+    uint32_t reason;          /* KILN_RENDER_VIEWS_OK .. _FAILED */
+    uint32_t flags;           /* KILN_RENDER_VIEW_* as set */
+    KilnHandle texture;
+    uint64_t drawn;           /* drawings so far */
+    uint64_t skipped;         /* times it was its turn and it could not be drawn */
+    uint64_t age;             /* game frames since the last drawing; UINT64_MAX: none yet */
+    uint32_t width, height;   /* the picture's */
+    uint32_t used_width, used_height; /* the last drawing's own size; the picture is stretched over the whole texture */
+    uint32_t every;           /* the step in use now */
+    float scale;              /* in use now */
+    double position[3];       /* the last drawing's, with everything below */
+    float rotation[4];
+    float fov;                /* the straight lens the game got: with corners it covers the opening */
+    float aspect;
+    float near_plane, far_plane;
+    float shift[2];           /* where the lens' middle lies in the picture: 0, 0 in its middle, 1 at its right and upper edge */
+    float drawing_ms;         /* graphics time of one drawing, average of the last ones; negative: unknown */
+    float average_ms;         /* the same for each game frame; negative: unknown */
+    float step_ms;            /* processor time of the last drawing on the game's own thread: stepping its scene */
+    float record_ms;          /* ... and recording it */
+    uint32_t features;        /* in use now */
+    uint32_t made;            /* how often the game made it (again after each change of world) */
+    char detail[200];         /* why, in words; "" when nothing is wrong */
+} KilnRenderViewState;        /* 360 bytes */
 
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
@@ -1241,6 +1426,27 @@ typedef struct KilnRenderApi {
     KilnResult(KILN_CALL* outline_color)(KilnHandle outline, KilnRenderOutlineColor* out);
     KilnResult(KILN_CALL* outline_colors)(KilnRenderOutlineColors* out);
     KilnResult(KILN_CALL* outline_copy)(KilnHandle outline, KilnRenderOutlineCopy* out);
+    /* Since 1.0, any thread. The room this start made for a second view of the world, and why there is none. Never makes a
+     * view, a link or a request. */
+    KilnResult(KILN_CALL* view_room)(KilnRenderViews* out);
+    /* ---- a picture of the world on a mesh, and what a frame costs (1.0; check header.size through work_read) ----
+     * mesh_texture: the mesh shows this render texture's picture of the world (KILN_RENDER_CAPTURE_WORLD, one or
+     * repeated) in place of its own, from the first finished one on; texture 0 goes back to its own. The texture must be
+     * the same mod's. Changing the mesh or its material keeps it. out: as mesh_texture_read, or why it was refused.
+     * mesh_texture_read: which picture the last drawn frame can show, with the camera it was taken with.
+     * work_read: what one finished frame cost. Asking starts the measuring; it ends about two seconds after the last
+     * question. view: 0, or a second view whose own share is wanted too. */
+    KilnResult(KILN_CALL* mesh_texture)(KilnOwner owner, KilnHandle mesh, KilnHandle texture, KilnRenderMeshTexture* out);
+    KilnResult(KILN_CALL* mesh_texture_read)(KilnOwner owner, KilnHandle mesh, KilnRenderMeshTexture* out);
+    KilnResult(KILN_CALL* work_read)(KilnHandle view, KilnRenderWork* out);
+    /* ---- a second view of the world (1.0; check header.size through view_read; any thread) ----
+     * view_set: handle 0 makes one, else changes that one; all of `view` counts each time. KILN_OK: taken; what comes of it
+     *   is in view_read. The texture cannot change. KILN_ERR_INVALID_ARGUMENT: a short record, a value out of its range or not finite,
+     *   corners that are no opening, another texture. KILN_ERR_NOT_FOUND: not this mod's view, or ended; or not its texture.
+     *   KILN_ERR_REVOKED: the mod is unloading. KILN_ERR_UNAVAILABLE: the game is closing.
+     * view_read: the view as it is now. NULL ends it: at once for the mod, in the game once the graphics card is done with it. */
+    KilnResult(KILN_CALL* view_set)(KilnOwner owner, KilnHandle handle, const KilnRenderView* view, KilnHandle* out);
+    KilnResult(KILN_CALL* view_read)(KilnOwner owner, KilnHandle handle, KilnRenderViewState* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -1287,8 +1493,21 @@ static_assert(sizeof(KilnRenderPhoto) == 48 && offsetof(KilnRenderApi, terrain_w
 static_assert(sizeof(KilnTerrainRequest) == 40 && sizeof(KilnTerrainChunk) == 32 && sizeof(KilnTerrainSnapshot) == 336);
 static_assert(offsetof(KilnRenderApi, terrain_read) == 552 && offsetof(KilnRenderApi, camera_photo) == 560);
 static_assert(sizeof(KilnRenderOutlineColor) == 24 && sizeof(KilnRenderOutlineColors) == 184 && sizeof(KilnRenderOutlineCopy) == 176);
-static_assert(offsetof(KilnRenderApi, outline_set_color) == 568 && offsetof(KilnRenderApi, outline_copy) == 592 && sizeof(KilnRenderApi) == 600,
+static_assert(offsetof(KilnRenderApi, outline_set_color) == 568 && offsetof(KilnRenderApi, outline_copy) == 592,
               "outline colours and copies (1.0) are appended at 568");
+static_assert(sizeof(KilnRenderViews) == 288 && offsetof(KilnRenderViews, terrain_bytes) == 256 && offsetof(KilnRenderApi, view_room) == 600,
+              "the room for a second view (1.0) is appended at 600");
+static_assert(sizeof(KilnRenderWork) == 208 && offsetof(KilnRenderWork, detail) == 72 && offsetof(KilnRenderWork, pairs) == 200 && offsetof(KilnRenderApi, mesh_texture) == 608 &&
+              offsetof(KilnRenderApi, work_read) == 624,
+              "pictures on meshes and the cost of a frame (1.0) are appended at 608");
+static_assert(sizeof(KilnRenderView) == 232 && offsetof(KilnRenderView, corners) == 40 && offsetof(KilnRenderView, features) == 176 &&
+              offsetof(KilnRenderView, detail) == 216, "KilnRenderView is 232 bytes");
+static_assert(sizeof(KilnRenderViewState) == 360 && offsetof(KilnRenderViewState, position) == 72 && offsetof(KilnRenderViewState, shift) == 128 &&
+              offsetof(KilnRenderViewState, step_ms) == 144 && offsetof(KilnRenderViewState, detail) == 160, "KilnRenderViewState is 360 bytes");
+static_assert(offsetof(KilnRenderApi, view_set) == 632 && offsetof(KilnRenderApi, view_read) == 640 && sizeof(KilnRenderApi) == 648,
+              "second views (1.0) are appended at 632");
+static_assert(sizeof(KilnRenderMeshTexture) == 304 && offsetof(KilnRenderMeshTexture, view) == 48 &&
+              offsetof(KilnRenderMeshTexture, detail) == 176, "KilnRenderMeshTexture is 304 bytes");
 static_assert(sizeof(KilnCameraPhotoRequest) == 72 && sizeof(KilnCameraPhotoStamp) == 112 && sizeof(KilnCameraPhoto) == 352);
 static_assert(sizeof(KilnRenderStages) == 160 && offsetof(KilnRenderApi, stages_read) == 504,
               "world frame watches follow the surface probes");
