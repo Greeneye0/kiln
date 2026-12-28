@@ -337,7 +337,11 @@ public string? ShowPlace(SceneMesh pane, WorldPosition eye, Quaternion look)
 {
     if (_view is { } old && old.Read().State != RenderViewState.Ended) return old.Move(eye, look);
     _view?.Dispose();
-    _view = Render.CreateView(eye, look, new() { Width = 1024, Height = 768, DisplayName = "Cellar window" });
+    _view = Render.CreateView(eye, look, new()
+    {
+        Width = 1024, Height = 768, DisplayName = "Cellar window",
+        Content = new() { MaxObjects = 80, ObjectRange = 40, MaxActors = 12, ActorRange = 30 }
+    });
     return pane.SetTexture(_view.Texture);
 }
 
@@ -348,6 +352,12 @@ public void Look(bool inSight)
     view.Hidden = !inSight;     // hidden costs no frame time
     var now = view.Read();
     if (now.State != RenderViewState.Live) Log.Info($"{view.DisplayName}: {now.DisplayName} {now.Detail}");
+    else if (inSight)
+    {
+        var cost = view.ReadCost();
+        Log.Info($"Frame {cost.ContentFrame} shows {cost.Objects.Shown} objects and {cost.Actors.Shown} actors. " +
+                 $"{cost.Actors.Waiting} actors waiting ({cost.Actors.Reasons}).");
+    }
 }
 
 public void EndView() => _view?.Dispose();
@@ -359,7 +369,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_13
 {
     public sealed partial class Snippet : Mod
     {
-#line 540 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 550 "docs/kiln/modding/scene-textures-and-surfaces.md"
 private RenderView? _portal;
 
 // `eye`: the player's camera, moved to the other side the way the portal moves things. The corners lie on the other side too.

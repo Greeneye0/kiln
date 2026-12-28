@@ -559,8 +559,8 @@ public string? LookIntoPortal(WorldPosition eye, ViewOpening there)
 
 - **The place has to be loaded** in the player's own game: near them, or kept there by the server. The first picture needs some
   seconds, because the terrain of the place loads first. Keep a still picture on the model until `Read().Drawings` is above zero.
-- **The room fills in over several drawings.** Furniture, props and plants come with `Content.Objects`. Players, villagers
-  and creatures come with `Content.Actors`. Both start on. Set `Content.LocalPlayer` to false to leave yourself out.
+- **The room fills in over several drawings.** Furniture, props and plants come with `RenderViewContent.Objects`. Players, villagers
+  and creatures come with `RenderViewContent.Actors`. Both start on. Set `RenderViewContent.LocalPlayer` to false to leave yourself out.
   The cellar example looks only a short way for models. Effects and flames are still absent.
 - **Cheap first.** Kiln's own settings aim at 1.5 ms of graphics time a frame on average and make the picture smaller or rarer to
   keep to it. `Every`, `Scale`, `BudgetMilliseconds` and everything in `Quality` are yours to change

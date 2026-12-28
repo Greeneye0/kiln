@@ -797,12 +797,12 @@ mods are still absent.
 | `BudgetMilliseconds` | 1.5 | 0.05..1000 | average graphics time for each of the game's frames. Above it the drawing gets smaller, then rarer, then the picture stands still for up to a second at a time |
 | `Scale` | 1 | 0.01..1 | the largest part of the texture's width and height that is drawn, never under 256 x 256 pixels |
 | `Fixed` | off | | keeps `Every` and `Scale` as they are, whatever that costs |
-| `Content.Objects` | on | on or off | copy nearby objects and update plant visibility in matching loaded areas |
-| `Content.Actors` | on | on or off | copy players, villagers and creatures with their current poses |
-| `Content.LocalPlayer` | on | on or off | include the local player even if hidden from their own camera. When off, actors wait until Kiln identifies that player |
-| `Content.MaxObjects`, `ObjectRange` | 256, 160 m | positive | how many objects to keep and how far away to look for new ones. Plant areas count separately |
-| `Content.MaxActors`, `ActorRange` | 96, 120 m | positive | how many actors to keep and how far away to look for new ones |
-| `Content.MaxActorParts` | 24 | positive | more parts cost more per pose. Kiln leaves larger actors out whole |
+| `RenderViewContent.Objects` | on | on or off | copy nearby objects and update plant visibility in matching loaded areas |
+| `RenderViewContent.Actors` | on | on or off | copy players, villagers and creatures with their current poses |
+| `RenderViewContent.LocalPlayer` | on | on or off | include the local player even if hidden from their own camera. When off, actors wait until Kiln identifies that player |
+| `RenderViewContent.MaxObjects`, `ObjectRange` | 256, 160 m | positive | how many objects to keep and how far away to look for new ones. Plant areas count separately |
+| `RenderViewContent.MaxActors`, `ActorRange` | 96, 120 m | positive | how many actors to keep and how far away to look for new ones |
+| `RenderViewContent.MaxActorParts` | 24 | positive | more parts cost more per pose. Kiln leaves larger actors out whole |
 | `Quality.Features` | `Standard` | | what is drawn at all: shadows, fog, ambient occlusion, grass, moving grass, contact shadows, snow. Off: bloom, water, reflections, bounced light, the world's distance field |
 | `Quality.ShadowMaps`, `ShadowSize` | 3, 512 | 1..6, 256..4096 | each shadow map draws the terrain once more |
 | `Quality.Fog`, `Reflections`, `Water` | `Low` | `Low`..`Ultra` | the game's own steps |
