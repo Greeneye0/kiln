@@ -273,7 +273,7 @@ bool rewrite(const Match& a, Words& result, ModeOfLight mode) {
     Graft g(m);
     Words uses(m.defs.size()), labels(m.defs.size());
     Id marked = 0;
-    Id cutoff = 0;
+    Id cutoff = 0, rejected = 0;
     // 256 cannot match any marker byte. Reserve it for the timing probe.
     Id markBit = g.constant(a.u, mode == ModeOfLight::unmarked ? 256u : kvb::subsurface::kPixelMark);
     Id mask = g.constant(a.u, kvb::subsurface::kPixelMark | kvb::subsurface::kPixelKeepsGameLight);
@@ -337,10 +337,23 @@ bool rewrite(const Match& a, Words& result, ModeOfLight mode) {
             Id args[] = {a.word, a.thin};
             cutoff = a.f0;
             if (!g.block(kPREPARE, args, {}, {&cutoff, 1}, x.block, marked)) return false;
+            // The game sends a zero cosine to the second test for lights already
+            // outside the radius or below the first cutoff. Keep those rejected
+            // even when the marked pixel accepts light from behind the surface.
+            auto angle = m[a.point.nl];
+            for (unsigned k = 3; k < angle.wc; k += 2) {
+                if (m[angle[k]].op != ConstantNull) continue;
+                rejected = g.fresh();
+                emit(g.body, Select, {a.f, rejected, marked, cutoff, angle[k]});
+                break;
+            }
             labels[x.block] = g.merge;
             uses[id] = g.fresh();
             emit(g.body, LogicalOr, {a.b, uses[id], id, marked});
         }
+        if (id == a.point.nl)
+            for (unsigned k = 3; k < x.wc; k += 2)
+                if (m[x[k]].op == ConstantNull) g.body[start + k] = rejected;
         if (id == a.cutA || id == a.cutB) g.body[start + 4] = cutoff;
     }
     if (!uses[a.sun.diffuse] || !uses[a.point.diffuse]) return false;

@@ -17,7 +17,7 @@
 namespace kui::subsurface {
 
 // Bumped when the block or the rewriter changes what the driver is handed (subsurface_shader.cpp records it).
-constexpr uint32_t kLightingVersion = 2;
+constexpr uint32_t kLightingVersion = 3;
 
 enum class Verdict : uint8_t { patched, not_candidate, refused, malformed };
 

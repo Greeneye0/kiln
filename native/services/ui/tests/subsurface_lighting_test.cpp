@@ -48,7 +48,7 @@ int main(int argc, char** argv) {
     unsigned selects = 0, guards = 0, culls = 0;
     Id mark = 0;
     for (auto x : linked.code) {
-        if (x.is(Select, 6) && x.id() >= w[3] && x[5] < w[3]) {
+        if (x.is(Select, 6) && x.id() >= w[3] && x[5] < w[3] && game[x[5]].op != ConstantNull) {
             assert(!mark || x[3] == mark);
             mark = x[3];
             auto tag = linked[mark], mask = linked[tag[3]];
@@ -61,6 +61,15 @@ int main(int argc, char** argv) {
         if (x.op == FLessEqual && x.id() < w[3]) {
             auto cutoff = linked[x[4]];
             assert(cutoff.op == OpPhi && cutoff[3] == game[x.id()][4]);
+            // Already rejected lights carry a zero cosine. With a negative cutoff they
+            // must still stop at this test, before shadow or projection lookups.
+            if (auto angle = game[x[3]]; angle.op == OpPhi) {
+                for (unsigned k = 3; k < angle.wc; k += 2) {
+                    if (game[angle[k]].op != ConstantNull) continue;
+                    auto skip = linked[linked[x[3]][k]];
+                    assert(skip.op == Select && skip[3] == mark && skip[4] == cutoff.id() && skip[5] == angle[k]);
+                }
+            }
             ++culls;
         }
     }
