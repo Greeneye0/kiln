@@ -12,6 +12,7 @@ static_assert(std::string_view(kiln::animation::service).starts_with("kiln.inter
 static_assert(sizeof(KilnPaTarget) == 32 && offsetof(KilnPaTarget, player_session) == 24);
 #include <iostream>
 #include <map>
+#include <thread>
 
 using namespace kpa;
 namespace {
@@ -60,7 +61,12 @@ KilnResult KILN_CALL boot_owner_state(KilnStr mod, KilnBootOwnerStateV1* out) {
 KilnBodiesApi bodies_api{};
 std::vector<std::string> wants;
 int bodies_looked_up = 0;
+bool bodies_called_locked = false;
 KilnResult KILN_CALL body_want(KilnStr mod, KilnStr what, const uint8_t graph[16]) {
+    std::thread probe([] {
+        if (std::unique_lock lock(kpa::g_mu, std::try_to_lock); !lock) bodies_called_locked = true;
+    });
+    probe.join();
     Guid g;
     std::memcpy(g.b.data(), graph, 16);
     wants.push_back(std::string(mod.ptr, mod.len) + "|" + std::string(what.ptr, what.len) + "|" + g.text());
@@ -1756,6 +1762,7 @@ bool boot_state_graph_tests(const std::string& cases, const std::string& types_j
     player_start([] { boot_owner_states.erase("b"); });  // a file-only mod, no boot author
     say(wants == std::vector<std::string>{"b|1 player state|" + player_graph_guid().text()},
         "graph fixture: a mod's live state asks for room for bodies on the player graph");
+    say(!bodies_called_locked, "graph fixture: kiln.bodies can read player state while handling want");
     wants.clear();
     bodies_looked_up = 0;
     const Bytes from_file = player_put;

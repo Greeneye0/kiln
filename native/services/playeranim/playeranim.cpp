@@ -1231,7 +1231,7 @@ void drop_outsiders() {
 
 // The mods whose states are in a served graph, told to kiln.bodies: each body on it takes more memory with every state, so the
 // stores of worlds made from now on may grow. A game without such a mod: not a call.
-void tell_bodies() {
+void tell_bodies(std::unique_lock<std::mutex>& lock) {
     std::map<std::string, size_t> players, villagers;
     if (g_state.load() == KILN_PA_MERGED)
         for (const State& st : g_states)
@@ -1239,6 +1239,8 @@ void tell_bodies() {
     if (g_vstate.load() == KILN_PA_MERGED)
         for (const auto& [key, row] : g_vstates)
             if (row.first == KILN_PA_LIVE) ++villagers[key.first];
+    // The first want may install hooks and log. A listener is allowed to read our published states.
+    lock.unlock();
     if (players.empty() && villagers.empty()) return;
     const auto* bodies = static_cast<const KilnBodiesApi*>(
         g_api->service(KilnStr{KILN_BODIES_SERVICE, sizeof(KILN_BODIES_SERVICE) - 1}, KILN_BODIES_VERSION));
@@ -1295,10 +1297,14 @@ void merge_all() {
 }
 
 void KILN_CALL on_resources_ready(void*) {
-    std::lock_guard lock(g_mu);
+    std::unique_lock lock(g_mu);
     if (g_started) return;
     merge_all();
-    tell_bodies();
+    try {
+        tell_bodies(lock);
+    } catch (...) {
+        PA_W("playeranim: unable to request room for the merged states");
+    }
 }
 
 // ---- mods that go or change after the merge ---------------------------------------------------------------------------
