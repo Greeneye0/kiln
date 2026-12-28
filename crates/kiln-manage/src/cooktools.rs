@@ -157,6 +157,10 @@ static STAGING: AtomicU64 = AtomicU64::new(0);
 /// again. Writing is one at a time across threads and processes (a lock file beside the copy): the copy is staged in
 /// a folder of its own, checked again under the lock, and moved into place.
 pub fn unpack(cache: &Path) -> Result<PathBuf> {
+    unpack_until(cache, &|| false)
+}
+
+fn unpack_until(cache: &Path, stop: &dyn Fn() -> bool) -> Result<PathBuf> {
     if !shipped() {
         return Err(Error::new(
             ErrorCode::NotFound,
@@ -169,8 +173,8 @@ pub fn unpack(cache: &Path) -> Result<PathBuf> {
     }
     std::fs::create_dir_all(cache).map_err(|e| io("creating", cache, e))?;
     let lock_path = cache.join(format!("{}.lock", copy_id()));
-    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock_path).map_err(|e| io("opening", &lock_path, e))?;
-    lock.lock().map_err(|e| io("locking", &lock_path, e))?;  // released when `lock` is dropped, on every way out
+    let lock = crate::state::lock_file(&lock_path, std::time::Duration::from_secs(120), stop,
+        "another process is still unpacking the cook tools")?;
     if whole(&dir) {
         return Ok(dir);  // another thread or process wrote it while this one waited
     }
@@ -403,7 +407,7 @@ fn locate_inner(l: &Locate, require_zstd: bool, stop: &dyn Fn() -> bool) -> Resu
             let cache = l.cache.as_ref().ok_or_else(|| {
                 Error::new(ErrorCode::InvalidArgument, "cooktools::locate needs a cache folder for the shipped cook tools")
             })?;
-            (unpack(cache)?, Source::Shipped)
+            (unpack_until(cache, stop)?, Source::Shipped)
         }
     };
     let python = find_python(l, &root, require_zstd, stop)?;
@@ -831,6 +835,10 @@ mod tests {
         let t = std::time::Instant::now();
         assert_eq!(probe_within(&p, &bin, &|| false, std::time::Duration::from_secs(1)), None);
         assert!(t.elapsed() < std::time::Duration::from_secs(30), "{:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        let stop = || t.elapsed() >= std::time::Duration::from_millis(200);
+        assert_eq!(probe_within(&p, &bin, &stop, std::time::Duration::from_secs(60)), None);
+        assert!(t.elapsed() < std::time::Duration::from_secs(15));
         // one that answers as a Python does and then never ends is none either
         std::fs::write(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\nsleep 600\n").unwrap();
         assert_eq!(probe_within(&p, &bin, &|| false, std::time::Duration::from_secs(1)), None);
