@@ -73,7 +73,9 @@ bool current(const std::string& line) {
 bool write(const std::filesystem::path& path, const std::string& text, bool append) {
     try {
         std::ofstream out(path, std::ios::binary | (append ? std::ios::app : std::ios::trunc));
-        return bool((out << text).flush());
+        out << text;
+        out.close();
+        return bool(out);
     } catch (...) {
         return false;
     }
@@ -93,18 +95,23 @@ const char* previous_failure() {
     trying_path = root / "subsurface-patch.trying";
     off_path = root / "subsurface-patch.off";
     std::string line, found;
-    {
+    if (std::filesystem::exists(trying_path)) {
         std::ifstream in(trying_path);
         while (std::getline(in, line))
             if (current(line)) found += line + "\n";
+        if (!in.eof() || in.bad()) return "Kiln cannot read kiln/state/subsurface-patch.trying. The game keeps its own light.";
     }
     if (!found.empty()) {
-        if (write(off_path, found, true)) remove_marker();
+        if (!write(off_path, found, true))
+            return "The game closed while compiling a shader. Kiln could not save the refusal. The record stays in kiln/state/subsurface-patch.trying.";
+        remove_marker();
         return "The game closed while compiling a shader last time. Delete kiln/state/subsurface-patch.off to try again.";
     }
+    if (!std::filesystem::exists(off_path)) return nullptr;
     std::ifstream in(off_path);
     while (std::getline(in, line))
         if (current(line)) return "The driver refused a shader before. Delete kiln/state/subsurface-patch.off to try again.";
+    if (!in.eof() || in.bad()) return "Kiln cannot read kiln/state/subsurface-patch.off. The game keeps its own light.";
     return nullptr;
 }
 

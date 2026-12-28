@@ -272,6 +272,19 @@ const Case cases[]{
         for (int i = 0; i < 900; ++i) skin::after_present();
         assert(last == KILN_VFX_SUBSURFACE_OFF && lines == 1 && reason.find("No matching") != std::string::npos);
     }},
+    {"unreadable-record", [] {
+        fs::create_directory(root / disabled);
+        start();
+        assert(tag(make(model)) == glow && tag(make(light)) == light && !scans);
+        assert(last == KILN_VFX_SUBSURFACE_OFF && lines == 1);
+    }},
+    {"crash-record-not-transferred", [] {
+        std::ofstream(root / marker) << "mark 20-0001 v" << skin::kMarkVersion << "\n";
+        fs::create_directory(root / disabled);
+        start();
+        assert(tag(make(model)) == glow && tag(make(light)) == light && !scans);
+        assert(fs::exists(root / marker) && reason.find(".trying") != std::string::npos);
+    }},
     {"matcher-light", [] {
         reject_light = true;
         start();
