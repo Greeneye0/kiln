@@ -203,6 +203,86 @@ void case_mod_goes() {
           "in the next world it is an item whose mod is gone (" + state + "): " + listed().dump().substr(0, 220));
     check(kc::map_count(fake::server_reg.addr() + kc::E.items_map) == 2, "once (and the like item)");
 }
+
+void other_client_base(const Like& like) {
+    client_base = fake::make_item(fake::kBaseId, 0x5B, fake::kBase);
+    give(client_base, like);
+    fake::client_reg.make();
+    fake::client_reg.put(fake::kBaseId, client_base);
+}
+
+void case_client_takes_it() {
+    start({});
+    other_client_base({.debuff = true});
+    add_named(kRefused);
+    world_ready();
+    items_go_in(KILN_WORLD_CLIENT, fake::client_world);
+    check(in_client() && !in_server() && listed().value("refused", false), "the client's success cannot clear the server's refusal");
+    const auto local = in_client();
+    stand_in(kLastGood);
+    is_the_stand_in("the server still needs a stand-in before the save");
+    items_go_in(KILN_WORLD_CLIENT, fake::client_world);
+    check(in_client() == local, "the client keeps its own accepted clone");
+}
+
+void case_only_client_refuses() {
+    start({.debuff = true});
+    other_client_base({});
+    stand_in(kLastGood);  // from a local world's record, before its mod
+    add_named(kRefused);
+    world_ready();
+    is_the_item("the server took it");
+    const auto old = in_server();
+    items_go_in(KILN_WORLD_CLIENT, fake::client_world);
+    check(in_client() && in_server() == old, "only the client needs a stand-in");
+    is_the_item("the client cannot rename the server's item or change its listing");
+    std::string why;
+    check(kc::nc_registry_registered(KILN_CONTENT_ITEMS, "test-items:item", &why), "the entry is registered in the active server world");
+}
+
+void case_rollback_to_kept() {
+    start({});
+    add_named(kRefused);
+    world_ready();
+    stand_in(kLastGood);
+    const auto before = kc::nc_export_fingerprint();
+    const auto clone = in_server();
+    kc::nc_pack_mark(7);
+    std::string rep;
+    const auto replacement = std::string(R"({"guid":")") + kBlade + R"(","name":"Mod_Item","base":")" + fake::kBase +
+                             R"(","displayName":"Provisional","drops":[{"table":"Some_Table","chance":1}]})";
+    check(kc::nc_define(7, KILN_CONTENT_ITEMS, replacement, true, "pack", &rep) == KILN_OK && in_server() != clone,
+          "the pack temporarily takes the stand-in's place");
+    check(kc::nc_pack_rollback(7) == 1, "the pack throws");
+    kc::nc_pack_unmark();
+    check(in_server() == clone && kc::nc_export_fingerprint() == before, "the original clone and sync body return");
+    is_the_stand_in("rollback");
+    check(add_named(kGood), "a later repair");
+    is_the_item("repaired after rollback");
+}
+
+void case_owner_of_stand_in_goes() {
+    start({});
+    add_named(kRefused);
+    world_ready();
+    stand_in(kLastGood);
+    const auto before = kc::nc_export_fingerprint();
+    kc::nc_undefine_owner(kKiln);
+    is_the_stand_in("the registered stand-in survives its owner until replaced");
+    check(kc::nc_export_fingerprint() == before, "the refused definition is not exported in its place");
+    check(add_named(kGood), "its mod repairs the item");
+    is_the_item("the item can still return");
+}
+
+void case_name_reused() {
+    start({});
+    check(define_text(std::string(R"({"guid":")") + kBlade + R"(","name":"Renamed","base":"Gone_Base"})"), "the mod renamed its item");
+    world_ready();
+    stand_in(kLastGood);  // the previous version's name is Mod_Item
+    check(define_text(std::string(R"({"guid":")") + kTool + R"(","name":"Mod_Item","base":")" + fake::kBase + R"("})"),
+          "a new item uses its old name");
+    check(fake::server_reg.get(id_of_text(kTool)) != 0, "a stand-in cannot reserve a name against a real item");
+}
 }  // namespace
 
 int main() {
@@ -216,6 +296,11 @@ int main() {
         {"a stand-in that is refused too", &case_refused_stand_in},
         {"no drops, no recipes", &case_not_handed_out},
         {"the mod goes", &case_mod_goes},
+        {"accepted by the client only", &case_client_takes_it},
+        {"refused by the client only", &case_only_client_refuses},
+        {"a pack rolls back to a stand-in", &case_rollback_to_kept},
+        {"the owner of the stand-in goes", &case_owner_of_stand_in_goes},
+        {"another item takes the old name", &case_name_reused},
     };
     return run_cases("refused-items-test", cases, std::size(cases));
 }
