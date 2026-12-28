@@ -5,10 +5,11 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
+using Kiln;
 using Kiln.FakeUi;
 using Xunit;
 
-namespace Kiln.UiLayoutTests;
+namespace UiLayoutsTestSuite;
 
 [Collection(UiSerial.Name)]
 public sealed unsafe class UiLayoutUseTests : IDisposable
@@ -177,6 +178,8 @@ public sealed unsafe class UiLayoutUseTests : IDisposable
         Assert.Equal(HudPanels.LayoutUse.Done, r);
     }
 
+    private static bool Hid(HudPanel p) => p.Saved is { Hidden: true };
+
     private static HudPanelKey Key(GameHudPart part) => HudPanels.LayoutPartKeys.Single(k => HudPanels.PartOf(k) == part);
 
     // ---- save, use, undo ----
@@ -219,7 +222,7 @@ public sealed unsafe class UiLayoutUseTests : IDisposable
         Assert.Equal((400f, 300f), _size);
         Assert.Equal(1u, _posCond);  // now, not at the next opening
         Assert.Equal(first, panel.Rect);
-        Assert.False(panel.Hidden);
+        Assert.False(Hid(panel));
         Assert.Equal(Vitals, GameRect(GameHudPart.Vitals));  // it was where it belongs, so it is again
         Assert.True(HudLayouts.Read(Key(GameHudPart.Compass))!.Value.Hidden);
         Assert.Equal((50f, 60f), (HudLayouts.ReadBars().Mana.X, HudLayouts.ReadBars().Mana.Y));
@@ -231,7 +234,7 @@ public sealed unsafe class UiLayoutUseTests : IDisposable
         Plan();
         Frame(window);
         Assert.Equal((1200f, 750f, .5f, .5f), _pos);
-        Assert.True(panel.Hidden);
+        Assert.True(Hid(panel));
         Assert.Equal(new UiRect(240, 840, 430, 100), GameRect(GameHudPart.Vitals));
         Assert.Null(HudLayouts.Read(Key(GameHudPart.Compass)));
         Assert.Equal(0f, HudLayouts.ReadBars().Mana.X);
@@ -373,7 +376,7 @@ public sealed unsafe class UiLayoutUseTests : IDisposable
 
         var mod = Mod("late");
         var panel = Panel(mod);
-        Assert.True(panel.Hidden);
+        Assert.True(Hid(panel));
         var window = Window(mod);
         Frame(window);
         Assert.Equal((480f, 540f), (_pos!.Value.X, _pos.Value.Y));

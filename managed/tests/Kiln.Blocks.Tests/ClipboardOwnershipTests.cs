@@ -32,6 +32,15 @@ public sealed class ClipboardOwnershipTests
             if (Fail == "put-exception") throw new EntryPointNotFoundException();
             return NonNullOwner && Fail != "put" ? Transferred = h : 0;
         }
+        internal string? Held;            // what another program put there
+        internal nuint? HeldBytes;        // its block's size, when it is not the text's own with its zero
+        internal override nint Take()
+        {
+            Calls.Add("take");
+            if (Fail == "take-exception") throw new EntryPointNotFoundException();
+            return Held is null ? 0 : Memory = Marshal.StringToHGlobalUni(Held);
+        }
+        internal override nuint Size(nint h) => HeldBytes ?? (nuint)(Held!.Length + 1) * 2;
         public void Dispose() { if (Memory != 0) Marshal.FreeHGlobal(Memory); }
     }
 
@@ -65,5 +74,39 @@ public sealed class ClipboardOwnershipTests
         if (fail == "owner") Assert.Empty(api.Calls);
         if (fail == "empty") Assert.DoesNotContain("put", api.Calls);
         if (fail is "allocate" or "lock") Assert.DoesNotContain("empty", api.Calls);
+    }
+
+    [Theory]
+    [InlineData("KILNUI1:abc", 100, "KILNUI1:abc")]
+    [InlineData("KILNUI1:abc", 8, "KILNUI1:")]
+    [InlineData("", 100, "")]
+    [InlineData("one\0two", 100, "one")]
+    public void A_paste_reads_no_more_than_it_was_asked_for_and_leaves_the_clipboard_as_it_is(string held, int max, string read)
+    {
+        using var api = new Clipboard { Held = held };
+        Assert.Equal(read, ClipboardText.GetWithPlatform(max, api));
+        Assert.Equal(["open", "take", "lock", "unlock", "close"], api.Calls);
+    }
+
+    [Fact]
+    public void A_text_without_an_end_is_read_no_further_than_its_block()
+    {
+        using var api = new Clipboard { Held = "abcdef", HeldBytes = 7 };  // three letters and a half
+        Assert.Equal("abc", ClipboardText.GetWithPlatform(100, api));
+    }
+
+    [Theory]
+    [InlineData("owner")]
+    [InlineData("open")]
+    [InlineData("nothing")]
+    [InlineData("lock")]
+    [InlineData("take-exception")]
+    public void A_paste_that_fails_is_no_text_and_closes_only_an_open_clipboard(string fail)
+    {
+        using var api = new Clipboard { Fail = fail, Held = fail == "nothing" ? null : "text" };
+        Assert.Null(ClipboardText.GetWithPlatform(100, api));
+        Assert.Equal(fail is "owner" or "open" ? 0 : 1, api.Calls.Count(c => c == "close"));
+        Assert.DoesNotContain("free", api.Calls);
+        Assert.DoesNotContain("empty", api.Calls);
     }
 }

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // The text code of a UI layout: what goes in comes out, how long it is, and that no text from a stranger does more than get a
 // "no" (cut, changed, blown up, from a newer Kiln, wrong kinds, 100,000 entries, noise).
+using Kiln;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using Xunit;
 
-namespace Kiln.UiLayoutTests;
+namespace UiLayoutsTestSuite;
 
 public sealed class UiLayoutCodeTests(ITestOutputHelper output)
 {
