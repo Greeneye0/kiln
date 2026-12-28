@@ -21,6 +21,8 @@ public sealed class GuardComboLabMod : Mod
     private IDisposable? _program;
     private EntityId _enemy;
     private Tapper? _tapper;
+    private readonly JsonArray _did = [];
+    private string _doing = "";
 
     public override void OnLoad()
     {
@@ -51,7 +53,17 @@ public sealed class GuardComboLabMod : Mod
 
     private void Before(in TickInfo tick) => _tapper?.Press();
 
-    private void After(in TickInfo tick) => _tapper?.Look();
+    private void After(in TickInfo tick)
+    {
+        _tapper?.Look();
+        if (_enemy.IsNone || _did.Count >= 60 || !Creatures.Of(_enemy).Exists) return;
+        // what the creature does: whom it is after, and its action. Two creatures that never struck told nothing of why
+        var (c, a) = (Creatures.Of(_enemy), Abilities.SequenceOf(_enemy));
+        var now = $"{c.State}, after {c.Target.Value}, {(a is { Sequence: not 0 } s ? Content.Sequences.Get($"0x{s.Sequence:x8}")?.Name ?? $"0x{s.Sequence:x8}" : "nothing")}";
+        if (now == _doing) return;
+        _doing = now;
+        _did.Add(new JsonArray(tick.Step, now));
+    }
 
     private void OnCommand(CommandContext ctx) => _ = Run([.. ctx.Args], ctx.Source.Player);
 
@@ -85,6 +97,9 @@ public sealed class GuardComboLabMod : Mod
                     Tell("ENEMY", new() { ["entity"] = _enemy.Value });
                     break;
                 case "away":
+                    Tell("BEAST", new() { ["entity"] = _enemy.Value, ["did"] = _did.DeepClone(), ["health"] = Combat.TryGetHealth(player, out var h) ? h.Current : null });
+                    _did.Clear();
+                    _doing = "";
                     if (!_enemy.IsNone) Spawn.Destroy(_enemy);
                     _enemy = default;
                     Combat.Heal(player, 100000);
