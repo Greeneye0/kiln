@@ -112,6 +112,16 @@ int main() {
     ranged.level[2] = 20; ranged.level[3] = 55;
     pide_commit(&ranged, &spawn, KILN_ITEMS_UNLOCK, 2, 7);
     check(ranged.perks[1] == 2 && ranged.level[2] == 22 && ranged.level[3] == 55, "a type with a range: a maximum the level stays under is left alone");
+    Fixture top;
+    top.level[2] = top.level[3] = 55;
+    pide_commit(&top, &spawn, KILN_ITEMS_GEM_SLOT, 0, 7);
+    check(top.perks[1] == 0 && top.level[2] == 55 && top.level[3] == 55, "a socket alone leaves both levels alone");
+    pide_commit(&top, &spawn, KILN_ITEMS_UNLOCK, 2, 7);
+    check(top.perks[1] == 2 && top.level[2] == 57 && top.level[3] == 57, "the give raises both values before the game's item level check");
+    pide_commit(&top, &spawn, KILN_ITEMS_UNLOCK, 2, 7);
+    check(top.perks[1] == 2 && top.level[2] == 57 && top.level[3] == 57, "the same upgrades never raise the level twice");
+    pide_commit(&top, &spawn, KILN_ITEMS_UNLOCK, 255, 7);
+    check(top.perks[1] == 4 && top.level[2] == 59 && top.level[3] == 59, "unlocking all adds only the remaining levels");
     level_index = 1;
     Fixture swapped;
     swapped.level[2] = 11; swapped.level[3] = 11;
