@@ -1,0 +1,10 @@
+{
+  "id": "circle-orders-lab",
+  "name": "Circle and Orders Lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "CircleOrdersLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab only: a dragon under circle orders and a wolf that another loader's mod sends at a door"
+}

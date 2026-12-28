@@ -1,0 +1,10 @@
+{
+  "id": "kept-content-lab",
+  "name": "Kept Content Lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "KeptContentLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab only: a perk, a buff and two sequence copies, whose perk and buff the world refuses when the lab says so"
+}

@@ -1,0 +1,10 @@
+{
+  "id": "guard-combo-lab",
+  "name": "Guard and Combo Lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "GuardComboLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab only: tells each blocked hit and parry it hears of, and how fast a bot's sword blows follow each other"
+}

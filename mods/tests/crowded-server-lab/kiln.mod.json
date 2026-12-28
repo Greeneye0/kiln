@@ -1,0 +1,10 @@
+{
+  "id": "crowded-server-lab",
+  "name": "Crowded Server Lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "CrowdedServerLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab only: how full a server is, which settings its mods have, and how a player looks on it"
+}

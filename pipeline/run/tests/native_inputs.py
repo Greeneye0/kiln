@@ -19,7 +19,10 @@ TOP = "tools|mods|managed|crates|gpl|runtime|launcher|templates"
 NAMED = {".sh": rf"(?:^|[\s\"'/=])((?:{TOP})/[\w./-]+)", ".cpp": rf"(?:\.\./|\"/)((?:{TOP})/[\w./-]+)"}
 JOINED = rf"/ *[\"']((?:{TOP})(?:/[\w./-]+)?)[\"']((?: */ *[\"'][\w./-]+[\"'])*)"
 # (suite, place): why the suite does not need it
-NOT_READ = {("native/core/tests/test-debug-descriptor.sh", "tools/lab/lab.sh"): "only with a lab of its own; without one it ends before"}
+NOT_READ = {
+    ("native/core/tests/test-debug-descriptor.sh", "tools/lab/lab.sh"): "only with a lab of its own; without one it ends before",
+    ("native/services/ui/tests/subsurface_mark_test.sh", "tools/kfc"): "only with the game's files (KILN_GAME); no check sets them",
+}
 
 
 def code(name, text):

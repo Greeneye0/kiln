@@ -1,0 +1,104 @@
+schema  = 1
+id      = "server.crowded"
+about   = "A server with many mods that have settings and programs starts clean and refuses no program; a size and leg length that a joined player picks at the barber reach it whole, stay over a restart and go away again"
+level   = "server"
+gate    = false
+touches = [
+  "native/services/world/**",
+  "managed/Kiln.Api/Config*",
+  "managed/services/Kiln.Visuals/**",
+  "mods/tests/crowded-server-lab/**",
+]
+limit_s = 420
+
+[server]
+new    = true
+mods   = ["lab-agent", "crowded-server-lab", "crowd-settings-1", "crowd-settings-2", "crowd-settings-3", "crowd-settings-4", "crowd-settings-5", "crowd-settings-6", "crowd-settings-7", "crowd-settings-8"]
+rows   = ["kiln.labbot", "labbot.join", "combat.blocks", "combat.parries", "combat.combo_handover"]
+config = { "kiln/config/labbot.json" = { keepCharacters = true }, "kiln/config/crowd-settings-3.json" = { count = 9 } }
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "csl room"
+mod      = "crowded-server-lab"
+within_s = 30
+as       = "room"
+
+[[step]]
+do = "files"
+as = "files1"
+
+[[step]]
+who   = "Ada"
+do    = "barber"
+visit = 1
+shape = { Height = 1.25, Proportions = { Legs = { Length = 1.2, Thickness = 1.0 } } }
+as    = "tall"
+
+[[step]]
+do = "save"
+
+[[step]]
+who = "Ada"
+do  = "leave"
+
+[[step]]
+do = "restart"
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+do = "files"
+as = "files2"
+
+[[step]]
+who   = "Ada"
+do    = "barber"
+visit = 1
+shape = { Height = 1.0 }
+as    = "reset"
+
+[[fact]]
+id     = "no program is refused, and there is room left, with everything on"
+expect = "places(1) and places(2)"
+
+[[fact]]
+id     = "each mod has its settings and its program runs"
+expect = "crowd_runs(1) and crowd_runs(2)"
+
+[[fact]]
+id     = "nothing in the log warns about them"
+expect = "quiet(1) and quiet(2)"
+
+[[fact]]
+id     = "a second start writes no settings file anew"
+expect = "files1 == files2"
+
+[[fact]]
+id     = "the barber's draft reaches the server whole: height, legs, once, and the player stays on the ground"
+expect = "reached(tall, 1.25, 1.2)"
+
+[[fact]]
+id     = "it is there after a restart"
+expect = "near(reset.before.height, 1.25, 0.001) and near(reset.before.legs, 1.2, 0.001)"
+
+[[fact]]
+id     = "the normal size reaches the server too"
+expect = "reached(reset, 1, 1)"
+
+[[fact]]
+# EMF writes one at each stop of a server with a mod that listens for hits on the world (known: out/labs-3342/FAULTS.md, 3)
+id     = "no other error was logged"
+expect = 'len(errors()) == said("environment hit subscription could not drain")'
+
+[[control]]
+id     = "all settings files are there"
+expect = "len(files1) >= 16"
