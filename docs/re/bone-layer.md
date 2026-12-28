@@ -87,11 +87,11 @@ under it, 39 and 69 the shoulders, 100 and 101 helpers. Sets of a mod's own bone
 ## Not done
 
 Clips, turned bones and a mod's own bones on the game's character previews: those are other instances of the graph, without an
-entity of the client's world. Only the body shape reaches them (below).
+entity of the client's world. Only the body shape reaches them (below), and parts that need no bones of a mod's own.
 
 ## The character preview
 
-`native/services/visuals/preview_shape.cpp`, `sigdb/symbols/client.d/body-preview.json` (feature `visuals.body_preview`, since
+`native/services/visuals/preview_shape.cpp` (whose figure it is: `preview_subject.cpp`), `sigdb/symbols/client.d/body-preview.json` (feature `visuals.body_preview`, since
 1.0). Offsets are captured from the instructions that use them; `tests/preview_shape_sigdb_test.py` checks them on every
 measured client.
 
@@ -114,5 +114,6 @@ measured client.
   records for the mode, slot, link generation and signature. It erases an old marker on reuse by another producer.
   The marker never enters CharacterSetup or a save. A missing marker, another subject or an empty preview drops
   that preview's thickness before the game can reuse the pose. A new generation ignores an update still in progress.
-- The links are in only while there is a shape.
+- The links are in only while there is a shape. The one that marks the records stays while a mod's body parts use it too
+  ([building.md](building.md) 3.2.5).
 - Not done: the previews of the main menu's character list, and the camera, which keeps its distance.

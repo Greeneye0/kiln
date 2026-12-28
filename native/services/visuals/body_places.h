@@ -24,7 +24,7 @@ KilnResult KILN_CALL wings(KilnOwner owner, const KilnVisualsWing* rows, uint32_
 
 // For the equipment hook (any thread): whether some character's parts hide body parts or raise fits, and the masks of one.
 // places_caller first, with the resolve's return address: only the program Kiln draws the parts after takes their masks.
-// The inventory's doll resolves the same character and shows none of its parts, so it keeps the game's own body.
+// The inventory's doll resolves the same character too; its parts are put on by preview_parts.cpp.
 bool places_masks_wanted();
 void places_caller(uintptr_t return_address);
 bool places_masks(uint32_t entity, uint32_t* hides, uint32_t* fits, void* unused);

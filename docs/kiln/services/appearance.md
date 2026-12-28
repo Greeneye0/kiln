@@ -576,12 +576,12 @@ save editor that shows a character's look puts the layer's set fields over the b
 - In the game, no picker of Kiln's shows `Preview`s or asks `Unlock` yet: there only mods read them, through
   `CharacterCatalog` (a mod's `EditorTab` can show them). The launcher's save editor shows a mod look's `Preview` and
   a lock that names its rule (since 0.2.0-dev.33.18); it does not run the rule.
-- A preset's `Parts` draw once the preset is applied, but the creator's and barber's 3D preview
-  ([CharacterEditor](character-editor.md)) doesn't draw body parts yet, and the launcher's race pick clears them (its
+- A preset's `Parts` show in the creator's and barber's 3D preview since 1.0
+  ([CharacterEditor](character-editor.md#body-parts-in-the-preview-since-10)); the launcher's race pick clears them (its
   `editor-assets/modded/looks.json` names them; it doesn't apply them). Eyebrows are no preset part (`parts.eyeBrow` is
   refused): a preset gives its eyebrow colour only.
-- Parts in mods' places and hidden regions are drawn in the world only: the equipment screen's paper doll,
-  `Ui.CreateCharacterPreview`, the character creator and the barber show the character without them.
+- Parts in mods' places and hidden regions are drawn in the world and, since 1.0, on the figure at the barber, in the creator
+  and on the player's own pages. `Ui.CreateCharacterPreview` and the journal show the character without them.
 - The barber is watched on the server tick, not stopped before it applies: a canceled change may show for a moment.
 - A barber pick put back after two failed writes. If a hosted barber draft is decided while a mod's look write is still
   on its way, a refused hairstyle or beard is put back to the style that write sets (what `Appearance.Of` reads then).

@@ -1727,7 +1727,7 @@
     "preview/ImageSize": "0x1058a20",
     "preview/InnerRender": "0xf7df0",
     "preview/ItemTime": "0x47bb4b",
-    "preview/LocalPrefixReturn": "0x38dbd3",
+    "preview/LocalAppearancePrefixRet": "0x38dbd3",
     "preview/LocalProducer": "0x38d8d0",
     "preview/LocalProducer.RowsBeginCall": "0x38d8f0",
     "preview/MagicHelper": "0x3e3b00",
@@ -6854,7 +6854,8 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@preview/Update.figure_graph": "static",
-        "@preview/Update.figure_submit": "static"
+        "@preview/Update.figure_submit": "static",
+        "preview/LocalAppearancePrefixRet": "static"
       },
       "constants": {
         "preview/figure.graph": "static",
@@ -12149,7 +12150,6 @@
         "@preview/PresetFind.records": "static",
         "@preview/Update.options_local": "static",
         "@preview/Update.slots": "static",
-        "preview/LocalPrefixReturn": "static",
         "preview/PresetFind": "static"
       },
       "constants": {
