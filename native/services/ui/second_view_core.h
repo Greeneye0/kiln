@@ -63,6 +63,7 @@ struct Drawing {
     bool hold = false;     // the mesher waits for the terrain's tree
     // the answer
     bool drawn = false, full = false;
+    KilnRenderViewContents content{};
     uint32_t used_width = 0, used_height = 0;
     float near_plane = 0, far_plane = 0;
 };
@@ -308,7 +309,7 @@ public:
         leave();
     }
 
-    struct Counts { uint32_t views = 0, open = 0, live = 0, made = 0, stranded = 0; bool linked = false; };
+    struct Counts { uint32_t views = 0, open = 0, live = 0, objects = 0, actors = 0, made = 0, stranded = 0; bool linked = false; };
     Counts counts() const {
         std::lock_guard lock(mu_);
         Counts c;
@@ -318,6 +319,10 @@ public:
             if (i->closed.load() || i->state.state == KILN_RENDER_VIEW_ENDED) continue;
             ++c.open;
             c.live += i->state.state == KILN_RENDER_VIEW_LIVE;
+            if (i->state.state == KILN_RENDER_VIEW_LIVE) {
+                c.objects += i->state.content.objects.shown;
+                c.actors += i->state.content.actors.shown;
+            }
         }
         c.stranded = stranded_;
         c.linked = linked_;
@@ -761,6 +766,7 @@ private:
         s.drawing_ms = ms;
         s.average_ms = ms < 0 ? -1 : ms / float(s.every);
         s.step_ms = i.step_ms, s.record_ms = record_ms;
+        s.content = d.content;
         s.features = i.is.features;
     }
 };

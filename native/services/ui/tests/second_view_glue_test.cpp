@@ -52,6 +52,8 @@ const std::map<std::string, int64_t, std::less<>> kPlaces{
     {"second/tree.free", 0x10398}, {"second/tree.factor", 0x10494}, {"second/input.camera", 0x38}, {"second/input.focus", 0x298},
     {"second/focus.own", 0x18}, {"second/input.weather", 0x326}, {"second/input.glass", 0x285}, {"second/source.ready", 0x14},
     {"region/origin", 0x30}, {"second/source.grid", 0x40},
+    {"visuals/inst.transform", 0x38}, {"visuals/inst.model", 0x108}, {"visuals/inst.unanimated", 0x13c},
+    {"body/instance.blend_entries", 0x14c}, {"body/instance.blend_count", 0x19c},
 };
 
 struct Block {

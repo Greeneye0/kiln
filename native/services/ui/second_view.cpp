@@ -29,6 +29,7 @@
 #include "second_view.h"
 #include "second_view_core.h"
 #include "second_view_scene.h"
+#include "second_view_sync.h"
 #include "ui.h"
 #include "view_room.h"
 #include "vk_work_gate.h"
@@ -102,6 +103,7 @@ struct Game final : Machine {
         SceneMemory::Hold memory;
         scene_pictures::Lease target;
         World world;             // what it was made from
+        content::Sync content;
         KilnRenderView made{};
         uintptr_t view = 0;      // the game's
         uint64_t drawn = 0;      // the frame of its last drawing, by the graphics device's own count
@@ -235,6 +237,7 @@ struct Game final : Machine {
             case Tree::foreign: reason = KILN_RENDER_VIEWS_LAYOUT; break;
         }
         s.committed = scenes().commit(s.ticket);
+        if (s.committed && reason == KILN_RENDER_VIEWS_OK) s.content.prepare(*g_api);
         discard = reason != KILN_RENDER_VIEWS_OK;
         return reason;
     }
@@ -280,7 +283,7 @@ struct Game final : Machine {
         if (!rtex::fed(view)) *why = "its render texture ended, or shows something else now";
         return KILN_RENDER_VIEWS_TEXTURE;
     }
-    Did tick(uint32_t slot, const Shot&, const KilnRenderView&, int64_t elapsed_ns, const char** why) override {
+    Did tick(uint32_t slot, const Shot& shot, const KilnRenderView& v, int64_t elapsed_ns, const char** why) override {
         Slot& s = slots[slot];
         Parts own, players;
         int64_t told = 0;
@@ -295,6 +298,12 @@ struct Game final : Machine {
                 !finished(render::sceneEnvironment::call(g_owner, reinterpret_cast<void*>(own.scene), reinterpret_cast<const void*>(light)),
                           render::sceneEnvironment::kId))
                 return Did::wrong;
+            const auto can_copy = render::sceneReady::call(g_owner, reinterpret_cast<void*>(own.scene));
+            if (!finished(can_copy, render::sceneReady::kId)) return Did::wrong;
+            s.content.cost = {};
+            if (can_copy.value && !content::guarded([&] {
+                    return s.content.update(g_mem, {ticks, milliseconds}, GetTickCount64(), players.scene, own.scene, shot, v.content);
+                }, faulted_call)) return *why = "the second scene changed its models", Did::wrong;
             if (!g_mem.get(uintptr_t(description), &told)) return Did::wrong;
             if (told != elapsed_ns && !g_mem.put(uintptr_t(description), elapsed_ns)) return Did::wrong;
         }
@@ -373,6 +382,8 @@ struct Game final : Machine {
             active.shot = d.shot;
             active.scale = d.scale;
             frame.kind = stages::Kind::secondary;
+            d.content = s.content.cost;
+            d.content.frame = frame.number;
             frame.view = d.view;
             frame.scene = reinterpret_cast<void*>(s.view);
             frame.state = own.state;
@@ -429,6 +440,7 @@ struct Game final : Machine {
     bool let_go(Slot& s) {
         Parts p;
         if (s.view && !parts_of(g_mem, at, s.view, &p)) return false;
+        if (s.view && !content::guarded([&] { return s.content.finish(g_mem, p.scene); }, faulted_call) && faulted_call) return false;
         void* view = reinterpret_cast<void*>(std::exchange(s.view, 0));
         return !view || finished(render::viewDestroy::call(g_owner, &view), render::viewDestroy::kId);
     }
@@ -624,12 +636,19 @@ std::atomic<bool> g_accepting{false};
 
 KilnResult KILN_CALL view_set(KilnOwner owner, KilnHandle handle, const KilnRenderView* view, KilnHandle* out) try {
     if (out) *out = 0;
-    if (!owner || !view || !out || view->size < sizeof *view) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner || !view || !out || view->size < offsetof(KilnRenderView, content)) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_accepting.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
     if (owner_gone(owner)) return KILN_ERR_REVOKED;
     uint32_t width = 0, height = 0;
     if (!rtex::texture_size(owner, view->texture, &width, &height)) return KILN_ERR_NOT_FOUND;
-    const KilnResult rc = views().set(owner, handle, *view, width, height, out);
+    KilnRenderView request{};
+    std::memcpy(&request, view, view->size >= sizeof request ? sizeof request : offsetof(KilnRenderView, content));
+    request.size = sizeof request;
+    const KilnResult rc = views().set(owner, handle, request, width, height, out);
+    const auto& c = request.content;
+    static std::atomic<bool> warned{false};
+    if (rc == KILN_OK && (c.objects > 256 || c.actors > 96 || c.parts > 24 || c.object_range > 160 || c.actor_range > 120) && !warned.exchange(true))
+        logf(KILN_LOG_WARN, "render: a second view asks for more objects or actors than usual. It may take more frames to show them.");
     if (rc == KILN_OK && (view->features & (KILN_RENDER_VIEW_BOUNCED_LIGHT | KILN_RENDER_VIEW_WORLD_DISTANCE)) && !g_game.warned.exchange(true))
         logf(KILN_LOG_WARN, "render: a mod switched on bounced light or the world's distance field in a second view. Graphics cards have hung with them there. "
              "Without them this cannot happen");
@@ -638,11 +657,14 @@ KilnResult KILN_CALL view_set(KilnOwner owner, KilnHandle handle, const KilnRend
     return KILN_ERR_INTERNAL;
 }
 KilnResult KILN_CALL view_read(KilnOwner owner, KilnHandle handle, KilnRenderViewState* out) try {
-    if (out && out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    if (out && out->size < offsetof(KilnRenderViewState, content)) return KILN_ERR_INVALID_ARGUMENT;
     if (!owner || !handle) return out ? KILN_ERR_NOT_FOUND : KILN_ERR_INVALID_ARGUMENT;
     if (!out) return views().end(owner, handle);
     const uint32_t size = out->size;
-    const KilnResult rc = views().read(owner, handle, out);
+    KilnRenderViewState state{};
+    const KilnResult rc = views().read(owner, handle, &state);
+    if (rc != KILN_OK) return rc;
+    std::memcpy(out, &state, size >= sizeof state ? sizeof state : offsetof(KilnRenderViewState, content));
     out->size = size;
     // It waits for a world: whether there can be one with a second view in it is the room's to say.
     if (rc == KILN_OK && out->state == KILN_RENDER_VIEW_WAITING && out->reason == KILN_RENDER_VIEWS_NO_WORLD) {
@@ -658,10 +680,12 @@ KilnResult KILN_CALL view_read(KilnOwner owner, KilnHandle handle, KilnRenderVie
     return KILN_ERR_INTERNAL;
 }
 
-void views_count(uint32_t* open, uint32_t* live) {
+void views_count(uint32_t* open, uint32_t* live, uint32_t* objects, uint32_t* actors) {
     const auto c = views().counts();
     *open = c.open;
     *live = c.live;
+    *objects = c.objects;
+    *actors = c.actors;
 }
 
 void views_ready(bool cleanup) { g_accepting.store(cleanup, std::memory_order_release); }

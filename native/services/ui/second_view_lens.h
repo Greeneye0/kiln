@@ -125,6 +125,14 @@ inline bool settle(const KilnRenderView& in, uint32_t width, uint32_t height, Ki
     if (v.size < sizeof v || (v.flags & ~15u) || v.reserved || (v.features & ~uint32_t(KILN_RENDER_VIEW_ALL)) || width < kSmallest ||
         height < kSmallest) return false;
     v.size = sizeof v;
+    auto& content = v.content;
+    if ((content.omit & ~7u) || !std::isfinite(content.object_range) || content.object_range < 0 ||
+        !std::isfinite(content.actor_range) || content.actor_range < 0) return false;
+    if (!content.objects) content.objects = 256;
+    if (!content.actors) content.actors = 96;
+    if (!content.parts) content.parts = 24;
+    if (!content.object_range) content.object_range = 160;
+    if (!content.actor_range) content.actor_range = 120;
     if (!v.every) v.every = kEvery;
     if (v.budget_ms == 0) v.budget_ms = kBudget;
     if (v.scale == 0) v.scale = 1;
