@@ -1308,10 +1308,12 @@ internal static class AppearanceRuntime
     /// <summary><paramref name="look"/> with each mod content that isn't in <paramref name="old"/> and that its rule refuses the
     /// player as it was in <paramref name="old"/>. What the look's own preset names comes with the preset, whose rule has been
     /// asked before.</summary>
-    private static CharacterLook UnlockedLayer(EntityId p, CharacterLook old, CharacterLook look)
+    private static CharacterLook UnlockedLayer(EntityId p, CharacterLook old, CharacterLook look, uint picked)
     {
         const string what = "a barber draft";
-        var preset = ModLooks.Preset(look.Preset.Value);
+        // Only this draft's approved pick supplies its own locked content.
+        // A previously worn face can predate both these parts and this rule.
+        var preset = picked != 0 && picked == look.Preset.Value ? ModLooks.Preset(picked) : null;
         var given = preset?.Look;
         if (look.Hair != old.Hair && look.Hair != given?.Hair && Refuses(p, ModLooks.Style(look.Hair.Value)?.Unlock, what)) look = look with { Hair = old.Hair };
         if (look.Beard != old.Beard && look.Beard != given?.Beard && Refuses(p, ModLooks.Style(look.Beard.Value)?.Unlock, what)) look = look with { Beard = old.Beard };
@@ -1327,7 +1329,7 @@ internal static class AppearanceRuntime
             if (was != item && !(preset is not null && preset.Parts.TryGetValue(slot, out var own) && own == item) && Refuses(p, ModLooks.Style(item.Value)?.Unlock, what))
                 look = was is { } back ? look.WithPart(slot, back) : look.WithoutPart(slot);
         }
-        var givenPlaces = CharacterLook.PresetPlaces(look.Preset);
+        var givenPlaces = preset is null ? BodyPlaces.Nothing : CharacterLook.PresetPlaces(look.Preset);
         foreach (var (place, part) in look.Places.ToArray())
         {
             var was = old.Places.GetValueOrDefault(place);
@@ -1525,7 +1527,7 @@ internal static class AppearanceRuntime
             if (presetLeft) draftGame = draftGame with { Preset = before.Preset };  // as a refused one
             // An explicit preset clears every held style and part. Decide it before that destructive merge,
             // so refusing it still leaves the player's other choices and the draft's independent fields.
-            if (joined && draft.Preset != 0 && draft.Preset != old.Preset.Value)
+            if (joined && draft.Preset != 0)
             {
                 lock (Gate) if (!Observing.Add(entity.Value)) return null;
                 try
@@ -1543,7 +1545,7 @@ internal static class AppearanceRuntime
             {
                 // A rule can read this character. It sees the look before the draft.
                 lock (Gate) if (!Observing.Add(entity.Value)) return null;
-                try { look = UnlockedLayer(entity, old, look); }
+                try { look = UnlockedLayer(entity, old, look, draft.Preset); }
                 finally { lock (Gate) Observing.Remove(entity.Value); }
             }
             // Compare the actual component before an old undo or a handler can change

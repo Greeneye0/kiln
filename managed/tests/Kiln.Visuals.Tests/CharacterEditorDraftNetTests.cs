@@ -1036,4 +1036,23 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Assert.Empty(_drafts);
         Assert.Empty(_editor.AppliedBarberOverlays);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Wearing_a_locked_preset_is_not_permission_to_claim_its_new_parts_or_styles(bool namesPreset)
+    {
+        var head = CharacterCatalog.Parts(BodyPartSlot.Head).First(p => !p.IsMod).Id;
+        const uint hair = Locked + 1;
+        ModLooks.Register(new ModStyle("faces", "curl", hair, LookItemKind.Hair, _original.Hair.Value, [], null, LookUnlock.ModOnly));
+        ModLooks.Register(new ModPreset("faces", "old", Locked, "Old", null, _original.Preset,
+            _original with { Preset = new(Locked), Hair = new(hair) },
+            new Dictionary<BodyPartSlot, LookItemRef> { [BodyPartSlot.Head] = head }, null, null, LookUnlock.ModOnly));
+        var worn = (_original with { Preset = new(Locked) }).WithPart(BodyPartSlot.Feet, LookItemRef.None);
+        Assert.True(Appearance.Set(P, worn)); // e.g. an old grant, before the mod supplied the head
+        Submit(Draft(1, new() { Preset = namesPreset ? Locked : 0, Hair = hair, Parts = new() { ["Head"] = head.Value },
+            Shape = LookShapeValue.From(Tall) }, _looks.GameLook(P.Value)));
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(worn with { Shape = Tall }, Appearance.Of(P));
+    }
 }
