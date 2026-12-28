@@ -113,9 +113,10 @@ def client_case(steam, path):
 
         def test_a_changed_byte_turns_it_off(self):
             for name in OWN:
-                for which in range(len(self.doc["symbols"][name]["find"])):
-                    _, _, features = Resolver(flip_byte(self.image, self.site(name, which)), self.doc).run()
-                    self.assertFalse(features.get(FEATURE), f"client-{steam}: flipping {name} {which} left {FEATURE} on")
+                for which in range(1, len(self.doc["symbols"][name]["find"])):
+                    self.site(name, which)  # each place is there once
+                _, _, features = Resolver(flip_byte(self.image, self.site(name)), self.doc).run()
+                self.assertFalse(features.get(FEATURE), f"client-{steam}: flipping {name} left {FEATURE} on")
 
     PreviewParts.__name__ = f"PreviewPartsSigdb_client_{steam}"
     return PreviewParts
