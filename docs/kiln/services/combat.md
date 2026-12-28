@@ -1153,8 +1153,8 @@ ComboHandover.Clear(player);                                      // restores th
   Clients older than 0.2.0-dev.33.42 drop message 7 and predict the game's hand-over timing while the server stays authoritative.
 - **Capability and native table:** capability `combat.combo_handover` (`ComboHandover.Available`, `ComboHandover.Status`,
   sigdb site `speed/FollowUpTime` in `combat-speed.json`). Appended to `kiln.combat.speed` v1 (`set_combo_handover`,
-  `combo_handover_status`; `KILN_SPEED_COMBO_HANDOVER` bit `1 << 10`). With every factor at `1.0`, the hook is not
-  installed. Evidence: [../../re/action-speed.md](../../re/action-speed.md#combo-hand-over-since-020-dev3342).
+  `combo_handover_status`; `KILN_SPEED_COMBO_HANDOVER` bit `1 << 10`). The hook is installed with the first factor other
+  than `1.0` and then stays until the next start; with every factor back at `1.0` it changes nothing. Evidence: [../../re/action-speed.md](../../re/action-speed.md#combo-hand-over-since-020-dev3342).
 
 ### What Kiln scales
 For a classified action of a player, together:

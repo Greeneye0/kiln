@@ -6,7 +6,7 @@ window, on the HUD, over a four-cornered screen area (`RenderDraw.ImageQuad`) or
 
 - **captures** of the picture the game presents, once or again at an interval,
 - since 0.2.0-dev.33.42, **the mod's own picture**: a PNG file or RGBA pixels
-  ([A mod's own picture](#a-mods-own-picture-since-10)).
+  ([A mod's own picture](#a-mods-own-picture-since-020-dev3342)).
 
 Pixels can also be read back on the CPU (8-bit sRGB RGBA) to save or send them. Built for portal and camera mods: a portal
 that shows what its far end looked like, a photo mode, a minimap snapshot, a security camera that refreshes every few
