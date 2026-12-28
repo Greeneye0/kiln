@@ -7,7 +7,7 @@
 // and reach limits (docs/re/models.md section 9, "Wind"). The cook writes the coefficient, blow() gives the air its speed, every frame, right after
 // the game gave the line its gravity. So the strongest wind is a line that moves with the air, never one that is thrown.
 //
-// The breeze is the game's cloth's: its direction, and 4 to 6.5 m/s by three waves. The game's one speed for everything would swing a head of hair as
+// The breeze is the game's cloth's: its direction, and 1.5 to 6.5 m/s by three waves. The game's one speed for everything would swing a head of hair as
 // one piece, so a line meets the same waves a little later than its neighbour, and a place further down the wind later than one before it. All of
 // it follows from the simulation's clock and the place: no state, nothing per frame, the same at any frame rate and after any pause.
 #pragma once

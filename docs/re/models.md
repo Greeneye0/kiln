@@ -575,6 +575,7 @@ The solver has an air speed per chain and a setter for it, and nothing calls the
 | `0xee0b0` | `void(RenderSystem*, RenderInstance*, model data*, pose span*)`: per model and frame, on the pose job's threads, before the step: each chain's colliders and gravity. It works out the breeze at its start and drops the result |
 | `0x1215ea0` / `0x1215d30` | a chain's gravity, straight into a pool (index) / through the queued front end (id) |
 | `0x1215ef0` / `0x1215f40` | a chain's air speed, the same arguments, m/s in the world's axes. **No caller** |
+| `0x1212c70` | takes a chain out of a pool (both front ends) and sets its gravity and air speed to 0: the next chain in that place starts without wind |
 | `0x100ff0` | where the breeze blows: (−sin 1°, 0, cos 1°). Its speed is 4 + 2.5 × the mean of three cosines (5.87, 2.33 and 0.94 s) of the simulation's clock: 1.5 to 6.5 m/s |
 | `0x197e0`, `0x11340`, `0x89a0` | the step for AVX2, SSE4 and SSE2, chosen at `0x1cd30`: 32 chains a block, three substeps h of a third of the frame (at most 50 ms queued, 33 ms direct) |
 
