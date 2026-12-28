@@ -1410,7 +1410,15 @@ bool resolve_item(WorldState& ws, const std::string& sel, NameRec* out) {
     DefPtr stand_in;
     {
         std::lock_guard lock(store_mutex());
-        if (const DefPtr d = item_def(lower(sel), &stand_in)) return defined(*d);
+        const auto low = lower(sel);
+        if (const DefPtr d = item_def(low, &stand_in)) {
+            // Like an ordinary placeholder, a refused definition answers to its GUID but cannot hide a game
+            // item of the same name. This matters even before its stand-in arrives: recipes cache their outputs.
+            if ((ws.stand_ins.empty() && ws.item_errors.empty()) || low == d->guid_s ||
+                (!ws.stand_ins.count(d->id) && (ws.items.count(d->id) || world_error(ws, *d).empty())))
+                return defined(*d);
+            stand_in = d;
+        }
     }
     build_names(ws);
     if (auto it = ws.names.find(lower(sel)); it != ws.names.end()) {
@@ -2578,9 +2586,9 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
             if (items[i]->kept) stands_for.push_back(items[i]);
         for (const DefPtr& own : stands_for) items.push_back(own->kept);
     }
-    std::vector<DefPtr> prepare = defs;
-    prepare.insert(prepare.end(), items.begin() + static_cast<ptrdiff_t>(own_items), items.end());
-    for (const DefPtr& dp : prepare) {
+    const size_t first_pass = items.size();
+    for (size_t i = 0; i < defs.size() + stands_for.size(); ++i) {
+        const DefPtr& dp = i < defs.size() ? defs[i] : items[own_items + (i - defs.size())];
         std::string why;
         if (dp->placeholder && !unprepared.empty() && dp->registry_fields.contains("perks")) unprepared.insert(dp.get());
         else if (registry_live_prepare_entry_identities(dp->registry_fields, &why)) continue;
@@ -2609,6 +2617,13 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
             std::lock_guard lock(store_mutex());
             NameRec base{};
             if (!resolve_item(ws, d.base, &base) || !base.info || base.id == d.id) {
+                // Its base may itself be a stand-in in the second part of this pass. Give only the unresolved
+                // items one turn behind those, still before recipes and the save.
+                if (at < first_pass && first_pass > own_items && !base.info && base.id != d.id) {
+                    items.push_back(items[at]);
+                    stands_for.push_back(own ? stands_for[at - own_items] : nullptr);
+                    continue;
+                }
                 fail_once(ws, kind, d, "base item " + d.base + " not found");
                 continue;
             }
@@ -2685,6 +2700,12 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         {
             std::lock_guard store_lock(store_mutex());
             ws.items[d.id] = clone;
+            if (auto old = ws.stand_ins.find(d.id); old != ws.stand_ins.end()) {
+                // The returning item can have a different name. Retire only the name this stand-in still holds.
+                auto name = ws.names.find(lower(old->second->name));
+                if (name != ws.names.end() && name->second.id == d.id) ws.names.erase(name);
+                ws.all_gen = ~0ull;
+            }
             if (own) ws.stand_ins[d.id] = items[at];
             else ws.stand_ins.erase(d.id);
             if (!d.placeholder) ws.item_errors.erase(d.guid_s);

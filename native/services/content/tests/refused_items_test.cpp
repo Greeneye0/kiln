@@ -283,6 +283,40 @@ void case_name_reused() {
           "a new item uses its old name");
     check(fake::server_reg.get(id_of_text(kTool)) != 0, "a stand-in cannot reserve a name against a real item");
 }
+
+void case_name_after_repair() {
+    start({});
+    add_named(kRefused);
+    world_ready();
+    stand_in(kLastGood);
+    check(define_text(std::string(R"({"guid":")") + kBlade + R"(","name":"Renamed","base":")" + fake::kBase + R"("})"), "the mod repairs and renames its item");
+    check(define_text(std::string(R"({"guid":")") + kTool + R"(","name":"Mod_Item","base":")" + fake::kBase + R"("})"), "another item takes its old name");
+    check(fake::server_reg.get(id_of_text(kTool)) != 0, "the departed stand-in left the name free");
+}
+
+void case_kept_base() {
+    start({});
+    stand_in(kLastGood);
+    add_named(kRefused);
+    check(define_text(std::string(R"({"guid":")") + kTool + R"(","name":"Second","base":"Mod_Item","placeholder":{"mod":"gone"}})"),
+          "a second missing item's base is the first");
+    world_ready();
+    check(in_server() && fake::server_reg.get(id_of_text(kTool)), "both stand-ins are in before the save, without another definition");
+}
+
+void case_recipe_of_game_item() {
+    start({});
+    check(define_text(std::string(R"({"guid":")") + kBlade + R"(","name":")" + fake::kBase + R"(","base":"Gone_Base"})"), "a refused item uses a game name");
+    world_ready();
+    stand_in(kLastGood, nullptr, "0x0ba5e001");
+    check(in_server() != 0, "the item has a stand-in by id");
+    kc::Def recipe;
+    recipe.outputs.push_back({.item = fake::kBase});
+    auto& ws = kc::g_ws[KILN_WORLD_SERVER];
+    check(!kc::makes_stand_in(ws, KILN_WORLD_SERVER, recipe), "a recipe for the game item stays on its station");
+    recipe.outputs[0].item = kBlade;
+    check(kc::makes_stand_in(ws, KILN_WORLD_SERVER, recipe), "the GUID still names the stand-in");
+}
 }  // namespace
 
 int main() {
@@ -301,6 +335,9 @@ int main() {
         {"a pack rolls back to a stand-in", &case_rollback_to_kept},
         {"the owner of the stand-in goes", &case_owner_of_stand_in_goes},
         {"another item takes the old name", &case_name_reused},
+        {"the name is free after repair too", &case_name_after_repair},
+        {"the base of a stand-in is a refused item", &case_kept_base},
+        {"the recipe names a game item", &case_recipe_of_game_item},
     };
     return run_cases("refused-items-test", cases, std::size(cases));
 }
