@@ -26,6 +26,7 @@
     <InternalsVisibleTo Include="Kiln.Ui" />
     <InternalsVisibleTo Include="Kiln.Ui.Tests" />
     <InternalsVisibleTo Include="Kiln.Items.Tests" />
+    <InternalsVisibleTo Include="Kiln.Ui.Preview" />
     <InternalsVisibleTo Include="StationMenusTest" />
     <!-- the kit's content lookups fake (Fakes/GameLookups/) scripts the voxel material source (VoxelMaterialData.UseSource) -->
     <InternalsVisibleTo Include="Kiln.TestKit" />

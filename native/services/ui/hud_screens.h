@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // kiln.ui: which HUD screens the game shows with its chest-style transfer screen, the one that finds the other inventory
 // by play.target (PlayStateUi's switch sends StorageChest, CommerceProductChest and FactoryCrafting there; docs/re/game-ui.md
-// section 5). Since 0.2.0-dev.32.16 their numbers are keen::HudScreenType's names read from the build's reflection
+// section 5), and since 1.0 the Gem Forge's (ShroudForge: its menu reads the forge from play.target,
+// docs/re/gems-forge.md). Since 0.2.0-dev.32.16 their numbers are keen::HudScreenType's names read from the build's reflection
 // (kiln.types, game.cpp's game_ready), not numbers compiled into Kiln (0.2.0-dev.32.13: 22, 41, 28). A name the build
 // lacks (or no kiln.types) is no screen: Kiln.Ui reports that screen without its target entity. Plain logic, host-tested
 // by tests/hud_screens_test.cpp.
@@ -12,11 +13,11 @@
 namespace hud_screens {
 
 inline constexpr std::string_view kType = "keen::HudScreenType";
-inline constexpr std::string_view kTargetScreens[] = {"StorageChest", "CommerceProductChest", "FactoryCrafting"};
+inline constexpr std::string_view kTargetScreens[] = {"StorageChest", "CommerceProductChest", "FactoryCrafting", "ShroudForge"};
 inline constexpr int kCount = sizeof kTargetScreens / sizeof *kTargetScreens;
 
 struct TargetScreens {
-    int64_t value[kCount] = {-1, -1, -1};  // -1: not on this build (or not read yet)
+    int64_t value[kCount] = {-1, -1, -1, -1};  // -1: not on this build (or not read yet)
 };
 
 // `value(type, name)`: the enum value, -1 when missing (kiln::game_enum::value). A value the HUD's screen byte cannot

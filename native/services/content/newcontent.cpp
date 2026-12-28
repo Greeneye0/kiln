@@ -60,6 +60,7 @@
 #include "menulayout.h"  // kiln.stationmenus: station menu layouts and the own workshops' trees (own_build)
 #include "missing_input.h"  // the attack release while the held item is one this client lacks (plain logic)
 #include "missing_item_texts.h"  // the null item's ("Missing mod item") texts in every language Kiln ships
+#include "gem_forge_station.h"
 #include "nlohmann/json.hpp"
 #include "pre_parts.h"
 #include "recipe_knowledge.h"  // the recipes a mod registered, for kiln.knowledge's boot build
@@ -8456,6 +8457,7 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
             d->rolled = j["rolledLoot"].get<bool>();
         }
     } else {
+        if (std::string gerr; !gem_forge::lower(j, &gerr)) return fail(gerr);  // "gem-forge": the workshop every Gem Forge shares
         d->station = str_of(j, "station");
         if (d->base.empty() && d->station.empty()) return fail("a recipe needs \"base\" (a recipe to copy) or \"station\"");
         if (const std::string menu = str_of(j, "menu"); !menu.empty()) {
