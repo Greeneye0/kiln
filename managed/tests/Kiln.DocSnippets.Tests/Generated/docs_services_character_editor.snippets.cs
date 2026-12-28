@@ -138,7 +138,8 @@ namespace DocSnippets.docs_services_character_editor_7
 #line 277 "docs/kiln/services/character-editor.md"
 void Hover(LookItemRef? chest)
 {
-    if (!CharacterEditor.PreviewPartsAvailable || CharacterEditor.CurrentLook is not { } look) return;
+    if (!CharacterEditor.PreviewAvailable || CharacterEditor.CurrentLook is not { } look) return;
+    if (!CharacterEditor.PreviewPartsAvailable) return;  // the figure keeps the game's body here
     if (chest is { } part) CharacterEditor.SetPreview(look.WithPart(BodyPartSlot.Chest, part));
     else CharacterEditor.ClearPreview();
 }
@@ -152,7 +153,7 @@ namespace DocSnippets.docs_services_character_editor_8
     {
         public async Task Run()
         {
-#line 306 "docs/kiln/services/character-editor.md"
+#line 307 "docs/kiln/services/character-editor.md"
 if (!CharacterEditor.KeepsWholeDraft)
     Log.Info("This server keeps only what the game itself has at the barber.");
 #line default
@@ -166,7 +167,7 @@ namespace DocSnippets.docs_services_character_editor_9
     {
         public async Task Run()
         {
-#line 333 "docs/kiln/services/character-editor.md"
+#line 334 "docs/kiln/services/character-editor.md"
 Events.On<CharacterLookChangingEvent>(e =>
 {
     if (e.Source != LookChangeSource.Barber) return;
