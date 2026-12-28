@@ -30,6 +30,9 @@ pub(super) type Capture = (PathBuf, std::fs::File);
 pub struct Status {
     pub pid: u32,
     pub total: usize,
+    /// Includes waiting for Python or a free place in the cook pool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_ms: Option<i64>,
     pub active: Vec<Active>,
     pub warnings: Vec<Warning>,
 }
@@ -48,6 +51,10 @@ pub struct Warning {
     pub reason: String,
 }
 
+impl Status {
+    pub fn cooking(&self) -> bool { self.since_ms.is_some() || !self.active.is_empty() }
+}
+
 const STATUS: &str = "kiln/state/server-cook.json";
 
 pub fn status(dir: &Path) -> Option<Status> {
@@ -56,7 +63,7 @@ pub fn status(dir: &Path) -> Option<Status> {
     let meta = std::fs::metadata(&path).ok()?;
     if !meta.is_file() || meta.len() > 1024 * 1024 { return None; }
     let s: Status = crate::util::read_json(&path).ok()??;
-    if !s.active.is_empty() && (meta.modified().ok()?.elapsed().unwrap_or_default() > Duration::from_secs(90)
+    if s.cooking() && (meta.modified().ok()?.elapsed().unwrap_or_default() > Duration::from_secs(90)
         || !crate::proc::alive(s.pid)) {
         return None;
     }
@@ -116,10 +123,13 @@ impl Monitor<'_> {
 
     #[cfg(feature = "cooktools")]
     fn heartbeat(&mut self) {
-        if self.last.elapsed() < Duration::from_secs(30) || self.snapshot.active.is_empty() { return; }
+        if self.last.elapsed() < Duration::from_secs(30) || !self.snapshot.cooking() { return; }
         self.last = Instant::now();
         self.publish();
         let now = crate::start_progress::unix_ms(std::time::SystemTime::now());
+        if self.snapshot.active.is_empty() && let Some(start) = self.snapshot.since_ms {
+            self.say(format!("preparing to cook {} mods ({} s elapsed)", self.snapshot.total, now.saturating_sub(start).max(0) / 1000));
+        }
         for active in self.snapshot.active.clone() {
             self.say(format!("cooking mod {} of {}: {} ({} s elapsed)", active.number, self.snapshot.total,
                 active.name, (now - active.since_ms).max(0) / 1000));
@@ -216,6 +226,8 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
     if due.is_empty() { return Ok(()); }
     monitor.progress.stage("cooking");
     monitor.snapshot.total = due.len();
+    monitor.snapshot.since_ms = Some(crate::start_progress::unix_ms(std::time::SystemTime::now()));
+    monitor.publish();
     // kilnctl run only needs a data-folder lock while its tools use the shared cache.
     std::fs::create_dir_all(&dirs.root)?;
     let Some(_data) = crate::data_folder::DataLock::shared(&dirs.root)? else {
@@ -223,18 +235,24 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
         return Ok(());
     };
     let locate = crate::cooktools::Locate::from_process(None, Some(dirs.root.join("cooktools")), PYTHON.get().cloned());
-    let tools = match crate::cooktools::locate_until(&locate, &|| monitor.canceled()) {
+    let report = std::cell::RefCell::new(monitor);
+    // Tool discovery and the pool both poll this even while a process is silent.
+    let poll = || {
+        let mut m = report.borrow_mut();
+        m.heartbeat();
+        m.canceled()
+    };
+    let tools = match crate::cooktools::locate_until(&locate, &poll) {
         Ok(t) => t,
-        Err(_) if monitor.canceled() => return Err(canceled()),
+        Err(_) if poll() => return Err(canceled()),
         Err(e) => {
             let names = due.iter().map(|j| j.name.as_str()).collect::<Vec<_>>().join(", ");
-            monitor.warn(&names, &e.message);
+            report.borrow_mut().warn(&names, &e.message);
             return Ok(());
         }
     };
     let opts = CookOptions { game: Some(install.path.clone()), force: true, clean: true, limits: Limits::LAUNCHER,
         ..CookOptions::default() };
-    let report = std::cell::RefCell::new(monitor);
     let run = crate::cook_pool::cook_play_events(dirs, install, &due, &tools, &opts, &mut |event| {
         let mut m = report.borrow_mut();
         match event {
@@ -248,16 +266,11 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
             }
             CookProgress::End { index, .. } => {
                 m.snapshot.active.retain(|a| a.number != index + 1);
-                if !m.snapshot.active.is_empty() { m.publish(); }
+                m.publish();
             }
             CookProgress::Line { .. } => {}
         }
-    }, &|| {
-        // The pool polls even while a tool is silent.
-        let mut m = report.borrow_mut();
-        m.heartbeat();
-        m.canceled()
-    })?;
+    }, &poll)?;
     for failure in run.failed() {
         report.borrow_mut().warn(&failure.name, failure.error.as_deref().unwrap_or("the cook failed"));
     }
@@ -282,7 +295,7 @@ pub(super) fn prepare(dirs: Option<&DataDirs>, instance: &super::instance::Serve
     let mut m = Monitor { dir, progress, capture: None, console: capture.then_some(instance),
         #[cfg(feature = "cooktools")]
         last: Instant::now(),
-        snapshot: Status { pid: std::process::id(), total: 0, active: Vec::new(), warnings: Vec::new() } };
+        snapshot: Status { pid: std::process::id(), total: 0, since_ms: None, active: Vec::new(), warnings: Vec::new() } };
     let result = (|| {
         let _held = if locked { None } else { crate::state::lock_game(dir, Duration::from_secs(10), &|| m.canceled())? };
         if super::run::scan(instance).is_some() {
@@ -304,6 +317,7 @@ pub(super) fn prepare(dirs: Option<&DataDirs>, instance: &super::instance::Serve
         }
         Ok(())
     })();
+    m.snapshot.since_ms = None;
     m.snapshot.active.clear();
     if m.canceled() { clear(dir); return Err(canceled()); }
     if let Err(e) = result {

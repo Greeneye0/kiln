@@ -1799,6 +1799,7 @@ export interface ServerStatus {
   cook?: {
     pid: number;
     total: number;
+    sinceMs?: number;
     active: { name: string; number: number; sinceMs: number }[];
     warnings: { name: string; reason: string }[];
   } | null;

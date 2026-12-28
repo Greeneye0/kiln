@@ -118,7 +118,7 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
     let up = pid.and_then(uptime);
     let cook = super::autocook::status(dir);
     let state = match pid {
-        None if cook.as_ref().is_some_and(|s| !s.active.is_empty()) => ServerState::Starting,
+        None if cook.as_ref().is_some_and(super::autocook::Status::cooking) => ServerState::Starting,
         None => ServerState::Stopped,
         Some(_) if world_runs(instance, dir, started) => ServerState::Running,
         Some(_) => ServerState::Starting,

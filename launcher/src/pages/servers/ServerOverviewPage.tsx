@@ -82,7 +82,7 @@ function Starting({ id, flow, panel }: { id: string; flow: Flow | undefined; pan
   const s = srv.data;
   const remote = s?.runner === "remote" || s?.kind === "remote";
   const cook = st.data?.cook;
-  const cookSince = cook?.active.length ? Math.min(...cook.active.map((a) => a.sinceMs)) : undefined;
+  const cookSince = cook?.sinceMs;
   const cooking = cookSince != null || task?.stage === "cooking" || step?.stages?.some((s) => s.id === "cooking");
   const track = startTrack({ cooking, runner: s?.runner ?? "kilnctl", remote, onWindows: WIN, restart: flow?.kind === "restart" });
   const last = st.data?.lastStartS ?? null;

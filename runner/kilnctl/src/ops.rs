@@ -286,7 +286,7 @@ enum Launch<'a> {
 /// for Wine to create the server process, when a prefix lookup would find nothing.
 #[cfg(unix)]
 fn stop_booting_copy(inst: &Instance, child: &mut Child) -> Result<()> {
-    procs::signal(child.id(), libc::SIGTERM).context("signalling the gate runner")?;
+    procs::signal(child.id(), libc::SIGTERM).context("signalling the server runner")?;
     let since = Instant::now();
     while child.try_wait()?.is_none() {
         if since.elapsed() >= inst.stop_timeout {
@@ -310,7 +310,8 @@ fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launc
         // those from fast jobs which started and finished between polls. systemd already has them in the journal.
         if let Some(file) = messages.as_mut() {
             for line in BufReader::new(file).lines().map_while(Result::ok) {
-                if line.starts_with("kilnctl: cooking mod ") || line.starts_with("kilnctl: warning: could not cook ") {
+                if line.starts_with("kilnctl: cooking mod ") || line.starts_with("kilnctl: preparing to cook ")
+                    || line.starts_with("kilnctl: warning: could not cook ") {
                     eprintln!("{line}");
                 }
             }
@@ -335,11 +336,22 @@ fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launc
             }
         }
         let cooking = kiln_manage::server::autocook::status(&inst.dir).is_some_and(|s| {
-            !s.active.is_empty() && match &launch {
+            s.cooking() && match &launch {
                 Launch::Detached(child) | Launch::Gate(child) => child.id() == s.pid,
                 Launch::Systemd(_) => true,
             }
         });
+        if kiln_manage::server::supervise::console_stop::asked() {
+            // Never signal a pid read from a progress file. Only our unreaped child or the named unit can be stopped.
+            if cooking {
+                match launch {
+                    Launch::Detached(child) | Launch::Gate(child) => stop_booting_copy(inst, child)?,
+                    Launch::Systemd(unit) => util::run_status(Command::new("systemctl").args(["--user", "stop", unit]), "systemctl --user stop")?,
+                }
+                bail!("{} start canceled while preparing mods", inst.name);
+            }
+            bail!("stopped waiting for {}", inst.name);
+        }
         if cooking || was_cooking { ready_since = Instant::now(); }
         was_cooking = cooking;
         if !cooking && ready_since.elapsed() >= timeout {
@@ -390,6 +402,7 @@ fn start_with(inst: &Instance, systemd: bool, timeout: Duration, gate: bool) -> 
         let watch = LogWatch::new(log_path(inst));
         println!("systemctl --user start {unit}");
         util::run_status(Command::new("systemctl").args(["--user", "start", &unit]), "systemctl --user start")?;
+        let _signals = kiln_manage::server::supervise::console_stop::while_waiting();
         return wait_ready(inst, watch, timeout, Launch::Systemd(&unit), None);
     }
     let checks = preflight::run(inst);
@@ -421,6 +434,7 @@ fn start_with(inst: &Instance, systemd: bool, timeout: Duration, gate: bool) -> 
         f.seek(SeekFrom::End(0))?;
         Ok(f)
     }).ok();
+    let _signals = kiln_manage::server::supervise::console_stop::while_waiting();
     let mut child = cmd.spawn().context("starting kilnctl run")?;
     println!("started kilnctl run {} (pid {}, output {}); waiting for the world", inst.name, child.id(), run_log.display());
     wait_ready(inst, watch, timeout, if gate { Launch::Gate(&mut child) } else { Launch::Detached(&mut child) }, messages)

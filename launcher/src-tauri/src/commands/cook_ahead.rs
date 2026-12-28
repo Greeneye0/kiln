@@ -638,6 +638,7 @@ print('ok: 1 file(s)')
     impl Drop for World {
         fn drop(&mut self) {
             *TOOLS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            kiln_manage::server::autocook::closing(false);
             CLOSING.store(false, Ordering::SeqCst);
         }
     }
