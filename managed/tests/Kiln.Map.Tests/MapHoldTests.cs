@@ -267,16 +267,16 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
         Assert.Equal("", hold.Reason);
 
         FakeMapV7.HoldState = MapHoldNative.StateWaiting;
-        Assert.Equal(MapHandleState.Waiting, hold.State);
+        Assert.Equal(MapHoldState.Waiting, hold.State);
         Assert.True(Map.IsHeld);
         FakeMapV7.HoldState = MapHoldNative.StateActive;
-        Assert.Equal(MapHandleState.Active, hold.State);
+        Assert.Equal(MapHoldState.Active, hold.State);
         Assert.True(hold.IsAlive);
 
         hold.Dispose();
         hold.Dispose();
         Assert.Empty(FakeMapV7.Holds);
-        Assert.Equal(MapHandleState.Ended, hold.State);
+        Assert.Equal(MapHoldState.Ended, hold.State);
         Assert.Equal("it was disposed", hold.Reason);
         Assert.Empty(Logs);
     }
@@ -298,7 +298,7 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
     {
         FakeMapV7.HoldRc = MapNative.NotFound;
         var hold = As(_ada, () => Map.Hold());
-        Assert.Equal((MapHandleState.Ended, "the map is not open"), (hold.State, hold.Reason));
+        Assert.Equal((MapHoldState.Ended, "the map is not open"), (hold.State, hold.Reason));
         Assert.Empty(Logs);  // nothing wrong with the mod or this build
     }
 
@@ -330,9 +330,13 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
         Assert.True(made.Point);
         Assert.Equal((32u, 4711u, 9u, 25f, 1200d, 3400d),
             (made.Pick.Size, made.Pick.Type, made.Pick.Marker, made.Pick.Radius, made.Pick.X, made.Pick.Z));
-        Assert.Equal(MapHandleState.Active, point.State);
+        Assert.Equal(MapPointerState.Active, point.State);
         Assert.Same(pick, point.Marker);
         Assert.False(Map.IsHeld);  // a pointer holds nothing
+        point.Dispose();
+        Assert.Equal(MapPointerState.Ended, point.State);
+        // the pointer's state is the hold's, cast: the values stay the same ones
+        Assert.Equal(Enum.GetValues<MapHoldState>().Select(v => (v.ToString(), (int)v)), Enum.GetValues<MapPointerState>().Select(v => (v.ToString(), (int)v)));
 
         As(_ada, () => Map.PointAt(new MapMarkerPick(At)));
         var any = FakeMapV7.Holds.Values.Last().Pick;
@@ -545,7 +549,7 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
     {
         var calls = new (string Name, Action Call)[]
         {
-            ("Hold", () => Assert.Equal(MapHandleState.Ended, Map.Hold().State)),
+            ("Hold", () => Assert.Equal(MapHoldState.Ended, Map.Hold().State)),
             ("PointAt", () => Assert.Equal("the mod unloaded", Map.PointAt(new MapMarkerPick(At)).Reason)),
             ("Select", () => Assert.Equal(MapControlRefusal.Unavailable, Map.Select(new MapMarkerPick(At)).Refusal)),
             ("ClearSelection", () => Assert.Equal(MapControlRefusal.Unavailable, Map.ClearSelection().Refusal)),

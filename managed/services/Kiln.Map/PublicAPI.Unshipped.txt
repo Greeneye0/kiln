@@ -225,7 +225,7 @@ Kiln.MapHold
 Kiln.MapHold.Dispose() -> void
 Kiln.MapHold.IsAlive.get -> bool
 Kiln.MapHold.Reason.get -> string!
-Kiln.MapHold.State.get -> Kiln.MapHandleState
+Kiln.MapHold.State.get -> Kiln.MapHoldState
 Kiln.MapLayer.HidesTerrain.get -> bool
 Kiln.MapLayer.HidesTerrain.set -> void
 Kiln.MapLayerOptions.HidesTerrain.get -> bool
@@ -537,16 +537,20 @@ static Kiln.MapMarkerRule.operator !=(Kiln.MapMarkerRule? left, Kiln.MapMarkerRu
 static Kiln.MapMarkerRule.operator ==(Kiln.MapMarkerRule? left, Kiln.MapMarkerRule? right) -> bool
 static Kiln.MapMarkerRuleHit.operator !=(Kiln.MapMarkerRuleHit? left, Kiln.MapMarkerRuleHit? right) -> bool
 static Kiln.MapMarkerRuleHit.operator ==(Kiln.MapMarkerRuleHit? left, Kiln.MapMarkerRuleHit? right) -> bool
-Kiln.MapHandleState
-Kiln.MapHandleState.Active = 2 -> Kiln.MapHandleState
-Kiln.MapHandleState.Ended = 0 -> Kiln.MapHandleState
-Kiln.MapHandleState.Waiting = 1 -> Kiln.MapHandleState
+Kiln.MapHoldState
+Kiln.MapHoldState.Active = 2 -> Kiln.MapHoldState
+Kiln.MapHoldState.Ended = 0 -> Kiln.MapHoldState
+Kiln.MapHoldState.Waiting = 1 -> Kiln.MapHoldState
+Kiln.MapPointerState
+Kiln.MapPointerState.Active = 2 -> Kiln.MapPointerState
+Kiln.MapPointerState.Ended = 0 -> Kiln.MapPointerState
+Kiln.MapPointerState.Waiting = 1 -> Kiln.MapPointerState
 Kiln.MapPointer
 Kiln.MapPointer.Dispose() -> void
 Kiln.MapPointer.IsAlive.get -> bool
 Kiln.MapPointer.Marker.get -> Kiln.MapMarkerPick!
 Kiln.MapPointer.Reason.get -> string!
-Kiln.MapPointer.State.get -> Kiln.MapHandleState
+Kiln.MapPointer.State.get -> Kiln.MapPointerState
 override Kiln.MapPointer.ToString() -> string!
 Kiln.MapOperation.Select = 7 -> Kiln.MapOperation
 Kiln.MapOperation.ClearSelection = 8 -> Kiln.MapOperation

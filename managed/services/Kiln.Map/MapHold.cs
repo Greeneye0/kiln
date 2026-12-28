@@ -153,19 +153,32 @@ public sealed record MapSelection(MapMarkerEntry? Marker, MapScreenMenu Menu);
 /// <param name="Text">The lines under it, "" with none.</param>
 public sealed record MapCard(MapMarkerEntry Marker, string Title, string Text);
 
-/// <summary>What a <see cref="MapHold"/> or a <see cref="MapPointer"/> does now. Since 1.0.</summary>
-public enum MapHandleState
+/// <summary>What a <see cref="MapHold"/> does now. Since 1.0.</summary>
+public enum MapHoldState
 {
-    /// <summary>It ended: disposed, the map closed, another world, its mod unloaded, or it never took effect. The handle's
-    /// <c>Reason</c> says which.</summary>
+    /// <summary>It ended: disposed, the map closed, another world, its mod unloaded, or it never took effect.
+    /// <see cref="MapHold.Reason"/> says which.</summary>
     Ended = 0,
 
-    /// <summary>It is there and does not act now: before the next map frame, while a menu of the map is open; a
-    /// <see cref="MapPointer"/> also while the cursor is on another marker, while its marker is not on the map, or while a
-    /// newer pointer shows.</summary>
+    /// <summary>It is there and does not act now: before the next map frame, or while a menu of the map is open.</summary>
     Waiting = 1,
 
     /// <summary>It acts.</summary>
+    Active = 2,
+}
+
+/// <summary>What a <see cref="MapPointer"/> does now. Since 1.0.</summary>
+public enum MapPointerState
+{
+    /// <summary>It ended: disposed, the map closed, another world, its mod unloaded, or it never took effect.
+    /// <see cref="MapPointer.Reason"/> says which.</summary>
+    Ended = 0,
+
+    /// <summary>It is there and shows nothing now: before the next map frame, while a menu of the map is open, while the cursor
+    /// is on another marker, while its marker is not on the map, or while a newer pointer shows.</summary>
+    Waiting = 1,
+
+    /// <summary>It shows its marker's card.</summary>
     Active = 2,
 }
 
@@ -181,11 +194,11 @@ public sealed class MapHold : IDisposable
 
     /// <summary>What it does now, read from kiln.map at the call.</summary>
     [AnyThread]
-    public MapHandleState State => MapHoldRuntime.StateOf(_item);
+    public MapHoldState State => MapHoldRuntime.StateOf(_item);
 
-    /// <summary><see cref="State"/> is not <see cref="MapHandleState.Ended"/>: end the drag when it turns false.</summary>
+    /// <summary><see cref="State"/> is not <see cref="MapHoldState.Ended"/>: end the drag when it turns false.</summary>
     [AnyThread]
-    public bool IsAlive => State != MapHandleState.Ended;
+    public bool IsAlive => State != MapHoldState.Ended;
 
     /// <summary>Why it ended ("the map is not open", "the map closed ..."), in plain words; "" while
     /// <see cref="IsAlive"/>.</summary>
@@ -215,11 +228,11 @@ public sealed class MapPointer : IDisposable
 
     /// <summary>What it does now, read from kiln.map at the call.</summary>
     [AnyThread]
-    public MapHandleState State => MapHoldRuntime.StateOf(_item);
+    public MapPointerState State => (MapPointerState)MapHoldRuntime.StateOf(_item);  // the same three values
 
-    /// <summary><see cref="State"/> is not <see cref="MapHandleState.Ended"/>.</summary>
+    /// <summary><see cref="State"/> is not <see cref="MapPointerState.Ended"/>.</summary>
     [AnyThread]
-    public bool IsAlive => State != MapHandleState.Ended;
+    public bool IsAlive => State != MapPointerState.Ended;
 
     /// <summary>Why it ended ("the map is not open", "the map closed ..."), in plain words; "" while
     /// <see cref="IsAlive"/>.</summary>
@@ -286,7 +299,7 @@ public static partial class Map
     /// hold ends when the map closes, when the player changes world and when the mod unloads. An active hold with no
     /// mouse button down expires after 30 seconds, including on a controller. A menu of the map that is
     /// open already keeps its input, and the hold waits. Since 1.0.</summary>
-    /// <returns>The hold: dispose it when the drag ends. With the map closed it is <see cref="MapHandleState.Ended"/> at
+    /// <returns>The hold: dispose it when the drag ends. With the map closed it is <see cref="MapHoldState.Ended"/> at
     /// once, with a <see cref="MapHold.Reason"/>.</returns>
     /// <exception cref="KilnUnavailableException">The map can't be held here (<see cref="HoldAvailable"/>).</exception>
     /// <seealso cref="IsHeld"/>
@@ -317,7 +330,7 @@ public static partial class Map
     /// when the player changes world and when the mod unloads. Since 1.0.</summary>
     /// <param name="marker">Which marker.</param>
     /// <returns>The pointer: dispose it to take the card away. With the map closed it is
-    /// <see cref="MapHandleState.Ended"/> at once, with a <see cref="MapPointer.Reason"/>.</returns>
+    /// <see cref="MapPointerState.Ended"/> at once, with a <see cref="MapPointer.Reason"/>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="marker"/> is null.</exception>
     /// <exception cref="ArgumentException">Its position is not finite, its radius is out of range, or it is a free place
     /// (<see cref="MapMarkerPick.IsPlace"/>), which has no card.</exception>
@@ -486,24 +499,24 @@ internal static unsafe class MapHoldRuntime
         return hold.Handle != 0 && t != null && t->ReadHold(hold.Handle, &i) != MapNative.NotFound;
     }
 
-    internal static MapHandleState StateOf(MapHoldItem hold)
+    internal static MapHoldState StateOf(MapHoldItem hold)
     {
         var handle = hold.Handle;
         var t = MapHoldNative.T;
-        if (hold.IsDisposed || handle == 0 || t == null) return MapHandleState.Ended;
+        if (hold.IsDisposed || handle == 0 || t == null) return MapHoldState.Ended;
         var i = new MapHoldNative.HoldInfo { Size = (uint)sizeof(MapHoldNative.HoldInfo) };
-        if (t->ReadHold(handle, &i) != MapNative.Ok) return MapHandleState.Ended;
+        if (t->ReadHold(handle, &i) != MapNative.Ok) return MapHoldState.Ended;
         return i.State switch
         {
-            MapHoldNative.StateActive => MapHandleState.Active,
-            MapHoldNative.StateWaiting => MapHandleState.Waiting,
-            _ => MapHandleState.Ended,
+            MapHoldNative.StateActive => MapHoldState.Active,
+            MapHoldNative.StateWaiting => MapHoldState.Waiting,
+            _ => MapHoldState.Ended,
         };
     }
 
     /// <summary>Why it ended; "" while it has not.</summary>
     internal static string ReasonOf(MapHoldItem hold) =>
-        StateOf(hold) != MapHandleState.Ended ? "" :
+        StateOf(hold) != MapHoldState.Ended ? "" :
         hold.IsDisposed ? hold.Reason :
         Known(hold) && !Read(hold.Marker is null ? MapHoldNative.KindInput : MapHoldNative.KindPoint, out _, out var off) ? off :
         hold.Marker is null ? "the map closed, the player left the world, or no mouse button was down for 30 seconds" :
