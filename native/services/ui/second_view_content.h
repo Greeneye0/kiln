@@ -41,6 +41,7 @@ struct Transform {
         return n > 0.5 && n < 1.5;
     }
 };
+// kiln-game-value: sigdb visuals/ModelCreate copies the 56 bytes of keen::WorldTransform
 static_assert(sizeof(Transform) == 56);
 
 // kiln-game-value: kept: client.d/view-content.json, visual-attachments.json, body-places.json.

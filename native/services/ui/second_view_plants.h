@@ -89,6 +89,7 @@ struct Plants {
         }
         c.shown = last;
         if (now < next) return;
+        if (limit.spent()) { c.reasons = KILN_RENDER_VIEW_BUDGET; return; }
         Grid a, b;
         auto& m = s.m;
         if (!a.load(m, s.from.scene) || !b.load(m, s.to.scene) || a.x != b.x || a.y != b.y ||

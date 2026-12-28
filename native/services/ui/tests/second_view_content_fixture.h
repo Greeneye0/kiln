@@ -149,6 +149,8 @@ void run() {
     x.loader.set(0x38, uint64_t(1));
     x.bits[1] = 1;
     draw(501);
+    CHECK(zones == 1 && plants == 3);  // the first sweep finished at 2 ms
+    draw(502);
     CHECK(moves == 1 && dirty == 2 && b.row[0].tint[15] == 42 && zones == 2 && plants == 4);
     a.row[4].model = chair.at();
     draw(502);
@@ -160,24 +162,24 @@ void run() {
     draw(504);
     CHECK(removed == 3 && created == 5);
     x.loader.set(0x38, uint64_t(257));
-    draw(1001);
+    draw(1002);
     CHECK(zones == 2 && sync.cost.plants.failed);
     x.loader.set(0x38, uint64_t(0));
     x.loader.set(0x28, uint32_t(2));
-    draw(1501);
+    draw(1502);
     CHECK(sync.cost.plants.failed);
     x.loader.set(0x28, UINT32_MAX);
     x.loader.set(0x2c, UINT32_MAX);
-    draw(2001);
+    draw(2002);
     CHECK(sync.cost.plants.failed);
     x.loader.set(0x28, uint32_t(1));
     x.loader.set(0x2c, uint32_t(1));
     x.entry.set(0, uint32_t(2));
-    draw(2501);
+    draw(2502);
     CHECK(sync.cost.plants.omitted == 1 && plants == 4 && zones == 3);
     x.entry.set(0, uint32_t(1));
     x.entry.set(0xe4, UINT32_MAX);
-    draw(3001);
+    draw(3002);
     CHECK(sync.cost.plants.omitted == 1);
     a.scene.set(0x1d0, uint64_t(0));
     draw(3100);
