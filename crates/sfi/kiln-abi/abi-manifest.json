@@ -7735,7 +7735,7 @@
           "size": 40
         }
       },
-      "sha256": "3ca3d150f45f055c3c2bb4821b2862be8d9f3c5082e63ca6bac9243bbdcc9616"
+      "sha256": "1cd623853c0ff00f61183a1092d72b5cb30cd2b3ac559db5ff386cc962c26085"
     },
     "native/core/abi/services/kiln_items_client.h": {
       "function_macros": [],
@@ -19687,7 +19687,7 @@
     "src/services/kiln_hit_shapes_internal.rs": "fa4f37c9f1483f0a903f16ea9125a9d6a70fbe892513c466ce8d98c37050f115",
     "src/services/kiln_hooks.rs": "d7d9a8b44829e6e2eae948e45818215da9b55e4d9de8baa64ddd5612e9b39daa",
     "src/services/kiln_item_costs.rs": "5fa10857366b149d6a3970d60a423518f3b4f060733883a01db12ba41f6cdc1b",
-    "src/services/kiln_items.rs": "e323f186c2956945e18547ae8c1a98c2fa74305cb9ab95f80c02aa8d6b43a259",
+    "src/services/kiln_items.rs": "67698d62628793ac119447ee75140ccfffafa598bfa2116077a0db195465c77d",
     "src/services/kiln_items_client.rs": "c28d79e9071beb189f1f7fff31c1f15270526a1f75634af051b3bc50bd278506",
     "src/services/kiln_items_inventory_kinds.rs": "2b617babf627f80c4ef15528e230fdd50a18d6411c2d9d92d933507eb844f2f9",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",

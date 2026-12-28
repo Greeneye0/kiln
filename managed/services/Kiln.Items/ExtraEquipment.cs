@@ -85,6 +85,14 @@ public sealed class ExtraEquipmentSlot
 {
     // A later request after the last mod's grace period reuses the handle mods hold.
     private volatile PlayerStorage _storage;
+    // A retiring mod's queued requests may finish without resuming its tasks. Keep neither the mod nor a
+    // reservation for the next connection in that case. One entry at most per player slot.
+    private sealed record Pending(uint Handle, ulong Joined, WeakReference<ModContext>? Caller)
+    {
+        internal bool Current(Player p) => p.Handle == Handle && p.JoinedStep == Joined &&
+            (Caller is null || Caller.TryGetTarget(out var mod) && mod.Alive);
+    }
+    private readonly Dictionary<EntityId, Pending> _takingOff = [];
     internal PlayerStorage Storage => _storage;
     internal void Renew(PlayerStorage storage) => _storage = storage;
 
@@ -165,20 +173,50 @@ public sealed class ExtraEquipmentSlot
     public async Task<MoveResult> EquipWorn(EntityId player, EquipmentSlot worn)
     {
         Services.RequireTickThread("ExtraEquipmentSlot.EquipWorn");
-        MoveResult Fail(ItemsStatus status, string why) => MoveResult.Fail(status, MoveKind.Stack, player, Storage.EntityOf(player), why);
+        var storage = Storage;
+        var holder = storage.EntityOf(player);
+        MoveResult Fail(ItemsStatus status, string why) => MoveResult.Fail(status, MoveKind.Stack, player, holder, why);
         // everything that can be known before the piece comes off
         var cell = Cell(player);
         if (Blocked(player, cell) is { } blocked) return Fail(blocked.Status, blocked.Why);
         if ((EquipmentWatch.Worn ?? Worn)(player, worn) is not { IsEmpty: false } piece) return Fail(ItemsStatus.SlotChanged, "Nothing is worn there");
         if (!cell!.IsEmpty) return Fail(ItemsStatus.NoRoom, "Unequip the current item first");
         if (!Accepts(piece.Item)) return Fail(ItemsStatus.Filtered, "This item does not fit");
-        var off = await (EquipmentWatch.TakeOff ?? TakeOff)(player, worn);
-        if (!off.Ok) return Fail(off.Status, off.Reason!);
-        if (Items.Read(player)?.Slots.FirstOrDefault(s => s.Slot == off.To && s.Item == piece.Item) is not { } from)
-            return Fail(ItemsStatus.SlotChanged, "The piece was taken off and has moved on since");
-        return await Change(player, from, Cell(player));
-
-        static Task<EquipResult> TakeOff(EntityId player, EquipmentSlot slot) => Items.Unequip(player, slot);
+        if (Players.Find(player) is not { InGame: true, IsDead: false } session)
+            return Fail(ItemsStatus.NoInventory, "The player is gone or dead");
+        var caller = ModContext.CurrentMod;
+        if (caller is { Alive: false }) return Fail(ItemsStatus.Dropped, "The mod is unloading");
+        var taking = new Pending(session.Handle, session.JoinedStep, caller == null ? null : new(caller));
+        lock (_takingOff)
+        {
+            if (_takingOff.TryGetValue(player, out var other) && other.Current(session))
+                return Fail(ItemsStatus.NoRoom, "Another piece is on its way into this slot");
+            _takingOff[player] = taking;
+        }
+        try
+        {
+            var off = await (EquipmentWatch.TakeOff?.Invoke(player, worn) ?? Items.UnequipWorn(player, worn, piece));
+            if (!off.Ok) return Fail(off.Status, off.Reason!);
+            if (!Game.IsTickThread || Players.Find(player) is not { InGame: true, IsDead: false } current ||
+                !taking.Current(current) || Storage != storage || storage.EntityOf(player) != holder)
+                return Fail(ItemsStatus.Dropped, "The player or equipment slot changed during unequip");
+            // A selection in the backpack can be cleared in place. For a ring, require the actual landing cell.
+            var at = off.To.IsNone && piece.Category == InventoryCategory.Generic ? piece.Slot : off.To;
+            if (off.From != piece.Slot || off.Item != piece.Item || off.ItemEntity != piece.ItemEntity || off.Ref != piece.Ref ||
+                Items.Read(player)?.Slots.FirstOrDefault(s => s.Slot == at) is not { } from ||
+                from.Item != piece.Item || from.ItemEntity != piece.ItemEntity || from.Ref != piece.Ref)
+                return Fail(ItemsStatus.SlotChanged, "The piece was taken off and has moved on since");
+            return await Change(player, from, cell);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        {
+            return Fail(ItemsStatus.Unavailable, e.Message);
+        }
+        finally
+        {
+            lock (_takingOff)
+                if (ReferenceEquals(_takingOff.GetValueOrDefault(player), taking)) _takingOff.Remove(player);
+        }
 
         static InventorySlot? Worn(EntityId player, EquipmentSlot slot) =>
             PlayerSlots.Selection(player) is { } sel && PlayerSlots.Equipment(sel, slot) is { IsNone: false } at

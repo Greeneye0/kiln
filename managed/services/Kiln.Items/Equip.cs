@@ -271,6 +271,26 @@ public static unsafe partial class Items
         return SubmitEquip(r, slot, default, "Items.Unequip");
     }
 
+    // EquipWorn spans two transactions. Bind the first to the piece we accepted, even when the player's action
+    // runs first and replaces it in the same cell. An older native service refuses the unknown flag.
+    internal static Task<EquipResult> UnequipWorn(EntityId player, EquipmentSlot slot, InventorySlot piece)
+    {
+        if (!CheckedMovesAvailable || !Witness(piece, out var witness))
+            return Task.FromResult(EquipResult.Fail(ItemsStatus.Unavailable, player, slot, true, piece.Slot,
+                "The checked move or the worn item's stamp is unavailable", false));
+        var request = new ItemsNative.EquipRequest
+        {
+            Size = (uint)sizeof(ItemsNative.EquipRequest),
+            Flags = ItemsNative.EquipUnequip | ItemsNative.EquipCheckWorn,
+            Player = player.Value,
+            EquipmentSlot = GameSlot(slot),
+            Slot = piece.Slot.Value,
+            Pide = witness.Pide,
+            Reserved = witness.Pide == 0 ? witness.Item : witness.Stamp,
+        };
+        return SubmitEquip(request, slot, piece.Slot, "ExtraEquipmentSlot.EquipWorn");
+    }
+
     /// <summary>Checks allowed <see cref="EquipOptions"/> bits so unknown flags fail loudly instead of silently changing
     /// behaviour (defaults to <see cref="EquipOptions.DryRun"/>; only <see cref="Equip"/> also accepts
     /// <see cref="EquipOptions.InPlace"/>).</summary>

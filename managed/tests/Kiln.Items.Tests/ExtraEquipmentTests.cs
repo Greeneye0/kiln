@@ -439,6 +439,64 @@ public sealed class ExtraEquipmentTests : IDisposable
         Assert.Equal(ItemsStatus.Dropped, link.Updates.Last().Result);
     }
 
+    [Fact]
+    public async Task EquipWornLeavesAnotherCopyInTheBackpack()
+    {
+        var slot = Ready();
+        var player = _player.Entity;
+        _player.Inventory.Put(_ring);
+        var other = Backpack();
+        var piece = other with { Slot = SlotId.Of(new EntityId(77), 0), ItemEntity = new EntityId(901), IsEquipped = true };
+        EquipmentWatch.Worn = (_, _) => piece;
+        EquipmentWatch.TakeOff = (who, where) => Task.FromResult(new EquipResult(ItemsStatus.Done, who, where, true,
+            piece.Item, piece.ItemEntity, piece.Slot, other.Slot, default, default, default, "", 0, 1, false));
+        EquipmentWatch.Move = (from, _, to, _, _) =>
+            Task.FromResult(MoveResult.Fail(ItemsStatus.Refused, MoveKind.Stack, from, to, "wrong copy"));
+        var result = await _kit.Run(() => slot.EquipWorn(player, EquipmentSlot.Ring0));
+        Assert.Equal(ItemsStatus.SlotChanged, result.Status);
+        Assert.Equal(other, Backpack());
+    }
+
+    [Fact]
+    public async Task EquipWornStopsWhenThePlayerLeavesBetweenTheTwoMoves()
+    {
+        var slot = Ready();
+        var player = _player.Entity;
+        _player.Inventory.Put(_ring);
+        var to = Backpack();
+        var piece = to with { Slot = SlotId.Of(new EntityId(77), 0), IsEquipped = true };
+        var off = new TaskCompletionSource<EquipResult>();
+        EquipmentWatch.Worn = (_, _) => piece;
+        EquipmentWatch.TakeOff = (_, _) => off.Task;
+        EquipmentWatch.Move = (_, _, _, _, _) => throw new Xunit.Sdk.XunitException("unexpected move");
+        var pending = _kit.Run(() => slot.EquipWorn(player, EquipmentSlot.Ring0));
+        _kit.PlayerStorage.Leave(_player);
+        Assert.True(_player.Leave());
+        _kit.Step(2);
+        _kit.Run(() => off.SetResult(new EquipResult(ItemsStatus.Done, player, EquipmentSlot.Ring0, true, piece.Item,
+            piece.ItemEntity, piece.Slot, to.Slot, default, default, default, "", 0, 1, false)));
+        Assert.Equal(ItemsStatus.Dropped, (await pending).Status);
+    }
+
+    [Fact]
+    public async Task EquipWornReservesTheEmptyCellWhileTakingTheFirstRingOff()
+    {
+        var slot = Ready();
+        var off = new TaskCompletionSource<EquipResult>();
+        var calls = 0;
+        var player = _player.Entity;
+        EquipmentWatch.Worn = (_, where) => new InventorySlot(SlotId.Of(new EntityId(77), where == EquipmentSlot.Ring0 ? 0 : 1),
+            _ring, 1, default, 1, null, InventoryCategory.Generic, 0, true, true, false, 0);
+        EquipmentWatch.TakeOff = (who, where) => ++calls == 1 ? off.Task :
+            Task.FromResult(EquipResult.Fail(ItemsStatus.NoRoom, who, where, true, default, "second unequip", false));
+        var first = _kit.Run(() => slot.EquipWorn(player, EquipmentSlot.Ring0));
+        var second = await _kit.Run(() => slot.EquipWorn(player, EquipmentSlot.Ring1));
+        _kit.Run(() => off.SetResult(EquipResult.Fail(ItemsStatus.NoRoom, player, EquipmentSlot.Ring0, true, default, "full", false)));
+        Assert.Equal(ItemsStatus.NoRoom, (await first).Status);
+        Assert.Equal(ItemsStatus.NoRoom, second.Status);
+        Assert.Equal(1, calls);
+    }
+
     // A mod's cloak that players wear as a ring moves into the mod's new slot (1.0). The piece is in exactly one place after each
     // answer: the ring slot, the backpack or the new slot.
     [Fact]
@@ -454,12 +512,13 @@ public sealed class ExtraEquipmentTests : IDisposable
         EquipmentWatch.TakeOff = (who, where) =>
         {
             takenOff++;
-            EquipResult Off(ItemsStatus status, SlotId to) => new(status, who, where, true, worn, EntityId.None, default, to,
+            EquipResult Off(ItemsStatus status, SlotId to) => new(status, who, where, true, worn, EntityId.None, At(worn).Slot, to,
                 ItemId.None, EntityId.None, default, "", 0, 1, false);
             if (!room) return Task.FromResult(Off(ItemsStatus.NoRoom, default));
             _player.Inventory.Put(worn);
+            var result = Off(ItemsStatus.Done, Backpack().Slot);
             worn = ItemId.None;
-            return Task.FromResult(Off(ItemsStatus.Done, Backpack().Slot));
+            return Task.FromResult(result);
         };
         EquipmentWatch.Move = (from, source, to, count, destination) =>
         {

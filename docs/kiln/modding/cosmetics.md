@@ -164,24 +164,31 @@ Blocks.Define("storm-cloak", new ArmorBlock
 
 #### A cloak that was a ring
 
-A mod that had to put its cloak in a ring slot can move to this one without players losing theirs:
+Keep the mod id and block name (or preserve the old name with `Was`). Keep any explicit item GUID and the item's instance data. Change the slot to `cloak` on the existing block. Removing the old item and giving a replacement can lose its level, rolls and affixes.
 
-1. Keep the block's name (or give the old one in `Was`), and change its slot to the cloak's. The item id follows from the name, so every cloak in a backpack, a chest or on a finger is the new one at once.
-2. Take a cloak that is still worn as a ring into the new slot when the player joins:
+Players who never take the ring off can keep wearing it in the old slot across joins. To move one on the server, wait for the cloak storage itself to be ready. The event fires once per storage key. This example moves the first **eligible cloak from any mod** because the slot is shared.
 
 ```csharp
-public override void OnLoad() => Events.On<PlayerStorageRestoredEvent>(e => _ = MoveOldCloak(e.Player));
+public override void OnLoad() => Events.On<PlayerStorageRestoredEvent>(e =>
+{
+    if (e.Key == "kiln:_e1.cloak") _ = MoveOldCloak(e.Player);
+});
 
 private async Task MoveOldCloak(EntityId player)
 {
-    if (!Capabilities.Is("items.equip") || !Capabilities.Is("items.move")) return;
+    if (!Capabilities.Is("items.equip") || !Items.CheckedMovesAvailable) return;
     if (Visuals.CloakSlot is not { } cloaks || !cloaks.Status(player).Restored) return;
     foreach (var ring in new[] { EquipmentSlot.Ring0, EquipmentSlot.Ring1 })
-        if ((await cloaks.EquipWorn(player, ring)).Succeeded) return;
+    {
+        var result = await cloaks.EquipWorn(player, ring);
+        if (result.Status is not (ItemsStatus.Filtered or ItemsStatus.SlotChanged)) return;
+    }
 }
 ```
 
-`EquipWorn` first checks that the piece fits and that the slot is free. A real ring stays on. Then the game's own unequip puts the cloak in the backpack, and from there it goes into the slot. With a full backpack nothing moves, and the next join tries again. If the second step fails, the cloak is in the backpack. A player who does it by hand takes the cloak off and puts it in the new box. The old slot takes no cloak any more.
+`EquipWorn` checks that the piece fits and the slot is free. An ordinary ring stays on. The game puts the cloak in the backpack first, so leave one space free. With a full backpack or an occupied cloak slot the ring stays on. Free space and rejoin, or take it off by hand. If the second move fails, look in the backpack before retrying. Never grant another copy on failure.
+
+Only one cloak fits. Take a second one off by hand, and put the one you want in the cloak box. Once removed, a cloak cannot go back on a finger. Test on a copy of a save first, including a save and rejoin with the old ring still on. The load behaviour comes from reading server build 27410843 and still needs an in-game check.
 
 If you used an extra slot of your own for the cloak (`Items.RegisterEquipmentSlot`), just stop registering it: Kiln returns what is in it to the backpack.
 
