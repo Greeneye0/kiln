@@ -348,15 +348,22 @@
       },
       "writes": [
         {
-          "what": "Copies of the game's lighting and model shaders for the graphics driver when a served material asks for light under the skin",
-          "at": "native/services/vfx/vfx.cpp#skin_report"
+          "what": "A copy of the game's lighting shader for the graphics driver when a served material asks for light under the skin",
+          "at": "native/services/ui/subsurface_shader.cpp#create_module"
+        },
+        {
+          "what": "Model shader copies with the material mark after held-weapon glow",
+          "at": "native/services/ui/mesh_glow_shader.cpp#mesh_glow_create_shader_module"
         }
       ],
       "evidence": [
         "native/services/vfx/boot.cpp#build_on_ready",
         "native/services/vfx/vfx.cpp#skin_report",
         "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.SubsurfaceRow",
-        "native/services/vfx/tests/test_subsurface_state.cpp"
+        "native/services/vfx/tests/test_subsurface_state.cpp",
+        "native/services/ui/subsurface_shader.cpp#create_compute",
+        "native/services/ui/mesh_glow_shader.cpp#entry_for",
+        "native/services/ui/tests/subsurface_shader_test.cpp"
       ],
       "confidence": "guess",
       "note": "Available when the driver makes the patched lighting pipeline. Off without a request, on a server, when switched off, or after a refusal. Not seen in a game yet."

@@ -146,6 +146,7 @@ bash "$here/fog_shader_test.sh"
 # held-weapon mesh glow (kiln#325; mesh_glow_core.h, mesh_glow_patch.cpp): RGB565/intensity packing, pulse, 2-hop links,
 # lock-free upload table, SPIR-V G-buffer matcher/rewriter + spirv-val on synthetic fixture
 bash "$here/mesh_glow_test.sh"
+bash "$here/subsurface_shader_test.sh"
 # model colours (0.2.0-dev.33.28; model_colors_core.h): the instance words, owners, easing, the beat, the table the upload
 # tap reads (also under TSan); then its signatures on the static client copies (model_colors_sigdb_test.py)
 bash "$here/model_colors_test.sh"

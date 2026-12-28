@@ -24,6 +24,18 @@
     "native/core/abi/services/kiln_vfx.h#KILN_VFX_SERVICE": [
       "#define KILN_VFX_SERVICE"
     ],
+    "native/services/ui/mesh_glow_shader.cpp#entry_for": [
+      "Entry* entry_for(const"
+    ],
+    "native/services/ui/mesh_glow_shader.cpp#mesh_glow_create_shader_module": [
+      "bool mesh_glow_create_shader_module"
+    ],
+    "native/services/ui/subsurface_shader.cpp#create_compute": [
+      "bool create_compute("
+    ],
+    "native/services/ui/subsurface_shader.cpp#create_module": [
+      "bool create_module(const"
+    ],
     "native/services/vfx/boot.cpp#budget_start": [
       "else g_registration_row"
     ],
