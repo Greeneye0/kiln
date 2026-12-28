@@ -1099,6 +1099,71 @@ fn the_change_journal_is_bound_to_the_live_receipt_and_goes_before_it_changes() 
     assert!(!temp.exists(), "a journal temp survived the clean-up");
 }
 
+/// A whole run on a drive without `FileIdInfo` (FAT, exFAT): backup, stage, publication, the next start and the restore go
+/// through every step they go through elsewhere, leave the same game data, and their scratch is cleaned up.
+#[test]
+fn every_scenario_ends_the_same_on_a_drive_without_file_ids() {
+    for scenario in SCENARIOS {
+        let (usual, wanted) = reference(scenario);
+        let _drive = crate::transaction::tests::NoFileId::new(87);
+        let case = setup(scenario);
+        failpoint::record();
+        let done = step(scenario, &case.f.root.0);
+        let seen = failpoint::take();
+        assert!(done, "{}: the step failed", scenario.name());
+        let names = |b: &[Boundary]| b.iter().map(|b| format!("{} {}", b.point, b.detail)).collect::<Vec<_>>();
+        assert_eq!(names(&seen), names(&usual), "{}", scenario.name());
+        assert!(case.f.semantics() == wanted, "{}: other game data", scenario.name());
+        // the next start: nothing recorded is left to clean, or it is cleaned now (every record still names this folder)
+        crate::prune(case.f.game.as_std_path(), STEM);
+        let records: Vec<_> = fs::read_dir(case.f.game.join("kiln/eml/ownership")).into_iter().flatten().flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("cleanup-"))
+            .collect();
+        assert!(records.is_empty(), "{}: {records:?}", scenario.name());
+    }
+}
+
+/// The same on a drive without change stamps either, where the containers are looked at by a few blocks (of one byte here, as
+/// the fixture's containers are small): the same steps and game data, and a start after it that changes nothing is a hit.
+#[test]
+fn every_scenario_ends_the_same_where_containers_are_looked_at_by_blocks() {
+    use crate::cache::{blocks::{BLOCK_OVERRIDE, SAMPLED}, stamp::OnFileSystem};
+    struct Blocks;
+    impl Drop for Blocks {
+        fn drop(&mut self) { BLOCK_OVERRIDE.with(|b| b.set(None)); }
+    }
+    // an hour old, as the game's containers are when a player starts it
+    let settle = |f: &ArchiveFixture| {
+        for path in fs::read_dir(&f.game).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "dat")) {
+            fs::File::options().write(true).open(path).unwrap()
+                .set_modified(std::time::SystemTime::now() - Duration::from_secs(3600)).unwrap();
+        }
+    };
+    for scenario in SCENARIOS {
+        let (usual, wanted) = reference(scenario);
+        let _drive = (OnFileSystem::named("exFAT"), crate::transaction::tests::NoFileId::new(87), Blocks);
+        BLOCK_OVERRIDE.with(|b| b.set(Some(1)));
+        let case = setup(scenario);
+        settle(&case.f);
+        let before = SAMPLED.with(|s| s.get()).0;
+        failpoint::record();
+        let done = step(scenario, &case.f.root.0);
+        let seen = failpoint::take();
+        assert!(done, "{}: the step failed", scenario.name());
+        let looked = SAMPLED.with(|s| s.get()).0 - before;
+        assert!(looked > 0 || matches!(scenario, Scenario::Restore | Scenario::Record), "{}: no container by blocks", scenario.name());
+        let names = |b: &[Boundary]| b.iter().map(|b| format!("{} {}", b.point, b.detail)).collect::<Vec<_>>();
+        assert_eq!(names(&seen), names(&usual), "{}", scenario.name());
+        assert!(case.f.semantics() == wanted, "{}: other game data", scenario.name());
+        if let Some(ids) = scenario.mods() {
+            // the next start, right away: a hit, by blocks for all but the containers just written
+            let again = run(&case.f.root.0, ids).unwrap();
+            assert!(again.cached, "{}: the patch ran again over its own output", scenario.name());
+        }
+    }
+}
+
 /// The checkpoint enumeration: every named boundary of the publication plan that a scenario's step passes, in order.
 /// Before the failpoints existed this recorded nothing (the red witness).
 #[test]

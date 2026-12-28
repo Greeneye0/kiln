@@ -2,6 +2,8 @@ use std::{collections::{BTreeSet, HashMap}, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+// kiln-eml: the containers on a drive without change stamps
+pub(crate) mod blocks;
 mod io;
 // kiln-eml: fingerprint reuse (bisdat/kiln-mods#17)
 mod prints;
@@ -12,7 +14,7 @@ mod track;
 pub use prints::{FingerprintStats, Fingerprints, Need};
 // (the startup input witness, transaction.rs, trusts a stamp under the same racy window and
 // escape hatch)
-pub(crate) use prints::{full_hash_requested, now_ns, racy_window};
+pub(crate) use prints::{full_hash_requested, mtime_ns, now_ns, racy_window};
 pub(crate) use prints::CRC64;
 #[cfg(test)]
 pub(crate) use prints::RACY_WINDOW_OVERRIDE;
@@ -36,6 +38,12 @@ pub struct FileStateCache {
     // only entries that were read.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     unread: BTreeSet<PathBuf>,
+    // kiln-eml: the checksum over a few blocks of each container looked at on a drive without change stamps (blocks.rs).
+    // An entry above that is `unread` and listed here holds a digest of that checksum; one that is not `unread` is a CRC
+    // of all bytes, taken together with it. `diff` keeps block digests separate from stamps and full CRCs.
+    // An older reader ignores it and reads such a container again.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    blocks: HashMap<PathBuf, u64>,
     // kiln-eml: SHA-256 of the ownership receipt (ownership.rs `marker`) whose output the game-file fingerprints above
     // are: recorded right after a publication (the receipt lists exactly the bytes just put in place) or after a full
     // check on a start that changed nothing. While the cache is a hit and the receipt is these bytes, that output is
@@ -51,6 +59,7 @@ impl Default for FileStateCache {
             files: HashMap::new(),
             stamps: HashMap::new(),
             unread: BTreeSet::new(),
+            blocks: HashMap::new(),
             owner: None,
         }
     }
@@ -68,6 +77,7 @@ impl FileStateCache {
             files: HashMap::new(),
             stamps: HashMap::new(),
             unread: BTreeSet::new(),
+            blocks: HashMap::new(),
             owner: None,
         }
     }
@@ -103,6 +113,10 @@ impl FileStateCache {
                     None => { self.stamps.remove(&path); }
                 }
                 if fp.unread { self.unread.insert(path.clone()); } else { self.unread.remove(&path); }
+                match fp.blocks {
+                    Some(sum) => { self.blocks.insert(path.clone(), sum); }
+                    None => { self.blocks.remove(&path); }
+                }
                 self.files.insert(path, fp.sig);
             }
             Err(_) => { self.build_id.clear(); }
@@ -113,7 +127,7 @@ impl FileStateCache {
     /// Does `saved` lack, or hold other stamps than, this snapshot? A hit that finds so is saved again, which is how
     /// a cache file from before stamps (or one whose files were changed recently) gets them without a patch run.
     pub fn stamps_differ(&self, saved: &Self) -> bool {
-        self.stamps != saved.stamps || self.unread != saved.unread
+        self.stamps != saved.stamps || self.unread != saved.unread || self.blocks != saved.blocks
     }
 
 }
@@ -127,7 +141,7 @@ impl FileStateCache {
         before.ends_with(stem) && before.len() > stem.len() && options.contains("patch: true") && options.ends_with('}')
     }
 
-    /// The saved length of `path` and whether that entry is a CRC of the file's bytes (not a digest of its stamp).
+    /// The saved length of `path` and whether that entry is a CRC of the file's bytes (not a digest of its stamp or blocks).
     pub(crate) fn saved(&self, path: &std::path::Path) -> Option<(u64, bool)> {
         self.files.get(path).map(|sig| (sig.0, !self.unread.contains(path)))
     }
@@ -149,7 +163,7 @@ impl FileStateCache {
             return Err("it changed since the last run saved it".into());
         }
         let dir = path.parent().ok_or("no folder")?;
-        let tested = volume.get_or_insert_with(|| stamp::probe(dir, stamp::read));
+        let tested = volume.get_or_insert_with(|| stamp::probe(dir, stamp::read).map_err(|e| e.why));
         match tested {
             // the test ran in this very folder, so even a volume Wine reports as 0 is the tested one (prints.rs Gate)
             Ok(v) if *v == saved.volume => Ok(()),
@@ -206,10 +220,11 @@ impl FileStateCache {
     }
 
     fn eq_files(&self, other: &Self) -> bool {
+        let sampled = |cache: &Self, path: &PathBuf| cache.blocks.contains_key(path) && cache.unread.contains(path);
         for (path, timestamp) in &other.files {
             match self.files.get(path) {
                 Some(cached_timestamp) => {
-                    if cached_timestamp != timestamp {
+                    if cached_timestamp != timestamp || sampled(self, path) != sampled(other, path) {
                         return false;
                     }
                 },

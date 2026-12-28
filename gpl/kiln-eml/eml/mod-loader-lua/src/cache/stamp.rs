@@ -27,6 +27,52 @@ pub struct Stamp {
     pub changed: i128,
 }
 
+/// Why the change stamps of a volume are not used.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Distrust {
+    pub why: String,
+    /// The volume was looked at and keeps no usable change time (FAT, exFAT and the like): the game's containers can be told
+    /// apart by blocks there (blocks.rs). False when the test could not be made: nothing is known, all is read in full.
+    pub coarse: bool,
+}
+
+impl Distrust {
+    fn coarse(why: impl Into<String>) -> Self { Self { why: why.into(), coarse: true } }
+}
+
+/// The test could not be made.
+impl From<String> for Distrust {
+    fn from(why: String) -> Self { Self { why, coarse: false } }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The stand-in for the name of the file system of every file (`file_system_is_trustworthy`).
+    pub(crate) static FILE_SYSTEM: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// Every file of this thread is on a file system of this name, until it is dropped.
+#[cfg(test)]
+pub(crate) struct OnFileSystem;
+#[cfg(test)]
+impl OnFileSystem {
+    pub(crate) fn named(name: &'static str) -> Self { FILE_SYSTEM.with(|n| n.set(Some(name))); Self }
+}
+#[cfg(test)]
+impl Drop for OnFileSystem {
+    fn drop(&mut self) { FILE_SYSTEM.with(|n| n.set(None)); }
+}
+
+/// The verdict on a file system by its name.
+#[cfg(any(windows, test))]
+fn judge(name: &str) -> Result<(), Distrust> {
+    match name.to_ascii_uppercase().as_str() {
+        "" => Err("the file system has no name".to_owned().into()),
+        "FAT" | "FAT32" | "EXFAT" | "CDFS" | "UDF" => Err(Distrust::coarse(format!("{name:?} does not keep a reliable change time"))),
+        _ => Ok(()),
+    }
+}
+
 /// How a stamp is read. A function pointer so tests can stand in a file system that does not keep a change time.
 pub type Reader = fn(&File) -> Option<Stamp>;
 
@@ -98,8 +144,10 @@ pub fn read(_file: &File) -> Option<Stamp> {
 /// file systems as NTFS (the usual case), so this catches real Windows volumes and Wine's FAT-family reports.
 #[cfg(windows)]
 // (crate-visible for the startup input witness; public: private)
-pub(crate) fn file_system_is_trustworthy(file: &File) -> Result<(), String> {
+pub(crate) fn file_system_is_trustworthy(file: &File) -> Result<(), Distrust> {
     use std::os::windows::io::AsRawHandle;
+    #[cfg(test)]
+    if let Some(name) = FILE_SYSTEM.with(|n| n.get()) { return judge(name); }
     let mut name = [0u16; 64];
     // SAFETY: only the file-system-name buffer is requested, with its real length.
     let ok = unsafe {
@@ -109,19 +157,17 @@ pub(crate) fn file_system_is_trustworthy(file: &File) -> Result<(), String> {
         ) != 0
     };
     if !ok {
-        return Err("the file system cannot be identified".into());
+        return Err("the file system cannot be identified".to_owned().into());
     }
     let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
-    let name = String::from_utf16_lossy(&name[..len]);
-    match name.to_ascii_uppercase().as_str() {
-        "" | "FAT" | "FAT32" | "EXFAT" | "CDFS" | "UDF" => Err(format!("{name:?} does not keep a reliable change time")),
-        _ => Ok(()),
-    }
+    judge(&String::from_utf16_lossy(&name[..len]))
 }
 
 #[cfg(not(windows))]
 // (crate-visible for the startup input witness; public: private)
-pub(crate) fn file_system_is_trustworthy(_file: &File) -> Result<(), String> {
+pub(crate) fn file_system_is_trustworthy(_file: &File) -> Result<(), Distrust> {
+    #[cfg(test)]
+    if let Some(name) = FILE_SYSTEM.with(|n| n.get()) { return judge(name); }
     Ok(())
 }
 
@@ -129,8 +175,9 @@ pub(crate) fn file_system_is_trustworthy(_file: &File) -> Result<(), String> {
 ///
 /// Runs on a scratch file in `dir` (the game folder; removed again, and earlier leftovers too) and nothing else.
 /// `Ok(volume)` is the volume the answer holds for; a stamp is only ever trusted for files on that volume. `Err`
-/// carries the reason: the file system keeps no usable change time, so every file is hashed in full.
-pub fn probe(dir: &Path, read: Reader) -> Result<u64, String> {
+/// carries the reason: no stamp is used, so files are hashed in full (of the game's containers a few blocks, where the
+/// file system is known to keep no usable change time).
+pub fn probe(dir: &Path, read: Reader) -> Result<u64, Distrust> {
     sweep(dir);
     let path = dir.join(format!("{PROBE_PREFIX}{}-{}", std::process::id(), uuid::Uuid::new_v4().simple()));
     let result = probe_file(&path, read);
@@ -159,11 +206,13 @@ fn sweep(dir: &Path) {
     }
 }
 
-fn probe_file(path: &Path, read: Reader) -> Result<u64, String> {
+fn probe_file(path: &Path, read: Reader) -> Result<u64, Distrust> {
     let io = |what: &str| { let what = what.to_owned(); move |e: std::io::Error| format!("{what}: {e}") };
     let mut file = OpenOptions::new().write(true).create_new(true).open(path).map_err(io("create the scratch file"))?;
     file.write_all(b"kiln-eml").map_err(io("write the scratch file"))?;
     file.sync_all().map_err(io("flush the scratch file"))?;
+    // First rule out an unknown volume. A coarse time alone must not override that refusal.
+    file_system_is_trustworthy(&file)?;
     // kiln-eml: a last-write time with 100 ns detail must come back unchanged. FAT keeps 2 s and exFAT 10 ms; Wine
     // reports both as NTFS when they are host mounts, and Linux keeps exFAT's change time only in memory (it is the
     // last-write time again after a remount), so the rewrite test below would pass there and say nothing.
@@ -172,10 +221,9 @@ fn probe_file(path: &Path, read: Reader) -> Result<u64, String> {
     let written = UNIX_EPOCH + Duration::new(seconds, 123_456_700);
     file.set_modified(written).map_err(io("set the last-write time"))?;
     if file.metadata().and_then(|m| m.modified()).map_err(io("read the last-write time"))? != written {
-        return Err("the file system keeps coarse times (FAT or exFAT): its change time does not survive a remount".into());
+        return Err(Distrust::coarse("the file system keeps coarse times (FAT or exFAT): its change time does not survive a remount"));
     }
-    file_system_is_trustworthy(&file)?;
-    let first = read(&file).ok_or("the file system reports no file identity or change time")?;
+    let first = read(&file).ok_or_else(|| "the file system reports no file identity or change time".to_owned())?;
     drop(file);
 
     // let a coarse clock (up to one scheduler tick) move on, then rewrite the same number of bytes with other bytes
@@ -188,15 +236,15 @@ fn probe_file(path: &Path, read: Reader) -> Result<u64, String> {
 
     let file = File::open(path).map_err(io("read the scratch file back"))?;
     let meta = file.metadata().map_err(io("read the scratch file's metadata"))?;
-    let second = read(&file).ok_or("the file system lost the file identity")?;
+    let second = read(&file).ok_or_else(|| "the file system lost the file identity".to_owned())?;
     if meta.len() != 8 || meta.modified().map_err(io("read the last-write time"))? != written {
-        return Err("the last-write time could not be restored, so the test says nothing".into());
+        return Err("the last-write time could not be restored, so the test says nothing".to_owned().into());
     }
     if second.volume != first.volume || second.file != first.file {
-        return Err("the file identity is not stable".into());
+        return Err("the file identity is not stable".to_owned().into());
     }
     if second.changed <= first.changed {
-        return Err("a same-size edit with the last-write time restored did not move the change time".into());
+        return Err("a same-size edit with the last-write time restored did not move the change time".to_owned().into());
     }
     Ok(first.volume)
 }
