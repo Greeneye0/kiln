@@ -1171,13 +1171,16 @@ void boot() {
     // PIDs can be reused. Never consume an index left by a previous process with our PID.
     { std::error_code ec; std::filesystem::remove(mod_files::index_path(paths().state), ec); }
     if (allow_mods && config().clr && clr::packages_present()) {
-        progress_state::step("dotnet", {}, "Preparing mod package files");
+        progress_state::step("services", {}, "Preparing mod package files");
         if (!clr::prepare_mod_files(api())) KLOG_E("packages: native file views could not be prepared before plugins");
     }
     if (side == KILN_SIDE_SERVER && allow_mods && config().clr && clr::server_cook_candidates_present()) {
-        progress_state::step("dotnet", {}, "Checking mod cooks");
+        // The writer accepts only the current step or the very next one. dotnet follows plugins
+        // and native, so keep preflight (and its managed cook heartbeats) under services.
+        progress_state::step("services", {}, "Checking mod cooks");
         if (!clr::prepare_server_cook(api()))
             KLOG_E("cook: Could not check server cooks. Using the ordinary mod list and existing files. Check kiln.log and write access to kiln/state.");
+        progress_state::step("services");
     }
     // A boot profile (an enabled mod with "boot": true) defers the six collectors' definitions to one generation that
     // is published after OnBoot: decided here, so the collectors know it in kiln_plugin_main and on_ready.

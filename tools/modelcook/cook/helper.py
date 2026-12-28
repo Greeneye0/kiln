@@ -22,12 +22,15 @@ def main():
     if hasattr(os, "nice") and os.environ.get("KILN_COOK_PLAY") != "1":
         os.nice(19)  # lowest Unix priority so the person at this machine comes first (Windows: below normal)
     try:
-        with open("/proc/self/oom_score_adj", "w", encoding="ascii") as f:
-            f.write("800")  # a Linux out of memory ends this helper, whose work the cook then does, and not the game or the server beside it
+        if os.environ.get("KILN_SERVER_COOK") != "1":
+            with open("/proc/self/oom_score_adj", "w", encoding="ascii") as f:
+                f.write("800")  # a Linux out of memory ends this helper, whose work the cook then does, and not the game or the server beside it
     except OSError:
         pass
     # the cook's own: -I, and a Python with a ._pth, add nothing of it by themselves
     sys.path[:] = pickle.load(inp)
+    if os.environ.get("KILN_SERVER_COOK") == "1":
+        from cook import cookpaths  # noqa: F401  install the same file checks before reading any clip source
     from cook import pool, steps  # noqa: F401  (all of the cook, before a thread waits on a pipe)
 
     messages = queue.Queue()

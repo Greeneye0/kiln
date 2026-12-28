@@ -21,7 +21,8 @@ internal sealed record ServerCookConfig(
     bool Unreadable = false)
 {
     internal const string FileName = "cook.json";
-    internal const int DefaultTimeoutSeconds = 600;
+    // No pool deadline unless requested. A silent tool still has its own watchdog.
+    internal const int DefaultTimeoutSeconds = 0;
     internal const int DefaultQuietTimeoutSeconds = 300;
     internal const int MinTimeoutSeconds = 30;
     internal const int MaxTimeoutSeconds = 3600;
@@ -97,7 +98,7 @@ internal sealed record ServerCookConfig(
                 Enabled: Bool("enabled", true),
                 Download: Bool("download", false),
                 Python: Str("python"),
-                TimeoutSeconds: Int("timeoutSeconds", DefaultTimeoutSeconds, MinTimeoutSeconds, MaxTimeoutSeconds),
+                TimeoutSeconds: Int("timeoutSeconds", DefaultTimeoutSeconds, MinTimeoutSeconds, MaxTimeoutSeconds, allowZero: true),
                 QuietTimeoutSeconds: Int("quietTimeoutSeconds", DefaultQuietTimeoutSeconds, MinQuietTimeoutSeconds, MaxQuietTimeoutSeconds),
                 MemoryLimitMb: Int("memoryLimitMb", 0, MinMemoryLimitMb, MaxMemoryLimitMb, allowZero: true),
                 MaxJobs: Int("maxJobs", 0, 1, MaxJobsCap, allowZero: true));

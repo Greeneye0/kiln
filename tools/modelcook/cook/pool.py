@@ -234,7 +234,8 @@ class Farm:
     When `places` (a `places.Places`) is given, helpers ask for more places and yield excess ones between two pieces, and
     a cook that started with zero free places gets helpers as places free up."""
 
-    def __init__(self, work, context, jobs, pieces, helpers, slots=None, unpack=None, tool="modelcook", warn=None, places=None, initial_fds=None):
+    def __init__(self, work, context, jobs, pieces, helpers, slots=None, unpack=None, tool="modelcook", warn=None, places=None, initial_fds=None, parent_works=False):
+        self.parent_works = parent_works
         self.jobs, self.slots, self.unpack, self.tool, self.warn, self.places = jobs, slots, unpack, tool, warn or _say, places
         self.opening = pickle.dumps((work, context), pickle.HIGHEST_PROTOCOL)  # raises when it cannot be handed over: then there are no helpers
         todo = list(pieces)
@@ -451,7 +452,9 @@ class Farm:
         with self.cond:
             waited, ended = 0.0, False
             while n not in self.done:
-                if not self.alive or self.closed:
+                # A server already holds one place for the recipe. Use it for the next unclaimed
+                # clip instead of idling while the helpers use the additional places.
+                if not self.alive or self.closed or (self.parent_works and n not in self.at):
                     self._drop_todo_locked(n)
                     self._update_waiting_locked()
                     return None
@@ -520,6 +523,23 @@ def start(work, context, jobs, wanted, source_bytes, pieces=None, unpack=None, t
     pieces = pieces if pieces is not None else [[n] for n in range(len(jobs))]
     if wanted == 1 or len(pieces) < 1:
         return None
+    server = os.environ.get("KILN_SERVER_COOK") == "1"
+    thread_count = threads
+    if server:
+        # The host reserves a slot and puts the whole process tree in one memory job. Only
+        # independent clips can share this job. Keep one full worker allowance for the parent.
+        if tool != "animcook" or len(pieces) < 2 or source_bytes < WORTH:
+            return None
+        limit = int(os.environ.get("KILN_SERVER_JOB_BYTES", "0")) // max(each, PER_HELPER)
+        if limit < 2:
+            return None
+        wanted, alongside = min(wanted or limit, limit), True
+        # The parent consumes in recipe order. Start helpers at the other end of each small group,
+        # so they rarely claim the very next clip and leave the parent waiting for it.
+        pieces = [p for i in range(0, len(pieces), 8) for p in reversed(pieces[i:i + 8])]
+        host_threads = int(os.environ.get("KILN_SERVER_THREADS", "1"))
+        def thread_count():
+            return min(threads(), host_threads)
     if wanted > 1 and not alongside:
         helpers = min(wanted, len(pieces))
         try:
@@ -529,9 +549,9 @@ def start(work, context, jobs, wanted, source_bytes, pieces=None, unpack=None, t
             return None
     if not wanted and (len(pieces) < 2 or source_bytes < WORTH):
         return None
-    if threads() <= 2 or free_memory() is None:
+    if thread_count() <= 2 or free_memory() is None:
         return None
-    pl = P.Places(folder=folder, each=each, threads_fn=threads, free_memory_fn=free_memory, alongside=wanted if alongside else None)
+    pl = P.Places(folder=folder, each=each, threads_fn=thread_count, free_memory_fn=free_memory, alongside=wanted if alongside else None)
     fds = pl.take_more(len(pieces), force_play=True)
     if len(fds) == 1 and pl.active_peers() == 1 and pl._memory_slots() < 2:
         pl.close()
@@ -539,7 +559,7 @@ def start(work, context, jobs, wanted, source_bytes, pieces=None, unpack=None, t
     # Even when 0 places are free right now (another cook holds them), keep the Farm with `pl` so it asks again
     # between pieces and takes places as soon as they become free.
     try:
-        return Farm(work, context, jobs, pieces, len(fds), None, unpack, tool, warn, places=pl, initial_fds=fds)
+        return Farm(work, context, jobs, pieces, len(fds), None, unpack, tool, warn, places=pl, initial_fds=fds, parent_works=server)
     except Exception as e:  # e.g. a game reader that cannot be pickled, or no thread to start
         pl.close()
         (warn or _say)(f"{tool}: no helper processes ({type(e).__name__}: {e}): one after the other")

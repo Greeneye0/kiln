@@ -13,7 +13,8 @@ internal sealed record ToolRunResult(
     bool SpawnForbidden,
     string Stdout,
     string Tail,
-    string? FirstErrorLine);
+    string? FirstErrorLine,
+    bool TimedOut = false);
 
 /// <summary>Runs one cook-tool process inside a bounded process tree: on Windows a Win32 Job Object with
 /// <c>KILL_ON_JOB_CLOSE</c> and optional <c>JOB_MEMORY</c> limit (falling back cleanly to <c>KILL_ON_JOB_CLOSE</c> if
@@ -115,6 +116,7 @@ internal static class ServerCookJobRunner
             var errReader = Task.Run(() => DrainLines(process.StandardError, true, HandleLine));
 
             var started = Stopwatch.StartNew();
+            var timedOut = false;
             string? stopped = null;
             TimeSpan? exitedAt = null;
 
@@ -132,12 +134,14 @@ internal static class ServerCookJobRunner
                 }
                 if (runTimeout > TimeSpan.Zero && started.Elapsed >= runTimeout)
                 {
+                    timedOut = true;
                     stopped = $"stopped after {FormatDuration(runTimeout)}: a cook tool may take that long at most";
                     break;
                 }
                 var quietElapsed = TimeSpan.FromSeconds((Stopwatch.GetTimestamp() - Volatile.Read(ref lastOutputTicks)) / (double)Stopwatch.Frequency);
                 if (quietTimeout > TimeSpan.Zero && quietElapsed >= quietTimeout)
                 {
+                    timedOut = true;
                     stopped = $"stopped: the cook tool said nothing for {FormatDuration(quietTimeout)}";
                     break;
                 }
@@ -178,7 +182,7 @@ internal static class ServerCookJobRunner
             }
 
             var ok = stopped is null && exitCode == 0;
-            return new ToolRunResult(ok, stopped is null ? exitCode : null, stopped, false, stdout, tail, errLine);
+            return new ToolRunResult(ok, stopped is null ? exitCode : null, stopped, false, stdout, tail, errLine, timedOut);
         }
     }
 

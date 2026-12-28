@@ -48,6 +48,12 @@ internal static unsafe class ServerCookPreflight
     private static void PrepareInner(KilnApi* api)
     {
         var host = new PackageContentBootstrap.PreflightHost((nint)api);
+        // Host.Init has not bound the managed backend yet. Use the already registered core service.
+        if (api->Service != null)
+        {
+            var table = NativeCalls.WithUtf8(StartProgress.Service, s => (nint)api->Service(s, 1));
+            if (table != 0) StartProgress.Use(table);
+        }
         var profile = HostProfile.Read(api);
         if (profile.LoadsNothing) return;
 
@@ -180,6 +186,8 @@ internal static unsafe class ServerCookPreflight
         }
         if (jobs.Count == 0) return Done();
 
+        using var progress = new ServerCookPool.Progress(jobs, log,
+            (detail, done, total) => StartProgress.Step("services", "", detail, done, total));
         var resolution = ServerCookPython.Resolve(gameDir, dataDir, config, log, envOverrides);
         if (resolution.Status != PythonResolutionStatus.Ok)
         {
@@ -207,11 +215,11 @@ internal static unsafe class ServerCookPreflight
         using var python = resolution.Python!;
         var budget = budgetOverride ?? ServerCookPool.Budget.Detect(config.MaxJobs);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(config.TimeoutSeconds));
+        if (config.TimeoutSeconds > 0) deadline.CancelAfter(TimeSpan.FromSeconds(config.TimeoutSeconds));
         var cookOne = cookOneOverride ?? ((job, places, token) =>
             ServerCookPool.CookOneMod(gameDir, gameBuild, job, tools, python, config, places, log, token, envOverrides?.ExtraToolEnv));
 
-        var outcomes = ServerCookPool.Run(jobs, budget, cookOne, log, deadline.Token);
+        var outcomes = ServerCookPool.Run(jobs, budget, cookOne, log, deadline.Token, progress);
         var cooked = 0;
         for (var i = 0; i < outcomes.Count; i++)
         {
@@ -219,10 +227,14 @@ internal static unsafe class ServerCookPreflight
             if (outcome.Ok) { cooked++; continue; }
             spawnForbidden |= outcome.SpawnForbidden;
             if (Optional(jobs[i])) continue;
-            var reason = $"Server cook failed. {outcome.Error ?? "Unknown error"}";
-            var transient = outcome.Error is ServerCookTransaction.PublicationBusy or "no cook slot available" or "not enough free memory to cook safely" or "cook did not run";
+            var interrupted = outcome.Interrupted;
+            var reason = interrupted && deadline.IsCancellationRequested && !ct.IsCancellationRequested
+                ? $"Server cook reached timeoutSeconds ({config.TimeoutSeconds} s)."
+                : $"Server cook failed. {outcome.Error ?? "Unknown error"}";
+            var transient = interrupted || outcome.Error is ServerCookTransaction.PublicationBusy or "no cook slot available" or "not enough free memory to cook safely" or "cook did not run";
             var action = outcome.SpawnForbidden ? "Ask the host to allow Kiln to start Python."
                 : outcome.Error == ServerCookTransaction.PublicationBusy ? "Stop other servers using this mod and restart to retry."
+                : interrupted ? "Check the time limits in kiln/config/cook.json and restart to retry."
                 : transient ? "Restart when the server has enough free resources to retry."
                 : "Fix the problem and save kiln/config/cook.json to retry.";
             ReportDue(jobs[i], $"{reason}. {action}");

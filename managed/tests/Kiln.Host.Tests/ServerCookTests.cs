@@ -103,11 +103,21 @@ public sealed class ServerCookTests : IDisposable
         Assert.True(cfg.Enabled);
         Assert.False(cfg.Download);  // zero unconsented network requests at server start
         Assert.Null(cfg.Python);
-        Assert.Equal(ServerCookConfig.DefaultTimeoutSeconds, cfg.TimeoutSeconds);
+        Assert.Equal(0, cfg.TimeoutSeconds);
         Assert.Equal(ServerCookConfig.DefaultQuietTimeoutSeconds, cfg.QuietTimeoutSeconds);
         Assert.Equal(0, cfg.MemoryLimitMb);
         Assert.Equal(0, cfg.MaxJobs);
         Assert.Empty(logs);
+    }
+
+    [Fact]
+    public void Config_Keeps_Explicit_Deadlines_And_Limits_Silence_Without_One()
+    {
+        var path = Path.Combine(_root, "cook.json");
+        File.WriteAllText(path, """{"quietTimeoutSeconds":45}""");
+        Assert.Equal(new ServerCookConfig(QuietTimeoutSeconds: 45), ServerCookConfig.Read(_root, (_, _) => { }));
+        File.WriteAllText(path, """{"timeoutSeconds":600,"quietTimeoutSeconds":75}""");
+        Assert.Equal(new ServerCookConfig(TimeoutSeconds: 600, QuietTimeoutSeconds: 75), ServerCookConfig.Read(_root, (_, _) => { }));
     }
 
     [Fact]
@@ -435,6 +445,24 @@ public sealed class ServerCookTests : IDisposable
     // ---- Point 2: Parallel Pool, Memory Bound, Timeout, Cook Errors Preserve Mod Selection ----
 
     [Fact]
+    public void Progress_Tracks_Launch_Order_And_Repeats_Only_Active_Mods()
+    {
+        ServerCookJob Job(string id) => new(id, id, id, null, "kdh1:0", null, ServerCookReason.NotCooked, null, false, false, false, []);
+        var host = new TestHost();
+        var steps = new List<(string Detail, ulong Done, ulong Total)>();
+        using var progress = new ServerCookPool.Progress([Job("large"), Job("small")], host.Log,
+            (text, done, total) => steps.Add((text, done, total)));
+        progress.Start(1);
+        progress.Start(0);
+        progress.Finish(1);
+        progress.Pulse();
+        progress.Finish(0);
+        progress.Pulse();
+        Assert.Equal(["cook: 1/2 small", "cook: 2/2 large", "cook: 2/2 large"], host.Logs.Select(l => l.Text));
+        Assert.Equal(("cook: 2/2 large", 1UL, 2UL), steps[^1]);
+    }
+
+    [Fact]
     public void Pool_Runs_Smallest_First_Respects_Memory_Budget_And_Parallel_Slots()
     {
         var (game, _, mods, _, _, _) = MakeServer("pool");
@@ -619,6 +647,12 @@ public sealed class ServerCookTests : IDisposable
         Assert.False(quiet.Succeeded);
         Assert.NotNull(quiet.StoppedReason);
         Assert.Contains("said nothing", quiet.StoppedReason);
+        Assert.True(quiet.TimedOut);
+        Assert.True(res.TimedOut);
+        var active = ServerCookJobRunner.RunProcess(py,
+            ["-c", "import time\nfor i in range(12): print(i, flush=True); time.sleep(.12)"],
+            _root, null, TimeSpan.Zero, TimeSpan.FromSeconds(1), 0, null, ct);
+        Assert.True(active.Succeeded, active.StoppedReason);
     }
 
     [Fact]
@@ -1281,13 +1315,14 @@ public sealed class ServerCookTests : IDisposable
                 }));
                 stage.Commit(job, () => throw new IOException("disk full after replacement"));
             }
-            return new(job.Id, false, false, failure == "timeout" ? "stopped after 30 seconds" : "bad opcode\nin recipe", false);
+            return new(job.Id, false, false, failure == "timeout" ? "stopped after 30 seconds" : "bad opcode\nin recipe",
+                false, Interrupted: failure == "timeout");
         }
         var options = new ModManagerOptions { Side = ManifestSide.Server, ModsJsonFile = Path.Combine(state, "mods.json") };
         var index = ModFilesIndex.PathFor(state, Environment.ProcessId);
         // Exercise the native index even with an all-folder fixture.
         File.WriteAllText(index, "{}");
-        for (var start = 0; start < (failure == "last-failure" ? 2 : 1); start++)
+        for (var start = 0; start < (failure is "last-failure" or "timeout" ? 2 : 1); start++)
         {
             var host = new TestHost();
             using var pre = new ModManager(host, mods, data, options);
@@ -1296,6 +1331,7 @@ public sealed class ServerCookTests : IDisposable
             Assert.Equal(0, summary.CookedCount);
             Assert.Equal(before, Snapshot());
             if (failure == "last-failure") Assert.Equal(1, attempts);
+            if (failure == "timeout") Assert.Equal(start + 1, attempts);
             pre.PreparePackageFiles();
             using var runtime = new ModManager(host, mods, data, options);
             runtime.AdoptPrepared(pre.TakePackages());

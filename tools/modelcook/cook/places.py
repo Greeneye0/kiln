@@ -768,6 +768,8 @@ class Places:
             ask = min(need, mem_room)
             taken = []
             if not _prepare_dir(self.folder):
+                if os.environ.get("KILN_SERVER_COOK") == "1":
+                    return []
                 for _ in range(ask):
                     tok = self._fallback_next
                     self._fallback_next -= 1
@@ -790,6 +792,8 @@ class Places:
                     taken.append(fd)
                 elif st == _LOCK_UNSUPPORTED:
                     os.close(fd)
+                    if os.environ.get("KILN_SERVER_COOK") == "1":
+                        break
                     for _ in range(ask - len(taken)):
                         tok = self._fallback_next
                         self._fallback_next -= 1

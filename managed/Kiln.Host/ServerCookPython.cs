@@ -21,8 +21,7 @@ internal enum PythonResolutionStatus
 internal sealed record ResolvedCookTools(
     string Root,
     string? Version,
-    string? ToolId,
-    string? SoundHelper);
+    string? ToolId);
 
 internal sealed record ResolvedPython(
     string Program,
@@ -132,9 +131,7 @@ internal static class ServerCookPython
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         toolId ??= ComputeToolId(root);
-        var helperName = OperatingSystem.IsWindows() ? "kiln-soundcook.exe" : "kiln-soundcook";
-        var helperPath = Path.Combine(root, "bin", helperName);
-        return new ResolvedCookTools(root, version, toolId, File.Exists(helperPath) ? helperPath : null);
+        return new ResolvedCookTools(root, version, toolId);
     }
 
     /// <summary>Same length-prefixed SHA-256 fingerprint over the Python cook tools as
@@ -364,7 +361,7 @@ internal static class ServerCookPython
 
         return new(PythonResolutionStatus.NotFound, tools, null,
             (firstProblem is null ? "" : firstProblem + ". ") +
-            $"No Python with zstd. Install the complete server pack or upload python-{pin.Version}-embed-amd64.zip as kiln/cook/python.zip.");
+            $"No Python with zstd. Install the complete server pack. For a manual repair upload python-{pin.Version}-embed-amd64.zip as kiln/cook/python.zip.");
     }
 
     private static bool IsSystemInterpreter(string path, string game, string data)

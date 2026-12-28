@@ -288,6 +288,35 @@ class SideBySide(Base):
         self.assertEqual((one[1], one[2]), (three[1], three[2]))
         self.assertIn("a helper process failed (OSError: no processes left)", err.getvalue())
 
+    def test_server_uses_only_spare_places_in_the_job_and_keeps_the_same_bytes(self):
+        from cook import pool, places
+        clips = dict(CLIPS, extra={"animation": "Idle"}, extra2={"animation": "WalkF"})
+        doc = recipe(clips)
+        one = self.cook("1", doc)
+        slots = self.root / "slots"
+        slots.mkdir(exist_ok=True)
+        env = dict(KILN_SERVER_COOK="1", KILN_COOK_PLACES=str(slots), KILN_COOK_PLAY="1",
+                   KILN_SERVER_THREADS="4", KILN_SERVER_JOB_BYTES=str(2048 << 20),
+                   KILN_SERVER_WORK=str(self.root / "mod"), KILN_SERVER_GAME=str(self.root / "game"),
+                   KILN_COOK_CLIPS="")
+        with mock.patch.dict(os.environ, **env), mock.patch.object(pool, "WORTH", 0), \
+                mock.patch.object(pool, "threads", return_value=8), mock.patch.object(pool, "free_memory", return_value=8 << 30), \
+                mock.patch.object(pool.subprocess, "Popen", wraps=subprocess.Popen) as start:
+            with contextlib.ExitStack() as locks:
+                for i in range(3):
+                    self.assertTrue(places.lock_ex(locks.enter_context((slots / f"slot{i}").open("wb")).fileno()))
+                self.assertEqual(self.cook("0", doc), one)
+                start.assert_not_called()
+            with mock.patch.dict(os.environ, KILN_SERVER_JOB_BYTES=str(1024 << 20)):
+                self.assertEqual(self.cook("0", doc), one)
+                start.assert_not_called()
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(self.cook("0", doc), one)
+            self.assertEqual(err.getvalue(), "")
+            self.assertEqual(start.call_count, 1)
+            self.assertEqual(start.call_args.args[0][-1], str(pool.HELPER))
+
     def test_the_command_under_isolated_python(self):
         got = []
         for jobs in ("1", "3"):

@@ -22,7 +22,7 @@ internal sealed class ServerCookPool
     private static readonly TimeSpan FirstWaitMax = TimeSpan.FromMilliseconds(250);
 
 
-    internal sealed record ModOutcome(string ModId, bool Ok, bool FilesWritten, string? Error, bool SpawnForbidden);
+    internal sealed record ModOutcome(string ModId, bool Ok, bool FilesWritten, string? Error, bool SpawnForbidden, bool Interrupted = false);
 
     internal sealed class Budget
     {
@@ -66,7 +66,8 @@ internal sealed class ServerCookPool
         Budget budget,
         CookOneDelegate cookOne,
         Action<LogLevel, string> log,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Progress? progress = null)
     {
         if (due.Count == 0) return [];
         var placesDir = budget.PlacesDir ?? DefaultPlacesDir();
@@ -156,11 +157,16 @@ internal sealed class ServerCookPool
 
                         var worker = new RunningWorker(DateTime.UtcNow, peakMem, job.Id, folderKey, slotIdx, peerIdx, place, peer);
                         running[planIdx] = worker;
+                        progress?.Start(planIdx);
 
                         _ = Task.Run(() =>
                         {
                             ModOutcome outcome;
                             try { outcome = cookOne(job, placesDir, ct); }
+                            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                            {
+                                outcome = new(job.Id, false, false, "cook canceled", false, Interrupted: true);
+                            }
                             catch (Exception e)
                             {
                                 outcome = new ModOutcome(job.Id, false, false, $"internal cook error: {e.Message}", false);
@@ -195,6 +201,7 @@ internal sealed class ServerCookPool
                 {
                     if (running.Remove(finished.PlanIdx, out var w))
                     {
+                        progress?.Finish(finished.PlanIdx);
                         activeIds.Remove(w.ModId);
                         activeFolders.Remove(w.FolderKey);
                         if (w.SlotIdx >= 0) heldSlots.Remove(w.SlotIdx);
@@ -223,8 +230,74 @@ internal sealed class ServerCookPool
 
         var output = new List<ModOutcome>(due.Count);
         for (var i = 0; i < due.Count; i++)
-            output.Add(results[i] ?? new ModOutcome(due[i].Id, false, false, "cook did not run", false));
+            output.Add(results[i] ?? new ModOutcome(due[i].Id, false, false, "cook did not run", false, ct.IsCancellationRequested));
         return output;
+    }
+
+    // The timer is independent of tool stdout. A heartbeat must never fool the silence watchdog.
+    internal sealed class Progress : IDisposable
+    {
+        private readonly IReadOnlyList<ServerCookJob> _jobs;
+        private readonly Action<LogLevel, string> _log;
+        private readonly Action<string, ulong, ulong> _step;
+        private readonly Dictionary<int, int> _running = new();
+        private readonly Timer _timer;
+        private int _started;
+        private bool _disposed;
+
+        internal Progress(IReadOnlyList<ServerCookJob> jobs, Action<LogLevel, string> log, Action<string, ulong, ulong> step)
+        {
+            _jobs = jobs;
+            _log = log;
+            _step = step;
+            var interval = TimeSpan.FromSeconds(30);
+            _timer = new Timer(_ => Pulse(), null, interval, interval);
+        }
+
+        internal void Start(int index)
+        {
+            lock (_running)
+            {
+                _running.Add(index, ++_started);
+                Report(index, _started);
+            }
+        }
+
+        internal void Finish(int index)
+        {
+            lock (_running)
+            {
+                _running.Remove(index);
+                if (_running.Count > 0)
+                {
+                    var (next, position) = _running.First();
+                    Report(next, position, log: false);
+                }
+            }
+        }
+
+        internal void Pulse()
+        {
+            lock (_running)
+            {
+                if (_disposed) return;
+                if (_started == 0) Report(0, 1); // still preparing Python or the work list
+                foreach (var (index, position) in _running) Report(index, position);
+            }
+        }
+
+        private void Report(int index, int position, bool log = true)
+        {
+            var detail = $"cook: {position}/{_jobs.Count} {_jobs[index].Id}";
+            if (log) _log(LogLevel.Info, detail);
+            _step(detail, (ulong)(_started - _running.Count), (ulong)_jobs.Count);
+        }
+
+        public void Dispose()
+        {
+            lock (_running) _disposed = true;
+            _timer.Dispose();
+        }
     }
 
     private sealed record RunningWorker(DateTime StartedAt, long PeakMem, string ModId, string FolderKey, int SlotIdx, int PeerIdx,
@@ -323,7 +396,6 @@ internal sealed class ServerCookPool
     {
         var runTimeout = TimeSpan.FromSeconds(config.TimeoutSeconds);
         var quietTimeout = TimeSpan.FromSeconds(config.QuietTimeoutSeconds);
-        var stepTimeout = TimeSpan.FromSeconds(Math.Clamp(config.QuietTimeoutSeconds, 60, 180));
         var memBytes = config.MemoryLimitMb > 0 ? (long)config.MemoryLimitMb << 20 : PerModMaxBytes;
 
         var env = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -333,6 +405,12 @@ internal sealed class ServerCookPool
             ["KILN_SERVER_COOK"] = "1",
             ["KILN_SERVER_GAME"] = gameDir,
             ["KILN_COOK_CLIPS"] = null,
+            ["KILN_COOK_MODELS"] = null,
+            ["KILN_COOK_SOUNDS"] = null,
+            ["KILN_SOUNDCOOK"] = null,
+            ["KILN_COOK_JOBS"] = "0", // Python may borrow free places for independent clips.
+            ["KILN_SERVER_JOB_BYTES"] = memBytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["KILN_SERVER_THREADS"] = Environment.ProcessorCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["KILN_MODEL_CACHE"] = "0",
             ["KILN_COOK_PLAY"] = "1",
             ["KILN_COOK_PLACES"] = placesDir,
@@ -343,8 +421,6 @@ internal sealed class ServerCookPool
         };
         if (tools.Version is not null) env["KILN_COOK_VERSION"] = tools.Version;
         if (tools.ToolId is not null) env["KILN_COOK_TOOL_ID"] = tools.ToolId;
-        if (tools.SoundHelper is not null) env["KILN_SOUNDCOOK"] = tools.SoundHelper;
-        env["KILN_COOK_JOBS"] = "1"; // The outer pool owns the shared slots.
         if (extraEnv is not null)
             foreach (var (k, v) in extraEnv) env[k] = v;
 
@@ -361,6 +437,7 @@ internal sealed class ServerCookPool
         env.TryAdd("KILN_OUT", Path.Combine(stage.Replaced, "out"));
 
         var allOk = true;
+        var timedOut = false;
         var spawnForbidden = false;
         string? firstFailure = null;
 
@@ -371,8 +448,9 @@ internal sealed class ServerCookPool
             {
                 var sc = Path.Combine(tools.Root, "tools", "soundcook", "soundcook.py");
                 var res = ServerCookJobRunner.RunProcess(
-                    python.Program, ["-B", "-I", "-X", "utf8", sc, "blocks", stage.Work],
-                    tools.Root, env, stepTimeout, stepTimeout, memBytes, null, ct);
+                    python.Program, ["-B", "-I", "-u", "-X", "utf8", sc, "blocks", stage.Work],
+                    tools.Root, env, runTimeout, quietTimeout, memBytes, null, ct);
+                timedOut |= res.TimedOut;
                 if (res.SpawnForbidden) { spawnForbidden = true; allOk = false; firstFailure = res.StoppedReason; }
                 else if (!res.Succeeded)
                 {
@@ -397,8 +475,8 @@ internal sealed class ServerCookPool
                     continue;
                 }
                 var script = Path.Combine(tools.Root, entry.Script.Replace('/', Path.DirectorySeparatorChar));
-                var args = new List<string> { "-B", "-I", "-X", "utf8", script, "--game", gameDir };
-                if (toolName == "soundcook" && tools.SoundHelper is null) args.Add("--no-native");
+                var args = new List<string> { "-B", "-I", "-u", "-X", "utf8", script, "--game", gameDir };
+                if (toolName == "soundcook") args.Add("--no-native");
                 args.Add(entry.Verb);
                 args.Add(recipe);
                 args.Add("--update-manifest");
@@ -406,6 +484,7 @@ internal sealed class ServerCookPool
                 log(LogLevel.Info, $"cook: cooking {job.Id} ({toolName}: {Path.GetRelativePath(stage.Work, recipe).Replace('\\', '/')})");
                 var res = ServerCookJobRunner.RunProcess(
                     python.Program, args, tools.Root, env, runTimeout, quietTimeout, memBytes, null, ct);
+                timedOut |= res.TimedOut;
                 if (res.SpawnForbidden)
                 {
                     spawnForbidden = true;
@@ -426,8 +505,9 @@ internal sealed class ServerCookPool
                 var mc = Path.Combine(tools.Root, "tools", "modelcook", "modelcook.py");
                 log(LogLevel.Info, $"cook: cooking {job.Id} (blocks bodies)");
                 var res = ServerCookJobRunner.RunProcess(
-                    python.Program, ["-B", "-I", "-X", "utf8", mc, "--game", gameDir, "looks", stage.Work, "--update-manifest"],
+                    python.Program, ["-B", "-I", "-u", "-X", "utf8", mc, "--game", gameDir, "looks", stage.Work, "--update-manifest"],
                     tools.Root, env, runTimeout, quietTimeout, memBytes, null, ct);
+                timedOut |= res.TimedOut;
                 if (res.SpawnForbidden)
                 {
                     spawnForbidden = true;
@@ -447,7 +527,7 @@ internal sealed class ServerCookPool
                 firstFailure = "stopped: the cook was canceled";
             }
 
-            if (!allOk) return new(job.Id, false, false, firstFailure ?? "cook failed", spawnForbidden);
+            if (!allOk) return new(job.Id, false, false, firstFailure ?? "cook failed", spawnForbidden, timedOut || ct.IsCancellationRequested);
             stage.Commit(job, () => ServerCookHash.RecordCookedMod(gameDir, job.Id, new()
             {
                 Identity = ServerCookHash.ModIdentity(job.Folder, job.Inputs),
