@@ -32,6 +32,11 @@ target_include_directories(items-loot-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi
                                                    "${KILN_GENERATED_DIR}")
 target_link_libraries(items-loot-test PRIVATE kiln-safetyhook)
 set_target_properties(items-loot-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
+# kiln.gather's places with and without free memory near the code: what the real hook library does there
+add_executable(items-gather-hook-test tests/gather_hook_test.cpp)
+target_include_directories(items-gather-hook-test PRIVATE "${CMAKE_SOURCE_DIR}/third_party")
+target_link_libraries(items-gather-hook-test PRIVATE kiln-safetyhook)
+set_target_properties(items-gather-hook-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 # kiln.items salvage (salvage.cpp, in the test's own file) over a fake game
 add_executable(items-salvage-test tests/salvage_runtime_test.cpp)
 target_include_directories(items-salvage-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party"

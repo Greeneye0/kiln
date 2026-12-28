@@ -4,7 +4,8 @@
 
 Verifies that sigdb/symbols/server.d/gather.json (inherited by client) resolves every place where the game hands out a fresh
 reward, on each supplied executable, that each place starts with the instructions gather.cpp counts on (docs/re/gathering.md),
-that a hook's bytes never reach into the place Kiln goes on from, and that one damaged place turns items.gathering off.
+that a hook's bytes never reach into the place Kiln goes on from, that nothing in the game jumps or returns into the bytes a
+hook writes, and that one damaged place turns items.gathering off.
 
 --measured DIR takes every game build in DIR (server-*/enshrouded_server.exe and client-*/enshrouded.exe).
 
@@ -39,6 +40,10 @@ FIRST = {
     "gather/RegrowGive": "E8",
 }
 PATCH = 14  # the longest jump kiln.hooks writes
+NEAR = 5  # the jump it writes when memory is free within 2 GB
+# The thirteen places gather.cpp hooks.
+HOOKED = ("PlantGive", "NodeDrops", "NodeItemAmount", "NodeTemplateParts", "NodeSpawned", "NodeBagGive", "DigGive", "BreakableCall",
+          "BreakableLoot", "BreakableSpawned", "PieceLoot", "LootSpawned", "RegrowGive")
 # hook -> where Kiln lets the game go on instead: behind the hook's bytes, or right after the call it replaces
 ONWARD = (("gather/NodeDrops", "gather/NodePut"), ("gather/NodeDrops", "gather/NodeNext"), ("gather/BreakableLoot", "gather/BreakableDone"))
 
@@ -63,23 +68,59 @@ def missing_of(image: Image, doc: dict):
     return symbols, constants, missing
 
 
+def replaced(image: Image, at: int) -> tuple[int, int, bool, list[int]]:
+    """What a hook at `at` replaces: the bytes under the short jump, under the long one (whole instructions), whether the hook
+    library refuses the long one (an instruction of its first 14 bytes counts from its own address), and the return addresses
+    of the calls in there."""
+    from capstone import CS_ARCH_X86, CS_GRP_BRANCH_RELATIVE, CS_MODE_64, Cs
+    from capstone.x86 import X86_OP_MEM, X86_REG_RIP
+
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    decoder.detail = True
+    size = near = 0
+    refused = False
+    returns = []
+    for ins in decoder.disasm(bytes(image.img[at : at + 40]), at):
+        refused |= ins.group(CS_GRP_BRANCH_RELATIVE) or any(o.type == X86_OP_MEM and o.mem.base == X86_REG_RIP for o in ins.operands)
+        size += ins.size
+        if ins.mnemonic == "call":
+            returns.append(at + size)
+        if not near and size >= NEAR:
+            near = size
+        if size >= PATCH:
+            return near, size, bool(refused), returns
+    raise AssertionError(f"{at:#x}: no whole instructions")
+
+
+def check_replaced(image: Image, side: str, name: str, at: int) -> int:
+    """Nothing may jump or return into the middle of what a hook writes: not with the short jump, and not with the long one
+    unless the hook library refuses that one there (gather_hook_test.cpp shows it does). Returns how many ways lead into the
+    long one."""
+    near, far, refused, returns = replaced(image, at)
+    ways = jumps_into(image, at - 0x4000, at + 0x4000, at, at + far)
+    targets = [jump_target(image, a) for a in ways] + returns
+    short = [hex(t) for t in targets if at < t < at + near]
+    assert not short, (side, name, "the game goes on inside the short jump", short)
+    long = [t for t in targets if at < t < at + far]
+    assert refused or not long, (side, name, "the game goes on inside the long jump", [hex(t) for t in long])
+    return len(long)
+
+
+def jump_target(image: Image, a: int) -> int | None:
+    img = image.img
+    b = img[a]
+    if b == 0xEB or 0x70 <= b <= 0x7F:
+        return a + 2 + struct.unpack_from("<b", img, a + 1)[0]
+    if b == 0xE9:
+        return a + 5 + struct.unpack_from("<i", img, a + 1)[0]
+    if b == 0x0F and 0x80 <= img[a + 1] <= 0x8F:
+        return a + 6 + struct.unpack_from("<i", img, a + 2)[0]
+    return None
+
+
 def jumps_into(image: Image, start: int, end: int, lo: int, hi: int) -> list[int]:
     """Short and near jumps in [start, end) that land inside (lo, hi): bytes read as jumps that are none only add targets."""
-    out = []
-    img = image.img
-    for a in range(start, end):
-        b = img[a]
-        if b == 0xEB or 0x70 <= b <= 0x7F:
-            to = a + 2 + struct.unpack_from("<b", img, a + 1)[0]
-        elif b == 0xE9:
-            to = a + 5 + struct.unpack_from("<i", img, a + 1)[0]
-        elif b == 0x0F and 0x80 <= img[a + 1] <= 0x8F:
-            to = a + 6 + struct.unpack_from("<i", img, a + 2)[0]
-        else:
-            continue
-        if lo < to < hi:
-            out.append(a)
-    return out
+    return [a for a in range(max(start, 0), end) if (to := jump_target(image, a)) is not None and lo < to < hi]
 
 
 def check_exe(side: str, path: Path) -> str:
@@ -103,6 +144,10 @@ def check_exe(side: str, path: Path) -> str:
     head = s["gather/NodeDrops"]
     inside = jumps_into(image, s["gather/NodeNext"] - 0x40, s["gather/NodeNext"], head, head + 5)
     assert not inside, (side, "the loop comes back into the hook's bytes", [hex(a) for a in inside])
+
+    into = {name: check_replaced(image, side, name, s["gather/" + name]) for name in HOOKED}
+    # the finder finds: the jumps to right behind the broken piece's call, and the call's own way back
+    assert into["PieceLoot"] >= 2 and into["BreakableSpawned"] >= 1 and into["NodeDrops"] >= 1, (side, into)
 
     for victim in ("gather/PlantGive", "gather/NodeDrops", "gather/DigGive", "gather/BreakableLoot", "gather/PieceLoot", "gather/RegrowGive"):
         cut = copy.deepcopy(doc)
