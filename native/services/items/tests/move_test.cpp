@@ -27,6 +27,9 @@
 #include "../instances.cpp"
 #include "../received.cpp"
 #include "../deposit.cpp"
+#include "../containers.cpp"
+
+const uint8_t* g_test_storage();  // the fake world's entity storage (kiln.items' server world lies E.world_storage before it)
 
 // Count array allocations made by a short-lived history-only commit thread, including their destruction at thread exit.
 // An allocation header keeps the counter correct even though the thread-local test flag is already false by then.
@@ -53,6 +56,20 @@ void operator delete[](void* p, size_t) noexcept { ::operator delete[](p); }
 void operator delete[](void* p, const std::nothrow_t&) noexcept { ::operator delete[](p); }
 
 namespace kitems {
+uint32_t filter_chest_incarnation = 1;
+uint32_t stations_incarnation(KilnEntity) { return filter_chest_incarnation; }
+// containers.cpp hands the crafting stock settings of a placed container on: basestock_runtime_test.cpp
+KilnResult basestock_set_placed(uint32_t, int32_t, int32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult basestock_placed_lists(uint32_t*, uint32_t, uint32_t*, uint32_t*, uint32_t, uint32_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult basestock_set_remote_placed(const uint32_t*, uint32_t, const uint32_t*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+uint32_t basestock_placed_status(char*, uint32_t, uint32_t*) { return 0; }
+namespace upgrades {  // what containers can be upgraded to: container_upgrade_test.cpp
+KilnResult set(const uint8_t*, const KilnContainerOffer*, const KilnContainerOffer*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult drop(const uint8_t*) { return KILN_ERR_UNAVAILABLE; }
+uint32_t take(KilnContainerUpgrade*, uint32_t) { return 0; }
+uint32_t status(char*, uint32_t) { return 0; }
+}  // namespace upgrades
+uintptr_t items_server_world() { return reinterpret_cast<uintptr_t>(g_test_storage()) - static_cast<uintptr_t>(E.world_storage); }
 void items_log(int level, const char* fmt, ...) {
     char b[512];
     va_list ap;
@@ -4599,9 +4616,11 @@ Result12* __fastcall rx_amount(Result12* out, void* tx, uint64_t dst, uint64_t s
     }
     return out;
 }
+uint32_t g_rx_remove_inventory = 0;
 __declspec(noinline) void __fastcall fake_commit_target(void* tx) {
     auto* t = static_cast<uint8_t*>(tx);
     ++g_rx_seen.calls;
+    if (g_rx_remove_inventory) g_comps.erase({T_INV, g_rx_remove_inventory});
     g_rx_seen.flags = t[0xB0];
     std::memcpy(&g_rx_seen.op, t + 0xE0, 4);
     std::memcpy(&g_rx_seen.source, t + 0xE4, 4);
@@ -4721,6 +4740,25 @@ void KILN_CALL rx_listener_v3(const KilnItemsReceivedV3* rows, uint32_t n, void*
 const KilnItemsReceivedV3& rx3_at(size_t i) {
     static const KilnItemsReceivedV3 none{};
     return i < g_rx_v3.size() ? g_rx_v3[i] : none;
+}
+
+// v4 (1.0.0): listen_contents, and the game's destroyItemStack: the cell is emptied at once, the op says amount 0
+std::vector<KilnItemsContents> g_rx_contents;
+int g_rx_contents_calls = 0;
+void KILN_CALL rx_listener_contents(const KilnItemsContents* rows, uint32_t n, void*) {
+    ++g_rx_contents_calls;
+    g_rx_contents.insert(g_rx_contents.end(), rows, rows + n);
+}
+const KilnItemsContents& rxc_at(size_t i) {
+    static const KilnItemsContents none{};
+    return i < g_rx_contents.size() ? g_rx_contents[i] : none;
+}
+void* rx_destroy(void* out, void*, uint64_t slot) {
+    const uint32_t inv = KILN_SLOT_INVENTORY(slot), k = KILN_SLOT_INDEX(slot);
+    const uint32_t item = item_at(inv, k), pide = pide_at(inv, k);
+    put(inv, k, 0, 0, 0);
+    op_add(6, slot, item, 0, pide);
+    return out;
 }
 
 void received_setup() {
@@ -5295,6 +5333,169 @@ void received_test() {
     check(g_rx_seen.calls == 1 && kReceivedTable.status(&st) == KILN_OK && st.faults >= 1 && st.hooked == 1 && st.listeners == 1,
           "received: a faulting read: the commit still ran once, the fault counted, still on");
     received_deliver();
+
+    // 10b. v4 (1.0.0): what changed in the holders that are no players. Its listener is one of its own: the received
+    // listener gets no row of it and the other way round
+    {
+        namespace destroy = kiln::gate::functions::items::inventoryDestroyStack;
+        auto fake_destroy = destroy::set_fake([](void* out, void* tx, uint64_t slot) -> void* { return rx_destroy(out, tx, slot); });
+        auto tx_begin = [&] {
+            rx_tx_ctor(big);
+            put_inventory_empty_state(*big);
+        };
+        auto tx_commit = [&] {
+            g_rx_seen = RxCommitSeen{};
+            call_commit(big->b);
+            return g_rx_seen.calls == 1;
+        };
+        auto fresh = [&] {
+            g_rx_contents.clear();
+            g_rx_contents_calls = 0;
+            g_rx_got2.clear();
+        };
+        uint64_t watcher = 0;
+        E.contents_ok = false;
+        KilnItemsReceivedStatus cs{};
+        cs.size = sizeof cs;
+        check(kReceivedTable.listen_contents(50, sizeof(KilnItemsContents), &rx_listener_contents, nullptr, &watcher) == KILN_ERR_UNAVAILABLE &&
+                  kReceivedTable.status(&cs) == KILN_OK && !(cs.reserved2 & KILN_RECEIVED_HAS_CONTENTS) && cs.available == 1,
+              "contents: a build without the feature refuses, says so, and the received rows stay on");
+        E.contents_ok = true;
+        E.op_destroy = 6;
+        cs.size = sizeof cs;
+        check(kReceivedTable.status(&cs) == KILN_OK && (cs.reserved2 & KILN_RECEIVED_HAS_CONTENTS), "contents: status says it works");
+        check(kReceivedTable.listen_contents(50, sizeof(KilnItemsContents) - 8, &rx_listener_contents, nullptr, &watcher) == KILN_ERR_INVALID_ARGUMENT,
+              "contents: another row size is refused");
+
+        // nobody asked yet: the hook on destroyItemStack is not there, a take from a chest makes nothing
+        check(gf_test_shim::entry_sub_count(destroy::kStableId) == 0, "contents: no hook on destroyItemStack before the first listener");
+        fresh();
+        tx_begin();
+        op_add(1, KILN_SLOT_ID(A, 0), WOOD, 3, 0);
+        const bool quiet = tx_commit();
+        received_deliver();
+        check(quiet && g_rx_contents.empty() && g_rx_got2.empty(), "contents: nobody listens: a take is read by nobody");
+
+        check(kReceivedTable.listen_contents(50, sizeof(KilnItemsContents), &rx_listener_contents, nullptr, &watcher) == KILN_OK && watcher &&
+                  gf_test_shim::entry_sub_count(destroy::kStableId) == 1,
+              "contents: the first listener registers and hooks destroyItemStack once");
+
+        // a player's drag from a page of chest A into the action bar: one row for the chest itself, by the player
+        fresh();
+        tx_begin();
+        op_add(4, KILN_SLOT_ID(A2, 1), WOOD, 7, 0);
+        op_add(5, KILN_SLOT_ID(PBAR, 1), WOOD, 7, 0);
+        tx_commit();
+        received_deliver();
+        check(g_rx_contents.size() == 1 && rxc_at(0).container == A && rxc_at(0).item == WOOD && rxc_at(0).went == 7 && rxc_at(0).came == 0 &&
+                  rxc_at(0).player == P && rxc_at(0).flags == 0,
+              "contents: a drag out of a chest's page: the chest, 7 went, by the player");
+        check(g_rx_got2.size() == 1 && rx_at(g_rx_got2, 0).count == 7, "contents: the same commit's received row still comes");
+
+        // three transactions of one step on two chests, one call; a sort inside A is nothing
+        fresh();
+        for (int i = 0; i < 2; ++i) {
+            tx_begin();
+            op_add(4, KILN_SLOT_ID(P, 3), IRON, 5, 0);
+            op_add(5, KILN_SLOT_ID(A, 3), IRON, 5, 0);
+            tx_commit();
+        }
+        tx_begin();
+        op_add(4, KILN_SLOT_ID(A, 4), WOOD, 9, 0);
+        op_add(5, KILN_SLOT_ID(A2, 5), WOOD, 9, 0);
+        op_add(1, KILN_SLOT_ID(B2, 0), WOOD, 2, 0);
+        tx_commit();
+        received_deliver();
+        check(g_rx_contents_calls == 1 && g_rx_contents.size() == 2 && rxc_at(0).container == A && rxc_at(0).item == IRON &&
+                  rxc_at(0).came == 10 && rxc_at(1).container == B && rxc_at(1).went == 2 && rxc_at(1).player == 0,
+              "contents: one call per step: A came 10 in two transactions, its sort is nothing, B went 2 by nobody named");
+        received_deliver();
+        check(g_rx_contents_calls == 1, "contents: the next step has nothing to say");
+
+        // a stack thrown away: its count, though the op says 0
+        fresh();
+        put(A, 2, WOOD, 13);
+        tx_begin();
+        uint8_t result[16] = {};
+        destroy::invoke_for_test(result, big->b, KILN_SLOT_ID(A, 2));
+        const bool emptied = count_at(A, 2) == 0;
+        tx_commit();
+        received_deliver();
+        check(emptied && g_rx_contents.size() == 1 && rxc_at(0).container == A && rxc_at(0).item == WOOD && rxc_at(0).went == 13 &&
+                  !(rxc_at(0).flags & KILN_CONTENTS_INCOMPLETE),
+              "contents: a stack thrown away: its 13 are named");
+        // the same op with no call seen before it (another transaction threw it away earlier): reported, its number open
+        fresh();
+        rx_tx_ctor(big);
+        put_inventory_empty_state(*big);
+        op_add(6, KILN_SLOT_ID(A, 2), WOOD, 0, 0);
+        tx_commit();
+        received_deliver();
+        check(g_rx_contents.size() == 1 && rxc_at(0).went == 1 && (rxc_at(0).flags & KILN_CONTENTS_INCOMPLETE),
+              "contents: reusing the transaction, slot and item never reuses a previous count");
+
+        fresh();
+        tx_begin();
+        put(A, 2, WOOD, 12);
+        destroy::invoke_for_test(result, big->b, KILN_SLOT_ID(A, 2));
+        op_add(0, KILN_SLOT_ID(A, 2), WOOD, 4, 0);
+        put(A, 2, WOOD, 4);
+        destroy::invoke_for_test(result, big->b, KILN_SLOT_ID(A, 2));
+        tx_commit();
+        received_deliver();
+        check(g_rx_contents.size() == 1 && rxc_at(0).went == 12 && !(rxc_at(0).flags & KILN_CONTENTS_INCOMPLETE),
+              "contents: two destroys of the same slot in one transaction keep their own counts");
+
+        fresh();
+        tx_begin();
+        op_add(0, KILN_SLOT_ID(B2, 1), SWORD, 1, 0);
+        g_rx_remove_inventory = B2;
+        const bool removed = tx_commit();
+        g_rx_remove_inventory = 0;
+        comp(T_INV, B2, 96);
+        received_deliver();
+        check(removed && g_rx_contents.size() == 1 && rxc_at(0).container == B && rxc_at(0).came == 1 &&
+                  (rxc_at(0).flags & KILN_CONTENTS_INCOMPLETE),
+              "contents: a page removed during commit leaves the counts uncertain and the holder intact");
+
+        // gear the commit creates in a chest: known by its item entity, so taking it out in the same step is nothing
+        fresh();
+        put(A, 6, SWORD, 1, 0);
+        g_rx_create = {{KILN_SLOT_ID(A, 6), 0x777}};
+        tx_begin();
+        op_add(0, KILN_SLOT_ID(A, 6), SWORD, 1, 0);
+        tx_commit();
+        g_rx_create.clear();
+        tx_begin();
+        op_add(1, KILN_SLOT_ID(A, 6), SWORD, 1, 0x777);
+        tx_commit();
+        received_deliver();
+        check(g_rx_contents.empty(), "contents: gear created and taken out in one step: nothing changed");
+
+        // a read that faults inside the hook
+        fresh();
+        tx_begin();
+        op_add(1, KILN_SLOT_ID(A2, 0), WOOD, 3, 0);
+        g_rx_fault_owner_once = A2;
+        set_read_other(&rx_read_other);
+        const bool ran_once = tx_commit();
+        set_read_other(&fake_read_other);
+        received_deliver();
+        check(ran_once && g_rx_contents.empty(), "contents: a faulting read: the commit still ran once, no row");
+
+        // the last contents listener gone: takes are read by nobody again
+        fresh();
+        tx_begin();
+        op_add(1, KILN_SLOT_ID(A, 0), WOOD, 1, 0);
+        tx_commit();
+        check(kReceivedTable.end(watcher) == KILN_OK, "contents: ended");
+        tx_begin();
+        op_add(1, KILN_SLOT_ID(A, 0), WOOD, 1, 0);
+        tx_commit();
+        received_deliver();
+        check(g_rx_contents.empty() && g_rx_contents_calls == 0, "contents: after end nothing comes, not even what was waiting");
+        E.contents_ok = false;
+    }
 
     // 11. owners going away end their listeners; with none left nothing is queued
     kiln::retire::mark(43);
@@ -5993,12 +6194,30 @@ void deposit_test() {
     xfer_end(handle);
     check(request(A) && deposit::cancel_ticket(ticket) && !drive(tx, A) && !take_result() &&
           total(WOOD, {A, A2, B, B2}) == 17, "deposit: retiring a managed caller releases its ticket without moving anything");
+    {   // a chest that takes only iron (containers.cpp): the player's deposit passes by with the wood
+        reset_world();
+        put(A, 0, WOOD, 10);
+        put(A, 1, IRON, 8);
+        put(B, 0, WOOD, 5);
+        put(B, 1, IRON, 1);
+        kitems::containers::g_ready = true;
+        const uint32_t iron[] = {IRON};
+        check(kitems::containers::t_set_placed(B, iron, 1) == KILN_OK && request(A) && drive(tx, A) && take_result() &&
+                  count_at(B, 1) == 9 && count_at(A, 0) == 10 && count_at(B, 0) == 5 && n == 2 && rows[0].item == IRON &&
+                  rows[1].item == WOOD && rows[1].reason == KILN_DEPOSIT_PROTECTED,
+              "deposit: a chest that takes only iron: 8 iron in, 10 wood stay, said as protected");
+        kitems::containers::t_clear();
+        check(request(A) && drive(tx, A) && take_result() && count_at(B, 0) == 15, "deposit: its filter gone, the wood goes in");
+    }
     check(request(A), "deposit: queue before close");
     deposit::world_reset();
     check(!waiting() && !drive(tx, A) && !take_result(), "deposit: no old request in a new world");
 }
 
 #include "station_use_fixture.h"
+#include "containers_fixture.h"
+
+const uint8_t* g_test_storage() { return g_storage_bytes; }
 
 int main(int argc, char** argv) {
     setup_engine();
@@ -6007,6 +6226,11 @@ int main(int argc, char** argv) {
     if (mode == "station-use") {
         station_fixture::test();
         std::printf("station use test: %d failure(s)\n", failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+    if (mode == "containers") {
+        containers_fixture::test();
+        std::printf("items containers test: %d failure(s)\n", failures);
         return failures ? EXIT_FAILURE : EXIT_SUCCESS;
     }
     if (mode == "deposit") {

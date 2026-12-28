@@ -151,8 +151,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `items.attrChanged` | Attribute Changed Float | both | any | service | call | `-` | `items/AttrChanged` | - |
 | `items.attrChangedU32` | Attribute Changed U32 | both | any | service | call | `items.gear` | `items/AttrChangedU32` | - |
 | `items.recipeApply` | Recipe Apply | both | any | service | call, observe, before, after | `-` | `items/RecipeApply` | - |
-| `items.slotTransfer` | Inventory Slot Transfer | both | jobWorker | service | call | `items.move` | `items/SlotTransfer` | - |
-| `items.slotTransferAmount` | Inventory Slot Transfer Amount | both | jobWorker | service | call | `items.move` | `items/SlotTransferAmount` | - |
+| `items.slotTransfer` | Inventory Slot Transfer | both | jobWorker | service | call, override | `items.move` | `items/SlotTransfer` | - |
+| `items.slotTransferAmount` | Inventory Slot Transfer Amount | both | jobWorker | service | call, override | `items.move` | `items/SlotTransferAmount` | - |
+| `items.inventoryDestroyStack` | Inventory Destroy Stack | both | jobWorker | internal | observe, before | `items.contents` | `items/InventoryDestroyStack` | - |
 | `items.quickStack` | Inventory Quick Stack | both | jobWorker | service | call, before, after, cancel, override | `-` | `items/QuickStack` | - |
 | `items.moveAll` | Inventory Move All | both | jobWorker | service | call, before, after, cancel, override | `-` | `items/MoveAll` | - |
 | `items.unequipItem` | Unequip Item | both | jobWorker | service | call | `-` | `items/UnequipItem` | - |
@@ -972,6 +973,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.shroudRootGone` | World Shroud Root Gone | both | jobWorker | internal | taps only | `-` | `world/ShroudRootGone` | - |
 | `world.shroudClientRootGone` | Client Shroud Root Gone | client | jobWorker | internal | taps only | `-` | `world/ShroudClientRootGone` | - |
 | `render.primaryFrame` | Primary Frame | client | render | internal | taps only | `-` | `render/PrimaryFrame` | - |
+| `world.recordTemplatePart` | Read a Record's Template Part | both | any | internal | taps only | `-` | `world/RecordTemplatePart` | - |
+| `world.recordPart` | Read a Record's Part | both | any | internal | taps only | `-` | `world/RecordPart` | - |
+| `gameplay.inventoryActions` | Gameplay: Inventory Actions | both | jobWorker | internal | taps only | `-` | `gameplay/InventoryActions` | upgradeStorage, upgradePaid |
 
 ## Signatures and taps
 
@@ -2205,6 +2209,10 @@ Client player_ui ECS update pass; hosts 4 mid-function taps across HUD updates, 
 | `playerNearDistance` | `rules/client.PlayerNearDistance` | modify | no | `rules.player_near` | - | nearDistSq:f32 (xmm0) |
 | `playerNearDistanceExtra` | `rules/client.PlayerNearDistanceExtra` | modify | no | `rules.player_near_extra` | - | nearDistSq:f32 (xmm0) |
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.playerUiUpdate#storageUpgrade` | UI: Player: Storage Upgrade Read | `world.recordTemplatePart` | client | `ui/PlayerUiUpdate.StorageUpgradeCall` | Reads what the opened container can become (UpgradeStorage, 0x40 bytes: two offers of a recipe and a target template). Null: the window shows no upgrade button. |
+
 ### `ui.gemForgeGrid`
 
 Draws either the WEAPONS or GEMS item grid in the Shroud/Gem Forge UI. Hooked at priority 0 by ui_values_gemforge.cpp (inspect) and priority -10 by ui_values_sources.cpp (replaces header arg with copy containing offered chest gems).
@@ -2437,7 +2445,7 @@ Applies a crafting recipe inside an inventory transaction (0 ok, 2 no room, 4 re
 
 ### `items.slotTransfer`
 
-Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction.
+Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a transaction. Mode 0 onto another item swaps the two. An override that refuses writes a nonzero error byte into resultOut: every caller then rolls its transaction back.
 
 - Stable id: `0x0036007b`
 - Symbol: `items/SlotTransfer` (both, jobWorker, win64)
@@ -2453,6 +2461,16 @@ Moves a chosen number of items (1 to 65535) from src slot to dst slot inside a t
 - Symbol: `items/SlotTransferAmount` (both, jobWorker, win64)
 - Stability: service; capability: `items.move`
 - Parameters: resultOut: sretPtr (rcx), tx: opaquePtr (rdx), dstSlot: slotId (r8), srcSlot: slotId (r9), amount: u16 (stack0)
+- Returns: `opaquePtr`
+
+### `items.inventoryDestroyStack`
+
+Throws a whole stack away inside an inventory transaction: the cell's count and item entity become 0 at once.
+
+- Stable id: `0x00360517`
+- Symbol: `items/InventoryDestroyStack` (both, jobWorker, win64)
+- Stability: internal; capability: `items.contents`
+- Parameters: resultOut: sretPtr (rcx), tx: opaquePtr (rdx), slot: slotId (r8)
 - Returns: `opaquePtr`
 
 ### `items.quickStack`
@@ -6941,6 +6959,11 @@ Puts a player's items into the containers near a workbench or a container (the q
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `areaDepositStockRet` | `stations/AreaDepositStockRet` | observe (mutates memory) | no | `stations.stock_overlay_guard` | frameBase:opaquePtr (rbp) | - |
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.areaDeposit#kindStock` | Items: Area Deposit: Container Kind | `world.recordTemplatePart` | both | `items/AreaDeposit.KindStockCall` | Reads whether containers of this kind take deposits (InventoryCraftingStock, 1 byte). The game reads the answer without a null check. |
+| `items.areaDeposit#ownSwitch` | Items: Area Deposit: Container Switch | `world.recordPart` | both | `items/AreaDeposit.OwnSwitchCall` | Reads the switch players have on the container itself (DynamicInventoryCraftingStock, 2 bytes: set, on). The game reads the answer without a null check. |
 
 ### `stations.clientCraftingMenuOption`
 
@@ -11646,4 +11669,39 @@ Draws the player's own view for a frame. Listed for the named call inside it.
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
 | `render.primaryFrame#primaryView` | Primary Frame: Primary View | `render.view` | client | `render/PrimaryFrame.PrimaryViewCall` | Draw the player's main view into its frame target. |
+
+### `world.recordTemplatePart`
+
+Finds one part of an entity's template from the entity's storage record, through a program's accessor, and returns a pointer to it, or null when the template has no such part. Listed for the named calls to it. Kiln's own way: EcsProgramContext and Content.Templates.
+
+- Stable id: `0x0036050d`
+- Symbol: `world/RecordTemplatePart` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: record: opaquePtr (rcx), accessor: opaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `world.recordPart`
+
+Finds one part of an entity from the entity's storage record, through a program's accessor. It writes a pointer and a size into resultOut (both 0 when the entity has no such part) and returns resultOut. Listed for the named calls to it. Kiln's own way: World.TryRead and EcsProgramContext.TryGetOther.
+
+- Stable id: `0x0036050e`
+- Symbol: `world/RecordPart` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: resultOut: sretPtr (rcx), record: opaquePtr (rdx), accessor: opaquePtr (r8)
+- Returns: `opaquePtr`
+
+### `gameplay.inventoryActions`
+
+Scope anchor for the mid-function taps in gameplay/InventoryActions, the game's handling of the players' inventory requests (sigdbScopeOnly).
+
+- Stable id: `0x0036050f`
+- Symbol: `gameplay/InventoryActions` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `upgradeStorage` | `items/UpgradeStorage` | modify | yes | `items.container_upgrade` | frameBase:opaquePtr (rbp), action:constOpaquePtr (rdi), programCtx:constOpaquePtr (r13), mayEdit:u8 (bl) | mayEdit:u8 (bl) |
+| `upgradePaid` | `items/UpgradePaid` | modify (mutates memory) | yes | `items.container_upgrade` | frameBase:opaquePtr (rbp), paid:u8 (dil) | paid:u8 (dil) |
 

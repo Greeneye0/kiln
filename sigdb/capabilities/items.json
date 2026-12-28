@@ -3561,6 +3561,56 @@
       "evidence": ["native/services/items/tests/deposit_sigdb_test.py", "native/services/items/tests/move_test.cpp"],
       "confidence": "checked"
     },
+    "items.placed_deposit": {
+      "kind": "sigdb-feature",
+      "sides": ["client", "server"],
+      "producer": "kiln.items",
+      "class": 3,
+      "inputs": {
+        "features": ["stations.stock_overlay_guard"],
+        "symbols": [
+          "items/AreaDeposit", "items/AreaDeposit.KindStockCall", "items/AreaDeposit.OwnSwitchCall",
+          "world/RecordTemplatePart", "world/RecordPart"
+        ],
+        "constants": ["spawn/record.id"]
+      },
+      "hooks": [
+        {"symbol": "items/AreaDeposit.KindStockCall", "mode": "steer", "at": "native/services/items/basestock.cpp#kind_stock"},
+        {"symbol": "items/AreaDeposit.OwnSwitchCall", "mode": "steer", "at": "native/services/items/basestock.cpp#own_switch"}
+      ],
+      "writes": [],
+      "api": ["Kiln.Containers.SetAreaDeposit"],
+      "evidence": ["native/services/items/tests/deposit_sigdb_test.py", "native/services/items/tests/basestock_runtime_test.cpp"],
+      "confidence": "checked"
+    },
+    "items.container_upgrade": {
+      "kind": "sigdb-feature",
+      "sides": ["client", "server"],
+      "producer": "kiln.items",
+      "class": 3,
+      "inputs": {
+        "features": ["stations.stock_overlay_guard"],
+        "symbols": [
+          "gameplay/InventoryActions", "@items/UpgradeStorage.fields", "items/UpgradeStorage", "items/UpgradePaid",
+          "items/InventoryCommit", "items/InventoryRollback", "items/JobStorage", "ui/PlayerUiUpdate",
+          "ui/PlayerUiUpdate.StorageUpgradeCall", "world/RecordTemplatePart"
+        ],
+        "constants": [
+          "items/upgrade.entity", "items/upgrade.player", "items/upgrade.recipe", "items/upgrade.target", "items/upgrade.tx",
+          "spawn/record.id"
+        ]
+      },
+      "hooks": [
+        {"symbol": "items/UpgradeStorage", "mode": "steer", "at": "native/services/items/container_upgrade.cpp#on_request"},
+        {"symbol": "items/UpgradePaid", "mode": "steer", "at": "native/services/items/container_upgrade.cpp#on_paid"},
+        {"symbol": "items/InventoryRollback", "mode": "steer", "at": "native/services/items/container_upgrade.cpp#on_rollback"},
+        {"symbol": "ui/PlayerUiUpdate.StorageUpgradeCall", "mode": "steer", "at": "native/services/items/container_upgrade.cpp#offered"}
+      ],
+      "writes": [],
+      "api": ["Kiln.Blocks.ContainerBlock.Upgrade", "Kiln.Blocks.ContainerBlock.StockUpgrade"],
+      "evidence": ["native/services/items/tests/container_upgrade_sigdb_test.py", "native/services/items/tests/container_upgrade_test.cpp"],
+      "confidence": "checked"
+    },
     "items.transfer": {
       "kind": "sigdb-feature",
       "sides": [
@@ -5337,6 +5387,48 @@
       ],
       "confidence": "checked",
       "note": "reads each committed server-world transaction's op list inside the game's commit; nothing written, the commit runs unchanged"
+    },
+    "items.contents": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.items",
+      "class": 2,
+      "inputs": {
+        "features": [
+          "items.received"
+        ],
+        "constants": [
+          "items/op.destroy",
+          "items/op.type",
+          "items/op.item"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "items/InventoryCommit",
+          "mode": "observe",
+          "at": "native/services/items/received.cpp#install_locked"
+        },
+        {
+          "symbol": "items/InventoryDestroyStack",
+          "mode": "observe",
+          "at": "native/services/items/received.cpp#install_destroy_locked"
+        }
+      ],
+      "api": [
+        "ContainerContentsEvent",
+        "Items.ContentsEventsAvailable"
+      ],
+      "evidence": [
+        "native/services/items/received.cpp",
+        "native/services/items/contents_logic.h",
+        "docs/re/items.md#25-items-arriving-the-pickup-notice-and-moves-like-a-pickup-020-dev3211-lane-items-received-dis-cap"
+      ],
+      "confidence": "checked",
+      "note": "reads what each committed server-world transaction took out of and put into the holders that are not players; nothing written, both calls run unchanged"
     },
     "items.move.pickup": {
       "kind": "sigdb-feature",

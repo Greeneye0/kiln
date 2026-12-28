@@ -111,6 +111,114 @@ public sealed class BaseStockListsTests : IDisposable
         Assert.Equal(tried + 6, sent.Count);
     }
 
+    // since 1.0: Containers.SetCraftingStock, one placed container (message 17)
+    [Fact]
+    public void Placed_containers_travel_by_entity_and_bad_lists_are_refused()
+    {
+        Assert.Equal(17, PlacedStockLists.Id);  // 1 to 16 are taken on kiln:craftstock
+        static PlacedStockLists Trip(PlacedStockLists m)
+        {
+            var w = new NetWriter();
+            PlacedStockLists.Encode(m, w);
+            var r = new NetReader(w.WrittenSpan);
+            return PlacedStockLists.Decode(ref r);
+        }
+        var back = Trip(new([100, 7], [9]));
+        Assert.Equal([100u, 7u], back.Add);
+        Assert.Equal([9u], back.Remove);
+        Assert.True(Trip(PlacedStockLists.None).Empty);
+        var full = Trip(new([.. Enumerable.Range(1, PlacedStockLists.Max).Select(i => (uint)i)], [99999]));
+        Assert.Equal((PlacedStockLists.Max, 0), (full.Add.Length, full.Remove.Length));  // both lists share the room
+        void Bad(Action<NetWriter> write)
+        {
+            var w = new NetWriter();
+            write(w);
+            Assert.Throws<InvalidDataException>(() => { var r = new NetReader(w.WrittenSpan); PlacedStockLists.Decode(ref r); });
+        }
+        Bad(w => w.UInt16(1).UInt32(0).UInt16(0));              // no entity
+        Bad(w => w.UInt16(1).UInt32(5).UInt16(1).UInt32(5));    // in both
+        Bad(w => w.UInt16((ushort)(PlacedStockLists.Max + 1)));
+    }
+
+    // since 1.0: ContainerBlock.Upgrade and StockUpgrade (message 18)
+    [Fact]
+    public void Container_upgrades_travel_only_where_there_are_any_and_bad_ones_are_refused()
+    {
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid(), c = Guid.NewGuid(), d = Guid.NewGuid();
+        Assert.Equal(18, UpgradeOfferList.Id);
+        static UpgradeOfferList Trip(params UpgradeOfferRow[] rows)
+        {
+            var w = new NetWriter();
+            UpgradeOfferList.Encode(new(rows), w);
+            var r = new NetReader(w.WrittenSpan);
+            return UpgradeOfferList.Decode(ref r);
+        }
+        UpgradeOfferRow[] good = [new(a, b, c, d), new(b, default, default, d), new(c, b, a, default)];
+        Assert.Equal(good, Trip(good).Rows);
+        Assert.True(Trip().Empty);
+        Assert.Throws<InvalidDataException>(() => Trip(new UpgradeOfferRow(default, b, c, d)));
+        Assert.Throws<InvalidDataException>(() => Trip(new UpgradeOfferRow(a, b, a, d)));         // into itself
+        Assert.Throws<InvalidDataException>(() => Trip(new UpgradeOfferRow(a, b, default, d)));   // into nothing
+        Assert.Throws<InvalidDataException>(() => Trip(new UpgradeOfferRow(a, default, default, default)));
+        Assert.Throws<InvalidDataException>(() => Trip(good[0], good[0]));
+
+        var now = UpgradeOfferList.None;
+        var sent = new List<UpgradeOfferList>();
+        BaseStockNet.ListsHook = () => (StationsNative.Ok, [], []);
+        BaseStockNet.PlacedHook = () => PlacedStockLists.None;
+        BaseStockNet.UpgradesHook = () => now;
+        BaseStockNet.PeersHook = () => new[] { new EntityId(5) };
+        BaseStockNet.SendHook = (_, _) => true;
+        BaseStockNet.SendPlacedHook = (_, _) => throw new InvalidOperationException("nothing placed has a setting");
+        BaseStockNet.SendUpgradesHook = (_, m) => { sent.Add(m); return true; };
+        BaseStockNet.Pump(100);
+        Assert.Empty(sent);
+        now = new(good);
+        BaseStockNet.Pump(131);
+        BaseStockNet.Pump(162);
+        Assert.Equal(good, Assert.Single(sent).Rows);
+        now = UpgradeOfferList.None;  // the mod left
+        BaseStockNet.Pump(193);
+        Assert.True(sent.Count == 2 && sent[1].Empty);
+    }
+
+    [Fact]
+    public void Placed_containers_go_out_only_where_there_are_any_and_are_taken_back()
+    {
+        Guid[] add = [Chest];
+        var placed = PlacedStockLists.None;
+        BaseStockNet.ListsHook = () => (StationsNative.Ok, add, Array.Empty<Guid>());
+        BaseStockNet.PlacedHook = () => placed;
+        BaseStockNet.PeersHook = () => new[] { new EntityId(5) };
+        BaseStockNet.SendHook = (_, _) => true;
+        var sent = new List<PlacedStockLists>();
+        BaseStockNet.SendPlacedHook = (_, m) => { sent.Add(m); return true; };
+        BaseStockNet.Pump(100);
+        Assert.Empty(sent);  // the kinds' lists alone: no such message
+        placed = new([100], [7]);
+        BaseStockNet.Pump(131);
+        Assert.Equal((100u, 7u), (Assert.Single(sent).Add[0], sent[0].Remove[0]));
+        BaseStockNet.Pump(162);
+        Assert.Single(sent);
+        placed = PlacedStockLists.None;
+        BaseStockNet.Pump(193);
+        Assert.True(sent[^1].Empty && sent.Count == 2);  // taken back once
+        add = [Plant];
+        BaseStockNet.Pump(224);
+        Assert.Equal(2, sent.Count);
+
+        var applied = new List<(int Add, int Remove)>();
+        BaseStockNet.ApplyPlacedHook = (a, r) => { applied.Add((a.Length, r.Length)); return StationsNative.Ok; };
+        BaseStockNet.HostingHook = () => true;
+        BaseStockNet.ServerSideHook = () => true;
+        Assert.True(BaseStockNet.ClientApplyPlaced(new([1, 2], [3])));  // a hosting player's world follows in process
+        BaseStockNet.HostingHook = () => false;
+        Assert.True(BaseStockNet.ClientApplyPlaced(new([1, 2], [3])));
+        BaseStockNet.ServerSideHook = () => false;
+        Assert.True(BaseStockNet.ClientApplyPlaced(new([1, 2], [3])));  // no Kiln server: nothing of it stays
+        Assert.Equal([(2, 1), (0, 0)], applied);
+    }
+
     [Fact]
     public void A_failed_send_retries_at_the_refresh_interval_not_every_tick()
     {

@@ -21,6 +21,22 @@
 - `static Of(EntityRef owner, InventorySlot slot) -> ItemSelection` — The selection of `slot` as it was read from `owner`'s inventory (`Items.Read`).
 - `Slot { get; init; } -> SlotId` — The slot.
 
+## ItemSelector `1.0.0` — Which items a setting is about, named as a data pack names them: an id (`"game:material_t1_wood_logs"`), a glob (`"game:weapon_*"`), or...
+- `static readonly All -> ItemSelector` — Every item.
+- `Equals(ItemSelector? other) -> bool` — True when the other names the same items in the same way.
+- `static implicit operator ItemSelector(ItemId item) -> ItemSelector` — One item.
+- `static implicit operator ItemSelector(string id) -> ItemSelector` — An id or a glob.
+- `static implicit operator ItemSelector(string[] ids) -> ItemSelector` — Several ids or globs.
+- `static Of(params string[] ids) -> ItemSelector` — The items with these ids, or that these globs name (`*` any run of characters, `?` one).
+- `static OfItems(params IEnumerable<ItemId> items) -> ItemSelector` — Exactly these items: for a list worked out in code, such as one from `Items.All`.
+- `static operator !=(ItemSelector? a, ItemSelector? b) -> bool` — True when they differ.
+- `static operator ==(ItemSelector? a, ItemSelector? b) -> bool` — True when both name the same items in the same way.
+- `Or(ItemSelector other) -> ItemSelector` — What this one or the other takes.
+- `static Parse(string json) -> ItemSelector` — Reads the JSON a mod's file writes: a text, an object or a list of them.
+- `ToJson() -> string` — The JSON `ItemSelector.Parse` reads back.
+- `static Where(IReadOnlyDictionary<string, object>? where, string id = "*", IEnumerable<string>? has = null, IEnumerable<string>? hasNot = null) -> ItemSelector` — The items that meet every condition.
+- `static Where(string field, object value, string id = "*") -> ItemSelector` — The items whose field has a value: `Where("category", "food")`, `Where("maxStack", ">=100")`.
+
 ## ItemsGivenEvent — Kiln.Items gave items (see `ItemsTransactionEvent`).
 
 ## ItemsReceivedEvent `0.2.39` — Items entered a player's inventories: a pickup, a container take, crafting output, a trade or a reward, a mod's `Items.Give` or `Items.Move`, whatever put them there.

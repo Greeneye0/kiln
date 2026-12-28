@@ -1,5 +1,8 @@
 # Items (Kiln.Items): part 2 of 3
 
+## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
+enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable, Unsupported `0.2.35`
+
 ## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
 - `From { get; } -> ItemRarity` — The rarity before.
 - `To { get; } -> ItemRarity` — The rarity now.
@@ -219,6 +222,13 @@ enum: Customization, Equipment, Weapons, Tools, Instrument, FishingRod, BuildToo
 - `Origin { get; } -> string` — The mod that asked ("kiln" outside mod code).
 - `Receipt { get; } -> CostReceipt` — The receipt.
 
+## ItemCount `1.0.0` — An item and how many of it.
+- `ItemCount()`
+- `ItemCount(ItemId Item, int Count)`
+- `Count { get; init; } -> int` — How many.
+- `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it.
+- `Item { get; init; } -> ItemId` — The item.
+
 ## ItemInfo — An item definition from the server world's item registry.
 - `ItemInfo(ItemId Id, string Name, string? DisplayName, int MaxStack, ItemCategory Category, ItemRarity Rarity, bool IsGear, int LevelMin, int LevelMax, byte EquipSlot, uint Flags, Guid Guid)`
 - `Category { get; init; } -> ItemCategory` — The game's category of the item.
@@ -279,6 +289,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `const ContainerNameMaxChars = 48 -> int` `0.2.13` — The most characters (Unicode code points) `Items.SetContainerName` takes: the game's Rename field's limit (48).
 - `static ContainerNamesAvailable { get; } -> bool` — True when `Items.ContainerName` can read names on this game build (capability `items.names`).
 - `static ContainerRenameAvailable { get; } -> bool` `0.2.13` — True when `Items.SetContainerName` can rename here now: capability `items.rename` (the game build's rename is...
+- `static ContentsEventsAvailable { get; } -> bool` `1.0.0` — True when `ContainerContentsEvent` can be posted here: kiln.items reads the game's inventory commit on this build...
 - `static DepositArea(EntityId player, DepositTarget target, DepositOptions? options = null) -> Task<AreaDepositResult>` `1.0.0` — Quick-stack the player's bags into matching chests in the same base, in one game transaction.
 - `static DepositAreaAvailable { get; } -> bool` `1.0.0` — Whether this runtime supports area deposits.
 - `static DepositTargets(EntityId player, DepositTarget target) -> IReadOnlyList<EntityId>` `1.0.0` — The storage chests that accept deposits in this base, in the order tried.
@@ -320,6 +331,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static MovesAvailable { get; } -> bool` — True when moves work right now (capability `items.move`, and the kiln_items program runs in the server world)...
 - `static MovesWithinAvailable { get; } -> bool` `0.2.39` — True when `Items.MoveWithin` works right now: moves work (capability `items.move`, and the kiln_items program runs...
 - `static MoveWithin(EntityId owner, InventorySlot expected, InventorySlot destination, int count, MoveOptions options = MoveOptions.None) -> Task<MoveResult>` `0.2.39` — Moves `count` items from one slot of an owner's inventories to another slot of the same owner, as a player's drag...
+- `static OnContentsChanged(Guid template, Action<ContainerContentsEvent> handler) -> IDisposable` `1.0.0` — Calls `handler` when the contents of a container of one kind change: the event of `ContainerContentsEvent`, only for...
 - `static PerkWriteAvailable { get; } -> bool` `0.2.57` — True when gear reads, the server world's perk effects, the perk registry and item data are ready.
 - `static PickupMovesAvailable { get; } -> bool` `0.2.39` — True when `MoveOptions.AsPickup` works right now: moves work (`Items.MovesAvailable`) and this runtime's kiln.items...
 - `static PlanSet(EntityId player, EquipmentSet set) -> EquipmentSetPlanResult` `0.2.4` — Checks `set` against a snapshot of `player`'s inventory taken now and returns the plan: the game's equip and unequip...

@@ -33,6 +33,10 @@ public abstract class BlockHandle
     public string? LeftOut { get; internal init; }
     /// <summary>The debug name it has in the game: what <c>Content.Items.Get</c>, <c>Items.Give</c> and data packs take.</summary>
     public string GameName { get; }
+    /// <summary>What the thing it places is and which parts its look has, for a block that takes this one's look.</summary>
+    internal FurnitureKinds.Parts Placed { get; init; }
+    /// <summary>The original donor of an upgrade removed from this template, for a derived block that sets its own target.</summary>
+    internal string? UpgradeSource { get; init; }
     /// <summary>The block's type, for what names a block of the wrong kind.</summary>
     internal abstract Type BlockType { get; }
 
@@ -47,6 +51,11 @@ public class BlockHandle<T> : BlockHandle where T : class, IBlock
 
     /// <summary>The block as defined.</summary>
     public T Block { get; }
+
+    /// <summary>The template of the thing the block places, for a prop, a station, a container, a door, a bed and a seat: what
+    /// <see cref="Spawn.Find"/> and <see cref="Items.OnContentsChanged"/> take. (<see cref="BlockHandle.Guid"/> is the item in the
+    /// player's hand.) <see cref="Guid.Empty"/> for a block that places nothing. Since 1.0.0.</summary>
+    public Guid PlacedTemplate => Block is PropBlock p ? BlockIds.Derive(Mod, "template", $"{p.Was ?? Name}.{(p is StationBlock ? "station" : "prop")}") : Guid.Empty;
 
     internal override Type BlockType => Block.GetType();
 }

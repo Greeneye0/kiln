@@ -165,10 +165,34 @@ public sealed record SpotBlock
     public double Facing { get; init; }
 }
 
-/// <summary>Something that holds items, as the game's chests do. It starts from the game's small chest: its lid, its sounds, its upgrades.</summary>
+/// <summary>What a container is made into from its storage window, and what that costs (<see cref="ContainerBlock.Upgrade"/>,
+/// <see cref="ContainerBlock.StockUpgrade"/>).</summary>
+public sealed record ContainerUpgrade
+{
+    /// <summary>The <see cref="ContainerBlock"/> it becomes: one of this mod's by name, <c>"other-mod:name"</c>, or the handle <see cref="Blocks.Define{T}"/>
+    /// returned. For <see cref="ContainerBlock.Upgrade"/> only; <see cref="ContainerBlock.StockUpgrade"/> keeps the piece.</summary>
+    public ItemRef? To { get; init; }
+
+    /// <summary>What it costs. More than eight kinds of item is untested and says so. The game takes them from the player's bag and their base's crafting stock, and shows the button once the
+    /// player knows one of them.</summary>
+    public IDictionary<ItemRef, int> Needs { get; init; } = new Dictionary<ItemRef, int>();
+
+    /// <summary>Two are the same when they become the same for the same price.</summary>
+    /// <param name="other">The other one.</param>
+    public bool Equals(ContainerUpgrade? other) => other is not null && To == other.To && Needs.Count == other.Needs.Count && Needs.All(n => other.Needs.TryGetValue(n.Key, out var c) && c == n.Value);
+    /// <summary>The hash code that goes with <see cref="Equals(ContainerUpgrade)"/>.</summary>
+    public override int GetHashCode() => HashCode.Combine(To, Needs.Count);
+    /// <summary>The upgrade in a few words, for a log.</summary>
+    public override string ToString() => $"{(To is { } to ? $"{to} for " : "")}{string.Join(", ", Needs.Select(n => $"{n.Value} {n.Key}"))}";
+}
+
+/// <summary>Something that holds items, as the game's chests do. It starts from the game's small chest with its lid and sounds. The game's own upgrade is
+/// not offered on it, it would turn it into one of the game's chests: <see cref="Upgrade"/> and <see cref="StockUpgrade"/> are its own. An
+/// <c>UpgradeStorage</c> field in <see cref="PropBlock.TweakPlaced"/> keeps the game's.</summary>
 public sealed record ContainerBlock : PropBlock
 {
-    /// <summary>Inventory slots, 1..120. Null: the starter's.</summary>
+    /// <summary>Inventory slots: 8, 16, 24 and so on up to 128, because the game counts them in rows of 8. Another number gets the next whole row
+    /// (30 gives 32), one above 128 gets 128, and Kiln warns with both numbers. Null: the starter's.</summary>
     public int? Slots { get; init; }
 
     /// <summary>True: the container counts as its base's crafting stock (linked storage: stations and crafting from base storage draw from it, as Magic chests do).
@@ -193,8 +217,54 @@ public sealed record ContainerBlock : PropBlock
     /// a player took out stays out. Take care with a container a player can make: each new spot is a new fill.</summary>
     public PartRef<LootTableBlock>? DefaultLoot { get; init; }
 
+    /// <summary>The items players may put in (<c>"game:*_food_*"</c>, <c>ItemSelector.Where("category", "food")</c>), by hand or with one of the game's buttons:
+    /// a drag, a part of a stack, a swap, Move All, Quick Stack, the area deposit. A player who tries another item keeps it and reads why. Null: every item.
+    /// <para>It takes nothing out: what is inside when the setting comes or changes stays and can always be taken out. <see cref="DefaultLoot"/> and a mod's own
+    /// calls are not refused: ask <see cref="Containers.Accepts"/> first. One placed container can have its own (<see cref="Containers.SetAccepts"/>). Kiln's, on the
+    /// server: in a game without Kiln the item goes back to where it was.</para></summary>
+    public ItemSelector? Accepts { get; init; }
+
+    /// <summary>What it looks like by what is in it: the first look whose conditions are met shows, to every player; when none is met, its own
+    /// (<see cref="PropBlock.Visual"/>). Only the picture changes. Null: always its own. Since 1.0.
+    /// <para>Twenty stacks moved in one go are one change: it is worked out when the contents have been still for a moment, at most once a second. A mod's own
+    /// <see cref="PropModels.Set"/> for a placed one shows instead, for as long as it is set. The container's own model and these must go together: a container
+    /// with a lid that moves takes only models with the same skeleton (<see cref="LidBlock.Moves"/>).</para></summary>
+    public IReadOnlyList<ContainerLook>? Looks { get; init; }
+
+    /// <summary>Another container of a mod that players can make of this one, with the upgrade button of the game's storage window: it takes this one's place with its look and
+    /// its slots, and every item stays where it was. Null: no such button.
+    /// <para>A target with fewer slots is omitted with a warning. What was set on this one container (<see cref="Containers"/>) goes
+    /// over; it is a new entity, so what a mod keeps by <see cref="EntityId"/> does not (<see cref="ContainerUpgradedEvent"/> says both). A mod can refuse it:
+    /// <c>ContainerActionEvent</c> with the action <c>Upgrade</c>.</para></summary>
+    public ContainerUpgrade? Upgrade { get; init; }
+
+    /// <summary>What players pay, in the same window, to make this one container their base's crafting stock, as a Magic chest is. The piece stays what it is, with its look, its
+    /// slots and its items (<see cref="Containers.SetCraftingStock"/>, kept with the world). Null: no such button. Outside a base it is refused and nothing is paid.
+    /// <para>Taking it down returns its own item and spends the upgrade price permanently. To let the player move it with its upgrade,
+    /// use <see cref="Upgrade"/> to a second <see cref="ContainerBlock"/> with <see cref="CraftingStock"/> set to true.</para></summary>
+    public ContainerUpgrade? StockUpgrade { get; init; }
+
     /// <summary>How its lid moves. Null: the starter's.</summary>
     public LidBlock? Lid { get; init; }
+}
+
+/// <summary>One look of a container by its contents (<see cref="ContainerBlock.Looks"/>): a model, and when it shows. Every condition that is
+/// written must be met; one without any always is, so it goes last.</summary>
+public sealed record ContainerLook
+{
+    /// <summary>The model: a .glb or .gltf in the mod's folder (<c>kiln cook</c> finds it in blocks/*.json), <c>item:&lt;name&gt;</c> for the model of an item of the game or
+    /// of a mod, <c>prop:&lt;template name&gt;</c> for a placed piece's, or a model's GUID. A model of the mod's own needs <c>clients: mod</c>.</summary>
+    [ClientsModWhen(WornLook.OwnModel)]
+    public required string Model { get; init; }
+
+    /// <summary>At least this share of its slots holds something: 0.5 is half of them, 1 all. How many items are in a slot doesn't count. Null: any.</summary>
+    public double? FullAtLeast { get; init; }
+
+    /// <summary>At most this share of its slots holds something: 0 is an empty container. Null: any.</summary>
+    public double? FullAtMost { get; init; }
+
+    /// <summary>It holds at least one of these items (<c>"game:*_food_*"</c>, <c>ItemSelector.Where("category", "food")</c>). Null: whatever it holds.</summary>
+    public ItemSelector? Holds { get; init; }
 }
 
 /// <summary>A container's lid: the game's toggle animation, which the container's use flips. A field left out is the starter's. The lid is a client sight: the server only carries the toggle,
@@ -252,7 +322,7 @@ public sealed record BedBlock : PropBlock
 {
     /// <summary>Where the player lies. Null: the starter's spot, which fits its model.</summary>
     public SpotBlock? Lies { get; init; }
-    /// <summary>A player who dies comes back at the last of these beds they slept in, instead of at the flame altar.</summary>
+    /// <summary>A player who dies comes back at the last of these beds they used in this world, if it still stands.</summary>
     public bool SpawnPoint { get; init; }
     /// <summary>When every player in the world sleeps at night, in beds that say this, the morning comes.</summary>
     public bool SkipsNight { get; init; }

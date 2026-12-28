@@ -1,5 +1,35 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
+## LootChestResult `0.2.44` — The answer of a `LootChests` call.
+- `Chest { get; } -> EntityId` — The chest.
+- `Ok { get; } -> bool` — True when it happened.
+- `Reason { get; } -> string?` — Why not, in plain words; null when `LootChestResult.Ok`.
+- `Status { get; } -> LootChestStatus` — How it went.
+
+## LootChests `0.2.44` — Loot chests: one chest instance filled by Kiln from a policy of its own, refilled on a timer, and optionally locked behind an item the server takes from the player...
+- `static All { get; } -> IReadOnlyList<LootChestInfo>` — Every loot chest of the world that is loaded now, whichever mod set it.
+- `static Available { get; } -> bool` — True when loot chests work here (`LootChests.Capability`).
+- `const Capability = "world.loot_chests" -> string` — The capability: policies, fills and refills (kiln.items gives into a chest and Kiln can see what it committed...
+- `static Clear(EntityId chest) -> LootChestResult` — Takes the policy off the chest: it is an ordinary chest again (what it holds stays, a lock is gone).
+- `static ClearPolicy(EntityId chest, BuildOptions? options = null) -> LootChestResult` `0.2.45` — `LootChests.Clear`, recorded in Build's history as `LootChests.SetPolicy` records: undo puts the policy back, with...
+- `static Get(EntityId chest) -> LootChestInfo?` — The chest's policy and state; null when it has none.
+- `static LocksAvailable { get; } -> bool` — True when a policy may have a lock here (`LootChests.LocksCapability`).
+- `const LocksCapability = "world.loot_chests.locks" -> string` — The capability of the lock: kiln.gameplay holds a locked chest shut on the server (object protection, the...
+- `static RefillNow(EntityId chest) -> LootChestResult` — Fills the chest at the next check (within a second) whatever its timer says, adding to what it holds.
+- `static Set(EntityId chest, LootChestPolicy policy) -> LootChestResult` — Makes `chest` a loot chest with `policy`, replacing the policy it had (its fill count, timer and lock state start...
+- `static SetLocked(EntityId chest, bool locked) -> LootChestResult` — Locks or unlocks the chest's lock without a payment (an admin's reset).
+- `static SetPolicy(EntityId chest, LootChestPolicy policy, BuildOptions? options = null) -> LootChestResult` `0.2.45` — `LootChests.Set`, recorded in Build's history: pass a `BuildTransaction`'s `BuildTransaction.Options` to make the...
+- `static Waiting { get; } -> int` — Saved policies not matched to their chest yet: the world loads its props for some seconds after it starts (a chest...
+
+## LootChestStatus `0.2.44` — Why a loot chest call did not happen.
+enum: Ok, NotAChest, NotPersistent, NoPolicy, NoLock, Busy
+
+## LootChestUnlockedEvent `0.2.44` — A player paid a loot chest's lock: the item was taken and the chest opens at their next press.
+- `Amount { get; } -> int` — How many were taken.
+- `Chest { get; } -> EntityId` — The chest.
+- `Item { get; } -> ItemId` — The item taken.
+- `Player { get; } -> EntityId` — The player who paid.
+
 ## MaterialTableChangedEvent `0.2.4` — A committed material-table hash change, or a deferred pool definition.
 - `Deferred { get; } -> bool` — A next-start definition changed; no live table capacity was consumed.
 - `Groups { get; } -> IReadOnlyList<Guid>` — Affected pool GUIDs, copied at observation.

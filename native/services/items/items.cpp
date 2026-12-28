@@ -97,6 +97,8 @@ struct QueueIdleFlags {
 #include "client_places.h"
 #include "client_items.h"
 #include "basestock.h"
+#include "container_upgrade.h"
+#include "containers.h"
 #include "dyes.h"
 #include "history.h"
 #include "instances.h"
@@ -1317,6 +1319,8 @@ void drop_world(const char* why) {
     equip_world_closed();     // v5: waiting equips end as dropped
     gems_world_closed();      // gem wave G3: waiting forge actions end as dropped
     stations_world_closed();  // kiln.stations: waiting station actions end as dropped, watches restart
+    upgrades::world_closed();
+    containers::world_closed();  // placed containers' item filters named entities of the world that went
     basestock_server_closed();  // the crafting-stock overlay's entries named this world's templates and entities
     gear_world_closed();      // v8: waiting gear writes end as dropped
     kiln::gate_items_live::world_closed();  // the Gate's item binders (lane G8)
@@ -1366,6 +1370,8 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     const uintptr_t server_world = sw ? sw : g_api->server_world();
     storage_pre(tick->step);
     xfer_set_step(tick->step);
+    containers::set_step(tick->step);
+    upgrades::set_step(tick->step);
     received_set_step(tick->step);
     {
         const uint64_t epoch = instances_epoch();
@@ -2607,8 +2613,15 @@ void resolve() {
                                 E.tx_empty_state > 0 && E.tx_touched_count > 0 && E.tx_touched_count + 8 <= E.tx_size;
             E.received_ok = E.tx_ok && feat("items.received") && op && words && guards &&
                             gf::items::componentMapFind::is_resolved();
+            // 1.0.0 (docs/re/items.md section 25 "A stack thrown away"): the contents of what is no player (listen_contents)
+            int64_t destroy = 0;
+            E.contents_ok = E.received_ok && feat("items.contents") && cst("items/op.destroy", &destroy) && destroy > 0 &&
+                            destroy < 256 && destroy != take && destroy != take_moved && destroy != put_moved &&
+                            gf::items::inventoryDestroyStack::is_resolved();
+            E.op_destroy = static_cast<uint8_t>(destroy);
             E.pickup_move_ok = E.move_ok && feat("items.move.pickup") && words && cst("items/tx.knowledge", &E.tx_knowledge) &&
                                E.tx_knowledge > 0 && E.tx_knowledge + 8 <= E.tx_size;
+            LOGI("container contents (kiln.items.received listen_contents): %s", E.contents_ok ? "on" : "OFF (items.contents)");
             LOGI("items received (kiln.items.received): %s; moves like a pickup (KILN_ITEMS_MOVE_AS_PICKUP): %s",
                  E.received_ok ? "on" : "OFF (items.received)", E.pickup_move_ok ? "on" : "OFF (items.move.pickup)");
         }
@@ -2756,7 +2769,9 @@ void resolve() {
     xfer_init();  // after every symbol above: a lab switch may install the hooks right now
     gems_resolve();  // gem wave G3: the forge actions (kiln.gemcraft), after the transaction symbols
     stations_resolve();  // kiln.stations: bases, stations, the game's fill (after the transaction symbols)
+    containers::resolve();  // 1.0: containers that take only some items (after the transfer symbols; nothing hooked yet)
     basestock_resolve();  // 0.2.0-dev.32.3: the live crafting-stock overlay (kiln.internal.basestock)
+    upgrades::resolve();  // 1.0: what containers can be upgraded to (nothing hooked yet)
     client_stations_resolve();  // kiln.stations.client (0.2.0-dev.31.13): the client world's station cache
     client_items_resolve();     // kiln.items.client (0.2.0-dev.32.13): client-world reads, the local player's moves
     dyes_resolve();      // registered sources in the tinting screen and Tint's own transaction
@@ -2885,6 +2900,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     client_bases::publish(api, owner);    // kiln.bases.client (1.0): idle until a mod asks
     client_places::publish(api, owner);   // kiln.places.client (1.0): graves and altars, read when a mod asks
     basestock_publish(api, owner);        // kiln.internal.basestock (0.2.0-dev.32.3): also where the overlay is off
+    containers::publish(api, owner);      // kiln.internal.containers (1.0): also where filters are off (status says why)
     gear_publish_internal(api, owner);    // kiln.internal.items (live-balance 4c): durability follows the balance rows
     // kiln.items.inventory_kinds (0.2.0-dev.31): its find answers as find_inventories does where reads are off
     api->register_service(owner, KilnStr{KILN_ITEMS_INVENTORY_KINDS_SERVICE, std::strlen(KILN_ITEMS_INVENTORY_KINDS_SERVICE)}, &kKindsTable);

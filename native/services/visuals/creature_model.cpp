@@ -39,6 +39,7 @@ namespace {
 
 using Tap = gf::visuals::dynamicRenderModel::tap_creatureModel;
 constexpr const char* kCap = "visuals.creature_model";
+constexpr const char* kPieceCap = "visuals.prop_model";
 constexpr uintptr_t kMinUser = 0x10000;  // kiln-game-value: not a game value: Win64 null-guard page floor
 // kiln-game-value: not a game value: the engine's render transform (3 x i64 position, 4 x float rotation, 3 x float
 // scale, padding), copied whole from the old body to the new one; create reads exactly this much (creature_model_sigdb_test)
@@ -49,6 +50,13 @@ constexpr uint8_t kDirtyUpload = 2;
 // kiln-game-value: not a game value: how long a stage works on one slice. kiln.world gives a stage 1 ms and takes one out
 // for good that needs more ten times in a row; what is left waits for the next step.
 constexpr auto kSliceTime = std::chrono::microseconds(400);
+// kiln-game-value: not a game value: the same for the placed pieces' share, which can come after a slice's creatures
+constexpr auto kPieceTime = std::chrono::microseconds(300);
+// The engine's component ids: FNV-1a 32 of the qualified name. The last three are what a posed body hangs on.
+constexpr uint32_t kModelComponent = 0xb8407f03;  // keen::ecs::ModelComponent
+constexpr uint32_t kPosed[] = {0xb4c3563e,        // keen::ecs::AnimationGraphComponent2
+                               0xb885b53b,        // keen::ecs::ItemCollectionComponent
+                               0x9d32f376};       // keen::ecs::DynamicItemCollectionComponent
 constexpr uint32_t kToldAtMost = 8;  // kiln-game-value: not a game value: failed swaps told in the log
 
 const KilnApi* g_api = nullptr;
@@ -73,7 +81,14 @@ std::mutex g_state_mu;
 bool g_set_up = false;    // creatures_ready found everything that cannot change later
 uint64_t g_decision = 0;  // + 1 for every decision, so a report that was overtaken is made again
 
-Table& g_table = *new Table();  // never destroyed: the program's threads may outlive the plugin's statics
+// Never destroyed: the program's threads may outlive the plugin's statics.
+Table& g_table = *new Table();
+Table& g_pieces = *new Table(kPieces);  // placed pieces (KILN_VISUALS_CREATURE_MODELS_FIXED)
+bool wanted() { return g_table.wanted() || g_pieces.wanted(); }
+void clear_tables() {
+    g_table.clear();
+    g_pieces.clear();
+}
 
 std::mutex g_hook_mu;
 gf::Subscription g_hook;
@@ -98,6 +113,13 @@ struct Stage {
     std::atomic<int32_t> code{0};
 };
 Stage g_stages[2] = {{"move_model", KILN_WRAP_AFTER}, {"pose_model_2", KILN_WRAP_BEFORE}};
+// A placed piece neither moves nor is posed: static_render_model, an INIT program, runs over it once, in the step it is
+// new, and nothing does after it. This stage meets it there; one that stands already is looked up by its id from the
+// two stages above (look_at_pieces). Its loss leaves the creatures' stages alone.
+Stage g_first{"static_render_model", KILN_WRAP_AFTER};
+std::atomic<bool> g_pieces_supported{false};  // creatures_ready; off for good if this stage is refused
+const char* g_pieces_why = "";                // g_hook_mu
+std::atomic<bool> g_pieces_lost{false};       // just gone off: the rows and the capability row still have to follow
 std::atomic<bool> g_stages_supported{false};  // creatures_ready; off for good if the wraps are refused later
 // Why a creature drawn once can't be changed, or why the stages aren't in yet; g_hook_mu.
 const char* g_stages_why = "";
@@ -115,8 +137,13 @@ void logf(int level, const char* fmt, ...) {
     if (n > 0) g_api->log(g_owner, level, ks(buf));
 }
 
-void report(uint32_t state, uint32_t reason, const char* text) {
-    if (g_caps && g_caps->report) g_caps->report(g_owner, ks(kCap), state, reason, ks(text));
+void report(const char* cap, uint32_t state, uint32_t reason, const char* text) {
+    if (g_caps && g_caps->report) g_caps->report(g_owner, ks(cap), state, reason, ks(text));
+}
+void report(uint32_t state, uint32_t reason, const char* text) { report(kCap, state, reason, text); }
+void report_both(uint32_t state, uint32_t reason, const char* text) {
+    report(kCap, state, reason, text);
+    report(kPieceCap, state, reason, text);
 }
 
 template <class T>
@@ -242,6 +269,9 @@ struct Game {
         if (kmr::skeleton(mine, &a) != KILN_OK || kmr::skeleton(theirs, &b) != KILN_OK) return kUnreadable;
         return drawable(a, b) ? kFits : kOtherSkeleton;
     }
+    // A piece's model is drawn as it stands, whatever its skeleton, unless the game poses the piece: then the creature's
+    // rule holds. Asked right before a swap, of the entity itself.
+    Fit fits_piece(uint32_t entity, const Guid& own, const Guid& model);
     // The tap jumps into the program's own "model changed" branch; a stage gets anything but null.
     void* model_changed(const Guid& model) {
         target = model;
@@ -250,7 +280,38 @@ struct Game {
 };
 Game g_game;
 
-void on_draw(Tap::ModifyEvent& event) { g_table.apply(event, g_game); }
+// One entity's component in the client world, from inside its programs; null: it has none. No object with a destructor
+// here. A structure change moves it, so the pointer is good for this one look.
+struct ComponentSlice {
+    void* data;
+    uint64_t size;
+};
+bool guarded_component(uintptr_t world, uint32_t type, uint32_t entity, ComponentSlice* out) {
+    __try {
+        return gf::world::getComponent::call(g_owner, out, reinterpret_cast<void*>(world), type, entity).ok();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+uintptr_t client_world() {
+    return g_api->size >= offsetof(KilnApi, world) + sizeof g_api->world && g_api->world ? g_api->world(KILN_WORLD_CLIENT) : 0;
+}
+void* model_component(uint32_t entity) {
+    const uintptr_t world = client_world();
+    ComponentSlice s{nullptr, 0};
+    // its size is part of the check: Kiln writes the handle, its first and only field
+    return world && guarded_component(world, kModelComponent, entity, &s) && s.size == sizeof(uint32_t) ? s.data : nullptr;
+}
+Fit Game::fits_piece(uint32_t entity, const Guid& own, const Guid& model) {
+    const uintptr_t world = client_world();
+    if (!world) return kUnreadable;
+    for (const uint32_t type : kPosed) {
+        ComponentSlice s{nullptr, 0};
+        if (!guarded_component(world, type, entity, &s)) return kUnreadable;
+        if (s.data) return fits(own, model);
+    }
+    return kFits;
+}
 
 // What Table::visit and tend read and write, in the tap event's shape.
 struct StageEvent {
@@ -263,7 +324,7 @@ struct StageEvent {
 
 // The game's own create and remove: the new body first, and the old one goes only when there is a new one. With anything
 // but kSwapped the old body stays, and the next pass finds it.
-Count swap_body(Game& game, void* scene, uint32_t* component, const Guid& model) {
+Count swap_body(Game& game, void* scene, uint32_t* component, const Guid& model, uint32_t piece) {
     const uintptr_t r = game.renderer(scene);
     uint32_t old = 0;
     if (!r || !read(reinterpret_cast<uintptr_t>(component), &old) || !old) return kNotRead;
@@ -289,7 +350,12 @@ Count swap_body(Game& game, void* scene, uint32_t* component, const Guid& model)
         const uint32_t* data;
         uint64_t count;
     } goes{&old, 1};
-    const bool worn = kvis::seh::copy_out(reinterpret_cast<uintptr_t>(component), &fresh, sizeof fresh);
+    // Do not publish into a component that went away or changed while the renderer made the replacement. Only a
+    // placed piece needs GetComponent: the creature path also runs on builds without that lookup.
+    uint32_t current = 0;
+    const bool worn = (!piece || (model_component(piece) == component &&
+                                  read(reinterpret_cast<uintptr_t>(component), &current) && current == old)) &&
+                      kvis::seh::copy_out(reinterpret_cast<uintptr_t>(component), &fresh, sizeof fresh);
     if (!worn) goes.data = &fresh;
     if (!gf::render::removeInstances::call(g_owner, renderer, &goes).ok())
         logf(KILN_LOG_WARN, "creature model: the game did not remove a body");
@@ -326,17 +392,51 @@ struct Pass {
     void* scene = nullptr;
 };
 
+void told_failure(uint32_t entity, Count what) {
+    static std::atomic<uint32_t> told{0};
+    if (what != kSwapped && told.fetch_add(1, std::memory_order_relaxed) < kToldAtMost)
+        logf(KILN_LOG_WARN, "creature model: %u keeps its body for now: %s", entity, words_of(what));
+}
+void swap_if_asked(Table& table, StageEvent& event, Game& game, uint32_t entity) {
+    if (!event.nextIp) return;
+    const Count what = swap_body(game, event.frameBase, static_cast<uint32_t*>(event.stackPtr), game.target,
+                                 &table == &g_pieces ? entity : 0);
+    table.note(entity, what);
+    told_failure(entity, what);
+}
+
+void on_draw(Tap::ModifyEvent& event) {
+    // nextIp starts at the current instruction. A creature may redirect the game to its model-changed branch.
+    void* const resume = event.nextIp;
+    g_table.apply(event, g_game);
+    if (event.nextIp != resume || !g_pieces.wanted()) return;
+
+    // A highlighted piece may have no other stage. Keep the game's registers intact: its own branch removes
+    // the old body *before* trying to create a new one, and creation can fail. Use the stage's swap here too.
+    Game game;
+    StageEvent piece{event.context, event.stackPtr, event.frameBase, nullptr, event.modelLo, event.modelHi};
+    g_pieces.apply(piece, game);
+    uint32_t entity = 0;
+    if (!piece.nextIp || !game.current(piece.context, &entity)) return;
+    piece.stackPtr = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(piece.stackPtr) + g_off.component));
+    swap_if_asked(g_pieces, piece, game, entity);
+}
+void* scene_of(Pass& p, uint64_t* iter) {
+    uint32_t size = 0;
+    uint8_t writable = 0;
+    void* scene = g_world->game_slice_slot(p.slice, iter, KILN_GAME_LIST_SYS_WRITE,
+                                           p.stage->scene.load(std::memory_order_relaxed), &size, &writable);
+    if (!scene) p.stage->no_scene.fetch_add(1, std::memory_order_relaxed);
+    return scene;
+}
+
 uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
     Pass& p = *static_cast<Pass*>(user);
     uint32_t size = 0;
     uint8_t writable = 0;
     if (!p.scene) {
-        p.scene = g_world->game_slice_slot(p.slice, iter, KILN_GAME_LIST_SYS_WRITE,
-                                           p.stage->scene.load(std::memory_order_relaxed), &size, &writable);
-        if (!p.scene) {
-            p.stage->no_scene.fetch_add(1, std::memory_order_relaxed);
-            return 1;
-        }
+        p.scene = scene_of(p, iter);
+        if (!p.scene) return 1;
         StageEvent before{nullptr, nullptr, p.scene, nullptr, 0, 0};
         g_table.tend(before, p.game);
     }
@@ -355,43 +455,106 @@ uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, voi
     }
     StageEvent event{nullptr, component, p.scene, nullptr, 0, 0};
     g_table.visit(event, p.game, entity, p.slice->step, now);
-    if (event.nextIp) {
-        const Count what = swap_body(p.game, p.scene, static_cast<uint32_t*>(component), p.game.target);
-        g_table.note(entity, what);
-        static std::atomic<uint32_t> told{0};
-        if (what != kSwapped && told.fetch_add(1, std::memory_order_relaxed) < kToldAtMost)
-            logf(KILN_LOG_WARN, "creature model: %u keeps its body for now: %s", entity, words_of(what));
-    }
+    swap_if_asked(g_table, event, p.game, entity);
     return p.left == 0;
 }
 
-void KILN_CALL on_stage(KilnGameSlice* slice, void* user) {
-    if (!g_tapped_in.load(std::memory_order_acquire) || !g_table.wanted() || !slice ||
-        slice->world_kind != KILN_WORLD_CLIENT || !slice->count || !slice->entity_ids)
-        return;
-    if (!slice->thread_is_world) {
-        g_off_thread.store(true, std::memory_order_relaxed);
-        return;
-    }
-    // most slices hold no changed creature: the ids are looked at before the program's iterator is set up
-    uint32_t mine = 0;
-    const auto* ids = reinterpret_cast<const uint8_t*>(slice->entity_ids);
-    for (uint32_t i = 0; i < slice->count; ++i)
-        mine += g_table.has(*reinterpret_cast<const uint32_t*>(ids + size_t{i} * slice->entity_stride));
-    if (!mine && !g_table.tending()) return;
-    Pass pass{slice, static_cast<Stage*>(user), mine};
-    if (const KilnResult rc = g_world->game_slice_iterate(slice, &stage_entity, &pass); rc != KILN_OK) {
+bool may_work(const KilnGameSlice* slice) {
+    if (!g_tapped_in.load(std::memory_order_acquire) || !wanted() || !slice || slice->world_kind != KILN_WORLD_CLIENT ||
+        !slice->count || !slice->entity_ids)
+        return false;
+    if (slice->thread_is_world) return true;
+    g_off_thread.store(true, std::memory_order_relaxed);
+    return false;
+}
+void through(Pass& pass, KilnSliceEntityFn each) {
+    if (const KilnResult rc = g_world->game_slice_iterate(pass.slice, each, &pass); rc != KILN_OK) {
         pass.stage->code.store(rc, std::memory_order_relaxed);
         pass.stage->not_through.fetch_add(1, std::memory_order_relaxed);
     }
 }
+uint32_t count_rows(Table& table, const KilnGameSlice* slice) {
+    uint32_t mine = 0;
+    const auto* ids = reinterpret_cast<const uint8_t*>(slice->entity_ids);
+    for (uint32_t i = 0; i < slice->count; ++i)
+        mine += table.has(*reinterpret_cast<const uint32_t*>(ids + size_t{i} * slice->entity_stride));
+    return mine;
+}
+
+// After static_render_model: the new entities of this step, each just drawn with its own model. What the time doesn't
+// allow is looked at later (look_at_pieces), as is every one that has to wait for its model.
+uint32_t KILN_CALL first_drawn(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
+    Pass& p = *static_cast<Pass*>(user);
+    if (!g_pieces.has(entity)) return p.left == 0;
+    if (!p.scene && !(p.scene = scene_of(p, iter))) return 1;
+    if (p.left) --p.left;
+    uint32_t size = 0;
+    uint8_t writable = 0;
+    void* component = g_world->game_slice_slot(p.slice, iter, KILN_GAME_LIST_WRITE,
+                                               p.stage->component.load(std::memory_order_relaxed), &size, &writable);
+    if (!component || size != sizeof(uint32_t)) {
+        p.stage->no_component.fetch_add(1, std::memory_order_relaxed);
+        return p.left == 0;
+    }
+    const Clock::time_point now = Clock::now();
+    const bool late = now - p.began > kPieceTime;
+    if (late) p.stage->late.fetch_add(1, std::memory_order_relaxed);
+    StageEvent event{nullptr, component, p.scene, nullptr, 0, 0};
+    g_pieces.meet(event, p.game, entity, late, now);
+    swap_if_asked(g_pieces, event, p.game, entity);
+    return p.left == 0;
+}
+void KILN_CALL on_first(KilnGameSlice* slice, void* user) {
+    if (!g_pieces.wanted() || !may_work(slice)) return;
+    const uint32_t mine = count_rows(g_pieces, slice);
+    if (!mine) return;
+    Pass pass{slice, static_cast<Stage*>(user), mine};
+    through(pass, &first_drawn);
+    g_pieces.flush();
+}
+
+// The pieces that stand already and don't look as chosen yet, once in a world step.
+uint32_t KILN_CALL look_at_pieces(uint64_t* iter, uint32_t, KilnEntity, void* user) {
+    Pass& p = *static_cast<Pass*>(user);
+    void* const scene = scene_of(p, iter);
+    if (!scene) return 1;
+    StageEvent before{nullptr, nullptr, scene, nullptr, 0, 0};
+    g_pieces.tend(before, p.game);
+    uint32_t entity = 0;
+    for (;;) {
+        const Clock::time_point now = Clock::now();
+        if (now - p.began > kPieceTime || !g_pieces.next(&entity)) break;
+        StageEvent event{nullptr, nullptr, scene, nullptr, 0, 0};
+        g_pieces.inspect(event, p.game, entity, &model_component, now);
+        swap_if_asked(g_pieces, event, p.game, entity);
+    }
+    return 1;  // one entity of the slice is enough: only its RenderScene was wanted
+}
+
+void KILN_CALL on_stage(KilnGameSlice* slice, void* user) {
+    if (!may_work(slice)) return;
+    // the first of the two stages in a step that gets a slice
+    if (g_pieces.wanted() && g_pieces.new_step(slice->step) && (g_pieces.begin_look() || g_pieces.tending())) {
+        Pass pass{slice, static_cast<Stage*>(user), 0};
+        through(pass, &look_at_pieces);
+        g_pieces.flush();
+    }
+    if (!g_table.wanted()) return;
+    // most slices hold no changed creature: the ids are looked at before the program's iterator is set up
+    const uint32_t mine = count_rows(g_table, slice);
+    if (!mine && !g_table.tending()) return;
+    Pass pass{slice, static_cast<Stage*>(user), mine};
+    through(pass, &stage_entity);
+}
 
 // g_hook_mu held.
+void remove_stage(Stage& s) {
+    if (s.wrap && g_world) (void)g_world->game_program_unwrap(s.wrap);
+    s.wrap = 0;
+}
 void remove_stages() {
-    for (Stage& s : g_stages) {
-        if (s.wrap && g_world) (void)g_world->game_program_unwrap(s.wrap);
-        s.wrap = 0;
-    }
+    for (Stage& s : g_stages) remove_stage(s);
+    remove_stage(g_first);
 }
 int32_t slot_of(int32_t program, int32_t list, const char* name) {
     KilnStr names[32]{};
@@ -399,6 +562,37 @@ int32_t slot_of(int32_t program, int32_t list, const char* name) {
     for (int32_t i = 0; i < n && i < 32; ++i)
         if (std::string_view(names[i].ptr, names[i].len) == name) return i;
     return -1;
+}
+// g_hook_mu held. Placed pieces also need the shared stages to look up pieces already standing.
+bool pieces_off(const char* why) {
+    if (!g_pieces_supported.exchange(false)) return true;
+    g_pieces_why = why;
+    g_pieces_lost = true;
+    logf(KILN_LOG_WARN, "prop model: off: %s", why);
+    return true;
+}
+
+// g_hook_mu held, the other two stages are in. The stage that meets new pieces: only while a piece has a row.
+bool add_first_stage() {
+    if (!g_pieces.wanted()) {
+        remove_stage(g_first);
+        return true;
+    }
+    if (g_first.wrap || !g_pieces_supported) return true;
+    const int32_t program = g_world->game_program_find(KILN_WORLD_CLIENT, ks(g_first.program));
+    if (program < 0) return pieces_off("the client world has no program static_render_model");
+    const int32_t component = slot_of(program, KILN_GAME_LIST_WRITE, "ModelComponent");
+    const int32_t scene = slot_of(program, KILN_GAME_LIST_SYS_WRITE, "RenderScene");
+    if (component < 0 || scene < 0) return pieces_off("the game's static_render_model no longer has ModelComponent and RenderScene");
+    g_first.component.store(component, std::memory_order_relaxed);
+    g_first.scene.store(scene, std::memory_order_relaxed);
+    const KilnResult rc = g_world->game_program_wrap(g_owner, KILN_WORLD_CLIENT, program, g_first.when, 0, &on_first, &g_first,
+                                                     &g_first.wrap);
+    if (rc == KILN_OK) return true;
+    g_first.wrap = 0;
+    if (rc == KILN_ERR_UNAVAILABLE) return pieces_off("kiln.world can't add to static_render_model here");
+    g_pieces_why = "kiln.world did not take Kiln's stage on static_render_model yet";
+    return false;
 }
 // g_hook_mu held. False: not in yet for a reason that may pass (the client world is still starting).
 bool add_stages() {
@@ -416,7 +610,7 @@ bool add_stages() {
             g_stages_why = "the game's move_model or pose_model_2 no longer has ModelComponent and RenderScene";
             g_stages_supported = false;
             remove_stages();
-            return true;
+            return pieces_off(g_stages_why);
         }
         s.component.store(component, std::memory_order_relaxed);
         s.scene.store(scene, std::memory_order_relaxed);
@@ -425,7 +619,7 @@ bool add_stages() {
             g_stages_why = "kiln.world can't add to the client world's programs here (systems.wraps.client is off)";
             g_stages_supported = false;
             remove_stages();
-            return true;
+            return pieces_off(g_stages_why);
         }
         if (rc != KILN_OK) {
             g_stages_why = "kiln.world did not take Kiln's stage on the game's program";
@@ -434,7 +628,7 @@ bool add_stages() {
         }
     }
     g_stages_why = "";
-    return true;
+    return add_first_stage();
 }
 
 void disabled(KilnHandle) {
@@ -444,8 +638,9 @@ void disabled(KilnHandle) {
         g_ready.store(false, std::memory_order_release);
         ++g_decision;
     }
-    g_table.clear();
+    clear_tables();
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "the creature model hook could not run");
+    report(kPieceCap, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "the drawing hook could not run");
 }
 
 void KILN_CALL hook_again(void*);
@@ -462,7 +657,7 @@ void post_again() {
 // going in or not says nothing about the hook's creatures.
 KilnResult sync_hook() {
     std::lock_guard lock(g_hook_mu);
-    if (!g_table.wanted() || g_faulted.load(std::memory_order_acquire)) {
+    if (!wanted() || g_faulted.load(std::memory_order_acquire)) {
         g_tapped_in.store(false, std::memory_order_release);
         remove_stages();
         g_hook.reset();
@@ -501,6 +696,12 @@ KilnResult sync_hook() {
 // fault: creature models are off for the session and nothing tries again.
 bool follow_table() {
     const KilnResult rc = sync_hook();
+    if (g_pieces_lost.exchange(false)) {  // told outside g_hook_mu
+        g_pieces.clear();
+        report(kPieceCap, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+               "a drawing stage needed to change placed pieces could not be set, so they keep their own model");
+        (void)sync_hook();
+    }
     if (rc == KILN_OK || rc == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) return true;
     disabled(0);
     return false;
@@ -582,17 +783,26 @@ void check_stages() {
         g_stages_why = "kiln.world can't add to the client world's programs";
         g_stages_supported = false;
     }
+    g_pieces_supported = g_stages_supported && gf::world::getComponent::is_resolved() &&
+                         g_api->size >= offsetof(KilnApi, world) + sizeof g_api->world && g_api->world;
+    if (!g_pieces_supported) g_pieces_why = g_stages_why[0] ? g_stages_why : "the game's component lookup isn't verified";
 }
 
 // The words for one creature's counts (kiln.internal.creature_model).
 KilnResult KILN_CALL why(uint32_t entity, char* out, uint32_t cap) {
     if (!entity || !out || !cap) return KILN_ERR_INVALID_ARGUMENT;
     Counts c{};
-    if (!g_table.counts(entity, &c)) return KILN_ERR_NOT_FOUND;
+    const bool piece = !g_table.counts(entity, &c);
+    if (piece && !g_pieces.counts(entity, &c)) return KILN_ERR_NOT_FOUND;
     std::string line;
-    if (!c[kTapVisit] && !c[kStageVisit]) {
+    if (piece) {
+        line = "a placed piece: looked at " + std::to_string(c[kStageVisit]) + " times, met by the drawing program " +
+               std::to_string(c[kTapVisit]);
+        for (const auto& [which, words] : kWords)
+            if (c[which]) line += std::string(", ") + words + " " + std::to_string(c[which]);
+    } else if (!c[kTapVisit] && !c[kStageVisit]) {
         line = "neither the drawing program nor Kiln's stage for creatures drawn once has met it since the choice "
-               "(a model that neither moves nor is animated is drawn once and not met again)";
+               "(what neither moves nor is animated is drawn once and not met again: a placed prop has PropModels for it)";
     } else {
         line = "met by the drawing program " + std::to_string(c[kTapVisit]) + " times, by Kiln's stage for creatures "
                "drawn once " + std::to_string(c[kStageVisit]);
@@ -604,6 +814,7 @@ KilnResult KILN_CALL why(uint32_t entity, char* out, uint32_t cap) {
         if (!g_hook)
             line += "; the drawing hook isn't in (refused " + std::to_string(g_hook_refused) +
                     " times: a game thread stood in it or couldn't be checked), and without it nothing is changed";
+        if (piece && g_pieces_why[0]) line += std::string("; a piece's new model waits: ") + g_pieces_why;
         if (!g_stages_supported) {
             line += std::string("; a creature that is drawn once can't be changed on this game build: ") + g_stages_why;
         } else if (g_stages_why[0]) {
@@ -663,26 +874,27 @@ void creatures_ready(const KilnCapsApi* caps) {
     g_server = g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER;
     if (g_server) {
         if (!world_reads()) {
-            report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "need kiln.world's entity reads");
+            report_both(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "need kiln.world's entity reads");
             return;
         }
         g_ready.store(true, std::memory_order_release);
         report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "a dedicated server says what to draw; players' games draw it");
+        report(kPieceCap, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "a dedicated server says what to draw; players' games draw it");
         return;
     }
     if (kiln_caps_held(caps, ks(kCap))) {
-        report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "held by the client gate");
+        report_both(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "held by the client gate");
         return;
     }
     if (!g_api->feature || !g_api->feature(ks("qualified/visuals.creature_model")) || !Tap::is_resolved() ||
         !gf::world::currentEntityId::is_resolved() || !gf::render::outlineInstance::is_resolved() || !offsets() ||
         !g_api->symbol || g_api->symbol(ks("visuals/ModelChanged"), &g_model_changed) != KILN_OK || !g_model_changed) {
-        report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
+        report_both(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
                "this game build's creature drawing program isn't verified for a model change");
         return;
     }
     if (!world_reads()) {
-        report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "need world.ecs_read (exact client ECS profile)");
+        report_both(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "need world.ecs_read (exact client ECS profile)");
         return;
     }
     if (!gf::visuals::acquireModel::is_resolved() || !gf::visuals::releaseModel::is_resolved()) g_can_wait = false;
@@ -723,11 +935,21 @@ void creatures_update() {
             lost = g_ready.exchange(available, std::memory_order_acq_rel) && !available;
             // As with a lost hook: every row goes, so no change is left half done. A body that already wears a chosen
             // model keeps it until the game makes that body again.
-            if (lost) g_table.clear();
+            if (lost) clear_tables();
             mine = ++g_decision;
         }
         if (lost) (void)sync_hook();  // the hook stays only while it has model references to give back
         report(state, reason, text);
+        if (state != KILN_CAP_AVAILABLE) report(kPieceCap, state, reason, text);
+        else if (kiln_caps_held(g_caps, ks(kPieceCap)))
+            report(kPieceCap, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "held by the client gate");
+        else if (!g_pieces_supported)
+            report(kPieceCap, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
+                   "this game build can't change the model of a prop that stands: a placed piece keeps its own");
+        else report(kPieceCap, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
+                    g_can_wait ? "a placed piece's model changes once the new one is loaded"
+                               : "the loading fields aren't known on this build: a new model is swapped in at once, so a "
+                                 "piece can be missing for a moment");
         std::lock_guard lock(g_state_mu);
         if (mine == g_decision) return;  // nothing was decided meanwhile: the row is the newest
     }
@@ -735,6 +957,7 @@ void creatures_update() {
 
 void creatures_retire(KilnOwner owner) {
     g_table.retire(owner);
+    g_pieces.retire(owner);
     (void)follow_table();
 }
 
@@ -750,7 +973,7 @@ void creatures_unload() {
         remove_stages();
         g_hook.reset();
     }
-    g_table.clear();
+    clear_tables();
 }
 
 KilnResult KILN_CALL creature_models(KilnOwner owner, const KilnVisualsCreatureModel* rows, uint32_t count,
@@ -758,9 +981,12 @@ KilnResult KILN_CALL creature_models(KilnOwner owner, const KilnVisualsCreatureM
     static_assert(KILN_VISUALS_CREATURE_MODELS_REPLACE == int(kReplace) && KILN_VISUALS_CREATURE_MODELS_DROP == int(kDrop));
     static_assert(KILN_VISUALS_MODEL_REFUSED == int(kRefused) && KILN_VISUALS_MODEL_CHOSEN == int(kChosen) &&
                   KILN_VISUALS_MODEL_REASON_NO_OWN_MODEL == int(kNoOwnModel));
-    if (!owner || (count && (!rows || row_size < sizeof *rows)) || (flags & ~(kReplace | kDrop)) || count > kMaxCreatures)
+    constexpr uint32_t kFixed = KILN_VISUALS_CREATURE_MODELS_FIXED;
+    const bool pieces = flags & kFixed;
+    if (!owner || (count && (!rows || row_size < sizeof *rows)) || (flags & ~(kReplace | kDrop | kFixed)) ||
+        count > (pieces ? kMaxPieces : kMaxCreatures))
         return KILN_ERR_INVALID_ARGUMENT;
-    if (!g_ready.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
+    if (!g_ready.load(std::memory_order_acquire) || (pieces && !g_server && !g_pieces_supported)) return KILN_ERR_UNAVAILABLE;
     if (g_server) return KILN_OK;
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     std::vector<Row> in;
@@ -780,7 +1006,10 @@ KilnResult KILN_CALL creature_models(KilnOwner owner, const KilnVisualsCreatureM
                 else if (rc != KILN_OK) return rc == KILN_ERR_WRONG_THREAD ? rc : KILN_ERR_UNAVAILABLE;
                 else {
                     at->second.first = Guid::of(own);
-                    if (!(at->second.first == row.model)) at->second.second = refusal(own, r.model_guid);
+                    kmr::Skeleton any{};
+                    if (pieces) {  // whether it fits depends on the piece itself: asked at the swap
+                        if (kmr::skeleton(r.model_guid, &any) == KILN_ERR_NOT_FOUND) at->second.second = kUnknownModel;
+                    } else if (!(at->second.first == row.model)) at->second.second = refusal(own, r.model_guid);
                 }
             }
             row.own = at->second.first;
@@ -788,14 +1017,15 @@ KilnResult KILN_CALL creature_models(KilnOwner owner, const KilnVisualsCreatureM
         }
         in.push_back(row);
     }
-    if (const KilnResult rc = g_table.set(owner, in.data(), count, flags); rc != KILN_OK) return rc;
+    if (const KilnResult rc = (pieces ? g_pieces : g_table).set(owner, in.data(), count, flags & ~kFixed); rc != KILN_OK) return rc;
     // world.ecs_read or the hook can go on another thread meanwhile, its clear done before these rows were stored
     if (!g_ready.load(std::memory_order_acquire)) {
-        g_table.clear();
+        clear_tables();
         (void)sync_hook();
         return KILN_ERR_UNAVAILABLE;
     }
-    return follow_table() ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    if (!follow_table() || (pieces && !g_pieces_supported)) return KILN_ERR_UNAVAILABLE;
+    return KILN_OK;
 }
 
 KilnResult KILN_CALL creature_model_state(uint32_t entity_id, KilnVisualsCreatureModelState* out) {
@@ -810,7 +1040,10 @@ KilnResult KILN_CALL creature_model_state(uint32_t entity_id, KilnVisualsCreatur
     const KilnResult here = entity_template(entity_id, templ);
     Seen s;
     // a row of a creature whose id another one has now says nothing about this one
-    if (g_table.query(entity_id, &s) && (here != KILN_OK || Guid::of(templ) == s.templ)) {
+    const auto row_of = [&](Table& table) {
+        return table.query(entity_id, &s) && (here != KILN_OK || Guid::of(templ) == s.templ);
+    };
+    if (row_of(g_table) || row_of(g_pieces)) {
         out->state = s.state;
         out->reason = s.reason;
         out->revision = s.revision;

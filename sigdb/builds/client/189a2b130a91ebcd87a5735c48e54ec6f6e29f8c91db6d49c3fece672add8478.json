@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3407,
-    "constants": 3286,
-    "features": 655
+    "symbols": 3418,
+    "constants": 3292,
+    "features": 658
   },
   "features": {
     "abilities.attributes": true,
@@ -307,6 +307,8 @@
     "items.catalog": true,
     "items.client_equip": true,
     "items.client_moves": true,
+    "items.container_upgrade": true,
+    "items.contents": true,
     "items.deposit": true,
     "items.equip": true,
     "items.equip_sets": true,
@@ -330,6 +332,7 @@
     "items.move.pickup": true,
     "items.names": true,
     "items.pide_options": true,
+    "items.placed_deposit": true,
     "items.program": true,
     "items.read": true,
     "items.received": true,
@@ -1321,6 +1324,8 @@
     "items/ApplyConfigsFn": "0x1265080",
     "items/ApplyItemConfigs": "0x3f602e",
     "items/AreaDeposit": "0x418310",
+    "items/AreaDeposit.KindStockCall": "0x41879f",
+    "items/AreaDeposit.OwnSwitchCall": "0x4187bb",
     "items/AreaDepositTriggerSystem": "0x279070",
     "items/AreaDepositTriggerSystem.DepositEventsCall": "0x279188",
     "items/AreaDepositTriggerSystem.StationPropCall": "0x2791f2",
@@ -1362,6 +1367,7 @@
     "items/ImpactInstanceLookup": "0x126bd10",
     "items/InventoryAddItems": "0x4178a0",
     "items/InventoryCommit": "0x415270",
+    "items/InventoryDestroyStack": "0x418040",
     "items/InventoryFreeArrays": "0x224130",
     "items/InventoryPageFetch": "0x41b840",
     "items/InventoryRemoveItems": "0x4167a0",
@@ -1426,6 +1432,8 @@
     "items/TombstoneCheck": "0xec0ff0",
     "items/ToolWearUpdate": "0x23bd10",
     "items/UnequipItem": "0x41eb70",
+    "items/UpgradePaid": "0x40b72c",
+    "items/UpgradeStorage": "0x40b42e",
     "items/WeaponWearReturn": "0x23bf54",
     "items/WearDelta": "0x3bafc0",
     "items/WearItem": "0x3baef0",
@@ -2638,6 +2646,7 @@
     "ui/PlayStateUiOpacity": "0xc715d7",
     "ui/PlayerUiPlayCapture": "0x2bbc0b",
     "ui/PlayerUiUpdate": "0x2bb410",
+    "ui/PlayerUiUpdate.StorageUpgradeCall": "0x2bdc1f",
     "ui/PopupWindowBegin": "0xb23360",
     "ui/PossibleInteractionsSystem": "0x31f050",
     "ui/PossibleInteractionsSystem.RowsBeginCall": "0x31f073",
@@ -2879,6 +2888,8 @@
     "world/PlayerSystem.UpdraftStartCall": "0x2e2f0f",
     "world/QueuePush": "0x964ff0",
     "world/ReadOther": "0x9b9950",
+    "world/RecordPart": "0x9c6270",
+    "world/RecordTemplatePart": "0x9c69d0",
     "world/RegisterAllPrograms": "0x4b30b0",
     "world/RegisterProgram": "0x9e9ba0",
     "world/RelevanceAvx2": "0xa2b020",
@@ -3967,6 +3978,7 @@
     "items/loot.ctx_input": "0x2f8",
     "items/loot.ctx_knowledge": "0x4b0",
     "items/op.amount": "0x24",
+    "items/op.destroy": "0x6",
     "items/op.emptied": "0x30",
     "items/op.item": "0x8",
     "items/op.pide": "0x20",
@@ -4063,6 +4075,11 @@
     "items/tx.touched_capacity": "0x10",
     "items/tx.touched_count": "0x7148",
     "items/tx.touched_inline": "0x7168",
+    "items/upgrade.entity": "0x10c",
+    "items/upgrade.player": "0x1dc",
+    "items/upgrade.recipe": "0x120",
+    "items/upgrade.target": "0x110",
+    "items/upgrade.tx": "0xe790",
     "items/world.program_count": "0xe18b50",
     "items/world.program_stride": "0x1f30",
     "limits/altars.cap": "0x10",
@@ -7231,6 +7248,8 @@
         "fog/client.FogUpdate.FogModelLoadCall": "static",
         "items/ActionbarSetupSystem": "static",
         "items/ActionbarSetupSystem.RowsBeginCall": "static",
+        "items/AreaDeposit.KindStockCall": "static",
+        "items/AreaDeposit.OwnSwitchCall": "static",
         "items/AreaDepositTriggerSystem": "static",
         "items/AreaDepositTriggerSystem.DepositEventsCall": "static",
         "items/AreaDepositTriggerSystem.StationPropCall": "static",
@@ -10217,6 +10236,7 @@
         "@items/GetComponent.fields": "static",
         "@items/InventoryAddItems.fields": "static",
         "@items/InventoryCommit.events": "static",
+        "@items/InventoryDestroyStack.op": "static",
         "@items/InventoryRemoveItems.emptied": "static",
         "@items/InventoryRemoveItems.fields": "static",
         "@items/InventoryRemoveItems.take": "static",
@@ -10264,6 +10284,7 @@
         "items/HashMapFindEntity": "static",
         "items/InventoryAddItems": "static",
         "items/InventoryCommit": "static",
+        "items/InventoryDestroyStack": "static",
         "items/InventoryFreeArrays": "static",
         "items/InventoryRemoveItems": "static",
         "items/InventoryRollback": "static",
@@ -10325,6 +10346,7 @@
         "items/item.max_stack": "static",
         "items/item.pid_entity": "static",
         "items/op.amount": "static",
+        "items/op.destroy": "static",
         "items/op.emptied": "static",
         "items/op.item": "static",
         "items/op.pide": "static",
@@ -10412,6 +10434,7 @@
       },
       "features": {
         "items.catalog": "static",
+        "items.contents": "static",
         "items.equip": "static",
         "items.equip_sets": "static",
         "items.fuel": "static",
@@ -10443,15 +10466,19 @@
       "date": "2026-12-26",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@items/AreaDeposit.chest": "static",
         "items/DepositCopy": "static",
         "items/DepositIterator": "static",
         "items/DepositPassSite": "static",
         "items/DepositRecord": "static",
-        "items/StationUseSite": "static"
+        "items/StationUseSite": "static",
+        "world/RecordPart": "static",
+        "world/RecordTemplatePart": "static"
       },
       "constants": {},
       "features": {
         "items.deposit": "static",
+        "items.placed_deposit": "static",
         "items.station_use": "static"
       }
     },
@@ -10506,6 +10533,27 @@
       },
       "features": {
         "items.tool_wear_debit": "static"
+      }
+    },
+    "items-upgrade": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@items/UpgradeStorage.fields": "static",
+        "items/UpgradePaid": "static",
+        "items/UpgradeStorage": "static",
+        "ui/PlayerUiUpdate.StorageUpgradeCall": "static"
+      },
+      "constants": {
+        "items/upgrade.entity": "static",
+        "items/upgrade.player": "static",
+        "items/upgrade.recipe": "static",
+        "items/upgrade.target": "static",
+        "items/upgrade.tx": "static"
+      },
+      "features": {
+        "items.container_upgrade": "static"
       }
     },
     "limits": {

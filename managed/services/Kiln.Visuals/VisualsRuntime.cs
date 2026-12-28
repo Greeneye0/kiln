@@ -445,6 +445,8 @@ internal static unsafe partial class VisualsRuntime
                 BodyShapeSync.EnsureStarted();   // kiln:bodies (char-1b-body): opened before anyone joins, as kiln:visuals
                 BodyPartSync.EnsureStarted();    // kiln:body-parts (33.34), the same
                 CreatureModelSync.EnsureStarted();  // kiln:models (33.28), the same
+                PropModelSync.Sync.EnsureStarted(); // kiln:prop-models (1.0.0), the same
+                PropModelLayers.EnsureStarted();    // what mods chose, kept beside the save
                 BoneSync.EnsureStarted();           // kiln:bones (33.34), the same
                 ProportionSync.EnsureStarted();     // kiln:body-proportions (33.34), the same
                 OwnBonesNative.EnsureStarted();     // mods' own bones (own_pose.cpp): the sink native takes them by
@@ -1570,6 +1572,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void OnServerStopping()
     {
         CreatureModelSync.ServerStopping();
+        PropModelSync.Sync.ServerStopping();
         List<uint>? all = null;
         lock (StateLock)
         {

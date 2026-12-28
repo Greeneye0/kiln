@@ -78,6 +78,7 @@ enum: PendingContent, Applied, Refused, Removed
 
 ## `BlockHandle<T>`
 - `Block { get; } -> T` — The block as defined.
+- `PlacedTemplate { get; } -> Guid` `1.0.0` — The template of the thing the block places, for a prop, a station, a container, a door, a bed and a seat: what...
 
 ## BlockIds — Ids of what a block becomes.
 - `static Derive(string mod, string kind, string name) -> Guid` — The derived GUID (game byte order = `Guid.ToByteArray`).

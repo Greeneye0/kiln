@@ -139,6 +139,34 @@ static Kiln.PlayerAttachments.Of(Kiln.EntityId player, string! place) -> Kiln.Pl
 static Kiln.PlayerAttachments.Set(Kiln.EntityId player, string! place, Kiln.PlayerAttachment! attachment) -> bool
 static Kiln.PlayerAttachments.Shown(Kiln.EntityId player, string! place) -> Kiln.PlayerAttachmentState?
 static Kiln.PlayerAttachments.TryOn(Kiln.EntityId player, string! place, Kiln.PlayerAttachment! attachment) -> bool
+Kiln.PropModelChangedEvent
+Kiln.PropModelChangedEvent.Before.get -> Kiln.GameModelRef
+Kiln.PropModelChangedEvent.Entity.get -> Kiln.EntityId
+Kiln.PropModelChangedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PropModelChangedEvent.Now.get -> Kiln.GameModelRef
+Kiln.PropModelInfo
+Kiln.PropModelInfo.Chosen.get -> Kiln.GameModelRef
+Kiln.PropModelInfo.DisplayName.get -> string!
+Kiln.PropModelInfo.Entity.get -> Kiln.EntityId
+Kiln.PropModelInfo.Model.get -> Kiln.GameModelRef
+Kiln.PropModelInfo.OwnModel.get -> Kiln.GameModelRef
+Kiln.PropModelInfo.PropModelInfo() -> void
+Kiln.PropModelInfo.Reason.get -> string!
+Kiln.PropModelInfo.State.get -> Kiln.PropModelState
+Kiln.PropModelInfo.Template.get -> System.Guid
+Kiln.PropModelInfo.TemplateName.get -> string!
+Kiln.PropModelState
+Kiln.PropModelState.Chosen = 2 -> Kiln.PropModelState
+Kiln.PropModelState.Loading = 1 -> Kiln.PropModelState
+Kiln.PropModelState.Own = 0 -> Kiln.PropModelState
+Kiln.PropModelState.Refused = 3 -> Kiln.PropModelState
+Kiln.PropModelStates
+Kiln.PropModels
+const Kiln.PropModels.Capability = "visuals.prop_model" -> string!
+static Kiln.PropModelStates.DisplayName(Kiln.PropModelState state) -> string!
+static Kiln.PropModels.Available.get -> bool
+static Kiln.PropModels.Set(Kiln.EntityId piece, Kiln.GameModelRef model) -> void
+static Kiln.PropModels.TryGet(Kiln.EntityId piece, out Kiln.PropModelInfo info) -> bool
 [KILNX037]Kiln.CharacterEditorFinishedEvent.OpenedBy.get -> string?
 [KILNX037]Kiln.CharacterEditorOpenedEvent.OpenedBy.get -> string?
 [KILNX037]Kiln.CharacterEditorOpenRefusal

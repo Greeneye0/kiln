@@ -289,7 +289,7 @@ JSON sections: `containers`, `doors`, `beds`, `seats`, and `interactions` for pa
 
 | Block | Starts from | Fields of its own |
 |---|---|---|
-| `ContainerBlock` | the game's small chest: its lid, sounds, upgrades | `Slots` (1..120), `CraftingStock`, `AreaDeposit`, `WindowTitle`, `DefaultLoot`, `Lid` (`LidBlock`: `Moves`, `Graph`, `OpenState`, `ShutState`) |
+| `ContainerBlock` | the game's small chest: its lid and sounds, not its upgrade | `Slots` (in rows of 8, up to 128), `Accepts`, `CraftingStock`, `AreaDeposit`, `Upgrade`, `StockUpgrade`, `WindowTitle`, `DefaultLoot`, `Looks` ([looks by contents](#looks-by-contents)), `Lid` (`LidBlock`: `Moves`, `Graph`, `OpenState`, `ShutState`) |
 | `DoorBlock` | the game's wooden door: opens both ways, paths and water follow it | `Opens`, `Sides` (`DoorSide.Both`, `Front`, `Back`) |
 | `BedBlock` | the game's wooden bed: its sleep, comfort of the bed category | `Lies`, `SpawnPoint`, `SkipsNight` |
 | `SeatBlock` | the game's wooden chair: its sitting, comfort of the chair category | `Sits` |
@@ -302,12 +302,102 @@ All four take a prop's fields (`Visual`, `Placement`, `Comfort`, `Light`, `Recip
 - **A toggle.** `Toggle` gives anything two states that each use flips, as a door's; `StartsOn` places it on. The player's sequence flips it (the game's `Interaction_Toggle`). Its prompts are `On` and `Off` (game words) or `OnPrompt` and `OffPrompt` (your own); one left out is the starter's, a door's open and close.
 - **What it takes.** `Item`, `Count`, `Uses` and `Time` are the game's own lock: it refuses in the player's game, which shows it locked; `Uses` takes the item, as a lockpick goes. `When`, `Unless` (player states, [player-states.md](player-states.md)) and `If` are checked by Kiln on the server, which declines the use the way the game does: the object never accepts and the player's sequence stops. `OnRefused` runs then; it isn't allowed with only the game's lock, which refuses where nothing of Kiln's runs.
 - **Effects** run on the player once the game has accepted the use: a seat sat on, a bed lain in, a door used. Villagers that use furniture get nothing.
-- **Beds.** The game's sleep gives the game's rest by the comfort around the player. The game's beds are no spawn point and skip no night: `SpawnPoint` makes the last such bed a player slept in the place they come back after dying (kept per player in `kiln/data/blocks/`, and dropped when the bed is gone), and `SkipsNight` brings the morning, as the admin menu's clock does, when every player in the world sleeps in a bed that says so. Both are Kiln's, on the server.
+- **Beds.** `SpawnPoint` brings a player who dies back to the last such bed they used in this world, if it still stands. Kiln checks for the same kind of bed within a quarter metre of its saved place. If a placed bed is gone at respawn, Kiln clears that player's choice in this world only. `SkipsNight` brings the morning when every player in the world sleeps in a bed with that setting. Both run on the server. The game still gives the usual rest based on nearby comfort.
+  - The host or server keeps `kiln/data/blocks/spawn-beds.json` by player and world GUID (`Saves.WorldId`). A new world's beds get that GUID on its first save. Renaming or restoring a world with the same GUID keeps its choices. Back up the bed file too if you want to restore the choices as they were at the time. A copy with a different GUID has its own choices.
+  - An older file has no world IDs. The first world where the player needs that choice and a matching bed stands gets it, even if another world has an identical bed. Sleeping in a new bed there supersedes the old choice. A bed saved just before an interrupted first world save can be recovered by the same match. Older Kiln versions keep the new records when they write the file but cannot use them.
+  - If the file is damaged, Kiln keeps a copy beside it with `.unreadable.` and a unique suffix. If reading or copying fails, Kiln leaves the file alone and tries again next time.
 - **Hard-coded cases.** A prop whose look has no interaction of its own has nothing to start: say `Plays`, or start from a game item that has one. Kiln says so by name when the game's templates are there. Such a look also has no distance to be offered from: Kiln gives it the 32 m of the game's chests and doors. A look that has one keeps it, and `TweakPlaced` with `CheckPlayerInRange.distanceInMeter` sets your own (the game offers it to players up to 2 m less than that; the prompt itself shows within about 1.25 m of the thing).
+- **How many slots a container has.** The game counts a chest's slots in rows of 8, 16 rows at most, so `Slots` is 8, 16, 24 and so on up to 128. Another number gets the next whole row (30 gives 32) and one above 128 gets 128. Kiln never refuses it: `kiln lint` warns when the number stands in a file ([KL317](lint.md#kl317-container-slots)), and `kiln.log` warns when the block loads. A chest that was placed with such a number before had no slots; it gets them the next time its world loads.
+- **The game's storage upgrade.** Upgrading replaces the mod's chest with the game's next chest. A chest already replaced stays that way. In a server test the items survived the change from 48 to 32 slots, including the stack in slot 47. Whether players can reach the extra slots on screen is unknown.
+  - Kiln removes the inherited `UpgradeStorage` from a `ContainerBlock` and from a `PropBlock` with a chest's look. This should hide the upgrade button. An older client may still show it. With `gameplay.container_ops` available the updated server cancels those upgrade requests before the game takes payment. Use matching Kiln versions on the server and clients so both have the same templates.
+  - Upgrades of your own (`Upgrade`, `StockUpgrade`, [below](#a-container-that-takes-only-some-items-and-one-that-can-be-upgraded)) are offered in its place, and the server lets only those through.
+  - Setting an `UpgradeStorage` field in `TweakPlaced` keeps the upgrade, including when the look comes from another block that omitted it. Other fields keep their original values, so check both targets and recipes.
+- **A look of another kind: containers.** `Visual.Like` on a `ContainerBlock` may name something that is no chest (a cabinet, a crate, a prop of your own). It is then the game's small chest with that look: its model, collision, sounds, effect and comfort. The contents are saved as a chest's are. It has no lid that moves, and it doesn't fall when the wall behind it goes. Only something that keeps things in its own way (a station, a creature) can't lend its look so: it stays what it is, and Kiln warns when the block loads. If the look has no model to copy, Kiln warns and keeps the chest's model. To choose just the model, use `Visual.Model = "item:<name>"` with an item that has one.
+- **A look of another kind: seats and beds.** `Visual.Like` on a `SeatBlock` or a `BedBlock` may name something nobody can sit or lie on (a rock, a table). It gets the place, the prompt and the sequence of the game's wooden chair or bed, and a bed is one for villagers too. The spot is the chair's or the bed's, so say `Sits` or `Lies` for a thing of another height. A bed used as a seat loses its sleeping places. A bench used as a bed loses its extra seats.
 - **Container crafting stock, area deposits and open-window title.** `CraftingStock = true` gives the container `InventoryCraftingStock` so stations and crafting from base storage draw from it (like Magic chests); `CraftingStock = false` takes it off even on a Magic chest starter (`Visual.Like`). `AreaDeposit = true` turns on quick-stack area deposits into base storage (and enables `CraftingStock` when `CraftingStock` is left out; refused when `CraftingStock` is `false`); `AreaDeposit = false` turns area deposits off while keeping crafting stock. `WindowTitle` is opt-in: set it and the chest screen shows that title in place of `"Storage Chest"` (any text within the game's Rename limits of 48 characters and 64 UTF-8 bytes; for the block's own name, set it to the same text as `Name`). Left out (or `""`), the block has no title: nothing is renamed and Kiln does not look for its containers. Kiln gives the title as the container's name, on the server, once for each container (by template and spot, recorded in the world's data as `DefaultLoot`'s fills are), within a few seconds of it being placed or loaded, and only to one that has no name: a player's Rename or a mod's `Items.SetContainerName` is never overwritten, and a name cleared later stays cleared. A container taken away and placed again on the same spot is not titled again.
+- **What it takes, and what it can be upgraded to.** `Accepts`, `Upgrade` and `StockUpgrade`: [below](#a-container-that-takes-only-some-items-and-one-that-can-be-upgraded).
 - **What a container holds when it is placed.** `DefaultLoot` is a loot table (a `lootTables` block by name, or one written in the block: [item-blocks.md](item-blocks.md)). Kiln rolls it on the server and gives the stacks into the container, once for each container: it looks through the world every second for containers of the block, and records each it fills, by template and spot (to 1/16 m), in the world's data (`WorldData`, a bundle of Kiln.Blocks'; it reaches the disk with the world save that holds the container). A restart, a mod reload, or taking the container away and placing it again on the same spot fills nothing again, and what a player took out stays out. A new spot is a new fill, so for a container players can make, each placement is a fill: give a loot container no `Recipe`, or place it from code (`Build.PlaceProp`). The game's own `DefaultInventory` isn't used: it puts its stacks in twice at placement and sets the inventory back to them at every load. What does not fit is lost; the world's Loot Amount setting does not scale the table. The log says `blocks: <mod>: container <block> ... default loot scrap x3, twigs x2`.
 - **Its lid.** The game's lid is a toggle animation (`ToggleAnimation`: two states of the container's animation graph) that using the container flips. `Lid = new LidBlock { Moves = false }` takes it off: the container still opens its screen and nothing moves. With a rigid or differently-rigged `Visual.Model` (and no explicit `Graph` or states), Kiln removes the starter's animation graph whether or not `Lid.Moves = false` is set, so the model should draw without a lid animation (not yet seen in a real game; the starter's collision stays); an `"item:<name>"` whose model shares the starter's skeleton keeps the lid as-is. `Graph`, `OpenState` and `ShutState` (GUIDs: `kiln catalog graphs` lists the game's graphs with their states) name another graph and its two states; a state left out is the game's (every game lid and door uses the same two). The graph has to be one the container's model is skinned for, which is what a game graph of another container is for: a cooked glTF model of your own is rigid, so combining it (or a known rigid item) with `Lid.Graph` or explicit states contradicts itself and Kiln warns and leaves the animation graph in place (a rigid model most likely won't draw). If you supply a skinned model of your own by GUID and want to keep the starter's lid, say so explicitly with `Lid` (`Graph`, `OpenState`, or `ShutState`, e.g. `Lid = new LidBlock { OpenState = LidBlock.Open }`): Kiln keeps the animation graph and warns that a model not skinned for it most likely won't draw. For a model with a lid of its own, see [A lid and a door of your own](#a-lid-and-a-door-of-your-own). The lid is a client sight.
 - **A door's swing and sides.** The game's door has a front way and a back way to swing (`DirectionalInteraction`: the state it plays when used from the front, and from the back). `Opens = DoorSide.Front` makes both ways the front swing, as the game's doors that swing one way only have it; `Back` the back swing; `Both` (the wooden door's) swings away from whoever uses it. The angle is in the animation: the game's data has no angle to set (an [animation of your own](#a-lid-and-a-door-of-your-own) opens as far as you make it). Because a game door's directional interaction, moving collision panels and path blocking all depend on its starter's animation graph, Kiln keeps that graph and warns when a `DoorBlock` sets `Visual.Model`; a rigid model on a door most likely won't draw (use `Visual.Like` to name a game door, or give the door [a model and an animation of its own](#a-lid-and-a-door-of-your-own)). `Sides` is Kiln's: `Front` or `Back` declines a player on the other side of the door, the way Kiln's other checks decline (`OnRefused` runs), so a door that is a wall from one side. The front is the door's own +z side, turned with it (a door placed at yaw 0 has its front towards +z). The swing is a client sight.
+
+### Looks by contents
+Since 1.0.0. A container can look like what is in it: an empty shelf, one with a few things on it, a full one. `Looks` is a list, the first look whose conditions are met shows, to every player, and with none met the container shows its own. No code runs in your mod.
+
+```jsonc
+{ "format": 1, "containers": { "bookshelf": {
+    "name": "Bookshelf", "slots": 16,
+    "visual": { "model": "item:Prop_Decoration_T1_Shelf_Carved_Wooden" },
+    "looks": [
+      { "model": "item:Prop_Decoration_T0_Shelf_Roughwood", "fullAtMost": 0 },
+      { "model": "item:Prop_Decoration_T5_Shelf", "fullAtLeast": 0.75 }
+    ] } } }
+```
+```csharp
+Blocks.Define("bookshelf", new ContainerBlock
+{
+    Name = "Bookshelf", Slots = 16, Visual = new VisualBlock { Model = "item:Prop_Decoration_T1_Shelf_Carved_Wooden" },
+    Looks =
+    [
+        new ContainerLook { Model = "item:Prop_Decoration_T0_Shelf_Roughwood", FullAtMost = 0 },    // empty
+        new ContainerLook { Model = "item:Prop_Decoration_T5_Shelf", FullAtLeast = 0.75 },          // 12 of its 16 slots and more
+    ],
+});
+```
+This works as it is, with three shelves of the game. Put your own models in their place: `"model": "models/bookshelf-full.glb"`, a file in your mod's folder that `kiln cook` finds by itself in `blocks/*.json`.
+
+| Field | Meaning |
+|---|---|
+| `model` | a `.glb` or `.gltf` of your mod, `item:<name>` (an item's model), `prop:<template name>` (a placed piece's) or a model's GUID |
+| `fullAtLeast`, `fullAtMost` | the share of its **slots** that hold something, 0 to 1. `fullAtMost: 0` is empty, `fullAtLeast: 1` full. How many items are in a slot doesn't count |
+| `holds` | it holds at least one of these items, named as everywhere in Kiln: `"game:*_food_*"`, `{ "where": { "category": "food" } }`, or a list of them |
+
+A look with two conditions needs both. One without any always fits, so it goes last. A shelf that shows bread when there is bread on it, and else how full it is: put the `holds` look first.
+
+- **Few changes.** Twenty stacks moved in one go are one change of the picture. Kiln queues a check when the contents have been still for 0.4 s or after 2 s of continuous sorting. It checks up to 16 containers per step and changes each at most once a second.
+- **Unavailable items.** If the item list is still missing after 10 seconds or a selector fails, Kiln warns and skips that condition's look. Other looks keep working. Kiln retries the selector and checks the affected containers again when it succeeds.
+- **The models must fit the container.** A chest whose lid moves is drawn with a skeleton and takes only models with the same one (another chest of the kind). For any other model give the container a `visual.model` without a lid, as above, or `"lid": { "moves": false }`. A model that doesn't fit is refused in the player's game, and the container keeps its own look; it never disappears.
+- **Only the picture changes:** not the collision, the slots, the name or what is inside. No item is touched.
+- **Your code goes first.** A model a mod sets on one placed container ([`PropModels.Set`](../services/prop-model.md)) shows until it is taken back. `PropModels.TryGet` says what a container shows now.
+- **Nothing is saved.** After a restart Kiln looks at the contents again. Without the mod or without Kiln, and in the game of a player without Kiln, the container shows its own look.
+- **What it costs.** Nothing without looks. With them the server lists the world's containers once a second in one pass, however many kinds have looks, and reads at most 16 containers a step. A change is 41 bytes to each player.
+- **What players need.** `clients: kiln` with models of the game, `clients: mod` with a model of your own.
+
+### A container that takes only some items, and one that can be upgraded
+Since 1.0.
+
+```csharp
+Blocks.Define("large-pantry", new ContainerBlock { Name = "Large Pantry", Slots = 48, Accepts = ItemSelector.Where("category", "food") });
+Blocks.Define("pantry", new ContainerBlock
+{
+    Name = "Pantry", Slots = 16, Accepts = ItemSelector.Where("category", "food"),
+    Upgrade = new ContainerUpgrade { To = "large-pantry", Needs = new Dictionary<ItemRef, int> { ["Material_T1_Twigs"] = 20, ["Material_T1_Metal_Scraps"] = 5 } },
+    StockUpgrade = new ContainerUpgrade { Needs = new Dictionary<ItemRef, int> { ["Material_T1_Metal_Scraps"] = 10 } },
+});
+```
+```jsonc
+{ "format": 1,
+  "containers": {
+    "large-pantry": { "name": "Large Pantry", "slots": 48, "accepts": { "where": { "category": "food" } } },
+    "pantry": { "name": "Pantry", "slots": 16, "accepts": { "where": { "category": "food" } },
+      "upgrade": { "to": "large-pantry", "needs": { "Material_T1_Twigs": 20, "Material_T1_Metal_Scraps": 5 } },
+      "stockUpgrade": { "needs": { "Material_T1_Metal_Scraps": 10 } } } } }
+```
+
+**`Accepts`** is an `ItemSelector`: an item, a glob, a registry selector (`where`, `has`, `hasNot`), or a list of them. It counts for every way a player puts something in: dragging, half or part of a stack, a swap (the item that would go in is what counts), "move all", quick stack and the area deposit. With the buttons, what fits the filter goes in and the rest stays with the player. A refused player reads why in their language. What is inside already stays, and can always be taken out. A mod's own calls (`Items.Give`, `Items.Move`) and `DefaultLoot` are not refused: ask `Containers.Accepts(container, item)` first if it matters. One placed container can have a filter of its own: [inventory.md](inventory.md#one-containers-own-settings).
+
+**`Upgrade`** is another container block, of this mod or (`"other-mod:name"`) of another. The storage window shows the game's own upgrade button with your price; the materials come from the player's bag and their base's crafting stock, and the button shows once the player knows one of them. The other container then stands in the same place with the same name and items, and what was set on this one container goes over to it. It is a **new entity**: what your mod keeps by `EntityId`, or protects by it, has to follow. `ContainerUpgradedEvent` gives both.
+- The target needs at least as many slots as the original. Otherwise Kiln leaves the button out and logs a warning. An eight-slot container can grow too.
+- Without `Upgrade` there is no button. The game's own upgrades would turn your container into one of the game's chests, so a `ContainerBlock` never offers them, unless you set `UpgradeStorage` yourself with `TweakPlaced`.
+
+**`StockUpgrade`** makes this container crafting stock for its base. It keeps its look, slots, items and entity. The setting is saved with the world and rests while your mod is absent. Taking it down returns the original item. The price is never refunded. **To keep the upgrade when the player moves it, use `Upgrade` to a second `ContainerBlock` with `CraftingStock = true`.** Outside a base the upgrade is refused and nothing is paid. A container that starts as crafting stock can't have this upgrade.
+
+- **Two requests for the same container** can reach the server in one step, even from different players. Kiln accepts one upgrade and refuses the other before taking materials. A mod can check `ContainerUpgradeRefusedEvent.Reason` for `ContainerUpgradeRefusal.Busy`. The player can try again next step on the container that stands there then. A paid stock setting from an earlier step follows the larger container.
+- **Refuse an upgrade** with `ContainerActionEvent` (its action is `Upgrade`): it comes first, and a cancelled one costs nothing. The `BuildCost` rule at 0 makes these upgrades free, as it does the game's.
+- **Read it back** with `Containers.Of(container)`: `Upgrade` and `StockUpgrade` are what its window offers now.
+- **Without the mod** the container stays in the world as a plain one with everything in it, takes every item and is no crafting stock; with the mod back it is as it was, the paid upgrade too. That goes for the larger container as well. Without Kiln, or with a Kiln before 1.0, the game leaves out a mod's containers and what is in them, as before: Kiln 1.0 doesn't change that.
+- **Players** need Kiln 1.0 and not your mod to see the buttons. With an older Kiln they have the container and no upgrade; without Kiln they can't join a server with containers of a mod, as before. A filter or crafting stock set on one of the game's chests works for every player, also without Kiln: the server decides, and an item that was refused is back in the bag after a moment.
+- **If the server stops**, Kiln records paid stock upgrades during normal save staging even before the next tick. A crash before the world and its settings are saved together can still leave an upgrade unpaid or unrecorded. The upgrade never moves the contents.
+- Checked against the game's code and with tests that stand in for the game; nobody has pressed the buttons in a game yet.
 
 ### A lid and a door of your own
 Since 1.0.0. A chest or a door with a model **and** an animation you made: `Visual.Animated` names both. The game does the rest, as with its own: it decides who may open it, opens and closes it, and tells every player. Kiln adds no rule, no state and no message of its own.

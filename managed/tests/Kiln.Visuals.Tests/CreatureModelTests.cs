@@ -584,6 +584,14 @@ public sealed class CreatureModelTests : IDisposable
     }
 
     [Fact]
+    public void TryGet_returns_false_when_native_cannot_name_a_creatures_own_model()
+    {
+        _host.Templates[E.Value] = Horse;
+        _host.States[E.Value] = new(CreatureModelState.Refused, 6, 0, Guid.Empty, Guid.Empty);
+        Assert.False(CreatureModelSync.TryGet(E, out _));
+    }
+
+    [Fact]
     public void TryGet_answers_for_a_creature_nobody_changed_and_not_for_a_stale_row()
     {
         _host.Draw(E.Value, CreatureModelState.Own, 0, OwnModel);

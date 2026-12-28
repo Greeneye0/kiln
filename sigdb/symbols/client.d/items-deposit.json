@@ -12,6 +12,15 @@
         }
       ]
     },
+    "@items/AreaDeposit.chest": {
+      "comment": "What the area deposit reads of each container of the base's stock before its quick stack: the kind's InventoryCraftingStock (its deposit byte), then the container's own DynamicInventoryCraftingStock (set, value), both read without a null check. Server 0x1b617f and 0x1b619b, client 0x41879f and 0x4187bb. The two readers take the entity's record and the program's accessor, and give null where the entity has no such part.",
+      "find": [
+        {
+          "scope": { "symbol": "items/AreaDeposit", "size": 1536 },
+          "pattern": "E8 {world/RecordTemplatePart:rel32} 80 38 00 0F 84 ?? ?? ?? ?? 4D 8B 47 50 48 8D 8D ?? ?? ?? ?? 49 8B D5 E8 {world/RecordPart:rel32} 48 8B 00 80 38 00 74 0A 80 78 01 00"
+        }
+      ]
+    },
     "items/DepositIterator": {
       "find": [
         {
@@ -47,6 +56,16 @@
     }
   },
   "features": {
+    "items.placed_deposit": {
+      "symbols": [
+        "items/AreaDeposit",
+        "items/AreaDeposit.KindStockCall",
+        "items/AreaDeposit.OwnSwitchCall",
+        "world/RecordTemplatePart",
+        "world/RecordPart"
+      ],
+      "constants": ["spawn/record.id"]
+    },
     "items.station_use": {
       "symbols": ["players/UseInteraction", "players/UseInteraction.UseEventCall", "items/StationUseSite",
                   "world/CurrentEntityId", "items/JobStorage", "GetComponent"]

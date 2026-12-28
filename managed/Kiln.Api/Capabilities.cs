@@ -288,6 +288,9 @@ public static unsafe class Capabilities
         if (s.Rows.TryGetValue(name, out var row)) return Overridden(s, row);
         if (s.Binding.Table == null && s.Binding.Backend.HasFeature(name))
             return ServiceCaps.LoweredClaim(name) ?? new Capability(name, CapabilityState.Available, CapabilityReason.None, "", "backend");
+        // a test's switch of a row no managed service has reported: its own reason, not "no such row". A service that only
+        // lowers rows without a reason would otherwise write its own, which stays after the switch is gone.
+        if (s.Binding.Table == null && s.Binding.Backend is ICapabilityOverrides overrides && overrides.TryGetOverride(name, out var over)) return over;
         return NoRow(name);
     }
 

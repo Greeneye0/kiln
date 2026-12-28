@@ -7970,6 +7970,21 @@
       "function_macros": [],
       "inline_helpers": [],
       "layouts": {
+        "KilnItemsContents": {
+          "align": 8,
+          "fields": {
+            "came": 8,
+            "container": 0,
+            "flags": 20,
+            "item": 4,
+            "owner": 24,
+            "player": 16,
+            "reserved": 40,
+            "step": 32,
+            "went": 12
+          },
+          "size": 48
+        },
         "KilnItemsReceived": {
           "align": 8,
           "fields": {
@@ -7998,11 +8013,12 @@
             "end": 16,
             "header": 0,
             "listen": 8,
+            "listen_contents": 48,
             "listen_v2": 32,
             "listen_v3": 40,
             "status": 24
           },
-          "size": 48
+          "size": 56
         },
         "KilnItemsReceivedStatus": {
           "align": 8,
@@ -8047,7 +8063,7 @@
           "size": 184
         }
       },
-      "sha256": "a5b876b72b2e732026c5339c2b80f656161d9ac0ef219f0828ca41900ab7c853"
+      "sha256": "254ee41a082f2db44ec785632fcbd7a43e97d18b6147415e9f52ed7353c75180"
     },
     "native/core/abi/services/kiln_items_storage.h": {
       "function_macros": [],
@@ -8978,7 +8994,7 @@
           "size": 32
         }
       },
-      "sha256": "19aea3aca29ffbb0694db884e65e4ef6d15a42b96464e4011ad2ea64b4d12a1a"
+      "sha256": "421c483098a34ca352689999f0bb8135b9832904a0fade8df8d3b44a97d73086"
     },
     "native/core/abi/services/kiln_map_actions.h": {
       "function_macros": [],
@@ -18543,7 +18559,7 @@
           "size": 192
         }
       },
-      "sha256": "90ad8ea8b0ed842f285e7c70e8cf22f4005f92cbd7dcc5117e7248323c8558c9"
+      "sha256": "f0e74b072a44f87fe8e72b554f6dcb7974a95372172ca232f73c7968bb6173d7"
     },
     "native/core/abi/services/kiln_wind.h": {
       "function_macros": [],
@@ -19791,7 +19807,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "23793e74048bdcfbc33714a5150892592b0dda96ceb254bd3de230cca532f085",
+    "src/layout.rs": "39f5cf883ba4677c4e8ff73ed39d470e2ec9e8c5f24d7d42bcfd793db497cb88",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19856,7 +19872,7 @@
     "src/services/kiln_items_client.rs": "c28d79e9071beb189f1f7fff31c1f15270526a1f75634af051b3bc50bd278506",
     "src/services/kiln_items_inventory_kinds.rs": "2b617babf627f80c4ef15528e230fdd50a18d6411c2d9d92d933507eb844f2f9",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",
-    "src/services/kiln_items_received.rs": "2d57facb685d3feb91705189e27cfbeb9bbe7b506432be9b4a3c12bcde3fd413",
+    "src/services/kiln_items_received.rs": "6e1331db54a1342198695c693b3b770353d1a2471263334e58a5856d3a145470",
     "src/services/kiln_items_storage.rs": "93ad65e4feaaea1cf1e2196d5a59d9eee7f9dce8bcec330e9c9f35e1e3388238",
     "src/services/kiln_jump.rs": "1de9fa65e87f6ab41c5cc7baad26de58a6ab0c3a096eab8bc4ede344dc2702dc",
     "src/services/kiln_labbot.rs": "8d2691092cb612e44ad084f004381d85ef509f2b710b56197bb976074e2af632",
@@ -19946,7 +19962,7 @@
     "src/services/kiln_ui_widgets.rs": "2cd58b35fa3da2648b85d8c004f500f9800736856c5aff40464ba67bb64761e1",
     "src/services/kiln_vfx.rs": "fdebd2d3460a4f76767299d614f63e8db40bdcb84842a9dbf7dd8839b866b5be",
     "src/services/kiln_villager_guard.rs": "39c3f91855060f8606774b295f836fbd190c2e68a8db4a2996b51e867127417d",
-    "src/services/kiln_visuals.rs": "0efcbca9e03d2d68b93af5af33e2ee86b242e703192d3b60040596b33c694c18",
+    "src/services/kiln_visuals.rs": "91d8b980e25b3b27d5209c8222dfe4f0da9888a7feb446abbd50af4329f14389",
     "src/services/kiln_wind.rs": "ac935f7dbb261431300e67ac56d385b2d92a5de489f1ab066b3b2fe176749e8a",
     "src/services/kiln_window_clock.rs": "0fedf0f1d97e6aa1959ec46a483181fb930a6f83025a813c31b77bd820a8fa71",
     "src/services/kiln_world.rs": "f3abc1b8267bb2f8a44437bd5efe7b8c73d8d92cc6215e235a90d3a6717759b8",

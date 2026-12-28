@@ -128,6 +128,19 @@ enum: One, Half, All, CustomAmount, Destroy
 - `Item { get; init; } -> ItemId` — The item type.
 - `Source { get; init; } -> SlotId` — Its inventory slot.
 
+## ContainerContentsEvent `1.0.0` — The contents of a container changed: what came in and what went out, whatever did it.
+- `Came { get; } -> IReadOnlyList<ItemCount>` — What came in, one entry per item.
+- `Container { get; } -> EntityId` — The container (the chest itself, never one of its inventory pages).
+- `Incomplete { get; } -> bool` — Counts may be incomplete when a transaction or container exceeds 512 entries, a discarded stack could not be counted...
+- `Involves(EntityId entity) -> bool` — Whether `entity` is the container or the player.
+- `Mod { get; } -> string?` — The id of the mod whose Kiln calls alone made the change, "kiln" for Kiln's own work; null when the game had a part...
+- `NetOf(ItemId item) -> int` — How many of `item` there are more than before (below 0: fewer).
+- `Player { get; } -> EntityId` — The player who did it, where the game says so: the one whose inventory the items came from or went to, or who...
+- `SeveralPlayers { get; } -> bool` — More than one player changed it in the same step; `ContainerContentsEvent.Player` is none then.
+- `Step { get; } -> ulong` — The sim step it changed in.
+- `Template { get; } -> Guid?` — The template of the container (its kind; a container block has its own), read when first asked, on the tick thread...
+- `Went { get; } -> IReadOnlyList<ItemCount>` — What went out, one entry per item.
+
 ## CostDisposition `0.2.33` — How a committed cost compares with what was asked.
 enum: None, Exact, WearWaivedByWorld, ModifiedByOtherMod, Partial
 
@@ -541,6 +554,3 @@ enum: Code, Upgrade, Game
 - `Slot { get; init; } -> EquipmentSlot` — A gear slot: vanity, armour, the rings, the shield, the hook or the glider (not the ranged weapon, arrow, spell and...
 - `Source { get; init; } -> SlotId` — Where `Incoming` is now.
 - `Worn { get; init; } -> ItemInstanceRef` — The item the slot holds now (with its kiln.items stamp), or none.
-
-## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
-enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable, Unsupported `0.2.35`

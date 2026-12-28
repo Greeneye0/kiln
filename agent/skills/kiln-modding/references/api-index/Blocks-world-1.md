@@ -121,7 +121,7 @@ enum: None, NotFound, Full, NotSaved
 ## BedBlock — A bed: the game's sleep and rest (a player who sleeps in it gets the game's rested status, by the comfort around them), and comfort of the bed category.
 - `Lies { get; init; } -> SpotBlock?` — Where the player lies.
 - `SkipsNight { get; init; } -> bool` — When every player in the world sleeps at night, in beds that say this, the morning comes.
-- `SpawnPoint { get; init; } -> bool` — A player who dies comes back at the last of these beds they slept in, instead of at the flame altar.
+- `SpawnPoint { get; init; } -> bool` — A player who dies comes back at the last of these beds they used in this world, if it still stands.
 
 ## BlueprintBlock — A new shape on the game's building materials: in the build menu beside the walls and floors, and uses their materials unless MaterialPool selects an opt-in pool.
 - `Cells { get; init; } -> IReadOnlyList<IReadOnlyList<string>>` — The shape, half a metre a cell: layers from the bottom up; in a layer, rows from the back (+z) to the front; in a...
@@ -261,12 +261,73 @@ enum: Outputs, Leftovers, All
 enum: Hearth, Bed, Chair, Table, Bench, Throne, Bathtub, Sink, Toilet, Shower, Carpet, Illumination, Flame, Trophy, Stool, Kitchen, Wellness
 
 ## ContainerBlock — Something that holds items, as the game's chests do.
+- `Accepts { get; init; } -> ItemSelector?` `1.0.0` — The items players may put in (`"game:*_food_*"`, `ItemSelector.Where("category", "food")`), by hand or with one of...
 - `AreaDeposit { get; init; } -> bool?` `0.2.54` — True: quick-stack area deposits into base storage can deposit into this container (also enables...
 - `CraftingStock { get; init; } -> bool?` `0.2.54` — True: the container counts as its base's crafting stock (linked storage: stations and crafting from base storage...
 - `DefaultLoot { get; init; } -> PartRef<LootTableBlock>?` — What it holds when it is placed: a `LootTableBlock` of this mod by name (`"other-mod:name"` for another's), or one...
 - `Lid { get; init; } -> LidBlock?` — How its lid moves.
-- `Slots { get; init; } -> int?` — Inventory slots, 1..120.
+- `Looks { get; init; } -> IReadOnlyList<ContainerLook>?` `1.0.0` — What it looks like by what is in it: the first look whose conditions are met shows, to every player; when none is...
+- `Slots { get; init; } -> int?` — Inventory slots: 8, 16, 24 and so on up to 128, because the game counts them in rows of 8.
+- `StockUpgrade { get; init; } -> ContainerUpgrade?` `1.0.0` — What players pay, in the same window, to make this one container their base's crafting stock, as a Magic chest is.
+- `Upgrade { get; init; } -> ContainerUpgrade?` `1.0.0` — Another container of a mod that players can make of this one, with the upgrade button of the game's storage window...
 - `WindowTitle { get; init; } -> string?` `0.2.54` — A title for the chest's screen (in place of the game's "Storage Chest"), given as the container's name: opt-in.
+
+## ContainerChange `1.0.0` — What became of a change to a placed container.
+- `ContainerChange(bool Done, bool Kept, string Message)`
+- `Done { get; init; } -> bool` — The change holds now (a filter within a moment: its items are looked up first).
+- `Kept { get; init; } -> bool` — It is kept with the world and there again after a restart, while the mod that set it is loaded.
+- `Message { get; init; } -> string` — What happened, or why nothing did.
+
+## ContainerLook `1.0.0` — One look of a container by its contents (`ContainerBlock.Looks`): a model, and when it shows.
+- `FullAtLeast { get; init; } -> double?` — At least this share of its slots holds something: 0.5 is half of them, 1 all.
+- `FullAtMost { get; init; } -> double?` — At most this share of its slots holds something: 0 is an empty container.
+- `Holds { get; init; } -> ItemSelector?` — It holds at least one of these items (`"game:*_food_*"`, `ItemSelector.Where("category", "food")`).
+- `Model { get; init; } -> string` — The model: a .glb or .gltf in the mod's folder (`kiln cook` finds it in blocks/*.json), `item:<name>` for the model...
+
+## ContainerRefusedEvent `1.0.0` — A player tried to put items into a container that does not take them (`ContainerBlock.Accepts`, `Containers.SetAccepts`).
+- `Container { get; } -> EntityId` — The container that did not take them.
+- `Involves(EntityId entity) -> bool` — True when `entity` is the container or the player.
+- `Item { get; } -> ItemId` — The item, or the first of them.
+- `Kinds { get; } -> int` — How many different items this one try left out.
+- `Player { get; } -> EntityId` — The player who tried; `EntityId.None` when the game names none.
+
+## Containers `1.0.0` — One placed container's own settings, whatever put it there: a mod's block, the game's chest, a piece of furniture with storage.
+- `static Accepts(EntityId container, ItemId item) -> bool` — Whether players may put the item into the container: what a mod asks before it puts one in itself.
+- `static FiltersAvailable { get; } -> bool` — True when filters work here.
+- `static Of(EntityId container) -> ContainerSettings?` — What the container is set to; null when it is no container in this world.
+- `static SetAccepts(EntityId container, ItemSelector? accepts) -> ContainerChange` — Which items players may put into this one container.
+- `static SetAreaDeposit(EntityId container, bool? on) -> ContainerChange` — Whether a Quick Stack Station's deposit into the base puts items into this one container.
+- `static SetCraftingStock(EntityId container, bool? on) -> ContainerChange` — Makes this one container its base's crafting stock, as a Magic chest is, or takes it out; its neighbours of the same...
+
+## ContainerSettings `1.0.0` — What one placed container is set to, whichever way it was set.
+- `ContainerSettings(EntityId Container, ItemSelector? Accepts, bool OwnAccepts, bool? CraftingStock, bool? AreaDeposit, ContainerUpgrade? Upgrade, ContainerUpgrade? StockUpgrade)`
+- `Accepts { get; init; } -> ItemSelector?` — The items players may put in; null: every item.
+- `AreaDeposit { get; init; } -> bool?` — This one container's own area deposit setting; null: as its kind.
+- `Container { get; init; } -> EntityId` — The container.
+- `CraftingStock { get; init; } -> bool?` — This one container's own crafting stock setting; null: it is what its kind is.
+- `OwnAccepts { get; init; } -> bool` — True: this one container was given `Accepts`.
+- `StockUpgrade { get; init; } -> ContainerUpgrade?` — What its storage window asks for making it crafting stock now (`ContainerBlock.StockUpgrade`); null: not offered...
+- `Upgrade { get; init; } -> ContainerUpgrade?` — The other container its storage window offers to make of it now (`ContainerBlock.Upgrade`), with the cost; null: none.
+
+## ContainerUpgrade `1.0.0` — What a container is made into from its storage window, and what that costs (`ContainerBlock.Upgrade`, `ContainerBlock.StockUpgrade`).
+- `Needs { get; init; } -> IDictionary<ItemRef, int>` — What it costs.
+- `To { get; init; } -> ItemRef?` — The `ContainerBlock` it becomes: one of this mod's by name, `"other-mod:name"`, or the handle `Blocks.Define` returned.
+
+## ContainerUpgradedEvent `1.0.0` — A player upgraded a container from its storage window (`ContainerBlock.Upgrade`, `ContainerBlock.StockUpgrade`).
+- `Before { get; } -> EntityId` — The container that was upgraded.
+- `Container { get; } -> EntityId` — The container that stands there now, with the items of the one before.
+- `CraftingStock { get; } -> bool` — True: it became crafting stock.
+- `Involves(EntityId entity) -> bool` — True when `entity` is the container, the one before it or the player.
+- `Player { get; } -> EntityId` — The player who upgraded it; `EntityId.None` when the game names none.
+
+## ContainerUpgradeRefusal `1.0.0` — Why Kiln refused an upgrade of a placed container.
+enum: Unknown, NotOffered, NoBase, AlreadyStock, Unavailable, UnsafePages, Busy
+
+## ContainerUpgradeRefusedEvent `1.0.0` — Kiln refused an upgrade in the storage window.
+- `Container { get; } -> EntityId` — The container at the time of the request.
+- `Involves(EntityId entity) -> bool` — Whether this is the player or the container involved in the refusal.
+- `Player { get; } -> EntityId` — The player who tried the upgrade, or `EntityId.None` if unknown.
+- `Reason { get; } -> ContainerUpgradeRefusal` — Why the upgrade did not go through.
 
 ## Crafting `0.2.15` — Player crafting sources for station, NPC and inventory crafting.
 - `static AddSource(EntityId player, EntityId container, CraftSourceOptions? options = null) -> CraftSourceHandle` — Registers a container for this player, in any base or none.
@@ -513,33 +574,3 @@ enum: OneShot, Repeating
 - `Item { get; } -> ItemId` — The lock's item.
 - `Need { get; } -> int` — How many the lock takes.
 - `Player { get; } -> EntityId` — The player.
-
-## LootChestResult `0.2.44` — The answer of a `LootChests` call.
-- `Chest { get; } -> EntityId` — The chest.
-- `Ok { get; } -> bool` — True when it happened.
-- `Reason { get; } -> string?` — Why not, in plain words; null when `LootChestResult.Ok`.
-- `Status { get; } -> LootChestStatus` — How it went.
-
-## LootChests `0.2.44` — Loot chests: one chest instance filled by Kiln from a policy of its own, refilled on a timer, and optionally locked behind an item the server takes from the player...
-- `static All { get; } -> IReadOnlyList<LootChestInfo>` — Every loot chest of the world that is loaded now, whichever mod set it.
-- `static Available { get; } -> bool` — True when loot chests work here (`LootChests.Capability`).
-- `const Capability = "world.loot_chests" -> string` — The capability: policies, fills and refills (kiln.items gives into a chest and Kiln can see what it committed...
-- `static Clear(EntityId chest) -> LootChestResult` — Takes the policy off the chest: it is an ordinary chest again (what it holds stays, a lock is gone).
-- `static ClearPolicy(EntityId chest, BuildOptions? options = null) -> LootChestResult` `0.2.45` — `LootChests.Clear`, recorded in Build's history as `LootChests.SetPolicy` records: undo puts the policy back, with...
-- `static Get(EntityId chest) -> LootChestInfo?` — The chest's policy and state; null when it has none.
-- `static LocksAvailable { get; } -> bool` — True when a policy may have a lock here (`LootChests.LocksCapability`).
-- `const LocksCapability = "world.loot_chests.locks" -> string` — The capability of the lock: kiln.gameplay holds a locked chest shut on the server (object protection, the...
-- `static RefillNow(EntityId chest) -> LootChestResult` — Fills the chest at the next check (within a second) whatever its timer says, adding to what it holds.
-- `static Set(EntityId chest, LootChestPolicy policy) -> LootChestResult` — Makes `chest` a loot chest with `policy`, replacing the policy it had (its fill count, timer and lock state start...
-- `static SetLocked(EntityId chest, bool locked) -> LootChestResult` — Locks or unlocks the chest's lock without a payment (an admin's reset).
-- `static SetPolicy(EntityId chest, LootChestPolicy policy, BuildOptions? options = null) -> LootChestResult` `0.2.45` — `LootChests.Set`, recorded in Build's history: pass a `BuildTransaction`'s `BuildTransaction.Options` to make the...
-- `static Waiting { get; } -> int` — Saved policies not matched to their chest yet: the world loads its props for some seconds after it starts (a chest...
-
-## LootChestStatus `0.2.44` — Why a loot chest call did not happen.
-enum: Ok, NotAChest, NotPersistent, NoPolicy, NoLock, Busy
-
-## LootChestUnlockedEvent `0.2.44` — A player paid a loot chest's lock: the item was taken and the chest opens at their next press.
-- `Amount { get; } -> int` — How many were taken.
-- `Chest { get; } -> EntityId` — The chest.
-- `Item { get; } -> ItemId` — The item taken.
-- `Player { get; } -> EntityId` — The player who paid.

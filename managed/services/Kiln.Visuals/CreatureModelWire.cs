@@ -22,7 +22,7 @@ internal static class CreatureModelWire
     public const ushort MsgSnapshot = 1, MsgSet = 2, MsgClear = 3;
     public const byte FlagReset = 1;
     public const int HeaderBytes = 4;
-    private const int FixedRowBytes = 4 + 16 + 16 + 1;
+    internal const int FixedRowBytes = 4 + 16 + 16 + 1;
     public const int MaxVariantBytes = 64;
     public const int MaxRows = 4096;
     public const int MaxMessageBytes = 64 * 1024;

@@ -62,6 +62,10 @@ entries (`"*icebox*"` is `game:*icebox*`), and a bare `"*"` leaves adopted entri
 directly on the block itself ([world-blocks.md](../world-blocks.md)) so its template carries `InventoryCraftingStock` (including
 the area deposit switch) from placement without a separate registry pack.
 
+All of this is for every container of a template. One placed container has its own crafting stock and area deposit settings with
+`Containers.SetCraftingStock` and `Containers.SetAreaDeposit` ([inventory.md](../inventory.md#one-containers-own-settings), since 1.0);
+they count before the template's, and a container made crafting stock that way can take area deposits at once.
+
 - `"field": "craftingStock", "op": true` makes a container (any template with an inventory: a chest, a production station, a
   villager) part of its base's linked storage, so a station's fill and crafting from base storage take from it; `false` takes one
   out, the game's Magic chests too. The game decides which placed things are stock when it loads the templates: a change in the

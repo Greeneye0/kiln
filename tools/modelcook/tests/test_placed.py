@@ -83,6 +83,18 @@ class Placed(unittest.TestCase):
             self.assertEqual((steps[0]["op"], steps[0]["mode"], steps[0]["materials"], steps[0]["name"], steps[0]["stem"]), ("model", "new", "gltf", "models/lamp", "models_lamp"))
             self.assertEqual(steps[0]["tool"], "modelcook", "mixed recipes must dispatch these steps to modelcook")
 
+    def test_a_container_s_looks_are_cooked_too(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            for folder in ("blocks", "models"):
+                (d / folder).mkdir()
+            for f in ("empty.glb", "full.glb"):
+                (d / "models" / f).write_bytes(b"glTF")
+            (d / "blocks" / "a.json").write_text(json.dumps({"containers": {
+                "shelf": {"name": "Shelf", "visual": {"model": "models/empty.glb"}, "looks": [{"model": "models/full.glb", "fullAtLeast": 0.5}, {"model": "item:Bread"}, {"model": "models/empty.glb"}, 7]},
+                "crate": {"name": "Crate", "looks": "nonsense"}}}))
+            self.assertEqual(PL.files_from_blocks(d), ["models/empty.glb", "models/full.glb"])
+
     def test_files_the_game_reads_are_read_here_too(self):
         """Kiln.Blocks takes a byte order mark (Windows editors write one) and any case of the extension: a prop in such a file must not go uncooked."""
         for name, mark in (("a.json", b"\xef\xbb\xbf"), ("A.JSON", b"")):

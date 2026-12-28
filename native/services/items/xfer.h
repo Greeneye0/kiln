@@ -22,8 +22,11 @@ bool xfer_slot_protected(KilnEntity source, KilnItemId item, KilnSlotId slot);
 // reports it as BY_MOD, and with `silent` neither rules nor handlers see it. A dry run still evaluates rules and
 // handlers but emits no report for the transaction that will be rolled back. xfer_mod_end clears the mark and says
 // whether the hook canceled the call.
-void xfer_mod_begin(bool silent, bool dry_run = false);
+// `for_player`: the call is a player's own action a mod only started (the area deposit): containers' item filters count.
+void xfer_mod_begin(bool silent, bool dry_run = false, bool for_player = false);
 bool xfer_mod_end();
+bool xfer_for_player();  // whether a transfer on this thread is a player's action: not inside a mod's own call
+bool xfer_install();     // the two hooks, for the containers' filters (containers.cpp); false: not on this build
 
 void xfer_init();                       // after resolve(): E.transfer_ok says whether hooks are possible at all
 // The game's sort of an inventory with more pages than its work vectors hold inline (kiln#258, sort_workspace.cpp):

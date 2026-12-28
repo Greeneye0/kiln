@@ -119,6 +119,16 @@ public sealed class LateCallVisualsTests : IDisposable
     }
 
     [Fact]
+    public void A_late_prop_call_does_not_need_a_tick_or_a_piece()
+    {
+        LateCalls.LateCall(NewMod(7352), () =>
+        {
+            PropModels.Set(EntityId.None, GameModelRef.None);
+            Assert.False(PropModels.TryGet(Player, out _));
+        }, State);
+    }
+
+    [Fact]
     public void A_retired_mod_cannot_colour_an_item_or_leave_an_outline()
     {
         // A live call would reject this empty item. Late calls must stop before touching the store.

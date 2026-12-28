@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Items received and moves like a pickup (0.2.0-dev.32.11): qualify the sigdb features items.received and
-items.move.pickup on static copies of the approved builds (files are only read, never run).
+items.move.pickup and items.contents (1.0.0) on static copies of the approved builds (files are only read, never run).
 
 What is checked, per exe: both features resolve from the composed definitions of its side; the captured layout agrees
 with itself (the source word follows the operator in the setup and in the transaction, the knowledge queue is copied
@@ -24,7 +24,7 @@ from sides import merged  # noqa: E402
 from sigdb_check import Resolver  # noqa: E402
 
 checks = 0
-RECEIVED, PICKUP = 'items.received', 'items.move.pickup'
+RECEIVED, PICKUP, CONTENTS = 'items.received', 'items.move.pickup', 'items.contents'
 
 
 def check(ok, text):
@@ -129,6 +129,17 @@ def main():
                                      (fields + 2, c['items/tx.source'] + 4, 'the PickupEvent source word', [RECEIVED, PICKUP])]:
             mutated = Resolver(altered(image, at, value), doc).run()[2]
             check(not any(mutated[f] for f in off), f'{tag}: changed {what} at {at:#x}: {", ".join(off)} off')
+        # container contents (1.0.0): the op of a stack thrown away, and what hides its count
+        check(feats.get(CONTENTS) is True, f'{tag}: {CONTENTS} resolves')
+        check(c['items/op.destroy'] not in kinds, f'{tag}: the thrown-away kind {c["items/op.destroy"]} is none of {sorted(kinds)}')
+        destroy = s['items/InventoryDestroyStack']
+        check(writes_kind(img, destroy, c['items/op.type'], c['items/op.destroy'], 0x180),
+              f'{tag}: destroyItemStack ({destroy:#x}) queues it')
+        zeroed = img.find(bytes([0x33, 0xC9, 0x66, 0x89, 0x48, c['items/op.amount']]), destroy, destroy + 0x180)
+        check(zeroed > 0, f'{tag}: with amount 0, so the count has to be read before the call')
+        kind = img.find(bytes([0xC6, 0x40, c['items/op.type'], c['items/op.destroy']]), destroy, destroy + 0x180)
+        mutated = Resolver(altered(image, kind + 2, c['items/op.type'] + 1), doc).run()[2]
+        check(not mutated[CONTENTS], f'{tag}: another kind offset in destroyItemStack: {CONTENTS} off')
     print(f'items received sigdb: {checks} passed, 0 failed')
 
 

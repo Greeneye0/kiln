@@ -1,0 +1,11 @@
+{
+  "id": "furniture-kinds-lab",
+  "name": "furniture-kinds-lab (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "FurnitureKindsLab.dll",
+  "side": "both",
+  "clients": "kiln",
+  "license": "MIT",
+  "description": "Lab only: containers, a seat and a bed with the look of something else, the game's storage upgrade on a mod's chest, and spawn beds in two worlds."
+}
