@@ -150,6 +150,9 @@ public sealed unsafe class UiColorCodeBoxTests : IDisposable
         Assert.False(Frame(false));
         Assert.Equal("#0000FF", Shown);
         Assert.False(Frame(false, alpha: true));
+        Assert.Equal("#0000FF5A", Shown);
+        Assert.False(Frame(false));
+        Assert.Equal("#0000FF", Shown);
     }
 
     [Fact]

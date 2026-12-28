@@ -267,7 +267,7 @@ internal static partial class Compiler
         if (bp.Part == BodyPartSlot.EyeBrow) d.Fields["equipment.slot"] = "BodyPart_EyeBrow";
         var look = ctx.Part(bp.Look, "look");
         var owner = WornOwner(ctx, bp.Look);
-        CheckWorn(ctx, look);
+        CheckPartLook(ctx, look);
         // in the game's own slot the game binds its own pose: only bones that swing can be on a part there
         if (look.Bones != null && BoneSetOf(ctx, owner, look).SwingsOnly == false)
             throw new BlockError(ctx.Block, "look.bones", $"\"{look.Bones}\" has bones that don't only swing, and in one of the game's slots the game poses the part itself: put the part in a place (place)");
@@ -421,7 +421,7 @@ internal static partial class Compiler
         d.Rows = new JsonArray();
         var look = ctx.Part(bp.Look, "look");
         var owner = WornOwner(ctx, bp.Look);
-        CheckWorn(ctx, look);
+        CheckPartLook(ctx, look);
         WarnGradient(ctx, look, owner, "look", bp.Gradient != PartGradient.None, "Give the part \"gradient\": \"hair\" or \"beard\"");
         var regions = RegionsOf(ctx, look, owner, "look");
         var bones = BoneSetOf(ctx, owner, look).Number;

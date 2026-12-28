@@ -94,6 +94,7 @@ internal static class UiColorCode
         /// <summary>The overlay frame the box was drawn in last.</summary>
         public ulong Frame;
         private Color? _shown;
+        private bool _alpha;
         private bool _return;
 
         /// <summary>The box is <paramref name="active"/> this frame: a controller has no keys to type with, so on
@@ -128,7 +129,7 @@ internal static class UiColorCode
         /// <summary>The colour is <paramref name="c"/> now: the text follows, unless the player is typing.</summary>
         public void Sync(Color c, bool alpha)
         {
-            if (_shown == c || (Active && Edited)) return;
+            if (_alpha == alpha && (_shown == c || (Active && Edited))) return;
             Show(c, alpha);
         }
 
@@ -143,6 +144,7 @@ internal static class UiColorCode
         public void Show(Color c, bool alpha)
         {
             _shown = c;
+            _alpha = alpha;
             Text = Format(c, alpha);
             Edited = Wrong = false;
         }

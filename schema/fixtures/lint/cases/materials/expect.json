@@ -42,6 +42,22 @@
       "severity": "error"
     },
     {
+      "code": "KL322",
+      "col": 44,
+      "file": "blocks/m.json",
+      "line": 11,
+      "message": "tex/odd.png: 6x8 is not a power of two on both sides (Kiln refuses this block)",
+      "severity": "error"
+    },
+    {
+      "code": "KL322",
+      "col": 72,
+      "file": "blocks/m.json",
+      "line": 11,
+      "message": "tex/tiny.png: 2x2 is outside 4..16384 (Kiln refuses this block)",
+      "severity": "error"
+    },
+    {
       "code": "KL211",
       "col": 147,
       "file": "kiln.mod.json",

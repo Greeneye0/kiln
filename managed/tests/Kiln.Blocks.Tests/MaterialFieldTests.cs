@@ -14,8 +14,22 @@ public sealed class MaterialFieldTests
         { new MaterialBlock { Anisotropy = 1.5f }, "anisotropy.strength", "is outside 0..1" },
         { new MaterialBlock { Anisotropy = "a.jpg" }, "anisotropy.map", "is not a PNG in your mod" },
         { new MaterialBlock { Anisotropy = new() { Rotation = float.NaN } }, "anisotropy.rotation", "is not a usable angle" },
+        { new MaterialBlock { Height = @"\a.png" }, "height", "inside the mod's folder" },
+        { new MaterialBlock { TintMask = "a\0b.png" }, "tintMask", "inside the mod's folder" },
         { new MaterialBlock { Height = "../a.png" }, "height", "inside the mod's folder" },
     };
+
+    [Fact]
+    public void Two_dots_in_a_filename_are_not_a_parent_directory()
+    {
+        Compiler.Lower(new ModBlocks("hair", 1), "strand", new MaterialBlock { Height = "art/a..b.PNG" });
+    }
+
+    [Fact]
+    public void A_map_written_as_null_is_not_an_omitted_map()
+    {
+        Assert.Throws<System.Text.Json.JsonException>(() => BlockJson.Parse<MaterialBlock>("""{"anisotropy":{"map":null}}"""));
+    }
 
     [Theory]
     [MemberData(nameof(Mistakes))]

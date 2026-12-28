@@ -353,6 +353,20 @@ public sealed class BodyPlaceBlockTests : IDisposable
     }
 
     [Fact]
+    public void A_worn_effect_on_hair_or_a_body_part_warns_without_losing_the_gradient_check()
+    {
+        var mod = Mod();
+        Compiler.Define(mod, "back", new BodyPlaceBlock { Name = "Back" });
+        Compiler.Define(mod, "strand", new MaterialBlock { Gradient = true });
+        var look = Like with { Vfx = "game:VFX_Dummy_Impact", Materials = new Dictionary<string, string> { ["*"] = "strand" } };
+        Compiler.Define(mod, "tuft", new HairBlock { Name = "H", Look = look });
+        Compiler.Define(mod, "beard", new BodyPartBlock { Name = "B", Part = BodyPartSlot.Beard, Look = look });
+        Compiler.Define(mod, "braid", new BodyPartBlock { Name = "C", Place = "back", Look = look });
+        Assert.Equal(3, mod.Warnings.Count(w => w.Contains("look.vfx", StringComparison.Ordinal)));
+        Assert.Contains("braid", Assert.Single(mod.Warnings, w => w.Contains("gradient", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public void A_material_that_takes_the_hair_colour_where_none_is_given_warns_and_the_other_way_round()
     {
         var mod = Mod();

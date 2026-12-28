@@ -772,6 +772,14 @@ void parse_light(P& p, const ojson& v, const std::string& path, LightDef* d) {
     if ((it = find(v, "offset")) != v.end()) p.warn_vec3(*it, at("offset"), -std::numeric_limits<float>::infinity(), -kHuge, kHuge, d->offset);
 }
 
+void material_png(P& p, const ojson& v, const std::string& path, std::string& out) {
+    if (v.is_string()) out = v.get<std::string>();
+    if (out.size() < 4 || out.find('\0') != std::string::npos ||
+        !std::equal(out.end() - 4, out.end(), ".png", [](unsigned char a, char b) { return std::tolower(a) == b; }))
+        p.err(path, "expected a path to a PNG in your mod, got " + v.dump());
+    else if (!safe_relative_path(out)) p.err(path, out + ": must be relative, inside the mod's folder");
+}
+
 void parse_subsurface(P& p, const ojson& v, MaterialDef& d, bool wrote_translucent) {
     if (v.is_boolean()) {
         if (v.get<bool>()) d.scattering.emplace();
@@ -794,11 +802,7 @@ void parse_subsurface(P& p, const ojson& v, MaterialDef& d, bool wrote_transluce
     };
     auto png = [&](const char* field, std::string& out) {
         const auto it = v.find(field);
-        if (it == v.end()) return;
-        if (it->is_string()) out = it->get<std::string>();
-        if (out.size() < 4 || out.find('\0') != std::string::npos ||
-            !std::equal(out.end() - 4, out.end(), ".png", [](unsigned char a, char b) { return std::tolower(a) == b; }))
-            p.err(std::string("subsurface.") + field, "expected a path to a PNG in your mod, got " + it->dump());
+        if (it != v.end()) material_png(p, *it, std::string("subsurface.") + field, out);
     };
     if (auto it = v.find("color"); it != v.end()) p.colour(*it, "subsurface.color", s.params.color, true);
     number("radius", subsurface::kRadiusMin, subsurface::kRadiusMax, s.params.radius);
@@ -869,15 +873,12 @@ void parse_anisotropy(P& p, const ojson& v, MaterialDef* d) {
         return;
     }
     d->anisotropy = 1;
-    if (v.is_string() && !v.get<std::string>().empty()) {
-        d->anisotropy_map = v.get<std::string>();
+    if (v.is_string()) {
+        material_png(p, v, "anisotropy", d->anisotropy_map);
     } else if (v.is_object()) {
         p.unknown(v, "anisotropy", {"map", "strength", "rotation", "comment"});
         auto it = v.find("map");
-        if (it != v.end()) {
-            if (it->is_string() && !it->get<std::string>().empty()) d->anisotropy_map = it->get<std::string>();
-            else p.err("anisotropy.map", "expected a path to a PNG in your mod, got " + it->dump());
-        }
+        if (it != v.end()) material_png(p, *it, "anisotropy.map", d->anisotropy_map);
         if ((it = v.find("strength")) != v.end()) p.number(*it, "anisotropy.strength", 0.f, 1.f, &d->anisotropy);
         if ((it = v.find("rotation")) != v.end()) p.number(*it, "anisotropy.rotation", -kHuge, kHuge, &d->anisotropy_rotation);
     } else {
@@ -928,7 +929,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     };
     png("albedo", &def.albedo);
     if ((it = value.find("tint")) != value.end()) p.colour(*it, "tint", def.tint);
-    png("tintMask", &def.tint_mask);
+    if ((it = value.find("tintMask")) != value.end()) material_png(p, *it, "tintMask", def.tint_mask);
     if ((it = value.find("normal")) != value.end()) {
         if (it->is_string() && !it->get<std::string>().empty()) {
             def.normal = it->get<std::string>();
@@ -984,7 +985,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     flag("vertexAlpha", &def.vertex_alpha);
     flag("flipBackNormals", &def.flip_back_normals);
     flag("gradient", &def.gradient);
-    png("height", &def.height);
+    if ((it = value.find("height")) != value.end()) material_png(p, *it, "height", def.height);
     if ((it = value.find("anisotropy")) != value.end()) parse_anisotropy(p, *it, &def);
     // What the game's shaders do with two fields together, and nobody could see from the block.
     if (def.anisotropy > 0 && def.has_emissive)

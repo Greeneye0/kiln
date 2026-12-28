@@ -71,9 +71,24 @@ pub fn kschem_header(b: &[u8]) -> Result<(usize, usize), (Span, String)> {
 struct Out<'a> {
     diags: Vec<Diagnostic>,
     mods: &'a [LMod],
+    vfx_copies: HashMap<String, &'a str>,
 }
 
-impl Out<'_> {
+impl<'a> Out<'a> {
+    fn copied_vfx(&self, m: &LMod, name: &str) -> Option<&'a str> {
+        if self.vfx_copies.is_empty() {
+            return None;
+        }
+        let guid = name.strip_prefix("game:").unwrap_or(name);
+        if is_guid(guid) {
+            self.vfx_copies.get(&guid.to_ascii_lowercase())
+        } else if name.contains(':') {
+            self.vfx_copies.get(name)
+        } else {
+            self.vfx_copies.get(&format!("{}:{name}", m.id.as_deref()?))
+        }.copied()
+    }
+
     fn push(&mut self, d: Diagnostic) {
         self.diags.push(d);
     }
@@ -120,7 +135,7 @@ fn deps_of(m: &LMod) -> HashSet<String> {
 
 pub(crate) fn run(l: &mut Linter) {
     let schema_errors: HashSet<String> = l.diags.iter().filter(|d| d.severity == Severity::Error && (d.code.starts_with("KL0") || d.code.starts_with("KL1"))).map(|d| d.file.clone()).collect();
-    let mut out = Out { diags: vec![], mods: &l.mods };
+    let mut out = Out { diags: vec![], mods: &l.mods, vfx_copies: vfx_copies(&l.mods) };
     let cat = l.catalog.as_ref();
     let defs = Defs::collect(&l.mods);
     let code = Code::collect(&l.mods);
@@ -3142,7 +3157,9 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         let sure = if !super::isolated() && !code.any { Severity::Error } else { Severity::Warning };
         block_cook(out, m, f);
         for (name, kinds, what, span) in names {
-            if states.contains(&span.start) || name.contains(':') || code.mentions(&name) || (kinds.contains(&"vfx") && is_guid(&name)) {
+            if states.contains(&span.start) || name.contains(':') || code.mentions(&name)
+                || (kinds.contains(&"vfx") && (is_guid(&name) || out.copied_vfx(m, &name).is_some()))
+            {
                 continue;
             }
             // a game status: its id or GUID. The catalog knows the ids.
@@ -3549,6 +3566,28 @@ fn rarity_rolls_crafted(out: &mut Out, m: &LMod, files: &[&LFile]) {
     }
 }
 
+/// A copied game VFX still takes the parameters of its base resource (VfxData.LowerGameOrCopy).
+fn vfx_copies(mods: &[LMod]) -> HashMap<String, &str> {
+    let mut copies = HashMap::new();
+    for m in mods {
+        for f in m.files.iter().filter(|f| f.kind == "blocks") {
+            for copy in f.root.as_ref().and_then(|r| r.get("resourceCopies")).and_then(Node::as_object).into_iter().flatten() {
+                if copy.value.get("type").and_then(Node::as_str) != Some("keen::VfxResource") {
+                    continue;
+                }
+                let Some(base) = copy.value.get("resource").and_then(Node::as_str) else { continue };
+                if let Some(id) = &m.id {
+                    copies.insert(format!("{id}:{}", copy.key), base);
+                }
+                if let Some(guid) = copy.value.get("guid").and_then(Node::as_str).filter(|g| is_guid(g)) {
+                    copies.insert(guid.to_ascii_lowercase(), base);
+                }
+            }
+        }
+    }
+    copies
+}
+
 /// The play settings every VFX block takes (`VfxParameterBlock.Names` in Kiln.Blocks).
 const KILN_VFX_PARAMETERS: [&str; 13] =
     ["color", "size", "speed", "brightness", "count", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7"];
@@ -3561,9 +3600,6 @@ struct VfxUse<'a> {
     /// `"tint"` and `"size"` (0.2.0-dev.32.37): a game VFX's colour and size parameters, a VFX block's `color` and `size`.
     tint: Option<&'a Node>,
     size: Option<&'a Node>,
-    /// The field can't set parameters: since 0.2.0-dev.32.37 every route lays a VFX's block out (Kiln ships the game's layouts), but an item's look
-    /// takes no parameter component.
-    fixed_route: Option<&'static str>,
 }
 
 impl VfxUse<'_> {
@@ -3579,11 +3615,7 @@ impl VfxUse<'_> {
 
 /// Every `vfx` field below a blocks file's root, leaving out the root's own `vfx` section of definitions.
 fn vfx_uses(root: &Node) -> Vec<VfxUse<'_>> {
-    // an item's look (a prop's visual takes them: its template gets the parameter components)
-    fn route(key: &str, section: &str) -> Option<&'static str> {
-        (key == "visual" && section != "props").then_some("an item's look")
-    }
-    fn go<'a>(n: &'a Node, key: &str, section: &str, out: &mut Vec<VfxUse<'a>>) {
+    fn go<'a>(n: &'a Node, out: &mut Vec<VfxUse<'a>>) {
         if let Some(o) = n.as_object() {
             for mm in o {
                 if mm.key == "vfx" {
@@ -3595,16 +3627,15 @@ fn vfx_uses(root: &Node) -> Vec<VfxUse<'_>> {
                             parameters: mm.value.get("parameters"),
                             tint: mm.value.get("tint"),
                             size: mm.value.get("size"),
-                            fixed_route: route(key, section),
                         });
                     }
                     continue;
                 }
-                go(&mm.value, &mm.key, section, out);
+                go(&mm.value, out);
             }
         } else if let Some(a) = n.as_array() {
             for x in a {
-                go(x, key, section, out);
+                go(x, out);
             }
         }
     }
@@ -3612,7 +3643,7 @@ fn vfx_uses(root: &Node) -> Vec<VfxUse<'_>> {
     for mm in root.as_object().into_iter().flatten().filter(|m| m.key != "vfx") {
         // a section's blocks: the key is the block's name, which says nothing about what it is
         for b in mm.value.as_object().into_iter().flatten() {
-            go(&b.value, if mm.key == "looks" { "visual" } else { "" }, &mm.key, &mut out);
+            go(&b.value, &mut out);
         }
     }
     out
@@ -3943,12 +3974,19 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
         }
         // A material's maps: what the builder refuses, said earlier. Bigger than a particle's, as a surface is close to the camera.
         for b in root.get("materials").and_then(Node::as_object).into_iter().flatten() {
-            let map = |key: &str| b.value.get(key).and_then(|v| v.as_str().map(|t| (t, v.span)).or_else(|| v.get("map").and_then(|x| x.as_str().map(|t| (t, x.span)))));
-            for key in ["albedo", "tintMask", "anisotropy", "height", "normal", "params", "metallicRoughness", "occlusion", "emissive"] {
-                let Some((name, span)) = map(key) else { continue };
-                if name.starts_with('#') {
-                    continue;
-                }
+            let map = |key: &'static str| {
+                let v = b.value.get(key)?;
+                let file = v.get("map").unwrap_or(v);
+                let name = file.as_str()?;
+                (key != "emissive" || !name.starts_with('#')).then_some((key, name, file.span))
+            };
+            let surface = |(key, path)| {
+                let file = b.value.get("subsurface")?.get(key)?;
+                Some((path, file.as_str()?, file.span))
+            };
+            let maps = ["albedo", "tintMask", "anisotropy", "height", "normal", "params", "metallicRoughness", "occlusion", "emissive"];
+            let scattering = [("mask", "subsurface/mask"), ("thickness", "subsurface/thickness")];
+            for (key, name, span) in maps.into_iter().filter_map(map).chain(scattering.into_iter().filter_map(surface)) {
                 let Some((w, h)) = png_size(&normalize(&m.root.join(name.replace('\\', "/")))) else { continue };
                 let at = format!("/materials/{}/{key}", ptr_seg(&b.key));
                 if !w.is_power_of_two() || !h.is_power_of_two() {
@@ -3961,11 +3999,9 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
             }
         }
         for u in vfx_uses(root) {
-            if let (Some(route), Some(n)) = (u.fixed_route, u.parameters.or(u.tint).or(u.size)) {
-                out.push(Diagnostic::new(&f.display, codes::VFX_PARAMETER, n.span, &format!("{route} cannot set a VFX's parameters, tint or size: its template takes no parameter component (Kiln.Blocks refuses it). Put the VFX on an effect, a cast, a status, a delivery, a projectile or a prop, or leave them out")).severity(Severity::Error));
-            }
-            if let Some(p) = u.parameters.filter(|_| u.fixed_route.is_none()) {
-                if !u.is_game() {
+            let base = out.copied_vfx(m, u.name);
+            if let Some(p) = u.parameters {
+                if base.is_none() && !u.is_game() {
                     // a VFX block (a mod's own) takes Kiln's play settings
                     for mm in p.as_object().into_iter().flatten() {
                         if !KILN_VFX_PARAMETERS.contains(&mm.key.as_str()) {
@@ -3974,14 +4010,14 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
                     }
                 }
             }
-            if !u.is_game() {
+            if base.is_none() && !u.is_game() {
                 continue;
             }
             let Some(c) = cat.filter(|c| c.vfx_count > 0) else {
                 skipped += 1;
                 continue;
             };
-            let key = u.game_name();
+            let key = base.unwrap_or_else(|| u.game_name());
             let lower = key.to_ascii_lowercase();
             let hit = c.vfx.get(if is_guid(key) { lower.as_str() } else { key });
             let Some(info) = hit else {
@@ -4008,9 +4044,6 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
                 );
             }
             // Kiln.Blocks refuses these when the block loads (a game VFX by name: when content is ready); this says so before
-            if u.fixed_route.is_some() {
-                continue;
-            }
             // a VFX that takes a model, a mesh or a joint collection gets no block of Kiln's (their references sit beside the block in the game's component)
             if let (Some(n), Some(r)) = (u.parameters.or(u.tint).or(u.size), info.params.iter().find(|p| matches!(p.ty.as_str(), "model" | "mesh" | "jointCollection"))) {
                 let label = r.name.clone().unwrap_or_else(|| format!("#{:08x}", r.hash));

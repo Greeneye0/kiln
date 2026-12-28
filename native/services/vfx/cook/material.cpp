@@ -569,13 +569,16 @@ bool map_pixels(const MapRecipe& r, const ImageLoader& load, RawImage* out, std:
             if (!ao.px.empty() && (ao.w != w || ao.h != h)) ao = resize_image(ao, w, h);
             img.w = w;
             img.h = h;
-            img.px.resize(size_t{w} * h * 4);
-            for (size_t i = 0; i < img.px.size(); i += 4) {
-                img.px[i] = unit_byte((mr.px.empty() ? 1.0f : static_cast<float>(mr.px[i + 2]) / 255.0f) * v[0]);
-                img.px[i + 1] = unit_byte((mr.px.empty() ? 1.0f : static_cast<float>(mr.px[i + 1]) / 255.0f) * v[1]);
-                img.px[i + 2] = ao.px.empty() ? 255 : ao.px[i];
-                img.px[i + 3] = 255;
+            // Reuse one of the two full-size images. Read occlusion before overwriting its red when there is no mr.
+            auto& pixels = mr.px.empty() ? ao.px : mr.px;
+            for (size_t i = 0; i < pixels.size(); i += 4) {
+                const uint8_t occlusion = ao.px.empty() ? 255 : ao.px[i];
+                pixels[i] = unit_byte((mr.px.empty() ? 1.0f : static_cast<float>(mr.px[i + 2]) / 255.0f) * v[0]);
+                pixels[i + 1] = unit_byte((mr.px.empty() ? 1.0f : static_cast<float>(mr.px[i + 1]) / 255.0f) * v[1]);
+                pixels[i + 2] = occlusion;
+                pixels[i + 3] = 255;
             }
+            img.px = std::move(pixels);
             return true;
         }
         case MapRecipe::Kind::tint_mask: {

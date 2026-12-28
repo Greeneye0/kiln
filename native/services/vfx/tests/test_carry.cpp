@@ -974,6 +974,14 @@ int main(int argc, char** argv) {
         CHECK(kvb::map_pixels(recipe, load, &image, &field, &why));
         CHECK(full_images <= 2);
         CHECK(image.w == 128 && image.h == 128 && image.px[0] == 255 && image.px.back() == 255);
+        // The same two resizes happen to a glTF metallic-roughness and occlusion pair.
+        recipe.kind = kvb::MapRecipe::Kind::packed;
+        recipe.value[0] = recipe.value[1] = 1;
+        image = {};
+        full_images = 0;
+        CHECK(kvb::map_pixels(recipe, load, &image, &field, &why));
+        CHECK(full_images <= 2);
+        CHECK(image.w == 128 && image.h == 128 && image.px[0] == 255 && image.px[1] == 255 && image.px[2] == 0 && image.px.back() == 255);
         kvb::ModInput skin;
         skin.id = "test-mod";
         skin.dir = dir.string();
