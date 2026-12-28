@@ -93,7 +93,7 @@ struct Garden {
         entry.set(0, uint32_t(1));
         entry.set(0xe4, uint32_t(start));
         entry.set(0xe8, uint32_t(6));
-        entry.set(0xf0, uint8_t(1));
+        entry.set(0xf0, uint32_t(1));
     }
 };
 Garden* garden;
@@ -229,6 +229,12 @@ void run() {
     y.chunks.set(0x558, uint64_t(128));
     draw(4502);
     CHECK(!y.bits[0] && sync.cost.plants.shown == 1);
+    // A non-plant chunk with a matching low byte must never receive a visibility change.
+    y.entry.set(0xf0, uint32_t(257));
+    x.bits[0] = uint64_t(1) << 63;
+    draw(5002);
+    CHECK(!y.bits[0] && sync.cost.plants.omitted == 1);
+    y.entry.set(0xf0, uint32_t(1));
     a.scene.set(0x1d0, uint64_t(0));
     draw(3100);
     CHECK(removed == created && !b.live);

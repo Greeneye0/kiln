@@ -86,14 +86,14 @@ struct Plants {
             // kiln-game-value: sigdb @items/Cells, 256 m cell
             const auto p = cells + cell * 0x48;
             Address data;
-            uint8_t kind;
+            uint32_t kind;
             // kiln-game-value: sigdb @items/Cells and @items/Chunk, loaded data and its handle
             if (!m.get(p + 0x18, &data)) return false;
             if (!data) { chunk = {}; return true; }  // no loaded cell here
             // kiln-game-value: sigdb @items/Cells, Town Portals PlantChunk handle in a loaded cell on client 27410447
             if (!m.get(p + 0x40, &chunk.id)) return false;
             const auto e = pages.entry(m, chunk.id, 0x110);
-            // kiln-game-value: sigdb @items/Chunk and @items/Bits, fields relative to the entry
+            // kiln-game-value: sigdb @items/Chunk, @items/ChunkKind and @items/Bits, fields relative to the entry
             return e && m.get(e + 0xf0, &kind) && kind == 1 && m.get(e + 0xe4, &chunk.first) &&
                    m.get(e + 0xe8, &chunk.count) && chunk.count <= 200000 && chunk.first <= bit_count &&
                    chunk.count <= bit_count - chunk.first;

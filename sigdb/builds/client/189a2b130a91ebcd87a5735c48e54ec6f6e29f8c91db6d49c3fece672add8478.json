@@ -99,7 +99,7 @@
     }
   },
   "declared": {
-    "symbols": 3634,
+    "symbols": 3635,
     "constants": 3473,
     "features": 680
   },
@@ -16334,6 +16334,7 @@
         "@items/Boxes": "static",
         "@items/Cells": "static",
         "@items/Chunk": "static",
+        "@items/ChunkKind": "static",
         "@items/Cloth": "static",
         "@items/Flag": "static",
         "@items/GenerationStorage": "static",

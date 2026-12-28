@@ -102,14 +102,14 @@ def content_test(path, image, doc):
     for name, lost in [('@items/Active', {objects, actors}), ('@items/Chunk', {plants}), ('@items/Joints', {actors}),
                        ('@items/RowStorage', {objects, actors}), ('@items/GenerationStorage', {objects, actors}),
                        ('@items/ActiveStorage', {objects, actors}), ('@items/JointStorage', {actors}),
-                       ('@items/PlantStorage', {plants}), ('@items/MarkStorage', {plants})]:
+                       ('@items/PlantStorage', {plants}), ('@items/MarkStorage', {plants}), ('@items/ChunkKind', {plants})]:
         wrong = copy.deepcopy(small)
         f = wrong['symbols'][name]['find'][0]
         f['pattern'] = 'CC ' + f['pattern'][3:]
         on = Resolver(image, wrong).run()[2]
         on[actors] &= on[objects]
         assert {f for f in families if not on[f]} == lost, (name, on)
-    print(path.parent.name, 'content layout and nine independent mismatches OK')
+    print(path.parent.name, 'content layout and ten independent mismatches OK')
 
 
 servers = copies('SERVER')
