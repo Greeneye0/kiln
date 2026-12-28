@@ -43,6 +43,9 @@ internal sealed partial class PageHud
         if (paste is not null) PasteLayout(paste);
     }
 
+    /// <summary>What the page shows of the layouts now (tests): the row chosen, the pasted layout's name, the words of the last click.</summary>
+    internal (string? Row, string? Pasted, string Said) LayoutsNow => (_chosen, _pasted?.Name, _status);
+
     private void ForgetLayoutEdit()
     {
         _pasted = null;
@@ -78,7 +81,7 @@ internal sealed partial class PageHud
         }, good: false);
     }
 
-    private void SaveLayout(string name)
+    internal void SaveLayout(string name)
     {
         if (UiLayoutData.CleanName(name) is not { } clean)
         {
@@ -126,7 +129,7 @@ internal sealed partial class PageHud
         return asked;
     }
 
-    private void CopyLayout(UiLayoutData layout)
+    internal void CopyLayout(UiLayoutData layout)
     {
         if (UiLayoutCode.Write(layout) is not { } code) SaidLayout(KilnText.T("hudlayouts.said.too_big"), good: false);
         else if (!CopyText(code)) SaidLayout(KilnText.T("hudlayouts.said.copy_failed"), good: false);
@@ -295,7 +298,7 @@ internal sealed partial class PageHud
         d.Kit.EndBody(y);
     }
 
-    private void RenameLayout(string name)
+    internal void RenameLayout(string name)
     {
         var r = UiLayouts.Rename(name, _layoutName);
         var now = UiLayoutData.CleanName(_layoutName) ?? name;

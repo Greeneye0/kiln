@@ -692,4 +692,81 @@ public sealed unsafe class UiLayoutUseTests : IDisposable
         Assert.Equal(UiLayoutResult.Unavailable, Ui.Layouts.Undo());
         Assert.False(Ui.Layouts.CanUndo);
     }
+
+    // ---- the page ----
+
+    private static void Answer(ConfirmRequest? asked, bool yes)
+    {
+        Assert.NotNull(asked);
+        asked.Answer(yes);
+    }
+
+    [Fact]
+    public void The_page_shows_a_pasted_layout_before_it_saves_it()
+    {
+        var page = new PageHud();
+        page.StartLayouts(null, "no code here");
+        Assert.Equal((PageHud.LayoutNowKey, null, "There is no layout code on your clipboard. A code starts with KILNUI1:"), page.LayoutsNow);
+        page.StartLayouts(null, "KILNUI7:abcd");
+        Assert.Equal("This code was made with a newer Kiln. Update Kiln to use it.", page.LayoutsNow.Said);
+        var code = UiLayoutCode.Write(UiLayoutCodeTests.Sample())!;
+        page.StartLayouts(null, code[..^9]);
+        Assert.Equal("This code is not complete. Copy all of it and try again.", page.LayoutsNow.Said);
+        page.StartLayouts(null, code);
+        Assert.Equal((PageHud.LayoutNowKey, UiLayoutCodeTests.Sample().Name, ""), page.LayoutsNow);
+        Assert.Empty(UiLayoutStore.All());
+        page.Hidden();
+        Assert.Null(page.LayoutsNow.Pasted);  // leaving the page drops it
+    }
+
+    [Fact]
+    public void The_page_copies_a_code_and_says_when_a_chat_message_cannot_hold_it()
+    {
+        var copy = PageHud.CopyText;
+        try
+        {
+            var copied = "";
+            PageHud.CopyText = t => { copied = t; return true; };
+            var page = new PageHud();
+            page.CopyLayout(UiLayoutCodeTests.Sample());
+            Assert.StartsWith(UiLayoutCode.Prefix, copied);
+            Assert.Equal("Copied. Paste it into a chat to share it.", page.LayoutsNow.Said);
+            page.CopyLayout(UiLayoutCodeTests.Sample(400, 400));
+            Assert.InRange(copied.Length, PageHud.ChatMessage + 1, UiLayoutCode.MaxCode);
+            Assert.Contains("Discord takes 2,000", page.LayoutsNow.Said);
+            PageHud.CopyText = _ => false;
+            page.CopyLayout(UiLayoutCodeTests.Sample());
+            Assert.Equal("The clipboard could not be used. Try again.", page.LayoutsNow.Said);
+        }
+        finally { PageHud.CopyText = copy; }
+    }
+
+    [Fact]
+    public void The_page_asks_before_it_saves_over_or_removes_a_layout()
+    {
+        ConfirmPanel.ResetForTests();
+        try
+        {
+            ConfirmPanel.Observe(ConfirmHost.Shell, shellOpen: true);
+            var panel = Panel(Mod("meter"));
+            var page = new PageHud();
+            page.SaveLayout("  ");
+            Assert.Equal("Give it a name first.", page.LayoutsNow.Said);
+            page.SaveLayout("A");
+            Assert.Equal((PageHud.LayoutKey("A"), "Saved as A."), (page.LayoutsNow.Row, page.LayoutsNow.Said));
+            Save(panel.Key, new(HudAnchor.TopLeft, 500, 500));
+            page.SaveLayout("a");  // asks: nothing yet
+            Assert.Equal(0, UiLayoutStore.Find("A")!.PieceCount);
+            Answer(ConfirmPanel.Current, false);
+            Assert.Equal(0, UiLayoutStore.Find("A")!.PieceCount);
+            Answer(page.AskSaveOver("A"), true);
+            Assert.Equal(1, UiLayoutStore.Find("A")!.PieceCount);
+            Answer(page.AskRemoveLayout("A"), false);
+            Assert.NotNull(UiLayoutStore.Find("A"));
+            Answer(page.AskRemoveLayout("A"), true);
+            Assert.Null(UiLayoutStore.Find("A"));
+            Assert.Equal(PageHud.LayoutNowKey, page.LayoutsNow.Row);
+        }
+        finally { ConfirmPanel.ResetForTests(); }
+    }
 }
