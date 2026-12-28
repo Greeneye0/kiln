@@ -509,6 +509,13 @@ public sealed unsafe class BuffSlotBudgetTests : FakeTableTest
         Assert.Empty(BuffSaveability.PlaceholderBuffIds());
         Assert.True(BuffSaveability.EffectiveSaved(0x2005u));
 
+        // A stale marker cannot exempt a non-saving placeholder from join cleanup.
+        s_gdDefsJson = "[" + BuffDef(0x2005u, "RefusedClone", willSave: false, placeholder: true).Replace("\"definition\":{}",
+            "\"definition\":{\"placeholder\":{\"mod\":\"t\",\"kept\":{\"isSaved\":false}}}") + "]";
+        s_gdCaptureGen++;
+        Assert.Equal([0x2005u], BuffSaveability.PlaceholderBuffIds().ToArray());
+        Assert.False(BuffSaveability.EffectiveSaved(0x2005u));
+
         // The mod takes its GUID back without changing the count or the set of saveable clones.
         s_gdDefsJson = "[" + BuffDef(0x2005u, "Back", willSave: false) + "]";
         Assert.Empty(BuffSaveability.PlaceholderBuffIds());

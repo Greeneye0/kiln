@@ -57,6 +57,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
 
     private static readonly List<Clone> Clones = [];  // perks and buffs of the mod "perkmod"
     private static readonly List<(string Section, JsonObject Json)> CloneStandIns = [];  // in this process
+    private static bool _contentReady;
     private static string? _cloneStandInRefusal;  // why the world takes no stand-in for them either
 
     private readonly IModsBackend? _mods = ModsBackend.Current;
@@ -110,6 +111,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Templates.Clear();
         Items.Clear();
         Clones.Clear();
+        _contentReady = true;
         _cloneStandInRefusal = null;
         lock (Asked) Asked.Clear();
         _answer = """{"outcome":"made","folder":"C:\\game\\kiln\\backups\\new-build\\1-missing-mods","ms":3.5}""";
@@ -786,25 +788,68 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     [Theory]
     [InlineData("{}", true, true)]                                 // an edit from elsewhere had it saved
     [InlineData("{}", false, false)]
+    [InlineData("""{"fields":{"isSaved":true}}""", false, false)] // a later edit turned capture off
     [InlineData("""{"fields":{"isSaved":false}}""", false, false)]
     public void A_refused_buff_is_kept_in_the_save_if_it_was_in_it(string definition, bool saved, bool kept)
     {
         var buff = Warm with { Definition = definition, WillSave = saved };
         WorldWithClones([buff], [buff with { Refused = "unknown base buff" }]);
+        Assert.Equal(kept, StandIn(buff)["placeholder"]!["kept"] is not null);
         Assert.Equal(kept, (bool?)StandIn(buff)["placeholder"]!["kept"]?["isSaved"] ?? false);
     }
 
     [Theory]
-    [InlineData(true)]   // it left the definition out, or defines it only later: what it had is not Kiln's to drop
+    [InlineData(true)]   // the mod dropped this definition
     [InlineData(false)]  // the mod is gone: as before, its effects are taken off
-    public void A_buff_nobody_defines_is_kept_in_the_save_only_while_its_mod_is_here(bool here)
+    public void A_buff_nobody_defines_is_still_removed_on_join(bool here)
     {
         ModsBackend.Current = here ? new LoadedMods("perkmod") : new LoadedMods("other");
         WorldWithClones([Sharp, Warm], []);
-        Assert.Equal(here, StandIn(Warm)["placeholder"]!["kept"] is not null);
+        Assert.Null(StandIn(Warm)["placeholder"]!["kept"]);
         Assert.Contains(here ? "could not make it this time" : "is not installed", (string?)StandIn(Warm)["description"], StringComparison.Ordinal);
-        Assert.Contains(AllLines(), l => l.Contains("of mods that are not loaded are kept as placeholders (1 perk(s), 1 buff(s))", StringComparison.Ordinal));
+        Assert.Equal(!here, Recorded("of mods that are not loaded are kept as placeholders"));
+        Assert.Contains(AllLines(), l => l.Contains("are kept as placeholders (1 perk(s), 1 buff(s))", StringComparison.Ordinal));
         Assert.Empty(RefusedClones());
+    }
+
+    [Theory]
+    [InlineData("pending")]
+    [InlineData("waiting")]
+    [InlineData("error")]
+    public void A_buff_without_a_published_header_is_not_reported_as_kept(string state)
+    {
+        _standInState = state;
+        WorldWithClones([Warm], [Warm with { Refused = "unknown base buff" }]);
+        Assert.Empty(GameDataMissing.Placed);
+        Assert.DoesNotContain("kept as placeholders", Assert.Single(RefusedClones()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Hosted_when_the_load_arrives_first_wait_for_the_registry_and_report_only_once()
+    {
+        WorldWithClones([Warm], [Warm with { Refused = "unknown base buff" }]);
+        StartClient();
+        var before = RefusedClones().Length;
+        (_session, _state) = (2, 2);
+        (_world, _revision, _unix) = (WorldA, 5, 1005);
+        _contentReady = false;
+        Loaded(WorldA, 5);
+        Assert.Empty(CloneStandIns);
+        _contentReady = true;
+        Ready();
+        Assert.NotNull(StandIn(Warm)["placeholder"]!["kept"]);
+        GameDataMissing.OnReady(reload: true);
+        Run(300);
+        Assert.Single(CloneStandIns);
+        Assert.Equal(before + 1, RefusedClones().Length);
+    }
+
+    [Fact]
+    public void A_buff_the_game_made_and_has_no_room_for_is_not_said_to_have_a_placeholder()
+    {
+        WorldWithClones([Warm], [Warm with { Refused = "the buff registry is full", Made = true }]);
+        Assert.Empty(GameDataMissing.Placed);
+        Assert.DoesNotContain("kept as placeholders", Assert.Single(RefusedClones()), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1949,7 +1994,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static int FakeContentStatus(ContentNative.Status* s)
     {
         s->Size = (uint)sizeof(ContentNative.Status);
-        s->Ready = 1;
+        s->Ready = _contentReady ? (byte)1 : (byte)0;
         s->Generation = 1;
         s->Packs = 1;
         return ContentNative.Ok;
@@ -2064,7 +2109,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         })).Concat(CloneStandIns.Select(p => new Dictionary<string, object>
         {
             ["section"] = p.Section, ["guid"] = (string)p.Json["guid"]!, ["id"] = "0x00000001", ["name"] = (string)p.Json["name"]!, ["base"] = "Base_Clone",
-            ["state"] = "registered", ["owner"] = "missing gamedata", ["mod"] = "perkmod", ["placeholder"] = true, ["definition"] = p.Json,
+            ["state"] = _standInState, ["owner"] = "missing gamedata", ["mod"] = "perkmod", ["placeholder"] = true, ["definition"] = p.Json,
         }))), buf, cap, len);
     }
 
