@@ -261,7 +261,7 @@ internal static unsafe class PlatesSettings
         }
     }
 
-    // ---- settings that hold items (the shell scenes settings-items*; mod API 1.0) ----
+    // ---- settings that hold items (the shell scenes settings-items*; mod API 0.2.82) ----
 
     public sealed class LootSettings
     {
@@ -304,7 +304,7 @@ internal static unsafe class PlatesSettings
         page.Back(new ShellPageContext(KilnShell.Nav));  // the next scene starts on the form
     }
 
-    // ---- a mod's settings in the player's language (the shell scenes settings-translated*; since 1.0.0) ----
+    // ---- a mod's settings in the player's language (the shell scenes settings-translated*; since 0.2.0-dev.33.42) ----
 
     public enum LeftBehind { StaysThere, GoesToTheChest, IsSold }
 

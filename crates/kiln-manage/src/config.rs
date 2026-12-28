@@ -74,7 +74,7 @@ pub enum ValueFormat {
     Ini,
 }
 
-/// `[ShowWhen]` (mod API 1.0.0): the entry or section is used only while the entry at `path` has one of `values`; a form
+/// `[ShowWhen]` (mod API 0.2.82): the entry or section is used only while the entry at `path` has one of `values`; a form
 /// hides it otherwise, or keeps it greyed out (`greyed`). Display only: it is no rule for what a value may be.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -111,7 +111,7 @@ pub struct SnapshotSection {
     /// choice; "" = marked without a reason, None = no hint. A hint only: it never stops a server lock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personal: Option<String>,
-    /// `[Collapsed]` (mod API 1.0.0): the section starts closed in a form.
+    /// `[Collapsed]` (mod API 0.2.82): the section starts closed in a form.
     #[serde(default, deserialize_with = "form_hint", skip_serializing_if = "std::ops::Not::not")]
     pub collapsed: bool,
     /// `[ShowWhen]` on the section: it counts for every entry in it.

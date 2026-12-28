@@ -1,4 +1,4 @@
-// A mod's settings form (ui/SchemaForm.tsx) with [ShowWhen] and [Collapsed] (mod API 1.0.0): a setting that needs another one
+// A mod's settings form (ui/SchemaForm.tsx) with [ShowWhen] and [Collapsed] (mod API 0.2.82): a setting that needs another one
 // appears when picked or stays greyed with a short hint, and the sections open and close by the pointer and the
 // keys; what the file holds stays. Browser mock only (`__kilnMock.addConfig`).
 import { expect, test, type Page } from "@playwright/test";

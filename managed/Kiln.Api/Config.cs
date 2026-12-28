@@ -98,7 +98,7 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
     /// <summary>What the entry needs to be used (<see cref="ShowWhenAttribute"/>): the conditions of the sections around it, the
     /// outermost first, then its own; all of them have to hold. Empty when there is none, or it was not valid. Kiln's settings
     /// form hides the entry (or greys it out) while one does not hold; <see cref="ConfigFile.IsUsed"/> answers for a page
-    /// of your own. Display only. Since 1.0.0.</summary>
+    /// of your own. Display only. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
     public IReadOnlyList<ConfigCondition> ShowWhen { get; init; } = [];
 
     /// <summary>The slider step of the entry's <see cref="RangeAttribute"/> (<c>[Range(min, max, step)]</c>): editors
@@ -311,7 +311,7 @@ public abstract partial class ConfigFile
 
     /// <summary>Whether the entry at <paramref name="path"/> is used now (<see cref="ShowWhenAttribute"/>): every condition in its
     /// <see cref="ConfigEntry.ShowWhen"/> holds, and so do those of the settings they name. Always true for an entry without
-    /// one. Since 1.0.0.</summary>
+    /// one. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
     /// <param name="path">The entry's key path.</param>
     /// <param name="valueOf">The value a setting has, by its key path, for a page that shows values not saved yet; null: the
     /// running values.</param>
