@@ -156,15 +156,22 @@ public sealed class MissingPartsJoinedTests : IDisposable
         StandInItems.Set([ModHair, ModBeard, FirstPart]);
         Assert.True(VisualsRuntime.OnWireMessage(toServer: false, VisualsWire.MsgSnapshot, Snapshot()));
         Assert.True(VisualsRuntime.OnWireMessage(toServer: false, VisualsWire.MsgClearEntity, Assert.Single(VisualsWire.EncodeClearEntityChunks([P.Value]))));
+        // Leave a second entity tracked so a stale entry would actually get another pump.
+        var otherPlayer = Assert.Single(VisualsWire.EncodeDeltaChunks([new VisualsWireChange(20, (byte)VisualSlot.BodyHead,
+            (byte)VisualsNative.ModeItem, 0, 900, 0)], VisualsWire.MaxMessageBytes, VisualsWire.FormatVersionV4));
+        Assert.True(VisualsRuntime.OnWireMessage(false, VisualsWire.MsgDelta, otherPlayer));
         StandInItems.Set([]);
         VisualsRuntime.ClientPump();
-        Assert.Equal(0, client.EntryCount);
+        Assert.Equal(1, client.EntryCount);
+        Assert.Null(Shown(VisualSlot.BodyHead));
 
         StandInItems.Set([ModHair, ModBeard, FirstPart]);
         Assert.True(VisualsRuntime.OnWireMessage(toServer: false, VisualsWire.MsgSnapshot, Snapshot()));
         VisualsRuntime.OnClientDisconnected();
+        Assert.True(VisualsRuntime.OnWireMessage(false, VisualsWire.MsgDelta, otherPlayer));
         StandInItems.Set([]);
         VisualsRuntime.ClientPump();
-        Assert.Equal(0, client.EntryCount);
+        Assert.Equal(1, client.EntryCount);
+        Assert.Null(Shown(VisualSlot.BodyHead));
     }
 }
