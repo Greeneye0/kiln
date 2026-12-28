@@ -398,6 +398,7 @@ enum: Box, Capsule, Sphere
 - `RootJoint { get; init; } -> string` — The first joint that swings: a name of the model's skeleton.
 - `Stiffness { get; init; } -> double` — The game's own coefficient (known to work in [1, 1000000]).
 - `TipJoint { get; init; } -> string` — The last joint, below the root.
+- `Wind { get; init; } -> double?` `1.0.0` — How much of the game's breeze moves the chain while the body stands: 0 or null for none, 1 about as the game's cloth...
 
 ## ModelClothBlock `0.2.17` — One primitive of a body's model the game simulates as cloth.
 - `Colliders { get; init; } -> IReadOnlyList<ClothColliderBlock>` — What it does not pass through.

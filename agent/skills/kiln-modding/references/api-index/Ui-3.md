@@ -376,7 +376,7 @@ enum: Waiting, Ready, Ended, Failed, Unavailable
 - `Deferred { get; init; } -> long` — Overlay frames in which a due capture or picture had to wait for the budget.
 - `Detail { get; init; } -> string` — Why render textures are off, in words; empty when they work.
 - `Live { get; init; } -> int` — Live textures, all mods.
-- `Pending { get; init; } -> int` — Textures with a capture, or since 1.0 a picture a mod set, waiting for one of Kiln's overlay frames.
+- `Pending { get; init; } -> int` — Textures with a capture, or since 0.2.0-dev.33.42 a picture a mod set, waiting for one of Kiln's overlay frames.
 
 ## RenderView `1.0.0` — A second view of the world, drawn by the game's own renderer from another place while the player plays on (`Render.CreateView`).
 - `DisplayName { get; } -> string` — The name given at creation, or "Second view WxH".

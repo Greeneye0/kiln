@@ -1,5 +1,12 @@
 # Blocks (Kiln.Blocks): vfx
 
+## AnisotropyBlock `1.0.0` — The shine along the strands of hair, fur or brushed metal.
+- `static implicit operator AnisotropyBlock(float strength) -> AnisotropyBlock` — This strength, with strands along the texture's V.
+- `static implicit operator AnisotropyBlock(string map) -> AnisotropyBlock` — A direction map from a PNG, at full strength.
+- `Map { get; init; } -> string?` — A PNG, linear, as glTF's KHR_materials_anisotropy has it: R and G are the direction in tangent space the shine...
+- `Rotation { get; init; } -> float?` — Degrees, counter-clockwise: turns the direction.
+- `Strength { get; init; } -> float?` — 0 to 1; with a map, a factor on its B.
+
 ## Blend — How a particle blends with what is behind it.
 enum: Alpha, Additive
 
@@ -78,12 +85,17 @@ enum: Terrain, Buildings, Roofs, Props, Characters, BuildingDecorations, Scatter
 ## MaterialBlock — A surface on the game's own shaders.
 - `Albedo { get; init; } -> string?` — Colour: a PNG in your mod's folder, sRGB, a power of two on both sides, 4 to 16384 (tested up to 4096; larger warns).
 - `AlphaTest { get; init; } -> MaterialAlphaTest?` — Cut where the albedo's alpha is under this: true is 0.5.
+- `Anisotropy { get; init; } -> AnisotropyBlock?` `1.0.0` — The shine along the strands, as on the game's hair and fur: a strength from 0 to 1 (strands along the texture's V)...
 - `Comment { init; }` — Data files may say it.
 - `ContactShadows { get; init; } -> bool?` — Default true.
 - `Dissolve { get; init; } -> DissolveBlock?` — The game can fade it in and out with an edge glow, as it does to creatures and placed objects: true, or a...
 - `DoubleSided { get; init; } -> bool?` — Draw both faces, with the normal turned on the back.
+- `Edits { get; init; } -> string?` `1.0.0` — The GUID of a game material to keep, adding only `MaterialBlock.Subsurface`.
 - `Emissive { get; init; } -> EmissiveBlock?` — What glows: a PNG, `#rrggbb`, or an `EmissiveBlock`.
+- `FlipBackNormals { get; init; } -> bool?` `1.0.0` — With `MaterialBlock.DoubleSided`: false leaves the normal on the back as it is, so that both faces are lit alike, as...
 - `Frost { get; init; } -> bool?` — Takes frost in the cold.
+- `Gradient { get; init; } -> bool?` `1.0.0` — The surface takes the hair or beard colour of who wears it: true on a mod's own hair or beard, and on a part in a...
+- `Height { get; init; } -> string?` `1.0.0` — Where rain collects: a PNG, linear, in R.
 - `Kind { get; init; } -> MaterialKind?` — What it is, and where every other field starts from.
 - `Metallic { get; init; } -> float?` — 0 to 1: the value without a map, a factor with one.
 - `MetallicRoughness { get; init; } -> string?` — A PNG in glTF's layout, linear: G roughness, B metallic.
@@ -97,9 +109,12 @@ enum: Terrain, Buildings, Roofs, Props, Characters, BuildingDecorations, Scatter
 - `ShaderConstants { get; init; } -> IReadOnlyList<float>?` `1.0.0` — For `MaterialKind.Transparent`: up to 16 finite numbers its `MaterialBlock.Shader` reads, in order.
 - `Shadows { get; init; } -> bool?` — Casts a shadow.
 - `Snow { get; init; } -> bool?` — Takes snow.
+- `Subsurface { get; init; } -> SubsurfaceBlock?` `1.0.0` — Light under the skin on a model.
 - `Tint { get; init; } -> string?` — `#rrggbb`, sRGB: multiplies the albedo.
+- `TintMask { get; init; } -> string?` `1.0.0` — Where the material takes the colours of who wears it: a PNG, linear, whose R, G and B are the masks of colours 0, 1...
 - `Translucent { get; init; } -> float?` — 0 to 1: how much light comes through from behind.
 - `UvScale { get; init; } -> MaterialUvScale?` — Repeats of every map: a number, or `(u, v)`.
+- `VertexAlpha { get; init; } -> bool?` `1.0.0` — Multiply the albedo's alpha by the model's vertex alpha, so that strands thin out where the model says.
 - `VertexColor { get; init; } -> bool?` — Multiply the albedo by the model's vertex colour.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
 - `Wetness { get; init; } -> bool?` — Darkens in the rain.
@@ -234,6 +249,14 @@ enum: Wrap, Mirror, Clamp, ClampToZero
 - `static Ring(float radius) -> SpawnShape` — On a circle in the effect's horizontal plane.
 - `static Shell(float radius) -> SpawnShape` — On a sphere's surface.
 - `static Sphere(float radius, float? inner = null) -> SpawnShape` — Inside a sphere; with `inner`, outside that radius too.
+
+## SubsurfaceBlock `1.0.0` — Light that spreads inside a model's surface.
+- `Color { get; init; } -> string?` — How far red, green and blue travel as fractions of `SubsurfaceBlock.Radius`.
+- `static implicit operator SubsurfaceBlock(bool on) -> SubsurfaceBlock` — True uses the default skin settings.
+- `Mask { get; init; } -> string?` — PNG in your mod, red channel.
+- `Radius { get; init; } -> double?` — Distance in millimetres, 0.5 to 64.
+- `Strength { get; init; } -> double?` — How much of the light spreads, 0 to 1.
+- `Thickness { get; init; } -> string?` — PNG in your mod, red channel.
 
 ## VfxBlock — One effect: particles, a light, decals on the ground.
 - `Comment { init; }` — Data files may say it.
