@@ -473,7 +473,7 @@ internal static unsafe class CharacterEditorRuntime
     private static long _screen;  // changes at either edge, including an opening after a missed close
     private static CharacterLook? _openedLook;  // the game's fields when the editor that is open was opened
     // FINISHED for one creator can still be queued when the next character reads or edits its draft.
-    private sealed record Draft(LookOverlayValue Overlay, CharacterLook Game);
+    private sealed record Draft(LookOverlayValue Overlay, CharacterLook Game, ulong Owner = 0);
     private readonly record struct DraftKey(uint Mode, Guid Character, ushort Slot, uint Session = 0,
         EntityId Player = default, (CharacterKey Key, ulong Visit) Occupant = default)
     {
@@ -806,7 +806,7 @@ internal static unsafe class CharacterEditorRuntime
             if (draft is not null && draft.Game.Preset != game.Preset)
             {
                 if (eff is null) Staged.Remove(key);
-                else Staged[key] = new Draft(eff, game);
+                else Staged[key] = new Draft(eff, game, draft.Owner);
             }
             var look = eff is not null ? eff.Over(game) : game;
             // The size the character has: a slider starts there. A draft made from this look names it only when a mod sets one.
@@ -1204,16 +1204,17 @@ internal static unsafe class CharacterEditorRuntime
 
     // ---- Live Draft Editing (with vanilla split + sidecar/barber overlay staging) ----
 
-    internal static void SetDraft(CharacterLook look)
+    internal static void SetDraft(CharacterLook look, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.SetDraft";
-        if (!ModContext.TryCallerOrRetired(api, out var mod)) return;
+        if (!ModContext.TryCallerOrRetired(api, callerAssembly, out var mod)) return;
         ArgumentNullException.ThrowIfNull(look);
         RequireClientSide(api);
         EnsureStarted();
         if (!_host.NativeAvailable || !_host.HooksAvailable)
             throw ServiceCaps.Unavailable(CharacterEditor.Capability, "kiln.character_editor is unavailable");
 
+        var screen = Screen();
         if (_host.ReadState(out var st) != Ok || st.Mode == CharacterEditorNative.ModeNone)
             throw new InvalidOperationException($"{api}: no character editor is open");
 
@@ -1236,24 +1237,24 @@ internal static unsafe class CharacterEditorRuntime
         // EncodeComponent writes the look fields only. Keep the remaining bytes of the current setup.
         var setup44 = new Span<byte>(st.DraftSetup, CharacterEditorNative.SetupBytes);
         gameLook.EncodeComponent(setup44);
-        if (Unloaded(api, mod)) return;
-
-        var rc = _host.SetDraft(setup44);
-        CheckNativeResult(rc, CharacterEditor.Capability, api);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
+        var owner = CallerOwnerOverride?.Invoke() ?? mod?.Owner ?? 0;
 
         lock (Gate)
         {
+            if (screen != _screen || mod is { Gone: true }) return;
+            var rc = _host.SetDraft(setup44);
+            CheckNativeResult(rc, CharacterEditor.Capability, api);
             if (overlay.IsEmpty) Staged.Remove(key);
-            else Staged[key] = new Draft(overlay, gameLook);
+            else Staged[key] = new Draft(overlay, gameLook, owner);
             _cachedLook = overlay.IsEmpty ? gameLook : overlay.Over(gameLook) with
             {
                 BarberHair = overlay.BarberHair, BarberBeard = overlay.BarberBeard,
             };
+            // Layer 0 shows the draft's styles until a mod previews something on layer 1.
+            SyncDraftOverlayPreview(overlay);
         }
 
-        // If the drafted look has a mod hairstyle or beard that vanilla bytes cannot hold, preview it on the 3D model
-        // on layer 0 (so explicit CharacterEditor.SetPreview on layer 1 still wins over it).
-        SyncDraftOverlayPreview(overlay);
         CharacterEditorShape.Refresh();
         CharacterEditorParts.Refresh();
         if (st.Mode == CharacterEditorNative.ModeBarber && !_host.IsHosting) CharacterEditorDraftNet.Staged(BarberOpening, !overlay.IsEmpty);
@@ -1566,8 +1567,18 @@ internal static unsafe class CharacterEditorRuntime
     {
         if (owner == 0) return;
         CharacterEditorOpening.OnOwnerUnloaded(owner);
+        var withdrewBarber = false;
         lock (Gate)
         {
+            // SetDraft replaces the whole pending layer. An earlier mod retiring cannot withdraw its successor.
+            foreach (var (key, draft) in Staged.Where(pair => pair.Value.Owner == owner).ToArray())
+            {
+                Staged.Remove(key);
+                if (key != _openedDraft) continue;
+                _cachedLook = draft.Game;
+                SyncDraftOverlayPreview(null);
+                withdrewBarber = key.Mode == CharacterEditorNative.ModeBarber;
+            }
             foreach (var key in Tabs.Keys.ToArray())
             {
                 if (key.Owner == owner) Tabs.Remove(key);
@@ -1577,6 +1588,7 @@ internal static unsafe class CharacterEditorRuntime
             VisualsLocalPreviews.Remove(owner);
             VisualsLocalPreviewSessions.Remove(owner);
         }
+        if (withdrewBarber && !_host.IsHosting) CharacterEditorDraftNet.Staged(BarberOpening, false);
         if (_host.NativeAvailable)
             _host.ClearOwner(owner);
         CharacterEditorShape.Drop(owner);

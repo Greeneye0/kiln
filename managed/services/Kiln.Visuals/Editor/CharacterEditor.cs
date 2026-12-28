@@ -226,5 +226,6 @@ public static class CharacterEditor
     /// (<see cref="BodyShape.Normal"/>).</remarks>
     /// <exception cref="InvalidOperationException">No creator or barber is open, or this is a dedicated server.</exception>
     [ClientOnly, AnyThread, RequiresCapability(Capability)]
-    public static void SetDraft(CharacterLook look) => CharacterEditorRuntime.SetDraft(look);
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static void SetDraft(CharacterLook look) => CharacterEditorRuntime.SetDraft(look, Assembly.GetCallingAssembly());
 }
