@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Kiln.Taming's calls into the Gate (Kiln.Gate): a taming mod's held refunds as petState taming.heldRefunds, written under
 // that mod's owner (Kiln acting for the mod, DESIGN 1.3) with removal Keep, read back as JSON (lane G7).
-#pragma warning disable KILNX032 // the Gate's instance registries are experimental in this release
 using System.Runtime.InteropServices;
 using System.Text;
 

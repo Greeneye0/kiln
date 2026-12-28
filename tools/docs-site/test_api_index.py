@@ -289,7 +289,7 @@ class Files(Base):
         note = [l for l in self.files["INDEX.md"].splitlines() if l.startswith("Left out as experimental:")][0]
         self.assertNotIn("KILNX003", note)
         self.assertNotIn("WorldConcurrent", note)
-        self.assertIn("KILNX001 is lab and test API. KILNX002 (Kiln.Client SteamGuard) is real but unproven", note)
+        self.assertIn("KILNX001 is lab and test API. Other experimental ids require `NoWarn`", note)
 
     def test_forwarded_lines_are_no_members(self):
         self.assertNotIn("OldName", self.items)

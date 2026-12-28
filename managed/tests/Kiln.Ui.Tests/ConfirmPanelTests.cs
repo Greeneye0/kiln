@@ -5,7 +5,6 @@
 // stone per tone, the shell's modal hook and its Back, Escape over a full-screen screen, and the words' scrolling view.
 using Xunit;
 
-#pragma warning disable KILNX033 // the redesign's experimental surface (UiButtonKind)
 
 namespace Kiln.ConfirmPanelTests;
 

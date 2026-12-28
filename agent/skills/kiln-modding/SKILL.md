@@ -91,7 +91,7 @@ The tools and their arguments: [references/mcp.md](references/mcp.md).
 3. **Check each API**: `grep -rn "BlockAt" references/api-index/`, then open that assembly's file
    ([INDEX](references/api-index/INDEX.md)). The file name is the `KilnServices` entry (`Items.md` needs `Items`); a split
    file (`Blocks.md`) is a map of its parts. Each line has the signature, the mod API that added it and a summary.
-   Experimental APIs are left out of the index: read their guide. Never write a signature, an enum value or a result
+   Lab and test helpers (`KILNX001`) are left out of the index. Never write a signature, an enum value or a result
    property from memory.
 4. **Check names**: `kiln catalog search`. Never guess game ids or field paths.
 5. **Build and deploy** to a local test server: `kiln build` (it cooks a stale recipe first, which writes receipts into the

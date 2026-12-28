@@ -4,7 +4,6 @@
 // on the design's tokens (and immediate with reduced motion), the hint bar's order per device. No game.
 using Xunit;
 
-#pragma warning disable KILNX033 // the redesign's experimental surface
 
 namespace Kiln.ShellNavTests;
 

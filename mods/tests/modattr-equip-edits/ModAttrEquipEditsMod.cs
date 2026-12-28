@@ -7,7 +7,6 @@
 //    the T1 greatsword Focus +10, the T1 shield Focus +1 (a two-handed weapon in hand disables the shield: the game's rule), the
 //    T2 tank chest Echo +10% and Focus Base +2.
 // modattr-equip-test unloads this mod and checks that every bonus is gone.
-#pragma warning disable KILNX031
 using Kiln;
 using Kiln.Registry;
 

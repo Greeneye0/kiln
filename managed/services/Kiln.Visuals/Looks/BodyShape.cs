@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
-// BodyShape and CharacterBody (character editor phase 1B; experimental KILNX037): a character's size, kept in Kiln's look
+// BodyShape and CharacterBody (character editor phase 1B): a character's size, kept in Kiln's look
 // layer beside the rest of its look (owner pick 2026-12-18), never in the game's bytes. The server keeps it with the look
 // (CharacterLook.Shape, carried with a player's character), raises the look events for it, applies server colliders and
 // step height through kiln.internal.body_physics without writing CurrentTransform.scale, and sends all six factors to Kiln
 // clients on kiln:bodies (BodyShapeSync.cs). Each Kiln client draws the size and labels (body_scale.cpp) and applies client
 // prediction step height and local 3C camera scaling (body_physics.cpp). Players without Kiln see the normal size.
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace Kiln;
@@ -13,7 +12,7 @@ namespace Kiln;
 /// <summary>
 /// A character's body shape: the factors it is drawn and moves with. 1 is the game's size. Immutable; change it with
 /// <c>with</c> (<c>shape with { Height = 1.2f }</c>) and apply it with <see cref="CharacterBody.Set"/> or
-/// <see cref="Appearance.Set"/> (it is <see cref="CharacterLook.Shape"/>). Since 0.2.0-dev.33.18 (experimental).
+/// <see cref="Appearance.Set"/> (it is <see cref="CharacterLook.Shape"/>). Since 0.2.0-dev.33.18.
 /// </summary>
 /// <remarks>
 /// <para>Factors must be finite and above 0. A null factor follows <see cref="Height"/>. If the game cannot represent
@@ -31,7 +30,6 @@ namespace Kiln;
 /// have no physics effect: colliders, step height and camera follow the factors as before. The game's size of a preview is
 /// the launcher's: it uses <see cref="Height"/> on all three axes.</para>
 /// </remarks>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BodyShape
 {
     private readonly float _height = 1f;
@@ -171,14 +169,13 @@ public sealed record BodyShape
 /// the session), a change goes through <see cref="CharacterLookChangingEvent"/> (cancel or edit it there) and
 /// <see cref="CharacterLookChangedEvent"/>, and server character profiles can set it (<c>"appearance": {"set": {"shape":
 /// {"height": 1.2}}}</c>). Kiln clients draw it; players without Kiln see the game's size (nothing is in the game's bytes).
-/// Server or host, tick thread. Since 0.2.0-dev.33.18 (experimental).
+/// Server or host, tick thread. Since 0.2.0-dev.33.18.
 /// </summary>
 /// <example><code>
 /// CharacterBody.Set(player.Entity, BodyShape.Uniform(1.2f));                         // 20% taller, drawn on Kiln clients
 /// CharacterBody.Set(player.Entity, new BodyShape { Height = 0.8f, Camera = 1f });   // shorter, camera at the game's height
 /// CharacterBody.Reset(player.Entity);                                                // the game's size again
 /// </code></example>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public static class CharacterBody
 {
     /// <summary>The capability of drawing a body's size on this game: <c>visuals.body_scale</c> (a Kiln client, or a

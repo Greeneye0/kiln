@@ -14,8 +14,7 @@ using System.Collections.Concurrent;
 namespace Kiln;
 
 /// <summary>What <see cref="SteamGuardRelay.LatchFor"/> could arrange for a player's Steam account.</summary>
-/// <remarks>Experimental (KILNX002): the underlying guard has not yet been proven in a real game client.</remarks>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+/// <remarks>The underlying guard has not yet been proven in a real game client.</remarks>
 [AnyThread]
 public enum GuardOutcome
 {
@@ -37,11 +36,10 @@ public enum GuardOutcome
 /// or knowledge. The command may still run for an unprotected player (a server admin may level players); only the
 /// guided-check runner refuses. Put the outcome into the command's reply when it is not <see cref="GuardOutcome.Protected"/>.
 /// Awaiting it from the tick thread resumes the caller on its own context (the mod's scheduler).
-/// Experimental (KILNX002): the underlying achievement guard has not yet run in a real game client. Do not rely on it
-/// to protect a Steam account until the guard-proof check has passed; callers opt in with NoWarn for KILNX002.
+/// The underlying achievement guard has not yet run in a real game client. Do not rely on it
+/// to protect a Steam account until the guard-proof check has passed.
 /// Start latch requests on the server tick thread, including the host of a local game, never on the render thread.
 /// </remarks>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 [ServerOnly]
 public static class SteamGuardRelay
 {

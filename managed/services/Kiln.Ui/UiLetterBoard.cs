@@ -9,7 +9,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 
-#pragma warning disable KILNX033 // this file defines experimental surface and uses the game-look sounds and keys
 
 namespace Kiln;
 

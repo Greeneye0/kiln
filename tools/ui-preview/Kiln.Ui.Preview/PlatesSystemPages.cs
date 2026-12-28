@@ -8,7 +8,6 @@
 // PlatesScenes.cs when the preview starts (its own file, as lane C3's PlatesSettings.cs).
 using System.Runtime.CompilerServices;
 
-#pragma warning disable KILNX033
 #pragma warning disable CA2255 // the preview's own start: its scene table gets lane C4's scenes
 
 namespace Kiln.UiPreview;

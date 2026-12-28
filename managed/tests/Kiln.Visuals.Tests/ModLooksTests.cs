@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Mod looks (char-3-looks, KILNX037): mods' colours, presets and hairstyles in CharacterCatalog after the game's entries, the
+// Mod looks (char-3-looks): mods' colours, presets and hairstyles in CharacterCatalog after the game's entries, the
 // split of a look that names them (the game's bytes take vanilla bases), what Kiln draws for them, their native hair colours,
 // LookUnlock, and server character profiles that name them by block name.
 using System.Text.Json;

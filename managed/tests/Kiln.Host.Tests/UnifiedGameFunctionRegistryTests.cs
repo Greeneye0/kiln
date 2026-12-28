@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #if KILN_UNIFIED_GF_FIXTURE
-#pragma warning disable KILNX031
 using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;

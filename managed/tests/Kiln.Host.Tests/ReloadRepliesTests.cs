@@ -3,7 +3,6 @@
 // The reply waits for the reload's registry work (its runtime pass, a queued data-pack application), at most 5 s, then names
 // the count and each mod and field of registry.json's rows with the stable token, for the reloaded mods only; data.registry
 // carries them for tools (the Web Admin mod reads it).
-#pragma warning disable KILNX031
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;

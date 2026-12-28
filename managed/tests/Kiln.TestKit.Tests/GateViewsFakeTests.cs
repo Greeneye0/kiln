@@ -2,7 +2,6 @@
 // INT3: the kit's kiln.gate (Fakes/Gate/) and kiln.registry.view (Fakes/RegistryViews/) in a KilnHarness: a mod's Gate writes
 // land at the next step in order, a hold applies at every step and clamps a write, a refusal carries its reason; a mod's
 // RegistryViews reads come from the entries the test adds.
-#pragma warning disable KILNX031, KILNX032
 using Kiln.Registry;
 using Xunit;
 

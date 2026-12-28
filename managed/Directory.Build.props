@@ -53,28 +53,24 @@
        Gate 2 (tools/release/apicompat.sh, in pack.sh and tools/check.sh) compares with the last release's DLLs and
        lets a member go or change when the baseline DLL marks it (or its property, event or a type around it)
        experimental; it reports those as EXPERIMENTAL lines.
-       Ids (a package that takes a new id adds its row here, in the same commit):
+       Ids (a package that takes a new id adds its row here, in the same commit; retired ids are never reused):
          KILNX001  lab and test members on public classes (with EditorBrowsable Never)
-         KILNX002  API not yet proven in a real client
+         KILNX002  retired in 1.0.0 (mod API 1.0.0): SteamGuard, SteamGuardRelay, NativeTaming.PlaceBait,
+                   NativeTaming.PetStep, LocalJournal, MapCanvasShape, MapTerrain, MapPinSize,
+                   MapGameMarkers' single-marker rules, MapMarkerKinds and MapCustomPins are normal API
+                   (docs/kiln/modding/analyzers.md)
          KILNX003  retired in 0.2.0-dev.30.7 (mod API 0.2.16): task-thread world reads and writes
                    (Kiln.World's WorldConcurrent and its types, and Kiln.TestKit's BusyReads and BusyWrites) are normal API
-         KILNX028  groundwork of 0.2.0-dev.28 whose package was not whole yet (17b's capacity contract); in use by nothing since
-                   0.2.0-dev.29, where 17b shipped whole and its types became normal API
-         KILNX031, KILNX032, KILNX033, KILNX034  retired in 1.0.0 (mod API 1.0.0): the registries, the Gate, the game-look UI and
-                   the spell preview's numbers are normal API (docs/kiln/modding/analyzers.md)
-         KILNX037  character looks (Kiln.Visuals: Appearance, CharacterLook, CharacterCatalog, the character blocks;
-                   docs/kiln/services/appearance.md) while the editor's later phases can still change them
-         KILNX038  flying on a creature with a player (0.2.0-dev.33.28): the new flight members of Kiln.CreatureControl and
-                   Kiln.Gameplay's RideSeats, a flying body's data in Kiln.Blocks and Kiln.Content, and Kiln.Camera's
-                   follow camera that stays out of rock (docs/kiln/modding/analyzers.md, docs/kiln/services/ride-seats.md,
-                   docs/kiln/services/camera.md)
-       In use today: KILNX001 on lab and test members in Kiln.Creatures, Kiln.Items, Kiln.Players, Kiln.Quests,
-       Kiln.Rules, Kiln.Saves, Kiln.Skills and Kiln.Vfx; KILNX002 on Kiln.Client's SteamGuard, Kiln.Network's
-       SteamGuardRelay and Kiln.Taming's NativeTaming.PlaceBait; KILNX031 and KILNX032 on two groups of Kiln.TestKit's members;
-       KILNX037 on Kiln.Visuals' character looks;
-       KILNX038 on the flight members of Kiln.CreatureControl, Kiln.Gameplay, Kiln.Blocks, Kiln.Content and Kiln.Camera.
-       A mod that calls such API has to opt in
-       with NoWarn for the id. -->
+         KILNX028  retired in 0.2.0-dev.29: 17b's capacity contract shipped whole and its types became normal API
+         KILNX031, KILNX032, KILNX033, KILNX034  retired in 1.0.0 (mod API 1.0.0): the registries, the Gate, the game-look UI,
+                   the spell preview's numbers and their Kiln.TestKit helpers are normal API (docs/kiln/modding/analyzers.md)
+         KILNX035, KILNX036  retired in 0.2.0-dev.33.8 (mod API 0.2.64): GameFunctions and community libraries are normal API
+         KILNX037  retired in 1.0.0 (mod API 1.0.0): character looks, body shapes, body parts, places, bones and the
+                   character editor (Kiln.Visuals, Kiln.Blocks) are normal API (docs/kiln/modding/analyzers.md)
+         KILNX038  retired in 1.0.0 (mod API 1.0.0): flying on a creature and the follow camera (Kiln.CreatureControl,
+                   Kiln.Gameplay, Kiln.Blocks, Kiln.Content, Kiln.Camera) are normal API (docs/kiln/modding/analyzers.md)
+       In use today: KILNX001 on lab and test members only. A mod that calls a KILNX001 member has to opt in with
+       NoWarn for the id. -->
   <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)/PublicAPI.Shipped.txt')">
     <KilnPublicApi>true</KilnPublicApi>
     <!-- "The record is wrong": public API without a line (RS0016), a line without its API (RS0017), a constructor that

@@ -16,7 +16,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Xunit.v3;
 
-#pragma warning disable KILNX033 // UiWidgets and UiLetterBoard, experimental, reset between the tests
 
 [assembly: Kiln.TestIsolation]
 

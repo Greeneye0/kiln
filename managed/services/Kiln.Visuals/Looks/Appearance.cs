@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: MIT
-// The public face of a character's look (KILNX037): Appearance.Of / GameLook / Set and the CharacterLookChanging /
+// The public face of a character's look: Appearance.Of / GameLook / Set and the CharacterLookChanging /
 // CharacterLookChanged events. The runtime is AppearanceRuntime.cs.
-using System.Diagnostics.CodeAnalysis;
 
 namespace Kiln;
 
-/// <summary>What changed a character's look (<see cref="CharacterLookChangingEvent.Source"/>). Since 0.2.0-dev.33.17
-/// (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <summary>What changed a character's look (<see cref="CharacterLookChangingEvent.Source"/>). Since 0.2.0-dev.33.17.</summary>
 public enum LookChangeSource
 {
     /// <summary>A player came into the world with the look of their character (the first look Kiln reads for them), or
@@ -27,7 +24,7 @@ public enum LookChangeSource
 }
 
 /// <summary>A character's look on the server world: what the game draws (<see cref="CharacterLook"/>) and Kiln's look
-/// overlay for what the game's own lists don't have. Server or host, tick thread. Since 0.2.0-dev.33.17 (experimental).</summary>
+/// overlay for what the game's own lists don't have. Server or host, tick thread. Since 0.2.0-dev.33.17.</summary>
 /// <remarks>
 /// <para>The game keeps a character's look in its <c>CharacterSetup</c> and sends it to every player. Kiln keeps those
 /// bytes a look every game can draw: <see cref="Set"/> writes the game's presets, colours and styles there, and puts
@@ -55,7 +52,6 @@ public enum LookChangeSource
 ///     if (e.Source == LookChangeSource.Barber &amp;&amp; e.Look.Body != e.Old!.Body) e.Cancel();   // no body change at the barber
 /// }
 /// </code></example>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public static class Appearance
 {
     /// <summary>The character's look as players with Kiln see it: the game's look with the overlay over it. Null when the
@@ -123,8 +119,7 @@ public static class Appearance
 /// <see cref="CharacterLookChangedEvent"/> of the join is still raised, with that look), and when the carried look layer
 /// arrives late the character keeps the layer it had, for this visit: the one that arrived stays saved, and at the next
 /// join it is part of the look the character comes with. While it is raised, <see cref="Appearance.Of"/> gives
-/// <see cref="Old"/>. Since 0.2.0-dev.33.17 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <see cref="Old"/>. Since 0.2.0-dev.33.17.</summary>
 public sealed class CharacterLookChangingEvent : CancelableEvent
 {
     private CharacterLook _look;
@@ -161,8 +156,7 @@ public sealed class CharacterLookChangingEvent : CancelableEvent
 
 /// <summary>A character's look changed (after <see cref="CharacterLookChangingEvent"/>, with what was applied). Tick thread,
 /// on the server world. Raised at every join, a canceled one too (with the look the character keeps), and again when the
-/// character's carried overlay arrives after the look. Since 0.2.0-dev.33.17 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// character's carried overlay arrives after the look. Since 0.2.0-dev.33.17.</summary>
 public sealed class CharacterLookChangedEvent : KilnEvent
 {
     internal CharacterLookChangedEvent(EntityId character, LookChangeSource source, CharacterLook? old, CharacterLook look)

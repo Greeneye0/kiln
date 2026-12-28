@@ -12,7 +12,6 @@
 // Its texts are made once (the window's words when it is made, an entry's caption and bullets at its first frame), and its kit
 // keeps every paragraph it wraps, so no frame makes or wraps them again.
 
-#pragma warning disable KILNX033 // Kiln's own use of the experimental UiKit and game-look widgets
 
 using System.Runtime.CompilerServices;
 

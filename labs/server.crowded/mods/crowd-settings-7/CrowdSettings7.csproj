@@ -9,7 +9,6 @@
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <AssemblyName>CrowdSettings7</AssemblyName>
     <!-- the unit of a number -->
-    <NoWarn>$(NoWarn);KILNX033</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../shared/SettingsMod.cs" />

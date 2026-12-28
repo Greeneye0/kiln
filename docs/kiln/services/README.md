@@ -79,7 +79,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [settings.md](settings.md) | kiln.settings: the server's game settings, live |
 | [skills.md](skills.md) | kiln.skills: the game's skill tree for mods, and Kiln talent trees |
 | [spawn.md](spawn.md) | kiln.spawn: create and destroy entities from templates (creatures, item drops, props) |
-| [steamguard.md](steamguard.md) | kiln.steamguard / SteamGuard: the achievement guard (game client only, experimental) |
+| [steamguard.md](steamguard.md) | kiln.steamguard / SteamGuard: the achievement guard (game client only) |
 | [surfaces.md](surfaces.md) | kiln.surfaces: building surfaces |
 | [tasks.md](tasks.md) | kiln.tasks: Kiln-owned worker threads for off-tick work (`submit`/`cancel`/`status`/`release`/`drain_owner`), states, quiescence, AFTER_STEP sessions, exit and the `tasks.pool` capability |
 | [terrain-tool-carving.md](terrain-tool-carving.md) | Terrain-tool removal: per-tool material filters, terrain-only carving and native mining yields (since 0.2.0-dev.30.5) |
@@ -161,12 +161,12 @@ row above and grows its own page.
 | [villager-walk-and-travel.md](villager-walk-and-travel.md) | Walking a villager to a point, and the world's preferred respawn altar (`Players.PreferredRespawnAltar`, `Players.SetRespawnAltar`: one per world, shared by every player); server tick. Guide: [modding/villager-walk-and-travel.md](../modding/villager-walk-and-travel.md). |
 | [windows-content-and-controller.md](windows-content-and-controller.md) | Windows client support for mod files (`assets.disk_container`, the Windows 11 default since 0.2.0-dev.33.20) and the wired DualSense: `PadRumble` over USB, its touchpad (`PadInput.OnTouchpad`; `ui.pad_rumble.usb`, `ui.pad_touch`) and its adaptive triggers (`PadTriggers`; `ui.pad_triggers.usb`, `ui.pad_triggers.game`). Guide: [modding/windows-content-and-controller.md](../modding/windows-content-and-controller.md). |
 
-### Service pages added with the character editor (dev.33.17, experimental)
+### Service pages added with the character editor (dev.33.17)
 
 | Page | What |
 |---|---|
-| [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog` (Kiln.Visuals, `KILNX037`): a character's look by name, Kiln's look layer for mod hairstyles and beards (carried with the character), `CharacterLookChangingEvent` / `CharacterLookChangedEvent` at join, barber and mod changes, server character profiles by name, the byte layout for save tools; body slot tints in [visuals.md](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037) |
-| [character-editor.md](character-editor.md) | `kiln.character_editor` / `CharacterEditor` (Kiln.Visuals, client, `KILNX037`): creator and barber lifecycle events, 3D draft preview (`SetPreview` over body-slot `Visuals.SetLocalPreview`, auto-cleared on close), `SetDraft` with vanilla split + new-character sidecar overlay, and native custom tabs (`EditorTab`, swatches, visual tiles with RGBA images, sliders, toggles, buttons) |
+| [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog` (Kiln.Visuals): a character's look by name, Kiln's look layer for mod hairstyles and beards (carried with the character), `CharacterLookChangingEvent` / `CharacterLookChangedEvent` at join, barber and mod changes, server character profiles by name, the byte layout for save tools; body slot tints in [visuals.md](visuals.md#body-slots-since-020-dev3317) |
+| [character-editor.md](character-editor.md) | `kiln.character_editor` / `CharacterEditor` (Kiln.Visuals, client): creator and barber lifecycle events, 3D draft preview (`SetPreview` over body-slot `Visuals.SetLocalPreview`, auto-cleared on close), `SetDraft` with vanilla split + new-character sidecar overlay, and native custom tabs (`EditorTab`, swatches, visual tiles with RGBA images, sliders, toggles, buttons) |
 
 ### Kiln-internal pages
 

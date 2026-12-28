@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX002  // MapTerrain (0.2.0-dev.33.17)
 // MapTerrain (kiln#330): the map's heights from synthetic textures (MapTerrainModel, MapTerrainRuntime.Load over a fake
 // source): the coarse lattice, the fine tiles' place and orientation, bilinear reads, the grid, the edges, missing tiles,
 // the tile cache, the checks of the game's texture parts and the public calls. Not covered: the game's own textures (no

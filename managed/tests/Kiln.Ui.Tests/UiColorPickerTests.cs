@@ -3,7 +3,6 @@
 // the pointer-to-colour mapping of the saturation/value square and the hue bar (clamped at and beyond their edges), and the
 // remembered hue and saturation of a grey or black pick; and the widget's keyboard and gamepad navigation (arrow keys and the
 // D-pad on the focused square and bar, claimed only while the pick can move, a focus ring, nothing allocated per frame).
-#pragma warning disable KILNX033 // the experimental D-pad keys under test
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xunit;

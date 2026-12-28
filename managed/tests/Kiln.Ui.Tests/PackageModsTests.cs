@@ -58,9 +58,7 @@ public sealed class PackageModsTests
             var files = new ModFiles(source, "Package", _ => throw new NotSupportedException(), _ => false, () => [])
                 { PhysicalDirectory = root };
             files.Register();
-#pragma warning disable KILNX033
             Assert.False(ModIcons.For("kiln", source).IsDefault);
-#pragma warning restore KILNX033
             var about = ModAboutCache.Read("kiln", source);
             Assert.Equal("Maker", about.Authors);
             Assert.Equal("Package description", about.Description);

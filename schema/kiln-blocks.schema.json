@@ -183,8 +183,8 @@
     "hair": {"type": "object", "description": "Hair styles: worn looks on the head. A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/hair"}},
     "beards": {"type": "object", "description": "Beards: worn looks on the jaw. A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/beard"}},
     "bodyParts": {"type": "object", "description": "Custom humanoid body parts on the existing player rig: in one of the game's 15 slots (part), or in a place of a mod's (place, since 0.2.0-dev.33.34). A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyPartBlock"}},
-    "bodyPlaces": {"type": "object", "description": "Places on the character for parts of a mod's own, one part each, as many as the mod wants; any mod can offer parts for them (BodyPlaceBlock, experimental KILNX037, since 0.2.0-dev.33.34).", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyPlace"}},
-    "bodyRegions": {"type": "object", "description": "Regions of the game's own body parts that a worn part can hide (look.hidesRegions) or code (BodyRegions.Hide), as the ears of the head (BodyRegionBlock, experimental KILNX037, since 0.2.0-dev.33.34). Made on each player's PC from their own game files: needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyRegion"}},
+    "bodyPlaces": {"type": "object", "description": "Places on the character for parts of a mod's own, one part each, as many as the mod wants; any mod can offer parts for them (BodyPlaceBlock, since 0.2.0-dev.33.34).", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyPlace"}},
+    "bodyRegions": {"type": "object", "description": "Regions of the game's own body parts that a worn part can hide (look.hidesRegions) or code (BodyRegions.Hide), as the ears of the head (BodyRegionBlock, since 0.2.0-dev.33.34). Made on each player's PC from their own game files: needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyRegion"}},
     "boneSets": {"type": "object", "description": "Bones of a mod's own on the player's skeleton (Kiln.Blocks BoneSetBlock). Needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/boneSetBlock"}},
     "boneClips": {"type": "object", "description": "Clips for the player's bones and a bone set's (Kiln.Blocks BoneClipBlock). Needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/boneClipBlock"}},
     "lootTables": {"type": "object", "description": "Tables of what drops, rolled by Kiln: a creature's drops name one, and so does code (LootTableHandle.Roll/Drop/Give). Server only.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/lootTable"}},
@@ -258,8 +258,8 @@
     "rarityUpgrades": {"type": "object", "description": "Rarity upgrades: which items an upgrade takes, up to which rarity, and what each step costs (items, a chance, what a failed roll costs). Items.UpgradeRarity(player, item, \"name\") runs one; an upgraded item gets its next enhancement slot in place, which the player unlocks at the workbench as usual. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/rarityUpgrade"}},
     "rarityRolls": {"type": "object", "description": "Rarity at creation: which item types roll which rarity (Common to Legendary, by weight) when the game crafts them, loot makes them or a Kiln give asks for none. The game then makes the item at that rarity. Server; asks nothing of players' games. A later definition wins an item type an earlier one also names.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/rarityRoll"}},
     "gameFurniture": {"type": "object", "description": "GameFurnitureBlock gives a seat, a prompt or storage to existing furniture. Name pieces by the item that places them. The server includes pieces players placed in old worlds.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/gameFurniture"}},
-    "characterColors": {"type": "object", "description": "Named character colours of the mod (CharacterColorBlock, experimental KILNX037): skin, hair, beard, eye and eyebrow colours pickers offer after the game's, and looks, presets and server character profiles name. Kiln clients draw them exactly (a hair colour from root to tips); the game's bytes keep each one's base, the game's colour closest to it unless it names one. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/characterColor"}},
-    "characterPresets": {"type": "object", "description": "Character presets of the mod (CharacterPresetBlock, experimental KILNX037): a look (body type, voice, hairstyle, beard, five colours, body part items) over one of the game's presets (base), grouped by the mod's own group (\"Race\" is the mod's word), with a picture and the mod's own data. Pickers list them after the game's; the game's bytes keep the base. Server; asks nothing of players' games beyond the looks it names.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/characterPreset"}},
+    "characterColors": {"type": "object", "description": "Named character colours of the mod (CharacterColorBlock): skin, hair, beard, eye and eyebrow colours pickers offer after the game's, and looks, presets and server character profiles name. Kiln clients draw them exactly (a hair colour from root to tips); the game's bytes keep each one's base, the game's colour closest to it unless it names one. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/characterColor"}},
+    "characterPresets": {"type": "object", "description": "Character presets of the mod (CharacterPresetBlock): a look (body type, voice, hairstyle, beard, five colours, body part items) over one of the game's presets (base), grouped by the mod's own group (\"Race\" is the mod's word), with a picture and the mod's own data. Pickers list them after the game's; the game's bytes keep the base. Server; asks nothing of players' games beyond the looks it names.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/characterPreset"}},
     "resourcePatches": {
       "type": "object",
       "description": "Changes to the game's own resources, made before the game reads them: fields, a template's components, a list's length (a mod with \"boot\": true; docs/kiln/modding/resource-patches.md). Not blocks: kiln.content applies them.",
@@ -2211,7 +2211,7 @@
           "if": { "required": ["looks"], "properties": { "looks": { "const": "mod" } } },
           "else": { "required": ["takeoff", "hover", "forward", "touchdown"] },
           "properties": {
-            "looks": { "enum": ["game", "mod"], "description": "Experimental (KILNX038, since 0.2.0-dev.33.28). Who picks what the creature looks like in flight. \"game\" (the default): the game plays the hover or the forward state by itself and sets no walking states, on the ground either; every role is needed. \"mod\": the graph's idle and moving states play on the ground and in the air and the mod swaps them; only \"grounded\" is needed." },
+            "looks": { "enum": ["game", "mod"], "description": "Since 0.2.0-dev.33.28. Who picks what the creature looks like in flight. \"game\" (the default): the game plays the hover or the forward state by itself and sets no walking states, on the ground either; every role is needed. \"mod\": the graph's idle and moving states play on the ground and in the air and the mod swaps them; only \"grounded\" is needed." },
             "grounded": { "const": "Idle" },
             "takeoff": { "type": "string", "minLength": 1, "pattern": "\\S" },
             "hover": { "type": "string", "minLength": 1, "pattern": "\\S" },
@@ -2416,7 +2416,7 @@
         "tune": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Any field of the game's AI by path." },
         "flight": {
           "type": "object", "additionalProperties": false,
-          "description": "Experimental (KILNX038, since 0.2.0-dev.33.28). How the flight of a body of your own is set up. It needs a body that can fly: \"animation.flightRoles\", or a base that already flies. A villager doesn't fly.",
+          "description": "Since 0.2.0-dev.33.28. How the flight of a body of your own is set up. It needs a body that can fly: \"animation.flightRoles\", or a base that already flies. A villager doesn't fly.",
           "properties": {
             "acceleration": { "type": "number", "exclusiveMinimum": 0, "description": "Metres per second per second. Not set: the base's own where it has one, else 40." },
             "startsFlying": { "type": "boolean", "description": "True: it is in the air when it appears. Not set: false on a ground creature, which starts on the ground however high it appears, else the base's own." },
@@ -3123,10 +3123,10 @@
         "colors": {
           "type": "array",
           "items": { "$ref": "#/$defs/lookRef" },
-          "description": "The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour (experimental KILNX037)."
+          "description": "The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour."
         },
         "unlock": { "$ref": "#/$defs/lookUnlock" },
-        "preview": { "$ref": "#/$defs/iconPng", "description": "Its picture for Kiln's pickers: a PNG in the mod's folder (experimental KILNX037)." },
+        "preview": { "$ref": "#/$defs/iconPng", "description": "Its picture for Kiln's pickers: a PNG in the mod's folder." },
         "was": {
           "$ref": "#/$defs/name"
         }
@@ -3157,10 +3157,10 @@
         "colors": {
           "type": "array",
           "items": { "$ref": "#/$defs/lookRef" },
-          "description": "The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour (experimental KILNX037)."
+          "description": "The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour."
         },
         "unlock": { "$ref": "#/$defs/lookUnlock" },
-        "preview": { "$ref": "#/$defs/iconPng", "description": "Its picture for Kiln's pickers: a PNG in the mod's folder (experimental KILNX037)." },
+        "preview": { "$ref": "#/$defs/iconPng", "description": "Its picture for Kiln's pickers: a PNG in the mod's folder." },
         "was": {
           "$ref": "#/$defs/name"
         }
@@ -3229,7 +3229,7 @@
     "bodyPlace": {
       "type": "object",
       "required": ["name"],
-      "description": "A place on the character that holds one body part (BodyPlaceBlock, experimental KILNX037).",
+      "description": "A place on the character that holds one body part (BodyPlaceBlock).",
       "properties": {
         "name": { "type": "string", "minLength": 1, "description": "The place's name on pickers." },
         "description": { "type": "string" },
@@ -3243,7 +3243,7 @@
       "required": ["name", "of"],
       "anyOf": [ { "required": ["volumes"] }, { "required": ["model"] }, { "required": ["bone"] } ],
       "x-kiln-message": "a region says which part of the body it is: volumes, a closed mesh (model) or a bone",
-      "description": "A region of one of the game's body parts that can be hidden (BodyRegionBlock, experimental KILNX037), written in the rest pose of kiln skeleton player's GLB: metres, y up, +z forward. Several of volumes, model and bone count together.",
+      "description": "A region of one of the game's body parts that can be hidden (BodyRegionBlock), written in the rest pose of kiln skeleton player's GLB: metres, y up, +z forward. Several of volumes, model and bone count together.",
       "properties": {
         "name": { "type": "string", "minLength": 1, "description": "The region's name." },
         "of": { "$ref": "#/$defs/bodyPartSlot", "description": "Which of the game's body parts it is on: every model of that slot gets it." },
@@ -6366,7 +6366,7 @@
     "characterColor": {
       "type": "object",
       "required": ["name", "kind", "color"],
-      "description": "A named character colour (CharacterColorBlock, experimental KILNX037).",
+      "description": "A named character colour (CharacterColorBlock).",
       "properties": {
         "name": { "type": "string", "minLength": 1, "description": "The colour's name on every picker." },
         "kind": { "enum": ["skin", "hair", "beard", "eyes", "eyeBrows"], "description": "Its list: skin, hair (hair and beards), beard (beards only), eyes or eyeBrows." },
@@ -6381,7 +6381,7 @@
     "characterPreset": {
       "type": "object",
       "required": ["name", "base"],
-      "description": "A character preset (CharacterPresetBlock, experimental KILNX037). Every field left out is its base's.",
+      "description": "A character preset (CharacterPresetBlock). Every field left out is its base's.",
       "properties": {
         "name": { "type": "string", "minLength": 1, "description": "The preset's name on every picker." },
         "group": { "type": "string", "minLength": 1, "description": "The mod's grouping of its presets (\"Race\", \"Class\"): pickers show presets by group." },

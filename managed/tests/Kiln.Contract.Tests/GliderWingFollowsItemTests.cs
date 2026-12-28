@@ -6,7 +6,6 @@ using Xunit;
 
 namespace Kiln.Contract.Tests;
 
-#pragma warning disable KILNX037 // the experimental glider turn is under test
 
 /// <summary>A glider item with a wing of its own (item-blocks.md, "A glider's wing") over a made-up kiln.gamedata: GliderWing turns the wing the item
 /// places, so it follows a mod's wing with nothing said about it. (What VisualOverride.Show(VisualSlot.Glider, item) spawns is the item's placed entity too:

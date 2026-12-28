@@ -30,7 +30,6 @@
 // While a question is held here kiln.ui keeps building frames (Demand), so the surface closing always answers it.
 // Threads: Ask, TryPresent, SurfaceOpen, Demand and ConfirmRequest.Withdraw on any thread; KeyBack on the window thread; the
 // rest on the render thread.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (widgets, tokens, art, styled text)
 
 namespace Kiln;
 

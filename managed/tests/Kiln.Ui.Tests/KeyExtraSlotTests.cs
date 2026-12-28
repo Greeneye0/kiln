@@ -5,7 +5,6 @@
 // keybinds.json keeps it in the 33.20 "slots" map; 33.24's reader (Keys3324Reader.cs, copied from the tag) keeps the first
 // key, ignores the extra and writes it back. Dispatch is the slots' own: either key fires, each key has its own release.
 // No game: a fake kiln.ui table (as PadBindingTests).
-#pragma warning disable KILNX033 // window keys (RegisterWindowKey) are part of what is tested
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;

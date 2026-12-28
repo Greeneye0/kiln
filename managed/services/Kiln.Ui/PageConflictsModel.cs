@@ -8,7 +8,6 @@
 using System.Globalization;
 using System.Text.Json;
 
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (tones, hint actions)
 
 namespace Kiln;
 

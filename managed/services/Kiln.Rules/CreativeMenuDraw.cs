@@ -15,7 +15,6 @@
 // Render thread only (the screen's draw callback); the state it reads comes from CreativeMenu.cs under its lock.
 using System.Globalization;
 
-#pragma warning disable KILNX033 // Kiln's own window on the experimental game-look surface
 
 namespace Kiln;
 

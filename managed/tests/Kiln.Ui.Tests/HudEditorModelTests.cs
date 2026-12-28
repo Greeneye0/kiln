@@ -4,7 +4,6 @@
 // draft's dirty tracking, the controller's continuous inputs and where the arrange panel stands.
 using Xunit;
 
-#pragma warning disable KILNX033 // the redesign's experimental surface
 
 namespace Kiln.HudEditorModelTests;
 

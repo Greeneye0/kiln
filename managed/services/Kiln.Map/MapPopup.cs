@@ -64,14 +64,12 @@ internal static class MapPopup
         var o = new Open_ { Click = click, Items = items };
         lock (Lock) _open = o;
         if (!Ui.Available) return;  // tests, or no overlay: the menu is only a model
-#pragma warning disable KILNX033 // Kiln's own use of the redesign's option
         var w = Ui.Window("##kiln-map-menu", ui => Draw(ui, o), new UiWindowOptions
         {
             TitleBar = false, AutoResize = true, Interactive = true, StartOpen = true,
             Position = (click.Pixel.X + 4, click.Pixel.Y + 4),
             Backdrop = false,  // a menu on the game's map: the map stays sharp behind it, from its first frame
         });
-#pragma warning restore KILNX033
         var size = click.View.ClientSize;
         if (size.X > 0 && size.Y > 0)
             w.MoveTo(Math.Clamp((click.Pixel.X + 4) / size.X, 0, 1), Math.Clamp((click.Pixel.Y + 4) / size.Y, 0, 1), 0, 0);

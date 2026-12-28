@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX002  // MapCanvasShape (0.2.0-dev.33.17)
 // Map canvases (dev.33 lane atlas, Q6): Map.DrawCanvas / MapCanvas over a fake kiln.map v5 (MapCanvasNative.TableOverride,
 // its slots plain UnmanagedCallersOnly functions in FakeMapV5, shared with MapPanTests). Covers the mirrors' sizes and
 // offsets, the view to the native desc (name, flags, world, rectangle, owner), the checks, Ready and Reason from

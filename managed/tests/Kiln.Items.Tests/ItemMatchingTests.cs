@@ -3,7 +3,6 @@
 // as a client that joined another's world has them: no item list of a world, the game's own data instead.
 using Xunit;
 
-#pragma warning disable KILNX033
 
 namespace Kiln;
 

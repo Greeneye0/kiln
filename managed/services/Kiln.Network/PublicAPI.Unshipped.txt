@@ -26,3 +26,19 @@ Kiln.NetChannel.SendsOverHiddenLines.get -> bool
 Kiln.NetChannel.UseHiddenLines() -> Kiln.NetChannel!
 Kiln.NetChannel.UsesHiddenLines.get -> bool
 Kiln.NetContext.OverHiddenLines.get -> bool
+*REMOVED*[KILNX002]Kiln.GuardOutcome
+Kiln.GuardOutcome
+*REMOVED*[KILNX002]Kiln.GuardOutcome.Protected = 0 -> Kiln.GuardOutcome
+Kiln.GuardOutcome.Protected = 0 -> Kiln.GuardOutcome
+*REMOVED*[KILNX002]Kiln.GuardOutcome.UnprotectedFailed = 1 -> Kiln.GuardOutcome
+Kiln.GuardOutcome.UnprotectedFailed = 1 -> Kiln.GuardOutcome
+*REMOVED*[KILNX002]Kiln.GuardOutcome.UnprotectedVanilla = 2 -> Kiln.GuardOutcome
+Kiln.GuardOutcome.UnprotectedVanilla = 2 -> Kiln.GuardOutcome
+*REMOVED*[KILNX002]Kiln.SteamGuardRelay
+Kiln.SteamGuardRelay
+*REMOVED*[KILNX002]static Kiln.SteamGuardRelay.LatchFor(Kiln.EntityId player, string! reason) -> System.Threading.Tasks.Task<Kiln.GuardOutcome>!
+static Kiln.SteamGuardRelay.LatchFor(Kiln.EntityId player, string! reason) -> System.Threading.Tasks.Task<Kiln.GuardOutcome>!
+*REMOVED*[KILNX002]static Kiln.SteamGuardRelay.LatchForAll(string! reason) -> System.Threading.Tasks.Task<Kiln.GuardOutcome>!
+static Kiln.SteamGuardRelay.LatchForAll(string! reason) -> System.Threading.Tasks.Task<Kiln.GuardOutcome>!
+*REMOVED*[KILNX002]static Kiln.SteamGuardRelay.Note(Kiln.GuardOutcome outcome) -> string?
+static Kiln.SteamGuardRelay.Note(Kiln.GuardOutcome outcome) -> string?

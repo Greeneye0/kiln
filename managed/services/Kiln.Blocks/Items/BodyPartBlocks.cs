@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Custom humanoid body parts on the existing 102-joint player rig (0.2.0-dev.33.18, experimental KILNX037, char-3-parts):
+// Custom humanoid body parts on the existing 102-joint player rig (0.2.0-dev.33.18, char-3-parts):
 // BodyPartBlock compiles a WornLook into a keen::ItemInfo for any of the 15 BodyPartSlot slots (Head, Hair, EyeBrow, Beard,
 // Neck, Collar, Chest, Waist, Crotch, UpperArms, LowerArms, Hands, UpperLegs, LowerLegs, Feet) and registers it with
 // CharacterCatalog so mods, UIs and server character profiles can list and resolve it by name or block key.
-using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -19,12 +18,11 @@ namespace Kiln;
 /// bone with <see cref="WornLook.Attach"/>; needs <c>clients: mod</c>). Assign to a character through
 /// <see cref="Appearance.Set"/> (<see cref="CharacterLook.WithPart"/>), <see cref="BodyParts.Wear(EntityId, BlockHandle)"/>,
 /// or <see cref="Visuals.Set(EntityId, VisualOverride)"/>. Registered automatically in <see cref="CharacterCatalog"/>.
-/// Since 0.2.0-dev.33.18 (experimental).
+/// Since 0.2.0-dev.33.18.
 /// <para>With <see cref="Place"/> instead of <see cref="Part"/> it goes in a place of a mod's (<see cref="BodyPlaceBlock"/>)
 /// and adds to the character instead of replacing one of the game's parts: <see cref="BodyPlaces.Set(EntityId, BodyPlaceRef,
 /// LookItemRef, PartColors)"/> puts it there, and it is listed there (<see cref="BodyPlaces.PartsFor"/>), not in
 /// <see cref="CharacterCatalog"/>. Since 0.2.0-dev.33.34; not yet seen in a real game.</para></summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BodyPartBlock : IBlock, ITweakable
 {
     /// <summary>The body part's display name, as players read it in <see cref="CharacterCatalog"/> and on its item. Required.</summary>
@@ -48,38 +46,30 @@ public sealed record BodyPartBlock : IBlock, ITweakable
     internal BodyPartSlot? PartSet => _part;
 
     /// <summary>The place of a mod's this part goes in (<see cref="BodyPlaceBlock"/>): the block's name for a place of this
-    /// mod, <c>mod-id:name</c> for another mod's. A part says this or <see cref="Part"/>. Since 0.2.0-dev.33.34
-    /// (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// mod, <c>mod-id:name</c> for another mod's. A part says this or <see cref="Part"/>. Since 0.2.0-dev.33.34.</summary>
     public BodyPlaceRef? Place { get; init; }
 
     /// <summary>A part in a place: not drawn while what the character wears hides any of these body parts (a chest piece that
     /// covers the waist hides what is there). What the part's own look hides doesn't count, what the character's other parts
-    /// hide does. Null: never for that. Since 0.2.0-dev.33.34 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// hide does. Null: never for that. Since 0.2.0-dev.33.34.</summary>
     [JsonConverter(typeof(NamedEnumListConverter<BodyPart>))]
     public IReadOnlyList<BodyPart>? HiddenWith { get; init; }
 
     /// <summary>A part in a place: not drawn while any of these equipment slots draws something (<c>armorUpperBody</c>,
-    /// <c>shield</c>). Null: never for that. Since 0.2.0-dev.33.34 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <c>shield</c>). Null: never for that. Since 0.2.0-dev.33.34.</summary>
     [JsonConverter(typeof(NamedEnumListConverter<BodyPart>))]
     public IReadOnlyList<BodyPart>? HiddenBy { get; init; }
 
     /// <summary>A part in a place: not drawn while any of these fits is raised (<c>hat</c>, <c>hood</c>). Null: never for
-    /// that. Since 0.2.0-dev.33.34 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// that. Since 0.2.0-dev.33.34.</summary>
     [JsonConverter(typeof(FitsConverter))]
     public Fit? HiddenFor { get; init; }
 
-    /// <summary>A part in a place: not drawn on the player's own character in first person. Since 0.2.0-dev.33.34
-    /// (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <summary>A part in a place: not drawn on the player's own character in first person. Since 0.2.0-dev.33.34.</summary>
     public bool HideInFirstPerson { get; init; }
 
     /// <summary>A part in a place: the gradient of the character's hair or beard colour, for a material of the game's that
-    /// takes one, or a mod's own with <see cref="MaterialBlock.Gradient"/>. Since 0.2.0-dev.33.34 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// takes one, or a mod's own with <see cref="MaterialBlock.Gradient"/>. Since 0.2.0-dev.33.34.</summary>
     [JsonConverter(typeof(NamedEnumConverter<PartGradient>))]
     public PartGradient Gradient { get; init; }
 
@@ -96,8 +86,7 @@ public sealed record BodyPartBlock : IBlock, ITweakable
 }
 
 /// <summary>Assigning custom body parts on characters on the server world through <see cref="Appearance"/>.
-/// Since 0.2.0-dev.33.18 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// Since 0.2.0-dev.33.18.</summary>
 public static class BodyParts
 {
     /// <summary>Assigns a <see cref="BodyPartBlock"/>, <see cref="HairBlock"/> or <see cref="BeardBlock"/> to a character

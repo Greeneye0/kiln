@@ -3,7 +3,6 @@
 // demand rule (nothing is hooked until something needs it), the entries of Hud.Panels, the edit set (move, scale about kiln-core's
 // pivot, hide, nested parts), drafts, saved layouts across a reload and a profile switch, the mods' hide handles, and an older
 // core. kiln-core's half is native/core/tests/ui_gamehud_parts_test.cpp.
-#pragma warning disable KILNX033 // UiScaleInfo
 using Kiln;
 using Kiln.FakeUi;
 using Xunit;

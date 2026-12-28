@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX028
 namespace Kiln.TestKit;
 public sealed partial class KilnHarness
 {

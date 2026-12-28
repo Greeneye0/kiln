@@ -6,7 +6,6 @@
 // a result refused with "the mod has unloaded", the shared inert handle, null, false, an Ended render object (OwnerUnloaded)
 // or a completed task with its refusal. The retired instance's own call keeps exactly its existing refusal. No game: the fake
 // kiln.ui table, and no other native service (each late check comes before the member needs one).
-#pragma warning disable KILNX033  // the experimental members are late-called like the others
 using System.Reflection;
 using Kiln;
 using Kiln.FakeUi;

@@ -1,4 +1,3 @@
-#pragma warning disable KILNX028
 using Xunit;
 namespace Kiln.TestKit.Tests;
 public sealed class MaterialPoolsFakeTests

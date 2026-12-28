@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // UI layouts at work: saved, used live, taken back, kept in their files; other displays, other profiles, mods that come later or
 // not at all, an open editor, and a drag in the same second. No game: the fake kiln.ui table.
-#pragma warning disable KILNX033
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;

@@ -3,7 +3,6 @@
 // for each saved layout. The inspector of the first saves what is on the screen under a name and takes one from a pasted code
 // (shown first, saved with a click of its own); the inspector of a layout uses, copies, renames, saves over and removes it. Undo
 // is there after a layout was used. What a layout is and does: UiLayouts.cs. Render thread.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 using System.Globalization;
 

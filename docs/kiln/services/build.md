@@ -1821,7 +1821,7 @@ step: `docs/re/world.md` "Waking a sleeping chunk, and the 100-chunk ceiling") t
 
 Kiln's own task threads (`kiln.tasks`, and the interpreter that runs mods in the ShroudForge format in kiln mode) can
 read the voxel grid's geometry without waiting for the server tick: `grid_for_session`, appended to the table at offset
-152 (the table is 160 bytes with it; the version stays 1, so check `header.size`). It is **experimental**: its
+152 (the table is 160 bytes with it; the version stays 1, so check `header.size`). Its
 kiln.caps row is `build.voxel_grid_tasks`.
 
 ```c

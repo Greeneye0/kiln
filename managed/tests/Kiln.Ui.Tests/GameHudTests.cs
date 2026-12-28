@@ -2,7 +2,6 @@
 // Ui.GameHints and Ui.GameCompass (0.2.0-dev.32.13) without the game: kiln.ui.gamehud's struct layouts, what an entry hands
 // kiln-core (its label cut at a character, the modifiers of each half), and where a bearing sits on the game's compass.
 // kiln-core's half (the binding record, the bar) is native/core/tests/ui_gamehud_test.cpp.
-#pragma warning disable KILNX033 // UiScaleInfo: Kiln's own experimental surface
 using System.Reflection;
 using Xunit;
 

@@ -4,7 +4,6 @@
 // and feedback"; the mock's ui.js footer()). The actions are kiln.ui.widgets' KILN_UI_HINT_* (kiln_ui_widgets.h), so a
 // hint maps 1:1 onto the widget set's hint bar. Also the last-device rule where kiln.ui.widgets' input snapshot is not live.
 // Render thread only.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (UiHint)
 
 namespace Kiln;
 

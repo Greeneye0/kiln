@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
-// Proportions of a character's body (KILNX037, since 0.2.0-dev.33.34): the length and thickness of parts of the body and of
+// Proportions of a character's body (since 0.2.0-dev.33.34): the length and thickness of parts of the body and of
 // single bones, on top of BodyShape.Height. Part of BodyShape, so part of the look. Kiln.Visuals resolves the parts, the
 // names and groups (BodyBoneNames) and BodyShape.Width into one row per bone (Rows), which goes to BoneSinks.Proportions
 // and to Kiln clients on kiln:body-proportions (ProportionSync.cs). The saved form is LookProportionsValue, at the end.
 using System.Collections.ObjectModel;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json.Serialization;
 
@@ -12,14 +11,13 @@ namespace Kiln;
 
 /// <summary>
 /// The length and thickness of one part of the body or of one bone, as factors of the game's: 1 is the game's. Since
-/// 0.2.0-dev.33.34 (experimental; not yet seen in a real game).
+/// 0.2.0-dev.33.34 (not yet seen in a real game).
 /// </summary>
 /// <param name="Length">Along the bone: how far the bones that follow it sit from it. A bone with none after it has no
 /// length: the toes (<c>Feet</c>), the last bones of the fingers, and the single bones of the face, which the head's own
 /// size moves.</param>
 /// <param name="Thickness">Across the bone: how thick the body is drawn around it, and how far out to its sides the bones
 /// that follow sit (a thick torso sets the shoulders wider). They don't get thicker themselves.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BoneSize(float Length = 1f, float Thickness = 1f)
 {
     private readonly float _length = Check(Length, nameof(Length));
@@ -62,7 +60,7 @@ public sealed record BoneSize(float Length = 1f, float Thickness = 1f)
 /// <see cref="BodyShape.Proportions"/>). A part left null has the game's length, and the thickness
 /// <see cref="BodyShape.Width"/> gives it (the game's without one). A part that has a <see cref="BoneSize"/> has exactly
 /// that size: its thickness replaces the width's, also when it is 1. <see cref="Bones"/> names single bones and groups and
-/// wins over the parts. Immutable; equal when the parts and the bones are. Since 0.2.0-dev.33.34 (experimental; not yet
+/// wins over the parts. Immutable; equal when the parts and the bones are. Since 0.2.0-dev.33.34 (not yet
 /// seen in a real game).
 /// </summary>
 /// <remarks>Only the drawn body changes: colliders, step height and camera follow <see cref="BodyShape"/>'s factors, not the
@@ -74,7 +72,6 @@ public sealed record BoneSize(float Length = 1f, float Thickness = 1f)
 ///     Legs = new(Length: 0.75f, Thickness: 1.3f), Arms = new(0.9f, 1.3f), Torso = new(0.95f, 1.25f), Head = new(1.15f, 1.15f),
 /// } });
 /// </code></example>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BodyProportions
 {
     private static readonly IReadOnlyDictionary<string, BoneSize> NoBones = ReadOnlyDictionary<string, BoneSize>.Empty;

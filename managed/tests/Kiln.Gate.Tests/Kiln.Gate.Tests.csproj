@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsPackable>false</IsPackable><IsTestProject>true</IsTestProject><OutputType>Exe</OutputType>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);CS1591;KILNX032</NoWarn>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);CS1591</NoWarn>
     <RootNamespace>Kiln.GateTests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>

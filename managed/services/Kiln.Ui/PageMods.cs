@@ -11,7 +11,6 @@
 // section to today's page (ShellLegacyPages). The rules without drawing are PageModsModel.cs. Render thread only.
 using System.Text.Json.Nodes;
 
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (widgets, tokens, styled text, icons)
 
 namespace Kiln;
 

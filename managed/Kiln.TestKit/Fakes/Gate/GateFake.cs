@@ -9,7 +9,6 @@
 // is refused. Values are the test's (HarnessGate.Set) or a write's; a key the test never set reads as unavailable. Not
 // modelled: actions, transactions, raw memory, frames, the report and the journal (refused, as kiln.gate does without them),
 // an unload's revert of one-time writes, client requests.
-#pragma warning disable KILNX031, KILNX032
 using System.Collections.Concurrent;
 
 namespace Kiln.TestKit;

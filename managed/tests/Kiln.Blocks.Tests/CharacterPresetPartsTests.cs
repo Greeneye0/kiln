@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
-// A character preset's own body parts (KILNX037, v1-looks): CharacterPresetBlock.Parts resolved when the block compiles, to
+// A character preset's own body parts (v1-looks): CharacterPresetBlock.Parts resolved when the block compiles, to
 // a bodyParts block of this mod or another's (by name, "mod:name" or its handle), one of the game's parts of the slot, or
 // "none" (hidden), and kept with the preset (ModPreset.Parts, CharacterPresetInfo.Parts, its Look). A part that doesn't
 // resolve, or is for another slot, is left out with the mod's error: the preset still loads and the slot is its base's.
 using AffixBlockFace;
 using Xunit;
 
-#pragma warning disable KILNX037   // the character look API is experimental
 
 namespace Kiln.BlockTests;
 

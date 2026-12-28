@@ -3,7 +3,6 @@
 // change is acted on, so a mod that stops the clip in between is not undone until the player enters the state again.
 namespace Kiln;
 
-#pragma warning disable KILNX037
 
 internal static class BoneClipStates
 {

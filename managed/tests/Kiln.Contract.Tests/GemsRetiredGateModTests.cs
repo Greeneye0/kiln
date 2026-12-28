@@ -59,9 +59,7 @@ public sealed unsafe class GemsRetiredGateModTests : ContractTest
             var r = call();
             return $"{r.Kinds} {r.Server} {r.ServerReason} {r.ForgeLists} {r.ForgeReason}";
         }
-#pragma warning disable KILNX031  // RegistryContextException: Registries' refusal of a retired mod, as before 1.0
         catch (RegistryContextException e) { return $"{e.GetType().Name} {e.Code}: {e.Message}"; }
-#pragma warning restore KILNX031
         catch (Exception e) { return $"{e.GetType().Name}: {e.Message}"; }
     }
 }

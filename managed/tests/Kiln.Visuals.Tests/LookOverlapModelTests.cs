@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Overlapping look choices against a model (KILNX037, v1-looks): random barber visits and mod edits whose writes land, fail,
+// Overlapping look choices against a model (v1-looks): random barber visits and mod edits whose writes land, fail,
 // queue or are refused while the game's own update arrives in steps. The model keeps two things per field. The layer (a mod's
 // style, colour, preset, the parts, the size) holds from the moment a choice is accepted. A choice in the game's setup holds
 // once a write that contains it lands, or once the game delivers the barber's draft. The newest choice that holds is the one
@@ -10,7 +10,6 @@ using Xunit;
 
 namespace VisualsTests;
 
-#pragma warning disable KILNX037 // the character look API is experimental
 
 [Collection("VisualsRuntime")]
 public sealed class LookOverlapModelTests : IDisposable

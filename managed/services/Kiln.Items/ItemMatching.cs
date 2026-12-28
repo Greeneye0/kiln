@@ -10,7 +10,6 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 
-#pragma warning disable KILNX033 // GameItemCatalog
 
 namespace Kiln;
 

@@ -12,7 +12,6 @@
 // before. The rail scrolls the region through the one call kiln.ui has for that, SetScrollHereY: an empty one-pixel item is
 // put at the place whose middle-of-view scroll is wanted (the spacing Dear ImGui adds to an item's place cancels at the
 // middle), and the window takes the scroll at its next frame.
-#pragma warning disable KILNX033 // this file defines part of the experimental surface
 
 namespace Kiln;
 

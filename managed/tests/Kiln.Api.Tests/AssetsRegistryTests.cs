@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Assets.RegistryJson / Registry / RegistryEntry: the asset registry as kiln.assets reports it (registry_json, 0.2.0-dev.32
 // round 3), over a fake kiln.assets; an older kiln.assets (a table without the member) answers "not available" and no rows.
-#pragma warning disable KILNX032
 using System.Runtime.InteropServices;
 using Kiln;
 using Xunit;

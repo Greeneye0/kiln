@@ -2,7 +2,6 @@
 // The HUD page's model (PageHud.cs), without drawing: whether the HUD can be arranged here and, when not, why in plain words
 // (as codes the page words), whether "Arrange on screen" works from where the player is, what each entry's actions do, and the
 // numbers the page's list and its head show. The editor's own pieces (entries, groups, badges) are HudEditorModel.cs.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (tones)
 
 namespace Kiln;
 

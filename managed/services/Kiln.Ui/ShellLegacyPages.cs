@@ -11,7 +11,6 @@
 //   Hud       -> a note (there was no HUD editor before the shell): where the arrange mode's key is
 // They keep their own drawing (raw ImGui in the player's look); the shell gives them its rail, keys, back order and hints.
 // Render thread only.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (tokens)
 
 namespace Kiln;
 

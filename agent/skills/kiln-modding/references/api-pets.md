@@ -16,7 +16,7 @@ you say nothing, Kiln's default is the safe one: every player protected, a downe
   needs (`clients: mod`).
 - Pages: `docs/kiln/modding/pets.md` (author guide), `docs/kiln/services/pets.md` (the contract), wiki
   https://frostdev.io/kiln/wiki/pets. Samples: `PetsSample` (hound and duelist, `/pet ...`), `TamingSample`.
-- Status: experimental in practice. Run on dedicated lab servers and in host tests; the bar, markers, animation, attack
+- Status: run on dedicated lab servers and in host tests; the bar, markers, animation, attack
   orders over 30 s, anchors at login and terrain were not seen in a real game ([versions.md](versions.md)). Say so.
 
 ## Define a pet

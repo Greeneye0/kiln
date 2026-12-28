@@ -61,12 +61,10 @@ KL6xx licences. Findings can carry `fixes`.
 | KILN170 to KILN174 (dev.29+) | an `[ImpactNative]` method the generator cannot make (KILN174: no `Abilities`) | static, typed parameters, own name |
 | KILN180 to KILN182 (dev.29+) | a typed-hook descriptor it cannot use, no `Hooks` service, a sigdb file that is not JSON | fix the descriptor |
 
-Experimental ids are errors until the project opts in with `NoWarn`: `KILNX001` lab members (never in a mod players
-install), `KILNX002` not proven in a client (`SteamGuard`), `KILNX037` character looks and `KILNX038` flying on a creature.
-For each API you use, add its id:
-`<NoWarn>$(NoWarn);KILNX037</NoWarn>`, for example. Registries, the Gate and the game-look UI need none since 1.0.0.
-Experimental APIs are outside the additive promise. `KILNX003` for `WorldConcurrent` is retired:
-Since 0.2.0-dev.30.7, mod API 0.2.16 (no longer experimental).
+Experimental ids are errors until the project opts in with `NoWarn`. In 1.0.0 only `KILNX001` (lab and test members,
+never in a mod players install) is active; add `<NoWarn>$(NoWarn);KILNX001</NoWarn>` in a lab or test project.
+All other ids (`KILNX002`, `KILNX003`, `KILNX028`, `KILNX031` to `KILNX038`) are retired and need no opt-in (existing
+`NoWarn` entries for them are harmless). Experimental APIs are outside the additive promise.
 
 KILN001-004 are manifest checks. Build steps: KILN020/021 the layout stamp (`Game`); dev.27+ KILN030 a warning of the
 `"writes"` step or the bake, KILN031 an unreadable input, KILN032 a bake that failed or timed out (names `KilnBake=false`; dev.28+ also an

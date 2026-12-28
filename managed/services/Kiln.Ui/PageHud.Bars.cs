@@ -6,7 +6,6 @@
 // square beside a hue bar: no text field) in the inspector. Every change is a draft the game shows at once as Kiln's own bar
 // edits; Apply saves it in the profile's "bars" section, Discard (and leaving the page) puts the saved layout back. The model is
 // HudBarsEditor.cs and HudBars.cs; this file draws. Render thread.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
 

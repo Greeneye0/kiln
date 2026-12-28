@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// CharacterLook (KILNX037): the three byte forms of keen::CharacterSetup, the shipped catalog of the creator's lists
+// CharacterLook: the three byte forms of keen::CharacterSetup, the shipped catalog of the creator's lists
 // (Data/character-looks.tsv, client 27410447) with the id types' names, and the merge of the game's own rows over it.
 using System.Buffers.Binary;
 using Kiln;

@@ -6,7 +6,6 @@
 // panels at 1920x1080; the lease is an in-memory one that moves them the way the real one's draft would. The gamepad is not
 // simulated by the preview: the controller scenes show the controller's glyphs and the selection a D-pad press would make. Not
 // scored. Output: $KILN_OUT/preview/shell/<scene>.png.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln.UiPreview;
 

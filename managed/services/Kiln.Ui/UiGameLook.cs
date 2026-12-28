@@ -5,7 +5,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
-#pragma warning disable KILNX033 // this file defines the experimental surface
 
 namespace Kiln;
 

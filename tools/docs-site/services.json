@@ -1033,7 +1033,7 @@
     {
       "assembly": "Kiln.Gate",
       "name": "Gate",
-      "summary": "The Gate: game values read and written by registry field and key, with holds, actions and leases (the raw tier is experimental)",
+      "summary": "The Gate: game values read and written by registry field and key, with holds, actions and leases",
       "guides": [
         "docs/kiln/services/gate.md"
       ],

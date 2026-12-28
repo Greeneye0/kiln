@@ -5,7 +5,6 @@ using Kiln.FakeUi;
 using Kiln.PageModsTests;
 using Xunit;
 
-#pragma warning disable KILNX033
 namespace Kiln.MetadataRefreshTests;
 
 [Collection(UiSerial.Name)]

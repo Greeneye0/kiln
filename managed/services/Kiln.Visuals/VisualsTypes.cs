@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Public value types for Kiln.Visuals: visual slots, override flags, tint colours, and the immutable VisualOverride record
 // struct.
-using System.Diagnostics.CodeAnalysis;
 
 namespace Kiln;
 
 /// <summary>Equipment, glider or body slot targeted by a visual override (<see cref="Visuals"/>). Since 0.2.0-dev.32.30;
 /// the body slots (<see cref="Skin"/> to <see cref="Beard"/>) since 0.2.0-dev.33.17 and the body-part slots
-/// (<see cref="BodyHead"/> to <see cref="BodyFeet"/>) since 0.2.0-dev.33.18 (experimental).</summary>
+/// (<see cref="BodyHead"/> to <see cref="BodyFeet"/>) since 0.2.0-dev.33.18.</summary>
 public enum VisualSlot
 {
     /// <summary>Head armour slot (<c>Armour_Head</c>).</summary>
@@ -37,16 +36,13 @@ public enum VisualSlot
     /// <summary>The character's skin colour: <see cref="VisualOverride.Recolor"/> with the colour in
     /// <see cref="VisualColors.Color0"/> (no item, not hidden). Every body part the game draws takes it, as it takes the
     /// character's own skin colour. Kiln clients draw it in the world (<see cref="Visuals.BodyColorsCapability"/>); the
-    /// character's saved look does not change. Since 0.2.0-dev.33.17 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// character's saved look does not change. Since 0.2.0-dev.33.17.</summary>
     Skin = 8, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal (kiln_visuals.h)
 
-    /// <summary>The eyebrow colour, as <see cref="Skin"/>. Since 0.2.0-dev.33.17 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <summary>The eyebrow colour, as <see cref="Skin"/>. Since 0.2.0-dev.33.17.</summary>
     EyeBrows = 9, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
-    /// <summary>The eye colour, as <see cref="Skin"/>. Since 0.2.0-dev.33.17 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <summary>The eye colour, as <see cref="Skin"/>. Since 0.2.0-dev.33.17.</summary>
     Eyes = 10, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
     /// <summary>The hairstyle: <see cref="VisualOverride.Show"/> with a hairstyle item (a
@@ -54,80 +50,59 @@ public enum VisualSlot
     /// <see cref="VisualOverride.Recolor"/> for the hair colour: <see cref="VisualColors.Color0"/> at the root and
     /// <see cref="VisualColors.Color2"/> at the tips (see <see cref="VisualOverride.GradientColor"/>), or one of the game's
     /// hair colours (<see cref="VisualOverride.HairColor"/>). Items and hiding need <see cref="Visuals.BodyCapability"/>,
-    /// colours <see cref="Visuals.HairColorsCapability"/> on the client. No dye. Since 0.2.0-dev.33.17 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// colours <see cref="Visuals.HairColorsCapability"/> on the client. No dye. Since 0.2.0-dev.33.17.</summary>
     Hair = 11, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
-    /// <summary>The beard, as <see cref="Hair"/>. Since 0.2.0-dev.33.17 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <summary>The beard, as <see cref="Hair"/>. Since 0.2.0-dev.33.17.</summary>
     Beard = 12, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
     /// <summary>The character's head mesh (<c>BodyPart_Head</c>): <see cref="VisualOverride.Show"/> or
     /// <see cref="VisualOverride.Hide"/>. Takes the character's <see cref="Skin"/>, <see cref="EyeBrows"/> and
     /// <see cref="Eyes"/> colours (no per-slot dye or colours). Needs <see cref="Visuals.BodyPartsCapability"/>.
-    /// Since 0.2.0-dev.33.18 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// Since 0.2.0-dev.33.18.</summary>
     BodyHead = 13, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
     /// <summary>The character's eyebrow mesh (<c>BodyPart_EyeBrow</c>; empty in vanilla presets, so pass
-    /// <see cref="VisualOverrideFlags.ApplyWhenEmpty"/> to add one), as <see cref="BodyHead"/>. Since 0.2.0-dev.33.18
-    /// (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <see cref="VisualOverrideFlags.ApplyWhenEmpty"/> to add one), as <see cref="BodyHead"/>. Since 0.2.0-dev.33.18.</summary>
     BodyEyeBrow = 14, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
-    /// <summary>The character's neck mesh (<c>BodyPart_Neck</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33.18
-    /// (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <summary>The character's neck mesh (<c>BodyPart_Neck</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33.18.</summary>
     BodyNeck = 15, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
     /// <summary>The character's collar / upper-shoulders mesh (<c>BodyPart_Collar</c>), as <see cref="BodyHead"/>.
-    /// Since 0.2.0-dev.33.18 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// Since 0.2.0-dev.33.18.</summary>
     BodyCollar = 16, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
-    /// <summary>The character's chest mesh (<c>BodyPart_Chest</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33.18
-    /// (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <summary>The character's chest mesh (<c>BodyPart_Chest</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33.18.</summary>
     BodyChest = 17, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
-    /// <summary>The character's waist mesh (<c>BodyPart_Waist</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33.18
-    /// (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <summary>The character's waist mesh (<c>BodyPart_Waist</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33.18.</summary>
     BodyWaist = 18, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
     /// <summary>The character's hips / pelvis mesh (<c>BodyPart_Crotch</c>), as <see cref="BodyHead"/>. Since
-    /// 0.2.0-dev.33.18 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// 0.2.0-dev.33.18.</summary>
     BodyCrotch = 19, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
     /// <summary>The character's upper-arms mesh (<c>BodyPart_UpperArms</c>), as <see cref="BodyHead"/>. Since
-    /// 0.2.0-dev.33.18 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// 0.2.0-dev.33.18.</summary>
     BodyUpperArms = 20, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
     /// <summary>The character's forearms mesh (<c>BodyPart_LowerArms</c>), as <see cref="BodyHead"/>. Since
-    /// 0.2.0-dev.33.18 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// 0.2.0-dev.33.18.</summary>
     BodyLowerArms = 21, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
-    /// <summary>The character's hands mesh (<c>BodyPart_Hands</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33.18
-    /// (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <summary>The character's hands mesh (<c>BodyPart_Hands</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33.18.</summary>
     BodyHands = 22, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
     /// <summary>The character's thighs / upper-legs mesh (<c>BodyPart_UpperLegs</c>), as <see cref="BodyHead"/>.
-    /// Since 0.2.0-dev.33.18 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// Since 0.2.0-dev.33.18.</summary>
     BodyUpperLegs = 23, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
     /// <summary>The character's shins / lower-legs mesh (<c>BodyPart_LowerLegs</c>), as <see cref="BodyHead"/>.
-    /// Since 0.2.0-dev.33.18 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// Since 0.2.0-dev.33.18.</summary>
     BodyLowerLegs = 24, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
-    /// <summary>The character's feet mesh (<c>BodyPart_Feet</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33.18
-    /// (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <summary>The character's feet mesh (<c>BodyPart_Feet</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33.18.</summary>
     BodyFeet = 25, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
     /// <summary>The cloak on a player's back, beside the chest piece: a mod's cloak (<c>ArmorSlot.Cloak</c>,
@@ -202,9 +177,7 @@ public readonly record struct VisualOverride(
     /// the root to <see cref="VisualColors.Color2"/> at the tips (<see cref="VisualColors.All"/>: one colour). Both colours
     /// travel to clients; today they draw it with the gradient of the game's hair colour closest to
     /// <see cref="VisualColors.Color0"/> (<see cref="CharacterCatalog.Nearest"/>; a mod colour block's <c>Base</c> when it
-    /// names one), because Kiln does not make its own gradient images yet. Ignored on other slots. Since 0.2.0-dev.33.17
-    /// (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// names one), because Kiln does not make its own gradient images yet. Ignored on other slots. Since 0.2.0-dev.33.17.</summary>
     public CharacterColorRef GradientColor { get; init; }
 
     /// <summary>The game hair colour whose gradient draws a free hair colour (a mod colour's Base); None: the closest one.
@@ -212,14 +185,13 @@ public readonly record struct VisualOverride(
     internal CharacterColorRef Fallback { get; init; }
 
     /// <summary>Creates a hair or beard colour override with one of the game's hair colours: drawn with its gradient, as the
-    /// barber draws it. Since 0.2.0-dev.33.17 (experimental).</summary>
+    /// barber draws it. Since 0.2.0-dev.33.17.</summary>
     /// <param name="slot"><see cref="VisualSlot.Hair"/> or <see cref="VisualSlot.Beard"/>.</param>
     /// <param name="color">A hair colour (<see cref="CharacterCatalog.HairColors"/>).</param>
     /// <param name="priority">Layer priority across mods; higher wins (default 0).</param>
     /// <returns>A <see cref="VisualOverride"/> that recolours the hair or beard.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="slot"/> is not <see cref="VisualSlot.Hair"/> or
     /// <see cref="VisualSlot.Beard"/>.</exception>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public static VisualOverride HairColor(VisualSlot slot, CharacterColorRef color, int priority = 0)
     {
         if (slot is not (VisualSlot.Hair or VisualSlot.Beard))

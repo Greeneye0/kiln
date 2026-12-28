@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Public types and events for CharacterEditor (KILNX037, 0.2.0-dev.33.18).
-using System.Diagnostics.CodeAnalysis;
+// Public types and events for CharacterEditor (0.2.0-dev.33.18).
 
 namespace Kiln;
 
 /// <summary>Which customization screen is open on this client (<see cref="CharacterEditor.CurrentMode"/>). Since
-/// 0.2.0-dev.33.18 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// 0.2.0-dev.33.18.</summary>
 public enum CharacterEditorMode
 {
     /// <summary>Neither the character creator nor the barber is open.</summary>
@@ -19,10 +17,8 @@ public enum CharacterEditorMode
     Creation = 2,
 }
 
-/// <summary>Which editor screens show a mod's native tab (<see cref="EditorTab.Modes"/>). Since 0.2.0-dev.33.18
-/// (experimental).</summary>
+/// <summary>Which editor screens show a mod's native tab (<see cref="EditorTab.Modes"/>). Since 0.2.0-dev.33.18.</summary>
 [Flags]
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public enum CharacterEditorShow
 {
     /// <summary>Show in the main-menu character creator.</summary>
@@ -35,9 +31,7 @@ public enum CharacterEditorShow
     Both = Creation | Barber,
 }
 
-/// <summary>Camera framing the preview uses when the player switches to a mod's native tab. Since 0.2.0-dev.33.18
-/// (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <summary>Camera framing the preview uses when the player switches to a mod's native tab. Since 0.2.0-dev.33.18.</summary>
 public enum CharacterEditorCamera
 {
     /// <summary>Keep the game's default framing (full body).</summary>
@@ -54,8 +48,7 @@ public enum CharacterEditorCamera
 }
 
 /// <summary>Built-in tab bar icon reused from one of the game's customization tabs (also used as fallback while a custom
-/// <see cref="EditorTab.IconImage"/> uploads). Since 0.2.0-dev.33.18 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <see cref="EditorTab.IconImage"/> uploads). Since 0.2.0-dev.33.18.</summary>
 public enum CharacterEditorTabIcon
 {
     /// <summary>Body / preset tab icon.</summary>
@@ -81,9 +74,7 @@ public enum CharacterEditorTabIcon
 }
 
 /// <summary>An RGBA8 bitmap drawn on a tile (<see cref="EditorTile.Image"/>) or custom tab button
-/// (<see cref="EditorTab.IconImage"/>) inside the native character editor. Immutable. Since 0.2.0-dev.33.18
-/// (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// (<see cref="EditorTab.IconImage"/>) inside the native character editor. Immutable. Since 0.2.0-dev.33.18.</summary>
 public sealed class EditorImage
 {
     private readonly byte[] _rgba8;
@@ -158,10 +149,9 @@ public sealed class EditorImage
     public override string ToString() => DisplayName;
 }
 
-/// <summary>One colour swatch inside an <see cref="EditorSwatchesRow"/>. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <summary>One colour swatch inside an <see cref="EditorSwatchesRow"/>. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Color">The swatch's colour.</param>
 /// <param name="Label">An optional caption; null for none.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorSwatch(Color Color, string? Label = null)
 {
     /// <summary>Short description, never empty.</summary>
@@ -170,39 +160,36 @@ public sealed record EditorSwatch(Color Color, string? Label = null)
 
 /// <summary>One visual tile inside an <see cref="EditorTilesRow"/>. Draws <see cref="Image"/> when supplied and ready,
 /// otherwise fills with <see cref="Color"/> (or a neutral tile plate), with optional <see cref="Label"/>. Since
-/// 0.2.0-dev.33.18 (experimental).</summary>
+/// 0.2.0-dev.33.18.</summary>
 /// <param name="Label">The caption under the tile; empty for none.</param>
 /// <param name="Color">The fill colour while no image is drawn; null for the neutral tile plate.</param>
 /// <param name="Image">The picture drawn on the tile once uploaded; null for none.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorTile(string Label, Color? Color = null, EditorImage? Image = null)
 {
     /// <summary>Short description, never empty.</summary>
     public string DisplayName => string.IsNullOrWhiteSpace(Label) ? (Image?.DisplayName ?? Color?.ToString() ?? "Tile") : Label;
 }
 
-/// <summary>Base class for native rows drawn inside an <see cref="EditorTab"/>. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <summary>Base class for native rows drawn inside an <see cref="EditorTab"/>. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text beside or above the row's control.</param>
 /// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public abstract record EditorRow(string Id, string Label, bool Disabled = false)
 {
     /// <summary>Short description, never empty.</summary>
     public string DisplayName => string.IsNullOrWhiteSpace(Label) ? (string.IsNullOrWhiteSpace(Id) ? GetType().Name : Id) : Label;
 }
 
-/// <summary>A native text header or informational label row. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <summary>A native text header or informational label row. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Text">The text drawn (also the row's <see cref="EditorRow.Label"/>).</param>
 /// <param name="Color">The text colour; null for the game's white.</param>
 /// <param name="Small">Draws the text in the smaller font.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorLabelRow(string Id, string Text, Color? Color = null, bool Small = false)
     : EditorRow(Id, Text, Disabled: false);
 
 /// <summary>A grid of clickable colour swatches drawn with native UI rectangles; <c>Columns</c> is clamped to 1..16. Since
-/// 0.2.0-dev.33.18 (experimental).</summary>
+/// 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text above the grid.</param>
 /// <param name="Swatches">The swatches, in grid order.</param>
@@ -210,7 +197,6 @@ public sealed record EditorLabelRow(string Id, string Text, Color? Color = null,
 /// <param name="Columns">Swatches per line (1..16).</param>
 /// <param name="OnSelect">Called with the index of the swatch the player clicks; null for none.</param>
 /// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorSwatchesRow(
     string Id,
     string Label,
@@ -221,7 +207,7 @@ public sealed record EditorSwatchesRow(
     bool Disabled = false) : EditorRow(Id, Label, Disabled);
 
 /// <summary>A grid of clickable visual tiles (optional RGBA image, colour fallback, and caption); <c>Columns</c> is
-/// clamped to 1..10 and <c>TileAspect</c> (tile height, 1 = 72 px) to 0.4..2.5. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// clamped to 1..10 and <c>TileAspect</c> (tile height, 1 = 72 px) to 0.4..2.5. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text above the grid.</param>
 /// <param name="Tiles">The tiles, in grid order.</param>
@@ -230,7 +216,6 @@ public sealed record EditorSwatchesRow(
 /// <param name="TileAspect">The tile height, 1 = 72 px (0.4..2.5).</param>
 /// <param name="OnSelect">Called with the index of the tile the player clicks; null for none.</param>
 /// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorTilesRow(
     string Id,
     string Label,
@@ -242,7 +227,7 @@ public sealed record EditorTilesRow(
     bool Disabled = false) : EditorRow(Id, Label, Disabled);
 
 /// <summary>A native stepped/segmented slider row with decrement/increment buttons and clickable track segments. Since
-/// 0.2.0-dev.33.18 (experimental).</summary>
+/// 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text beside the slider.</param>
 /// <param name="Min">The lowest value.</param>
@@ -252,7 +237,6 @@ public sealed record EditorTilesRow(
 /// <param name="Color">The colour of the filled track; null for the game's gold.</param>
 /// <param name="OnChange">Called with the new value when the player moves the slider; null for none.</param>
 /// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorSliderRow(
     string Id,
     string Label,
@@ -264,13 +248,12 @@ public sealed record EditorSliderRow(
     Action<float>? OnChange = null,
     bool Disabled = false) : EditorRow(Id, Label, Disabled);
 
-/// <summary>A native boolean toggle row (ON/OFF button beside its label). Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <summary>A native boolean toggle row (ON/OFF button beside its label). Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text beside the toggle.</param>
 /// <param name="Checked">Whether the toggle is drawn ON.</param>
 /// <param name="OnToggle">Called with the new state when the player clicks the toggle; null for none.</param>
 /// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorToggleRow(
     string Id,
     string Label,
@@ -278,13 +261,12 @@ public sealed record EditorToggleRow(
     Action<bool>? OnToggle = null,
     bool Disabled = false) : EditorRow(Id, Label, Disabled);
 
-/// <summary>A clickable native action button row. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <summary>A clickable native action button row. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The button's text.</param>
 /// <param name="OnClick">Called when the player clicks the button; null for none.</param>
 /// <param name="Color">The button's background colour; null for the game's own.</param>
 /// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorButtonRow(
     string Id,
     string Label,
@@ -292,8 +274,7 @@ public sealed record EditorButtonRow(
     Color? Color = null,
     bool Disabled = false) : EditorRow(Id, Label, Disabled);
 
-/// <summary>A native customization tab added to the game's character creator and/or barber tab bar. Since 0.2.0-dev.33.18
-/// (experimental).</summary>
+/// <summary>A native customization tab added to the game's character creator and/or barber tab bar. Since 0.2.0-dev.33.18.</summary>
 /// <param name="Id">The tab's id, unique within the mod: <see cref="CharacterEditor.SetTab"/> with the same id updates the tab in
 /// place.</param>
 /// <param name="Title">The tab's title.</param>
@@ -303,7 +284,6 @@ public sealed record EditorButtonRow(
 /// <param name="Icon">The game's tab icon shown on the tab button (also while <paramref name="IconImage"/> uploads).</param>
 /// <param name="IconImage">A picture of the mod's own for the tab button; null for <paramref name="Icon"/>.</param>
 /// <param name="Camera">How the preview is framed while the tab is selected.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorTab(
     string Id,
     string Title,
@@ -318,9 +298,7 @@ public sealed record EditorTab(
     public string DisplayName => string.IsNullOrWhiteSpace(Title) ? (string.IsNullOrWhiteSpace(Id) ? "Tab" : Id) : Title;
 }
 
-/// <summary>Raised on the client when the character creator or the in-game barber opens. Since 0.2.0-dev.33.18
-/// (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <summary>Raised on the client when the character creator or the in-game barber opens. Since 0.2.0-dev.33.18.</summary>
 public sealed class CharacterEditorOpenedEvent : KilnEvent
 {
     internal CharacterEditorOpenedEvent(CharacterEditorMode mode, CharacterKey character, string name, CharacterLook look,
@@ -359,8 +337,7 @@ public sealed class CharacterEditorOpenedEvent : KilnEvent
 /// <summary>Raised on the client when the character creator or the in-game barber closes (either finished/applied or
 /// cancelled). Any draft preview set via <see cref="CharacterEditor.SetPreview(CharacterLook?)"/> is already cleared when
 /// this event runs. Does not duplicate <see cref="CharacterLookChangingEvent"/> or <see cref="CharacterLookChangedEvent"/>.
-/// Since 0.2.0-dev.33.18 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// Since 0.2.0-dev.33.18.</summary>
 public sealed class CharacterEditorFinishedEvent : KilnEvent
 {
     internal CharacterEditorFinishedEvent(CharacterEditorMode mode, bool applied, CharacterKey character, string name, CharacterLook look,
@@ -400,9 +377,7 @@ public sealed class CharacterEditorFinishedEvent : KilnEvent
     public string DisplayName => $"{Mode} {(Applied ? "finished" : "cancelled")}: {Look.DisplayName}";
 }
 
-/// <summary>Raised on the client when the player switches tabs inside the character creator or barber. Since 0.2.0-dev.33.18
-/// (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <summary>Raised on the client when the player switches tabs inside the character creator or barber. Since 0.2.0-dev.33.18.</summary>
 public sealed class CharacterEditorTabChangedEvent : KilnEvent
 {
     internal CharacterEditorTabChangedEvent(CharacterEditorMode mode, int tabIndex, string? tabId, string? openedBy = null)

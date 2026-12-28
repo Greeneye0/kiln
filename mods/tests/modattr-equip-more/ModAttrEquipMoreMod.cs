@@ -2,7 +2,6 @@
 // Lab only (lane modattr-equip): a second mod's add to the same item and attribute, Focus +2 on the game's T1 sword over
 // modattr-equip-edits' +3: the registry composes the two adds (5). modattr-equip-test unloads this mod: 3 again. Inert without
 // kiln/data/modattr-equip-more/enable.
-#pragma warning disable KILNX031
 using Kiln;
 using Kiln.Registry;
 

@@ -838,10 +838,8 @@ public sealed partial class UiWindow : IDisposable
             options.RememberPlacement ? options.RememberPivot : null, filedAsKilns);
         DockKey = options.PlacementId ?? title;
         FiledAsKilns = filedAsKilns;
-#pragma warning disable KILNX033 // the redesign's option
         NoBackdrop = !options.Backdrop;  // the window keeps the world sharp (UiBackdrop.cs)
         if (owner is not null && options.TitleMark is { IsOwnerIcon: true }) UiTitleMark.ReadOwnerIcon(owner);  // off the render thread
-#pragma warning restore KILNX033
         // last, after everything that can throw: the id is held until the window is removed (ReleaseId)
         var key = UiWindowIds.KeyOf(options.PlacementId, title);
         if (filedAsKilns && owner is not null) (_id, _otherId) = UiWindowIds.AcquireOffTick(owner.Info.Id, key);

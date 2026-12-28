@@ -267,7 +267,6 @@ public sealed class ModAttributeBlockTests : IDisposable
 
     // the items registry gives a mod attribute to any item, the game's own included: the item's configs key of the attribute's id
     // (Kiln's value), set or added (adds stack), never an empty config
-#pragma warning disable KILNX031
     [Fact]
     public void The_items_registry_gives_a_mod_attribute_to_any_item()
     {
@@ -307,7 +306,6 @@ public sealed class ModAttributeBlockTests : IDisposable
         public void SetModKey(int mapField, string key, string modKey, double value, bool add) =>
             Edits.Add($"{(add ? "add" : "set")} {modKey} ({key}) {(add ? "+" : "=")} {value.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
     }
-#pragma warning restore KILNX031
 
     [Fact]
     public void A_whole_attribute_refuses_a_fraction()

@@ -6,7 +6,6 @@
 // network's counters, channels, admission and the replication inspector moved to Tools > Status; a shroudlink server's own
 // menus ("Server menus") open in the same dialog. Without kiln.ui.widgets
 // today's Server section shows instead. Render thread only.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
 

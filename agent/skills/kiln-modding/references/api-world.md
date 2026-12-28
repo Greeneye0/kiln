@@ -145,7 +145,7 @@ granting them again, including [a mod's own saved buffs](api-content.md) since 3
 
 ### Ride a creature (dev.33.21+)
 Players ride a mod's mount on a seat: `KilnServices` `Gameplay;World`, `"clients": "mod"` (a joined rider needs the mod).
-The seat steers the mount by the rider's own movement. Flying on it is 33.28+, experimental `KILNX038`; pace clips
+The seat steers the mount by the rider's own movement. Flying on it is 33.28+; pace clips
 (`StartGaits(ride)` on your creature's `CreatureHandle`),
 saddle motion and direct driving (`CreatureControl.DriveGround`) are in
 `docs/kiln/modding/controlled-creatures.md` and `docs/kiln/services/ride-seats.md`.

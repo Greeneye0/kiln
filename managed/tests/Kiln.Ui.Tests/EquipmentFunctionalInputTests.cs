@@ -8,7 +8,6 @@ using Xunit;
 using Hit = Kiln.EquipmentView.Hit;
 using Zone = Kiln.EquipmentView.Zone;
 
-#pragma warning disable KILNX033 // Exercise Kiln's native widget input snapshot.
 
 namespace Kiln.EquipmentOverlayTests;
 

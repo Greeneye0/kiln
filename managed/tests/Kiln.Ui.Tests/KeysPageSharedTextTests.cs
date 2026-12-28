@@ -5,7 +5,6 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Xunit;
 
-#pragma warning disable KILNX033 // the redesign's experimental surface
 
 namespace Kiln.Tests;
 

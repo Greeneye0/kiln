@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX031
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -10,13 +8,11 @@ public sealed partial class KilnHarness
 {
     private HarnessRegistry? _registryAuthoring;
     /// <summary>A seeded, recording-only OnRegistry authoring fake. It never advertises native mapping or applies game bytes.</summary>
-    [Experimental("KILNX031")]
     public HarnessRegistry Registry => _registryAuthoring ??= new(this);
 }
 
 /// <summary>Tests one authoring pass against explicit copied JSON seeds and returns its IR. No native live service, composition,
 /// restart/mapping proof, automatic entry-point scheduling or game writes are simulated. Seed the next pass's view explicitly.</summary>
-[Experimental("KILNX031")]
 public sealed class HarnessRegistry
 {
     private readonly KilnHarness _harness;

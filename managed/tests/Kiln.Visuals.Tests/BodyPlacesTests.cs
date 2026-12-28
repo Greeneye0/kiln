@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Parts in mods' places on the player character and hidden regions of the body (0.2.0-dev.33.34, experimental KILNX037):
+// Parts in mods' places on the player character and hidden regions of the body (0.2.0-dev.33.34):
 // BodyPlaces and BodyRegions on the server (saved in the look layer, drawn, look events, presets) and on a joined client
 // (what the server sent, TryOn). The blocks that make places are tested in Kiln.Blocks.Tests.
 using System.Text.Json;
@@ -8,7 +8,6 @@ using Xunit;
 
 namespace VisualsTests;
 
-#pragma warning disable KILNX037 // experimental body place APIs under test
 
 [Collection("VisualsRuntime")]
 public sealed class BodyPlacesTests : IDisposable

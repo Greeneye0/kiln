@@ -8,8 +8,8 @@
     <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <AssemblyName>HitShapesProbe</AssemblyName>
-    <!-- KILNX001: the fake player that is sent a creature; KILNX038: the flight orders a creature mod uses -->
-    <NoWarn>$(NoWarn);KILNX001;KILNX038</NoWarn>
+    <!-- KILNX001: the fake player that is sent a creature -->
+    <NoWarn>$(NoWarn);KILNX001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../managed/Kiln.Api/Kiln.Api.csproj" Private="false" ExcludeAssets="runtime" />

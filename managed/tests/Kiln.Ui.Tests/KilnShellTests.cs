@@ -6,7 +6,6 @@
 // typing or with a modifier); every section has a page today (today's pages until the page lanes land).
 using Xunit;
 
-#pragma warning disable KILNX033 // the redesign's experimental surface
 
 namespace Kiln.KilnShellTests;
 

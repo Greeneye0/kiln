@@ -5,7 +5,6 @@
 // no "#". Docs: docs/kiln/ui.md "A colour picker". Tests: Kiln.Ui.Tests UiColorCodeTests.
 using System.Globalization;
 
-#pragma warning disable KILNX033 // Kiln's own use of its letter board
 
 namespace Kiln;
 

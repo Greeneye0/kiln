@@ -11,7 +11,6 @@
 //  - SettingPreviewTileBrowse: hover/focus arbitration for swatch/item tile choices (stationary cursor never steals focus);
 //  - SettingPreviewCache / SettingPreviewStore: bounded off-render-thread PNG reader + render-thread UiImage LRU cache with
 //    epoch/stale-load discard, one-shot diagnostics, and explicit GPU handle release on close, owner switch and mod retire.
-#pragma warning disable KILNX033 // experimental preview metadata and widget state
 
 using System.Runtime.CompilerServices;
 

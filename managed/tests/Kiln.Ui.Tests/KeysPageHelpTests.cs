@@ -11,7 +11,6 @@ using System.Text;
 using Kiln.FakeUi;
 using Xunit;
 
-#pragma warning disable KILNX033 // Keys page and window key experimental surface
 
 namespace Kiln.KeysPageHelpTests;
 

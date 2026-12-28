@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Lane chat-pad (#44 phase 5): the completion list's hint names the controller's buttons (RB completes, B closes the
 // list: native/services/ui/chat_keys.h Router::pad) when a controller was used last, the keys otherwise.
-#pragma warning disable KILNX033 // UiWidgetInput / UiGlyphFamily: Kiln's own experimental surface
 using Xunit;
 
 namespace Kiln.UiTests;

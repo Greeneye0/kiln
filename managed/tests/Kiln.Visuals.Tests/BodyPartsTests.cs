@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Custom humanoid body parts (0.2.0-dev.33.18, experimental KILNX037, char-3-parts):
+// Custom humanoid body parts (0.2.0-dev.33.18, char-3-parts):
 // VisualSlot.BodyHead..BodyFeet (13..25), kiln:visuals4 wire format & downgrades, CharacterLook.Parts,
 // CharacterCatalog.AllParts/Parts/FindPart + mod part registration, Appearance split/overlay/barber/villager
 // DrawPart semantics, and ProfileLooks "parts" resolution + carried overlay commit.
@@ -8,7 +8,6 @@ using Xunit;
 
 namespace VisualsTests;
 
-#pragma warning disable KILNX037 // experimental character editor & body part APIs under test
 
 [Collection("VisualsRuntime")]
 public sealed class BodyPartsTests : IDisposable

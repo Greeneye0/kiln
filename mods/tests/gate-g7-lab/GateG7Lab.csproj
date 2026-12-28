@@ -9,7 +9,6 @@
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <AssemblyName>GateG7Lab</AssemblyName>
     <RootNamespace>GateG7Lab</RootNamespace>
-    <NoWarn>$(NoWarn);KILNX031;KILNX032</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../managed/Kiln.Api/Kiln.Api.csproj" Private="false" ExcludeAssets="runtime" />

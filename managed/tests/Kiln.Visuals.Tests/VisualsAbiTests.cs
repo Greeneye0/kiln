@@ -107,7 +107,6 @@ public sealed unsafe class VisualsAbiTests
         Assert.Equal((int)VisualSlot.Eyes, EnumVal(header, "KILN_VISUAL_EYES"));
         Assert.Equal((int)VisualSlot.Hair, EnumVal(header, "KILN_VISUAL_HAIR"));
         Assert.Equal((int)VisualSlot.Beard, EnumVal(header, "KILN_VISUAL_BEARD"));
-#pragma warning disable KILNX037 // experimental humanoid body-part slots
         Assert.Equal((int)VisualSlot.BodyHead, EnumVal(header, "KILN_VISUAL_BODY_HEAD"));
         Assert.Equal((int)VisualSlot.BodyEyeBrow, EnumVal(header, "KILN_VISUAL_BODY_EYEBROW"));
         Assert.Equal((int)VisualSlot.BodyNeck, EnumVal(header, "KILN_VISUAL_BODY_NECK"));
@@ -121,7 +120,6 @@ public sealed unsafe class VisualsAbiTests
         Assert.Equal((int)VisualSlot.BodyUpperLegs, EnumVal(header, "KILN_VISUAL_BODY_UPPER_LEGS"));
         Assert.Equal((int)VisualSlot.BodyLowerLegs, EnumVal(header, "KILN_VISUAL_BODY_LOWER_LEGS"));
         Assert.Equal((int)VisualSlot.BodyFeet, EnumVal(header, "KILN_VISUAL_BODY_FEET"));
-#pragma warning restore KILNX037
         Assert.Equal(VisualsNative.SlotCount, EnumVal(header, "KILN_VISUAL_SLOT_COUNT"));
 
         Assert.Equal((int)VisualsNative.ModeNone, EnumVal(header, "KILN_VISUAL_NONE"));

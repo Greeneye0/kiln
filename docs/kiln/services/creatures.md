@@ -148,7 +148,7 @@ What goes with it and what does not (read in the game's code; most of it nobody 
 | Hit shapes (what a blow or an arrow meets) | **No.** The game builds them at the size the creature has at that moment and does not rebuild them when the scale of a living creature changes. [Hit shapes of your own](../modding/npc-blocks.md#joint-attached-hit-shapes-since-mod-api-0280) (`BodyBlock.HitShapes`, since 1.0) do go with it |
 | The shape it walks and climbs steps with | No: the creature type's |
 | Name plate and health bar | No: at the usual height |
-| A rider's camera | No. While mounted, `CharacterBody.Set(rider, new BodyShape { Height = 1f, Camera = size })` moves it (experimental) |
+| A rider's camera | No. While mounted, `CharacterBody.Set(rider, new BodyShape { Height = 1f, Camera = size })` moves it |
 | Saving the world | No: the game loads the creature at its usual size. Set it again |
 | A player who joins later | Should: the scale is part of the creature the server sends. Not checked with a second client |
 

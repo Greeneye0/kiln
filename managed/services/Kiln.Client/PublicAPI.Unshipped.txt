@@ -180,3 +180,67 @@ static Kiln.Client.Sessions.Characters.get -> System.Collections.Generic.IReadOn
 static Kiln.Client.Sessions.Join(string! address, System.ReadOnlySpan<char> password = default(System.ReadOnlySpan<char>)) -> Kiln.MenuResult
 static Kiln.Client.Sessions.StartWorld(ushort world, ushort character, Kiln.WorldMode mode, Kiln.WorldAccess? access = null) -> Kiln.MenuResult
 static Kiln.Client.Sessions.Cancel() -> Kiln.MenuResult
+*REMOVED*[KILNX002]Kiln.SteamGuard
+Kiln.SteamGuard
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus
+Kiln.SteamGuardStatus
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.Active.get -> bool
+Kiln.SteamGuardStatus.Active.get -> bool
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.Active.init -> void
+Kiln.SteamGuardStatus.Active.init -> void
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.Available.get -> bool
+Kiln.SteamGuardStatus.Available.get -> bool
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.Available.init -> void
+Kiln.SteamGuardStatus.Available.init -> void
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.Deconstruct(out bool Available, out bool HookInstalled, out bool TargetVerified, out bool Active, out long Dropped, out long Passed, out string! Reason) -> void
+Kiln.SteamGuardStatus.Deconstruct(out bool Available, out bool HookInstalled, out bool TargetVerified, out bool Active, out long Dropped, out long Passed, out string! Reason) -> void
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.Dropped.get -> long
+Kiln.SteamGuardStatus.Dropped.get -> long
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.Dropped.init -> void
+Kiln.SteamGuardStatus.Dropped.init -> void
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.Equals(Kiln.SteamGuardStatus other) -> bool
+Kiln.SteamGuardStatus.Equals(Kiln.SteamGuardStatus other) -> bool
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.HookInstalled.get -> bool
+Kiln.SteamGuardStatus.HookInstalled.get -> bool
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.HookInstalled.init -> void
+Kiln.SteamGuardStatus.HookInstalled.init -> void
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.Passed.get -> long
+Kiln.SteamGuardStatus.Passed.get -> long
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.Passed.init -> void
+Kiln.SteamGuardStatus.Passed.init -> void
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.Reason.get -> string!
+Kiln.SteamGuardStatus.Reason.get -> string!
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.Reason.init -> void
+Kiln.SteamGuardStatus.Reason.init -> void
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.SteamGuardStatus() -> void
+Kiln.SteamGuardStatus.SteamGuardStatus() -> void
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.SteamGuardStatus(bool Available, bool HookInstalled, bool TargetVerified, bool Active, long Dropped, long Passed, string! Reason) -> void
+Kiln.SteamGuardStatus.SteamGuardStatus(bool Available, bool HookInstalled, bool TargetVerified, bool Active, long Dropped, long Passed, string! Reason) -> void
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.TargetVerified.get -> bool
+Kiln.SteamGuardStatus.TargetVerified.get -> bool
+*REMOVED*[KILNX002]Kiln.SteamGuardStatus.TargetVerified.init -> void
+Kiln.SteamGuardStatus.TargetVerified.init -> void
+*REMOVED*[KILNX002]const Kiln.SteamGuard.Capability = "steam.achievement_guard" -> string!
+const Kiln.SteamGuard.Capability = "steam.achievement_guard" -> string!
+*REMOVED*[KILNX002]const Kiln.SteamGuard.ProtectingCapability = "steamguard.protecting" -> string!
+const Kiln.SteamGuard.ProtectingCapability = "steamguard.protecting" -> string!
+*REMOVED*[KILNX002]override Kiln.SteamGuardStatus.GetHashCode() -> int
+override Kiln.SteamGuardStatus.GetHashCode() -> int
+*REMOVED*[KILNX002]static Kiln.SteamGuard.Hold(string! reason) -> System.IDisposable!
+static Kiln.SteamGuard.Hold(string! reason) -> System.IDisposable!
+*REMOVED*[KILNX002]static Kiln.SteamGuard.Latch(string! reason) -> bool
+static Kiln.SteamGuard.Latch(string! reason) -> bool
+*REMOVED*[KILNX002]static Kiln.SteamGuard.Protecting.get -> bool
+static Kiln.SteamGuard.Protecting.get -> bool
+*REMOVED*[KILNX002]static Kiln.SteamGuard.Status.get -> Kiln.SteamGuardStatus
+static Kiln.SteamGuard.Status.get -> Kiln.SteamGuardStatus
+*REMOVED*[KILNX002]static Kiln.SteamGuard.TryHold(string! reason, out System.IDisposable? hold) -> bool
+static Kiln.SteamGuard.TryHold(string! reason, out System.IDisposable? hold) -> bool
+*REMOVED*[KILNX002]static Kiln.SteamGuardStatus.operator !=(Kiln.SteamGuardStatus left, Kiln.SteamGuardStatus right) -> bool
+static Kiln.SteamGuardStatus.operator !=(Kiln.SteamGuardStatus left, Kiln.SteamGuardStatus right) -> bool
+*REMOVED*[KILNX002]static Kiln.SteamGuardStatus.operator ==(Kiln.SteamGuardStatus left, Kiln.SteamGuardStatus right) -> bool
+static Kiln.SteamGuardStatus.operator ==(Kiln.SteamGuardStatus left, Kiln.SteamGuardStatus right) -> bool
+*REMOVED*~[KILNX002]override Kiln.SteamGuardStatus.Equals(object obj) -> bool
+~override Kiln.SteamGuardStatus.Equals(object obj) -> bool
+*REMOVED*~[KILNX002]override Kiln.SteamGuardStatus.ToString() -> string
+~override Kiln.SteamGuardStatus.ToString() -> string

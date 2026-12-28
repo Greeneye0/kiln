@@ -16,7 +16,6 @@
 // the menu the player can open here, each doing what its row in the menu does (hidden ones included).
 // Render thread only.
 
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
 

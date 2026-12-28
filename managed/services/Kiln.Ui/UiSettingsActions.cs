@@ -7,7 +7,6 @@
 // look and works with the mouse, the keyboard and a controller.
 using System.Diagnostics.CodeAnalysis;
 
-#pragma warning disable KILNX033 // this file defines the experimental surface
 
 namespace Kiln;
 

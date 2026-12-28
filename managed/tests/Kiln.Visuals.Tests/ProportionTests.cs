@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Proportions of a character's body (KILNX037, 0.2.0-dev.33.34): BoneSize and BodyProportions (names, equality by value,
+// Proportions of a character's body (0.2.0-dev.33.34): BoneSize and BodyProportions (names, equality by value,
 // which BodyShape's == depends on), the rows they and BodyShape.Width resolve to, the saved look, server profiles,
 // kiln:body-proportions frames and ProportionSync on a server, a host and a joined client (fake network and native sink).
 using System.Buffers.Binary;

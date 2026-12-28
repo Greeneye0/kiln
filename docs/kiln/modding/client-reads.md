@@ -139,8 +139,7 @@ if (Appearance.ClientOf(Client.LocalPlayer) is { Voice: { IsNone: false } voice 
 ```
 
 Null means this game cannot tell. It is the game's own look, without what Kiln's look layer adds. Ask on the game's main
-thread, a tick or in a Kiln task. `Appearance` is experimental: a mod that uses it opts in once in its project file, with
-[KILNX037](analyzers.md#kilnx037).
+thread, a tick or in a Kiln task.
 
 ## The player and the others
 

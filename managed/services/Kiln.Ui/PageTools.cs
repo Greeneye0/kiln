@@ -5,7 +5,6 @@
 // inspector that moved here from the old Network tab, and the developer windows to open); the inspector shows the session's
 // health and sends a test notice. Files are read on a worker only while their tab shows. Without kiln.ui.widgets today's
 // Overlay tab shows instead. Render thread only (apart from the worker's reads).
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
 

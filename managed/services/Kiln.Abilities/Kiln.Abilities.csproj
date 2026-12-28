@@ -9,7 +9,7 @@
     <AssemblyName>Kiln.Abilities</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);CS1591;CA2255;CS0419;CS1573;KILNX034;CS0436</NoWarn>  <!-- defines KILNX034 (the spell preview's new API, kiln#166) -->
+    <NoWarn>$(NoWarn);CS1591;CA2255;CS0419;CS1573;CS0436</NoWarn>
     <!-- CS0436: the linked ReflectedShape source is also internal in Kiln.Gameplay, whose internals Explosions use
          (ExemptTerraform, 0.2.0-dev.32.37); the local copy is the same source -->
   </PropertyGroup>

@@ -442,7 +442,6 @@ public sealed class GearStatsTests
 
     // ---- the items registry --------------------------------------------------------------------------------------------
 
-#pragma warning disable KILNX031
     private sealed class RawCells : Kiln.Registry.IRegistryCells
     {
         public readonly List<(string Key, object? Value)> Keys = new();
@@ -468,7 +467,6 @@ public sealed class GearStatsTests
         Assert.Throws<ArgumentException>(() => item.Bonus(EquipBonus.Strength, 1.5));
         Assert.Null(item.Bonus(EquipBonus.Health));
     }
-#pragma warning restore KILNX031
 
     private sealed class RowsHost : IReadyHost
     {

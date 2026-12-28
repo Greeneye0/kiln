@@ -2,7 +2,7 @@
   <!-- Character looks sample (docs/kiln/services/appearance.md): a look read and changed by name (Appearance,
        CharacterCatalog), skin and hair tints of any colour (Visuals body slots) and the barber's changes watched or refused
        (CharacterLookChangingEvent), and a small race pack in data (blocks/races.json: CharacterColorBlock,
-       CharacterPresetBlock, a HairBlock with colours) and a place with two parts (blocks/places.json: BodyPlaceBlock). The look API is experimental (KILNX037), so the project opts in below.
+       CharacterPresetBlock, a HairBlock with colours) and a place with two parts (blocks/places.json: BodyPlaceBlock).
        Build: dotnet build mods/samples/CharacterLooks -c Release -o $KILN_OUT/mods/character-looks -artifacts-path $KILN_OUT/dotnet -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -11,7 +11,6 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
-    <NoWarn>$(NoWarn);KILNX037</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../managed/Kiln.Api/Kiln.Api.csproj" Private="false" ExcludeAssets="runtime" />

@@ -71,9 +71,7 @@ internal static unsafe class RulesRuntime
         {
             if (Volatile.Read(ref _config) is { } config) return config.Value;
             // Config.Register: the tick thread, not inside a mod's OnBoot or a registry frame (each would register it as theirs)
-#pragma warning disable KILNX031  // Kiln's own look at the frame (the registry's types are experimental for mods)
             if (Game.IsTickThread && !Game.InBoot && RegistryContext.Current is null)
-#pragma warning restore KILNX031
             {
                 StartPolicy();
                 return Volatile.Read(ref _config)?.Value ?? new RulesPolicy();  // unavailable: logged, the defaults apply

@@ -14,7 +14,6 @@
 // the mouse and keyboard, so the player cannot act in the world with them. The model (selection, hit test, drag, snap, nudge,
 // scale, dirty) is HudEditorModel.cs and HudArrangeController.cs; this file reads the devices and draws. Render thread, apart
 // from Open (any thread) and the wheel and key listener (the window thread).
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
 

@@ -9,7 +9,6 @@
 using System.Security.Cryptography;
 using System.Text;
 
-#pragma warning disable KILNX033 // the Kiln shell's dialog draws the rows with kiln.ui.widgets (the redesign, 0.2.0-dev.32.2)
 
 namespace Kiln;
 

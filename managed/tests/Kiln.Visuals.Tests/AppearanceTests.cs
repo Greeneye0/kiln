@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Appearance (KILNX037): the split between the game's CharacterSetup and Kiln's look overlay, the overlay carried with the
+// Appearance: the split between the game's CharacterSetup and Kiln's look overlay, the overlay carried with the
 // character and drawn through kiln.visuals, and CharacterLookChanging / Changed at a join, at the barber and on Set.
 using Kiln;
 using Xunit;

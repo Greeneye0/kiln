@@ -11,7 +11,6 @@ using System.Runtime.ExceptionServices;
 using System.Runtime.Loader;
 using Xunit;
 
-#pragma warning disable KILNX031  // RegistryContext: a registry frame
 
 namespace Kiln.Api.Tests;
 

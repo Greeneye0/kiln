@@ -148,9 +148,7 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
 
     /// <summary>The <see cref="PreviewImageAttribute"/> metadata of the enum's options in <see cref="Options"/>' order:
     /// empty when no option has one, else one per option (null for an option without one or with an invalid one).</summary>
-#pragma warning disable KILNX033
     internal IReadOnlyList<ConfigPreview?> OptionPreviews { get; init; } = [];
-#pragma warning restore KILNX033
 
     /// <summary>The preview declared on enum <paramref name="option"/> (matched by option name, case-insensitive), or
     /// <see cref="Preview"/> when the option has none; null when neither declares a valid preview.</summary>
@@ -740,9 +738,7 @@ public abstract partial class ConfigFile
         {
             ShowWhen = node.Conditions,
             FromServer = IsFromServer(node.Path), Personal = node.Personal, ServerReads = node.ServerReads, Step = node.Step, SoftMin = node.SoftMin, SoftMax = node.SoftMax,
-#pragma warning disable KILNX033 // the display tags of mod API 0.2.35 and setting previews
             Unit = node.Unit, Preview = node.Preview, OptionPreviews = node.OptionPreviews,
-#pragma warning restore KILNX033
             OptionColors = node.OptionColors, OptionItems = node.OptionItems, ItemCategories = node.ItemCategories, ItemIds = node.ItemIds,
         };
     }

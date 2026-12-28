@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Cosmetics: what the game's five vanity slots show instead of the armour under them. C# records, and the same shape in blocks/*.json ("cosmetics", and "wornLooks" for a look of its own).
 // A WornLook is a part: armor can wear one as well. docs/kiln/modding/cosmetics.md.
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -215,14 +214,12 @@ public sealed record WornLook : IBlock
     public string? Attach { get; init; }
 
     /// <summary>The bone set of a mod this model is weighted to, by its block name (<c>boneSets</c>). Null: the player's bones only. Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public string? Bones { get; init; }
 
     /// <summary>Regions of the game's own body (<see cref="BodyRegionBlock"/>) not drawn while this is worn on a body part,
     /// in a place or in one of the game's slots, or as hair or a beard: <c>mod-id:name</c>, or the name of a block of the
-    /// mod that wrote the look. Armor and cosmetics don't hide regions. Since 0.2.0-dev.33.34 (experimental), not yet seen in a
+    /// mod that wrote the look. Armor and cosmetics don't hide regions. Since 0.2.0-dev.33.34, not yet seen in a
     /// real game.</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public IReadOnlyList<string>? HidesRegions { get; init; }
 
     /// <summary>Coarser files of <see cref="Model"/>, from the next level on. One level is fine.</summary>

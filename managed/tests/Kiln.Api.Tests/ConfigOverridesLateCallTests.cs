@@ -4,7 +4,6 @@
 // unloaded changes nothing and holds nothing (33.23 kept its handler, and on the tick its claim, as Kiln's own for good); the
 // retired instance on the thread keeps 33.23's answers; a loaded mod's own thread adds its config handler as that mod. The
 // documented refusal of a claim from a thread where no mod runs stays for a loaded mod.
-#pragma warning disable KILNX031 // the experimental registry context: its refusal comes before the late answer
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;

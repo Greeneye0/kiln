@@ -6,7 +6,6 @@
 //  - the items registry on the game's own items: the T1 sword gets Health +40 (a config and tooltip row it lacks) and attack
 //    speed 1.25; the T1 fire wand gets overcharge 0.6 (the game's 0.12), mana regeneration 5 (the game's 4) and mana +30 (added).
 // gear-lab-test unloads this mod and checks that the game's configs and rows are back.
-#pragma warning disable KILNX031
 using Kiln;
 using Kiln.Registry;
 

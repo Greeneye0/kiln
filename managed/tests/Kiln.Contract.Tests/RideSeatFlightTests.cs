@@ -829,7 +829,6 @@ public sealed class RideSeatFlightTests
         Assert.Equal(RideReason.TimedOut, seats2.Inspect(id2, 5).Reason);
     }
 
-#pragma warning disable KILNX038
     [Fact]
     public void SuspendedReadingKeepsRideActiveAndRefusesVoluntaryLandingUntilBodyMovesAgain()
     {
@@ -884,7 +883,6 @@ public sealed class RideSeatFlightTests
         Assert.Equal(RideStatus.Active, resumed.Status);
         Assert.Equal(FlightPhase.Airborne, resumed.FlightPhase);
     }
-#pragma warning restore KILNX038
 
     [Fact]
     public void InspectAndLandingOfflineOrNotStartedStatesReportUnavailableAndForceRecovery()

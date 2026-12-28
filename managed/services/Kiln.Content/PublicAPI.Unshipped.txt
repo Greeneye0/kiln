@@ -22,3 +22,7 @@ Kiln.GameDataEventCopy.SubSequence.get -> int
 Kiln.GameDataEventCopy.SubSequence.init -> void
 Kiln.GameDataEventCopy.Time.get -> System.TimeSpan?
 Kiln.GameDataEventCopy.Time.init -> void
+*REMOVED*[KILNX038]Kiln.GameDataClone.StartsOnGround.get -> bool
+Kiln.GameDataClone.StartsOnGround.get -> bool
+*REMOVED*[KILNX038]Kiln.GameDataClone.StartsOnGround.init -> void
+Kiln.GameDataClone.StartsOnGround.init -> void

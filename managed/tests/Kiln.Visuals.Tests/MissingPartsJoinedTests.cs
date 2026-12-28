@@ -6,7 +6,6 @@ using Xunit;
 
 namespace VisualsTests;
 
-#pragma warning disable KILNX037 // experimental character looks under test
 
 [Collection("VisualsRuntime")]
 public sealed class MissingPartsJoinedTests : IDisposable

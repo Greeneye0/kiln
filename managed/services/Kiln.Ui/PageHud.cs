@@ -8,7 +8,6 @@
 // lease of Kiln's own (HudQuickEdit); "Another HUD editor is open" when a mod's editor holds it. The model is HudEditorModel.cs
 // and PageHudModel.cs; the page only reads Hud.Panels and draws. Without kiln.ui.widgets a note shows instead
 // (ShellLegacyPages). Render thread only.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
 

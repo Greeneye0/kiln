@@ -1046,9 +1046,7 @@ internal static class HitCauseTracker
             lock (Lock) ItemNamesCache.Set(item.Value, info.DisplayName);
             return info.DisplayName;
         }
-#pragma warning disable KILNX033 // fallback to thread-safe catalog / DisplayNames when off-tick or item registry not loaded
         if (GameItemCatalog.Get(item) is { DisplayName.Length: > 0 } cat) return cat.DisplayName;
-#pragma warning restore KILNX033
         var fallback = DisplayNames.Item(item.Value, null).Name;
         return string.IsNullOrWhiteSpace(fallback) ? null : fallback;
     }

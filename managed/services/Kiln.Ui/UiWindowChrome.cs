@@ -8,7 +8,6 @@
 // game's own UI scale (the default), or the display's DPI rule as before.
 using System.Runtime.InteropServices;
 
-#pragma warning disable KILNX033 // Kiln's own use of the redesign's experimental surface (UiWindowOptions.Backdrop)
 
 namespace Kiln;
 

@@ -4,7 +4,6 @@
 // read-only, each member's type taken from its JSON, a member an entry lacks refused for that entry only. Not modelled: kinds of
 // value (a variant's kinds), the registries' own values behind stable views (Registry reads its own fake), the advanced views'
 // game members a test does not name.
-#pragma warning disable KILNX031
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Kiln.Registry;

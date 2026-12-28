@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Appearance (KILNX037, char-1a-look): a character's look on the server world. The game's CharacterSetup component (44
+// Appearance (char-1a-look): a character's look on the server world. The game's CharacterSetup component (44
 // bytes, replicated by the game) always holds a look every game can draw: the game's own presets, colours and styles. What it
 // cannot hold (a mod's preset, colour, hairstyle or beard, an id no game list has) lives in Kiln's look overlay, carried with
 // the character (CharacterData.Carried of Kiln's own owner "kiln-looks", key "look"; a villager's for the session) and drawn

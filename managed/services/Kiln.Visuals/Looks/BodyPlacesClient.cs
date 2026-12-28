@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What this game client shows in mods' places (0.2.0-dev.33.34, experimental KILNX037): what the server sent, with a
+// What this game client shows in mods' places (0.2.0-dev.33.34): what the server sent, with a
 // TryOn of this PC laid over it. The drawing side (BodyPartSync, BodyPartNative) owns the channel and native's table:
 //  - it passes every list for an entity (from a frame, or the host's own) to Received;
 //  - it sets Write (put a list into this client's native table) and State (what native says about a place);

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // since 0.2.0-dev.33.34: bones of a mod's own on the player character, clips for them and for the player's bones, and turns
 // by code. Docs: docs/kiln/modding/character-bones.md.
-using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -10,7 +9,6 @@ namespace Kiln;
 
 /// <summary>A bone's turn, place and size by code, relative to its rest (a set's own bones) or to the game's pose (the
 /// player's). A null field leaves that part alone. Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BoneTurn
 {
     /// <summary>The turn, in the bone's own frame: added to the pose (or instead of it with <see cref="Replaces"/>). The axes are
@@ -40,7 +38,6 @@ public sealed record BoneTurn
 
 /// <summary>How <see cref="CharacterBones.Play"/> plays a clip, where it differs from the clip's block. Since
 /// 0.2.0-dev.33.34.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BonePlayOptions
 {
     /// <summary>How much of the clip applies, 0 to 1. Null: the block's.</summary>
@@ -60,7 +57,6 @@ public sealed record BonePlayOptions
 /// <param name="Speed">Its speed, 1 as made.</param>
 /// <param name="Place">Where it is held, 0 to 1. Null: it runs.</param>
 /// <param name="StartedMs">When it started, by this PC's <see cref="Environment.TickCount64"/>.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record PlayingBoneClip(string Clip, float Weight, float Speed, float? Place, long StartedMs)
 {
     /// <summary>The clip's name as players read it, never empty.</summary>
@@ -73,14 +69,12 @@ public sealed record PlayingBoneClip(string Clip, float Weight, float Speed, flo
 /// <param name="LocalPosition">Its place in its parent's frame.</param>
 /// <param name="LocalRotation">Its turn in its parent's frame.</param>
 /// <param name="LocalScale">Its size in its parent's frame.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public readonly record struct DrawnBone(WorldPosition Position, Quaternion Rotation, Vector3 LocalPosition, Quaternion LocalRotation,
     Vector3 LocalScale);
 
 /// <summary>A clip started on a character: by <see cref="CharacterBones.Play"/>, a block's <c>while</c>, or (on a joined
 /// client) by the server's say, also for clips that already played when this game learned of them. Raised on the server and on
 /// every Kiln client, on the tick thread. Since 0.2.0-dev.33.34.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class BoneClipStartedEvent : KilnEvent, IEntityEvent
 {
     internal BoneClipStartedEvent(EntityId character, string clip, string displayName)
@@ -103,7 +97,6 @@ public sealed class BoneClipStartedEvent : KilnEvent, IEntityEvent
 /// <summary>A clip on a character was stopped or reached its end; it fades out from now, so it is still drawn for its fade. Also
 /// raised when the character is gone or the clip's mod unloads, but not when the world ends. Raised on the server and on every
 /// Kiln client, on the tick thread. Since 0.2.0-dev.33.34.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class BoneClipEndedEvent : KilnEvent, IEntityEvent
 {
     internal BoneClipEndedEvent(EntityId character, string clip, string displayName)
@@ -128,7 +121,6 @@ public sealed class BoneClipEndedEvent : KilnEvent, IEntityEvent
 /// <c>Body</c>, ...), or <c>mod:set/bone</c> for a bone of a set; a mod's own sets and clips may leave out <c>mod:</c>. Clips and
 /// turns are never saved, and players without Kiln see the plain character. The server knows nothing of where bones are: hits and
 /// collision do not change. Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public static class CharacterBones
 {
     /// <summary>Capability row for drawing the bones of a mod's own sets.</summary>

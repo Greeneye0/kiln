@@ -19,7 +19,7 @@ mod writes networking for it. Kiln provides the framework for map mods: players 
 | `kiln.markers.map` v2 | the same table's tail (since 0.2.0-dev.32.13) | rules on the game's own map markers (hide, show hidden, re-type) and their rows |
 | `kiln.markers.map` v4 | the same table's tail (since 1.0, kiln#330) | the size of the player's own map pins (`set_pin_scale`, `pin_scale`) |
 | `kiln.markers.map` v5 | the same table's tail (since 1.0, kiln#453) | rules for single markers and whose rule shows, the markers not found yet, a mod's own marker types |
-| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...), `MapFog`, `Map.SetZoomSteps`, `MapGameMarkers`, `MapMarkerTypes` (experimental), `MapPinSize` (experimental), map layers (`Map.AddLayer`, `MapLayer`), the terrain heights (`MapTerrain`, from the game's map data through kiln.assets) |
+| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...), `MapFog`, `Map.SetZoomSteps`, `MapGameMarkers`, `MapMarkerTypes`, `MapPinSize`, map layers (`Map.AddLayer`, `MapLayer`), the terrain heights (`MapTerrain`, from the game's map data through kiln.assets) |
 
 The explored map, the zoom steps and the game's own markers (since 0.2.0-dev.32.13) are guided by **Worst Map** by
 GreeneyeDS (`worst-map-mod-enshrouded`, MIT): its fog reader and reveal, its discovery range, its sliding zoom window, its

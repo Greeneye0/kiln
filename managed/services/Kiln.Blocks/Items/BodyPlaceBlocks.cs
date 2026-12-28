@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Places on the player character that mods' body parts go in, and regions of the game's own body that a worn part can hide
-// (0.2.0-dev.33.34, experimental KILNX037). A BodyPlaceBlock makes a place (BodyPlaces, registry kiln:bodyPlaces); a
+// (0.2.0-dev.33.34). A BodyPlaceBlock makes a place (BodyPlaces, registry kiln:bodyPlaces); a
 // BodyRegionBlock describes a region of one of the game's parts, for which the cook on each player's PC makes a shape.
-using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -14,14 +13,13 @@ namespace Kiln;
 /// as many as it wants; a <see cref="BodyPartBlock"/> goes in one by naming it in <see cref="BodyPartBlock.Place"/>, and any
 /// mod can offer parts for it (<c>mod-id:name</c>). Code puts a part in with <see cref="BodyPlaces.Set(EntityId, BodyPlaceRef,
 /// LookItemRef, PartColors)"/> and lists places with <see cref="BodyPlaces.All"/>. In <c>blocks/*.json</c> under
-/// <c>"bodyPlaces"</c>. Since 0.2.0-dev.33.34 (experimental); not yet seen in a real game.
+/// <c>"bodyPlaces"</c>. Since 0.2.0-dev.33.34; not yet seen in a real game.
 /// <code>
 /// { "bodyPlaces": { "back": { "name": "Back" } },
 ///   "bodyParts": { "pack": { "name": "Leather Pack", "place": "back",
 ///       "look": { "model": "models/pack.glb", "attach": "Chest" } } } }
 /// </code>
 /// </summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BodyPlaceBlock : IBlock
 {
     /// <summary>The place's name, as pickers show it (its <c>DisplayName</c>). Required.</summary>
@@ -43,13 +41,12 @@ public sealed record BodyPlaceBlock : IBlock
 /// face, skin and settings. The region is written in the rest pose of <c>kiln skeleton player</c>'s GLB (metres, y up,
 /// +z forward) as volumes, a closed mesh or a bone; several of them count together. The cook on each player's PC makes the
 /// shape from that player's own game files, so no game data ships with the mod and every player needs the mod. In
-/// <c>blocks/*.json</c> under <c>"bodyRegions"</c>. Since 0.2.0-dev.33.34 (experimental); not yet seen in a real game.
+/// <c>blocks/*.json</c> under <c>"bodyRegions"</c>. Since 0.2.0-dev.33.34; not yet seen in a real game.
 /// <code>
 /// { "bodyRegions": { "human-ears": { "name": "Ears", "of": "head",
 ///     "volumes": [ { "center": [0.1, 1.733, -0.024], "radii": [0.034, 0.076, 0.056], "mirror": true } ] } } }
 /// </code>
 /// </summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 [BlockClients(ClientsLevel.Mod)]
 public sealed record BodyRegionBlock : IBlock
 {
@@ -76,8 +73,7 @@ public sealed record BodyRegionBlock : IBlock
     public string? Was { get; init; }
 }
 
-/// <summary>One ellipsoid of a <see cref="BodyRegionBlock"/>. Since 0.2.0-dev.33.34 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <summary>One ellipsoid of a <see cref="BodyRegionBlock"/>. Since 0.2.0-dev.33.34.</summary>
 public sealed record RegionVolume
 {
     /// <summary>The middle, in metres: x, y (up), z (forward).</summary>
@@ -92,8 +88,7 @@ public sealed record RegionVolume
 
 /// <summary>Which of the character's colours a part in a place takes a gradient from, as the game's own hair and beards have
 /// one (<see cref="BodyPartBlock.Gradient"/>). A game material that takes one shows it, and a mod's own with
-/// <see cref="MaterialBlock.Gradient"/>. Since 0.2.0-dev.33.34 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <see cref="MaterialBlock.Gradient"/>. Since 0.2.0-dev.33.34.</summary>
 public enum PartGradient
 {
     /// <summary>No gradient: the part's three colours as they are.</summary>

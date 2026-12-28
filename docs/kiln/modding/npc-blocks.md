@@ -95,7 +95,7 @@ travel is scaled by the rigs' hip heights (`scale` sets it). What each field doe
 
 ### Flying creatures
 
-`looks`, `ai.flight` and flying on a ground base are new in 0.2.0-dev.33.28 and experimental: they can still change.
+`looks`, `ai.flight` and flying on a ground base are new in 0.2.0-dev.33.28.
 
 Put `flightRoles` beside the animation's `states` in `blocks/*.json`, with the exact state names of that graph. A creature
 with them can fly. A game creature that already flies keeps its own flight data; since **0.2.0-dev.33.28** a ground creature gets the

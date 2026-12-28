@@ -6,7 +6,6 @@ using System.Runtime.InteropServices;
 using Kiln.FakeUi;
 using Xunit;
 
-#pragma warning disable KILNX033 // the experimental keys under test
 
 namespace Kiln.ControllerInputTests;
 

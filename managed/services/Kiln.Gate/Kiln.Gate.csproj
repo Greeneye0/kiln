@@ -2,14 +2,13 @@
   <!-- Kiln.Gate (0.2.0-dev.32 round 3, the Gate): the managed face of kiln.gate (native/core/abi/services/kiln_gate.h), the one
        read and write path to game data. Typed fields (GateField<T>, generated per instance registry by tools/registrygen),
        keys, one-time writes, holds, actions, transactions, per-frame leases, the Advanced raw tier (GateRaw) and the report.
-       Experimental for one release (KILNX032). Deployed to kiln/host/ and shared by every mod. docs/kiln/services/gate.md. -->
+       Deployed to kiln/host/ and shared by every mod. docs/kiln/services/gate.md. -->
   <PropertyGroup>
     <RootNamespace>Kiln</RootNamespace>
     <AssemblyName>Kiln.Gate</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <!-- KILNX032: the assembly's own experimental types (its internals use them) -->
-    <NoWarn>$(NoWarn);CS1591;KILNX032</NoWarn>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Gate.Tests" />

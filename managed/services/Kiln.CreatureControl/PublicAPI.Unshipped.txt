@@ -1,1 +1,457 @@
 #nullable enable
+*REMOVED*[KILNX038]Kiln.FlightBody
+Kiln.FlightBody
+*REMOVED*[KILNX038]Kiln.FlightBody.Deconstruct(out System.Numerics.Vector3 From, out System.Numerics.Vector3 To, out float Radius) -> void
+Kiln.FlightBody.Deconstruct(out System.Numerics.Vector3 From, out System.Numerics.Vector3 To, out float Radius) -> void
+*REMOVED*[KILNX038]Kiln.FlightBody.Equals(Kiln.FlightBody other) -> bool
+Kiln.FlightBody.Equals(Kiln.FlightBody other) -> bool
+*REMOVED*[KILNX038]Kiln.FlightBody.FlightBody() -> void
+Kiln.FlightBody.FlightBody() -> void
+*REMOVED*[KILNX038]Kiln.FlightBody.FlightBody(System.Numerics.Vector3 From, System.Numerics.Vector3 To, float Radius) -> void
+Kiln.FlightBody.FlightBody(System.Numerics.Vector3 From, System.Numerics.Vector3 To, float Radius) -> void
+*REMOVED*[KILNX038]Kiln.FlightBody.From.get -> System.Numerics.Vector3
+Kiln.FlightBody.From.get -> System.Numerics.Vector3
+*REMOVED*[KILNX038]Kiln.FlightBody.From.init -> void
+Kiln.FlightBody.From.init -> void
+*REMOVED*[KILNX038]Kiln.FlightBody.Radius.get -> float
+Kiln.FlightBody.Radius.get -> float
+*REMOVED*[KILNX038]Kiln.FlightBody.Radius.init -> void
+Kiln.FlightBody.Radius.init -> void
+*REMOVED*[KILNX038]Kiln.FlightBody.To.get -> System.Numerics.Vector3
+Kiln.FlightBody.To.get -> System.Numerics.Vector3
+*REMOVED*[KILNX038]Kiln.FlightBody.To.init -> void
+Kiln.FlightBody.To.init -> void
+*REMOVED*[KILNX038]Kiln.FlightContact
+Kiln.FlightContact
+*REMOVED*[KILNX038]Kiln.FlightContact.DisplayName.get -> string!
+Kiln.FlightContact.DisplayName.get -> string!
+*REMOVED*[KILNX038]Kiln.FlightContact.Entity.get -> Kiln.EntityId?
+Kiln.FlightContact.Entity.get -> Kiln.EntityId?
+*REMOVED*[KILNX038]Kiln.FlightContact.Entity.init -> void
+Kiln.FlightContact.Entity.init -> void
+*REMOVED*[KILNX038]Kiln.FlightContact.Equals(Kiln.FlightContact other) -> bool
+Kiln.FlightContact.Equals(Kiln.FlightContact other) -> bool
+*REMOVED*[KILNX038]Kiln.FlightContact.FlightContact() -> void
+Kiln.FlightContact.FlightContact() -> void
+*REMOVED*[KILNX038]Kiln.FlightContact.ImpactSpeed.get -> float
+Kiln.FlightContact.ImpactSpeed.get -> float
+*REMOVED*[KILNX038]Kiln.FlightContact.Kind.get -> Kiln.FlightContactKind
+Kiln.FlightContact.Kind.get -> Kiln.FlightContactKind
+*REMOVED*[KILNX038]Kiln.FlightContact.Kind.init -> void
+Kiln.FlightContact.Kind.init -> void
+*REMOVED*[KILNX038]Kiln.FlightContact.Normal.get -> System.Numerics.Vector3
+Kiln.FlightContact.Normal.get -> System.Numerics.Vector3
+*REMOVED*[KILNX038]Kiln.FlightContact.Normal.init -> void
+Kiln.FlightContact.Normal.init -> void
+*REMOVED*[KILNX038]Kiln.FlightContact.Position.get -> Kiln.WorldPosition?
+Kiln.FlightContact.Position.get -> Kiln.WorldPosition?
+*REMOVED*[KILNX038]Kiln.FlightContact.Position.init -> void
+Kiln.FlightContact.Position.init -> void
+*REMOVED*[KILNX038]Kiln.FlightContact.Step.get -> ulong
+Kiln.FlightContact.Step.get -> ulong
+*REMOVED*[KILNX038]Kiln.FlightContact.Step.init -> void
+Kiln.FlightContact.Step.init -> void
+*REMOVED*[KILNX038]Kiln.FlightContact.VelocityAfter.get -> System.Numerics.Vector3
+Kiln.FlightContact.VelocityAfter.get -> System.Numerics.Vector3
+*REMOVED*[KILNX038]Kiln.FlightContact.VelocityAfter.init -> void
+Kiln.FlightContact.VelocityAfter.init -> void
+*REMOVED*[KILNX038]Kiln.FlightContact.VelocityBefore.get -> System.Numerics.Vector3
+Kiln.FlightContact.VelocityBefore.get -> System.Numerics.Vector3
+*REMOVED*[KILNX038]Kiln.FlightContact.VelocityBefore.init -> void
+Kiln.FlightContact.VelocityBefore.init -> void
+*REMOVED*[KILNX038]Kiln.FlightContactKind
+Kiln.FlightContactKind
+*REMOVED*[KILNX038]Kiln.FlightContactKind.Building = 2 -> Kiln.FlightContactKind
+Kiln.FlightContactKind.Building = 2 -> Kiln.FlightContactKind
+*REMOVED*[KILNX038]Kiln.FlightContactKind.Creature = 4 -> Kiln.FlightContactKind
+Kiln.FlightContactKind.Creature = 4 -> Kiln.FlightContactKind
+*REMOVED*[KILNX038]Kiln.FlightContactKind.Player = 5 -> Kiln.FlightContactKind
+Kiln.FlightContactKind.Player = 5 -> Kiln.FlightContactKind
+*REMOVED*[KILNX038]Kiln.FlightContactKind.Prop = 3 -> Kiln.FlightContactKind
+Kiln.FlightContactKind.Prop = 3 -> Kiln.FlightContactKind
+*REMOVED*[KILNX038]Kiln.FlightContactKind.Terrain = 1 -> Kiln.FlightContactKind
+Kiln.FlightContactKind.Terrain = 1 -> Kiln.FlightContactKind
+*REMOVED*[KILNX038]Kiln.FlightContactKind.Unknown = 0 -> Kiln.FlightContactKind
+Kiln.FlightContactKind.Unknown = 0 -> Kiln.FlightContactKind
+*REMOVED*[KILNX038]Kiln.FlightGround
+Kiln.FlightGround
+*REMOVED*[KILNX038]Kiln.FlightGround.Ground = 1 -> Kiln.FlightGround
+Kiln.FlightGround.Ground = 1 -> Kiln.FlightGround
+*REMOVED*[KILNX038]Kiln.FlightGround.None = 2 -> Kiln.FlightGround
+Kiln.FlightGround.None = 2 -> Kiln.FlightGround
+*REMOVED*[KILNX038]Kiln.FlightGround.Unknown = 0 -> Kiln.FlightGround
+Kiln.FlightGround.Unknown = 0 -> Kiln.FlightGround
+*REMOVED*[KILNX038]Kiln.FlightLanding
+Kiln.FlightLanding
+*REMOVED*[KILNX038]Kiln.FlightLanding.Equals(Kiln.FlightLanding other) -> bool
+Kiln.FlightLanding.Equals(Kiln.FlightLanding other) -> bool
+*REMOVED*[KILNX038]Kiln.FlightLanding.FlightLanding() -> void
+Kiln.FlightLanding.FlightLanding() -> void
+*REMOVED*[KILNX038]Kiln.FlightLanding.Site.get -> Kiln.WorldPosition?
+Kiln.FlightLanding.Site.get -> Kiln.WorldPosition?
+*REMOVED*[KILNX038]Kiln.FlightLanding.Site.init -> void
+Kiln.FlightLanding.Site.init -> void
+*REMOVED*[KILNX038]Kiln.FlightLanding.Style.get -> Kiln.LandingStyle
+Kiln.FlightLanding.Style.get -> Kiln.LandingStyle
+*REMOVED*[KILNX038]Kiln.FlightLanding.Style.init -> void
+Kiln.FlightLanding.Style.init -> void
+*REMOVED*[KILNX038]Kiln.FlightMode
+Kiln.FlightMode
+*REMOVED*[KILNX038]Kiln.FlightMode.Hover = 0 -> Kiln.FlightMode
+Kiln.FlightMode.Hover = 0 -> Kiln.FlightMode
+*REMOVED*[KILNX038]Kiln.FlightMode.Momentum = 1 -> Kiln.FlightMode
+Kiln.FlightMode.Momentum = 1 -> Kiln.FlightMode
+*REMOVED*[KILNX038]Kiln.FlightPhase.Falling = 6 -> Kiln.FlightPhase
+Kiln.FlightPhase.Falling = 6 -> Kiln.FlightPhase
+*REMOVED*[KILNX038]Kiln.FlightPhase.Suspended = 7 -> Kiln.FlightPhase
+Kiln.FlightPhase.Suspended = 7 -> Kiln.FlightPhase
+*REMOVED*[KILNX038]Kiln.FlightPhaseChangedEvent
+Kiln.FlightPhaseChangedEvent
+*REMOVED*[KILNX038]Kiln.FlightPhaseChangedEvent.After.get -> Kiln.FlightPhase
+Kiln.FlightPhaseChangedEvent.After.get -> Kiln.FlightPhase
+*REMOVED*[KILNX038]Kiln.FlightPhaseChangedEvent.Before.get -> Kiln.FlightPhase
+Kiln.FlightPhaseChangedEvent.Before.get -> Kiln.FlightPhase
+*REMOVED*[KILNX038]Kiln.FlightPhaseChangedEvent.Body.get -> Kiln.EntityId
+Kiln.FlightPhaseChangedEvent.Body.get -> Kiln.EntityId
+*REMOVED*[KILNX038]Kiln.FlightPhaseChangedEvent.Lease.get -> Kiln.ControlLeaseId
+Kiln.FlightPhaseChangedEvent.Lease.get -> Kiln.ControlLeaseId
+*REMOVED*[KILNX038]Kiln.FlightPhaseChangedEvent.Refusal.get -> Kiln.LandingRefusal
+Kiln.FlightPhaseChangedEvent.Refusal.get -> Kiln.LandingRefusal
+*REMOVED*[KILNX038]Kiln.FlightPhaseChangedEvent.Step.get -> ulong
+Kiln.FlightPhaseChangedEvent.Step.get -> ulong
+*REMOVED*[KILNX038]Kiln.FlightReading
+Kiln.FlightReading
+*REMOVED*[KILNX038]Kiln.FlightReading.Attitude.get -> System.Numerics.Quaternion?
+Kiln.FlightReading.Attitude.get -> System.Numerics.Quaternion?
+*REMOVED*[KILNX038]Kiln.FlightReading.Attitude.init -> void
+Kiln.FlightReading.Attitude.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.AttitudeAhead.get -> System.Numerics.Quaternion?
+Kiln.FlightReading.AttitudeAhead.get -> System.Numerics.Quaternion?
+*REMOVED*[KILNX038]Kiln.FlightReading.AttitudeAhead.init -> void
+Kiln.FlightReading.AttitudeAhead.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Body.get -> Kiln.FlightBody?
+Kiln.FlightReading.Body.get -> Kiln.FlightBody?
+*REMOVED*[KILNX038]Kiln.FlightReading.Body.init -> void
+Kiln.FlightReading.Body.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.CommandStep.get -> ulong
+Kiln.FlightReading.CommandStep.get -> ulong
+*REMOVED*[KILNX038]Kiln.FlightReading.CommandStep.init -> void
+Kiln.FlightReading.CommandStep.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.CommandedVelocity.get -> System.Numerics.Vector3
+Kiln.FlightReading.CommandedVelocity.get -> System.Numerics.Vector3
+*REMOVED*[KILNX038]Kiln.FlightReading.CommandedVelocity.init -> void
+Kiln.FlightReading.CommandedVelocity.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Contact.get -> Kiln.FlightContact?
+Kiln.FlightReading.Contact.get -> Kiln.FlightContact?
+*REMOVED*[KILNX038]Kiln.FlightReading.Contact.init -> void
+Kiln.FlightReading.Contact.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Equals(Kiln.FlightReading other) -> bool
+Kiln.FlightReading.Equals(Kiln.FlightReading other) -> bool
+*REMOVED*[KILNX038]Kiln.FlightReading.FlightReading() -> void
+Kiln.FlightReading.FlightReading() -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Ground.get -> Kiln.FlightGround
+Kiln.FlightReading.Ground.get -> Kiln.FlightGround
+*REMOVED*[KILNX038]Kiln.FlightReading.Ground.init -> void
+Kiln.FlightReading.Ground.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Height.get -> float?
+Kiln.FlightReading.Height.get -> float?
+*REMOVED*[KILNX038]Kiln.FlightReading.Height.init -> void
+Kiln.FlightReading.Height.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Landing.get -> Kiln.LandingCheck
+Kiln.FlightReading.Landing.get -> Kiln.LandingCheck
+*REMOVED*[KILNX038]Kiln.FlightReading.Landing.init -> void
+Kiln.FlightReading.Landing.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.MaxMetresPerSecond.get -> float?
+Kiln.FlightReading.MaxMetresPerSecond.get -> float?
+*REMOVED*[KILNX038]Kiln.FlightReading.MaxMetresPerSecond.init -> void
+Kiln.FlightReading.MaxMetresPerSecond.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Mode.get -> Kiln.FlightMode?
+Kiln.FlightReading.Mode.get -> Kiln.FlightMode?
+*REMOVED*[KILNX038]Kiln.FlightReading.Mode.init -> void
+Kiln.FlightReading.Mode.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Momentum.get -> Kiln.FlightMomentum?
+Kiln.FlightReading.Momentum.get -> Kiln.FlightMomentum?
+*REMOVED*[KILNX038]Kiln.FlightReading.Momentum.init -> void
+Kiln.FlightReading.Momentum.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Phase.get -> Kiln.FlightPhase
+Kiln.FlightReading.Phase.get -> Kiln.FlightPhase
+*REMOVED*[KILNX038]Kiln.FlightReading.Phase.init -> void
+Kiln.FlightReading.Phase.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Pivot.get -> System.Numerics.Vector3?
+Kiln.FlightReading.Pivot.get -> System.Numerics.Vector3?
+*REMOVED*[KILNX038]Kiln.FlightReading.Pivot.init -> void
+Kiln.FlightReading.Pivot.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Place.get -> Kiln.WorldPosition?
+Kiln.FlightReading.Place.get -> Kiln.WorldPosition?
+*REMOVED*[KILNX038]Kiln.FlightReading.Place.init -> void
+Kiln.FlightReading.Place.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.PositionAhead.get -> Kiln.WorldPosition?
+Kiln.FlightReading.PositionAhead.get -> Kiln.WorldPosition?
+*REMOVED*[KILNX038]Kiln.FlightReading.PositionAhead.init -> void
+Kiln.FlightReading.PositionAhead.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Profile.get -> Kiln.FlightProfile?
+Kiln.FlightReading.Profile.get -> Kiln.FlightProfile?
+*REMOVED*[KILNX038]Kiln.FlightReading.Profile.init -> void
+Kiln.FlightReading.Profile.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Result.get -> Kiln.FlightResult?
+Kiln.FlightReading.Result.get -> Kiln.FlightResult?
+*REMOVED*[KILNX038]Kiln.FlightReading.Result.init -> void
+Kiln.FlightReading.Result.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.SecondsAhead.get -> float
+Kiln.FlightReading.SecondsAhead.get -> float
+*REMOVED*[KILNX038]Kiln.FlightReading.SecondsAhead.init -> void
+Kiln.FlightReading.SecondsAhead.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Step.get -> ulong
+Kiln.FlightReading.Step.get -> ulong
+*REMOVED*[KILNX038]Kiln.FlightReading.Step.init -> void
+Kiln.FlightReading.Step.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.TakeOff.get -> Kiln.FlightResult?
+Kiln.FlightReading.TakeOff.get -> Kiln.FlightResult?
+*REMOVED*[KILNX038]Kiln.FlightReading.TakeOff.init -> void
+Kiln.FlightReading.TakeOff.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Velocity.get -> System.Numerics.Vector3
+Kiln.FlightReading.Velocity.get -> System.Numerics.Vector3
+*REMOVED*[KILNX038]Kiln.FlightReading.Velocity.init -> void
+Kiln.FlightReading.Velocity.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.VelocityDriven.get -> bool
+Kiln.FlightReading.VelocityDriven.get -> bool
+*REMOVED*[KILNX038]Kiln.FlightReading.VelocityDriven.init -> void
+Kiln.FlightReading.VelocityDriven.init -> void
+*REMOVED*[KILNX038]Kiln.FlightReading.Walk.get -> Kiln.FlightWalk
+Kiln.FlightReading.Walk.get -> Kiln.FlightWalk
+*REMOVED*[KILNX038]Kiln.FlightReading.Walk.init -> void
+Kiln.FlightReading.Walk.init -> void
+*REMOVED*[KILNX038]Kiln.FlightTakeOff
+Kiln.FlightTakeOff
+*REMOVED*[KILNX038]Kiln.FlightTakeOff.Body.get -> Kiln.FlightBody?
+Kiln.FlightTakeOff.Body.get -> Kiln.FlightBody?
+*REMOVED*[KILNX038]Kiln.FlightTakeOff.Body.init -> void
+Kiln.FlightTakeOff.Body.init -> void
+*REMOVED*[KILNX038]Kiln.FlightTakeOff.Equals(Kiln.FlightTakeOff other) -> bool
+Kiln.FlightTakeOff.Equals(Kiln.FlightTakeOff other) -> bool
+*REMOVED*[KILNX038]Kiln.FlightTakeOff.FlightTakeOff() -> void
+Kiln.FlightTakeOff.FlightTakeOff() -> void
+*REMOVED*[KILNX038]Kiln.FlightTakeOff.Mode.get -> Kiln.FlightMode
+Kiln.FlightTakeOff.Mode.get -> Kiln.FlightMode
+*REMOVED*[KILNX038]Kiln.FlightTakeOff.Mode.init -> void
+Kiln.FlightTakeOff.Mode.init -> void
+*REMOVED*[KILNX038]Kiln.FlightTakeOff.Momentum.get -> Kiln.FlightMomentum?
+Kiln.FlightTakeOff.Momentum.get -> Kiln.FlightMomentum?
+*REMOVED*[KILNX038]Kiln.FlightTakeOff.Momentum.init -> void
+Kiln.FlightTakeOff.Momentum.init -> void
+*REMOVED*[KILNX038]Kiln.FlightTakeOff.Profile.get -> Kiln.FlightProfile?
+Kiln.FlightTakeOff.Profile.get -> Kiln.FlightProfile?
+*REMOVED*[KILNX038]Kiln.FlightTakeOff.Profile.init -> void
+Kiln.FlightTakeOff.Profile.init -> void
+*REMOVED*[KILNX038]Kiln.FlightTakeOff.Style.get -> Kiln.TakeOffStyle
+Kiln.FlightTakeOff.Style.get -> Kiln.TakeOffStyle
+*REMOVED*[KILNX038]Kiln.FlightTakeOff.Style.init -> void
+Kiln.FlightTakeOff.Style.init -> void
+*REMOVED*[KILNX038]Kiln.FlightVelocity
+Kiln.FlightVelocity
+*REMOVED*[KILNX038]Kiln.FlightVelocity.Attitude.get -> System.Numerics.Quaternion?
+Kiln.FlightVelocity.Attitude.get -> System.Numerics.Quaternion?
+*REMOVED*[KILNX038]Kiln.FlightVelocity.Attitude.init -> void
+Kiln.FlightVelocity.Attitude.init -> void
+*REMOVED*[KILNX038]Kiln.FlightVelocity.Deconstruct(out System.Numerics.Vector3 MetresPerSecond, out System.Numerics.Vector3 Look) -> void
+Kiln.FlightVelocity.Deconstruct(out System.Numerics.Vector3 MetresPerSecond, out System.Numerics.Vector3 Look) -> void
+*REMOVED*[KILNX038]Kiln.FlightVelocity.Equals(Kiln.FlightVelocity other) -> bool
+Kiln.FlightVelocity.Equals(Kiln.FlightVelocity other) -> bool
+*REMOVED*[KILNX038]Kiln.FlightVelocity.FlightVelocity() -> void
+Kiln.FlightVelocity.FlightVelocity() -> void
+*REMOVED*[KILNX038]Kiln.FlightVelocity.FlightVelocity(System.Numerics.Vector3 MetresPerSecond, System.Numerics.Vector3 Look) -> void
+Kiln.FlightVelocity.FlightVelocity(System.Numerics.Vector3 MetresPerSecond, System.Numerics.Vector3 Look) -> void
+*REMOVED*[KILNX038]Kiln.FlightVelocity.Look.get -> System.Numerics.Vector3
+Kiln.FlightVelocity.Look.get -> System.Numerics.Vector3
+*REMOVED*[KILNX038]Kiln.FlightVelocity.Look.init -> void
+Kiln.FlightVelocity.Look.init -> void
+*REMOVED*[KILNX038]Kiln.FlightVelocity.MaxMetresPerSecond.get -> float?
+Kiln.FlightVelocity.MaxMetresPerSecond.get -> float?
+*REMOVED*[KILNX038]Kiln.FlightVelocity.MaxMetresPerSecond.init -> void
+Kiln.FlightVelocity.MaxMetresPerSecond.init -> void
+*REMOVED*[KILNX038]Kiln.FlightVelocity.MetresPerSecond.get -> System.Numerics.Vector3
+Kiln.FlightVelocity.MetresPerSecond.get -> System.Numerics.Vector3
+*REMOVED*[KILNX038]Kiln.FlightVelocity.MetresPerSecond.init -> void
+Kiln.FlightVelocity.MetresPerSecond.init -> void
+*REMOVED*[KILNX038]Kiln.FlightVelocity.Pivot.get -> System.Numerics.Vector3?
+Kiln.FlightVelocity.Pivot.get -> System.Numerics.Vector3?
+*REMOVED*[KILNX038]Kiln.FlightVelocity.Pivot.init -> void
+Kiln.FlightVelocity.Pivot.init -> void
+*REMOVED*[KILNX038]Kiln.FlightVelocity.Place.get -> Kiln.WorldPosition?
+Kiln.FlightVelocity.Place.get -> Kiln.WorldPosition?
+*REMOVED*[KILNX038]Kiln.FlightVelocity.Place.init -> void
+Kiln.FlightVelocity.Place.init -> void
+*REMOVED*[KILNX038]Kiln.FlightVelocity.StayOnGround.get -> bool
+Kiln.FlightVelocity.StayOnGround.get -> bool
+*REMOVED*[KILNX038]Kiln.FlightVelocity.StayOnGround.init -> void
+Kiln.FlightVelocity.StayOnGround.init -> void
+*REMOVED*[KILNX038]Kiln.FlightWalk
+Kiln.FlightWalk
+*REMOVED*[KILNX038]Kiln.FlightWalk.ComingDown = 2 -> Kiln.FlightWalk
+Kiln.FlightWalk.ComingDown = 2 -> Kiln.FlightWalk
+*REMOVED*[KILNX038]Kiln.FlightWalk.Ledge = 3 -> Kiln.FlightWalk
+Kiln.FlightWalk.Ledge = 3 -> Kiln.FlightWalk
+*REMOVED*[KILNX038]Kiln.FlightWalk.None = 0 -> Kiln.FlightWalk
+Kiln.FlightWalk.None = 0 -> Kiln.FlightWalk
+*REMOVED*[KILNX038]Kiln.FlightWalk.OnGround = 1 -> Kiln.FlightWalk
+Kiln.FlightWalk.OnGround = 1 -> Kiln.FlightWalk
+*REMOVED*[KILNX038]Kiln.FlightWalk.TooSteep = 4 -> Kiln.FlightWalk
+Kiln.FlightWalk.TooSteep = 4 -> Kiln.FlightWalk
+*REMOVED*[KILNX038]Kiln.FlightWalk.Unknown = 6 -> Kiln.FlightWalk
+Kiln.FlightWalk.Unknown = 6 -> Kiln.FlightWalk
+*REMOVED*[KILNX038]Kiln.FlightWalk.Water = 5 -> Kiln.FlightWalk
+Kiln.FlightWalk.Water = 5 -> Kiln.FlightWalk
+*REMOVED*[KILNX038]Kiln.LandingCheck
+Kiln.LandingCheck
+*REMOVED*[KILNX038]Kiln.LandingCheck.Equals(Kiln.LandingCheck other) -> bool
+Kiln.LandingCheck.Equals(Kiln.LandingCheck other) -> bool
+*REMOVED*[KILNX038]Kiln.LandingCheck.LandingCheck() -> void
+Kiln.LandingCheck.LandingCheck() -> void
+*REMOVED*[KILNX038]Kiln.LandingCheck.Ok.get -> bool
+Kiln.LandingCheck.Ok.get -> bool
+*REMOVED*[KILNX038]Kiln.LandingCheck.Reason.get -> string?
+Kiln.LandingCheck.Reason.get -> string?
+*REMOVED*[KILNX038]Kiln.LandingCheck.Refusal.get -> Kiln.LandingRefusal
+Kiln.LandingCheck.Refusal.get -> Kiln.LandingRefusal
+*REMOVED*[KILNX038]Kiln.LandingCheck.Refusal.init -> void
+Kiln.LandingCheck.Refusal.init -> void
+*REMOVED*[KILNX038]Kiln.LandingCheck.Site.get -> Kiln.WorldPosition?
+Kiln.LandingCheck.Site.get -> Kiln.WorldPosition?
+*REMOVED*[KILNX038]Kiln.LandingCheck.Site.init -> void
+Kiln.LandingCheck.Site.init -> void
+*REMOVED*[KILNX038]Kiln.LandingCheck.Step.get -> ulong
+Kiln.LandingCheck.Step.get -> ulong
+*REMOVED*[KILNX038]Kiln.LandingCheck.Step.init -> void
+Kiln.LandingCheck.Step.init -> void
+*REMOVED*[KILNX038]Kiln.LandingCheck.WaterChecked.get -> bool
+Kiln.LandingCheck.WaterChecked.get -> bool
+*REMOVED*[KILNX038]Kiln.LandingCheck.WaterChecked.init -> void
+Kiln.LandingCheck.WaterChecked.init -> void
+*REMOVED*[KILNX038]Kiln.LandingRefusal
+Kiln.LandingRefusal
+*REMOVED*[KILNX038]Kiln.LandingRefusal.Blocked = 7 -> Kiln.LandingRefusal
+Kiln.LandingRefusal.Blocked = 7 -> Kiln.LandingRefusal
+*REMOVED*[KILNX038]Kiln.LandingRefusal.NoAuthority = 10 -> Kiln.LandingRefusal
+Kiln.LandingRefusal.NoAuthority = 10 -> Kiln.LandingRefusal
+*REMOVED*[KILNX038]Kiln.LandingRefusal.NoGround = 3 -> Kiln.LandingRefusal
+Kiln.LandingRefusal.NoGround = 3 -> Kiln.LandingRefusal
+*REMOVED*[KILNX038]Kiln.LandingRefusal.None = 1 -> Kiln.LandingRefusal
+Kiln.LandingRefusal.None = 1 -> Kiln.LandingRefusal
+*REMOVED*[KILNX038]Kiln.LandingRefusal.NotFlying = 2 -> Kiln.LandingRefusal
+Kiln.LandingRefusal.NotFlying = 2 -> Kiln.LandingRefusal
+*REMOVED*[KILNX038]Kiln.LandingRefusal.NotLoaded = 4 -> Kiln.LandingRefusal
+Kiln.LandingRefusal.NotLoaded = 4 -> Kiln.LandingRefusal
+*REMOVED*[KILNX038]Kiln.LandingRefusal.Pending = 0 -> Kiln.LandingRefusal
+Kiln.LandingRefusal.Pending = 0 -> Kiln.LandingRefusal
+*REMOVED*[KILNX038]Kiln.LandingRefusal.TooFar = 5 -> Kiln.LandingRefusal
+Kiln.LandingRefusal.TooFar = 5 -> Kiln.LandingRefusal
+*REMOVED*[KILNX038]Kiln.LandingRefusal.Unavailable = 9 -> Kiln.LandingRefusal
+Kiln.LandingRefusal.Unavailable = 9 -> Kiln.LandingRefusal
+*REMOVED*[KILNX038]Kiln.LandingRefusal.Uneven = 6 -> Kiln.LandingRefusal
+Kiln.LandingRefusal.Uneven = 6 -> Kiln.LandingRefusal
+*REMOVED*[KILNX038]Kiln.LandingRefusal.Water = 8 -> Kiln.LandingRefusal
+Kiln.LandingRefusal.Water = 8 -> Kiln.LandingRefusal
+*REMOVED*[KILNX038]Kiln.LandingStyle
+Kiln.LandingStyle
+*REMOVED*[KILNX038]Kiln.LandingStyle.Drop = 2 -> Kiln.LandingStyle
+Kiln.LandingStyle.Drop = 2 -> Kiln.LandingStyle
+*REMOVED*[KILNX038]Kiln.LandingStyle.Running = 1 -> Kiln.LandingStyle
+Kiln.LandingStyle.Running = 1 -> Kiln.LandingStyle
+*REMOVED*[KILNX038]Kiln.LandingStyle.Settle = 0 -> Kiln.LandingStyle
+Kiln.LandingStyle.Settle = 0 -> Kiln.LandingStyle
+*REMOVED*[KILNX038]Kiln.TakeOffStyle
+Kiln.TakeOffStyle
+*REMOVED*[KILNX038]Kiln.TakeOffStyle.Lift = 0 -> Kiln.TakeOffStyle
+Kiln.TakeOffStyle.Lift = 0 -> Kiln.TakeOffStyle
+*REMOVED*[KILNX038]Kiln.TakeOffStyle.Running = 1 -> Kiln.TakeOffStyle
+Kiln.TakeOffStyle.Running = 1 -> Kiln.TakeOffStyle
+*REMOVED*[KILNX038]override Kiln.FlightBody.GetHashCode() -> int
+override Kiln.FlightBody.GetHashCode() -> int
+*REMOVED*[KILNX038]override Kiln.FlightContact.GetHashCode() -> int
+override Kiln.FlightContact.GetHashCode() -> int
+*REMOVED*[KILNX038]override Kiln.FlightLanding.GetHashCode() -> int
+override Kiln.FlightLanding.GetHashCode() -> int
+*REMOVED*[KILNX038]override Kiln.FlightPhaseChangedEvent.ToString() -> string!
+override Kiln.FlightPhaseChangedEvent.ToString() -> string!
+*REMOVED*[KILNX038]override Kiln.FlightReading.GetHashCode() -> int
+override Kiln.FlightReading.GetHashCode() -> int
+*REMOVED*[KILNX038]override Kiln.FlightTakeOff.GetHashCode() -> int
+override Kiln.FlightTakeOff.GetHashCode() -> int
+*REMOVED*[KILNX038]override Kiln.FlightVelocity.GetHashCode() -> int
+override Kiln.FlightVelocity.GetHashCode() -> int
+*REMOVED*[KILNX038]override Kiln.LandingCheck.GetHashCode() -> int
+override Kiln.LandingCheck.GetHashCode() -> int
+*REMOVED*[KILNX038]static Kiln.CreatureControl.CancelLanding(Kiln.ControlLeaseSnapshot! authority) -> Kiln.FlightState
+static Kiln.CreatureControl.CancelLanding(Kiln.ControlLeaseSnapshot! authority) -> Kiln.FlightState
+*REMOVED*[KILNX038]static Kiln.CreatureControl.CheckLanding(Kiln.ControlLeaseSnapshot! authority) -> Kiln.LandingCheck
+static Kiln.CreatureControl.CheckLanding(Kiln.ControlLeaseSnapshot! authority) -> Kiln.LandingCheck
+*REMOVED*[KILNX038]static Kiln.CreatureControl.CheckLanding(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightLanding landing) -> Kiln.LandingCheck
+static Kiln.CreatureControl.CheckLanding(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightLanding landing) -> Kiln.LandingCheck
+*REMOVED*[KILNX038]static Kiln.CreatureControl.DriveFlightVelocity(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightVelocity velocity) -> Kiln.FlightResult
+static Kiln.CreatureControl.DriveFlightVelocity(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightVelocity velocity) -> Kiln.FlightResult
+*REMOVED*[KILNX038]static Kiln.CreatureControl.Land(Kiln.ControlLeaseSnapshot! authority) -> Kiln.LandingCheck
+static Kiln.CreatureControl.Land(Kiln.ControlLeaseSnapshot! authority) -> Kiln.LandingCheck
+*REMOVED*[KILNX038]static Kiln.CreatureControl.Land(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightLanding landing) -> Kiln.LandingCheck
+static Kiln.CreatureControl.Land(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightLanding landing) -> Kiln.LandingCheck
+*REMOVED*[KILNX038]static Kiln.CreatureControl.ReadFlight(Kiln.ControlLeaseSnapshot! authority) -> Kiln.FlightReading
+static Kiln.CreatureControl.ReadFlight(Kiln.ControlLeaseSnapshot! authority) -> Kiln.FlightReading
+*REMOVED*[KILNX038]static Kiln.CreatureControl.TakeOff(Kiln.ControlLeaseSnapshot! authority) -> Kiln.FlightState
+static Kiln.CreatureControl.TakeOff(Kiln.ControlLeaseSnapshot! authority) -> Kiln.FlightState
+*REMOVED*[KILNX038]static Kiln.CreatureControl.TakeOff(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightTakeOff takeOff) -> Kiln.FlightState
+static Kiln.CreatureControl.TakeOff(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightTakeOff takeOff) -> Kiln.FlightState
+*REMOVED*[KILNX038]static Kiln.FlightBody.operator !=(Kiln.FlightBody left, Kiln.FlightBody right) -> bool
+static Kiln.FlightBody.operator !=(Kiln.FlightBody left, Kiln.FlightBody right) -> bool
+*REMOVED*[KILNX038]static Kiln.FlightBody.operator ==(Kiln.FlightBody left, Kiln.FlightBody right) -> bool
+static Kiln.FlightBody.operator ==(Kiln.FlightBody left, Kiln.FlightBody right) -> bool
+*REMOVED*[KILNX038]static Kiln.FlightContact.operator !=(Kiln.FlightContact left, Kiln.FlightContact right) -> bool
+static Kiln.FlightContact.operator !=(Kiln.FlightContact left, Kiln.FlightContact right) -> bool
+*REMOVED*[KILNX038]static Kiln.FlightContact.operator ==(Kiln.FlightContact left, Kiln.FlightContact right) -> bool
+static Kiln.FlightContact.operator ==(Kiln.FlightContact left, Kiln.FlightContact right) -> bool
+*REMOVED*[KILNX038]static Kiln.FlightLanding.operator !=(Kiln.FlightLanding left, Kiln.FlightLanding right) -> bool
+static Kiln.FlightLanding.operator !=(Kiln.FlightLanding left, Kiln.FlightLanding right) -> bool
+*REMOVED*[KILNX038]static Kiln.FlightLanding.operator ==(Kiln.FlightLanding left, Kiln.FlightLanding right) -> bool
+static Kiln.FlightLanding.operator ==(Kiln.FlightLanding left, Kiln.FlightLanding right) -> bool
+*REMOVED*[KILNX038]static Kiln.FlightReading.operator !=(Kiln.FlightReading left, Kiln.FlightReading right) -> bool
+static Kiln.FlightReading.operator !=(Kiln.FlightReading left, Kiln.FlightReading right) -> bool
+*REMOVED*[KILNX038]static Kiln.FlightReading.operator ==(Kiln.FlightReading left, Kiln.FlightReading right) -> bool
+static Kiln.FlightReading.operator ==(Kiln.FlightReading left, Kiln.FlightReading right) -> bool
+*REMOVED*[KILNX038]static Kiln.FlightTakeOff.operator !=(Kiln.FlightTakeOff left, Kiln.FlightTakeOff right) -> bool
+static Kiln.FlightTakeOff.operator !=(Kiln.FlightTakeOff left, Kiln.FlightTakeOff right) -> bool
+*REMOVED*[KILNX038]static Kiln.FlightTakeOff.operator ==(Kiln.FlightTakeOff left, Kiln.FlightTakeOff right) -> bool
+static Kiln.FlightTakeOff.operator ==(Kiln.FlightTakeOff left, Kiln.FlightTakeOff right) -> bool
+*REMOVED*[KILNX038]static Kiln.FlightVelocity.operator !=(Kiln.FlightVelocity left, Kiln.FlightVelocity right) -> bool
+static Kiln.FlightVelocity.operator !=(Kiln.FlightVelocity left, Kiln.FlightVelocity right) -> bool
+*REMOVED*[KILNX038]static Kiln.FlightVelocity.operator ==(Kiln.FlightVelocity left, Kiln.FlightVelocity right) -> bool
+static Kiln.FlightVelocity.operator ==(Kiln.FlightVelocity left, Kiln.FlightVelocity right) -> bool
+*REMOVED*[KILNX038]static Kiln.LandingCheck.operator !=(Kiln.LandingCheck left, Kiln.LandingCheck right) -> bool
+static Kiln.LandingCheck.operator !=(Kiln.LandingCheck left, Kiln.LandingCheck right) -> bool
+*REMOVED*[KILNX038]static Kiln.LandingCheck.operator ==(Kiln.LandingCheck left, Kiln.LandingCheck right) -> bool
+static Kiln.LandingCheck.operator ==(Kiln.LandingCheck left, Kiln.LandingCheck right) -> bool
+*REMOVED*~[KILNX038]override Kiln.FlightBody.Equals(object obj) -> bool
+~override Kiln.FlightBody.Equals(object obj) -> bool
+*REMOVED*~[KILNX038]override Kiln.FlightBody.ToString() -> string
+~override Kiln.FlightBody.ToString() -> string
+*REMOVED*~[KILNX038]override Kiln.FlightContact.Equals(object obj) -> bool
+~override Kiln.FlightContact.Equals(object obj) -> bool
+*REMOVED*~[KILNX038]override Kiln.FlightContact.ToString() -> string
+~override Kiln.FlightContact.ToString() -> string
+*REMOVED*~[KILNX038]override Kiln.FlightLanding.Equals(object obj) -> bool
+~override Kiln.FlightLanding.Equals(object obj) -> bool
+*REMOVED*~[KILNX038]override Kiln.FlightLanding.ToString() -> string
+~override Kiln.FlightLanding.ToString() -> string
+*REMOVED*~[KILNX038]override Kiln.FlightReading.Equals(object obj) -> bool
+~override Kiln.FlightReading.Equals(object obj) -> bool
+*REMOVED*~[KILNX038]override Kiln.FlightReading.ToString() -> string
+~override Kiln.FlightReading.ToString() -> string
+*REMOVED*~[KILNX038]override Kiln.FlightTakeOff.Equals(object obj) -> bool
+~override Kiln.FlightTakeOff.Equals(object obj) -> bool
+*REMOVED*~[KILNX038]override Kiln.FlightTakeOff.ToString() -> string
+~override Kiln.FlightTakeOff.ToString() -> string
+*REMOVED*~[KILNX038]override Kiln.FlightVelocity.Equals(object obj) -> bool
+~override Kiln.FlightVelocity.Equals(object obj) -> bool
+*REMOVED*~[KILNX038]override Kiln.FlightVelocity.ToString() -> string
+~override Kiln.FlightVelocity.ToString() -> string
+*REMOVED*~[KILNX038]override Kiln.LandingCheck.Equals(object obj) -> bool
+~override Kiln.LandingCheck.Equals(object obj) -> bool
+*REMOVED*~[KILNX038]override Kiln.LandingCheck.ToString() -> string
+~override Kiln.LandingCheck.ToString() -> string

@@ -6,7 +6,6 @@ using System.Numerics;
 using Kiln.HudArrangeTests;
 using Xunit;
 
-#pragma warning disable KILNX033 // the redesign's experimental surface
 
 namespace Kiln.HudBarsArrangeTests;
 

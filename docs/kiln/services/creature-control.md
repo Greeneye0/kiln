@@ -243,8 +243,7 @@ that it can track each creature's lifetime before every server step. Since 0.2.0
 Since 0.2.0-dev.33.28 [controlled landing](#controlled-landing) is available too.
 
 `TakeOff`, `DriveFlightVelocity`, `ReadFlight`, `CheckLanding`, `Land`, `CancelLanding`, their types and
-`FlightPhaseChangedEvent` are new in 0.2.0-dev.33.28 (mod API 0.2.74) and experimental
-([KILNX038](../modding/analyzers.md#kilnx038)): they can still change.
+`FlightPhaseChangedEvent` are new in 0.2.0-dev.33.28 (mod API 0.2.74).
 
 Scripted flight requires an active `PetFollow` lease, or the lease of a ride, on a body with the native `Flying` template
 and runtime flight state. A creature of a mod gets that data from its animation's

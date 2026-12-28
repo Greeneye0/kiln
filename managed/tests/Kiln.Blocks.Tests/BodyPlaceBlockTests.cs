@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
-// Places on the player character and regions of the body (0.2.0-dev.33.34, experimental KILNX037): BodyPlaceBlock,
+// Places on the player character and regions of the body (0.2.0-dev.33.34): BodyPlaceBlock,
 // BodyPartBlock with a place and what hides it, BodyRegionBlock and WornLook.HidesRegions, presets that name placed parts.
 using System.Text.Json.Nodes;
 using Xunit;
 
 namespace Kiln.BlockTests;
 
-#pragma warning disable KILNX037 // experimental body place blocks under test
 
 [Collection("item icons")]
 public sealed class BodyPlaceBlockTests : IDisposable

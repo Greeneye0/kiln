@@ -105,7 +105,6 @@ public static partial class Blocks
     /// <summary>Returns whether a pool is in the served boot table, durably accepted for the next start, or refused.
     /// RequireRegistered never writes pending storage. AcceptedNextStart consumes zero current entries and is rechecked at boot.</summary>
     [TickThreadOnly,RequiresCapability("worldtables.material_pools")]
-#pragma warning disable KILNX028
     public static DefinitionRegistrationResult Define(string name,BuildingMaterialPoolBlock block,DefinitionRegistrationOptions options)
     {
         ArgumentNullException.ThrowIfNull(block);ArgumentNullException.ThrowIfNull(options);
@@ -114,7 +113,6 @@ public static partial class Blocks
         Game.AssertTickThread();
         return Compiler.DefinePoolResult(CallerMod(),name,block,options);
     }
-#pragma warning restore KILNX028
 
     /// <summary>Defines a new terrain material as the calling mod's. The game reads its material tables once at start, so one new to this game is there from the next start;
     /// see <see cref="TableBlockHandle{T}.Status"/>. One in a data file's "terrainMaterials" section is there at once.</summary>

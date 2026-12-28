@@ -2,7 +2,6 @@
 // Hair and beards: items of the game's own kind (category Customization, slot BodyPart_Hair or BodyPart_Beard), drawn on the head by every player's game from
 // CharacterSetup.hair and .beard, as any worn item's look is (docs/re/building.md 3.2, 3.3). A look is a WornLook, cooked for the player's skeleton like a cosmetic's.
 // The client's barber and character screens list the game's own (CharacterCustomizationResource in its UI data); Barber.Wear puts one on a character from the server.
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
@@ -21,20 +20,16 @@ public sealed record HairBlock : IBlock, ITweakable
     public required PartRef<WornLook> Look { get; init; }
     /// <summary>The colours pickers offer with it: hair <see cref="CharacterColorBlock"/>s (beards: hair or beard ones) or the
     /// game's hair colours ("Hair Colour 12"). Empty (the default): every colour. Pickers' list (<see cref="LookItemInfo.Colors"/>);
-    /// a look may still name any colour. Since 0.2.0-dev.33.18 (experimental KILNX037).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// a look may still name any colour. Since 0.2.0-dev.33.18.</summary>
     public IReadOnlyList<LookRef> Colors { get; init; } = [];
     /// <summary>Who may pick it at the barber (Kiln clients list it there) and in Kiln's pickers; null: anyone. A barber pick the
     /// rule refuses is put back, and a character that joins with it refused gets its base; mods always may
-    /// (<see cref="Barber.Wear(EntityId, BlockHandle)"/>). Since 0.2.0-dev.33.18
-    /// (experimental KILNX037).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// (<see cref="Barber.Wear(EntityId, BlockHandle)"/>). Since 0.2.0-dev.33.18.</summary>
     [JsonConverter(typeof(LookUnlockConverter))]
     public LookUnlock? Unlock { get; init; }
     /// <summary>Its picture for Kiln's pickers: a PNG in the mod's folder (at most 1024x1024; a missing or broken one is left out
     /// with an error); null: the picture of the game style its look is like. The game's barber list keeps that style's picture
-    /// for now. Since 0.2.0-dev.33.18 (experimental KILNX037).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// for now. Since 0.2.0-dev.33.18.</summary>
     public string? Preview { get; init; }
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }
@@ -55,20 +50,16 @@ public sealed record BeardBlock : IBlock, ITweakable
     public required PartRef<WornLook> Look { get; init; }
     /// <summary>The colours pickers offer with it: hair <see cref="CharacterColorBlock"/>s (beards: hair or beard ones) or the
     /// game's hair colours ("Hair Colour 12"). Empty (the default): every colour. Pickers' list (<see cref="LookItemInfo.Colors"/>);
-    /// a look may still name any colour. Since 0.2.0-dev.33.18 (experimental KILNX037).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// a look may still name any colour. Since 0.2.0-dev.33.18.</summary>
     public IReadOnlyList<LookRef> Colors { get; init; } = [];
     /// <summary>Who may pick it at the barber (Kiln clients list it there) and in Kiln's pickers; null: anyone. A barber pick the
     /// rule refuses is put back, and a character that joins with it refused gets its base; mods always may
-    /// (<see cref="Barber.Wear(EntityId, BlockHandle)"/>). Since 0.2.0-dev.33.18
-    /// (experimental KILNX037).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// (<see cref="Barber.Wear(EntityId, BlockHandle)"/>). Since 0.2.0-dev.33.18.</summary>
     [JsonConverter(typeof(LookUnlockConverter))]
     public LookUnlock? Unlock { get; init; }
     /// <summary>Its picture for Kiln's pickers: a PNG in the mod's folder (at most 1024x1024; a missing or broken one is left out
     /// with an error); null: the picture of the game style its look is like. The game's barber list keeps that style's picture
-    /// for now. Since 0.2.0-dev.33.18 (experimental KILNX037).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// for now. Since 0.2.0-dev.33.18.</summary>
     public string? Preview { get; init; }
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }

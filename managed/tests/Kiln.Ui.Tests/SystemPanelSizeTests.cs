@@ -2,7 +2,6 @@
 using Kiln.FakeUi;
 using Xunit;
 
-#pragma warning disable KILNX033
 
 namespace Kiln.KeysPageClashTests;
 

@@ -12,9 +12,7 @@ public sealed class ClassicLookTests
 {
     private static readonly ClassicLookAnalyzer Built49 = new("0.2.49");
 
-    // ClassicLook is KILNX033 (experimental): the mod opts in, as the docs say
     private static string Mod(string body) => $$"""
-        #pragma warning disable KILNX033
         public sealed class M : Mod
         {
             public override void OnLoad()

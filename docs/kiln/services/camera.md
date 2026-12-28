@@ -283,7 +283,7 @@ seeds give equal shakes whatever the frame rate, `Falloff` fades it over the dur
 
 ### A follow camera that stays out of rock: Closer
 
-Since 0.2.0-dev.33.28 (experimental, `KILNX038`), a profile with `Collision = CameraCollisionPolicy.Closer` never stands
+Since 0.2.0-dev.33.28, a profile with `Collision = CameraCollisionPolicy.Closer` never stands
 in terrain or a building. Where it is tight, the camera comes closer to the point it turns around (the pivot: the
 target plus the two offsets) along the line of sight, and goes back when there is room. It works in all three rotation
 modes, with `Camera.SetLocal` and, from a server, with `Camera.Set`: the player's own client looks at its own terrain in
@@ -321,7 +321,7 @@ var result = await Camera.Set(rider, new CameraOverride(Profile: profile, Durati
 
 ### A follow camera that goes by its target's flight: BySpeed, Lead
 
-Since 0.2.0-dev.33.28 (experimental, `KILNX038`), a profile can say once how the view goes along with its target's own
+Since 0.2.0-dev.33.28, a profile can say once how the view goes along with its target's own
 movement. The player's client works it out in every frame, so nothing has to arrive in time: one `Camera.Set` for the
 whole flight is enough. The view's direction stays the player's, whatever the target does.
 
@@ -365,7 +365,7 @@ var result = await Camera.Set(rider, new CameraOverride(Profile: air, Duration: 
 
 ### Leaning into a turn, trembling, and a push: Tilt, TrembleMetres, Kick
 
-Since 0.2.0-dev.33.28 (experimental, `KILNX038`). The first two belong to the profile and are worked out in every frame like
+Since 0.2.0-dev.33.28. The first two belong to the profile and are worked out in every frame like
 the ones above; the third is a call for one moment.
 
 ```csharp

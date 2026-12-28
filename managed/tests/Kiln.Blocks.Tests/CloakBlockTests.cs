@@ -6,7 +6,6 @@ using Xunit;
 
 namespace Kiln.BlockTests;
 
-#pragma warning disable KILNX037 // the body places a cloak is drawn in
 
 [Collection("item icons")]
 public sealed class CloakBlockTests : IDisposable

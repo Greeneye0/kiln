@@ -185,9 +185,7 @@ public sealed class LeftOutTests : IDisposable
         // hair with id 0 would be "none": the character keeps what it wears, and the log says once which look is missing
         var hair = LeftOutBlocks.StandIn(Blocks.AllMods.Single(m => m.Id == id), "mohawk", new HairBlock { Name = "M", Look = new WornLook() }, "needs \"base\"")!;
         Assert.False(Barber.Wear(new EntityId(7), hair));
-#pragma warning disable KILNX037
         Assert.False(BodyParts.Wear(new EntityId(7), hair));
-#pragma warning restore KILNX037
         Assert.Single(_log.Lines, l => l.Level == LogLevel.Warn && l.Text.Contains($"{id}:mohawk was left out", StringComparison.Ordinal));
 
         var routine = LeftOutBlocks.StandIn(Blocks.AllMods.Single(m => m.Id == id), "day", new RoutineBlock(), "needs \"base\"")!;

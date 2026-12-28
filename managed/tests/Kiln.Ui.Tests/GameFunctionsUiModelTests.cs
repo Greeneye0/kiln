@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 using Xunit;
 
-#pragma warning disable KILNX033 // the redesign's experimental surface
 
 namespace Kiln.SystemPagesTests;
 

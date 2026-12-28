@@ -6,7 +6,6 @@
 using System.Text.Json.Nodes;
 using Kiln.Registry;
 
-#pragma warning disable KILNX031
 
 namespace Kiln;
 

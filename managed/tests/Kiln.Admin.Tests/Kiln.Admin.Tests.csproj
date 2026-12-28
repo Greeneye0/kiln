@@ -9,7 +9,7 @@
     <OutputType>Exe</OutputType>
     <!-- AltarPlaceTests injects a create-then-error kiln.build table into the real managed PlaceProp. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>$(NoWarn);CS1591;KILNX002;xUnit1031;xUnit1051</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;xUnit1031;xUnit1051</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

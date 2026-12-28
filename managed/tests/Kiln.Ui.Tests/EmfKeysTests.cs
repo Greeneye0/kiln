@@ -9,7 +9,6 @@ using System.Text.RegularExpressions;
 using Kiln.FakeUi;
 using Xunit;
 
-#pragma warning disable KILNX033 // the redesign's experimental surface
 
 namespace Kiln.EmfKeysTests;
 

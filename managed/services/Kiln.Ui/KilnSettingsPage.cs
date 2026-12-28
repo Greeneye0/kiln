@@ -10,7 +10,6 @@
 //  - Settings > <mod>: the mod's typed configs (ConfigFields over ConfigScreens' model), its own pages (Ui.AddConfigPage)
 //    and its action rows (Ui.AddSettingsActions).
 // One model for all (SettingsForm.cs). Render thread (the page's), apart from what the stores do themselves.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The places, parts and hidden regions of the loaded mods (0.2.0-dev.33.34, experimental KILNX037). Kiln.Blocks registers
+// The places, parts and hidden regions of the loaded mods (0.2.0-dev.33.34). Kiln.Blocks registers
 // them when a mod's blocks commit and forgets a mod's when it reloads; BodyPlaces and BodyRegions read them,
 // AppearanceRuntime draws from them, and native kiln.visuals gets the parts through BodyPartNative.SetDefs after each change.
 // A part in a place is NOT in CharacterCatalog: BodyPartInfo has a slot of the game's, so its pickers would offer it there.

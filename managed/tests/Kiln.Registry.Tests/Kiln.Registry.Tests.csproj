@@ -7,7 +7,7 @@
     <RootNamespace>Kiln.RegistryTests</RootNamespace>
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
-    <NoWarn>$(NoWarn);CS1591;KILNX031</NoWarn>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
     <!-- review-gate-g13 R11: a fake kiln.registry.declared table (function pointers) under the native backend -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>

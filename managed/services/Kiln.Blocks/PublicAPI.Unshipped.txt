@@ -946,5 +946,553 @@ override Kiln.SubsurfaceBlock.ToString() -> string!
 static Kiln.SubsurfaceBlock.implicit operator Kiln.SubsurfaceBlock!(bool on) -> Kiln.SubsurfaceBlock!
 static Kiln.SubsurfaceBlock.operator !=(Kiln.SubsurfaceBlock? left, Kiln.SubsurfaceBlock? right) -> bool
 static Kiln.SubsurfaceBlock.operator ==(Kiln.SubsurfaceBlock? left, Kiln.SubsurfaceBlock? right) -> bool
-[KILNX037]Kiln.CharacterPresetBlock.InCreator.get -> bool
-[KILNX037]Kiln.CharacterPresetBlock.InCreator.init -> void
+Kiln.CharacterPresetBlock.InCreator.get -> bool
+Kiln.CharacterPresetBlock.InCreator.init -> void
+*REMOVED*[KILNX037]Kiln.BeardBlock.Colors.get -> System.Collections.Generic.IReadOnlyList<Kiln.LookRef>!
+Kiln.BeardBlock.Colors.get -> System.Collections.Generic.IReadOnlyList<Kiln.LookRef>!
+*REMOVED*[KILNX037]Kiln.BeardBlock.Colors.init -> void
+Kiln.BeardBlock.Colors.init -> void
+*REMOVED*[KILNX037]Kiln.BeardBlock.Preview.get -> string?
+Kiln.BeardBlock.Preview.get -> string?
+*REMOVED*[KILNX037]Kiln.BeardBlock.Preview.init -> void
+Kiln.BeardBlock.Preview.init -> void
+*REMOVED*[KILNX037]Kiln.BeardBlock.Unlock.get -> Kiln.LookUnlock?
+Kiln.BeardBlock.Unlock.get -> Kiln.LookUnlock?
+*REMOVED*[KILNX037]Kiln.BeardBlock.Unlock.init -> void
+Kiln.BeardBlock.Unlock.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPartBlock
+Kiln.BodyPartBlock
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.<Clone>$() -> Kiln.BodyPartBlock!
+Kiln.BodyPartBlock.<Clone>$() -> Kiln.BodyPartBlock!
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.BodyPartBlock() -> void
+Kiln.BodyPartBlock.BodyPartBlock() -> void
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Description.get -> string?
+Kiln.BodyPartBlock.Description.get -> string?
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Description.init -> void
+Kiln.BodyPartBlock.Description.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Equals(Kiln.BodyPartBlock? other) -> bool
+Kiln.BodyPartBlock.Equals(Kiln.BodyPartBlock? other) -> bool
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Gradient.get -> Kiln.PartGradient
+Kiln.BodyPartBlock.Gradient.get -> Kiln.PartGradient
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Gradient.init -> void
+Kiln.BodyPartBlock.Gradient.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.HiddenBy.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPart>?
+Kiln.BodyPartBlock.HiddenBy.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPart>?
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.HiddenBy.init -> void
+Kiln.BodyPartBlock.HiddenBy.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.HiddenFor.get -> Kiln.Fit?
+Kiln.BodyPartBlock.HiddenFor.get -> Kiln.Fit?
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.HiddenFor.init -> void
+Kiln.BodyPartBlock.HiddenFor.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.HiddenWith.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPart>?
+Kiln.BodyPartBlock.HiddenWith.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPart>?
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.HiddenWith.init -> void
+Kiln.BodyPartBlock.HiddenWith.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.HideInFirstPerson.get -> bool
+Kiln.BodyPartBlock.HideInFirstPerson.get -> bool
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.HideInFirstPerson.init -> void
+Kiln.BodyPartBlock.HideInFirstPerson.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Look.get -> Kiln.PartRef<Kiln.WornLook!>!
+Kiln.BodyPartBlock.Look.get -> Kiln.PartRef<Kiln.WornLook!>!
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Look.init -> void
+Kiln.BodyPartBlock.Look.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Name.get -> string!
+Kiln.BodyPartBlock.Name.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Name.init -> void
+Kiln.BodyPartBlock.Name.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Part.get -> Kiln.BodyPartSlot
+Kiln.BodyPartBlock.Part.get -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Part.init -> void
+Kiln.BodyPartBlock.Part.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Place.get -> Kiln.BodyPlaceRef?
+Kiln.BodyPartBlock.Place.get -> Kiln.BodyPlaceRef?
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Place.init -> void
+Kiln.BodyPartBlock.Place.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Tweak.get -> Kiln.FieldValues!
+Kiln.BodyPartBlock.Tweak.get -> Kiln.FieldValues!
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Tweak.init -> void
+Kiln.BodyPartBlock.Tweak.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Was.get -> string?
+Kiln.BodyPartBlock.Was.get -> string?
+*REMOVED*[KILNX037]Kiln.BodyPartBlock.Was.init -> void
+Kiln.BodyPartBlock.Was.init -> void
+*REMOVED*[KILNX037]Kiln.BodyParts
+Kiln.BodyParts
+*REMOVED*[KILNX037]Kiln.BodyPlaceBlock
+Kiln.BodyPlaceBlock
+*REMOVED*[KILNX037]Kiln.BodyPlaceBlock.<Clone>$() -> Kiln.BodyPlaceBlock!
+Kiln.BodyPlaceBlock.<Clone>$() -> Kiln.BodyPlaceBlock!
+*REMOVED*[KILNX037]Kiln.BodyPlaceBlock.BodyPlaceBlock() -> void
+Kiln.BodyPlaceBlock.BodyPlaceBlock() -> void
+*REMOVED*[KILNX037]Kiln.BodyPlaceBlock.Description.get -> string?
+Kiln.BodyPlaceBlock.Description.get -> string?
+*REMOVED*[KILNX037]Kiln.BodyPlaceBlock.Description.init -> void
+Kiln.BodyPlaceBlock.Description.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPlaceBlock.Equals(Kiln.BodyPlaceBlock? other) -> bool
+Kiln.BodyPlaceBlock.Equals(Kiln.BodyPlaceBlock? other) -> bool
+*REMOVED*[KILNX037]Kiln.BodyPlaceBlock.Name.get -> string!
+Kiln.BodyPlaceBlock.Name.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyPlaceBlock.Name.init -> void
+Kiln.BodyPlaceBlock.Name.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPlaceBlock.Unlock.get -> Kiln.LookUnlock?
+Kiln.BodyPlaceBlock.Unlock.get -> Kiln.LookUnlock?
+*REMOVED*[KILNX037]Kiln.BodyPlaceBlock.Unlock.init -> void
+Kiln.BodyPlaceBlock.Unlock.init -> void
+*REMOVED*[KILNX037]Kiln.BodyPlaceBlock.Was.get -> string?
+Kiln.BodyPlaceBlock.Was.get -> string?
+*REMOVED*[KILNX037]Kiln.BodyPlaceBlock.Was.init -> void
+Kiln.BodyPlaceBlock.Was.init -> void
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock
+Kiln.BodyRegionBlock
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.<Clone>$() -> Kiln.BodyRegionBlock!
+Kiln.BodyRegionBlock.<Clone>$() -> Kiln.BodyRegionBlock!
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.BodyRegionBlock() -> void
+Kiln.BodyRegionBlock.BodyRegionBlock() -> void
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.Bone.get -> string?
+Kiln.BodyRegionBlock.Bone.get -> string?
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.Bone.init -> void
+Kiln.BodyRegionBlock.Bone.init -> void
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.Equals(Kiln.BodyRegionBlock? other) -> bool
+Kiln.BodyRegionBlock.Equals(Kiln.BodyRegionBlock? other) -> bool
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.Model.get -> string?
+Kiln.BodyRegionBlock.Model.get -> string?
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.Model.init -> void
+Kiln.BodyRegionBlock.Model.init -> void
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.Name.get -> string!
+Kiln.BodyRegionBlock.Name.get -> string!
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.Name.init -> void
+Kiln.BodyRegionBlock.Name.init -> void
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.Of.get -> Kiln.BodyPartSlot
+Kiln.BodyRegionBlock.Of.get -> Kiln.BodyPartSlot
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.Of.init -> void
+Kiln.BodyRegionBlock.Of.init -> void
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.Volumes.get -> System.Collections.Generic.IReadOnlyList<Kiln.RegionVolume!>?
+Kiln.BodyRegionBlock.Volumes.get -> System.Collections.Generic.IReadOnlyList<Kiln.RegionVolume!>?
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.Volumes.init -> void
+Kiln.BodyRegionBlock.Volumes.init -> void
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.Was.get -> string?
+Kiln.BodyRegionBlock.Was.get -> string?
+*REMOVED*[KILNX037]Kiln.BodyRegionBlock.Was.init -> void
+Kiln.BodyRegionBlock.Was.init -> void
+*REMOVED*[KILNX037]Kiln.BoneClipBlock
+Kiln.BoneClipBlock
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.<Clone>$() -> Kiln.BoneClipBlock!
+Kiln.BoneClipBlock.<Clone>$() -> Kiln.BoneClipBlock!
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Animation.get -> string?
+Kiln.BoneClipBlock.Animation.get -> string?
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Animation.init -> void
+Kiln.BoneClipBlock.Animation.init -> void
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.BoneClipBlock() -> void
+Kiln.BoneClipBlock.BoneClipBlock() -> void
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Bones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, float>?
+Kiln.BoneClipBlock.Bones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, float>?
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Bones.init -> void
+Kiln.BoneClipBlock.Bones.init -> void
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Equals(Kiln.BoneClipBlock? other) -> bool
+Kiln.BoneClipBlock.Equals(Kiln.BoneClipBlock? other) -> bool
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Fade.get -> float
+Kiln.BoneClipBlock.Fade.get -> float
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Fade.init -> void
+Kiln.BoneClipBlock.Fade.init -> void
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Gltf.get -> string!
+Kiln.BoneClipBlock.Gltf.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Gltf.init -> void
+Kiln.BoneClipBlock.Gltf.init -> void
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.KeepsDirection.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.BoneClipBlock.KeepsDirection.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.KeepsDirection.init -> void
+Kiln.BoneClipBlock.KeepsDirection.init -> void
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Loop.get -> bool
+Kiln.BoneClipBlock.Loop.get -> bool
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Loop.init -> void
+Kiln.BoneClipBlock.Loop.init -> void
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Name.get -> string?
+Kiln.BoneClipBlock.Name.get -> string?
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Name.init -> void
+Kiln.BoneClipBlock.Name.init -> void
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Order.get -> int
+Kiln.BoneClipBlock.Order.get -> int
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Order.init -> void
+Kiln.BoneClipBlock.Order.init -> void
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Set.get -> string?
+Kiln.BoneClipBlock.Set.get -> string?
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Set.init -> void
+Kiln.BoneClipBlock.Set.init -> void
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Speed.get -> float
+Kiln.BoneClipBlock.Speed.get -> float
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Speed.init -> void
+Kiln.BoneClipBlock.Speed.init -> void
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Was.get -> string?
+Kiln.BoneClipBlock.Was.get -> string?
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Was.init -> void
+Kiln.BoneClipBlock.Was.init -> void
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Weight.get -> float
+Kiln.BoneClipBlock.Weight.get -> float
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.Weight.init -> void
+Kiln.BoneClipBlock.Weight.init -> void
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.While.get -> Kiln.PlayerStateRef?
+Kiln.BoneClipBlock.While.get -> Kiln.PlayerStateRef?
+*REMOVED*[KILNX037]Kiln.BoneClipBlock.While.init -> void
+Kiln.BoneClipBlock.While.init -> void
+*REMOVED*[KILNX037]Kiln.BoneSetBlock
+Kiln.BoneSetBlock
+*REMOVED*[KILNX037]Kiln.BoneSetBlock.<Clone>$() -> Kiln.BoneSetBlock!
+Kiln.BoneSetBlock.<Clone>$() -> Kiln.BoneSetBlock!
+*REMOVED*[KILNX037]Kiln.BoneSetBlock.BoneSetBlock() -> void
+Kiln.BoneSetBlock.BoneSetBlock() -> void
+*REMOVED*[KILNX037]Kiln.BoneSetBlock.Equals(Kiln.BoneSetBlock? other) -> bool
+Kiln.BoneSetBlock.Equals(Kiln.BoneSetBlock? other) -> bool
+*REMOVED*[KILNX037]Kiln.BoneSetBlock.Model.get -> string!
+Kiln.BoneSetBlock.Model.get -> string!
+*REMOVED*[KILNX037]Kiln.BoneSetBlock.Model.init -> void
+Kiln.BoneSetBlock.Model.init -> void
+*REMOVED*[KILNX037]Kiln.BoneSetBlock.Name.get -> string?
+Kiln.BoneSetBlock.Name.get -> string?
+*REMOVED*[KILNX037]Kiln.BoneSetBlock.Name.init -> void
+Kiln.BoneSetBlock.Name.init -> void
+*REMOVED*[KILNX037]Kiln.BoneSetBlock.Swing.get -> System.Collections.Generic.IReadOnlyList<Kiln.ModelChainBlock!>!
+Kiln.BoneSetBlock.Swing.get -> System.Collections.Generic.IReadOnlyList<Kiln.ModelChainBlock!>!
+*REMOVED*[KILNX037]Kiln.BoneSetBlock.Swing.init -> void
+Kiln.BoneSetBlock.Swing.init -> void
+*REMOVED*[KILNX037]Kiln.BoneSetBlock.Was.get -> string?
+Kiln.BoneSetBlock.Was.get -> string?
+*REMOVED*[KILNX037]Kiln.BoneSetBlock.Was.init -> void
+Kiln.BoneSetBlock.Was.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock
+Kiln.CharacterColorBlock
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.<Clone>$() -> Kiln.CharacterColorBlock!
+Kiln.CharacterColorBlock.<Clone>$() -> Kiln.CharacterColorBlock!
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Base.get -> string?
+Kiln.CharacterColorBlock.Base.get -> string?
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Base.init -> void
+Kiln.CharacterColorBlock.Base.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.CharacterColorBlock() -> void
+Kiln.CharacterColorBlock.CharacterColorBlock() -> void
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Color.get -> string!
+Kiln.CharacterColorBlock.Color.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Color.init -> void
+Kiln.CharacterColorBlock.Color.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Equals(Kiln.CharacterColorBlock? other) -> bool
+Kiln.CharacterColorBlock.Equals(Kiln.CharacterColorBlock? other) -> bool
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Kind.get -> Kiln.CharacterColorKind
+Kiln.CharacterColorBlock.Kind.get -> Kiln.CharacterColorKind
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Kind.init -> void
+Kiln.CharacterColorBlock.Kind.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Name.get -> string!
+Kiln.CharacterColorBlock.Name.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Name.init -> void
+Kiln.CharacterColorBlock.Name.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Tips.get -> string?
+Kiln.CharacterColorBlock.Tips.get -> string?
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Tips.init -> void
+Kiln.CharacterColorBlock.Tips.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Unlock.get -> Kiln.LookUnlock?
+Kiln.CharacterColorBlock.Unlock.get -> Kiln.LookUnlock?
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Unlock.init -> void
+Kiln.CharacterColorBlock.Unlock.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Was.get -> string?
+Kiln.CharacterColorBlock.Was.get -> string?
+*REMOVED*[KILNX037]Kiln.CharacterColorBlock.Was.init -> void
+Kiln.CharacterColorBlock.Was.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock
+Kiln.CharacterPresetBlock
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.<Clone>$() -> Kiln.CharacterPresetBlock!
+Kiln.CharacterPresetBlock.<Clone>$() -> Kiln.CharacterPresetBlock!
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Base.get -> string!
+Kiln.CharacterPresetBlock.Base.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Base.init -> void
+Kiln.CharacterPresetBlock.Base.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Beard.get -> Kiln.LookRef?
+Kiln.CharacterPresetBlock.Beard.get -> Kiln.LookRef?
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Beard.init -> void
+Kiln.CharacterPresetBlock.Beard.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.BeardColor.get -> Kiln.LookRef?
+Kiln.CharacterPresetBlock.BeardColor.get -> Kiln.LookRef?
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.BeardColor.init -> void
+Kiln.CharacterPresetBlock.BeardColor.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Body.get -> Kiln.BodyType?
+Kiln.CharacterPresetBlock.Body.get -> Kiln.BodyType?
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Body.init -> void
+Kiln.CharacterPresetBlock.Body.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.CharacterPresetBlock() -> void
+Kiln.CharacterPresetBlock.CharacterPresetBlock() -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Data.get -> object?
+Kiln.CharacterPresetBlock.Data.get -> object?
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Data.init -> void
+Kiln.CharacterPresetBlock.Data.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Equals(Kiln.CharacterPresetBlock? other) -> bool
+Kiln.CharacterPresetBlock.Equals(Kiln.CharacterPresetBlock? other) -> bool
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.EyeBrows.get -> Kiln.LookRef?
+Kiln.CharacterPresetBlock.EyeBrows.get -> Kiln.LookRef?
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.EyeBrows.init -> void
+Kiln.CharacterPresetBlock.EyeBrows.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Eyes.get -> Kiln.LookRef?
+Kiln.CharacterPresetBlock.Eyes.get -> Kiln.LookRef?
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Eyes.init -> void
+Kiln.CharacterPresetBlock.Eyes.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Group.get -> string?
+Kiln.CharacterPresetBlock.Group.get -> string?
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Group.init -> void
+Kiln.CharacterPresetBlock.Group.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Hair.get -> Kiln.LookRef?
+Kiln.CharacterPresetBlock.Hair.get -> Kiln.LookRef?
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Hair.init -> void
+Kiln.CharacterPresetBlock.Hair.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.HairColor.get -> Kiln.LookRef?
+Kiln.CharacterPresetBlock.HairColor.get -> Kiln.LookRef?
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.HairColor.init -> void
+Kiln.CharacterPresetBlock.HairColor.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Name.get -> string!
+Kiln.CharacterPresetBlock.Name.get -> string!
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Name.init -> void
+Kiln.CharacterPresetBlock.Name.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPart, Kiln.ItemRef>!
+Kiln.CharacterPresetBlock.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPart, Kiln.ItemRef>!
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Parts.init -> void
+Kiln.CharacterPresetBlock.Parts.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Places.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, string!>!
+Kiln.CharacterPresetBlock.Places.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, string!>!
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Places.init -> void
+Kiln.CharacterPresetBlock.Places.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Preview.get -> string?
+Kiln.CharacterPresetBlock.Preview.get -> string?
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Preview.init -> void
+Kiln.CharacterPresetBlock.Preview.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Skin.get -> Kiln.LookRef?
+Kiln.CharacterPresetBlock.Skin.get -> Kiln.LookRef?
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Skin.init -> void
+Kiln.CharacterPresetBlock.Skin.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Unlock.get -> Kiln.LookUnlock?
+Kiln.CharacterPresetBlock.Unlock.get -> Kiln.LookUnlock?
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Unlock.init -> void
+Kiln.CharacterPresetBlock.Unlock.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Voice.get -> string?
+Kiln.CharacterPresetBlock.Voice.get -> string?
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Voice.init -> void
+Kiln.CharacterPresetBlock.Voice.init -> void
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Was.get -> string?
+Kiln.CharacterPresetBlock.Was.get -> string?
+*REMOVED*[KILNX037]Kiln.CharacterPresetBlock.Was.init -> void
+Kiln.CharacterPresetBlock.Was.init -> void
+*REMOVED*[KILNX037]Kiln.HairBlock.Colors.get -> System.Collections.Generic.IReadOnlyList<Kiln.LookRef>!
+Kiln.HairBlock.Colors.get -> System.Collections.Generic.IReadOnlyList<Kiln.LookRef>!
+*REMOVED*[KILNX037]Kiln.HairBlock.Colors.init -> void
+Kiln.HairBlock.Colors.init -> void
+*REMOVED*[KILNX037]Kiln.HairBlock.Preview.get -> string?
+Kiln.HairBlock.Preview.get -> string?
+*REMOVED*[KILNX037]Kiln.HairBlock.Preview.init -> void
+Kiln.HairBlock.Preview.init -> void
+*REMOVED*[KILNX037]Kiln.HairBlock.Unlock.get -> Kiln.LookUnlock?
+Kiln.HairBlock.Unlock.get -> Kiln.LookUnlock?
+*REMOVED*[KILNX037]Kiln.HairBlock.Unlock.init -> void
+Kiln.HairBlock.Unlock.init -> void
+*REMOVED*[KILNX037]Kiln.LookRef
+Kiln.LookRef
+*REMOVED*[KILNX037]Kiln.LookRef.Deconstruct(out string! Value) -> void
+Kiln.LookRef.Deconstruct(out string! Value) -> void
+*REMOVED*[KILNX037]Kiln.LookRef.Equals(Kiln.LookRef other) -> bool
+Kiln.LookRef.Equals(Kiln.LookRef other) -> bool
+*REMOVED*[KILNX037]Kiln.LookRef.LookRef() -> void
+Kiln.LookRef.LookRef() -> void
+*REMOVED*[KILNX037]Kiln.LookRef.LookRef(string! Value) -> void
+Kiln.LookRef.LookRef(string! Value) -> void
+*REMOVED*[KILNX037]Kiln.LookRef.Value.get -> string!
+Kiln.LookRef.Value.get -> string!
+*REMOVED*[KILNX037]Kiln.LookRef.Value.init -> void
+Kiln.LookRef.Value.init -> void
+*REMOVED*[KILNX037]Kiln.ModelChainBlock.AngleLimit.get -> double?
+Kiln.ModelChainBlock.AngleLimit.get -> double?
+*REMOVED*[KILNX037]Kiln.ModelChainBlock.AngleLimit.init -> void
+Kiln.ModelChainBlock.AngleLimit.init -> void
+*REMOVED*[KILNX037]Kiln.ModelChainBlock.GravityScale.get -> double?
+Kiln.ModelChainBlock.GravityScale.get -> double?
+*REMOVED*[KILNX037]Kiln.ModelChainBlock.GravityScale.init -> void
+Kiln.ModelChainBlock.GravityScale.init -> void
+*REMOVED*[KILNX037]Kiln.ModelChainBlock.Inertia.get -> double?
+Kiln.ModelChainBlock.Inertia.get -> double?
+*REMOVED*[KILNX037]Kiln.ModelChainBlock.Inertia.init -> void
+Kiln.ModelChainBlock.Inertia.init -> void
+*REMOVED*[KILNX037]Kiln.ModelChainBlock.Reach.get -> System.Collections.Generic.IReadOnlyList<double>?
+Kiln.ModelChainBlock.Reach.get -> System.Collections.Generic.IReadOnlyList<double>?
+*REMOVED*[KILNX037]Kiln.ModelChainBlock.Reach.init -> void
+Kiln.ModelChainBlock.Reach.init -> void
+*REMOVED*[KILNX037]Kiln.PartGradient
+Kiln.PartGradient
+*REMOVED*[KILNX037]Kiln.PartGradient.Beard = 2 -> Kiln.PartGradient
+Kiln.PartGradient.Beard = 2 -> Kiln.PartGradient
+*REMOVED*[KILNX037]Kiln.PartGradient.Hair = 1 -> Kiln.PartGradient
+Kiln.PartGradient.Hair = 1 -> Kiln.PartGradient
+*REMOVED*[KILNX037]Kiln.PartGradient.None = 0 -> Kiln.PartGradient
+Kiln.PartGradient.None = 0 -> Kiln.PartGradient
+*REMOVED*[KILNX037]Kiln.RegionVolume
+Kiln.RegionVolume
+*REMOVED*[KILNX037]Kiln.RegionVolume.<Clone>$() -> Kiln.RegionVolume!
+Kiln.RegionVolume.<Clone>$() -> Kiln.RegionVolume!
+*REMOVED*[KILNX037]Kiln.RegionVolume.Center.get -> System.Collections.Generic.IReadOnlyList<double>!
+Kiln.RegionVolume.Center.get -> System.Collections.Generic.IReadOnlyList<double>!
+*REMOVED*[KILNX037]Kiln.RegionVolume.Center.init -> void
+Kiln.RegionVolume.Center.init -> void
+*REMOVED*[KILNX037]Kiln.RegionVolume.Equals(Kiln.RegionVolume? other) -> bool
+Kiln.RegionVolume.Equals(Kiln.RegionVolume? other) -> bool
+*REMOVED*[KILNX037]Kiln.RegionVolume.Mirror.get -> bool
+Kiln.RegionVolume.Mirror.get -> bool
+*REMOVED*[KILNX037]Kiln.RegionVolume.Mirror.init -> void
+Kiln.RegionVolume.Mirror.init -> void
+*REMOVED*[KILNX037]Kiln.RegionVolume.Radii.get -> System.Collections.Generic.IReadOnlyList<double>!
+Kiln.RegionVolume.Radii.get -> System.Collections.Generic.IReadOnlyList<double>!
+*REMOVED*[KILNX037]Kiln.RegionVolume.Radii.init -> void
+Kiln.RegionVolume.Radii.init -> void
+*REMOVED*[KILNX037]Kiln.RegionVolume.RegionVolume() -> void
+Kiln.RegionVolume.RegionVolume() -> void
+*REMOVED*[KILNX037]Kiln.WornLook.Bones.get -> string?
+Kiln.WornLook.Bones.get -> string?
+*REMOVED*[KILNX037]Kiln.WornLook.Bones.init -> void
+Kiln.WornLook.Bones.init -> void
+*REMOVED*[KILNX037]Kiln.WornLook.HidesRegions.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Kiln.WornLook.HidesRegions.get -> System.Collections.Generic.IReadOnlyList<string!>?
+*REMOVED*[KILNX037]Kiln.WornLook.HidesRegions.init -> void
+Kiln.WornLook.HidesRegions.init -> void
+*REMOVED*[KILNX037]override Kiln.BodyPartBlock.Equals(object? obj) -> bool
+override Kiln.BodyPartBlock.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.BodyPartBlock.GetHashCode() -> int
+override Kiln.BodyPartBlock.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.BodyPartBlock.ToString() -> string!
+override Kiln.BodyPartBlock.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BodyPlaceBlock.Equals(object? obj) -> bool
+override Kiln.BodyPlaceBlock.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.BodyPlaceBlock.GetHashCode() -> int
+override Kiln.BodyPlaceBlock.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.BodyPlaceBlock.ToString() -> string!
+override Kiln.BodyPlaceBlock.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BodyRegionBlock.Equals(object? obj) -> bool
+override Kiln.BodyRegionBlock.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.BodyRegionBlock.GetHashCode() -> int
+override Kiln.BodyRegionBlock.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.BodyRegionBlock.ToString() -> string!
+override Kiln.BodyRegionBlock.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BoneClipBlock.Equals(object? obj) -> bool
+override Kiln.BoneClipBlock.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.BoneClipBlock.GetHashCode() -> int
+override Kiln.BoneClipBlock.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.BoneClipBlock.ToString() -> string!
+override Kiln.BoneClipBlock.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.BoneSetBlock.Equals(object? obj) -> bool
+override Kiln.BoneSetBlock.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.BoneSetBlock.GetHashCode() -> int
+override Kiln.BoneSetBlock.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.BoneSetBlock.ToString() -> string!
+override Kiln.BoneSetBlock.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.CharacterColorBlock.Equals(object? obj) -> bool
+override Kiln.CharacterColorBlock.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.CharacterColorBlock.GetHashCode() -> int
+override Kiln.CharacterColorBlock.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.CharacterColorBlock.ToString() -> string!
+override Kiln.CharacterColorBlock.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.CharacterPresetBlock.Equals(object? obj) -> bool
+override Kiln.CharacterPresetBlock.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.CharacterPresetBlock.GetHashCode() -> int
+override Kiln.CharacterPresetBlock.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.CharacterPresetBlock.ToString() -> string!
+override Kiln.CharacterPresetBlock.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.LookRef.GetHashCode() -> int
+override Kiln.LookRef.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.LookRef.ToString() -> string!
+override Kiln.LookRef.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.RegionVolume.Equals(object? obj) -> bool
+override Kiln.RegionVolume.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.RegionVolume.GetHashCode() -> int
+override Kiln.RegionVolume.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.RegionVolume.ToString() -> string!
+override Kiln.RegionVolume.ToString() -> string!
+*REMOVED*[KILNX037]static Kiln.BodyPartBlock.operator !=(Kiln.BodyPartBlock? left, Kiln.BodyPartBlock? right) -> bool
+static Kiln.BodyPartBlock.operator !=(Kiln.BodyPartBlock? left, Kiln.BodyPartBlock? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyPartBlock.operator ==(Kiln.BodyPartBlock? left, Kiln.BodyPartBlock? right) -> bool
+static Kiln.BodyPartBlock.operator ==(Kiln.BodyPartBlock? left, Kiln.BodyPartBlock? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyParts.Clear(Kiln.EntityId character, Kiln.BodyPartSlot slot) -> bool
+static Kiln.BodyParts.Clear(Kiln.EntityId character, Kiln.BodyPartSlot slot) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyParts.Wear(Kiln.EntityId character, Kiln.BlockHandle! part) -> bool
+static Kiln.BodyParts.Wear(Kiln.EntityId character, Kiln.BlockHandle! part) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyParts.Wear(Kiln.EntityId character, Kiln.BodyPartSlot slot, Kiln.LookItemRef item) -> bool
+static Kiln.BodyParts.Wear(Kiln.EntityId character, Kiln.BodyPartSlot slot, Kiln.LookItemRef item) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyPlaceBlock.operator !=(Kiln.BodyPlaceBlock? left, Kiln.BodyPlaceBlock? right) -> bool
+static Kiln.BodyPlaceBlock.operator !=(Kiln.BodyPlaceBlock? left, Kiln.BodyPlaceBlock? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyPlaceBlock.operator ==(Kiln.BodyPlaceBlock? left, Kiln.BodyPlaceBlock? right) -> bool
+static Kiln.BodyPlaceBlock.operator ==(Kiln.BodyPlaceBlock? left, Kiln.BodyPlaceBlock? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyRegionBlock.operator !=(Kiln.BodyRegionBlock? left, Kiln.BodyRegionBlock? right) -> bool
+static Kiln.BodyRegionBlock.operator !=(Kiln.BodyRegionBlock? left, Kiln.BodyRegionBlock? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BodyRegionBlock.operator ==(Kiln.BodyRegionBlock? left, Kiln.BodyRegionBlock? right) -> bool
+static Kiln.BodyRegionBlock.operator ==(Kiln.BodyRegionBlock? left, Kiln.BodyRegionBlock? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BoneClipBlock.operator !=(Kiln.BoneClipBlock? left, Kiln.BoneClipBlock? right) -> bool
+static Kiln.BoneClipBlock.operator !=(Kiln.BoneClipBlock? left, Kiln.BoneClipBlock? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BoneClipBlock.operator ==(Kiln.BoneClipBlock? left, Kiln.BoneClipBlock? right) -> bool
+static Kiln.BoneClipBlock.operator ==(Kiln.BoneClipBlock? left, Kiln.BoneClipBlock? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BoneSetBlock.operator !=(Kiln.BoneSetBlock? left, Kiln.BoneSetBlock? right) -> bool
+static Kiln.BoneSetBlock.operator !=(Kiln.BoneSetBlock? left, Kiln.BoneSetBlock? right) -> bool
+*REMOVED*[KILNX037]static Kiln.BoneSetBlock.operator ==(Kiln.BoneSetBlock? left, Kiln.BoneSetBlock? right) -> bool
+static Kiln.BoneSetBlock.operator ==(Kiln.BoneSetBlock? left, Kiln.BoneSetBlock? right) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterColorBlock.operator !=(Kiln.CharacterColorBlock? left, Kiln.CharacterColorBlock? right) -> bool
+static Kiln.CharacterColorBlock.operator !=(Kiln.CharacterColorBlock? left, Kiln.CharacterColorBlock? right) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterColorBlock.operator ==(Kiln.CharacterColorBlock? left, Kiln.CharacterColorBlock? right) -> bool
+static Kiln.CharacterColorBlock.operator ==(Kiln.CharacterColorBlock? left, Kiln.CharacterColorBlock? right) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterPresetBlock.operator !=(Kiln.CharacterPresetBlock? left, Kiln.CharacterPresetBlock? right) -> bool
+static Kiln.CharacterPresetBlock.operator !=(Kiln.CharacterPresetBlock? left, Kiln.CharacterPresetBlock? right) -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterPresetBlock.operator ==(Kiln.CharacterPresetBlock? left, Kiln.CharacterPresetBlock? right) -> bool
+static Kiln.CharacterPresetBlock.operator ==(Kiln.CharacterPresetBlock? left, Kiln.CharacterPresetBlock? right) -> bool
+*REMOVED*[KILNX037]static Kiln.LookRef.implicit operator Kiln.LookRef(Kiln.BlockHandle! handle) -> Kiln.LookRef
+static Kiln.LookRef.implicit operator Kiln.LookRef(Kiln.BlockHandle! handle) -> Kiln.LookRef
+*REMOVED*[KILNX037]static Kiln.LookRef.implicit operator Kiln.LookRef(string! value) -> Kiln.LookRef
+static Kiln.LookRef.implicit operator Kiln.LookRef(string! value) -> Kiln.LookRef
+*REMOVED*[KILNX037]static Kiln.LookRef.operator !=(Kiln.LookRef left, Kiln.LookRef right) -> bool
+static Kiln.LookRef.operator !=(Kiln.LookRef left, Kiln.LookRef right) -> bool
+*REMOVED*[KILNX037]static Kiln.LookRef.operator ==(Kiln.LookRef left, Kiln.LookRef right) -> bool
+static Kiln.LookRef.operator ==(Kiln.LookRef left, Kiln.LookRef right) -> bool
+*REMOVED*[KILNX037]static Kiln.RegionVolume.operator !=(Kiln.RegionVolume? left, Kiln.RegionVolume? right) -> bool
+static Kiln.RegionVolume.operator !=(Kiln.RegionVolume? left, Kiln.RegionVolume? right) -> bool
+*REMOVED*[KILNX037]static Kiln.RegionVolume.operator ==(Kiln.RegionVolume? left, Kiln.RegionVolume? right) -> bool
+static Kiln.RegionVolume.operator ==(Kiln.RegionVolume? left, Kiln.RegionVolume? right) -> bool
+*REMOVED*[KILNX038]Kiln.AIBlock.Flight.get -> Kiln.FlightBlock?
+Kiln.AIBlock.Flight.get -> Kiln.FlightBlock?
+*REMOVED*[KILNX038]Kiln.AIBlock.Flight.init -> void
+Kiln.AIBlock.Flight.init -> void
+*REMOVED*[KILNX038]Kiln.FlightBlock
+Kiln.FlightBlock
+*REMOVED*[KILNX038]Kiln.FlightBlock.<Clone>$() -> Kiln.FlightBlock!
+Kiln.FlightBlock.<Clone>$() -> Kiln.FlightBlock!
+*REMOVED*[KILNX038]Kiln.FlightBlock.Acceleration.get -> double?
+Kiln.FlightBlock.Acceleration.get -> double?
+*REMOVED*[KILNX038]Kiln.FlightBlock.Acceleration.init -> void
+Kiln.FlightBlock.Acceleration.init -> void
+*REMOVED*[KILNX038]Kiln.FlightBlock.Equals(Kiln.FlightBlock? other) -> bool
+Kiln.FlightBlock.Equals(Kiln.FlightBlock? other) -> bool
+*REMOVED*[KILNX038]Kiln.FlightBlock.FallsWhenHit.get -> bool?
+Kiln.FlightBlock.FallsWhenHit.get -> bool?
+*REMOVED*[KILNX038]Kiln.FlightBlock.FallsWhenHit.init -> void
+Kiln.FlightBlock.FallsWhenHit.init -> void
+*REMOVED*[KILNX038]Kiln.FlightBlock.FlightBlock() -> void
+Kiln.FlightBlock.FlightBlock() -> void
+*REMOVED*[KILNX038]Kiln.FlightBlock.StartsFlying.get -> bool?
+Kiln.FlightBlock.StartsFlying.get -> bool?
+*REMOVED*[KILNX038]Kiln.FlightBlock.StartsFlying.init -> void
+Kiln.FlightBlock.StartsFlying.init -> void
+*REMOVED*[KILNX038]Kiln.FlightLooks
+Kiln.FlightLooks
+*REMOVED*[KILNX038]Kiln.FlightLooks.Game = 0 -> Kiln.FlightLooks
+Kiln.FlightLooks.Game = 0 -> Kiln.FlightLooks
+*REMOVED*[KILNX038]Kiln.FlightLooks.Mod = 1 -> Kiln.FlightLooks
+Kiln.FlightLooks.Mod = 1 -> Kiln.FlightLooks
+*REMOVED*[KILNX038]Kiln.FlightRolesBlock.Looks.get -> Kiln.FlightLooks
+Kiln.FlightRolesBlock.Looks.get -> Kiln.FlightLooks
+*REMOVED*[KILNX038]Kiln.FlightRolesBlock.Looks.init -> void
+Kiln.FlightRolesBlock.Looks.init -> void
+*REMOVED*[KILNX038]override Kiln.FlightBlock.Equals(object? obj) -> bool
+override Kiln.FlightBlock.Equals(object? obj) -> bool
+*REMOVED*[KILNX038]override Kiln.FlightBlock.GetHashCode() -> int
+override Kiln.FlightBlock.GetHashCode() -> int
+*REMOVED*[KILNX038]override Kiln.FlightBlock.ToString() -> string!
+override Kiln.FlightBlock.ToString() -> string!
+*REMOVED*[KILNX038]static Kiln.FlightBlock.operator !=(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
+static Kiln.FlightBlock.operator !=(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
+*REMOVED*[KILNX038]static Kiln.FlightBlock.operator ==(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
+static Kiln.FlightBlock.operator ==(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
+*REMOVED*~[KILNX037]override Kiln.LookRef.Equals(object obj) -> bool
+~override Kiln.LookRef.Equals(object obj) -> bool

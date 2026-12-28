@@ -13,7 +13,6 @@
 //
 // The key of ShroudForge's own window is a row too while that window runs (ShroudForgeMenu.WindowKey): ShroudForge reads the
 // keyboard itself, so the key works beside every binding on it. It is only shown here (KeyAction.External), never changed.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (tones, hint actions)
 
 namespace Kiln;
 

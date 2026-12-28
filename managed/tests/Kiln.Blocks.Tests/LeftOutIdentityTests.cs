@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The handle of a left-out block (LeftOut.cs) has the ids and the name the block has when it is there, for every kind that
 // has such a handle: a mod that keeps an id, compares one or sends one is right with and without the block, and no id is 0.
-#pragma warning disable KILNX037  // characters' own looks are experimental
 using Kiln;
 using Xunit;
 

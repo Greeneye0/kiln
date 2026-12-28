@@ -15,7 +15,6 @@
 // browser as the old page drew it shows instead (ShellLegacyPages). Render thread only.
 using System.Globalization;
 
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
 

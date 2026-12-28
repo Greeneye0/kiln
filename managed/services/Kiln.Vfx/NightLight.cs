@@ -9,7 +9,7 @@ namespace Kiln;
 /// <summary>
 /// A night as a mod asks for it. Every strength is a factor on the game's own night: 1 is the game's, 0 is none of that light,
 /// above 1 is brighter. They act at night only, weighted by the game's own fade of the moon; the day is untouched. Torches, lanterns,
-/// spells and the HUD have light of their own and keep it. Since 0.2.0-dev.33.34. Experimental.
+/// spells and the HUD have light of their own and keep it. Since 0.2.0-dev.33.34.
 /// </summary>
 public sealed record NightLightOptions
 {
@@ -135,7 +135,7 @@ public sealed record NightLightDrawn
 /// </code>
 /// One hold per mod and target (everyone, or one player). The newest wins and the one beneath comes back; a player's own hold goes
 /// before everyone's. A mod's holds end when it unloads, a player's when they leave. Any thread. A client mod's own
-/// <see cref="ClientNightLight"/> goes before these on its player's screen. Since 0.2.0-dev.33.34. Experimental.
+/// <see cref="ClientNightLight"/> goes before these on its player's screen. Since 0.2.0-dev.33.34.
 /// </summary>
 public static class NightLight
 {
@@ -200,7 +200,7 @@ public static class NightLight
 /// ClientNightLight.Release();
 /// </code>
 /// One hold per mod, the newest wins and the one beneath comes back; a mod's hold ends when it unloads. Any thread. Since
-/// 0.2.0-dev.33.34. Experimental. The adjustment for overhead cover since 1.0 still needs a check in a running game.
+/// 0.2.0-dev.33.34. The adjustment for overhead cover since 1.0 still needs a check in a running game.
 /// </summary>
 public static class ClientNightLight
 {

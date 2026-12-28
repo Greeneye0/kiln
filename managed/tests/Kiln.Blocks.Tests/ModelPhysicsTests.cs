@@ -87,7 +87,6 @@ public sealed class ModelPhysicsTests : IDisposable
             Assert.Equal(field, Assert.Throws<BlockError>(() => NpcPhysics.Check(ctx, Body(bad), "body")).Field);
     }
 
-#pragma warning disable KILNX037  // the four optional fields of 0.2.0-dev.33.34
     // tools/modelcook/tests/test_chains.py hashes the same two requests to the same values
     [Fact]
     public void The_four_fields_a_chain_may_give_are_part_of_the_request_as_the_cook_writes_it()
@@ -143,7 +142,6 @@ public sealed class ModelPhysicsTests : IDisposable
         foreach (var bad in new[] { -0.1, double.NaN, double.PositiveInfinity, 1e39 })
             Assert.Equal("body.chains[0].wind", Assert.Throws<BlockError>(() => NpcPhysics.Check(ctx, Body(plain with { Wind = bad }), "body")).Field);
     }
-#pragma warning restore KILNX037
 
     [Fact]
     public void The_json_form_round_trips_and_names_each_collider_by_type()

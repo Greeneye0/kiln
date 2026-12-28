@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Body slots (experimental, KILNX037): skin, eyebrow and eye colours, hair and beard items and colours. Native entries,
+// Body slots: skin, eyebrow and eye colours, hair and beard items and colours. Native entries,
 // the format 3 frames on kiln:visuals3 (16-bit slot mask) and the format 1/2 downgrades that leave the body slots out.
 using Kiln;
 using Xunit;

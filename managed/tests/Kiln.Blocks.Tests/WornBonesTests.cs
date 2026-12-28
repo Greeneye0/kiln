@@ -8,7 +8,6 @@ namespace Kiln.BlockTests;
 
 public sealed class WornBonesTests
 {
-#pragma warning disable KILNX037
     private const string Mod = "own-mod";
 
     private static void Lower(WornLook look) => Compiler.Lower(new ModBlocks(Mod, 1) { ManifestClients = "mod" }, "plume", look);
@@ -72,5 +71,4 @@ public sealed class WornBonesTests
             Compiler.WornStep(look, "models/plume_f.glb", isModel: false));
         Assert.Equal("""{"op":"worn","model":"models/a.glb"}""", Compiler.WornStep(new WornLook { Model = "models/a.glb" }, "models/a.glb", isModel: true));
     }
-#pragma warning restore KILNX037
 }

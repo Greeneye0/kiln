@@ -6,7 +6,7 @@
 //    by its GUID, the skill node is in the tree the world built, the item drops as random loot;
 //  - an older block's clone (the Frostbolt sample's Chilled status, when it is installed) is a registry entry of its mod, its own
 //    values unchanged, and a live registry edit of it applies and reverts.
-#pragma warning disable KILNX031, KILNX001
+#pragma warning disable KILNX001
 using System.Text.Json.Nodes;
 using Kiln;
 using Kiln.Registry;

@@ -8,7 +8,6 @@
 using System.Text.Json.Nodes;
 using Kiln.Registry;
 using Xunit;
-#pragma warning disable KILNX031
 
 namespace Kiln.BlockTests;
 

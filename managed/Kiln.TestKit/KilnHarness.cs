@@ -120,9 +120,7 @@ public sealed partial class KilnHarness : IDisposable
                 TestTimeout = _options.TestTimeout,
             });
             ModsBackend.Current = _mods;
-#pragma warning disable KILNX031  // the recording registry fake (KilnHarness.Registry.cs): requests are recorded, no pass runs by itself
             RegistryRuntime.Reauthor = Registry.RecordReauthor;
-#pragma warning restore KILNX031
             _unobserved = (_, e) =>
             {
                 _mods.ReportUnobserved(e.Exception);

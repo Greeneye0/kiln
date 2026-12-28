@@ -1,6 +1,6 @@
 # Bones of your own on the player
 
-Since 0.2.0-dev.33.34 (mod API 0.2.79), experimental (`KILNX037`). Swinging bones have been seen working in a
+Since 0.2.0-dev.33.34 (mod API 0.2.79). Swinging bones have been seen working in a
 real game, by the player who wears them (a skirt in the legs slot, ten chains of four bones with balls on the thighs). Not yet
 seen in a real game: clips, turns by code, and any of it on another player.
 

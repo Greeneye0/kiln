@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 using Kiln.FakeUi;
 using Xunit;
 
-#pragma warning disable KILNX033 // Game look texture metadata
 namespace Kiln.EquipmentOverlayTests;
 
 [Collection(UiSerial.Name)]

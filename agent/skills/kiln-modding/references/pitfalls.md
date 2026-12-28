@@ -80,7 +80,7 @@
 | Writing a `Kiln.Ecs` struct you read and expecting the game to change | it is a copy | `World.Write` / `World.Update` (dev.27+) |
 | An enum value of `Kiln.Ecs` used only as a constant | folded into a number: a renumbering after a game update is not caught at load | check `Ecs.Supports<T>()` for the type that holds it |
 | A test that passes under `dotnet test` taken as proof for the server | most native services are unavailable offline; cached lookups can hide that | `kiln test` on a test server too |
-| Relying on `SteamGuard` for `/questadmin` or rewards paid at a later join | not covered | a throwaway character; experimental, never run in a real client |
+| Relying on `SteamGuard` for `/questadmin` or rewards paid at a later join | not covered | a throwaway character; never run in a real client |
 | `Persist.Carried` for item data that travels with a character | `KilnUnavailableException("saves.instance_data.carried")` | `Persist.World`; not in this release |
 | Treating a set-aside item data record as lost | it waits in `InstanceData.Parked(key)`; Kiln never moves it to another item by itself | read `Parked`, `/instances`; decide in the mod |
 | `InstanceData` on a plain stack (wood, arrows) | no item entity: nothing to keep data on | data on the holder (`EntityData`, `PlayerData`) |
@@ -160,7 +160,7 @@
 | `ConfigureAwait(false)` inside a task | the code after it has left the task: `WorldConcurrent` refuses it (KILN105) | drop it; `await ctx.NextGateWindow()` before the next read |
 | `ctx.ToTick();` without `await` | nothing hops: the rest still runs on the worker (KILN105) | `await ctx.ToTick();` |
 | Moving items or spawning inside a task | tick-only APIs throw there; an unload between take and give loses items | return a plan, carry it out in tick code |
-| Keeping `KILNX003` in `NoWarn` for task-thread world API | harmless but unnecessary with dev.30.7 / mod API 0.2.16 | remove only that id; keep unrelated opt-ins |
+| Keeping a retired experimental id in `NoWarn` (anything other than `KILNX001`) | harmless but unnecessary since 1.0.0 | remove retired ids; keep `KILNX001` only in lab/test projects |
 | `WorldConcurrent` with no tick fallback | `Unavailable` on every game build without an exact profile | `WorldConcurrent.OrOnTick(ctx, offTick, onTick)` |
 | `Content.Text` on a dedicated server, or off the client's main thread | null on a server | `Texts.Get` with a client catalog on a server; call it on the main thread |
 | A server wrap that changes what a player's own character does, with no prediction stage | that player's own screen does not show it | the same stage with `WorldKind.Prediction` (dev.29.18+) |

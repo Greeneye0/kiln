@@ -6,7 +6,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-#pragma warning disable KILNX033 // binds the experimental surface (UiHint)
 
 namespace Kiln;
 

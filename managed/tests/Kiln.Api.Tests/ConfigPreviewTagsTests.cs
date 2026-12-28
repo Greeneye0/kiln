@@ -2,7 +2,6 @@
 // Setting preview metadata ([PreviewImage], ConfigPreview, ConfigEntry.Preview / PreviewFor; kiln#304):
 // display-only metadata on config entries and enum options, never written into the JSONC config file, its comments or
 // the offline schema snapshot; invalid or unreadable attributes drop only the preview with one warning, never throwing.
-#pragma warning disable KILNX033 // experimental preview metadata under test
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Reflection.Emit;

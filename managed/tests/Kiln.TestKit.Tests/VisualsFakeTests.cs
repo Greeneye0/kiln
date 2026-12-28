@@ -80,7 +80,6 @@ public sealed unsafe class VisualsFakeTests
         Assert.True(T != null);
         Assert.Equal((uint)sizeof(VisualsNative.TableCreatures), ((uint*)T)[0]);
         Assert.Equal(2u, ((uint*)T)[1]);
-#pragma warning disable KILNX037 // experimental body-parts capability
         Assert.Contains(Coverage.All, r => r.Area == "Visuals" &&
             r.Kind == CoverageKind.RecordingFake &&
             r.Capabilities.Contains(VisualsNative.Service) &&
@@ -88,7 +87,6 @@ public sealed unsafe class VisualsFakeTests
             r.Capabilities.Contains(Visuals.GliderCapability) &&
             r.Capabilities.Contains(Visuals.ColorsCapability) &&
             r.Capabilities.Contains(Visuals.BodyPartsCapability));
-#pragma warning restore KILNX037
     }
 
     [Fact]
@@ -278,7 +276,6 @@ public sealed unsafe class VisualsFakeTests
         var player = kiln.Players.Join("Tester");
         kiln.Step();
 
-#pragma warning disable KILNX037 // experimental body slots
         var copper = new Color(0xb8, 0x73, 0x33);
         var hair = CharacterCatalog.HairColors[0];
         kiln.As(mod, () => Visuals.Set(player.Entity, [
@@ -298,7 +295,6 @@ public sealed unsafe class VisualsFakeTests
             kiln.As(mod, () => Visuals.Set(player.Entity, VisualOverride.Show(VisualSlot.Hair, new ItemId(77)))));
         Assert.Equal(Visuals.BodyCapability, ex.Capability);
         kiln.As(mod, () => Visuals.Set(player.Entity, VisualOverride.Recolor(VisualSlot.EyeBrows, VisualColors.All(copper))));
-#pragma warning restore KILNX037
     }
 
     [Fact]
@@ -311,7 +307,6 @@ public sealed unsafe class VisualsFakeTests
         var player = kiln.Players.Join("Tester");
         kiln.Step();
 
-#pragma warning disable KILNX037 // experimental body slots
         var pink = new Color(0xff, 0x4f, 0xa0);
         kiln.As(styles, () => Visuals.Set(player.Entity, VisualOverride.Show(VisualSlot.Hair, new ItemId(77))));
         kiln.As(tints, () => Visuals.Set(player.Entity, VisualOverride.Recolor(VisualSlot.Hair, VisualColors.All(pink), priority: 10)));
@@ -325,7 +320,6 @@ public sealed unsafe class VisualsFakeTests
         hair = Visuals.Effective(player.Entity, VisualSlot.Hair)!.Value;
         Assert.True(hair.Hidden);
         Assert.Null(hair.Colors);
-#pragma warning restore KILNX037
     }
 
     [Fact]
@@ -337,7 +331,6 @@ public sealed unsafe class VisualsFakeTests
         var player = kiln.Players.Join("Tester");
         kiln.Step();
 
-#pragma warning disable KILNX037 // experimental body part slots
         Assert.True(Visuals.BodyPartsAvailable);
         kiln.As(mod, () => Visuals.Set(player.Entity, [
             VisualOverride.Show(VisualSlot.BodyChest, new ItemId(401), flags: VisualOverrideFlags.ApplyWhenEmpty),
@@ -361,6 +354,5 @@ public sealed unsafe class VisualsFakeTests
             kiln.As(mod, () => Visuals.Set(player.Entity, VisualOverride.Show(VisualSlot.BodyChest, new ItemId(500)))));
         Assert.Equal(Visuals.BodyPartsCapability, ex.Capability);
         kiln.As(mod, () => Visuals.Set(player.Entity, VisualOverride.Show(VisualSlot.Hair, new ItemId(77))));
-#pragma warning restore KILNX037
     }
 }

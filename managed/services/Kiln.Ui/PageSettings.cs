@@ -18,7 +18,6 @@
 // Back leaves the form for the directory with the owner's row focused again (the shell's focus memory). Where kiln.ui has no
 // game-look widgets (an older kiln-ui.dll) today's Settings page is drawn instead. The model is SettingsForm.cs, the sources
 // KilnSettingsPage.cs. Render thread.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 using System.Globalization;
 using System.Numerics;
 

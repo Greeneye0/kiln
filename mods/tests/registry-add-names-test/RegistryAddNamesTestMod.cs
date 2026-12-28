@@ -7,7 +7,7 @@
 //  - in the running world: each definition carries its texts, the clone's name and description tags answer them through
 //    kiln.content's own texts (Texts.Own, any language), Texts.Of falls back to the game's for the default, and the entry's
 //    DisplayName through the registry is its given name. registry.json's added rows (texts, textsBy) are read by the lab script.
-#pragma warning disable KILNX031, KILNX001
+#pragma warning disable KILNX001
 using System.Text.Json.Nodes;
 using Kiln;
 using Kiln.Registry;

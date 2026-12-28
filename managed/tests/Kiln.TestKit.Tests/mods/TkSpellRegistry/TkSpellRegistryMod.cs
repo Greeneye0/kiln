@@ -2,7 +2,6 @@
 // 0.2.0-dev.32 round 2: offline authoring of the buffs (magnitude, tick interval), abilities (length), impacts and items.launch
 // fields: relative edits over seeded values, as mods/samples/SpellRegistry makes them in a game; dev.32 J1c: impacts.radius and gravity,
 // items.gem, buff, bonus and restore.
-#pragma warning disable KILNX031
 using Kiln;
 using Kiln.Registry;
 using DataRegistry = Kiln.Registry.Registries;

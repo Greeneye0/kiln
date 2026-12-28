@@ -1,4 +1,3 @@
-#pragma warning disable KILNX028
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;

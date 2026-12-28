@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 // Pad hints must follow the native kill switch, not just the last input device.
-#pragma warning disable KILNX033 // Kiln's own experimental widget surface
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Kiln.FakeUi;

@@ -5,7 +5,6 @@
 // and its increment, or the choices); SCOPE (who can change it, when it takes effect); a pending restart with the value
 // running this session; why the last change was refused; for a slider whose range only ends the slider, a field to type an
 // exact value past it; and "# Show raw ID" for the config key. What it says is SettingsFacts (pure, tested). Render thread.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
 

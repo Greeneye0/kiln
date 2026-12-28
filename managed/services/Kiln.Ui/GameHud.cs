@@ -4,7 +4,6 @@
 // game's bar and reports the compass's layout; this keeps the mods' registrations, picks what shows each UI frame (the
 // screen, the mod's condition, the device in use) and draws the compass marks. After Greeneye's MIT mods (GreeneyeDS /
 // Greeneye0: Quick Deposit, The Worst Map Mod, Find); docs/kiln/services/game-hud.md.
-#pragma warning disable KILNX033 // UiGameLook (scale, art) and UiWidgets.Input (the device in use): Kiln's own experimental surface
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.InteropServices;

@@ -10,7 +10,6 @@ using Kiln.FakeUi;
 using Kiln.PageModsTests;
 using Xunit;
 
-#pragma warning disable KILNX033 // redesign internal experimental types
 
 namespace Kiln.PageModsAboutReloadTests;
 

@@ -260,19 +260,17 @@ public static class RideSeats
     public static RideSnapshot End(RideSessionId id) =>
         LiveCaller("RideSeats.End", out var gone, cleanup: true) is { } owner ? Seats.End(id, owner.Owner) : Late(gone, default);
 
-    // ---- players fly on a creature (0.2.0-dev.33.28, experimental): the ride of the calling mod, on the server tick. A late call does
+    // ---- players fly on a creature (0.2.0-dev.33.28): the ride of the calling mod, on the server tick. A late call does
     // nothing and answers a refusal. ----
 
     /// <summary>Takes off with the ridden creature in Kiln's hover flight with the creature's own limits. While a landing
     /// runs, breaks it off and flies on; <see cref="FlightResult.NotReady"/> once the engine sets the creature down. In the
     /// air it changes nothing. Since 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [RequiresCapability(FlightRiddenCapability)]
     public static FlightState TakeOff(RideSessionId ride) => TakeOffRide(ride, default);
 
     /// <summary>Takes off in a chosen way: from a stand or at a run, with a flight mode and limits. They hold until the
     /// creature is on the ground again; the next take-off may choose others. Since 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [RequiresCapability(FlightRiddenCapability)]
     public static FlightState TakeOff(RideSessionId ride, FlightTakeOff takeOff) => TakeOffRide(ride, takeOff);
 
@@ -280,13 +278,11 @@ public static class RideSeats
     /// under control. Since 0.2.0-dev.33.28.</summary>
     /// <remarks>A landing that has begun can still be broken off, by a player who walks onto the place for example:
     /// <see cref="FlightPhaseChangedEvent"/> says so, with the reason.</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [RequiresCapability(LandingCapability)]
     public static LandingCheck Land(RideSessionId ride) => LandRide(ride, default);
 
     /// <summary>Lands at a chosen place, at a run, or right where the creature is (<see cref="LandingStyle.Drop"/>, without any
     /// check). The rider stays seated. Since 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [RequiresCapability(LandingCapability)]
     public static LandingCheck Land(RideSessionId ride, FlightLanding landing) => LandRide(ride, landing);
 
@@ -295,14 +291,12 @@ public static class RideSeats
     /// <see cref="FlightResult.NotReady"/>, as for a take-off then. Where players can't fly it is
     /// <see cref="FlightResult.Unavailable"/>, and <c>Capabilities.Why("creature_control.flight.ridden")</c> says why. Since
     /// 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static FlightReading ReadFlight(RideSessionId ride) =>
         LiveCaller("RideSeats.ReadFlight", out _, cleanup: true) is { } owner
             ? Seats.ReadFlight(ride, owner.Owner) : CreatureControl.NoAuthorityReading();
 
     /// <summary>Moves the rider's place on the creature. The newest place wins while an earlier one is on its way. Since
     /// 0.2.0-dev.33.28.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideMove Move(RideSessionId ride, AttachmentOffset to)
     {
         if (LiveCaller("RideSeats.Move", out _) is not { } owner) return new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
@@ -323,7 +317,6 @@ public static class RideSeats
     /// duration of zero.</para>
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="over"/> is negative.</exception>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideMove Move(RideSessionId ride, AttachmentOffset to, TimeSpan over)
     {
         if (LiveCaller("RideSeats.Move", out _) is not { } owner) return new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
@@ -371,7 +364,6 @@ public static class RideSeats
 
     /// <summary>Chooses who steers: Kiln's seat, or only the mod. Since 0.2.0-dev.33.28.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Not a <see cref="RideDrive"/>.</exception>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideSnapshot SetDrive(RideSessionId ride, RideDrive drive)
     {
         if (LiveCaller("RideSeats.SetDrive", out var gone) is not { } owner) return Late(gone, default);
@@ -389,7 +381,6 @@ public static class RideSeats
     /// <param name="ride">The ride.</param>
     /// <param name="lead">How far, and how this flight leans.</param>
     /// <exception cref="ArgumentOutOfRangeException">A value is negative, non-finite, has <see cref="FlightLead.ViewForFullBank"/> at or below zero, or has a <see cref="FlightLead.Pivot"/> outside world coordinate width.</exception>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideSnapshot SetFlightLead(RideSessionId ride, FlightLead lead)
     {
         if (LiveCaller("RideSeats.SetFlightLead", out var gone) is not { } owner) return Late(gone, default);
@@ -401,7 +392,6 @@ public static class RideSeats
     /// <summary>The lead of a ride as it was set last, <see cref="FlightLead.Off"/> when none was, or null: no such ride of the calling
     /// mod's. Since 0.2.0-dev.33.28.</summary>
     /// <param name="ride">The ride.</param>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static FlightLead? FlightLeadOf(RideSessionId ride) =>
         LiveCaller("RideSeats.FlightLeadOf", out _, cleanup: true) is { } owner ? Seats.FlightLeadOf(ride, owner.Owner) : null;
 
@@ -410,7 +400,6 @@ public static class RideSeats
     /// answer is then Active with a reason, the ride goes on, and <c>ReadFlight(ride).Landing.Refusal</c> says what is in the
     /// way. Offer the player <see cref="RideExit.SafeFall"/> at that moment, or they are stuck in the saddle.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">Not a <see cref="RideExit"/>.</exception>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideSnapshot EndAs(RideSessionId ride, RideExit how)
     {
         if (LiveCaller("RideSeats.EndAs", out var gone, cleanup: true) is not { } owner) return Late(gone, default);

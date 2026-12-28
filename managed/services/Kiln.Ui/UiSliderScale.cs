@@ -6,7 +6,6 @@
 // key or d-pad let go, a typed value committed, a wheel notch; never mid-gesture. Render thread.
 using System.Diagnostics.CodeAnalysis;
 
-#pragma warning disable KILNX033 // this file defines part of the experimental surface
 
 namespace Kiln;
 

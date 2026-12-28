@@ -9,7 +9,6 @@ using Kiln.FakeUi;
 using Kiln.PageModsTests;
 using Xunit;
 
-#pragma warning disable KILNX033 // the redesign's own experimental surface
 
 namespace Kiln.PageModsCopyPathTests;
 

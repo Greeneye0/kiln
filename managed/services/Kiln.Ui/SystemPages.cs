@@ -8,7 +8,6 @@
 // Sizes are UI units (1920x1080 = 1 unit a pixel) times the shell's scale; colours are the tokens in effect (the shell's
 // open / section fade included). Without kiln.ui.widgets (an older kiln-ui.dll) each page shows today's page instead.
 // Render thread only.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
 

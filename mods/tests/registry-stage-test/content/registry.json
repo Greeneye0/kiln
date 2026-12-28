@@ -1,5 +1,5 @@
 {
-  // Registry P1 lab fixture (KILNX031, registry schemas 0.1.0). The ids are Kiln ids of the server build 1287369.
+  // Registry P1 lab fixture (registry schemas 0.1.0). The ids are Kiln ids of the server build 1287369.
   "registry": {
     "alter": [
       { "registry": "items", "select": { "id": "game:material_t1_*" }, "field": "maxStack", "op": { "mul": 2, "max": 9999 } },

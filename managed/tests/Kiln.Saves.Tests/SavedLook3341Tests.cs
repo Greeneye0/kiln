@@ -2,7 +2,6 @@
 // The setup and carried look below are the output of the published 33.41 writer
 // (0401b08fe04). That version kept a preset's part definitions, but selecting
 // the preset didn't put them on the character.
-#pragma warning disable KILNX037
 using Xunit;
 
 namespace Kiln;

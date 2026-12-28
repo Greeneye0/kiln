@@ -6,7 +6,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
 
-#pragma warning disable KILNX037 // the experimental look types
 
 namespace Kiln;
 

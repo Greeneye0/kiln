@@ -11,7 +11,7 @@
     <AssemblyName>LabAgent</AssemblyName>
     <RootNamespace>LabBotTest</RootNamespace>
     <!-- LabBots is lab-only API, Registries.Ready is experimental -->
-    <NoWarn>$(NoWarn);KILNX001;KILNX031</NoWarn>
+    <NoWarn>$(NoWarn);KILNX001</NoWarn>
     <!-- compiled in the last release's sources (tools/pipe/lab/last.py), the tree's VERSION is that release's -->
     <DefineConstants Condition="$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../../VERSION').StartsWith('0.'))">$(DefineConstants);KILN_BEFORE_1_0</DefineConstants>
   </PropertyGroup>

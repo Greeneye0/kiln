@@ -7,7 +7,6 @@ using Kiln.Registry;
 using Kiln.TestKit;
 using RulesApi = rulesapi::Kiln.Rules;
 using Xunit;
-#pragma warning disable KILNX031
 
 namespace Kiln.Rules.Tests;
 

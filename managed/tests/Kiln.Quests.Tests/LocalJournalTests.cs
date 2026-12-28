@@ -2,7 +2,6 @@
 // The joined client's journal (0.2.0-dev.33.17, kiln#329): LocalJournal / LocalJournalWatch over kiln_knowledge.h
 // local_watch / local_read / local_unwatch, against a synthetic table. Capacity: no refusal of its own past the former
 // limits (MaxQueries keeps its value), and an older kiln.knowledge's refusals still explain themselves.
-#pragma warning disable KILNX002
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;

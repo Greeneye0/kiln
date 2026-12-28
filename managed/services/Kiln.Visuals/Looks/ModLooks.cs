@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Mod look content (char-3-looks, experimental KILNX037): the colours, presets and hairstyles mods define as blocks
+// Mod look content (char-3-looks): the colours, presets and hairstyles mods define as blocks
 // (CharacterColorBlock, CharacterPresetBlock, HairBlock, BeardBlock in Kiln.Blocks). Kiln.Blocks registers each when the mod's
 // blocks commit and forgets a mod's when it reloads. CharacterCatalog lists them after the game's entries, Appearance keeps
 // them in the look overlay (the game's bytes take each one's vanilla Base) and draws them for Kiln clients, server character
 // profiles name them by block name. Ids: a colour's and a preset's are FNV-1a-32 of the block's GUID (BlockIds.Derive of the
 // mod, "character-color" or "character-preset" and the block name), a hairstyle's is its item's.
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 namespace Kiln;
@@ -22,7 +21,6 @@ namespace Kiln;
 /// Unlock = LookUnlock.When(c => Vips.Contains(c), "VIP"),                // the mod's own test
 /// </code>
 /// In <c>blocks/*.json</c>: <c>"unlock": "always"</c>, <c>"mods"</c> or <c>"knowledge:&lt;name&gt;"</c>.</example>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class LookUnlock
 {
     private readonly Func<EntityId, bool>? _test;

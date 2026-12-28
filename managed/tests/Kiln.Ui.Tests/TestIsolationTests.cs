@@ -6,7 +6,6 @@
 using System.Reflection;
 using Xunit;
 
-#pragma warning disable KILNX033 // UiWidgets and UiLetterBoard, experimental, reset between the tests
 
 namespace Kiln.TestIsolationTests;
 

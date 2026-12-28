@@ -10,7 +10,7 @@
     <AssemblyName>AiTargetLab</AssemblyName>
     <RootNamespace>AiTargetLab</RootNamespace>
     <!-- Calls Kiln's lab members ([Experimental("KILNX001")]: ForceReady). -->
-    <NoWarn>$(NoWarn);KILNX001;KILNX031;KILNX032</NoWarn>
+    <NoWarn>$(NoWarn);KILNX001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../managed/Kiln.Api/Kiln.Api.csproj" Private="false" ExcludeAssets="runtime" />

@@ -43,7 +43,7 @@ Kiln-only items from more peers; since 1.0 `Remaps()` lists the calling mod's se
 ## Client
 `Client.State` (`Menu`, `DedicatedServer`, `Hosting`, `Remote`), `Client.IsClient`, `IsHosting`, `LocalPlayer`,
 `Client.Tick += (in TickInfo t) => ...`, `Client.Post(action)`, `await Client.NextTick()`.
-dev.26+, experimental (`KILNX002`), never run in a real client: `SteamGuard` (Kiln.Client, client only, any thread) stops
+dev.26+, never run in a real client: `SteamGuard` (Kiln.Client, client only, any thread) stops
 the game client reporting achievements to Steam. `SteamGuard.Hold(reason)` (an `IDisposable`; throws
 `KilnUnavailableException` when it cannot protect), `TryHold(reason, out hold)`, `Latch(reason)` (until the game exits),
 `Status` (`SteamGuardStatus`), `Protecting`. Call `Hold`/`TryHold`/`Latch` on the game's tick thread. Not covered: the game's

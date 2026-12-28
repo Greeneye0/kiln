@@ -7,3 +7,5 @@ Kiln.TamingCommittingEvent.Reason.get -> string!
 Kiln.TamingCommittingEvent.Reason.set -> void
 *REMOVED*[KILNX002]static Kiln.NativeTaming.PetStep(Kiln.EntityId creature) -> Kiln.NativeStepResult!
 static Kiln.NativeTaming.PetStep(Kiln.EntityId creature) -> Kiln.NativeStepResult!
+*REMOVED*[KILNX002]static Kiln.NativeTaming.PlaceBait(Kiln.EntityId creature, Kiln.WorldPosition? at = null, double distance = 2.5) -> System.Threading.Tasks.Task<Kiln.EntityId>!
+static Kiln.NativeTaming.PlaceBait(Kiln.EntityId creature, Kiln.WorldPosition? at = null, double distance = 2.5) -> System.Threading.Tasks.Task<Kiln.EntityId>!

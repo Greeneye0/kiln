@@ -17,13 +17,12 @@ public sealed class SteamGuardRelayCollection;
 public sealed class SteamGuardRelayTests
 {
     [Fact]
-    public void Relay_api_requires_experimental_opt_in_and_declares_its_side_and_thread()
+    public void Relay_api_is_normal_api_and_declares_its_side_and_thread()
     {
         foreach (var type in new[] { typeof(GuardOutcome), typeof(SteamGuardRelay) })
         {
             var marker = type.CustomAttributes.SingleOrDefault(a => a.AttributeType.FullName == "System.Diagnostics.CodeAnalysis.ExperimentalAttribute");
-            Assert.NotNull(marker);
-            Assert.Equal("KILNX002", marker.ConstructorArguments[0].Value);
+            Assert.Null(marker);
         }
         Assert.True(Attribute.IsDefined(typeof(SteamGuardRelay), typeof(ServerOnlyAttribute)));
         foreach (var method in new[] { "LatchFor", "LatchForAll" })

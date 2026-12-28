@@ -393,9 +393,7 @@ public sealed class ReplacingBootMod : Kiln.Mod
 public sealed class ReplacingRegistryMod : Kiln.Mod
 {
     public ReplacingRegistryMod() => ReplacingBootMod.Replace();
-#pragma warning disable KILNX031  // the registry API is marked as experimental
     public override void OnRegistry(RegistryContext context) { }
-#pragma warning restore KILNX031
 }
 
 [Collection("boot generation")]

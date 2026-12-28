@@ -9,7 +9,7 @@
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <AssemblyName>Pets2Lab</AssemblyName>
     <RootNamespace>Pets2Lab</RootNamespace>
-    <NoWarn>$(NoWarn);KILNX001;KILNX002</NoWarn>
+    <NoWarn>$(NoWarn);KILNX001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../managed/Kiln.Api/Kiln.Api.csproj" Private="false" ExcludeAssets="runtime" />

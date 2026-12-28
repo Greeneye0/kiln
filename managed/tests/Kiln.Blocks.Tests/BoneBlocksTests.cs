@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The blocks boneSets and boneClips (0.2.0-dev.33.34, experimental KILNX037) with small glTF and cooked files of the test's
+// The blocks boneSets and boneClips (0.2.0-dev.33.34) with small glTF and cooked files of the test's
 // own: what they read, what they refuse, and "while" on and off.
 using System.Buffers.Binary;
 using System.Text;
@@ -9,7 +9,6 @@ using Xunit;
 
 namespace Kiln.BlockTests;
 
-#pragma warning disable KILNX037
 
 [Collection("VisualsRuntime")]
 public sealed class BoneBlocksTests : IDisposable

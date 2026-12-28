@@ -2,7 +2,6 @@
 // Kiln's one reader (Kiln.Api RegistryReads, dev.32 round 3 G3) and Items.Get/ItemInfo on it: the items registry's result of
 // every field a writer changed (registry.json's rows), read again at each registry generation; a field no row names keeps
 // the game's value, so a mod set without changes reads exactly what it read before (the old mods' guard).
-#pragma warning disable KILNX031 // RegistryReadyPhase (Kiln.Host's ready relay) is evaluation API: Kiln's own test may use it
 using System.Text.Json.Nodes;
 using Kiln;
 using Kiln.TestKit;

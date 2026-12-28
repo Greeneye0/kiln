@@ -4,7 +4,6 @@
 // selection stepping over them is kiln.ui's (native/services/ui/tests/list_scroll_test.cpp captions()).
 using Xunit;
 
-#pragma warning disable KILNX033
 
 namespace Kiln.WidgetsTests;
 

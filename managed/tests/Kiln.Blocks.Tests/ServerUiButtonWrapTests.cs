@@ -4,7 +4,6 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xunit;
 
-#pragma warning disable KILNX033
 
 namespace Kiln.BlockTests;
 

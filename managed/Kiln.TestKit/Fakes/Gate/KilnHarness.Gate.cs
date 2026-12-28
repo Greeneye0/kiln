@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The test kit's Kiln.Gate (INT3, the TestKit fake the round-3 lanes asked for): a mod's Gate.Write, Hold, Release, Read and
 // Result answered by the kit's kiln.gate (GateFake.cs), over values the test sets. A write lands at the next step.
-#pragma warning disable KILNX031, KILNX032
 namespace Kiln.TestKit;
 
 public sealed partial class KilnHarness
@@ -12,14 +11,12 @@ public sealed partial class KilnHarness
     /// under test land here. A one-time write is applied at the next <see cref="Step"/> (the Gate's next turn); holds apply at
     /// every step. Until the test first reads this property the kit has no Gate: what the mod asks of it before is refused
     /// (<c>gate:no_binder</c>), so read it before the mod runs.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
     public HarnessGate Gate => _gate ??= new HarnessGate(this);
 
     internal HarnessGate? GateIfUsed => _gate;
 }
 
 /// <summary>kiln.gate offline: the values of the fields a test uses, what the mod wrote and held.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public sealed class HarnessGate
 {
     private readonly KitGate _fake = new();
@@ -76,7 +73,6 @@ public sealed class HarnessGate
 }
 
 /// <summary>One one-time write a mod asked of the kit's kiln.gate.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public sealed class HarnessGateWrite
 {
     internal HarnessGateWrite(string field, string key, GateOp op, GateValue value) => (Field, Key, Op, Value) = (field, key, op, value);
@@ -95,7 +91,6 @@ public sealed class HarnessGateWrite
 }
 
 /// <summary>One hold in place in the kit's kiln.gate.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public sealed class HarnessGateHold
 {
     internal HarnessGateHold(string field, string key, GateHoldKind kind, GateValue value, GateValue max) => (Field, Key, Kind, Value, Max) = (field, key, kind, value, max);

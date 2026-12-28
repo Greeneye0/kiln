@@ -9,7 +9,6 @@ using System.Text.Json.Nodes;
 using TkLifeBase;
 using Xunit;
 
-#pragma warning disable KILNX033 // Kiln.Ui internal experimental types used in ModsRow/ModDetail
 
 namespace Kiln.TestKit.Tests;
 

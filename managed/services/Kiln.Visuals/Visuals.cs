@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Public static entry point for Kiln.Visuals: entity equipment and glider visual overrides, tint colours (per slot and per
 // item), local client try-on preview, and automatic server-to-client synchronization over kiln:visuals / kiln:visuals2.
-using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -32,7 +31,7 @@ namespace Kiln;
 /// piece); <see cref="SetItemColors"/> keeps colours on one item, and Kiln applies them to whoever wears or holds it, in
 /// its slot. Any mod's override of a slot wins over the colours of the item in it; a local try-on wins over both. Colours
 /// reach Kiln clients over <c>kiln:visuals2</c>; players without Kiln (or with an older Kiln) see the dye.</para>
-/// <para><b>Body</b> (since 0.2.0-dev.33.17, experimental). <see cref="VisualSlot.Skin"/>, <see cref="VisualSlot.EyeBrows"/>
+/// <para><b>Body</b> (since 0.2.0-dev.33.17). <see cref="VisualSlot.Skin"/>, <see cref="VisualSlot.EyeBrows"/>
 /// and <see cref="VisualSlot.Eyes"/> take a colour (<see cref="VisualOverride.Recolor"/>, <see cref="VisualColors.Color0"/>);
 /// <see cref="VisualSlot.Hair"/> and <see cref="VisualSlot.Beard"/> take a style item, hiding or a colour;
 /// <see cref="VisualSlot.BodyHead"/> through <see cref="VisualSlot.BodyFeet"/> replace, add (with
@@ -88,27 +87,23 @@ public static partial class Visuals
 
     /// <summary>Capability row for hairstyle and beard items and hiding (<see cref="VisualSlot.Hair"/>,
     /// <see cref="VisualSlot.Beard"/>): the equipment hook is in and the game's type data names the hair and beard parts.
-    /// On servers and clients. Since 0.2.0-dev.33.17 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// On servers and clients. Since 0.2.0-dev.33.17.</summary>
     public const string BodyCapability = "visuals.body";
 
     /// <summary>Capability row for humanoid body-part overrides on the existing player rig (<see cref="VisualSlot.BodyHead"/>
     /// through <see cref="VisualSlot.BodyFeet"/>): the equipment hook is in and the game's type data resolves all 13
-    /// remaining <c>BodyPart_*</c> indices. On servers and clients. Since 0.2.0-dev.33.18 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// remaining <c>BodyPart_*</c> indices. On servers and clients. Since 0.2.0-dev.33.18.</summary>
     public const string BodyPartsCapability = "visuals.body_parts";
 
     /// <summary>Capability row for drawing skin, eyebrow and eye colours (<see cref="VisualSlot.Skin"/>,
     /// <see cref="VisualSlot.EyeBrows"/>, <see cref="VisualSlot.Eyes"/>) on this client. A server never draws: there it is
     /// off (wrong side) and the colours are kept and sent to Kiln clients (<see cref="ColorsCapability"/>). Since
-    /// 0.2.0-dev.33.17 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// 0.2.0-dev.33.17.</summary>
     public const string BodyColorsCapability = "visuals.body_colors";
 
     /// <summary>Capability row for drawing hair and beard colours (<see cref="VisualSlot.Hair"/>,
     /// <see cref="VisualSlot.Beard"/> with <see cref="VisualOverride.Colors"/>) on this client, as
-    /// <see cref="BodyColorsCapability"/>. Since 0.2.0-dev.33.17 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <see cref="BodyColorsCapability"/>. Since 0.2.0-dev.33.17.</summary>
     public const string HairColorsCapability = "visuals.hair_colors";
 
     /// <summary>Capability row for the breeze on swinging lines (<c>wind</c> of a model's chains and of a bone set's lines). Client. Off, the
@@ -129,15 +124,12 @@ public static partial class Visuals
     public static bool ColorsAvailable => VisualsRuntime.IsColorsAvailable();
 
     /// <summary>True when hairstyle and beard items and hiding (<see cref="BodyCapability"/>) are available in this process.
-    /// Body colours need only <see cref="ColorsAvailable"/>. Any thread. Since 0.2.0-dev.33.17 (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// Body colours need only <see cref="ColorsAvailable"/>. Any thread. Since 0.2.0-dev.33.17.</summary>
     [AnyThread, CapabilityGuard(BodyCapability)]
     public static bool BodyAvailable => VisualsRuntime.IsBodyAvailable();
 
     /// <summary>True when humanoid body-part overrides (<see cref="BodyPartsCapability"/>, <see cref="VisualSlot.BodyHead"/>
-    /// through <see cref="VisualSlot.BodyFeet"/>) are available in this process. Any thread. Since 0.2.0-dev.33.18
-    /// (experimental).</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// through <see cref="VisualSlot.BodyFeet"/>) are available in this process. Any thread. Since 0.2.0-dev.33.18.</summary>
     [AnyThread, CapabilityGuard(BodyPartsCapability)]
     public static bool BodyPartsAvailable => VisualsRuntime.IsBodyPartsAvailable();
 

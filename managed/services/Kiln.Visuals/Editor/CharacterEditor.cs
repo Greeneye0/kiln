@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
-// CharacterEditor (0.2.0-dev.33.18, experimental KILNX037): client-side hooks, 3D draft preview, and native tabs/controls
+// CharacterEditor (0.2.0-dev.33.18): client-side hooks, 3D draft preview, and native tabs/controls
 // inside the game's character creator and in-game barber. Wraps kiln.character_editor v2.
 // Opening the barber screen (1.0): CharacterEditorOpen.cs, CharacterEditorOpenNet.cs.
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -10,7 +9,7 @@ namespace Kiln;
 
 /// <summary>
 /// Hooks, 3D draft preview, and native UI tabs inside the game's character creator and in-game barber (client-only).
-/// Since 0.2.0-dev.33.18 (experimental).
+/// Since 0.2.0-dev.33.18.
 /// </summary>
 /// <remarks>
 /// <para>Lifecycle events (<see cref="CharacterEditorOpenedEvent"/>, <see cref="CharacterEditorFinishedEvent"/>,
@@ -26,7 +25,6 @@ namespace Kiln;
 /// <see cref="Open(CancellationToken)"/>, a server's mod with <see cref="Open(EntityId, CancellationToken)"/>. The screen, its
 /// rules and every way out of it stay the game's own.</para>
 /// </remarks>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public static class CharacterEditor
 {
     /// <summary>Capability name for character editor lifecycle hooks and draft editing.</summary>

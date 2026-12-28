@@ -3,7 +3,6 @@
 // zero overhead when unused, multi-mod refcounting, dispose, timeout, mod unload, mod throw (Events, ClientEvents,
 // RenderDispatch, UiModCalls), return to main menu, menus/dialogs/pause/chat/death visibility, HideKilnOverlay opt-in,
 // readback in the same terms, older core table safety, and late calls. No game.
-#pragma warning disable KILNX033
 using Kiln;
 using Kiln.FakeUi;
 using Xunit;

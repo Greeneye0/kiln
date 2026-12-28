@@ -9,7 +9,6 @@ using Kiln;
 using Kiln.FakeUi;
 using Xunit;
 
-#pragma warning disable KILNX033 // the experimental surface under test
 
 namespace UiLateCallTestSuite;
 

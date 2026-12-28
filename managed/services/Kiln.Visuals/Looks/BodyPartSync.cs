@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln:body-parts (0.2.0-dev.33.34, experimental): the parts in mods' places and the hidden regions of each character,
+// kiln:body-parts (0.2.0-dev.33.34): the parts in mods' places and the hidden regions of each character,
 // server -> Kiln clients. The server (a dedicated server or a host) holds one list per character that has any
 // (AppearanceRuntime hands them over here); a Kiln client gets a full snapshot when the channel is ready, then a frame per
 // change, and writes each list into native kiln.visuals, which draws it (body_places.cpp). A host gets no frames: it writes

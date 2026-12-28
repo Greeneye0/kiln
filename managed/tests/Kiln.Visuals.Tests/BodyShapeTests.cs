@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Body shapes (KILNX037, char-1b-body): BodyShape's rules and names, kiln:bodies frames (round trips and refusals), and
+// Body shapes (char-1b-body): BodyShape's rules and names, kiln:bodies frames (round trips and refusals), and
 // BodyShapeSync on a server, a host and a joined client (fake network and native table).
 using System.Buffers.Binary;
 using Kiln;

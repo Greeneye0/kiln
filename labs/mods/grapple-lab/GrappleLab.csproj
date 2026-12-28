@@ -9,7 +9,7 @@
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <AssemblyName>GrappleLab</AssemblyName>
     <!-- lab bots, and the flight orders and exits a creature mod uses -->
-    <NoWarn>$(NoWarn);KILNX001;KILNX038</NoWarn>
+    <NoWarn>$(NoWarn);KILNX001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../managed/Kiln.Api/Kiln.Api.csproj" Private="false" ExcludeAssets="runtime" />

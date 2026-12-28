@@ -6,7 +6,6 @@
 // Render thread, inside a draw callback.
 using System.Diagnostics.CodeAnalysis;
 
-#pragma warning disable KILNX033 // this file defines part of the experimental surface
 
 namespace Kiln;
 

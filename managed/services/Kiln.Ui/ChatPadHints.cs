@@ -2,7 +2,6 @@
 // The chat's hints for a controller (lane chat-pad, GitHub #44 phase 5): with a controller used last, the completion
 // list's hint names the controller's buttons that do its keys' work in the game's chat field (native/services/ui/
 // chat_keys.h Router::pad: RB completes as Tab, B closes the list as Esc), in the glyph family's words. Render thread.
-#pragma warning disable KILNX033 // UiWidgetInput / UiGlyphFamily: Kiln's own experimental surface
 
 namespace Kiln;
 

@@ -9,7 +9,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-#pragma warning disable KILNX033 // the game-look settings go to the redesign's experimental surface (UiGameLook, UiWidgets)
 
 namespace Kiln;
 

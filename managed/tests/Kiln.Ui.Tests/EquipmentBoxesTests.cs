@@ -5,7 +5,6 @@ using ConfirmTestSuite;
 using Kiln.FakeUi;
 using Xunit;
 
-#pragma warning disable KILNX033 // Kiln's experimental gamepad and navigation keys.
 
 namespace Kiln.EquipmentOverlayTests;
 

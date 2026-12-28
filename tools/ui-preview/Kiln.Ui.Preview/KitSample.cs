@@ -6,7 +6,6 @@
 // shared by a message and the hint bar (UiDraw.MeasureHintBar). Shell scenes (preview.sh
 // --shell-scene ui-kit...): the stock view, the empty state of a search without matches, a controller (the focus fill on a
 // row) and the player's Kiln size at 150 % with the largest text scale. Not scored: the design has no plate for it.
-#pragma warning disable KILNX033 // the experimental surface, as a mod opts in
 
 namespace Kiln.UiPreview;
 

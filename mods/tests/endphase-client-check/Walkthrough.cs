@@ -200,10 +200,8 @@ public sealed partial class EndphaseClientCheckMod
             var placed = Markers.Set(new MarkerSpec(MapId, at with { X = at.X + 40 }, "Check", icon.Icon, MarkerSurface.Map));
             if (!placed.Ok) throw new CommandException(placed.Reason ?? "Marker unavailable.");
         }
-#pragma warning disable KILNX002 // Exercise the experimental personal pin size explicitly.
         if (word == "half") _scale = MapPinSize.SetScale(0.5);
         Log.Info($"endcheck: own pin scale={MapPinSize.Scale} reference present={Markers.Get(MapId) is not null}");
-#pragma warning restore KILNX002
     }
 
     private void Travel(CommandContext c, EntityId me, bool write)

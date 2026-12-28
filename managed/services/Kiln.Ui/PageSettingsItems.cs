@@ -5,7 +5,6 @@
 // item, a category), the rows (a press adds or removes a list's item; for one item it is the choice and the form comes back),
 // and Done, Undo and Remove all (one item that may be none: No item). Each press applies at once, as every other setting of
 // the form does. Esc / B is Done. Render thread.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 using System.Globalization;
 
 namespace Kiln;

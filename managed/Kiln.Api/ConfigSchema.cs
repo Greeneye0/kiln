@@ -69,13 +69,11 @@ internal sealed class ConfigNode
     public string[]? ItemCategories { get; init; }
     /// <summary>The entry (or its list) holds uint values: item ids as numbers.</summary>
     public bool ItemIds => (Kind == ConfigValueKind.List ? ElementType : ClrType) == typeof(uint);
-#pragma warning disable KILNX033 // setting preview metadata (KILNX033)
     /// <summary>[PreviewImage] on this entry, when valid (<see cref="ConfigSchema.PreviewOf"/>); else null.</summary>
     public ConfigPreview? Preview { get; init; }
     /// <summary>Per option of <see cref="Options"/>: its [PreviewImage] metadata (null: none or not valid); empty when no
     /// option has one.</summary>
     public ConfigPreview?[] OptionPreviews { get; init; } = [];
-#pragma warning restore KILNX033
     /// <summary>The member's C# name ([ShowWhen] names it).</summary>
     public string Member { get; init; } = "";
     /// <summary>[ShowWhen] on this entry or section, when valid (<see cref="ConfigSchema.ResolveConditions"/>); else null.</summary>
@@ -202,10 +200,8 @@ internal static class ConfigSchema
                 : kind == ConfigValueKind.List && elementKind == ConfigValueKind.Enum ? elementType! : null;
             var options = enumType is null ? [] : Enum.GetNames(enumType);
             var (colors, items) = enumType is null ? ([], []) : OptionTags(enumType, options, path, tagWarnings);
-#pragma warning disable KILNX033 // setting preview metadata (KILNX033)
             var preview = PreviewOf(m, path, tagWarnings);
             var optionPreviews = enumType is null ? [] : OptionPreviews(enumType, options, path, tagWarnings);
-#pragma warning restore KILNX033
             var value = new ConfigNode
             {
                 Key = key, Path = path, ClrType = memberType, Kind = kind, ElementKind = elementKind, ElementType = elementType,
@@ -214,9 +210,7 @@ internal static class ConfigSchema
                 Min = min, Max = max, Options = options, Synced = isSynced, Personal = isPersonal, ServerReads = isRead,
                 OptionColors = colors, OptionItems = items,
                 ItemCategories = ItemCategoriesOf(m, kind == ConfigValueKind.List ? elementType! : memberType, min is not null || max is not null, path, tagWarnings),
-#pragma warning disable KILNX033
                 Preview = preview, OptionPreviews = optionPreviews,
-#pragma warning restore KILNX033
                 Unit = kind is ConfigValueKind.Int or ConfigValueKind.Float ? UnitOf(m.GetCustomAttributes(), path, tagWarnings) : null,
                 Step = SliderStep(KindName(kind), min, max, StepOf(m.GetCustomAttributes())),
                 SoftMin = softMin && min is not null, SoftMax = softMax && max is not null,
@@ -401,7 +395,6 @@ internal static class ConfigSchema
         return (false, false);
     }
 
-#pragma warning disable KILNX033 // the display tags of mod API 0.2.35, read here
     /// <summary>The longest <see cref="RangeAttribute.Unit"/> kept.</summary>
     internal const int UnitMaxLength = 12;
 
@@ -600,7 +593,6 @@ internal static class ConfigSchema
         }
         return previews ?? [];
     }
-#pragma warning restore KILNX033
 
     /// <summary>A slider step that suits an entry, else null (the editor then moves as without one): an "int" or
     /// "float" entry with both bounds, max above min, a positive finite step no larger than max - min that changes a

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Offline TestKit facade for kiln.gate.functions (KilnHarness.GameFunctions): installs one in-memory fake backing both
 // Kiln.Hooks' GameFunctions and Kiln.Registry's Registries.GameFunctions, cleaned up on KilnHarness.Dispose().
-#pragma warning disable KILNX031
 using Kiln.Registry;
 
 namespace Kiln.TestKit;

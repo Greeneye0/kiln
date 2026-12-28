@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "dev.33 character editor native UI & draft preview anchors (lane char-2-creator, KILNX037): native widget primitives, save slot resolution/cancel, preview return-address guards, preview hair/beard gradient tap, CustomizationPage tab/camera layout, and CustomizationTabBar custom icon tap. Builds on character-editor.json, character-body-render.json, visuals-preview-colors.json, ui.json, ui-text-layout.json, and equip-tooltips.json. Static only; verified across all five newer client builds (27054636..27410447; off on 26430625 where ui.character_editor is off).",
+  "comment": "dev.33 character editor native UI & draft preview anchors (lane char-2-creator): native widget primitives, save slot resolution/cancel, preview return-address guards, preview hair/beard gradient tap, CustomizationPage tab/camera layout, and CustomizationTabBar custom icon tap. Builds on character-editor.json, character-body-render.json, visuals-preview-colors.json, ui.json, ui-text-layout.json, and equip-tooltips.json. Static only; verified across all five newer client builds (27054636..27410447; off on 26430625 where ui.character_editor is off).",
   "symbols": {
     "ui/GridLayout": {
       "comment": "Native UI grid layout builder: void*(void* frame, u32 cols, u64 spacing_xy_packed). Called by ui/CustomizationOptionGrid to lay out swatch/tile grids and multi-column rows.",

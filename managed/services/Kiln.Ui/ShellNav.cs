@@ -18,7 +18,6 @@
 //  - the open / close and section-change motion (220 ms rising 6 units, 150 ms easing in; content settling 6 units
 //    sideways over 140 ms), immediate with the player's reduced motion.
 // Render thread only (the shell's requests from other threads go through KilnShell.Request).
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (UiTokens, UiMotion)
 
 namespace Kiln;
 

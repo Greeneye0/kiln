@@ -6,7 +6,6 @@
 // row, clipping pause, reduced motion on/off), late async discard, same-ID mod reload, malformed/missing/oversized/bomb/
 // mismatched-sheet assets, package ModFiles, high scale + long translations, #315 search + #299 back history, and handle
 // release on close/eviction/unload.
-#pragma warning disable KILNX033
 
 using System.Buffers.Binary;
 using System.IO.Compression;

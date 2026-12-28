@@ -2,7 +2,6 @@
 // kiln.ui.theme's managed surface (UiGameLook.cs, ThemeNative.cs) without the game: the table and struct layouts against
 // the C header's sizes, Kiln's defaults (and that they are the native ones: theme_tokens.h is read from the tree), the
 // override builder's masks, and what each call hands the native table.
-#pragma warning disable KILNX033
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;

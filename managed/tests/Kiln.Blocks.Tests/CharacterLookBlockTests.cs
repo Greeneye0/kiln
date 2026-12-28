@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
-// Character look blocks (char-3-looks, KILNX037): characterColors and characterPresets in code and blocks/*.json, hair and
+// Character look blocks (char-3-looks): characterColors and characterPresets in code and blocks/*.json, hair and
 // beard colour lists, unlock rules and previews, lowered into Kiln.Visuals' look layer (ModLooks) when they commit, and the
 // race pack of mods/samples/CharacterLooks.
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Xunit;
 
-#pragma warning disable KILNX037   // the character look API is experimental
 
 namespace Kiln.BlockTests;
 

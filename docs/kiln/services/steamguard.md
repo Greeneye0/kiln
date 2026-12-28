@@ -4,7 +4,7 @@ While the guard is on, the game client's own call that sends achievement unlocks
 and counted, so a test or an admin command cannot unlock achievements on the player's Steam account. An unlocked Steam
 achievement cannot be taken back, so every doubt reads as "not protecting".
 
-**Status:** experimental (`KILNX002`). The service is tested on the host with no game, the relay in unit
+**Status:** tested on the host with no game, the relay in unit
 tests; a dedicated lab server skips the service as client-only. **Not run in a real game client.** Do not rely on it to protect a Steam account until the release notes say the
 guard-proof client check has passed.
 
@@ -18,7 +18,6 @@ guard-proof client check has passed.
 | Tests | `native/services/steamguard/test-steamguard.sh` (host, no game, no Wine); `managed/tests/Kiln.Network.Tests/SteamGuardRelayTests.cs` |
 
 ## C#
-A project that calls it opts in with `NoWarn` for `KILNX002`.
 ```csharp
 if (SteamGuard.Latch("my test changes levels")) { /* protecting until the game exits */ }
 if (SteamGuard.TryHold("one admin action", out var hold)) using (hold) { /* protecting while held */ }

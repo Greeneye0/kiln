@@ -2,7 +2,6 @@
 // Cloth and bone chains on a body's model (docs/kiln/modding/npc-blocks.md#model-physics): the records, the checks a body's are given
 // at Define, the spec hash the cook writes into <stem>.model.json (tools/modelcook/cook/physics.py spec_bytes, byte for byte), and the warning a
 // mod gets while the cook features that write them wait for their game test. Nothing here cooks: a body asks for what its build cooked.
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -90,21 +89,17 @@ public sealed record ModelChainBlock
     public IReadOnlyList<ClothColliderBlock> Colliders { get; init; } = [];
     /// <summary>How much of the game's gravity pulls the chain, 0 (it floats) to 2.55; the game keeps hundredths. Null: 1. Since
     /// 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public double? GravityScale { get; init; }
     /// <summary>How far a joint may bend away from its rest, in degrees from 0 to 180, the same at every joint. Null: no limit. Since
     /// 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public double? AngleLimit { get; init; }
     /// <summary>How far a joint may move from where the animated pose has it, in metres: one value per joint after the root, up to 7, the
     /// last standing for those after it (in blocks/*.json also a single number). Null: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not
     /// yet seen in a real game.</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     [JsonConverter(typeof(NumberOrListConverter))]
     public IReadOnlyList<double>? Reach { get; init; }
     /// <summary>How much of the body's own motion the joints take over, 0 to 2. Null: 0.2. Since 0.2.0-dev.33.34, not yet seen in a real
     /// game.</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public double? Inertia { get; init; }
     /// <summary>How much of the game's breeze moves the chain while the body stands: 0 or null for none, 1 about as the game's cloth is meant to
     /// look beside it, more for lighter hair and ribbons (tried in numbers up to 10). The breeze is every player's own picture; the server

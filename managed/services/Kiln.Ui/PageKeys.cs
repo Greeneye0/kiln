@@ -9,7 +9,6 @@
 // presses arrive on the window thread through UiEngine's capture box). An EMF mod's key setting is a row of its own
 // (EmfKeys.cs): one keyboard key, the Controller column says so, no unbind, and a change goes through the setting's channel as
 // on the Settings page.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
 

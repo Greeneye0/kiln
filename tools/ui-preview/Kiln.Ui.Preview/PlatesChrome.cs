@@ -5,7 +5,6 @@
 // (B1's buttons and divider, B2's list rows) as a mod made for mod API 0.2.35 would draw them.
 using System.Runtime.CompilerServices;
 
-#pragma warning disable KILNX033 // the redesign's experimental surface
 
 namespace Kiln.UiPreview;
 

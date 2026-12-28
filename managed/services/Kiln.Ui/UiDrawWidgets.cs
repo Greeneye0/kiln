@@ -7,7 +7,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
-#pragma warning disable KILNX033 // this file defines the experimental surface
 
 namespace Kiln;
 

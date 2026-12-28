@@ -1,6 +1,6 @@
 # kiln.visuals / Kiln.Visuals: equipment and glider visual overrides
 
-Since 0.2.0-dev.32.30, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) lets server and client mods override the visual appearance of an entity's five armour slots (`Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`), `Shield`, `MainHand`, and `Glider` without altering real equipped items, armour ratings, perks, gems, damage, hitboxes, durability, or glider flight physics. Since 0.2.0-dev.32.35 they can also give a slot or an item its own three tint colours ([Colours](#colours-since-020-dev3235)). Since 0.2.0-dev.33.17 five body slots tint a character's skin, eyebrows and eyes and change or colour its hair and beard ([Body slots](#body-slots-since-020-dev3317-experimental-kilnx037)); the character's saved look is [Appearance](appearance.md). For models on animated creature joints, see [creature visuals](../modding/creature-attachments.md).
+Since 0.2.0-dev.32.30, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) lets server and client mods override the visual appearance of an entity's five armour slots (`Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`), `Shield`, `MainHand`, and `Glider` without altering real equipped items, armour ratings, perks, gems, damage, hitboxes, durability, or glider flight physics. Since 0.2.0-dev.32.35 they can also give a slot or an item its own three tint colours ([Colours](#colours-since-020-dev3235)). Since 0.2.0-dev.33.17 five body slots tint a character's skin, eyebrows and eyes and change or colour its hair and beard ([Body slots](#body-slots-since-020-dev3317)); the character's saved look is [Appearance](appearance.md). For models on animated creature joints, see [creature visuals](../modding/creature-attachments.md).
 
 | Part | Where | What |
 |---|---|---|
@@ -307,7 +307,7 @@ colour. See [What is not coloured](#what-is-not-coloured).)
 Kiln gives the mechanism only: no cost, no limit on how many items or players have colours, no allowed palette, and no
 rule about who may colour what. A mod that wants a dye cost, an unlock or a palette builds it on top.
 
-## Body slots (since 0.2.0-dev.33.17, experimental KILNX037)
+## Body slots (since 0.2.0-dev.33.17)
 
 Eighteen slots for the character's own body (its colours, hair and beard, and 13 more body parts), beside the equipment
 slots. They layer like the rest (priority, per-mod clear,
@@ -367,7 +367,7 @@ preset the winning entry names. Hairstyle, beard, and the 13 humanoid body-part 
 (`ResolveEquipmentVisuals`) as armour does. RE:
 [character-editor-body.md](../../re/character-editor-body.md) section 2.
 
-## Body shapes (since 0.2.0-dev.33.18, experimental KILNX037)
+## Body shapes (since 0.2.0-dev.33.18)
 
 A character's size ([Appearance, body shape](appearance.md#body-shape)): mods set it with `CharacterBody.Set` or
 `Appearance.Set` on the server; this section is how it is drawn.
@@ -634,7 +634,7 @@ something in the slot.
   including `VisualSlot.BodyHead`..`VisualSlot.BodyFeet` with a 32-bit slot mask). A peer gets every frame in the newest
   format it negotiates; peers on older formats receive downgraded frames with unsupported slots omitted.
 - Since 0.2.0-dev.33.18 `Network.Channel("kiln:bodies", "1", required: false)` carries body shapes, apart from the slot
-  frames ([Body shapes](#body-shapes-since-020-dev3318-experimental-kilnx037)).
+  frames ([Body shapes](#body-shapes-since-020-dev3318)).
 - When a Kiln client becomes ready, the server pushes a compact binary full snapshot (chunked when large; a static 4-byte reset frame when empty).
 - Subsequent winning changes broadcast compact binary deltas (or `ClearEntity` when an entity has no active overrides left).
 - In hosted single-player or co-op games (`Client.IsHosting`), the host client shares the same native `kiln.visuals` table as the server and is skipped during broadcasts so sync entries are never duplicated.

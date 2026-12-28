@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Character looks as blocks (char-3-looks, experimental KILNX037; character editor PROPOSAL 3.2, 3.4, 3.5): a mod's named
+// Character looks as blocks (char-3-looks; character editor PROPOSAL 3.2, 3.4, 3.5): a mod's named
 // colours (CharacterColorBlock) and presets (CharacterPresetBlock). Nothing reaches the game's data: each block is checked and
 // lowered into Kiln's look layer (ModLooks, Kiln.Visuals) when the mod's blocks commit. CharacterCatalog lists them after the
 // game's entries, Appearance keeps them in the look overlay (the game's bytes take each one's vanilla Base) and draws them for
@@ -19,7 +19,6 @@ namespace Kiln;
 /// "VC_Hair_04_01_pixie") or a mod's block (a handle, its block name, or <c>"other-mod:name"</c>). In JSON a string.
 /// Since 0.2.0-dev.33.18.</summary>
 /// <param name="Value">The name as written.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 [JsonConverter(typeof(LookRefConverter))]
 public readonly record struct LookRef(string Value)
 {
@@ -83,13 +82,12 @@ internal sealed class LookUnlockConverter : JsonConverter<LookUnlock>
 /// its own, clients draw it with the gradient of <see cref="Base"/>. The game's bytes keep
 /// <see cref="Base"/> (the game's colour of the kind closest to it when none is named): what players without Kiln see, and
 /// what stays when the mod is removed. In <c>blocks/*.json</c> under
-/// <c>"characterColors"</c>. Server data; asks nothing of players' games. Since 0.2.0-dev.33.18 (experimental).
+/// <c>"characterColors"</c>. Server data; asks nothing of players' games. Since 0.2.0-dev.33.18.
 /// <code>
 /// var ember = Blocks.Define("ember", new CharacterColorBlock { Name = "Ember", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
 /// Blocks.Define("ash-blond", new CharacterColorBlock { Name = "Ash Blond", Kind = CharacterColorKind.Hair, Color = "#d8c8a0", Tips = "#f2ead6" });
 /// </code>
 /// </summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 [BlockClients(ClientsLevel.None)]
 public sealed record CharacterColorBlock : IBlock
 {
@@ -127,8 +125,7 @@ public sealed record CharacterColorBlock : IBlock
 /// the game's bytes keep that preset (and the game's own looks the preset names), so players without Kiln, and the game
 /// itself, draw the Base. <c>Appearance.Set(character, CharacterLook.FromPreset(handle))</c> applies it; pickers list it
 /// (<see cref="CharacterCatalog.Presets"/>), server character profiles name it by block name. In <c>blocks/*.json</c> under
-/// <c>"characterPresets"</c>. Server data; asks nothing of players' games beyond the looks it names. Since 0.2.0-dev.33.18
-/// (experimental).
+/// <c>"characterPresets"</c>. Server data; asks nothing of players' games beyond the looks it names. Since 0.2.0-dev.33.18.
 /// <code>
 /// Blocks.Define("tiefling", new CharacterPresetBlock
 /// {
@@ -138,7 +135,6 @@ public sealed record CharacterColorBlock : IBlock
 /// });
 /// </code>
 /// </summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 [BlockClients(ClientsLevel.None)]
 public sealed record CharacterPresetBlock : IBlock
 {
@@ -193,8 +189,7 @@ public sealed record CharacterPresetBlock : IBlock
     /// <summary>Parts in mods' places, by place: the place (a <see cref="BodyPlaceBlock"/> of this mod by its name, or
     /// <c>mod-id:name</c>) and the part's block (a <see cref="BodyPartBlock"/> with a <see cref="BodyPartBlock.Place"/>, of
     /// this mod by its name, or <c>mod-id:name</c>). A preset clears every place it doesn't name. Since 0.2.0-dev.33.34
-    /// (experimental), not yet seen in a real game.</summary>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    ///, not yet seen in a real game.</summary>
     public IReadOnlyDictionary<BodyPlaceRef, string> Places { get; init; } = new Dictionary<BodyPlaceRef, string>();
 
     /// <summary>The preset's picture for pickers: a PNG in the mod's folder (at most 1024x1024; a missing or broken one is left

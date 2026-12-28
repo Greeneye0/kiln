@@ -1,4 +1,3 @@
-#pragma warning disable KILNX028
 // SPDX-License-Identifier: MIT
 // kiln.worldtables from C#: what the boot merge made of every mod's material blocks. native/core/abi/services/kiln_worldtables.h.
 using System.Runtime.InteropServices;

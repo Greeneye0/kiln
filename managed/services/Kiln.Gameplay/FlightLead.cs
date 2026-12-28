@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // How far a ridden mount leans ahead of the server on its rider's own screen (since 0.2.0-dev.33.28): the mod's numbers, the
 // reading, the message on "kiln:riders" and the way into kiln-world (native/services/world/flight_lead_view.h).
-using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.InteropServices;
 
@@ -20,7 +19,6 @@ namespace Kiln;
 /// <para>It counts in the air only. Kiln eases it off for a take-off, a landing, a fall, while the ride ends, and for a third of a second
 /// after each contact. For a manoeuvre of the mod's own (a barrel roll, a dive) set <see cref="Off"/> and afterwards the lead again.</para>
 /// </remarks>
-[Experimental("KILNX038")]
 public readonly record struct FlightLead
 {
     /// <summary>A lead with the defaults named at each property.</summary>
@@ -130,7 +128,6 @@ public readonly record struct FlightLead
 }
 
 /// <summary>Whether a <see cref="FlightLead"/> shows on this screen, and if not, why. Since 0.2.0-dev.33.28.</summary>
-[Experimental("KILNX038")]
 public enum FlightLeadState
 {
     /// <summary>The player here rides nothing that has a lead.</summary>
@@ -146,7 +143,6 @@ public enum FlightLeadState
 }
 
 /// <summary>What a <see cref="FlightLead"/> adds on this screen. Since 0.2.0-dev.33.28.</summary>
-[Experimental("KILNX038")]
 public readonly record struct FlightLeadReading
 {
     /// <summary>Whether it shows, and if not, why.</summary>

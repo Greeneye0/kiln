@@ -4,7 +4,6 @@
 using Kiln.FakeUi;
 using Xunit;
 
-#pragma warning disable KILNX033 // the letter board
 
 namespace Kiln.UiColorCodeT;
 

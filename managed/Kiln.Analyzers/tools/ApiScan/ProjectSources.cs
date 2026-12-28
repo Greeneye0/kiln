@@ -26,7 +26,7 @@ internal static class ApiScanProjectSources
         noWarn.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToArray();
 
     /// <summary>The project's Compile items and its NoWarn ids (the scan compiles with the project's own suppressions,
-    /// so that an [Experimental] API the project opts into, e.g. KILNX002, is not a compile error here).</summary>
+    /// so that an [Experimental] API the project opts into, e.g. KILNX001, is not a compile error here).</summary>
     internal static (IReadOnlyList<string> Files, IReadOnlyList<string> NoWarn) Read(string project)
     {
         project = Path.GetFullPath(project);

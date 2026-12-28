@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX031 // the registry schema is experimental
 using System.Text.Json.Nodes;
 using Kiln.TestKit;
 using Xunit;

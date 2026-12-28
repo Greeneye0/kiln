@@ -4,7 +4,6 @@
 // because the profile lists the same id). Such a loose kiln/mods copy can be moved, intact, into kiln/backups.
 using System.Text.Json;
 
-#pragma warning disable KILNX033
 namespace Kiln;
 
 internal static class DuplicateInstalls

@@ -110,7 +110,7 @@ generated [../status.generated.md](../status.generated.md) (an old snapshot of 2
 | [catt-action-speed.md](catt-action-speed.md) | For the Combat And Attack Tweaks author: which of the native notes' sites each Kiln API replaces, and what is still the mod's |
 | [boot-gamedata.md](boot-gamedata.md) | The boot game-data snapshot: the game's data as shipped, read by `Mod.OnBoot` before the game has loaded any of it, and how the snapshot is made |
 | [../services/net-steam-messages.md](../services/net-steam-messages.md) | Steam messages (0.2.0-dev.30.3): a mod's own Steam peer-to-peer messages on leased Steam channels, beside the game's connection (`kiln.net`): status, open, close, maintain (who may start a session), send, receive, accept (`net.steam_messages`); a mod opts in with `"steamMessages": true` in kiln.mod.json |
-| [../services/steamguard.md](../services/steamguard.md) | The achievement guard (experimental, game client only): keep tests and admin commands from unlocking Steam achievements |
+| [../services/steamguard.md](../services/steamguard.md) | The achievement guard (game client only): keep tests and admin commands from unlocking Steam achievements |
 | [debugging.md](debugging.md) | Breakpoints in a running server or game client: `kiln debug` and netcoredbg |
 | [debugging-windows-matrix.md](debugging-windows-matrix.md) | The debugger's acceptance matrix for Windows servers, Windows and Proton clients |
 | [../native-mods.md](../native-mods.md) | Native mods (DLL mods): `native.json`, load phases, `kiln_native_init` and the Kiln API from C or C++ |

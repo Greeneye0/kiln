@@ -2,7 +2,6 @@
 // Mod API 0.2.35 (lane C6 of the in-game UI rebuild): [Swatch] and [ItemIcon] on enum options and [Range(..., Unit = "m")] reach
 // ConfigEntry as display metadata only: a bad tag is dropped with one warning (never thrown into the mod's load), and the
 // config file, its comments and the schema snapshot are the same as without the tags.
-#pragma warning disable KILNX033 // the display tags under test
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Reflection.Emit;

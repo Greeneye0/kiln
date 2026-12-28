@@ -8,7 +8,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 
-#pragma warning disable KILNX002  // MapCanvasShape, MapCanvasView.Shape (0.2.0-dev.33.17): Kiln's own use
 
 namespace Kiln;
 

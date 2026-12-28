@@ -2,7 +2,6 @@
 // Camera: camera overrides as leases (docs/kiln/services/camera.md). Wrapper for kiln.camera: every entry checks its
 // arguments, asks for the rows its parts need, and hands the request to the service; the answer comes back as a task.
 using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -195,7 +194,6 @@ public static unsafe class Camera
     /// <exception cref="InvalidOperationException">Not on the thread of the lease's world, inside a program wrap's
     /// handler, or outside mod code.</exception>
     /// <exception cref="KilnUnavailableException">For a local lease: <c>camera.local_kick</c> is off.</exception>
-    [Experimental("KILNX038")]
     [TickThreadOnly, RequiresCapability("camera.service")]
     public static CameraResult Kick(CameraLease lease, Vector3 metres, TimeSpan rises, TimeSpan falls)
     {

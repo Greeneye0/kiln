@@ -148,7 +148,6 @@ internal static class MapCustomPinUi
         if (!Ui.Available) return;
         using var kiln = MapRuntime.AsKiln();
         using var noModFlow = ModAttribution.WithoutModFlow();
-#pragma warning disable KILNX033 // Kiln's own overlay window over the map
         var title = st.IsEdit ? KilnText.T("map_pins.title_edit") : KilnText.T("map_pins.title_place");
         var w = Ui.Window(title + "###kiln-custom-pin",
             ui => DrawEditor(ui, st), new UiWindowOptions
@@ -159,7 +158,6 @@ internal static class MapCustomPinUi
                 StartOpen = true,
                 Backdrop = false,
             });
-#pragma warning restore KILNX033
         lock (Lock)
         {
             if (!ReferenceEquals(_editor, st))

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The test kit's registry views (INT3, the TestKit fake the round-3 lanes asked for): a mod's RegistryViews reads answered
 // from the entries the test adds (RegistryViewsFake.cs).
-#pragma warning disable KILNX031
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Kiln.Registry;
@@ -14,14 +13,12 @@ public sealed partial class KilnHarness
 
     /// <summary>The fake of kiln.registry.view (created and installed on first use, gone with the harness): the views the mod
     /// under test reads through <c>RegistryViews</c>. Add the views before the mod first reads one.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX031")]
     public HarnessViews Views => _views ??= new HarnessViews(this);
 
     internal HarnessViews? ViewsIfUsed => _views;
 }
 
 /// <summary>kiln.registry.view offline: views and their entries, each entry's members as JSON.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX031")]
 public sealed class HarnessViews
 {
     private readonly KitViews _fake = new();

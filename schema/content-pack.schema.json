@@ -694,7 +694,7 @@
         "fields": { "type": "object", "additionalProperties": { "$ref": "#/$defs/value" } },
         "addComponents": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Templates: components of the game's types the clone has and its base hasn't, zeroed; its fields fill them in." },
         "removeComponents": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Templates: components of the base the clone does without, such as a creature's gear (SubEntities) on another body. A valid component the base lacks is skipped; unknown names, CurrentTransform, and an actor's own are refused." },
-        "startsOnGround": { "type": "boolean", "description": "Experimental (since 0.2.0-dev.33.28). Templates: a new creature of a clone that has Flying starts on the ground, however high it appears, instead of choosing by the ground under it." },
+        "startsOnGround": { "type": "boolean", "description": "Since 0.2.0-dev.33.28. Templates: a new creature of a clone that has Flying starts on the ground, however high it appears, instead of choosing by the ground under it." },
         "addEvents": {
           "type": "array",
           "description": "Sequences (since 0.2.0-dev.33.42): events the clone gets on top of the base's, each a whole copy of an event of this or another sequence, placed by its time. See docs/kiln/services/gamedata.md#events-added-to-a-sequence-clone.",

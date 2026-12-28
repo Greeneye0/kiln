@@ -5,7 +5,6 @@
 // array kiln.ui reads during list_begin. Render thread.
 using System.Diagnostics.CodeAnalysis;
 
-#pragma warning disable KILNX033 // this file defines part of the experimental surface
 
 namespace Kiln;
 

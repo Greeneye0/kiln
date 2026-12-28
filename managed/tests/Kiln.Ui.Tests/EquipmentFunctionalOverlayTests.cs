@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 using Kiln.FakeUi;
 using Xunit;
 
-#pragma warning disable KILNX033 // Exercise Kiln's experimental gamepad and navigation keys.
 
 namespace Kiln.EquipmentOverlayTests;
 

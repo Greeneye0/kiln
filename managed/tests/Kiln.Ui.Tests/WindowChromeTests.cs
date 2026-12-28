@@ -9,7 +9,6 @@ using System.Runtime.InteropServices;
 using Kiln.FakeUi;
 using Xunit;
 
-#pragma warning disable KILNX033 // UiWindowOptions.Backdrop is experimental
 
 namespace Kiln.WindowChromeTests;
 

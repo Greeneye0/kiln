@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: MIT
-// Opening the game's barber screen from a mod (1.0, KILNX037), on the client for the player at it. kiln.character_editor v2
+// Opening the game's barber screen from a mod (1.0), on the client for the player at it. kiln.character_editor v2
 // makes the call the barber's dialogue makes and answers with one event per request; this file turns that into a task and
 // remembers which mod a screen belongs to. A server's way to a player's client: CharacterEditorOpenNet.cs.
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace Kiln;
 
-/// <summary>Why the barber screen did not open (<see cref="CharacterEditorOpenResult.Refusal"/>). Since 1.0
-/// (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <summary>Why the barber screen did not open (<see cref="CharacterEditorOpenResult.Refusal"/>). Since 1.0.</summary>
 public enum CharacterEditorOpenRefusal
 {
     /// <summary>Not refused: the game shows the screen.</summary>
@@ -53,12 +50,11 @@ public enum CharacterEditorOpenRefusal
 /// <summary>What <see cref="CharacterEditor.Open(CancellationToken)"/> or
 /// <see cref="CharacterEditor.Open(EntityId, CancellationToken)"/> did: <see cref="Opened"/> when the game shows the barber
 /// screen, else <see cref="Refusal"/> and <see cref="Reason"/> say why not. For a remote player this is the client's
-/// unverified report. Since 1.0 (experimental).</summary>
+/// unverified report. Since 1.0.</summary>
 /// <param name="Player">The player whose game was asked; <see cref="EntityId.None"/> for the player's own request outside a
 /// world.</param>
 /// <param name="Refusal">Why it did not open; <see cref="CharacterEditorOpenRefusal.None"/> when it did.</param>
 /// <param name="Message">The refusal in words; empty when it opened.</param>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record CharacterEditorOpenResult(EntityId Player, CharacterEditorOpenRefusal Refusal, string Message) : IKilnResult
 {
     /// <summary>True when the game shows the screen.</summary>

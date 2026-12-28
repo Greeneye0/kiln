@@ -9,7 +9,6 @@ using Xunit;
 using Hit = Kiln.EquipmentView.Hit;
 using Zone = Kiln.EquipmentView.Zone;
 
-#pragma warning disable KILNX033 // Kiln controller navigation keys
 
 namespace UiInventoryTestSuite;
 

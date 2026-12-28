@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX031
 using System.Runtime.InteropServices;
 using Kiln;
 using Kiln.Host;

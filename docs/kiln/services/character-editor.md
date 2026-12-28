@@ -4,8 +4,7 @@ Since 0.2.0-dev.33.18, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) l
 main-menu character creator and in-game barber: watch when they open and finish, preview looks or body-slot overrides on
 the 3D model before committing, update the live draft, and add native tabs and controls inside the game's own
 customization screen. Since 1.0 a mod can also [open the barber screen](#opening-the-barber-screen) for a player, with no
-barber near. The API is experimental (`KILNX037`): opt in with `<NoWarn>$(NoWarn);KILNX037</NoWarn>`
-([analyzers.md](../modding/analyzers.md#kilnx037)).
+barber near.
 
 | Part | Where | What |
 |---|---|---|

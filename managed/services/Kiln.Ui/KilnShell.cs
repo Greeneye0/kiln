@@ -25,7 +25,6 @@
 // Render thread, apart from Request and Key (any thread / the window thread).
 using System.Diagnostics;
 
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (tokens, art, styled text, sounds)
 
 namespace Kiln;
 

@@ -18,7 +18,6 @@
 // The keys come from kiln.ui's chat key router (native/services/ui/chat_keys.h, Log* actions on a queue of their own,
 // chat_completion ops 6-9: the binding, the panel's keys and the field's snapshot, closing, putting a line in the field).
 // Client only: no protocol, works the same on vanilla, EMF and Kiln servers and offline. No chat text is logged or saved.
-#pragma warning disable KILNX033 // UiWidgetInput / StyledText tokens: Kiln's own experimental surface
 using System.Globalization;
 using System.Text;
 

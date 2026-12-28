@@ -3,7 +3,6 @@
 // changes and resets on Kiln's Keys page like every binding, and that fires only while that mod's window has the input
 // (never in play or on the game's screens). Multiple mods' windows can be open together, so their keys still clash on the
 // Keys page. Letters read straight from Dear ImGui (UiDraw.KeyPressed with UiKey.A..Z) are there too, for what the player is not meant to change.
-#pragma warning disable KILNX033 // this file defines part of the experimental surface
 
 namespace Kiln;
 

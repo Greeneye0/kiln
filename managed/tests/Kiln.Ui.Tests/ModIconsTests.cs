@@ -2,7 +2,6 @@
 // Mod icons (ModIcons): a mod's own icon or its engine's default emblem, the rules shared with the launcher
 // (schema/fixtures/mod-icons/cases.json, run by crates/kiln-manage/src/mod_icons.rs too), the embedded emblems, the cache,
 // and the mod list's rows. No game.
-#pragma warning disable KILNX033
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Text.Json;

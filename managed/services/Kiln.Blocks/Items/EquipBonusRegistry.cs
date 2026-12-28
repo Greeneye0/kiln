@@ -10,7 +10,6 @@ using Kiln.Registry;
 
 namespace Kiln;
 
-#pragma warning disable KILNX031   // the items registry's entry type is KILNX031: this extension carries the same id
 
 /// <summary>Gear bonuses on an entry of the items registry: <c>stage.Items["game:weapon_t5_2h_greataxe_02"].Bonus(EquipBonus.CritChanceMelee, 0.08)</c>.
 /// The value is in the bonus's own units (<see cref="EquipBonus.Whole"/>, a share for a percentage; <see cref="EquipBonus.SprintSpeed"/> a share

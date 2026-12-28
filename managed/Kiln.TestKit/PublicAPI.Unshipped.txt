@@ -131,3 +131,61 @@ override Kiln.TestKit.FakeRenderView.GetHashCode() -> int
 override Kiln.TestKit.FakeRenderView.ToString() -> string!
 static Kiln.TestKit.FakeRenderView.operator !=(Kiln.TestKit.FakeRenderView? left, Kiln.TestKit.FakeRenderView? right) -> bool
 static Kiln.TestKit.FakeRenderView.operator ==(Kiln.TestKit.FakeRenderView? left, Kiln.TestKit.FakeRenderView? right) -> bool
+*REMOVED*[KILNX031]Kiln.TestKit.HarnessRegistry
+Kiln.TestKit.HarnessRegistry
+*REMOVED*[KILNX031]Kiln.TestKit.HarnessRegistry.Author(Kiln.TestKit.ModHandle! mod, Kiln.RegistryEntryPoint point = Kiln.RegistryEntryPoint.GameStart, Kiln.RegistryPhase phase = Kiln.RegistryPhase.Alter, Kiln.RegistryWorld? world = null) -> string?
+Kiln.TestKit.HarnessRegistry.Author(Kiln.TestKit.ModHandle! mod, Kiln.RegistryEntryPoint point = Kiln.RegistryEntryPoint.GameStart, Kiln.RegistryPhase phase = Kiln.RegistryPhase.Alter, Kiln.RegistryWorld? world = null) -> string?
+*REMOVED*[KILNX031]Kiln.TestKit.HarnessRegistry.Reauthors.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.TestKit.HarnessRegistry.Reauthors.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*[KILNX031]Kiln.TestKit.HarnessRegistry.Refused.get -> string?
+Kiln.TestKit.HarnessRegistry.Refused.get -> string?
+*REMOVED*[KILNX031]Kiln.TestKit.HarnessRegistry.RunReauthored(Kiln.TestKit.ModHandle! mod, bool offTick = true, Kiln.RegistryPhase phase = Kiln.RegistryPhase.Alter, Kiln.RegistryWorld? world = null) -> string?
+Kiln.TestKit.HarnessRegistry.RunReauthored(Kiln.TestKit.ModHandle! mod, bool offTick = true, Kiln.RegistryPhase phase = Kiln.RegistryPhase.Alter, Kiln.RegistryWorld? world = null) -> string?
+*REMOVED*[KILNX031]Kiln.TestKit.HarnessRegistry.Seed(string! registry, string! id, string! field, string! valueJson) -> void
+Kiln.TestKit.HarnessRegistry.Seed(string! registry, string! id, string! field, string! valueJson) -> void
+*REMOVED*[KILNX031]Kiln.TestKit.HarnessViews
+Kiln.TestKit.HarnessViews
+*REMOVED*[KILNX031]Kiln.TestKit.HarnessViews.Add(string! view, string! id, object! members, bool stable = false) -> Kiln.TestKit.HarnessViews!
+Kiln.TestKit.HarnessViews.Add(string! view, string! id, object! members, bool stable = false) -> Kiln.TestKit.HarnessViews!
+*REMOVED*[KILNX031]Kiln.TestKit.HarnessViews.Calls.get -> int
+Kiln.TestKit.HarnessViews.Calls.get -> int
+*REMOVED*[KILNX031]Kiln.TestKit.KilnHarness.Registry.get -> Kiln.TestKit.HarnessRegistry!
+Kiln.TestKit.KilnHarness.Registry.get -> Kiln.TestKit.HarnessRegistry!
+*REMOVED*[KILNX031]Kiln.TestKit.KilnHarness.Views.get -> Kiln.TestKit.HarnessViews!
+Kiln.TestKit.KilnHarness.Views.get -> Kiln.TestKit.HarnessViews!
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGate
+Kiln.TestKit.HarnessGate
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGate.Get<T>(Kiln.GateField<T>! field, Kiln.GateKey key) -> T?
+Kiln.TestKit.HarnessGate.Get<T>(Kiln.GateField<T>! field, Kiln.GateKey key) -> T?
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGate.Holds.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.HarnessGateHold!>!
+Kiln.TestKit.HarnessGate.Holds.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.HarnessGateHold!>!
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGate.Refuse<T>(Kiln.GateField<T>! field, string? reason) -> void
+Kiln.TestKit.HarnessGate.Refuse<T>(Kiln.GateField<T>! field, string? reason) -> void
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGate.Set<T>(Kiln.GateField<T>! field, Kiln.GateKey key, T value) -> void
+Kiln.TestKit.HarnessGate.Set<T>(Kiln.GateField<T>! field, Kiln.GateKey key, T value) -> void
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGate.Writes.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.HarnessGateWrite!>!
+Kiln.TestKit.HarnessGate.Writes.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.HarnessGateWrite!>!
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGateHold
+Kiln.TestKit.HarnessGateHold
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGateHold.Field.get -> string!
+Kiln.TestKit.HarnessGateHold.Field.get -> string!
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGateHold.Key.get -> string!
+Kiln.TestKit.HarnessGateHold.Key.get -> string!
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGateHold.Kind.get -> Kiln.GateHoldKind
+Kiln.TestKit.HarnessGateHold.Kind.get -> Kiln.GateHoldKind
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGateHold.Max.get -> Kiln.GateValue
+Kiln.TestKit.HarnessGateHold.Max.get -> Kiln.GateValue
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGateHold.Value.get -> Kiln.GateValue
+Kiln.TestKit.HarnessGateHold.Value.get -> Kiln.GateValue
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGateWrite
+Kiln.TestKit.HarnessGateWrite
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGateWrite.Field.get -> string!
+Kiln.TestKit.HarnessGateWrite.Field.get -> string!
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGateWrite.Key.get -> string!
+Kiln.TestKit.HarnessGateWrite.Key.get -> string!
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGateWrite.Op.get -> Kiln.GateOp
+Kiln.TestKit.HarnessGateWrite.Op.get -> Kiln.GateOp
+*REMOVED*[KILNX032]Kiln.TestKit.HarnessGateWrite.Value.get -> Kiln.GateValue
+Kiln.TestKit.HarnessGateWrite.Value.get -> Kiln.GateValue
+*REMOVED*[KILNX032]Kiln.TestKit.KilnHarness.Gate.get -> Kiln.TestKit.HarnessGate!
+Kiln.TestKit.KilnHarness.Gate.get -> Kiln.TestKit.HarnessGate!

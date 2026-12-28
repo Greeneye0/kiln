@@ -69,3 +69,189 @@ Kiln.CameraOverride.FarPlane.get -> float?
 Kiln.CameraOverride.FarPlane.init -> void
 Kiln.CameraOverride.NearPlane.get -> float?
 Kiln.CameraOverride.NearPlane.init -> void
+*REMOVED*[KILNX038]Kiln.CameraCapability.LocalCloser = 512 -> Kiln.CameraCapability
+Kiln.CameraCapability.LocalCloser = 512 -> Kiln.CameraCapability
+*REMOVED*[KILNX038]Kiln.CameraCapability.LocalKick = 2048 -> Kiln.CameraCapability
+Kiln.CameraCapability.LocalKick = 2048 -> Kiln.CameraCapability
+*REMOVED*[KILNX038]Kiln.CameraCapability.LocalMotion = 1024 -> Kiln.CameraCapability
+Kiln.CameraCapability.LocalMotion = 1024 -> Kiln.CameraCapability
+*REMOVED*[KILNX038]Kiln.CameraCapability.LocalTilt = 4096 -> Kiln.CameraCapability
+Kiln.CameraCapability.LocalTilt = 4096 -> Kiln.CameraCapability
+*REMOVED*[KILNX038]Kiln.CameraCloser
+Kiln.CameraCloser
+*REMOVED*[KILNX038]Kiln.CameraCloser.<Clone>$() -> Kiln.CameraCloser!
+Kiln.CameraCloser.<Clone>$() -> Kiln.CameraCloser!
+*REMOVED*[KILNX038]Kiln.CameraCloser.BallMetres.get -> float
+Kiln.CameraCloser.BallMetres.get -> float
+*REMOVED*[KILNX038]Kiln.CameraCloser.BallMetres.init -> void
+Kiln.CameraCloser.BallMetres.init -> void
+*REMOVED*[KILNX038]Kiln.CameraCloser.CameraCloser() -> void
+Kiln.CameraCloser.CameraCloser() -> void
+*REMOVED*[KILNX038]Kiln.CameraCloser.Equals(Kiln.CameraCloser? other) -> bool
+Kiln.CameraCloser.Equals(Kiln.CameraCloser? other) -> bool
+*REMOVED*[KILNX038]Kiln.CameraCloser.In.get -> System.TimeSpan
+Kiln.CameraCloser.In.get -> System.TimeSpan
+*REMOVED*[KILNX038]Kiln.CameraCloser.In.init -> void
+Kiln.CameraCloser.In.init -> void
+*REMOVED*[KILNX038]Kiln.CameraCloser.LeastMetres.get -> float
+Kiln.CameraCloser.LeastMetres.get -> float
+*REMOVED*[KILNX038]Kiln.CameraCloser.LeastMetres.init -> void
+Kiln.CameraCloser.LeastMetres.init -> void
+*REMOVED*[KILNX038]Kiln.CameraCloser.Out.get -> System.TimeSpan
+Kiln.CameraCloser.Out.get -> System.TimeSpan
+*REMOVED*[KILNX038]Kiln.CameraCloser.Out.init -> void
+Kiln.CameraCloser.Out.init -> void
+*REMOVED*[KILNX038]Kiln.CameraCollisionPolicy.Closer = 1 -> Kiln.CameraCollisionPolicy
+Kiln.CameraCollisionPolicy.Closer = 1 -> Kiln.CameraCollisionPolicy
+*REMOVED*[KILNX038]Kiln.CameraLead
+Kiln.CameraLead
+*REMOVED*[KILNX038]Kiln.CameraLead.<Clone>$() -> Kiln.CameraLead!
+Kiln.CameraLead.<Clone>$() -> Kiln.CameraLead!
+*REMOVED*[KILNX038]Kiln.CameraLead.CameraLead() -> void
+Kiln.CameraLead.CameraLead() -> void
+*REMOVED*[KILNX038]Kiln.CameraLead.Ease.get -> System.TimeSpan
+Kiln.CameraLead.Ease.get -> System.TimeSpan
+*REMOVED*[KILNX038]Kiln.CameraLead.Ease.init -> void
+Kiln.CameraLead.Ease.init -> void
+*REMOVED*[KILNX038]Kiln.CameraLead.Equals(Kiln.CameraLead? other) -> bool
+Kiln.CameraLead.Equals(Kiln.CameraLead? other) -> bool
+*REMOVED*[KILNX038]Kiln.CameraLead.MostMetres.get -> float
+Kiln.CameraLead.MostMetres.get -> float
+*REMOVED*[KILNX038]Kiln.CameraLead.MostMetres.init -> void
+Kiln.CameraLead.MostMetres.init -> void
+*REMOVED*[KILNX038]Kiln.CameraLead.Seconds.get -> float
+Kiln.CameraLead.Seconds.get -> float
+*REMOVED*[KILNX038]Kiln.CameraLead.Seconds.init -> void
+Kiln.CameraLead.Seconds.init -> void
+*REMOVED*[KILNX038]Kiln.CameraProfile.BySpeed.get -> System.Collections.Generic.IReadOnlyList<Kiln.CameraSpeedRow!>?
+Kiln.CameraProfile.BySpeed.get -> System.Collections.Generic.IReadOnlyList<Kiln.CameraSpeedRow!>?
+*REMOVED*[KILNX038]Kiln.CameraProfile.BySpeed.init -> void
+Kiln.CameraProfile.BySpeed.init -> void
+*REMOVED*[KILNX038]Kiln.CameraProfile.Closer.get -> Kiln.CameraCloser?
+Kiln.CameraProfile.Closer.get -> Kiln.CameraCloser?
+*REMOVED*[KILNX038]Kiln.CameraProfile.Closer.init -> void
+Kiln.CameraProfile.Closer.init -> void
+*REMOVED*[KILNX038]Kiln.CameraProfile.Lead.get -> Kiln.CameraLead?
+Kiln.CameraProfile.Lead.get -> Kiln.CameraLead?
+*REMOVED*[KILNX038]Kiln.CameraProfile.Lead.init -> void
+Kiln.CameraProfile.Lead.init -> void
+*REMOVED*[KILNX038]Kiln.CameraProfile.SpeedEase.get -> System.TimeSpan
+Kiln.CameraProfile.SpeedEase.get -> System.TimeSpan
+*REMOVED*[KILNX038]Kiln.CameraProfile.SpeedEase.init -> void
+Kiln.CameraProfile.SpeedEase.init -> void
+*REMOVED*[KILNX038]Kiln.CameraProfile.Tilt.get -> Kiln.CameraTilt?
+Kiln.CameraProfile.Tilt.get -> Kiln.CameraTilt?
+*REMOVED*[KILNX038]Kiln.CameraProfile.Tilt.init -> void
+Kiln.CameraProfile.Tilt.init -> void
+*REMOVED*[KILNX038]Kiln.CameraProfile.TrembleHz.get -> float
+Kiln.CameraProfile.TrembleHz.get -> float
+*REMOVED*[KILNX038]Kiln.CameraProfile.TrembleHz.init -> void
+Kiln.CameraProfile.TrembleHz.init -> void
+*REMOVED*[KILNX038]Kiln.CameraSpeedRow
+Kiln.CameraSpeedRow
+*REMOVED*[KILNX038]Kiln.CameraSpeedRow.<Clone>$() -> Kiln.CameraSpeedRow!
+Kiln.CameraSpeedRow.<Clone>$() -> Kiln.CameraSpeedRow!
+*REMOVED*[KILNX038]Kiln.CameraSpeedRow.AddDegrees.get -> float
+Kiln.CameraSpeedRow.AddDegrees.get -> float
+*REMOVED*[KILNX038]Kiln.CameraSpeedRow.AddDegrees.init -> void
+Kiln.CameraSpeedRow.AddDegrees.init -> void
+*REMOVED*[KILNX038]Kiln.CameraSpeedRow.AddMetres.get -> float
+Kiln.CameraSpeedRow.AddMetres.get -> float
+*REMOVED*[KILNX038]Kiln.CameraSpeedRow.AddMetres.init -> void
+Kiln.CameraSpeedRow.AddMetres.init -> void
+*REMOVED*[KILNX038]Kiln.CameraSpeedRow.CameraSpeedRow(float MetresPerSecond, float AddMetres = 0, float AddDegrees = 0) -> void
+Kiln.CameraSpeedRow.CameraSpeedRow(float MetresPerSecond, float AddMetres = 0, float AddDegrees = 0) -> void
+*REMOVED*[KILNX038]Kiln.CameraSpeedRow.Deconstruct(out float MetresPerSecond, out float AddMetres, out float AddDegrees) -> void
+Kiln.CameraSpeedRow.Deconstruct(out float MetresPerSecond, out float AddMetres, out float AddDegrees) -> void
+*REMOVED*[KILNX038]Kiln.CameraSpeedRow.Equals(Kiln.CameraSpeedRow? other) -> bool
+Kiln.CameraSpeedRow.Equals(Kiln.CameraSpeedRow? other) -> bool
+*REMOVED*[KILNX038]Kiln.CameraSpeedRow.MetresPerSecond.get -> float
+Kiln.CameraSpeedRow.MetresPerSecond.get -> float
+*REMOVED*[KILNX038]Kiln.CameraSpeedRow.MetresPerSecond.init -> void
+Kiln.CameraSpeedRow.MetresPerSecond.init -> void
+*REMOVED*[KILNX038]Kiln.CameraSpeedRow.TrembleMetres.get -> float
+Kiln.CameraSpeedRow.TrembleMetres.get -> float
+*REMOVED*[KILNX038]Kiln.CameraSpeedRow.TrembleMetres.init -> void
+Kiln.CameraSpeedRow.TrembleMetres.init -> void
+*REMOVED*[KILNX038]Kiln.CameraTilt
+Kiln.CameraTilt
+*REMOVED*[KILNX038]Kiln.CameraTilt.<Clone>$() -> Kiln.CameraTilt!
+Kiln.CameraTilt.<Clone>$() -> Kiln.CameraTilt!
+*REMOVED*[KILNX038]Kiln.CameraTilt.CameraTilt() -> void
+Kiln.CameraTilt.CameraTilt() -> void
+*REMOVED*[KILNX038]Kiln.CameraTilt.DegreesPerTurnRate.get -> float
+Kiln.CameraTilt.DegreesPerTurnRate.get -> float
+*REMOVED*[KILNX038]Kiln.CameraTilt.DegreesPerTurnRate.init -> void
+Kiln.CameraTilt.DegreesPerTurnRate.init -> void
+*REMOVED*[KILNX038]Kiln.CameraTilt.Ease.get -> System.TimeSpan
+Kiln.CameraTilt.Ease.get -> System.TimeSpan
+*REMOVED*[KILNX038]Kiln.CameraTilt.Ease.init -> void
+Kiln.CameraTilt.Ease.init -> void
+*REMOVED*[KILNX038]Kiln.CameraTilt.Equals(Kiln.CameraTilt? other) -> bool
+Kiln.CameraTilt.Equals(Kiln.CameraTilt? other) -> bool
+*REMOVED*[KILNX038]Kiln.CameraTilt.MostDegrees.get -> float
+Kiln.CameraTilt.MostDegrees.get -> float
+*REMOVED*[KILNX038]Kiln.CameraTilt.MostDegrees.init -> void
+Kiln.CameraTilt.MostDegrees.init -> void
+*REMOVED*[KILNX038]Kiln.CameraVisualSnapshot.HeldCloserMetres.get -> float
+Kiln.CameraVisualSnapshot.HeldCloserMetres.get -> float
+*REMOVED*[KILNX038]Kiln.CameraVisualSnapshot.HeldCloserMetres.init -> void
+Kiln.CameraVisualSnapshot.HeldCloserMetres.init -> void
+*REMOVED*[KILNX038]Kiln.CameraVisualSnapshot.KickMetres.get -> System.Numerics.Vector3
+Kiln.CameraVisualSnapshot.KickMetres.get -> System.Numerics.Vector3
+*REMOVED*[KILNX038]Kiln.CameraVisualSnapshot.KickMetres.init -> void
+Kiln.CameraVisualSnapshot.KickMetres.init -> void
+*REMOVED*[KILNX038]Kiln.CameraVisualSnapshot.TargetSpeed.get -> float
+Kiln.CameraVisualSnapshot.TargetSpeed.get -> float
+*REMOVED*[KILNX038]Kiln.CameraVisualSnapshot.TargetSpeed.init -> void
+Kiln.CameraVisualSnapshot.TargetSpeed.init -> void
+*REMOVED*[KILNX038]Kiln.CameraVisualSnapshot.TargetTurnRate.get -> float
+Kiln.CameraVisualSnapshot.TargetTurnRate.get -> float
+*REMOVED*[KILNX038]Kiln.CameraVisualSnapshot.TargetTurnRate.init -> void
+Kiln.CameraVisualSnapshot.TargetTurnRate.init -> void
+*REMOVED*[KILNX038]Kiln.CameraVisualSnapshot.TiltDegrees.get -> float
+Kiln.CameraVisualSnapshot.TiltDegrees.get -> float
+*REMOVED*[KILNX038]Kiln.CameraVisualSnapshot.TiltDegrees.init -> void
+Kiln.CameraVisualSnapshot.TiltDegrees.init -> void
+*REMOVED*[KILNX038]override Kiln.CameraCloser.Equals(object? obj) -> bool
+override Kiln.CameraCloser.Equals(object? obj) -> bool
+*REMOVED*[KILNX038]override Kiln.CameraCloser.GetHashCode() -> int
+override Kiln.CameraCloser.GetHashCode() -> int
+*REMOVED*[KILNX038]override Kiln.CameraCloser.ToString() -> string!
+override Kiln.CameraCloser.ToString() -> string!
+*REMOVED*[KILNX038]override Kiln.CameraLead.Equals(object? obj) -> bool
+override Kiln.CameraLead.Equals(object? obj) -> bool
+*REMOVED*[KILNX038]override Kiln.CameraLead.GetHashCode() -> int
+override Kiln.CameraLead.GetHashCode() -> int
+*REMOVED*[KILNX038]override Kiln.CameraLead.ToString() -> string!
+override Kiln.CameraLead.ToString() -> string!
+*REMOVED*[KILNX038]override Kiln.CameraSpeedRow.Equals(object? obj) -> bool
+override Kiln.CameraSpeedRow.Equals(object? obj) -> bool
+*REMOVED*[KILNX038]override Kiln.CameraSpeedRow.GetHashCode() -> int
+override Kiln.CameraSpeedRow.GetHashCode() -> int
+*REMOVED*[KILNX038]override Kiln.CameraSpeedRow.ToString() -> string!
+override Kiln.CameraSpeedRow.ToString() -> string!
+*REMOVED*[KILNX038]override Kiln.CameraTilt.Equals(object? obj) -> bool
+override Kiln.CameraTilt.Equals(object? obj) -> bool
+*REMOVED*[KILNX038]override Kiln.CameraTilt.GetHashCode() -> int
+override Kiln.CameraTilt.GetHashCode() -> int
+*REMOVED*[KILNX038]override Kiln.CameraTilt.ToString() -> string!
+override Kiln.CameraTilt.ToString() -> string!
+*REMOVED*[KILNX038]static Kiln.Camera.Kick(Kiln.CameraLease lease, System.Numerics.Vector3 metres, System.TimeSpan rises, System.TimeSpan falls) -> Kiln.CameraResult!
+static Kiln.Camera.Kick(Kiln.CameraLease lease, System.Numerics.Vector3 metres, System.TimeSpan rises, System.TimeSpan falls) -> Kiln.CameraResult!
+*REMOVED*[KILNX038]static Kiln.CameraCloser.operator !=(Kiln.CameraCloser? left, Kiln.CameraCloser? right) -> bool
+static Kiln.CameraCloser.operator !=(Kiln.CameraCloser? left, Kiln.CameraCloser? right) -> bool
+*REMOVED*[KILNX038]static Kiln.CameraCloser.operator ==(Kiln.CameraCloser? left, Kiln.CameraCloser? right) -> bool
+static Kiln.CameraCloser.operator ==(Kiln.CameraCloser? left, Kiln.CameraCloser? right) -> bool
+*REMOVED*[KILNX038]static Kiln.CameraLead.operator !=(Kiln.CameraLead? left, Kiln.CameraLead? right) -> bool
+static Kiln.CameraLead.operator !=(Kiln.CameraLead? left, Kiln.CameraLead? right) -> bool
+*REMOVED*[KILNX038]static Kiln.CameraLead.operator ==(Kiln.CameraLead? left, Kiln.CameraLead? right) -> bool
+static Kiln.CameraLead.operator ==(Kiln.CameraLead? left, Kiln.CameraLead? right) -> bool
+*REMOVED*[KILNX038]static Kiln.CameraSpeedRow.operator !=(Kiln.CameraSpeedRow? left, Kiln.CameraSpeedRow? right) -> bool
+static Kiln.CameraSpeedRow.operator !=(Kiln.CameraSpeedRow? left, Kiln.CameraSpeedRow? right) -> bool
+*REMOVED*[KILNX038]static Kiln.CameraSpeedRow.operator ==(Kiln.CameraSpeedRow? left, Kiln.CameraSpeedRow? right) -> bool
+static Kiln.CameraSpeedRow.operator ==(Kiln.CameraSpeedRow? left, Kiln.CameraSpeedRow? right) -> bool
+*REMOVED*[KILNX038]static Kiln.CameraTilt.operator !=(Kiln.CameraTilt? left, Kiln.CameraTilt? right) -> bool
+static Kiln.CameraTilt.operator !=(Kiln.CameraTilt? left, Kiln.CameraTilt? right) -> bool
+*REMOVED*[KILNX038]static Kiln.CameraTilt.operator ==(Kiln.CameraTilt? left, Kiln.CameraTilt? right) -> bool
+static Kiln.CameraTilt.operator ==(Kiln.CameraTilt? left, Kiln.CameraTilt? right) -> bool

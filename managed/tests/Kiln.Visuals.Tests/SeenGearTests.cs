@@ -148,9 +148,7 @@ public sealed class SeenGearTests : IDisposable
         _host.Here.Add(Me);
         Assert.Equal(SeenGearState.Empty, SeenGearWatch.Read(Me, VisualSlot.Head).State);
         Assert.Equal(SeenGearState.Empty, SeenGearWatch.Read(Me, VisualSlot.Glider).State);
-#pragma warning disable KILNX037 // a body slot isn't gear
         Assert.Equal(SeenGearState.Unknown, SeenGearWatch.Read(Me, VisualSlot.Hair).State);
-#pragma warning restore KILNX037
         _host.Session = 0;
         Assert.Equal(SeenGearState.Unknown, SeenGearWatch.Read(Me, VisualSlot.Head).State);
     }

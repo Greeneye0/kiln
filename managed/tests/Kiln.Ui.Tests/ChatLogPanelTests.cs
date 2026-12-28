@@ -4,7 +4,6 @@
 // cleared log; the panel's keys from kiln.ui's router (Log* actions: Enter puts the line in the field, Ctrl+C copies, Esc
 // steps back, the binding's close); rich lines' pieces (exact colours, styles, each piece's own click and hover) and their
 // placing; and the key binding (kiln.chat.log, default PageUp: what kiln.ui's router is handed, the mouse refused).
-#pragma warning disable KILNX033 // UiWidgetInput / UiGlyphFamily: Kiln's own experimental surface
 using System.Reflection;
 using Kiln.FakeUi;
 using Xunit;

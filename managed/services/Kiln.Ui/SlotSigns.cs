@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Greeneye0 (slot sign placement, Greeneye's Auto Loot)
-#pragma warning disable KILNX033 // Kiln's own device and popup snapshots
 namespace Kiln;
 
 /// <summary>Where a sign goes inside an inventory slot. Since 1.0.</summary>

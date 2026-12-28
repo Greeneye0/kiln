@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The Installed Mods sort (#309) for the Settings directory's mods and the Keys page's groups (#350): the same choices
 // (ModsSort) and rules (ModsRules.Order), by the mod that owns each row in the catalog. Render thread.
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (widgets, styled text)
 namespace Kiln;
 
 /// <summary>A page's sort selector and the order it gives a list of rows. Each page has its own, for the session; it changes

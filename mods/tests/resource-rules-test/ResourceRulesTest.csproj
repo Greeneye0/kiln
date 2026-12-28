@@ -11,8 +11,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
-    <!-- Kiln.Gate's asset registry (lab 4, lab 7) is [Experimental("KILNX032")]. -->
-    <NoWarn>$(NoWarn);KILNX001;KILNX031;KILNX032;KILNX033</NoWarn>
+    <NoWarn>$(NoWarn);KILNX001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="gate-writer/**;second-mod/**" />

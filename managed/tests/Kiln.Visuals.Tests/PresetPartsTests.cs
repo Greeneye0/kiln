@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A mod preset's own body parts (KILNX037, v1-looks): CharacterPresetBlock.Parts resolved to items when the block compiles
+// A mod preset's own body parts (v1-looks): CharacterPresetBlock.Parts resolved to items when the block compiles
 // (Kiln.Blocks), kept in the catalog (CharacterPresetInfo.Parts) and given to a look wherever the preset is applied: WithPreset
 // (and so CharacterPresetInfo.Look and Appearance.Set), a server character profile's preset, a pick of the preset in the
 // game's bytes (the barber) and the character editor's barber draft. A preset clears the old custom parts first and gives its
@@ -10,7 +10,6 @@ using Xunit;
 
 namespace VisualsTests;
 
-#pragma warning disable KILNX037 // the character look API is experimental
 
 [Collection("VisualsRuntime")]
 public sealed class PresetPartsTests : IDisposable

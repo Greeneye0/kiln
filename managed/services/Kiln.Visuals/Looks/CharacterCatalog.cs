@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// CharacterCatalog (0.2.0-dev.33.17, experimental KILNX037): the game's character look lists in the creator's order (presets,
+// CharacterCatalog (0.2.0-dev.33.17): the game's character look lists in the creator's order (presets,
 // skin, hair, eye and eyebrow colours, voices, hairstyles, beards) and the names of the look id types. Two sources, one row
 // model (LookRow, the columns of tools/kfc/kfc/characterlooks.py):
 //  - Data/character-looks.tsv, shipped with Kiln (kfc.py character-looks): what a dedicated server needs, as it has no UI
@@ -9,14 +9,12 @@
 //    presets and colours on a server (merged with the table: the table gives the kinds and numbers, the game the values).
 // Reads never wait on game data: the id types' DisplayName uses what is loaded (the table at first); the catalog's lists
 // load the game's data on first use when kiln.assets can read it.
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
 
 namespace Kiln;
 
 /// <summary>Which of the creator's colour lists a <see cref="CharacterColorInfo"/> is in. Since 0.2.0-dev.33.17.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public enum CharacterColorKind
 {
     /// <summary>In none of the creator's lists (a colour of the game's data the creator doesn't offer).</summary>
@@ -40,7 +38,6 @@ public enum CharacterColorKind
 }
 
 /// <summary>Whether a <see cref="LookItemInfo"/> is a hairstyle or a beard. Since 0.2.0-dev.33.17.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public enum LookItemKind
 {
     /// <summary>A hairstyle (the body's hair slot).</summary>
@@ -52,7 +49,6 @@ public enum LookItemKind
 
 /// <summary>One of the game's character presets: the body parts it draws and the voice, styles and colours the creator
 /// gives a character made from it. Since 0.2.0-dev.33.17.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class CharacterPresetInfo
 {
     internal CharacterPresetInfo(CharacterPresetRef id, int number, BodyType body, VoicePackRef voice, LookItemRef hair,
@@ -162,7 +158,6 @@ public sealed class CharacterPresetInfo
 }
 
 /// <summary>One of the game's character colour presets. Since 0.2.0-dev.33.17.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class CharacterColorInfo
 {
     internal CharacterColorInfo(CharacterColorRef id, CharacterColorKind kind, int number, Color swatch, Color tint,
@@ -234,7 +229,6 @@ public sealed class CharacterColorInfo
 }
 
 /// <summary>One of the game's voice packs. Since 0.2.0-dev.33.17.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class VoicePackInfo
 {
     internal VoicePackInfo(VoicePackRef id, int number, Guid resource, uint knowledge)
@@ -262,7 +256,6 @@ public sealed class VoicePackInfo
 }
 
 /// <summary>One of the hairstyles or beards the creator and the barber offer. Since 0.2.0-dev.33.17.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class LookItemInfo
 {
     internal LookItemInfo(LookItemRef id, LookItemKind kind, int number, uint knowledge)
@@ -323,8 +316,7 @@ public sealed class LookItemInfo
 
 /// <summary>One humanoid body part on the existing player rig: either one of the game's own body parts (including
 /// hairstyles and beards) or a custom part registered by a mod (<c>BodyPartBlock</c>, <c>HairBlock</c>,
-/// <c>BeardBlock</c>). Since 0.2.0-dev.33.18 (experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+/// <c>BeardBlock</c>). Since 0.2.0-dev.33.18.</summary>
 public sealed class BodyPartInfo
 {
     private readonly string? _displayName;
@@ -378,7 +370,6 @@ public sealed class BodyPartInfo
 /// var look = preset.Look with { Skin = CharacterCatalog.FindColor(CharacterColorKind.Skin, "Skin 03")!.Id };
 /// foreach (var c in CharacterCatalog.HairColors) Log.Info($"{c.DisplayName}: {c.Swatch}");
 /// </code></example>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public static class CharacterCatalog
 {
     /// <summary>Every preset: the creator's in its order, then the game's other presets (<see cref="CharacterPresetInfo.Number"/> 0),
@@ -414,7 +405,7 @@ public static class CharacterCatalog
     public static IReadOnlyList<LookItemInfo> Beards => All().Styles(LookItemKind.Beard);
 
     /// <summary>Every humanoid body part across all 15 slots: the game's body parts (in slot order) followed by any
-    /// custom body parts registered by loaded mods. Any thread. Since 0.2.0-dev.33.18 (experimental).</summary>
+    /// custom body parts registered by loaded mods. Any thread. Since 0.2.0-dev.33.18.</summary>
     public static IReadOnlyList<BodyPartInfo> AllParts
     {
         get
@@ -434,7 +425,7 @@ public static class CharacterCatalog
     }
 
     /// <summary>The body parts for <paramref name="part"/>: the game's parts for that slot followed by any custom parts
-    /// registered by loaded mods. Any thread. Since 0.2.0-dev.33.18 (experimental).</summary>
+    /// registered by loaded mods. Any thread. Since 0.2.0-dev.33.18.</summary>
     /// <param name="part">The body part slot.</param>
     /// <returns>The parts for that slot.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="part"/> is not a valid <see cref="BodyPartSlot"/>.</exception>
@@ -460,7 +451,7 @@ public static class CharacterCatalog
     }
 
     /// <summary>The body part with this item id (mod part or game part), or null when unknown. Any thread. Since
-    /// 0.2.0-dev.33.18 (experimental).</summary>
+    /// 0.2.0-dev.33.18.</summary>
     /// <param name="id">The item id.</param>
     public static BodyPartInfo? Part(LookItemRef id)
     {
@@ -474,7 +465,7 @@ public static class CharacterCatalog
     /// <summary>Finds a body part for <paramref name="part"/> by mod block key (<c>mod-id:name</c> or short unique
     /// <c>name</c>), <see cref="BodyPartInfo.DisplayName"/> (full or suffix after <c>": "</c>), game debug name
     /// (<c>VC_Body_...</c>), 1-based number in the slot, or 8-digit hex id. Null when nothing matches. Any thread.
-    /// Since 0.2.0-dev.33.18 (experimental).</summary>
+    /// Since 0.2.0-dev.33.18.</summary>
     /// <param name="part">The body part slot.</param>
     /// <param name="name">The block key, name, debug name, number or id.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="part"/> is not a valid <see cref="BodyPartSlot"/>.</exception>
@@ -483,7 +474,7 @@ public static class CharacterCatalog
 
     /// <summary>Finds a body part across all 15 slots by mod block key (<c>mod-id:name</c> or short unique <c>name</c>),
     /// <see cref="BodyPartInfo.DisplayName"/>, game debug name (<c>VC_Body_...</c>), or 8-digit hex id. Null when
-    /// nothing matches. Any thread. Since 0.2.0-dev.33.18 (experimental).</summary>
+    /// nothing matches. Any thread. Since 0.2.0-dev.33.18.</summary>
     /// <param name="name">The block key, name, debug name or id.</param>
     public static BodyPartInfo? FindPart(string name) =>
         FindPartIn(AllParts, name, allowNumber: false, allowHex: true);

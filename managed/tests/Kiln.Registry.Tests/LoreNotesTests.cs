@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // 0.2.0-dev.33.30: reading the game's lore notes (LoreNotes): what shows now, the game's own texts and which mod changed them.
 // kiln.registry's answer is a script here (ReadOverride), the game's language tables a fake source.
-#pragma warning disable KILNX031
 using System.Runtime.InteropServices;
 using Kiln;
 using Kiln.Registry;

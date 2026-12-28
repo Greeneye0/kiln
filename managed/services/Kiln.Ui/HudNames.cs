@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The words the HUD page and the arrange mode use for entries, in the player's language (Kiln's own texts): a game part's name,
 // a line box's place, the reason an entry has no rectangle, a state badge. Pure given the texts (tests read the English ones).
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (tones)
 
 namespace Kiln;
 

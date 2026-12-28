@@ -3,7 +3,6 @@
 // and permissions first. Channel counters, replication details, and packet inspection belong in Tools."), without drawing:
 // what Kiln's network knows (Network.Server, Network.Peers, the handshake's advert, content and config sync) as the words
 // and rows the page shows. The facts are read by PageServer; the model is pure (the tests give facts of their own).
-#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (tones, hint actions)
 
 namespace Kiln;
 

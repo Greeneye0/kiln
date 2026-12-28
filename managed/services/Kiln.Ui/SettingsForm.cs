@@ -71,10 +71,8 @@ internal readonly record struct SettingChoice(string Value, string Label)
     /// <summary>The slot's rarity tint when Kiln knows the item's rarity; null: the plain slot.</summary>
     public Color? Rarity { get; init; }
 
-#pragma warning disable KILNX033 // optional setting preview metadata
     /// <summary>Optional local PNG or sprite-sheet preview declared on this choice; null when none.</summary>
     public ConfigPreview? Preview { get; init; }
-#pragma warning restore KILNX033
 }
 
 /// <summary>One setting as the form shows it. Values are bool (Toggle), double (Slider), string (Choice: a choice's
@@ -167,10 +165,8 @@ internal sealed record SettingField
     /// applies when the drag ends. One Undo step either way.</summary>
     public bool LiveDrag { get; init; }
 
-#pragma warning disable KILNX033 // optional setting preview metadata
     /// <summary>Optional local PNG or sprite-sheet preview declared on the setting itself; null when none.</summary>
     public ConfigPreview? Preview { get; init; }
-#pragma warning restore KILNX033
 
     /// <summary>The loaded mod whose <see cref="ModFiles"/> supplies preview PNGs for this setting and its choices; null
     /// for settings without a declaring mod.</summary>
@@ -864,9 +860,7 @@ internal static class ConfigFields
             Visual = visual,
             Items = kind == SettingControl.Items ? SettingItemLists.Of(e, where, warn) : null,
             Unit = kind == SettingControl.Slider ? SettingsText.UnitSuffix(e.Unit) : "",
-#pragma warning disable KILNX033
             Preview = e.Preview,
-#pragma warning restore KILNX033
             PreviewOwner = SettingPreviewOwner.From(f),
             Locked = locked,
             Who = who,

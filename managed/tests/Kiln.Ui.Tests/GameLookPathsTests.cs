@@ -5,7 +5,6 @@
 // tree is the bundle's shape at invented sizes — own fields then base classes, a derived name hiding the base's, a cycle,
 // a typedef, an array, a 300-char field past ArtAt's 255 bound, names ArtAt's valid_path refuses — so no game install is
 // needed and the answer is checked path for path. The theme table is a header only: Available is all ArtPaths asks of it.
-#pragma warning disable KILNX033
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;

@@ -3,7 +3,6 @@
 // classifies them, the allowance per mod, the re-creating request of Gems.AddSocket and the v7 mirrors' sizes. What the
 // game does is the lab test (mods/tests/gems-sockets-test); the native logic is native/services/items/tests (pide_test,
 // move_test replace).
-#pragma warning disable KILNX031 // Kiln.Registry's declared registries (G11b: kiln:gemSockets' binder)
 using System.Runtime.InteropServices;
 using Kiln;
 using Xunit;

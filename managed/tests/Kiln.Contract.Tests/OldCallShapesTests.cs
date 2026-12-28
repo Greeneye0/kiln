@@ -228,7 +228,7 @@ public sealed class OldCallShapesTests
         foreach (var raw in File.ReadLines(file))
         {
             var line = raw.Trim();
-            // an experimental member's line starts with its diagnostic id ([KILNX002]static Kiln.NativeTaming.PetStep(...)):
+            // an experimental member's line starts with its diagnostic id ([KILNX001]static Kiln.Time.ResetWeather()):
             // it is a shipped overload all the same
             if (line.StartsWith("[KILNX", StringComparison.Ordinal) && line.IndexOf(']') is var close and > 0) line = line[(close + 1)..];
             foreach (var prefix in (string[])["static ", "virtual ", "abstract ", "override ", "const ", "readonly "])

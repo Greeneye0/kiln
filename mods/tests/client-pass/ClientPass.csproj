@@ -11,9 +11,6 @@
     <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <AssemblyName>ClientPass</AssemblyName>
-    <!-- KILNX002: Kiln.SteamGuard is marked experimental until it has run in a real client; the guard-proof check
-         reads its dropped counter to show exactly that. -->
-    <NoWarn>$(NoWarn);KILNX002</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../managed/Kiln.Api/Kiln.Api.csproj" Private="false" ExcludeAssets="runtime" />
