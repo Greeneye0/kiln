@@ -12284,11 +12284,15 @@
           "size": 168
         },
         "KilnRenderViews": {
-          "align": 4,
+          "align": 8,
           "fields": {
             "detail": 56,
             "drawn_limit": 44,
+            "empty": 280,
             "fog": 48,
+            "holds": 284,
+            "moved": 276,
+            "moved_bytes": 264,
             "next_start": 16,
             "previews": 28,
             "queues": 36,
@@ -12300,9 +12304,11 @@
             "scenes": 32,
             "size": 0,
             "state": 4,
+            "terrain_blocks": 272,
+            "terrain_bytes": 256,
             "views": 24
           },
-          "size": 256
+          "size": 288
         },
         "KilnTerrainChunk": {
           "align": 8,
@@ -12340,7 +12346,7 @@
           "size": 336
         }
       },
-      "sha256": "19a42aa57a9ac386b5641516268b66f5b27cfdc508640ba3e1a5ad1b6f37b4e5"
+      "sha256": "a4beb3c72efc7b32740689f6379f38253a153b50ecfb3329ab788ad65be673e4"
     },
     "native/core/abi/services/kiln_repl.h": {
       "function_macros": [],
@@ -19643,7 +19649,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "9895f0bba5d9d84de210ac2bc54f832d0f3486a2376bcdce23aa54d7ceca3fd2",
+    "src/layout.rs": "c36a2bd517eeb403d80e915f8c0ede4de36a7f5a6ee82b91de5630bd88424f30",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19745,7 +19751,7 @@
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
     "src/services/kiln_registry_view.rs": "3b9f0e24d87b8f23b8b18590ee5642b77456a701c1eb270d2d3026f1f7827956",
-    "src/services/kiln_render.rs": "c476a02d45cf9d13425c8563ba60504145794880b18f9783ea48558f34047c35",
+    "src/services/kiln_render.rs": "eafc20021065d846eb20fda014877ec36931978266e68c116a8093e00fcae101",
     "src/services/kiln_repl.rs": "8c2db82ccb6fe51694e7afc836137c9505b03378d7dc3952a24356b1952b3974",
     "src/services/kiln_resource_copies.rs": "4dd1f853c315db043f6a77fb31d419ce45cf1b3e7a9ac554a58f9acb9d6e086f",
     "src/services/kiln_routines.rs": "1a6cd3fab63e7f15348ae075d476765909e53d99206de06bc4f597241cc7ae2d",

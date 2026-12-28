@@ -1280,6 +1280,16 @@
           "symbol": "render/ViewDestroy",
           "mode": "observe",
           "at": "native/services/ui/view_room.cpp#Game::attach"
+        },
+        {
+          "symbol": "build/TlsfAllocatorAllocInternal",
+          "mode": "steer",
+          "at": "native/services/ui/scene_memory.cpp#GameMemory::attach"
+        },
+        {
+          "symbol": "render/BrickTreeCreate",
+          "mode": "steer",
+          "at": "native/services/ui/scene_memory.cpp#GameMemory::attach"
         }
       ],
       "writes": [
@@ -1309,10 +1319,12 @@
       "evidence": [
         "native/services/ui/view_room.cpp#Game::preflight",
         "native/services/ui/view_room.cpp#entry",
-        "native/services/ui/view_reserve.h#Reserve"
+        "native/services/ui/view_reserve.h#Reserve",
+        "native/services/ui/scene_memory.cpp#GameMemory::layout",
+        "native/services/ui/scene_memory.h#SceneMemory"
       ],
       "confidence": "checked",
-      "note": "Room for a second view of the world, made while the game starts. With no request there is no link, no read and no write. Everything else (queues, scenes, views of a frame) is read back from the game in each world before a second view may use it."
+      "note": "Room for a second view of the world, made while the game starts. With no request there is no link, no read and no write. Everything else (queues, scenes, views of a frame) is read back from the game in each world before a second view may use it. The two memory links are in the game only from the first preparation of a second view until the last of it is gone."
     },
     "render.gpu_frames": {
       "kind": "sigdb-feature",

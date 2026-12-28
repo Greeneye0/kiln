@@ -63,7 +63,8 @@ public sealed unsafe class ViewRoomTests : IDisposable
     [Fact]
     public void TheLayoutsMatchKilnRenderH()
     {
-        Assert.Equal(256, sizeof(RenderNative.Views));
+        Assert.Equal(288, sizeof(RenderNative.Views));
+        Assert.Equal(256, (int)Marshal.OffsetOf<RenderNative.Views>(nameof(RenderNative.Views.TerrainBytes)));
         Assert.Equal(56, (int)Marshal.OffsetOf<RenderNative.Views>(nameof(RenderNative.Views.Detail)));
         Assert.Equal(576, sizeof(RenderNative.TableViewRoom));
         Assert.Equal(568, (int)((byte*)&_table->ViewRoom - (byte*)_table));
@@ -75,12 +76,13 @@ public sealed unsafe class ViewRoomTests : IDisposable
         _answer = new()
         {
             State = 2, Requested = 1, NextStart = 1, Room = 1, Held = 1, Previews = 2, Scenes = 5, Queues = 48, QueuesUsed = 29,
-            DrawnLimit = 4, Fog = 1,
+            DrawnLimit = 4, Fog = 1, TerrainBytes = 5ul << 30, MovedBytes = 3000, TerrainBlocks = 12, Moved = 2, Empty = 1, Holds = 1,
         };
         var r = Render.ViewRoom;
         Assert.Equal((ViewRoomState.Ready, ViewRoomReason.None, ""), (r.State, r.Reason, r.Detail));
         Assert.Equal((1, 1, 1, 1, 2, 5), (r.Requested, r.NextStart, r.Room, r.Views, r.Previews, r.Scenes));
         Assert.Equal((48, 29, 5, true), (r.TaskQueues, r.TaskQueuesInUse, r.ViewsPerFrame, r.FogRoom));
+        Assert.Equal((5L << 30, 3000L, 2, 1), (r.TerrainBytes, r.MovedBytes, r.MovedRequests, r.FailedRequests));
         Assert.Equal("Ready", r.DisplayName);
     }
 

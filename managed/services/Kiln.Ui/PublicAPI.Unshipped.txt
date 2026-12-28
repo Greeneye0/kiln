@@ -2688,6 +2688,7 @@ Kiln.ViewRoomReason.TaskQueues = 6 -> Kiln.ViewRoomReason
 Kiln.ViewRoomReason.DrawLimit = 7 -> Kiln.ViewRoomReason
 Kiln.ViewRoomReason.GraphicsCard = 8 -> Kiln.ViewRoomReason
 Kiln.ViewRoomReason.SwitchedOff = 9 -> Kiln.ViewRoomReason
+Kiln.ViewRoomReason.Memory = 10 -> Kiln.ViewRoomReason
 Kiln.ViewRoom
 Kiln.ViewRoom.<Clone>$() -> Kiln.ViewRoom!
 Kiln.ViewRoom.Equals(Kiln.ViewRoom? other) -> bool
@@ -2719,6 +2720,14 @@ Kiln.ViewRoom.ViewsPerFrame.get -> int
 Kiln.ViewRoom.ViewsPerFrame.init -> void
 Kiln.ViewRoom.FogRoom.get -> bool
 Kiln.ViewRoom.FogRoom.init -> void
+Kiln.ViewRoom.TerrainBytes.get -> long
+Kiln.ViewRoom.TerrainBytes.init -> void
+Kiln.ViewRoom.MovedBytes.get -> long
+Kiln.ViewRoom.MovedBytes.init -> void
+Kiln.ViewRoom.MovedRequests.get -> int
+Kiln.ViewRoom.MovedRequests.init -> void
+Kiln.ViewRoom.FailedRequests.get -> int
+Kiln.ViewRoom.FailedRequests.init -> void
 const Kiln.Render.ViewRoomCapability = "render.scene_views" -> string!
 override Kiln.ViewRoom.Equals(object? obj) -> bool
 override Kiln.ViewRoom.GetHashCode() -> int

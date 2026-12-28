@@ -39,6 +39,8 @@ public enum ViewRoomReason
     GraphicsCard = 8,
     /// <summary>The player switched second views off (<c>graphics.secondView</c> in kiln.json).</summary>
     SwitchedOff = 9,
+    /// <summary>This PC has too little free memory for a second view now. Closing another program can be enough.</summary>
+    Memory = 10,
 }
 
 /// <summary>Room for a second view of the world on this client (<see cref="Render.ViewRoom"/>). The game makes its scenes, task
@@ -76,6 +78,17 @@ public sealed record ViewRoom
     public int ViewsPerFrame { get; init; }
     /// <summary>The fog has room for a second view's own fog.</summary>
     public bool FogRoom { get; init; }
+    /// <summary>The memory the second views' own terrain takes now, in bytes. 0 again once the game has given back the last of
+    /// them.</summary>
+    public long TerrainBytes { get; init; }
+    /// <summary>What the game took from its general memory since it started, in bytes, because its render memory was full while a
+    /// second view was there. Without that, cloth or flames would be missing.</summary>
+    public long MovedBytes { get; init; }
+    /// <summary>How many requests of the game's <see cref="MovedBytes"/> are.</summary>
+    public int MovedRequests { get; init; }
+    /// <summary>The requests that found no memory all the same: something of the game's was not drawn. Fewer second views or
+    /// smaller ones help.</summary>
+    public int FailedRequests { get; init; }
 }
 
 public static partial class Render
@@ -104,6 +117,8 @@ public static partial class Render
                 Requested = (int)v.Requested, NextStart = (int)v.NextStart, Room = (int)v.Room, Views = (int)v.Held,
                 Previews = (int)v.Previews, Scenes = (int)v.Scenes, TaskQueues = (int)v.Queues, TaskQueuesInUse = (int)v.QueuesUsed,
                 ViewsPerFrame = v.DrawnLimit == 0 ? 0 : (int)v.DrawnLimit + 1, FogRoom = v.Fog != 0,
+                TerrainBytes = (long)v.TerrainBytes, MovedBytes = (long)v.MovedBytes, MovedRequests = (int)v.Moved,
+                FailedRequests = (int)v.Empty,
             };
         }
     }

@@ -161,6 +161,7 @@ pub const KILN_RENDER_VERSION: u32 = 9;
 pub const KILN_RENDER_VIEWS_DEVICE: i32 = 8;
 pub const KILN_RENDER_VIEWS_LAYOUT: i32 = 3;
 pub const KILN_RENDER_VIEWS_LIMIT: i32 = 7;
+pub const KILN_RENDER_VIEWS_MEMORY: i32 = 10;
 pub const KILN_RENDER_VIEWS_NEEDS_RESTART: i32 = 1;
 pub const KILN_RENDER_VIEWS_NONE: i32 = 0;
 pub const KILN_RENDER_VIEWS_NO_WORLD: i32 = 4;
@@ -789,6 +790,12 @@ pub struct KilnRenderViews {
     pub fog: u32,
     pub reserved: u32,
     pub detail: [core::ffi::c_char; 200],
+    pub terrain_bytes: u64,
+    pub moved_bytes: u64,
+    pub terrain_blocks: u32,
+    pub moved: u32,
+    pub empty: u32,
+    pub holds: u32,
 }
 
 #[repr(C)]

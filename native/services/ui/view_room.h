@@ -2,6 +2,7 @@
 // kiln.ui: room for a second view of the world in this process (view_room.cpp over view_reserve.h; since 1.0). What the
 // character previews, kiln.render's table and the second view itself use of it.
 #pragma once
+#include "scene_memory.h"
 #include "view_reserve.h"
 
 namespace kui::wview {
@@ -16,6 +17,11 @@ bool previews_watch_renderer();
 
 // The second view's own way in (the game's main thread). See Reserve.
 Reserve& reserve();
+
+// Memory for one (scene_memory.cpp). See SceneMemory.
+SceneMemory& memory();
+
+bool copy(void* out, const void* from, size_t bytes);  // guarded; false: not readable or not writable
 
 // Once, when kiln.ui is ready: asks the core to be called right before the game's own code runs.
 void ready(const KilnApi* api, KilnOwner owner);

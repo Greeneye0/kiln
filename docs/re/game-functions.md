@@ -10299,7 +10299,7 @@ Takes memory from the renderer's pool, and never from anywhere else, and returns
 
 ### `build.tlsfAllocate`
 
-Takes memory from a pool allocator, writes {pointer, two words} to resultOut and returns it. bytes is the size, alignment a power of two; flag 8 lets it take general memory when the pool is full. Watch out: it runs thousands of times a second on every thread, so a C# hook here slows the whole game down; it calls itself once when flag 8 takes the general memory. Kiln's own way: none; Kiln has no call for the game's memory pools.
+Takes memory from a pool allocator, writes {pointer, two words} to resultOut and returns it. bytes is the size, alignment a power of two; flag 8 asks for zeroed memory. A full pool takes general memory, unless flag 4 says the request may fail (the answer is then empty) or flag 2 keeps it to this pool. Watch out: it runs thousands of times a second on every thread, so a C# hook here slows the whole game down; it calls itself once when it takes general memory, and the game ends when a request that may not fail finds none. Kiln's own way: none; Kiln has no call for the game's memory pools.
 
 - Stable id: `0x00360345`
 - Symbol: `build/TlsfAllocatorAllocInternal` (both, any, win64)

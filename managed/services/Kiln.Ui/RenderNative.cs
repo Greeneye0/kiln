@@ -663,6 +663,8 @@ internal static unsafe class RenderNative
     {
         public uint Size, State, Reason, Requested, NextStart, Room, Held, Previews, Scenes, Queues, QueuesUsed, DrawnLimit, Fog, Reserved;
         public fixed byte Detail[200];
+        public ulong TerrainBytes, MovedBytes;
+        public uint TerrainBlocks, Moved, Empty, Holds;
     }
 
     /// <summary>The table with the room for a second view of the world (1.0).</summary>

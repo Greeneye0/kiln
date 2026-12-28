@@ -971,6 +971,7 @@ enum {
     KILN_RENDER_VIEWS_LIMIT = 7,         /* the game draws no more views in one frame: it would stay empty without a word */
     KILN_RENDER_VIEWS_DEVICE = 8,        /* this graphics card and upscaler hung with a second view (kiln.json overrides) */
     KILN_RENDER_VIEWS_SWITCHED_OFF = 9,  /* the player's setting (kiln.json graphics.secondView) */
+    KILN_RENDER_VIEWS_MEMORY = 10,       /* this PC has too little free memory for one now */
 };
 typedef struct KilnRenderViews {
     uint32_t size;        /* set to sizeof(KilnRenderViews) before calling */
@@ -988,7 +989,14 @@ typedef struct KilnRenderViews {
     uint32_t fog;         /* 1: the fog tiles were made with room for a second view */
     uint32_t reserved;    /* 0 */
     char detail[200];     /* why, in words, NUL-terminated; "" when nothing is wrong */
-} KilnRenderViews;        /* 256 bytes */
+    uint64_t terrain_bytes;  /* memory the second views' own terrain holds now, beside the game's render memory */
+    uint64_t moved_bytes;    /* since the game's start: what the game's full render memory could not give while a second view
+                              * was there, and Kiln had the game take from its general memory instead */
+    uint32_t terrain_blocks; /* terrain_bytes, in blocks; 0 once the game has given back the last of a view */
+    uint32_t moved;          /* moved_bytes, in requests */
+    uint32_t empty;          /* requests that stayed empty all the same: something of the game's is not drawn */
+    uint32_t holds;          /* second views that hold memory now; 0: nothing of Kiln's is in the game's allocator */
+} KilnRenderViews;           /* 288 bytes */
 
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
@@ -1269,7 +1277,7 @@ static_assert(sizeof(KilnRenderMaterial) == 184 && offsetof(KilnRenderApi, mesh_
 static_assert(sizeof(KilnRenderPhoto) == 48 && offsetof(KilnRenderApi, terrain_watch) == 544);
 static_assert(sizeof(KilnTerrainRequest) == 40 && sizeof(KilnTerrainChunk) == 32 && sizeof(KilnTerrainSnapshot) == 336);
 static_assert(offsetof(KilnRenderApi, terrain_read) == 552 && offsetof(KilnRenderApi, camera_photo) == 560);
-static_assert(sizeof(KilnRenderViews) == 256 && offsetof(KilnRenderViews, detail) == 56 && offsetof(KilnRenderApi, view_room) == 568 &&
+static_assert(sizeof(KilnRenderViews) == 288 && offsetof(KilnRenderViews, terrain_bytes) == 256 && offsetof(KilnRenderApi, view_room) == 568 &&
               sizeof(KilnRenderApi) == 576);
 static_assert(sizeof(KilnCameraPhotoRequest) == 72 && sizeof(KilnCameraPhotoStamp) == 112 && sizeof(KilnCameraPhoto) == 352);
 static_assert(sizeof(KilnRenderStages) == 160 && offsetof(KilnRenderApi, stages_read) == 504,

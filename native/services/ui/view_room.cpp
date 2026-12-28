@@ -24,9 +24,6 @@
 #include "view_room.h"
 
 namespace kui::wview {
-namespace {
-namespace gf = kiln::gate::functions;
-
 bool copy(void* out, const void* from, size_t bytes) {  // guarded; no object with a destructor in here
     __try {
         std::memcpy(out, from, bytes);
@@ -35,6 +32,9 @@ bool copy(void* out, const void* from, size_t bytes) {  // guarded; no object wi
         return false;
     }
 }
+
+namespace {
+namespace gf = kiln::gate::functions;
 
 struct Wrapped {
     KilnHandle handle = 0;
@@ -264,6 +264,7 @@ KilnResult KILN_CALL query(KilnRenderViews* out) {
     now.size = sizeof now;
     if (const auto* t = numbers(); t && t->read(&now) == KILN_OK) reserve().asked_later(now.now);
     reserve().read(*out);
+    memory().read(*out);
     return KILN_OK;
 }
 

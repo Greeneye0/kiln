@@ -385,6 +385,7 @@ internal static unsafe class RenderTextureFake
             Size = o->Size, State = (uint)r.State, Reason = (uint)r.Reason, Requested = (uint)r.Requested, NextStart = (uint)r.NextStart,
             Room = (uint)r.Room, Held = (uint)r.Views, Previews = (uint)r.Previews, Scenes = (uint)r.Scenes, Queues = (uint)r.TaskQueues,
             QueuesUsed = (uint)r.TaskQueuesInUse, DrawnLimit = r.ViewsPerFrame > 0 ? (uint)r.ViewsPerFrame - 1 : 0, Fog = r.FogRoom ? 1u : 0u,
+            TerrainBytes = (ulong)r.TerrainBytes, MovedBytes = (ulong)r.MovedBytes, Moved = (uint)r.MovedRequests, Empty = (uint)r.FailedRequests,
         };
         var text = System.Text.Encoding.UTF8.GetBytes(r.Detail);
         for (var i = 0; i < Math.Min(text.Length, 199); ++i) o->Detail[i] = text[i];

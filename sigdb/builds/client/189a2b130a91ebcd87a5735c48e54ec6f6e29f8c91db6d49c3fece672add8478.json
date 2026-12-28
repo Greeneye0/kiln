@@ -99,8 +99,8 @@
     }
   },
   "declared": {
-    "symbols": 3403,
-    "constants": 3276,
+    "symbols": 3405,
+    "constants": 3278,
     "features": 649
   },
   "features": {
@@ -6028,6 +6028,7 @@
     "vfx/vfx_slot.resource": "0x10",
     "views/fog.tiles": "0x18",
     "views/fog_asked.tiles": "0x20",
+    "views/memory.spilled": "0xb8",
     "views/pool.made": "0x28",
     "views/pool.used": "0x18",
     "views/root.drawn": "0x16c94",
@@ -6035,6 +6036,7 @@
     "views/root.scenes": "0x16a08",
     "views/root.tasks": "0x148",
     "views/scene.root": "0x18",
+    "views/scene.tree": "0xa80",
     "views/scenes.made": "0x40",
     "views/tasks.queues": "0xc8",
     "views/tasks_asked.queues": "0x20",
@@ -12399,11 +12401,13 @@
         "@views/DrawnReset": "static",
         "@views/FogTiles": "static",
         "@views/PoolMake": "static",
+        "@views/PoolSpilled": "static",
         "@views/PoolTake": "static",
         "@views/RendererScenes": "static",
         "@views/RendererTasks": "static",
         "@views/SceneBindRoot": "static",
         "@views/SceneTake": "static",
+        "@views/SceneTree": "static",
         "@views/TaskQueueCreate": "static",
         "@views/TaskQueues": "static",
         "@views/UpscalerKind": "static",
@@ -12433,6 +12437,7 @@
       "constants": {
         "views/fog.tiles": "static",
         "views/fog_asked.tiles": "static",
+        "views/memory.spilled": "static",
         "views/pool.made": "static",
         "views/pool.used": "static",
         "views/root.drawn": "static",
@@ -12440,6 +12445,7 @@
         "views/root.scenes": "static",
         "views/root.tasks": "static",
         "views/scene.root": "static",
+        "views/scene.tree": "static",
         "views/scenes.made": "static",
         "views/tasks.queues": "static",
         "views/tasks_asked.queues": "static",

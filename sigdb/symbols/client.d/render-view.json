@@ -338,6 +338,29 @@
           "pattern": "44 0F B6 0A 4D 8B F8 4C 8B EA 4C 8B E1 45 85 C9 0F 84 ?? ?? ?? ?? 41 83 E9 {views/upscaler.fsr3:d8} 0F 84"
         }
       ]
+    },
+    "@views/PoolSpilled": {
+      "comment": "A pool of the game's took general memory for a request it had no room for: the bytes it has there now, and the most it ever had. Flag 4 of a request (it may fail) or 2 (from this pool only) keeps it from that, and the answer is empty.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/TlsfAllocatorAllocInternal",
+            "size": 448
+          },
+          "pattern": "49 8B 56 08 48 03 97 {views/memory.spilled:d32} 48 89 97 {views/memory.spilled:d32} 48 3B 97 ?? ?? ?? ?? 76 07"
+        }
+      ]
+    },
+    "@views/SceneTree": {
+      "comment": "A scene keeps the tree of terrain bricks that was made for it, and ends it with itself.",
+      "find": [
+        {
+          "pattern": "48 8D 55 D7 88 45 07 48 8B CF E8 {render/BrickTreeCreate:rel32} 49 89 86 {views/scene.tree:d32}"
+        },
+        {
+          "pattern": "48 8B 8E {views/scene.tree:d32} 48 85 C9 74 05 E8 ?? ?? ?? ?? 48 8B 96 {views/scene.tree:d32} 48 BB"
+        }
+      ]
     }
   },
   "constants": {
@@ -400,6 +423,14 @@
     "views/upscaler.fsr3": {
       "min_votes": 1,
       "comment": "The kind of an upscaler's record while the game upscales with FSR 3."
+    },
+    "views/memory.spilled": {
+      "min_votes": 2,
+      "comment": "u64 in one of the game's pools: its bytes in general memory now."
+    },
+    "views/scene.tree": {
+      "min_votes": 3,
+      "comment": "Offset of the scene's own tree of terrain bricks."
     }
   },
   "features": {
@@ -431,7 +462,16 @@
         "@views/UpscalerKind",
         "@stages/ViewState",
         "@stages/Inputs",
-        "@stages/Final"
+        "@stages/Final",
+        "render/BrickTreeCreate",
+        "build/TlsfAllocatorAllocInternal",
+        "@build/TlsfAllocatorAllocInternal.fields",
+        "build/TlsfAllocatorDestroy",
+        "build/TlsfAllocatorFreeInternal",
+        "@build/TlsfAllocatorFreeInternal.fields",
+        "@build/TlsfHeapGetName.fields",
+        "@views/PoolSpilled",
+        "@views/SceneTree"
       ],
       "constants": [
         "views/tasks_asked.queues",
@@ -452,7 +492,13 @@
         "stages/scene.view",
         "stages/view.aa",
         "preview/renderer_config.max_scenes",
-        "preview/renderer_config.max_views"
+        "preview/renderer_config.max_views",
+        "views/memory.spilled",
+        "views/scene.tree",
+        "build/tlsf.heap",
+        "build/tlsf.flags",
+        "build/heap.name_ptr",
+        "build/heap.name_len"
       ]
     }
   }

@@ -8575,8 +8575,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnTerrainSnapshot, omitted) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnTerrainSnapshot, detail) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnTerrainSnapshot, omission) == 208);
-    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderViews>() == 256);
-    assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderViews>() == 4);
+    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderViews>() == 288);
+    assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderViews>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderViews, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderViews, state) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderViews, reason) == 8);
@@ -8592,6 +8592,12 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderViews, fog) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderViews, reserved) == 52);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderViews, detail) == 56);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderViews, terrain_bytes) == 256);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderViews, moved_bytes) == 264);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderViews, terrain_blocks) == 272);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderViews, moved) == 276);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderViews, empty) == 280);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderViews, holds) == 284);
     assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderApi>() == 576);
     assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, header) == 0);
