@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Models with blend shapes (morph targets named as the game's) from the compiled model maker and from Python, byte for byte, alone and with lines.
+"""Models with blend shapes (morph targets named as the game's) from the compiled model maker and from Python, byte for byte, alone and with lines or a pose.
 Set KILN_TEST_MODELS to a built kiln.
 
     python3 -m unittest discover -s tools/modelcook/tests -p test_compiled_shapes.py
@@ -12,18 +12,16 @@ import random
 import struct
 import sys
 import unittest
-from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import test_cloth_model as C  # noqa: E402
 import test_compiled_lines as L  # noqa: E402
+import test_compiled_pose as P  # noqa: E402
 import test_mesh_once as M  # noqa: E402
 import test_worn as W  # noqa: E402
-from cook import gltf as G  # noqa: E402
 
 NAMES = ("Female", "Hat", "Hood", "hood_down", "Basis2")
 
@@ -58,38 +56,7 @@ def thin(rnd, path, width=None):
     Path(path).write_text(json.dumps(doc))
 
 
-class Shapes(L.Models, M.Base):
-    def random_model(self, name, rnd, lines=(), shapes=()):
-        """Meshes that their nodes move, turn, mirror and stretch, on a skin and hung under a joint, with lines of its own or a bone set's when asked."""
-        nodes, ends = L.tree(rnd, rnd.randint(2, 20), lines)
-        world = G.world_matrices(nodes)
-        n = len(nodes)
-        files = []
-        for li in range(rnd.randint(1, 3)):
-            these = copy.deepcopy(nodes)
-            meshes, binds = [], []
-            for size in rnd.sample([(1, 1, 1), (2, .5, 1), (-1, 1, 1), (3, 3, 3)], 2):
-                mesh = G._node_matrix(dict(translation=[.1, 0, .2], rotation=[0, .6, 0, .8], scale=size))
-                meshes.append([L.part(rnd, world, range(n), 50, shapes) for _ in range(rnd.randint(1, 2))])
-                binds.append([G._mat_mul(L.TC.S.kmesh._inv_affine(w), mesh) for w in world])
-                these.append(dict(name="skinned", mesh=len(meshes) - 1, skin=len(binds) - 1))
-            for _ in range(rnd.randint(0, 2)):
-                p = L.part(rnd, world, [0], 9, shapes)
-                p["joints"] = p["weights"] = None
-                meshes.append([p])
-                these[rnd.randrange(n)]["children"].append(len(these))
-                these.append(dict(name="hung", mesh=len(meshes) - 1, translation=[0, .1, 0], scale=rnd.choice([(1, 1, 1), (1, -2, 1)])))
-            path = self.root / f"{name}-{li}.gltf"
-            C.write_gltf(path, meshes, these, [dict(joints=list(range(n)), ibm=b) for b in binds])
-            files.append(str(path))
-        above = {c: i for i, node in enumerate(nodes) for c in node["children"]}
-        kw = dict(guid=L.TC.NEW, mode="new", material=L.TC.fakegame.MATERIAL, stem=name,
-                  target=L.TC.S.Target(L.TC.SKELETON, [node["name"] for node in nodes], world, "test", [above.get(i) for i in range(n)]))
-        if lines:
-            phys = L.TC.physics("m.gltf", *ends)
-            kw.update(physics=replace(phys, chains=tuple(replace(c, from_set=rnd.random() < .5) for c in phys.chains)), features=L.TC.CHAINS_ON, mod="chain-mod")
-        return (files, None), kw, name
-
+class Shapes(L.Models, P.Models, M.Base):
     @L.needs_kiln
     def test_random_models(self):
         rnd = random.Random(66)
@@ -97,7 +64,7 @@ class Shapes(L.Models, M.Base):
         for i in range(24):
             names = rnd.sample(NAMES, rnd.randint(1, 5))
             lines = [rnd.randint(2, 6) for _ in range(rnd.randint(1, 3))]
-            job = self.model(f"m{i}", rnd, 5, lines, parts=3, shapes=names) if i % 2 else self.random_model(f"m{i}", rnd, lines if i % 4 else (), names)
+            job = self.model(f"m{i}", rnd, 5, lines, parts=3, shapes=names) if i % 2 else self.random_model(f"m{i}", rnd, lines if i % 4 else (), clean=True, shapes=names)
             if i % 3:
                 for path in job[0][0]:
                     thin(rnd, path)
@@ -109,7 +76,7 @@ class Shapes(L.Models, M.Base):
     def small(self, name, **kw):
         path = self.root / f"{name}.gltf"
         W.write_gltf(path, {"Hat": W.QUAD, "Hood": [(0., -0., 0.)] * 4}, node=dict(mesh=0, translation=[.1, .2, .3], scale=[-1, 2, .5]))
-        return ([str(path)], None), dict(guid=L.TC.NEW, mode="new", material=L.TC.fakegame.MATERIAL, **kw), name
+        return ([str(path)], None), dict(guid=P.TC.NEW, mode="new", material=P.TC.fakegame.MATERIAL, **kw), name
 
     def test_budget_includes_zero_filled_levels(self):
         from cook import native
@@ -244,17 +211,24 @@ class Shapes(L.Models, M.Base):
 
     @L.needs_kiln
     def test_answers_that_are_cut_short_or_about_other_shapes(self):
-        """With lines and two shapes: everything an answer counts."""
+        """With a line, a pose and two shapes: everything an answer counts."""
         rnd = random.Random(9)
-        job = self.random_model("doubt", rnd, (3, 4), ("Hood", "Female"))
+        job = self.random_model("doubt", rnd, (3, 4), clean=True, shapes=("Hood", "Female"))
         with L.CM.python_only():
             reference = self.make([job])
 
-        def at(x):  # where the shapes and the slots of the first primitive are counted
-            i = 5 * 24 + 8
+        def at(x):  # where the shapes, the slots of the first primitive, its two tallies and its farthest vertices are counted
+            places, i = [], 5 * 24 + 8
+            for size in (2, 2, 4):
+                places.append(i)
+                i += 4 + size * struct.unpack_from("<I", x, i)[0]
+            i += 32
+            places.append(i)
+            i += 4 + 4 * struct.unpack_from("<I", x, i)[0]
             for _ in range(2):
-                i += 4 + 2 * struct.unpack_from("<I", x, i)[0]
-            return i, i + 4 + 4 * struct.unpack_from("<I", x, i)[0] + 32
+                places.append(i + 4)
+                i += 8 + 8 * struct.unpack_from("<I", x, i + 4)[0]
+            return places[2:] + [i]
 
         def put(which, value, past=0):
             def f(x):
@@ -264,7 +238,7 @@ class Shapes(L.Models, M.Base):
 
         def cut(part):
             return lambda x: x[:int(len(x) * part)]
-        changes = [put(which, value) for which in range(2) for value in (2**32 - 1, 2**31, 60000)]
+        changes = [put(which, value) for which in range(5) for value in (2**32 - 1, 2**31, 60000)]
         changes += [put(0, 0), put(0, 1), put(0, 9, 4), put(0, 0, 8)] + [cut(rnd.random()) for _ in range(12)]
         self.doubted(job, reference, changes)
 
@@ -292,9 +266,9 @@ class Shapes(L.Models, M.Base):
 
     @L.needs_kiln
     def test_damaged_files(self):
-        """Counts, offsets, sizes and numbers nobody meant, in a model with a line and shapes: whatever Python says of the file, the cook says."""
+        """Counts, offsets, sizes and numbers nobody meant, in a model with a line, a pose and shapes: whatever Python says of the file, the cook says."""
         rnd = random.Random(1234)
-        job = self.random_model("bent", rnd, (3,), ("Hat", "Hood"))
+        job = self.random_model("bent", rnd, (3,), clean=True, shapes=("Hat", "Hood"))
         path = Path(job[0][0][0])
         thin(rnd, path)
         good = json.loads(path.read_text())

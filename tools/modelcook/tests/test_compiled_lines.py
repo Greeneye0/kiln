@@ -23,7 +23,7 @@ import test_chains as TC  # noqa: E402
 import test_cloth_model as C  # noqa: E402
 import test_compiled_models as CM  # noqa: E402
 import test_mesh_once as M  # noqa: E402
-from cook import cache as CA, gltf as G, recipe, shared, steps  # noqa: E402
+from cook import cache as CA, chains as CH, gltf as G, recipe, shared, steps  # noqa: E402
 
 needs_kiln = skipUnless(CM.EXE, "set KILN_TEST_MODELS to kiln")
 
@@ -78,7 +78,7 @@ def part(rnd, world, among, count, shapes=()):
 
 
 class Models(CM.Both):
-    def model(self, name, rnd, plain=6, lines=(3,), own=None, lods=2, parts=2, on=None, attach=None, shapes=(), wind=None):
+    def model(self, name, rnd, plain=6, lines=(3,), own=None, lods=2, parts=2, on=None, attach=None, shapes=()):
         """A step for a made-up model. own: whether its lines are its own (or a bone set's); on: the names of the joints it has weight on."""
         nodes, ends = tree(rnd, plain, lines)
         world = G.world_matrices(nodes)
@@ -96,7 +96,7 @@ class Models(CM.Both):
             files.append(str(path))
         ball = {"type": "sphere", "x": 0., "y": 1., "z": .1, "radius": .1, "joint": "p0"}
         phys = TC.physics("m.gltf", *ends, colliders=[ball])
-        phys = replace(phys, chains=tuple(replace(c, from_set=not (rnd.random() < .5 if own is None else own), wind=wind) for c in phys.chains))
+        phys = replace(phys, chains=tuple(replace(c, from_set=not (rnd.random() < .5 if own is None else own)) for c in phys.chains))
         above = {c: i for i, node in enumerate(nodes) for c in node["children"]}
         target = TC.S.Target(TC.SKELETON, [node["name"] for node in nodes], world, "test", [above.get(i) for i in range(n)])
         kw = dict(guid=TC.NEW, mode="new", material=TC.fakegame.MATERIAL, target=target, physics=phys, features=TC.CHAINS_ON, mod="chain-mod", stem=name)
@@ -139,12 +139,9 @@ class Lines(Models, M.Base):
     @needs_kiln
     def test_random_models(self):
         rnd = random.Random(77)
-        jobs = [self.model(f"r{i}", rnd, rnd.randint(1, 30), [rnd.randint(2, 8) for _ in range(rnd.randint(1, 9))], lods=1 + i % 3, parts=1 + i % 4,
-                           wind=(None, .5)[i % 2]) for i in range(24)]
-        for i, (files, _, report) in enumerate(self.compare(jobs)):
+        jobs = [self.model(f"r{i}", rnd, rnd.randint(1, 30), [rnd.randint(2, 8) for _ in range(rnd.randint(1, 9))], lods=1 + i % 3, parts=1 + i % 4) for i in range(24)]
+        for files, _, report in self.compare(jobs):
             self.assertTrue(json.loads(report)["ok"])
-            model = next(data for path, data in files.items() if str(path).endswith(".bin"))
-            self.assertEqual(set(TC.CH.wind_marks(model)), {i % 2 == 1}, f"model {i}")
 
     @needs_kiln
     def test_a_set_gives_a_model_the_lines_it_has_weight_on(self):
@@ -181,6 +178,28 @@ class Lines(Models, M.Base):
         with CM.compiled_only(), mock.patch.object(G, "world_matrices", wraps=G.world_matrices) as worked_out:
             self.assertEqual(self.make(jobs, 4)[0], reference)
         self.assertEqual(worked_out.call_count, 4)
+
+    @needs_kiln
+    def test_lines_in_the_wind_beside_cloth_with_shapes(self):
+        rnd = random.Random(21)
+        jobs = []
+        for i, own in enumerate((True, False)):
+            files, kw, _ = self.model(f"windy{i}", rnd, 5, (4, 3), own=own)
+            first, *rest = kw["physics"].chains
+            kw["physics"] = replace(kw["physics"], chains=(replace(first, wind=2.5), *rest))
+            jobs.append((files, kw, steps.mesh_id(files[0], target=kw["target"], physics=kw["physics"], features=kw["features"], mod=kw["mod"])))
+        for made, _, _ in self.compare(jobs):
+            self.assertEqual([CH.wind_marks(data) for name, data in made.items() if name.endswith(".bin")], [[True, False]])
+        cape = self.root / "cape.gltf"
+        C.skinned_cape(cape, body=["Female"])
+        kw = dict(guid=TC.NEW, mode="new", material=TC.fakegame.MATERIAL, stem="cape", target=TC.S.Target.from_skeleton(C.K.from_gltf(C.Doc(cape)), TC.SKELETON),
+                  physics=C.physics(cape.name, [dict(mesh=0, primitive=0, pin=[1, 1, 1, 0, 0, 0, 0, 0, 0])]))
+        jobs.insert(1, (([str(cape)], None), kw, "cape"))
+        with CM.python_only():
+            reference = self.make(jobs)
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=CM.EXE), mock.patch.object(steps, "_bound", wraps=steps._bound) as python:
+            self.assertEqual(self.make(jobs), reference)
+        self.assertEqual(python.call_count, 1)  # the cloth
 
     @needs_kiln
     def test_a_palette_of_256_and_one_more(self):

@@ -349,8 +349,20 @@ def _cloth(t, doc, lod0, physics, target, features, global_scale, swinging=None,
     return RM.cloth_block(meshes, primitives, colliders, target is not None), warns
 
 
-def _chains(t, physics, target, attach, lods, features, global_scale, mod, animated, moves=None):
-    """The bone chains of a model step (cook/chains.py): its palette, ChainData and warnings, for rendermodel.build."""
+def taken_chains(plan, weighted):
+    """The chains of a plan that a model has whose vertices hang on the joints `weighted`, None for none: its own, and of a bone set's lines, which are every
+    model's of the set, the ones it has weight on."""
+    kept = [x for x in plan.chains if not x[0].from_set or not weighted.isdisjoint(x[1])]
+    return CH.Plan(kept) if kept else None
+
+
+def chain_palette(weighted, plan):
+    """chains.palette of a model whose vertices hang on the joints `weighted`."""
+    return CH.palette([[{"influences": [[(j, 1) for j in weighted]]}]], plan)
+
+
+def _chains(t, physics, target, attach, weighted, features, global_scale, mod, animated, moves=None):
+    """The bone chains of a model step (cook/chains.py): its palette, ChainData and warnings, for rendermodel.build. weighted: the joints that carry weight."""
     where = physics.where
     try:
         FT.require(PH.CHAINS, features, f"{where}.chains")
@@ -399,7 +411,7 @@ def _chains(t, physics, target, attach, lods, features, global_scale, mod, anima
 def _bound(k, t, gltf_files, target, attach, shared, sources=None, shaped_in_pose=False):
     """A model step's glTF files, bound to its skeleton. sources: a set that takes the files beside them that were read. shaped_in_pose: as model's.
     -> (docs, the joint "attach" names, warnings)"""
-    docs = [gltf.read(f, sources=sources) for f in gltf_files]
+    docs = [gltf.read(f, sources=sources, check_vertices=RM.check_vertices) for f in gltf_files]
     warnings = []
     if attach is not None and target is None:
         raise StepError(f"attach: {attach!r} is a joint of a skeleton: name it with \"skeleton\" in the step")
@@ -565,7 +577,10 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
                     shared.once(("scale", of), lambda: global_scale_of(k, t, of)) if k.by_guid(of) else 1.0
             skin = {"hierarchy": target.guid, "hierarchyJointCount": target.joint_count, "globalScale": global_scale}
         moves = SK.rest_moves(docs[0], target) if shaped_in_pose and physics is not None else None
-        chains = _chains(t, physics, target, attach, lods, features, global_scale, mod, animated, moves) if physics is not None and physics.chains else None
+        chains = None
+        if physics is not None and physics.chains:
+            weighted = set(packed.weighted) if packed else {j for lod in lods for p in lod for inf in p.get("influences", ()) for j, _ in inf}
+            chains = _chains(t, physics, target, attach, weighted, features, global_scale, mod, animated, moves)
         if chains:
             warnings += [w for w in chains["warnings"] if w not in warnings]
         attach_offset = (-target.bind[joint][0][3], target.bind[joint][1][3], target.bind[joint][2][3]) if joint is not None else (0.0, 0.0, 0.0)  # as skin.attach

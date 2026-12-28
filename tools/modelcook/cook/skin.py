@@ -288,6 +288,36 @@ def rest_moves(doc, target):
     return out
 
 
+def _posed_skin(doc, p, where):
+    """The skin of a primitive of a model shaped in a pose, None for a mesh without one."""
+    skin = doc["skins"][p["skin"]] if "skin" in p else None
+    if skin and not skin["ibm"]:
+        raise SkinError(f"{where}: its skin has no inverse bind matrices, so the file doesn't say which pose the model was shaped in (\"shapedInPose\"). Export it with them")
+    return skin
+
+
+def _undone(doc, target, joint, node, ibm):
+    """(what takes the file's vertices to rest when `joint` alone moves them, that the other way round, how much the first enlarges), None when the bone is scaled to nothing in the file.
+    node: the file's bone; ibm: its inverse bind matrix, None for a mesh without a skin."""
+    to_joint = ibm if ibm is not None else _undo(doc["world"][node])
+    if to_joint is None:
+        return None
+    t = _stiff(target, joint, _file_scale(doc, node, target), to_joint)
+    back = _undo(t)
+    return (t, back, _size(t)) if back is not None else None
+
+
+def _stretch(doc, node, ibm):
+    """What a normal of a mesh stretched by its node is turned by before the bones turn it, as they turn a normal like a vertex. False when nothing is stretched, None when this bone can't say."""
+    stretch = _undo(gltf._mat_mul(doc["world"][node], ibm))
+    if stretch is None:
+        return None
+    mm = [[math.fsum(stretch[r][k] * stretch[c][k] for k in range(3)) for c in range(3)] for r in range(3)]
+    one = (mm[0][0] + mm[1][1] + mm[2][2]) / 3
+    even = max(abs(mm[r][c] / one - (1.0 if r == c else 0.0)) for r in range(3) for c in range(3)) < 1e-4
+    return False if even else [[x / one for x in r] + [0.0] for r in mm]
+
+
 def _to_rest(doc, p, target, where, nodes):
     """Puts a primitive with its influences, shaped in the pose its file is bound in, into the skeleton's rest pose, in place. -> warnings.
 
@@ -296,31 +326,21 @@ def _to_rest(doc, p, target, where, nodes):
     other way round, which also takes in where mesh and armature stand. The weights are the stored ones, so nothing is lost by their rounding.
     A normal goes the same way, since the game turns it with the same matrix as the vertex.
     nodes: {skeleton joint: (the file's node, the skin's slot or None for a mesh without a skin)}"""
-    skin = doc["skins"][p["skin"]] if "skin" in p else None
-    if skin and not skin["ibm"]:
-        raise SkinError(f"{where}: its skin has no inverse bind matrices, so the file doesn't say which pose the model was shaped in (\"shapedInPose\"). Export it with them")
+    skin = _posed_skin(doc, p, where)
     called = {j: doc["node_names"][node] for j, (node, _) in nodes.items()}
-    to_rest, to_file, flat, metric = {}, {}, [], None
+    to_rest, to_file, sizes, flat, metric = {}, {}, {}, [], None
     for j, (node, slot) in sorted(nodes.items()):
-        size = _file_scale(doc, node, target)
-        to_joint = skin["ibm"][slot] if skin else _undo(doc["world"][node])
-        t = _stiff(target, j, size, to_joint) if to_joint is not None else None
-        back = _undo(t) if t is not None else None
-        if back is None:
+        ibm = skin["ibm"][slot] if skin else None
+        got = _undone(doc, target, j, node, ibm)
+        if got is None:
             flat.append(j)
             continue
-        to_rest[j], to_file[j] = t, back
-        if metric is None and p["normals"] and skin:  # a mesh stretched by its node: its normals are not turned as its vertices are
-            stretch = _undo(gltf._mat_mul(doc["world"][node], skin["ibm"][slot]))
-            if stretch is not None:
-                mm = [[math.fsum(stretch[r][k] * stretch[c][k] for k in range(3)) for c in range(3)] for r in range(3)]
-                one = (mm[0][0] + mm[1][1] + mm[2][2]) / 3
-                even = max(abs(mm[r][c] / one - (1.0 if r == c else 0.0)) for r in range(3) for c in range(3)) < 1e-4
-                metric = False if even else [[x / one for x in r] + [0.0] for r in mm]
+        to_rest[j], to_file[j], sizes[j] = got
+        if metric is None and p["normals"] and skin:
+            metric = _stretch(doc, node, ibm)
     if not to_rest:
         raise SkinError(f"{where}: every bone that moves it is scaled to nothing where the model was shaped ({', '.join(called[j] for j in flat[:5])}): there is no pose to undo")
     spare = min(to_rest)
-    sizes = {j: _size(t) for j, t in to_rest.items()}
     at_rest = {j: _mirror(target.bind[j]) for j in to_rest}
     solved = {}
 
@@ -377,23 +397,32 @@ def _to_rest(doc, p, target, where, nodes):
         if turned[idx[t]]:
             idx[t + 1], idx[t + 2] = idx[t + 2], idx[t + 1]
 
-    def between(keys):
-        """The bones the most of these vertices hang on."""
+    def tally(keys):
+        """(how many vertices, {bone: how many of them hang on it})"""
         count = {}
         for key, n in keys.items():
             for j, _ in key:
                 count[j] = count.get(j, 0) + n
+        return sum(keys.values()), count
+    return _pose_said(where, called, flat, tally(squashed), tally(far), furthest)
+
+
+def _pose_said(where, called, flat, squashed, far, furthest):
+    """What is said of a primitive put into the rest pose, by this cook or by the compiled one (native.py). called: {joint: its bone's name in the file}; flat: the joints scaled to nothing,
+    ascending; squashed, far: (how many vertices, {joint: how many of them hang on it})."""
+    def between(count):
+        """The bones the most of these vertices hang on."""
         best = sorted(count, key=lambda j: (-count[j], j))
         return ", ".join(called[j] for j in best[:5]) + (" ..." if len(best) > 5 else "")
     said = []
     if flat:
         said.append(f"{where}: {', '.join(called[j] for j in flat[:5])}{' ...' if len(flat) > 5 else ''}: scaled to nothing in the pose the model was shaped in, which can't be undone: "
                     "the vertices on it are placed by their other bones, and may sit elsewhere in the game")
-    if squashed:
-        said.append(f"{where}: {sum(squashed.values())} vertices hang between bones that are turned so far apart in this pose that the blend presses them flat ({between(squashed)}): each is "
+    if squashed[0]:
+        said.append(f"{where}: {squashed[0]} vertices hang between bones that are turned so far apart in this pose that the blend presses them flat ({between(squashed[1])}): each is "
                     "placed by its heaviest bone alone, so it will sit beside where you modeled it. Give each stiff part one bone, or the same weights at every vertex")
-    if far:
-        said.append(f"{where}: {sum(far.values())} vertices are stored up to {furthest:.1f} m from their bones ({between(far)}): they are right in the pose you shaped the model in, but swing far "
+    if far[0]:
+        said.append(f"{where}: {far[0]} vertices are stored up to {furthest:.1f} m from their bones ({between(far[1])}): they are right in the pose you shaped the model in, but swing far "
                     "out when the bones move. Fewer bones per vertex, or the same weights at every vertex of a part, prevents that")
     return said
 

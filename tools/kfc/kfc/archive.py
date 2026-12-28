@@ -21,8 +21,10 @@ Layout (Kiln's own reading of the 1285601 files; EMF re_content.md 1.1 gives the
 The static-map buckets are not needed for reading: the key and value arrays are parallel, so a reader builds its
 own dictionaries. Contents live in `<stem>_<container:03d>.dat` at `offset` (4 KiB aligned), `size` bytes.
 """
+import os
 import re
 import struct
+import sys
 from collections import OrderedDict
 from functools import cached_property
 from pathlib import Path
@@ -58,7 +60,10 @@ def _system_libzstd():
             import ctypes.util
         except ImportError:  # pragma: no cover
             return _libzstd
-        found = ctypes.util.find_library("zstd")
+        # Linux find_library can launch a compiler and probe the system temp directory.
+        # A server cook may write only inside its work folders. Use the loader's names there.
+        confined = sys.platform.startswith("linux") and os.environ.get("KILN_SERVER_COOK") == "1"
+        found = None if confined else ctypes.util.find_library("zstd")
         for name in ([found] if found else []) + ["libzstd.so.1", "libzstd.so", "libzstd.1.dylib", "libzstd.dylib", "libzstd.dll", "zstd.dll"]:
             try:
                 lib = ctypes.CDLL(name)
