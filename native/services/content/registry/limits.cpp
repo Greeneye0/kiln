@@ -60,6 +60,19 @@ bool budget_site(uintptr_t* out, std::string* why) {
     return true;
 }
 
+bool bodies_value(const std::string& name) { return name == "animatedBodyMemory" || name == "animatedBodies"; }
+
+// Both values of kiln.bodies as they are after `name` = `value` (under g_mu); one that is the game's own asks for nothing.
+bool ask_bodies(const std::string& name, double value, double game, std::string* why) {
+    const auto now = [&](const char* n) -> uint64_t {
+        if (name == n) return value > game ? static_cast<uint64_t>(value) : 0;
+        const auto t = g_taken.find(n);
+        return t != g_taken.end() && t->second.have && t->second.value > t->second.game ? static_cast<uint64_t>(t->second.value) : 0;
+    };
+    if (!g_env.ask_bodies) return *why = "kiln.bodies is not here", false;
+    return g_env.ask_bodies(now("animatedBodyMemory"), static_cast<uint32_t>(now("animatedBodies")), why);
+}
+
 // The game's value of a hook value from its code (under g_mu), read once and kept.
 bool read_game_value(const std::string& name, double* out, std::string* why);
 bool game_value(const std::string& name, double* out, std::string* why) {
@@ -75,6 +88,13 @@ bool read_game_value(const std::string& name, double* out, std::string* why) {
         uint32_t base = 0;
         std::memcpy(&base, kBudgetCode + kImmediate, sizeof base);
         return *out = base, true;
+    }
+    if (bodies_value(name)) {
+        int64_t v = 0;
+        const char* at = name == "animatedBodies" ? "build/bodies.count" : g_env.client ? "build/bodies.client_heap" : "build/bodies.server_heap";
+        if (!g_env.feature || !g_env.feature("qualified/build.body_store_dynamic") || !g_env.constant || !g_env.constant(at, &v) || v <= 0)
+            return *why = "Kiln has not measured this game build's animated bodies", false;
+        return *out = static_cast<double>(v), true;
     }
     if (name == "altarCap") {
         uintptr_t fn = 0;
@@ -231,6 +251,15 @@ size_t apply(const stage::BootResource& rb, std::vector<stage::BootOutcome>* out
                 outcomes->push_back(std::move(o));
                 continue;
             }
+        } else if (bodies_value(name)) {
+            // Smaller than the game's own is the game's own: a server's 44 MiB and a player's 25 share one field.
+            const bool more = v.as_double() > game;
+            if (more && !ask_bodies(name, v.as_double(), game, &why)) {
+                o.why = "no more room for animated bodies: " + why;
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+            if (more) g_hooked.insert(name);
         } else if (differs && !ensure_hook(name, &why)) {
             o.why = "Kiln's hook of the game's code could not go in (" + why + ")";
             outcomes->push_back(std::move(o));
@@ -242,6 +271,8 @@ size_t apply(const stage::BootResource& rb, std::vector<stage::BootOutcome>* out
         ++taken;
         notes->push_back("registry: limits." + field_of(name) + " = " + v.text_of() +
                          (differs && name == "uiTextureBytes" ? " (client startup budget in bytes)" :
+                          bodies_value(name) ? (v.as_double() > game ? " (worlds made from now on grow when they need it; the game's own is " + base.text_of() + ")"
+                                                                     : " (not more than the game's own " + base.text_of() + ": nothing changes)") :
                           differs ? " (Kiln's hook answers the game's check with it; the game's own is " + base.text_of() + ")"
                                   : " (the game's own: no hook)"));
         outcomes->push_back(std::move(o));
@@ -292,6 +323,7 @@ std::vector<std::string> altar_notes(const std::vector<stage::BootOutcome>& outc
 
 bool probe_set(const std::string& name, double value, std::string* why) {
     if (name == "uiTextureBytes") return *why = "the game's UI heap is allocated only at startup", false;
+    if (bodies_value(name)) return *why = "a world's animated bodies are made only when it starts", false;
     std::lock_guard lk(g_mu);
     double game = 0;
     if (!known(name) || !game_value(name, &game, why)) return false;
@@ -392,7 +424,7 @@ std::map<std::string, std::pair<double, double>> answering() {
     std::lock_guard lk(g_mu);
     std::map<std::string, std::pair<double, double>> out;
     for (const auto& [name, t] : g_taken)
-        if (name != "uiTextureBytes" && t.have && t.value != t.game && g_hooked.count(name)) out[name] = {t.value, t.game};
+        if (name != "uiTextureBytes" && !bodies_value(name) && t.have && t.value != t.game && g_hooked.count(name)) out[name] = {t.value, t.game};
     return out;
 }
 

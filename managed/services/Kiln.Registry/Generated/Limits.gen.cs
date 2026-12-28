@@ -26,6 +26,14 @@ public sealed partial class LimitsEntry : IRegistryEntry
     [RegistryField("limits.maxAltars", RegistryApplies.Restart, JoinedClient = "restart")]
     public int MaxAltars { get => RegistryCells.Int(_c, LimitsFields.MaxAltars, _i); set => RegistryCells.Set(_c, LimitsFields.MaxAltars, _i, value); }
 
+    /// <summary>Room for the bodies a world animates (players, creatures, villagers), in bytes. The game has 44 MiB in the server's world and 25 MiB in what a player sees, and stops animating bodies when it is full. A larger value lets both grow: Kiln adds memory when the game's own is full, the first piece as large as what this asks for (at most 256 MiB a piece), so unused room costs nothing. Not a ceiling: a store that needs more still grows while the machine has memory to spare. A mod with player states or an animation graph gets this growth without a value here. Each game takes its own value: a server's for its world, a player's for what they see. AnimatedBodies.Read tells what is in use. Since 1.0.</summary>
+    [RegistryField("limits.animatedBodyMemory", RegistryApplies.Restart, JoinedClient = "serverOnly")]
+    public int AnimatedBodyMemory { get => RegistryCells.Int(_c, LimitsFields.AnimatedBodyMemory, _i); set => RegistryCells.Set(_c, LimitsFields.AnimatedBodyMemory, _i, value); }
+
+    /// <summary>How many bodies a world can animate at once. The game's own is 2,048, in the server's world and in what a player sees; one more is made without animation. Each place costs 4,048 bytes for the whole session, used or not, so 4,096 places cost 8 MiB more in each of the two. Kept at the game's own when the machine has no memory to spare for them. Nobody has tried more than 2,048 in a game. Each game takes its own value. Since 1.0.</summary>
+    [RegistryField("limits.animatedBodies", RegistryApplies.Restart, JoinedClient = "serverOnly")]
+    public int AnimatedBodies { get => RegistryCells.Int(_c, LimitsFields.AnimatedBodies, _i); set => RegistryCells.Set(_c, LimitsFields.AnimatedBodies, _i, value); }
+
     /// <summary>Memory reserved for the game's UI pictures at startup, in bytes. The game reserves 128 MiB. A larger budget costs more graphics memory. Local to this client. Since 1.0.</summary>
     [RegistryField("limits.uiTextureBytes", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
     public int UiTextureBytes { get => RegistryCells.Int(_c, LimitsFields.UiTextureBytes, _i); set => RegistryCells.Set(_c, LimitsFields.UiTextureBytes, _i, value); }
@@ -38,6 +46,8 @@ public sealed partial class LimitsEntry : IRegistryEntry
 internal static class LimitsFields
 {
     internal const int MaxAltars = 0x000f0001;
+    internal const int AnimatedBodyMemory = 0x000f03b3;
+    internal const int AnimatedBodies = 0x000f03b4;
     internal const int UiTextureBytes = 0x000f03b2;
     internal const int GiftingRange = 0x000f0002;
 }

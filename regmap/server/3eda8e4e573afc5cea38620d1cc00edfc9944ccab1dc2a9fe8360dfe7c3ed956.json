@@ -1744,10 +1744,12 @@
     "items.fishingRod.trashWeightFactor": "no lab round trip of it on this build yet",
     "items.overcharge": "no lab round trip of it on this build yet",
     "items.parryPower": "no lab round trip of it on this build yet",
-    "items.placedTemplate": "no lab round trip of its write on this build yet"
+    "items.placedTemplate": "no lab round trip of its write on this build yet",
+    "limits.animatedBodies": "Kiln has read and measured the game's store of animated bodies on the newest game builds only, not on this one",
+    "limits.animatedBodyMemory": "Kiln has read and measured the game's store of animated bodies on the newest game builds only, not on this one"
   },
   "regmap": 1,
-  "regmapDigest": "4f7e17160dd9c9abaef162cf607309de57d357afc99719b39c16970201338263",
+  "regmapDigest": "5f31ea82bf5191d1614c89aaee2a9aa25e88a4f58bd3603c4beb1e871f4fe340",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",
@@ -2155,6 +2157,8 @@
     "items.visualTemplate": "ok",
     "knowledge.kind": "ok",
     "knowledge.skillPoints": "ok",
+    "limits.animatedBodies": "unmapped",
+    "limits.animatedBodyMemory": "unmapped",
     "limits.giftingRange": "ok",
     "limits.maxAltars": "ok",
     "loot.fixedRarity": "ok",

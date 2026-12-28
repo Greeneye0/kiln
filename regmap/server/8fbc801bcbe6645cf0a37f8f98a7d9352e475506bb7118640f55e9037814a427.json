@@ -1743,7 +1743,7 @@
     "difficultyPresets.fishingDifficulty": "fishing difficulty is no world setting on this build: each player has their own, so a difficulty preset has no place for it"
   },
   "regmap": 1,
-  "regmapDigest": "4f7e17160dd9c9abaef162cf607309de57d357afc99719b39c16970201338263",
+  "regmapDigest": "5f31ea82bf5191d1614c89aaee2a9aa25e88a4f58bd3603c4beb1e871f4fe340",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",
@@ -2151,6 +2151,8 @@
     "items.visualTemplate": "ok",
     "knowledge.kind": "ok",
     "knowledge.skillPoints": "ok",
+    "limits.animatedBodies": "ok",
+    "limits.animatedBodyMemory": "ok",
     "limits.giftingRange": "ok",
     "limits.maxAltars": "ok",
     "loot.fixedRarity": "ok",

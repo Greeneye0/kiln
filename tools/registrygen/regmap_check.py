@@ -190,8 +190,12 @@ def split_path(dotted):
     return parts
 # A hooks registry's values (regmap entries kind "hooks"; native registry/limits.h kValues): name -> (the Kiln value's type, the
 # sigdb symbols and constants of Kiln's hook of it, which must resolve on the exe for the row to be ok there)
+HOOK_FRAGMENTS = ("limits.json", "body-store.json")  # the sigdb fragments those names are in
 HOOK_VALUES = {"altarCap": ("int", ("limits/AltarLimit",), ("limits/altars.cap", "limits/altars.table", "limits/altars.registry")),
                "uiTextureBytes": ("int", ("limits/UiTextureBudget",), ()),
+               # kiln.build's (kiln.bodies ask), in its own fragment: only on the exes its feature was measured on
+               "animatedBodyMemory": ("int", ("build/AnimatedBodiesCreate",), ("build/bodies.server_heap",)),
+               "animatedBodies": ("int", ("build/AnimatedBodiesCreate",), ("build/bodies.count",)),
                "giftRange": ("float", ("limits/GiftRange",), ())}
 
 
@@ -251,12 +255,25 @@ class TypeDb:
         sys.path.insert(0, str(HERE.parent / "sigport"))
         from peimg import Image  # noqa: E402
         from sigdb_check import Resolver  # noqa: E402
-        rel = Path("sigdb") / "symbols" / f"{side}.d" / "limits.json"
-        frag = Path(root) / rel if (Path(root) / rel).is_file() else HERE.parents[1] / rel
         ok = set()
-        if frag.is_file():
-            syms, consts, _ = Resolver(Image(self.exe_path), json.loads(frag.read_text(encoding="utf-8"))).run()
-            ok = {n for n, r in list(syms.items()) + list(consts.items()) if r.get("ok")}
+        for part in HOOK_FRAGMENTS:
+            rel = Path("sigdb") / "symbols" / f"{side}.d" / part
+            frag = Path(root) / rel if (Path(root) / rel).is_file() else HERE.parents[1] / rel
+            if not frag.is_file():
+                continue
+            doc = json.loads(frag.read_text(encoding="utf-8"))
+            base = frag.parents[1] / doc["extends"] if doc.get("extends") else None
+            if base and base.is_file():  # a client fragment over the server's
+                under = json.loads(base.read_text(encoding="utf-8"))
+                for section in ("symbols", "constants", "features"):
+                    doc[section] = {**under.get(section, {}), **doc.get(section, {})}
+            syms, consts, _ = Resolver(Image(self.exe_path), doc).run()
+            found = {n for n, r in list(syms.items()) + list(consts.items()) if r.get("ok")}
+            for feature in doc.get("features", {}).values():  # a feature measured build by build: nothing of it on another exe
+                measured = feature.get("qualification", {}).get("builds")
+                if measured is not None and self.exe_sha256 not in {b.get("exe_sha256") for b in measured}:
+                    found -= set(feature.get("symbols", [])) | set(feature.get("constants", []))
+            ok |= found
         self._hooks = ok
         return ok
 

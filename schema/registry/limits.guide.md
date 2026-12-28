@@ -18,6 +18,15 @@ installed only for a value that is not the game's. These limits apply at the nex
 - `"field": "uiTextureBytes", "op": { "min": 268435456 }` requests at least 256 MiB for the client's UI picture heap at startup.
   The game reserves 128 MiB by default. With several minimum requests the largest wins. Only request more memory when
   your images need it. A large allocation can fail on computers with less video memory.
+- `"field": "animatedBodyMemory", "op": { "min": 134217728 }` (since 1.0): room for 128 MiB of animated bodies (players,
+  creatures, villagers) in each world this process runs. The game has 44 MiB in a server's world and 25 MiB on a player's screen.
+  Nothing is taken ahead: Kiln adds it when the game's own is full, and goes on past the number while the machine has memory to
+  spare. Mods that bring player states or an animation graph don't need this, they already get it
+  ([room for animated bodies](../animations.md#room-for-animated-bodies-since-10)). A player's prediction keeps the game's 16 MiB
+  as the start and grows the same way.
+- `"field": "animatedBodies", "op": { "min": 4096 }` (since 1.0): how many bodies a world can animate at once; the game's own is
+  2,048. Each place takes 4,048 bytes from the start of the world, so 4,096 cost 8 MB more. Without the memory for it the game's
+  number stays, and `kiln.log` says so. A player's prediction keeps its 8.
 
 ## Edit it from C#
 
@@ -39,7 +48,8 @@ public sealed class MoreAltars : Mod
 }
 ```
 
-`stage.Limits` is a `LimitsEntry` (`MaxAltars`, `GiftingRange`, `UiTextureBytes`).
+`stage.Limits` is a `LimitsEntry` (`MaxAltars`, `GiftingRange`, `UiTextureBytes`, `AnimatedBodyMemory`, `AnimatedBodies`). What
+is there and in use while a world runs: `AnimatedBodies.Read(WorldKind.Server)`, or `WorldKind.Client` in a player's game.
 
 ## Views
 
@@ -67,7 +77,25 @@ The first two are `mods/tests/registry-world-test`'s edits. A mod's own hook of 
 `AltarLimitHook`) is never refused: both hooks stay in one chain, the first that answers decides, and Kiln reports a conflict in
 `registry.json` and the launcher's Conflicts view naming which one answers. Use one of the two.
 
+Room for a server that spawns hundreds of the game's creatures:
+
+```json
+{
+  "format": 1,
+  "registry": {
+    "alter": [
+      { "registry": "limits", "select": { "id": "game:limits" }, "field": "animatedBodyMemory", "op": { "min": 134217728 } },
+      { "registry": "limits", "select": { "id": "game:limits" }, "field": "animatedBodies", "op": { "min": 4096 } }
+    ]
+  }
+}
+```
+
 ## In multiplayer
+
+`animatedBodyMemory` and `animatedBodies` hold for the process that has the mod: the server's value for the server's world, each
+player's own for what they see. A player without the mod joins and keeps the game's own numbers on their screen.
+
 
 `uiTextureBytes` is local to each client. It has no server value and the join ignores it.
 
@@ -80,4 +108,6 @@ asks.
 - Lowering `maxAltars` below what saved bases hold is applied with a warning: what the game does with the extra altars is not
   traced ([edits that change existing saves](README.md#edits-that-change-existing-saves)).
 - Past 16 altars the game's bases still count 16 (see above).
-- Not yet seen in a real game: altars above 16 on a client, and gifting beyond 50 m.
+- `animatedBodyMemory` and `animatedBodies` work on client 27410447 and server 27410843. On an older game version they are refused
+  with the reason, and the game's own stay.
+- Not yet seen in a real game: altars above 16 on a client, gifting beyond 50 m, and more room or places for animated bodies.

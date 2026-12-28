@@ -5451,6 +5451,29 @@
           "min": 134217728,
           "max": 2147483647,
           "unit": "bytes"
+        },
+        "animatedBodyMemory": {
+          "id": 947,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 26214400,
+          "max": 2147483647,
+          "unit": "bytes"
+        },
+        "animatedBodies": {
+          "id": 948,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 2048,
+          "max": 16384
         }
       },
       "retired": {},
