@@ -831,6 +831,14 @@ class Mistakes(Base):
             with self.subTest(want):
                 self.bad(block, want, files)
 
+    def test_the_new_maps_require_png_paths_even_when_the_strength_is_zero(self):
+        for field in ("anisotropy", "tintMask", "height"):
+            with self.subTest(field):
+                self.bad({field: "a.jpg"}, f"materials.x.{field}: expected a path to a PNG", {"a.jpg": png(8, 8)})
+        self.bad({"anisotropy": {"map": "a.jpg", "strength": 0}}, "materials.x.anisotropy.map: expected a path to a PNG")
+        self.bad({"anisotropy": {"map": "../a.png", "strength": 0}}, "materials.x.anisotropy.map: ../a.png: must be relative")
+        self.bad({"subsurface": {"mask": "../a.png", "strength": 0}}, "materials.x.subsurface.mask: ../a.png: must be relative")
+
     def test_a_damaged_or_huge_picture_in_the_hair_fields(self):
         whole, claims = painted(16, 16, lambda x, y: (x * 9, y * 9, x * y, 255)), png(8, 8)
         claims = claims[:16] + struct.pack(">II", 4096, 4096) + claims[24:]  # eight rows of pixels under a header that says 4096

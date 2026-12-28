@@ -337,7 +337,8 @@ internal sealed class AnisotropyConverter : JsonConverter<AnisotropyBlock>
         foreach (var p in JsonDocument.ParseValue(ref r).RootElement.EnumerateObject())
             a = p.Name switch
             {
-                "map" => a with { Map = p.Value.GetString() },
+                "map" when p.Value.ValueKind == JsonValueKind.String => a with { Map = p.Value.GetString() },
+                "map" => throw new JsonException("anisotropy.map takes a path to a PNG in your mod"),
                 "strength" => a with { Strength = p.Value.GetSingle() },
                 "rotation" => a with { Rotation = p.Value.GetSingle() },
                 "comment" => a,

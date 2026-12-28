@@ -138,7 +138,8 @@ internal static partial class Compiler
         {
             if (file == null) return;
             if (!file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) Fail(field, $"\"{file}\" is not a PNG in your mod");
-            if (file.StartsWith('/') || file.Contains("..", StringComparison.Ordinal) || file.Contains(':')) Fail(field, $"\"{file}\" must be relative, inside the mod's folder");
+            if (file[0] is '/' or '\\' || file.Contains('\0') || file.Contains(':') || file.Split(['/', '\\']).Contains("..", StringComparer.Ordinal))
+                Fail(field, $"\"{file}\" must be relative, inside the mod's folder");
         }
         Png("albedo", m.Albedo);
         Colour("tint", m.Tint);
