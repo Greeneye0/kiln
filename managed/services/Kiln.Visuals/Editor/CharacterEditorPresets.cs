@@ -357,19 +357,26 @@ internal static class CharacterEditorPresets
             }
             var m = new EditorPresetTiles(own, [.. asking.Select(p => (p.Id, p.Unlock.Allows(player)))]);
             if (!m.Equals(told.Last) && !Send(peer, m)) continue;
+            if (asking.Length == 0)
+            {
+                lock (Sync) Clients.Remove(peer);
+                continue;
+            }
             (told.Version, told.At, told.For, told.Last) = (presets.Version, now, key, m);
         }
         if (asking.Length != 0) return;
-        lock (Sync)  // everybody was told that there is none any more
-        {
-            Clients.Clear();
-            _told = false;
-        }
+        // Keep a failed withdrawal for the next tick. A departing peer is
+        // removed by OnPeerLeft, including while it isn't ready to receive.
+        lock (Sync) _told = Clients.Count != 0;
     }
 
     internal static void OnPeerLeft(NetPeer peer)
     {
-        lock (Sync) Clients.Remove(peer);
+        lock (Sync)
+        {
+            Clients.Remove(peer);
+            _told = Clients.Count != 0;
+        }
     }
 
     /// <summary>The world this game serves ended: neither what clients were told nor a rule's answer holds in the next.</summary>

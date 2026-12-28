@@ -781,4 +781,25 @@ public sealed class CharacterEditorPresetsTests : IDisposable
         Frame();
         Assert.Empty(_host.Images);
     }
+
+    [Fact]
+    public void Removing_the_last_tile_retries_a_failed_notification()
+    {
+        Give(Fox);
+        Join();
+        ServerSays();
+        Assert.Single(_host.Tiles);
+        var attempts = 0;
+        CharacterEditorPresets.Send = (_, m) =>
+        {
+            if (++attempts == 1) return false;
+            _told.Add(Wire(m));
+            return true;
+        };
+        ModLooks.Forget("faces");
+        ServerSays();
+        ServerSays();
+        Assert.Empty(_told[^1].Tiles);
+        Assert.Equal(2, attempts);
+    }
 }
