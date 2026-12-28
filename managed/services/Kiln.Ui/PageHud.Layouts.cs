@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: MIT
+// The HUD page's layouts (PageHud.cs is the page): the group "Layouts" at the top of the list, with "Your layout now" and a row
+// for each saved layout. The inspector of the first saves what is on the screen under a name and takes one from a pasted code
+// (shown first, saved with a click of its own); the inspector of a layout uses, copies, renames, saves over and removes it. Undo
+// is there after a layout was used. What a layout is and does: UiLayouts.cs. Render thread.
+#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
+
+using System.Globalization;
+
+namespace Kiln;
+
+internal sealed partial class PageHud
+{
+    /// <summary>The clipboard (tests and the UI preview give their own). Read only when the player clicks Paste.</summary>
+    internal static Func<string?> PasteText = static () => ClipboardText.Get(UiLayoutCode.MaxText);
+    internal static Func<string, bool> CopyText = ClipboardText.Set;
+
+    internal const string LayoutCaptionKey = "lay:caption";
+    internal const string LayoutNowKey = "lay:now";
+    private const string LayoutPrefix = "lay:n:";
+    /// <summary>What Discord takes in one message.</summary>
+    internal const int ChatMessage = 2000;
+
+    private UiLayoutData? _pasted;           // the layout of a pasted code, shown and not saved
+    private string _layoutName = "";         // the name field
+    private string? _layoutNameOf;           // the row the field was filled for
+
+    internal static string LayoutKey(string name) => LayoutPrefix + name;
+
+    /// <summary>The row key is one of the layouts' (not the caption).</summary>
+    internal static bool IsLayoutKey(string? key) => key == LayoutNowKey || LayoutNameOf(key) is not null;
+
+    private static string? LayoutNameOf(string? key) =>
+        key is not null && key.StartsWith(LayoutPrefix, StringComparison.Ordinal) ? key[LayoutPrefix.Length..] : null;
+
+    private static bool LayoutRowExists(string key) => key == LayoutNowKey || UiLayoutStore.Find(LayoutNameOf(key)) is not null;
+
+    /// <summary>The UI preview and tests: the page with a layouts row chosen and, with <paramref name="paste"/>, that text pasted.</summary>
+    internal void StartLayouts(string? row, string? paste = null)
+    {
+        StartForPreview(row ?? LayoutNowKey, null);
+        ForgetLayoutEdit();
+        if (paste is not null) PasteLayout(paste);
+    }
+
+    private void ForgetLayoutEdit()
+    {
+        _pasted = null;
+        _layoutNameOf = null;
+    }
+
+    private static UiRowContent LayoutRowOf(string key, string? used) => LayoutNameOf(key) is not { } name
+        ? new UiRowContent { Title = KilnText.T("hudlayouts.now"), SmallIcon = true }
+        : new UiRowContent
+        {
+            Title = name, SmallIcon = true, Tone = UiTone.Info,
+            Badge = used is not null && UiLayoutData.SameName(used, name) ? KilnText.T("hudlayouts.used") : null,
+        };
+
+    // ---- what the buttons do ----
+
+    private void SaidLayout(string text, bool good = true)
+    {
+        Note(text, good ? UiTone.Info : UiTone.Warn);
+        if (good) UiGameLook.PlaySound(UiSound.Toggle);
+    }
+
+    private void SaidLayout(UiLayoutResult r, string done, string name)
+    {
+        if (r == UiLayoutResult.Done) SaidLayout(done);
+        else SaidLayout(r switch
+        {
+            UiLayoutResult.NotFound => KilnText.T("hudlayouts.said.gone"),
+            UiLayoutResult.EditorOpen => KilnText.T("hudlayouts.said.editor"),
+            UiLayoutResult.NameTaken => KilnText.T("hudlayouts.said.taken", ("name", name)),
+            UiLayoutResult.BadName => KilnText.T("hudlayouts.said.no_name"),
+            _ => KilnText.T("hudlayouts.said.failed"),
+        }, good: false);
+    }
+
+    private void SaveLayout(string name)
+    {
+        if (UiLayoutData.CleanName(name) is not { } clean)
+        {
+            SaidLayout(UiLayoutResult.BadName, "", "");
+            return;
+        }
+        if (UiLayoutStore.Find(clean) is { } there) AskSaveOver(there.Name);
+        else SavedAs(UiLayouts.Save(clean));
+    }
+
+    private void SavedAs(UiLayoutData? layout)
+    {
+        if (layout is null) return;
+        _chosen = LayoutKey(layout.Name);
+        ForgetLayoutEdit();
+        SaidLayout(KilnText.T("hudlayouts.said.saved", ("name", layout.Name)));
+    }
+
+    internal ConfirmRequest? AskSaveOver(string name) => AskLayout(
+        new ConfirmQuestion(KilnText.T("hudlayouts.ask.over_title", ("name", name)), KilnText.T("hudlayouts.ask.over_text"),
+            KilnText.T("hudlayouts.cancel"), KilnText.T("hudlayouts.save_over"), ConfirmTone.Destructive),
+        () => SavedAs(UiLayouts.Save(name)));
+
+    internal ConfirmRequest? AskRemoveLayout(string name) => AskLayout(
+        new ConfirmQuestion(KilnText.T("hudlayouts.ask.remove_title", ("name", name)), KilnText.T("hudlayouts.ask.remove_text"),
+            KilnText.T("hudlayouts.cancel"), KilnText.T("hudlayouts.remove"), ConfirmTone.Destructive),
+        () =>
+        {
+            if (!UiLayoutStore.Remove(name)) return;
+            _chosen = LayoutNowKey;
+            ForgetLayoutEdit();
+            SaidLayout(KilnText.T("hudlayouts.said.removed", ("name", name)));
+        });
+
+    private ConfirmRequest? AskLayout(ConfirmQuestion question, Action yes)
+    {
+        WithdrawConfirm();
+        var asked = ConfirmPanel.Ask(question, act =>
+        {
+            Volatile.Write(ref _confirm, null);
+            if (act) yes();
+        });
+        if (asked is not null) Volatile.Write(ref _confirm, asked);
+        else SaidLayout(KilnText.T("hudlayouts.said.failed"), good: false);  // no surface to ask in
+        return asked;
+    }
+
+    private void CopyLayout(UiLayoutData layout)
+    {
+        if (UiLayoutCode.Write(layout) is not { } code) SaidLayout(KilnText.T("hudlayouts.said.too_big"), good: false);
+        else if (!CopyText(code)) SaidLayout(KilnText.T("hudlayouts.said.copy_failed"), good: false);
+        else SaidLayout(code.Length > ChatMessage
+            ? KilnText.T("hudlayouts.said.copied_long", ("count", code.Length.ToString("N0", CultureInfo.CurrentCulture)))
+            : KilnText.T("hudlayouts.said.copied"));
+    }
+
+    private void PasteLayout(string? text)
+    {
+        _pasted = UiLayoutCode.Read(text, out var problem);
+        if (_pasted is null)
+        {
+            SaidLayout(UiLayouts.Words(problem), good: false);
+            return;
+        }
+        _status = "";
+        _chosen = LayoutNowKey;
+        UiGameLook.PlaySound(UiSound.Toggle);
+    }
+
+    // ---- the inspector ----
+
+    private void DrawLayoutInfo(SystemDraw d, PageRect r, string key, HudAvailability avail)
+    {
+        var ui = d.Ui;
+        d.At(r.X, r.Y);
+        if (!ui.BeginGamePanel("##kiln.hud.info", UiPanelStyle.Framed, r.Width / d.S, r.Height / d.S)) return;
+        try
+        {
+            if (key != LayoutNowKey) _pasted = null;  // another row was chosen: the pasted one is dropped
+            if (_pasted is { } pasted) PastedBody(d, r, pasted);
+            else if (UiLayoutStore.Find(LayoutNameOf(key)) is { } layout) LayoutBody(d, r, layout, avail);
+            else NowBody(d, r, avail);
+        }
+        finally
+        {
+            ui.EndGamePanel();
+        }
+    }
+
+    // One button of an inspector's foot.
+    private readonly record struct FootButton(string Id, string Label, Action Do, bool Off = false, bool Main = false);
+
+    // The foot, from the bottom up: the rows of buttons (a row that is too wide goes on in another one under it), over them the
+    // words about the last click. Answers where the room above ends.
+    private float LayoutFoot(SystemDraw d, PageRect r, params FootButton[][] rows)
+    {
+        var k = d.Kit;
+        float x0 = r.X + d.U(InfoX), x1 = r.Right - d.U(InfoX), y = d.FootBottom(r);
+        Action? click = null;
+        for (var i = rows.Length - 1; i >= 0; i--)
+        {
+            var compact = !rows[i].Any(b => b.Main);
+            var h = k.ButtonHeight(compact);
+            var gap = d.U(compact ? 10 : 14);
+            // which buttons share a line
+            var lines = new List<List<(FootButton B, float X)>> { new() };
+            var x = x0;
+            foreach (var b in rows[i])
+            {
+                var (w, _) = k.ButtonSize(b.Label, compact);
+                if (lines[^1].Count > 0 && x + w > x1)
+                {
+                    lines.Add([]);
+                    x = x0;
+                }
+                lines[^1].Add((b, x));
+                x += w + gap;
+            }
+            y -= lines.Count * h + (lines.Count - 1) * d.U(10);
+            for (var n = 0; n < lines.Count; n++)
+                foreach (var (b, bx) in lines[n])
+                    if (k.ButtonAt(bx, y + n * (h + d.U(10)), b.Label + "##kiln.hud.lay." + b.Id, b.Main ? UiButtonKind.Primary : UiButtonKind.Secondary,
+                            new UiWidgetOptions { Compact = compact, Disabled = b.Off }))
+                        click = b.Do;
+            y -= d.U(12);
+        }
+        if (_status.Length > 0 && Environment.TickCount64 - _statusAt > StatusMs) _status = "";
+        if (_status.Length > 0)
+        {
+            var tone = _statusTone == UiTone.Warn ? UiToken.Warn : UiToken.Info;
+            y -= d.Line(GameTextStyle.UiSecondary, 18) * 3;
+            d.Paragraph(x0, y, x1 - x0, _status, GameTextStyle.UiSecondary, 18, tone, maxLines: 3);
+            y -= d.U(8);
+        }
+        click?.Invoke();  // after everything is drawn: a click may change the page
+        return y;
+    }
+
+    private FootButton UndoButton(HudAvailability avail) => new("undo", KilnText.T("hudlayouts.undo"),
+        () => SaidLayout(UiLayouts.Undo(), KilnText.T("hudlayouts.said.undone"), ""), Off: !avail.CanEdit || !UiLayouts.CanUndo);
+
+    // "Your layout now": save it, or paste one.
+    private void NowBody(SystemDraw d, PageRect r, HudAvailability avail)
+    {
+        float x0 = r.X + d.U(InfoX), x1 = r.Right - d.U(InfoX);
+        if (_layoutNameOf != LayoutNowKey) (_layoutNameOf, _layoutName) = (LayoutNowKey, UiLayouts.FreeName());
+        var none = UiLayoutStore.All().Count == 0;
+        var y = d.InfoTop(r, "icons.statusIcons.location", KilnText.T("hudlayouts.group"), KilnText.T("hudlayouts.now"));
+        var bottom = LayoutFoot(d, r,
+            [new("paste", KilnText.T("hudlayouts.paste"), () => PasteLayout(PasteText())), UndoButton(avail)],
+            [new("save", KilnText.T("hudlayouts.save"), () => SaveLayout(_layoutName), Main: true)]);
+        var body = d.Kit.BeginBody("kiln.hud.lay.now", x0, x1, y, bottom);
+        y = body.Top;
+        y += d.Paragraph(body.X0, y, body.X1 - body.X0, KilnText.T(none ? "hudlayouts.none" : "hudlayouts.now_text"),
+            GameTextStyle.UiBody, 23, UiToken.Sub, lineGap: 1.3f) + d.U(16);
+        y = NameField(d, body, y);
+        if (UiLayoutStore.IsReadOnly)
+            y += d.Paragraph(body.X0, y, body.X1 - body.X0, KilnText.T("hudlayouts.read_only"), GameTextStyle.UiSecondary, 18, UiToken.Warn) + d.U(8);
+        d.Kit.EndBody(y);
+    }
+
+    private float NameField(SystemDraw d, UiBody body, float y)
+    {
+        d.Text(body.X0, y, KilnText.T("hudlayouts.name"), GameTextStyle.UiSecondary, 19, UiToken.Sub);
+        y += d.Line(GameTextStyle.UiSecondary, 19) + d.U(6);
+        d.At(body.X0, y);
+        d.Ui.TextBox("##kiln.hud.lay.name", ref _layoutName, "", UiLayoutData.MaxName * 4, new UiWidgetOptions { Width = (body.X1 - body.X0) / d.S });
+        return y + d.Kit.ButtonHeight() + d.U(12);
+    }
+
+    // What a layout holds, in rows.
+    private static float Holds(SystemDraw d, UiBody body, float y, UiLayoutInfo info)
+    {
+        static string Count(int n) => n.ToString("N0", CultureInfo.CurrentCulture);
+        y = d.Pair(body.X0, body.X1, y, KilnText.T("hudlayouts.windows"), Count(info.Windows));
+        y = d.Pair(body.X0, body.X1, y, KilnText.T("hudlayouts.pieces"), Count(info.HudPieces));
+        if (info.Hidden.Count == 0) y = d.Pair(body.X0, body.X1, y, KilnText.T("hudlayouts.hides"), KilnText.T("hudlayouts.nothing"));
+        else
+            y += d.U(8) + d.Paragraph(body.X0, y + d.U(8), body.X1 - body.X0, KilnText.T("hudlayouts.hides_list", ("list", Few(info.Hidden, 8))),
+                GameTextStyle.UiSecondary, 19, UiToken.Warn, lineGap: 1.2f) + d.U(8);
+        if (info.MissingPlaces > 0)
+            y += d.U(8) + d.Paragraph(body.X0, y + d.U(8), body.X1 - body.X0,
+                KilnText.Plural("hudlayouts.missing", info.MissingPlaces, ("mods", Few([.. info.MissingMods.Select(KilnSettingsPage.ModName)], 5))),
+                GameTextStyle.UiSecondary, 19, UiToken.Info, lineGap: 1.2f) + d.U(8);
+        return y;
+    }
+
+    // The first of a list: a pasted code may hold thousands.
+    private static string Few(IReadOnlyList<string> all, int most) => all.Count <= most ? string.Join(", ", all)
+        : KilnText.Plural("hudlayouts.more", all.Count - most, ("list", string.Join(", ", all.Take(most))));
+
+    private void LayoutBody(SystemDraw d, PageRect r, UiLayoutData layout, HudAvailability avail)
+    {
+        float x0 = r.X + d.U(InfoX), x1 = r.Right - d.U(InfoX);
+        var name = layout.Name;
+        var key = LayoutKey(name);
+        if (_layoutNameOf != key) (_layoutNameOf, _layoutName) = (key, name);
+        var y = d.InfoTop(r, "icons.statusIcons.location", KilnText.T("hudlayouts.caption"), name);
+        var bottom = LayoutFoot(d, r,
+            [
+                new("over", KilnText.T("hudlayouts.save_over"), () => AskSaveOver(name)),
+                new("rename", KilnText.T("hudlayouts.rename"), () => RenameLayout(name), Off: _layoutName == name),
+                new("remove", KilnText.T("hudlayouts.remove"), () => AskRemoveLayout(name)),
+            ],
+            [
+                new("use", KilnText.T("hudlayouts.use"), () => SaidLayout(UiLayouts.Use(name), KilnText.T("hudlayouts.said.used", ("name", name)), name), Off: !avail.CanEdit, Main: true),
+                new("copy", KilnText.T("hudlayouts.copy"), () => CopyLayout(layout)),
+                UndoButton(avail),
+            ]);
+        var body = d.Kit.BeginBody("kiln.hud.lay.one", x0, x1, y, bottom);
+        y = Holds(d, body, body.Top, UiLayouts.Info(layout)) + d.U(14);
+        y = NameField(d, body, y);
+        d.Kit.EndBody(y);
+    }
+
+    private void RenameLayout(string name)
+    {
+        var r = UiLayouts.Rename(name, _layoutName);
+        var now = UiLayoutData.CleanName(_layoutName) ?? name;
+        if (r == UiLayoutResult.Done)
+        {
+            _chosen = LayoutKey(now);
+            ForgetLayoutEdit();
+        }
+        SaidLayout(r, KilnText.T("hudlayouts.said.renamed", ("name", now)), now);
+    }
+
+    // A pasted layout: what it holds, before anything is saved or changed.
+    private void PastedBody(SystemDraw d, PageRect r, UiLayoutData layout)
+    {
+        float x0 = r.X + d.U(InfoX), x1 = r.Right - d.U(InfoX);
+        var y = d.InfoTop(r, "icons.statusIcons.location", KilnText.T("hudlayouts.from_code"), layout.Name);
+        var bottom = LayoutFoot(d, r,
+            [
+                new("keep", KilnText.T("hudlayouts.keep"), () => SavedAs(UiLayoutStore.Add(layout)), Main: true),
+                new("cancel", KilnText.T("hudlayouts.cancel"), ForgetLayoutEdit),
+            ]);
+        var body = d.Kit.BeginBody("kiln.hud.lay.pasted", x0, x1, y, bottom);
+        y = body.Top + d.Paragraph(body.X0, body.Top, body.X1 - body.X0, KilnText.T("hudlayouts.preview"), GameTextStyle.UiBody, 22, UiToken.Sub, lineGap: 1.3f) + d.U(12);
+        y = Holds(d, body, y, UiLayouts.Info(layout));
+        d.Kit.EndBody(y);
+    }
+}

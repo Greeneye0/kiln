@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The Kiln shell's HUD page (the player's HUD editor, after Keys on the rail; listed only while the game is in a world): every
 // piece of the HUD Kiln can arrange, as one list: the game's own parts, mods' HUD panels (a group a mod) and the shared line
-// boxes, each with its state (moved, scaled, hidden) and, for the one chosen, Hide / Show and Reset in the inspector beside the
+// boxes, under the player's saved layouts (PageHud.Layouts.cs), each with its state (moved, scaled, hidden) and, for the one chosen, Hide / Show and Reset in the inspector beside the
 // list; Reset all, and the main action Arrange on screen, which leaves the menu and opens the arrange mode over the live HUD
 // (HudArrange.cs). What is not available here (the overlay, a mod's editor holding the lease, the game's parts on this game
 // build, the pause menu) is said in plain words over the list. Hide, Show and Reset take effect at once, through a short
@@ -92,7 +92,8 @@ internal sealed partial class PageHud : IKilnPage
         var avail = PageHudModel.Assess(data.Inputs);
         var groups = HudList.Groups(data.Entries);
         var flat = HudList.Flat(groups);
-        if (_chosen is null || (!IsBarKey(_chosen) && flat.All(e => e.Key != _chosen))) _chosen = flat.FirstOrDefault(e => e.Editable)?.Key ?? flat.FirstOrDefault()?.Key ?? BarKeys[0];
+        if (_chosen is not null && IsLayoutKey(_chosen) && !LayoutRowExists(_chosen)) _chosen = LayoutNowKey;  // removed by a mod
+        if (_chosen is null || (!IsBarKey(_chosen) && !IsLayoutKey(_chosen) && flat.All(e => e.Key != _chosen))) _chosen = flat.FirstOrDefault(e => e.Editable)?.Key ?? flat.FirstOrDefault()?.Key ?? BarKeys[0];
         if (ctx.WantsFocus(FocusList) || ctx.WantsDefaultFocus()) _focusRow = true;
         var chosen = flat.FirstOrDefault(e => e.Key == _chosen);
         _canArrange = avail.CanArrange;
@@ -100,18 +101,24 @@ internal sealed partial class PageHud : IKilnPage
 
         var split = SystemSplit.Of(ctx.Content, d.S);
         DrawBook(d, ctx, split.Book, groups, flat, avail, data);
-        if (IsBarKey(_chosen)) DrawBarsInfo(d, ctx, split.Info, _chosen!, avail, data);
+        if (IsLayoutKey(_chosen)) DrawLayoutInfo(d, split.Info, _chosen!, avail);
+        else if (IsBarKey(_chosen)) DrawBarsInfo(d, ctx, split.Info, _chosen!, avail, data);
         else DrawInfo(d, ctx, split.Info, chosen, flat, avail);
         HotKeys(ui, ctx, chosen, avail);
     }
 
-    // The colour picker, then the question about unsaved changes to the bars, are the page's own layers for Back to close.
+    // The colour picker, a pasted layout, then the question about unsaved changes to the bars, are the page's own layers for Back to close.
     public bool Back(ShellPageContext ctx)
     {
         if (!UiWidgets.Available) return Legacy.Back(ctx);
         if (_pick is not null)
         {
             _pick = null;
+            return true;
+        }
+        if (_pasted is not null)
+        {
+            ForgetLayoutEdit();
             return true;
         }
         if (_bars is { Dirty: true })
@@ -140,6 +147,7 @@ internal sealed partial class PageHud : IKilnPage
     {
         _status = "";
         _pick = null;
+        ForgetLayoutEdit();
         WithdrawConfirm();
         _bars?.Discard();
     }
@@ -258,6 +266,13 @@ internal sealed partial class PageHud : IKilnPage
         var rows = new List<(HudGroup? Group, HudEntry? Entry, string? Bar)>(flat.Count + groups.Count + BarKeys.Length + 1);
         var captions = new List<int>(groups.Count + 1);
         var barsAdded = false;
+        // the layouts first: they are the whole arrangement, what follows are its pieces
+        captions.Add(0);
+        rows.Add((null, null, LayoutCaptionKey));
+        rows.Add((null, null, LayoutNowKey));
+        var layouts = UiLayoutStore.All();
+        foreach (var l in layouts) rows.Add((null, null, LayoutKey(l.Name)));
+        var used = layouts.Count > 0 ? UiLayoutUndo.Get().Used : null;
         void AddBars()
         {
             barsAdded = true;
@@ -290,6 +305,11 @@ internal sealed partial class PageHud : IKilnPage
                 ui.ListCaption(HudNames.Of(group), group.Entries.Count.ToString(System.Globalization.CultureInfo.CurrentCulture));
                 continue;
             }
+            if (bar == LayoutCaptionKey)
+            {
+                ui.ListCaption(KilnText.T("hudlayouts.group"), layouts.Count > 0 ? layouts.Count.ToString(System.Globalization.CultureInfo.CurrentCulture) : "");
+                continue;
+            }
             if (bar == BarCaptionKey)
             {
                 ui.ListCaption(KilnText.T("hudbars.group"), BarKeys.Length.ToString(System.Globalization.CultureInfo.CurrentCulture));
@@ -302,7 +322,7 @@ internal sealed partial class PageHud : IKilnPage
                     ui.FocusKeyboardHere();
                     _focusRow = false;
                 }
-                if (ui.ListRow("##kiln.hud.r" + bar, BarRowOf(bar, layout, support), new UiWidgetOptions { Selected = i == _list.Selected }))
+                if (ui.ListRow("##kiln.hud.r" + bar, IsLayoutKey(bar) ? LayoutRowOf(bar, used) : BarRowOf(bar, layout, support), new UiWidgetOptions { Selected = i == _list.Selected }))
                     _list.Selected = i;
                 if (ui.LastWidget.Focused) focused = true;
                 continue;
@@ -322,7 +342,7 @@ internal sealed partial class PageHud : IKilnPage
         {
             var now = rows[_list.Selected];
             if (now.Entry is { } ne) _chosen = ne.Key;
-            else if (now.Bar is { } nb && nb != BarCaptionKey) _chosen = nb;
+            else if (now.Bar is { } nb && nb is not (BarCaptionKey or LayoutCaptionKey)) _chosen = nb;
         }
         _listed = _chosen;
         if (focused || _list.Focused) ctx.Focused(FocusList);

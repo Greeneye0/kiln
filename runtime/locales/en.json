@@ -1523,6 +1523,7 @@
     "windows": "Windows",
     "pieces": "HUD pieces",
     "hides": "Hides",
+    "hides_list": "Hides {list}.",
     "nothing": "Nothing",
     "more": {
       "one": "{list} and {count} more",
