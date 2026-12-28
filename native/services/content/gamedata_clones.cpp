@@ -1049,6 +1049,12 @@ bool refuse_clash(Def& d, const GRegistry& R) {
     d.state = "error", d.problem = std::move(taken);
     return true;
 }
+// d can't be made: the reason goes into its state and, when it is a new one, into the log. A mod that defines in OnLoad hears nothing
+// back (no world is there yet), so the log is where its author looks.
+void refuse(Def& d, std::string why) {
+    if (d.problem != why || d.state == "waiting") LOGW("gamedata: clone %s is not made: %s", d.name.c_str(), why.c_str());
+    d.state = "error", d.problem = std::move(why);
+}
 
 // The sequence room ("id map room" below): room for `need` more ids in `world`'s sequence map. false: *err says why, and
 // *wait that only the moment is wrong (not Kiln's Pre of that world: clones_tick tries again).
@@ -1519,7 +1525,7 @@ void register_sequence(Def& d, uintptr_t world) {
     const TType* st = type_named("keen::actor::ActorSequenceResource");
     const KilnAssetsApi* A = assets_api();
     if (!st || !S.type || !assets_ok(A)) {
-        d.state = "error", d.problem = "sequence clones need kiln.assets and the sequence types";
+        refuse(d, "sequence clones need kiln.assets and the sequence types");
         return;
     }
     if (refuse_clash(d, S)) return;
@@ -1528,7 +1534,7 @@ void register_sequence(Def& d, uintptr_t world) {
     key.type = st->hash;
     if (GEntry* g = const_cast<GEntry*>(S.get(fnv1a(d.guid, 16))); g && !g->clone) {
         if (!d.data) {  // see register_template: a clone kiln.assets still serves from an earlier world is ours
-            d.state = "error", d.problem = "the GUID is a game sequence's";
+            refuse(d, "the GUID is a game sequence's");
             return;
         }
         for (GEntry& e : S.entries)
@@ -1551,7 +1557,8 @@ void register_sequence(Def& d, uintptr_t world) {
     if (!base) {
         // as a template's "item:" base: the game's items come with the registries, clones_tick tries again until they are there
         const bool wait = by_item && !item_ready && reg(KILN_CONTENT_ITEMS).entries.empty();
-        d.state = wait ? "waiting" : "error", d.problem = base_err;
+        if (!wait) return refuse(d, base_err);
+        d.state = "waiting", d.problem = base_err;
         return;
     }
     if (!d.data) {
@@ -1565,18 +1572,18 @@ void register_sequence(Def& d, uintptr_t world) {
                 src = res_data(base->guid, st->hash, &size);
             }
             if (!src || size < st->size || size > kSequenceMax) {
-                d.state = "error", d.problem = "the base sequence's resource is not readable";
+                refuse(d, "the base sequence's resource is not readable");
                 return;
             }
             std::vector<uint8_t> bytes(static_cast<size_t>(size) + kCloneRoom);
             if (!rd(src, bytes.data(), static_cast<size_t>(size))) {
-                d.state = "error", d.problem = "the base sequence's resource is not readable";
+                refuse(d, "the base sequence's resource is not readable");
                 return;
             }
             store_originals(src, static_cast<size_t>(size), bytes.data());  // what rules changed on the base is not the clone's (see apply_fields)
             if (const TField* rf = st->field("resourceId")) {
                 if (rf->offset + 16ull > size) {
-                    d.state = "error", d.problem = "the base sequence's resource id is not readable";
+                    refuse(d, "the base sequence's resource id is not readable");
                     return;
                 }
                 std::memcpy(bytes.data() + rf->offset, d.guid, 16);
@@ -1584,12 +1591,13 @@ void register_sequence(Def& d, uintptr_t world) {
             bool events_wait = false;
             std::string why;
             if (!add_events(d, world, *base, st, &bytes, &events_wait, &why)) {
-                d.state = events_wait ? "waiting" : "error", d.problem = why;
+                if (!events_wait) return refuse(d, why);
+                d.state = "waiting", d.problem = why;
                 return;
             }
             d.added_shape = added_shape_of(d.body);
             if (!put_clone(A, &key, bytes, d)) {
-                d.state = "error", d.problem = "kiln.assets refused the new resource";
+                refuse(d, "kiln.assets refused the new resource");
                 return;
             }
         } else {
@@ -1603,7 +1611,7 @@ void register_sequence(Def& d, uintptr_t world) {
     uintptr_t sd = 0;
     uint32_t sn = 0;
     if (!subs || !blob_array(d.data + subs->offset, &sd, &sn) || !sn) {
-        d.state = "error", d.problem = "the clone has no sub-sequences";
+        refuse(d, "the clone has no sub-sequences");
         return;
     }
     const bool fresh_seq = !S.get(sub_id_of(d.guid, 0));
@@ -2481,7 +2489,8 @@ void register_template(Def& d, uintptr_t world) {
     if (!base) {
         // the game's items come with the registries, a mod's after them: clones_tick tries again until the registry is complete
         const bool wait = by_item && !item_ready && reg(KILN_CONTENT_ITEMS).entries.empty();
-        d.state = wait ? "waiting" : "error", d.problem = base_err;
+        if (!wait) return refuse(d, base_err);
+        d.state = "waiting", d.problem = base_err;
         return;
     }
     if (const std::string bg = resolve_template_base_guid(d.base, &d); !bg.empty() && d.resolved_base != bg) {
@@ -2518,7 +2527,8 @@ void register_template(Def& d, uintptr_t world) {
                         strip_combat_colliders(d, T.type, &bytes, &err);
             }
             if (!built) {
-                d.state = copy_wait ? "waiting" : "error", d.problem = err;
+                if (!copy_wait) return refuse(d, err);
+                d.state = "waiting", d.problem = err;
                 return;
             }
             if (put_new(A, &key, bytes) != KILN_OK ||
