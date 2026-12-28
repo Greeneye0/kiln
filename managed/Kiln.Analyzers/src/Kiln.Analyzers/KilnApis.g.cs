@@ -1602,9 +1602,15 @@ internal static partial class KilnApis
         "P:Kiln.LootChests.Available=world.loot_chests", // Is("world.loot_chests")
         "P:Kiln.LootChests.LocksAvailable=world.loot_chests.locks", // Is("world.loot_chests.locks")
         "P:Kiln.Map.Available=kiln.map,map.view", // via Kiln.MapCaps.ViewOn
+        "P:Kiln.Map.CanHideTerrain=map.hide_terrain", // [CapabilityGuard("map.hide_terrain")]
         "P:Kiln.Map.CanSetZoomSteps=map.zoom", // [CapabilityGuard("map.zoom")]
+        "P:Kiln.Map.CanTintPlayerArrows=map.arrow_tint", // [CapabilityGuard("map.arrow_tint")]
+        "P:Kiln.Map.CardAvailable=map.card", // [CapabilityGuard("map.card")]
+        "P:Kiln.Map.FiltersAvailable=map.filters", // [CapabilityGuard("map.filters")]
+        "P:Kiln.Map.PlayerArrowsAvailable=map.players", // [CapabilityGuard("map.players")]
         "P:Kiln.MapFog.CanRead=map.fog", // [CapabilityGuard("map.fog")]
         "P:Kiln.MapFog.CanReveal=map.fog.reveal", // [CapabilityGuard("map.fog.reveal")]
+        "P:Kiln.MapFog.CanSetLook=map.fog_look", // [CapabilityGuard("map.fog_look")]
         "P:Kiln.MapGameMarkers.Available=markers.game_rows", // [CapabilityGuard("markers.game_rows")]
         "P:Kiln.MapGameMarkers.CanShowHidden=markers.game_hidden,markers.game_rows,markers.game_rules", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]; [CapabilityGuard("markers.game_hidden")]
         "P:Kiln.MapGameMarkers.CanWatchHidden=markers.game_hidden,markers.game_rows", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_hidden")]

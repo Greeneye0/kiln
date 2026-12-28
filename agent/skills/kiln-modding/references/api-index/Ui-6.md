@@ -554,13 +554,17 @@ enum: All, Waiting, Hidden, Empty, OutOfView, Budget, NoDepth, NoCamera, Ended, 
 
 ## WorldOutline `0.2.13` — An outline on an entity's model in this player's game (`World.Outline`).
 - `Active { get; } -> bool` — `WorldOutline.State` is not `OutlineState.Ended`: it shows or may show later.
-- `ColorShared { get; } -> bool` — More than two colours are in use at once, and this one shows with the nearest other colour (the game has two...
+- `Color { get; } -> Color` `1.0.0` — The colour it asks for now: the options' colour, or the last `WorldOutline.SetColor`.
+- `ColorShared { get; } -> bool` — More colours are in use than can show at once (`World.OutlineColors`), and this one shows with the nearest other...
 - `Dispose() -> void` — Takes the outline away (kiln.render gives the entity's highlight back at the next client step).
 - `Entity { get; } -> EntityId` — The outlined entity (in the client's world: the server's id of a replicated entity).
-- `Options { get; } -> OutlineOptions` — The options it was asked with.
+- `Options { get; } -> OutlineOptions` — The options it was asked with; `WorldOutline.SetColor` doesn't change them (`WorldOutline.Color` and...
+- `Pulse { get; } -> bool` `1.0.0` — Whether its colour breathes now: the options' `OutlineOptions.Pulse`, or the last `WorldOutline.SetColor`.
 - `Reason { get; } -> OutlineReason` — Why it waits or ended (`OutlineReason.None` while shown).
+- `SetColor(Color color, bool? pulse = null) -> bool` `1.0.0` — Gives the running outline another colour, every frame if you like.
+- `ShownColor { get; } -> Color?` `1.0.0` — The colour its model shows now, null while the outline doesn't show.
 - `SilhouetteReason { get; } -> SilhouetteReason` `0.2.41` — Why the silhouette was not drawn as `OutlineOptions.Silhouette` asks in the latest overlay frame...
-- `SilhouetteShown { get; } -> SilhouetteShape?` `0.2.41` — The through-walls silhouette drawn in the latest overlay frame: `SilhouetteShape.Mesh` or `SilhouetteShape.Box`...
+- `SilhouetteShown { get; } -> SilhouetteShape?` `0.2.41` — The through-walls silhouette drawn in the latest overlay frame: `SilhouetteShape.Mesh`, `SilhouetteShape.Box` or...
 - `State { get; } -> OutlineState` — Where it stands now (asked of kiln.render at each read); `OutlineState.Ended` after `WorldOutline.Dispose`.
 
 ## WorldRing `0.2.73` — One ring of a `WorldRingBatch`: the line where a ball around `WorldRing.Center` meets what the game drew.
