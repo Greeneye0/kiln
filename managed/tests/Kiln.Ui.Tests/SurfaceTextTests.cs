@@ -445,6 +445,53 @@ public sealed class SurfaceTextTests(ITestOutputHelper output)
         Assert.True(TextNight.At(0, style, [paint]).Rest == 1);
     }
 
+    [Theory]
+    [InlineData(0.14f, 0xe8dcc0)]            // light on dark
+    [InlineData(0.14f, 0xc98b1e)]
+    [InlineData(0.14f, 0xe8dcc0, 0xc98b1e)]  // the weaker paint decides, and the other one stays at least as good as at night
+    [InlineData(0.14f, 0xe8dcc0, 0xaa3311)]
+    [InlineData(0.14f, 0x2a1a10)]            // the author's mistake: dark on dark
+    [InlineData(0.45f, 0x2a1a10)]            // dark on light
+    [InlineData(0.45f, 0x2a1a10, 0xaa3311)]
+    [InlineData(0.45f, 0xe8dcc0)]            // light on light
+    [InlineData(0.45f, 0x2a1a10, 0xe8dcc0)]
+    [InlineData(0.8f, 0x2a1a10)]
+    public void At_no_light_do_letters_stand_out_less_than_the_pale_ones_of_the_night(float board, params int[] rgb)
+    {
+        var paints = rgb.Select(c => Color.FromRgba((uint)c << 8 | 0xff)).ToArray();
+        foreach (var night in new[] { 0.25f, 0.35f, 0.45f })
+        {
+            var style = Style() with { Paint = paints[0], SurfaceBrightness = board, Night = night };
+            var before = TextNight.Mix.ByDay;
+            for (var step = 200; step >= 0; step--)
+            {
+                var light = step / 200f;
+                var mix = TextNight.At(board * light, style, paints);
+                // daylight and light shade: as painted
+                if (light >= 0.7f) Assert.Equal(TextNight.Mix.ByDay, mix);
+                Assert.True(MathF.Abs(mix.Day - before.Day) < 0.25f && MathF.Abs(mix.Rest - before.Rest) < 0.25f, $"a jump at {light}: {before} {mix}");
+                before = mix;
+                var wood = board * light;
+                var edge = wood + (night - wood) * mix.Rest;
+                foreach (var paint in paints)
+                {
+                    var painted = TextNight.Bright(paint) * light;
+                    var letter = edge + (painted - edge) * mix.Day;
+                    var seen = MathF.Abs(letter - wood);
+                    // dark letters are read by the edge around them too
+                    if (painted < wood) seen = MathF.Max(seen, MathF.Max(edge - letter, edge - wood));
+                    var asPainted = MathF.Abs(painted - wood);
+                    var atNight = night - wood;  // the pale letters alone, on this board in this light
+                    output.WriteLine($"{night} {light:0.000} {paint}: {seen:0.000}, painted {asPainted:0.000}, pale {atNight:0.000} ({mix})");
+                    // between 0.7 and 0.6 the pale ones come; nothing gets worse meanwhile
+                    var least = light > 0.6f ? MathF.Min(asPainted, atNight) : atNight;
+                    Assert.True(seen >= least * 0.9f - 0.002f, $"night {night}, light {light}, {paint}: {seen} of {least}");
+                }
+            }
+            Assert.Equal(new TextNight.Mix(0, 1), before);
+        }
+    }
+
     [Fact]
     public void The_pale_picture_is_the_letters_with_an_edge()
     {

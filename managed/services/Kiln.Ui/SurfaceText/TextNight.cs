@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Texts at night (since 1.0). Paint is as dark as its board where no light falls, and brown on brown cannot be read. So under the
 // letters lies a second picture that takes no light: the same letters with a thin edge, in a pale kind of their own paint, no
-// brighter than the place says. It comes only as the letters and their board get too much alike, first as an edge around them and
+// brighter than the place says. It comes when the painted letters stand out less than it would, first as an edge around them and
 // then alone. It shines on nothing. By day it does not exist.
 namespace Kiln;
 
@@ -27,17 +27,36 @@ internal static class TextNight
     internal static Mix At(float brightness, SurfaceTextStyle style, IReadOnlyList<Color> paints)
     {
         if (!(style.Night > 0) || style.Glows) return Mix.ByDay;
-        var board = style.SurfaceBrightness;
-        var light = Math.Clamp(brightness / board, 0, 1);
-        var apart = float.MaxValue;
-        foreach (var p in paints) apart = MathF.Min(apart, MathF.Abs(Bright(p) - board) * light);
-        // a quiet colour the author chose is no night
-        var dark = 1 - Smooth(0.45f, 0.7f, light);
-        var rest = dark * (1 - Smooth(0.13f, 0.18f, apart));
-        // the letters themselves only go as far as the pale ones are easier to read
-        var better = rest * (style.Night - board * light) - apart;
-        var day = 1 - dark * (1 - Smooth(0.05f, 0.08f, apart)) * Smooth(0, 0.05f, better);
-        return new(day, rest);
+        var light = Math.Clamp(brightness / style.SurfaceBrightness, 0, 1);
+        // by day and in light shade a text is as painted: a quiet colour the author chose is no night
+        var dark = 1 - Smooth(0.6f, 0.7f, light);
+        if (dark <= 0) return Mix.ByDay;
+        float board = style.SurfaceBrightness * light, pale = style.Night, some = MathF.Min(0.05f, pale / 2);
+        float rest = 0, leave = 0;
+        // one picture holds all paints, so the one that needs the pale letters most decides
+        foreach (var p in paints)
+        {
+            var paint = Bright(p) * light;
+            float comes, goes;
+            if (paint > board)
+            {
+                // letters lighter than their board: the pale ones are better from where they are the brighter ones
+                comes = 1 - Smooth(pale, pale * 1.15f, paint);
+                goes = 1 - Smooth(pale * 0.8f, pale, paint);
+            }
+            else
+            {
+                // darker ones: a pale edge helps while it is brighter than the board, and they keep their paint inside it
+                // until they are lost in the board
+                var apart = board - paint;
+                comes = (1 - Smooth(pale * 0.6f, pale, apart)) * Smooth(0, some, pale - board);
+                goes = (1 - Smooth(0.05f, 0.08f, apart)) * Smooth(0, some, comes * dark * (pale - board) - apart);
+            }
+            rest = MathF.Max(rest, comes * dark);
+            leave = MathF.Max(leave, goes);
+        }
+        // the painted ones go only when the pale ones are there: else the board shows through both
+        return new(1 - leave * Smooth(0.5f, 1, rest), rest);
     }
 
     /// <summary>One look further toward <paramref name="to"/>: no jump, and no change for a flicker.</summary>
