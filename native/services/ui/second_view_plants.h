@@ -16,6 +16,7 @@ struct Pages {
     }
     bool page(Mem& m, uint32_t n, Address& rows, uint64_t& size) const {
         const Address p = pages + n * 64;
+        // kiln-game-value: sigdb @items/Chunk, the larger of these stores
         return n < count && m.get(p + 8, &rows) && m.get(p + 16, &size) && size <= mask + 1 &&
                (!size || range(rows, size * 0x110));
     }
@@ -52,6 +53,7 @@ struct Plants {
         Pages pages;
         bool load(Mem& m, Address scene) {
             Address back;
+            // kiln-game-value: sigdb render/PlantZones, items/SetPlant, @items/Boxes, @items/Cells and @items/Bits
             return m.get(scene + 0xa90, &loader) && range(loader, 0x2050) && m.get(loader + 0x10, &back) && back == scene &&
                    m.get(loader + 0x28, &x) && m.get(loader + 0x2c, &y) && x && y && uint64_t(x) * y <= 16384 &&
                    m.get(loader + 0x20, &cells) && range(cells, x * y * 0x48) && m.get(scene + 0xa30, &chunks) &&
@@ -59,11 +61,14 @@ struct Plants {
                    m.get(chunks + 0x568, &marks) && range(marks, 8);
         }
         bool read(Mem& m, uint32_t cell, Chunk& chunk) const {
+            // kiln-game-value: sigdb @items/Cells, 256 m cell
             const auto p = cells + cell * 0x48;
             Address data;
             uint8_t kind;
+            // kiln-game-value: sigdb @items/Cells and @items/Chunk, loaded data and its handle
             if (!m.get(p + 0x18, &data) || !data || !m.get(p + 0x40, &chunk.id)) return false;
             const auto e = pages.entry(m, chunk.id, 0x110);
+            // kiln-game-value: sigdb @items/Chunk and @items/Bits, fields relative to the entry
             return e && m.get(e + 0xf0, &kind) && kind == 1 && m.get(e + 0xe4, &chunk.first) &&
                    m.get(e + 0xe8, &chunk.count) && chunk.count <= 200000 && chunk.first <= UINT32_MAX - chunk.count;
         }
@@ -95,6 +100,7 @@ struct Plants {
         }
         if (!cell && !bit) {
             Zones boxes, no_build;
+            // kiln-game-value: sigdb @items/Boxes
             if (!boxes.get(m, a.loader + 0x30) || !no_build.get(m, a.loader + 0x2040)) {
                 next = now + 500;
                 return fail(c, KILN_RENDER_VIEW_INVALID);

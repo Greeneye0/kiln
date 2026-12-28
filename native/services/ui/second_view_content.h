@@ -62,6 +62,7 @@ struct Instance {
     Id group;
     uint8_t skip134[8], flag, skip13d[15], shapes[80], shape_count, skip19d[3], tint[16];
 };
+// kiln-game-value: sigdb @items/Lookup, @items/Flag, outline/inst.binding, body/instance.blend_count
 static_assert(sizeof(Instance) == 0x1b0 && offsetof(Instance, group) == 0x130 && offsetof(Instance, model) == 0x108 &&
               offsetof(Instance, flag) == 0x13c && offsetof(Instance, shape_count) == 0x19c);
 
@@ -114,6 +115,7 @@ struct Table {
     uint64_t size{};
     bool load(Mem& m, Address s) {
         scene = s;
+        // kiln-game-value: sigdb @items/Lookup, @items/Stage, @items/Active and Town Portals SyncOwnedInstances, client 27410447
         return range(s, 0xb00) && m.get(s + 0x1b0, &rows) && m.get(s + 0x1c8, &generations) &&
                m.get(s + 0x1d0, &size) && size && size <= capacity && m.get(s + 0x208, &active) &&
                range(rows, size * sizeof(Instance)) && range(generations, size) && range(active, ((size + 63) / 64) * 8);
@@ -187,12 +189,14 @@ struct Step {
     void* scene() const { return reinterpret_cast<void*>(to.scene); }
     // kiln-game-value: kept: visual-attachments.json, outline.json and Town Portals' ActorPartEligible.
     bool model(const Instance& a, Guid& guid) const {
+        // kiln-game-value: sigdb visuals/ModelCreate and visuals/ModelDestroy, shared model guid
         return range(a.model, 0x68) && a.meshes && a.transform.valid() && a.shape_count <= 4 &&
                m.get(a.model + 0x18, &guid) && bool(guid);
     }
     bool rigid(const Instance& a) const {
         Address data, cloth;
         uint32_t n;
+        // kiln-game-value: sigdb @items/Cloth and outline/res.model, Town Portals ActorPartEligible on client 27410447
         return !a.group && !a.pieces && !a.chains && !a.other && m.get(a.model + 0x60, &cloth) && !cloth &&
                m.get(a.model + 0x38, &data) && (!data || (range(data, 0xe4) && m.get(data + 0xe0, &n) && !n));
     }

@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3611,
+    "symbols": 3628,
     "constants": 3473,
-    "features": 677
+    "features": 680
   },
   "features": {
     "abilities.attributes": true,
@@ -499,6 +499,9 @@
     "render.second_view": true,
     "render.terrain_refresh": true,
     "render.terrain_region": true,
+    "render.view_actors": true,
+    "render.view_objects": true,
+    "render.view_plants": true,
     "render.view_target": true,
     "render.work_time": true,
     "repl.client": true,
@@ -1458,6 +1461,7 @@
     "items/RegisterAllPrograms": "0x4b30b0",
     "items/RegisterProgram": "0x9e9ba0",
     "items/SelectEquipment": "0x418190",
+    "items/SetPlant": "0x113e40",
     "items/SetString": "0xe8fa80",
     "items/SlotTransfer": "0x419df0",
     "items/SlotTransferAmount": "0x41a1f0",
@@ -1479,11 +1483,13 @@
     "items/UnequipItem": "0x41eb70",
     "items/UpgradePaid": "0x40b72c",
     "items/UpgradeStorage": "0x40b42e",
+    "items/Visibility": "0xd9110",
     "items/WeaponWearReturn": "0x23bf54",
     "items/WearDelta": "0x3bafc0",
     "items/WearItem": "0x3baef0",
     "items/WriteComponentTick": "0x9b9d20",
     "items/WriteOther": "0x9b9700",
+    "items/Zones": "0xde390",
     "limits/AltarLimit": "0xeb7be0",
     "limits/AltarUiFill": "0x31d9b0",
     "limits/AltarUiGrow": "0x2fc090",
@@ -1933,6 +1939,7 @@
     "render/PassEnd": "0x6e830",
     "render/PerspectiveProjection": "0xf8e3d0",
     "render/PipelineShaderCreate": "0xff7e40",
+    "render/PlantZones": "0x113e20",
     "render/PreWater": "0x74ef0",
     "render/PrimaryFrame": "0x867e50",
     "render/PrimaryFrame.PrimaryViewCall": "0x868267",
@@ -16313,6 +16320,36 @@
         "vfx.texture_memory": "static",
         "vfx.texture_pool": "static",
         "vfx.usage": "static"
+      }
+    },
+    "view-content": {
+      "level": "static",
+      "date": "2026-12-28",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@items/Active": "static",
+        "@items/Bind": "static",
+        "@items/Bits": "static",
+        "@items/Boxes": "static",
+        "@items/Cells": "static",
+        "@items/Chunk": "static",
+        "@items/Cloth": "static",
+        "@items/Flag": "static",
+        "@items/Joints": "static",
+        "@items/Lookup": "static",
+        "@items/PoseEntry": "static",
+        "@items/PosePages": "static",
+        "@items/Stage": "static",
+        "items/SetPlant": "static",
+        "items/Visibility": "static",
+        "items/Zones": "static",
+        "render/PlantZones": "static"
+      },
+      "constants": {},
+      "features": {
+        "render.view_actors": "static",
+        "render.view_objects": "static",
+        "render.view_plants": "static"
       }
     },
     "view-target": {

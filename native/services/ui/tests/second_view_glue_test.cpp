@@ -473,9 +473,12 @@ unsigned live(KilnHandle h, unsigned most = 4000) {
     return n;
 }
 void nothing_left() {
+    for (const auto& s : g_game.slots) CHECK(!s.content.objects && !s.content.plants);
     CHECK(g_links.empty() && !g_memory_links && !g_leases && g_fed.empty() && !memory().held() && !scenes().counts().views());
     CHECK(g->views.size() == (g->player ? 1u : 0u));
 }
+
+#include "second_view_content_fixture.h"
 
 void nobody_asks() {
     CHECK(frame(10) == "TDTDTDTDTDTDTDTDTDTD" && g_links.empty() && !g_scopes && !g->requests);
@@ -516,6 +519,12 @@ void a_life() {
     const std::string nine = frame(9);
     CHECK(nine.find("TtdD") != std::string::npos && std::count(nine.begin(), nine.end(), 't') == 3 && std::count(nine.begin(), nine.end(), 'd') == 3);
     CHECK(content_queries > 0 && table_reads > 0);
+    CHECK(state(h).content.frame && state(h).content.objects.reasons == KILN_RENDER_VIEW_INVALID);
+    KilnRenderViewState old{};
+    old.size = offsetof(KilnRenderViewState, content);
+    old.content.frame = UINT64_MAX;
+    CHECK(view_read(g_mod, h, &old) == KILN_OK && old.content.frame == UINT64_MAX);
+    CHECK(std::any_of(g_game.slots.begin(), g_game.slots.end(), [](const auto& s) { return bool(s.content.objects); }));
     CHECK(g_posed == drawn + 3 && g->told == 9 * 16'000'000 && g->requests > asks);
     CHECK(g->mesher_seen > 1);
     const auto s = state(h);
@@ -808,6 +817,7 @@ int main(int argc, char** argv) {
     }
     nobody_asks();
     a_life();
+    furniture::run();
     an_opening();
     what_goes_wrong();
     before_drawing();
