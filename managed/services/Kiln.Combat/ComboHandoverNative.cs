@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// kiln.combat.speed's combo hand-over members (native/core/abi/services/kiln_action_speed.h, appended since Kiln 1.0
-// after creature_status; the table's version stays 1). Field order and types must match.
+// kiln.combat.speed's combo hand-over members (native/core/abi/services/kiln_action_speed.h, appended since
+// 0.2.0-dev.33.42 after creature_status; the table's version stays 1). Field order and types must match.
 using System.Runtime.InteropServices;
 
 namespace Kiln;

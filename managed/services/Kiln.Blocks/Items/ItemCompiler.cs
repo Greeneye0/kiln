@@ -242,7 +242,7 @@ internal static partial class Compiler
     private static void HeldVfx(Draft d, VfxRef vfx, string path)
     {
         var ctx = d.Ctx;
-        // A 33.x game may already have .held based on the axe. A registered clone cannot change its base.
+        // A game before 0.2.0-dev.33.42 may already have .held based on the axe. A registered clone cannot change its base.
         var suffix = d.Held == HeldIn.BothHands ? "held.pair" : "held";
         var template = $"{d.Game}.{suffix}";
         Guid Id(string child = "") => BlockIds.Derive(ctx.Mod.Id, "template", $"{d.Key}.{suffix}{child}");

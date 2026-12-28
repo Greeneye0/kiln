@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Kiln.ComboHandover's state (Kiln 1.0): per-mod factors on combo follow-up hand-over time, their product (no balance
-// floor or cap), push to kiln.combat.speed's combo hand-over table, and sync over kiln:speed (ActionSpeedRelay).
+// Kiln.ComboHandover's state (since 0.2.0-dev.33.42): per-mod factors on combo follow-up hand-over time, their product
+// (no balance floor or cap), push to kiln.combat.speed's combo hand-over table, and sync over kiln:speed (ActionSpeedRelay).
 using System.Reflection;
 
 namespace Kiln;
@@ -228,14 +228,13 @@ internal static unsafe class ComboHandoverState
 
     public static void Write(string api, EntityId? player, double? factor, ComboHandoverTrigger triggers, Assembly? calling = null)
     {
-        if (!Caller(api, calling, out var mod)) return;
+        if (!ModContext.TryCaller($"ComboHandover.{api}", calling, out var mod)) return;
         Refuse(api);
         ValidateMask(api, triggers);
         if (factor is { } f) ValidateFactor(api, f);
         if (player is { } p && !p.IsPlayer)
             throw new ArgumentException($"ComboHandover.{api}: {p} is not a player entity (1 to 1023)", nameof(player));
         Services.RequireTickThread($"ComboHandover.{api}");
-        if (ModContext.LateCall($"ComboHandover.{api}", mod)) return;
         lock (Gate)
         {
             if (mod is not null && !Watch(mod)) return;
@@ -266,7 +265,7 @@ internal static unsafe class ComboHandoverState
 
     public static void WriteClass(string api, WeaponCategory category, EntityId? player, double? factor, ComboHandoverTrigger triggers, Assembly? calling = null)
     {
-        if (!Caller(api, calling, out var mod)) return;
+        if (!ModContext.TryCaller($"ComboHandover.{api}", calling, out var mod)) return;
         Refuse(api);
         ValidateMask(api, triggers);
         var name = category.Name;
@@ -275,7 +274,6 @@ internal static unsafe class ComboHandoverState
         if (player is { } p && !p.IsPlayer)
             throw new ArgumentException($"ComboHandover.{api}: {p} is not a player entity (1 to 1023)", nameof(player));
         Services.RequireTickThread($"ComboHandover.{api}");
-        if (ModContext.LateCall($"ComboHandover.{api}", mod)) return;
         lock (Gate)
         {
             if (mod is not null && !Watch(mod)) return;
@@ -318,13 +316,12 @@ internal static unsafe class ComboHandoverState
 
     public static void WriteItem(string api, ItemId item, double? factor, ComboHandoverTrigger triggers, Assembly? calling = null)
     {
-        if (!Caller(api, calling, out var mod)) return;
+        if (!ModContext.TryCaller($"ComboHandover.{api}", calling, out var mod)) return;
         Refuse(api);
         ValidateMask(api, triggers);
         if (item.IsNone) throw new ArgumentException($"ComboHandover.{api}: an item factor needs an item (not ItemId.None)", nameof(item));
         if (factor is { } f) ValidateFactor(api, f);
         Services.RequireTickThread($"ComboHandover.{api}");
-        if (ModContext.LateCall($"ComboHandover.{api}", mod)) return;
         lock (Gate)
         {
             if (mod is not null && !Watch(mod)) return;
@@ -348,11 +345,10 @@ internal static unsafe class ComboHandoverState
 
     public static void ClearPlayer(EntityId player, ComboHandoverTrigger triggers, Assembly? calling = null)
     {
-        if (!Caller("Clear", calling, out var mod)) return;
+        if (!ModContext.TryCaller("ComboHandover.Clear", calling, out var mod)) return;
         Refuse("Clear");
         ValidateMask("Clear", triggers);
         Services.RequireTickThread("ComboHandover.Clear");
-        if (ModContext.LateCall("ComboHandover.Clear", mod)) return;
         var changed = false;
         lock (Gate)
         {
@@ -389,9 +385,6 @@ internal static unsafe class ComboHandoverState
         return changed;
     }
 
-    private static bool Caller(string api, Assembly? calling, out ModContext? mod) =>
-        ModContext.TryCallerOrRetired($"ComboHandover.{api}", calling, out mod);
-
     private static void Refuse(string api)
     {
         if (IsJoinedClient())
@@ -408,6 +401,7 @@ internal static unsafe class ComboHandoverState
 
     private static View ComputeLocked()
     {
+        if (ByMod.Count == 0) return View.Empty;
         var defaults = new double[Triggers];
         for (var k = 0; k < Triggers; k++)
         {
@@ -500,12 +494,17 @@ internal static unsafe class ComboHandoverState
         lock (Gate)
         {
             _computed = ComputeLocked();
-            _joined = IsJoinedClient();
+            var joined = IsJoinedClient();
+            if (_joined && !joined) _remote = View.Empty;
+            _joined = joined;
             next = _joined ? _remote : _computed;
         }
         Publish(next);
-        if (!_joined) ActionSpeedRelay.BroadcastCombo(next);
         EnsureWatchers();
+        // A Changed callback can already have pushed and sent a newer table.
+        lock (Gate)
+            if (_joined || !ReferenceEquals(_computed, next)) return;
+        ActionSpeedRelay.BroadcastCombo(next);
     }
 
     internal static void SetRemote(View view)
@@ -521,17 +520,20 @@ internal static unsafe class ComboHandoverState
         EnsureWatchers();
     }
 
-    internal static void ClearRemote() => SetRemote(View.Empty);
+    internal static void ClearRemote()
+    {
+        lock (Gate)
+            if (_tick is null && ReferenceEquals(_remote, View.Empty)) return;  // no factor was ever set or received here: nothing to watch
+        SetRemote(View.Empty);
+    }
 
     internal static void RepushClasses()
     {
-        View? next = null;
         lock (Gate)
         {
             var cur = _joined ? _remote : _computed;
-            if (cur.ClassDefaults.Count > 0 || cur.ClassPlayers.Count > 0) next = cur;
+            if (cur.ClassDefaults.Count > 0 || cur.ClassPlayers.Count > 0) PushNative(cur);
         }
-        if (next is not null) PushNative(next);
     }
 
     private static void Publish(View next)
@@ -539,10 +541,12 @@ internal static unsafe class ComboHandoverState
         View before;
         lock (Gate)
         {
+            // The network and service tick can both publish. Keep the native table in the same order.
+            if (!ReferenceEquals(next, _joined ? _remote : _computed)) return;
             before = _applied;
             _applied = next;
+            PushNative(next);
         }
-        PushNative(next);
         RaiseChanged(before, next);
     }
 
@@ -678,12 +682,12 @@ internal static unsafe class ComboHandoverState
         ActionSpeedRelay.Start();
     }
 
-    public static void RemoveHandler(Action<ComboHandoverChanged>? fn)
+    public static void RemoveHandler(Action<ComboHandoverChanged>? fn, Assembly? calling = null)
     {
-        if (fn is null) return;
+        if (fn is null || !ModContext.TryCaller("ComboHandover.Changed", calling, out var mod, fn)) return;
         lock (Gate)
         {
-            var i = _handlers.FindLastIndex(h => h.Fn == fn);
+            var i = _handlers.FindLastIndex(h => ReferenceEquals(h.Mod, mod) && h.Fn == fn);
             if (i >= 0) _handlers = [.. _handlers.Take(i), .. _handlers.Skip(i + 1)];
         }
     }
@@ -726,6 +730,13 @@ internal static unsafe class ComboHandoverState
     {
         lock (Gate)
         {
+            if (ByMod.Count == 0 && _remote.IsIdentity)
+            {
+                _leftSub?.Dispose();
+                _tick?.Dispose();
+                _leftSub = _tick = null;
+                return;
+            }
             ActionSpeedState.AsKiln(static () =>
             {
                 try
@@ -748,24 +759,27 @@ internal static unsafe class ComboHandoverState
 
     internal static void CheckSide(ulong step)
     {
-        if (step % 25 != 13) return;
         View? repush = null;
         lock (Gate)
         {
             var joined = IsJoinedClient();
-            var classCount = ActionSpeedClasses.All.Count;
             if (joined != _joined)
             {
                 _joined = joined;
+                if (!joined) _remote = View.Empty;
                 repush = joined ? _remote : _computed;
             }
-            else if (classCount != _pushedClasses &&
-                     ((_joined ? _remote : _computed).ClassDefaults.Count > 0 || (_joined ? _remote : _computed).ClassPlayers.Count > 0))
+            else if (step % 25 == 13 && (_applied.ClassDefaults.Count > 0 || _applied.ClassPlayers.Count > 0)
+                     && _pushedClasses != ActionSpeedClasses.All.Count)
             {
-                repush = _joined ? _remote : _computed;
+                repush = _applied;
             }
         }
-        if (repush is not null) Publish(repush);
+        if (repush is not null)
+        {
+            Publish(repush);
+            EnsureWatchers();
+        }
     }
 
     internal static void Reset()
@@ -784,6 +798,9 @@ internal static unsafe class ComboHandoverState
             _warnedHigh = false;
             _warnedRuleLimit = false;
             _pushedClasses = -1;
+            _leftSub?.Dispose();
+            _tick?.Dispose();
+            _leftSub = _tick = null;
         }
     }
 }

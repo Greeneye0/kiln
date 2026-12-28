@@ -5472,7 +5472,8 @@
         "dlssBalancedScale": "DLSS 渲染比例（平衡）",
         "dlssPerformanceScale": "DLSS 渲染比例（性能）",
         "dlssUltraPerformanceScale": "DLSS 渲染比例（超级性能）",
-        "readout": "性能监控"
+        "readout": "性能监控",
+        "subsurface": "皮肤透光"
       },
       "sub": "游戏中也可按 Insert，在 Kiln 菜单的「图形」页调整。帧率上限和性能监控立即生效。DLSS 设置在游戏下次初始化 DLSS 时生效，超分辨率选项在游戏下次初始化 FSR 时生效。",
       "upscaler": {
@@ -6406,6 +6407,7 @@
       "summary": "摘要：Kiln 发现的问题、你的系统、游戏和配置方案",
       "findings": "Kiln 发现的问题（供支持工具使用）",
       "kiln-log": "上次启动游戏时 Kiln 的主日志",
+      "kiln-prev-log": "再前一次会话的 Kiln 日志",
       "proxy-log": "Kiln 是如何加载进游戏的",
       "eml-log": "Kiln 的 EML 模组日志",
       "tick-stats": "每一分钟里世界各步骤的耗时",

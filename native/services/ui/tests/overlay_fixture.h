@@ -60,7 +60,7 @@ inline std::vector<uint32_t> build(const Opts& o = {}) {
     const uint32_t c_tints = id(), t_tints = id(), t_tints_fn = id(), t_inst = id(), t_copy = id(), t_rarr = id(),
                    t_buf = id(), p_buf = id(), p_inst = id(), p_u32 = id(), insts = id(), p_local = id();
     const uint32_t t_ubo = id(), p_ubo = id(), p_ubo_f = id(), ubo = id();
-    const uint32_t p_out_v4 = id(), p_out_uv4 = id();
+    const uint32_t p_out_v4 = id(), p_out_uv4 = id(), p_out_u32 = id();
     const uint32_t out0 = id(), out1 = id(), out2 = id(), out3 = id(), out4 = id(), out5 = id();
     const uint32_t p_in_v4 = id(), p_in_v3 = id(), p_in_v2 = id(), p_in_f = id();
     const uint32_t in_view = id(), in_normal = id(), in_bind = id(), in_normal2 = id(), in_extra = id(), in_wet = id();
@@ -165,8 +165,9 @@ inline std::vector<uint32_t> build(const Opts& o = {}) {
     op(59, {p_ubo, ubo, 2});
     op(32, {p_out_v4, 3, t_v4});
     op(32, {p_out_uv4, 3, t_uv4});
+    op(32, {p_out_u32, 3, t_u32});
     for (uint32_t k = 0; k < (o.five_outputs ? 5u : 6u); ++k)
-        op(59, {k == 2 ? p_out_uv4 : p_out_v4, outs[k], 3});
+        op(59, {k == 2 ? p_out_uv4 : k == 3 ? p_out_u32 : p_out_v4, outs[k], 3});
     op(32, {p_in_v4, 1, t_v4});
     op(32, {p_in_v3, 1, t_v3});
     op(32, {p_in_v2, 1, t_v2});
@@ -273,7 +274,7 @@ inline std::vector<uint32_t> build(const Opts& o = {}) {
     if (o.store_gap) op(129, {t_f32, gap, f1, f1});
     op(62, {out1, o1});
     op(62, {out2, uv4_0});
-    op(62, {out3, emv4});
+    op(62, {out3, u0});
     op(62, {out4, emv4});
     if (!o.five_outputs) op(62, {out5, emv4});
     if (o.double_store) op(62, {out5, emv4});

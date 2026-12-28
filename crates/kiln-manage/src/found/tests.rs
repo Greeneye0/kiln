@@ -316,6 +316,14 @@ fn same_eml_id_in_the_profile_and_wrong_folders() {
     let b = one(&r, "mods/beast");
     assert_eq!((b.kind, b.state, b.fix), (Some(ModKind::Emf), FoundState::Off, Some(FoundFix::Add)), "{b:?}");
     assert!(b.reason.contains("emf/mods"), "{}", b.reason);
+    // in the wrong folder and in the profile too: the profile's copy is the one that counts
+    for on in [true, false] {
+        p.mods.emf = vec![ProfileMod { enabled: on, ..pm("beast") }];
+        let r = scan(&dirs, &g, &p);
+        let b = one(&r, "mods/beast");
+        assert_eq!((b.state, b.fix, b.profile_mod.as_deref()), (FoundState::InProfile, None, Some("beast")), "{b:?}");
+        assert_eq!(b.reason.contains("switched off"), !on, "{}", b.reason);
+    }
 }
 
 #[test]

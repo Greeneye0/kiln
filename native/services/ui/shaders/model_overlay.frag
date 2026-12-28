@@ -19,9 +19,11 @@ layout(location = 3) in vec3 aN;
 layout(location = 4) in vec4 a0;
 layout(location = 5) in vec4 a1;
 layout(location = 6) flat in uvec4 a2;
+layout(location = 7) flat in uint a3;
 layout(location = 0) out vec4 c0;
 layout(location = 1) out vec4 c1;
 layout(location = 2) out uvec4 c2;
+layout(location = 3) out uint c3;
 
 // overlay_table.h writes this: in a character's row, texel 0 is {layers, next row} and each layer is 3 texels,
 // {texture slot, strength, tiles per metre, softness}, {tint rgb (linear), opacity}, {cover, roughness or -1, spread}.
@@ -36,6 +38,7 @@ void main() {
     vec3 alb = i0.rgb;
     float rough = i1.z;
     float metal = float(i2.x);
+    float uncovered = 1.0;
     vec3 dx = dFdx(p), dy = dFdy(p);  // before the branches: every layer samples with the same gradients
     vec3 w0 = abs(n), w1 = w0 * w0, w2 = w1 * w1;
     vec3 w = max(w2 / max(w2.x + w2.y + w2.z, 1e-6) - 0.02, 0.0);
@@ -89,8 +92,17 @@ void main() {
         alb = mix(alb, mix(alb * col, col, c.x), cov);
         rough = mix(rough, c.y < 0.0 ? rough : c.y, cov);  // below 0: the surface keeps its own
         metal *= 1.0 - cov * c.x;
+        uncovered *= 1.0 - clamp(cov * c.x, 0.0, 1.0);
     }
     c0 = vec4(alb, i0.a);
     c1 = vec4(i1.xy, rough, i1.w);
     c2 = uvec4(uint(metal + 0.5), i2.yzw);
+    // subsurface::cover_word. Apply all layers before rounding the five strength bits.
+    uint word = a3;
+    if ((i2.w & 128u) != 0u) {
+        uint s = (word >> 16 & 1u) | (word >> 17 & 30u);
+        s = uint(float(s) * uncovered + 0.5);
+        word = (word & ~0x3D0000u) | (s & 1u) << 16 | (s & 30u) << 17;
+    }
+    c3 = word;
 }

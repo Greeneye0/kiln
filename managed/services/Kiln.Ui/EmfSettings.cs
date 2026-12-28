@@ -264,7 +264,7 @@ internal static class EmfSettingRules
         return true;
     }
 
-    // a key name is free text here (kiln-emf checks it); a colour is #rrggbb (#rgb is widened); no line breaks, no quote (the
+    // a key name is free text here (kiln-emf checks it); a colour is what the colour box takes (UiColorCode), kept as #rrggbb; no line breaks, no quote (the
     // command line's own), runs of spaces as one (the command line joins them so)
     private static bool TryText(EmfSettingDef d, string text, out string stored, out string why)
     {
@@ -275,9 +275,8 @@ internal static class EmfSettingRules
         var t = string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
         if (d.EmfType == "color")
         {
-            t = t.ToLowerInvariant();
-            if (t.Length == 4 && t[0] == '#') t = "#" + t[1] + t[1] + t[2] + t[2] + t[3] + t[3];
-            if (t.Length != 7 || t[0] != '#' || !t.Skip(1).All(Uri.IsHexDigit)) return Refuse(out why, "why_color");
+            if (!UiColorCode.TryParse(t, default, alpha: false, out var c)) return Refuse(out why, "why_color");
+            t = UiColorCode.Format(c, alpha: false).ToLowerInvariant();
         }
         else if (Encoding.UTF8.GetByteCount(t) > 256 || d.EmfType == "text" && (t.Length > d.MaxLength || Encoding.UTF8.GetByteCount(t) > d.MaxLength * 4))
             return Refuse(out why, "why_long");

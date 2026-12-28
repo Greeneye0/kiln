@@ -210,6 +210,7 @@ struct PlanEntity {
     std::vector<Guid> regions;
     uint32_t hides = 0, fits = 0;  // the parts' `hides` and `adds_fits` together
     uint32_t hides_twice = 0;      // the slots more than one of them hides
+    uint64_t sequence = 0;         // of the winning list, unchanged by a definition or another character
 };
 struct Plan {
     std::vector<PlanEntity> list;  // by entity
@@ -334,6 +335,7 @@ private:
                 if (!l || list.seq > l->seq) l = &list;
             PlanEntity e;
             e.entity = entity;
+            e.sequence = l->seq;
             e.regions = l->regions;
             e.parts.reserve(l->parts.size());
             for (const Part& p : l->parts) {

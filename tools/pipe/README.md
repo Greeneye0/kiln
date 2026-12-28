@@ -445,7 +445,7 @@ over 20 s ago means away; an engine waits up to 30 s for its first word), `lock`
 | To the door | |
 |---|---|
 | `{"mail": n, "message": {…}}` | a message; answer `{"ack": n}`, to a question only after its answer: a door that dies before is asked again |
-| `{"plan": {…}, "folder": "…"}`, `{"journal": bytes, "text": "…"}`, `{"result": {…}, "log": "…"}` | the run, as it goes; `--begin BYTES` goes on where an earlier connection ended |
+| `{"plan": {…}, "folder": "…"}`, `{"journal": bytes, "text": "…"}`, `{"result": {…}, "log": "…"}` | the run, as it goes (`log`: of a step that is not green, the end of what each of its tries printed); `--begin BYTES` goes on where an earlier connection ended |
 | `{"engine": "works" or "none", "end": {"exit": 1, "error": "…"}}`, `{"beat": 1}` | |
 
 | Message | Answer or effect |

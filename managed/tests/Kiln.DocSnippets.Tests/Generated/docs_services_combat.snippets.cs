@@ -61,7 +61,7 @@ namespace DocSnippets.docs_services_combat_12
     {
         public async Task Run()
         {
-#line 638 "docs/kiln/services/combat.md"
+#line 640 "docs/kiln/services/combat.md"
 Events.On<EntityHurtEvent>(e =>
 {
     if (e.Target != rider) return;
@@ -85,7 +85,7 @@ namespace DocSnippets.docs_services_combat_21
     {
         public async Task Run()
         {
-#line 1124 "docs/kiln/services/combat.md"
+#line 1126 "docs/kiln/services/combat.md"
 var greatsword = new WeaponCategory("GreatSword");
 ComboHandover.Set(player, 0.75);                                  // 25% earlier Primary & Heavy combo hand-overs
 ComboHandover.SetCategory(player, greatsword, 0.85, ComboHandoverTrigger.Primary);

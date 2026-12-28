@@ -2883,6 +2883,41 @@ int main(int argc, char** argv) {
         set_owner_names(nullptr);
     }
 
+    // The first model with a swinging line that has a wind (../line_wind_format.h) is told on, once, whoever listens first.
+    {
+        const auto swinging = [](bool wind) {  // RenderModel.chain, one RenderModelChain2, the cook's mark in it
+            std::string b(0x120 + 140, 0);
+            const int32_t chain = 0x100 - 0xe0, lines = 0x120 - 0x108;
+            const uint32_t one = 1;
+            std::memcpy(b.data() + 0xe0, &chain, 4);
+            std::memcpy(b.data() + 0x108, &lines, 4);
+            std::memcpy(b.data() + 0x10c, &one, 4);
+            b[0x120] = 1;
+            if (wind) std::memcpy(b.data() + 0x121, "KW1", 3);
+            return b;
+        };
+        int told = 0;
+        const auto count = +[](void* user) {
+            ++*static_cast<int*>(user);
+            // none of the store's locks is held
+            const Key again = key("a1900000-0000-4000-8000-000000000009", 0x11112222u);
+            check(put(311, again, "x", KILN_ASSET_PUT_NEW) == KILN_OK && remove(311, again) == KILN_OK, "wind: the listener can use the store");
+        };
+        const Key still = key("a1900000-0000-4000-8000-000000000001", 0x177394c7u), windy = key("a1900000-0000-4000-8000-000000000002", 0x177394c7u),
+                  more = key("a1900000-0000-4000-8000-000000000003", 0x177394c7u), other = key("a1900000-0000-4000-8000-000000000004", 0x11112222u);
+        store_on_windy_model(count, &told);
+        check(put(311, still, swinging(false), KILN_ASSET_PUT_NEW) == KILN_OK && put(311, other, swinging(true), KILN_ASSET_PUT_NEW) == KILN_OK && told == 0,
+              "wind: a line without one and a resource that is no model say nothing");
+        check(put(311, windy, swinging(true), KILN_ASSET_PUT_NEW) == KILN_OK && told == 1, "wind: the first model with a wind is told on");
+        check(put(311, more, swinging(true), KILN_ASSET_PUT_NEW) == KILN_OK && told == 1, "wind: and no other");
+        store_on_windy_model(nullptr, nullptr);
+        check(told == 1, "wind: taking the listener back calls nobody");
+        store_on_windy_model(count, &told);
+        check(told == 2, "wind: a later listener hears of it at once");
+        store_on_windy_model(nullptr, nullptr);
+        op_revert_owner(311);
+    }
+
     run_fast_path_and_ebr_tests();
 
     std::printf("%d passed, %d failed\n", g_pass, g_fail);

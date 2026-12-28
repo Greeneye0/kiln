@@ -184,6 +184,36 @@ public sealed unsafe class VfxBudgetTests : FakeTableTest
         Swap(typeof(VfxNative), "_looked", 0);
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientTable
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<uint*, int> State;
+        public nint SubscribeTick, Unsubscribe, Post, OnClientThread, ClientWorld;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ServerState(uint* state)
+    {
+        state[1] = 2;
+        return 0;
+    }
+
+    [Fact]
+    public void Dedicated_server_reports_light_under_the_skin_as_client_only()
+    {
+        var client = Alloc<ClientTable>();
+        client->Header = new ServiceHeader { Size = (uint)sizeof(ClientTable), Version = 1 };
+        client->State = &ServerState;
+        var field = typeof(Client).GetField("_table", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        Swap(typeof(Client), "_table", System.Reflection.Pointer.Box(null, field.FieldType));
+        Backend.Tables["kiln.client"] = (nint)client;
+        StartRows(typeof(Vfx).Assembly);
+        var row = Capabilities.Get("vfx.subsurface");
+        Assert.Equal(CapabilityState.Unavailable, row.State);
+        Assert.Equal(CapabilityReason.WrongSide, row.Reason);
+    }
+
     private static string Name() => "spark-" + Guid.NewGuid().ToString("N")[..8];
 
     [Fact]
@@ -205,7 +235,7 @@ public sealed unsafe class VfxBudgetTests : FakeTableTest
         AssertUnavailable("blocks.vfx_registration", () => Blocks.Define(Name(), Spark, new DefinitionRegistrationOptions()));
         AssertUnavailable("blocks.vfx_registration", () => Blocks.GetVfxRegistration(Guid.NewGuid()));
         Assert.Equal(0, _calls);
-        foreach (var row in (string[])["vfx.budget", "blocks.vfx_registration", "vfx.surface_transparent"])
+        foreach (var row in (string[])["vfx.budget", "blocks.vfx_registration", "vfx.surface_transparent", "vfx.subsurface"])
         {
             Assert.Equal(CapabilityState.Unavailable, Capabilities.Get(row).State);
             Assert.Equal(CapabilityReason.ServiceOlder, Capabilities.Get(row).Reason);
@@ -223,7 +253,7 @@ public sealed unsafe class VfxBudgetTests : FakeTableTest
         StartRows(typeof(Vfx).Assembly);
         StartRows(typeof(Blocks).Assembly);
         // a dedicated server: no kiln.vfx, so transparent materials' shaders are off there too (it builds and checks them without a renderer)
-        foreach (var row in (string[])["vfx.budget", "blocks.vfx_registration", "vfx.surface_transparent"])
+        foreach (var row in (string[])["vfx.budget", "blocks.vfx_registration", "vfx.surface_transparent", "vfx.subsurface"])
         {
             var c = Capabilities.Get(row);
             Assert.Equal(CapabilityState.Unavailable, c.State);

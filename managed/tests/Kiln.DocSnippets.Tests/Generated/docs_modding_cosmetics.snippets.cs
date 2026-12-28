@@ -29,7 +29,7 @@ namespace DocSnippets.docs_modding_cosmetics_3
     {
         public async Task Run()
         {
-#line 99 "docs/kiln/modding/cosmetics.md"
+#line 97 "docs/kiln/modding/cosmetics.md"
 Blocks.Define("festival-glider", new CosmeticBlock
 {
     Name = "Festival Glider", Slot = CosmeticSlot.Glider,

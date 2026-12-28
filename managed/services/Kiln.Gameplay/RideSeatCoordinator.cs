@@ -30,12 +30,14 @@ internal interface IRideBinding
     bool SameRider(IRideBinding other);
     RideReason Validate(bool checkRange);
     IDisposable? Lease();
+    // Why the last Lease() gave none; Cause has the refusal's own words.
+    RideReason LeaseRefusal => RideReason.AuthorityLost;
     ControlLeaseId ControlLease { get; }
     RideAuthority Authority { get; }
     IRideActionHold? HoldActions();
     IRideAttachment? Attach(out RideReason reason);
     RideReason Drive(double seconds);
-    // What the last refused Drive ran into, for the log.
+    // What the last refused Lease or Drive ran into, for the log.
     string? Cause => null;
     VoluntaryLandingStart BeginVoluntaryLanding(out RideReason reason)
     {
@@ -161,7 +163,8 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
         {
             entry.Lease = binding.Lease();
             if (entry.Lease != null) return entry.Snapshot;
-            return RefuseBoard(entry, RideReason.AuthorityLost);
+            SayNoLease(key, binding);
+            return RefuseBoard(entry, binding.LeaseRefusal);
         }
         catch
         {
@@ -728,6 +731,16 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
             entry.Offset = entry.Binding.Offset;
             PredictionHistory.AddForHost(HistoryKind.Ride, entry.Binding.Candidate.Rider, "began");
         }
+    }
+
+    // A creature that couldn't be taken, in the refusal's own words: once each, a mod may ask again every step.
+    private readonly HashSet<string> _noLease = [];
+    private void SayNoLease(RideCandidate key, IRideBinding binding)
+    {
+        if (binding.Cause is not { } cause) return;
+        var line = $"kiln rides: {key.Mod} can't seat a rider on creature {key.Body}: {cause}";
+        if (_noLease.Count >= Capacity) _noLease.Clear();
+        if (_noLease.Add(line)) say?.Invoke(line);
     }
 
     private RideSnapshot RefuseBoard(Entry entry, RideReason reason)

@@ -229,6 +229,10 @@ public sealed record CharacterLook
     /// <summary>The preset: the body parts (head, torso, arms, legs) the game draws come from it.</summary>
     public CharacterPresetRef Preset { get; init; }
 
+    // A copy of a saved look keeps the original game base. WithPreset is a new
+    // selection, even for the same id. Neither equality nor packing includes this.
+    internal (CharacterLook Game, CharacterLook Worn)? Carried { get; init; }
+
     // CurrentLook can carry a player's barber tile through a mod's unrelated
     // "with" edit. Assigning the style explicitly is a mod choice, even when
     // it assigns the same id. These flags are not part of the look's value.
@@ -274,8 +278,16 @@ public sealed record CharacterLook
     public BodyShape Shape
     {
         get => _shape;
-        init => _shape = value ?? BodyShape.Normal;
+        init
+        {
+            _shape = value ?? BodyShape.Normal;
+            ShapeNamed = true;
+        }
     }
+
+    // Somebody gave the look this shape, the game's size too. CurrentLook at the barber shows the size the character has
+    // without it, so a draft made from that look names the size only when a mod sets one. Not part of the look's value.
+    internal bool ShapeNamed { get; init; }
 
     /// <summary>Custom body-part overrides on the existing player rig for the 13 body slots other than
     /// <see cref="BodyPartSlot.Hair"/> and <see cref="BodyPartSlot.Beard"/> (which are <see cref="Hair"/> and
@@ -569,10 +581,10 @@ public sealed record CharacterLook
     public CharacterLook WithPreset(CharacterPresetRef preset)
     {
         if (CharacterCatalog.Preset(preset) is not { } p)
-            return this with { Preset = preset, Parts = EmptyParts, Places = BodyPlaces.Nothing };
+            return this with { Preset = preset, Carried = null, Parts = EmptyParts, Places = BodyPlaces.Nothing };
         return this with
         {
-            Preset = preset, Body = p.Body, Voice = p.Voice, Hair = p.Hair, Beard = p.Beard, HairColor = p.HairColor,
+            Preset = preset, Carried = null, Body = p.Body, Voice = p.Voice, Hair = p.Hair, Beard = p.Beard, HairColor = p.HairColor,
             BeardColor = p.BeardColor, Skin = p.Skin, EyeBrows = p.EyeBrows, Eyes = p.Eyes, Parts = p.Parts,
             Places = PresetPlaces(preset),
         };

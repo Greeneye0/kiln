@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What a guard did (since Kiln 1.0): a hit it took (HitBlockedEvent, a broken guard included) and a parry
+// What a guard did (since 0.2.0-dev.33.42): a hit it took (HitBlockedEvent, a broken guard included) and a parry
 // (AttackParriedEvent). kiln.combat reads both from the game's own HitEvent and ParryEvent after the step that made them;
 // nothing is held and nothing can be changed here. docs/kiln/services/combat.md "Blocks and parries".
 namespace Kiln;
@@ -8,7 +8,7 @@ namespace Kiln;
 /// hit, at the next step; it holds nothing and changes nothing (<see cref="EntityHurtEvent"/> is the event to change a hit
 /// in). Players and creatures that guard both raise it. A hit that also broke the guard is this same event with
 /// <see cref="GuardBroken"/> true, never a second one. Server and host only: to show something to players, play it from the
-/// server (<c>Vfx.PlayOn</c>, <c>Audio.Play</c>). Since Kiln 1.0.</summary>
+/// server (<c>Vfx.PlayOn</c>, <c>Audio.Play</c>). Since 0.2.0-dev.33.42.</summary>
 /// <remarks>
 /// <para>A blocked hit raises no <see cref="EntityDamagedEvent"/>, because no health changed. That is as it was
 /// before.</para>
@@ -88,7 +88,7 @@ public sealed class HitBlockedEvent : KilnEvent, IEntityEvent
 /// <summary>A player parried an attack: the attacker's swing was stopped. It comes after the parry, at the next step, and
 /// changes nothing. The game sends no hit for a parried attack, so no <see cref="HitBlockedEvent"/> and no
 /// <see cref="EntityHurtEvent"/> belongs to it. Server and host only: the game does not tell the other players' games. Since
-/// Kiln 1.0.</summary>
+/// 0.2.0-dev.33.42.</summary>
 /// <remarks>Not posted where <see cref="CombatStatus.Parries"/> is false (capability <c>combat.parries</c>).</remarks>
 public sealed class AttackParriedEvent : KilnEvent, IEntityEvent
 {

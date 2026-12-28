@@ -1193,7 +1193,12 @@
       "change": "将 {from} 更改为 {to}？",
       "bind": "绑定到 {to}？此处目前未绑定。"
     },
-    "no_clash": "无冲突"
+    "no_clash": "无冲突",
+    "window": {
+      "name": "打开 ShroudForge 窗口",
+      "note": "在 ShroudForge 中设置",
+      "info": "此按键在 ShroudForge 自己的窗口中设置，位置是“Compatibility, Hotkeys”。Kiln 在游戏启动时读取它。如果某个模组也使用此按键，可以在这里修改该模组的按键。"
+    }
   },
   "network": {
     "on": "Kiln 网络已开启，模组可在本机与 Kiln 服务器之间收发消息。",
@@ -2512,7 +2517,11 @@
     "graphics": {
       "name": "图形",
       "preset_default": "默认",
-      "render_scale": "渲染比例"
+      "render_scale": "渲染比例",
+      "lighting": "光照",
+      "subsurface": "皮肤透光",
+      "subsurface_about": "皮肤等柔软材质的明暗过渡会更柔和，耳朵等较薄的部位会透光。仅对使用此效果的模组有效。下次启动时生效。",
+      "subsurface_override": "KILN_SUBSURFACE={value} 会覆盖此设置。"
     }
   },
   "map_pins": {
@@ -2542,5 +2551,9 @@
       "teal": "青色",
       "grey": "灰色"
     }
+  },
+  "sharedkey": {
+    "notice": "{key} 会打开 ShroudForge，同时还会触发：{actions}。如需更改，请在 Kiln 菜单的“按键”中选择其他按键。",
+    "action": "{action}（{owner}）"
   }
 }

@@ -234,7 +234,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                         MaterialBlock b;
                         if (!parse_material(it.value(), it.key(), where, &b.def, &diag)) continue;
                         if (!valid_target(b.def)) {
-                            diag.errors.push_back(where + ".replaces: not a material of this game build (mod-defined materials cannot be replaced)");
+                            diag.errors.push_back(where + (b.def.edits ? ".edits" : ".replaces") + ": not a material of this game build (mod-defined materials cannot be replaced)");
                             continue;
                         }
                         if (std::any_of(material_blocks.begin(), material_blocks.end(), [&](const MaterialBlock& o) { return o.def.name == it.key(); })) {
@@ -770,6 +770,9 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 opt.record_material(*p.record);
             } catch (...) {
             }
+            if (!b.def.tint_mask.empty() && !m.built.tint_bits)
+                diag.warnings.push_back(b.def.where + ".tintMask: " + b.def.tint_mask +
+                                        " has nothing painted in R, G or B (what is see-through doesn't count): the material takes no skin colour and no dye");
             if (!b.def.replaces) ++need.materials;  // a replacement takes the game material's own slot
             for (const ContentHash& chain : m.reused_chains) need.streamed_textures.insert(content_hash_text(chain));
             m.info.mod = mod.id;
@@ -777,9 +780,12 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             m.info.guid = m.built.guid;
             m.info.render_flags = m.built.render_flags;
             m.info.block_flags = m.built.block_flags;
+            m.info.tint_bits = m.built.tint_bits;
             m.info.textures = m.reused ? static_cast<uint32_t>(m.reused_chains.size()) : static_cast<uint32_t>(m.maps.size());
             m.info.definition = b.definition;
             m.info.replaces = b.def.replaces.has_value();
+            m.info.subsurface = b.def.scattering.has_value();
+            m.info.edits = b.def.edits;
             built_materials.push_back(std::move(m));
         }
         if (built_vfx.empty() && built_materials.empty()) {
@@ -810,11 +816,20 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 const uint8_t* tail = map.chain.data.data() + map.chain.tail_start;
                 add_blob(out, shared, content_hash(tail, tail_size), tail, tail_size, mod.id + " material " + m.info.name + " " + map.what + " mip tail", mod.id);
             }
+            if (m.info.edits && (!m.info.subsurface || !opt.game_has_material)) {
+                // Offline checks can verify the definition and maps, but must never export an incomplete resource.
+                if (m.info.subsurface) diag.notes.push_back(mod.id + ": material " + m.info.name + ": edits is applied at game start only");
+                out.materials.push_back(std::move(m.info));
+                continue;
+            }
             if (m.info.replaces && shared.resources.count(m.built.guid))
                 diag.warnings.push_back(mod.id + ": material " + m.info.name + ": another mod earlier in the load order replaces " + guid_text(m.built.guid) +
                                         " already: that one draws (this one stands by, and draws if that mod unloads)");
             if (m.reused) shared.resources.insert(m.built.guid);  // nothing to serve: the build it was taken from served it
-            else add_resource(out, shared, m.built.guid, kTypeMaterial, std::move(m.built.resource), mod.id + " material " + m.info.name, m.info.replaces, mod.id);
+            else {
+                add_resource(out, shared, m.built.guid, kTypeMaterial, std::move(m.built.resource), mod.id + " material " + m.info.name, m.info.replaces, mod.id);
+                if (m.built.edit) out.resources.back().edit = std::move(m.built.edit);
+            }
             if (m.surface) {
                 surface_cases.push_back(std::move(*m.surface));
                 surface_case_of.push_back(out.materials.size());
@@ -935,6 +950,12 @@ ojson report_json(const CookResult& r) {
         o["renderFlags"] = m.render_flags;
         o["blockFlags"] = m.block_flags;
         o["textures"] = m.textures;
+        if (m.tint_bits) {
+            ojson channels = ojson::array();  // the colours it takes: 0, 1, 2
+            for (uint32_t c = 0; c < 3; ++c)
+                if (m.tint_bits >> c & 1) channels.push_back(c);
+            o["tintChannels"] = std::move(channels);
+        }
         o["pipelines"] = material_pipelines(m.render_flags, m.effect);
         if (m.replaces) o["replaces"] = true;
         if (m.effect == kEffectGrid) {
@@ -947,6 +968,8 @@ ojson report_json(const CookResult& r) {
             o["record"] = std::move(words);
             o["hook"] = m.hook;  // linked into surfaceModule; false: the stock grid in its tint
         }
+        if (m.subsurface) o["subsurface"] = true;
+        if (m.edits) o["edits"] = true;
         materials.push_back(std::move(o));
     }
     j["materials"] = std::move(materials);

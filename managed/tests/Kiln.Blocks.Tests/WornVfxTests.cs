@@ -74,6 +74,33 @@ public sealed class WornVfxTests
     }
 
     [Fact]
+    public void Sixteen_wearers_share_one_watch_and_steady_effects_do_not_allocate_or_double()
+    {
+        using var viewer = new Viewer();
+        var mod = Mod();
+        var players = Enumerable.Range(1, 16).Select(id => new EntityId((uint)id)).ToArray();
+        foreach (var place in Enum.GetValues<CosmeticSlot>())
+        {
+            var item = viewer.Commit(mod, $"piece{(int)place}", Piece(place, "glow"));
+            foreach (var wearer in players)
+                viewer.Visible[(wearer, place)] = item;
+        }
+        Assert.Equal(1, viewer.Watches);
+        viewer.Tick!(1);
+        viewer.Tick(7);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (ulong i = 0; i < 100; i++) viewer.Tick(13 + 6 * i);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(102, viewer.Reads);
+        Assert.Equal(16 * 8, viewer.Plays.Count);
+        Assert.Empty(viewer.Stops);
+        Assert.Equal(0, allocated);
+        WornVfx.Forget(mod);
+        Assert.Equal(16 * 8, viewer.Stops.Distinct().Count());
+        Assert.Null(viewer.Tick);
+    }
+
+    [Fact]
     public void An_unused_look_and_a_plain_item_need_no_viewer()
     {
         using var viewer = new Viewer();
@@ -160,7 +187,7 @@ public sealed class WornVfxTests
     {
         using var viewer = new Viewer();
         var mod = Mod();
-        foreach (var place in Enum.GetValues<CosmeticSlot>().Where(p => p != CosmeticSlot.Glider))   // a glider's effect is on its wing (GliderWingTests)
+        foreach (var place in Enum.GetValues<CosmeticSlot>())
             viewer.Visible[(Other, place)] = viewer.Commit(mod, $"gear_{(int)place}", Piece(place, "glow"));
         Assert.Equal(1, viewer.Watches);
         viewer.Tick!(1);
@@ -306,6 +333,58 @@ public sealed class WornVfxTests
     }
 
     [Fact]
+    public void A_shared_sets_named_look_gets_its_glow_and_gradient_from_the_set_author()
+    {
+        using var viewer = new Viewer();
+        var provider = AffixBlockFace.TheBlocks.ModFor("set-author", () => 2);
+        var author = Mod(provider.Id);
+        try
+        {
+            var look = BlockJson.Parse<WornLook>("""{"like":"Armor_T0_Fur_Helmet","materials":{"*":"strand"},"vfx":"glow"}""");
+            provider.Handles["glow"] = author.Handles["glow"];
+            provider.Handles["strand"] = Compiler.Lower(author, "strand", new MaterialBlock { Gradient = true }).Handle;
+            provider.Handles["cap"] = Compiler.Lower(author, "cap", look).Handle;
+            provider.Handles["shared"] = Compiler.Lower(author, "shared", new ArmorSet { Head = "cap" }).Handle;
+            var mod = Mod();
+            var hat = BlockJson.Parse<ArmorBlock>("""{"name":"Hat","slot":"head","set":"set-author:shared"}""");
+            viewer.Visible[(Self, CosmeticSlot.Head)] = viewer.Commit(mod, "hat", hat);
+            viewer.Tick!(1);
+            Assert.Equal(provider.Handles["glow"].Guid, Assert.Single(viewer.Plays).Effect);
+            Assert.Contains(mod.Warnings, w => w.Contains("set.head.materials") && w.Contains("gradient"));
+        }
+        finally { provider.Reset(); }
+    }
+
+    [Fact]
+    public void A_reloaded_copy_must_still_be_a_vfx_with_the_original_layout()
+    {
+        using var viewer = new Viewer();
+        var provider = AffixBlockFace.TheBlocks.ModFor("worn-copy", () => 2);
+        var id = Guid.NewGuid();
+        var original = Guid.Parse("0043def4-4a46-4df3-9c35-ded487281eb6");
+        var glow = new VfxRef("worn-copy:lamp") { Parameters = new() { ["light_radius"] = 5f } };
+        try
+        {
+            provider.ResourceCopies["lamp"] = (id, original, ResourceCopies.VfxType);
+            viewer.Visible[(Self, CosmeticSlot.Head)] = viewer.Commit(Mod(), "hat", Piece(CosmeticSlot.Head, glow));
+            viewer.Tick!(1);
+            Assert.Single(viewer.Plays);
+            provider.Reset();
+            Assert.Equal([1u], viewer.Stops);
+            provider.ResourceCopies["lamp"] = (id, original, "keen::RenderModel");
+            viewer.Tick(2);
+            Assert.Single(viewer.Plays);
+            provider.ResourceCopies["lamp"] = (id, Guid.NewGuid(), ResourceCopies.VfxType);
+            viewer.Tick(3);
+            Assert.Single(viewer.Plays);
+            provider.ResourceCopies["lamp"] = (id, original, ResourceCopies.VfxType);
+            viewer.Tick(4);
+            Assert.Equal(2, viewer.Plays.Count);
+        }
+        finally { provider.Reset(); }
+    }
+
+    [Fact]
     public void Two_mods_a_late_arrival_vanity_range_and_session_changes_have_independent_lifetimes()
     {
         using var viewer = new Viewer();
@@ -343,6 +422,32 @@ public sealed class WornVfxTests
         WornVfx.Forget(b);
         Assert.Null(viewer.Tick);
         Assert.Equal(6, viewer.Stops.Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData(2u, 10ul)]  // new client body
+    [InlineData(1u, 20ul)]  // the host saw a new join before the next scan
+    public void A_reused_player_id_inherits_neither_a_live_attachment_nor_a_finished_one_shot(uint generation, ulong joined)
+    {
+        using var viewer = new Viewer();
+        using var bodies = new WornViewer();
+        var mod = Mod();
+        var gloves = viewer.Commit(mod, "gloves", Piece(CosmeticSlot.Arms, "glow"));
+        viewer.Visible[(Self, CosmeticSlot.Arms)] = gloves;
+        viewer.Visible[(Other, CosmeticSlot.Arms)] = gloves;
+        bodies.Observe(Other, 1, 10);
+        viewer.Tick!(1);
+        viewer.Ended[new(3)] = VfxEndReason.Finished;
+        viewer.Tick(7);
+        bodies.Observe(Other, 1, 10);
+        viewer.Tick(13);
+        Assert.Equal(4, viewer.Plays.Count);
+        Assert.Empty(viewer.Stops);
+        bodies.Observe(Other, generation, joined);
+        viewer.Tick(19);
+        Assert.Equal([4u], viewer.Stops);
+        Assert.Equal(6, viewer.Plays.Count);
+        Assert.All(viewer.Plays.Skip(4), play => Assert.Equal(Other, play.Who));
     }
 
     [Fact]

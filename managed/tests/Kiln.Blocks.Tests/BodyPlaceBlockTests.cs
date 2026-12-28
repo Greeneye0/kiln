@@ -352,6 +352,48 @@ public sealed class BodyPlaceBlockTests : IDisposable
         Assert.Equal("look.hidesRegions[0]", e.Field);
     }
 
+    [Fact]
+    public void A_worn_effect_on_hair_or_a_body_part_warns_without_losing_the_gradient_check()
+    {
+        var mod = Mod();
+        Compiler.Define(mod, "back", new BodyPlaceBlock { Name = "Back" });
+        Compiler.Define(mod, "strand", new MaterialBlock { Gradient = true });
+        var look = Like with { Vfx = "game:VFX_Dummy_Impact", Materials = new Dictionary<string, string> { ["*"] = "strand" } };
+        Compiler.Define(mod, "tuft", new HairBlock { Name = "H", Look = look });
+        Compiler.Define(mod, "beard", new BodyPartBlock { Name = "B", Part = BodyPartSlot.Beard, Look = look });
+        Compiler.Define(mod, "braid", new BodyPartBlock { Name = "C", Place = "back", Look = look });
+        Assert.Equal(3, mod.Warnings.Count(w => w.Contains("look.vfx", StringComparison.Ordinal)));
+        Assert.Contains("braid", Assert.Single(mod.Warnings, w => w.Contains("gradient", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void A_material_that_takes_the_hair_colour_where_none_is_given_warns_and_the_other_way_round()
+    {
+        var mod = Mod();
+        Compiler.Define(mod, "back", new BodyPlaceBlock { Name = "Back" });
+        Compiler.Define(mod, "strand", new MaterialBlock { Kind = MaterialKind.Dithered, Gradient = true });
+        Compiler.Define(mod, "cloth", new MaterialBlock { Kind = MaterialKind.Cloth });
+        static WornLook Of(string material) => Like with { Materials = new Dictionary<string, string> { ["*"] = material } };
+        string[] About(string block) => mod.Warnings.Where(w => w.Contains(block, StringComparison.Ordinal) && w.Contains("gradient", StringComparison.Ordinal)).ToArray();
+
+        // where the game or the part gives it: nothing to say
+        Compiler.Define(mod, "fine-hair", new HairBlock { Name = "H", Look = Of("strand") });
+        Compiler.Define(mod, "fine-beard", new BodyPartBlock { Name = "B", Part = BodyPartSlot.Beard, Look = Of("strand") });
+        Compiler.Define(mod, "fine-braid", new BodyPartBlock { Name = "C", Place = "back", Gradient = PartGradient.Hair, Look = Of("strand") });
+        Compiler.Define(mod, "fine-cloth", new BodyPartBlock { Name = "D", Place = "back", Look = Of("cloth") });
+        // a material of the game's, or one that isn't there yet: not known, so nothing either
+        Compiler.Define(mod, "fine-game", new BodyPartBlock { Name = "E", Place = "back", Gradient = PartGradient.Hair, Look = Of("0fd4ae92-7fc6-44a9-8fe0-ff976b3559d1") });
+        Compiler.Define(mod, "fine-later", new BodyPartBlock { Name = "F", Place = "back", Gradient = PartGradient.Hair, Look = Of("later") });
+        Assert.Empty(About("fine-"));
+
+        Compiler.Define(mod, "odd-braid", new BodyPartBlock { Name = "G", Place = "back", Look = Of("strand") });
+        Compiler.Define(mod, "odd-chest", new BodyPartBlock { Name = "I", Part = BodyPartSlot.Chest, Look = Of("strand") });
+        Compiler.Define(mod, "odd-hat", new CosmeticBlock { Name = "J", Slot = CosmeticSlot.Head, Look = Of("strand") });
+        Compiler.Define(mod, "odd-cloth", new BodyPartBlock { Name = "K", Place = "back", Gradient = PartGradient.Beard, Look = Of("cloth") });
+        foreach (var name in new[] { "odd-braid", "odd-chest", "odd-hat" }) Assert.Contains("\"strand\" takes the hair or beard colour", Assert.Single(About(name)));
+        Assert.Contains("\"cloth\"", Assert.Single(About("odd-cloth")));
+    }
+
     // ---- presets, the data files and unloading ----
 
     [Fact]

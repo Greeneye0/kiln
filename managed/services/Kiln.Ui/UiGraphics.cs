@@ -516,6 +516,10 @@ internal static unsafe class GraphicsPage
         _ => "unknown",
     };
 
+    internal static string SubsurfaceHint() => KilnText.T("settingspage.graphics.subsurface_about") +
+        (PlayerLook.SubsurfaceOverride is { } on
+            ? " " + KilnText.T("settingspage.graphics.subsurface_override", ("value", on ? "1" : "0")) : "");
+
     /// <summary>The status lines the page shows (plain: tests).</summary>
     internal static IReadOnlyList<string> StatusLines(GraphicsSettings s, UiNative.GraphicsStatus? status)
     {
@@ -765,6 +769,12 @@ internal static unsafe class GraphicsPage
         if (ui.Checkbox(KilnText.T("graphics.readout.on") + "##kiln.gfx.readout", ref readout))
             GraphicsTools.Change(GraphicsTools.Current with { Readout = readout });
         Hint(KilnText.T("graphics.readout.hint"));
+
+        Caption(KilnText.T("settingspage.graphics.lighting"));
+        var subsurface = PlayerLook.Current.Subsurface;
+        if (ui.Checkbox(KilnText.T("settingspage.graphics.subsurface") + "##kiln.gfx.subsurface", ref subsurface))
+            PlayerLook.Change(PlayerLook.Current with { Subsurface = subsurface });
+        Hint(SubsurfaceHint());
         ui.Space(1, 12 * s);
 
         // ---- what the tools do now ----

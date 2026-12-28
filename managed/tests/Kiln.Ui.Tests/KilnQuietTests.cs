@@ -28,8 +28,8 @@ public sealed unsafe class KilnQuietTests : KilnMenuEntryFixture
     [Fact]
     public void The_notices_that_ask_something_of_the_player_are_all_in_the_table_and_never_quiet()
     {
-        // a mod that did not start, a server's refusal, the do-not-save warning, a feature a crash turned off, a joined world's edit
-        KilnNotice[] stay = [KilnNotice.ModsDidNotStart, KilnNotice.ServerRefusal, KilnNotice.DoNotSave, KilnNotice.MenuScrollOff, KilnNotice.JoinedWorldEdit];
+        // a mod that did not start, a server's refusal, the do-not-save warning, a feature a crash turned off, a joined world's edit, one key for two things
+        KilnNotice[] stay = [KilnNotice.ModsDidNotStart, KilnNotice.ServerRefusal, KilnNotice.DoNotSave, KilnNotice.MenuScrollOff, KilnNotice.JoinedWorldEdit, KilnNotice.SharedKey];
         Assert.Equal(Enum.GetValues<KilnNotice>().Length, Quieted.Length + stay.Length);
         PlayerLook.Use(LookSettings.Default with { KilnMenusAndNotices = false });
         Assert.True(KilnQuiet.Active);

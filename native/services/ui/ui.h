@@ -673,6 +673,13 @@ void graphics_overlay();          // render thread, inside the ImGui frame: the 
 KilnResult graphics_set(const KilnUiGraphics* settings);  // any thread (Kiln.Ui; ui.cpp refuses native plugins)
 KilnResult graphics_status(KilnUiGraphicsStatus* out);     // any thread
 
+// ---- subsurface_shader.cpp (Vulkan calls in subsurface_shader.h) ----
+namespace subsurface {
+void start();  // switches and overlay mode
+void ready();  // all service tables are now published
+bool hooks();  // install alongside fog and glow until demand is known
+}
+
 // ---- fog_shader.cpp (kiln#203: the fog shader patch; its Vulkan hooks are declared in fog_shader.h, which needs the Vulkan headers) ----
 void fog_shader_start();  // plugin main, right after overlay_guard_start: kiln.json ui.fogPatch, KILN_FOG_PATCH, the state files
 bool fog_shader_on();     // ui.fogPatch and the overlay's hooks are on

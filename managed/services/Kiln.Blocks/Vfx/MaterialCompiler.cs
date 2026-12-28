@@ -25,19 +25,31 @@ internal static partial class Compiler
         CheckMaterial(ctx, m);
         var mod = ctx.Mod.Id;
         // A replacement is served under this mod's lifetime by kiln.vfx: the mod's owner (passed with the definition) unloading takes it off.
-        var guid = MaterialId(mod, name, m);
-        // cook_mods admits only one block per material id. A second name could pair the wrong mesh
-        // with the served resource, or select another surface's hook. Reloading the same name is fine.
-        void CheckOwner(string other, bool surface)
-        {
-            if (other != name && (m.Kind == MaterialKind.Transparent || surface))
-                throw new BlockError(ctx.Block, "was", $"material \"{other}\" already uses this id. Keep only the renamed block");
-        }
-        if (ctx.Mod.Authored.Data is { } data && data.MaterialOwners.TryGetValue(guid, out var pending))
-            CheckOwner(pending.Name, pending.IsSurface);
-        foreach (var other in ctx.Mod.Handles.Values.OfType<MaterialBlockHandle>())
-            if (other.Guid == guid) CheckOwner(other.Name, other.Block.Kind == MaterialKind.Transparent);
         var definition = MaterialDefinition(m);
+        if (m.Edits != null)
+        {
+            if (!Guid.TryParseExact(m.Edits, "D", out _) || m.Edits.Length != 36) throw new BlockError(ctx.Block, "edits", "expected the GUID of one of the game's materials");
+            if (m.Subsurface == null) throw new BlockError(ctx.Block, "edits", "say what to change with subsurface");
+            foreach (var field in definition)
+                if (field.Key is not ("edits" or "subsurface" or "comment"))
+                    throw new BlockError(ctx.Block, field.Key, "edits takes only subsurface and comment");
+        }
+        var target = m.Edits ?? m.Replaces;
+        var guid = target != null ? Guid.Parse(target) : BlockIds.Derive(mod, "material", m.Was ?? name);
+        if (m.Edits == null)
+        {
+            // cook_mods admits only one block per material id. A second name could pair the wrong mesh
+            // with the served resource, or select another surface's hook. Reloading the same name is fine.
+            void CheckOwner(string other, bool surface)
+            {
+                if (other != name && (m.Kind == MaterialKind.Transparent || surface))
+                    throw new BlockError(ctx.Block, "was", $"material \"{other}\" already uses this id. Keep only the renamed block");
+            }
+            if (ctx.Mod.Authored.Data is { } data && data.MaterialOwners.TryGetValue(guid, out var pending))
+                CheckOwner(pending.Name, pending.IsSurface);
+            foreach (var other in ctx.Mod.Handles.Values.OfType<MaterialBlockHandle>())
+                if (other.Block.Edits == null && other.Guid == guid) CheckOwner(other.Name, other.Block.Kind == MaterialKind.Transparent);
+        }
         low.Json["material"] = guid.ToString();
         low.Json["definition"] = definition.DeepClone();
 
@@ -45,7 +57,7 @@ internal static partial class Compiler
         // Grid matches parsed fields at boot, so code and data use one serialized definition. Pbr carry keys still use the original JSON.
         ctx.Mod.VfxRaw.Remove(name, out var raw);
         handle.Status = BuildMaterial(ctx, low, handle, m.Kind == MaterialKind.Transparent || raw == null ? definition.ToJsonString() : raw);
-        if (m.Replaces != null && handle.Status == VfxBlockStatus.Registered) Reskins.Registered(mod);
+        if (target != null && handle.Status == VfxBlockStatus.Registered) Reskins.Registered(mod);
         return handle;
     }
 
@@ -57,11 +69,11 @@ internal static partial class Compiler
         if (StartRefusals(mod) is not { } refused)
         {
             // Nothing is built on this side. What would overflow a client's game is still the author's to hear.
-            if (handle.Block.Replaces != null) return VfxBlockStatus.NotHere;
+            if (handle.Block.Edits != null || handle.Block.Replaces != null) return VfxBlockStatus.NotHere;
             var grid = handle.Block.Kind == MaterialKind.Transparent;
             var room = grid ? GridCapacity : MaterialRoom;
             var count = Blocks.AllMods.SelectMany(m => m.Handles.Values).OfType<MaterialBlockHandle>()
-                .Where(h => h.Block.Replaces == null && (h.Block.Kind == MaterialKind.Transparent) == grid &&
+                .Where(h => h.Block.Edits == null && h.Block.Replaces == null && (h.Block.Kind == MaterialKind.Transparent) == grid &&
                             (h.Mod != mod.Id || h.Name != name) && h.Guid != guid)
                 .Select(h => h.Guid).Distinct().Count();
             if (count >= room)
@@ -160,7 +172,8 @@ internal static partial class Compiler
         {
             if (file == null) return;
             if (!file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) Fail(field, $"\"{file}\" is not a PNG in your mod");
-            if (file.StartsWith('/') || file.Contains("..", StringComparison.Ordinal) || file.Contains(':')) Fail(field, $"\"{file}\" must be relative, inside the mod's folder");
+            if (file[0] is '/' or '\\' || file.Contains('\0') || file.Contains(':') || file.Split(['/', '\\']).Contains("..", StringComparer.Ordinal))
+                Fail(field, $"\"{file}\" must be relative, inside the mod's folder");
         }
         if (m.Kind == MaterialKind.Transparent)
         {
@@ -169,8 +182,16 @@ internal static partial class Compiler
         }
         Png("albedo", m.Albedo);
         Colour("tint", m.Tint);
+        Png("tintMask", m.TintMask);
         Png("normal", m.Normal?.Map);
         WarnRange("normal.strength", m.Normal?.Strength, 0, 0, 16);
+        Png("height", m.Height);
+        if (m.Anisotropy is { } shine)
+        {
+            Png("anisotropy.map", shine.Map);
+            Unit("anisotropy.strength", shine.Strength);
+            if (shine.Rotation is { } turn && !(MathF.Abs(turn) <= VfxHuge)) Fail("anisotropy.rotation", $"{turn} is not a usable angle in degrees");
+        }
         Png("params", m.Params);
         Png("metallicRoughness", m.MetallicRoughness);
         Png("occlusion", m.Occlusion);
@@ -201,6 +222,26 @@ internal static partial class Compiler
             }
             WarnRange("dissolve.noiseTiling", d.NoiseTiling, 0, 0, VfxHuge);
             WarnRange("dissolve.noiseBlend", d.NoiseBlend, 0, 0, 1);
+        }
+        if (m.Subsurface is { } s)
+        {
+            if (s.Color is { } color && (color.Length != 7 || color[0] != '#' || !color[1..].All(char.IsAsciiHexDigit)))
+                Fail("subsurface.color", "expected #rrggbb");
+            Png("subsurface.mask", s.Mask);
+            Png("subsurface.thickness", s.Thickness);
+            void Range(string field, double? number, double min, double max)
+            {
+                if (number is not { } value) return;
+                if (!double.IsFinite(value)) Fail(field, "expected a finite number");
+                if (value != 0 && (value < min || value > max))
+                    ctx.Warn(field, $"{value} is outside {min}..{max}, using {Math.Clamp(value, min, max)}");
+            }
+            Range("subsurface.radius", s.Radius, 0.5, 64);
+            Range("subsurface.strength", s.Strength, 0, 1);
+            if (s.Radius == 0) ctx.Warn("subsurface.radius", "0 gives no scattering, using the game's light");
+            else if (s.Strength is { } strength && (float)strength * 31 + 0.5f < 1) ctx.Warn("subsurface.strength", "zero at the material's precision, using the game's light");
+            else if (s.Color == "#000000") ctx.Warn("subsurface.color", "#000000 gives no scattering, using the game's light");
+            else if (s.Thickness != null && m.Translucent != null) ctx.Warn("translucent", "subsurface.thickness sets how much light comes through, ignoring translucent");
         }
         if (m.UvScale is { } uv)
         {

@@ -2462,6 +2462,43 @@ public sealed unsafe partial class KeysPageClashTests : IDisposable
         Assert.Equal(expectedMulti, KeysModel.SharedLine([first, second, third]));
     }
 
+    // ShroudForge's own window (its helper) reads the keyboard itself: its key is a row that clashes and is never changed here
+    [Fact]
+    public void The_key_of_ShroudForge_s_own_window_clashes_and_is_only_shown()
+    {
+        var toggle = Register("looter.toggle." + Guid.NewGuid().ToString("N"), "F9", "Looting on or off", "Looter");
+        var page = new PageKeys();
+        try
+        {
+            Assert.False(page.AttentionDot);  // before: Kiln had no word of the other side of this clash
+            ShroudForgeMenu.WindowKeyForTests("SDL:66");
+            Assert.True(page.AttentionDot);
+            var (rects, texts) = DrawPage(page, nowMs: 700);
+            Assert.Contains(texts, t => t.Text == "Open ShroudForge's window");
+            Assert.Contains(texts, t => t.Text == "Shared with ShroudForge: Open ShroudForge's window" && t.ColorToken == UiToken.Ember);
+            Assert.Contains(texts, t => t.Text == "Set in ShroudForge · Shared with Looter: Looting on or off" && t.ColorToken == UiToken.Ember);
+            Assert.Equal(2, rects.Count(r => IsEmberRgb(r.Color) && MathF.Abs((r.X1 - r.X0) - 3f) < 0.05f && r.Thickness == 0));
+
+            var row = page.Action(KeysModel.WindowId)!;
+            Assert.Equal((new KeyChord(0x78, KeyMods.None), "ShroudForge", false), (row.Key, row.Group, row.Changed));
+            page.StartCapture(row, KeyDevice.Keyboard);  // neither column listens
+            page.StartCapture(row, KeyDevice.Controller);
+            Assert.False(page.Capture.Armed);
+            Assert.Equal([KeysButton.Raw], KeysModel.InfoButtons(row, KeyDevice.Keyboard, null, false, true));
+
+            // the mod's key changed here: the row stays and says where its own key is set, nothing glows
+            Assert.True(KeyBindings.Rebind(toggle.Id, "F7"));
+            Assert.False(page.AttentionDot);
+            (rects, texts) = DrawPage(page, nowMs: 700);
+            Assert.Contains(texts, t => t.Text == "Set in ShroudForge" && t.ColorToken == UiToken.Muted);
+            Assert.DoesNotContain(rects, r => IsEmberRgb(r.Color));
+
+            ShroudForgeMenu.WindowKeyForTests(null);  // the window ended: Kiln's own binding takes over
+            Assert.Null(page.Action(KeysModel.WindowId));
+        }
+        finally { ShroudForgeMenu.WindowKeyForTests(null); }
+    }
+
     [Fact]
     public void EmberPulse_is_safe_for_non_finite_and_negative_times()
     {

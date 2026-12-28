@@ -369,20 +369,18 @@ def _chains(t, physics, target, attach, lods, features, global_scale, mod, anima
         warns.append(f"{where}.chains: the model's globalScale is {global_scale:g}: chains are known to work at scale 1; non-unit scale is untested with chains")
     try:
         plan = CH.plan(physics, target, where)
-        # A bone set's lines are every model's of the set: a model takes the ones it has weight on, and what is said of a line was said of the set
-        weighted = {j for lod in lods for p in lod for inf in p["influences"] for j, _ in inf}
-        kept = [x for x in plan.chains if not x[0].from_set or weighted.intersection(x[1])]
-        if not kept:
+        said, plan = plan.warnings, taken_chains(plan, weighted)
+        if plan is None:
             return None
-        warns.extend(w for w in plan.warnings if any(w.startswith(f"{c.where}:") for c, _, _ in kept if not c.from_set))
-        plan = CH.Plan(kept)
+        # What is said of a bone set's line was said of the set
+        warns.extend(w for w in said if any(w.startswith(f"{c.where}:") for c, _, _ in plan.chains if not c.from_set))
         for j in plan.simulated:
             name = target.names[j]
             if name in (animated or {}):
                 c = next(c for c, path, _ in plan.chains if j in path)
                 warns.append(f"{c.where}: joint {name!r} swings in this chain and {animated[name][0]} animates it: "
                              "cooked as asked, but the game simulates swinging joints instead of playing their clip channels")
-        smap, index = CH.palette(lods, plan)
+        smap, index = chain_palette(weighted, plan)
         data, report, data_warns = CH.chain_data(plan, target, index, mod, physics.model)
         warns.extend(data_warns)
         swinging = {j: c.where for c, path, _ in plan.chains for j in path}

@@ -1,0 +1,19 @@
+schema   = 1
+version  = "0.2.0-dev.33.42"
+api      = "0.2.82"
+channels = ["dev", "beta"]
+headline = "Mods should now be able to add glowing armor, pictures, hair and translated settings. A crash in the inventory and at the barber should be gone."
+summary  = "Kiln, the framework for Enshrouded mods: mods should be able to make armor glow, hang their own pictures, bring hair and skin that take your colors and show their settings in your language, a crash in the inventory and at the barber should be gone, and there are more fixes."
+hold     = ""
+
+[nexus]
+banner = "Kiln 0.2.0-dev.33.42: mods should be able to add glowing armor, pictures, hair and translated settings, and an inventory crash should be gone."
+files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]
+
+[build]
+nexus = "off"
+
+[[sign_off]]
+name     = "all parts of this patch are in, reviewed, and the full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]

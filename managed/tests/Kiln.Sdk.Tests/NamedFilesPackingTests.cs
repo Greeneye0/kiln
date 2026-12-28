@@ -87,13 +87,14 @@ public sealed class NamedFilesPackingTests : IDisposable
     {
         var block = Material("""
             "albedo": "art/steel.png", "normal": { "map": "art/deep/steel_n.png" }, "metallicRoughness": "./art\\steel_mr.png",
-            "occlusion": "top.png", "emissive": { "map": "vfx/runes.png" }
+            "occlusion": "top.png", "emissive": { "map": "vfx/runes.png" }, "tintMask": "art/skin_mask.png",
+            "anisotropy": { "map": "hair/strands.png", "strength": 0.3 }, "height": "hair/wet.png"
             """);
         if (!fromCode) Write("blocks/m.json", block);
-        foreach (var file in new[] { "art/steel.png", "art/deep/steel_n.png", "art/steel_mr.png", "art/source.png", "top.png", "vfx/runes.png" }) Write(file, file);
+        foreach (var file in new[] { "art/steel.png", "art/deep/steel_n.png", "art/steel_mr.png", "art/skin_mask.png", "art/source.png", "hair/strands.png", "hair/wet.png", "top.png", "vfx/runes.png" }) Write(file, file);
         var (code, files, output) = Pack(baked: fromCode ? block : null);
         Assert.True(code == 0, output);
-        Assert.Equal(["art/deep/steel_n.png", "art/steel.png", "art/steel_mr.png", fromCode ? "blocks/generated/pack-stub.json" : "blocks/m.json", "vfx/runes.png"], files);
+        Assert.Equal(["art/deep/steel_n.png", "art/skin_mask.png", "art/steel.png", "art/steel_mr.png", fromCode ? "blocks/generated/pack-stub.json" : "blocks/m.json", "hair/strands.png", "hair/wet.png", "vfx/runes.png"], files);
         Assert.DoesNotContain("not packed", output);
     }
 
@@ -240,5 +241,20 @@ public sealed class NamedFilesPackingTests : IDisposable
         Write("textures/a.png", "a");
         Write("textures/spare.png", "spare");
         Assert.Equal(["blocks/m.json", "textures/a.png"], Pack("<PropertyGroup><KilnModFolders>blocks</KilnModFolders></PropertyGroup>").Files);
+    }
+
+    [Fact]
+    public void A_mods_texts_are_packed_once_also_when_the_project_copies_them_itself()
+    {
+        Write("locales/en.json", """{ "hello": "Hello" }""");
+        Write("locales/de.json", """{ "hello": "Hallo" }""");
+        Write("locales/notes.txt", "for the translators");
+        Assert.Equal(["locales/de.json", "locales/en.json"], Pack().Files);
+        // the line a project needed before 0.2.0-dev.33.42, in both spellings, and a file kept out on purpose
+        Assert.Equal(["locales/de.json", "locales/en.json"], Pack("""<ItemGroup><None Include="locales/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>""").Files);
+        Assert.Equal(["locales/de.json", "locales/en.json", "locales/notes.txt"], Pack("""<ItemGroup><None Update="locales/**" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>""").Files);
+        Assert.Equal(["locales/en.json"], Pack("""<ItemGroup><None Update="locales/de.json" CopyToOutputDirectory="Never" /></ItemGroup>""").Files);
+        // a list of the project's own copies what it names
+        Assert.Empty(Pack("<PropertyGroup><KilnModFolders>blocks</KilnModFolders></PropertyGroup>").Files);
     }
 }

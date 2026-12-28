@@ -1297,7 +1297,7 @@ void KILN_CALL t_vfx_set_data_sink(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, 
 const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation,
                                               &t_carry_now, &t_carry_scalars, &t_sound_take, &t_composed_by, &t_serves, &t_registry_entry,
                                               &t_memory, &t_model_mods, &t_blob_for, &t_resource_late, &t_resource_block,
-                                              &t_vfx_need_room, &t_vfx_data_notify, &t_vfx_set_data_sink};
+                                              &t_vfx_need_room, &t_vfx_data_notify, &t_vfx_set_data_sink, &store_on_windy_model};
 
 // The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
 void KILN_CALL on_unload(void*) { carry_unload(); }

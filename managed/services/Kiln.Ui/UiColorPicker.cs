@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 // UiDraw.ColorPicker (since 0.2.0-dev.32.35): a visual colour picker, a saturation/value square beside a hue bar with an
-// optional row of swatches, drawn from the kiln.ui v3 layout calls (SelectableEx, GetItem, DrawRectIn) and the pointer. No
-// text or hex field: the player picks by pointing, or with the arrow keys and the D-pad on the focused square or bar
-// (docs/kiln/ui.md "A colour picker"). UiColorMath holds the colour maths (Kiln.Ui.Tests UiColorPickerTests).
+// optional row of swatches, drawn from the kiln.ui v3 layout calls (SelectableEx, GetItem, DrawRectIn) and the pointer. The
+// player picks by pointing, with the arrow keys and the D-pad on the focused square or bar, or since 0.2.0-dev.33.42 by typing or
+// pasting the colour's code into the box under them (UiColorCode.cs; docs/kiln/ui.md "A colour picker"). UiColorMath holds
+// the colour maths (Kiln.Ui.Tests UiColorPickerTests).
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>HSV and RGB for <see cref="UiDraw.ColorPicker"/>: hue, saturation and value each 0 to 1 (hue wraps: 1 is 0).</summary>
@@ -100,6 +103,8 @@ internal static class UiColorMath
     internal sealed class PickerState
     {
         public float H, S, V;
+        /// <summary>The box for the colour's code under the picker.</summary>
+        public readonly UiColorCode.BoxState Code = new();
         private Color? _last;
 
         /// <summary>Takes <paramref name="c"/> as the colour now: unchanged since this picker made it, nothing moves; else
@@ -126,18 +131,17 @@ internal static class UiColorMath
         }
     }
 
-    // keyed by (mod id, picker id) without building a string: the picker is drawn every frame and allocates nothing
-    private static readonly Dictionary<(string Mod, string Id), PickerState> States = new();
+    // A picker id is local to its window. Forget unfinished input and the board when that window goes away.
+    private static readonly ConditionalWeakTable<object, Dictionary<string, PickerState>> States = new();
     private const int MaxStates = 512;
 
-    /// <summary>The state of the picker <paramref name="id"/> of <paramref name="mod"/> (UI thread). Past
-    /// <see cref="MaxStates"/> pickers it starts over: a forgotten state only loses the hue of a grey pick.</summary>
-    internal static PickerState StateOf(string mod, string id)
+    internal static PickerState StateOf(object scope, string id)
     {
-        if (States.TryGetValue((mod, id), out var s)) return s;
-        if (States.Count >= MaxStates) States.Clear();
+        var states = States.GetOrCreateValue(scope);
+        if (states.TryGetValue(id, out var s)) return s;
+        if (states.Count >= MaxStates) states.Clear();
         s = new PickerState();
-        States[(mod, id)] = s;
+        states[id] = s;
         return s;
     }
 
@@ -164,16 +168,17 @@ public sealed partial class UiDraw
 
     /// <summary>
     /// A colour picker: a square to pick saturation (left to right) and brightness (top to bottom), a bar beside it to pick
-    /// the hue, and under them a row of <paramref name="swatches"/> to pick with one click (also with a gamepad or the
-    /// keyboard: they are ordinary selectable widgets). Press and drag in the square or the bar; a drag past their edges
+    /// the hue, a box for the colour's code (since 0.2.0-dev.33.42), and under them a row of <paramref name="swatches"/> to pick with one
+    /// click (also with a gamepad or the keyboard: they are ordinary selectable widgets). Press and drag in the square or the bar; a drag past their edges
     /// holds the edge. With the keyboard or gamepad focus on the square the arrow keys or the D-pad move the pick one step
     /// (a 32nd of the way) per press, repeating while held; on the bar up and down move the hue. A press that could not
     /// move the pick (at an edge) is left to the game's navigation, so the focus moves on to the next widget there; Tab
-    /// leaves any time; A, Enter or Space on the square or the bar do not move the pick. There is no text or hex field: players
-    /// pick by pointing or with those keys. Draw it every frame with the same
+    /// leaves any time; A, Enter or Space on the square or the bar do not move the pick. The box takes <c>#1E90FF</c>,
+    /// <c>1E90FF</c>, <c>#19F</c> and <c>30, 144, 255</c>, typed or pasted; a text that is no colour changes nothing and is
+    /// marked. A on it opens a letter board for a controller. Draw it every frame with the same
     /// <paramref name="id"/>; it keeps the hue of a grey or black pick between frames. Returns true in the frames
     /// <paramref name="color"/> changed. The picker never changes <see cref="Color.A"/>: a swatch gives its red, green and
-    /// blue. Since 0.2.0-dev.32.35.
+    /// blue, and so does the box (<see cref="ColorPickerWithAlpha"/> takes an alpha too). Since 0.2.0-dev.32.35.
     /// </summary>
     /// <param name="id">The picker's id, unique in its window (as a widget label's <c>##id</c>). Nothing of it is shown.</param>
     /// <param name="color">The colour, changed by the player's pick.</param>
@@ -191,7 +196,12 @@ public sealed partial class UiDraw
     ///     if (ui.ColorPicker("cloak", ref tint, [new Color(176, 32, 32), new Color(32, 96, 176)])) Apply(tint);
     /// });
     /// </code></example>
-    public bool ColorPicker(string id, ref Color color, ReadOnlySpan<Color> swatches = default, float size = 0)
+    public bool ColorPicker(string id, ref Color color, ReadOnlySpan<Color> swatches = default, float size = 0) =>
+        PickColor("UiDraw.ColorPicker", id, ref color, swatches, size, alpha: false);
+
+    internal UiWindow? CurrentWindow;
+
+    private bool PickColor(string api, string id, ref Color color, ReadOnlySpan<Color> swatches, float size, bool alpha)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
         // a late call (no mod on the thread under a gone mod's flow) draws and picks nothing (since 1.0); a gone mod's own
@@ -211,13 +221,18 @@ public sealed partial class UiDraw
             ? size
             : MathF.Round(MathF.Max(font * 4, MathF.Min(font * 10, cur.AvailWidth - barWidth - gap)));
 
-        var state = UiColorMath.StateOf(owner?.Info.Id ?? "", id);
+        var state = UiColorMath.StateOf(CurrentWindow ?? (object?)CurrentScreen ?? (object?)ModContext.CurrentMod ?? "", id);
         state.Sync(color);
         var picked = false;
         var before = color;
 
         using (Id(id))
         {
+            if (CodeBoard(state.Code, ref color, alpha))
+            {
+                state.Sync(color);
+                return color != before;
+            }
             Selectable("##sv", false, side, side);
             var square = LastItem;
             // a mouse press picks under the pointer; A or Enter / Space also make the item active (while held), with the
@@ -229,6 +244,7 @@ public sealed partial class UiDraw
             }
             else if (square.Focused) picked = NudgeSquare(state);
             SameLine(0, gap);
+            if (state.Code.TakeReturn()) FocusKeyboardHere();  // the letter board closed: the focus is beside the box again
             Selectable("##hue", false, barWidth, side);
             var bar = LastItem;
             if (bar.Active && ButtonHeld() && Pointer is { } q)
@@ -241,6 +257,9 @@ public sealed partial class UiDraw
 
             DrawPickerSquare(square, state);
             DrawPickerBar(bar, state.H);
+
+            CodeBox(state.Code, ref color, alpha, side + gap + barWidth, picked);
+            state.Sync(color);
 
             if (!swatches.IsEmpty)
             {

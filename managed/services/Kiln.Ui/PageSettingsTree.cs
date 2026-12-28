@@ -201,8 +201,9 @@ internal sealed partial class PageSettings
     private void ShowRow(SettingsOwner owner, TreeNode[] nodes, string? key)
     {
         if (key is null) return;
-        var at = Array.FindIndex(nodes, x => x.Field.Key == key);
-        if (at < 0) return;
+        var at = 0;
+        while (at < nodes.Length && nodes[at].Field.Key != key) at++;
+        if (at == nodes.Length) return;
         _path.Clear();
         for (var i = at; i >= 0; i = nodes[i].Parent) _path.Add(i);
         for (var k = _path.Count - 1; k > 0; k--)

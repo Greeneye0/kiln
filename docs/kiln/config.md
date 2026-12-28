@@ -126,7 +126,7 @@ public sealed class AltarSettings
   nothing changes for your mod.
 
 ## Settings that hold items (`[ItemPicker]`)
-Since 1.0.0 a setting that holds one of the game's items, or a list of them, can be picked in Kiln's Settings form
+Since 0.2.0-dev.33.42 a setting that holds one of the game's items, or a list of them, can be picked in Kiln's Settings form
 instead of typed as a debug name:
 
 ```csharp
@@ -155,12 +155,12 @@ public sealed class LootSettings
 - A text no item has (a mod that is not installed, a typing error in the file) stays in the list, marked "Not in this game",
   until the player removes it. Your mod still has to expect one.
 - It is display only: the file, its comments, the schema snapshot and every value are as without it. The launcher's editor
-  shows the entry as it does any text, number or list. A mod built with it needs Kiln 1.0.
+  shows the entry as it does any text, number or list. A mod built with it needs mod API 0.2.82 (0.2.0-dev.33.42) or later.
 
 A page you draw yourself has [`UiItemPicker`](modding/ui-kit.md) for choosing one item.
 
 ## Settings that need another one (`[ShowWhen]`)
-Since 1.0.0 the Settings form can hide a setting or a whole section until the player picks an option.
+Since 0.2.0-dev.33.42 the Settings form can hide a setting or a whole section until the player picks an option.
 
 ```csharp
 public enum FountainMotion { Still, Fountain, Cascade }
@@ -208,18 +208,18 @@ public sealed class WaterSettings
   whether they hold now: for a page you draw yourself.
 
 ## Sections that open and close (`[Collapsed]`)
-Since 1.0.0 the caption of each section in the Settings form opens and closes it, with the pointer, the keys and the controller, when the
+Since 0.2.0-dev.33.42 the caption of each section in the Settings form opens and closes it, with the pointer, the keys and the controller, when the
 form has more than one section. Every section starts open. `[Collapsed]` on a section member or on the section's class makes it start
 closed; it counts for the sections inside it too.
 - What the player opened and closed stays that way until the game closes. It is not saved.
 - A closed section flags errors and changes that need a restart. Its modified mark counts only settings visible when it opens.
   A section with no visible settings has no caption.
 - A search opens the sections it finds something in while it runs, and going to a setting opens its section.
-- The launcher's config editor and Kilnwarden's do the same, with both attributes. A launcher or a Kiln older than 1.0.0 ignores what
+- The launcher's config editor and Kilnwarden's do the same, with both attributes. A launcher or a Kiln older than 0.2.0-dev.33.42 ignores what
   the schemas say of them: every setting shows as always.
 
 ## Settings in the player's language
-Since 1.0.0 the Settings form shows a mod's settings in the language of Kiln's menu when the mod's
+Since 0.2.0-dev.33.42 the Settings form shows a mod's settings in the language of Kiln's menu when the mod's
 [locale files](modding/lifecycle.md#mod-texts-locales) have texts for them. The class and its `Config.Register` stay as they are:
 
 ```json
@@ -560,6 +560,7 @@ Settings > Kiln or in the launcher's Settings.
 | `ui.kilnMenusAndNotices` | `true` | `false` keeps Kiln out of the game's menus |
 | `ui.item_icons.max_icons`, `ui.item_icons.max_mib` | `512`, `48` | 64 to 512 icons, 8 to 128 MiB |
 | `ui.overlay` | `"auto"` | `auto`, `on`, `off` |
+| `ui.subsurface` | `true` | Light under the skin for mods that use it. Change it in Settings > Graphics. Applies at the next start. `KILN_SUBSURFACE=0` or `1` overrides it. |
 | `ui.overlayMemoryCheck`, `ui.fogPatch`, `ui.meshGlowPatch`, `ui.backpackScroll` | `true` | |
 | `ui.chatHistory` | `false` | Up/Down history in the chat field |
 | `ui.chatCompletion`, `ui.chatColors`, `ui.chatRich`, `ui.chatPad`, `ui.chatClicks`, `ui.chatLinks`, `ui.chatLog`, `ui.offlineChat` | `true` | [Chat history and the chat log](chat-history.md) |

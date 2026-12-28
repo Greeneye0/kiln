@@ -5513,7 +5513,8 @@
         "dlssBalancedScale": "DLSS 렌더링 배율, 균형",
         "dlssPerformanceScale": "DLSS 렌더링 배율, 성능",
         "dlssUltraPerformanceScale": "DLSS 렌더링 배율, 울트라 성능",
-        "readout": "정보 표시"
+        "readout": "정보 표시",
+        "subsurface": "피부 속으로 퍼지는 빛"
       },
       "upscaler": {
         "title": "게임 FSR 3 대체",
@@ -6480,7 +6481,8 @@
       "optiscaler-log": "OptiScaler 자체 로그",
       "shroudforge-log": "ShroudForge 클라이언트 로그의 시작 메시지",
       "mod-log": "다른 모드 자체 로그",
-      "mod-data-log": "모드 데이터 폴더에 있는 모드 자체 로그"
+      "mod-data-log": "모드 데이터 폴더에 있는 모드 자체 로그",
+      "kiln-prev-log": "그 이전 세션의 Kiln 로그"
     },
     "never": {
       "title": "보고서에 절대 들어가지 않는 것",

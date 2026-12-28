@@ -16,6 +16,11 @@ use std::path::{Path, PathBuf};
 pub const MAX_FILES: usize = 64;
 /// A larger file is not read (Locale.cs MaxFileBytes).
 pub const MAX_FILE_BYTES: u64 = 1 << 20;
+/// A file whose keys, written out with their dots, take more than this is not read: a long key around many short ones is
+/// repeated for each of them, so 1 MiB of nested objects could stand for gigabytes.
+const MAX_KEY_BYTES: usize = 4 << 20;
+/// Of one mod no more than this is kept (keys and texts); a language that would go over it is left out.
+const MAX_MOD_BYTES: usize = 16 << 20;
 
 /// The texts by language tag ("de", "pt-br"), each a map of `config.*` keys to texts.
 pub type Texts = BTreeMap<String, BTreeMap<String, String>>;
@@ -47,29 +52,32 @@ pub fn file_part(config_id: &str, mod_id: &str) -> String {
 }
 
 /// The `config.*` texts of the mod at `root`, its folder or its `.kiln`. Nothing that cannot be read is an error: the
-/// editor then shows the code's words.
+/// editor then shows the code's words. A mod's files are a stranger's: a link in the mod's folder is not followed, and a
+/// file that is too large, broken or made to grow costs only its own texts.
 pub fn of_mod(root: &Path) -> Texts {
     let mut out = Texts::new();
+    let mut kept = 0;
     let mut add = |name: &str, bytes: &[u8]| {
-        let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
-        let tag = stem.trim().to_lowercase().replace('_', "-");
-        if out.len() >= MAX_FILES || !is_tag(&tag) || out.contains_key(&tag) {
+        let Some(tag) = tag_of(name) else { return };
+        if out.contains_key(&tag) {
             return;
         }
         if let Some(texts) = config_keys(bytes) {
-            out.insert(tag, texts);
+            let size: usize = texts.iter().map(|(k, v)| k.len() + v.len()).sum();
+            if kept + size <= MAX_MOD_BYTES {
+                kept += size;
+                out.insert(tag, texts);
+            }
         }
     };
     if root.is_dir() {
         let mut files: Vec<(String, PathBuf)> = std::fs::read_dir(root.join("locales")).into_iter().flatten().flatten()
             .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
-            .filter(|(n, p)| is_json(n) && p.is_file())
+            .filter(|(n, p)| tag_of(n).is_some() && crate::engine_mods::refuse_symlink_path(root, p).is_ok() && p.is_file())
             .collect();
         files.sort();
-        for (name, path) in files {
-            if path.metadata().is_ok_and(|m| m.len() <= MAX_FILE_BYTES)
-                && let Ok(bytes) = std::fs::read(&path)
-            {
+        for (name, path) in files.into_iter().take(MAX_FILES) {
+            if let Some(bytes) = read_small(&path) {
                 add(&name, &bytes);
             }
         }
@@ -83,8 +91,8 @@ pub fn of_mod(root: &Path) -> Texts {
 fn of_package(path: &Path, add: &mut dyn FnMut(&str, &[u8])) {
     let Ok(mut reader) = crate::mod_package::Reader::open(path, &|| false) else { return };
     let names: Vec<String> = reader.files().keys()
-        .filter(|n| n.strip_prefix("locales/").is_some_and(|rest| !rest.contains('/') && is_json(rest)))
-        .cloned().collect();
+        .filter(|n| n.strip_prefix("locales/").is_some_and(|rest| tag_of(rest).is_some()))
+        .take(MAX_FILES).cloned().collect();
     for name in names {
         if let Ok(bytes) = reader.read(&name, MAX_FILE_BYTES) {
             add(&name["locales/".len()..], &bytes);
@@ -95,8 +103,19 @@ fn of_package(path: &Path, add: &mut dyn FnMut(&str, &[u8])) {
 #[cfg(not(feature = "zip"))]
 fn of_package(_: &Path, _: &mut dyn FnMut(&str, &[u8])) {}
 
-fn is_json(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(_, x)| x.eq_ignore_ascii_case("json"))
+/// The file's bytes when it is at most [`MAX_FILE_BYTES`].
+fn read_small(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).ok()?.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= MAX_FILE_BYTES).then_some(bytes)
+}
+
+/// The language a file right in `locales/` is for ("pt_BR.json": "pt-br"); None when it is not a locale file.
+fn tag_of(name: &str) -> Option<String> {
+    let (stem, _) = name.rsplit_once('.').filter(|(_, x)| x.eq_ignore_ascii_case("json"))?;
+    let tag = stem.trim().to_lowercase().replace('_', "-");
+    is_tag(&tag).then_some(tag)
 }
 
 /// A language tag as Locale.cs takes one: `^[a-z]{2,3}(-[a-z0-9]{2,8})*$`.
@@ -109,17 +128,18 @@ fn is_tag(tag: &str) -> bool {
 
 /// A locale file's `config.*` texts; None when it is not one `{ ... }` object of JSON. In the file's order, as Locale.cs
 /// reads it: of a key written twice (also once nested and once dotted) the later one counts. Decoded as .NET reads a text
-/// file: a byte that is not UTF-8 costs that letter, not the file.
+/// file: a byte that is not UTF-8 costs that letter, not the file. None too when its keys pass [`MAX_KEY_BYTES`].
 fn config_keys(bytes: &[u8]) -> Option<BTreeMap<String, String>> {
     use crate::jsonc::{JValue, Member};
     let node = crate::jsonc::parse_tree(&crate::manifest::decode_text(bytes)).ok()?;
     let JValue::Object(root) = node.value else { return None };
-    fn flatten(members: Vec<Member>, prefix: &str, into: &mut BTreeMap<String, String>) {
+    fn flatten(members: Vec<Member>, prefix: &str, into: &mut BTreeMap<String, String>, left: &mut usize) -> Option<()> {
         for m in members {
+            *left = left.checked_sub(prefix.len() + 1 + m.key.len())?;
             let key = if prefix.is_empty() { m.key } else { format!("{prefix}.{}", m.key) };
             let text = match m.value.value {
                 JValue::Object(inner) => {
-                    flatten(inner, &key, into);
+                    flatten(inner, &key, into, left)?;
                     continue;
                 }
                 JValue::String(s) | JValue::Number(s) => s,
@@ -132,9 +152,10 @@ fn config_keys(bytes: &[u8]) -> Option<BTreeMap<String, String>> {
                 into.remove(&key);  // a later blank one hides an earlier text, as the later key wins in Kiln
             }
         }
+        Some(())
     }
     let mut out = BTreeMap::new();
-    flatten(root, "", &mut out);
+    flatten(root, "", &mut out, &mut { MAX_KEY_BYTES })?;
     Some(out)
 }
 

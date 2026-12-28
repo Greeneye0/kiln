@@ -89,6 +89,21 @@ done
     "$here/../body_regions.cpp" -o "$out/body-places-stage"
 "$out/body-places-stage" "$here/data" "$out/body-places-mods"
 
+# Mods' body parts on the figure of the game's character preview (preview_parts.cpp), with the newest client's offsets
+python3 -I - "$here/../../../../sigdb/builds/client" > "$out/preview_parts_constants.inc" <<'PY'
+import json, pathlib, sys
+builds = [json.loads(p.read_text()) for p in pathlib.Path(sys.argv[1]).glob("*.json")]
+constants = max(builds, key=lambda b: int(b.get("steam_build") or 0))["constants"]
+for name, value in sorted(constants.items()):
+    if name.startswith(("preview/", "ui/selection_preview.", "body/slot.", "body/color_map.")):
+        print(f'{{"{name}", {int(str(value), 0)}}},')
+PY
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread -I"$here/stubs" -I"$out" \
+    -I"$abi" -I"$here/.." "$here/preview_parts_test.cpp" "$here/../preview_parts.cpp" "$here/../preview_subject.cpp" -o "$out/preview-parts"
+"$out/preview-parts"
+"$out/preview-parts" prefix
+"$out/preview-parts" update
+
 # Body shapes (char-1b-body, body_scale_core.h): table, owner rows, drawn scale, label copies; lock-free reads under TSan
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/body_scale_test.cpp" -o "$out/body-scale-asan"
@@ -96,6 +111,9 @@ done
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=thread -pthread \
     -I"$abi" -I"$here/.." "$here/body_scale_test.cpp" -o "$out/body-scale-tsan"
 "$out/body-scale-tsan" --threads-only
+
+# The soles of a shaped body against the ground (body_feet_test.sh)
+KILN_OUT=$KILN_OUT bash "$here/body_feet_test.sh"
 
 # Body physics (char-1b2-body, kiln.internal.body_physics + body_physics_core.h): C11 ABI, colliders/step/camera math,
 # reset-pending lifecycle, and proven-interleaving lock-free concurrency under ASan/UBSan and TSan
@@ -150,6 +168,9 @@ done
 "$out/bone-rows" "$here/data/bone_rows.txt" "$here/data/bone_drawn_rows.txt"
 # Both bone services as they ship in one made-up client, and the readers of mods' bone files over the cook's (bone_service_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
+
+# The breeze on swinging lines: the core against the game's step, the service against fake core services (line_wind_test.sh)
+KILN_OUT=$KILN_OUT bash "$here/line_wind_test.sh"
 
 # The whole service in a game's start order: what on_ready decides before kiln.world's has run (ready_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/ready_test.sh"

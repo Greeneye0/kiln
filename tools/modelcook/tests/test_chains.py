@@ -33,8 +33,10 @@ from test_cloth_model import write_gltf  # noqa: E402
 NEW = "77777777-0000-4000-8000-000000000007"
 SKELETON = "aaaaaaaa-0000-4000-8000-000000000002"
 CHAINS_ON = frozenset({"modelcook.chains2"})
-# spec hashes of chains with the four fields, the same in managed/tests/Kiln.Blocks.Tests/ModelPhysicsTests.cs
+# spec hashes of chains with the optional fields, the same in managed/tests/Kiln.Blocks.Tests/ModelPhysicsTests.cs
 TUNED = "7f7e0d38227865caa6a39a07dd65e6086d6d0b8fcb07410c9193024c1b247e06"
+WINDY = "869d53a7e4559ac9dc3cac89456fe220cf80edcd6a418baf36a9f7e7180a5f0e"
+TUNED_WINDY = "4ab8eb3af9fdd2c8b5b2a292fec3eb7b374b76ab52bfb68ae86ce22904e68ac6"
 TUNED_ONE_WITH_A_SPHERE = "ae42f3043bf4574a76b77db09ad8c3a90f49c199d9cfd3f29fa5ecf76a2a82e8"
 # what tests/test_chains.py's recorded rig cooked to before the four chain fields of 0.2.0-dev.33.34
 RECORDED = {"cooked/recorded.bin": "c9bdfbcdaca754eec8ed2052305a87a8fa9619ca74ddb3748e34559a1cb4188d",
@@ -403,6 +405,72 @@ class Chains(Game, unittest.TestCase):
         self.assertIn(b"l0[]l4[l2[s12:gravityScale;", PH.spec_bytes(all_four))
         self.assertEqual((PH.spec_hash(all_four), PH.spec_hash(of(reach=0.5, colliders=[ball]))), (TUNED, TUNED_ONE_WITH_A_SPHERE))
 
+    def test_wind_is_the_games_own_air_resistance_and_a_mark(self):
+        """`wind` becomes the line's dragCoefficient, times the mass so that it doesn't change the lean, and three bytes the game reads nothing from,
+        by which Kiln knows the line (native/services/visuals/line_wind_core.h). 0 and no `wind` are the same bytes and the same request."""
+        path = self.dir / "wind.gltf"
+        rig(path, links=3, second=2)
+
+        def ask(**kw):
+            return PH.parse_model("wind.gltf", {"chains": [dict({"rootJoint": "p0", "tipJoint": "p2"}, **kw), {"rootJoint": "q0", "tipJoint": "q1"}]}, "x")
+
+        def cooked(**kw):
+            d, data, _, r, _ = self.cook(path, ask(**kw))
+            self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+            return [c["config"]["dragCoefficient"] for c in d["chain"]["chains2"]], CH.wind_marks(data), data, r
+
+        drag, marks, plain, r = cooked()
+        self.assertEqual((drag, marks), ([0, 0], [False, False]))
+        self.assertNotIn("wind", r["chains"][0])
+        drag, marks, none, _ = cooked(wind=0)
+        self.assertEqual((drag, marks, none), ([0, 0], [False, False], plain))
+        self.assertEqual(PH.spec_hash(ask(wind=0)), PH.spec_hash(ask()))
+        self.assertNotIn("wind", ask(wind=0).to_json()["chains"][0])
+        drag, marks, windy, r = cooked(wind=1)
+        self.assertEqual((drag[1], marks), (0, [True, False]))
+        self.assertAlmostEqual(drag[0], CH.WIND_PER_SECOND, places=6)
+        self.assertEqual((r["chains"][0]["wind"], "wind" in r["chains"][1]), (1.0, False))
+        self.assertEqual(len(windy), len(plain))
+        self.assertIn(sum(a != b for a, b in zip(plain, windy)), range(4, 8))  # the mark, and the bytes of the number that aren't 0
+        self.assertAlmostEqual(cooked(wind=2, particleMassKg=0.25)[0][0], CH.WIND_PER_SECOND * 0.5, places=6)
+        self.assertTrue(cooked(wind=1e-30)[1][0])
+        self.assertEqual((CH.without_marks(windy) != windy, CH.without_marks(plain)), (True, plain))
+        at = CH._chain2_offsets(windy)[0]
+        broken = windy[:at + 1] + b"KW2" + windy[at + 4:]
+        self.assertEqual(CH.without_marks(broken), broken)  # only Kiln's own mark is let through by the cook's last check
+
+    def test_a_wind_no_number_can_break(self):
+        """A step mixes in min(1, inverseMass * drag * h) of the air: past WIND_MOST nothing changes any more, and the product stays a number."""
+        def config(**kw):
+            c = PH.parse_model("m.gltf", {"chains": [dict({"rootJoint": "a", "tipJoint": "b"}, **kw)]}, "x").chains[0]
+            cfg = dict(CH.CONFIG, inverseMass=1.0 / c.particle_mass_kg)
+            CH._tune(cfg, c)
+            return CH.f32(cfg["inverseMass"]) * CH.f32(cfg["dragCoefficient"])
+
+        for wind in (3.4e38, 1e30, 1e7):
+            for mass in (1e-37, 0.001, 1, 100, 3e38):
+                self.assertLessEqual(config(wind=wind, particleMassKg=mass), CH.WIND_MOST * 1.001, (wind, mass))
+        self.assertAlmostEqual(config(wind=1e30), CH.WIND_MOST)
+        for wind, message in ((-0.1, r"wind: -0.1 must be 0 or more"), (float("nan"), r"wind: nan does not fit"), (1e39, r"wind: 1e\+39 does not fit"),
+                              ("strong", r"wind: 'strong' is not a number"), (True, r"wind: True is not a number")):
+            with self.assertRaisesRegex(PH.PhysicsError, message):
+                config(wind=wind)
+
+        def said(wind):
+            return [w for w in PH.warnings(PH.parse_model("m.gltf", {"chains": [{"rootJoint": "a", "tipJoint": "b", "wind": wind}]}, "x")) if "wind" in w]
+
+        self.assertEqual((said(1), said(10)), ([], []))
+        self.assertRegex(said(10.5)[0], r"wind: 10.5 is outside \[0, 10\]")
+
+    def test_wind_is_part_of_the_request(self):
+        """tests/ModelPhysicsTests.cs of Kiln.Blocks hashes the same requests to the same values."""
+        def of(**kw):
+            return PH.parse_model("m.gltf", {"chains": [dict({"rootJoint": "a", "tipJoint": "b"}, **kw)]}, "x")
+
+        self.assertIn(b"l9[", PH.spec_bytes(of(wind=1)))
+        self.assertIn(b"l0[]l1[l2[s4:wind;", PH.spec_bytes(of(wind=1)))
+        self.assertEqual((PH.spec_hash(of(wind=1)), PH.spec_hash(of(gravityScale=0.2, angleLimit=40, reach=[0.1, 0.25], inertia=0.5, wind=1.5))), (WINDY, TUNED_WINDY))
+
     def test_two_and_eight_joints_and_nine_refused(self):
         for links in (2, 8):
             with self.subTest(links=links):
@@ -626,6 +694,34 @@ class Recipes(Game, unittest.TestCase):
         side = json.loads((rp.parent / "cooked" / "pendant.model.json").read_text())
         self.assertEqual(side["physics"]["chains"], 1)
         self.assertEqual(side["joints"], d["skinningMap"])
+
+    def test_a_changed_wind_makes_the_model_again_and_nothing_else_does(self):
+        """`wind` is in the model cache's key (cook/cache.py) and in what a mesh is known by (steps.mesh_id), through the request's hash."""
+        made, real = [], steps.model
+
+        def cook(**wind):
+            rp = self.mod("chains-wind")
+            (rp.parent / "physics.json").write_text(json.dumps({"format": 1, "models": {"assets/src/pendant.gltf": {"chains": [
+                dict({"rootJoint": "p0", "tipJoint": "p2"}, **wind)]}}}))
+            made.clear()
+            with mock.patch.object(recipe.S, "model", side_effect=lambda *a, **kw: made.append(1) or real(*a, **kw)):
+                r = recipe.run(rp, self.k, self.types, update_manifest=True, cache=self.dir / "chains-wind-cache")
+            self.assertTrue(r["ok"], json.dumps(r["steps"])[:2000])
+            files = {f.name: f.read_bytes() for f in (rp.parent / "cooked").iterdir() if f.name.startswith("pendant.")}
+            return len(made), files, CH.wind_marks(files["pendant.bin"])
+
+        n, still, marks = cook()
+        self.assertEqual((n, marks), (1, [False]))
+        self.assertEqual(cook(wind=0), (0, still, [False]))  # no wind: the model that is there, byte for byte
+        n, one, marks = cook(wind=1)
+        self.assertEqual((n, marks, one["pendant.bin"] != still["pendant.bin"]), (1, [True], True))
+        self.assertEqual(one["pendant.blob"], still["pendant.blob"])  # the mesh has nothing of it
+        self.assertEqual(cook(wind=1), (0, one, [True]))
+        n, two, _ = cook(wind=2)
+        self.assertEqual((n, two["pendant.bin"] != one["pendant.bin"]), (1, True))
+        self.assertEqual(cook(), (0, still, [False]))
+        ids = [steps.mesh_id(["pendant.gltf"], physics=physics("pendant.gltf", ("p0", "p2"), **wind)) for wind in ({}, {"wind": 0}, {"wind": 1}, {"wind": 2})]
+        self.assertEqual((ids[0] == ids[1], len(set(ids))), (True, 3))
 
     def test_a_server_says_the_same_of_the_chains_as_a_client(self):
         """A creature block asks for the chains its model was cooked with, on a dedicated server too, which cooks no model."""

@@ -64,7 +64,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `chat.textInputFocus` | Chat Text Input Focus | client | clientMain | internal | call | `chat.ui.padkeyboard` | `chatui/TextInputFocus` | - |
 | `preview.factory` | Character Preview Factory | client | render | internal | call | `ui.character_preview_backend` | `preview/Factory` | - |
 | `preview.destroy` | Character Preview Destroy | client | render | internal | call | `ui.character_preview_backend` | `preview/Destroy` | - |
-| `preview.update` | Character Preview Update | client | render | internal | call | `ui.character_preview_backend` | `preview/Update` | hairGradient |
+| `preview.update` | Character Preview Update | client | render | internal | call, before, after | `ui.character_preview_backend` | `preview/Update` | hairGradient |
 | `preview.render` | Character Preview Render | client | render | internal | call | `ui.character_preview_backend` | `preview/Render` | - |
 | `preview.imageAllocate` | Render Image Allocate | client | render | internal | call | `-` | `preview/ImageAllocate` | - |
 | `preview.imageRelease` | Render Image Release | client | render | internal | call | `-` | `preview/ImageRelease` | - |
@@ -680,8 +680,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.customizationPage` | Character Customization Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/CustomizationPage` | - |
 | `ui.buildCustomizationTabs` | Build Customization Tabs | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BuildCustomizationTabs` | - |
 | `ui.customizationTabBar` | Customization Tab Bar | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationTabBar` | iconDraw |
-| `ui.customizationOptionGrid` | Customization Option Grid | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationOptionGrid` | - |
-| `ui.barberPage` | Ingame Barber Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BarberPage` | - |
+| `ui.customizationOptionGrid` | Customization Option Grid | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationOptionGrid` | tilePicture, tileEnd |
+| `ui.barberPage` | Ingame Barber Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BarberPage` | changed |
 | `ui.pushCustomizationUpdate` | Push Customization Update | client | clientMain | internal | call, before, after | `ui.character_editor.native` | `ui/PushCustomizationUpdate` | - |
 | `save.beginNewCharacter` | Begin New Character Save Slot | client | any | internal | before, after | `ui.character_editor.native` | `save/BeginNewCharacter` | - |
 | `save.finishNewCharacter` | Finish New Character Save Slot | client | any | internal | before, after | `ui.character_editor.native` | `save/FinishNewCharacter` | - |
@@ -977,6 +977,10 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.recordTemplatePart` | Read a Record's Template Part | both | any | internal | taps only | `-` | `world/RecordTemplatePart` | - |
 | `world.recordPart` | Read a Record's Part | both | any | internal | taps only | `-` | `world/RecordPart` | - |
 | `gameplay.inventoryActions` | Gameplay: Inventory Actions | both | jobWorker | internal | taps only | `-` | `gameplay/InventoryActions` | upgradeStorage, upgradePaid |
+| `visuals.chainUpdate` | Swinging Line Update | client | jobWorker | internal | observe, after | `visuals.line_wind` | `models/ChainUpdate` | - |
+| `visuals.chainWindDirect` | Swinging Line Wind: Pool | client | jobWorker | internal | call | `visuals.line_wind` | `models/ChainWindDirect` | - |
+| `visuals.chainWindQueued` | Swinging Line Wind: Queue | client | jobWorker | internal | call | `visuals.line_wind` | `models/ChainWindQueued` | - |
+| `visuals.breezeDirection` | Breeze Direction | client | any | internal | call | `visuals.line_wind` | `models/BreezeDirection` | - |
 
 ## Signatures and taps
 
@@ -8387,6 +8391,11 @@ Draws the active customization tab's option grid; passes vanilla tabs (type < 10
 - Parameters: state: opaquePtr (rcx), tab: constOpaquePtr (rdx)
 - Returns: `bool`
 
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `tilePicture` | `ui/CustomizationTilePictureTap` | observe (mutates memory) | yes | `ui.character_editor.presets` | imageIdPtr:opaquePtr (rax), option:u64 (rdi), tabType:u8 (r13b), stack:opaquePtr (rsp) | - |
+| `tileEnd` | `ui/CustomizationTileEndTap` | observe | yes | `ui.character_editor.presets` | option:u64 (rdi), tabType:u8 (r13b) | - |
+
 ### `ui.barberPage`
 
 Ingame customization (barber) menu page; tracks open/close lifecycle and applied vs cancelled state.
@@ -8396,6 +8405,10 @@ Ingame customization (barber) menu page; tracks open/close lifecycle and applied
 - Stability: internal; capability: `ui.character_editor.native`
 - Parameters: arg1: opaquePtr (rcx), arg2: opaquePtr (rdx)
 - Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `changed` | `ui/BarberChangedTap` | modify | yes | `ui.character_editor.presets` | changed:u8 (r15b) | changed:u8 (r15b) |
 
 ### `ui.pushCustomizationUpdate`
 
@@ -11719,4 +11732,44 @@ Scope anchor for the mid-function taps in gameplay/InventoryActions, the game's 
 |---|---|---|---|---|---|---|
 | `upgradeStorage` | `items/UpgradeStorage` | modify | yes | `items.container_upgrade` | frameBase:opaquePtr (rbp), action:constOpaquePtr (rdi), programCtx:constOpaquePtr (r13), mayEdit:u8 (bl) | mayEdit:u8 (bl) |
 | `upgradePaid` | `items/UpgradePaid` | modify (mutates memory) | yes | `items.container_upgrade` | frameBase:opaquePtr (rbp), paid:u8 (dil) | paid:u8 (dil) |
+
+### `visuals.chainUpdate`
+
+The game gives the swinging lines (chains2) of one drawn model their colliders and their gravity, once a frame before they are simulated. Watch out: it runs for each such model on several threads at once, so a hook here may neither wait nor allocate. Kiln's own way: the wind field of a chain in physics.json.
+
+- Stable id: `0x00360531`
+- Symbol: `models/ChainUpdate` (client, jobWorker, win64)
+- Stability: internal; capability: `visuals.line_wind`
+- Parameters: render: opaquePtr (rcx), instance: opaquePtr (rdx), model: constOpaquePtr (r8), pose: constOpaquePtr (r9)
+- Returns: `void`
+
+### `visuals.chainWindDirect`
+
+Sets the air speed (f32[3], metres a second in the world's axes) a swinging line meets, straight in the lines' pool. index is the low 16 bits of the line's id, less one. A line with a dragCoefficient of 0 feels nothing of it. Watch out: any index but 0xffff is written to without a check, so call it only after visuals.chainUpdate, with an index of that model's own lines. Kiln's own way: the wind field of a chain in physics.json.
+
+- Stable id: `0x00360532`
+- Symbol: `models/ChainWindDirect` (client, jobWorker, win64)
+- Stability: internal; capability: `visuals.line_wind`
+- Parameters: pool: opaquePtr (rcx), index: u32 (edx), air: constOpaquePtr (r8)
+- Returns: `void`
+
+### `visuals.chainWindQueued`
+
+visuals.chainWindDirect for a scene with a line queue (the player's world): takes the line's id as it is, and does nothing for a line that isn't being simulated. Watch out: not internally locked; call it only after visuals.chainUpdate, for that model's own lines. Kiln's own way: the wind field of a chain in physics.json.
+
+- Stable id: `0x00360533`
+- Symbol: `models/ChainWindQueued` (client, jobWorker, win64)
+- Stability: internal; capability: `visuals.line_wind`
+- Parameters: queue: opaquePtr (rcx), line: u32 (edx), air: constOpaquePtr (r8)
+- Returns: `void`
+
+### `visuals.breezeDirection`
+
+Writes where the game's fixed breeze blows to directionOut (f32[3], a unit vector in the world's axes) and returns the pointer. Cloth follows this direction all the time; the real weather doesn't change it. Kiln's own way: none; it is the same vector in every world.
+
+- Stable id: `0x00360534`
+- Symbol: `models/BreezeDirection` (client, any, win64)
+- Stability: internal; capability: `visuals.line_wind`
+- Parameters: directionOut: opaquePtr (rcx)
+- Returns: `opaquePtr`
 

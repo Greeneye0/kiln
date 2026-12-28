@@ -336,6 +336,31 @@ class PatchTests(unittest.TestCase):
         self.p = asm.assemble(SRC, CAT)
         self.new = "1a2b3c4d-0000-4000-8000-00000000abcd"
 
+    def test_legacy_snippet_end_beyond_base(self):
+        # 33.41 accepted the snippet's end as the first instruction after the insert.
+        findings = []
+        q = patch.clone(self.p, CAT, self.new, [
+            {"insert": "br @3\nrvm", "before": {"section": "shutdown", "pc": 0}},
+        ], findings=findings)
+        self.assertEqual([f.code for f in findings], ["W_LOCAL_PC"])
+        self.assertEqual(q.shutdown, [8, 3, 28, 30])
+        self.assertTrue(lint.lint(q, CAT).ok)
+        with self.assertRaisesRegex(patch.PatchError, "99"):
+            patch.clone(self.p, CAT, self.new, [
+                {"insert": "br @99", "before": {"section": "shutdown", "pc": 0}},
+            ])
+
+    def test_legacy_call_with_a_branch_to_the_call_itself(self):
+        # An earlier path supplies its own argument and skips the adjacent push.
+        call = next(i for i in ops.decode(self.p.code) if i.code == ops.ECALL and CAT.native(i.args[1]).name == "getSelf")
+        self.p.shutdown = [11, ops.handle(2), 8, 6, 11, ops.handle(2), ops.ECALL, *call.args, 27, 30]
+        self.assertTrue(lint.lint(self.p, CAT).ok, [str(f) for f in lint.lint(self.p, CAT).errors])
+        anchor = {"section": "shutdown", "native": "getSelf"}
+        for edit, tail in (({"remove": anchor}, [30]), ({"replace": anchor, "code": "rvm"}, [28, 30])):
+            q = patch.clone(self.p, CAT, self.new, [edit])
+            self.assertEqual(q.shutdown, [11, ops.handle(2), 8, 4] + tail)
+            self.assertTrue(lint.lint(q, CAT).ok)
+
     def test_clone_resites(self):
         q = patch.clone(self.p, CAT, self.new)
         self.assertEqual(q.id, P.program_id(self.new))
@@ -398,7 +423,7 @@ class PatchTests(unittest.TestCase):
         dself_pc = [i.pc for i in ins if i.code == 29][0]
         gload_pc = [i.pc for i in ins if i.code == 22][0]  # loop head: gload $count
         # Insert before loop head a check that branches straight to dself (base pc), plus an unconditional
-        # skip variant (Goose pattern: insert before X ending in br @Y), plus another insert before dself
+        # skip variant (insert before X ending in br @Y), plus another insert before dself
         # to verify relocation of the snippet's branch target.
         q = patch.clone(self.p, CAT, self.new, [
             {"insert": f"gload $flag\nbrt @{dself_pc}", "before": {"pc": gload_pc}},
@@ -749,6 +774,38 @@ class PrivacyTests(unittest.TestCase):
 
 @unittest.skipIf(sys.version_info < (3, 14), "the synthetic KFC needs Python 3.14 compression.zstd")
 class CookTests(unittest.TestCase):
+    def test_override_checks_every_reachable_depth(self):
+        from contextlib import ExitStack
+        from test_kfc import build_kfc
+        from kfc.archive import Kfc
+        base = asm.assemble(SRC, CAT)
+        with tempfile.TemporaryDirectory() as d, ExitStack() as cleanup:
+            d = Path(d)
+            (d / "game").mkdir()
+            build_kfc(d / "game", [(base.guid, P.TYPE_HASH, 0, P.encode(base))], [b"x"])
+            k = Kfc(d / "game")
+            cleanup.callback(k.close)
+            k.bundles[P.TYPE_HASH]["layout"] = P.LAYOUT_HASH
+            g = FakeGame(k, mini_types())
+            g.types.dump["exe_sha256"] = "synthetic"
+            rp = d / "Mod" / "impact" / "cook.json"
+            rp.parent.mkdir(parents=True)
+            def cook_step(code, guid=base.guid):
+                step = {"op": "clone", "base": "b", "guid": guid, "stem": "c",
+                        "edits": [{"insert": code, "before": {"section": "shutdown", "pc": 0}}]}
+                rp.write_text(json.dumps({"format": 1, "tool": "impact", "inputs": {"b": {"guid": base.guid}},
+                                          "steps": [step]}))
+                return cook.run(rp, g, update_manifest=True)["steps"][0]
+
+            # HALT ignores the stack. A vanilla override can reach it at either depth.
+            safe = "gload $flag\nbrt done\niconst1\ndone:"
+            step = cook_step(safe)
+            self.assertTrue(step["ok"], step)
+            self.assertIn("W_DEPTH", [f["code"] for f in step["lint"]["findings"]])
+            self.assertIn("E_DEPTH", cook_step(safe, "0d1c2b3a-4f5e-4a6b-8c7d-000000000002")["error"])
+            for code, error in ((safe + "\npop", "E_UNDERFLOW"), ("again: iconst1\nbr again", "E_OVERFLOW")):
+                self.assertIn(error, cook_step(code)["error"])
+
     def test_cook(self):
         from test_kfc import build_kfc
         from kfc.archive import Kfc

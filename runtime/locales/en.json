@@ -1065,7 +1065,11 @@
     "graphics": {
       "name": "Graphics",
       "preset_default": "Default",
-      "render_scale": "Render scale"
+      "render_scale": "Render scale",
+      "lighting": "Lighting",
+      "subsurface": "Light under the skin",
+      "subsurface_about": "Skin and other soft materials get softer edges between light and shadow, and light shines through thin parts such as ears. Only for mods that use it. Changes at the next start.",
+      "subsurface_override": "KILN_SUBSURFACE={value} overrides this setting."
     }
   },
   "set": {
@@ -1273,6 +1277,11 @@
     "listening": "Listening…",
     "pause_menu": "Pause menu",
     "keyboard_only": "Keyboard only",
+    "window": {
+      "name": "Open ShroudForge's window",
+      "note": "Set in ShroudForge",
+      "info": "This key is set in ShroudForge's own window, under Compatibility, Hotkeys. Kiln reads it when the game starts. The key of a mod that shares it can be changed here."
+    },
     "foot": {
       "idle": "Select a binding to change it."
     },
@@ -1851,6 +1860,10 @@
   },
   "saves": {
     "not_saved": "Kiln could not save some mod data; kiln.log says which."
+  },
+  "sharedkey": {
+    "notice": "{key} opens ShroudForge and also: {actions}. To change that, pick another key in the Kiln menu under Keys.",
+    "action": "{action} ({owner})"
   },
   "modstart": {
     "title": {
@@ -2519,6 +2532,12 @@
       }
     },
     "saved": "Saved in kiln/kiln.json (the launcher's Settings page has them too)."
+  },
+  "colorcode": {
+    "tip": "Type or paste a colour: #1E90FF, or 30, 144, 255",
+    "tip_alpha": "Type or paste a colour: #1E90FF, or 30, 144, 255. Two more digits or a fourth number set how solid it is: #1E90FF80",
+    "wrong": "Not a colour. Write it like #1E90FF, or 30, 144, 255.",
+    "wrong_alpha": "Not a colour. Write it like #1E90FF, #1E90FF80, or 30, 144, 255."
   },
   "letterboard": {
     "capitals": "Shift",

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Settings that hold the game's items ([ItemPicker], mod API 1.0): one item or a list of them, as Kiln's settings form shows
+// Settings that hold the game's items ([ItemPicker], mod API 0.2.82): one item or a list of them, as Kiln's settings form shows
 // and changes them; the rules without drawing, so the tests reach them (the page that picks them: PageSettingsItems.cs):
 //  - the setting's value stays the text every other setting of its type has (a debug name, an id, "[...]" for a list), so
 //    Undo, Reset, the pending edit and ConfigFile.TrySet work on it as on any text;

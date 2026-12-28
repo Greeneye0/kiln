@@ -73,8 +73,12 @@ internal static partial class Compiler
                 case "registered":
                     return (TableBlockStatus.Registered, id);
                 case "pending":
+                    var guid = Guid.TryParse((string?)b["guid"], out var g) ? g : Guid.Empty;
                     low.AfterCommit(() =>
                     {
+                        // a player refused for it reads that this server needs one more start
+                        if (section is "buildingMaterials" or "terrainMaterials" && guid != Guid.Empty) WorldTablesGate.MaterialWaits(mod.Id, name, guid);
+                        else if (section == "toolMaterialPools" && guid != Guid.Empty) WorldTablesGate.PoolWaits(mod.Id, name);
                         var text = $"{name} is new to this game: the game read its material tables at start, so it's kept for the next start and does nothing until then";
                         lock (mod.Warnings)
                             if (!mod.Warnings.Contains(text)) mod.Warnings.Add(text);

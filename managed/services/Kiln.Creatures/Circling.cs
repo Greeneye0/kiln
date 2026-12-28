@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-// CreatureRef.Circle, FlyTo, StopCircling and Circling (since 1.0): orders for the game's own Circling state. The order
+// CreatureRef.Circle, FlyTo, StopCircling and Circling (since 0.2.0-dev.33.42): orders for the game's own Circling state. The order
 // writes the circle the creature's AI reads, so it keeps its own movement, animations and attacks.
 using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace Kiln;
 
-/// <summary>Which of the game's two ways round a creature circles. Since 1.0.</summary>
+/// <summary>Which of the game's two ways round a creature circles. Since 0.2.0-dev.33.42.</summary>
 public enum CircleDirection : byte
 {
     /// <summary>The game's <c>Left</c>.</summary>
@@ -15,7 +15,7 @@ public enum CircleDirection : byte
     Right = 1,
 }
 
-/// <summary>What a circle order is doing. Since 1.0.</summary>
+/// <summary>What a circle order is doing. Since 0.2.0-dev.33.42.</summary>
 public enum CirclePhase
 {
     /// <summary>No order on the creature.</summary>
@@ -30,7 +30,7 @@ public enum CirclePhase
 }
 
 /// <summary>A circle for a creature to fly (or walk), for <see cref="CreatureRef.Circle"/>. A property left null keeps
-/// the creature's own value, which its fight may change from phase to phase. Since 1.0.</summary>
+/// the creature's own value, which its fight may change from phase to phase. Since 0.2.0-dev.33.42.</summary>
 public sealed record CircleOrder
 {
     /// <summary>The place to circle. Unused when <see cref="Around"/> is set.</summary>
@@ -67,7 +67,7 @@ public sealed record CircleOrder
     public static CircleOrder Of(EntityId target) => new() { Around = target };
 }
 
-/// <summary>Whether <see cref="CreatureRef.Circle"/> took the order, and when not, why, in words. Since 1.0.</summary>
+/// <summary>Whether <see cref="CreatureRef.Circle"/> took the order, and when not, why, in words. Since 0.2.0-dev.33.42.</summary>
 /// <param name="Ok">The order is on the creature.</param>
 /// <param name="Reason">Why it was refused; null when it was taken.</param>
 public sealed record CircleResult(bool Ok, string? Reason) : IKilnResult
@@ -76,7 +76,7 @@ public sealed record CircleResult(bool Ok, string? Reason) : IKilnResult
     public string DisplayName => Ok ? "Circle order taken" : $"Circle order refused: {Reason}";
 }
 
-/// <summary>A creature's circle as it is now, ordered or its own (<see cref="CreatureRef.Circling"/>). Since 1.0.</summary>
+/// <summary>A creature's circle as it is now, ordered or its own (<see cref="CreatureRef.Circling"/>). Since 0.2.0-dev.33.42.</summary>
 /// <param name="Phase">What the order on it is doing.</param>
 /// <param name="CirclingNow">Its AI is in the Circling state, ordered or by itself.</param>
 /// <param name="Center">The circle's centre.</param>
@@ -101,7 +101,7 @@ public sealed record CircleState(CirclePhase Phase, bool CirclingNow, WorldPosit
         $"{(Phase == CirclePhase.None ? (CirclingNow ? "Circling on its own" : "Not circling") : $"Circle order: {Phase}")}, {Radius:0.#} m from the centre, {Height:0.#} m up");
 }
 
-/// <summary>kiln.creatures' circle rows (since 1.0), appended at offset 592.</summary>
+/// <summary>kiln.creatures' circle rows (since 0.2.0-dev.33.42), appended at offset 592.</summary>
 internal static unsafe class CircleNative
 {
     public const uint HasRadius = 1u, HasHeight = 2u, HasDirection = 4u, HoldFire = 8u;
@@ -175,13 +175,13 @@ public readonly unsafe partial struct CreatureRef
     /// <see cref="CircleState.Mine"/>. The order is the calling mod's: it ends with <see cref="StopCircling"/>,
     /// <see cref="Reset"/>, the mod's unload, the creature's death, or when its area unloads; it is not saved. A creature
     /// with no enemy AI, a dead one, one whose AI is off and one another driver holds are refused with the reason. Server
-    /// world, tick thread. Since 1.0.</summary>
+    /// world, tick thread. Since 0.2.0-dev.33.42.</summary>
     /// <param name="order">The circle.</param>
     /// <returns>Whether the order was taken, and why not.</returns>
     /// <exception cref="KeyNotFoundException">The creature, or the one to circle, is gone.</exception>
     /// <exception cref="ArgumentException">A centre or a number that is not one, a negative radius, or the creature itself
     /// as the one to circle.</exception>
-    /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than 1.0.</exception>
+    /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than 0.2.0-dev.33.42.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [ServerOnly]
     [TickThreadOnly]
@@ -217,13 +217,13 @@ public readonly unsafe partial struct CreatureRef
 
     /// <summary>Flies the creature to a place and keeps it there: a circle of half a metre, level with the place, without
     /// attacks unless <paramref name="holdFire"/> is false. <see cref="StopCircling"/> gives it back its own ways. The
-    /// same rules as <see cref="Circle"/>. Since 1.0.</summary>
+    /// same rules as <see cref="Circle"/>. Since 0.2.0-dev.33.42.</summary>
     /// <param name="place">Where to hover.</param>
     /// <param name="holdFire">True (the default): it leaves its fight and starts none.</param>
     /// <returns>Whether the order was taken, and why not.</returns>
     /// <exception cref="KeyNotFoundException">The creature is gone.</exception>
     /// <exception cref="ArgumentException">The place is not one (a number that is not finite).</exception>
-    /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than 1.0.</exception>
+    /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than 0.2.0-dev.33.42.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [ServerOnly]
     [TickThreadOnly]
@@ -232,9 +232,9 @@ public readonly unsafe partial struct CreatureRef
         Circle(new CircleOrder { Center = place, Radius = 0.5f, Height = 0f, HoldFire = holdFire });
 
     /// <summary>Ends this mod's circle order: the creature's own circle and switches come back and its AI goes on as it
-    /// likes. Server world, tick thread. Since 1.0.</summary>
+    /// likes. Server world, tick thread. Since 0.2.0-dev.33.42.</summary>
     /// <returns>True when this mod had an order on it.</returns>
-    /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than 1.0.</exception>
+    /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than 0.2.0-dev.33.42.</exception>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
@@ -251,8 +251,8 @@ public readonly unsafe partial struct CreatureRef
     }
 
     /// <summary>The creature's circle now, ordered or its own, or null when it is gone or has no enemy AI. Server world,
-    /// tick thread. Since 1.0.</summary>
-    /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than 1.0.</exception>
+    /// tick thread. Since 0.2.0-dev.33.42.</summary>
+    /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than 0.2.0-dev.33.42.</exception>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]

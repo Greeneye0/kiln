@@ -96,8 +96,7 @@ internal sealed partial class PageSettings
     {
         var s = ctx.Scale;
         float px = p.WindowX, py = p.WindowY, pr = px + p.WindowWidth, pb = py + p.WindowHeight;
-        var close = false;
-        Header(ui, ctx, t, f.Label, p, owner.Name, () => close = true);
+        var close = Header(ui, ctx, t, f.Label, p, owner.Name);
         var value = _editor.Shown(owner.Id, f);
         var g = Grow(t);
         var top = py + (FormSearchTop + (g - 1) * TitleGrow) * s;

@@ -173,6 +173,7 @@ struct BuffMeta {
     bool hide_duration_in_ui = false;
     bool interaction_key = false;  // enabled InteractionLock buff key
     bool preflight_key = false;    // ItemInfo.equipment.appliedBuff key
+    bool placeholder = false;      // a saved stand-in can wait in the bank
 
     bool display_relevant() const noexcept {
         if (!known) return true;
@@ -180,7 +181,7 @@ struct BuffMeta {
     }
     bool client_sensitive() const noexcept { return interaction_key || preflight_key; }
     // Protected in the window: client decisions (interaction/preflight keys), saved effects, or unknown definitions.
-    bool is_protected() const noexcept { return !known || client_sensitive() || is_saved; }
+    bool is_protected() const noexcept { return !known || client_sensitive() || (is_saved && !placeholder); }
     bool safely_hidden_unsaved(uint8_t group_buff) const noexcept {
         return known && slot == group_buff && !client_sensitive() && !is_saved && !display_relevant();
     }
@@ -196,7 +197,7 @@ struct BuffMeta {
     uint8_t priority_class() const noexcept {
         if (interaction_key) return 0;
         if (preflight_key) return 1;
-        if (is_saved) return 2;
+        if (is_saved && !placeholder) return 2;
         if (!known) return 3;
         if (display_relevant()) return hide_duration_in_ui ? 5 : 4;
         return 6;
@@ -209,6 +210,7 @@ struct PolicySnapshot {
     uint8_t group_buff = 1;
     std::string why;  // non-empty when !valid
     std::unordered_map<uint32_t, BuffMeta> by_id;
+    std::unordered_set<uint32_t> placeholders;
 
     BuffMeta meta_of(uint32_t type_id) const {
         if (const auto it = by_id.find(type_id); it != by_id.end()) {
@@ -222,6 +224,26 @@ struct PolicySnapshot {
         u.type_id = type_id;
         u.known = false;
         return u;
+    }
+};
+
+// Preserve physical order and fill holes from the bank as before. At overflow give the last selected
+// stand-in's place to the next real effect, even on a capture before the first cleanup. Scratch only.
+struct SavedOrder {
+    const PolicySnapshot& policy;
+    struct StandIn { uint32_t index, type; };
+    std::array<StandIn, kWindow> selected{};
+    uint32_t n = 0, first_omitted = 0;
+
+    uint32_t select(uint32_t index, uint32_t type) {
+        const bool placeholder = !policy.placeholders.empty() && policy.placeholders.contains(type);
+        if (index < kWindow) {
+            if (placeholder) selected[n++] = {index, type};
+        } else if (!placeholder && n) {
+            first_omitted = selected[--n].type;
+            return selected[n].index;
+        } else if (!first_omitted) first_omitted = type;
+        return index;
     }
 };
 
@@ -1076,7 +1098,9 @@ class Manager {
                                     uintptr_t registry, uint8_t food_status, uintptr_t caller_rsp, uint32_t caller_tid,
                                     uintptr_t entity_ref) {
         CaptureOutcome out{};
-        if (!active() || food_status != 0 || !real_container || !registry) return out;
+        if (!active_.load(std::memory_order_acquire) || food_status != 0 || !real_container || !registry) return out;
+        const auto pol = policy();
+        if (!pol || !pol->valid) return out;
         if (r13 != real_container + static_cast<uintptr_t>(l_.buffs_off)) return out;
         {
             std::lock_guard dlock(dir_mu_);
@@ -1109,12 +1133,14 @@ class Manager {
             return capture_type_is_saved(registry, r.type, l_, mem_, err);
         };
 
+        SavedOrder order{*pol};
         std::array<bool, kWindow> keep{};
         uint32_t eligible_count = 0;
         for (uint32_t i = 0; i < kWindow; ++i) {
             bool rerr = false;
             if (eligible(scratch[i], &rerr)) {
                 keep[i] = true;
+                order.select(i, scratch[i].type);
                 ++eligible_count;
             }
             if (rerr) {
@@ -1126,7 +1152,6 @@ class Manager {
         uint32_t fill_cursor = 0;
         uint32_t placed_from_bank = 0;
         uint32_t saved_over = 0;
-        uint32_t first_omitted = 0;
 
         for (uint32_t j = 0; j < owner->hwm; ++j) {
             bool rerr = false;
@@ -1138,17 +1163,16 @@ class Manager {
             if (!ok) continue;
             ++eligible_count;
             while (fill_cursor < kWindow && keep[fill_cursor]) ++fill_cursor;
-            if (fill_cursor < kWindow) {
-                scratch[fill_cursor] = owner->bank[j];
-                keep[fill_cursor] = true;
-                ++fill_cursor;
+            if (fill_cursor == kWindow) ++saved_over;
+            const auto dest = order.select(fill_cursor, owner->bank[j].type);
+            if (dest < kWindow) {
+                scratch[dest] = owner->bank[j];
+                keep[dest] = true;
                 ++placed_from_bank;
-            } else {
-                ++saved_over;
-                if (!first_omitted) first_omitted = owner->bank[j].type;
             }
         }
 
+        const auto first_omitted = order.first_omitted;
         out.saved_total = eligible_count;
         out.saved_over = saved_over;
         out.first_omitted_saved = first_omitted;
@@ -1539,23 +1563,16 @@ class Manager {
 
         if (saved_total > kSavedLimit) {
             out->saved_over = saved_total - kSavedLimit;
-            // Identify the first omitted saved type (matching Capture order: physical first, then bank ascending).
+            SavedOrder order{pol};
             uint32_t seen_saved = 0;
-            uint32_t first_omitted = 0;
-            for (const BuffRow& r : win) {
-                if (r.occupied() && !r.cleansed() && pol.meta_of(r.type).is_saved) ++seen_saved;
-            }
-            if (owner.bank_active) {
-                for (uint32_t j = 0; j < owner.hwm; ++j) {
-                    const BuffRow& r = owner.bank[j];
-                    if (r.occupied() && !r.cleansed() && pol.meta_of(r.type).is_saved) {
-                        if (++seen_saved > kSavedLimit) {
-                            first_omitted = r.type;
-                            break;
-                        }
-                    }
-                }
-            }
+            const auto count = [&](const BuffRow& r) {
+                if (r.occupied() && !r.cleansed() && pol.meta_of(r.type).is_saved)
+                    order.select(seen_saved++, r.type);
+            };
+            for (const BuffRow& r : win) count(r);
+            if (owner.bank_active)
+                for (uint32_t j = 0; j < owner.hwm && (!order.first_omitted || order.n); ++j) count(owner.bank[j]);
+            const auto first_omitted = order.first_omitted;
             out->first_omitted_saved = first_omitted;
             if (!owner.saved_over_reported) {
                 owner.saved_over_reported = true;

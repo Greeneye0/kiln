@@ -1182,6 +1182,8 @@ internal static unsafe partial class UiEngine
         {
             var inner = ui.LookDepth;
             ui.ClassicHere = classic;  // its own ui.Look calls: the classic look too
+            var windowWas = ui.CurrentWindow;
+            ui.CurrentWindow = w;
             var contentWas = UiWindowChrome.ContentScale;
             UiWindowChrome.ContentScale = w.ContentScale;  // Ui.Scale, the widgets' units and styled text inside: this window's, and only inside
             try
@@ -1191,6 +1193,7 @@ internal static unsafe partial class UiEngine
             }
             finally
             {
+                ui.CurrentWindow = windowWas;
                 UiWindowChrome.ContentScale = contentWas;
             }
             ui.ClassicHere = false;

@@ -91,7 +91,8 @@ public sealed record RegionVolume
 }
 
 /// <summary>Which of the character's colours a part in a place takes a gradient from, as the game's own hair and beards have
-/// one (<see cref="BodyPartBlock.Gradient"/>). Only a game material shows it. Since 0.2.0-dev.33.34 (experimental).</summary>
+/// one (<see cref="BodyPartBlock.Gradient"/>). A game material that takes one shows it, and a mod's own with
+/// <see cref="MaterialBlock.Gradient"/>. Since 0.2.0-dev.33.34 (experimental).</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public enum PartGradient
 {

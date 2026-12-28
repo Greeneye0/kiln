@@ -748,7 +748,9 @@ public static unsafe partial class Players
                 var p = _identityPlayers[i];
                 var steam = (r.Flags & HasSteamId) != 0 ? r.SteamId : 0UL;
                 if (p.Entity.Value != r.Entity || p.Handle != r.Handle || p.JoinedStep != r.JoinedStep ||
-                    p.AccountId != r.AccountId || p.SteamId != steam || (uint)p.State != r.State || p.Slot != (int)r.Slot)
+                    p.AccountId != r.AccountId || p.SteamId != steam || (uint)p.State != r.State || p.Slot != (int)r.Slot ||
+                    p.IsInGameplayKnown != ((r.Flags & HasGameplay) != 0) ||
+                    p.IsInGameplay != ((r.Flags & (HasGameplay | InGameplay)) == (HasGameplay | InGameplay)))
                 {
                     same = false;
                     break;

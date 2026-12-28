@@ -154,7 +154,7 @@ internal readonly struct SettingsWords
             List<string>? unmatched = null;
             foreach (var key in keys)
                 if (!valid.Contains(key) && LooksLikeSettingKey(key, bare))
-                    (unmatched ??= []).Add(key);
+                    (unmatched ??= []).Add(ModLocale.CleanSettingText(key, singleLine: true) ?? "…");
             if (unmatched is not { Count: > 0 }) return;
 
             var shown = unmatched.Count <= 5

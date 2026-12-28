@@ -18,6 +18,28 @@ internal sealed partial class PageSettings
     {
         public string FocusKey { get; } = SectionPrefix + Id;
         public string Widget { get; } = "##" + SectionPrefix + Id;
+
+        // A group lives only as long as its shown fields. Fit the two ends together once per layout, including
+        // the spaces that keep a closed section's mark off the scroll bar.
+        private (float Width, float Scale, uint Revision, bool Open, string Language) _layout;
+        private (string Name, string? Mark) _words;
+        public (string Name, string? Mark) Words(UiDraw ui, UiTokens t, IReadOnlyList<SettingField> shown, bool open, float width, float s)
+        {
+            var layout = (width, s, t.Revision, open, KilnText.Language);
+            if (_layout == layout) return _words;
+            var mark = open ? null : SectionMark(shown, Start, End);
+            if (mark is not null)
+            {
+                var room = width - 40 * s;  // leave room for the divider, and up to a third of the rest for the caption
+                var keep = Math.Min(room / 3, ui.MeasureStyledText(Caption!, GameTextStyle.UiCaption).Width);
+                var limit = room - keep - ui.MeasureStyledText("  ", GameTextStyle.UiSecondary).Width;
+                mark = limit > 0 ? SettingsDraw.Fit(ui, mark, GameTextStyle.UiSecondary, limit) + "  " : null;
+                if (mark is not null) width = room - ui.MeasureStyledText(mark, GameTextStyle.UiSecondary).Width;
+            }
+            _words = (SettingsDraw.Fit(ui, Caption!, GameTextStyle.UiCaption, Math.Max(1, width)), mark);
+            _layout = layout;
+            return _words;
+        }
     }
 
     private const string SectionPrefix = "section:";
@@ -28,11 +50,13 @@ internal sealed partial class PageSettings
 
     // the open form's fields by config and path, and what of them needs another setting: made again when the owner is read again
     private (IReadOnlyList<SettingField>? Of, Dictionary<(string File, string Path), SettingField>? ByPath, int Captions) _fieldMap;
-    private readonly Dictionary<string, (SettingField Of, SettingField? By, ConfigCondition Needs, SettingField Field)> _unused = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (SettingField Of, SettingField Field, bool Hide, string? By)> _dressed = new(StringComparer.Ordinal);
+    private object? _gesture;
+    private long _conditionsAt;
     private readonly List<SettingField> _drawn = [];
     private IReadOnlyList<SettingField> _visible = [];
     private string? _openFor;  // a setting the form is opened on: its section opens
-    private string? _focusCaption;
+    private string? _focusCaption, _lastCaptionField;
     private readonly Dictionary<string, string> _hiddenBy = new(StringComparer.Ordinal);
     private float? _focusedTop;
     private (string Owner, string File) _valuesOf;
@@ -50,12 +74,13 @@ internal sealed partial class PageSettings
     {
         _groups = (null, []);
         _fieldMap = default;
-        _unused.Clear();
+        _gesture = null;
+        _dressed.Clear();
         _drawn.Clear();
         _visible = [];
         _shown = (null, "", [], null);
         _formPlan = [];
-        _lastCaption = _focusCaption = null;
+        _lastCaption = _focusCaption = _lastCaptionField = null;
         _focusedTop = null;
         _hiddenBy.Clear();
         _openFor = null;
@@ -83,7 +108,7 @@ internal sealed partial class PageSettings
                 captions++;
             }
         _fieldMap = (owner.Fields, byPath, captions);
-        _unused.Clear();
+        _dressed.Clear();
     }
 
     /// <summary>The field as the form shows it now: one whose [ShowWhen] does not hold by the values shown (a drag in progress
@@ -94,17 +119,31 @@ internal sealed partial class PageSettings
         hide = false;
         if (f.Needs is not { } needs) return f;
         MapFields(owner);
-        _valuesOf = (owner.Id, needs.File.Id);
-        if (needs.File.UnmetCondition(needs.Path, _valueOf ??= ShownValue) is not { } unmet) return f;
-        hide = unmet.Hidden && f.Error is null && !f.RestartPending;
-        var by = _fieldMap.ByPath!.GetValueOrDefault((needs.File.Id, unmet.Needs.Path));
-        if (hide && by is not null) _hiddenBy[f.Key] = by.Key;
-        if (f.Locked is not null) return f;
-        if (_unused.TryGetValue(f.Key, out var had) && ReferenceEquals(had.Of, f) && ReferenceEquals(had.By, by) && ReferenceEquals(had.Needs, unmet.Needs))
-            return had.Field;
-        var dressed = f with { Locked = SettingsText.Needs(by, unmet.Needs), Unused = true };
-        _unused[f.Key] = (f, by, unmet.Needs, dressed);
-        return dressed;
+        // Parsing an enum or duration from the form's displayed value allocates. The snapshot is immutable
+        // between reads except for an active gesture and a controller omitted from the form (read from Config).
+        var revision = Config.ChangeRevision;
+        if (!ReferenceEquals(_gesture, _editor.Gesture) || _conditionsAt != revision)
+        {
+            _gesture = _editor.Gesture;
+            _conditionsAt = revision;
+            _dressed.Clear();
+        }
+        if (!_dressed.TryGetValue(f.Key, out var row) || !ReferenceEquals(row.Of, f))
+        {
+            _valuesOf = (owner.Id, needs.File.Id);
+            row = (f, f, false, null);
+            if (needs.File.UnmetCondition(needs.Path, _valueOf ??= ShownValue) is { } unmet)
+            {
+                var by = _fieldMap.ByPath!.GetValueOrDefault((needs.File.Id, unmet.Needs.Path));
+                row.Hide = unmet.Hidden && f.Error is null && !f.RestartPending;
+                row.By = by?.Key;
+                if (f.Locked is null) row.Field = f with { Locked = SettingsText.Needs(by, unmet.Needs), Unused = true };
+            }
+            _dressed[f.Key] = row;
+        }
+        hide = row.Hide;
+        if (hide && row.By is not null) _hiddenBy[f.Key] = row.By;
+        return row.Field;
     }
 
     private object? ShownValue(string path) =>
@@ -145,6 +184,13 @@ internal sealed partial class PageSettings
 
     private bool IsOpen(string ownerId, FieldGroup g, bool searching) =>
         searching || !g.Closes || (_sections.TryGetValue((ownerId, g.Id), out var open) ? open : !g.StartsClosed);
+
+    private static bool HasCaption(FieldGroup[] groups, string key)
+    {
+        foreach (var g in groups)
+            if (g.Closes && g.FocusKey == key) return true;
+        return false;
+    }
 
     private static FieldGroup? GroupOf(FieldGroup[] groups, IReadOnlyList<SettingField> shown, string key)
     {
@@ -202,10 +248,8 @@ internal sealed partial class PageSettings
             ui.DrawRect(UiLayer.Window, x0 - 6 * s, cy - reach, x1 + 6 * s, cy + reach, t[UiToken.SelectedBar], 0, Math.Max(1, MathF.Round(s)));
         SettingsDraw.Arrow(ui, x0 + 5 * s, cy, 10 * s, open, t[it.Hovered || it.Focused ? UiToken.Ink : UiToken.CaptionGold]);
         var words = x0 + 18 * s;
-        var mark = open ? null : SectionMark(shown, g.Start, g.End);
-        if (mark is not null) mark += "  ";  // the rule runs to the region's edge: its words keep off the scroll bar
-        var room = x1 - words - (mark is null ? 0 : ui.MeasureStyledText(mark, GameTextStyle.UiSecondary).Width + 40 * s);
-        SettingsDraw.Divider(ui, words, cy, SettingsDraw.Fit(ui, g.Caption!, GameTextStyle.UiCaption, room), s, mark);
+        var (name, mark) = g.Words(ui, t, shown, open, x1 - words, s);
+        SettingsDraw.Divider(ui, words, cy, name, s, mark);
         if (it.Focused) ctx.Focused(g.FocusKey);
         if (!pressed) return it.Focused;
         _editor.Flush(_target, ctx.NowMs);  // a value being typed in it applies, as when its box loses the focus

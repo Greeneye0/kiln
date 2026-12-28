@@ -5838,7 +5838,8 @@
         "dlssBalancedScale": "Масштаб рендера DLSS, «Баланс»",
         "dlssPerformanceScale": "Масштаб рендера DLSS, «Производительность»",
         "dlssUltraPerformanceScale": "Масштаб рендера DLSS, «Ультрапроизводительность»",
-        "readout": "Показатели"
+        "readout": "Показатели",
+        "subsurface": "Свет под кожей"
       },
       "upscaler": {
         "title": "Вместо FSR 3 игры",
@@ -6856,7 +6857,8 @@
       "optiscaler-log": "Собственный лог OptiScaler",
       "shroudforge-log": "Сообщения о запуске из журнала клиента ShroudForge",
       "mod-log": "Собственный лог другого мода",
-      "mod-data-log": "Собственный лог мода из его папки данных"
+      "mod-data-log": "Собственный лог мода из его папки данных",
+      "kiln-prev-log": "Лог Kiln за предыдущий сеанс"
     },
     "never": {
       "title": "Никогда не попадает в отчёт",

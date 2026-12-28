@@ -46,7 +46,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/brains_test.cpp" -o "$KILN_OUT/creatures-tests/brains-test"
 "$KILN_OUT/creatures-tests/brains-test"
-# circle orders (since 1.0): the game's own circling values written and put back, over a fake world
+# circle orders (since 0.2.0-dev.33.42): the game's own circling values written and put back, over a fake world
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/circling_test.cpp" -o "$KILN_OUT/creatures-tests/circling-test"
 "$KILN_OUT/creatures-tests/circling-test"

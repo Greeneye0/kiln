@@ -1312,6 +1312,8 @@ internal static partial class NetEngine
         if (tick.Step % 25 != 0 && !AdmissionChanged) return;  // ~1 s on a dedicated server
         AdmissionChanged = false;
         NetAdvertise.Tick();
+        // a player's own game has each block's warning; its one line is for whoever runs a server
+        if (tick.Step % 25 == 0 && Kiln.Client.IsDedicatedServer) WorldTablesGate.Tick(_config.ModSync != ModSyncPolicy.Off);
         var now = DateTime.UtcNow;
         var requiredExist = RequiredServerMods().Count > 0 || Announced().Any(c => c.Required);
         var gate = NetAdmission.ReadGate();

@@ -33,6 +33,7 @@
 #include "game_functions/visuals.g.h"
 #include "kiln_game_enum.hpp"
 #include "own_pose.h"
+#include "preview_parts.h"
 #include "seh.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_world.h"
@@ -41,6 +42,11 @@
 namespace gf = kiln::gate::functions;
 
 namespace kpl {
+
+struct PreviewItems {
+    std::map<std::pair<uint32_t, uint32_t>, Guid> models;
+};
+
 namespace {
 
 constexpr char kCap[] = "visuals.body_places";
@@ -188,6 +194,8 @@ struct Live {
     const void* gradients = nullptr;
     const void* items = nullptr;
     const char* faulted = nullptr;  // the game's call that faulted: no other is made after it
+    bool in_world = true;  // false: the figure of the character preview
+    const PreviewItems* resolved = nullptr;
     kvis::seh::Fault fault;
 
     template <class F>
@@ -217,10 +225,13 @@ struct Live {
         if (!read(m + g_cst.model_ready, &set_up) || set_up != 1 || !read(m + g_cst.model_mesh, &mesh)) return false;
         if (!mesh) return true;  // no mesh of its own: nothing to wait for
         const uintptr_t loader = pointer(reinterpret_cast<uintptr_t>(models) + g_cst.meshes);
-        const uintptr_t entries = loader ? pointer(loader + g_cst.entries) : 0;
+        // The handle's low word can address more slots than the loader owns. The waiting set counts bits.
         const uint32_t index = mesh & 0xffffu;
-        if (!entries) return false;
-        const uintptr_t entry = entries + static_cast<uintptr_t>(index) * g_cst.stride;
+        Span entries{}, waiting{};
+        if (!loader || !read(loader + g_cst.entries, &entries) || index >= entries.count ||
+            reinterpret_cast<uintptr_t>(entries.data) < kMinUser)
+            return false;
+        const uintptr_t entry = reinterpret_cast<uintptr_t>(entries.data) + static_cast<uintptr_t>(index) * g_cst.stride;
         uint8_t generation = 0, loads = 0, error = 0;
         if (!read(entry + g_cst.generation, &generation) || generation != (mesh >> 16) ||
             !read(entry + g_cst.loads, &loads) || !read(entry + g_cst.error, &error))
@@ -229,15 +240,20 @@ struct Live {
             *failed = true;
             return false;
         }
-        const uintptr_t waiting = pointer(loader + g_cst.waiting);
         uint64_t word = 0;
-        if (!waiting || !read(waiting + (index >> 6) * sizeof word, &word)) return false;
+        if (!read(loader + g_cst.waiting, &waiting) || index >= waiting.count ||
+            reinterpret_cast<uintptr_t>(waiting.data) < kMinUser ||
+            !read(reinterpret_cast<uintptr_t>(waiting.data) + (index >> 6) * sizeof word, &word))
+            return false;
         return !loads && !(word >> (index & 63) & 1);
     }
-    bool may_make() { return !faulted && g_makes < kMakesPerStep; }
+    // A preview Update is a step of its own and can run between two slices of one world step.
+    int preview_makes = 0;
+    int& makes() { return in_world ? g_makes : preview_makes; }
+    bool may_make() { return !faulted && makes() < kMakesPerStep; }
     uint32_t create(const Guid& g, const void* transform) {
         if (faulted) return 0;
-        ++g_makes;
+        ++makes();
         uint8_t bytes[16];
         g.put(bytes);
         uint32_t h = 0;
@@ -267,16 +283,24 @@ struct Live {
         const Span one{&h, 1};
         call("InstanceSetVisibility", [&] { g_calls.visible(renderer, &one, kAllHidden, visible); });  // every view, as the game asks
     }
-    uint32_t pose_for(uint32_t entity, uint32_t set) { return kop::pose_for(entity, set); }
+    // A mod's own bones have their pose in the world's scene only.
+    uint32_t pose_for(uint32_t entity, uint32_t set) { return in_world ? kop::pose_for(entity, set) : 0; }
     // The model the item names for a character with these fits. The game answers only for the item's own slot, which is
     // found by asking.
     bool item_model(uint32_t item, uint32_t blend, Guid* out) {
         if (faulted) return false;
         const auto key = std::make_pair(item, blend);
-        if (const auto known = g_item_models.find(key); known != g_item_models.end()) {
+        if (!in_world && !resolved) return false;
+        const auto& cache = in_world ? g_item_models : resolved->models;
+        if (const auto known = cache.find(key); known != cache.end()) {
             *out = known->second;
             return !out->zero();
         }
+        if (!in_world || !select_model(item, blend, out)) return false;
+        g_item_models.emplace(key, *out);
+        return !out->zero();
+    }
+    bool select_model(uint32_t item, uint32_t blend, Guid* out) {
         if (!g_can_select || !items) return false;
         const auto found = gf::content::itemRegistryFind::call(g_owner, item, const_cast<void*>(items));
         if (!found.ok() || !found.value) return false;  // the item isn't there (yet): asked again
@@ -289,9 +313,8 @@ struct Live {
             model = Guid::of(result);
             break;
         }
-        g_item_models.emplace(key, model);
         *out = model;
-        return !model.zero();
+        return true;
     }
 };
 
@@ -891,6 +914,23 @@ bool resolve() {
     return true;
 }
 
+// ---- the figure of the game's character preview (preview_parts.cpp): the same rules on another scene, under g_stage_mu ----
+struct Preview {
+    Runner runner;
+    Plan plan;               // one character, always under the same number
+    uint64_t version = 0;    // of the table it was taken from
+    uint64_t sequence = 0;
+    uint32_t list = 0;
+    uint64_t steps = 0;
+    void* renderer = nullptr;
+    void* models = nullptr;
+    uint32_t pose = 0;
+    bool raised = false;     // a slot carries a region's shape
+    bool failed = false;     // only cleanup may call the renderer after a preview fault
+};
+Preview& g_preview = *new Preview();
+std::atomic<bool> g_preview_defs_changed{false};
+
 bool accepting() { return g_ready.load(std::memory_order_acquire) || g_server.load(std::memory_order_acquire); }
 
 }  // namespace
@@ -938,6 +978,7 @@ void places_retire(KilnOwner owner) {
     (void)replace_wings(owner, {});
     g_table.retire(owner);
     g_defs_changed.store(true);
+    g_preview_defs_changed.store(true);
 }
 
 void places_unload() {
@@ -1029,6 +1070,7 @@ KilnResult KILN_CALL placed_part_defs(KilnOwner owner, const KilnVisualsPlacedPa
     if (g_server.load(std::memory_order_acquire)) return KILN_OK;
     const KilnResult rc = g_table.set_defs(owner, std::move(in));
     g_defs_changed.store(true);
+    g_preview_defs_changed.store(true);
     return rc;
 }
 
@@ -1098,5 +1140,185 @@ KilnResult KILN_CALL placed_part_state(uint32_t entity, KilnVisualsPlacedPartSta
     }
     return KILN_OK;
 }
+
+bool preview_worn(uint32_t list) {
+    const std::shared_ptr<const Plan> plan = list ? g_table.plan() : nullptr;
+    return plan && plan->find(list);
+}
+
+uint64_t preview_sequence(uint32_t list) {
+    const auto plan = g_table.plan();
+    const auto* row = plan ? plan->find(list) : nullptr;
+    return row ? row->sequence : UINT64_MAX;
+}
+
+bool preview_model(const void* items, uint32_t item, uint32_t blend, uint8_t model[16]) {
+    if (!g_ready.load(std::memory_order_acquire) || !items) return false;
+    char faulted[160] = "";
+    bool there = false;
+    {
+        std::lock_guard lock(g_stage_mu);
+        if (g_preview.failed) return false;
+        Live game;
+        game.items = items;
+        Guid g;
+        there = game.select_model(item, blend, &g) && !g.zero();
+        if (there) g.put(model);
+        if (game.faulted) {
+            g_preview.failed = true;
+            say_fault(faulted, game);
+        }
+    }
+    if (*faulted) kpp::parts_fault(faulted);
+    return there;
+}
+
+std::shared_ptr<const PreviewItems> preview_items(const void* registry, uint32_t list, uint32_t blend) {
+    const auto plan = list ? g_table.plan() : nullptr;
+    const PlanEntity* row = plan ? plan->find(list) : nullptr;
+    if (!row) return {};
+    blend |= row->fits;
+    std::shared_ptr<PreviewItems> items;
+    for (const PlanPart& part : row->parts) {
+        if (!part.def) continue;
+        const Variant* model = choose(part.def->models, blend);
+        if (!model || !model->model.zero()) continue;
+        uint8_t bytes[16];
+        if (!preview_model(registry, part.def->item, blend, bytes)) continue;
+        if (!items) items = std::make_shared<PreviewItems>();
+        items->models.emplace(std::make_pair(part.def->item, blend), Guid::of(bytes));
+    }
+    return items;
+}
+
+bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) {
+    *out = {};
+    if (!g_ready.load(std::memory_order_acquire) || !f.scene) return false;
+    char faulted[160] = "";
+    {
+        std::lock_guard lock(g_stage_mu);
+        Preview& p = g_preview;
+        if (p.failed) return false;
+        Live game;
+        game.in_world = false;
+        game.renderer = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(f.scene) + g_cst.renderer));
+        if (!game.renderer) return false;
+        game.models = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(game.renderer) + g_cst.models));
+        game.resolved = f.items.get();
+        if (!game.models) return false;
+        if (p.renderer != game.renderer || p.models != game.models) {  // a new scene or device
+            p.runner.world_gone([&](const void* model) {
+                if (p.models == game.models) game.release(model);
+            });
+            if (p.models && p.models != game.models) loads.forget();
+            p.renderer = game.renderer;
+            p.models = game.models;
+            p.pose = 0;
+            p.raised = false;
+        }
+        loads.step(game, [](const Guid& model) {
+            uint8_t bytes[16];
+            model.put(bytes);
+            char text[33];
+            for (int i = 0; i < 16; ++i) std::snprintf(text + i * 2, 3, "%02x", bytes[i]);
+            logf(KILN_LOG_WARN, "visuals: the character preview keeps the game's part: the model %s is not in this game or did "
+                                "not load. Kiln keeps trying", text);
+        });
+        if (g_preview_defs_changed.exchange(false)) {
+            p.runner.try_again();
+            p.version = 0;
+        }
+        if (const uint64_t version = g_table.version(); p.version != version || p.list != f.list || p.sequence != f.sequence) {
+            const std::shared_ptr<const Plan> all = f.list ? g_table.plan() : nullptr;
+            const PlanEntity* mine = all ? all->find(f.list) : nullptr;
+            p.plan.list.clear();
+            // The editor publishes the next slot's list before naming its figure. A pending
+            // Update of the old slot must never borrow the replacement, even for one frame.
+            if (mine && (!f.sequence || mine->sequence == f.sequence)) {
+                p.plan.list.push_back(*mine);
+                p.plan.list.back().entity = kPreviewCharacter;
+            }
+            p.version = version;
+            p.list = f.list;
+            p.sequence = f.sequence;
+        }
+        const PlanEntity* planned = p.plan.find(kPreviewCharacter);
+        if (!game.faulted) p.runner.begin(++p.steps, planned ? &p.plan : nullptr, game);
+        std::vector<Guid> regions;
+        if (planned && !game.faulted) {
+            Character c;
+            c.entity = kPreviewCharacter;
+            c.transform = f.transform;
+            c.pose = p.pose == f.pose ? f.pose : 0;  // a new pose has no figure in it in its first update
+            c.hide = f.hide;
+            c.raw_hide = f.worn_hide;
+            c.blend = f.blend | planned->fits;
+            std::memcpy(c.handles, f.handles, sizeof c.handles);
+            std::memcpy(c.colors, f.colors, sizeof c.colors);
+            c.hair_gradient = f.hair_gradient;
+            c.beard_gradient = f.beard_gradient;
+            const std::vector<Seen>& rows = p.runner.step(*planned, c, game);
+            regions = planned->regions;
+            for (size_t i = 0; i < rows.size() && i < planned->parts.size(); ++i)
+                if (const Def* def = planned->parts[i].def.get(); def && rows[i].state == kDrawn)
+                    regions.insert(regions.end(), def->regions.begin(), def->regions.end());
+            out->hides = p.runner.hides(kPreviewCharacter);
+            out->fits = planned->fits;
+        }
+        p.pose = f.pose;
+        if (kbr::regions_active() && (p.raised || !regions.empty())) {
+            p.raised = false;
+            for (uint32_t s = 0; s < kSlots && !game.faulted; ++s)
+                if (f.handles[s])
+                    p.raised |= kbr::regions_apply(game.renderer, f.handles[s], f.models[s], regions, &game.faulted, &game.fault);
+        }
+        if (game.faulted) {
+            p.failed = true;
+            say_fault(faulted, game);
+        }
+    }
+    if (*faulted) kpp::parts_fault(faulted);
+    return !*faulted;
+}
+
+bool preview_drop(const void* scene, kpp::Loads& loads, bool replacing) {
+    char faulted[160] = "";
+    {
+        std::lock_guard lock(g_stage_mu);
+        Preview& p = g_preview;
+        Live game;
+        game.in_world = false;
+        game.renderer = scene ? reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(scene) + g_cst.renderer)) : nullptr;
+        game.models = game.renderer ? reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(game.renderer) + g_cst.models)) : nullptr;
+        // A temporary loss of the scene is not proof the manager is gone. Retain both sets of
+        // references until another Update supplies a live renderer, as on a world change.
+        if (p.models && !game.models) return false;
+        if (game.renderer && game.renderer == p.renderer && p.models == game.models) p.runner.drop_all(game);
+        else p.runner.world_gone([&](const void* model) {
+            if (p.models == game.models) game.release(model);
+        });
+        if (game.models && (!p.models || game.models == p.models)) loads.drop(game, replacing);
+        else loads.forget();
+        p.plan.list.clear();
+        p.version = 0;
+        p.list = p.pose = 0;
+        p.renderer = nullptr;
+        p.models = loads.any() ? game.models : nullptr;
+        p.raised = false;
+        if (game.faulted) {
+            p.failed = true;
+            say_fault(faulted, game);
+        }
+    }
+    if (*faulted) kpp::parts_fault(faulted);
+    return true;
+}
+
+bool preview_has() {
+    std::lock_guard lock(g_stage_mu);
+    return g_preview.runner.instances() != 0;
+}
+
+uint32_t preview_gradient(const void* registry, uint32_t color) { return gradient_of(registry, color); }
 
 }  // namespace kpl

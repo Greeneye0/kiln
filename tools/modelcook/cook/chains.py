@@ -30,11 +30,20 @@ MAX_PALETTE = 256  # the render skin's indices and ChainData.joints are u8
 RIGID_TOLERANCE = 1e-4  # a bind matrix's rotation part is orthonormal to this, its determinant +1
 MAX_REACH = 32.7675  # metres: ceil(2000 L) has to fit the u16 extentMaxAllowedDist
 # Fixed v1 tuning (docs/kiln/modding/models.md#physics, from the game's own chains); stiffness, bend, damping, mass and radius come from the request,
-# and so do gravityScale, angleLimitCos, motionRadius and linearInertia* when the request gives them (_tune).
+# and so do gravityScale, angleLimitCos, motionRadius, linearInertia* and dragCoefficient when the request gives them (_tune).
 CONFIG = {"stretchLimit": 1.0, "friction": 0.1, "linearInertiaHorizontal": round(0.2 * 65535 / 2), "linearInertiaVertical": round(0.2 * 65535 / 2),
           "angularInertia": 0.2, "centrifugalInertia": 0.2, "dragCoefficient": 0.0, "restCurvatureScale": 0.0, "compressionLimit": 0.7,
           "motionRadius": [1.0, 2.0, 3.0, 3.0, 3.0, 3.0, 3.0], "bendStiffnessTipScale": 255, "gravityScale": 100, "angleLimitCos": [0] * 7}
 GRAVITY = 9.81
+# A chain's wind. The solver mixes min(1, inverseMass x dragCoefficient x h) of the air's motion into a joint's in a step of h seconds; Kiln's client
+# gives the air its speed for the chains it knows by WIND_MARK (native/services/visuals/line_wind_core.h, which reads the same numbers). Times the mass,
+# so that a heavy chain leans as far as a light one. At WIND_MOST a joint moves with the air in any step the game makes: past it nothing changes, and
+# inverseMass x dragCoefficient stays a number.
+WIND_PER_SECOND = 0.5  # of the air's speed a joint takes on per second at wind 1: a chain leans some 14 degrees on average, 0 to 28 as the gusts come and go
+WIND_MOST = 1e6
+WIND_MARK = b"KW1"  # in the three bytes after RenderModelChain2.propagateRotation (a bool, read as one byte), 0 in every other model
+CHAIN_AT, CHAINS2_AT, CHAIN2_SIZE = 0xE0, 8, 140  # RenderModel.chain, RenderModelChainData.chains2, sizeof RenderModelChain2 (rendermodel.PHYSICS_LAYOUTS)
+FLT_MAX = 3.4028234663852886e38
 EMPTY_COLLIDER = {"hasSkinning": False, "spheres": [], "capsules": []}
 
 
@@ -260,7 +269,7 @@ def _matrix43(m):
 
 
 def _tune(cfg, c):
-    """The four fields a chain may give, over CONFIG's values."""
+    """The optional fields a chain may give, over CONFIG's values."""
     if c.gravity_scale is not None:
         cfg["gravityScale"] = round_away(100 * c.gravity_scale)
     if c.angle_limit is not None:  # the cosine of the angle, -1..1 as 0..65535: the same at every link
@@ -269,6 +278,45 @@ def _tune(cfg, c):
         cfg["motionRadius"] = list(c.reach) + [c.reach[-1]] * (len(cfg["motionRadius"]) - len(c.reach))
     if c.inertia is not None:
         cfg["linearInertiaHorizontal"] = cfg["linearInertiaVertical"] = round_away(c.inertia * 65535 / 2)
+    if c.wind is not None:
+        cfg["dragCoefficient"] = min(min(c.wind * WIND_PER_SECOND, WIND_MOST) * c.particle_mass_kg, FLT_MAX)
+
+
+def _chain2_offsets(data):
+    """Where each RenderModelChain2 of an encoded RenderModel begins."""
+    chain = struct.unpack_from("<i", data, CHAIN_AT)[0]
+    if not chain:
+        return []
+    at = CHAIN_AT + chain + CHAINS2_AT
+    rel, count = struct.unpack_from("<iI", data, at)
+    return [at + rel + i * CHAIN2_SIZE for i in range(count)]
+
+
+def mark_wind(data, chains2):
+    """An encoded RenderModel with WIND_MARK in each chain that has a wind (chains2: its description); the same bytes when none has."""
+    windy = [i for i, c in enumerate(chains2) if c["config"]["dragCoefficient"] > 0]
+    if not windy:
+        return data
+    out, at = bytearray(data), _chain2_offsets(data)
+    for i in windy:
+        out[at[i] + 1:at[i] + 1 + len(WIND_MARK)] = WIND_MARK
+    return bytes(out)
+
+
+def wind_marks(data):
+    """Whether each chain of an encoded RenderModel has WIND_MARK."""
+    return [data[o + 1:o + 1 + len(WIND_MARK)] == WIND_MARK for o in _chain2_offsets(data)]
+
+
+def without_marks(data):
+    """An encoded RenderModel as the types alone encode it: WIND_MARK taken out of its chains, anything else in those bytes left where it is."""
+    at = [o for o, marked in zip(_chain2_offsets(data), wind_marks(data)) if marked]
+    if not at:
+        return data
+    out = bytearray(data)
+    for o in at:
+        out[o + 1:o + 1 + len(WIND_MARK)] = bytes(len(WIND_MARK))
+    return bytes(out)
 
 
 def chain_guid(mod, model, root, tip):
@@ -325,6 +373,8 @@ def chain_data(plan, target, model_index, mod, model):
                        "maxDistMm": max_dist, "guid": guid, "slots": [model_index[j] for j in path]})
         if c.colliders:
             report[-1]["colliders"] = len(c.colliders)
+        if c.wind is not None:
+            report[-1]["wind"] = c.wind
     return out, report, warns
 
 

@@ -9,7 +9,7 @@
 //   4. the last four inputs by Location are vec4, vec2, vec3, float (bind position and normal.x, normal.yz), loaded once;
 //   5. outputs 0..5 each stored once, six OpStore in a row then the only OpReturn; no OpKill.
 // What it adds, before those stores: the reference's decode, `if (tagged && has overlay)` around the block, and three
-// OpPhi for the values stored to targets 0..2. Only new ids, and types and constants are reused by shape.
+// OpPhi for the values stored to targets 0..3. Only new ids, and types and constants are reused by shape.
 #include "overlay_patch.h"
 
 #include "mesh_glow_patch.h"
@@ -108,6 +108,7 @@ enum : uint32_t {
     OpFOrdLessThan = 184,
     OpFOrdGreaterThan = 186,
     OpShiftRightLogical = 194,
+    OpShiftLeftLogical = 196,
     OpBitwiseOr = 197,
     OpBitwiseAnd = 199,
     OpBitFieldUExtract = 203,
@@ -594,6 +595,7 @@ struct Linker {
             const uint32_t type = m.pointee(g.out_var[k]);
             if (k < 2 && !m.is_vec(type, true, 4)) return no("target 0 or 1 is not a vec4");
             if (k == 2 && !m.is_vec(type, false, 4)) return no("target 2 is not a uvec4");
+            if (k == 3 && !m.is_u32(type)) return no("target 3 is not a uint");
         }
         uint32_t positions = 0, normals = 0, stores = 0, returns = 0, watched = 0;
         for (uint32_t i = g.function + 1; i < g.function_end; ++i) {
@@ -722,6 +724,7 @@ bool layout_of(uint32_t op, uint32_t wc, Layout& l) {
         case OpConvertFToS: case OpConvertUToF: case OpDPdx: case OpDPdy:
             range(3, 4);
             return true;
+        case OpShiftLeftLogical: case OpShiftRightLogical: case OpBitwiseAnd: case OpBitwiseOr: case OpINotEqual:
         case OpVectorShuffle: case OpSampledImage: case OpIAdd: case OpFAdd: case OpISub: case OpFSub: case OpFMul:
         case OpFDiv: case OpVectorTimesScalar: case OpSGreaterThan: case OpFOrdLessThan: case OpFOrdGreaterThan:
             range(3, 5);
@@ -794,9 +797,9 @@ struct BlockLinker {
             if (in.op != OpVariable) continue;
             if (in.wc != 4) return no("an overlay block variable has an initializer");
             const Decor d = src.decor(x[2]);
-            if (x[3] == kScInput && d.location < 7) {
+            if (x[3] == kScInput && d.location < 8) {
                 inputs[x[2]] = d.location;
-            } else if (x[3] == kScOutput && d.location < 3) {
+            } else if (x[3] == kScOutput && d.location < 4) {
                 outputs[x[2]] = d.location;
             } else if (x[3] == kScUniformConstant && d.set == 4 && d.binding == 0) {
                 const uint32_t array = src.pointee(x[2]);
@@ -816,7 +819,7 @@ struct BlockLinker {
                 return no("the overlay block has a variable the linker doesn't know");
             }
         }
-        if (uniforms != 3 || inputs.size() != 7 || outputs.size() != 3)
+        if (uniforms != 3 || inputs.size() != 8 || outputs.size() != 4)
             return no("the overlay block lacks an input, output, image array or sampler");
         for (uint32_t cap : src.caps)
             if (std::find(g.m.caps.begin(), g.m.caps.end(), cap) == g.m.caps.end())
@@ -825,7 +828,7 @@ struct BlockLinker {
     }
 
     // Appends the decode, the selection, the block and the phis to e.code. `result`: the values to store to 0..2.
-    bool splice(uint32_t (&result)[3]) {
+    bool splice(uint32_t (&result)[4]) {
         const Game& g = link.g;
         const Module& m = g.m;
         std::unordered_map<uint32_t, uint32_t> inputs, outputs;
@@ -836,12 +839,12 @@ struct BlockLinker {
         const uint32_t v3 = e.type(OpTypeVector, {f32, 3}), v4 = e.type(OpTypeVector, {f32, 4}),
                        u4 = e.type(OpTypeVector, {u32, 4});
         const uint32_t slot = e.id(), row = e.id(), position = e.id(), normal = e.id();
-        const uint32_t argument[7] = {slot, row, position, normal, g.stored[0], g.stored[1], g.stored[2]};
-        const uint32_t argument_type[7] = {u32, u32, v3, v3, v4, v4, u4};
+        const uint32_t argument[8] = {slot, row, position, normal, g.stored[0], g.stored[1], g.stored[2], g.stored[3]};
+        const uint32_t argument_type[8] = {u32, u32, v3, v3, v4, v4, u4, u32};
 
         // What is left of the block's function once its inputs, outputs and return are replaced.
         std::vector<uint32_t> kept;
-        uint32_t stored[3] = {}, returns = 0, entry = 0, last = 0;
+        uint32_t stored[4] = {}, returns = 0, entry = 0, last = 0;
         const uint32_t merge = e.id();
         bool ended = false;
         for (uint32_t i = src.functions[0] + 1; i < src.insts.size() && !ended; ++i) {
@@ -870,7 +873,7 @@ struct BlockLinker {
             }
         }
         if (!ended || returns != 1 || !entry || kept.empty() || src.insts[kept.back()].op != OpReturn || !stored[0] ||
-            !stored[1] || !stored[2])
+            !stored[1] || !stored[2] || !stored[3])
             return no("the overlay block does not end in one return after its three outputs");
 
         // Results first: phis and branches name ids that come later.
@@ -932,8 +935,8 @@ struct BlockLinker {
         }
 
         Emitter::put(e.code, OpLabel, {merge});
-        const uint32_t types[3] = {v4, v4, u4};
-        for (uint32_t k = 0; k < 3; ++k) {
+        const uint32_t types[4] = {v4, v4, u4, u32};
+        for (uint32_t k = 0; k < 4; ++k) {
             if (const auto it = map.find(stored[k]); it != map.end())
                 stored[k] = it->second;
             else if (!global(stored[k], stored[k]))
@@ -978,7 +981,7 @@ Verdict link(const uint32_t* game, size_t game_words, const uint32_t* block, siz
         linker.no("malformed overlay block");
         return done(Verdict::refused);
     }
-    uint32_t result[3] = {};
+    uint32_t result[4] = {};
     if (!splicer.splice(result)) return done(Verdict::refused);
     if (e.next > kMaxId) {
         linker.no("the id bound would be too high");
@@ -997,7 +1000,7 @@ Verdict link(const uint32_t* game, size_t game_words, const uint32_t* block, siz
     linked.insert(linked.end(), e.code.begin(), e.code.end());
     const size_t shift = linked.size() - stores;
     linked.insert(linked.end(), game + stores, game + m.n);
-    for (uint32_t k = 0; k < 3; ++k) linked[m.insts[g.store_at[k]].off + shift + 2] = result[k];
+    for (uint32_t k = 0; k < 4; ++k) linked[m.insts[g.store_at[k]].off + shift + 2] = result[k];
     if (out) *out = std::move(linked);
     return done(Verdict::linked);
 }

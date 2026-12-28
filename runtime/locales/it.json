@@ -1006,7 +1006,11 @@
     "graphics": {
       "name": "Grafica",
       "preset_default": "Predefinito",
-      "render_scale": "Scala di rendering"
+      "render_scale": "Scala di rendering",
+      "lighting": "Illuminazione",
+      "subsurface": "Luce sotto la pelle",
+      "subsurface_about": "La pelle e altri materiali morbidi hanno passaggi più sfumati tra luce e ombra, e la luce traspare dalle parti sottili come le orecchie. Solo per le mod che usano questo effetto. Vale dal prossimo avvio.",
+      "subsurface_override": "KILN_SUBSURFACE={value} ha la precedenza su questa impostazione."
     }
   },
   "set": {
@@ -1279,6 +1283,11 @@
       "rs": "Pressione levetta destra",
       "start": "Menu",
       "back": "Visualizza"
+    },
+    "window": {
+      "name": "Apri la finestra di ShroudForge",
+      "note": "Si imposta in ShroudForge",
+      "info": "Questo tasto si imposta nella finestra di ShroudForge, in Compatibility, Hotkeys. Kiln lo legge all'avvio del gioco. Qui puoi cambiare il tasto di una mod che lo condivide."
     }
   },
   "network": {
@@ -2575,5 +2584,9 @@
       "teal": "Verde acqua",
       "grey": "Grigio"
     }
+  },
+  "sharedkey": {
+    "notice": "{key} apre ShroudForge e attiva anche: {actions}. Per cambiarlo, scegli un altro tasto nel menu di Kiln, in Tasti.",
+    "action": "{action} ({owner})"
   }
 }

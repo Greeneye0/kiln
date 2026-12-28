@@ -78,7 +78,7 @@ public sealed record BodyPartBlock : IBlock, ITweakable
     public bool HideInFirstPerson { get; init; }
 
     /// <summary>A part in a place: the gradient of the character's hair or beard colour, for a material of the game's that
-    /// takes one. Since 0.2.0-dev.33.34 (experimental).</summary>
+    /// takes one, or a mod's own with <see cref="MaterialBlock.Gradient"/>. Since 0.2.0-dev.33.34 (experimental).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     [JsonConverter(typeof(NamedEnumConverter<PartGradient>))]
     public PartGradient Gradient { get; init; }
@@ -227,6 +227,28 @@ internal static partial class Compiler
         worn["materials"] = mats;
     }
 
+    // Whether the look's materials and the place it is worn in agree about the hair or beard colour (MaterialBlock.Gradient). The client gives
+    // the colour's gradient to the hair and beard slots and to placed parts that ask for it, whatever their material is, so a mismatch is never
+    // an error: the material then keeps its own colour. Only material blocks that are there already are looked at; a game material is not known here.
+    private static void WarnGradient(BlockContext ctx, WornLook look, string owner, string path, bool given, string cure)
+    {
+        var known = 0;
+        var takes = new List<string>();
+        foreach (var name in look.Materials.Values.Distinct(StringComparer.Ordinal))
+        {
+            var colon = name.IndexOf(':');
+            var (mod, local) = colon > 0 ? (name[..colon], name[(colon + 1)..]) : (owner, name);
+            var ledger = mod == ctx.Mod.Id ? ctx.Mod : Blocks.AllMods.FirstOrDefault(m => m.Id == mod);
+            if (ledger == null || !ledger.TryHandle(local, out var handle) || handle is not MaterialBlockHandle { Block: { } block }) continue;
+            known++;
+            if (block.Gradient == true) takes.Add(name);
+        }
+        if (!given && takes.Count > 0)
+            ctx.Warn($"{path}.materials", $"\"{takes[0]}\" takes the hair or beard colour (gradient), and nothing gives one here: it keeps the colour it is painted in, mostly grey. {cure}");
+        else if (given && takes.Count == 0 && known > 0 && known == look.Materials.Values.Distinct(StringComparer.Ordinal).Count() && look.Materials.ContainsKey("*"))
+            ctx.Warn("gradient", $"no material of this part takes the colour: give the material block \"{look.Materials["*"]}\" \"gradient\": true");
+    }
+
     private static BlockHandle DefineBodyPart(BlockContext ctx, Lowered low, string name, BodyPartBlock bp)
     {
         RequireName(ctx, bp.Name, "a body part");
@@ -245,10 +267,12 @@ internal static partial class Compiler
         if (bp.Part == BodyPartSlot.EyeBrow) d.Fields["equipment.slot"] = "BodyPart_EyeBrow";
         var look = ctx.Part(bp.Look, "look");
         var owner = WornOwner(ctx, bp.Look);
-        CheckWorn(ctx, look);
+        CheckPartLook(ctx, look);
         // in the game's own slot the game binds its own pose: only bones that swing can be on a part there
         if (look.Bones != null && BoneSetOf(ctx, owner, look).SwingsOnly == false)
             throw new BlockError(ctx.Block, "look.bones", $"\"{look.Bones}\" has bones that don't only swing, and in one of the game's slots the game poses the part itself: put the part in a place (place)");
+        WarnGradient(ctx, look, owner, "look", bp.Part is BodyPartSlot.Hair or BodyPartSlot.Beard,
+            "The game gives it to hair and beards; any other part gets it in a place of its own (\"place\" with \"gradient\")");
         var regions = RegionsOf(ctx, look, owner, "look");
 
         var worn = new JsonObject();
@@ -395,7 +419,8 @@ internal static partial class Compiler
         d.Rows = new JsonArray();
         var look = ctx.Part(bp.Look, "look");
         var owner = WornOwner(ctx, bp.Look);
-        CheckWorn(ctx, look);
+        CheckPartLook(ctx, look);
+        WarnGradient(ctx, look, owner, "look", bp.Gradient != PartGradient.None, "Give the part \"gradient\": \"hair\" or \"beard\"");
         var regions = RegionsOf(ctx, look, owner, "look");
         var bones = BoneSetOf(ctx, owner, look).Number;
 

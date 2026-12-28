@@ -43,10 +43,10 @@ Since 0.2.0-dev.33.21 a player can be the child of a root or point attachment. K
 in-game record and provides fall protection and recovery even for direct attachment calls. A server
 owner can disable player carry with `"riding": {"playerCarry": false}` in `kiln/kiln.json` and a restart.
 An unqualified rider gets `GuardUnavailable`. Check `Capabilities.Why("attachments.player")` for
-server-wide availability. A voluntary end needs no landing spot. A forced end can set the rider down
-nearby. Since 1.0 a rider who gets off can walk in the next step, with no fall damage until they stand. While the creature
-is in the air a forced end protects the fall instead of placing them (since 0.2.0-dev.33.28). See
-[getting off](ride-seats.md#getting-off).
+server-wide availability. It is pending while a world starts. Where nothing can be attached at all it is unavailable too, with
+the reason of `attachments.root` (since 0.2.0-dev.33.42; before, it could say available there). A voluntary end needs no landing spot. A forced end can set the rider down
+nearby. Since 1.0 a rider who gets off can walk in the next step, with no fall damage until they stand. While the creature is in the air a forced end protects the fall instead of placing them (since
+0.2.0-dev.33.28). See [getting off](ride-seats.md#getting-off).
 
 A seated player stays in their own game's prediction when they or their mount are moved far in one step and they stay
 seated (since 0.2.0-dev.33.28): the server goes by where the seat holds them, not by where the move aimed.

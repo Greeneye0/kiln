@@ -117,12 +117,14 @@ private:
             out.built.guid = known.guid;
             out.built.render_flags = known.render_flags;
             out.built.block_flags = known.block_flags;
+            out.built.tint_bits = known.tint_bits;
             out.chains = std::move(known.chains);
             finished(w);
             return;
         }
         Item& item = items_[i];
         item.recipes = material_recipes(w.block->def);
+        if (item.recipes.empty()) return assemble(i);  // edits can use only the game's textures
         std::lock_guard lk(graph_.mu);
         for (const MapRecipe& r : item.recipes) {
             std::unique_ptr<MapJob>& slot = graph_.jobs[w.mod->dir + '\0' + r.key()];
@@ -150,6 +152,7 @@ private:
         };
         Input inputs[2];
         size_t pixels = 0;
+        uint32_t width = 0, height = 0;
         for (int k = 0; k < 2; ++k) {
             if (r.file[k].empty() || (k == 1 && r.file[1] == r.file[0])) continue;
             Input& in = inputs[k];
@@ -159,9 +162,17 @@ private:
                 in.why = "can't read it (" + in.why + ")";
             } else {
                 uint32_t w = 0, h = 0;  // a size decode_png refuses takes nothing
-                if (png_size(in.png, &w, &h) && w <= kMaxTextureFormatSide && h <= kMaxTextureFormatSide) pixels += size_t{w} * h * 4;
+                if (png_size(in.png, &w, &h) && w <= kMaxTextureFormatSide && h <= kMaxTextureFormatSide) {
+                    pixels += size_t{w} * h * 4;
+                    width = std::max(width, w);
+                    height = std::max(height, h);
+                }
             }
         }
+        // A wide map and a tall map both expand to the full rectangle before packing.
+        // Two uses of the same PNG also hold two images, even though we decode once.
+        if ((r.kind == MapRecipe::Kind::subsurface || r.kind == MapRecipe::Kind::packed) && !r.file[0].empty() && !r.file[1].empty())
+            pixels = size_t{width} * height * 4 * 2;
         const ByteBudget::Share share(pixels_, pixels);
         RawImage first;  // kept while the second file is the same one
         const ImageLoader load = [&](const std::string& rel, RawImage* image, std::string* why) {
@@ -250,8 +261,8 @@ private:
                 rec.guid = out.built.guid;
                 rec.render_flags = out.built.render_flags;
                 rec.block_flags = out.built.block_flags;
-                rec.textures = static_cast<uint32_t>(out.maps.size());
-                rec.chains = out.chains;
+                rec.tint_bits = out.built.tint_bits;
+                rec.subsurface = w.block->def.scattering.has_value();
                 rec.definition_text = w.block->definition_text;
                 for (const MaterialMap& map : out.maps)
                     rec.maps.push_back({map.slot, map.what, map.chain.width, map.chain.height, map.chain.format, map.chain.cache_key});
@@ -265,7 +276,26 @@ private:
                 out.record = std::move(rec);
             } catch (...) {  // a record is a hint for later: losing it (out of memory) costs only that
             }
+        if (out.error.empty()) {
+            drop_empty(out);
+            if (out.record) try {
+                    out.record->textures = static_cast<uint32_t>(out.maps.size());
+                    out.record->chains = out.chains;
+                } catch (...) {
+                    out.record.reset();
+                }
+        }
         finished(w);
+    }
+
+    // The tint masks with nothing in them, which build_material left out: no blob is served for them and the budget doesn't count them. The
+    // record keeps them among its maps: only their pixels said so.
+    static void drop_empty(PreparedMaterial& out) {
+        for (size_t i = out.maps.size(); i-- > 0;)
+            if (empty_tint_mask(out.maps[i])) {
+                out.maps.erase(out.maps.begin() + static_cast<std::ptrdiff_t>(i));
+                out.chains.erase(out.chains.begin() + static_cast<std::ptrdiff_t>(i));
+            }
     }
 
     // A carried record (an earlier start's index; a hint, never trusted): used only when it is exactly what this definition makes in this
@@ -346,11 +376,14 @@ private:
             return;
         }
         for (const MaterialMap& map : out.maps) out.chains.push_back(content_hash(map.chain.data.data(), map.chain.data.size()));
+        drop_empty(out);
         if (opt_.record_material) try {  // a record is a hint for later: losing it (out of memory) costs only that
                 MaterialRecord rec = from;
                 rec.guid = out.built.guid;
                 rec.render_flags = out.built.render_flags;
                 rec.block_flags = out.built.block_flags;
+                rec.tint_bits = out.built.tint_bits;
+                rec.subsurface = w.block->def.scattering.has_value();
                 rec.textures = static_cast<uint32_t>(out.maps.size());
                 rec.chains = out.chains;
                 rec.definition = w.block->definition;  // the index keeps the text; define_json's records go by this hash

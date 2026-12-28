@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <map>
@@ -50,7 +51,24 @@ static unsigned failures = 0, subscriptions = 0, checks = 0;
 static int fail_type = 0;
 static std::set<KilnOwner> resources, blobs;
 static void check(bool b, const char* why) { ++checks; if (!b) { ++failures; std::printf("FAIL %s\n", why); } }
-static KilnResult KILN_CALL put(KilnOwner o, const KilnAssetKey* k, const void*, size_t, uint32_t) {
+static void (KILN_CALL* ready)(void*);
+static unsigned reads;
+static bool throw_read;
+static kvb::Bytes original, served;
+static KilnResult KILN_CALL when_ready(void(KILN_CALL* fn)(void*), void*) { ready = fn; return KILN_OK; }
+static KilnResult KILN_CALL read_material(const KilnAssetKey* key, void* data, size_t cap, size_t* n) {
+    ++reads;
+    if (throw_read) throw std::runtime_error("material unavailable");
+    if (key->type != kvb::kTypeMaterial || original.empty() || cap < original.size()) return KILN_ERR_NOT_FOUND;
+    std::memcpy(data, original.data(), original.size());
+    *n = original.size();
+    return KILN_OK;
+}
+static KilnResult KILN_CALL put(KilnOwner o, const KilnAssetKey* k, const void* data, size_t len, uint32_t) {
+    if (k->type == kvb::kTypeMaterial && len) {
+        const auto* p = static_cast<const uint8_t*>(data);
+        served.assign(p, p + len);
+    }
     if (k->type == static_cast<uint32_t>(fail_type)) return KILN_ERR_UNAVAILABLE;
     resources.insert(o); return KILN_OK;
 }
@@ -94,6 +112,14 @@ BindingCheck check_bindings(const BindingLayouts&, uint32_t, const uint8_t*, siz
 }
 static void check_own_data() {}
 static void observe_registry(void*) {}
+// material.cpp is here for its edits. This test builds no map, so nothing of texture.cpp may be called.
+namespace kvb {
+RawImage solid_image(uint8_t, uint8_t, uint8_t, uint8_t) { std::abort(); }
+RawImage resize_image(const RawImage&, uint32_t, uint32_t) { std::abort(); }
+void multiply_srgb(RawImage*, const float[3]) { std::abort(); }
+uint8_t linear_to_srgb_byte(float) { std::abort(); }
+EncodedChain encode_chain(const RawImage&, uint8_t, const TextureCache&) { std::abort(); }
+}  // namespace kvb
 #include "late_check_impl.inc"
 template<class F> bool required_serve(F fn, const kvb::CookResult& r, const kiln::boot::Input& input) {
     if constexpr (std::is_invocable_v<F, const kvb::CookResult&, const kiln::boot::Input*, std::vector<BuildFailure>*>) return fn(r, &input, nullptr);
@@ -152,6 +178,115 @@ int main() {
     }
     check(subscriptions == 1, "reprepare registers only one lifetime reskin tick");
     check(g_reskin_owners.size() == 1, "reprepare reuses reskin owner");
+    {
+        served.clear();
+        assets.header.size = sizeof assets;
+        assets.resource_read = read_material;
+        assets.when_resources_ready = when_ready;
+        kvb::RenderMaterial base;
+        base.effect = kvb::kEffectPbr;
+        base.signature = kvb::kPbrSignature;
+        base.flags = 0x46;
+        base.data.resize(kvb::kPbrBlockSize, 0x05);
+        base.debug_name = "head";
+        base.images.resize(3);
+        base.images[0].data_offset = kvb::kPbrAlbedoMap;
+        base.images[1].data_offset = kvb::kPbrNormalMap;
+        base.images[2].data_offset = kvb::kPbrParamsMap;
+        base.images[0].texture.debug_name = "original";
+        base.images[1].texture.ranges.push_back({3, 40});
+        base.feedbacks.push_back({kvb::kPbrLayerFeedback, {0, 1, 2}});
+        original = kvb::write_material(base);
+        const auto word = kvb::subsurface::material_word({}, false);
+        kvb::ServedResource one;
+        one.type = kvb::kTypeMaterial;
+        one.override = true;
+        one.mod = "one";
+        one.edit = kvb::MaterialEdit{word, {}};
+        auto two = one;
+        two.mod = "two";
+        two.edit->word |= kvb::subsurface::kWordHasMap;
+        auto& image = two.edit->image.emplace();
+        image.data_offset = kvb::kPbrTranslucencyMap;
+        image.texture.debug_name = "thickness";
+        kvb::CookResult edits;
+        edits.resources = {one, two};
+        check(serve(edits) && ready && !reads && served.empty(), "no partial override before the resources are ready");
+        ready(nullptr);
+        auto expected = original;
+        expected[40 + 0xf3] |= 128;
+        std::memcpy(expected.data() + 40 + 0x8c, &word, 4);
+        check(reads == 1 && served == expected, "one read, exactly the word and flag changed");
+        check(reskin_release_locked("one") == 1 && served != expected, "the mapped edit takes over");
+        kvb::RenderMaterial mapped;
+        std::string why;
+        check(kvb::read_material(served.data(), served.size(), &mapped, &why) && mapped.images.size() == 4 &&
+              mapped.images.back().data_offset == 0xa4 && mapped.images.back().texture.content.sort == 3,
+              "the new image goes last and gets the right sort key");
+        auto modified = base;
+        modified.data[0xf3] |= 128;
+        std::memcpy(modified.data.data() + 0x8c, &two.edit->word, 4);
+        std::memcpy(modified.data.data() + 0xa0, &kvb::subsurface::kMapStrength, 4);
+        std::memset(modified.data.data() + 0xa4, 0, 4);
+        modified.images.push_back(image);
+        modified.images.back().texture.content.sort = 3;
+        check(served == kvb::write_material(modified), "all other bytes, including both original arrays, stay the same");
+        check(reskin_attach_locked("one", one.guid, 3) && served == expected && reads == 1, "reload reuses the original edit");
+        build_forget();
+        original = served = kvb::write_material(modified);
+        auto swap = *two.edit;
+        swap.image->texture.debug_name = "swap";
+        why.clear();
+        check(kvb::apply_material_edit(original, swap, &served, &why), "can replace an existing thickness image");
+        modified.images.back().texture.debug_name = "swap";
+        check(served == kvb::write_material(modified), "no duplicate image");
+        auto full = base;
+        full.images.resize(8);
+        full.feedbacks[0].images = {0, 1, 2, 3, 4, 5, 6, 7};
+        check(kvb::apply_material_edit(kvb::write_material(full), swap, &served, &why) &&
+              kvb::read_material(served.data(), served.size(), &mapped, &why) && mapped.images.size() == 9 &&
+              mapped.feedbacks[0].images == full.feedbacks[0].images, "the ninth image adds nothing to a full feedback list");
+        full.feedbacks[0].images.push_back(0);
+        check(!kvb::apply_material_edit(kvb::write_material(full), swap, &served, &why) && why.find("8") != std::string::npos,
+              "never forward a surface with more than eight feedback entries");
+        modified.effect = 9;
+        check(!kvb::apply_material_edit(kvb::write_material(modified), swap, &served, &why) && !why.empty(), "non-Pbr keeps the original");
+        base.data[0xf0] |= 64;
+        why.clear();
+        check(kvb::apply_material_edit(kvb::write_material(base), swap, &served, &why) && !why.empty(), "brushed surfaces warn");
+        served.clear();
+        original.clear();
+        check(serve(edits), "edits accepted before read");
+        ready(nullptr);
+        check(served.empty() && resources.empty(), "no original means nothing published");
+        reskin_release_locked("one");
+        reskin_attach_locked("one", one.guid, 4);
+        check(resources.empty(), "reload cannot publish a skipped edit");
+        build_forget();
+        kvb::ServedResource whole = one;
+        whole.edit.reset();
+        whole.data = {7, 8};
+        edits.resources = {whole, two};
+        check(serve(edits) && served.empty(), "whole replacement also waits when another mod edits the key");
+        ready(nullptr);
+        check(served == whole.data, "missing original does not block a whole replacement");
+        build_forget();
+        served.clear();
+        check(serve(edits), "prepare with a failing reader");
+        throw_read = true;
+        ready(nullptr);
+        throw_read = false;
+        check(served == whole.data, "an exception reading an edit must not suppress a whole replacement");
+        build_forget();
+        served.clear();
+        check(serve(edits), "prepare once more");
+        build_forget();
+        ready(nullptr);
+        check(served.empty(), "a callback after rollback serves nothing");
+        assets.when_resources_ready = nullptr;
+        check(serve(edits) && served == whole.data, "unavailable resource callback leaves the other mod's replacement intact");
+        build_forget();
+    }
     assets.resource_data = resource_data;
     kvb::Guid cooked{}, vanilla{}; vanilla.b[0] = 1;
     g_built[cooked] = {};

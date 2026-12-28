@@ -385,6 +385,7 @@ refused most of the second table.
 | Rest pose matching the skeleton | within 2 mm of the skeleton's bind pose | the game poses the mesh from the skeleton's bind pose, so vertices shift by the difference. With [`shapedInPose`](#a-model-shaped-in-another-pose) the cook takes it out |
 | `globalScale` with cloth or chains | 1 | the game multiplies cloth colliders by `globalScale`, so colliders and simulation may sit wrong; untested on chains |
 | Bone chain length | up to 32.7675 m | the game keeps twice the length in millimetres, in 16 bits: it holds the joints of a longer chain within 65.535 m of the joint it hangs from. A chain that spans more than 65.535 m at rest is an error |
+| Bone chains on the character in the inventory, at the barber and in character creation | 256, everything it wears together (since 0.2.0-dev.33.42; the game alone has room for 32) | the ones past it hang still there, and `kiln.log` says once how many the character wants. In the world they swing: there the game simulates 512 at a time, of everybody around, and the others keep their last shape |
 | Swinging chain joint with child bones, clip animation, chain collider, or cloth weights | none of those on a swinging joint | the game simulates swinging joints instead of playing their clip channels, while child bones, collider spheres and cloth simulation skin still follow the animated pose |
 | Cloth and chain tuning numbers | the known-to-work ranges in [Physics](#physics) | written as asked; extreme values may freeze, collapse or destabilize the solver |
 
@@ -571,7 +572,8 @@ the reason. A file an earlier cook made of a region that has changed or gone is 
 ## Physics
 Since 0.2.0-dev.31 the cook writes **cloth** (a primitive the game simulates as cloth: a banner, a cape, a skirt) and **bone chains** (2 to 8 joints
 of the model's own skeleton that swing: a pendant, a tail, a braid) into a mod's models. The game simulates them on each player's machine with its
-own cloth and chain code; a dedicated server only serves the cooked files, and Kiln adds no hook and no runtime call. Players need the mod.
+own cloth and chain code; a dedicated server only serves the cooked files, and Kiln adds no hook and no runtime call, except for chains with a
+[`wind`](#wind-on-a-chain). Players need the mod.
 
 **On, not yet confirmed in a game.** The two cook features, `modelcook.cloth` and `modelcook.chains2`, are on: a model with an entry in
 `assets/physics.json` or a body with `cloth`/`chains` is cooked with them, no switch needed. The game has not yet been seen to draw a Kiln-cooked
@@ -621,11 +623,12 @@ One file names every model's physics, by the model file's path in the mod (as a 
 | `angleLimit` (chain, since 0.2.0-dev.33.34) | none, [0, 180] | the degrees each link may bend away from its rest |
 | `reach` (chain, since 0.2.0-dev.33.34) | 1, 2, 3, 3… m | how far each joint may get from where the pose has it: one number, or up to 7 from the root on, the last standing for the joints after it |
 | `inertia` (chain, since 0.2.0-dev.33.34) | 0.2, [0, 2] | how much of the body's own motion the joints take over |
+| `wind` (chain, since 0.2.0-dev.33.42) | 0, [0, 10] | how much the game's breeze moves the chain: 0 not at all, 1 a little, for long hair ([Wind on a chain](#wind-on-a-chain)); values above 10 warn |
 | `colliders` (chain, since 0.2.0-dev.33.28) | none; up to 4 work ([Limits](#limits)) | spheres `{ "type": "sphere", "x", "y", "z", "radius", "joint" }` the chain does not pass through, written like a cloth's. Spheres only: the game reads no capsule for a chain, and gives a chain with more than 4 none of them (the cook warns) |
 
 Everything else is fixed: cloth wind 2, drag 0.6, lift 0.3, linear inertia 0.6, angular and centrifugal inertia 0.3, tether stiffness 0.6, phase
 compression 0.8 and stretch 1, motion stiffness 1, friction 0.5, solver 300 Hz, motion radii 4 m; chains gravity 9.81 (times `gravityScale`), angular
-and centrifugal inertia 0.2, friction 0.1, drag 0, compression 0.7, stretch 1, and, unless the chain gives its own, linear inertia 0.2, motion radii
+and centrifugal inertia 0.2, friction 0.1, drag 0 (but for `wind`), compression 0.7, stretch 1, and, unless the chain gives its own, linear inertia 0.2, motion radii
 1, 2, 3, 3, 3, 3, 3 m and no angle limit.
 
 ### A mane and a tail
@@ -654,10 +657,41 @@ own joints.
 | | Bone chains | Cloth |
 |---|---|---|
 | Gravity | Yes | Yes |
-| Wind | **No**: the game works out the wind for a chain and does not use it | Yes (fixed strength) |
+| Wind | With the chain's own [`wind`](#wind-on-a-chain); the game itself works out the wind for a chain and does not use it | Yes (fixed strength) |
 | What it does not pass through | Spheres, up to 4 per chain | Spheres and capsules, up to 32 spheres a model |
 | Together with animation | The joint the chain hangs from follows the clips; the chain's own joints only swing (no clip may move them) | Pinned particles follow the animated model, the rest swing around it |
 | LODs | Any number | One |
+
+### Wind on a chain
+Since 0.2.0-dev.33.42 (mod API 0.2.82). Long hair, a tail or a ribbon hangs dead still while the character stands. A `wind` on its chain lets the game's breeze move it, the same
+one that moves the game's capes and banners: the chain leans a little and swings as gusts come and go over seconds.
+
+```json
+{ "rootJoint": "hair_0", "tipJoint": "hair_5", "wind": 1 }
+```
+
+| `wind` | Leans on average | In lulls and gusts | Good for |
+|---|---|---|---|
+| 0.3 | 4 degrees | 0 to 9 | a thick braid, a heavy tail |
+| 0.5 | 7 | 0 to 15 | hair that should only just live |
+| 1 | 14 | 0 to 28 | long loose hair, a light tail |
+| 3 | 37 | 5 to 62 | ribbons, strips of thin cloth |
+| 10 | 68 | 45 to 78 | something that nearly flies |
+
+These numbers are worked out with the game's own formula, for a chain of 5 joints with nothing holding it back. Nobody has judged them in a game yet,
+so start at 0.5 to 1 and try. A higher `bendStiffness` and an `angleLimit` hold a chain stiller, a smaller `gravityScale` lets it lean further, and
+the mass changes nothing.
+
+- **Neighbours don't move in step.** Each chain of a model meets a gust at a moment of its own, and so do two characters who stand apart.
+- **The limits hold:** `angleLimit`, `reach` and the chain's spheres hold it back as before. Past 10 a chain only follows the air more closely. No
+  number throws it about.
+- **The direction is the game's**, the same for everybody and always. The weather doesn't change it, nor does a roof.
+- **Who sees it:** every player with the mod, on characters and creatures. It is only drawn, nothing is sent. In the game's code the character in the
+  inventory, at the barber and in character creation goes the same way, with room for 256 chains on the whole figure; nobody has seen it there yet.
+- **0 or no `wind`** cooks the same bytes as before, and a mod without one costs nothing.
+- **Can this game do it?** `Capabilities.Is(Visuals.LineWindCapability)`. On a game version Kiln doesn't know yet, the chains hang as if they had no
+  `wind`, and the log says so once.
+- **An older Kiln** can't cook the field: its cook stops and names it.
 
 **Rules the cook checks** (errors when the format or this version can't write it; warnings for everything else):
 - **Cloth:** every triangle has an area and three particles (after welding), a face once (no back faces), an edge in at most two triangles, every

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// gate: binder creatureState (since 1.0: a mod's circle order on a creature, written into the enemy AI's own circling values in Pre)
-// kiln.creatures: circle orders (since 1.0; Kiln.Creatures' CreatureRef.Circle; contract in kiln_creatures.h, "circle
+// gate: binder creatureState (since 0.2.0-dev.33.42: a mod's circle order on a creature, written into the enemy AI's own circling values in Pre)
+// kiln.creatures: circle orders (since 0.2.0-dev.33.42; Kiln.Creatures' CreatureRef.Circle; contract in kiln_creatures.h, "circle
 // orders"; evidence docs/re/creatures.md "circling").
 //
 // The game's enemy AI (enemy01) has a Circling state that flies (or walks) a creature round

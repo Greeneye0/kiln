@@ -748,7 +748,7 @@ std::shared_ptr<PolicySnapshot> build_policy_snapshot(const Layout& l, const Pol
     auto snap = std::make_shared<PolicySnapshot>();
     snap->group_buff = static_cast<uint8_t>(l.group_buff);
     const GRegistry& R_buffs = greg(KILN_GD_BUFFS);
-    const auto saved_clones = saved_buff_clones_locked();
+    const auto saved_clones = saved_buff_clones_locked(snap->placeholders);
     snap->by_id.reserve(R_buffs.entries.size());
     for (const GEntry& be : R_buffs.entries) {
         if (!be.addr) continue;
@@ -771,6 +771,7 @@ std::shared_ptr<PolicySnapshot> build_policy_snapshot(const Layout& l, const Pol
         m.slot = slot;
         m.known = true;
         m.is_saved = be.clone ? saved_clones.contains(tid) : saved != 0;
+        m.placeholder = be.clone && m.is_saved && snap->placeholders.contains(tid);
         m.hide_in_ui = (hide != 0);
         m.show_as_tag = (tag != 0);
         m.requires_same_gem = (same_gem != 0);

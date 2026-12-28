@@ -1,6 +1,7 @@
 {
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
+    "docs/kiln/modding/materials.md": {"cover": "listed", "fences": {"2": {"wrap": "method"}, "3": {"wrap": "method"}}},
     "docs/kiln/modding/blast-and-grapple.md": {"cover": "listed", "fences": {"7": {"wrap": "file"}, "8": {"wrap": "file"}}},
     "docs/kiln/modding/cosmetics.md": {"cover": "listed", "fences": {"2": {"wrap": "method"}, "3": {"wrap": "method"}}},
     "docs/kiln/modding/vfx.md": { "cover": "listed", "fences": {
@@ -255,29 +256,7 @@
     "docs/kiln/modding/terrain-tiles.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" }
     } },
-    "docs/kiln/ui.md": { "cover": "listed", "fences": {
-      "36": { "wrap": "method" },
-      "37": { "wrap": "method", "stubs": ["System.Numerics.Vector2 Heading() => default"] },
-      "38": { "wrap": "method", "stubs": ["void DrawSearch(UiDraw ui) { }"] },
-      "39": { "wrap": "method" },
-      "5": { "wrap": "method", "types": ["public sealed partial class Snippet { private UiWindow _window = null!; private void DrawPalette(UiDraw ui) { } }"] },
-      "6": { "wrap": "method", "types": ["public sealed partial class Snippet { private UiWindow _window = null!; private void Draw(UiDraw ui) { } }"] },
-      "7": { "wrap": "method", "stubs": ["UiDraw ui"], "types": ["public sealed class Cat { public int Id; public bool Shown; public string Name = \"\"; public int Cost; }", "public sealed partial class Snippet { private readonly Cat[] _cats = []; }"] },
-      "8": { "wrap": "method", "stubs": ["UiDraw ui"], "types": ["public sealed class Cat { public int Id; public bool Shown; public string Name = \"\"; public int Cost; }", "public sealed partial class Snippet { private readonly Cat[] _cats = []; private Cat[]? _sorted; }"] },
-      "9": { "wrap": "method", "stubs": ["bool compact"], "types": ["public sealed partial class Snippet { private void Draw(UiDraw ui) { } }"] },
-      "18": { "wrap": "method", "stubs": ["UiDraw ui"] },
-      "21": { "wrap": "members", "stubs": ["void Preview(Color c) { }"] },
-      "28": { "wrap": "method" },
-      "35": { "wrap": "method" },
-      "40": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
-      "44": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
-      "45": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
-      "46": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
-      "47": { "wrap": "file" },
-      "48": { "wrap": "file" },
-      "49": { "wrap": "members" },
-      "50": { "wrap": "members" }
-    } },
+    "docs/kiln/ui.md": {"cover": "listed", "fences": {"5": {"wrap": "method", "types": ["public sealed partial class Snippet { private UiWindow _window = null!; private void DrawPalette(UiDraw ui) { } }"]}, "6": {"wrap": "method", "types": ["public sealed partial class Snippet { private UiWindow _window = null!; private void Draw(UiDraw ui) { } }"]}, "7": {"wrap": "method", "stubs": ["UiDraw ui"], "types": ["public sealed class Cat { public int Id; public bool Shown; public string Name = \"\"; public int Cost; }", "public sealed partial class Snippet { private readonly Cat[] _cats = []; }"]}, "8": {"wrap": "method", "stubs": ["UiDraw ui"], "types": ["public sealed class Cat { public int Id; public bool Shown; public string Name = \"\"; public int Cost; }", "public sealed partial class Snippet { private readonly Cat[] _cats = []; private Cat[]? _sorted; }"]}, "9": {"wrap": "method", "stubs": ["bool compact"], "types": ["public sealed partial class Snippet { private void Draw(UiDraw ui) { } }"]}, "18": {"wrap": "method", "stubs": ["UiDraw ui"]}, "21": {"wrap": "members", "stubs": ["void Preview(Color c) { }"]}, "22": {"wrap": "members"}, "29": {"wrap": "method"}, "36": {"wrap": "method"}, "37": {"wrap": "method"}, "38": {"wrap": "method", "stubs": ["System.Numerics.Vector2 Heading() => default"]}, "39": {"wrap": "method", "stubs": ["void DrawSearch(UiDraw ui) { }"]}, "40": {"wrap": "method"}, "41": {"wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"]}, "45": {"wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"]}, "46": {"wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"]}, "47": {"wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"]}, "48": {"wrap": "file"}, "49": {"wrap": "file"}, "50": {"wrap": "members"}, "51": {"wrap": "members"}}},
     "docs/kiln/services/items.md": { "cover": "listed", "fences": {
       "8": { "wrap": "method", "method": "public override void OnLoad()" },
       "24": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId wood"] },
@@ -606,13 +585,7 @@
       "7": { "wrap": "method", "stubs": ["Player player"] },
       "8": { "wrap": "method" }
     } },
-    "docs/kiln/services/character-editor.md": { "cover": "all", "fences": {
-      "1": { "wrap": "members" },
-      "2": { "wrap": "members" },
-      "3": { "wrap": "method" },
-      "4": { "wrap": "method" },
-      "5": { "wrap": "method" }
-    } },
+    "docs/kiln/services/character-editor.md": {"cover": "all", "fences": {"1": {"wrap": "members"}, "2": {"wrap": "members"}, "3": {"wrap": "method"}, "4": {"wrap": "method"}, "5": {"wrap": "method"}, "6": {"wrap": "members"}, "7": {"wrap": "members"}, "8": {"wrap": "method"}, "9": {"wrap": "method"}, "10": {"wrap": "members"}}},
     "docs/kiln/modding/prop-geometry-and-attachments.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
       "2": { "wrap": "file" }

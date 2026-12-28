@@ -18,6 +18,11 @@ pub const KILN_VISUALS_BODY_REPLACE: u32 = 1;
 pub const KILN_VISUALS_CREATURE_MODELS_DROP: u32 = 2;
 pub const KILN_VISUALS_CREATURE_MODELS_FIXED: u32 = 4;
 pub const KILN_VISUALS_CREATURE_MODELS_REPLACE: u32 = 1;
+pub const KILN_VISUALS_FIGURE_BARBER: u32 = 4294967295;
+pub const KILN_VISUALS_FIGURE_EDITOR: i32 = 1;
+pub const KILN_VISUALS_FIGURE_NONE: i32 = 0;
+pub const KILN_VISUALS_FIGURE_OWN: i32 = 2;
+pub const KILN_VISUALS_FIGURE_ROWS: i32 = 1;
 pub const KILN_VISUALS_MODEL_CHOSEN: i32 = 2;
 pub const KILN_VISUALS_MODEL_LOADING: i32 = 1;
 pub const KILN_VISUALS_MODEL_OWN: i32 = 0;
@@ -284,4 +289,32 @@ pub struct KilnVisualsWing {
 pub struct KilnVisualsWingsApi {
     pub base: KilnVisualsApi,
     pub wings: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualsWing, u32) -> KilnResult>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnVisualsFigurePart {
+    pub slot: u32,
+    pub item_id: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnVisualsFigure {
+    pub size: u32,
+    pub kind: u32,
+    pub flags: u32,
+    pub entity: u32,
+    pub list: u32,
+    pub save_slot: u32,
+    pub count: u32,
+    pub reserved: u32,
+    pub parts: *const KilnVisualsFigurePart,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnVisualsFigureApi {
+    pub base: KilnVisualsWingsApi,
+    pub figure: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualsFigure, *mut u32) -> KilnResult>,
 }

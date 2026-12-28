@@ -140,10 +140,10 @@ public sealed record VfxRef
     /// <summary>The block's name, <c>"mod:name"</c>, or <c>"game:name"</c>.</summary>
     public string Name { get; init; }
     /// <summary>Where on the body it shows. Omit for the field's default: the casting hand, a held model's own attachment, a worn
-    /// piece's own place (<see cref="WornLook.Vfx"/>, since 1.0), or the root elsewhere. On daggers,
+    /// piece's own place (<see cref="WornLook.Vfx"/>, since 0.2.0-dev.33.42), or the root elsewhere. On daggers,
     /// <see cref="VfxSlot.LeftHand"/> or <see cref="VfxSlot.RightHand"/> selects just that blade.</summary>
     public VfxSlot? Slot { get; init; }
-    /// <summary>Metres from the slot, in the slot's own axes. Since 1.0 a held effect uses all three coordinates, including zero.
+    /// <summary>Metres from the slot, in the slot's own axes. Since 0.2.0-dev.33.42 a held effect uses all three coordinates, including zero.
     /// Leave this unset to keep the template's offset (0.8 m along local Y on a rigid item).</summary>
     public Vector3 Offset { get => WrittenOffset.GetValueOrDefault(); init => WrittenOffset = value; }
     // The public getter has always returned zero when omitted. A clone must distinguish that from an explicit zero.
@@ -164,11 +164,11 @@ public sealed record VfxRef
     /// 0.2.0-dev.32.37.</summary>
     public bool Loop { get; init; }
     /// <summary>Named parameters. A game VFX's are its own, as <see cref="Vfx.Layout"/> lists them (<c>["radius"] = 3f</c>, <c>["light_color"] = "#ff0000"</c>, <c>["#1a2b3c4d"]</c> for
-    /// one whose name is not known): a name or type it does not have is an error that lists what it takes. A Kiln VFX (a <c>VfxBlock</c>) takes six play settings: <c>color</c>,
-    /// <c>size</c>, <c>speed</c>, <c>brightness</c>, <c>count</c>, <c>age</c> (<see cref="VfxParameterBlock.Names"/>). Since 0.2.0-dev.32.37 these work on a cast, a status, an
+    /// one whose name is not known): a name or type it does not have is an error that lists what it takes. A Kiln VFX (a <c>VfxBlock</c>) takes five play settings: <c>color</c>,
+    /// <c>size</c>, <c>speed</c>, <c>brightness</c>, <c>count</c> (<see cref="VfxParameterBlock.Names"/>). Since 0.2.0-dev.32.37 these work on a cast, a status, an
     /// effect, an area, a delivery (zone, beam, cone...), a projectile and a prop, written into the game's own data (the sequence, the buff, the template), so joiners see them
     /// too. Since 0.2.0-dev.32.38 a looping custom status VFX gets them on its attachment from the viewer's installed mod.
-    /// Since 1.0 a held model takes them too, on each lit hand. A game VFX that takes a model, a mesh or a joint collection refuses them. On a game whose data build Kiln's catalog is not
+    /// Since 0.2.0-dev.33.42 a held model takes them too, on each lit hand. A game VFX that takes a model, a mesh or a joint collection refuses them. On a game whose data build Kiln's catalog is not
     /// for (after a game update), a game VFX's parameters, tint and size are left out with a warning.</summary>
     public Dictionary<string, VfxValue>? Parameters { get; init; }
     /// <summary>A colour (<c>"#rrggbb"</c> or <c>"#rrggbbaa"</c>) for the VFX: a Kiln VFX's <c>color</c>, a game VFX's colour parameter (<see cref="VfxLayout.TintParameter"/>: the one

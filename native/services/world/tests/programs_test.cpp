@@ -45,7 +45,8 @@ bool game_in_slice() { return false; }  // wraps.cpp's: no wrap stage in this fi
 void map_each_u16(uintptr_t,const std::function<void(uint32_t,uint16_t)>&) {}  // entities.cpp's
 uint32_t current_thread_id() { return 1; }
 void writes_world_changing() {}  // tracked-write lifecycle belongs to writes_test; this fixture tests programs
-void writes_before_world(uintptr_t) {}
+void (*make_writer)() = nullptr;
+void writes_before_world(uintptr_t) { if (make_writer) make_writer(); }
 void writes_after_world() {}
 uint32_t writes_capability() { return KILN_WORLD_CAP_TRACKED_WRITES; }
 uint32_t ecs_capability() { return KILN_WORLD_CAP_ECS_READ; }
@@ -432,6 +433,65 @@ int main() {
     for (Program* p : g_programs) delete p;
     g_programs.clear();
     std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+
+    // Both readers share one spare slot after declarations, loaders and the tracked writer. A later
+    // hosted world reuses that handle, with its own event order.
+    {
+        static unsigned called=0;
+        static KilnHandle writer=0, guard=0;
+        static auto add=[](std::string_view name, KilnHandle* result) {
+            KilnProgramDesc d{};
+            d.size=sizeof d; d.name=kstr(name); d.flags=KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY;
+            d.each=[](KilnProgramCtx*,uint64_t*,KilnEntity,void*) {};
+            register_program(g_owner,&d,result,false);
+        };
+        static const KilnGuardReadersApi guards={{sizeof(KilnGuardReadersApi),1},[](bool hit,bool parry) {
+            ++called;
+            if (!hit || !parry) return;
+            KilnStr events[]={kstr("HitEvent"),kstr("ParryEvent")};
+            KilnProgramDesc d{};
+            d.size=sizeof d; d.name=kstr("kiln_combat_blocks");
+            d.flags=KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY|KILN_PROGRAM_WORLD_SLOTS;
+            d.events_in={events,2,0};
+            d.each=[](KilnProgramCtx*,uint64_t*,KilnEntity,void*) {};
+            register_program(g_owner,&d,&guard,false);
+        }};
+        api.service=[](KilnStr name,uint32_t version) -> const void* {
+            return sv(name)==KILN_GUARD_READERS_SERVICE && version==1 ? &guards : nullptr;
+        };
+        make_writer=[] { if (!writer) add(kWriteProgramName,&writer); };
+        engine_on=true;
+        L.world_storage=16; L.storage_kind=8; L.reg_events=24; F.events=true;
+        for (unsigned early : {61u,62u,63u}) {
+            called=0; writer=guard=0;
+            g_registered_once=false;
+            for (unsigned i=0;i<early;++i) {
+                KilnHandle h=0;
+                add("existing_"+std::to_string(i),&h);
+                check(h==i+1,"a program that fitted before guard events still fits");
+            }
+            for (unsigned pass=0;pass<2;++pass) {
+                std::fill(engine.begin(),engine.end(),0);
+                *reinterpret_cast<uintptr_t*>(world+L.world_storage)=reinterpret_cast<uintptr_t>(fake_registry);
+                known_components[fnv1a("keen::ecs::HitEvent")]=pass ? 10 : 20;
+                known_components[fnv1a("keen::ecs::ParryEvent")]=pass ? 20 : 10;
+                on_world(world);
+                check(called==1 && writer==early+1 && programs_registered()==std::min(early+2,64u),"writer first, one reader last, no repeat");
+                check(guard==(early<63 ? early+2 : 0),"both queues fit in one spare slot or neither is admitted");
+                check(state(early).state==KILN_PROGRAM_ACTIVE && state(early).engine_id==early+1,"the writer reaches the engine first");
+                if (guard)
+                    check(state(early+1).state==KILN_PROGRAM_ACTIVE &&
+                          program_slot(guard,KILN_SLOT_EVENT_IN,kstr("HitEvent"))==(pass ? 1 : 2) &&
+                          program_slot(guard,KILN_SLOT_EVENT_IN,kstr("ParryEvent"))==(pass ? 2 : 1),
+                          "the shared guard inputs follow each world's type indices");
+            }
+            for (Program* p : g_programs) delete p;
+            g_programs.clear();
+            std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        }
+        api.service=nullptr; make_writer=nullptr; engine_on=false; g_world=0; g_registered_once=false;
+        L.world_storage=0; L.storage_kind=-1; F.events=false; L.reg_events=-1; known_components.clear();
+    }
 
     // kiln.world.budget's program_refusal (since 0.2.0-dev.33.34): why a mod's declaration has no running program
     {

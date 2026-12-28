@@ -851,4 +851,28 @@ KilnResult KILN_CALL program_last_noise(KilnEntity e, KilnCreatureLastNoise* out
     return KILN_OK;
 }
 
+bool program_take_off_active() {
+    if (!g_take_off_tried) {
+        g_take_off_tried = true;
+        TypeInfo ti;
+        std::string err;
+        uint32_t off = 0, size = 0;
+        if (type_info("keen::ecs::StartFlyingEvent", &ti, &err) && field_layout(ti, "targetId", &off, &size) &&
+            size == sizeof(KilnEntity) && off >= sizeof(int64_t) && off + size <= ti.size && ti.size <= 256) {
+            std::lock_guard lock(g_mu);
+            g_take_off_size = ti.size;
+            g_take_off_target = off;
+        } else {
+            KC_W("circle: this build has no StartFlyingEvent as expected: an order waits until a flyer takes off by itself");
+        }
+    }
+    return g_take_off_size != 0 && active(g_take_off_prog, g_take_off_slot >= 0);
+}
+
+void program_take_off(KilnEntity e) {
+    std::lock_guard lock(g_mu);
+    if (std::find(g_take_off_queue.begin(), g_take_off_queue.end(), e) == g_take_off_queue.end()) g_take_off_queue.push_back(e);
+    g_take_off_pending.store(true, std::memory_order_release);
+}
+
 }  // namespace kcr

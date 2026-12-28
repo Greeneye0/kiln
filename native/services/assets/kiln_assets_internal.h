@@ -68,6 +68,10 @@
  * KILN_ASSETS_BLOCK_*. GAME: the game's own copy of `key` lies there now, whatever override is served over it. KILN: it is what
  * Kiln serves for `key`; Kiln never frees such a block, so it stays readable and writable after another one is served. NONE: neither.
  * kiln.content asks before it takes a field edit out of a block that is not the served one any more. Any thread; never throws.
+ *
+ * on_windy_model(fn, user) (appended in 0.2.0-dev.33.42; check header.size): fn is called once, when a mod has registered a RenderModel with a
+ * swinging line that has a wind (../line_wind_format.h): at once when one is there already, else on the thread that registers it, with none of the
+ * store's locks held. A null fn takes it back; a call that is running then still ends. Any thread; never throws.
  */
 #pragma once
 #include <stddef.h>
@@ -116,6 +120,7 @@ typedef struct KilnAssetsInternalApi {
      * store (buffered until kiln.vfx registers its sink, or delivered immediately). */
     void(KILN_CALL* vfx_data_notify)(KilnStr mod, KilnStr id, uint32_t bytes);
     void(KILN_CALL* vfx_set_data_sink)(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, uint32_t bytes, void* user), void* user);
+    void(KILN_CALL* on_windy_model)(void(KILN_CALL* fn)(void* user), void* user); /* 0.2.0-dev.33.42 */
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

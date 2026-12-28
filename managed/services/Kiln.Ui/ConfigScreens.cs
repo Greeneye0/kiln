@@ -606,7 +606,7 @@ internal static class ConfigScreens
             var v = value is string s ? s : value;
             bool saved;
             string error;
-            try { saved = f.TrySet(path, v, out error); }
+            try { saved = f.TrySetFromMenu(path, v, out error); }
             catch (Exception x)
             {
                 // nothing may leave an applied value on the page for ever: an edit that threw is a refused one

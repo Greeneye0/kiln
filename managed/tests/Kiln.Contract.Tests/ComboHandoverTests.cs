@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Kiln.ComboHandover (Kiln 1.0, kiln.combat.speed): native mirror layout, trigger masks, per-mod multiplication,
+// Kiln.ComboHandover (since 0.2.0-dev.33.42, kiln.combat.speed): native mirror layout, trigger masks, per-mod multiplication,
 // defaults/player/category/item layering, no balance floor or cap, authority, unload, departures, Changed, and kiln:speed
 // message 7.
 using System.Runtime.CompilerServices;
@@ -319,6 +319,172 @@ public sealed unsafe class ComboHandoverStateTests : FakeTableTest
         ActionSpeedRelay.Receive(decoded);
         Assert.Equal(1.0, ComboHandover.Get(P1, ComboHandoverTrigger.Primary));
         ComboHandover.Changed -= seen.Add;
+    }
+
+    [Fact]
+    public void An_unloaded_mod_takes_its_values_and_handler_along_and_a_late_call_changes_nothing()
+    {
+        As(_other);
+        var seen = new List<ComboHandoverChanged>();
+        ComboHandover.Changed += seen.Add;
+        ComboHandover.SetDefault(0.5, ComboHandoverTrigger.Primary);
+        ComboHandover.SetItem(SwordItem, 0.5, ComboHandoverTrigger.Primary);
+        Assert.Equal(2, seen.Count);  // both players of the roster
+
+        As(Mod);
+        _other.Retire();
+        Assert.Equal(1.0, ComboHandover.GetDefault(ComboHandoverTrigger.Primary));
+        Assert.Equal(1.0, ComboHandover.GetItem(SwordItem, ComboHandoverTrigger.Primary));
+        Assert.Empty(Pushed[^1]);
+
+        As(_other);
+        var pushes = Pushed.Count;
+        ComboHandover.SetDefault(0.5);
+        ComboHandover.Set(P1, 0.5);
+        ComboHandover.SetCategoryDefault(Sword, 0.5);
+        ComboHandover.SetItem(SwordItem, 0.5);
+        ComboHandover.Clear(P1);
+        ComboHandover.Changed += seen.Add;
+        Assert.Equal(pushes, Pushed.Count);
+        Assert.Equal(1.0, ComboHandover.Get(P1, ComboHandoverTrigger.Primary));
+
+        As(Mod);
+        ComboHandover.SetDefault(0.5, ComboHandoverTrigger.Primary);
+        Assert.Equal(0.5, ComboHandover.Get(P1, ComboHandoverTrigger.Primary));
+        Assert.Equal(2, seen.Count);  // the gone mod's handler hears nothing
+    }
+
+    [Fact]
+    public void A_client_that_leaves_a_server_pushes_nothing_when_no_factor_was_ever_set()
+    {
+        ComboHandoverState.ClearRemote();
+        ComboHandoverState.RepushClasses();
+        Assert.Empty(Pushed);
+    }
+
+    [Fact]
+    public void A_retired_listener_already_in_the_dispatch_snapshot_is_skipped()
+    {
+        var calls = 0;
+        ComboHandover.Changed += _ => _other.Retire();
+        As(_other);
+        ComboHandover.Changed += _ => calls++;
+        As(Mod);
+        ComboHandover.Set(P1, 0.5, ComboHandoverTrigger.Primary);
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public void A_finished_boot_author_cannot_leave_rules_or_listeners_behind()
+    {
+        var calls = 0;
+        _other.EndBoot();
+        As(_other);
+        ComboHandover.Changed += _ => calls++;
+        ComboHandover.SetDefault(0.5);
+        ComboHandover.SetCategory(P1, Sword, 0.5);
+        ComboHandover.SetItem(SwordItem, 0.5);
+        As(Mod);
+        ComboHandover.Set(P1, 0.75);
+        Assert.Equal(0, calls);
+        Assert.Equal(0.75, ComboHandover.GetEffectiveForItem(P1, SwordItem));
+    }
+
+    [Fact]
+    public void Work_from_a_retired_mod_is_inert_even_off_tick_or_after_a_join()
+    {
+        _other.Retire();
+        HostAccess.Current = null;
+        var previous = ModAttribution.Enter(_other);
+        try
+        {
+            Backend.TickThread = false;
+            ComboHandover.Set(P1, 0.5);
+            _joined = true;
+            ComboHandover.SetCategoryDefault(Sword, 0.5);
+            ComboHandover.SetItem(SwordItem, 0.5);
+            ComboHandover.Clear(P1);
+            Assert.Empty(Pushed);
+        }
+        finally
+        {
+            Backend.TickThread = true;
+            ModAttribution.Restore(previous);
+        }
+    }
+
+    [Fact]
+    public void A_late_unsubscribe_cannot_remove_the_reloaded_instance_s_handler()
+    {
+        var seen = new List<ComboHandoverChanged>();
+        As(_other);
+        ComboHandover.Changed += seen.Add;
+        _other.Retire();
+        var reload = HostAccess.CreateContext(_other.Info, 80, ".");
+        As(reload);
+        ComboHandover.Changed += seen.Add;
+        As(_other);
+        ComboHandover.Changed -= seen.Add;
+        As(reload);
+        ComboHandover.Set(P1, 0.75, ComboHandoverTrigger.Primary);
+        Assert.Equal(0.75, Assert.Single(seen).Factor);
+    }
+
+    [Fact]
+    public void A_changed_handler_replacing_a_rule_leaves_the_latest_factor_on_the_wire()
+    {
+        var sent = new List<float>();
+        var ch = new NetChannel(ActionSpeedRelay.ChannelName, "1", false, null, 256 * 1024);
+        ch.Register<ActionSpeedRelay.ComboHandoverMsg>(7, (m, w) =>
+        {
+            sent.Add(m.Defaults[0]);
+            ActionSpeedRelay.EncodeComboHandover(w, m);
+        }, static (ref NetReader r) => ActionSpeedRelay.DecodeComboHandover(ref r));
+        Swap(typeof(ActionSpeedRelay), "_channel", ch);
+        ComboHandover.Changed += e =>
+        {
+            if (e.Player == P1 && e.Factor == 0.5) ComboHandover.SetDefault(0.75, ComboHandoverTrigger.Primary);
+        };
+        ComboHandover.SetDefault(0.5, ComboHandoverTrigger.Primary);
+        Assert.Equal(0.75, ComboHandover.GetDefault());
+        Assert.Equal(0.75f, Assert.Single(Pushed[^1]).Factor);
+        Assert.Equal(0.75f, sent[^1]);
+    }
+
+    [Fact]
+    public void A_loading_client_switches_on_join_and_forgets_the_old_server_on_leave()
+    {
+        ComboHandover.SetDefault(0.75);
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.ComboHandoverMsg(1, [0.5f, 1, 1, 1], [], [], [], []));
+        Assert.Equal(0.75, ComboHandover.GetDefault());
+        _joined = true;
+        Step();
+        Assert.Equal(0.5, ComboHandover.GetDefault());
+        _joined = false;
+        Step();
+        Assert.Equal(0.75, ComboHandover.GetDefault());
+        _joined = true;  // a server with no message 7
+        Step();
+        Assert.Equal(1.0, ComboHandover.GetDefault());
+        Assert.Empty(Pushed[^1]);
+    }
+
+    [Fact]
+    public void The_last_unload_stops_side_checks_and_a_new_rule_starts_them_again()
+    {
+        As(_other);
+        ComboHandover.Set(P1, 0.5);
+        As(Mod);
+        _other.Retire();
+        var calls = 0;
+        Swap(typeof(ComboHandoverState), nameof(ComboHandoverState.IsJoinedClient), (Func<bool>)(() => { calls++; return _joined; }));
+        Step(25);
+        Assert.Equal(0, calls);
+        ComboHandover.Set(P1, 0.25);
+        _joined = true;
+        Step();
+        Assert.Equal(1.0, ComboHandover.Get(P1));
+        Assert.Empty(Pushed[^1]);
     }
 
     [Fact]

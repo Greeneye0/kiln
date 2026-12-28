@@ -32,6 +32,25 @@ test("the optional ShroudForge file explains exactly which log lines go to suppo
   }
 });
 
+test("the log of the session before has its own plain name in every language and always stays in", () => {
+  const c = mockReportContents([]);
+  const path = "game/kiln/logs/kiln.prev.log";
+  const file = { path, group: "kiln" as const, about: "kiln-prev-log", size: 64, excludable: false, excluded: false, replaced: {} };
+  c.files.push(file);
+  expect(aboutText(file)).toBe("Kiln's log of the session before");
+  const html = renderToStaticMarkup(
+    <ReportContentsBody contents={c} error={null} exclude={[]} onExclude={noop} onView={noop} onRetry={noop} />,
+  );
+  expect(html).toContain(path);
+  expect(toggled([], c, null)).not.toContain(path);
+  const dir = join(import.meta.dir, "..", "src", "i18n");
+  for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+    const about = JSON.parse(readFileSync(join(dir, name), "utf8")).reportContents.about;
+    expect(about["kiln-prev-log"], name).toContain("Kiln");
+    expect(about["kiln-prev-log"], name).not.toBe(about["kiln-log"]);
+  }
+});
+
 test("previewWithTimeout rejects with a clear error if report_preview hangs", async () => {
   const stalled = () => new Promise<string>(() => {});
   await expect(previewWithTimeout(stalled, 20, "Report preview timed out while checking the game folder."))

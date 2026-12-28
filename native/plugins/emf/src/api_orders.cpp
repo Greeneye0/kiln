@@ -259,6 +259,20 @@ orders::Orders& model() {
             *out = {p.x, p.y, p.z};
             return true;
         };
+        d.watch_target = [](uint32_t e) -> orders::CheckTarget {
+            if (S.world->header.size < offsetof(KilnWorldApi, entity_validate) + sizeof(void*) ||
+                !S.world->entity_open || !S.world->entity_validate) return {};
+            KilnObjectRef ref{};
+            ref.size = sizeof ref;
+            if (S.world->entity_open(g_owner, 0, KILN_WORLD_SERVER, 0, e, &ref) != KILN_OK || !ref.generation) return {};
+            return [ref] {
+                KilnObjectInfo info{};
+                info.size = sizeof info;
+                const auto rc = S.world->entity_validate(g_owner, &ref, &info);
+                if (rc == KILN_ERR_NOT_FOUND || rc == KILN_ECS_ERR_STALE) return orders::TargetState::Gone;
+                return rc == KILN_OK && (info.flags & KILN_OBJECT_ALIVE) ? orders::TargetState::Same : orders::TargetState::Unreadable;
+            };
+        };
         d.lease = &take_lease;
         d.lease_view = &view_lease;
         d.release = &give_back;
@@ -298,6 +312,16 @@ orders::Orders& model() {
             r.size = sizeof r;
             return c->rouse(mod && mod->owner ? mod->owner : g_owner, e, fight ? KILN_CREATURE_ROUSE_FIGHT : KILN_CREATURE_ROUSE_SETTLE,
                             &r) == KILN_OK && r.changed;
+        };
+        d.hold = [](uint32_t e, uint32_t target, bool on, const void* tag) {
+            const auto* c = svc().creatures;  // an older kiln.creatures has no aggro_hold: the threat and rouse alone
+            if (c->header.size < offsetof(KilnCreaturesApi, aggro_hold_ready) + sizeof(void*) || !c->aggro_hold) return false;
+            const auto* mod = static_cast<const Mod*>(tag);
+            KilnCreatureAggroResult r{};
+            r.size = sizeof r;
+            (void)c->aggro_hold(mod && mod->owner ? mod->owner : g_owner, e, target,
+                                on ? KILN_CREATURE_AGGRO_HOLD : KILN_CREATURE_AGGRO_RELEASE, &r);
+            return on && r.held != 0;  // also after a refused write: what may be there is the order's to clear
         };
         d.clear_line = [](const orders::Vec& from, const orders::Vec& to) {
             if (!S.build || S.build->header.size < offsetof(KilnBuildApi, find_wall) + sizeof(void*) || !S.build->find_wall)

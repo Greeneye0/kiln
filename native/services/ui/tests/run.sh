@@ -173,6 +173,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 # the fog shader patch (kiln#203; fog_patch.h): the SPIR-V matcher and rewriter on the fixture stand-in for the game's populate
 # pass, its refusals, Kiln's own modules, truncations and mutations, the scale it computes; spirv-val on the patched fixture
 bash "$here/fog_patch_test.sh"
+# Skin scattering in DeferredLighting, including the two real shaders when KILN_GAME is set.
+bash "$here/subsurface_lighting_test.sh"
+python3 -I "$here/subsurface_lighting_game_test.py"
 # the fog patch's Vulkan hooks (fog_shader.cpp) over a fake driver: the patched module and pipeline, the fallbacks when the driver
 # refuses either, the crash marker and the off list, the switches (fog_shader_test.cpp)
 bash "$here/fog_shader_test.sh"
@@ -194,9 +197,12 @@ PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/overlay_sigdb_test.py"
 # transparent materials' hooks in the game's Grid pass (surface_shader.cpp over shader_swap.h, with mesh glow's module swap) over a
 # fake driver and a fake kiln.internal.vfx.surface: the graft's verdicts, the driver's refusals, the crash marker and the switch
 bash "$here/surface_shader_test.sh"
+bash "$here/subsurface_shader_test.sh"
 # model colours (0.2.0-dev.33.28; model_colors_core.h): the instance words, owners, easing, the beat, the table the upload
 # tap reads (also under TSan); then its signatures on the static client copies (model_colors_sigdb_test.py)
 bash "$here/model_colors_test.sh"
+# Light under the skin in the model shaders, alone and after glow.
+bash "$here/subsurface_mark_test.sh"
 # the same patcher on every shader module of the installed game (read only, through tools/kfc): exactly one is patched, the
 # fog volume's populate pass, and it validates (fog_patch_game_test.py; skipped without KILN_GAME). fog_patch_gpu.py compiles it
 # and dispatches the fixture on a GPU (skipped without a Vulkan device; run by hand, this suite takes no GPU)

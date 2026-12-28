@@ -366,7 +366,7 @@ int64_t world_now_ns();  // the server world's ECS time now (tick); 0: not known
 KilnResult KILN_CALL villager_return_to_post_api(KilnOwner owner, KilnEntity e, const KilnVec3* post);
 
 // ---------------------------------------------------------------------------------------------- circling.cpp ----
-// Circle orders (since 1.0; kiln_creatures.h "circle orders"): the game's own Circling values, written in Pre.
+// Circle orders (since 0.2.0-dev.33.42; kiln_creatures.h "circle orders"): the game's own Circling values, written in Pre.
 void circling_pre();  // also without a server world: the orders of a stopped world go
 void circling_release_owner(KilnOwner owner);
 // A feature mask (`enabled`: enabledFeatures, else disabledFeatures) another writer of the service reads and writes while an
@@ -420,6 +420,8 @@ KilnResult KILN_CALL calm_api(KilnOwner, KilnEntity, uint32_t, KilnCreatureCalmR
 KilnResult KILN_CALL calm_ready_api(KilnStr*);
 KilnResult KILN_CALL rouse_api(KilnOwner, KilnEntity, uint32_t, KilnCreatureRouseResult*);
 KilnResult KILN_CALL rouse_ready_api(KilnStr*);
+KilnResult KILN_CALL aggro_hold_api(KilnOwner, KilnEntity, KilnEntity, uint32_t, KilnCreatureAggroResult*);
+KilnResult KILN_CALL aggro_hold_ready_api(KilnStr*);
 void motion_pre();
 void motion_ready();
 void motion_emit(const std::function<bool(const KilnNpcCommand&)>&);

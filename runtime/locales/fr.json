@@ -1206,7 +1206,12 @@
       "change": "Remplacer {from} par {to} ?",
       "bind": "Attribuer {to} ? Rien n'est attribué ici pour l'instant."
     },
-    "no_clash": "Aucun conflit"
+    "no_clash": "Aucun conflit",
+    "window": {
+      "name": "Ouvrir la fenêtre de ShroudForge",
+      "note": "Se règle dans ShroudForge",
+      "info": "Cette touche se règle dans la fenêtre de ShroudForge, sous Compatibility, Hotkeys. Kiln la lit au démarrage du jeu. La touche d'un mod qui la partage peut être changée ici."
+    }
   },
   "network": {
     "on": "Le réseau de Kiln est actif : les mods peuvent communiquer entre ce jeu et un serveur Kiln.",
@@ -2545,7 +2550,11 @@
     "graphics": {
       "name": "Graphismes",
       "preset_default": "Par défaut",
-      "render_scale": "Échelle de rendu"
+      "render_scale": "Échelle de rendu",
+      "lighting": "Éclairage",
+      "subsurface": "Lumière sous la peau",
+      "subsurface_about": "La peau et les autres matières souples ont des transitions plus douces entre lumière et ombre, et la lumière traverse les parties fines comme les oreilles. Seulement pour les mods qui utilisent cet effet. S'applique au prochain démarrage.",
+      "subsurface_override": "KILN_SUBSURFACE={value} l'emporte sur ce réglage."
     }
   },
   "map_pins": {
@@ -2575,5 +2584,9 @@
       "teal": "Sarcelle",
       "grey": "Gris"
     }
+  },
+  "sharedkey": {
+    "notice": "{key} ouvre ShroudForge et déclenche aussi : {actions}. Pour changer cela, choisissez une autre touche dans le menu Kiln, sous Touches.",
+    "action": "{action} ({owner})"
   }
 }

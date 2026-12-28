@@ -355,7 +355,9 @@ if (Visuals.Available && Visuals.BodyAvailable)
   (records 0..`body/slot.body_last`), each colour the entity sets and no other. Each preview keeps its own copy. A hair
   colour's gradient is not shown there yet (the preview binds it in `preview/Update`), and the creator's and the
   character select screen's previews (other `AppearancePrefix` callers with no resolve) show the saved look. Body-part
-  slots are drawn in the world only (a local `SetLocalPreview` on them rides `ResolveEquipmentVisuals`).
+  slots show on the barber's, the creator's and the player's own figure since 0.2.0-dev.33.42 (`visuals.preview_parts`,
+  [character-editor.md](character-editor.md#body-parts-in-the-preview-since-020-dev3342)); a local `SetLocalPreview` on them rides
+  `ResolveEquipmentVisuals` and shows in the world and on the player's own pages.
 - **Players without Kiln** see the character's saved look.
 
 How it works: `visuals.bodyEquipmentWorker` (the client job that draws a character's body) has two Kiln taps. `bodyColors`
@@ -384,6 +386,13 @@ A character's size ([Appearance, body shape](appearance.md#body-shape)): mods se
   [proportions](appearance.md#proportions-since-020-dev3334) are drawn as bone sizes (`visuals.body_proportions`), sent
   on `kiln:body-proportions`; not yet seen in a real game. On 0.2.0-dev.33.18 and .19, unequal axes could move a weapon off the hand because the model used one
   scale while the hand followed all three ([draw path](../../re/character-editor-body.md), section 3.1).
+- **Feet on the ground** (`visuals.body_feet`, client, since 0.2.0-dev.33.42): the game's foot solver expects the ground's
+  normal to be one long, and on a body drawn at another size it isn't. Before, a shaped player stood up to a few
+  centimetres above level ground from a height of about 1.015 on, and slopes and steps came out wrong at every other
+  height. Two links around the game's own functions put it right for entities with a shape, players and creatures;
+  everybody else's pose stays the game's. Where they can't be linked, the size is drawn all the same and one warning says so.
+  Measured with the game's own functions, called outside the game; not yet seen in a real game
+  (RE: [character-editor-body.md](../../re/character-editor-body.md), section 3.10).
 - **Held items under unequal axes** (`visuals.body_attach`, client): with a `World.SetTransformScale` with unequal axes
   (a body shape no longer draws unequal axes), the game splits a held item's slot matrix into a rotation and one scale
   z-axis first, which tilts the item out of the hand (about 30° at X/Z 1.3, Y 0.75; RE: character-editor-body.md 3.8).
@@ -643,6 +652,7 @@ something in the slot.
 | `visuals.body_colors` | `Visuals.BodyColorsCapability` | Client | Character looks (KILNX037): skin, eyebrow and eye colours drawn (`bodyColors` tap). Off on a server (wrong side): the colours are kept and sent |
 | `visuals.hair_colors` | `Visuals.HairColorsCapability` | Client | Character looks (KILNX037): hair and beard colours drawn (`hairGradient` tap, `visuals.gradientLookup`). Off on a server, as `visuals.body_colors` |
 | `visuals.body_scale` | `CharacterBody.DrawnCapability` | Client | Body shapes (KILNX037): a shaped entity drawn at its size (`render_transform`, `render_transform_with_teleport` and `render_transform_init` wraps). Off on a server (wrong side): the shapes are kept and sent |
+| `visuals.body_feet` | (capability row) | Client | Since 0.2.0-dev.33.42, body shapes: the feet of a shaped entity stand on the ground as at the game's own size (`anim/FeetPlanes` and `anim/PawPlanes` links, in only while a shape is drawn). Off on a server (wrong side) |
 | `visuals.body_labels` | `CharacterBody.LabelsCapability` | Client | Body shapes (KILNX037): nameplate, health bar and prompt heights follow `Labels` (client program on `UiOffsets`). Off on a server, as `visuals.body_scale` |
 | `visuals.body_attach` | (capability row) | Client | Body shapes and `World.SetTransformScale`: held items keep to an unevenly scaled hand (`visuals.slotAttachment` `slotWorld` tap, linked only while a holder's drawn scale has unequal axes). Off on a server (wrong side). |
 | `kiln.internal.body_physics` | (internal service table) | Client and server | Body shapes (KILNX037): internal `KilnBodyPhysicsApi` v1 table feeding server colliders, movement collider/step height and client camera |

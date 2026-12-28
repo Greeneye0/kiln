@@ -4,10 +4,12 @@ here, each operation run through the encoder and compared with what it must give
 `python3 -m unittest discover -s tools/animcook/tests -v`. Nothing is written outside a temp folder."""
 import json
 import math
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -693,6 +695,26 @@ class OtherRig(unittest.TestCase):
                 self.assertRegex(str(e.exception), "^clip one: ")
                 self.assertIn(words, str(e.exception))
                 self.assertFalse((self.dir / "cooked").exists())
+
+    def test_the_compiled_clip_cook_leaves_it_to_python(self):
+        """Beside a clip of a file, which `kiln --cook-clips` (KILN_TEST_COOK_CLIPS: a built one) may make: the same files either way."""
+        from anicook import native as N
+        walk = {"from": "@walk", "fromSkeleton": "@a", "retarget": {"map": {f"j{i}": n for i, n in enumerate(self.names_a) if i}}}
+        recipe = {"format": 1, "tool": "animcook", "mod": "m",
+                  "inputs": {"a": {"type": R.HIER, "guid": self.RIG_A}, "walk": {"type": "keen::JointAnimation", "guid": self.WALK}},
+                  "steps": [{"op": "skeleton", "name": "golem", "gltf": "golem.glb"},
+                            {"op": "clips", "skeleton": "golem", "gltf": "golem.glb", "clips": {"idle": {"animation": "Idle"}, "walk": walk}}]}
+        self.r.write_text(json.dumps(recipe))
+        asked, start, cooked = [], N.start, []
+        with mock.patch.object(N, "start", side_effect=lambda *a: asked.append([j[0] for j in a[4]]) or start(*a)):
+            for env in ({"KILN_COOK_JOBS": "1", "KILN_COOK_CLIPS": ""},
+                        {"KILN_COOK_JOBS": "2", "KILN_COOK_CLIPS": os.environ.get("KILN_TEST_COOK_CLIPS", "").strip()}):
+                with mock.patch.dict(os.environ, env):
+                    self.assertTrue(R.Run(self.r, TYPES, kfc=self.game).run(update_manifest=True)["ok"])
+                cooked.append({f.name: f.read_bytes() for f in (self.dir / "cooked").glob("clip*")})
+        self.assertEqual(asked, [["Idle"]])
+        self.assertIn("clip_walk.bin", cooked[0])
+        self.assertEqual(cooked[0], cooked[1])
 
     def test_a_clip_of_the_result_can_be_reworked_again(self):
         by = self.cook({"walk": {"from": "@walk", "fromSkeleton": "@a"}, "back": {"from": "walk", "reverse": True}})

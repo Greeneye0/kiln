@@ -1077,6 +1077,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
              "shown in the game%s", imerr::mode_name(g_imgui_errors),
              g_imgui_errors == imerr::Mode::Break ? "; with a debugger attached, Kiln breaks at each new one" : "");
     overlay_guard_start();
+    subsurface::start();
     fog_shader_start();  // kiln#203: the fog shader patch's switch and state files; its Vulkan hooks ride the overlay's install (vk.cpp)
     mesh_glow_shader_start();  // kiln#325: held-weapon G-buffer shader patch; rides the overlay's Vulkan hooks (vk.cpp)
     vk_memory_check_start();  // the overlay's graphics-memory check: kiln.json ui.overlayMemoryCheck, KILN_UI_MEMORY_CHECK
@@ -1112,6 +1113,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     overlay::init();        // whole-character overlays: lazy hooks on the first layers
     mcolor::init();         // colours of one entity's model (0.2.0-dev.33.28): lazy hooks on the first one set
     info->on_ready = [](void*) {
+        subsurface::ready();
         game_ready();
         surface_shader_ready();  // an overlay disabled at startup has no Vulkan present hook to report the switch
         preview_ready(g_api, g_owner);

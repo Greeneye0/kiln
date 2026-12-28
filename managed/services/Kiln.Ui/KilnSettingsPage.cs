@@ -507,6 +507,13 @@ internal static class SettingsOwners
                 Section = KilnText.T("graphics.readout.caption"), Kind = SettingControl.Toggle, Value = cur.Readout, Default = d.Readout,
                 RawId = "kiln.json · graphics.readout",
             });
+            fields.Add(new SettingField
+            {
+                Key = "gfx.subsurface", Label = KilnText.T("settingspage.graphics.subsurface"), Description = GraphicsPage.SubsurfaceHint(),
+                Section = KilnText.T("settingspage.graphics.lighting"), Kind = SettingControl.Toggle,
+                Value = PlayerLook.Current.Subsurface, Default = LookSettings.Default.Subsurface, RawId = "kiln.json · ui.subsurface",
+                RequiresRestart = true, Active = PlayerLook.SubsurfaceAtStart,
+            });
             return new SettingsOwner(GraphicsId, KilnText.T("settingspage.graphics.name"), SettingsOwnerKind.Graphics, fields);
         }
 
@@ -521,6 +528,12 @@ internal static class SettingsOwners
 
         public bool Set(string key, object value)
         {
+            if (key == "gfx.subsurface")
+            {
+                if (value is not bool enabled) return false;
+                PlayerLook.Change(PlayerLook.Current with { Subsurface = enabled });
+                return true;
+            }
             var cur = GraphicsTools.Current;
             double Num() => Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
             float Pct() => (float)(Num() / 100);

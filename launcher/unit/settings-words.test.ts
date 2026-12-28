@@ -75,3 +75,17 @@ test("names are one line, braces are written once, and no texts give no words", 
   expect(settingsWords(texts({}), schema, "de")).toEqual(none);
   expect(settingsWords({ mod: null, file: "", languages: {} }, schema, "de")).toEqual(none);
 });
+
+test("a setting, section or option called like one of Object's own names keeps the code's words without a text", () => {
+  const odd = { ...schema, sections: [{ path: "valueOf", comment: null, synced: false }], entries: [
+    { path: "constructor", type: "enum", comment: null, default: "toString", requiresRestart: false, synced: false, options: ["toString", "Far"] },
+  ] } as unknown as SchemaSnapshot;
+  for (const t of [null, texts({ en: { "config.constructor.options.Far": "Far away", "config.valueOf.name": "Value" } })]) {
+    const w = settingsWords(t, odd, "en");
+    expect(w.labels["constructor"]).toBeUndefined();
+    expect(w.descriptions["constructor"]).toBeUndefined();
+    expect(w.optionLabels["constructor"]?.["toString"]).toBeUndefined();
+    expect(w.optionLabels["constructor"]?.["Far"]).toBe(t ? "Far away" : undefined);
+    expect(w.sectionLabels["valueOf"]).toBe(t ? "Value" : undefined);
+  }
+});

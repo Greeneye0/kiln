@@ -36,6 +36,8 @@ kw::attachments::RiderAdmission svc_admission{true, false};
 bool svc_fall_ready = true, svc_guard_primed = true;
 bool svc_riders_expected = false;  // kiln.internal.world.rides: a mod boards riders (the provider's)
 bool svc_root_ready = true;        // attachments.cpp: a body can be seated in this server world
+const char* svc_lifetime_refusal = nullptr;  // lifetime.cpp: why the entity lifetime ledger is off
+bool svc_lifetime_feature = true;            // this build can follow entity lifetimes at all
 namespace {
 extern bool svc_labbot_present;
 extern uint32_t svc_labbot_available;
@@ -65,6 +67,7 @@ bool rider_recovery_player_carry() { return svc_admission.players; }
 bool rider_recovery_guard_primed() { return svc_guard_primed; }
 bool rider_recovery_riders_expected() { return svc_riders_expected; }
 bool attachments_root_ready() { return svc_root_ready; }
+const char* lifetime_refusal() { return svc_lifetime_refusal; }
 // As the provider: the lab source is open only while kiln.labbot is available.
 attachments::RiderAdmission rider_recovery_admission() {
     return {svc_admission.lab && svc_labbot_present && svc_labbot_available, svc_admission.players};
@@ -98,6 +101,9 @@ bool svc_players_present = false;  // kiln.players: the roster lists entity 16 (
 // The last attachments.player report.
 std::string svc_cap_detail = "none";
 uint32_t svc_cap_state = 0, svc_cap_reason = 0, svc_cap_reports = 0;
+// The attachments.root row, as attachments.cpp reports it.
+uint32_t svc_root_state = KILN_CAP_AVAILABLE, svc_root_reason = KILN_CAP_REASON_NONE;
+std::string svc_root_text;
 bool svc_rock_feature = false;   // this build's signatures found the game's rock check
 uint32_t svc_rock_lowered = 0, svc_rock_logs = 0;
 
@@ -156,6 +162,11 @@ const KilnCapsApi svc_caps = [] {
         if (std::string_view(name.ptr, name.len) != "attachments.player") return KILN_OK;
         svc_cap_state = state, svc_cap_reason = reason, svc_cap_detail.assign(text.ptr ? text.ptr : "", text.len);
         ++svc_cap_reports;
+        return KILN_OK;
+    };
+    t.find = [](KilnStr name, KilnCapRow* row) -> KilnResult {
+        if (std::string_view(name.ptr, name.len) != "attachments.root") return KILN_ERR_NOT_FOUND;
+        row->state = svc_root_state, row->reason = svc_root_reason, row->text = {svc_root_text.data(), svc_root_text.size()};
         return KILN_OK;
     };
     return t;
@@ -277,6 +288,7 @@ KilnApi make_svc_api() {
     a.path = &fake_path;
     a.world = &fake_world;
     a.feature = [](KilnStr name) -> bool {
+        if (std::string_view(name.ptr, name.len) == "qualified/world.entity_incarnation") return svc_lifetime_feature;
         return svc_rock_feature && std::string_view(name.ptr, name.len) == kw::rock_check::kRow;
     };
     return a;
@@ -765,6 +777,39 @@ static void player_service_path() {
     svc_guard_primed = true;
     pre();
     assert(svc_cap_state == KILN_CAP_AVAILABLE);
+    // The entity lifetime observers failed at the start while the guard is ready: nobody can be seated until the next one.
+    const auto says = [](const char* what) { return svc_cap_detail.find(what) != std::string::npos; };
+    svc_lifetime_refusal = "the observers could not all be installed";
+    svc_root_ready = false;
+    svc_root_state = KILN_CAP_UNAVAILABLE, svc_root_reason = KILN_CAP_REASON_POLICY, svc_root_text = svc_lifetime_refusal;
+    pre();
+    assert(svc_cap_state == KILN_CAP_UNAVAILABLE && svc_cap_reason == KILN_CAP_REASON_FAULTED);
+    assert(says("the observers could not all be installed") && says("until the next start"));
+    svc_guard_primed = false;  // and the guard that is still going in doesn't hide it
+    pre();
+    assert(svc_cap_state == KILN_CAP_UNAVAILABLE && svc_cap_reason == KILN_CAP_REASON_FAULTED);
+    svc_guard_primed = true;
+    // A game build Kiln can't follow entities on at all: no start brings it back.
+    svc_lifetime_feature = false;
+    pre();
+    assert(svc_cap_state == KILN_CAP_UNAVAILABLE && svc_cap_reason == KILN_CAP_REASON_POLICY && !says("until the next start"));
+    svc_lifetime_feature = true;
+    svc_lifetime_refusal = nullptr;
+    // A world that starts: attachments.root is decided a moment later in the same step.
+    svc_root_state = KILN_CAP_PENDING, svc_root_reason = KILN_CAP_REASON_SESSION, svc_root_text = "waiting for the server world";
+    pre();
+    assert(svc_cap_state == KILN_CAP_PENDING && svc_cap_reason == KILN_CAP_REASON_SESSION);
+    // A world that can't seat a body: with the row's own reason.
+    svc_root_state = KILN_CAP_UNAVAILABLE, svc_root_reason = KILN_CAP_REASON_FAULTED, svc_root_text = "the program is unavailable";
+    pre();
+    assert(svc_cap_state == KILN_CAP_UNAVAILABLE && svc_cap_reason == KILN_CAP_REASON_FAULTED && says("the program is unavailable"));
+    const auto refused_reports = svc_cap_reports;
+    pre();
+    assert(svc_cap_reports == refused_reports);
+    svc_root_state = KILN_CAP_AVAILABLE, svc_root_reason = KILN_CAP_REASON_NONE, svc_root_text.clear();
+    svc_root_ready = true;
+    pre();
+    assert(svc_cap_state == KILN_CAP_AVAILABLE && svc_cap_reason == KILN_CAP_REASON_NONE);
     // A report goes out on change only.
     const auto reports = svc_cap_reports;
     pre();

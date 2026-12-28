@@ -110,16 +110,16 @@ public enum RenderTextureReason
     /// <summary>The game's graphics device went away or changed (ended). Since 0.2.0-dev.32.14.</summary>
     DeviceChanged = 8,
     /// <summary>The graphics card has no memory left. A capture's image or read-back buffer: the texture failed. A picture
-    /// your mod set (since 1.0): only that one is refused, and the picture that shows stays. Since 0.2.0-dev.32.14.</summary>
+    /// your mod set (since 0.2.0-dev.33.42): only that one is refused, and the picture that shows stays. Since 0.2.0-dev.32.14.</summary>
     GpuMemory = 9,
-    /// <summary>Not given since 1.0: a mod may hold more than the 16 live render textures Kiln was tested with, and the log
+    /// <summary>Not given since 0.2.0-dev.33.42: a mod may hold more than the 16 live render textures Kiln was tested with, and the log
     /// says so once. Before, the texture failed. Since 0.2.0-dev.32.14.</summary>
     OwnerLimit = 10,
-    /// <summary>Not given since 1.0: more than the 64 live render textures Kiln was tested with, all mods together, may
+    /// <summary>Not given since 0.2.0-dev.33.42: more than the 64 live render textures Kiln was tested with, all mods together, may
     /// exist. Before, the texture failed. Since 0.2.0-dev.32.14.</summary>
     TotalLimit = 11,
     /// <summary>This computer has no memory left for the picture your mod set: it is refused, and the picture that shows
-    /// stays. Before 1.0 it meant over 128 MiB a mod or 512 MiB in all: now only a line in the log. Since 0.2.0-dev.32.14.</summary>
+    /// stays. Before 0.2.0-dev.33.42 it meant over 128 MiB a mod or 512 MiB in all: now only a line in the log. Since 0.2.0-dev.32.14.</summary>
     MemoryLimit = 12,
     /// <summary>The game's picture format changed since the capture (SDR and HDR): capture again (waiting). Since 0.2.0-dev.32.14.</summary>
     PictureChanged = 13,
@@ -163,16 +163,16 @@ public static class RenderTextureReasons
     };
 }
 
-/// <summary>What a <see cref="RenderTexture"/> shows now (<see cref="RenderTexture.Content"/>). Since 1.0.</summary>
+/// <summary>What a <see cref="RenderTexture"/> shows now (<see cref="RenderTexture.Content"/>). Since 0.2.0-dev.33.42.</summary>
 public enum RenderTextureContent
 {
-    /// <summary>No picture yet, or the texture ended. Since 1.0.</summary>
+    /// <summary>No picture yet, or the texture ended. Since 0.2.0-dev.33.42.</summary>
     Empty = 0,
-    /// <summary>A capture of the game's presented picture (<see cref="RenderTexture.Capture"/>). Since 1.0.</summary>
+    /// <summary>A capture of the game's presented picture (<see cref="RenderTexture.Capture"/>). Since 0.2.0-dev.33.42.</summary>
     Picture = 1,
-    /// <summary>A world capture (<see cref="RenderTexture.CaptureWorld"/>): the world before the game's HUD. Since 1.0.</summary>
+    /// <summary>A world capture (<see cref="RenderTexture.CaptureWorld"/>): the world before the game's HUD. Since 0.2.0-dev.33.42.</summary>
     World = 2,
-    /// <summary>Pixels a mod set (<see cref="RenderTexture.SetPixels"/> or <see cref="RenderTexture.SetPng"/>). Since 1.0.</summary>
+    /// <summary>Pixels a mod set (<see cref="RenderTexture.SetPixels"/> or <see cref="RenderTexture.SetPng"/>). Since 0.2.0-dev.33.42.</summary>
     Pixels = 3,
 }
 
@@ -212,7 +212,7 @@ public readonly record struct RenderCaptureArea(float X0, float Y0, float X1, fl
 /// <summary><see cref="Render.TextureStats"/>: the render textures of every mod. Since 0.2.0-dev.32.14.</summary>
 /// <param name="Available">Textures and captures work now (<see cref="Render.TextureCapability"/>'s native side).</param>
 /// <param name="Live">Live textures, all mods.</param>
-/// <param name="Pending">Textures with a capture, or since 1.0 a picture a mod set, waiting for one of Kiln's overlay frames.</param>
+/// <param name="Pending">Textures with a capture, or since 0.2.0-dev.33.42 a picture a mod set, waiting for one of Kiln's overlay frames.</param>
 /// <param name="Bytes">Graphics memory the textures hold, with their read-back buffers and the buffers pictures go through.</param>
 /// <param name="Captures">Captures recorded since the game started (pictures mods set are not counted).</param>
 /// <param name="Deferred">Overlay frames in which a due capture or picture had to wait for the budget.</param>
@@ -221,7 +221,7 @@ public readonly record struct RenderTextureStats(bool Available, int Live, int P
 
 /// <summary>A picture Kiln keeps on the GPU for a mod (since 0.2.0-dev.32.14), filled by captures of the game's presented
 /// frame: the 3D view with the game's HUD and menus, and Kiln's screen effects when they show; never Kiln's own overlay
-/// (windows, HUD lines, render-event drawings). Or, since 1.0, by the mod's own pictures (<see cref="SetPng"/>,
+/// (windows, HUD lines, render-event drawings). Or, since 0.2.0-dev.33.42, by the mod's own pictures (<see cref="SetPng"/>,
 /// <see cref="SetPixels"/>). Draw it with <see cref="Image"/> anywhere a <see cref="UiImage"/> draws
 /// (<see cref="UiDraw.Image(UiImage, float, float)"/>, <see cref="RenderDraw.Image(UiImage, float, float, float, float, Color?)"/>,
 /// <see cref="RenderDraw.ImageQuad(UiImage, System.Numerics.Vector2, System.Numerics.Vector2, System.Numerics.Vector2, System.Numerics.Vector2, Color?)"/>
@@ -301,7 +301,7 @@ public sealed unsafe partial class RenderTexture : IDisposable
         {
             if (_noUploads) info.Refusal = (uint)RenderTextureReason.NoBackend;
             _info = info;
-            _detail = _noUploads ? "kiln.render takes no pictures from mods (older than 1.0)" : RenderNative.Text(info.Detail, 128);
+            _detail = _noUploads ? "kiln.render takes no pictures from mods (older than 0.2.0-dev.33.42)" : RenderNative.Text(info.Detail, 128);
         }
         else
         {
@@ -340,7 +340,7 @@ public sealed unsafe partial class RenderTexture : IDisposable
     public bool WorldCapture => (Read().Flags & RenderNative.TextureWorldCapture) != 0;
 
     /// <summary>What the texture shows now: Empty, a capture's Picture or World, or the mod's own Pixels
-    /// (<see cref="SetPixels"/> / <see cref="SetPng"/>). Since 1.0.</summary>
+    /// (<see cref="SetPixels"/> / <see cref="SetPng"/>). Since 0.2.0-dev.33.42.</summary>
     public RenderTextureContent Content
     {
         get
@@ -351,7 +351,7 @@ public sealed unsafe partial class RenderTexture : IDisposable
     }
 
     /// <summary>The picture's mip levels: 0 while it holds nothing, 1 without mipmaps (a capture's picture has none),
-    /// the chain's count once <see cref="SetPixels"/> or <see cref="SetPng"/> asked for them. Since 1.0.</summary>
+    /// the chain's count once <see cref="SetPixels"/> or <see cref="SetPng"/> asked for them. Since 0.2.0-dev.33.42.</summary>
     public int MipLevels
     {
         get
@@ -361,7 +361,7 @@ public sealed unsafe partial class RenderTexture : IDisposable
         }
     }
 
-    /// <summary>The memory it holds now, in bytes: on the graphics card, for read-back, and for a picture on its way. Since 1.0.</summary>
+    /// <summary>The memory it holds now, in bytes: on the graphics card, for read-back, and for a picture on its way. Since 0.2.0-dev.33.42.</summary>
     public long MemoryBytes
     {
         get
@@ -524,7 +524,7 @@ public sealed unsafe partial class RenderTexture : IDisposable
 
     /// <summary>The pixels of the picture it shows (asked with readBack): <see cref="Width"/> x <see cref="Height"/> x 4 bytes
     /// of 8-bit sRGB RGBA, rows top down. A capture's alpha is 255 (an HDR picture is mapped to SDR, highlights clipped); a
-    /// picture your mod set (since 1.0) comes back as it was, with its own alpha. Null while none are ready
+    /// picture your mod set (since 0.2.0-dev.33.42) comes back as it was, with its own alpha. Null while none are ready
     /// (<see cref="PixelsReady"/>). Since 0.2.0-dev.32.14.</summary>
     public byte[]? ReadPixels()
     {
@@ -555,7 +555,7 @@ public sealed unsafe partial class RenderTexture : IDisposable
     /// this one is on the graphics card, usually at the next overlay frame. Otherwise the refusal (also
     /// <see cref="LastRefusal"/>; <see cref="Detail"/> says why). A set replaces a waiting or repeating capture, and a later
     /// capture replaces the picture. The copy and the mipmaps are made on the calling thread: set big pictures from a worker;
-    /// the game and your draws go on meanwhile. Since 1.0.</summary>
+    /// the game and your draws go on meanwhile. Since 0.2.0-dev.33.42.</summary>
     /// <param name="rgba">The pixels. Kiln copies them: the memory is yours again when the call returns.</param>
     /// <param name="mipmaps">Also make the smaller versions of the picture that keep it calm when it is drawn small or far
     /// away.</param>
@@ -572,7 +572,7 @@ public sealed unsafe partial class RenderTexture : IDisposable
 
     /// <summary>Puts a PNG on the texture, as <see cref="SetPixels"/> puts pixels on it. The PNG is read on the calling thread
     /// and must be <see cref="Width"/> x <see cref="Height"/>; <see cref="Render.CreateTextureFromPng"/> takes the size from
-    /// the picture. Since 1.0.</summary>
+    /// the picture. Since 0.2.0-dev.33.42.</summary>
     /// <param name="png">The file's bytes, up to 64 MiB.</param>
     /// <param name="mipmaps">As for <see cref="SetPixels"/>.</param>
     /// <param name="readBack">As for <see cref="SetPixels"/>.</param>
@@ -682,7 +682,7 @@ public static partial class Render
     /// <see cref="RenderTexture.SetPng"/>, <see cref="CreateTextureFromPng"/>): available on a game client once Kiln's overlay
     /// draws with Vulkan on the game's device; pending before that, unavailable with the reason otherwise
     /// (<see cref="Capabilities.Why"/>). They do not need <see cref="TextureCapability"/>: the game's own picture is never
-    /// read. Since 1.0.</summary>
+    /// read. Since 0.2.0-dev.33.42.</summary>
     public const string TextureUploadCapability = "ui.render_texture_upload";
 
     /// <summary>Images on planes in the world (<see cref="WorldDraw.Image"/>) and four-cornered image draws
@@ -704,7 +704,7 @@ public static partial class Render
     [AnyThread]
     public static bool TexturesAvailable => Capabilities.Is(TextureCapability);
 
-    /// <summary><see cref="TextureUploadCapability"/> is available now. Since 1.0.</summary>
+    /// <summary><see cref="TextureUploadCapability"/> is available now. Since 0.2.0-dev.33.42.</summary>
     [AnyThread]
     public static bool TexturesUploadAvailable => Capabilities.Is(TextureUploadCapability);
 
@@ -758,7 +758,7 @@ public static partial class Render
 
     /// <summary>A render texture with a PNG on it: as large as the picture, filled as <see cref="RenderTexture.SetPng"/> fills
     /// one. Never null: where render textures do not work it is Unavailable; a refused picture leaves the texture empty; and
-    /// <see cref="RenderTexture.Detail"/> says why. Any thread: load big pictures on a worker. Since 1.0.</summary>
+    /// <see cref="RenderTexture.Detail"/> says why. Any thread: load big pictures on a worker. Since 0.2.0-dev.33.42.</summary>
     /// <param name="png">The file's bytes: up to 64 MiB, 1..4096 pixels a side.</param>
     /// <param name="displayName">A name for logs and tools; null: "Render texture WxH".</param>
     /// <param name="mipmaps">As for <see cref="RenderTexture.SetPixels"/>.</param>

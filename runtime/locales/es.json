@@ -1206,7 +1206,12 @@
       "change": "¿Cambiar {from} por {to}?",
       "bind": "¿Asignar {to}? Aquí no hay nada asignado ahora."
     },
-    "no_clash": "Sin conflictos"
+    "no_clash": "Sin conflictos",
+    "window": {
+      "name": "Abrir la ventana de ShroudForge",
+      "note": "Se configura en ShroudForge",
+      "info": "Esta tecla se configura en la propia ventana de ShroudForge, en Compatibility, Hotkeys. Kiln la lee al iniciar el juego. Aquí puedes cambiar la tecla de un mod que la comparta."
+    }
   },
   "network": {
     "on": "La red de Kiln está activa: los mods pueden comunicarse entre este juego y un servidor de Kiln.",
@@ -2545,7 +2550,11 @@
     "graphics": {
       "name": "Gráficos",
       "preset_default": "Predeterminado",
-      "render_scale": "Escala de renderizado"
+      "render_scale": "Escala de renderizado",
+      "lighting": "Iluminación",
+      "subsurface": "Luz bajo la piel",
+      "subsurface_about": "La piel y otros materiales blandos tienen transiciones más suaves entre luz y sombra, y la luz atraviesa las partes finas, como las orejas. Solo para los mods que usan este efecto. Se aplica en el próximo inicio.",
+      "subsurface_override": "KILN_SUBSURFACE={value} tiene prioridad sobre este ajuste."
     }
   },
   "map_pins": {
@@ -2575,5 +2584,9 @@
       "teal": "Turquesa",
       "grey": "Gris"
     }
+  },
+  "sharedkey": {
+    "notice": "{key} abre ShroudForge y además activa: {actions}. Para cambiarlo, elige otra tecla en el menú de Kiln, en Teclas.",
+    "action": "{action} ({owner})"
   }
 }

@@ -67,9 +67,12 @@ function stars(file: string, path: string, what: string): string[] {
   return keys;
 }
 
+// by path without Object's own names: a setting may be called `constructor`, and one without a text must find none
+const byPath = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
+
 /** The words of one config's settings in `language`, from its mod's texts. Empty without texts. */
 export function settingsWords(texts: ConfigTexts | null | undefined, schema: SchemaSnapshot | null | undefined, language: string): SettingsWords {
-  const words: SettingsWords = { labels: {}, descriptions: {}, optionLabels: {}, sectionLabels: {}, file: null };
+  const words: SettingsWords = { labels: byPath(), descriptions: byPath(), optionLabels: byPath(), sectionLabels: byPath(), file: null };
   const languages = texts?.languages ?? {};
   if (!texts || Object.keys(languages).length === 0) return words;
   const file = texts.file;
@@ -98,7 +101,7 @@ export function settingsWords(texts: ConfigTexts | null | undefined, schema: Sch
     if (description !== null) words.descriptions[e.path] = description;
     for (const option of e.options ?? []) {
       const said = find(e.path, ".options." + option, true);
-      if (said !== null) (words.optionLabels[e.path] ??= {})[option] = said;
+      if (said !== null) (words.optionLabels[e.path] ??= byPath())[option] = said;
     }
   }
   for (const s of schema.sections ?? []) {

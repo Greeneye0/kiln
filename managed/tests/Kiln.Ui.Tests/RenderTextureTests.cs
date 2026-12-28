@@ -680,7 +680,7 @@ public sealed unsafe class RenderTextureTests : IDisposable
         Assert.Equal(RenderTextureReason.NoBackend, t.SetPng(PngHeader(64, 32)));
         Assert.Equal(0ul, _setSize);
         Assert.Equal(RenderTextureReason.NoBackend, t.LastRefusal);
-        Assert.Contains("older than 1.0", t.Detail);
+        Assert.Contains("older than 0.2.0-dev.33.42", t.Detail);
         Assert.Equal(RenderTextureState.Waiting, t.State);  // captures work on
         // what it shows is said all the same: a capture's picture, or the world's
         _info.State = (uint)RenderTextureState.Ready;

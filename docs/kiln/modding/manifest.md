@@ -507,7 +507,7 @@ mod when the mod is built, so it says the API the mod was built against. A relea
 member of the previous release was removed (`tools/release/api-gate.sh`, and `pack.sh` compares against
 `KILN_API_BASELINE`). A release also builds its SDK packages as a NuGet feed (`sdk/feed/`).
 
-When it generates a manifest, the SDK (0.2.0-dev.33.40) writes `"apiVersion": "0.2.81"` by default. A Kiln with an older
+When it generates a manifest, the SDK (0.2.0-dev.33.42) writes `"apiVersion": "0.2.82"` by default. A Kiln with an older
 mod API refuses that mod and says why. If your mod uses nothing newer, set a lower version with `KilnApiVersion`.
 If you supply your own `kiln.mod.json`, set `apiVersion` in that file.
 

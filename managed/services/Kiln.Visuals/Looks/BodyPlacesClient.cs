@@ -204,6 +204,9 @@ internal static class BodyPlacesClient
         return list;
     }
 
+    /// <summary>All that is drawn on an entity of this client: the server's list with the try-ons.</summary>
+    internal static PlacedDraw? DrawnOn(uint entity) => Effective(entity);
+
     private static PlacedDraw? Effective(uint entity)
     {
         lock (Gate)

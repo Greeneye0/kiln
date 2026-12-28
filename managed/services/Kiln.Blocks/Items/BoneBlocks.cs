@@ -189,12 +189,14 @@ internal static partial class Compiler
             }
         }
         var number = BoneNumber(ctx, clip: false, full);
-        var entry = new BoneSetEntry(mod, name, number, string.IsNullOrWhiteSpace(s.Name) ? name : s.Name, bones, joints, swinging, cooked, s.Was);
+        var entry = new BoneSetEntry(mod, name, number, string.IsNullOrWhiteSpace(s.Name) ? name : s.Name, bones, joints, swinging, cooked, s.Was,
+            [.. s.Swing.Select(l => new SwingingLine(l.RootJoint, l.TipJoint, l.Wind ?? 0))]);
         var handle = new BlockHandle<BoneSetBlock>(mod, name, BlockIds.Derive(mod, "bone-set", s.Was ?? name), $"{mod}.{name}", s);
         BoneSetsCompiled.AddOrUpdate(handle, entry);
         low.Json["boneSet"] = new JsonObject
         {
             ["number"] = number, ["bones"] = bones.Count, ["swinging"] = swinging.Count, ["cooked"] = cooked.Length > 0,
+            ["windy"] = s.Swing.Count(l => l.Wind > 0),
         };
         low.AfterCommit(() => BoneCatalog.Register(entry));
         return handle;

@@ -95,6 +95,7 @@ What it means for the proposal:
 - Hair needs a gradient texture for a free colour. Three colours alone change only what the hair shader takes from parameters
   0..2; the gradient handle at +0x1a0 is separate. An arbitrary hair colour means a Kiln-made gradient texture registered in
   the gradient registry (or returned by a hook on `GradientLookup`).
+- What the hair shader does with the gradient, and what the albedo has to hold for it: `docs/re/vfx.md` 5.4.
 
 ### 2.2 The preview path **[read, C 27410447]**
 
@@ -422,6 +423,58 @@ A model has one scale (3.1) but a joint has three, so the width and `BodyShape.P
   the two shoulders (39, 69) on all three axes (`body_proportions_core.h`).
 - A length on a joint that none follows (5, 9, the finger ends, the helpers from 95 up) moves nothing; managed logs the name once.
 - Colliders, step height and camera are untouched by it (3.2 to 3.4 go by `BodyShape`'s factors).
+
+### 3.10 Feet on the ground **[read, C 27410447; measured offline; not yet seen in a real game]**
+
+A character's ground reaches the foot solver in two steps:
+
+- `client_biped_feet_ik_raycast` (C 0x308470 → 0x38ee60) sends a ray down from each foot, placed in the world with the
+  instance's transform (`+0x3d8`, a copy of `RenderTransform` with its scale). It stores the hits and normals in world space in the
+  instance's biped ray results (`+0xf58`): the collider's normal at +0x68, the left and right foot's at +0x90 and +0xb8.
+  `client_generic_feet_ik_raycast` (C 0x3095c0 → 0x38f220) does the same for creatures (`+0xf60`), with a list of feet at +0x98
+  (0x1c bytes each, the normal at +0xc).
+- The solver nodes (biped C 0x92df80, creature C 0x930140) begin with `anim/FeetPlanes` (C 0x91bff0) and its twin
+  `anim/PawPlanes` (C 0x91c230). They bring normals and places into the character's space with the inverse of the drawn
+  matrix, **scale and all**, and keep each as a plane (n, d).
+
+At a drawn scale s a normal therefore comes out 1/s long, and nothing makes it one long again at that point; d comes out as
+h/s² where the character's own measure is h/s. What follows takes n for a unit vector:
+
+- **Level ground** (C 0x92e59f): with both feet near their rest height the biped solver fades out between n.y = 1 and
+  n.y = cos(`flatGroundMaxAngle`), 10 degrees for the player. From s = 1/cos 10° = 1.0154 on it is never level: the solver stays in
+  and lifts the feet. Below 1 the ground counts as level too easily, on slopes as well.
+- **Valid planes**: n.y must be over cos(`angleValidityThreshold`), 45 degrees. From s = 1.414 on no ground is valid.
+- **Heights** are off by the factor 1/s.
+
+Measured by calling these functions of the client's program outside the game (nothing started): a player standing on level ground,
+the feet against their place at size 1, in centimetres as drawn.
+
+| Drawn at | 0.95 and less | 1.05 | 1.06 | 1.25 | 1.48 |
+|---|---|---|---|---|---|
+| old proportions | 0 | 1.5 | 1.5 | 1.8 | 2.1 |
+| new proportions | 0 | 4.7 | 4.8 | 5.6 | 6.7 |
+
+Kiln (`body_feet_core.h`, capability `visuals.body_feet`) links both functions and hands them the normals times the shape's height,
+then puts the game's values back. The planes come out as at the game's own size, d in the character's measure. With it the whole pose
+stays within 0.06 cm of the one at size 1, for heights from 0.5 to 2 on level ground, slopes up to 50 degrees and a 12 cm
+step. Only Kiln's own factor is taken out: a creature the game itself scales keeps what the game does there, and so does an
+entity scaled with `World.SetTransformScale`.
+
+An instance knows its entity (`+0xfb0`) and which kind of update it gets (`+0xfc4`). `client_update_animation_graph_2` asks for kind 1,
+the server world's program (C 0x34e650) for 0 or 3. A game that hosts has both instances of one character with the same
+entity id, so the link goes by the kind too: the server's pose has the game's size and stays the game's.
+
+| Build | `FeetPlanes` | `FeetSides` | `PawPlanes` | `PawFeet` |
+|---|---|---|---|---|
+| C 27410447 | 0x91bff0 | 0x91c470 | 0x91c230 | 0x91c940 |
+| C 27234833 | 0x91bf20 | 0x91c3a0 | 0x91c160 | 0x91c870 |
+| C 27093864 | 0x91bb30 | 0x91bfb0 | 0x91bd70 | 0x91c480 |
+| C 27063612 | 0x91ba30 | 0x91beb0 | 0x91bc70 | 0x91c380 |
+| C 27054636 | 0x91bac0 | 0x91bf40 | 0x91bd00 | 0x91c410 |
+| C 26430625 | 0x915490 | 0x915910 | 0x9156d0 | 0x915de0 |
+| C 26404966 | 0x9153b0 | 0x915830 | 0x9155f0 | 0x915d00 |
+
+All offsets are the same on all seven (`native/services/visuals/tests/body_feet_sigdb_test.py`).
 
 ## 4. R5: the retarget nodes and what selects them
 

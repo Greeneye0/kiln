@@ -109,7 +109,7 @@ enum {
                                   target = the revived player, attacker = the reviver (0: none, a code revive),
                                   health_after/max, position. Observe only; reported in the Pre after the revive ran.
                                   The dead state clears as well (RESPAWNED for the same player follows or precedes it) */
-    /* --- since Kiln 1.0: what a guard did, read from the game's own events after the step (observe only: asking for these
+    /* --- since 0.2.0-dev.33.42: what a guard did, read from the game's own events after the step (observe only: asking for these
      * holds no hit and changes nothing) --- */
     KILN_COMBAT_BLOCKED = 10,  /* a guard took a hit (HitEventFlags.WasBlocked in the game's HitEvent). target = who blocked
                                   (the root target), part, attacker, source, impact_id, position, attack_category,
@@ -183,7 +183,7 @@ typedef struct KilnCombatEvent {
     uint8_t hit_shape_present;
     uint8_t reserved4[3];
     char hit_shape_name[64];
-    /* since Kiln 1.0: BLOCKED and PARRIED (0 for the other kinds) */
+    /* since 0.2.0-dev.33.42: BLOCKED and PARRIED (0 for the other kinds) */
     int32_t stamina;             /* BLOCKED: the stamina the hit took from the blocker; PARRIED: ParryEvent.staminaDrain */
     uint32_t weapon_category_id; /* BLOCKED: the hit's whole keen::WeaponCategoryId (weapon_category is its low byte) */
 } KilnCombatEvent;
@@ -221,8 +221,8 @@ typedef struct KilnCombatStatus {
     uint8_t regen;             /* 1: natural regeneration is intercepted */
     uint8_t attr_heals;        /* 1: changeAttributeValue health gains are seen */
     uint8_t revives;           /* 1: REVIVED events are read on this build (since 0.2.0-dev.33.23) */
-    uint8_t blocks;            /* 1: BLOCKED events are read on this build (since Kiln 1.0) */
-    uint8_t parries;           /* 1: PARRIED events are read on this build (since Kiln 1.0) */
+    uint8_t blocks;            /* 1: BLOCKED events are read on this build (since 0.2.0-dev.33.42) */
+    uint8_t parries;           /* 1: PARRIED events are read on this build (since 0.2.0-dev.33.42) */
     uint8_t reserved3[2];
     uint64_t falls_seen, falls_canceled, falls_modified;
     uint64_t regen_seen, regen_canceled;

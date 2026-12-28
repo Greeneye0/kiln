@@ -98,7 +98,7 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
     /// <summary>What the entry needs to be used (<see cref="ShowWhenAttribute"/>): the conditions of the sections around it, the
     /// outermost first, then its own; all of them have to hold. Empty when there is none, or it was not valid. Kiln's settings
     /// form hides the entry (or greys it out) while one does not hold; <see cref="ConfigFile.IsUsed"/> answers for a page
-    /// of your own. Display only. Since 1.0.0.</summary>
+    /// of your own. Display only. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
     public IReadOnlyList<ConfigCondition> ShowWhen { get; init; } = [];
 
     /// <summary>The slider step of the entry's <see cref="RangeAttribute"/> (<c>[Range(min, max, step)]</c>): editors
@@ -325,7 +325,7 @@ public abstract partial class ConfigFile
 
     /// <summary>Whether the entry at <paramref name="path"/> is used now (<see cref="ShowWhenAttribute"/>): every condition in its
     /// <see cref="ConfigEntry.ShowWhen"/> holds, and so do those of the settings they name. Always true for an entry without
-    /// one. Since 1.0.0.</summary>
+    /// one. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
     /// <param name="path">The entry's key path.</param>
     /// <param name="valueOf">The value a setting has, by its key path, for a page that shows values not saved yet; null: the
     /// running values.</param>
@@ -421,6 +421,33 @@ public abstract partial class ConfigFile
         if (Game.InBoot) throw new InvalidOperationException(Game.NotInBoot("ConfigFile.Set"));
         Game.AssertTickThread();
         return TrySetCore(path, value, strict: true, out error);
+    }
+
+    // A menu edit can reach the tick before the watcher has seen a save from the launcher or a text editor.
+    // TrySet writes the whole config. Take the other values from disk first, even for an edit with the same
+    // length and timestamp. A broken or locked file must survive for its writer to finish or repair.
+    internal bool TrySetFromMenu(string path, object value, out string error)
+    {
+        Game.AssertTickThread();
+        if (FilePath.Length > 0)
+        {
+            var stamp = ReadStamp();
+            string? text = null;
+            try { text = File.ReadAllText(FilePath); }
+            catch (FileNotFoundException) { }      // TrySet can still create a missing file
+            catch (DirectoryNotFoundException) { }
+            if (text is not null && (text != _lastText || LastError is not null))
+            {
+                _readStamp = stamp;
+                Apply(text, initial: false, write: false);
+                if (LastError is { } problem)
+                {
+                    error = $"{Id}: cannot save '{path}': {problem}";
+                    return false;
+                }
+            }
+        }
+        return TrySet(path, value, out error);
     }
 
     // strict (TrySet): a write that fails takes the change back and answers false. Not strict (Set): the change stays

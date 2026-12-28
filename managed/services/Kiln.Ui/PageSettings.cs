@@ -894,7 +894,7 @@ internal sealed partial class PageSettings : IKilnPage
     {
         var s = ctx.Scale;
         float px = p.WindowX, py = p.WindowY, pr = px + p.WindowWidth, pb = py + p.WindowHeight;
-        Header(ui, ctx, t, owner.Name, p, KilnText.T("settingspage.title_short"), ctx.PopToRoot);
+        if (Header(ui, ctx, t, owner.Name, p, KilnText.T("settingspage.title_short"))) ctx.PopToRoot();
 
         // the search over this owner's settings (the directory's box, built the same: Ctrl+F and Y / Triangle focus it, Esc clears
         // a term and then leaves the box, the shell's keys wait while it has the keyboard), between the title and the fields
@@ -952,7 +952,7 @@ internal sealed partial class PageSettings : IKilnPage
     }
 
     // A form's head: "‹ Settings" back to the directory (Back does the same), then the owner's name as the title
-    private static void Header(UiDraw ui, ShellPageContext ctx, UiTokens t, string name, UiCursor p, string backTo, Action goBack)
+    private static bool Header(UiDraw ui, ShellPageContext ctx, UiTokens t, string name, UiCursor p, string backTo)
     {
         var s = ctx.Scale;
         float px = p.WindowX, py = p.WindowY;
@@ -960,11 +960,8 @@ internal sealed partial class PageSettings : IKilnPage
         var (bw, bh) = SettingsDraw.Measure(ui, t, back, GameTextStyle.UiControl);
         if (ctx.WantsFocus("back")) ui.FocusKeyboardHere();
         SettingsDraw.MoveTo(ui, px + 24 * s, py + 39 * s - bh / 2 - 4 * s);
-        if (ui.Selectable("##kiln.settings.back", false, bw + 16 * s, bh + 8 * s))
-        {
-            goBack();
-            UiGameLook.PlaySound(UiSound.Back);
-        }
+        var pressed = ui.Selectable("##kiln.settings.back", false, bw + 16 * s, bh + 8 * s);
+        if (pressed) UiGameLook.PlaySound(UiSound.Back);
         var backItem = ui.LastItem;
         if (backItem.Focused) ctx.Focused("back");
         SettingsDraw.Text(ui, t, px + 32 * s, py + 39 * s - bh / 2, back, GameTextStyle.UiControl, backItem.Hovered ? UiToken.Ink : UiToken.CaptionGold);
@@ -977,6 +974,7 @@ internal sealed partial class PageSettings : IKilnPage
             var th = ui.MeasureStyledText(name, GameTextStyle.UiScreenTitle).Height;
             SettingsDraw.Text(ui, t, px + 33 * s, py + 91 * s - th / 2, SettingsDraw.Fit(ui, name, GameTextStyle.UiScreenTitle, room), GameTextStyle.UiScreenTitle);
         }
+        return pressed;
     }
 
     // An owner's form that threw while it was drawn (a mod's settings of a shape the form mishandles, the player's report of
@@ -1015,7 +1013,7 @@ internal sealed partial class PageSettings : IKilnPage
             if (!inside) return;
             var name = _known.TryGetValue(id, out var known) ? known.Name
                 : SettingsOwners.ModName(id.StartsWith("mod:", StringComparison.Ordinal) ? id[4..] : id);
-            Header(ui, ctx, t, name, p, KilnText.T("settingspage.title_short"), ctx.PopToRoot);
+            if (Header(ui, ctx, t, name, p, KilnText.T("settingspage.title_short"))) ctx.PopToRoot();
             SettingsDraw.Paragraph(ui, t, KilnText.T("settingspage.form_failed"), GameTextStyle.UiBody, UiToken.Sub, p.WindowX + 33 * s,
                 p.WindowY + 137 * s, p.WindowWidth - 66 * s, s);
         }
@@ -1053,11 +1051,18 @@ internal sealed partial class PageSettings : IKilnPage
         var searching = SettingsDirectory.Term(_formTerm).Length > 0;
         // rows a screen or more away from the region's view are laid out, not drawn (a form of hundreds of settings): the
         // controller's and the keys' focus moves through the rows drawn, which reach a screen past each edge
+        var groups = Groups(owner, shown);
         var wanted = ctx.Nav.FocusWanted;
         string? redirect = null;
         if (!searching && ctx.Nav.IsOpen)
         {
             redirect = VisibleController(wanted is not null && wanted.StartsWith("field:", StringComparison.Ordinal) ? wanted[6..] : _lastFocus);
+            // A file edit can hide the whole section while its caption has keyboard or controller focus.
+            if (wanted is null && _lastCaption is not null && !HasCaption(groups, _lastCaption))
+            {
+                redirect = VisibleController(_lastCaptionField);
+                defaultFocus = redirect is null;
+            }
             if (redirect is not null)
             {
                 if (wanted is not null) ctx.WantsFocus(wanted);
@@ -1077,8 +1082,7 @@ internal sealed partial class PageSettings : IKilnPage
                 defaultFocus = true;
             }
         }
-        var groups = Groups(owner, shown);
-        if (wanted is not null && wanted.StartsWith(SectionPrefix, StringComparison.Ordinal) && (searching || !groups.Any(x => x.Closes && x.FocusKey == wanted)))
+        if (wanted is not null && wanted.StartsWith(SectionPrefix, StringComparison.Ordinal) && (searching || !HasCaption(groups, wanted)))
         {
             ctx.WantsFocus(wanted);  // a section that is gone, or that a search shows open
             wanted = null;
@@ -1134,7 +1138,11 @@ internal sealed partial class PageSettings : IKilnPage
                         defaultFocus && firstEditable is null && firstCaption == group.FocusKey;
                     if (asked || group.FocusKey == _lastCaption || cy >= bandY0 && cy <= bandY1)
                     {
-                        if (CaptionDraw(ui, ctx, t, owner, shown, group, isOpen, x0, x1, cy, asked)) captionNow = group.FocusKey;
+                        if (CaptionDraw(ui, ctx, t, owner, shown, group, isOpen, x0, x1, cy, asked))
+                        {
+                            captionNow = group.FocusKey;
+                            if (ctx.Nav.IsOpen) _lastCaptionField = shown[group.Start].Key;
+                        }
                         if (isOpen) isOpen = IsOpen(owner.Id, group, searching);
                         focusRequested |= asked;
                     }

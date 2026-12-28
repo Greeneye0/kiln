@@ -9,7 +9,7 @@ namespace VisualsTests;
 [Collection("VisualsRuntime")]
 public sealed class AppearanceTests : IDisposable
 {
-    private sealed class FakeLookHost : IAppearanceHost
+    internal sealed class FakeLookHost : IAppearanceHost
     {
         public readonly List<EntityId> PlayerList = [];
         public readonly Dictionary<uint, byte[]> Setups = new();
@@ -1291,8 +1291,8 @@ public sealed class AppearanceTests : IDisposable
             Assert.Equal(allowed, Assert.Single(_changing, e => e.Source == LookChangeSource.Barber).Look.Part(slot));
             if (gameFirst) return;
 
-            // 1.0 (LateDraft): the game's half after the draft is the late half of the same decision, not a new barber pick.
-            // It never grants the refused style, and a copied tile's game style doesn't replace the put-back. (On 33.x it does.)
+            // (LateDraft): the game's half after the draft is the late half of the same decision, not a new barber pick.
+            // It never grants the refused style, and a copied tile's game style doesn't replace the put-back.
             GameHalf(editor);
             Assert.Equal(want.WithPart(slot, allowed), Appearance.Of(P));
             Assert.Equal(grant ? Locked : 0u, beard ? _host.Store[Key].Beard : _host.Store[Key].Hair);
