@@ -1559,7 +1559,7 @@
   },
   "saves": {
     "stopped_title": "World saving stopped",
-    "stopped": "This world can't be saved as of {time} and anything you do now will be lost, so please have the server restarted.",
+    "stopped": "This world can't be saved as of {time}\nand anything you do now will be lost,\nso please have the server restarted.",
     "incomplete": "A placed inventory could not be saved safely.",
     "hook_failed": "A hook needed to protect the world save failed.",
     "unsafe": "Kiln cannot safely write this world file.",

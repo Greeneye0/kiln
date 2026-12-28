@@ -59,7 +59,7 @@ internal sealed class WorldSaveWarning(WorldSavingStoppedEvent stop, long now)
     {
         if (time < _nextLog) return;
         _nextLog = time + 600_000;
-        SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: {_text} ({Stop.Reason})");
+        SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: {_text.Replace('\n', ' ')} ({Stop.Reason})");
     }
 
     internal void Tell(long time, IReadOnlyList<Player> players, Func<EntityId, string, bool> send)
