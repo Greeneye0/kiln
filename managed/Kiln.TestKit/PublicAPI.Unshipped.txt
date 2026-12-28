@@ -52,3 +52,33 @@ Kiln.TestKit.HarnessRangedWeapons.Set(Kiln.EntityId player, Kiln.RangedWeapon we
 Kiln.TestKit.KilnHarness.RangedWeapons.get -> Kiln.TestKit.HarnessRangedWeapons!
 Kiln.TestKit.KilnHarness.SupplyTerrainChunk(int x, int y, int z, int sizeX, int sizeY, int sizeZ, System.ReadOnlySpan<ushort> samples) -> void
 Kiln.TestKit.FakeInventory.MoveTo(Kiln.TestKit.FakeInventory! to, Kiln.ItemId item, int count = 1) -> int
+Kiln.TestKit.FakeTextWindow
+Kiln.TestKit.FakeTextWindow.<Clone>$() -> Kiln.TestKit.FakeTextWindow!
+Kiln.TestKit.FakeTextWindow.Deconstruct(out Kiln.EntityId Player, out string! Title, out string! Text, out int MaxLetters, out int Lines) -> void
+Kiln.TestKit.FakeTextWindow.Equals(Kiln.TestKit.FakeTextWindow? other) -> bool
+Kiln.TestKit.FakeTextWindow.FakeTextWindow(Kiln.EntityId Player, string! Title, string! Text, int MaxLetters, int Lines) -> void
+Kiln.TestKit.FakeTextWindow.Lines.get -> int
+Kiln.TestKit.FakeTextWindow.Lines.init -> void
+Kiln.TestKit.FakeTextWindow.MaxLetters.get -> int
+Kiln.TestKit.FakeTextWindow.MaxLetters.init -> void
+Kiln.TestKit.FakeTextWindow.Player.get -> Kiln.EntityId
+Kiln.TestKit.FakeTextWindow.Player.init -> void
+Kiln.TestKit.FakeTextWindow.Text.get -> string!
+Kiln.TestKit.FakeTextWindow.Text.init -> void
+Kiln.TestKit.FakeTextWindow.Title.get -> string!
+Kiln.TestKit.FakeTextWindow.Title.init -> void
+Kiln.TestKit.HarnessPlacedTexts
+Kiln.TestKit.HarnessPlacedTexts.HasKiln.get -> bool
+Kiln.TestKit.HarnessPlacedTexts.HasKiln.set -> void
+Kiln.TestKit.HarnessPlacedTexts.MayBuild.get -> bool
+Kiln.TestKit.HarnessPlacedTexts.MayBuild.set -> void
+Kiln.TestKit.HarnessPlacedTexts.Place(Kiln.TestKit.ModHandle! mod, Kiln.WorldPosition position, params Kiln.TextPlace![]! places) -> Kiln.EntityId
+Kiln.TestKit.HarnessPlacedTexts.Told.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.TestKit.HarnessPlacedTexts.Type(Kiln.TestKit.FakePlayer! player, string! text) -> string?
+Kiln.TestKit.HarnessPlacedTexts.Windows.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeTextWindow!>!
+Kiln.TestKit.KilnHarness.PlacedTexts.get -> Kiln.TestKit.HarnessPlacedTexts!
+override Kiln.TestKit.FakeTextWindow.Equals(object? obj) -> bool
+override Kiln.TestKit.FakeTextWindow.GetHashCode() -> int
+override Kiln.TestKit.FakeTextWindow.ToString() -> string!
+static Kiln.TestKit.FakeTextWindow.operator !=(Kiln.TestKit.FakeTextWindow? left, Kiln.TestKit.FakeTextWindow? right) -> bool
+static Kiln.TestKit.FakeTextWindow.operator ==(Kiln.TestKit.FakeTextWindow? left, Kiln.TestKit.FakeTextWindow? right) -> bool
