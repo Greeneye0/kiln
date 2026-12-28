@@ -280,27 +280,32 @@ fn resolve(dirs: &DataDirs, profile: &Profile, mode: Mode,
 fn prepare(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Result<Prepared> {
     let (before, metadata) = base(dirs, id)?;
     let (mode, chosen) = locked(lock, labels)?;
-    std::fs::create_dir_all(&dirs.root).map_err(crate::util::io_at(&dirs.root, "creating"))?;
+    // All snapshots coexist with one staged wrapper during review. Publication checks each Library copy again.
+    let (mut bytes, mut largest) = (0u64, 0u64);
+    let mut sizes = Vec::with_capacity(chosen.len());
+    for (_, file) in &chosen {
+        let size = fs::symlink_metadata(file)?.len();
+        crate::quick::check_file_size(size)?;
+        bytes = bytes.saturating_add(size);
+        largest = largest.max(size);
+        sizes.push(size);
+    }
+    let limit = crate::quick::mod_size_error;
+    if bytes > crate::mod_size::PACK { return Err(limit()); }
+    crate::mod_size::room(&dirs.root, bytes + largest, 0, false, chosen.len() as u64 + 1)?;
     let scratch = TempDir::create_new(dirs.root.join(format!(".kiln-review-{}",
         hash::hex(&crate::util::random_bytes::<16>()?))))?;
     let mut after = before.clone();
     let mut selection = Vec::new();
     let mut staged = BTreeMap::new();
-    let mut total = 0;
-    for (index, (source, file)) in chosen.into_iter().enumerate() {
+    for (index, ((source, file), size)) in chosen.into_iter().zip(sizes).enumerate() {
         let copy = scratch.path().join(format!("{index}.kiln"));
-        let (pin, m) = if source.registry_input.is_some() {
-            crate::community_offers::package_snapshot(&file, &copy)?
-        } else {
-            crate::community_offers::snapshot(&file, &copy)?
-        };
-        total += pin.size;
-        if total > crate::quick::MAX_IMPORT_BYTES { return Err(Error::invalid("The selected packages exceed 4 GiB.").with_detail(serde_json::json!({"importLimit": "modSize"}))); }
+        let (pin, m) = crate::community_offers::package_snapshot(&file, &copy, source.registry_input.is_none(), Some(size))?;
         if pin.sha256 != source.sha256 || pin.version != source.version || m.id != source.id {
             return Err(Error::new(ErrorCode::HashMismatch, format!(
                 "Locked file {} no longer matches the expected ID, version or SHA-256. Review the new selection.", source.label)));
         }
-        let wrapper = mod_package::stage(&copy, scratch.path())?;
+        let wrapper = mod_package::stage_with(&copy, scratch.path(), &mut crate::task::NoProgress, Some(size))?;
         let storage_hash = hash::mod_identity(wrapper.path())?;
         let content_hash = mod_package::logical_hash(&copy)?;
         let row = ProfileMod { id: m.id.clone(), version: m.version.clone(), hash: storage_hash.clone(), enabled: true };

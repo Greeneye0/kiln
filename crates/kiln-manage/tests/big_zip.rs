@@ -1,6 +1,6 @@
 //! Regression tests for importing large packaged mods (.kiln > 1 GiB) via zip, 7z, folder,
 //! Nexus preflight, server add, and update of an installed copy, plus refusal of files over
-//! the 4 GiB import limits, lying declared sizes, and loose DLLs over 512 MiB.
+//! the file and expansion limits, lying declared sizes, and loose DLLs over 512 MiB.
 
 use kiln_manage::game::{GameInstall, GameKind, PathMode, Platform};
 use kiln_manage::manifest::ModKind;
@@ -216,32 +216,25 @@ fn sevenz_holding_large_kiln_installs() {
 fn over_new_limit_refused_with_real_limit_words() {
     let t = tmp("over-limit");
 
-    // 1. Single file in a folder at 4 GiB (MAX_IMPORT_FILE + 1 = u32::MAX + 1).
-    let one_over = t.0.join("one-over");
-    std::fs::create_dir_all(&one_over).unwrap();
-    let f = one_over.join("huge.bin");
-    std::fs::File::create(&f).unwrap().set_len(u64::from(u32::MAX) + 1).unwrap();
-    let e = quick::validate_import_path(&one_over).unwrap_err();
+    // File lengths only. None of the large payloads is written.
+    let folder = t.0.join("sizes");
+    std::fs::create_dir_all(&folder).unwrap();
+    let a = std::fs::File::create(folder.join("a.bin")).unwrap();
+    a.set_len(quick::MAX_IMPORT_FILE + 1).unwrap();
+    let e = quick::validate_import_path(&folder).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused);
-    assert!(e.message.contains("4 GiB"), "must name the real 4 GiB limit: {}", e.message);
-    assert!(!e.message.contains("512 MiB") && !e.message.contains("1 GiB"), "old limits in message: {}", e.message);
-    std::fs::remove_file(&f).unwrap();
-
-    // 2. Two files in a folder totaling 5 GiB (> 4 GiB total).
-    let two_over = t.0.join("two-over");
-    std::fs::create_dir_all(&two_over).unwrap();
-    let a = two_over.join("a.bin");
-    let b = two_over.join("b.bin");
-    std::fs::File::create(&a).unwrap().set_len(2560 << 20).unwrap();
-    std::fs::File::create(&b).unwrap().set_len(2560 << 20).unwrap();
-    let e = quick::validate_import_path(&two_over).unwrap_err();
+    assert!(e.message.contains("64 GiB"), "{}", e.message);
+    a.set_len(quick::MAX_IMPORT_FILE).unwrap();
+    let b = std::fs::File::create(folder.join("b.bin")).unwrap();
+    b.set_len(quick::MAX_IMPORT_FILE).unwrap();
+    quick::validate_import_path(&folder).unwrap();
+    std::fs::write(folder.join("c.bin"), b"x").unwrap();
+    let e = quick::validate_import_path(&folder).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused);
-    assert!(e.message.contains("4 GiB"), "must name the real 4 GiB limit: {}", e.message);
-    std::fs::remove_file(&a).unwrap();
-    std::fs::remove_file(&b).unwrap();
+    assert!(e.message.contains("128 GiB"), "{}", e.message);
 
-    // 3. Zip declaring 6 GiB across two entries (> 4 GiB total).
-    let big_zip = t.0.join("over-4gib.zip");
+    // This tiny download gets the minimum expansion allowance.
+    let big_zip = t.0.join("over-ratio.zip");
     {
         let mut z = zip::ZipWriter::new(std::fs::File::create(&big_zip).unwrap());
         let opts = zip::write::SimpleFileOptions::default();
@@ -260,10 +253,10 @@ fn over_new_limit_refused_with_real_limit_words() {
     std::fs::write(&big_zip, bytes).unwrap();
     let e = quick::validate_import_path(&big_zip).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused);
-    assert!(e.message.contains("4 GiB"), "must name the real 4 GiB limit: {}", e.message);
-    assert!(!e.message.contains("512 MiB") && !e.message.contains("1 GiB"), "old limits in message: {}", e.message);
+    assert_eq!(e.detail.unwrap()["limitMiB"], 4096);
+    assert!(e.message.contains("4096 MiB"), "{}", e.message);
 
-    // 4. ZIP64 remains refused in 33.x.
+    // ZIP64 is valid even when the entries are small.
     let zip64 = t.0.join("zip64.zip");
     {
         let mut z = zip::ZipWriter::new(std::fs::File::create(&zip64).unwrap());
@@ -272,17 +265,13 @@ fn over_new_limit_refused_with_real_limit_words() {
         z.write_all(b"hi").unwrap();
         z.finish().unwrap();
     }
-    let e = quick::validate_import_path(&zip64).unwrap_err();
-    assert_eq!(e.code, ErrorCode::Refused);
-    assert!(e.message.contains("ZIP64"), "{}", e.message);
-
-    // 5. Nexus and install-link limits cover the 4 GiB package ceiling.
-    assert_eq!(quick::MAX_IMPORT_FILE, u64::from(u32::MAX));
-    assert_eq!(quick::MAX_IMPORT_BYTES, 4 * 1024 * 1024 * 1024);
-    assert_eq!(kiln_manage::nexus::MAX_DOWNLOAD, 4 * 1024 * 1024 * 1024);
-    assert_eq!(kiln_manage::nexus::install::MAX_UNPACKED, 4 * 1024 * 1024 * 1024);
+    quick::validate_import_path(&zip64).unwrap();
+    assert_eq!(quick::MAX_IMPORT_FILE, 64 << 30);
+    assert_eq!(quick::MAX_IMPORT_BYTES, 128 << 30);
+    assert_eq!(kiln_manage::nexus::MAX_DOWNLOAD, quick::MAX_IMPORT_FILE);
+    assert_eq!(kiln_manage::nexus::install::MAX_UNPACKED, quick::MAX_IMPORT_BYTES);
     #[cfg(feature = "http")]
-    assert_eq!(kiln_manage::install_link::MAX_PACKAGE_BYTES, 4 * 1024 * 1024 * 1024);
+    assert_eq!(kiln_manage::install_link::MAX_PACKAGE_BYTES, quick::MAX_IMPORT_FILE);
 }
 
 #[cfg(feature = "zip")]
@@ -381,7 +370,7 @@ fn loose_dll_over_512_mib_is_still_refused() {
     assert!(e.message.contains("512 MiB"), "{}", e.message);
     assert!(!e.message.contains("1 GiB"), "{}", e.message);
 
-    // 5. library::replace_dll still refuses a DLL over 512 MiB (even after MAX_IMPORT_FILE grows to 4 GiB - 1).
+    // 5. library::replace_dll still refuses a DLL over 512 MiB.
     let dirs = DataDirs::at(t.0.join("data"));
     let g = game(&t.0);
     let good = t.0.join("small.dll");
@@ -444,6 +433,33 @@ fn password_protected_zip_is_refused_before_any_mod_is_published() {
     assert_eq!(e.detail.unwrap()["importLimit"], "zipPassword");
     assert!(library::list(&dirs, None).unwrap().is_empty());
     assert!(profile::list(&dirs).unwrap().is_empty());
+}
+
+#[cfg(feature = "zip")]
+#[test]
+fn quick_add_skips_only_the_package_that_does_not_fit() {
+    let t = tmp("space-batch");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game(&t.0);
+    let a = t.0.join("first.kiln");
+    let b = t.0.join("last.kiln");
+    let big = t.0.join("big.kiln");
+    write_small_kiln(&a, "first", "1.0.0");
+    write_small_kiln(&b, "last", "1.0.0");
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&big).unwrap());
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    z.start_file("kiln.mod.json", opts).unwrap();
+    z.write_all(br#"{"id":"big","name":"Big","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll"}"#).unwrap();
+    z.start_file("M.dll", opts).unwrap();
+    z.write_all(&vec![1; 2 << 20]).unwrap();
+    drop(z.finish().unwrap());
+    let r = kiln_manage::fetch::with_free_space_for_tests(Some(257 << 20), || {
+        quick::add_with(&dirs, &g, &[a, big, b], false, &mut NoProgress)
+    }).unwrap();
+    assert_eq!(r.added.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["first", "last"]);
+    assert_eq!(r.import.skipped.len(), 1);
+    assert!(r.import.skipped[0].reason.contains("free disk space"));
+    assert!(r.import.skipped[0].path.ends_with("big.kiln"));
 }
 
 #[cfg(feature = "zip")]

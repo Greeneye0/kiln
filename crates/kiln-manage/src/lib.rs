@@ -129,6 +129,7 @@ pub mod library;
 pub mod outside_mods;
 pub mod addons;
 pub mod mod_package;
+mod mod_size;
 pub mod manifest;
 pub mod community_libraries;
 #[cfg(feature = "zip")]
@@ -238,6 +239,8 @@ pub mod lint;
 // the online catalog on Nexus Mods (network calls need feature `http`)
 pub mod nexus;
 pub mod net;
+// the free space of the disk a download or copy goes to
+pub mod fetch;
 // data-only build packs: fetch, check, install, withdraw (the network part needs feature `http` for a real transport)
 pub mod buildpacks;
 pub mod release_binding;

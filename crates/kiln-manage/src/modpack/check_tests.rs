@@ -155,7 +155,7 @@ fn unsafe_paths_hash_mismatches_and_unlisted_entries_are_errors() {
 fn a_zip_bomb_and_too_many_entries_are_refused() {
     let d = tmp("bomb");
     let a = kiln("a", &[], json!({}));
-    // one entry that unpacks past 512 MiB (a few hundred KB packed); the index lists it inside the mod
+    // Refuse from the directory alone, without generating or inflating several GiB.
     let p = d.join("bomb.kilnpack");
     {
         let ix = index(&[&a], None, json!({}));
@@ -166,16 +166,21 @@ fn a_zip_bomb_and_too_many_entries_are_refused() {
         w.start_file("mods/kiln/a/kiln.mod.json", o).unwrap();
         w.write_all(&a.files[0].1).unwrap();
         w.start_file("mods/kiln/a/zeros.bin", o).unwrap();
-        let chunk = vec![0u8; 1 << 20];
-        for _ in 0..513 {
-            w.write_all(&chunk).unwrap();
-        }
+        w.write_all(b"x").unwrap();
+        w.start_file("mods/kiln/a/more.bin", o).unwrap();
+        w.write_all(b"y").unwrap();
         w.finish().unwrap();
+        let mut bytes = std::fs::read(&p).unwrap();
+        let entries: Vec<_> = bytes.windows(4).enumerate().filter(|(_, x)| *x == b"PK\x01\x02").map(|(i, _)| i).collect();
+        for i in &entries[2..] {
+            bytes[i + 24..i + 28].copy_from_slice(&(3u32 << 30).to_le_bytes());
+        }
+        std::fs::write(&p, bytes).unwrap();
     }
     assert!(std::fs::metadata(&p).unwrap().len() < 4 << 20);
     let r = check(Input::Pack(&p), &opts(&d)).unwrap();
     assert!(!r.ok);
-    assert!(r.findings.iter().any(|f| f.message.contains("512 MiB")), "{:?}", r.findings);
+    assert!(r.findings.iter().any(|f| f.message.contains("4096 MiB")), "{:?}", r.findings);
     std::fs::remove_file(&p).ok();
     // more entries than a pack may have: refused from the end record, before the zip's table is built
     let many = d.join("many.kilnpack");
@@ -519,7 +524,7 @@ fn code_is_found_in_a_folder_mod_a_bare_package_and_a_nested_package() {
 fn a_nested_package_that_cannot_be_read_is_a_finding_not_a_crash() {
     let d = tmp("nested-bad");
     let good = kiln("good", &[("Good.dll", &managed_dll())], json!({}));
-    // garbage, a package whose bytes were damaged (its CRC fails) and one whose central directory declares 2 GiB entries
+    // garbage, a package whose bytes were damaged (its CRC fails) and one whose central directory declares 3 GiB entries
     let junk = kiln("junk", &[], json!({}));
     let (junk_w, junk_h) = wrapped(&junk, b"not a zip at all".to_vec());
     let cut = kiln("cut", &[("Cut.dll", &managed_dll())], json!({}));
@@ -535,7 +540,7 @@ fn a_nested_package_that_cannot_be_read_is_a_finding_not_a_crash() {
     let cd = (0..huge_bytes.len() - 4).filter(|&i| huge_bytes[i..i + 4] == *b"PK\x01\x02").collect::<Vec<_>>();
     assert!(!cd.is_empty());
     for at in cd {
-        huge_bytes[at + 24..at + 28].copy_from_slice(&0x7fff_ffffu32.to_le_bytes());
+        huge_bytes[at + 24..at + 28].copy_from_slice(&(3u32 << 30).to_le_bytes());
     }
     let (huge_w, huge_h) = wrapped(&huge, huge_bytes);
     // a package inside a package: listed, never opened
@@ -556,7 +561,7 @@ fn a_nested_package_that_cannot_be_read_is_a_finding_not_a_crash() {
         assert_eq!((f[0].level, f[0].file.clone()), (Level::Error, Some(format!("{id}.kiln"))), "{id}: {:?}", f[0]);
         assert!(mod_of(&r, id).code.managed.is_empty(), "{id}");
     }
-    assert!(finding("huge")[0].message.contains("512 MiB"), "refused from its central directory: {:?}", finding("huge"));
+    assert!(finding("huge")[0].message.contains("4096 MiB"), "refused from its central directory: {:?}", finding("huge"));
     let o = finding("outer");
     assert_eq!((o.len(), o[0].level, o[0].file.as_deref()), (1, Level::Note, Some("outer.kiln/inner.kiln")), "{o:?}");
     assert_eq!(mod_of(&r, "outer").code.managed, ["outer.kiln/Outer.dll"]);
@@ -1524,4 +1529,49 @@ fn unrelated_settings_do_not_change_the_server_dependency_candidate() {
     });
     assert_eq!(c.not_needed, ["kiln-admin"]);
     assert!(c.report.ok && c.report.findings.is_empty(), "{:#?}", c.report.findings);
+}
+
+#[test]
+fn raw_copy_relocates_zip64_member() {
+    use std::io::{self, Cursor, Read, Seek, SeekFrom};
+
+    // Store just the tail of each archive. Both members need ZIP64 offsets,
+    // and adding a pack prefix moves the header away from its source offset.
+    const BASE: u64 = 1 << 32;
+    struct Tail(Cursor<Vec<u8>>);
+    impl Write for Tail {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> { self.0.write(data) }
+        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    }
+    impl Read for Tail {
+        fn read(&mut self, data: &mut [u8]) -> io::Result<usize> { self.0.read(data) }
+    }
+    impl Seek for Tail {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            let pos = match pos {
+                SeekFrom::Start(n) => SeekFrom::Start(n.checked_sub(BASE).expect("seek before ZIP tail")),
+                other => other,
+            };
+            Ok(BASE + self.0.seek(pos)?)
+        }
+    }
+
+    let writer = |start| {
+        let mut data = Cursor::new(Vec::new());
+        data.set_position(start);
+        zip::ZipWriter::new(Tail(data))
+    };
+    let mut source = writer(65536);
+    source.start_file("file", zip::write::SimpleFileOptions::default()).unwrap();
+    source.write_all(b"hello").unwrap();
+    let mut source = zip::ZipArchive::new(source.finish().unwrap()).unwrap();
+
+    let mut dest = writer(65536 + 700);
+    dest.raw_copy_file_rename(source.by_index_raw(0).unwrap(), "mod/file").unwrap();
+    let mut copy = zip::ZipArchive::new(dest.finish().unwrap()).unwrap();
+    let mut file = copy.by_name("mod/file").unwrap();
+    assert_eq!(file.header_start(), BASE + 65536 + 700);
+    let mut contents = Vec::new();
+    file.read_to_end(&mut contents).unwrap();
+    assert_eq!(contents, b"hello");
 }

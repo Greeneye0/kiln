@@ -227,7 +227,8 @@ pub fn plan_paths_with(dirs: &DataDirs, server: &Path, paths: &[PathBuf], runnin
     let mut skipped = Vec::new();
     let mut packs = Vec::new();
     for p in paths {
-        if !crate::quick::check_drop_item(p, paths.len() > 1, &mut skipped)? { continue; }
+        // Ordinary files are checked during import. Both pack formats verify the selected content in plan_pack.
+        if !crate::quick::check_drop_item(p, paths.len() > 1, &mut skipped, progress)? { continue; }
         if p.is_dir() && crate::quick::is_modpack(p) {
             skipped.push(Skipped { path: p.display().to_string(), reason: "An unpacked modpack folder: drop the modpack's file itself (.kilnpack or \
                 .zip) to put its server-side mods on this server, or add its mods one by one.".into() });
@@ -330,11 +331,11 @@ fn plan_pack(dirs: &DataDirs, server: &Path, zip: &Path, format: u32, running: b
         1 => {
             // a server's modpack for its players: the mods players need of that server (each with its side), never the
             // ones only that server runs
-            let manifest = crate::modpack::verify(zip, None)?;
+            let manifest = crate::modpack::verify_with(zip, None, progress)?;
             let staging = dirs.root.join("modpacks").join("staging").join(crate::hash::hex(&crate::util::random_bytes::<6>()?));
             let hints = library::ImportHints { entries: manifest.mods.iter().map(|m| (LibraryRef { kind: m.kind, id: m.id.clone(),
                 version: m.version.clone(), hash: m.hash.clone() }, m.name.clone())).collect(), ..Default::default() };
-            let imported = crate::modpack::extract(zip, &manifest, &staging)
+            let imported = crate::modpack::extract_with(zip, &manifest, &staging, progress)
                 .and_then(|paths| library::with_import_hints(hints, || library::import_exact(dirs, &paths, progress)));
             let _ = std::fs::remove_dir_all(&staging);
             imported?;

@@ -1,5 +1,5 @@
 //! Getting a mod file from Nexus Mods into the game: download links (premium: by the API alone; free: with the key and
-//! expiry of a Mod Manager Download link), the download (https, at most 4 GiB, into `<data>/nexus/downloads/`), the
+//! expiry of a Mod Manager Download link), the download (https, bounded by the package limit, into `<data>/nexus/downloads/`), the
 //! check (a zip or a DLL; every file whose path and size Nexus's archive manifest lists must match, and its sha256 when
 //! the manifest has one; something Kiln can load must be inside), then the simple flow (`quick::add`: import, add to
 //! the active profile, write profile.json; Undo is `quick::revert`) and the install record. The file's requirements on
@@ -121,17 +121,17 @@ fn sniff(head: &[u8]) -> Format {
     }
 }
 
-/// Downloads `url` into `dir` (https only; at most 4 GiB), naming it from the URL (else `fallback`) with the right
+/// Downloads `url` into `dir` (https only; bounded by the package limit), naming it from the URL (else `fallback`) with the right
 /// extension. Returns the path, its sha256 and size.
 pub fn download(catalog: &Catalog, url: &str, dir: &Path, fallback: &str, progress: &mut dyn Progress) -> Result<(PathBuf, String, u64)> {
         super::require_enabled()?;
     use sha2::Digest;
     let mut s = catalog.client().open_download(url)?;
-    if s.length.is_some_and(|n| n > super::MAX_DOWNLOAD) {
-        return Err(crate::quick::limit_error("nexusDownload", "The file is over Kiln's 4 GiB download limit."));
-    }
-    if let Some(len) = s.length {
-        crate::quick::check_free_space(dir, len)?;
+    let space = crate::fetch::space(dir);
+    let check_size = |n| crate::mod_size::file_size(n).map_err(|_| crate::quick::download_limit(super::MAX_DOWNLOAD));
+    if let Some(n) = s.length {
+        check_size(n)?;
+        crate::mod_size::check(space, n, 1)?;
     }
     std::fs::create_dir_all(dir).map_err(crate::util::io_at(dir, "creating"))?;
     // A separate directory per attempt keeps simultaneous installs from truncating or replacing each other's files.
@@ -168,9 +168,8 @@ pub fn download(catalog: &Catalog, url: &str, dir: &Path, fallback: &str, progre
                 head[got as usize..got as usize + k].copy_from_slice(&buf[..k]);
             }
             got += n as u64;
-            if got > super::MAX_DOWNLOAD {
-                return Err(crate::quick::limit_error("nexusDownload", "The file is over Kiln's 4 GiB download limit."));
-            }
+            check_size(got)?;
+            if got > s.length.unwrap_or(0) { crate::mod_size::check(space, got, 1)?; }
             h.update(&buf[..n]);
             f.write_all(&buf[..n])?;
             if last.elapsed() > std::time::Duration::from_millis(150) {
@@ -216,7 +215,7 @@ fn norm(p: &str) -> String {
 }
 
 /// Maximum aggregate expanded size, and maximum number of entries, before an archive may reach the importer.
-pub const MAX_UNPACKED: u64 = crate::quick::MAX_IMPORT_BYTES;
+pub const MAX_UNPACKED: u64 = crate::mod_size::PACK;
 pub const MAX_ARCHIVE_ENTRIES: usize = 100_000;
 
 /// Reject dangerous paths consistently on Unix and Windows before hashing or extraction.
@@ -246,8 +245,17 @@ pub fn check_zip(path: &Path, manifest: &[ManifestEntry]) -> Result<CheckReport>
 
 #[cfg(feature = "zip")]
 fn check_zip_bounded(path: &Path, manifest: &[ManifestEntry], max_size: u64, max_entries: usize) -> Result<CheckReport> {
+    check_with(path, manifest, max_size, max_entries, &mut crate::task::NoProgress)
+}
+
+#[cfg(feature = "zip")]
+fn check_with(path: &Path, manifest: &[ManifestEntry], max_size: u64, max_entries: usize, progress: &mut dyn Progress) -> Result<CheckReport> {
     use sha2::Digest;
     let f = std::fs::File::open(path).map_err(crate::util::io_at(path, "opening"))?;
+    let max_size = max_size.min(crate::mod_size::expanded(f.metadata()?.len()));
+    if crate::modpack::check::claimed_entries(path).is_some_and(|n| n > max_entries as u64) {
+        return Err(Error::new(ErrorCode::Refused, "The archive contains too many entries."));
+    }
     let mut a = zip::ZipArchive::new(f).map_err(|e| Error::new(ErrorCode::Parse, format!("not a readable zip: {e}")))?;
     if a.len() > max_entries {
         return Err(Error::new(ErrorCode::Refused, "The archive contains too many entries."));
@@ -256,7 +264,7 @@ fn check_zip_bounded(path: &Path, manifest: &[ManifestEntry], max_size: u64, max
     let mut names = std::collections::HashSet::new();
     let mut total = 0u64;
     for i in 0..a.len() {
-        let mut e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, format!("zip: {e}")))?;
+        let e = a.by_index_data(i).map_err(|e| Error::new(ErrorCode::Parse, format!("zip: {e}")))?;
         let name = archive_path(&e.name().map_err(|e| Error::new(ErrorCode::Parse, format!("zip: {e}")))?)?;
         if e.is_symlink() || e.unix_mode().is_some_and(|m| !matches!(m & 0o170000, 0 | 0o100000 | 0o040000)) {
             return Err(Error::new(ErrorCode::Refused, "The archive contains a link or special file."));
@@ -264,37 +272,41 @@ fn check_zip_bounded(path: &Path, manifest: &[ManifestEntry], max_size: u64, max
         if !names.insert(name.clone()) {
             return Err(Error::new(ErrorCode::Refused, "The archive contains duplicate paths."));
         }
+        if e.encrypted() { return Err(crate::quick::zip_password()); }
+        if e.is_dir() && e.size() != 0 { return Err(crate::quick::zip_mismatch()); }
+        crate::quick::check_memory_limit(Path::new(&name), e.size())?;
+        crate::quick::check_file_size(e.size())?;
+        if e.size() > max_size.saturating_sub(total) {
+            return Err(crate::quick::expanded_error("nexusUnpacked", max_size));
+        }
+        total += e.size();
+    }
+    for i in 0..a.len() {
+        let mut e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, format!("zip: {e}")))?;
         if e.is_dir() {
-            if e.size() != 0 { return Err(crate::quick::zip_mismatch()); }
-            crate::quick::copy_zip_entry(&mut e, &mut std::io::sink(), None, 0, 0)?;
+            crate::quick::copy_zip_entry(e, std::io::sink(), 0, progress, "Checking download")?;
             continue;
         }
-        crate::quick::check_memory_limit(Path::new(&name), e.size())?;
-        if e.size() > crate::quick::MAX_IMPORT_FILE {
-            return Err(crate::quick::limit_error("zipSize", "Expanded zip is too large (limit: under 4 GiB per file, 4 GiB total)."));
-        }
-        if e.size() > max_size.saturating_sub(total) {
-            return Err(crate::quick::limit_error("nexusUnpacked", "The expanded archive exceeds Kiln's 4 GiB limit."));
-        }
+        let name = archive_path(&e.name().map_err(|e| Error::new(ErrorCode::Parse, format!("zip: {e}")))?)?;
         let mut h = sha2::Sha256::new();
         let mut size = 0u64;
         let mut buf = [0u8; 64 * 1024];
         // Read every file, even without a manifest hash: this checks actual inflation and the ZIP CRC before import.
         loop {
-            let remaining = max_size.saturating_sub(total).saturating_sub(size);
+            let remaining = e.size().saturating_sub(size);
             let want = (remaining.saturating_add(1)).min(buf.len() as u64) as usize;
             let n = e.read(&mut buf[..want]).map_err(|e| Error::new(ErrorCode::Parse, format!("zip: {e}")))?;
             if n == 0 { break; }
             size += n as u64;
-            if size > max_size.saturating_sub(total) {
-                return Err(crate::quick::limit_error("nexusUnpacked", "The expanded archive exceeds Kiln's 4 GiB limit."));
+            crate::task::bytes(progress, "Checking download", size, n)?;
+            if size > e.size() {
+                return Err(crate::quick::zip_mismatch());
             }
             h.update(&buf[..n]);
         }
         if size != e.size() {
             return Err(Error::new(ErrorCode::Parse, "The archive entry has an incorrect expanded size."));
         }
-        total += size;
         entries.push((name, size, crate::hash::hex(h.finalize().as_slice())));
     }
     let strip = |p: &str| p.split_once('/').map(|(_, r)| r.to_string());
@@ -361,20 +373,24 @@ pub fn install(catalog: &Catalog, dirs: &DataDirs, game: &GameInstall, req: &Ins
         }
     }
     let (path, sha, size) = got.ok_or_else(|| last_err.unwrap_or_else(|| Error::new(ErrorCode::Network, "no download link worked")))?;
-    // a download the checks refuse is not kept: up to 4 GiB each try, and nothing else deletes it (download() made its
+    // a download the checks refuse is not kept: up to several GiB each try, and nothing else deletes it (download() made its
     // own folder for it, download-<random>)
     let attempt = path.parent().map(Path::to_path_buf);
     let checked = (|| -> Result<CheckReport> {
         progress.report(Some(0.82), "Checking the file");
         let mut check = if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) {
             let manifest = version.manifest_url.as_deref().map(|u| client.manifest(u)).transpose()?.unwrap_or_default();
-            check_zip(&path, &manifest)?
+            #[cfg(feature = "zip")]
+            let result = check_with(&path, &manifest, MAX_UNPACKED, MAX_ARCHIVE_ENTRIES, progress);
+            #[cfg(not(feature = "zip"))]
+            let result = check_zip(&path, &manifest);
+            result?
         } else {
             CheckReport { files: 1, no_manifest: true, ..Default::default() }
         };
         check.sha256 = sha;
         check.size = size;
-        let detected = crate::library::detect_in(&path, &dir)?;
+        let detected = crate::library::detect_progress(&path, None, &dir, progress)?;
         let loadable = |d: &crate::library::Detected| d.kind.importable();
         if !loadable(&detected) && !detected.items.iter().any(loadable) {
             return Err(Error::new(ErrorCode::Unsupported, format!("{name}: {}. Kiln can't load it.", detected.reason)));
@@ -529,7 +545,7 @@ mod tests {
         }
         let dir = temp();
         let catalog = Catalog::new(dir.path().to_owned(), Client::new(Arc::new(Chunked), None, AppId::kiln_launcher("test")));
-        let file = crate::quick::with_free_space_for_tests(Some(0), || {
+        let file = crate::fetch::with_free_space_for_tests(Some(crate::data_folder::needed_bytes(13, 1, 4096)), || {
             download(&catalog, "https://cdn.test/same.dll", dir.path(), "same.dll", &mut crate::task::NoProgress)
         }).unwrap();
         assert_eq!(std::fs::read(file.0).unwrap(), b"MZ-test-bytes");
@@ -601,7 +617,7 @@ mod tests {
         let catalog = Catalog::new(dir.path().to_owned(), Client::new(Arc::new(Downloads(b"MZ-test-bytes".to_vec())), None, AppId::kiln_launcher("test")));
         let downloads = dir.path().join("downloads");
         std::fs::create_dir_all(&downloads).unwrap();
-        let e = crate::quick::with_free_space_for_tests(Some(1024), || {
+        let e = crate::fetch::with_free_space_for_tests(Some(1024), || {
             download(&catalog, "https://cdn.test/same.dll", &downloads, "same.dll", &mut crate::task::NoProgress)
         }).unwrap_err();
         assert!(crate::quick::is_disk_space_error(&e), "{e:?}");
