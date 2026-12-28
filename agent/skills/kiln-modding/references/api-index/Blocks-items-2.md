@@ -125,17 +125,17 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `Output { get; init; } -> ItemRef?` — What it makes: in a station's `StationBlock.Recipes`, and in a recipe block of its own, where it is needed.
 - `Seconds { get; init; } -> double?` — Seconds at a timed station.
 - `Sheltered { get; init; } -> bool?` — A player crafts it only under a roof, the game's rule for most bench recipes.
-- `Station { get; init; } -> StationRef` — `Stations.Hand`, a `GameWorkshops` constant, a `StationBlock`, or a villager `NpcBlock` (since 1.0).
+- `Station { get; init; } -> StationRef` — `Stations.Hand`, `Stations.GemForge` (since 1.0), a `GameWorkshops` constant, a `StationBlock`, or a villager...
 - `TrackCrafted { get; init; } -> bool` `0.2.14` — Keeps the game's "crafted once" mark of the recipe, as its own recipes have it; a `KnowledgeBlock` with...
 - `Unlock { get; init; } -> string?` `0.2.74` — Who has it in the crafting menu.
 
-## StationRef — Where a recipe is crafted: `"hand"`, a workshop's `"0x..."` id, a station block, or a villager block by handle or name.
+## StationRef — Where a recipe is crafted: `"hand"`, `"gem-forge"`, a workshop's `"0x..."` id, a station block, or a villager block by handle or name.
 - `StationRef()`
 - `StationRef(string Value)`
 - `static implicit operator StationRef(BlockHandle<NpcBlock> handle) -> StationRef` `1.0.0` — The villager that `Blocks.Define` returned.
 - `static implicit operator StationRef(BlockHandle<StationBlock> handle) -> StationRef` — The station that `Blocks.Define` returned.
 - `static implicit operator StationRef(string value) -> StationRef` — A place by name: `"hand"` (`Stations.Hand`), a workshop's `"0x..."` id or a `GameWorkshops` constant, or a station...
-- `Value { get; init; } -> string` — The place as written: `"hand"`, a workshop's `"0x..."` id, or a station or villager block's name.
+- `Value { get; init; } -> string` — The place as written: `"hand"`, `"gem-forge"`, a workshop's `"0x..."` id, or a station or villager block's name.
 
 ## Stations — Placed stations that work on their own (kilns, smelters, looms, grinders, seed beds: every entity with the game's `FactoryStation`), on the server, on the tick thread.
 - `static All() -> IReadOnlyList<EntityId>` `0.2.6` — Every production station of the world (a scan at most every 32 steps).
@@ -150,6 +150,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `const EventsCapability = "stations.events" -> string` `0.2.6` — The station events (sigdb feature).
 - `static Fill(EntityId station, FillOptions? options = null) -> Task<StationResult>` `0.2.6` — Fills a station from its base's crafting-stock chests with the game's own "fill from chests": every input topped up...
 - `const FillCapability = "stations.fill" -> string` `0.2.6` — `Stations.Fill` (sigdb feature).
+- `const GemForge = "gem-forge" -> string` `1.0.0` — The game's Gem Forges, all of them: those in the world, the ones players place, both sizes.
 - `const Hand = "hand" -> string` — The player's own crafting menu.
 - `static InBase(BaseId id) -> IReadOnlyList<EntityId>` `0.2.6` — The production stations standing in a base; empty when no base has this id now (the game rebuilds its bases every...
 - `static IsOutputSource(EntityId station) -> bool` `0.2.9` — Whether the station is opted in as crafting stock now (`Stations.SetOutputSource`).

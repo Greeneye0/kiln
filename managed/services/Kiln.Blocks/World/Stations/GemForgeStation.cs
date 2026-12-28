@@ -17,7 +17,7 @@ internal static class GemForgeStation
     internal const ulong EverySteps = 50;  // about 2 s: a forge placed or loaded meanwhile is given the workshop then
 
     private const string Crafting = "Crafting", Interaction = "CraftingInteraction", Forge = "ShroudForge", Field = "workshopId";
-    // kiln-game-value: GameWorkshops' Workbench, the workshop the game's own data gives every Gem Forge
+    // kiln-game-value: kept: GameWorkshops' Workbench, the workshop the game's own data gives every Gem Forge
     internal static readonly uint Bench = Convert.ToUInt32(GemForgeRecipes.Menu, 16);
 
     /// <summary>The server world's Gem Forges, as this class needs them (tests: a list).</summary>
