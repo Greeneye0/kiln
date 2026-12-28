@@ -1291,6 +1291,9 @@ public sealed record GameDataDefinition(GameDataSection Section, Guid Guid, uint
     /// null when not reported by native or for non-buff sections.</summary>
     internal bool? WillSave { get; init; }
 
+    /// <summary>The placeholder of a buff whose mod is here: what a character has of it stays in the save (gamedata_clones.cpp).</summary>
+    internal bool KeptInSave { get; init; }
+
     internal static GameDataDefinition? From(JsonObject o)
     {
         var section = (string?)o["section"] switch
@@ -1310,6 +1313,7 @@ public sealed record GameDataDefinition(GameDataSection Section, Guid Guid, uint
             (o["warnings"] as JsonArray)?.Select(x => (string?)x ?? "").ToList() ?? [], o["definition"]?.ToJsonString() ?? "{}")
         {
             WillSave = (bool?)o["willSave"],
+            KeptInSave = ((o["definition"] as JsonObject)?["placeholder"] as JsonObject)?["kept"] is JsonObject,
         };
     }
 }
@@ -1385,7 +1389,7 @@ internal static unsafe class BuffSaveability
             HashSet<uint>? ids = null;
             foreach (var d in defs)
             {
-                if (d.Section != GameDataSection.Buffs || !d.IsPlaceholder || d.Id == 0 || d.Guid == Guid.Empty ||
+                if (d.Section != GameDataSection.Buffs || !d.IsPlaceholder || d.KeptInSave || d.Id == 0 || d.Guid == Guid.Empty ||
                     d.State != "registered" || d.Error is not null) continue;
                 if (Content.Buffs.Get(d.Id) is { IsClone: true } live && live.Guid == d.Guid)
                     (ids ??= []).Add(d.Id);
@@ -1414,7 +1418,7 @@ internal static unsafe class BuffSaveability
         foreach (var d in defs)
         {
             if (d.Section != GameDataSection.Buffs || d.Id == 0 || d.Guid == Guid.Empty) continue;
-            map[(d.Id, d.Guid)] = d.State == "registered" && !d.IsPlaceholder && d.WillSave == true;
+            map[(d.Id, d.Guid)] = d.State == "registered" && (!d.IsPlaceholder || d.KeptInSave) && d.WillSave == true;
         }
         if (hasCapGen)
         {
@@ -1463,7 +1467,8 @@ internal static unsafe class BuffSaveability
 /// <c>missing-gamedata</c>) with its definition. At world load (kiln.content's ready callback, before the game reads the
 /// save), a recorded clone that no loaded mod or pack defines gets a placeholder under its own GUID (the same id, so
 /// saved items with the perk and saved buffs keep resolving): the recorded base made inert (no program, configs or
-/// VFX), named <c>[Missing: mod:name]</c>. When the mod comes back its definition takes the GUID over (state
+/// VFX), named <c>[Missing: mod:name]</c>. So does one whose mod is here and which this world refused.
+/// When the mod comes back its definition takes the GUID over (state
 /// <c>restored</c>). Kiln clients get the placeholders through the content sync like any definition.
 /// Templates of mods (what a world's placed things are made from) are recorded beside them: GameDataMissing.Placed.cs.
 /// </summary>
@@ -1492,6 +1497,8 @@ internal static unsafe partial class GameDataMissing
         public string? Mod { get; set; }
         public string? DisplayName { get; set; }
         public string Definition { get; set; } = "{}";
+        /// <summary>A buff that characters' saves had in them. Since 0.2.0-dev.33.42.</summary>
+        public bool Saved { get; set; }
         public DateTime FirstSeen { get; set; }
         public DateTime LastSeen { get; set; }
     }
@@ -1732,29 +1739,37 @@ internal static unsafe partial class GameDataMissing
                 var byGuid = new Dictionary<Guid, GameDataDefinition>();
                 foreach (var d in defs) byGuid.TryAdd(d.Guid, d);
                 var todo = new List<(Guid Guid, SeenClone Seen)>();
+                var refused = new Dictionary<Guid, string>();  // their mod is here, and the world does not take them: why
                 foreach (var (g, seen) in rec.Clones)
                 {
                     if (!Guid.TryParse(g, out var guid)) continue;
-                    if (byGuid.TryGetValue(guid, out var cur) && cur.State != "orphaned") continue;  // defined (or already a placeholder)
+                    if (byGuid.TryGetValue(guid, out var cur) && cur.State != "orphaned")
+                    {
+                        if (cur.State != "error" || cur.IsPlaceholder) continue;  // defined (or already a placeholder)
+                        refused[guid] = $"{Text(seen)}: {OneLine(cur.Error)}";
+                    }
                     todo.Add((guid, seen));
                 }
-                PlaceAll(todo);
-                if (_placed.Count > 0)
+                PlaceAll(todo, refused);  // in the record's order: one may be made from another
+                var theirs = todo.Where(t => refused.ContainsKey(t.Guid)).Select(t => Text(t.Seen)).ToHashSet();
+                var gone = _placed.Where(p => !theirs.Contains(p)).ToList();
+                if (refused.Count > 0) Log(LogLevel.Warn, RefusedText([.. refused.Values], _placed.Count - gone.Count));
+                if (gone.Count > 0)
                 {
                     // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and
                     // an offline player's character cannot be checked, so a placeholder is never dropped while the world has it.
                     // A perk placeholder takes no mod's room where the game's perk list grows (gamedata.perk_room; on a build where
                     // it cannot, it holds a slot of the game's own room); a buff placeholder holds a record of Kiln's buff room until
                     // its mod takes it back.
-                    var perks = _placed.Count(p => p.StartsWith("perks ", StringComparison.Ordinal));
-                    Log(LogLevel.Warn, $"{_placed.Count} perk / buff clone(s) of mods that are not loaded are kept as placeholders " +
-                                       $"({perks} perk(s), {_placed.Count - perks} buff(s)): items, characters and the world may still " +
+                    var perks = gone.Count(p => p.StartsWith("perks ", StringComparison.Ordinal));
+                    Log(LogLevel.Warn, $"{gone.Count} perk / buff clone(s) of mods that are not loaded are kept as placeholders " +
+                                       $"({perks} perk(s), {gone.Count - perks} buff(s)): items, characters and the world may still " +
                                        "name them (a player who is offline carries theirs), so they stay and do nothing until their mod is back; " +
                                        "perk placeholders take no room from mods where Kiln can grow the game's perk list (gamedata.perk_room), " +
                                        "a buff placeholder keeps " +
-                                       $"its record of the buff room: {string.Join(", ", _placed)}");
+                                       $"its record of the buff room: {string.Join(", ", gone)}");
                 }
-                else if (rec.Clones.Count > 0)
+                else if (rec.Clones.Count > 0 && refused.Count == 0)
                     Log(LogLevel.Info, $"world {world}: {rec.Clones.Count} perk / buff clone(s) recorded, all defined");
                 if (Interlocked.Exchange(ref _dirty, 0) != 0) dirty = true;
                 probe = CaptureProbe();
@@ -1910,6 +1925,7 @@ internal static unsafe partial class GameDataMissing
             s.Mod = d.Mod;
             s.Definition = d.DefinitionJson;
             s.DisplayName = DisplayOf(d.DefinitionJson);
+            s.Saved = d.WillSave == true;
             s.LastSeen = now;
         }
         FinishUnsure();
@@ -1935,19 +1951,19 @@ internal static unsafe partial class GameDataMissing
     // Every placeholder of a world's load in one data-pack document: kiln.gamedata registers the list as one batch and
     // publishes one buff collection header for it. A define each publishes a header per buff clone, and none of them can be
     // freed (a lab: 2,096 placeholders, 2,097 headers, 167 MB of near memory). Without kiln.content's table: one by one.
-    private static void PlaceAll(List<(Guid Guid, SeenClone Seen)> todo)
+    private static void PlaceAll(List<(Guid Guid, SeenClone Seen)> todo, Dictionary<Guid, string> refused)
     {
         if (todo.Count == 0) return;
         var t = Content.T;
         if (t == null)
         {
-            foreach (var (g, seen) in todo) Place(g, seen);
+            foreach (var (g, seen) in todo) Place(g, seen, refused.ContainsKey(g));
             return;
         }
         var lists = new Dictionary<string, JsonArray>();
         foreach (var (g, seen) in todo)
         {
-            var (section, ph, _) = Placeholder(g, seen);
+            var (section, ph, _) = Placeholder(g, seen, refused.ContainsKey(g));
             var key = section == GameDataSection.Perks ? "perks" : "buffs";
             if (!lists.TryGetValue(key, out var list)) lists[key] = list = new JsonArray();
             list.Add(ph);
@@ -1973,7 +1989,7 @@ internal static unsafe partial class GameDataMissing
         if (rc != ContentNative.Ok && rc != ContentNative.InvalidArgument)
         {
             Log(LogLevel.Warn, $"placeholders as one document: {ContentNative.Message(rc)}; one by one");
-            foreach (var (g, seen) in todo) Place(g, seen);
+            foreach (var (g, seen) in todo) Place(g, seen, refused.ContainsKey(g));
             return;
         }
         var errors = new List<string>();
@@ -1986,19 +2002,36 @@ internal static unsafe partial class GameDataMissing
         }
         foreach (var (g, seen) in todo)
         {
-            var (section, _, label) = Placeholder(g, seen);
+            var (section, _, label) = Placeholder(g, seen, refused.ContainsKey(g));
             var prefix = $"{(section == GameDataSection.Perks ? "perks" : "buffs")}.add {seen.Name}: ";
             var why = errors.FirstOrDefault(e => e.StartsWith(prefix, StringComparison.Ordinal));
             if (why != null) Log(LogLevel.Warn, $"{seen.Section} {label} ({g}): no placeholder: {why[prefix.Length..]}");
-            else _placed.Add($"{seen.Section} {label} ({seen.Id})");
+            else _placed.Add(Text(seen));
         }
     }
 
-    private static (GameDataSection Section, JsonObject Json, string Label) Placeholder(Guid guid, SeenClone seen)
+    private static string Text(SeenClone seen) => $"{seen.Section} {seen.Mod ?? "?"}:{seen.Name} ({seen.Id})";
+
+    private static string OneLine(string? why) =>
+        string.IsNullOrWhiteSpace(why) ? "no reason given" : string.Join(' ', why.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private static string RefusedText(IReadOnlyList<string> why, int kept)
+    {
+        const int most = 12;
+        return $"{why.Count} perk / buff clone(s) of mods that are here were refused at this start: " +
+               string.Join("; ", why.Take(most)) + (why.Count > most ? $"; and {why.Count - most} more" : "") +
+               (kept == 0 ? "" : $". {(kept == why.Count ? "They" : $"{kept} of them")} are kept as placeholders that do nothing, so what names " +
+                                 "them stays, and are the mod's own again at the first start that takes them");
+    }
+
+    private static (GameDataSection Section, JsonObject Json, string Label) Placeholder(Guid guid, SeenClone seen, bool refused)
     {
         var mod = seen.Mod ?? "?";
         var label = $"{mod}:{seen.Name}";
         var section = seen.Section == "perks" ? GameDataSection.Perks : GameDataSection.Buffs;
+        var here = refused || Mods.IsLoaded(mod);
+        var of = new JsonObject { ["mod"] = mod, ["name"] = seen.Name, ["displayName"] = seen.DisplayName };
+        if (here && section == GameDataSection.Buffs && KeptInSave(seen) is { } kept) of["kept"] = kept;
         return (section, new JsonObject
         {
             ["guid"] = guid.ToString("D"),
@@ -2006,32 +2039,40 @@ internal static unsafe partial class GameDataMissing
             ["base"] = seen.Base,
             ["displayName"] = $"[Missing: {label}]",
             ["description"] = $"This {(section == GameDataSection.Perks ? "perk" : "effect")} ({seen.DisplayName ?? seen.Name}) comes from the mod \"{mod}\", " +
-                              "which is not installed. It does nothing until the mod is back.",
-            ["placeholder"] = new JsonObject { ["mod"] = mod, ["name"] = seen.Name, ["displayName"] = seen.DisplayName },
+                              (here ? "which could not make it this time. It does nothing until the mod can."
+                                  : "which is not installed. It does nothing until the mod is back."),
+            ["placeholder"] = of,
         }, label);
     }
 
-    private static void Place(Guid guid, SeenClone seen)
+    // What the placeholder of a buff has to say about saves so that a character's effect is still in the next one, and ends on
+    // death as it did; null: the saves had none. The placeholder of a mod that is gone never saves: its effects are taken off.
+    private static JsonObject? KeptInSave(SeenClone seen)
     {
-        var mod = seen.Mod ?? "?";
-        var label = $"{mod}:{seen.Name}";
-        var section = seen.Section == "perks" ? GameDataSection.Perks : GameDataSection.Buffs;
-        var ph = new JsonObject
+        JsonObject? fields = null;
+        try
         {
-            ["guid"] = guid.ToString("D"),
-            ["name"] = seen.Name,
-            ["base"] = seen.Base,
-            ["displayName"] = $"[Missing: {label}]",
-            ["description"] = $"This {(section == GameDataSection.Perks ? "perk" : "effect")} ({seen.DisplayName ?? seen.Name}) comes from the mod \"{mod}\", " +
-                              "which is not installed. It does nothing until the mod is back.",
-            ["placeholder"] = new JsonObject { ["mod"] = mod, ["name"] = seen.Name, ["displayName"] = seen.DisplayName },
-        };
+            fields = (JsonNode.Parse(seen.Definition) as JsonObject)?["fields"] as JsonObject;
+        }
+        catch (JsonException)
+        {
+        }
+        JsonNode? Field(string name) => fields?.FirstOrDefault(f => f.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value?.DeepClone();
+        if ((seen.Saved ? JsonValue.Create(true) : Field("isSaved")) is not { } saved) return null;
+        var kept = new JsonObject { ["isSaved"] = saved };
+        if (Field("despawnOnDeath") is { } ends) kept["despawnOnDeath"] = ends;
+        return kept;
+    }
+
+    private static void Place(Guid guid, SeenClone seen, bool refused)
+    {
+        var (section, ph, label) = Placeholder(guid, seen, refused);
         try
         {
             using var j = new ContentNative.Utf8(ph.ToJsonString());
             var (rc, text) = GameDataNative.Json((b, c, l) => Content.GD->Define(_owner, (uint)section, j.Str, (byte*)b, c, (nuint*)l), 4096);
             if (rc != ContentNative.Ok) throw new InvalidOperationException((string?)JsonNode.Parse(text)?["error"] ?? ContentNative.Message(rc));
-            _placed.Add($"{seen.Section} {label} ({seen.Id})");
+            _placed.Add(Text(seen));
         }
         catch (Exception e)
         {

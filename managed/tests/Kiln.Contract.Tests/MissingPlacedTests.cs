@@ -50,6 +50,15 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         public void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller) => throw new NotSupportedException();
     }
 
+    /// <param name="Refused">Why the world does not take it: its mod is here all the same.</param>
+    /// <param name="Made">The game has made it and only has no room for it: it answers a stand-in with "defined".</param>
+    private sealed record Clone(Guid Guid, string Section, string Name, string Definition = "{}", bool WillSave = false,
+        string? Refused = null, bool Made = false);
+
+    private static readonly List<Clone> Clones = [];  // perks and buffs of the mod "perkmod"
+    private static readonly List<(string Section, JsonObject Json)> CloneStandIns = [];  // in this process
+    private static string? _cloneStandInRefusal;  // why the world takes no stand-in for them either
+
     private readonly IModsBackend? _mods = ModsBackend.Current;
     private readonly string _root;
     private static readonly List<Template> Templates = [];
@@ -100,6 +109,8 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         _backupDir = Directory.CreateDirectory(Path.Combine(_root, "backups")).FullName;
         Templates.Clear();
         Items.Clear();
+        Clones.Clear();
+        _cloneStandInRefusal = null;
         lock (Asked) Asked.Clear();
         _answer = """{"outcome":"made","folder":"C:\\game\\kiln\\backups\\new-build\\1-missing-mods","ms":3.5}""";
         _copyRc = _itemDefineRc = _templatesRc = ContentNative.Ok;
@@ -186,6 +197,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Defined.Clear();  // definitions live as long as their process
         DefinedBy.Clear();
         Orphans.Clear();
+        CloneStandIns.Clear();
     }
 
     /// <summary>A new process of the server up to the moment the game has read the world.</summary>
@@ -714,6 +726,94 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         NoCopy();
         Assert.Single(Defined, d => d.Guid == Gem);
         Assert.Equal(2, RefusedLines().Length);
+    }
+
+    // ---- perks and buffs whose mod is here and which the world refuses ----
+
+    private static readonly Clone Sharp = new(Guid.Parse("88888888-1111-4111-8111-111111111111"), "perks", "sharp", """{"displayName":"Sharp"}""");
+    private static readonly Clone Warm = new(Guid.Parse("77777777-1111-4111-8111-111111111111"), "buffs", "warm",
+        """{"fields":{"issaved":true,"despawnOnDeath":false,"defaultLifeTime":9}}""", WillSave: true);
+
+    private static JsonObject StandIn(Clone of) => Assert.Single(CloneStandIns, p => p.Section == of.Section && (string?)p.Json["guid"] == of.Guid.ToString("D")).Json;
+    private string[] RefusedClones() => [.. AllLines().Where(l => l.Contains("perk / buff clone(s) of mods that are here were refused", StringComparison.Ordinal))];
+
+    /// <summary>A world that has them, then a new start of the server up to before the game reads it, with what is left of them.</summary>
+    private void WorldWithClones(Clone[] had, Clone[] now, uint revision = 4)
+    {
+        ModsBackend.Current ??= new LoadedMods("perkmod");
+        Clones.AddRange(had);
+        StartServer(WorldA, revision);
+        Run(120);
+        Save();
+        Clones.Clear();
+        Clones.AddRange(now);
+        StartServer(WorldA, revision + 1, loads: false);
+    }
+
+    [Fact]
+    public void A_refused_perk_and_buff_have_placeholders_until_the_mod_is_right_again()
+    {
+        ModsBackend.Current = new LoadedMods("perkmod");
+        Clone[] refused = [Sharp with { Refused = "unknown base perk Perk_Typo" }, Warm with { Refused = "unknown base buff\nBuff_Typo" }];
+        WorldWithClones([Sharp, Warm], refused);
+        for (var revision = 5u; revision < 7; revision++)
+        {
+            if (revision > 5) StartServer(WorldA, revision, loads: false);
+            Assert.Equal(2, CloneStandIns.Count);  // before the game reads the save, at the second start too
+            Assert.Equal("[Missing: perkmod:sharp]", (string?)StandIn(Sharp)["displayName"]);
+            Assert.Contains("\"perkmod\", which could not make it this time", (string?)StandIn(Sharp)["description"], StringComparison.Ordinal);
+            Assert.Null(StandIn(Sharp)["placeholder"]!["kept"]);
+            Assert.Equal("""{"isSaved":true,"despawnOnDeath":false}""", StandIn(Warm)["placeholder"]!["kept"]!.ToJsonString());
+            Loaded(WorldA, revision);
+            Run(300);
+            Save();
+            Assert.Equal((int)revision - 4, RefusedClones().Length);  // once a start
+        }
+        var line = RefusedClones()[0];
+        Assert.Contains($"2 perk / buff clone(s) of mods that are here were refused at this start: perks perkmod:sharp (0x{NewContent.IdOf(Sharp.Guid):x8}): " +
+                        $"unknown base perk Perk_Typo; buffs perkmod:warm (0x{NewContent.IdOf(Warm.Guid):x8}): unknown base buff Buff_Typo. They are kept as placeholders",
+            line, StringComparison.Ordinal);
+        Assert.DoesNotContain(AllLines(), l => l.Contains("of mods that are not loaded are kept", StringComparison.Ordinal));
+
+        Clones.Clear();
+        Clones.AddRange([Sharp, Warm]);
+        StartServer(WorldA, 7);
+        Assert.Empty(CloneStandIns);
+        Assert.Equal(2, RefusedClones().Length);
+        Assert.Contains(AllLines(), l => l.Contains("2 perk / buff clone(s) recorded, all defined", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("{}", true, true)]                                 // an edit from elsewhere had it saved
+    [InlineData("{}", false, false)]
+    [InlineData("""{"fields":{"isSaved":false}}""", false, false)]
+    public void A_refused_buff_is_kept_in_the_save_if_it_was_in_it(string definition, bool saved, bool kept)
+    {
+        var buff = Warm with { Definition = definition, WillSave = saved };
+        WorldWithClones([buff], [buff with { Refused = "unknown base buff" }]);
+        Assert.Equal(kept, (bool?)StandIn(buff)["placeholder"]!["kept"]?["isSaved"] ?? false);
+    }
+
+    [Theory]
+    [InlineData(true)]   // it left the definition out, or defines it only later: what it had is not Kiln's to drop
+    [InlineData(false)]  // the mod is gone: as before, its effects are taken off
+    public void A_buff_nobody_defines_is_kept_in_the_save_only_while_its_mod_is_here(bool here)
+    {
+        ModsBackend.Current = here ? new LoadedMods("perkmod") : new LoadedMods("other");
+        WorldWithClones([Sharp, Warm], []);
+        Assert.Equal(here, StandIn(Warm)["placeholder"]!["kept"] is not null);
+        Assert.Contains(here ? "could not make it this time" : "is not installed", (string?)StandIn(Warm)["description"], StringComparison.Ordinal);
+        Assert.Contains(AllLines(), l => l.Contains("of mods that are not loaded are kept as placeholders (1 perk(s), 1 buff(s))", StringComparison.Ordinal));
+        Assert.Empty(RefusedClones());
+    }
+
+    [Fact]
+    public void A_refused_perk_that_gets_no_placeholder_is_said_with_both_reasons()
+    {
+        _cloneStandInRefusal = "unknown base perk Base_Clone";
+        WorldWithClones([Sharp], [Sharp with { Refused = "unknown base perk Perk_Typo" }]);
+        Assert.Contains(AllLines(), l => l.Contains("no placeholder: unknown base perk Base_Clone", StringComparison.Ordinal));
+        Assert.EndsWith("unknown base perk Perk_Typo", Assert.Single(RefusedClones()), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1845,8 +1945,16 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static int FakeLabelOwner(ulong owner, NativeStr label) => ContentNative.Ok;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int FakeApplyJson(ulong owner, NativeStr doc, NativeStr src, byte* report, nuint cap, nuint* len) =>
-        Text("{\"applied\":1,\"errors\":[]}", report, cap, len);
+    private static int FakeApplyJson(ulong owner, NativeStr doc, NativeStr src, byte* report, nuint cap, nuint* len)
+    {
+        var errors = new JsonArray();
+        foreach (var section in (string[])["perks", "buffs"])
+            foreach (var standIn in JsonNode.Parse(doc.ToString())![section]?["add"]?.AsArray() ?? [])
+                if (Clones.Any(c => c.Guid == Guid.Parse((string)standIn!["guid"]!) && (c.Refused is null || c.Made))) continue;
+                else if (_cloneStandInRefusal is { } why) errors.Add($"{section}.add {(string)standIn!["name"]!}: {why}");
+                else CloneStandIns.Add((section, (JsonObject)standIn!.DeepClone()));
+        return Text(new JsonObject { ["applied"] = 1, ["errors"] = errors }.ToJsonString(), report, cap, len);
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint FakeUndefineOwner(ulong owner)
@@ -1927,7 +2035,16 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
             ["section"] = "templates", ["guid"] = t.Guid.ToString("D"), ["id"] = $"0x{NewContent.IdOf(t.Guid):x8}", ["name"] = t.Name,
             ["base"] = t.Base, ["state"] = t.State, ["owner"] = "mod:" + t.Mod, ["mod"] = t.Mod, ["placeholder"] = false,
             ["definition"] = new { displayName = t.DisplayName is "" ? t.Name : t.DisplayName, version = t.Version },
-        })), buf, cap, len);
+        }).Concat(Clones.Where(c => !CloneStandIns.Any(p => Guid.Parse((string)p.Json["guid"]!) == c.Guid)).Select(c => new Dictionary<string, object>
+        {
+            ["section"] = c.Section, ["guid"] = c.Guid.ToString("D"), ["id"] = $"0x{NewContent.IdOf(c.Guid):x8}", ["name"] = c.Name, ["base"] = "Base_Clone",
+            ["state"] = c.Refused is null ? "registered" : "error", ["error"] = c.Refused ?? "", ["owner"] = "mod:perkmod", ["mod"] = "perkmod",
+            ["placeholder"] = false, ["willSave"] = c.WillSave, ["definition"] = JsonNode.Parse(c.Definition)!,
+        })).Concat(CloneStandIns.Select(p => new Dictionary<string, object>
+        {
+            ["section"] = p.Section, ["guid"] = (string)p.Json["guid"]!, ["id"] = "0x00000001", ["name"] = (string)p.Json["name"]!, ["base"] = "Base_Clone",
+            ["state"] = "registered", ["owner"] = "missing gamedata", ["mod"] = "perkmod", ["placeholder"] = true, ["definition"] = p.Json,
+        }))), buf, cap, len);
     }
 
     // kiln.gamedata's GetJson of a whole template: its components, each with its type
