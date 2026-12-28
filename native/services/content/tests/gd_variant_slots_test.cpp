@@ -457,6 +457,7 @@ void gamedata_moves_read() {
     {
         const TType* was = fixture_registry.type;
         fixture_registry.type = &item;
+        fixture_registry.read = true;  // the game's items are listed in this world (before that nothing is added, first_world_items_test.cpp)
         g_ex_scanned = true;
         Exemplar ex;
         ex.hash = 11, ex.size = 8, ex.bytes.assign(8, 0);
@@ -467,8 +468,8 @@ void gamedata_moves_read() {
         e.id = 9, e.addr = resource;
         GdConfigAdd add;
         std::string why;
-        check(gd_item_config_add(e, "impactValues.0x727d7f78", 0, &add, &why) && add.header == resource && add.element,
-              ("the registry's element for a config the item lacks: " + why).c_str());
+        const bool added = gd_item_config_add(e, "impactValues.0x727d7f78", 0, &add, &why);
+        check(added && add.header == resource && add.element, ("the registry's element for a config the item lacks: " + why).c_str());
         const int32_t mine = 25;
         std::memcpy(reinterpret_cast<void*>(add.value_addr), &mine, 4);  // the registry's layer gives the value
         auto* arr = static_cast<uint8_t*>(near_alloc(add.header, 24));
@@ -488,7 +489,7 @@ void gamedata_moves_read() {
         expect(kc::rbytes::column(root, "impactValues.simple", "value", &j, &why) && j == nlohmann::json::parse("[100, 25]"),
               ("a view reads the item's own cost and the registry's added one (P167's symptom for items): " + j.dump() + " " + why));
         g_ex.erase(stamina);
-        fixture_registry.type = was;
+        fixture_registry.type = was, fixture_registry.read = false;
     }
     near_next = near_end = nullptr;
     types.erase(11), types.erase(3), types.erase(31);
