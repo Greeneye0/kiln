@@ -218,5 +218,111 @@ void rouse(Fixture& f) {
     f.fail_write=-1;
     CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_OK && r.changed==1 && state()==45);
 }
+// aggro_hold (#501): a target without a faction (a door) gets an entry in the threat memory while it is held, written into
+// a free slot or the lowest that names no player; RELEASE clears only the caller's own entry, and only while it is still
+// as written. Renumbered states, by name; slots by the type's size.
+void aggro(Fixture& f) {
+    enemy(f);  // entity 20: slot 0 names 100 (a player), slot 1 names 101 (gone), both state 9, aggro 10
+    f.enumeration("keen::ecs::AggroTargetState",{{"Unknown",17},{"Noticed",18},{"Alarmed",19}});
+    f.present(300,"Door");f.present(102,"PlayerState");
+    auto put=[&](size_t off,auto v){std::memcpy(f.records.at({20,"DynamicAggro",false}).data()+off,&v,sizeof v);};
+    auto slot=[&](int i,uint32_t id,uint8_t state,float aggro){put(i*32+20,id);put(i*32+3,state);put(i*32+8,aggro);};
+    auto id=[&](int i){return raw<uint32_t>(f,"DynamicAggro",i*32+20);};
+    auto state=[&](int i){return raw<uint8_t>(f,"DynamicAggro",i*32+3);};
+    auto aggro=[&](int i){return raw<float>(f,"DynamicAggro",i*32+8);};
+    auto text=[](KilnStr s){return std::string(s.ptr?s.ptr:"",s.len);};
+    auto call=[&](KilnOwner o,KilnEntity e,KilnEntity t,uint32_t m,KilnCreatureAggroResult& r){r=KilnCreatureAggroResult{};r.size=sizeof r;return aggro_hold_api(o,e,t,m,&r);};
+    constexpr uint32_t HOLD=KILN_CREATURE_AGGRO_HOLD, RELEASE=KILN_CREATURE_AGGRO_RELEASE;
+    KilnStr reason{};KilnCreatureAggroResult r{};r.size=sizeof r;
+    f.tick=false;CHECK(aggro_hold_ready_api(&reason)==KILN_ERR_WRONG_THREAD);f.tick=true;
+    CHECK(aggro_hold_ready_api(&reason)==KILN_OK && reason.len==0);
+    CHECK(aggro_hold_api(0,20,300,HOLD,&r)==KILN_ERR_INVALID_ARGUMENT);
+    CHECK(aggro_hold_api(7,0,300,HOLD,&r)==KILN_ERR_INVALID_ARGUMENT);
+    CHECK(aggro_hold_api(7,20,0,HOLD,&r)==KILN_ERR_INVALID_ARGUMENT);
+    CHECK(aggro_hold_api(7,20,20,HOLD,&r)==KILN_ERR_INVALID_ARGUMENT);
+    CHECK(aggro_hold_api(7,20,300,2,&r)==KILN_ERR_INVALID_ARGUMENT);
+    CHECK(aggro_hold_api(7,20,300,HOLD,nullptr)==KILN_ERR_INVALID_ARGUMENT);
+    r.size=sizeof r-1;CHECK(aggro_hold_api(7,20,300,HOLD,&r)==KILN_ERR_INVALID_ARGUMENT);r.size=sizeof r;
+    const auto none=f.writes.size();
+    f.tick=false;CHECK(call(7,20,300,HOLD,r)==KILN_ERR_WRONG_THREAD);f.tick=true;
+    f.world.in_program=[]{return 1u;};CHECK(call(7,20,300,HOLD,r)==KILN_ERR_WRONG_THREAD);f.world.in_program=nullptr;
+    CHECK(call(7,999,300,HOLD,r)==KILN_ERR_NOT_FOUND);
+    CHECK(call(7,10,300,HOLD,r)==KILN_ERR_UNAVAILABLE && text(r.reason).find("DynamicAggro")!=std::string::npos);  // a villager
+    CHECK(f.writes.size()==none);
+    // no free slot: the lowest that names no player takes the door; the player's slot is left alone
+    marked.clear();
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.changed==1 && r.held==1 && r.slot==1 && r.reason.len==0);
+    CHECK(id(1)==300 && state(1)==19 && aggro(1)==100.f);CHECK(id(0)==100 && state(0)==9 && aggro(0)==10.f);
+    CHECK(f.writes.size()==none+3 && std::get<0>(f.writes.back())==7);CHECK(marked.size()==1 && marked[0].first==20 && marked[0].second==MK_AGGRO);
+    // held at every step: nothing to write while it is as written; Alarmed and aggro 100 again once the game lowered it
+    const auto held_writes=f.writes.size();
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.changed==0 && r.held==1 && r.slot==1 && f.writes.size()==held_writes);
+    put(1*32+3,uint8_t{18});put(1*32+8,40.f);
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.changed==1 && r.held==1 && state(1)==19 && aggro(1)==100.f && f.writes.size()==held_writes+2);
+    // another caller finds an entry it did not write: left as it is, and it has nothing to release
+    CHECK(call(8,20,300,HOLD,r)==KILN_OK && r.changed==0 && r.held==0 && r.slot==1 && r.reason.len);
+    CHECK(call(8,20,300,RELEASE,r)==KILN_OK && r.changed==0 && r.held==0 && id(1)==300);
+    // RELEASE clears the caller's own entry, once
+    marked.clear();
+    CHECK(call(7,20,300,RELEASE,r)==KILN_OK && r.changed==1 && r.held==0);
+    CHECK(id(1)==0 && state(1)==17 && aggro(1)==0.f && std::get<0>(f.writes.back())==7 && marked.size()==1 && marked[0].second==MK_AGGRO);
+    CHECK(call(7,20,300,RELEASE,r)==KILN_OK && r.changed==0 && r.reason.len);
+    // a free slot is taken first; a threat the game added meanwhile makes the entry the game's: RELEASE leaves it
+    slot(0,101,9,1.f);
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.changed==1 && r.slot==1 && id(1)==300 && id(0)==101);
+    put(1*32+8,150.f);
+    CHECK(call(7,20,300,RELEASE,r)==KILN_OK && r.changed==0 && r.held==0 && id(1)==300 && aggro(1)==150.f && r.reason.len);
+    // calm emptied the slot while it was held: RELEASE leaves the empty slot, a HOLD writes it again
+    slot(1,0,17,0.f);CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.changed==1 && r.slot==1);
+    slot(1,0,17,0.f);const auto emptied=f.writes.size();
+    CHECK(call(7,20,300,RELEASE,r)==KILN_OK && r.changed==0 && f.writes.size()==emptied && id(1)==0);
+    // the target's own entry (the game's, an enemy with a faction): HOLD leaves it, RELEASE has nothing
+    slot(1,300,19,50.f);const auto own=f.writes.size();
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.changed==0 && r.held==0 && r.slot==1 && aggro(1)==50.f && f.writes.size()==own);
+    CHECK(call(7,20,300,RELEASE,r)==KILN_OK && r.changed==0 && id(1)==300 && f.writes.size()==own);
+    // every slot names a player: nothing written
+    slot(0,100,9,1.f);slot(1,102,9,1.f);
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.changed==0 && r.held==0 && r.slot==KILN_CREATURE_AGGRO_NO_SLOT && text(r.reason).find("player")!=std::string::npos);
+    CHECK(id(0)==100 && id(1)==102 && f.writes.size()==own);
+    // a target that is gone is not held
+    slot(1,0,17,0.f);CHECK(call(7,20,101,HOLD,r)==KILN_OK && r.changed==0 && r.held==0 && id(1)==0);
+    // an owner that retires: its entries are cleared at the next step, under kiln.creatures
+    CHECK(call(5,20,300,HOLD,r)==KILN_OK && r.changed==1 && id(1)==300);
+    CHECK(retired);if (retired) retired(5,nullptr);
+    CHECK(id(1)==300);motion_pre();CHECK(id(1)==0 && state(1)==17 && std::get<0>(f.writes.back())==g_owner);
+    CHECK(call(5,20,300,RELEASE,r)==KILN_OK && r.changed==0);
+    // a world that stops forgets them (its creatures are gone)
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.changed==1);
+    KilnWorldEvent stop{sizeof stop,KILN_WORLD_STOPPING,KILN_WORLD_SERVER,1,1};stopped(&stop,nullptr);stop.event=KILN_WORLD_STARTED;stopped(&stop,nullptr);
+    CHECK(call(7,20,300,RELEASE,r)==KILN_OK && r.changed==0 && id(1)==300);
+    // a creature that is gone: not found, and its entries are forgotten
+    slot(1,0,17,0.f);CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.changed==1);
+    const auto gen=f.generations[20];f.generations.erase(20);CHECK(call(7,20,300,RELEASE,r)==KILN_ERR_NOT_FOUND);f.generations[20]=gen;
+    CHECK(call(7,20,300,RELEASE,r)==KILN_OK && r.changed==0 && id(1)==300);
+    // Gate refuses the first write: unavailable, nothing marked, nothing held
+    slot(1,0,17,0.f);marked.clear();
+    auto write=f.gate.write;auto result=f.gate.result;
+    f.gate.write=[](KilnOwner,const KilnGateWrite*,uint64_t* ticket)->KilnResult{*ticket=42;return KILN_OK;};
+    f.gate.result=[](uint64_t,KilnGateResult* out)->KilnResult{out->outcome=KILN_GATE_REFUSED;return KILN_OK;};
+    CHECK(call(7,20,300,HOLD,r)==KILN_ERR_UNAVAILABLE && r.reason.len && r.held==0 && marked.empty() && id(1)==0);
+    f.gate.write=write;f.gate.result=result;
+    CHECK(call(7,20,300,RELEASE,r)==KILN_OK && r.changed==0);
+    // a refusal after the first write: what may be there is marked and still released later
+    f.fail_write=static_cast<int>(f.writes.size())+1;
+    CHECK(call(7,20,300,HOLD,r)==KILN_ERR_UNAVAILABLE && r.held==1 && marked.size()==1 && marked[0].second==MK_AGGRO && id(1)==300);
+    f.fail_write=-1;
+    CHECK(call(7,20,300,RELEASE,r)==KILN_OK && r.changed==1 && id(1)==0);
+    // without Alarmed, or with a field of another width, nothing can be written
+    auto& values=f.types.at("keen::ecs::AggroTargetState")->values;auto saved=values;
+    std::erase_if(values,[](const auto& v){return v.first=="Alarmed";});const auto kept=f.writes.size();
+    CHECK(aggro_hold_ready_api(&reason)==KILN_ERR_UNAVAILABLE && reason.len);
+    CHECK(call(7,20,300,HOLD,r)==KILN_ERR_UNAVAILABLE && r.reason.len && f.writes.size()==kept);
+    values=saved;
+    const auto width=f.types.at("u8")->bytes;f.types.at("u8")->bytes=2;
+    CHECK(aggro_hold_ready_api(&reason)==KILN_ERR_UNAVAILABLE && reason.len);
+    CHECK(call(7,20,300,HOLD,r)==KILN_ERR_UNAVAILABLE && f.writes.size()==kept);
+    f.types.at("u8")->bytes=width;
+    CHECK(aggro_hold_ready_api(&reason)==KILN_OK);
 }
-int main(){Fixture f;KilnApi core{};boot(f,core);snapshot(f);commands(f);calm(f);rouse(f);std::printf("kiln.creatures motion: %d checks, %d failed\n",checks,failures);return failures?1:0;}
+}
+int main(){Fixture f;KilnApi core{};boot(f,core);snapshot(f);commands(f);calm(f);rouse(f);aggro(f);std::printf("kiln.creatures motion: %d checks, %d failed\n",checks,failures);return failures?1:0;}

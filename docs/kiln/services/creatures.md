@@ -787,6 +787,27 @@ again, as EMF's `enemy_order` does at every step. A creature without the enemy A
 reason. Capability report: `creatures.rouse` (readiness and calls, coalesced to the next Pre as `calm`'s). Host test:
 `tests/motion_test.cpp` (renumbered states, every rest state, a missing name, refused Gate writes).
 
+**A target held in a creature's threat memory (since 0.2.0-dev.33.42).** Appended after `rouse_ready`; `header.size`
+>= 664: `aggro_hold(owner, entity, target, mode, &out)` (offset 648) and `aggro_hold_ready(&reason)` (offset 656). The
+game keeps a creature's pick only while its threat memory (`DynamicAggro`, six slots) has an entry for it, and a threat
+makes none for a target without a faction: a wolf sent at a door with the threat, the held pick and `rouse` went into
+Combat and out to ReturnHome at every step and never swung (kiln#501). `KILN_CREATURE_AGGRO_HOLD` writes that entry, as
+EMF's enemy orders did: while the target exists and has no entry the caller didn't write, into a free slot (no entity,
+or state Unknown), else into the slot with the lowest aggro that names no player, as `entityId` = the target, state
+Alarmed and aggro 100. An entry the caller wrote is kept at Alarmed and at least aggro 100 by the next HOLD (call it at
+every step while it should hold); one that is as written costs no write. The target's own entry (the game's, as for an
+enemy with a faction) is left as it is, and so are six slots that all name players: `KILN_OK` with `out.held` 0 and a
+reason. `KILN_CREATURE_AGGRO_RELEASE` clears the caller's entry (Unknown, aggro 0, no entity), but only while its slot
+still names the target and its aggro isn't above what was written: a slot `calm` emptied, or one the game raised with
+a threat of its own, is left. Entries are kept per caller, creature and target; an owner that retires has its entries
+cleared at the next Pre under kiln.creatures, and a stopping world forgets them. Slots are found by the reflected size
+of `keen::ecs::AggroTarget` and the state names by name; the writes go through the same attributed synchronous Gate
+write as `calm` (source `Creature.AggroHold`), and the threat memory is marked for replication. EMF's `enemy_order`
+holds the entry from the step after its threat and releases it at every end of the order. Capability report:
+`creatures.aggro_hold`. Host test: `tests/motion_test.cpp` (a free slot, the lowest non-player one, refresh, another
+caller, the game's own entry, players only, `calm` emptied it, the game raised it, a retired owner, a stopped world, a
+creature gone, refused Gate writes, a missing state name, another field width).
+
 **The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and
 `attribute_points_per_level`: the two numbers of the game's creature formulas that are in its code, not its data
 (MaxHealth's growth per level, `(1 + level x growth)^4`; a player's expected attribute points per level in an attack's

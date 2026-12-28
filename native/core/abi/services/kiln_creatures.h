@@ -415,6 +415,19 @@ typedef struct KilnCreatureRouseResult {
     KilnStr reason;   /* process-lifetime text: why the state was left as it was, or why the call failed; empty when changed */
 } KilnCreatureRouseResult;
 
+/* aggro_hold (since 0.2.0-dev.33.42): HOLD gives a creature an entry for a target in its threat memory (DynamicAggro), as
+ * the game's own for an enemy it has seen; RELEASE takes back the one this caller wrote. */
+#define KILN_CREATURE_AGGRO_HOLD 0u
+#define KILN_CREATURE_AGGRO_RELEASE 1u
+#define KILN_CREATURE_AGGRO_NO_SLOT 0xFFFFFFFFu
+typedef struct KilnCreatureAggroResult {
+    uint32_t size;    /* in: sizeof(KilnCreatureAggroResult) */
+    uint32_t changed; /* 1: this call wrote (HOLD) or cleared (RELEASE) the entry */
+    uint32_t slot;    /* the DynamicAggro slot of the target's entry, KILN_CREATURE_AGGRO_NO_SLOT when it has none */
+    uint32_t held;    /* 1: after the call an entry this caller wrote names the target */
+    KilnStr reason;   /* process-lifetime text: why nothing was written, or why the call failed; empty when changed */
+} KilnCreatureAggroResult;
+
 /* What one screen's graph of a creature has (graph_screen_get, since 0.2.0-dev.33.28). */
 #define KILN_SCREEN_NUMBER_NONE 0u  /* nothing gives the graph that number here (it reads 0) */
 #define KILN_SCREEN_NUMBER_GAME 1u  /* the game's, or what the server holds */
@@ -947,6 +960,31 @@ typedef struct KilnCreaturesApi {
      * has no name for (empty when it has them all). */
     KilnResult(KILN_CALL* rouse)(KilnOwner owner, KilnEntity entity, uint32_t mode, KilnCreatureRouseResult* out);
     KilnResult(KILN_CALL* rouse_ready)(KilnStr* reason);
+
+    /* ---- since 0.2.0-dev.33.42: a target held in a creature's threat memory (appended; check header.size >= 664) ----
+     * The game keeps a creature's pick (SelectedTargets slot 0) only while its threat memory (DynamicAggro, six slots)
+     * has an entry for it, and a threat (KILN_CREATURE_CMD_ATTACK) makes none for a target without a faction, such as
+     * a door or a training dummy: the pick is dropped at the next step and a fight never starts. aggro_hold writes that
+     * entry, as EMF's enemy orders did (#501). Server tick thread, between steps (KILN_ERR_WRONG_THREAD elsewhere, also
+     * inside a program); attributed synchronous Gate writes under `owner` (NOW, removal KEEP), as calm does.
+     *   KILN_CREATURE_AGGRO_HOLD: while `target` exists. When the target has an entry the caller did not write (the
+     *     game's own, as for an enemy with a faction), it is left as it is. One the caller wrote is kept at Alarmed and
+     *     at least aggro 100 (call it at every step while it should hold). Otherwise the entry goes into a free slot
+     *     (no entity, or state Unknown), else into the slot with the lowest aggro that names no player; when every slot
+     *     names a player nothing is written. The slot is found by reflection (keen::ecs::AggroTarget), not a fixed size.
+     *   KILN_CREATURE_AGGRO_RELEASE: the entry this caller wrote for `target` is cleared (state Unknown, aggro 0, no
+     *     entity), but only while its slot still names the target and its aggro is not above what was written: a slot
+     *     calm emptied, or the game took over (a threat raised it), is left as it is. Every HOLD needs one RELEASE.
+     * Entries are kept per caller, creature and target. An owner that retires has its entries cleared at the next step
+     * (under kiln.creatures); a world that stops forgets them (its creatures are gone).
+     * KILN_OK: out->changed says whether this call wrote or cleared, out->held whether a caller's entry names the target
+     * now, out->reason why not. KILN_ERR_UNAVAILABLE, with a reason: no threat memory (DynamicAggro), a field or the
+     * Unknown/Alarmed names missing on this build, Gate refused. KILN_ERR_NOT_FOUND: no such creature (its entries are
+     * forgotten). KILN_ERR_INVALID_ARGUMENT: owner, entity or target 0, target == entity, an unknown mode, out NULL or
+     * out->size too small.
+     * aggro_hold_ready: tick thread, no writes. KILN_OK when aggro_hold can write. */
+    KilnResult(KILN_CALL* aggro_hold)(KilnOwner owner, KilnEntity entity, KilnEntity target, uint32_t mode, KilnCreatureAggroResult* out);
+    KilnResult(KILN_CALL* aggro_hold_ready)(KilnStr* reason);
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -974,8 +1012,10 @@ static_assert(offsetof(KilnCreaturesApi, circle_get) == 608, "KilnCreaturesApi.c
 static_assert(offsetof(KilnCreaturesApi, graph_time_get) == 616, "KilnCreaturesApi.graph_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, TimeTable)");
 static_assert(offsetof(KilnCreaturesApi, graph_screen_time_get) == 624, "KilnCreaturesApi.graph_screen_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, TimeTable)");
 static_assert(offsetof(KilnCreaturesApi, rouse) == 632, "KilnCreaturesApi.rouse (no managed mirror in this release)");
-static_assert(sizeof(KilnCreaturesApi) == 648, "KilnCreaturesApi ends after rouse_ready (append rows after it)");
+static_assert(offsetof(KilnCreaturesApi, aggro_hold) == 648, "KilnCreaturesApi.aggro_hold (no managed mirror in this release)");
+static_assert(sizeof(KilnCreaturesApi) == 664, "KilnCreaturesApi ends after aggro_hold_ready (append rows after it)");
 static_assert(sizeof(KilnCreatureRouseResult) == 32, "KilnCreatureRouseResult (no managed mirror in this release)");
+static_assert(sizeof(KilnCreatureAggroResult) == 32, "KilnCreatureAggroResult (no managed mirror in this release)");
 static_assert(sizeof(KilnCreatureClipTime) == 28, "KilnCreatureClipTime (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, ClipTime)");
 static_assert(sizeof(KilnHitShapePartDesc) == 108 && sizeof(KilnHitShapePartState) == 80 && sizeof(KilnHitShapesStatus) == 24, "KilnHitShape* (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs)");
 static_assert(sizeof(KilnCreatureNoiseRequest) == 48 && sizeof(KilnCreatureLastNoise) == 72, "KilnCreatureNoiseRequest, KilnCreatureLastNoise (1.0's rows; no managed mirror in this release)");
