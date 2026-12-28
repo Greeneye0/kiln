@@ -1751,6 +1751,13 @@ internal static unsafe partial class GameDataMissing
                     todo.Add((guid, seen));
                 }
                 PlaceAll(todo, refused);  // in the record's order: one may be made from another
+                if (refused.Count > 0 && _placed.Count > 0 && Content.TryGameDataDefinitions(out var now))
+                {
+                    // One the game has made and only has no room for is still the mod's own: it got no placeholder, and is not said to have one.
+                    var stands = now.Where(d => d.IsPlaceholder).Select(d => d.Guid).ToHashSet();
+                    foreach (var (guid, seen) in todo)
+                        if (refused.ContainsKey(guid) && !stands.Contains(guid)) _placed.Remove(Text(seen));
+                }
                 var theirs = todo.Where(t => refused.ContainsKey(t.Guid)).Select(t => Text(t.Seen)).ToHashSet();
                 var gone = _placed.Where(p => !theirs.Contains(p)).ToList();
                 if (refused.Count > 0) Log(LogLevel.Warn, RefusedText([.. refused.Values], _placed.Count - gone.Count));

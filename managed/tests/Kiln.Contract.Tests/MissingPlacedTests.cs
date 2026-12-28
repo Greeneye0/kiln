@@ -808,6 +808,16 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     }
 
     [Fact]
+    public void A_perk_the_game_made_and_has_no_room_for_is_not_said_to_have_a_placeholder()
+    {
+        WorldWithClones([Sharp, Warm], [Sharp with { Refused = "the perk registry is full", Made = true }, Warm with { Refused = "unknown base buff" }]);
+        var line = Assert.Single(RefusedClones());
+        Assert.Contains("the perk registry is full", line, StringComparison.Ordinal);
+        Assert.Contains(". 1 of them are kept as placeholders", line, StringComparison.Ordinal);
+        Assert.Single(GameDataMissing.Placed);
+    }
+
+    [Fact]
     public void A_refused_perk_that_gets_no_placeholder_is_said_with_both_reasons()
     {
         _cloneStandInRefusal = "unknown base perk Base_Clone";
