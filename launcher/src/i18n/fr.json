@@ -5642,7 +5642,8 @@
         "dlssBalancedScale": "Avec DLSS « perMode » : l'échelle de DLSS Équilibré (par défaut, celle de DLSS)",
         "dlssPerformanceScale": "Avec DLSS « perMode » : l'échelle de DLSS Performance (par défaut, celle de DLSS)",
         "dlssUltraPerformanceScale": "Avec DLSS « perMode » : l'échelle de DLSS Ultra Performance (par défaut, celle de DLSS)",
-        "readout": "Un petit indicateur dans un coin du jeu : images rendues et affichées par seconde, temps par image, la mise à l'échelle, son mode, les tailles de rendu et de sortie et le préréglage DLSS"
+        "readout": "Un petit indicateur dans un coin du jeu : images rendues et affichées par seconde, temps par image, la mise à l'échelle, son mode, les tailles de rendu et de sortie et le préréglage DLSS",
+        "subsurface": "Sur la peau et les matières souples, les ombres ont des contours plus doux. La lumière traverse les parties fines comme les oreilles. Seulement pour les mods qui utilisent cet effet. S'applique au prochain démarrage."
       }
     },
     "upscalers": {

@@ -5663,7 +5663,8 @@
         "dlssBalancedScale": "DLSS 렌더링 크기가 perMode일 때 DLSS 균형의 렌더링 배율입니다(기본값은 DLSS 자체 값)",
         "dlssPerformanceScale": "DLSS 렌더링 크기가 perMode일 때 DLSS 성능의 렌더링 배율입니다(기본값은 DLSS 자체 값)",
         "dlssUltraPerformanceScale": "DLSS 렌더링 크기가 perMode일 때 DLSS 울트라 성능의 렌더링 배율입니다(기본값은 DLSS 자체 값)",
-        "readout": "게임 화면 구석의 작은 정보 표시입니다. 초당 렌더링·출력 프레임, 프레임 시간, 업스케일러와 모드, 렌더링·출력 크기, DLSS 프리셋을 보여 줍니다"
+        "readout": "게임 화면 구석의 작은 정보 표시입니다. 초당 렌더링·출력 프레임, 프레임 시간, 업스케일러와 모드, 렌더링·출력 크기, DLSS 프리셋을 보여 줍니다",
+        "subsurface": "피부를 비롯한 부드러운 재질은 빛과 그림자의 경계가 더 부드러워집니다. 귀처럼 얇은 부분은 빛이 비쳐 보입니다. 이 효과를 쓰는 모드에만 해당합니다. 다음 시작부터 적용됩니다."
       }
     },
     "upscalers": {

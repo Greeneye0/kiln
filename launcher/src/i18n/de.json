@@ -5758,7 +5758,8 @@
         "dlssBalancedScale": "Bei DLSS-Rendergröße „perMode“: die Renderskala von DLSS Ausgewogen (Standard: die von DLSS selbst)",
         "dlssPerformanceScale": "Bei DLSS-Rendergröße „perMode“: die Renderskala von DLSS Leistung (Standard: die von DLSS selbst)",
         "dlssUltraPerformanceScale": "Bei DLSS-Rendergröße „perMode“: die Renderskala von DLSS Ultra-Leistung (Standard: die von DLSS selbst)",
-        "readout": "Eine kleine Anzeige in einer Ecke des Spiels: gerenderte und ausgegebene Bilder pro Sekunde, Bildzeit, der Upscaler, sein Modus, Render- und Ausgabegröße und das DLSS-Preset"
+        "readout": "Eine kleine Anzeige in einer Ecke des Spiels: gerenderte und ausgegebene Bilder pro Sekunde, Bildzeit, der Upscaler, sein Modus, Render- und Ausgabegröße und das DLSS-Preset",
+        "subsurface": "Auf Haut und weichen Materialien gehen Licht und Schatten sanft ineinander über. Licht scheint durch dünne Stellen wie Ohren. Nur für Mods, die diesen Effekt nutzen. Gilt ab dem nächsten Start."
       }
     },
     "upscalers": {

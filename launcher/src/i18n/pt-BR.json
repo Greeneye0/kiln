@@ -5758,7 +5758,8 @@
         "dlssBalancedScale": "Com DLSS \"perMode\": a escala do DLSS Equilibrado (padrão: a do próprio DLSS)",
         "dlssPerformanceScale": "Com DLSS \"perMode\": a escala do DLSS Desempenho (padrão: a do próprio DLSS)",
         "dlssUltraPerformanceScale": "Com DLSS \"perMode\": a escala do DLSS Ultra Desempenho (padrão: a do próprio DLSS)",
-        "readout": "Um pequeno painel em um canto do jogo: quadros renderizados e exibidos por segundo, tempo de quadro, o upscaler, seu modo, tamanhos de renderização e saída e a predefinição DLSS"
+        "readout": "Um pequeno painel em um canto do jogo: quadros renderizados e exibidos por segundo, tempo de quadro, o upscaler, seu modo, tamanhos de renderização e saída e a predefinição DLSS",
+        "subsurface": "A pele e outros materiais macios ganham transições mais suaves entre luz e sombra. A luz atravessa partes finas, como as orelhas. Só para mods que usam esse efeito. Vale a partir da próxima inicialização."
       }
     },
     "upscalers": {

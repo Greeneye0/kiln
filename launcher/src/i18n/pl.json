@@ -5996,7 +5996,8 @@
         "dlssBalancedScale": "Przy DLSS „perMode”: skala DLSS Zrównoważony (domyślnie własna DLSS)",
         "dlssPerformanceScale": "Przy DLSS „perMode”: skala DLSS Wydajność (domyślnie własna DLSS)",
         "dlssUltraPerformanceScale": "Przy DLSS „perMode”: skala DLSS Ultrawydajność (domyślnie własna DLSS)",
-        "readout": "Mały odczyt w rogu gry: klatki renderowane i wyjściowe na sekundę, czas klatki, skalowanie, jego tryb, rozmiar renderowania i wyjścia oraz preset DLSS"
+        "readout": "Mały odczyt w rogu gry: klatki renderowane i wyjściowe na sekundę, czas klatki, skalowanie, jego tryb, rozmiar renderowania i wyjścia oraz preset DLSS",
+        "subsurface": "Skóra i inne miękkie materiały mają łagodniejsze przejścia między światłem a cieniem. Przez cienkie części, takie jak uszy, prześwituje światło. Tylko dla modów, które używają tego efektu. Zadziała od następnego uruchomienia."
       }
     },
     "upscalers": {

@@ -5758,7 +5758,8 @@
         "dlssBalancedScale": "Con DLSS «perMode»: la scala di DLSS Bilanciato (di norma, quella di DLSS)",
         "dlssPerformanceScale": "Con DLSS «perMode»: la scala di DLSS Prestazioni (di norma, quella di DLSS)",
         "dlssUltraPerformanceScale": "Con DLSS «perMode»: la scala di DLSS Prestazioni ultra (di norma, quella di DLSS)",
-        "readout": "Un piccolo indicatore in un angolo del gioco: fotogrammi renderizzati e mostrati al secondo, tempo per fotogramma, l'upscaler, la sua modalità, le dimensioni di rendering e di uscita e il preset DLSS"
+        "readout": "Un piccolo indicatore in un angolo del gioco: fotogrammi renderizzati e mostrati al secondo, tempo per fotogramma, l'upscaler, la sua modalità, le dimensioni di rendering e di uscita e il preset DLSS",
+        "subsurface": "La pelle e altri materiali morbidi hanno passaggi più sfumati tra luce e ombra. La luce traspare dalle parti sottili come le orecchie. Solo per le mod che usano questo effetto. Vale dal prossimo avvio."
       }
     },
     "upscalers": {

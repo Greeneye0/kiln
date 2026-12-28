@@ -50,6 +50,7 @@ export const KILN_HELP: Record<string, string> = {
   "graphics.dlssPerformanceScale": "settings.graphics.help.dlssPerformanceScale",
   "graphics.dlssUltraPerformanceScale": "settings.graphics.help.dlssUltraPerformanceScale",
   "graphics.readout": "settings.graphics.help.readout",
+  "ui.subsurface": "settings.graphics.help.subsurface",
 };
 
 /** `english` in the launcher's language when `key` holds exactly it in en.json; else as it is. */

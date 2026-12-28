@@ -5623,7 +5623,8 @@
         "dlssBalancedScale": "DLSS 渲染分辨率为 perMode 时，DLSS 平衡模式的渲染比例（默认用 DLSS 自带值）",
         "dlssPerformanceScale": "DLSS 渲染分辨率为 perMode 时，DLSS 性能模式的渲染比例（默认用 DLSS 自带值）",
         "dlssUltraPerformanceScale": "DLSS 渲染分辨率为 perMode 时，DLSS 超级性能模式的渲染比例（默认用 DLSS 自带值）",
-        "readout": "游戏角落的小型性能监控。显示渲染与输出帧率、帧时间、超分辨率技术及其模式、渲染与输出分辨率和 DLSS 预设"
+        "readout": "游戏角落的小型性能监控。显示渲染与输出帧率、帧时间、超分辨率技术及其模式、渲染与输出分辨率和 DLSS 预设",
+        "subsurface": "皮肤等柔软材质的明暗过渡会更柔和，耳朵等较薄的部位会透光。仅对使用此效果的模组有效。下次启动时生效。"
       }
     },
     "upscalers": {

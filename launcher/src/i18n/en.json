@@ -5736,7 +5736,8 @@
         "dlssBalancedScale": "With the DLSS render size perMode: the render scale of DLSS Balanced (the default is DLSS's own)",
         "dlssPerformanceScale": "With the DLSS render size perMode: the render scale of DLSS Performance (the default is DLSS's own)",
         "dlssUltraPerformanceScale": "With the DLSS render size perMode: the render scale of DLSS Ultra Performance (the default is DLSS's own)",
-        "readout": "A small readout in a corner of the game: rendered and output frames a second, frame time, the upscaler, its mode, render and output size, and the DLSS preset"
+        "readout": "A small readout in a corner of the game: rendered and output frames a second, frame time, the upscaler, its mode, render and output size, and the DLSS preset",
+        "subsurface": "Skin and other soft materials get softer edges between light and shadow. Light shines through thin parts such as ears. Only for mods that use it. Changes at the next start."
       }
     },
     "upscalers": {
