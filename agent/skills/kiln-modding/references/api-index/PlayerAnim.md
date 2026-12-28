@@ -64,6 +64,44 @@ enum: Unknown, Known, NoCreature, NoGraph, NotRunYet, NoClip, InsideStep, Unread
 - `State { get; init; } -> Guid` — The actor's animation state it plays, as declared.
 - `Timed { get; init; } -> bool` — Declared with `ActorAnimations.DefineTimedSequence`: it runs on the server's clock and can begin at a moment of it...
 
+## AnimatedBodies `1.0.0` — Room for the bodies the game animates, and what is in it (since 1.0).
+- `static Available { get; } -> bool` — True when the native service `kiln.bodies` is here.
+- `static Kinds(WorldKind world) -> IReadOnlyList<AnimatedBodyKind>` — The bodies of `world` by animation graph, the largest share first: what one body of a kind costs is...
+- `static OffReason { get; } -> string` — Why `AnimatedBodies.Room` is `AnimatedBodyRoom.Off`, in plain words; empty otherwise.
+- `static Read(WorldKind world) -> AnimatedBodyStore?` — The store of `world` now.
+- `static Room { get; } -> AnimatedBodyRoom` — What Kiln does with the stores here: `AnimatedBodyRoom.Off` without the service.
+- `static Sources() -> IReadOnlyList<AnimatedBodySource>` — The mods whose player states or animation graphs made Kiln watch the stores in this process.
+
+## AnimatedBodyKind `1.0.0` — The bodies of one world on one animation graph.
+- `AnimatedBodyKind(Guid Graph, int Count, long Bytes, long LargestBytes)`
+- `Bytes { get; init; } -> long` — What they take together, beside their places.
+- `BytesEach { get; } -> long` — What one of them takes on average.
+- `Count { get; init; } -> int` — How many bodies are on it.
+- `Graph { get; init; } -> Guid` — The animation graph's GUID; `PlayerAnimStates.AnimationGraph` says whose it is.
+- `LargestBytes { get; init; } -> long` — What the largest of them takes.
+
+## AnimatedBodyRoom `1.0.0` — What Kiln does with the stores of animated bodies in this process.
+enum: Game, Grows, Off
+
+## AnimatedBodySource `1.0.0` — A mod whose player states or animation graph made Kiln watch the stores.
+- `AnimatedBodySource(string Mod, string What, Guid Graph)`
+- `Graph { get; init; } -> Guid` — The animation graph they are in.
+- `Mod { get; init; } -> string` — The mod's id.
+- `What { get; init; } -> string` — What it brings, in plain words, such as `12 player states`.
+
+## AnimatedBodyStore `1.0.0` — One world's store of animated bodies, at the moment it was read.
+- `AnimatedBodyStore(int Bodies, int Places, long GameBytes, long RoomBytes, long UsedBytes, long PeakBytes, long AskedBytes, long SpareBytes, int AddedPieces, int Refused)`
+- `AddedPieces { get; init; } -> int` — How many pieces of memory Kiln added.
+- `AskedBytes { get; init; } -> long` — What `limits.animatedBodyMemory` asks for; 0 when nothing does.
+- `Bodies { get; init; } -> int` — The bodies in it: players, creatures and villagers near enough to a player to be animated.
+- `GameBytes { get; init; } -> long` — The game's own size of it: 44 MiB in `WorldKind.Server`, 25 MiB in `WorldKind.Client`, 16 MiB in `WorldKind.Prediction`.
+- `PeakBytes { get; init; } -> long` — The most that was in use since the world opened.
+- `Places { get; init; } -> int` — How many bodies it has places for: 2,048 (8 in `WorldKind.Prediction`), or more with `limits.animatedBodies`.
+- `Refused { get; init; } -> int` — Requests that got nothing since the world opened.
+- `RoomBytes { get; init; } -> long` — Its size now, with what Kiln added.
+- `SpareBytes { get; init; } -> long` — What the machine has to spare for more now.
+- `UsedBytes { get; init; } -> long` — What is in use, with the places' own records (4,048 bytes a place).
+
 ## AnimationClipPart `0.2.80` — A part of an existing timed creature clip.
 - `AnimationClipPart()`
 - `AnimationClipPart(Guid Clip, float From = 0, float? To = null, float Speed = 1, bool Loop = false)`
