@@ -10264,6 +10264,13 @@
           "area": "core",
           "kind": "improved",
           "gamePending": true
+        },
+        {
+          "title": "New items show their own bonus",
+          "text": "The tooltip shows the item's own number, not that of the item it was made from.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     }
