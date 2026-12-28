@@ -10990,12 +10990,15 @@
             "texture_image": 208,
             "texture_info": 200,
             "texture_read": 216,
+            "texture_reads": 472,
             "texture_release": 224,
+            "texture_set_pixels": 456,
+            "texture_set_png": 464,
             "texture_status": 240,
             "triangle": 72,
             "world_to_screen": 40
           },
-          "size": 456
+          "size": 480
         },
         "KilnRenderCamera": {
           "align": 8,
@@ -11338,6 +11341,17 @@
           },
           "size": 176
         },
+        "KilnRenderTextureReads": {
+          "align": 8,
+          "fields": {
+            "content": 4,
+            "memory_bytes": 16,
+            "mip_levels": 8,
+            "reserved": 12,
+            "size": 0
+          },
+          "size": 24
+        },
         "KilnRenderTextureStatus": {
           "align": 8,
           "fields": {
@@ -11353,7 +11367,7 @@
           "size": 168
         }
       },
-      "sha256": "a69735282ee58112a6f70800af66b18d2f16271a65f17ba09d1b67d3f1e3cec0"
+      "sha256": "2dca412f0c36cce15dc14af91076eaafca22dc31f0c2015dbfbb76e901d8d8e9"
     },
     "native/core/abi/services/kiln_repl.h": {
       "function_macros": [],
@@ -17959,7 +17973,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "c625a997d1abec4994a291747a4389aaf69cf003c7178ef73d2783bbb6e77027",
+    "src/layout.rs": "3e5220742ee36374689f2b8a67d661fe553559437c8808797e3b11277b766eb8",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -18057,7 +18071,7 @@
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
     "src/services/kiln_registry_view.rs": "3b9f0e24d87b8f23b8b18590ee5642b77456a701c1eb270d2d3026f1f7827956",
-    "src/services/kiln_render.rs": "c7bbb1e3031b431b995b33bbae56bde4c3573fab6d8282cc0862faf1db324b6d",
+    "src/services/kiln_render.rs": "849107285fb0cbc1797bcaa7205b87039cd72089453ac335b05adaaadd2b6be1",
     "src/services/kiln_repl.rs": "8c2db82ccb6fe51694e7afc836137c9505b03378d7dc3952a24356b1952b3974",
     "src/services/kiln_resource_copies.rs": "4dd1f853c315db043f6a77fb31d419ce45cf1b3e7a9ac554a58f9acb9d6e086f",
     "src/services/kiln_routines.rs": "0fc673ffd0779da62c111ea49bd1d31c40c47edbf6a6ca6659d5f49bdf959c21",
