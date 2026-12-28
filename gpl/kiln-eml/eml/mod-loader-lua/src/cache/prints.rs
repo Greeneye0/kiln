@@ -4,8 +4,8 @@
 // four times per start; reading all of it each time made a patch run read ~190 GiB and a cache hit ~48 GiB
 // (bisdat/kiln-mods#17, whose analysis of the problem and of OS change stamps this follows; the code is written here).
 //
-// A fingerprint is (length, last-write time, CRC-64 of every byte), or, for a file nobody needs the bytes of, (length,
-// last-write time, a digest of the OS stamp): see below. What changes is when the bytes are read.
+// A fingerprint combines length and last-write time with a CRC-64 of every byte, a digest of an OS stamp
+// or a digest of selected blocks and metadata. See below for when each kind applies.
 //
 // The stamp (`Stamp`: volume, file id, change time) says "this is the same file, unchanged since it was recorded". It
 // is trusted only when
@@ -28,16 +28,14 @@
 //     backups are sealed by their own checks (load.rs). Where no stamp can vouch for a file (see above) it is read in
 //     full, as before, but for the containers on a drive that keeps no change time:
 //
-// Blocks (`Action::Blocks`, blocks.rs). On a volume known to keep no usable change time (FAT, exFAT) reading everything
-// would be 48 GiB at every step of every start. There the game's numbered containers (`<stem>_NNN.dat`, `Need::Identity`)
-// are fingerprinted by length, last-write time and a checksum over a few blocks spread evenly over the file, the first and
-// the last among them; everything else (`.kfc`, `.kfc_resources`, the executable, the backups, `eml.json`) stays read in
-// full: about 260 MiB, and about 480 MiB once the backups are made. What this kind CANNOT see: an edit that keeps the length, puts the last-write time back
-// and lies between the blocks. Only a program written to hide an edit does all three (Steam's own files are checked
-// against its manifest besides), and that is accepted for these drives. It is a kind of its own in the cache file
-// (`blocks`) and never compared with a CRC of all bytes or with a stamp. A container written in the last seconds
-// (RACY_WINDOW and the two seconds of a FAT time) or while it is looked at is read in full, and so is one whose saved
-// CRC has no blocks beside it yet, once. A volume that could not be tested or named is read in full.
+// Blocks (`Action::Blocks`, blocks.rs). Each look at the original game containers on FAT or exFAT samples
+// eight blocks, including the first and last. Also compare size, write time, volume and file id, creation
+// time where available and Steam's build and update time when known. None is proof for deletion or restore.
+// A same-length in-place edit between the blocks with the write time put back can still be missed across
+// starts, e.g. a sync tool preserving timestamps. KILN_EML_FULL_HASH=1 reads every byte in that case.
+// Check recent files (RACY_WINDOW plus a FAT tick), Kiln's added containers and all other inputs in full.
+// A file saved with only a full CRC is read once more to learn its blocks. Block digests use their own
+// kind in files.json and never compare equal to stamps or full CRCs. An unidentified volume gets full reads.
 //
 // Two places hold recorded fingerprints: `memo` (this run: every barrier re-stats instead of re-hashing, and a file
 // replaced or edited since is read again) and `seed` (the cache file of the last run, which is how a start that
@@ -275,8 +273,8 @@ impl Gate {
             ),
             Err(distrust) if distrust.coarse => info!(
                 folder = folder.display().to_string(), reason = distrust.why.as_str(),
-                "This drive does not say reliably when a file was changed, so each start reads the game's small files in full, and \
-                 of its large data files the size, the time and a few blocks"
+                "This drive does not say reliably when a file was changed. Kiln checks the original game containers by size, \
+                 time and a few blocks each, and reads recent files and all other inputs in full."
             ),
             Err(distrust) => warn!(
                 folder = folder.display().to_string(), reason = distrust.why.as_str(),

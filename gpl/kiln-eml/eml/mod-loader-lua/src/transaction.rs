@@ -490,8 +490,8 @@ fn choose_identity(full: io::Result<(u64, [u8; 16])>, by_handle: impl FnOnce() -
     }
     let (volume, index) = by_handle()?;
     if index == 0 || index == u64::MAX {
-        return Err(io::Error::other("the file system of this drive gives this file or folder no identity of its own, so Kiln cannot \
-                                     tell it from another one; move the game to a drive that does (NTFS)"));
+        return Err(io::Error::other("This drive gives the file or folder no identity of its own. Kiln cannot safely tell it \
+                                     apart from another one. Move the game to an NTFS drive and try again."));
     }
     let mut id = [0; 16];
     id[..8].copy_from_slice(&index.to_le_bytes());
@@ -849,7 +849,7 @@ fn optional_digest(root: &Path, path: &Path) -> io::Result<Option<crate::ownersh
 }
 
 /// kiln-eml: what the game's archive inputs were when a start looked at them, checked again before every step
-/// that relies on them (`StartupHost` opening, staging, preparing and publishing) without reading the large files.
+/// that relies on them (`StartupHost` opening, staging, preparing and publishing).
 ///
 /// - The files whose bytes are parsed (`<stem>.kfc`, `.kfc.bak`, `.kfc.bak.integrity`: small) keep their SHA-256
 ///   and are hashed again at every check.
@@ -864,10 +864,10 @@ fn optional_digest(root: &Path, path: &Path) -> io::Result<Option<crate::ownersh
 ///   identity or change time, or keeps no reliable one (FAT, exFAT, CDFS, UDF on Windows), or the file changed less
 ///   than the change cache's racy window before the capture (the file system's clock may not have moved on since, so a
 ///   change right after the capture could keep the same change time).
-/// - The containers on a file system known to keep no reliable change time (about 48 GiB, which would be hashed at every
-///   check) keep the change cache's other proof instead: length, last-write time and a checksum over a few blocks
-///   (`cache::blocks`; prints.rs says what it cannot see). A check reads those blocks again. The resources and their backup
-///   stay hashed there, and so does everything on a file system that cannot be identified.
+/// - On FAT and exFAT, older baseline containers keep a checksum of selected blocks and metadata instead
+///   (`cache::blocks`). Windows holds them open for reading only until the last witness drops. Every check
+///   rereads the blocks. Resources, backups and containers added beyond the baseline stay hashed in full,
+///   as does everything on a file system that cannot be identified.
 /// - An input absent at the capture is witnessed as absent: its presence alone is a change, so a large one that
 ///   appears is not read to say so.
 /// - The working baseline's backups (`BaselineIdentity`) are hashed once, at the capture: the resource backup's SHA-256
@@ -1054,8 +1054,8 @@ impl InputWitness {
         for ext in LARGE { paths.push((game.join(format!("{stem}.{ext}")), true)); }
         for i in 0..containers { paths.push((game.join(format!("{stem}_{i:03}.dat")), true)); }
         // (a published or cached generation's own containers)
-        // The live header's containers past the baseline's (the ones the generation Kiln published added) are stamped
-        // as the baseline's are, so a package DLL that rewrites one in place during a kiln start is seen. The live
+        // Containers past the baseline's count are stamped or hashed in full, so a package DLL
+        // that rewrites one in place during a kiln start is seen. The live
         // header is a parsed input (hashed at every check), so this list cannot change unseen; a header that cannot be
         // read adds none (its digest still refuses any change).
         let live = read_index(&game.join(format!("{stem}.kfc"))).map_or(0, |index| index.containers().len());
