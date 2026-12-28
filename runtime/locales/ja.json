@@ -938,7 +938,7 @@
     "render_off_slow": "{mod}: 描画ハンドラーをオフにしました（遅すぎるため）"
   },
   "sharedkey": {
-    "notice": "{key} で ShroudForge が開き、次の操作も実行されます: {actions}。Kiln メニューの「キー」で変更できます。",
+    "notice": "{key} で ShroudForge が開き、次の操作も実行されます: {actions}。変更するには、Kiln メニューの「キー」で別のキーを選んでください。",
     "action": "{action}（{owner}）"
   },
   "modstart": {

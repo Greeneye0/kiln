@@ -142,7 +142,7 @@ public sealed class SharedKeyNoticeTests : IDisposable
         Look(w, 1);
         Assert.Empty(_toasts);  // the world just came up
         Look(w, 5);
-        Assert.Equal(["F9 opens ShroudForge and also: Looting on or off (Looter). You can change it in the Kiln menu under Keys."], _toasts);
+        Assert.Equal(["F9 opens ShroudForge and also: Looting on or off (Looter). To change that, pick another key in the Kiln menu under Keys."], _toasts);
         Assert.True(w.Done);
 
         var next = Watch();  // the next start: the log again, no toast
@@ -163,7 +163,7 @@ public sealed class SharedKeyNoticeTests : IDisposable
         Look(Watch(), 2);
         _groups = Page("SDL:66", Toggle, ("b.b", "B", "Bee", "F9"), ("c.c", "C", "Cee", "F9"), ("d.d", "D", "Dee", "F9"), ("e.e", "E", "Eee", "F9"));
         Look(Watch(), 2);
-        Assert.Equal("F9 opens ShroudForge and also: B (Bee), C (Cee), D (Dee) and 1 more. You can change it in the Kiln menu under Keys.", _toasts[1]);
+        Assert.Equal("F9 opens ShroudForge and also: B (Bee), C (Cee), D (Dee) and 1 more. To change that, pick another key in the Kiln menu under Keys.", _toasts[1]);
     }
 
     [Fact]

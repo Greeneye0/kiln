@@ -1167,7 +1167,7 @@
     "window": {
       "name": "Otwórz okno ShroudForge",
       "note": "Ustawia się w ShroudForge",
-      "info": "Ten klawisz ustawia się we własnym oknie ShroudForge, w Compatibility, Hotkeys. Kiln odczytuje go przy uruchomieniu gry. Tutaj możesz zmienić klawisz moda, który korzysta z tego samego."
+      "info": "Ten klawisz ustawia się we własnym oknie ShroudForge, w Compatibility, Hotkeys. Kiln odczytuje go przy uruchomieniu gry. Jeśli mod korzysta z tego samego klawisza, tutaj możesz zmienić klawisz tego moda."
     },
     "foot": {
       "idle": "Wybierz przypisanie, aby je zmienić."
@@ -1365,7 +1365,7 @@
     "render_off_slow": "{mod}: wyłączono obsługę renderowania (zbyt wolna)"
   },
   "sharedkey": {
-    "notice": "{key} otwiera ShroudForge i uruchamia też: {actions}. Możesz to zmienić w menu Kiln, na stronie Klawisze.",
+    "notice": "{key} otwiera ShroudForge i uruchamia też: {actions}. Aby to zmienić, wybierz inny klawisz w menu Kiln, na stronie Klawisze.",
     "action": "{action} ({owner})"
   },
   "modstart": {

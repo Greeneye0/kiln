@@ -951,7 +951,7 @@
     "render_off_slow": "{mod}: se desactivó un manejador de renderizado (demasiado lento)"
   },
   "sharedkey": {
-    "notice": "{key} abre ShroudForge y además activa: {actions}. Puedes cambiarlo en el menú de Kiln, en Teclas.",
+    "notice": "{key} abre ShroudForge y además activa: {actions}. Para cambiarlo, elige otra tecla en el menú de Kiln, en Teclas.",
     "action": "{action} ({owner})"
   },
   "modstart": {

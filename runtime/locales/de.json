@@ -951,7 +951,7 @@
     "render_off_slow": "{mod}: ein Render-Handler wurde abgeschaltet (zu langsam)"
   },
   "sharedkey": {
-    "notice": "{key} öffnet ShroudForge und löst außerdem aus: {actions}. Ändern kannst du das im Kiln-Menü unter „Tasten“.",
+    "notice": "{key} öffnet ShroudForge und löst außerdem aus: {actions}. Um das zu ändern, wähle im Kiln-Menü unter „Tasten“ eine andere Taste.",
     "action": "{action} ({owner})"
   },
   "modstart": {

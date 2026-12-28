@@ -938,7 +938,7 @@
     "render_off_slow": "{mod}: 렌더링 핸들러를 껐습니다 (너무 느림)"
   },
   "sharedkey": {
-    "notice": "{key} 키는 ShroudForge를 열면서 다음도 실행합니다: {actions}. Kiln 메뉴의 키 페이지에서 바꿀 수 있습니다.",
+    "notice": "{key} 키를 누르면 ShroudForge가 열리고 다음 동작도 실행됩니다: {actions}. 바꾸려면 Kiln 메뉴의 키 페이지에서 다른 키를 선택하세요.",
     "action": "{action} ({owner})"
   },
   "modstart": {
@@ -1661,7 +1661,7 @@
     "graphics": {
       "lighting": "조명",
       "subsurface": "피부 속으로 퍼지는 빛",
-      "subsurface_about": "피부처럼 부드러운 재질은 빛과 그림자의 경계가 더 부드러워지고, 귀처럼 얇은 부분은 빛이 비쳐 보입니다. 이 효과를 쓰는 모드에만 해당합니다. 다음 시작부터 적용됩니다.",
+      "subsurface_about": "피부를 비롯한 부드러운 재질은 빛과 그림자의 경계가 더 부드러워지고, 귀처럼 얇은 부분은 빛이 비쳐 보입니다. 이 효과를 쓰는 모드에만 해당합니다. 다음 시작부터 적용됩니다.",
       "subsurface_override": "KILN_SUBSURFACE={value} 값이 이 설정보다 우선합니다."
     }
   }

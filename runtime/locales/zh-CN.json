@@ -748,7 +748,7 @@
     "window": {
       "name": "打开 ShroudForge 窗口",
       "note": "在 ShroudForge 中设置",
-      "info": "此按键在 ShroudForge 自己的窗口中设置，位置是“Compatibility, Hotkeys”。Kiln 在游戏启动时读取它。如果某个模组与它共用按键，可以在这里修改该模组的按键。"
+      "info": "此按键在 ShroudForge 自己的窗口中设置，位置是“Compatibility, Hotkeys”。Kiln 在游戏启动时读取它。如果某个模组也使用此按键，可以在这里修改该模组的按键。"
     },
     "foot": {
       "idle": "选择一项绑定进行修改。"
@@ -938,7 +938,7 @@
     "render_off_slow": "{mod}：一个渲染处理程序因耗时过长而停用"
   },
   "sharedkey": {
-    "notice": "{key} 会打开 ShroudForge，同时还会触发：{actions}。可在 Kiln 菜单的“按键”中修改。",
+    "notice": "{key} 会打开 ShroudForge，同时还会触发：{actions}。如需更改，请在 Kiln 菜单的“按键”中选择其他按键。",
     "action": "{action}（{owner}）"
   },
   "modstart": {

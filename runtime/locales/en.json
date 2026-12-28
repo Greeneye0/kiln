@@ -1731,7 +1731,7 @@
     "not_saved": "Kiln could not save some mod data; kiln.log says which."
   },
   "sharedkey": {
-    "notice": "{key} opens ShroudForge and also: {actions}. You can change it in the Kiln menu under Keys.",
+    "notice": "{key} opens ShroudForge and also: {actions}. To change that, pick another key in the Kiln menu under Keys.",
     "action": "{action} ({owner})"
   },
   "modstart": {
