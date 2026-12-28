@@ -732,7 +732,7 @@ KilnResult KILN_CALL map_selected(KilnMapSelection* out) {
         const uintptr_t screen = g_screen.load(std::memory_order_acquire);
         uint8_t menu = 0;
         uintptr_t e = 0;
-        if (!g_open.load(std::memory_order_acquire) || !screen || !game_read(at(screen, g_hs.menu), &menu) ||
+        if (!g_open.load(std::memory_order_acquire) || !screen || !map_same_session() || !game_read(at(screen, g_hs.menu), &menu) ||
             !game_read(at(screen, g_hs.selected), &e))
             return KILN_ERR_NOT_FOUND;
         KilnMapSelection r{};
@@ -762,7 +762,7 @@ KilnResult KILN_CALL map_select(KilnOwner owner, const KilnMapPick* pick, uint32
         const uintptr_t screen = g_screen.load(std::memory_order_acquire);
         uint8_t menu = 0;
         uintptr_t view = 0;
-        if (!g_open.load(std::memory_order_acquire) || !screen || !game_read(at(screen, g_hs.menu), &menu) ||
+        if (!g_open.load(std::memory_order_acquire) || !screen || !map_same_session() || !game_read(at(screen, g_hs.menu), &menu) ||
             !game_read(at(screen, g_hs.view), &view) || !view)
             return no_select(why, KILN_MAP_WHY_NOT_OPEN, KILN_ERR_NOT_FOUND);
         if (menu != KILN_MAP_MENU_NONE && menu != KILN_MAP_MENU_MARKER)

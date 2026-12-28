@@ -2067,7 +2067,7 @@ bool map_installed() { return g_inst.load(std::memory_order_acquire) == 2; }
 bool map_refused() { return g_inst.load(std::memory_order_acquire) == -1; }
 uintptr_t map_frame_sys10() { return t_map && t_map_frames.depth == 1 ? t_map->sys10 : 0; }
 bool map_screen_draw() { return t_map && !map_in_canvas_call() && screen_draw_now(*t_map); }
-bool map_same_session() { return session_now() == g_tr.session; }
+bool map_same_session() { return g_tr.session && session_now() == g_tr.session; }
 bool map_mouse_held() { return mouse_held(); }
 bool map_ui_thread() {
     KilnUiScreen s{};

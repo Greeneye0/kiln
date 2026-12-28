@@ -640,6 +640,16 @@ void replaced_selection() {
     entry(1, 0, kRed, 77, 120, 210);
     const auto red = pick(kRed, 77, 120, 210);
     CHECK(t->select(9, &red, &why) == KILN_ERR_NOT_FOUND, "a count beyond the live capacity is refused");
+    entries_in(1, 1);
+    put(g_h->screen, kSelected, entry_at(0, 1));
+    ++fake::client.session;  // after the last draw, before either client received its next UI frame
+    KilnResult rc = KILN_OK;
+    selection(&rc);
+    CHECK(rc == KILN_ERR_NOT_FOUND, "the old screen cannot be read after a session switch");
+    CHECK(t->select(9, nullptr, &why) == KILN_ERR_NOT_FOUND && get<uintptr_t>(g_h->screen, kSelected) == entry_at(0, 1),
+          "no clear through the previous session's screen");
+    CHECK(t->select(9, &red, &why) == KILN_ERR_NOT_FOUND && why == KILN_MAP_WHY_NOT_OPEN,
+          "no select through the previous session's screen");
 }
 
 void read_the_card() {
